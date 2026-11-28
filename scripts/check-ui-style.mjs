@@ -4,9 +4,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { scanCss } from './ui-style-css.mjs';
 import { scanSource } from './ui-style-source.mjs';
+import { baselinePath, evaluateStyleBaseline, rules, writeStyleBaseline } from './ui-style-baseline.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
-export const rules = ['S1','S2','S3','S4','S5','S6','S7','S8','C1','C2','C3','C4'];
+export { rules };
 
 async function readHostVariables(root) {
 	try {
@@ -42,23 +43,35 @@ export async function collectProject(root) {
 	return { findings, warnings: result.warnings };
 }
 
-function counts(findings) {
-	const totals = Object.fromEntries(rules.map(rule => [rule,0]));
-	for (const { rule } of findings) totals[rule]++;
-	return totals;
-}
-
-async function main() {
-	const { findings, warnings } = await collectProject(repository);
+export async function runUiCheck(root, { updateBaseline = false, output = console } = {}) {
+	const { findings, warnings } = await collectProject(root);
 	const pending = [...new Set(warnings.map(warning => warning.message))];
-	if (pending.length) console.warn(pending.join('\n'));
-	const totals = counts(findings);
-	console.log(rules.map(rule => rule + '=' + totals[rule]).join('  '));
-	const strict = findings.filter(item => item.zone !== 'legacy');
-	for (const item of strict) console.error(item.file + ':' + item.line, item.rule, item.message);
-	if (strict.length) process.exitCode = 1;
+	if (pending.length) output.warn(pending.join('\n'));
+	const evaluation = await evaluateStyleBaseline(root, findings, updateBaseline);
+	output.log('遗留总数 ' + rules.map(rule => rule + '=' + evaluation.current.totals[rule]).join('  '));
+	if (!evaluation.fileChanges.length) output.log('遗留文件相对基线没有增减');
+	for (const { file, differences } of evaluation.fileChanges) {
+		output.log(file + '  ' + differences.map(({ rule, old, current, delta }) =>
+			rule + ' ' + (delta > 0 ? '+' : '') + delta + ' (' + old + ' → ' + current + ')').join('  '));
+	}
+	for (const error of evaluation.errors) output.error(error);
+	if (evaluation.errors.length) return false;
+	if (updateBaseline) {
+		await writeStyleBaseline(evaluation);
+		output.log('已写入 ' + baselinePath);
+	}
+	return true;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-	await main();
+	try {
+		const args = process.argv.slice(2);
+		if (args.length && (args.length !== 1 || args[0] !== '--update-baseline')) {
+			throw new Error('用法：node scripts/check-ui-style.mjs [--update-baseline]');
+		}
+		if (!await runUiCheck(repository, { updateBaseline: args.length === 1 })) process.exitCode = 1;
+	} catch (error) {
+		console.error(error.message);
+		process.exitCode = 1;
+	}
 }

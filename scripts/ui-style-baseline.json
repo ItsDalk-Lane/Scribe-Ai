@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "totals": {
+    "S1": 28,
+    "S2": 569,
+    "S3": 250,
+    "S4": 0,
+    "S5": 5,
+    "S6": 0,
+    "S7": 0,
+    "S8": 1,
+    "C1": 195,
+    "C2": 95,
+    "C3": 6,
+    "C4": 17
+  },
+  "files": {
+    "src/interaction/ConfirmModal.ts": {
+      "C1": 1,
+      "C2": 2
+    },
+    "src/interaction/ContextPreferences.ts": {
+      "C2": 8
+    },
+    "src/interaction/McpSettings.ts": {
+      "C1": 4,
+      "C2": 1
+    },
+    "src/interaction/ModelConfigModal.ts": {
+      "C1": 12,
+      "C2": 4
+    },
+    "src/interaction/ModelSettings.ts": {
+      "C1": 3,
+      "C2": 5
+    },
+    "src/interaction/ProviderConfigModal.ts": {
+      "C1": 7,
+      "C2": 12,
+      "C4": 1
+    },
+    "src/interaction/ResumeConfirmModal.ts": {
+      "C2": 2
+    },
+    "src/interaction/ServiceSettings.ts": {
+      "C2": 9
+    },
+    "src/interaction/SettingsTab.ts": {
+      "C2": 5,
+      "C4": 8
+    },
+    "src/interaction/SubagentSettings.ts": {
+      "C2": 14
+    },
+    "src/interaction/WritingRulesSettings.ts": {
+      "C1": 1,
+      "C2": 9
+    },
+    "src/interaction/components/ActivityDisclosure.tsx": {
+      "C1": 1
+    },
+    "src/interaction/components/ApprovalView.tsx": {
+      "C1": 2
+    },
+    "src/interaction/components/BackgroundShellJobs.tsx": {
+      "C1": 6,
+      "C3": 1
+    },
+    "src/interaction/components/ChatGoalStatus.tsx": {
+      "C1": 5
+    },
+    "src/interaction/components/ChatModelPicker.tsx": {
+      "C1": 5
+    },
+    "src/interaction/components/ChatNavigation.tsx": {
+      "C1": 3,
+      "C3": 1
+    },
+    "src/interaction/components/ChatPlanCard.tsx": {
+      "C1": 7
+    },
+    "src/interaction/components/ChatTabBar.tsx": {
+      "C1": 4,
+      "C4": 1
+    },
+    "src/interaction/components/ChatTurn.tsx": {
+      "C1": 7
+    },
+    "src/interaction/components/CollaborationActivity.tsx": {
+      "C1": 1
+    },
+    "src/interaction/components/ContextPicker.tsx": {
+      "C1": 7,
+      "C4": 2
+    },
+    "src/interaction/components/EditableConversation.tsx": {
+      "C1": 6
+    },
+    "src/interaction/components/ExecutionModePicker.tsx": {
+      "C1": 2
+    },
+    "src/interaction/components/ExecutionView.tsx": {
+      "C1": 1
+    },
+    "src/interaction/components/GeneratedMedia.tsx": {
+      "C1": 1
+    },
+    "src/interaction/components/GeneratedVideoJobs.tsx": {
+      "C1": 1
+    },
+    "src/interaction/components/JumpNavigator.tsx": {
+      "C1": 2
+    },
+    "src/interaction/components/MetricPopover.tsx": {
+      "C1": 1,
+      "C3": 1
+    },
+    "src/interaction/components/PastedImageThumbnail.tsx": {
+      "C1": 1
+    },
+    "src/interaction/components/QueuedMessages.tsx": {
+      "C1": 2
+    },
+    "src/interaction/components/SkillTextArea.tsx": {
+      "C1": 6,
+      "C4": 2
+    },
+    "src/interaction/components/SlashSkillPanel.tsx": {
+      "C1": 2
+    },
+    "src/interaction/components/SlashSuggestions.tsx": {
+      "C1": 11,
+      "C4": 1
+    },
+    "src/interaction/components/SubagentRequests.tsx": {
+      "C1": 3
+    },
+    "src/interaction/components/SubagentsPanel.tsx": {
+      "C1": 8
+    },
+    "src/interaction/components/TaskInput.tsx": {
+      "C1": 7,
+      "C3": 1
+    },
+    "src/interaction/components/ToolActivityRow.tsx": {
+      "C1": 1
+    },
+    "src/interaction/components/TranscriptSelection.tsx": {
+      "C1": 2
+    },
+    "src/interaction/components/TurnNavigator.tsx": {
+      "C1": 1
+    },
+    "src/interaction/credentialLink.ts": {
+      "C1": 2,
+      "C2": 1
+    },
+    "src/interaction/dataDirectorySettings.ts": {
+      "C2": 4
+    },
+    "src/interaction/mcpServerForm.ts": {
+      "C1": 7,
+      "C2": 1
+    },
+    "src/interaction/mcpSettingsControls.ts": {
+      "C1": 3,
+      "C4": 1
+    },
+    "src/interaction/mediaSettingsUi.ts": {
+      "C2": 2
+    },
+    "src/interaction/modelConfigFields.ts": {
+      "C1": 4,
+      "C2": 5
+    },
+    "src/interaction/oauthInteraction.ts": {
+      "C1": 2,
+      "C2": 3
+    },
+    "src/interaction/paintProviderIcon.ts": {
+      "S8": 1
+    },
+    "src/interaction/skills/dialog.tsx": {
+      "C1": 7
+    },
+    "src/interaction/skills/generalSettings.ts": {
+      "C2": 5
+    },
+    "src/interaction/skills/importDialogs.tsx": {
+      "C1": 12
+    },
+    "src/interaction/skills/skillDetails.tsx": {
+      "C1": 13,
+      "C4": 1
+    },
+    "src/interaction/skills/skillUi.tsx": {
+      "C1": 8
+    },
+    "src/interaction/slashActions.tsx": {
+      "C1": 3,
+      "C3": 2
+    },
+    "src/interaction/useChatGoal.tsx": {
+      "C2": 3
+    },
+    "styles.css": {
+      "S1": 28,
+      "S2": 569,
+      "S3": 250,
+      "S5": 5
+    }
+  }
+}
