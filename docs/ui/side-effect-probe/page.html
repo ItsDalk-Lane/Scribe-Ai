@@ -11,6 +11,7 @@ function setup(doc, label) {
   const host = doc.createElement('button'), marked = doc.createElement('button');
   host.textContent = label; host.style.cssText = 'position:fixed;left:4px;top:4px;width:80px;height:30px';
   marked.setAttribute('data-react-aria-pressable','true');
+  marked.className = 'base-ui-disable-scrollbar';
   const mount = doc.createElement('div'), portal = doc.createElement('div');
   doc.body.append(host, marked, mount, portal);
   const observer = new MutationObserver(records => {
@@ -29,33 +30,60 @@ function state(ctx) {
     body:[doc.body.getAttribute('style'),css(doc.body).overflow,css(doc.body).pointerEvents],
     host:[host.getAttribute('aria-hidden'),host.inert,css(host).pointerEvents,css(host).touchAction],
     hostHit: doc.elementFromPoint(10,10) === host,
-    markedTouch:css(marked).touchAction,
+    markedTouch:css(marked).touchAction, markedScrollbar:css(marked).scrollbarWidth,
+    baseMarker:host.hasAttribute('data-base-ui-inert'),
+    guards:[...doc.querySelectorAll('[data-base-ui-focus-guard]')].map(el => [el.tabIndex,el.getAttribute('aria-hidden'),ctx.mount.contains(el)||ctx.portal.contains(el)]),
     styles:[...doc.head.querySelectorAll('style')].map(node => [node.id,node.textContent.trim()]),
     adopted:doc.adoptedStyleSheets.length
   };
 }
 function assert(condition,message) { if (!condition) throw Error(message); }
+async function clickOutside(doc, element, x, y) {
+  assert(doc.elementFromPoint(x,y) === element, 'outside hit target');
+  const clicked = new Promise(resolve => element.addEventListener('click', resolve, {once:true}));
+  status.dataset.needsClick = x + ',' + y;
+  const event = await clicked; delete status.dataset.needsClick;
+  assert(event.isTrusted, 'trusted mouse click');
+  await wait();
+}
 async function run() {
   const local = setup(document,'local');
-  const other = window.open('about:blank','_blank');
+  const other = window.open('about:blank','_blank','popup,width=640,height=480');
   assert(other && other.document !== document, 'second disposable browser window');
   const remote = setup(other.document,'other');
   const capture = step => evidence.stages[step] = [state(local),state(remote)];
   const cross = mode === 'cross' || mode === 'crossNonModal';
   const target = cross ? remote : local;
-  const nonModal = mode === 'nonModal' || mode === 'crossNonModal';
+  const nonModal = ['nonModal','crossNonModal','modalOnly','alignedOff'].includes(mode);
   await wait(); capture('before');
-  const subject = firstCopy.createSubject(kind === 'overlap' ? 'menu' : kind,target.mount,target.portal,nonModal);
+  const overlap = ['overlap','shared','sameRoot'].includes(kind);
+  const peerMount = target.doc.createElement('div'), peerPortal = target.doc.createElement('div');
+  if (overlap) target.doc.body.append(peerMount,peerPortal);
+  const sameRoot = kind === 'sameRoot' ? firstCopy.sameRootMenus(target.mount,target.portal,peerPortal) : null;
+  const subjectKind = overlap ? 'menu' : kind === 'subOutside' ? 'sub' : kind;
+  const subject = sameRoot?.[0] ?? firstCopy.createSubject(subjectKind,target.mount,target.portal,nonModal,mode);
   subject.render(false); await wait(); capture('mounted');
-  if (kind === 'overlap') {
-    const peerMount = document.createElement('div'), peerPortal = document.createElement('div');
-    document.body.append(peerMount,peerPortal);
-    const second = SideEffectsTest.createSubject('menu', peerMount, peerPortal, nonModal);
+  if (overlap) {
+    const module = kind === 'shared' ? firstCopy : SideEffectsTest;
+    const second = sameRoot?.[1] ?? module.createSubject('menu',peerMount,peerPortal,nonModal,mode);
     subject.render(true); await wait(); capture('firstOpen');
     second.render(true); await wait(); capture('bothOpen');
     assert(local.portal.querySelector('.layer') && peerPortal.querySelector('.layer'), 'two active library instances');
     subject.unmount(); await wait(); capture('firstUnmounted');
     assert(peerPortal.querySelector('.layer'), 'second library instance should remain open');
+    if (nonModal && second.outsideRequests) {
+      const start = second.outsideRequests.length;
+      second.acceptDismiss();
+      peerPortal.querySelector('[role=menuitem]').focus();
+      local.host.addEventListener('mousedown', event => event.preventDefault(), {once:true});
+      await clickOutside(document,local.host,10,10);
+      evidence.focusRetainedClose = {reasons:second.outsideRequests.slice(start),closed:!peerPortal.querySelector('.layer')};
+      if (!evidence.focusRetainedClose.closed) {
+        const next = second.outsideRequests.length;
+        await clickOutside(document,local.host,10,10);
+        evidence.focusMovingClose = {reasons:second.outsideRequests.slice(next),closed:!peerPortal.querySelector('.layer')};
+      }
+    }
     second.unmount(); await wait(); capture('unmounted');
 
   } else if (kind === 'button') {
@@ -68,7 +96,26 @@ async function run() {
     subject.unmount(); await wait(); capture('firstUnmounted');
     peer.unmount(); await wait(); capture('unmounted');
   } else {
+    let quote, editor, checkbox;
+    if (kind === 'interaction') {
+      checkbox = target.doc.createElement('input'); checkbox.type = 'checkbox';
+      checkbox.style.cssText = 'position:fixed;left:4px;top:45px;width:18px;height:18px;margin:0';
+      target.doc.body.append(checkbox);
+      editor = target.doc.createElement('div');
+      editor.contentEditable = 'true'; editor.textContent = 'original selection'; target.doc.body.append(editor);
+      editor.focus();
+      quote = target.doc.createRange(); quote.selectNodeContents(editor);
+      const selection = target.doc.getSelection(); selection.removeAllRanges(); selection.addRange(quote);
+    }
     subject.render(true); await wait(); capture('open');
+    if (kind === 'interaction') {
+      const selection = target.doc.getSelection();
+      assert(target.doc.activeElement === editor && selection.getRangeAt(0) === quote && selection.toString() === 'original selection', 'preserve editor selection and focus');
+      assert(checkbox.hasAttribute('data-base-ui-inert') && !checkbox.inert, 'marker on pre-existing outside checkbox');
+      await clickOutside(target.doc,checkbox,12,53);
+      assert(checkbox.checked, 'outside checkbox toggles from trusted mouse click');
+      evidence.outsideInteraction = true;
+    }
     if (kind === 'tabs') assert(target.mount.querySelector('[role=tab][aria-selected=true]').textContent === 'Two','active tab');
     else assert(target.portal.querySelector('.layer'),'opened overlay');
     if (kind === 'select' || kind === 'renderSelect') {
@@ -76,18 +123,33 @@ async function run() {
       option.click(); await wait();
       assert(target.mount.querySelector('button').textContent === 'Two', 'selected second option'); capture('selected');
     }
-    if (kind === 'sub') {
+    if (subjectKind === 'sub') {
       const trigger = [...target.portal.querySelectorAll('[role=menuitem]')].find(el => el.textContent === 'More');
       trigger.focus();
       trigger.dispatchEvent(new target.doc.defaultView.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
       await wait(); assert(target.portal.querySelector('.nested'),'opened submenu'); capture('subOpen');
       const child = target.portal.querySelector('.nested [role=menuitem]');
       child.focus();
-      child.dispatchEvent(new target.doc.defaultView.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
-      await wait(); assert(!target.portal.querySelector('.nested') && target.portal.querySelector('.layer'),'only submenu closed'); capture('subClosed');
+      if (kind === 'subOutside') {
+        subject.acceptDismiss(); const start = subject.outsideRequests.length;
+        target.host.addEventListener('mousedown', event => event.preventDefault(), {once:true});
+        await clickOutside(target.doc,target.host,10,10);
+        assert(!target.portal.querySelector('.nested,.layer'),'outside press closed parent and submenu');
+        evidence.outsideClose = subject.outsideRequests.slice(start);
+        capture('outsideDismissed');
+      } else {
+        child.dispatchEvent(new target.doc.defaultView.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+        await wait(); assert(!target.portal.querySelector('.nested') && target.portal.querySelector('.layer'),'only submenu closed'); capture('subClosed');
+      }
+    }
+    if (kind === 'menu' && mode === 'nonModal' && subject.outsideRequests) {
+      const start = subject.outsideRequests.length;
+      await clickOutside(target.doc,target.host,10,10);
+      evidence.outsideClose = subject.outsideRequests.slice(start);
     }
     subject.render(false); await wait(); capture('closed');
-    assert(!target.portal.querySelector('.layer'),'closed overlay');
+    const closed = target.portal.querySelector('.layer');
+    assert(!closed || (closed.closest('[hidden]') && closed.getClientRects().length === 0), 'closed overlay');
     subject.unmount(); await wait(); capture('unmounted');
   }
   local.observer.disconnect(); remote.observer.disconnect(); other.close();

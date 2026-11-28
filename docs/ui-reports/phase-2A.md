@@ -161,3 +161,33 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 **读代码推断。** 阶段 0 的各项用法与原有焦点、关闭职责沿用前面的[弹层用法覆盖](#弹层用法覆盖)。输入建议继续由编辑器处理按键，保留搜索、选区和焦点的规则由调用入口负责。宿主菜单、宿主 Modal 与原位表单沿用原分工。上述几何断言覆盖同一文档内独立挂载容器和指定碰撞边界；Obsidian 弹出窗口中的实际定位、中文输入、宿主 Esc 与回焦仍须在展厅验证。
 
 复算使用条件 2 的固定依赖目录，运行 `sh docs/ui/overlay-probe/run.sh "$PWD" "$probe_dir" base`。省略最后一个参数即可复算 React Aria。两者复用相同的六组断言、页面几何与浏览器启动流程，仅按库替换控件和定位更新接口。[公共断言](../ui/overlay-probe/cases.tsx.txt) · [Base UI 用法](../ui/overlay-probe/base.tsx.txt) · [运行脚本](../ui/overlay-probe/run.sh)
+
+### 条件 6 · 宿主滚动、焦点、样式与卸载
+
+**机器验证。** 在无头 Chrome 158.0.8127.37 用 23 组用例比较默认配置与公开开关。每组使用新文档，从挂载前一直观察到卸载，记录 html、body、宿主按钮、指针命中、head 样式和文档采用的样式表。下拉实际选了第二项，标签页实际切换；子菜单用右箭头打开，Esc 只关子层。[候选控件与配置](../ui/side-effect-probe/base.tsx.txt) · [浏览器操作](../ui/side-effect-probe/page.html) · [结果断言](../ui/side-effect-probe/check_base.py)
+
+| 控件 | 默认与对照 | 采用的配置及实际结果 |
+|---|---|---|
+| Select | 默认打开后 body 锁滚动，透明遮罩拦住外部指针，head 增加一条隐藏滚动条的样式。单设 `modal={false}` 后按钮可命中，滚动仍锁。再设 `alignItemWithTrigger={false}` 后滚动恢复，样式仍写入。单独禁用样式元素也不解除默认滚动锁。 | 根设置非模态、定位器关闭选中项与触发器对齐、所属 React 子树配置 `CSPProvider disableStyleElements`。三个选项同时使用后，打开、选择、关闭和卸载均未改变宿主滚动、指针命中或样式表。 |
+| Popover | 默认已是非模态。另用带关闭按钮的面板显式启用模态作对照，打开时 body 锁滚动，外部按钮被设为 `aria-hidden="true"` 且无法命中；关闭后恢复。 | 明示非模态；需保留编辑器焦点的面板还显式关闭初始聚焦和自动回焦。弹层打开后原可编辑正文仍有焦点，原 Range 对象与文字保持一致。浏览器鼠标实际点中已在宿主内、被临时标记的原生复选框，勾选状态正常改变。 |
+| Menu 与子菜单 | 默认顶层菜单锁滚动并创建遮罩，宿主按钮本身的计算指针样式仍为 `auto`，原位置已不能命中它。只关闭子层后，父层仍维持相同状态。 | 顶层菜单设为非模态，子菜单沿用父菜单的模态设置。父子同时打开时宿主滚动和指针命中均正常。已验证右箭头开子菜单、Esc 只关子菜单，以及保焦外击一次关闭整个菜单树。 |
+| Tabs | 挂载、切换与卸载均未产生滚动锁、外部标记、焦点保护节点或样式。 | 使用库的标签页行为。 |
+
+**机器验证。** 默认下拉写入的完整规则为 `.base-ui-disable-scrollbar{scrollbar-width:none}.base-ui-disable-scrollbar::-webkit-scrollbar{display:none}`，关闭、卸载后仍留在所属文档的 head；插件外的同类名对照节点计算出的滚动条宽度由 `auto` 变为 `none`。在首次渲染前对插件子树配置公开的样式开关后，整个周期没有插入这条规则，对照节点始终为 `auto`。Select 关闭后可保留隐藏的选项集合；已核对定位器带 `hidden`、面板没有布局矩形，生命周期按可见性和最终卸载分别断言。[样式提供器](https://unpkg.com/@base-ui/react@1.9.0/csp-provider/CSPProvider.d.ts) · [滚动条规则](https://unpkg.com/@base-ui/react@1.9.0/utils/styles.mjs)
+
+**机器验证与读代码推断。** 非模态浮层打开时仍在外部节点写入私有属性 `data-base-ui-inert`。单份库的弹层全部关闭后标记清除。它用于区分打开时已经存在的元素和后来插入的元素；在所测宿主按钮上，浏览器原生 `inert` 始终为假，非模态下 `aria-hidden` 始终缺省，按钮可命中。非模态 Select、Popover、Menu 打开时分别观察到 4、6、6 个隐藏焦点保护元素，全部位于该控件挂载点或所属 portal 内，关闭后清理。父子菜单同时打开时有 10 个，Esc 后恢复为 6 个。公开 API 可控制聚焦与回焦，没有单独移除标记或焦点保护元素的选项。[外部标记与清理](https://unpkg.com/@base-ui/react@1.9.0/floating-ui-react/utils/markOthers.mjs) · [焦点管理](https://unpkg.com/@base-ui/react@1.9.0/floating-ui-react/components/FloatingFocusManager.mjs) · [外击判定](https://unpkg.com/@base-ui/react@1.9.0/floating-ui-react/hooks/useDismiss.mjs)
+
+**机器验证。** 将同一份库的下拉或菜单挂到第二个浏览器窗口。默认配置的滚动锁、外部标记、遮罩以及下拉的滚动条规则只影响目标文档。该窗口默认开启滚动锁时还观察到 html 的 `scrollbar-gutter: stable`。关闭控件后滚动恢复，曾修改过的 html 或 body 可保留空 style 属性。采用上述配置后，两窗 html、body 的原始内联样式和计算后的滚动、指针样式全程保持，未写入新样式表。
+
+| 并列菜单的运行方式 | 先卸载第一个菜单，再用真实鼠标点外部按钮 |
+|---|---|
+| 本插件的一份模块、同一 React 根或两个 React 根 | 第二个菜单仍持有外部标记。按钮按下时主动保留原焦点，第二个菜单也能收到外击关闭请求并实际关闭；最后一层卸载后标记清除。 |
+| 同一文档内两份独立加载的模块、两个 React 根 | 两份各自计数。第一份先卸载时已清掉宿主按钮的标记，第二份仍打开。此时点击会保留焦点的外部按钮，第二份既没有收到关闭请求，也没有关闭；同一按钮允许焦点移走时，第二份因失焦正常关闭。非模态下原生外部交互和滚动仍可用。 |
+
+**读代码推断。** 外击判断会跳过打开后才出现、其所在顶层分支已不含标记的节点。两份独立的库没有共享标记计数，公开弹层配置也不能调整另一份库的计数或外击算法。此限制对应同文档、两份独立模块同时打开、先卸载第一份、外击保留焦点且目标分支失去标记这一组合。本插件多个 React 根共享一份发布模块；第三方插件若也装载另一份 Base UI，仍须保留上述兼容性记录。[计数与关闭判定](https://unpkg.com/@base-ui/react@1.9.0/floating-ui-react/hooks/useDismiss.mjs)
+
+**读代码推断。** 配置后不进入依赖的滚动锁分支，其中另有 `scrollbar-gutter` 和 `100dvh` 的处理；对照组实测了前者。浮层定位会尝试辨认宿主顶层元素，查询 `:popover-open` 和 `:modal` 时捕获不支持的选择器异常，兼容路径仍能定位。焦点保护元素使用普通内联定位和 `clip-path: inset(50%)` 裁切；Chrome 从 55 起已支持无前缀的 `clip-path`。所测配置没有引入全局滚动条规则、`@layer`、`@scope`、原生嵌套或 CSS 锚点定位，原 JS 构建目标沿用不变。[滚动锁实现](https://unpkg.com/@base-ui/utils@0.5.0/useScrollLock.mjs) · [定位的兼容分支](https://unpkg.com/@floating-ui/utils@0.2.12/dist/floating-ui.utils.dom.mjs) · [焦点保护样式](https://unpkg.com/@base-ui/utils@0.5.0/visuallyHidden.mjs) · [浏览器兼容数据](https://raw.githubusercontent.com/mdn/browser-compat-data/main/css/properties/clip-path.json)
+
+**决定。** Base UI 1.9.0 在上述子树配置下满足六项机器条件和 §2.1 的样式隔离要求，选作阶段 2A 最小样例的唯一新增运行时依赖。第三方独立副本的外击限制记录为兼容性风险。Obsidian 中的跨窗口、Modal、主题、提示和中文输入法仍待样例人工验收。
+
+复算运行 `sh docs/ui/side-effect-probe/run.sh "$PWD" "$probe_dir" base`。夹具使用独立浏览器配置，通过进程私有管道等待实际绘制帧、派发真实鼠标事件，再将各时点状态写入输出目录的 `results.json`。省略最后一个参数复算前一候选的 16 组对照。[复算入口](../ui/side-effect-probe/run.sh)

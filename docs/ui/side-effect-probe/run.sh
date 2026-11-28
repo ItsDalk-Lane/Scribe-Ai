@@ -5,7 +5,13 @@ packages="$(cd "$2" && pwd -P)"
 probe_src="$(cd "$(dirname "$0")" && pwd -P)"
 run_dir="$(mktemp -d "$packages/effects.XXXXXXXX")"
 chrome_bin="${CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
-cp "$probe_src/controls.tsx.txt" "$run_dir/controls.tsx"
+candidate="${3:-aria}"
+case "$candidate" in
+  aria) fixture=controls; extra='renderSelect-nonModal bare-nonModal button-nonModal';;
+  base) fixture=base; extra='select-modalOnly select-alignedOff select-stylesOff popover-modal interaction-nonModal shared-nonModal sameRoot-nonModal subOutside-nonModal select-cross select-crossNonModal';;
+  *) echo "Unknown candidate: $candidate" >&2; exit 2;;
+esac
+cp "$probe_src/$fixture.tsx.txt" "$run_dir/controls.tsx"
 cp "$probe_src/page.html" "$run_dir/index.html"
 cd "$run_dir"
 node --input-type=module - "$app_checkout" <<'JS'
@@ -22,16 +28,12 @@ await require('esbuild').build({entryPoints:['controls.tsx'],tsconfig:path.join(
 JS
 page="$(python3 -c "from pathlib import Path; print(Path('index.html').resolve().as_uri())")"
 "$chrome_bin" --version
-for subject in select-default select-nonModal popover-default popover-nonModal menu-default menu-nonModal sub-default sub-nonModal \
-  tabs-default renderSelect-nonModal bare-nonModal button-nonModal menu-cross menu-crossNonModal overlap-default overlap-nonModal; do
-  "$chrome_bin" --headless --disable-gpu --disable-background-networking --disable-popup-blocking --no-first-run \
-    --user-data-dir="$run_dir/profile" --window-size=900,700 --virtual-time-budget=7000 \
-    --dump-dom "$page#$subject" > "$subject.html" 2>chrome.log
-done
-python3 - <<'PY'
+node "$probe_src/browse.mjs" "$chrome_bin" "$page" select-default select-nonModal popover-default popover-nonModal \
+  menu-default menu-nonModal sub-default sub-nonModal tabs-default menu-cross menu-crossNonModal overlap-default overlap-nonModal $extra
+python3 -B - "$candidate" "$probe_src" <<'PY'
 from pathlib import Path
 from html import unescape
-import json, re
+import json, re, sys
 results = {}
 for p in sorted(Path('.').glob('*-*.html')):
     match = re.search(r'<pre[^>]* data-outcome="(pass|fail)"[^>]*>(.*?)</pre>',p.read_text(),re.DOTALL)
@@ -42,6 +44,11 @@ for case,data in results.items():
     print(case, data.get('error','pass'))
 if any('error' in data for data in results.values()):
     raise SystemExit(1)
+if sys.argv[1] == 'base':
+    sys.path.insert(0,sys.argv[2])
+    from check_base import check
+    check(results)
+    sys.exit(0)
 for case in ('select','popover','menu','sub'):
     for mode in ('default','nonModal'):
         stages=results[case+'-'+mode]['stages']

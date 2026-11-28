@@ -1,0 +1,74 @@
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { Select } from '@base-ui/react/select';
+import { Popover } from '@base-ui/react/popover';
+import { Menu } from '@base-ui/react/menu';
+import { Tabs } from '@base-ui/react/tabs';
+import { CSPProvider } from '@base-ui/react/csp-provider';
+
+function subjectView(kind: string, portal: HTMLElement, nonModal: boolean, mode: string) {
+  const configured = nonModal && mode !== 'modalOnly';
+  const stylesOff = (configured && mode !== 'alignedOff') || mode === 'stylesOff';
+  const modal = nonModal ? false : mode === 'modal' ? true : undefined;
+  const outsideRequests: string[] = [];
+  let dismiss: (() => void) | undefined;
+  function content(open: boolean) {
+    switch (kind) {
+      case 'select':
+        return <Select.Root open={open} modal={modal} defaultValue="one"><Select.Trigger><Select.Value>{(value: string) => value === 'one' ? 'One' : 'Two'}</Select.Value></Select.Trigger>
+          <Select.Portal container={portal}><Select.Positioner alignItemWithTrigger={configured ? false : undefined}>
+            <Select.Popup className="layer"><Select.List>{['one','two'].map(value =>
+              <Select.Item key={value} value={value}><Select.ItemText>{value === 'one' ? 'One' : 'Two'}</Select.ItemText></Select.Item>
+            )}</Select.List></Select.Popup></Select.Positioner></Select.Portal></Select.Root>;
+      case 'interaction':
+      case 'popover':
+        return <Popover.Root open={open} modal={modal}><Popover.Trigger>Details</Popover.Trigger><Popover.Portal container={portal}>
+          <Popover.Positioner><Popover.Popup className="layer" initialFocus={configured ? false : undefined}
+            finalFocus={configured ? false : undefined}><Popover.Close>Close</Popover.Close></Popover.Popup></Popover.Positioner>
+        </Popover.Portal></Popover.Root>;
+      case 'menu':
+      case 'sub':
+        return <Menu.Root open={open} modal={modal} onOpenChange={(next, event) => {if (!next) {outsideRequests.push(event.reason); dismiss?.();}}}><Menu.Trigger>Menu</Menu.Trigger><Menu.Portal container={portal}>
+          <Menu.Positioner><Menu.Popup className="layer"><Menu.Item>Item</Menu.Item>{kind === 'sub' && <Menu.SubmenuRoot>
+            <Menu.SubmenuTrigger>More</Menu.SubmenuTrigger><Menu.Portal container={portal}><Menu.Positioner>
+              <Menu.Popup className="nested"><Menu.Item>Child</Menu.Item></Menu.Popup>
+            </Menu.Positioner></Menu.Portal></Menu.SubmenuRoot>}</Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+      case 'tabs':
+        return <Tabs.Root value={open ? 'two' : 'one'}><Tabs.List><Tabs.Tab value="one">One</Tabs.Tab><Tabs.Tab value="two">Two</Tabs.Tab></Tabs.List>
+          <Tabs.Panel value="one">One</Tabs.Panel><Tabs.Panel value="two">Two</Tabs.Panel></Tabs.Root>;
+      default:
+        throw new Error('Unknown subject ' + kind);
+    }
+  }
+  return {
+    outsideRequests,
+    acceptDismiss(action: () => void) { dismiss = action; },
+    element(open: boolean) {
+      const view = content(open);
+      return stylesOff ? <CSPProvider disableStyleElements>{view}</CSPProvider> : view;
+    }
+  };
+}
+export function createSubject(kind: string, mount: HTMLElement, portal: HTMLElement, nonModal: boolean, mode: string) {
+  const root = createRoot(mount), subject = subjectView(kind,portal,nonModal,mode);
+  return {
+    outsideRequests:subject.outsideRequests,
+    acceptDismiss() { subject.acceptDismiss(() => root.render(subject.element(false))); },
+    render(open: boolean) { flushSync(() => root.render(subject.element(open))); },
+    unmount() { flushSync(() => root.unmount()); }
+  };
+}
+export function sameRootMenus(mount: HTMLElement, firstPortal: HTMLElement, secondPortal: HTMLElement) {
+  const root = createRoot(mount);
+  const first = subjectView('menu',firstPortal,true,'nonModal'), second = subjectView('menu',secondPortal,true,'nonModal');
+  let firstOpen: boolean | null = false, secondOpen: boolean | null = null;
+  const view = () => <>{firstOpen !== null && first.element(firstOpen)}{secondOpen !== null && second.element(secondOpen)}</>;
+  const update = () => flushSync(() => root.render(view()));
+  return [
+    {render(open: boolean) { firstOpen = open; update(); }, unmount() { firstOpen = null; update(); }},
+    {render(open: boolean) { secondOpen = open; update(); }, unmount() { flushSync(() => root.unmount()); },
+      outsideRequests:second.outsideRequests, acceptDismiss() {
+        second.acceptDismiss(() => {secondOpen = false; root.render(view());});
+      }}
+  ];
+}
