@@ -1,0 +1,46 @@
+import { createHost, Scope } from './scope';
+export * from './scope';
+
+export class ItemView {
+	constructor(leaf) {this.app=leaf.app;this.contentEl=leaf.element;}
+}
+export class Modal {
+	constructor(app) {
+		this.app=app;
+		this.scope=new Scope(app.scope);
+		this.scope.register(null,'Escape',()=>{this.close();return false;});
+	}
+	setTitle(text) {this.title=text;}
+	open() {
+		if (this.contentEl?.isConnected) return;
+		const doc=this.app.workspace.getLeavesOfType()[0].element.ownerDocument;
+		this.contentEl=doc.body.appendChild(doc.createElement('div'));
+		this.contentEl.onWindowMigrated=()=>()=>{};
+		this.app.dialog=this;this.app.keymap.pushScope(this.scope);this.onOpen();
+	}
+	close() {
+		if (!this.contentEl?.isConnected) return;
+		this.onClose();this.app.keymap.popScope(this.scope);this.contentEl.remove();this.app.dialog=null;
+	}
+}
+export function makePlugin() {
+	const host=createHost(), cleanup=[], commands=[], views=new Map(), leaves=[];
+	const app={keymap:host.keymap,scope:host.parentScope,dialog:null};
+	app.workspace={
+		getLeavesOfType:type=>leaves.filter(l=>!type || l.view?.getViewType()===type),
+		getLeaf(){
+			const leaf={app,element:host.root,getViewState:()=>({type:leaf.view?.getViewType()}),
+				async setViewState({type}) {
+					await Promise.resolve();
+					host.root.ownerDocument.body.appendChild(host.root);
+					leaf.view=views.get(type)(leaf);await leaf.view.onOpen();
+				},
+				detach(){void leaf.view?.onClose();leaf.element.remove();leaves.splice(leaves.indexOf(leaf),1);}};
+			leaves.push(leaf);return leaf;
+		},
+		async revealLeaf(leaf){app.revealed=leaf;},
+		detachLeavesOfType(type){for(const leaf of this.getLeavesOfType(type)) leaf.detach();}
+	};
+	const plugin={app,register:f=>cleanup.push(f),registerView:(type,f)=>views.set(type,f),addCommand:c=>commands.push(c)};
+	return {plugin,commands,leaves,host,unload:()=>cleanup.forEach(f=>f())};
+}

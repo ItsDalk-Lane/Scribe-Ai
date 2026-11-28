@@ -20,6 +20,8 @@ import type { McpSettings } from './tools/external/mcpConfig';
 import { normalizeWebSearchSettings, type WebSearchSettings } from './tools/external/webSearchSettings';
 import type { ScribeServices, ScribeSettings, VideoSourceKind } from './types';
 
+declare const __SCRIBE_UI_GALLERY__: boolean;
+
 export default class ScribeAiPlugin extends Plugin {
 	services!: ScribeServices;
 	conversationViews = new ConversationViews(this.app.workspace);
@@ -80,6 +82,10 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 
 		this.addSettingTab(new ScribeAiSettingTab(this.app, this));
+		if (typeof __SCRIBE_UI_GALLERY__ !== 'undefined' && __SCRIBE_UI_GALLERY__) {
+			const { registerGallery } = await import('../dev/gallery');
+			registerGallery(this);
+		}
 	}
 
 	onunload() {

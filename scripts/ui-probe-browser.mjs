@@ -52,7 +52,7 @@ try {
       await delay(100);
       const {result} = await send('Runtime.evaluate',{expression:"document.querySelector('pre[data-outcome]') && document.documentElement.outerHTML",returnByValue:true},sessionId);
       html = result.value;
-      if (!html && ['interaction-nonModal','overlap-nonModal','shared-nonModal','sameRoot-nonModal','subOutside-nonModal','menu-nonModal'].includes(subject)) {
+      if (!html && ['interaction-nonModal','overlap-nonModal','shared-nonModal','sameRoot-nonModal','subOutside-nonModal','menu-nonModal','gallery'].includes(subject)) {
         const {result: ready} = await send('Runtime.evaluate',{expression:"document.querySelector('pre[data-needs-click]')?.dataset.needsClick"},sessionId);
         if (ready.value) {
           const [x,y] = ready.value.split(',').map(Number);

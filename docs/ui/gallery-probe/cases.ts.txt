@@ -1,0 +1,66 @@
+import { makePlugin } from 'obsidian';
+import { registerGallery } from './dev/gallery';
+
+const wait=()=>new Promise(resolve=>setTimeout(resolve,90));
+const check=(value,message)=>{if(!value)throw Error(message);};
+const button=(root,label)=>[...root.querySelectorAll('button')].find(b=>b.textContent===label);
+function escape(element) {
+	element.focus();
+	element.dispatchEvent(new element.ownerDocument.defaultView.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+}
+async function physicalClick(element) {
+	element.scrollIntoView({block:'center'});
+	const box=element.getBoundingClientRect(), y=box.top+box.height/2;
+	const x=[.1,.5,.9].map(f=>box.left+box.width*f).find(px=>element.contains(document.elementFromPoint(px,y)));
+	check(x!==undefined,'outside target can receive pointer');
+	const marker=document.body.appendChild(document.createElement('pre'));
+	marker.dataset.needsClick=x+','+y;
+	await new Promise(resolve=>element.addEventListener('click',resolve,{once:true}));marker.remove();await wait();
+}
+async function verify() {
+	const {plugin,host,commands,leaves,unload}=makePlugin();
+	registerGallery(plugin);
+	check(commands.length===1 && commands[0].id==='open-ui-gallery','developer command registered');
+	commands[0].callback();commands[0].callback();await wait();
+	check(leaves.length===1 && plugin.app.revealed===leaves[0],'repeated opening shares the same view');
+	const leaf=leaves[0],view=leaf.element, main=view.ownerDocument;
+	check(leaf.view.scope.parent===plugin.app.scope && view.classList.contains('scribe-ui'),'actual owning view scope');
+	const headings=[...view.querySelectorAll('h3')].map(e=>e.textContent).join(',');
+	check(headings==='按钮,输入框,单选下拉,浮层,菜单','all samples mounted');
+	const input=view.querySelector('input'),count=view.querySelector('output');
+	input.focus();input.value='中文';
+	for (const extras of [{isComposing:true},{keyCode:229}]) input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,...extras}));
+	await wait();check(count.textContent.includes('提交次数 0'),'composition did not submit');
+	input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await wait();
+	check(count.textContent.includes('提交次数 1') && count.textContent.includes('中文'),'ordinary Enter submits once');
+	const narrow=button(view,'窄栏模式（220 像素）');narrow.click();await wait();
+	check(narrow.getAttribute('aria-pressed')==='true' && view.querySelector('section label').closest('section').parentElement.clientWidth===220,'narrow test area');
+	button(view,'打开浮层').click();await wait();
+	check(main.querySelector('.scribe-ui-popover') && host.stack.at(-1)?.parent===leaf.view.scope,'view popup and parent scope');
+	const frame=main.body.appendChild(main.createElement('iframe'));frame.width=700;frame.height=500;
+	const other=frame.contentDocument;host.move(other);await wait();
+	check(!main.querySelector('.scribe-ui-popover') && other.querySelector('.scribe-ui-popover'),'open popup follows view to second document');
+	host.move(main);await wait();check(!other.querySelector('.scribe-ui') && main.querySelector('.scribe-ui-popover'),'return migration cleans old portal');
+	escape(button(view,'打开浮层'));await wait();check(!main.querySelector('.scribe-ui-popover') && !host.stack.length,'view Escape closes popup');
+	button(view,'打开浮层').click();await wait();const external=view.querySelector('p[tabindex="0"]');
+	await physicalClick(external);check(!main.querySelector('.scribe-ui-popover') && main.activeElement===external && view.textContent.includes('当前测试焦点：外部可聚焦目标'),'ordinary outside click preserves new focus');
+	const back=button(view,'测试外击回焦');back.click();await wait();
+	await physicalClick(view.querySelector('[data-gallery-blank]'));
+	check(!main.querySelector('.scribe-ui-popover') && main.activeElement===back && view.textContent.includes('当前测试焦点：外击回焦按钮'),'click on blank outside the popup explicitly returns focus');
+	button(view,'在原生弹窗中打开').click();await wait();const dialog=plugin.app.dialog, modal=dialog.contentEl;
+	check([...modal.querySelectorAll('h3')].map(e=>e.textContent).join(',')===headings && modal.querySelectorAll('table button').length===16,'same samples in modal');
+	button(modal,'打开浮层').click();await wait();
+	check(host.stack.at(-1)?.parent===dialog.scope,'uses actual modal scope');
+	escape(main.querySelector('.scribe-ui-popover button'));await wait();
+	check(plugin.app.dialog===dialog && !main.querySelector('.scribe-ui-popover') && host.stack.at(-1)===dialog.scope,'first Escape only releases modal popup');
+	escape(button(modal,'打开浮层'));await wait();check(!plugin.app.dialog && !host.stack.length,'second Escape closes native shell');
+	button(view,'在原生弹窗中打开').click();await wait();button(plugin.app.dialog.contentEl,'打开菜单').click();await wait();
+	leaf.detach();await wait();check(!plugin.app.dialog && !host.stack.length && !main.querySelector('.scribe-ui'),'view disposal clears open modal and portals');
+	commands[0].callback();await wait();button(leaf.element,'在原生弹窗中打开').click();await wait();unload();await wait();
+	check(!leaves.length && !plugin.app.dialog && !main.querySelector('.scribe-ui') && !host.stack.length,'unload releases reopened view and modal');
+	const pending=makePlugin();registerGallery(pending.plugin);pending.commands[0].callback();pending.unload();await wait();
+	check(!pending.leaves.length && !main.querySelector('.scribe-ui') && !pending.host.stack.length,'unload during async opening leaves no late view');
+	frame.remove();
+}
+const result=document.body.appendChild(document.createElement('pre'));
+verify().then(()=>{result.textContent='pass';result.dataset.outcome='pass';},error=>{result.textContent=String(error.stack);result.dataset.outcome='fail';});

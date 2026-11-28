@@ -25,7 +25,7 @@ const options = {
 	entryPoints: ['src/main.ts'],
 	bundle: true,
 	platform: 'node',
-	define: { 'process.env.NODE_ENV': '"production"' },
+	define: { 'process.env.NODE_ENV': '"production"', __SCRIBE_UI_GALLERY__: String(!prod) },
 	plugins: [createNodeFetchPlugin(), createReactDomPlugin(), createMcpValidationPlugin(), createAnthropicResourcesPlugin()],
 	external: [
 		'obsidian',
@@ -70,6 +70,10 @@ if (prod) {
 	if (Object.values(result.metafile.outputs).some(({ inputs }) => Object.entries(inputs)
 		.some(([path, { bytesInOutput }]) => bytesInOutput > 0 && anthropicEnvironment.test(path)))) {
 		throw new Error('Unused Anthropic environment resources in the release bundle.');
+	}
+	if (/scribe-ui-gallery|open-ui-gallery/u.test(bundle.text) || Object.values(result.metafile.outputs).some(({ inputs }) =>
+		Object.entries(inputs).some(([path, { bytesInOutput }]) => path.startsWith('dev/') && bytesInOutput > 0))) {
+		throw new Error('Development UI gallery included in the release bundle.');
 	}
 	await writeFile(bundle.path, bundle.contents);
 } else {

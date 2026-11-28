@@ -1,0 +1,97 @@
+import { useId, useRef, useState } from 'react';
+import { isImeComposing } from '../src/interaction/composerKeyboard';
+import ChatIcon from '../src/interaction/components/ChatIcon';
+import { Button } from '../src/ui/Button';
+import { Input } from '../src/ui/Input';
+import { Menu, MenuItem, Submenu } from '../src/ui/Menu';
+import { Popover } from '../src/ui/Popover';
+import { Select, SelectOption } from '../src/ui/Select';
+
+const variants = { default: '普通', primary: '强调', ghost: '无底色', danger: '危险操作' } as const;
+const longText = '这是一段用于检查窄面板中长文字显示的示例，最后几个字是「文本末尾」。';
+
+function ButtonSamples({ report }: { report: (message: string) => void }) {
+	return <section><h3>按钮</h3>
+		<table>
+			<thead><tr><th scope="col">变体</th><th scope="col">24 像素</th><th scope="col">30 像素</th>
+				<th scope="col">禁用 24</th><th scope="col">禁用 30</th></tr></thead>
+			<tbody>{(Object.keys(variants) as (keyof typeof variants)[]).map(variant => <tr key={variant}>
+				<th scope="row">{variants[variant]}</th>
+				{([false, true] as const).flatMap(disabled => (['sm', 'md'] as const).map(size => <td key={String(disabled) + size}>
+					<Button variant={variant} size={size} disabled={disabled}
+						onClick={() => report(variants[variant] + '按钮')}>{variants[variant]}</Button>
+				</td>))}
+			</tr>)}</tbody>
+		</table>
+		<p><Button aria-label="刷新示例" size="sm" onClick={() => report('刷新示例')}><ChatIcon name="refresh-cw"/></Button>
+			{' '}图标按钮的悬停提示应为“刷新示例”。</p>
+	</section>;
+}
+
+export function GalleryContent() {
+	const id = useId();
+	const [narrow, setNarrow] = useState(false);
+	const returnButton = useRef<HTMLButtonElement>(null);
+	const [focus, setFocus] = useState('其他位置');
+	const showFocus = (name: string) => ({ onFocus: () => setFocus(name), onBlur: () => setFocus('其他位置') });
+	const [submitted, setSubmitted] = useState({ count: 0, value: '' });
+	const [action, setAction] = useState({ count: 0, message: '' });
+	const report = (message: string) => setAction(previous => ({ count: previous.count + 1, message }));
+	return <>
+		<ButtonSamples report={report}/>
+		<p><Button aria-pressed={narrow} onClick={() => setNarrow(!narrow)}>窄栏模式（220 像素）</Button></p>
+		<div style={{ width: narrow ? 'min(100%, 220px)' : undefined, overflow: narrow ? 'auto' : undefined }}>
+			<section><h3>输入框</h3>
+				<p><label>组合输入与回车提交（30 像素）<br/><Input onKeyDown={event => {
+					if (event.key !== 'Enter' || isImeComposing(event.nativeEvent) || event.repeat) return;
+					const value = event.currentTarget.value;
+					setSubmitted(previous => ({ count: previous.count + 1, value }));
+				}}/></label></p>
+				<p><output aria-live="polite">提交次数 {submitted.count}，最近内容：{submitted.value || '无'}</output></p>
+				<p><label>错误状态（24 像素）<br/><Input size="sm" variant="error" defaultValue="示例格式错误"/></label></p>
+				<p><label>长文本<br/><Input defaultValue={longText}/></label></p>
+				<p><label>禁用输入框<br/><Input disabled defaultValue="无法输入"/></label></p>
+			</section>
+			<section><h3>单选下拉</h3>
+				<label id={id + '-select-label'} htmlFor={id + '-select'}>示例选项</label>{' '}
+				<Select id={id + '-select'} aria-labelledby={id + '-select-label'} defaultValue="long"
+					onValueChange={value => report(value === 'short' ? '简短选项' : '长文本选项')}>
+					<SelectOption value="short">简短选项</SelectOption>
+					<SelectOption value="off" disabled>禁用选项</SelectOption>
+					<SelectOption value="long">{longText}</SelectOption>
+				</Select>{' '}
+				<Select size="sm" disabled aria-labelledby={id + '-disabled-label'} defaultValue="off">
+					<SelectOption value="off">无法展开</SelectOption>
+				</Select>{' '}<span id={id + '-disabled-label'}>禁用下拉框</span>
+			</section>
+			<section><h3>浮层</h3>
+				<Popover trigger={<Button {...showFocus('普通浮层按钮')}>打开浮层</Button>}>
+					<p>{longText}</p><Popover trigger={<Button>打开内层浮层</Button>}>
+						<Button onClick={() => report('内层浮层操作')}>执行示例</Button>
+					</Popover>
+				</Popover>{' '}
+				<Popover finalFocus={returnButton} trigger={<Button ref={returnButton} {...showFocus('外击回焦按钮')}>测试外击回焦</Button>}>
+					<p>点击外面的空白测试区，检查焦点是否回到按钮。</p>
+				</Popover>{' '}
+				<Popover openOnHover initialFocus={false} finalFocus={false} trigger={<Button>悬停预览</Button>}>
+					<p>预览时可检查输入框焦点是否保留。</p>
+				</Popover>{' '}
+				<Popover trigger={<Button disabled>禁用浮层按钮</Button>}>示例内容</Popover>
+			</section>
+			<section><h3>菜单</h3>
+				<Menu trigger={<Button>打开菜单</Button>}>
+					<MenuItem onClick={() => report('菜单操作')}>执行示例</MenuItem>
+					<MenuItem disabled>禁用操作</MenuItem>
+					<Submenu trigger={<div>更多操作</div>}>
+						<MenuItem onClick={() => report('子菜单操作')}>{longText}</MenuItem>
+					</Submenu>
+				</Menu>{' '}
+				<Menu disabled trigger={<Button>禁用菜单</Button>}><MenuItem>示例操作</MenuItem></Menu>
+			</section>
+			<p tabIndex={0} {...showFocus('外部可聚焦目标')}>弹层外焦点测试区（无操作）</p>
+			<p>下方空行是外击空白测试区。</p><p data-gallery-blank=""><br/></p>
+			<p><output>当前测试焦点：{focus}</output></p>
+		</div>
+		<p><output aria-live="polite">操作次数 {action.count}，最近操作：{action.message || '无'}</output></p>
+	</>;
+}
