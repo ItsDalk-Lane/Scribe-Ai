@@ -1,0 +1,98 @@
+<!doctype html><meta charset="utf-8"><body>
+<script src="controls.js"></script><script>const firstCopy = SideEffectsTest;</script>
+<script src="controls.js"></script>
+<script>
+const [kind, mode] = location.hash.slice(1).split('-');
+const wait = () => new Promise(resolve => setTimeout(resolve, 40));
+const evidence = {kind, mode, stages:{}, mutations:[]};
+const status = document.createElement('pre');
+document.body.append(status);
+function setup(doc, label) {
+  const host = doc.createElement('button'), marked = doc.createElement('button');
+  host.textContent = label; host.style.cssText = 'position:fixed;left:4px;top:4px;width:80px;height:30px';
+  marked.setAttribute('data-react-aria-pressable','true');
+  const mount = doc.createElement('div'), portal = doc.createElement('div');
+  doc.body.append(host, marked, mount, portal);
+  const observer = new MutationObserver(records => {
+    for (const record of records) for (const [action,nodes] of [['added',record.addedNodes],['removed',record.removedNodes]]) {
+      for (const node of nodes) if (node.nodeName === 'STYLE') evidence.mutations.push([label, action, node.id, node.textContent.trim()]);
+    }
+  });
+  observer.observe(doc.documentElement,{childList:true,subtree:true});
+  return {doc, host, marked, mount, portal, observer};
+}
+function state(ctx) {
+  const {doc, host, marked} = ctx, win = doc.defaultView;
+  const css = el => win.getComputedStyle(el);
+  return {
+    html:[doc.documentElement.getAttribute('style'),css(doc.documentElement).overflow,css(doc.documentElement).pointerEvents],
+    body:[doc.body.getAttribute('style'),css(doc.body).overflow,css(doc.body).pointerEvents],
+    host:[host.getAttribute('aria-hidden'),host.inert,css(host).pointerEvents,css(host).touchAction],
+    hostHit: doc.elementFromPoint(10,10) === host,
+    markedTouch:css(marked).touchAction,
+    styles:[...doc.head.querySelectorAll('style')].map(node => [node.id,node.textContent.trim()]),
+    adopted:doc.adoptedStyleSheets.length
+  };
+}
+function assert(condition,message) { if (!condition) throw Error(message); }
+async function run() {
+  const local = setup(document,'local');
+  const other = window.open('about:blank','_blank');
+  assert(other && other.document !== document, 'second disposable browser window');
+  const remote = setup(other.document,'other');
+  const capture = step => evidence.stages[step] = [state(local),state(remote)];
+  const cross = mode === 'cross' || mode === 'crossNonModal';
+  const target = cross ? remote : local;
+  const nonModal = mode === 'nonModal' || mode === 'crossNonModal';
+  await wait(); capture('before');
+  const subject = firstCopy.createSubject(kind === 'overlap' ? 'menu' : kind,target.mount,target.portal,nonModal);
+  subject.render(false); await wait(); capture('mounted');
+  if (kind === 'overlap') {
+    const peerMount = document.createElement('div'), peerPortal = document.createElement('div');
+    document.body.append(peerMount,peerPortal);
+    const second = SideEffectsTest.createSubject('menu', peerMount, peerPortal, nonModal);
+    subject.render(true); await wait(); capture('firstOpen');
+    second.render(true); await wait(); capture('bothOpen');
+    assert(local.portal.querySelector('.layer') && peerPortal.querySelector('.layer'), 'two active library instances');
+    subject.unmount(); await wait(); capture('firstUnmounted');
+    assert(peerPortal.querySelector('.layer'), 'second library instance should remain open');
+    second.unmount(); await wait(); capture('unmounted');
+
+  } else if (kind === 'button') {
+    const mount = document.createElement('div'); document.body.append(mount);
+    const peer = SideEffectsTest.createSubject('button',mount,local.portal,true);
+    peer.render(false); await wait(); capture('peerMounted');
+    const button = mount.querySelector('button');
+    assert(button && button.hasAttribute('data-react-aria-pressable'), 'second library instance');
+    evidence.peerTouch = getComputedStyle(button).touchAction;
+    subject.unmount(); await wait(); capture('firstUnmounted');
+    peer.unmount(); await wait(); capture('unmounted');
+  } else {
+    subject.render(true); await wait(); capture('open');
+    if (kind === 'tabs') assert(target.mount.querySelector('[role=tab][aria-selected=true]').textContent === 'Two','active tab');
+    else assert(target.portal.querySelector('.layer'),'opened overlay');
+    if (kind === 'select' || kind === 'renderSelect') {
+      const option = [...target.portal.querySelectorAll('[role=option]')].find(el => el.textContent === 'Two');
+      option.click(); await wait();
+      assert(target.mount.querySelector('button').textContent === 'Two', 'selected second option'); capture('selected');
+    }
+    if (kind === 'sub') {
+      const trigger = [...target.portal.querySelectorAll('[role=menuitem]')].find(el => el.textContent === 'More');
+      trigger.focus();
+      trigger.dispatchEvent(new target.doc.defaultView.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+      await wait(); assert(target.portal.querySelector('.nested'),'opened submenu'); capture('subOpen');
+      const child = target.portal.querySelector('.nested [role=menuitem]');
+      child.focus();
+      child.dispatchEvent(new target.doc.defaultView.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+      await wait(); assert(!target.portal.querySelector('.nested') && target.portal.querySelector('.layer'),'only submenu closed'); capture('subClosed');
+    }
+    subject.render(false); await wait(); capture('closed');
+    assert(!target.portal.querySelector('.layer'),'closed overlay');
+    subject.unmount(); await wait(); capture('unmounted');
+  }
+  local.observer.disconnect(); remote.observer.disconnect(); other.close();
+}
+run().then(() => status.dataset.outcome='pass').catch(error => {status.dataset.outcome='fail'; evidence.error=String(error);}).finally(() => {
+  status.textContent=JSON.stringify(evidence);
+});
+</script>

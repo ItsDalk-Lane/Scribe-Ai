@@ -1,0 +1,49 @@
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { Button } from 'react-aria-components/Button';
+import { Dialog, DialogTrigger } from 'react-aria-components/Dialog';
+import { ListBox, ListBoxItem } from 'react-aria-components/ListBox';
+import { Menu, MenuItem, MenuTrigger, SubmenuTrigger } from 'react-aria-components/Menu';
+import { Popover } from 'react-aria-components/Popover';
+import { Select, SelectValue } from 'react-aria-components/Select';
+import { Tabs, TabList, Tab, TabPanel } from 'react-aria-components/Tabs';
+
+export function createSubject(kind: string, mount: HTMLElement, portal: HTMLElement, nonModal: boolean) {
+  const root = createRoot(mount);
+  const anchor = mount.ownerDocument.createElement('button');
+  mount.before(anchor);
+  const props = {isNonModal:nonModal, UNSTABLE_portalContainer:portal};
+  const options = <ListBox><ListBoxItem id="one">One</ListBoxItem><ListBoxItem id="two">Two</ListBoxItem></ListBox>;
+  const name = <SelectValue/>;
+  function content(open: boolean) {
+    switch (kind) {
+      case 'select':
+      case 'renderSelect':
+        return <Select aria-label="Select" isOpen={open} defaultSelectedKey="one">
+          {kind === 'renderSelect' ? <Button render={forwarded => <button {...forwarded}/>}>{name}</Button> : <Button>{name}</Button>}
+          <Popover className="layer" {...props}>{options}</Popover></Select>;
+      case 'popover':
+        return <DialogTrigger isOpen={open}><Button>Details</Button><Popover className="layer" {...props}>
+          <Dialog aria-label="Details">Details</Dialog></Popover></DialogTrigger>;
+      case 'bare':
+        return <Popover isOpen={open} className="layer" triggerRef={{current:anchor}} {...props}><p>Details</p></Popover>;
+      case 'menu':
+      case 'sub':
+        return <MenuTrigger isOpen={open}><Button>Menu</Button><Popover className="layer" {...props}>
+          <Menu aria-label="Menu"><MenuItem>Item</MenuItem>{kind === 'sub' && <SubmenuTrigger>
+            <MenuItem>More</MenuItem><Popover className="nested" {...props}><Menu aria-label="More"><MenuItem>Child</MenuItem></Menu></Popover>
+          </SubmenuTrigger>}</Menu></Popover></MenuTrigger>;
+      case 'tabs':
+        return <Tabs selectedKey={open ? 'two' : 'one'}><TabList aria-label="Tabs"><Tab id="one">One</Tab><Tab id="two">Two</Tab></TabList>
+          <TabPanel id="one">One</TabPanel><TabPanel id="two">Two</TabPanel></Tabs>;
+      case 'button':
+        return <Button>Peer</Button>;
+      default:
+        throw new Error('Unknown subject ' + kind);
+    }
+  }
+  return {
+    render(open: boolean) { flushSync(() => root.render(content(open))); },
+    unmount() { flushSync(() => root.unmount()); anchor.remove(); }
+  };
+}

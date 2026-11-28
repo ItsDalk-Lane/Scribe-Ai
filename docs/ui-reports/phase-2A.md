@@ -98,3 +98,44 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 条件 5 的可表达性通过。以上为单文档浏览器试验。真实 Obsidian Modal 的层叠、宿主快捷键和回焦，拖入其他窗口后的几何位置，以及中文输入法组合、触摸交互和业务计时仍须在展厅或对应业务界面验证。节点和全局样式副作用留给条件 6。
 
 复算时使用条件 2 的项目工作树和已安装固定版本候选的临时目录。运行 `sh docs/ui/overlay-probe/run.sh "$PWD" "$probe_dir"`，脚本会在新建的独立浏览器配置目录运行，并打印断言结果文件的位置；可用 `CHROME_BIN` 指定本机 Chromium 可执行文件。
+
+## React Aria 对宿主节点的影响
+
+**机器验证。** React Aria Components 1.22.1 的非模态配置能解除滚动锁和宿主节点的交互限制。用于下拉、菜单和标签页的按压行为在生产模式中仍会向所属文档的 head 写入一条样式；控件卸载后，该样式继续匹配同一文档中其他库实例的控件。**首选候选不满足本项目 §2.1 的样式隔离与 CSS 特性约束。**
+
+### 打开、关闭与卸载
+
+使用项目的 React、React DOM 19.3.1 与原 React DOM 补丁，在无头 Chrome 158.0.8127.37 运行 16 组本地用例。每组从新文档开始，观察挂载前、挂载但未展开、打开、关闭及卸载五个时点。另记录选择第二个下拉选项、切换标签、用右箭头开子菜单、用 Esc 只关子层的结果。以宿主同级按钮的 `inert`、`aria-hidden`、计算后的样式以及实际指针命中元素核对交互影响。[控件与公开配置](../ui/side-effect-probe/controls.tsx.txt) · [浏览器探针](../ui/side-effect-probe/page.html)
+
+| 控件及操作 | 默认配置 | 能关闭的影响 | 卸载后 |
+|---|---|---|---|
+| Select 打开并选择第二项、DialogTrigger 打开的 Popover、Menu | 闭合时就有按压样式。打开后 html 的内联 `overflow` 变成 `hidden`，同级宿主按钮被置为 `inert`，原点击位置不能命中它。body 的样式、宿主按钮的 `aria-hidden` 属性及三者的 `pointer-events` 均未变。 | 给有交互内容的每个 Popover 设置 `isNonModal`，滚动保持原状，同级按钮不被置为 `inert` 且可被命中。 | 默认单层关闭时滚动、同级按钮和指针命中即恢复，原来没有 style 属性的 html 留下空的 style 属性。两种配置都保留 head 中的按压样式。 |
+| 菜单中打开、关闭子菜单 | 只关子层后，父菜单仍持有滚动锁，宿主按钮仍为 `inert`。 | 父、子两层都显式配置 `isNonModal` 后，子菜单打开和关闭均未改变宿主滚动或按钮命中。 | 关闭父菜单恢复交互，卸载后按压样式保留。 |
+| Tabs 挂载、切换、卸载 | 无弹层，也无滚动锁、同级可访问性或指针命中变化。挂载标签项时即写入按压样式。 | Tabs 不使用弹层配置。 | 按压样式保留。 |
+| 替换子组件 | 用官方 `Button.render` 渲染原生 button 并透传属性和 ref，非模态下拉仍能选择第二项，仍写入按压样式。 | 仅用已有原生按钮作为真实锚点，渲染只有文字的独立非模态 Popover，整个周期都没有写入样式。这个组合没有下拉选项、菜单项或可切换的标签。 | 文字弹层无样式残留，替换按钮的下拉仍有残留。 |
+
+**机器验证。** 新样式的完整规则如下，文档内固定 ID 为 `react-aria-pressable-style`。普通宿主按钮的 `touch-action` 始终为 `auto`；插件外带同一按压属性的对照按钮由 `auto` 变为 `manipulation`（该 Chromium 对下列三个值的序列化结果）。独立加载第二份库并渲染其真实按钮后，两份库共用同一个样式节点，第二份库的按钮也计算出 `manipulation`。先后卸载两份真实控件，样式仍在。16 组测试均观察了 style 元素的增删及文档的 `adoptedStyleSheets`。
+
+```css
+@layer {
+  [data-react-aria-pressable] {
+    touch-action: pan-x pan-y pinch-zoom;
+  }
+}
+```
+
+### 另一窗口与独立库实例
+
+- **机器验证。** 在新建的第二个浏览器窗口挂载由主窗口库实例渲染的菜单。按压样式只进入触发元素所属的第二个文档。默认打开菜单却锁住主窗口 html 的滚动，菜单所在窗口的同级按钮因弹层遮罩失去指针命中。关闭后恢复。配置 `isNonModal` 后，两窗滚动、同级按钮及指针命中均保持原状。这里使用两个浏览器窗口，Obsidian 视图跨窗迁移仍待宿主验证。
+- **机器验证。** 同一文档中两份独立库先后打开默认菜单。如果先卸载先打开的一份，另一份尚打开时滚动锁就解除；再卸载后一份，html 反而恢复为 `overflow:hidden`。两份均配置非模态后，整个顺序都没有滚动锁和宿主按钮交互限制。两者仍共享并留下上述按压样式。
+- **读代码推断。** 当前版本按模块记录滚动锁计数，并在默认模式下从全局 document 的根节点设置滚动样式、从 body 遍历外部可访问性节点。滚动锁与外部隐藏均受 `isNonModal` 控制。在支持 inert 的同文档 Chromium 上实测使用 inert；其他环境的源码另有 `aria-hidden` 分支。移动 WebKit 的特定默认滚动锁分支还会临时写入 `@layer { * { overscroll-behavior: contain } }` 并在解除时删除，非模态配置避开该分支。本轮未运行移动 WebKit。[浮层的模态开关](https://cdn.jsdelivr.net/npm/react-aria@3.53.1/dist/private/overlays/usePopover.mjs) · [滚动锁实现](https://cdn.jsdelivr.net/npm/react-aria@3.53.1/dist/private/overlays/usePreventScroll.mjs) · [外部可访问性节点](https://cdn.jsdelivr.net/npm/react-aria@3.53.1/dist/private/overlays/ariaHideOutside.mjs)
+
+### 样式来源与选库决定
+
+**机器验证与读代码推断。** 标准下拉从挂载、打开、点击第二项、关闭到卸载，DOM 的样式变更记录只有上述按压样式。固定版本的 Select、React Aria 的发布实现中均未查到调用 View Transitions 或写入 `::view-transition` 样式。阶段 2A 的空探针与 React Aria 完整发布包分别已有 5 处 `::view-transition` 字面量，来自项目原有 React DOM。下拉的选中指示器另支持可选的共享元素动画，本次夹具没有使用该指示器。[下拉实现](https://cdn.jsdelivr.net/npm/react-aria-components@1.22.1/dist/private/Select.mjs) · [共享元素动画](https://cdn.jsdelivr.net/npm/react-aria-components@1.22.1/dist/private/SharedElementTransition.mjs)
+
+**读代码推断。** 按压行为的发布实现只在没有 DOM 引用、测试模式、目标文档不可用或已有同 ID 节点时跳过写入。公开的按压属性没有关闭该样式的选项，CSP nonce 只负责授权写入。即使不导入库的按钮，标签和列表选项也通过各自的实际元素引用进入同一按压实现；按需打包无法删除正在执行的路径。更换 DOM 元素时公开渲染接口要求透传 ref 和属性。改用原生锚点可以覆盖独立 Popover，无法同时提供所需的 Select、Menu、Tabs 行为。另引入一套交互库将超出单一直接运行时依赖的约束。[按压实现](https://cdn.jsdelivr.net/npm/react-aria@3.53.1/dist/private/interactions/usePress.mjs) · [公开按压属性](https://cdn.jsdelivr.net/npm/react-aria@3.53.1/dist/types/src/interactions/usePress.d.ts) · [选项的按压路径](https://cdn.jsdelivr.net/npm/react-aria@3.53.1/dist/private/selection/useSelectableItem.mjs) · [自定义渲染约定](https://cdn.jsdelivr.net/npm/react-aria-components@1.22.1/dist/types/src/utils.d.ts)
+
+**决定。** §6.1 条件 6 要求记录副作用并关闭可配置的部分；文档级 style 节点本身不是这一条的淘汰标准。此处实际写入的选择器缺少插件前缀，实测能改变插件外同库控件，违反 §2.1 第 5 项。它还在每次正常使用这组控件时引入起点源码与根样式表都未使用的 `@layer`，且没有可用的公开关闭配置，与 §2.1 第 12 项冲突。本轮保留记录，按候选优先级继续验证下一库。
+
+复算沿用条件 2 的依赖临时目录，运行 `sh docs/ui/side-effect-probe/run.sh "$PWD" "$probe_dir"`。脚本使用独立 Chrome 配置和新建的空白第二窗口，不连接已有浏览器或 Obsidian。输出目录中每组 HTML 保留实际最终 DOM，`results.json` 包含各时点的完整样式和宿主状态。[运行脚本](../ui/side-effect-probe/run.sh)
