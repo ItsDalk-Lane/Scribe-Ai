@@ -1,0 +1,88 @@
+import { useLayoutEffect, useState, type RefObject } from 'react';
+import { useOverlayHost } from './PortalProvider';
+
+type ViewportRect = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
+
+/** Give the library the view's visible rectangle, including each ancestor's per-axis clipping. */
+export function usePopupBoundary(open: boolean, trigger: RefObject<HTMLElement | null>) {
+	const host = useOverlayHost();
+	const root = host?.root;
+	const portal = host?.container;
+	const [boundary, setBoundary] = useState<ViewportRect>();
+	useLayoutEffect(() => {
+		const anchor = trigger.current;
+		const doc = root?.ownerDocument;
+		const win = doc?.defaultView;
+		if (!open || !anchor || !root || !win || anchor.ownerDocument !== doc || portal?.ownerDocument !== doc) {
+			setBoundary(undefined);
+			return;
+		}
+		const ancestors = new Set([root]);
+		for (const origin of root.contains(anchor) ? [anchor] : [anchor, root]) {
+			for (let el = origin.parentElement; el; el = el.parentElement) ancestors.add(el);
+		}
+		const measure = () => {
+			let x = 0, y = 0, right = doc.documentElement.clientWidth, bottom = doc.documentElement.clientHeight;
+			for (const panel of ancestors) {
+				if (panel === doc.body || panel === doc.documentElement) continue;
+				const style = win.getComputedStyle(panel);
+				const clipX = panel === root || style.overflowX !== 'visible';
+				const clipY = panel === root || style.overflowY !== 'visible';
+				if (!clipX && !clipY) continue;
+				const rect = panel.getBoundingClientRect();
+				if (clipX && panel.clientWidth) {
+					const scale = rect.width / panel.offsetWidth;
+					const left = rect.left + panel.clientLeft * scale;
+					x = Math.max(x, left);
+					right = Math.min(right, left + panel.clientWidth * scale);
+				}
+				if (clipY && panel.clientHeight) {
+					const scale = rect.height / panel.offsetHeight;
+					const top = rect.top + panel.clientTop * scale;
+					y = Math.max(y, top);
+					bottom = Math.min(bottom, top + panel.clientHeight * scale);
+				}
+			}
+			const width = Math.max(0, right - x), height = Math.max(0, bottom - y);
+			setBoundary(previous => previous?.x === x && previous.y === y && previous.width === width && previous.height === height
+				? previous : { x, y, width, height });
+		};
+		measure();
+		const sizes = new win.ResizeObserver(measure);
+		const attributes = new win.MutationObserver(measure);
+		for (const element of ancestors) {
+			sizes.observe(element);
+			attributes.observe(element, { attributes: true });
+		}
+		doc.addEventListener('scroll', measure, true);
+		win.addEventListener('resize', measure);
+		return () => {
+			sizes.disconnect();
+			attributes.disconnect();
+			doc.removeEventListener('scroll', measure, true);
+			win.removeEventListener('resize', measure);
+		};
+	}, [open, trigger, root, portal]);
+	return boundary;
+}
+
+/** Base UI's positioner publishes its measured space in pixels after choosing the popup's side. */
+export function fitPopupToAvailableSpace(popup: HTMLElement | null) {
+	const positioner = popup?.parentElement;
+	const win = popup?.ownerDocument.defaultView;
+	if (!popup || !positioner || !win) return;
+	const fit = () => {
+		const style = win.getComputedStyle(positioner);
+		for (const [property, variable] of [['maxWidth', '--available-width'], ['maxHeight', '--available-height']] as const) {
+			const length = style.getPropertyValue(variable).trim();
+			if (!length.endsWith('px')) continue;
+			const pixels = Number(length.slice(0, -2));
+			const available = Math.max(0, pixels) + 'px';
+			if (Number.isFinite(pixels) && popup.style[property] !== available) popup.style[property] = available;
+		}
+	};
+	fit();
+	const observer = new win.MutationObserver(fit);
+	observer.observe(positioner, { attributes: true, attributeFilter: ['style'] });
+	return () => observer.disconnect();
+}

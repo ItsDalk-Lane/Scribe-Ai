@@ -27,10 +27,12 @@ const links = files.map(file => '<link rel="stylesheet" href="'+file+'"'+(file =
 const palette = process.env.OBS_APP_CSS ? '' : await readFile('docs/ui/style-probe/palette.css.txt','utf8');
 const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 console.log(dir);
-for (const primitive of ['buttons', 'inputs']) {
+const stub = path.join(dir,'obsidian.ts');
+await copyFile('docs/ui/escape-probe/host.ts.txt',stub);
+for (const primitive of ['buttons', 'inputs', 'select']) {
   const contents = await readFile('docs/ui/style-probe/'+primitive+'.tsx.txt','utf8');
   await build({stdin:{contents, loader:'tsx', resolveDir:process.cwd()}, jsx:'automatic',
-    outfile:path.join(dir,primitive+'.js'), bundle:true, plugins:[createReactDomPlugin()],
+    outfile:path.join(dir,primitive+'.js'), bundle:true, alias:{obsidian:stub}, plugins:[createReactDomPlugin()],
     define:{'process.env.NODE_ENV':'"production"'}});
   const page = path.join(dir,primitive+'.html');
   const theme = `const [,family,scheme]=location.hash.slice(1).split('-');

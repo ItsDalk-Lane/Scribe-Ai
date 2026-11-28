@@ -7,6 +7,7 @@ body {
   --background-modifier-form-field: #e9e8e7;
   --background-secondary: #bfc0c1;
   --background-modifier-hover: #616263;
+  --background-modifier-active-hover: #8794a5;
   --background-modifier-border-hover: #151617;
   --background-modifier-border: #1f2021;
   --text-on-accent: white;

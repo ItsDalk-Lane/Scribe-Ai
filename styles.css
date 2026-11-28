@@ -160,13 +160,13 @@ body {
 }
 
 /* 普通控件：悬停浅染，按下加深 */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, :disabled):hover,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, :disabled):hover {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-select-option, :disabled):hover,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-select-option, :disabled):hover {
 	background-color: var(--scribe-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, :disabled):active,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, :disabled):active {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-select-option, :disabled):active,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-select-option, :disabled):active {
 	background-color: var(--scribe-active);
 }
 
@@ -3383,7 +3383,7 @@ video.scribe-chat-player {
 	border-bottom: 0;
 }
 
-.scribe-settings-panel .scribe-settings-group .setting-item-control :is(button, select, input[type="text"], input[type="number"]):where(:not(.scribe-ui-input)) {
+.scribe-settings-panel .scribe-settings-group .setting-item-control :is(button, select, input[type="text"], input[type="number"]):where(:not(.scribe-ui-input, .scribe-ui-button)) {
 	min-height: 26px;
 	height: 26px;
 	padding-block: 2px;
@@ -6069,6 +6069,77 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-ui .scribe-ui-input:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* Select */
+.scribe-ui .scribe-ui-select-trigger {
+	min-width: 0;
+	max-width: 100%;
+	justify-content: space-between;
+}
+
+.scribe-ui .scribe-ui-select-value {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-ui .scribe-ui-select-positioner {
+	z-index: var(--scribe-layer-popover);
+}
+
+.scribe-ui .scribe-ui-select-popup {
+	box-sizing: border-box;
+	max-width: 100vw;
+	max-height: 100vh;
+	overflow: auto;
+	padding: var(--scribe-space-1);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-lg);
+	background: var(--scribe-surface);
+	color: var(--scribe-text);
+	font: var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-normal) var(--scribe-font);
+	line-height: var(--scribe-leading-normal);
+	box-shadow: var(--scribe-shadow-popover);
+	outline: none;
+}
+
+.scribe-ui .scribe-ui-select-option {
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-md);
+	overflow-wrap: anywhere;
+	cursor: var(--scribe-cursor);
+	transition: none;
+}
+
+.scribe-ui .scribe-ui-select-option:is(:hover, :active, :focus, :focus-visible, [data-highlighted], [data-selected], [data-disabled]) {
+	background-color: transparent;
+	border-color: transparent;
+	color: var(--scribe-text);
+	box-shadow: none;
+	outline: none;
+}
+
+.scribe-ui .scribe-ui-select-option:is(:hover, [data-highlighted]):where(:not([data-disabled])) {
+	background-color: var(--scribe-surface-hover);
+}
+
+.scribe-ui .scribe-ui-select-option[data-selected] {
+	background-color: var(--scribe-surface-selected);
+}
+
+.scribe-ui .scribe-ui-select-option:active:where(:not([data-disabled])) {
+	background-color: var(--scribe-surface-pressed);
+}
+
+.scribe-ui .scribe-ui-select-option:focus-visible {
+	box-shadow: var(--scribe-focus-ring-inset);
+}
+
+.scribe-ui .scribe-ui-select-option[data-disabled] {
 	opacity: 0.5;
 	cursor: default;
 }

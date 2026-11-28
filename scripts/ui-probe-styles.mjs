@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 export async function measureStyles(send, subject) {
 	const evaluate = async (expression) => {
-		const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true });
+		const { result, exceptionDetails } = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
 		if (exceptionDetails) throw Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
 		return result.value;
 	};
@@ -48,6 +48,7 @@ export async function measureStyles(send, subject) {
 			errors.push(...sample.errors.map(message => [motion, state.join('+') || 'idle', message].join(' / ')));
 		}
 	}
+	await Promise.all(nodeIds.map(nodeId => send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })));
 	const nativeSteps = await evaluate('window.nativeSteps?.length ?? 0');
 	for (let index = 0; index < nativeSteps; index++) {
 		const commands = await evaluate('window.nativeSteps[' + index + ']()');

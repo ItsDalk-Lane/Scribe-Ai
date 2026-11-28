@@ -1,0 +1,268 @@
+import { createRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import { createHost } from 'obsidian';
+import { Select, SelectOption } from './src/ui/Select';
+import { PortalProvider } from './src/ui/host/PortalProvider';
+
+const host = createHost(), root = createRoot(host.root), trigger = createRef();
+const long = '很长的选项'.repeat(60);
+const options = [{value:'',label:'沿用现有设置'}, {value:'blocked',label:'不可用', disabled:true}, {value:'long',label:long}];
+const choices = <><SelectOption value="">{options[0].label}</SelectOption>{options.slice(1).map(item =>
+	<SelectOption value={item.value} key={item.value} disabled={item.disabled}>{item.label}</SelectOption>)}</>;
+const changes = [], clicks = [], keys = [], wait = () => new Promise(r => setTimeout(r,100));
+let form, setChoice;
+const check = (ok, message) => { if (!ok) throw Error(message); };
+function Examples({ready}) {
+	const [value, setValue] = useState('');
+	setChoice = setValue;
+	return <PortalProvider root={ready ? host.root : null} keyboard={host}>
+		<form id="settings" ref={node=>{form=node;}} className="scribe-app" style={{width:160}}>
+			<label htmlFor="choice" id="label">模式</label>
+			<Select id="choice" ref={trigger} name="mode" placeholder="请选择" value={value} onValueChange={v=>{changes.push(v);setValue(v);}}
+				className="local" aria-labelledby="label" data-probe-control="" data-probe-keyboard=""
+				onClick={e=>clicks.push(e.currentTarget)} onKeyDown={e=>keys.push(e.key)}>{choices}</Select>
+			<label htmlFor="uncontrolled">默认设置</label>
+			<div className="scribe-settings-panel"><div className="scribe-settings-group"><div className="setting-item-control">
+			<Select id="uncontrolled" name="uncontrolled" placeholder="请选择" defaultValue="long" size="sm" data-probe-control="">{choices}</Select>
+			</div></div></div>
+			<Select id="disabled" name="unavailable" disabled data-probe-control="">{choices}</Select>
+		</form>
+	</PortalProvider>;
+}
+function render(ready) { flushSync(()=>root.render(<Examples ready={ready}/>)); }
+render(true);
+
+const ref = document.body.appendChild(document.createElement('span'));
+function resolve(property,value) { ref.style.setProperty(property,value); return getComputedStyle(ref).getPropertyValue(property); }
+const color = value => resolve('color',value);
+const element = id => document.getElementById(id);
+const opened = () => trigger.current.getAttribute('aria-expanded') === 'true';
+const list = () => element(trigger.current.getAttribute('aria-controls'));
+const focused = () => document.activeElement;
+function key(name, code) {
+	return ['keyDown','keyUp'].map(type => ['Input.dispatchKeyEvent',{type, key:name, code:name, windowsVirtualKeyCode:code,
+		text:type === 'keyDown' && name === 'Enter' ? '\r' : undefined}]);
+}
+function mouse(el) {
+	el.scrollIntoView({block:'nearest',inline:'nearest'});
+	const r = el.getBoundingClientRect(), x = r.x + r.width/2, y = r.y + r.height/2;
+	check(el.contains(document.elementFromPoint(x,y)), 'browser pointer target ' + el.textContent.slice(0,14));
+	return ['mouseMoved','mousePressed','mouseReleased'].map(type=>['Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1}]);
+}
+window.styleProbe = (states, motion, selector = '[data-probe-control]') => {
+	const rows = [], errors = [];
+	for (const el of document.querySelectorAll(selector)) {
+		const s = getComputedStyle(el);
+		const row = {id:el.id, height:el.getBoundingClientRect().height, fill:s.backgroundColor, edge:s.borderTopColor,
+			opacity:s.opacity, shadow:s.boxShadow, transition:s.transitionDuration};
+		rows.push(row);
+		function expect(key,value) {if (row[key] !== value) errors.push(el.id+' '+key+' '+row[key]+' != '+value);}
+		expect('height',el.id === 'uncontrolled' ? 24 : 30);
+		expect('opacity',el.disabled ? '0.5' : '1');
+		const active = states.includes('active') && !el.disabled, hover = states.includes('hover') && !el.disabled;
+		expect('fill',color(active ? 'var(--background-modifier-border-hover)' : hover ? 'var(--interactive-hover)' : 'var(--interactive-normal)'));
+		expect('edge',color('var(--background-modifier-border)'));
+		if (!el.disabled) expect('shadow',states.includes('focus-visible') ? resolve('box-shadow','0 0 0 2px var(--background-modifier-border-focus,var(--interactive-accent))') : 'none');
+		const time = motion === 'reduce' ? '0s' : '0.1s';
+		expect('transition',time+', '+time);
+	}
+	return {rows,errors};
+};
+function readableOption() {
+	const box = list().getBoundingClientRect();
+	return [...list().querySelectorAll('[role=option]')].some(item => {
+		const range = document.createRange();
+		range.selectNodeContents(item.firstElementChild);
+		return [...range.getClientRects()].some(line => line.height > 0 && line.top >= box.top && line.bottom <= box.bottom);
+	});
+}
+window.nativeSteps = [
+	() => [['Emulation.setDeviceMetricsOverride',{width:320,height:320,deviceScaleFactor:1,mobile:false}]],
+	() => {
+		check(trigger.current === element('choice') && trigger.current.tagName === 'BUTTON' && trigger.current.classList.contains('local'),'trigger native attrs/ref');
+		check(trigger.current.textContent.includes(options[0].label) && element('uncontrolled').textContent.includes(long),'first render labels and empty key');
+		check(element('uncontrolled').labels[0].textContent === '默认设置','native external label');
+		check(new FormData(form).get('mode') === '' && new FormData(form).get('uncontrolled') === 'long' && !new FormData(form).has('unavailable'),'initial form');
+		trigger.current.focus();
+		for (const extra of [{isComposing:true},{keyCode:229}]) {
+			const event = new KeyboardEvent('keydown',{key:'Enter',...extra,bubbles:true,cancelable:true});
+			check(trigger.current.dispatchEvent(event) && !opened(),'composition Enter on closed trigger');
+		}
+		return key('Enter',13);
+	},
+	async () => {
+		await wait();
+		check(opened() && host.stack.length === 1 && list()?.closest('.scribe-ui') && !host.root.contains(list()),'opened in owned portal');
+		check(list().getAttribute('aria-labelledby') === 'label' && !list().hasAttribute('aria-label'),'visible list name');
+		check(list().querySelector('[aria-selected="true"]').textContent === options[0].label,'empty-valued option selected');
+		const r = list().getBoundingClientRect(), s = getComputedStyle(list());
+		check(r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,'popup within window');
+		check(s.backgroundColor === color('var(--background-primary)') && s.color === color('var(--text-normal)') && s.borderTopColor === color('var(--background-modifier-border)'),'portal surface palette');
+		check(s.borderRadius === '10px' && s.fontFamily === resolve('font-family','var(--font-interface,system-ui,sans-serif)') && s.lineHeight !== 'normal','portal border and type');
+		const style = getComputedStyle(list().querySelector('[aria-disabled="true"]'));
+		check(style.opacity === '0.5','disabled item');
+		return key('End',35);
+	},
+	async () => {
+		await wait();
+		check(focused().textContent === long && focused().matches(':focus-visible'),'End navigates to last option');
+		const optionStyle = getComputedStyle(focused());
+		check(optionStyle.boxShadow === resolve('box-shadow','inset 0 0 0 2px var(--background-modifier-border-focus,var(--interactive-accent))')
+			&& optionStyle.transitionDuration === '0s','option focus and motion');
+		const selected = list().querySelector('[aria-selected="true"]');
+		check(getComputedStyle(selected).backgroundColor === color('var(--background-modifier-active-hover)'),'selected option color');
+		for (const extra of [{isComposing:true}, {keyCode:229}]) {
+			const e = new KeyboardEvent('keydown',{key:'Enter',...extra,bubbles:true,cancelable:true});
+			check(focused().dispatchEvent(e),'composition Enter default');
+			await wait();
+			check(opened() && changes.length === 0,'composition Enter kept selection');
+		}
+		return key('Enter',13);
+	},
+	async () => {
+		await wait();
+		check(!opened() && focused() === trigger.current && changes.join() === 'long' && new FormData(form).get('mode') === 'long','change and restore focus');
+		const value = trigger.current.querySelector('.scribe-ui-select-value');
+		check(value.textContent === long && value.clientWidth < value.scrollWidth && trigger.current.clientWidth <= form.clientWidth,'narrow trigger retains full text');
+		check(keys.includes('Enter'),'trigger key handler');
+		return mouse(trigger.current);
+	},
+	async () => {
+		await wait();
+		check(opened() && clicks.includes(trigger.current),'mouse trigger handler');
+		return mouse(list().querySelector('[aria-disabled="true"]'));
+	},
+	async () => {
+		await wait();
+		check(opened() && changes.length === 1,'disabled option ignored');
+		return key('Home',36);
+	},
+	async () => {
+		await wait();
+		check(focused().textContent === options[0].label,'Home navigates');
+		return key('Escape',27);
+	},
+	async () => {
+		await wait();
+		check(!opened() && focused() === trigger.current && changes.length === 1 && host.stack.length === 0,'Escape canceled and released scope');
+		render(false);
+		return mouse(trigger.current);
+	},
+	async () => {
+		await wait();
+		check(!opened() && !document.querySelector('[role="listbox"]'),'missing container did not fall back to body');
+		render(true);
+		await wait();
+		check(opened() && list()?.closest('.scribe-ui'),'pending open after owning container becomes ready');
+		return mouse(list().querySelector('[role="option"]'));
+	},
+	async () => {
+		await wait();
+		check(!opened() && focused() === trigger.current && changes.length === 2 && changes[1] === '' && new FormData(form).get('mode') === '', 'mouse selection of empty key and restore');
+		return mouse(element('uncontrolled'));
+	},
+	async () => {
+		await wait();
+		const field = element('uncontrolled'), optionsList = element(field.getAttribute('aria-controls'));
+		check(optionsList?.getAttribute('aria-labelledby') === field.id, 'list associated with external native label through the trigger');
+		return mouse(optionsList.querySelector('[role="option"]'));
+	},
+	async () => {
+		await wait();
+		const field = element('uncontrolled');
+		check(field.getAttribute('aria-expanded') === 'false' && new FormData(form).get('uncontrolled') === '' && focused() === field, 'uncontrolled selection and return focus');
+		flushSync(() => setChoice(null));
+		check(trigger.current.querySelector('.scribe-ui-select-value').textContent === '请选择','null shows actual placeholder');
+		flushSync(() => setChoice(''));
+		check(trigger.current.querySelector('.scribe-ui-select-value').textContent === options[0].label,'empty selection differs from null');
+		return [['Emulation.setDeviceMetricsOverride',{width:900,height:700,deviceScaleFactor:1,mobile:false}]];
+	},
+	async () => {
+		Object.assign(form.style,{width:'320px',height:'380px',position:'absolute',left:'300px',top:'120px',overflow:'auto'});
+		// The view can have no height of its own when the scrolling panel is positioned inside it.
+		trigger.current.focus();
+		return key('Enter',13);
+	},
+	async () => {
+		await wait();
+		const inside = () => {
+			const panel = form.getBoundingClientRect(), popup = list().getBoundingClientRect();
+			check(popup.width > 0 && popup.left >= panel.left - 1 && popup.right <= panel.right + 1
+				&& popup.top >= panel.top - 1 && popup.bottom <= panel.bottom + 1,'scroll panel bounds '+JSON.stringify([panel,popup]));
+		};
+		inside();
+		form.style.width = '210px'; await wait(); inside();
+		form.style.paddingTop = '280px'; await wait(); inside();
+		check(list().parentElement.dataset.side === 'top','library flipped above the trigger inside its panel');
+		return key('Escape',27);
+	},
+	async () => {
+		await wait();
+		const modal = document.body.appendChild(document.createElement('section'));
+		modal.id = 'modal-clip';
+		Object.assign(modal.style,{position:'fixed',left:'120px',top:'100px',width:'240px',height:'300px',overflow:'auto'});
+		modal.appendChild(host.root);
+		Object.assign(host.root.style,{width:'300px',height:'400px'});
+		Object.assign(form.style,{position:'relative',left:'0',top:'0',width:'320px',height:'300px',paddingTop:'0',overflow:'visible'});
+		trigger.current.focus(); return key('Enter',13);
+	},
+	async () => {
+		await wait();
+		const fits = boundary => {
+			const rect = boundary.getBoundingClientRect(), popup = list().getBoundingClientRect();
+			return popup.width > 0 && popup.left >= rect.left - 1 && popup.right <= rect.right + 1 && popup.top >= rect.top - 1 && popup.bottom <= rect.bottom + 1;
+		};
+		check(fits(element('modal-clip')),'content clipped by its modal ancestor');
+		host.root.style.width = '170px'; await wait();
+		check(fits(host.root) && fits(element('modal-clip')),'resized root inside its modal');
+		return key('Escape',27);
+	},
+	async () => {
+		await wait();
+		document.body.appendChild(host.root);
+		element('modal-clip').remove();
+		Object.assign(host.root.style,{position:'fixed',left:'160px',top:'100px',width:'500px',height:'400px'});
+		Object.assign(form.style,{position:'absolute',left:'30px',top:'0',width:'320px',height:'30px',padding:0,display:'block',overflowX:'clip',overflowY:'visible'});
+		Object.assign(trigger.current.style,{position:'absolute',top:'0',left:'0'});
+		trigger.current.focus(); return key('Enter',13);
+	},
+	async () => {
+		await wait();
+		const row = form.getBoundingClientRect(), popup = list().getBoundingClientRect();
+		check(popup.left >= row.left - 1 && popup.right <= row.right + 1 && popup.height > row.height && readableOption(),'horizontal clipping leaves vertical space for text');
+		form.style.height = '180px'; form.style.width = '80px';
+		form.style.overflowX = 'visible'; form.style.overflowY = 'clip';
+		await wait();
+		const column = form.getBoundingClientRect(), expanded = list().getBoundingClientRect();
+		check(expanded.width > column.width && expanded.top >= column.top - 1 && expanded.bottom <= column.bottom + 1,'vertical clipping leaves horizontal space');
+		host.root.style.height = '70px';
+		Object.assign(form.style,{width:'320px',height:'70px',overflow:'auto'});
+		await wait();
+		check(list().parentElement.dataset.side === 'bottom' && readableOption(),'one full option fits below the 30px trigger in a 70px panel');
+		Object.assign(trigger.current.style,{top:'auto',bottom:'0'});
+		await wait();
+		check(list().parentElement.dataset.side === 'top' && readableOption(),'one full option fits above the 30px trigger in a 70px panel');
+		return key('Escape',27);
+	},
+	async () => {
+		await wait();
+		host.root.style.height = '400px';
+		Object.assign(form.style,{width:'',height:'230px',overflow:''});
+		Object.assign(trigger.current.style,{top:'0',bottom:'auto'});
+		const sheet = document.head.appendChild(document.createElement('style'));
+		sheet.textContent = '#settings{width:360px;overflow:visible}@media(max-width:780px){#settings{width:200px;overflow:auto}}';
+		trigger.current.focus(); return key('Enter',13);
+	},
+	async () => {
+		await wait();
+		check(getComputedStyle(form).overflowX === 'visible','opened before the responsive panel starts clipping');
+		return [['Emulation.setDeviceMetricsOverride',{width:750,height:600,deviceScaleFactor:1,mobile:false}]];
+	},
+	async () => {
+		await wait();
+		const bounds = form.getBoundingClientRect(), box = list().getBoundingClientRect();
+		check(getComputedStyle(form).overflowX === 'auto' && box.left >= bounds.left - 1 && box.right <= bounds.right + 1,'newly clipping ancestor in a responsive window');
+		return key('Escape',27);
+	},
+];
