@@ -48,7 +48,12 @@ export async function measureStyles(send, subject) {
 			errors.push(...sample.errors.map(message => [motion, state.join('+') || 'idle', message].join(' / ')));
 		}
 	}
-	await writeFile(subject + '.json', JSON.stringify({ physical, rows, errors }, null, 2));
+	const nativeSteps = await evaluate('window.nativeSteps?.length ?? 0');
+	for (let index = 0; index < nativeSteps; index++) {
+		const commands = await evaluate('window.nativeSteps[' + index + ']()');
+		for (const [method, params] of commands ?? []) await send(method, params);
+	}
+	await writeFile(subject + '.json', JSON.stringify({ physical, rows, nativeSteps, errors }, null, 2));
 	console.log(subject, rows.reduce((count, row) => count + row.controls.length, 0), 'samples,', errors.length, 'mismatches');
 	if (errors.length) {
 		console.error(errors.slice(0, 8).join('\n'));

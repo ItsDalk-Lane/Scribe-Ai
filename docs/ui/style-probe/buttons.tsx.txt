@@ -2,11 +2,6 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Button } from './src/ui/Button';
 
-const [, theme, scheme] = location.hash.slice(1).split('-');
-document.body.className = 'is-focused mod-macos theme-' + scheme;
-const community = document.querySelector('link[href="theme.css"]');
-if (community) community.media = theme === 'community' ? 'all' : 'not all';
-
 const variants = ['default', 'primary', 'ghost', 'danger'];
 const groups = ['plain', 'chat'];
 function Controls({ group }) {

@@ -4,6 +4,7 @@ body {
   --interactive-accent: #292a8f;
   --interactive-accent-hover: #333499;
   --background-primary: white;
+  --background-modifier-form-field: #e9e8e7;
   --background-secondary: #bfc0c1;
   --background-modifier-hover: #616263;
   --background-modifier-border-hover: #151617;
@@ -15,6 +16,7 @@ body {
 }
 .theme-dark {
   --background-primary: black;
+  --background-modifier-form-field: #232424;
   --text-normal: white;
   --interactive-normal: #303030;
   --interactive-hover: #4f4f4f;

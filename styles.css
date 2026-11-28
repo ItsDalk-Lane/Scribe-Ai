@@ -160,13 +160,13 @@ body {
 }
 
 /* 普通控件：悬停浅染，按下加深 */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, :disabled):hover,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, :disabled):hover {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, :disabled):hover,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, :disabled):hover {
 	background-color: var(--scribe-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, :disabled):active,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, :disabled):active {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, :disabled):active,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, :disabled):active {
 	background-color: var(--scribe-active);
 }
 
@@ -453,7 +453,7 @@ button.scribe-chat-tab-select {
 
 :is(.scribe-app, .scribe-history-panel) button:not(.scribe-markdown-block *, .scribe-ui-button),
 .scribe-app select,
-:is(.scribe-app, .scribe-history-panel) input[type="text"] {
+:is(.scribe-app, .scribe-history-panel) input[type="text"]:where(:not(.scribe-ui-input)) {
 	box-sizing: border-box;
 	min-height: var(--scribe-height-control);
 	max-width: 100%;
@@ -3383,7 +3383,7 @@ video.scribe-chat-player {
 	border-bottom: 0;
 }
 
-.scribe-settings-panel .scribe-settings-group .setting-item-control :is(button, select, input[type="text"], input[type="number"]) {
+.scribe-settings-panel .scribe-settings-group .setting-item-control :is(button, select, input[type="text"], input[type="number"]):where(:not(.scribe-ui-input)) {
 	min-height: 26px;
 	height: 26px;
 	padding-block: 2px;
@@ -6021,6 +6021,54 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-ui .scribe-ui-button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* Input */
+.scribe-ui .scribe-ui-input {
+	--scribe-input-edge: var(--scribe-border);
+	appearance: auto;
+	box-sizing: border-box;
+	min-width: 0;
+	max-width: 100%;
+	height: var(--scribe-control-md);
+	min-height: 0;
+	padding: 0 var(--scribe-space-2);
+	margin: 0;
+	border: 1px solid var(--scribe-input-edge);
+	border-radius: var(--scribe-radius-md);
+	font: var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-tight) var(--scribe-font);
+	line-height: var(--scribe-leading-tight);
+	color: var(--scribe-text);
+	background: var(--scribe-field);
+	box-shadow: none;
+	outline: none;
+	transition: border-color var(--scribe-duration-fast) var(--scribe-ease);
+}
+
+.scribe-ui .scribe-ui-input[data-size="sm"] {
+	height: var(--scribe-control-sm);
+}
+
+.scribe-ui .scribe-ui-input:is([data-variant="error"], [aria-invalid="true"], :invalid) {
+	--scribe-input-edge: var(--scribe-danger);
+}
+
+.scribe-ui .scribe-ui-input:is(:hover, :focus, :focus-visible, :active, :disabled) {
+	background-color: var(--scribe-field);
+	border-color: var(--scribe-input-edge);
+	transition: border-color var(--scribe-duration-fast) var(--scribe-ease);
+	box-shadow: none;
+	color: var(--scribe-text);
+	outline: none;
+}
+
+.scribe-ui .scribe-ui-input:focus-visible {
+	box-shadow: var(--scribe-focus-ring);
+}
+
+.scribe-ui .scribe-ui-input:disabled {
 	opacity: 0.5;
 	cursor: default;
 }
