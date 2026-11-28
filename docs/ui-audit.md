@@ -83,3 +83,9 @@
 处于 201–300 行范围的生产文件有[ChatTabs.tsx](../src/interaction/ChatTabs.tsx)（296）、[SideChatView.tsx](../src/interaction/SideChatView.tsx)（282）、[SubagentsPanel.tsx](../src/interaction/components/SubagentsPanel.tsx)（277）、[main.ts](../src/main.ts)（271）、[skillDetails.tsx](../src/interaction/skills/skillDetails.tsx)（253）、[QueuedMessages.tsx](../src/interaction/components/QueuedMessages.tsx)（242）、[slashActions.tsx](../src/interaction/slashActions.tsx)（242）、[ServiceSettings.ts](../src/interaction/ServiceSettings.ts)（236）、[McpSettings.ts](../src/interaction/McpSettings.ts)（233）、[mcpServerForm.ts](../src/interaction/mcpServerForm.ts)（227）、[McpSettingsEditor.ts](../src/interaction/McpSettingsEditor.ts)（212）、[ChatTabBar.tsx](../src/interaction/components/ChatTabBar.tsx)（211）、[chatTurnContent.ts](../src/interaction/chatTurnContent.ts)（206）、[importDialogs.tsx](../src/interaction/skills/importDialogs.tsx)（206）、[skillUi.tsx](../src/interaction/skills/skillUi.tsx)（206）、[ChatModelPicker.tsx](../src/interaction/components/ChatModelPicker.tsx)（204）。
 
 **读代码推断。** 主聊天文件有 1,287 行，顶层主组件从第 124 行开始，最终界面返回段从第 1,160 行开始。按用户决定，阶段 4 只机械搬移视图片段或相邻钩子，并保留调用顺序。单纯搬出最后一段 JSX 仍会留下超过 300 行的文件；可达到的最终长度要等后续逐次拆分审查。[主组件](../src/interaction/App.tsx#L124) · [最终返回段](../src/interaction/App.tsx#L1160)
+
+## 8. 文案与图标按钮的可访问名称
+
+**机器验证。** 集中词典和业务内联文案并存。控件清单所列的 61 处纯图标按钮构造或调用中，40 处同时传入可访问名称与标题，11 处直接传入可访问名称，7 处由宿主控件设置提示，3 处由宿主图标注册入口接收文字。附表另列条件图标、后置赋值、可能为空的名称与实际有可见文字的控件。[文案与图标名称明细](ui/copy-inventory.md)
+
+**读代码推断。** 后续文案核对需要同时比较集中词典和内联调用。判断重复悬停提示或最终可访问名称，需要在 Obsidian 检查控件状态。本阶段新增的界面文案和可访问名称均为 0。
