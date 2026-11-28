@@ -19,7 +19,9 @@ async function fixture(t) {
 	git('init','--quiet');
 	await write('src/interaction/uiText.ts','export const copy = { save:"Save" };');
 	git('add','src'); git('commit','--quiet','-m','dictionary base');
-	await write('docs/ui/frozen-paths.txt',git('rev-parse','HEAD'));
+	await write('docs/ui/frozen-paths.txt',git('rev-parse','HEAD')+'src/interaction/uiText.ts\n');
+	git('add','docs/ui/frozen-paths.txt');
+	git('commit','--quiet','-m','approved list');
 	await write('styles.css',['/* @scribe-tokens:start */','/* @scribe-tokens:end */','/* @scribe-ui:start */','/* @scribe-ui:end */'].join('\n'));
 	const snapshot = async () => serializeCopy(await collectInlineCopy(root));
 	const run = async (updateBaseline = false) => {

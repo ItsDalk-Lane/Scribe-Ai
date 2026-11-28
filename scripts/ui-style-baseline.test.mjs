@@ -23,8 +23,12 @@ async function fixture(t) {
 	const read = file => readFile(path.join(root, file), 'utf8');
 	const digest = async () => createHash('sha256').update(await read(baselinePath)).digest('hex');
 	await Promise.all(['scripts','src/ui','docs/ui'].map(dir => mkdir(path.join(root,dir), { recursive:true })));
-	git('commit','--quiet','--allow-empty','-m','fixture branch base');
-	await write('docs/ui/frozen-paths.txt',git('rev-parse','HEAD').toString());
+	await write('protected.txt', 'initial');
+	git('add','protected.txt');
+	git('commit','--quiet','-m','fixture branch base');
+	await write('docs/ui/frozen-paths.txt',git('rev-parse','HEAD').toString()+'protected.txt\n');
+	git('add','docs/ui/frozen-paths.txt');
+	git('commit','--quiet','-m','approved list');
 	await write('scripts/ui-copy-baseline.txt','');
 	await write('styles.css',css());
 	await write('src/view.tsx','const a = <button/>;');
@@ -229,4 +233,12 @@ test('a shallow clone cannot establish either a check or an update ceiling', asy
 		await assert.rejects(evaluateStyleBaseline(clone, [], update), /浅克隆.*完整历史/);
 		assert.equal(await readFile(path.join(clone, baselinePath), 'utf8'), original);
 	}
+});
+
+test('a frozen change blocks checks and updates without writing a reduced style baseline', async t => {
+	const f = await fixture(t);
+	assert.equal((await f.run(true)).ok, true);
+	await f.write('src/view.tsx', '');
+	await f.write('protected.txt', 'changed');
+	await assertCeiling(f, /禁改路径发生变化 protected\.txt/);
 });

@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { scanCss } from './ui-style-css.mjs';
 import { scanSource } from './ui-style-source.mjs';
+import { checkFrozenPaths } from './ui-frozen-paths.mjs';
 import { checkCopy } from './ui-copy.mjs';
 import { baselinePath, evaluateStyleBaseline, rules, writeStyleBaseline } from './ui-style-baseline.mjs';
 
@@ -55,7 +56,7 @@ export async function runUiCheck(root, { updateBaseline = false, output = consol
 		output.log(file + '  ' + differences.map(({ rule, old, current, delta }) =>
 			rule + ' ' + (delta > 0 ? '+' : '') + delta + ' (' + old + ' → ' + current + ')').join('  '));
 	}
-	const errors = [...evaluation.errors, ...await checkCopy(root)];
+	const errors = [...evaluation.errors, ...await checkCopy(root), ...await checkFrozenPaths(root)];
 	for (const error of errors) output.error(error);
 	if (errors.length) return false;
 	if (updateBaseline) {
