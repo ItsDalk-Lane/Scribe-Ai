@@ -23,6 +23,9 @@ async function fixture(t) {
 	const read = file => readFile(path.join(root, file), 'utf8');
 	const digest = async () => createHash('sha256').update(await read(baselinePath)).digest('hex');
 	await Promise.all(['scripts','src/ui','docs/ui'].map(dir => mkdir(path.join(root,dir), { recursive:true })));
+	git('commit','--quiet','--allow-empty','-m','fixture branch base');
+	await write('docs/ui/frozen-paths.txt',git('rev-parse','HEAD').toString());
+	await write('scripts/ui-copy-baseline.txt','');
 	await write('styles.css',css());
 	await write('src/view.tsx','const a = <button/>;');
 	const run = async (updateBaseline = false) => {

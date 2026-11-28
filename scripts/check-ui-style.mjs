@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { scanCss } from './ui-style-css.mjs';
 import { scanSource } from './ui-style-source.mjs';
+import { checkCopy } from './ui-copy.mjs';
 import { baselinePath, evaluateStyleBaseline, rules, writeStyleBaseline } from './ui-style-baseline.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
@@ -54,8 +55,9 @@ export async function runUiCheck(root, { updateBaseline = false, output = consol
 		output.log(file + '  ' + differences.map(({ rule, old, current, delta }) =>
 			rule + ' ' + (delta > 0 ? '+' : '') + delta + ' (' + old + ' → ' + current + ')').join('  '));
 	}
-	for (const error of evaluation.errors) output.error(error);
-	if (evaluation.errors.length) return false;
+	const errors = [...evaluation.errors, ...await checkCopy(root)];
+	for (const error of errors) output.error(error);
+	if (errors.length) return false;
 	if (updateBaseline) {
 		await writeStyleBaseline(evaluation);
 		output.log('已写入 ' + baselinePath);
