@@ -139,3 +139,9 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 **决定。** §6.1 条件 6 要求记录副作用并关闭可配置的部分；文档级 style 节点本身不是这一条的淘汰标准。此处实际写入的选择器缺少插件前缀，实测能改变插件外同库控件，违反 §2.1 第 5 项。它还在每次正常使用这组控件时引入起点源码与根样式表都未使用的 `@layer`，且没有可用的公开关闭配置，与 §2.1 第 12 项冲突。本轮保留记录，按候选优先级继续验证下一库。
 
 复算沿用条件 2 的依赖临时目录，运行 `sh docs/ui/side-effect-probe/run.sh "$PWD" "$probe_dir"`。脚本使用独立 Chrome 配置和新建的空白第二窗口，不连接已有浏览器或 Obsidian。输出目录中每组 HTML 保留实际最终 DOM，`results.json` 包含各时点的完整样式和宿主状态。[运行脚本](../ui/side-effect-probe/run.sh)
+
+## 第二候选 Base UI 1.9.0
+
+**机器验证。** 条件 1 至 3 已在三组相同应用构建中覆盖，Base UI 的许可证、React 范围、四类控件体积和生产补丁结果见前表。
+
+**机器验证（发布类型与源码核对，条件 4）。** 下拉、弹层及菜单的 Portal 都公开接受 `container`，可传 HTMLElement、ShadowRoot、对应的 React 引用或 null。三个部件将参数传给同一个挂载实现。显式传入 DOM 元素时，React 先在它下面创建浮层容器，再将内容渲染到该容器。传入 null 时实现先等待。省略参数或传入尚无节点的引用时会尝试父弹层容器，再回退到全局文档的 body。插件可以为每个视图和宿主弹窗分别提供已就绪的元素，跨文档时换成新元素；在未就绪期间显式传 null。类型检查已在真实应用探针中通过。实际拖动视图后的定位、焦点与宿主 Esc 留待展厅检查。[公开 Select API](https://base-ui.com/react/components/select) · [固定版本的挂载实现](https://unpkg.com/@base-ui/react@1.9.0/floating-ui-react/components/FloatingPortal.mjs)
