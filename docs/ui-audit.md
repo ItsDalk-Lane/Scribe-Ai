@@ -1,0 +1,31 @@
+# 前端盘点与迁移对照
+
+分支起点为 `e4bff4ff40f970d3150091b285d95ec6eb705a42`。表内的“机器验证”表示在这个版本上扫描源文件或运行命令所得。“读代码推断”表示根据渲染路径和 CSS 声明判断。主题覆盖、真实焦点、宿主默认尺寸和多窗口表现均待人工确认。
+
+## 1. 控件清单
+
+**机器验证。** 对 `src/` 内的生产 TypeScript、TSX 逐节点扫描。单计 JSX 原生表单标签，共 125 个按钮、13 个单行输入、7 个文本域和 1 个下拉框。另有 1 个 JSX 链接、12 组原生折叠标签，1 个进度条，音频和视频标签各 1 个。命令式 DOM 构造、宿主控件、封装调用和后置属性赋值另行收录。按类别可以直接查文件、行号、各写法及类名；对照样式索引可查声明值和完整选择器。索引以源码位置为单位，同一构造位置在列表中重复渲染时计作一处。[控件位置索引](ui/control-inventory.md) · [尺寸、圆角和色彩索引](ui/control-style-index.md)
+
+**读代码推断。** 同一个裸按钮可能先受到 Obsidian 的控件规则，再受到带 `scribe-` 前缀的祖先规则、状态规则和主题覆盖。下表记录机制及有区分度的值。未单独声明的属性由宿主或祖先决定；宿主变量保留原名，像素换算待人工确认。源码总表每类标题下列出该类的具体实现形式与位置数。
+
+| 控件 | 写法与外观差异（读代码推断） | 代表位置 |
+|---|---|---|
+| 文字按钮 | JSX、命令式创建、宿主按钮构造和设置行按钮均有使用。宿主 `mod-cta`、`mod-warning` 与无类普通按钮共享主题基础样式；插件另有纯文字、图文、分段、整行点击等写法。输入区方形操作为 28px，主要操作圆角 50%、强调色底；宿主主按钮与警告按钮在插件作用域内悬停、按下分别使用现有强调色变量。 | [审批按钮](../src/interaction/components/ApprovalView.tsx#L57) · [输入区](../styles.css#L1235) · [弹窗操作](../src/interaction/ConfirmModal.ts#L28) |
+| 图标按钮、图标 | 纯图标按钮有 JSX、命令式按钮、点击 span、宿主额外按钮、视图标题与侧栏图标。技能按钮借用 `clickable-icon`；技能卡上是 28px 方框、16px 图标、透明底及次要文字色。宿主图标经 React 包装或直接绘制；服务商品牌还使用图片、内嵌 SVG 或首字母。 | [技能按钮](../src/interaction/skills/dialog.tsx#L14) · [模型移除](../src/interaction/ProviderConfigModal.ts#L637) · [品牌图标](../src/interaction/paintProviderIcon.ts#L4) |
+| 单行输入、搜索 | 裸 JSX、DOM 输入、设置行文本组件。用途包括重命名、路径、数量、密码、过滤。表单宽字段常为 100%；标签重命名高 28px、圆角 `--radius-s`；其余由宿主输入框及所在面板 CSS 共同决定。搜索既有 search、包在 `search-input-container` 的输入，也有 text 输入配清空图标或组合框结果。 | [重命名](../styles.css#L187) · [MCP 搜索](../src/interaction/mcpSettingsControls.ts#L46) · [技能搜索](../src/interaction/skills/skillUi.tsx#L167) |
+| 链接 | 工具参数中的可访问笔记以链接呈现，保留打开笔记和选中文字的行为；该链接使用主题链接色、细节圆角，悬停或键盘聚焦时加下划线。Markdown 中的笔记引用和媒体链接沿用宿主正文与现有转换机制。远程媒体先展示链接，普通点击才打开预览或播放器；远程图片加载失败时，预览弹窗提供打开原地址的链接。迁移时保留锚点、地址、打开方式和正文样式边界。 | [工具目标](../src/interaction/components/ToolActivityRow.tsx#L136) · [正文笔记](../src/interaction/components/ChatMarkdown.tsx#L46) · [裸媒体网址](../src/interaction/renderChatMedia.ts#L77) · [远程媒体交互](../src/interaction/renderChatMedia.ts#L110) · [预览失败](../src/interaction/imagePreview.ts#L19) |
+| 多行输入 | 普通文本域、宿主设置行文本域、输入区带技能与引用叠层的编辑器。聊天文本域宽 100%，高 60–240px、横向内边距 8px、`--radius-m`、透明背景、`--text-normal`；MCP 配置文本域用等宽字并可垂直缩放。 | [输入区样式](../styles.css#L899) · [编辑叠层](../src/interaction/components/SkillTextArea.tsx#L207) · [MCP 表单](../src/interaction/mcpServerForm.ts#L21) |
+| 下拉与选择 | 宿主下拉构造器、设置行下拉、JSX select 和 DOM select（`dropdown`）；另有带搜索的资料组合框、模型分组选择与服务商候选面板。后者宽至 440px、高至 400px、`--radius-m`、`--background-primary`，与原生下拉的主题外观不同。 | [原生下拉](../src/interaction/mcpServerForm.ts#L130) · [模型面板](../styles.css#L4346) · [资料选择](../src/interaction/components/ContextPicker.tsx#L327) |
+| 开关 | 宿主独立及设置行开关；插件自绘有三种外观。MCP 轨道 30×17px、圆角 10px；技能页轨道宽取宿主变量、默认 36px，圆角默认 24px；技能建议行使用 28px 图标按钮。前两者关闭态为边框悬停色，开启态为强调色。 | [MCP](../styles.css#L5699) · [技能轨道](../styles.css#L5196) · [建议行](../styles.css#L5158) |
+| 复选框 | 四处构造，见索引。技能导入、确认弹窗及 MCP 高级设置沿用原生复选框；模型名单将 checkbox 绘成 16px 圆形，未选主题底色、选中强调色，仍允许多选。 | [模型复选样式](../styles.css#L4467) · [确认框](../src/interaction/ConfirmModal.ts#L19) |
+| 滑块 | 1 种自绘离散滑块，拖动和方向键均更新档位。轨道高 21px、圆角 999px、由 #008c61 到 #0588ef 的渐变；滑块直径 23px，用 `--text-on-accent`。 | [指针与键盘](../src/interaction/components/ThinkingSlider.tsx#L43) · [轨道](../styles.css#L1175) |
+| 标签页、分段与单选 | 聊天使用 button 标签页，28px 条高、`--radius-s`；设置使用 div 标签页，内边距 6×8px、圆角 0，活动项有强调色下边线；模型候选用 button 标签页。技能预览/编辑使用 radio 角色的按钮，外组 8px 圆角，选中态强调色底。另有依靠 pressed 属性或活动类切换的筛选组。 | [聊天](../src/interaction/components/ChatTabBar.tsx#L150) · [设置](../styles.css#L3162) · [技能分段](../styles.css#L5262) · [分类筛选](../src/interaction/ModelSettings.ts#L279) |
+| 弹层、菜单与提示 | 自绘有输入区定位面板、上层挂载的历史/指标/后台任务面板、选区工具条、引用与轮次预览、页内下拉菜单。相邻输入区弹层圆角 `--radius-m`、4px 内边距、主题主背景；指标面板 12px 内边距并使用次要文字色；技能操作菜单圆角 `--radius-m`。原生 Menu、纯文本 title、宿主悬停提示、仅溢出才赋 title 的提示分别保留来源。指标详情、任务列表及轮次预览可以交互，不能按纯文字提示归并。 | [输入区弹层](../styles.css#L1302) · [指标面板](../styles.css#L2063) · [技能菜单](../styles.css#L5207) · [宿主菜单](../src/interaction/McpSettings.ts#L43) · [溢出标题](../src/interaction/overflowTitle.ts#L1) |
+| 列表项 | 既有原生列表项，也有 role 列表条目、带多个操作的 div 行和作为选项的按钮。模型列表行可带复选框或末端操作。模型选择器里的选项由祖先限定的按钮样式控制，最小高度 32px、圆角取自 `--radius-s`。历史和技能列表各用自己的行样式。手动模型输入行、密钥操作行、目标栏和服务商切换容器承担布局，索引按各自内部控件收录。旧模型选择行内边距 12px、字号 `--font-ui-small`、`--text-normal`；需同时核对同一区域的后续覆盖规则。 | [模型行](../styles.css#L3861) · [历史行](../src/interaction/components/ChatNavigation.tsx#L26) · [子助手行](../src/interaction/components/SubagentsPanel.tsx#L242) |
+| 徽标、标签 | 技能来源徽标使用 `--radius-s`、`--text-muted` 和主题 hover 底色；技能提及标签为 999px 圆角并带渐变。子助手徽标为 16px、圆角 5px、基底 #4384ff；模型能力按图标分别赋色。输入区可移除资料标签与消息内只读标签分别出现。 | [技能徽标](../styles.css#L5204) · [提及标签](../styles.css#L5056) · [子助手](../styles.css#L4728) · [模型能力](../src/interaction/modelCapabilityIcons.ts#L64) |
+| 卡片 | 包括计划、审批、工具执行与思考折叠、技能列表、服务商选择、生成视频任务。计划卡高至 45%、8×12px 内边距、主题边框及 `--radius-m`；技能卡按设置行高度、透明底，仅下边框；审批卡单独定义表面与边框。 | [计划](../styles.css#L3961) · [审批](../styles.css#L3012) · [技能](../styles.css#L5184) · [视频](../src/interaction/components/GeneratedVideoJobs.tsx#L60) |
+| 空状态、加载与错误 | 有纯文本段落、含图标的空面板、明确的状态播报、旋转图标、文字动画和状态点。历史加载提示 24×4px 内边距、`--scribe-muted`；技能空面板最小高 9rem，虚线边框、`--radius-m`；模型刷新转圈 16px、圆角 50%。有的同一段落按数据切换加载或空结果。 | [聊天加载](../styles.css#L1608) · [技能空状态](../styles.css#L5210) · [转圈](../styles.css#L4299) · [动画文字](../src/interaction/components/ShimmerText.tsx#L5) |
+| 折叠、树与进度 | 浏览器 details/summary、插件展开按钮、技能文件树、上下文进度条、环形指标及任务状态图标。树叶子由 button 构成，目录以 details 递归展开。进度条高 4px，环形图使用锥形渐变；任务图标随枚举状态切换。 | [折叠](../src/interaction/components/ActivityDisclosure.tsx#L34) · [源文件树](../src/interaction/skills/skillDetails.tsx#L48) · [进度](../styles.css#L2058) |
+| 媒体、拖放与宿主专有控件 | 浏览器画音视频播放控制，插件控制容器和加载报错；生成图片和粘贴缩略图有可点击放大操作。技能导入区同时支持点击选择与拖放，MCP 排序另有拖动把手。密钥使用宿主选择器，插件自绘关联与解除按钮。保留系统文件对话框、宿主通知和 Markdown 渲染内容边界。 | [媒体](../src/interaction/components/GeneratedMedia.tsx#L8) · [动态播放器](../src/interaction/renderChatMedia.ts#L29) · [导入区](../src/interaction/skills/importDialogs.tsx#L71) · [密钥](../src/interaction/credentialLink.ts#L14) |
+
+**用户决定。** 复选框保留原生勾选语义并进入共享层，搜索与数字输入归入共享输入框，宿主专有控件保留，这几项已有用户决定。滑块、分段单选、文件树、折叠、进度、卡片、媒体和拖放的实现归属见后续决策记录。带丰富内容的悬停预览的归属待人工确认。
