@@ -154,36 +154,36 @@ body {
 }
 
 /* 下面每条规则都写两种形态：元素自带 scribe- 类（按钮本身），以及处于 scribe- 容器内部。 */
-:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]),
-:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]) {
+:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)),
+:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)) {
 	transition: background-color var(--scribe-control-motion, 120ms ease), color var(--scribe-control-motion, 120ms ease);
 }
 
 /* 普通控件：悬停浅染，按下加深 */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-select-option, :disabled):hover,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-select-option, :disabled):hover {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):hover,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):hover {
 	background-color: var(--scribe-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-select-option, :disabled):active,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-select-option, :disabled):active {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):active,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):active {
 	background-color: var(--scribe-active);
 }
 
 /* 主按钮：强调色朝文字色混合，明暗主题下都比常态更"实" */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button):hover,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button):hover {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover {
 	background-color: var(--scribe-legacy-accent-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button):active,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button):active {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active {
 	background-color: var(--scribe-accent-active);
 }
 
 /* 键盘焦点：任何主题下都看得见的环 */
-:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):focus-visible,
-:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):focus-visible {
+:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible,
+:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible {
 	outline: 2px solid var(--scribe-legacy-accent-hover);
 	outline-offset: 1px;
 }
@@ -6088,11 +6088,13 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 /* Shared popover positioning and surface */
+.scribe-ui .scribe-ui-menu-positioner,
 .scribe-ui .scribe-ui-select-positioner,
 .scribe-ui .scribe-ui-popover-positioner {
 	z-index: var(--scribe-layer-popover);
 }
 
+.scribe-ui .scribe-ui-menu-popup,
 .scribe-ui .scribe-ui-select-popup,
 .scribe-ui .scribe-ui-popover {
 	box-sizing: border-box;
@@ -6110,7 +6112,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	outline: none;
 }
 
-.scribe-ui .scribe-ui-select-option {
+.scribe-ui .scribe-ui-popup-item {
 	padding: var(--scribe-space-1) var(--scribe-space-2);
 	border-radius: var(--scribe-radius-md);
 	overflow-wrap: anywhere;
@@ -6118,7 +6120,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	transition: none;
 }
 
-.scribe-ui .scribe-ui-select-option:is(:hover, :active, :focus, :focus-visible, [data-highlighted], [data-selected], [data-disabled]) {
+.scribe-ui .scribe-ui-popup-item:is(:hover, :active, :focus, :focus-visible, [data-highlighted], [data-selected], [data-disabled]) {
 	background-color: transparent;
 	border-color: transparent;
 	color: var(--scribe-text);
@@ -6126,7 +6128,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	outline: none;
 }
 
-.scribe-ui .scribe-ui-select-option:is(:hover, [data-highlighted]):where(:not([data-disabled])) {
+.scribe-ui .scribe-ui-popup-item:is(:hover, [data-highlighted]):where(:not([data-disabled])) {
 	background-color: var(--scribe-surface-hover);
 }
 
@@ -6134,31 +6136,36 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	background-color: var(--scribe-surface-selected);
 }
 
-.scribe-ui .scribe-ui-select-option:active:where(:not([data-disabled])) {
+.scribe-ui .scribe-ui-popup-item:active:where(:not([data-disabled])) {
 	background-color: var(--scribe-surface-pressed);
 }
 
-.scribe-ui .scribe-ui-select-option:focus-visible {
+.scribe-ui .scribe-ui-popup-item:focus-visible {
 	box-shadow: var(--scribe-focus-ring-inset);
 }
 
-.scribe-ui .scribe-ui-select-option[data-disabled] {
+.scribe-ui .scribe-ui-popup-item[data-disabled] {
 	opacity: 0.5;
 	cursor: default;
 }
 
-/* Popover */
+/* Popover and Menu */
+.scribe-ui .scribe-ui-menu-positioner,
 .scribe-ui .scribe-ui-popover-positioner {
 	display: flex;
 	flex-direction: column;
 }
 
+.scribe-ui .scribe-ui-menu-popup,
 .scribe-ui .scribe-ui-popover {
 	min-width: 0;
 	min-height: 0;
 	max-width: 100%;
-	padding: var(--scribe-space-2);
 	overflow-wrap: anywhere;
+}
+
+.scribe-ui .scribe-ui-popover {
+	padding: var(--scribe-space-2);
 }
 
 /* @scribe-ui:end */

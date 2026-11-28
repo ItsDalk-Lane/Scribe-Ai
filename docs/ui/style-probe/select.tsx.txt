@@ -131,7 +131,22 @@ window.nativeSteps = [
 	async () => {
 		await wait();
 		check(opened() && clicks.includes(trigger.current),'mouse trigger handler');
-		return mouse(list().querySelector('[aria-disabled="true"]'));
+		const first=list().querySelector('[role="option"]');first.focus();return mouse(first).slice(0,1);
+	},
+	async () => {
+		await wait();const first=list().querySelector('[role="option"]');
+		check(first.matches(':hover') && first.hasAttribute('data-highlighted') && getComputedStyle(first).backgroundColor===color('var(--scribe-surface-hover)'),'hover on highlighted unselected option');
+		return mouse(first).slice(1,2);
+	},
+	async () => {
+		await wait();const first=list().querySelector('[role="option"]');
+		check(first.matches(':active') && getComputedStyle(first).backgroundColor===color('var(--scribe-surface-pressed)'),'pressed option appearance');
+		const blocked=list().querySelector('[aria-disabled="true"]');return [mouse(blocked)[0],mouse(blocked)[2]];
+	},
+	async () => {
+		await wait();const blocked=list().querySelector('[aria-disabled="true"]');
+		check(blocked.matches(':hover') && getComputedStyle(blocked).backgroundColor===color('transparent'),'disabled option retains clear hover background');
+		return mouse(blocked);
 	},
 	async () => {
 		await wait();

@@ -1,7 +1,6 @@
 import { Select as Parts } from '@base-ui/react/select';
-import type { BaseUIEvent } from '@base-ui/react/types';
-import { Children, Fragment, isValidElement, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { isImeComposing } from '../interaction/composerKeyboard';
+import { Children, Fragment, isValidElement, useId, useRef, useState, type ReactNode } from 'react';
+import { keepComposition } from './host/popupKeyboard';
 import { Button, type ButtonProps } from './Button';
 import { usePortalContainer } from './host/PortalProvider';
 import { fitPopupToAvailableSpace, usePopupBoundary } from './host/usePopupBoundary';
@@ -13,10 +12,6 @@ export interface SelectProps extends Omit<ButtonProps, 'children' | 'value' | 'd
 	placeholder?: string;
 }
 
-function keepComposition(event: BaseUIEvent<KeyboardEvent>) {
-	if (isImeComposing(event.nativeEvent)) event.preventBaseUIHandler();
-}
-
 export interface SelectOptionProps {
 	value: string;
 	children: string;
@@ -24,7 +19,7 @@ export interface SelectOptionProps {
 }
 
 export function SelectOption({ value, children, disabled }: SelectOptionProps) {
-	return <Parts.Item value={value} label={children} disabled={disabled} className="scribe-ui-select-option"
+	return <Parts.Item value={value} label={children} disabled={disabled} className="scribe-ui-popup-item scribe-ui-select-option"
 		onKeyDown={keepComposition} onKeyUp={keepComposition}><Parts.ItemText>{children}</Parts.ItemText></Parts.Item>;
 }
 

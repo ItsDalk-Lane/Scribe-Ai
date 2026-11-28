@@ -1,8 +1,7 @@
 import { Popover as Parts } from '@base-ui/react/popover';
-import { useId, useState, type ComponentPropsWithRef, type ReactElement } from 'react';
-import { usePortalContainer } from './host/PortalProvider';
-import { useOverlayEscape } from './host/useOverlayEscape';
-import { fitPositionerToAvailableSpace, PopupBoundary, usePopupBoundary } from './host/usePopupBoundary';
+import { useId, type ComponentPropsWithRef, type ReactElement } from 'react';
+import { usePopupHost } from './host/usePopupHost';
+import { fitPositionerToAvailableSpace, PopupBoundary } from './host/usePopupBoundary';
 
 type PopoverAnchor = HTMLElement | { contextElement: HTMLElement; getBoundingClientRect(): DOMRectReadOnly };
 
@@ -21,26 +20,15 @@ export function Popover({ trigger, anchor, open: controlled, defaultOpen = false
 	children, ref, className, ...surface }: PopoverProps) {
 	const generatedId = useId();
 	const triggerId = trigger?.props.id ?? generatedId;
-	const [triggerElement, setTriggerElement] = useState<HTMLElement | null>(null);
-	const [localOpen, setLocalOpen] = useState(defaultOpen);
-	const open = controlled ?? localOpen;
-	const container = usePortalContainer();
-	const source = anchor === undefined ? triggerElement : anchor && 'contextElement' in anchor ? anchor.contextElement : anchor;
-	const boundary = usePopupBoundary(open, source);
-	const visible = open && source !== null && container !== null && boundary !== undefined;
-	const overlay = useOverlayEscape(open, visible);
-	return <Parts.Root modal={false} open={visible} triggerId={trigger ? triggerId : undefined} actionsRef={overlay.actionsRef}
-		onOpenChange={(next, detail) => {
-			if (!overlay.acceptChange(detail)) return;
-			onOpenChange?.(next, detail);
-			if (!detail.isCanceled && controlled === undefined) setLocalOpen(next);
-		}}>
-		{trigger && <Parts.Trigger render={trigger} ref={setTriggerElement} id={triggerId} nativeButton={nativeButton}
+	const source = anchor && 'contextElement' in anchor ? anchor.contextElement : anchor;
+	const host = usePopupHost({ open: controlled, defaultOpen, onOpenChange }, source);
+	return <Parts.Root {...host.root} modal={false} triggerId={trigger ? triggerId : undefined}>
+		{trigger && <Parts.Trigger render={trigger} ref={host.setTrigger} id={triggerId} nativeButton={nativeButton}
 			openOnHover={openOnHover} delay={delay} closeDelay={closeDelay} />}
-		<PopupBoundary.Provider value={boundary}>
-			<Parts.Portal container={container}>
+		<PopupBoundary.Provider value={host.boundary}>
+			<Parts.Portal container={host.container}>
 				<Parts.Positioner ref={fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner" anchor={anchor} side={side} align={align}
-					sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={boundary} collisionPadding={0}>
+					sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={host.boundary} collisionPadding={0}>
 					<Parts.Popup {...surface} ref={ref}
 						aria-labelledby={surface['aria-labelledby'] ?? (trigger && !surface['aria-label'] ? triggerId : undefined)}
 						initialFocus={initialFocus} finalFocus={finalFocus}
