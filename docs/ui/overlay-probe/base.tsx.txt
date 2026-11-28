@@ -1,0 +1,46 @@
+import { Popover } from '@base-ui/react/popover';
+import { Menu } from '@base-ui/react/menu';
+
+export function adapters(pane: HTMLElement, portal: HTMLElement, trigger: HTMLElement) {
+  function panel(id: string, target: HTMLElement, read?: (target: Element) => DOMRect | null) {
+    const anchor = read ? {contextElement:target, getBoundingClientRect:() => {
+      const rect = read(target);
+      if (!rect) throw new Error('A missing selection must close the toolbar');
+      return rect;
+    }} : target;
+    return <Popover.Root key={id} open modal={false}><Popover.Portal container={portal}>
+      <Popover.Positioner anchor={anchor} side="top" sideOffset={4} collisionBoundary={pane}
+        collisionAvoidance={{side:'flip',align:'shift',fallbackAxisSide:'none'}}>
+        <Popover.Popup className={'layer-' + id} initialFocus={false} finalFocus={false} style={{width:60,height:20}}>
+          <button onPointerDown={e => e.preventDefault()}>Action</button>
+        </Popover.Popup>
+      </Popover.Positioner></Popover.Portal></Popover.Root>;
+  }
+  function previewPanel(mode: 'closed' | 'preview' | 'pinned', ref: React.RefObject<HTMLButtonElement | null>,
+    close: () => void, children: React.ReactNode) {
+    return <Popover.Root open={mode !== 'closed'} modal={false} onOpenChange={open => {if (!open) close();}}>
+      <Popover.Portal container={portal}><Popover.Positioner anchor={ref} collisionBoundary={pane}>
+        <Popover.Popup initialFocus={false} finalFocus={false}>{children}</Popover.Popup>
+      </Popover.Positioner></Popover.Portal></Popover.Root>;
+  }
+  const centered = (local: HTMLElement) => <Popover.Root open modal={false}><Popover.Portal container={local}>
+    <Popover.Positioner anchor={trigger} collisionBoundary={pane} style={{position:'absolute',inset:0,transform:'none',display:'grid',placeItems:'center'}}>
+      <Popover.Popup className="layer-directory" initialFocus={false} finalFocus={false} style={{width:100,height:60}}>
+        <input aria-label="Search"/>
+      </Popover.Popup>
+    </Popover.Positioner></Popover.Portal></Popover.Root>;
+  const nested = () => <Popover.Root open modal={false}><Popover.Portal container={portal}>
+    <Popover.Positioner anchor={trigger} collisionBoundary={pane}><Popover.Popup className="layer-outer" initialFocus={false}>
+      <Menu.Root defaultOpen modal={false}><Menu.Trigger>Nested menu</Menu.Trigger><Menu.Portal container={portal}>
+        <Menu.Positioner collisionBoundary={pane}><Menu.Popup className="layer-inner"><Menu.SubmenuRoot>
+          <Menu.SubmenuTrigger>More</Menu.SubmenuTrigger><Menu.Portal container={portal}>
+            <Menu.Positioner collisionBoundary={pane}><Menu.Popup className="layer-sub"><Menu.Item>Item</Menu.Item></Menu.Popup></Menu.Positioner>
+          </Menu.Portal></Menu.SubmenuRoot></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
+    </Popover.Popup></Popover.Positioner></Popover.Portal></Popover.Root>;
+  const subAttached = (sub: HTMLElement, inner: HTMLElement, item: HTMLElement) => inner.contains(item) &&
+    item.getAttribute('aria-controls') === sub.id && sub.getAttribute('aria-labelledby') === item.id;
+  function refreshRange(target: HTMLElement, read: () => DOMRect | null, render: (panel: React.ReactElement) => void) {
+    render(panel('range',target,read));
+  }
+  return {panel, refreshRange, previewPanel, centered, nested, subAttached};
+}

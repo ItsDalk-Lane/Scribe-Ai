@@ -1,9 +1,7 @@
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { Popover, type PopoverProps } from 'react-aria-components/Popover';
-import { MenuTrigger, Menu, MenuItem, SubmenuTrigger } from 'react-aria-components/Menu';
-import { Button } from 'react-aria-components/Button';
+import { adapters } from './adapter';
 
 const mount = document.createElement('div');
 const pane = document.createElement('div');
@@ -33,13 +31,7 @@ function find(id: string) {
   check(element, id + ' missing');
   return element;
 }
-function panel(id: string, target: HTMLElement, read?: PopoverProps['getTargetRect'], update = true) {
-  return <Popover key={id} className={'layer-' + id} isOpen isNonModal triggerRef={{current: target}}
-    UNSTABLE_portalContainer={portal} boundaryElement={pane} placement="top" shouldFlip offset={4}
-    getTargetRect={read} shouldUpdatePosition={update} style={{width:60, height:20}}>
-    <button onPointerDown={e => e.preventDefault()}>Action</button>
-  </Popover>;
-}
+const { panel, refreshRange, previewPanel, centered, nested, subAttached } = adapters(pane, portal, trigger);
 function firstVisibleRect(column: HTMLElement): DOMRect | null {
   const doc = column.ownerDocument;
   const selection = doc.getSelection();
@@ -59,10 +51,7 @@ function Preview() {
   const trigger = useRef<HTMLButtonElement>(null);
   return <><button ref={trigger} id="preview-trigger" onPointerEnter={() => setMode('preview')}
     onPointerLeave={() => setMode(m => m === 'pinned' ? m : 'closed')} onClick={() => setMode('pinned')}>Preview</button>
-    <Popover isOpen={mode !== 'closed'} isNonModal triggerRef={trigger} UNSTABLE_portalContainer={portal}
-      boundaryElement={pane} onOpenChange={open => {if (!open) setMode('closed');}}>
-      <button id="preview-action" ref={button => {if (mode === 'pinned') button?.focus();}}>{mode}</button>
-    </Popover></>;
+    {previewPanel(mode, trigger, () => setMode('closed'), <button id="preview-action" ref={button => {if (mode === 'pinned') button?.focus();}}>{mode}</button>)}</>;
 }
 
 async function run() {
@@ -71,7 +60,7 @@ async function run() {
   await settle();
   let el = find('element');
   const button = trigger.getBoundingClientRect();
-  check(portal.contains(el) && el.dataset.placement === 'top', 'element placement');
+  check(portal.contains(el) && (el.dataset.placement ?? el.dataset.side) === 'top', 'element placement');
   check(Math.abs(el.getBoundingClientRect().bottom - (button.top - 4)) < 2, 'actual element coordinates');
   check(editor.ownerDocument.activeElement === editor, 'non-modal popover stole editor focus');
   results.element = 'top; editor retained focus';
@@ -86,7 +75,7 @@ async function run() {
   await settle();
   el = find('point');
   const bounds = el.getBoundingClientRect();
-  check(el.dataset.placement === 'bottom' && Math.abs(bounds.top - (point.y + 4)) < 2, 'point did not flip at pane boundary');
+  check((el.dataset.placement ?? el.dataset.side) === 'bottom' && Math.abs(bounds.top - (point.y + 4)) < 2, 'point did not flip at pane boundary');
   check(Math.abs(bounds.left + bounds.width / 2 - point.x) < 2, 'point horizontal center');
   results.point = 'bottom; explicit pane boundary flipped placement despite viewport room';
 
@@ -112,9 +101,7 @@ async function run() {
   transcript.scrollTop = 40;
   const next = firstVisibleRect(transcript);
   check(next && next.width !== line.width, 'selected line did not change');
-  // The public positioning switch requests another library measurement without remounting the toolbar.
-  flushSync(() => root.render(panel('range', transcript, () => firstVisibleRect(transcript), false)));
-  flushSync(() => root.render(panel('range', transcript, () => firstVisibleRect(transcript), true)));
+  refreshRange(transcript, () => firstVisibleRect(transcript), nextPanel => flushSync(() => root.render(nextPanel)));
   await settle();
   const updated = find('range').getBoundingClientRect();
   check(find('range') === el && Math.abs(updated.left + updated.width/2 - next.left - next.width/2) < 2, 'selection refresh moved or missed target');
@@ -124,11 +111,7 @@ async function run() {
   const local = pane.ownerDocument.createElement('div');
   pane.append(local);
   editor.focus();
-  flushSync(() => root.render(<Popover isOpen isNonModal className="layer-directory" triggerRef={{current:trigger}}
-    shouldUpdatePosition={false} boundaryElement={pane} UNSTABLE_portalContainer={local}
-    style={{position:'absolute',top:'50%',left:'50%',transform:'translate(-50%, -50%)',width:100,height:60}}>
-    <input aria-label="Search"/>
-  </Popover>));
+  flushSync(() => root.render(centered(local)));
   await settle();
   const directory = find('directory').getBoundingClientRect();
   check(local.contains(find('directory')) && Math.abs(directory.left + directory.width/2 - box.left - box.width/2) < 2 &&
@@ -147,11 +130,7 @@ async function run() {
   check(find('preview-action').textContent === 'pinned' && document.activeElement === find('preview-action'), 'pin did not hold focus');
   results.hover = 'preview preserves focus; click pins and focuses action; pointer leave keeps it open';
 
-  flushSync(() => root.render(<Popover isOpen isNonModal className="layer-outer" triggerRef={{current:trigger}} boundaryElement={pane} UNSTABLE_portalContainer={portal}>
-    <MenuTrigger defaultOpen><Button>Nested menu</Button><Popover className="layer-inner" boundaryElement={pane} UNSTABLE_portalContainer={portal}>
-      <Menu aria-label="Nested"><SubmenuTrigger><MenuItem>More</MenuItem><Popover className="layer-sub" boundaryElement={pane}>
-        <Menu aria-label="Submenu"><MenuItem>Item</MenuItem></Menu></Popover></SubmenuTrigger></Menu>
-    </Popover></MenuTrigger></Popover>));
+  flushSync(() => root.render(nested()));
   await settle();
   check(portal.contains(find('outer')) && portal.contains(find('inner')), 'independent nested container');
   const more = find('inner').querySelector<HTMLElement>('[role=menuitem]');
@@ -159,8 +138,8 @@ async function run() {
   more.focus();
   more.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'ArrowRight'}));
   await settle();
-  check(portal.contains(find('sub')) && find('sub').parentElement === find('inner').parentElement, 'submenu did not inherit group');
-  results.nested = 'independent nested layer and ArrowRight-opened submenu in group container';
+  check(portal.contains(find('sub')) && subAttached(find('sub'),find('inner'),more), 'submenu outside its expected parent or controls relationship');
+  results.nested = 'independent nested layer and ArrowRight-opened submenu in expected portal';
 }
 run().then(() => {
   status.dataset.outcome = 'pass'; status.textContent = JSON.stringify(results);

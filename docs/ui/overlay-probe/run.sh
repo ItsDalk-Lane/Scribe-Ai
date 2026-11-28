@@ -6,6 +6,9 @@ packages="$(cd "$2" && pwd -P)"
 probe_src="$(cd "$(dirname "$0")" && pwd -P)"
 run_dir="$(mktemp -d "$packages/overlay.XXXXXXXX")"
 chrome_bin="${CHROME_BIN:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}"
+candidate="${3:-aria}"
+case "$candidate" in aria|base) ;; *) echo "Unknown candidate: $candidate" >&2; exit 2;; esac
+cp "$probe_src/$candidate.tsx.txt" "$run_dir/adapter.tsx"
 cp "$probe_src/cases.tsx.txt" "$run_dir/cases.tsx"
 cd "$run_dir"
 
