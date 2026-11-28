@@ -1,0 +1,175 @@
+import { createRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+import { createHost } from 'obsidian';
+import { Button } from './src/ui/Button';
+import { Popover } from './src/ui/Popover';
+import { PortalProvider } from './src/ui/host/PortalProvider';
+
+const host = createHost(), root = createRoot(host.root);
+Object.assign(host.root.style,{position:'fixed',left:'64px',top:'80px',width:'420px',height:'360px',overflow:'auto'});
+const outside = document.body.appendChild(document.createElement('button'));
+Object.assign(outside.style,{position:'fixed',left:'700px',top:'40px'});
+outside.textContent = 'Outside';
+const button = createRef(), popup = createRef(), articleRef = createRef(), events = [];
+const initialSheets = document.head.querySelectorAll('style').length, initialScroll = document.body.style.overflow;
+let position, mountDefault, placeExternal, allowOutside = true, currentRange;
+function Example() {
+	const [anchored, setAnchored] = useState(null), [withDefault, setDefault] = useState(false);
+	const [slot, setSlot] = useState(null), [external, setExternal] = useState(null);
+	placeExternal = setSlot;
+	position = setAnchored;
+	mountDefault = setDefault;
+	return <PortalProvider root={host.root} keyboard={host}>
+		<div id="heading">Actions</div>
+		<div id="subpane" style={{height:135,width:300,overflow:"auto"}}><Popover id="outer" ref={popup} className="custom" style={{width:260,maxWidth:180,maxHeight:190}} aria-labelledby="heading" onPointerEnter={()=>events.push('surface')}
+			trigger={<Button id="trigger" ref={button} data-probe-keyboard="" data-probe-control="" onClick={()=>events.push('trigger')}>Panel</Button>}
+			onOpenChange={(open,detail)=>{events.push(detail.reason); if (!open && !allowOutside && detail.reason === 'outside-press') detail.cancel();}}>
+			<Button id="action">Action</Button>
+			<Popover id="inner" style={{width:660}} aria-labelledby="inner-trigger" trigger={<Button id="inner-trigger">Details</Button>}>
+				<Button id="inner-action">Nested action</Button>
+			</Popover>
+		</Popover></div>
+		<input id="editor" defaultValue="draft" />
+		<Popover id="preview" trigger={<Button id="hover">Preview</Button>} openOnHover delay={0} closeDelay={0}
+			initialFocus={false} finalFocus={false} aria-labelledby="hover"><Button>Preview action</Button></Popover>
+		<div id="article" ref={articleRef} style={{margin:'30px 0 0'}}>Selectable content in this panel.</div>
+		<Popover id="anchored" aria-labelledby="heading" open={!!anchored} anchor={anchored} side="top" align="center"
+			initialFocus={false} finalFocus={false} onOpenChange={open=>{if(!open)setAnchored(null);}}>Quote</Popover>
+		{slot !== null && <div ref={setExternal} key={slot} id="external" style={{position:'absolute',
+			left:slot === 1 ? 10 : 220,top:slot === 1 ? 40 : 140,width:60,height:20}}/>}
+		<Popover id="delayed" open anchor={external} side="bottom" align="start" aria-labelledby="heading"
+			initialFocus={false} finalFocus={false}>Actions</Popover>
+		{withDefault && <Popover defaultOpen id="initial" style={{width:850,height:720}} initialFocus={false} finalFocus={false}
+			trigger={<button id="initial-trigger">Initially open</button>}>Initial content</Popover>}
+	</PortalProvider>;
+}
+flushSync(()=>root.render(<Example/>));
+const el = id => document.getElementById(id);
+const check = (value,message) => {if (!value) throw Error(message);};
+const wait = () => new Promise(r=>setTimeout(r,150));
+const open = id => !!el(id)?.getClientRects().length;
+const ref = document.body.appendChild(document.createElement('span'));
+function resolve(property,value) {ref.style.setProperty(property,value);return getComputedStyle(ref).getPropertyValue(property);}
+function pointer(target, click=false) {
+	const rect = target.getBoundingClientRect(), x = rect.x + rect.width/2, y = rect.y + rect.height/2;
+	check(target.contains(document.elementFromPoint(x,y)),'pointer can reach '+target.id);
+	return (click ? ['mouseMoved','mousePressed','mouseReleased'] : ['mouseMoved']).map(type =>
+		['Input.dispatchMouseEvent',{type,x,y,button:click?'left':'none',clickCount:click?1:0}]);
+}
+function escape() {
+	return ['keyDown','keyUp'].map(type => ['Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27}]);
+}
+window.styleProbe = (states,motion,selector='[data-probe-control]') => {
+	const rows = [], errors = [];
+	for (const target of document.querySelectorAll(selector)) {
+		const s=getComputedStyle(target), row={id:target.id,height:target.offsetHeight,background:s.backgroundColor,shadow:s.boxShadow,
+			transition:s.transitionDuration}; rows.push(row);
+		const token=states.includes('active')?'--background-modifier-border-hover':states.includes('hover')?'--interactive-hover':'--interactive-normal';
+		if (row.height!==30 || row.background!==resolve('background-color','var('+token+')')) errors.push('trigger size or fill');
+		if (row.shadow!==(states.includes('focus-visible')?resolve('box-shadow','var(--scribe-focus-ring)'):'none')) errors.push('focus');
+		const duration = motion === 'reduce' ? '0s' : '0.1s';
+		if (row.transition!==duration+', '+duration) errors.push('transition');
+	}
+	return {rows,errors};
+};
+window.nativeSteps = [
+	() => {
+		check(button.current===el('trigger') && !open('outer') && !popup.current,'first render');
+		return pointer(button.current,true);
+	},
+	async () => {
+		await wait();
+		const surface=popup.current, s=getComputedStyle(surface);
+		check(surface===el('outer') && surface.classList.contains('custom') && surface.getAttribute('aria-labelledby')==='heading','surface props and native ref');
+		check(surface.offsetWidth===180 && surface.style.maxWidth==='180px' && surface.style.maxHeight==='190px','caller can set a narrower surface');
+		check(document.head.querySelectorAll('style').length===initialSheets && document.body.style.overflow===initialScroll && !outside.inert && !outside.hasAttribute('aria-hidden'),'nonmodal host state');
+		check(surface.closest('.scribe-ui') && !host.root.contains(surface) && surface.ownerDocument===host.root.ownerDocument,'owned portal');
+		check(document.activeElement===el('action') && host.stack.length===1 && events.includes('trigger'),'ordinary initial focus and trigger event');
+		check(s.backgroundColor===resolve('color','var(--background-primary)') && s.color===resolve('color','var(--text-normal)') &&
+			s.borderTopColor===resolve('color','var(--background-modifier-border)') && s.borderRadius==='10px' &&
+			s.boxShadow===resolve('box-shadow','var(--scribe-shadow-popover)') && s.fontFamily===resolve('font-family','var(--scribe-font)') &&
+			s.lineHeight===resolve('line-height','calc(var(--scribe-font-size-sm) * var(--scribe-leading-normal))') &&
+			getComputedStyle(surface.parentElement).zIndex===resolve('z-index','var(--scribe-layer-popover)'),'surface computed style');
+		return pointer(el('inner-trigger'),true);
+	},
+	async () => {
+		await wait();
+		check(open('outer') && open('inner') && host.stack.length===2 && document.activeElement===el('inner-action') && events.includes('surface'),'nested focus and forwarded pointer event');
+		const child=el('inner').getBoundingClientRect(), pane=el('subpane').getBoundingClientRect(), parent=el('outer').getBoundingClientRect();
+		const text=document.createRange(); text.selectNodeContents(el('inner-action'));
+		const glyph=text.getBoundingClientRect();
+		check(child.bottom>parent.bottom && glyph.top>=child.top && glyph.bottom<=child.bottom,'complete nested action text visible beyond parent');
+		check(child.left>=pane.left-1 && child.right<=pane.right+1 && child.top>=pane.top-1 && child.bottom<=pane.bottom+1,'nested surface remains within original scroll pane');
+		return escape();
+	},
+	async () => {
+		await wait(); check(open('outer') && !open('inner') && document.activeElement===el('inner-trigger') && host.stack.length===1,'first Escape only closes child');
+		return escape();
+	},
+	async () => {
+		await wait(); check(!open('outer') && document.activeElement===button.current && !host.stack.length,'second Escape returns to parent trigger');
+		return pointer(button.current,true);
+	},
+	async () => {
+		await wait(); allowOutside=false;
+		// A focusable outside target may also close on focus-out, so first test cancellation on an unfocusable point.
+		return pointer(el('heading'),true);
+	},
+	async () => {
+		await wait(); check(open('outer') && events.includes('outside-press'),'cancelable outside request');
+		allowOutside=true; return pointer(outside,true);
+	},
+	async () => {
+		await wait(); check(!open('outer') && document.activeElement===outside,'outside closes and keeps the new focus');
+		el('editor').focus(); el('editor').setSelectionRange(1,3); return pointer(el('hover'));
+	},
+	async () => {
+		await wait(); const composing = new KeyboardEvent('keydown',{key:'Escape',isComposing:true,bubbles:true,cancelable:true});
+		check(el('editor').dispatchEvent(composing),'composition Escape default is preserved'); await wait();
+		check(open('preview') && document.activeElement===el('editor') && el('editor').selectionStart===1 && el('editor').selectionEnd===3,'hover preserves editing focus and selection');
+		return escape();
+	},
+	async () => {
+		await wait(); check(!open('preview') && document.activeElement===el('editor'),'preview Escape keeps editor focus');
+		flushSync(()=>position(articleRef.current)); await wait();
+		const rect=el('article').getBoundingClientRect(), box=el('anchored').getBoundingClientRect();
+		check(Math.abs(box.bottom-rect.top)<2 && document.activeElement===el('editor'),'real existing anchor');
+		const article=el('article'), win=article.ownerDocument.defaultView, panel=host.root.getBoundingClientRect();
+		const point=new win.DOMRect(panel.left+90,panel.top+1,0,0);
+		flushSync(()=>position({contextElement:article,getBoundingClientRect:()=>point})); await wait();
+		const shifted=el('anchored').getBoundingClientRect();
+		check(Math.abs(shifted.top-point.y)<2 && Math.abs((shifted.left+shifted.right)/2-point.x)<2,'point flips inside local boundary');
+		const range=article.ownerDocument.createRange(); range.selectNodeContents(article.firstChild);
+		const selection=article.ownerDocument.getSelection();selection.removeAllRanges();selection.addRange(range);currentRange=range;
+		flushSync(()=>position({contextElement:article,getBoundingClientRect:()=>[...range.getClientRects()].find(r=>r.height>0)}));
+	},
+	async () => {
+		await wait(); const selected=currentRange.getClientRects()[0], box=el('anchored').getBoundingClientRect();
+		check(Math.abs(box.bottom-selected.top)<2 && el('article').ownerDocument.getSelection().getRangeAt(0)===currentRange,'selected text stays intact');
+		flushSync(()=>{position(null);mountDefault(true);}); await wait();
+		check(open('initial') && el('initial-trigger').getAttribute('aria-expanded')==='true' && el('initial').getAttribute('aria-labelledby')==='initial-trigger','default open and default visible naming');
+		const initial = el('initial').getBoundingClientRect(), bounds = host.root.getBoundingClientRect();
+		check(initial.left>=bounds.left-1 && initial.top>=bounds.top-1 && initial.right<=bounds.right+1 && initial.bottom<=bounds.bottom+1,'oversized surface fits the local pane');
+		return pointer(outside,true);
+	},
+	async () => {
+		await wait();check(!open('initial') && !host.stack.length && document.activeElement===outside,'default opens and closes normally');
+		check(!open('delayed') && !el('external'),'controlled open waits for external anchor');
+		el('editor').focus();
+		let prior;
+		for (const slot of [1,2,null,1,null]) {
+			flushSync(()=>placeExternal(slot)); await wait();
+			if (prior) check(!prior.isConnected,'previous anchor removed');
+			prior = el('external');
+			if (slot === null) {
+				check(!open('delayed') && !host.stack.length,'removed anchor releases surface and Escape scope');
+				continue;
+			}
+			check(open('delayed') && host.stack.length===1,'late or replacement anchor opens a single surface');
+			const anchor=prior.getBoundingClientRect(), box=el('delayed').getBoundingClientRect();
+			check(Math.abs(anchor.left-box.left)<2 && Math.abs(anchor.bottom-box.top)<2,'surface uses current anchor coordinates');
+		}
+		root.unmount(); check(!popup.current && !host.stack.length && !document.querySelector('.scribe-ui-popover-positioner'),'unmount clean');
+	},
+];

@@ -29,7 +29,7 @@ const chrome = process.env.CHROME_BIN ?? '/Applications/Google Chrome.app/Conten
 console.log(dir);
 const stub = path.join(dir,'obsidian.ts');
 await copyFile('docs/ui/escape-probe/host.ts.txt',stub);
-for (const primitive of ['buttons', 'inputs', 'select']) {
+for (const primitive of ['buttons', 'inputs', 'select', 'popover']) {
   const contents = await readFile('docs/ui/style-probe/'+primitive+'.tsx.txt','utf8');
   await build({stdin:{contents, loader:'tsx', resolveDir:process.cwd()}, jsx:'automatic',
     outfile:path.join(dir,primitive+'.js'), bundle:true, alias:{obsidian:stub}, plugins:[createReactDomPlugin()],

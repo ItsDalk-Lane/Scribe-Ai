@@ -1,20 +1,28 @@
-import { useLayoutEffect, useState, type RefObject } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type RefObject } from 'react';
 import { useOverlayHost } from './PortalProvider';
 
 type ViewportRect = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
 
+export const PopupBoundary = createContext<ViewportRect | undefined>(undefined);
+
 /** Give the library the view's visible rectangle, including each ancestor's per-axis clipping. */
-export function usePopupBoundary(open: boolean, trigger: RefObject<HTMLElement | null>) {
+export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<HTMLElement | null> | null) {
 	const host = useOverlayHost();
+	const inherited = useContext(PopupBoundary);
 	const root = host?.root;
 	const portal = host?.container;
 	const [boundary, setBoundary] = useState<ViewportRect>();
 	useLayoutEffect(() => {
-		const anchor = trigger.current;
+		const anchor = source && 'current' in source ? source.current : source;
 		const doc = root?.ownerDocument;
 		const win = doc?.defaultView;
 		if (!open || !anchor || !root || !win || anchor.ownerDocument !== doc || portal?.ownerDocument !== doc) {
 			setBoundary(undefined);
+			return;
+		}
+		// A portaled trigger inherits its parent's real pane bounds, outside the scrolling popup surface.
+		if (portal.contains(anchor) && inherited) {
+			setBoundary(inherited);
 			return;
 		}
 		const ancestors = new Set([root]);
@@ -62,15 +70,18 @@ export function usePopupBoundary(open: boolean, trigger: RefObject<HTMLElement |
 			doc.removeEventListener('scroll', measure, true);
 			win.removeEventListener('resize', measure);
 		};
-	}, [open, trigger, root, portal]);
+	}, [open, source, root, portal, inherited]);
 	return boundary;
 }
 
 /** Base UI's positioner publishes its measured space in pixels after choosing the popup's side. */
 export function fitPopupToAvailableSpace(popup: HTMLElement | null) {
-	const positioner = popup?.parentElement;
-	const win = popup?.ownerDocument.defaultView;
-	if (!popup || !positioner || !win) return;
+	return fitPositionerToAvailableSpace(popup?.parentElement ?? null, popup);
+}
+
+export function fitPositionerToAvailableSpace(positioner: HTMLElement | null, target = positioner) {
+	const win = positioner?.ownerDocument.defaultView;
+	if (!target || !positioner || !win) return;
 	const fit = () => {
 		const style = win.getComputedStyle(positioner);
 		for (const [property, variable] of [['maxWidth', '--available-width'], ['maxHeight', '--available-height']] as const) {
@@ -78,7 +89,7 @@ export function fitPopupToAvailableSpace(popup: HTMLElement | null) {
 			if (!length.endsWith('px')) continue;
 			const pixels = Number(length.slice(0, -2));
 			const available = Math.max(0, pixels) + 'px';
-			if (Number.isFinite(pixels) && popup.style[property] !== available) popup.style[property] = available;
+			if (Number.isFinite(pixels) && target.style[property] !== available) target.style[property] = available;
 		}
 	};
 	fit();

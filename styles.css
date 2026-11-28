@@ -6087,11 +6087,14 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	white-space: nowrap;
 }
 
-.scribe-ui .scribe-ui-select-positioner {
+/* Shared popover positioning and surface */
+.scribe-ui .scribe-ui-select-positioner,
+.scribe-ui .scribe-ui-popover-positioner {
 	z-index: var(--scribe-layer-popover);
 }
 
-.scribe-ui .scribe-ui-select-popup {
+.scribe-ui .scribe-ui-select-popup,
+.scribe-ui .scribe-ui-popover {
 	box-sizing: border-box;
 	max-width: 100vw;
 	max-height: 100vh;
@@ -6142,6 +6145,20 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-ui .scribe-ui-select-option[data-disabled] {
 	opacity: 0.5;
 	cursor: default;
+}
+
+/* Popover */
+.scribe-ui .scribe-ui-popover-positioner {
+	display: flex;
+	flex-direction: column;
+}
+
+.scribe-ui .scribe-ui-popover {
+	min-width: 0;
+	min-height: 0;
+	max-width: 100%;
+	padding: var(--scribe-space-2);
+	overflow-wrap: anywhere;
 }
 
 /* @scribe-ui:end */
