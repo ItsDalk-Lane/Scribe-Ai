@@ -28,7 +28,7 @@ await require('esbuild').build({entryPoints:['controls.tsx'],tsconfig:path.join(
 JS
 page="$(python3 -c "from pathlib import Path; print(Path('index.html').resolve().as_uri())")"
 "$chrome_bin" --version
-node "$probe_src/browse.mjs" "$chrome_bin" "$page" select-default select-nonModal popover-default popover-nonModal \
+node "$probe_src/../../../scripts/ui-probe-browser.mjs" "$chrome_bin" "$page" select-default select-nonModal popover-default popover-nonModal \
   menu-default menu-nonModal sub-default sub-nonModal tabs-default menu-cross menu-crossNonModal overlap-default overlap-nonModal $extra
 python3 -B - "$candidate" "$probe_src" <<'PY'
 from pathlib import Path
