@@ -2,6 +2,7 @@
 import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { measureStyles } from './ui-probe-styles.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const [chrome, page, ...subjects] = process.argv.slice(2);
@@ -40,6 +41,11 @@ try {
     const {targetId} = await send('Target.createTarget',{url:'about:blank',newWindow:true});
     const {sessionId} = await send('Target.attachToTarget',{targetId,flatten:true});
     await send('Page.navigate',{url:page+'#'+subject},sessionId);
+    if (subject.startsWith('styles-')) {
+      await measureStyles((method, params) => send(method, params, sessionId), subject);
+      await send('Target.closeTarget',{targetId});
+      continue;
+    }
     const deadline = Date.now() + 10000;
     let html;
     do {

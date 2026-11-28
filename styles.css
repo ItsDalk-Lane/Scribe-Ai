@@ -138,18 +138,18 @@ body {
  */
 /* @scribe-tokens:end */
 
-/* ── 交互状态基线：所有状态色的唯一来源 ──────────────────────────────
+/* ── 交互状态基线：尚未迁移的控件 ──────────────────────────────
    宿主变量（--background-modifier-hover、--interactive-hover 等）由主题决定，
    可能低对比甚至缺失（例：Lmersive 把 --interactive-normal 调成近白且不定义 hover），
    所以状态色一律由 --text-normal 派生：文字色与背景天然有对比，换任何主题都不会失效。
-   作用域 = 任何带 scribe- 类名的元素（含其子树），新界面自动继承，无需再写状态样式。
+   作用域 = 任何带 scribe- 类名的元素（含其子树），共享原语使用自己的状态规则。
    约定：自绘可点元素带上 role="button" / role="tab" / tabindex="0"，即自动获得三种反馈。
    依赖 color-mix（Chromium 111+）；Obsidian 1.15 远超此版本。
    shortcut: 若要迁回老渲染器，把 --scribe-hover/--scribe-active 指回宿主变量即可。 */
 :where([class^="scribe-"], [class*=" scribe-"]) {
 	--scribe-hover: color-mix(in srgb, var(--text-normal) 10%, transparent);
 	--scribe-active: color-mix(in srgb, var(--text-normal) 18%, transparent);
-	--scribe-accent-hover: color-mix(in srgb, var(--interactive-accent) 82%, var(--text-normal));
+	--scribe-legacy-accent-hover: color-mix(in srgb, var(--interactive-accent) 82%, var(--text-normal));
 	--scribe-accent-active: color-mix(in srgb, var(--interactive-accent) 64%, var(--text-normal));
 }
 
@@ -160,31 +160,31 @@ body {
 }
 
 /* 普通控件：悬停浅染，按下加深 */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, :disabled):hover,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, :disabled):hover {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, :disabled):hover,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, :disabled):hover {
 	background-color: var(--scribe-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, :disabled):active,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, :disabled):active {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, :disabled):active,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, :disabled):active {
 	background-color: var(--scribe-active);
 }
 
 /* 主按钮：强调色朝文字色混合，明暗主题下都比常态更"实" */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled):hover,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled):hover {
-	background-color: var(--scribe-accent-hover);
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button):hover,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button):hover {
+	background-color: var(--scribe-legacy-accent-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled):active,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled):active {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button):active,
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button):active {
 	background-color: var(--scribe-accent-active);
 }
 
 /* 键盘焦点：任何主题下都看得见的环 */
 :where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):focus-visible,
 :where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):focus-visible {
-	outline: 2px solid var(--scribe-accent-hover);
+	outline: 2px solid var(--scribe-legacy-accent-hover);
 	outline-offset: 1px;
 }
 
@@ -426,8 +426,8 @@ button.scribe-chat-tab-select {
 .scribe-app :where([class^="scribe-"], [class*=" scribe-"]) {
 	--scribe-hover: var(--background-modifier-hover, color-mix(in srgb, var(--scribe-ink) 10%, transparent));
 	--scribe-active: color-mix(in srgb, var(--scribe-ink) 16%, transparent);
-	--scribe-accent-hover: var(--interactive-accent-hover, var(--scribe-accent));
-	--scribe-accent-active: color-mix(in srgb, var(--scribe-accent-hover) 86%, var(--scribe-ink));
+	--scribe-legacy-accent-hover: var(--interactive-accent-hover, var(--scribe-accent));
+	--scribe-accent-active: color-mix(in srgb, var(--scribe-legacy-accent-hover) 86%, var(--scribe-ink));
 }
 
 /* 朗读标签和原生悬停提示各司其职，子控件保留自己的提示。 */
@@ -451,7 +451,7 @@ button.scribe-chat-tab-select {
 	}
 }
 
-:is(.scribe-app, .scribe-history-panel) button:not(.scribe-markdown-block *),
+:is(.scribe-app, .scribe-history-panel) button:not(.scribe-markdown-block *, .scribe-ui-button),
 .scribe-app select,
 :is(.scribe-app, .scribe-history-panel) input[type="text"] {
 	box-sizing: border-box;
@@ -471,19 +471,19 @@ button.scribe-chat-tab-select {
 	padding-inline-end: var(--scribe-space-section);
 }
 
-.scribe-app button:is(.mod-cta, .mod-warning) {
+.scribe-app button:is(.mod-cta, .mod-warning):where(:not(.scribe-ui-button)) {
 	min-height: var(--scribe-height-primary);
 }
 
-.scribe-app button.mod-cta {
+.scribe-app button.mod-cta:where(:not(.scribe-ui-button)) {
 	border-color: transparent;
 	background-color: var(--scribe-accent);
 	color: var(--text-on-accent);
 }
 
-.scribe-app button.mod-warning {
-	--scribe-accent-hover: color-mix(in srgb, var(--scribe-warning) 20%, var(--scribe-surface));
-	--scribe-accent-active: var(--scribe-accent-hover);
+.scribe-app button.mod-warning:where(:not(.scribe-ui-button)) {
+	--scribe-legacy-accent-hover: color-mix(in srgb, var(--scribe-warning) 20%, var(--scribe-surface));
+	--scribe-accent-active: var(--scribe-legacy-accent-hover);
 	border-color: color-mix(in srgb, var(--scribe-warning) 35%, transparent);
 	background-color: color-mix(in srgb, var(--scribe-warning) 10%, var(--scribe-surface));
 	color: var(--scribe-ink);
@@ -492,7 +492,7 @@ button.scribe-chat-tab-select {
 :is(.scribe-app, .scribe-history-panel) button:disabled {
 	--scribe-hover: var(--scribe-raised);
 	--scribe-active: var(--scribe-raised);
-	--scribe-accent-hover: var(--scribe-accent);
+	--scribe-legacy-accent-hover: var(--scribe-accent);
 	--scribe-accent-active: var(--scribe-accent);
 	opacity: .55;
 }
@@ -3759,7 +3759,7 @@ video.scribe-chat-player {
 .scribe-provider-category:focus-visible,
 .scribe-add-provider-card:focus-visible,
 .scribe-model-check-row:focus-within {
-	outline: 2px solid var(--scribe-accent-hover);
+	outline: 2px solid var(--scribe-legacy-accent-hover);
 	outline-offset: 1px;
 	border-radius: var(--radius-s);
 }
@@ -5947,4 +5947,82 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 /* @scribe-ui:start */
+
+/* Button */
+.scribe-ui .scribe-ui-button {
+	--scribe-button-fill: var(--scribe-control);
+	--scribe-button-hover: var(--scribe-control-hover);
+	--scribe-button-pressed: var(--scribe-surface-pressed);
+	--scribe-button-edge: var(--scribe-border);
+	--scribe-button-ink: var(--scribe-text);
+	appearance: none;
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--scribe-space-1);
+	height: var(--scribe-control-md);
+	min-height: 0;
+	padding: 0 var(--scribe-space-2);
+	margin: 0;
+	border: 1px solid var(--scribe-button-edge);
+	border-radius: var(--scribe-radius-md);
+	font: var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-tight) var(--scribe-font);
+	line-height: var(--scribe-leading-tight);
+	color: var(--scribe-button-ink);
+	background: var(--scribe-button-fill);
+	box-shadow: none;
+	outline: none;
+	cursor: var(--scribe-cursor);
+	transition: background-color var(--scribe-duration-fast) var(--scribe-ease), color var(--scribe-duration-fast) var(--scribe-ease);
+}
+
+.scribe-ui .scribe-ui-button[data-size="sm"] {
+	height: var(--scribe-control-sm);
+}
+
+.scribe-ui .scribe-ui-button[data-variant="danger"] {
+	--scribe-button-ink: var(--scribe-danger);
+}
+
+.scribe-ui .scribe-ui-button[data-variant="primary"] {
+	--scribe-button-fill: var(--scribe-accent);
+	--scribe-button-hover: var(--scribe-accent-hover);
+	--scribe-button-pressed: var(--scribe-accent-hover);
+	--scribe-button-edge: var(--scribe-accent);
+	--scribe-button-ink: var(--scribe-text-on-accent);
+}
+
+.scribe-ui .scribe-ui-button[data-variant="ghost"] {
+	border-width: 0;
+	--scribe-button-fill: transparent;
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-edge: transparent;
+}
+
+.scribe-ui .scribe-ui-button:is(:hover, :focus, :focus-visible, :active, :disabled) {
+	background-color: var(--scribe-button-fill);
+	border-color: var(--scribe-button-edge);
+	box-shadow: none;
+	color: var(--scribe-button-ink);
+	outline: none;
+}
+
+.scribe-ui .scribe-ui-button:hover:where(:not(:disabled)) {
+	background-color: var(--scribe-button-hover);
+}
+
+.scribe-ui .scribe-ui-button:active:where(:not(:disabled)) {
+	background-color: var(--scribe-button-pressed);
+}
+
+.scribe-ui .scribe-ui-button:focus-visible {
+	box-shadow: var(--scribe-focus-ring);
+}
+
+.scribe-ui .scribe-ui-button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
 /* @scribe-ui:end */
