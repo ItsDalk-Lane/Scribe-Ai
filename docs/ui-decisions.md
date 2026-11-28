@@ -24,3 +24,4 @@
 **机器验证。** React Aria Components 1.22.1 使用 Apache-2.0 许可证，Base UI 1.9.0 和 Radix UI 1.8.1 使用 MIT 许可证。三个固定版本均满足许可证条件，各自声明的 React 与 React DOM 兼容范围也均包含项目锁定的 19.3.1。Base UI 将日期库、时区库和 React 类型声明列为可选配套依赖，Radix UI 将 React 和 React DOM 类型声明列为可选配套依赖。
 
 **机器验证。** 将下拉、弹层、可嵌套菜单和标签页接入同一份应用后，React Aria Components、Base UI、Radix UI 的发布 JS 分别增加 213,882、247,020、153,658 字节，三者均只输出一个 JS 文件。后续按上述优先级验证其余条件，再确定选库。[版本、体积与复算方法](ui-reports/phase-2A.md)
+- **机器验证。** 优先候选 React Aria Components 1.22.1 的探针经过原生产构建的 React DOM 补丁和完整发布检查，另两个大小对照包也通过相同检查。继续检查挂载方式。[产物核对](ui-reports/phase-2A.md)

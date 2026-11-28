@@ -52,3 +52,7 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 ```
 
 输出目录 `$probe_dir/measurements/` 包含汇总 `sizes.json` 和本次构建明细的哈希清单 `metafiles.sha256`。其中 `empty/`、`aria/`、`base/`、`radix/` 各含完整的 `metafile.json` 和 `main.js`，可用 `wc -c` 和 `shasum -a 256` 对照上表。本次暂存的同名原始文件位于 `/tmp/scribe-ui-2a.2hIsdY/measurements/`。
+
+## React DOM 补丁与发布断言
+
+**机器验证。** 实际安装的 React DOM 19.3.1 生产客户端源码的 SHA-256 为 `a319b413b7a19ee34422d9a12a8e7afd003c07846716d278ba1a0898e8cb6251`，与冻结补丁要求一致。体积测量的四次生产构建均执行原始发布断言。单独读回产物与 esbuild 明细，四组各只有一个生产 React DOM 客户端，都含现有禁止脚本加载的拒绝路径。现有发布检查针对动态创建脚本及动态编译的两项表达式，在四个 JavaScript 产物中均未命中。优先候选 React Aria Components 通过条件 3。[冻结的 React DOM 补丁](../../scripts/react-dom-plugin.mjs) · [生产构建断言](../../esbuild.config.mjs)
