@@ -13,7 +13,8 @@
 		"test:communication": "node scripts/test-bundle.mjs communication",
 		"test:agent": "node scripts/test-bundle.mjs agent",
 		"version": "node version-bump.mjs && git add manifest.json versions.json",
-		"lint": "eslint ."
+		"check:ui": "node scripts/check-ui-style.mjs",
+		"lint": "eslint . && npm run check:ui"
 	},
 	"keywords": [],
 	"author": "ItsDalk-Lane",
