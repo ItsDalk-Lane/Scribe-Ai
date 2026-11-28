@@ -18,3 +18,9 @@
 - **机器验证。** 内联文案按用途和内容保存出现次数，允许表示同一文案的控件搬迁和源码排版变更。集中词典单独与分支起点核对。[文案快照](../scripts/ui-copy-baseline.txt)
 - **机器验证。** 冻结范围取 Git 中首次登记的起点和条目，与用户确认版逐项相同。每次同时核对工作区、暂存区与未跟踪的新文件，避免在提交前漏掉源文件。
 - **用户确认。** 用户指定通过原生电脑控制在 Scribe 测试库核对外观。宿主版本、主题、实际打开的界面和截图差异单独记录。[宿主对照报告](ui-reports/phase-1-host.md)
+
+## 阶段 2A 的候选依赖
+
+**机器验证。** React Aria Components 1.22.1 使用 Apache-2.0 许可证，Base UI 1.9.0 和 Radix UI 1.8.1 使用 MIT 许可证。三个固定版本均满足许可证条件，各自声明的 React 与 React DOM 兼容范围也均包含项目锁定的 19.3.1。Base UI 将日期库、时区库和 React 类型声明列为可选配套依赖，Radix UI 将 React 和 React DOM 类型声明列为可选配套依赖。
+
+下一项比较三个候选的构建体积增量。其余条件依次验证 React Aria Components、Base UI、Radix UI，最终选用实测满足全部条件且优先级最高的候选。[版本与兼容范围](ui-reports/phase-2A.md)
