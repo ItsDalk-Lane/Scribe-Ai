@@ -32,6 +32,16 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Base UI and its runtime dependencies
+
+The following packages are distributed under the MIT License reproduced above.
+
+- Base UI and Base UI utils — Copyright (c) 2019 Material-UI SAS.
+- Floating UI — Copyright (c) 2021-present Floating UI contributors.
+- Reselect — Copyright (c) 2015-2018 Reselect Contributors.
+- React use-sync-external-store — Copyright (c) Meta Platforms, Inc. and affiliates.
+- Babel runtime — Copyright (c) 2014-present Sebastian McKenzie and other contributors.
+
 ## cc-switch provider icons
 
 Provider icon SVG content in `src/interaction/providerIcons.ts` is derived from the icon set distributed with [cc-switch](https://github.com/farion1231/cc-switch).
