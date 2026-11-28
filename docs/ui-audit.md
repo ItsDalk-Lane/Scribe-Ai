@@ -55,3 +55,31 @@
 ## 6. 参与行为和测试的类名
 
 **机器验证。** 对生产与测试源码检查 DOM 选择器、宿主类名接口、动态拼接和测试断言，逐个记录读取位置及来源。**读代码推断。** 移除类名或插入包装元素会影响部分面板的锚点、回焦、对宿主弹窗的识别，以及 Markdown 链接和媒体的点击处理。即使控件外观已迁移，应先查对应读取方与测试约束。[类名使用清单](ui/class-contracts.md)
+
+
+## 7. 超过建议行数的界面文件
+
+**机器验证。** 按 `wc -l` 口径统计界面目录的 TS/TSX 与插件注册入口。仓库约定为文件达到约 200–300 行时考虑拆分；本表以超过 300 行作为盘点边界。样式表单独计为 5,807 行。[仓库约定](../AGENTS.md#L174)
+
+| 生产源码 | 行数 | 承担的工作（读代码推断） |
+|---|---:|---|
+| [src/interaction/uiText.ts](../src/interaction/uiText.ts) | 1,840 | 简体、繁体和英语文案 |
+| [src/interaction/App.tsx](../src/interaction/App.tsx) | 1,287 | 主聊天组件、状态、订阅和操作路由 |
+| [src/interaction/ProviderConfigModal.ts](../src/interaction/ProviderConfigModal.ts) | 819 | 模型服务商配置弹窗 |
+| [src/interaction/ModelConfigModal.ts](../src/interaction/ModelConfigModal.ts) | 745 | 单个模型配置弹窗 |
+| [src/interaction/components/BackgroundShellJobs.tsx](../src/interaction/components/BackgroundShellJobs.tsx) | 634 | 后台命令任务列表、悬停和操作弹层 |
+| [src/interaction/components/SlashSuggestions.tsx](../src/interaction/components/SlashSuggestions.tsx) | 447 | 斜杠命令菜单、搜索和二级面板 |
+| [src/interaction/ModelSettings.ts](../src/interaction/ModelSettings.ts) | 411 | 服务商及模型列表、添加服务商弹窗 |
+| [src/interaction/components/ContextPicker.tsx](../src/interaction/components/ContextPicker.tsx) | 409 | 资料选择、搜索和引用操作 |
+| [src/interaction/components/TaskInput.tsx](../src/interaction/components/TaskInput.tsx) | 392 | 输入框、附件和发送交互 |
+| [src/interaction/components/ChatTurn.tsx](../src/interaction/components/ChatTurn.tsx) | 360 | 单轮聊天内容与操作 |
+| [src/interaction/SettingsTab.ts](../src/interaction/SettingsTab.ts) | 345 | 插件设置页、分区生命周期与导航 |
+| [src/interaction/chatGoal.ts](../src/interaction/chatGoal.ts) | 338 | 目标进展和回执判断逻辑 |
+| [src/interaction/useChatGoal.tsx](../src/interaction/useChatGoal.tsx) | 323 | 目标编辑弹窗与聊天目标操作 |
+| [src/interaction/components/SkillTextArea.tsx](../src/interaction/components/SkillTextArea.tsx) | 301 | 输入框的技能、资料提及和候选 |
+
+**机器验证。** 超过 300 行的界面测试还有[chatTurnContent.test.ts](../src/interaction/tests/chatTurnContent.test.ts)（569 行）、[modelConfigModal.test.ts](../src/interaction/tests/modelConfigModal.test.ts)（336 行）、[providerModelPicker.test.ts](../src/interaction/tests/providerModelPicker.test.ts)（303 行）。
+
+处于 201–300 行范围的生产文件有[ChatTabs.tsx](../src/interaction/ChatTabs.tsx)（296）、[SideChatView.tsx](../src/interaction/SideChatView.tsx)（282）、[SubagentsPanel.tsx](../src/interaction/components/SubagentsPanel.tsx)（277）、[main.ts](../src/main.ts)（271）、[skillDetails.tsx](../src/interaction/skills/skillDetails.tsx)（253）、[QueuedMessages.tsx](../src/interaction/components/QueuedMessages.tsx)（242）、[slashActions.tsx](../src/interaction/slashActions.tsx)（242）、[ServiceSettings.ts](../src/interaction/ServiceSettings.ts)（236）、[McpSettings.ts](../src/interaction/McpSettings.ts)（233）、[mcpServerForm.ts](../src/interaction/mcpServerForm.ts)（227）、[McpSettingsEditor.ts](../src/interaction/McpSettingsEditor.ts)（212）、[ChatTabBar.tsx](../src/interaction/components/ChatTabBar.tsx)（211）、[chatTurnContent.ts](../src/interaction/chatTurnContent.ts)（206）、[importDialogs.tsx](../src/interaction/skills/importDialogs.tsx)（206）、[skillUi.tsx](../src/interaction/skills/skillUi.tsx)（206）、[ChatModelPicker.tsx](../src/interaction/components/ChatModelPicker.tsx)（204）。
+
+**读代码推断。** 主聊天文件有 1,287 行，顶层主组件从第 124 行开始，最终界面返回段从第 1,160 行开始。按用户决定，阶段 4 只机械搬移视图片段或相邻钩子，并保留调用顺序。单纯搬出最后一段 JSX 仍会留下超过 300 行的文件；可达到的最终长度要等后续逐次拆分审查。[主组件](../src/interaction/App.tsx#L124) · [最终返回段](../src/interaction/App.tsx#L1160)
