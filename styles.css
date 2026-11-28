@@ -1,3 +1,143 @@
+/* @scribe-tokens:start */
+/*
+ * Scribe 设计 token（简洁风格）
+ *
+ * 规则：
+ * 1. 组件 CSS 只允许引用 --scribe-*，不直接引用 Obsidian 变量，
+ *    也不硬编码颜色、圆角、字号、阴影、层级、动效时长。
+ * 2. 颜色全部指向 Obsidian 主题变量，明暗主题和社区主题自动适配，不写暗色分支。
+ * 3. 定义在 body 上而不是插件根节点：弹层经 portal 挂到 body，在根节点之外也要能取到 token。
+ *    本块是 styles.css 里唯一允许出现 body 选择器、Obsidian 变量和字面量的地方。
+ *    代价：token 在 body 上求值，主题在局部容器里重定义的 Obsidian 变量不会被跟随。
+ * 4. 颜色不写字面量回退。这些变量由 Obsidian 自己的样式表定义，主题只会改值，不会删除；
+ *    真正的风险是变量名写错，而字面量回退会把写错藏起来（回退色不分明暗，换个主题才露馅）。
+ *    回退只用在两处：指向另一个 Obsidian 变量；字号、阴影、层级这类不分明暗的数值。
+ * 5. 这里引用的每个 Obsidian 变量都要出现在 docs/ui/obsidian-vars.txt 里
+ *    （从最低支持版本 1.11.4 的默认主题导出），由 check:ui 自动核对。
+ * 6. 不要假设控件所在容器的背景色：同一个视图放在主区和放在侧栏，背景不是同一个颜色。
+ *    需要和背景区分的元素靠边框或半透明叠加色，不靠两种表面色之间的色差。
+ */
+
+body {
+  /* ---------- 颜色：表面 ---------- */
+  --scribe-surface: var(--background-primary); /* 浮起元素的底：弹层、菜单、卡片 */
+  --scribe-surface-subtle: var(--background-secondary); /* 次级面板、分区底、代码块 */
+  --scribe-field: var(--background-modifier-form-field); /* 输入框、文本域的底，与宿主输入框一致 */
+  --scribe-control: var(--interactive-normal); /* default 按钮的底，与宿主按钮一致 */
+  --scribe-control-hover: var(--interactive-hover);
+
+  /* ---------- 颜色：交互状态 ---------- */
+  --scribe-surface-hover: var(--background-modifier-hover); /* 悬停：半透明叠加，任何背景上都成立 */
+  --scribe-surface-pressed: var(--background-modifier-border-hover); /* 按下：比悬停略深的中性色，取值待人工看过再定 */
+  --scribe-surface-selected: var(--background-modifier-active-hover); /* 当前项、已选项；宿主用它标记选中，不用于按下 */
+
+  /* ---------- 颜色：文字 ---------- */
+  --scribe-text: var(--text-normal);
+  --scribe-text-muted: var(--text-muted);
+  --scribe-text-faint: var(--text-faint);
+  --scribe-text-on-accent: var(--text-on-accent);
+
+  /* ---------- 颜色：边框与焦点 ---------- */
+  --scribe-border: var(--background-modifier-border);
+  --scribe-border-strong: var(--background-modifier-border-hover);
+  --scribe-focus: var(--background-modifier-border-focus, var(--interactive-accent)); /* 宿主输入框用的焦点色 */
+  --scribe-focus-ring: 0 0 0 2px var(--scribe-focus);
+  --scribe-focus-ring-inset: inset 0 0 0 2px var(--scribe-focus); /* 滚动容器里的条目用，避免被裁掉 */
+
+  /* ---------- 颜色：强调与状态 ---------- */
+  --scribe-accent: var(--interactive-accent);
+  --scribe-accent-hover: var(--interactive-accent-hover);
+  --scribe-danger: var(--text-error);
+  --scribe-success: var(--text-success, var(--color-green));
+  --scribe-warning: var(--text-warning, var(--color-orange));
+
+  /* ---------- 字体：沿用 Obsidian 界面字体，不引入新字体 ---------- */
+  --scribe-font: var(--font-interface, system-ui, sans-serif);
+  --scribe-font-mono: var(--font-monospace, ui-monospace, monospace);
+
+  /* 字号用 font-size 前缀，和文字颜色的 --scribe-text-* 区分开 */
+  --scribe-font-size-xs: var(--font-ui-smaller, 12px); /* 描述、元信息 */
+  --scribe-font-size-sm: var(--font-ui-small, 13px); /* 控件文字、列表项 */
+  --scribe-font-size-md: var(--font-ui-medium, 15px); /* 设置项名称、小标题 */
+
+  --scribe-weight-regular: 400;
+  --scribe-weight-medium: 500;
+  --scribe-weight-semibold: 600;
+  --scribe-leading-tight: 1.3;
+  --scribe-leading-normal: 1.5;
+
+  /* ---------- 间距：4px 基准 ---------- */
+  --scribe-space-half: 2px; /* 只用于控件内部的微调：开关滑块留边、徽标上下留白 */
+  --scribe-space-1: 4px;
+  --scribe-space-2: 8px;
+  --scribe-space-3: 12px;
+  --scribe-space-4: 16px;
+  --scribe-space-6: 24px;
+  --scribe-space-8: 32px;
+
+  /* ---------- 圆角：按层级区分，不是一个值走天下 ---------- */
+  --scribe-radius-sm: 4px; /* 标签、小徽标 */
+  --scribe-radius-md: 6px; /* 按钮、输入框、下拉、列表项 */
+  --scribe-radius-lg: 10px; /* 弹层、卡片 */
+  --scribe-radius-full: 999px; /* 开关、胶囊 */
+
+  /* ---------- 控件尺寸：单行控件只有两档 ---------- */
+  --scribe-control-sm: 24px;
+  --scribe-control-md: 30px; /* 与 Obsidian 默认输入框高度一致 */
+  --scribe-icon-sm: 16px;
+  --scribe-icon-md: 18px;
+
+  /* ---------- 阴影：只给浮起的元素 ---------- */
+  --scribe-shadow-popover: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.12));
+  --scribe-shadow-dialog: var(--shadow-l, 0 8px 32px rgba(0, 0, 0, 0.2));
+
+  /* ---------- 动效：只用于响应用户操作 ---------- */
+  --scribe-duration-fast: 100ms;
+  --scribe-duration-base: 150ms;
+  --scribe-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ---------- 层级 ---------- */
+  --scribe-layer-raised: 1; /* 组件内部的局部层叠：吸顶的表头、悬浮在内容上的小按钮 */
+  --scribe-layer-popover: var(--layer-menu, 65); /* 对齐 Obsidian 的菜单层，在它的弹窗层之上 */
+  --scribe-layer-tooltip: var(--layer-tooltip, 70); /* 默认用宿主提示；仅当人工批准自绘提示时使用 */
+
+  /* ---------- 光标：跟随宿主习惯 ---------- */
+  --scribe-cursor: var(--cursor, default);
+}
+
+/* 系统开启“减少动态效果”时，所有过渡一次性关闭 */
+@media (prefers-reduced-motion: reduce) {
+  body {
+    --scribe-duration-fast: 0ms;
+    --scribe-duration-base: 0ms;
+  }
+}
+
+/*
+ * 原语的统一状态规则（写进每个交互原语，不要各写各的）：
+ *
+ *   中性控件（default / ghost 按钮、列表项、菜单项、标签页）
+ *     hover     背景 --scribe-surface-hover；default 按钮有实色底，用 --scribe-control-hover
+ *     pressed   背景 --scribe-surface-pressed
+ *     selected  背景 --scribe-surface-selected，只表示“当前项 / 已选中”
+ *
+ *   强调控件（primary 按钮）
+ *     hover     背景 --scribe-accent-hover
+ *     pressed   背景 --scribe-accent-hover
+ *
+ *   所有交互原语
+ *     focus     只用 :focus-visible；样式为 box-shadow: var(--scribe-focus-ring)，不画 outline；
+ *               滚动容器里的条目（列表项、菜单项）用 --scribe-focus-ring-inset
+ *     disabled  opacity 0.5；不响应 hover / pressed；光标保持默认
+ *     danger    文字用 --scribe-danger，底色和边框同中性控件；不做红底，不另造红色
+ *     光标      一律 cursor: var(--scribe-cursor)
+ *
+ * 宿主对裸的 button / input / textarea / select 有全局样式，hover 和 focus 状态也有。
+ * 所以每个原语的基础规则和每个状态规则都要把 background-color、border-color、box-shadow、
+ * color、outline 写全，哪怕值没变，否则宿主的状态样式会透进来。
+ */
+/* @scribe-tokens:end */
+
 /* ── 交互状态基线：所有状态色的唯一来源 ──────────────────────────────
    宿主变量（--background-modifier-hover、--interactive-hover 等）由主题决定，
    可能低对比甚至缺失（例：Lmersive 把 --interactive-normal 调成近白且不定义 hover），
@@ -5805,3 +5945,6 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	.scribe-compose-mode:not(:disabled) .scribe-compose-mode-icon .scribe-chat-icon:first-child { visibility: hidden; }
 	.scribe-compose-mode:not(:disabled) .scribe-compose-mode-icon .scribe-chat-icon:last-child { visibility: visible; }
 }
+
+/* @scribe-ui:start */
+/* @scribe-ui:end */
