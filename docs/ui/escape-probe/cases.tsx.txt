@@ -1,0 +1,182 @@
+import { StrictMode, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+import { Select } from '@base-ui/react/select';
+import { Menu } from '@base-ui/react/menu';
+import { Popover } from '@base-ui/react/popover';
+import { Scope, createHost } from 'obsidian';
+import { PortalProvider, usePortalContainer } from './src/ui/host/PortalProvider';
+import { useOverlayEscape } from './src/ui/host/useOverlayEscape';
+import { composerShortcut } from './src/interaction/composerKeyboard';
+import QueuedMessages from './src/interaction/components/QueuedMessages';
+
+const host = createHost();
+const root = createRoot(host.root);
+const calls: string[] = [];
+const el = (id: string) => document.getElementById(id);
+const wait = () => new Promise(resolve => setTimeout(resolve, 80));
+function check(value: unknown, message: string) {
+	if (!value) throw Error(message + ' / ' + JSON.stringify(calls));
+}
+async function key(target: Element, name: string, extra: KeyboardEventInit = {}) {
+	const event = new target.ownerDocument.defaultView!.KeyboardEvent('keydown', {key:name, bubbles:true, cancelable:true, ...extra});
+	target.dispatchEvent(event);
+	await wait();
+	return event;
+}
+function render(children: React.ReactNode) {
+	flushSync(() => root.render(<StrictMode><PortalProvider root={host.root} keyboard={host}>{children}</PortalProvider></StrictMode>));
+}
+function Preview({id, children}: {id: string; children?: React.ReactNode}) {
+	const [open, setOpen] = useState(false), {actionsRef, acceptChange} = useOverlayEscape(open), portal = usePortalContainer();
+	return <Popover.Root open={open} modal={false} actionsRef={actionsRef} onOpenChange={(next, detail) => {
+		if (acceptChange(detail) && detail.reason === 'imperative-action') { setOpen(next); calls.push(id); }
+	}}>
+		<Popover.Trigger id={'open-' + id} onPointerEnter={() => setOpen(true)}>Preview</Popover.Trigger>
+		<Popover.Portal container={portal}><Popover.Positioner>
+			<Popover.Popup id={id} initialFocus={false} finalFocus={false}>{children}</Popover.Popup>
+		</Popover.Positioner></Popover.Portal>
+	</Popover.Root>;
+}
+async function open(id: string) {
+	el('open-' + id)!.dispatchEvent(new PointerEvent('pointerover', {bubbles:true, pointerType:'mouse'}));
+	await wait();
+	check(el(id), 'visible ' + id);
+}
+
+/* original chat handlers */
+async function editor(side: boolean) {
+	const handler = (side ? sideHandler : mainHandler)(() => calls.push('stop'));
+	render(<div onKeyDown={handler}><input id="editor"/><Preview id="preview"/></div>);
+	const input = el('editor')!;
+	input.focus();
+	await open('preview');
+	for (const extra of [{isComposing:true}, {keyCode:229}]) {
+		check(!(await key(input,'Escape',extra)).defaultPrevented && el('preview') && !calls.length, 'IME');
+	}
+	await key(input,'Escape');
+	check(!el('preview') && calls.join() === 'preview' && document.activeElement === input, 'preview alone closed');
+	await key(input,'Escape');
+	check(calls.join() === 'preview,stop', 'chat shortcut restored');
+
+	await open('preview');
+	const foreign = document.body.appendChild(document.createElement('button'));
+	foreign.focus(); await wait();
+	const modal = new Scope(host.parentScope);
+	modal.register([], 'Escape', event => {
+		event.preventDefault(); calls.push('modal'); host.keymap.popScope(modal); input.focus();
+	});
+	host.keymap.pushScope(modal);
+	await key(foreign,'Escape');
+	check(el('preview') && calls.at(-1) === 'modal', 'later native Modal owns the original event');
+	foreign.focus(); await wait();
+	host.parentScope.register([], 'Escape', () => { calls.push('view'); return false; });
+	await key(foreign,'Escape');
+	check(el('preview') && calls.at(-1) === 'view', 'unrelated view owns Escape');
+	input.focus(); await key(input,'Escape');
+	check(!el('preview') && calls.at(-1) === 'preview', 'focus returned to preview owner');
+}
+
+async function queued() {
+	const unused = () => { throw Error('Unexpected queue action'); };
+	render(<><QueuedMessages app={{}} skills={{}} rows={[{id:'row',request:{instruction:'original',refs:[],skillMentions:[]}}]}
+		canSteer={false} inputRef={{current:null}} onEdit={unused} onDelete={unused} onSteer={unused} onSideChat={unused}/>
+		<Preview id="preview"/></>);
+	await wait();
+	const edit = host.root.querySelector('[data-queue-edit]')!;
+	edit.click(); await wait();
+	const field = host.root.querySelector('textarea')!;
+	check(field && document.activeElement === field, 'actual queue editor open');
+	const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!;
+	setter.call(field,'unsaved draft');
+	field.dispatchEvent(new Event('input',{bubbles:true})); await wait();
+	await open('preview');
+	for (const extra of [{isComposing:true}, {keyCode:229}]) {
+		check(!(await key(field,'Escape',extra)).defaultPrevented && field.isConnected && el('preview'), 'IME keeps queue editor');
+	}
+	await key(field,'Escape');
+	check(calls.join() === 'preview' && !el('preview') && field.isConnected &&
+		document.activeElement === field && field.value === 'unsaved draft', 'queue kept unsaved editor and focus');
+	await key(field,'Escape');
+	check(!field.isConnected && host.root.querySelector('.scribe-queue-preview')?.textContent === 'original' &&
+		document.activeElement === host.root.querySelector('[data-queue-edit]'), 'next Escape canceled editing and returned focus');
+}
+
+async function popovers(nested: boolean) {
+	const inner = <Preview id="two"/>;
+	render(<><input id="editor"/><Preview id="one">{nested && inner}</Preview>{!nested && inner}</>);
+	const input = el('editor')!;
+	input.focus();
+	await open('one'); await open('two');
+	check(document.activeElement === input, 'editor retained focus');
+	await key(input,'Escape');
+	check(!el('two') && el('one') && calls.join() === 'two', 'latest layer alone closed');
+	await key(input,'Escape');
+	check(!el('one') && calls.join() === 'two,one', 'earlier layer closed next');
+	if (!nested) {
+		await open('two'); await open('one');
+		const frame = document.body.appendChild(document.createElement('iframe'));
+		await wait();
+		const moved = frame.contentDocument!, win = frame.contentWindow!;
+		flushSync(() => host.move(moved)); await wait();
+		win.focus(); input.focus(); await wait();
+		check(moved.hasFocus() && moved.getElementById('one') && moved.getElementById('two') && host.stack.length === 2, 'both scopes migrated');
+		await key(input,'Escape');
+		check(!moved.getElementById('one') && moved.getElementById('two') && calls.join() === 'two,one,one', 'latest open survived migration');
+		flushSync(() => host.move(document)); await wait();
+		window.focus(); input.focus(); await wait();
+		await key(input,'Escape');
+		check(!el('two') && calls.join() === 'two,one,one,two', 'remaining layer survived return migration');
+	}
+}
+
+function Menus() {
+	const [parent, setParent] = useState(true), [child, setChild] = useState(false);
+	const outer = useOverlayEscape(parent), inner = useOverlayEscape(child), portal = usePortalContainer();
+	return <Menu.Root open={parent} modal={false} actionsRef={outer.actionsRef} onOpenChange={(next, detail) => {
+		if (outer.acceptChange(detail)) {setParent(next); calls.push('parent-' + detail.reason);}
+	}}><Menu.Trigger id="trigger">Root</Menu.Trigger><Menu.Portal container={portal}><Menu.Positioner><Menu.Popup id="parent">
+		<Menu.SubmenuRoot open={child} actionsRef={inner.actionsRef} onOpenChange={(next, detail) => {
+			if (inner.acceptChange(detail)) {setChild(next); calls.push('child-' + detail.reason);}
+		}}><Menu.SubmenuTrigger id="more">More</Menu.SubmenuTrigger><Menu.Portal container={portal}><Menu.Positioner>
+			<Menu.Popup id="child"><Menu.Item id="item">Item</Menu.Item></Menu.Popup>
+		</Menu.Positioner></Menu.Portal></Menu.SubmenuRoot></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>;
+}
+async function submenu() {
+	render(<Menus/>); await wait();
+	el('more')!.focus(); await key(el('more')!,'ArrowRight');
+	el('item')!.focus(); await key(el('item')!,'Escape');
+	check(!el('child') && el('parent') && document.activeElement === el('more') && calls.at(-1) === 'child-imperative-action', 'submenu returned focus');
+	await key(el('more')!,'Escape');
+	check(!el('parent') && document.activeElement === el('trigger') && calls.at(-1) === 'parent-imperative-action', 'parent returned focus');
+}
+
+function Selection() {
+	const [open, setOpen] = useState(true), overlay = useOverlayEscape(open), portal = usePortalContainer();
+	return <Select.Root open={open} modal={false} defaultValue="one" actionsRef={overlay.actionsRef} onOpenChange={(next,detail) => {
+		if (overlay.acceptChange(detail)) { setOpen(next); calls.push(detail.reason); }
+	}}><Select.Trigger id="select-trigger"><Select.Value/></Select.Trigger><Select.Portal container={portal}>
+		<Select.Positioner alignItemWithTrigger={false}><Select.Popup><Select.List>
+			<Select.Item value="one" id="option"><Select.ItemText>One</Select.ItemText></Select.Item>
+		</Select.List></Select.Popup></Select.Positioner></Select.Portal></Select.Root>;
+}
+async function select() {
+	render(<Selection/>); await wait();
+	el('option')!.focus(); await key(el('option')!,'Escape');
+	check(el('select-trigger')?.getAttribute('aria-expanded') === 'false' && document.activeElement === el('select-trigger')
+		&& calls.at(-1) === 'imperative-action', 'select closed and returned focus');
+}
+
+const cases = {editor:() => editor(false), side:() => editor(true), queued, select, siblings:() => popovers(false), nested:() => popovers(true), submenu};
+const status = document.querySelector('pre')!;
+async function run() {
+	try {
+		await cases[location.hash.slice(1)]();
+		root.unmount();
+		check(!host.stack.length, 'scopes released');
+		status.dataset.outcome = 'pass'; status.textContent = JSON.stringify(calls);
+	} catch (error) {
+		status.dataset.outcome = 'fail'; status.textContent = String(error);
+	}
+}
+void run();

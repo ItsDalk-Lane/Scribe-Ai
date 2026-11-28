@@ -1,8 +1,14 @@
+import type { Keymap, Scope } from 'obsidian';
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { createContext, useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react';
 
 const scopeClass = 'scribe-ui';
-const PortalContainer = createContext<HTMLElement | null>(null);
+type KeyboardHost = { keymap: Keymap; parentScope: Scope };
+const OverlayHost = createContext<{ root: HTMLElement | null; container: HTMLElement | null; keyboard?: KeyboardHost } | null>(null);
+
+export function useOverlayHost() {
+	return useContext(OverlayHost);
+}
 
 function createContainer(root: HTMLElement): HTMLElement {
 	return root.ownerDocument.body.createDiv({ cls: scopeClass });
@@ -45,7 +51,11 @@ function subscribe(root: HTMLElement | null, listener: () => void) {
 	};
 }
 
-export function PortalProvider({ root, children }: { root: HTMLElement | null; children: ReactNode }) {
+export function PortalProvider({ root, keyboard, children }: {
+	root: HTMLElement | null;
+	keyboard?: KeyboardHost;
+	children: ReactNode;
+}) {
 	const listen = useCallback((listener: () => void) => subscribe(root, listener), [root]);
 	const getContainer = useCallback(() => {
 		if (!root) return null;
@@ -53,11 +63,11 @@ export function PortalProvider({ root, children }: { root: HTMLElement | null; c
 		return container?.ownerDocument === root.ownerDocument ? container : null;
 	}, [root]);
 	const container = useSyncExternalStore(listen, getContainer, () => null);
-	return <CSPProvider disableStyleElements><PortalContainer.Provider value={container}>
+	return <CSPProvider disableStyleElements><OverlayHost.Provider value={{ root, container, keyboard }}>
 		{children}
-	</PortalContainer.Provider></CSPProvider>;
+	</OverlayHost.Provider></CSPProvider>;
 }
 
 export function usePortalContainer(): HTMLElement | null {
-	return useContext(PortalContainer);
+	return useOverlayHost()?.container ?? null;
 }
