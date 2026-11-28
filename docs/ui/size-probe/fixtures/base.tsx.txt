@@ -1,0 +1,20 @@
+import { Select } from '@base-ui/react/select';
+import { Popover } from '@base-ui/react/popover';
+import { Menu } from '@base-ui/react/menu';
+import { Tabs } from '@base-ui/react/tabs';
+
+export function Controls({container}: {container: HTMLElement}) {
+  return <>
+    <Select.Root defaultValue="one"><Select.Trigger aria-label="Select"><Select.Value/></Select.Trigger>
+      <Select.Portal container={container}><Select.Positioner><Select.Popup><Select.List><Select.Item value="one"><Select.ItemText>One</Select.ItemText>
+      </Select.Item></Select.List></Select.Popup></Select.Positioner></Select.Portal></Select.Root>
+    <Popover.Root><Popover.Trigger>Details</Popover.Trigger><Popover.Portal container={container}><Popover.Positioner>
+      <Popover.Popup aria-label="Details">Details</Popover.Popup></Popover.Positioner></Popover.Portal></Popover.Root>
+    <Menu.Root><Menu.Trigger>Actions</Menu.Trigger><Menu.Portal container={container}><Menu.Positioner><Menu.Popup aria-label="Actions">
+      <Menu.Item>Item</Menu.Item><Menu.SubmenuRoot><Menu.SubmenuTrigger>More</Menu.SubmenuTrigger><Menu.Portal container={container}>
+        <Menu.Positioner><Menu.Popup aria-label="More"><Menu.Item>Item</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal>
+      </Menu.SubmenuRoot></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root>
+    <Tabs.Root defaultValue="one"><Tabs.List aria-label="Tabs"><Tabs.Tab value="one">One</Tabs.Tab><Tabs.Tab value="two">Two</Tabs.Tab></Tabs.List>
+      <Tabs.Panel value="one">One</Tabs.Panel><Tabs.Panel value="two">Two</Tabs.Panel></Tabs.Root>
+  </>;
+}
