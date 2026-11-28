@@ -1,5 +1,30 @@
 # 阶段 2A · 共享控件依赖验证
 
+## 当前交付与验收进度
+
+五种共享控件与开发专用展厅已逐项通过独立代码审查。2026-11-29 已将受审开发包部署到 Scribe 测试库。原生电脑控制在插件重载前报告 Mac 锁屏。路线图 §6.1 的五项实机验收均待完成，阶段 2B 尚未开始。[宿主实机记录](phase-2A-host.md)
+
+**机器验证。** 以下比较以阶段 1 结束提交 `d49460c` 为起点，样例及展厅的受审提交截至 `82c6328`。按文件复核可运行 `git diff --name-status d49460c 82c6328`。
+
+| 改动位置 | 交付内容 |
+|---|---|
+| `package.json`、`package-lock.json`、`THIRD_PARTY_NOTICES.md` | 固定一项运行时依赖，锁文件新增 8 个包条目，补入许可证声明。开发依赖增加 0 项。 |
+| `src/ui/`、`src/ui/host/`、`styles.css` | 按钮、单行输入、单选下拉、浮层和菜单，所属窗口的挂载、定位与 Esc 处理，以及对应的样式与测试。 |
+| `dev/GalleryContent.tsx`、`dev/gallery.tsx`、`src/main.ts` | 展示五种控件，接入开发命令、视图及原生弹窗。 |
+| `esbuild.config.mjs`、`scripts/ui-gallery-build.test.mjs` | 编译时移除展厅，检查发布包是否残留开发代码。 |
+| `docs/ui/` 下的验证夹具、`scripts/ui-probe-browser.mjs`、`scripts/ui-probe-styles.mjs` | 复算三个候选的包体积，核对浏览器中的样式、焦点、定位和弹层生命周期。各节提供夹具入口。 |
+| `docs/ui-decisions.md`、`docs/ui-audit.md` 和本阶段两份报告 | 记录选库依据、逐位置迁移进度、机器检查和实机验收。[决策](../ui-decisions.md) · [迁移进度](../ui-audit.md#10-迁移对照表) |
+
+| 检查或指标 | 结果 |
+|---|---|
+| `npm test` | 脚本测试 59 个通过，应用测试 583 个通过、6 个既有跳过；合计 642 个通过，0 个失败。 |
+| `npm run lint`、`npm run check:ui` | ESLint 0 错误、8 个已有警告。样式规则 S1 至 S8 依次为 28、569、250、0、5、0、0、1；控件规则 C1 至 C4 为 195、95、6、17。12 项与上阶段逐项相同。285 个冻结文件与 1,923 条内联文案的核对通过。 |
+| `npm run build:release` | 元数据、TypeScript 类型和发布产物检查通过。发布 JS 为 5,843,863 字节，较阶段 1 增加 500 字节，来自许可证声明。源码映射随开发包交付，开发 JS 为 43,970,102 字节。 |
+| `wc -l -c styles.css` | 5,950 行增至 6,171 行，151,406 字节增至 158,345 字节，分别增加 221 行和 6,939 字节。 |
+| 设计变量与文案 | 全局设计变量新增 0 个。旧控件的强调悬停色改用独立名称，共享按钮使用 5 个局部样式变量，输入框使用 1 个局部边框变量。生产界面文案和可访问名称变动 0 项。新增命令名称、说明和样例文字仅随开发展厅提供。 |
+
+**待实机确认。** 展厅内先在“浮层”测试主窗与弹出窗往返，再从“在原生弹窗中打开”测试 Esc。明暗和社区主题对应“按钮”“输入框”“单选下拉”“浮层”“菜单”五区，可在“窄栏模式（220 像素）”核对长文本。图标提示见“刷新示例”，输入法见“组合输入与回车提交”及展示操作次数的下拉和菜单。首次打开时两个计数均为零。最低支持版本 1.11.4 的宿主变量清单仍待核实；31 个引用在当前 1.15.1 的宿主样式表中均有声明。两份独立库同时使用时的已知外击限制见条件 6。
+
 ## 许可证与 React 兼容性
 
 **机器验证。** 按优先级锁定下列精确候选版本，读取 npm 注册表公布的许可证及 React、React DOM 的兼容范围。项目锁定的 React 和 React DOM 均为 19.3.1。
@@ -37,21 +62,31 @@
 
 ### 复算
 
-在本阶段应用工作树中运行以下命令。项目依赖按该提交的锁文件安装。测量所需的候选及其间接依赖安装到新建的临时目录。原测量的候选依赖锁 SHA-256 为 `9e5f131711d6b91411cd389d13f1888e6629056323d507ba8cea41dacdf8f85e`，项目锁为 `9fd36af4d3e3f775c79019ae713064b3ed9f85f5b0d20d90602e942f65ff9a14`。附录列出重建候选依赖树用到的 92 个确切版本。[版本清单](../ui/size-probe/packages.txt)
+从包含本报告及附录的重构工作树运行。夹具取自当前工作树，待测应用从上述历史提交归档到临时目录，并按其原始锁文件安装依赖。候选及其间接依赖安装到另一个临时目录，后文条件 5、6 的命令沿用这三个目录变量。历史应用锁的 SHA-256 为 `9fd36af4d3e3f775c79019ae713064b3ed9f85f5b0d20d90602e942f65ff9a14`。原测量的候选锁指纹为 `9e5f131711d6b91411cd389d13f1888e6629056323d507ba8cea41dacdf8f85e`。复算通过附录清单直接安装 92 个精确版本，因此生成的候选锁会列出更多直接依赖。[版本清单](../ui/size-probe/packages.txt)
 
 ```sh
-app_checkout="$PWD"
-probe_dir="$(mktemp -d "${TMPDIR:-/tmp}/scribe-ui-size.XXXXXXXX")"
-cp -R docs/ui/size-probe/. "$probe_dir/"
+set -eu
+fixture_checkout="$(git rev-parse --show-toplevel)"
+baseline_commit=d2614abd22c66f66a6ef423a56b3dbe09f908991
+work_dir="$(mktemp -d "${TMPDIR:-/tmp}/scribe-ui-size.XXXXXXXX")"
+app_checkout="$work_dir/app"
+probe_dir="$(mktemp -d "$work_dir/probe.XXXXXXXX")"
+mkdir "$app_checkout"
+git -C "$fixture_checkout" archive --format=tar --output="$work_dir/app.tar" "$baseline_commit"
+tar -xf "$work_dir/app.tar" -C "$app_checkout"
+(cd "$app_checkout" && npm ci --prefer-offline --no-audit --no-fund)
+cp -R "$fixture_checkout/docs/ui/size-probe/." "$probe_dir/"
 (
-  cd "$probe_dir" &&
-  printf '{"private":true}\n' > package.json &&
-  xargs npm install --ignore-scripts --no-audit --no-fund --save-exact < packages.txt
-) &&
+  cd "$probe_dir"
+  printf '{"private":true}\n' > package.json
+  xargs npm install --prefer-offline --ignore-scripts --no-audit --no-fund --save-exact < packages.txt
+)
 python3 "$probe_dir/measure.py" "$app_checkout"
 ```
 
-输出目录 `$probe_dir/measurements/` 包含汇总 `sizes.json` 和本次构建明细的哈希清单 `metafiles.sha256`。其中 `empty/`、`aria/`、`base/`、`radix/` 各含完整的 `metafile.json` 和 `main.js`，可用 `wc -c` 和 `shasum -a 256` 对照上表。本次暂存的同名原始文件位于 `/tmp/scribe-ui-2a.2hIsdY/measurements/`。
+从历史归档、全新安装的应用依赖和候选依赖运行上述命令，92 个候选依赖条目的包名、版本和完整性校验值均与原锁一致。四组 `main.js` 逐字节复现，各模块计入产物的字节数也与原始测量一致。
+
+输出位于 `$probe_dir/measurements/`。`sizes.json` 汇总四组结果，`metafiles.sha256` 记录当次构建明细的哈希。`empty/`、`aria/`、`base/`、`radix/` 各含完整的 `metafile.json` 和 `main.js`，可用 `wc -c` 和 `shasum -a 256` 对照上表。
 
 ## React DOM 补丁与发布断言
 
@@ -97,7 +132,7 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 
 条件 5 的可表达性通过。以上为单文档浏览器试验。真实 Obsidian Modal 的层叠、宿主快捷键和回焦，拖入其他窗口后的几何位置，以及中文输入法组合、触摸交互和业务计时仍须在展厅或对应业务界面验证。节点和全局样式副作用留给条件 6。
 
-复算时使用条件 2 的项目工作树和已安装固定版本候选的临时目录。运行 `sh docs/ui/overlay-probe/run.sh "$PWD" "$probe_dir"`，脚本会在新建的独立浏览器配置目录运行，并打印断言结果文件的位置；可用 `CHROME_BIN` 指定本机 Chromium 可执行文件。
+在运行过条件 2 命令的同一 shell 中执行 `sh "$fixture_checkout/docs/ui/overlay-probe/run.sh" "$app_checkout" "$probe_dir"`，脚本会在新建的独立浏览器配置目录运行，并打印断言结果文件的位置；可用 `CHROME_BIN` 指定本机 Chromium 可执行文件。
 
 ## React Aria 对宿主节点的影响
 
@@ -138,7 +173,7 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 
 **决定。** §6.1 条件 6 要求记录副作用并关闭可配置的部分；文档级 style 节点本身不是这一条的淘汰标准。此处实际写入的选择器缺少插件前缀，实测能改变插件外同库控件，违反 §2.1 第 5 项。它还在每次正常使用这组控件时引入起点源码与根样式表都未使用的 `@layer`，且没有可用的公开关闭配置，与 §2.1 第 12 项冲突。本轮保留记录，按候选优先级继续验证下一库。
 
-复算沿用条件 2 的依赖临时目录，运行 `sh docs/ui/side-effect-probe/run.sh "$PWD" "$probe_dir"`。脚本使用独立 Chrome 配置和新建的空白第二窗口，不连接已有浏览器或 Obsidian。输出目录中每组 HTML 保留实际最终 DOM，`results.json` 包含各时点的完整样式和宿主状态。[运行脚本](../ui/side-effect-probe/run.sh)
+复算沿用条件 2 的依赖临时目录，运行 `sh "$fixture_checkout/docs/ui/side-effect-probe/run.sh" "$app_checkout" "$probe_dir"`。脚本使用独立 Chrome 配置和新建的空白第二窗口，不连接已有浏览器或 Obsidian。输出目录中每组 HTML 保留实际最终 DOM，`results.json` 包含各时点的完整样式和宿主状态。[运行脚本](../ui/side-effect-probe/run.sh)
 
 ## 第二候选 Base UI 1.9.0
 
@@ -160,7 +195,7 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 
 **读代码推断。** 阶段 0 的各项用法与原有焦点、关闭职责沿用前面的[弹层用法覆盖](#弹层用法覆盖)。输入建议继续由编辑器处理按键，保留搜索、选区和焦点的规则由调用入口负责。宿主菜单、宿主 Modal 与原位表单沿用原分工。上述几何断言覆盖同一文档内独立挂载容器和指定碰撞边界；Obsidian 弹出窗口中的实际定位、中文输入、宿主 Esc 与回焦仍须在展厅验证。
 
-复算使用条件 2 的固定依赖目录，运行 `sh docs/ui/overlay-probe/run.sh "$PWD" "$probe_dir" base`。省略最后一个参数即可复算 React Aria。两者复用相同的六组断言、页面几何与浏览器启动流程，仅按库替换控件和定位更新接口。[公共断言](../ui/overlay-probe/cases.tsx.txt) · [Base UI 用法](../ui/overlay-probe/base.tsx.txt) · [运行脚本](../ui/overlay-probe/run.sh)
+复算使用条件 2 的固定依赖目录，运行 `sh "$fixture_checkout/docs/ui/overlay-probe/run.sh" "$app_checkout" "$probe_dir" base`。省略最后一个参数即可复算 React Aria。两者复用相同的六组断言、页面几何与浏览器启动流程，仅按库替换控件和定位更新接口。[公共断言](../ui/overlay-probe/cases.tsx.txt) · [Base UI 用法](../ui/overlay-probe/base.tsx.txt) · [运行脚本](../ui/overlay-probe/run.sh)
 
 ### 条件 6 · 宿主滚动、焦点、样式与卸载
 
@@ -190,7 +225,7 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 
 **决定。** Base UI 1.9.0 在上述子树配置下满足六项机器条件和 §2.1 的样式隔离要求，选作阶段 2A 最小样例的唯一新增运行时依赖。第三方独立副本的外击限制记录为兼容性风险。Obsidian 中的跨窗口、Modal、主题、提示和中文输入法仍待样例人工验收。
 
-复算运行 `sh docs/ui/side-effect-probe/run.sh "$PWD" "$probe_dir" base`。夹具使用独立浏览器配置，通过进程私有管道等待实际绘制帧、派发真实鼠标事件，再将各时点状态写入输出目录的 `results.json`。省略最后一个参数复算前一候选的 16 组对照。[复算入口](../ui/side-effect-probe/run.sh)
+复算运行 `sh "$fixture_checkout/docs/ui/side-effect-probe/run.sh" "$app_checkout" "$probe_dir" base`。夹具使用独立浏览器配置，通过进程私有管道等待实际绘制帧、派发真实鼠标事件，再将各时点状态写入输出目录的 `results.json`。省略最后一个参数复算前一候选的 16 组对照。[复算入口](../ui/side-effect-probe/run.sh)
 
 ## 最小样例接入
 
