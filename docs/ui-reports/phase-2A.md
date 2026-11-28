@@ -56,3 +56,13 @@ python3 "$probe_dir/measure.py" "$app_checkout"
 ## React DOM 补丁与发布断言
 
 **机器验证。** 实际安装的 React DOM 19.3.1 生产客户端源码的 SHA-256 为 `a319b413b7a19ee34422d9a12a8e7afd003c07846716d278ba1a0898e8cb6251`，与冻结补丁要求一致。体积测量的四次生产构建均执行原始发布断言。单独读回产物与 esbuild 明细，四组各只有一个生产 React DOM 客户端，都含现有禁止脚本加载的拒绝路径。现有发布检查针对动态创建脚本及动态编译的两项表达式，在四个 JavaScript 产物中均未命中。优先候选 React Aria Components 通过条件 3。[冻结的 React DOM 补丁](../../scripts/react-dom-plugin.mjs) · [生产构建断言](../../esbuild.config.mjs)
+
+## 弹层容器归属
+
+**机器验证（类型检查）。** React Aria Components 1.22.1 公开声明 `UNSTABLE_portalContainer?: Element`。体积测量的 React Aria 示例将视图元素传给下拉、普通弹层、菜单及子菜单，TypeScript 检查通过。上游已将该属性标为弃用，建议使用配套 React Aria 的容器提供者。[已通过类型检查的示例](../ui/size-probe/fixtures/aria.tsx.txt) · [固定版本的类型声明](https://cdn.jsdelivr.net/npm/react-aria-components@1.22.1/dist/types/src/Popover.d.ts)
+
+**读代码推断。** 发布实现只在已有弹层组且触发来源为 `SubmenuTrigger` 时尝试继承容器。这种子菜单优先使用显式传入的元素，省略时才取外层弹层为该组创建的内部节点。普通弹层、`DialogTrigger` 和 `MenuTrigger` 打开的弹层即使嵌在另一层里，也各自走独立挂载分支。该分支把显式容器传给底层。缺少显式容器时，底层会查找上游容器提供者，浏览器中没有该提供者时默认挂到 `document.body`。[固定版本的弹层分支](https://cdn.jsdelivr.net/npm/react-aria-components@1.22.1/dist/private/Popover.mjs) · [菜单触发来源](https://cdn.jsdelivr.net/npm/react-aria-components@1.22.1/dist/private/Menu.mjs) · [对话触发来源](https://cdn.jsdelivr.net/npm/react-aria-components@1.22.1/dist/private/Dialog.mjs) · [React Aria 3.53.1 的挂载实现](https://cdn.jsdelivr.net/npm/react-aria@3.53.1/dist/private/overlays/Overlay.mjs)
+
+**实现决定。** 阶段 2A 条件 4 的接口要求满足。插件可从每个视图或宿主弹窗的根元素取得 `ownerDocument`，在该文档创建容器，并通过对应的 React 子树传递。任意层级的独立弹层都从自己的子树取得容器并显式传入，容器就绪后才挂载。组内子菜单若采用继承，须等该组的内部节点就绪。此方案只需一个直接运行时组件库。
+
+**待实机验证。** 在 Obsidian 主窗口、弹出窗口及宿主 Modal 分别打开弹层，核对内容实际挂入的文档和容器，再检查跨窗移动后的定位及关闭时的回焦。
