@@ -632,7 +632,7 @@ export class ConfigureProviderModal extends Modal {
 			});
 			removeButtons.push(remove);
 		}
-		if (!this.draftModels.length) rows.createDiv({ cls: emptyStateClass(), text: this.text.noModelsAdded });
+		if (!this.draftModels.length) rows.createDiv({ cls: emptyStateClass('scribe-models-empty'), text: this.text.noModelsAdded });
 		if (focusedIndex < 0) return;
 		const next = removeButtons.find((button) => button.dataset.model === focusedModel)
 			?? removeButtons[Math.min(focusedIndex, removeButtons.length - 1)];

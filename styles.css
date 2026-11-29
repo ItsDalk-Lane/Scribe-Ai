@@ -41,6 +41,8 @@ body {
   /* ---------- 颜色：边框与焦点 ---------- */
   --scribe-border: var(--background-modifier-border);
   --scribe-border-strong: var(--background-modifier-border-hover);
+  --scribe-checkbox-border: var(--checkbox-border-color, var(--scribe-border));
+  --scribe-checkbox-border-hover: var(--checkbox-border-color-hover, var(--scribe-checkbox-border));
   --scribe-focus: var(--background-modifier-border-focus, var(--interactive-accent)); /* 宿主输入框用的焦点色 */
   --scribe-focus-ring: 0 0 0 2px var(--scribe-focus);
   --scribe-focus-ring-inset: inset 0 0 0 2px var(--scribe-focus); /* 滚动容器里的条目用，避免被裁掉 */
@@ -48,9 +50,15 @@ body {
   /* ---------- 颜色：强调与状态 ---------- */
   --scribe-accent: var(--interactive-accent);
   --scribe-accent-hover: var(--interactive-accent-hover);
+  --scribe-checkbox-accent-hover: var(--checkbox-color-hover, var(--scribe-accent-hover));
   --scribe-danger: var(--text-error);
   --scribe-success: var(--text-success, var(--color-green));
   --scribe-warning: var(--text-warning, var(--color-orange));
+  --scribe-model-vision: #00b96b;
+  --scribe-model-audio: #13c2c2;
+  --scribe-model-video: #722ed1;
+  --scribe-model-reasoning: #6372bd;
+  --scribe-model-tool-use: #f18737;
 
   /* ---------- 字体：沿用 Obsidian 界面字体，不引入新字体 ---------- */
   --scribe-font: var(--font-interface, system-ui, sans-serif);
@@ -87,6 +95,7 @@ body {
   --scribe-radius-host-sm: var(--radius-s);
   --scribe-radius-host-md: var(--radius-m);
   --scribe-radius-host-input: var(--input-radius, var(--scribe-radius-host-md));
+  --scribe-radius-host-checkbox: var(--checkbox-radius, var(--scribe-radius-host-sm));
 
   /* ---------- 控件尺寸：单行控件只有两档 ---------- */
   --scribe-control-sm: 24px;
@@ -101,6 +110,7 @@ body {
   /* ---------- 阴影：只给浮起的元素 ---------- */
   --scribe-shadow-popover: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.12));
   --scribe-shadow-dialog: var(--shadow-l, 0 8px 32px rgba(0, 0, 0, 0.2));
+  --scribe-model-check-inset: inset 0 0 0 3px var(--scribe-surface);
 
   /* ---------- 动效：只用于响应用户操作 ---------- */
   --scribe-duration-fast: 100ms;
@@ -3719,8 +3729,13 @@ video.scribe-chat-player {
 }
 
 .scribe-ui .scribe-ui-button.scribe-model-trigger {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	width: 100%;
+	gap: 6px;
 	justify-content: space-between;
+	padding: 6px var(--scribe-space-3);
+	border-radius: var(--scribe-radius-host-md);
 }
 
 .scribe-model-trigger-icon {
@@ -3737,6 +3752,10 @@ video.scribe-chat-player {
 	max-height: min(400px, var(--available-height, 400px), max(0px, calc(var(--anchor-height, 416px) - var(--scribe-space-4))));
 	flex-direction: column;
 	gap: var(--scribe-space-2);
+	padding: 10px;
+	border-radius: var(--scribe-radius-host-md);
+	font: var(--scribe-font-size-md)/var(--scribe-leading-tight) var(--scribe-font);
+	box-shadow: var(--scribe-shadow-dialog);
 }
 
 .scribe-model-panel-title {
@@ -3744,8 +3763,20 @@ video.scribe-chat-player {
 	font-size: var(--scribe-font-size-xs);
 }
 
-.scribe-model-panel > :is(.scribe-ui-input, .scribe-manual-model-row) {
+.scribe-model-panel > .scribe-manual-model-row {
 	flex-shrink: 0;
+	margin-block-end: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-model-panel .scribe-ui-input,
+.scribe-configure-modal .scribe-dialog-scroll .scribe-ui-input {
+	padding-block: var(--scribe-space-1);
+	border-radius: var(--scribe-radius-host-input);
+	line-height: normal;
+}
+
+.scribe-ui .scribe-model-panel .scribe-provider-search {
+	min-height: auto;
 }
 
 .scribe-manual-model-row {
@@ -3771,12 +3802,26 @@ video.scribe-chat-player {
 	flex: none;
 	flex-wrap: nowrap;
 	overflow-x: auto;
+	padding: 1px;
 	scrollbar-width: thin;
 }
 
-.scribe-model-type-tabs > button {
+.scribe-ui .scribe-ui-tab-list.scribe-model-type-tabs > .scribe-ui-tab {
+	--scribe-button-fill: var(--scribe-control);
+	--scribe-button-edge: var(--scribe-button-fill);
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	flex: none;
+	padding: var(--scribe-space-1) 10px;
+	border-width: 1px;
+	border-radius: var(--scribe-radius-host-sm);
+	font-size: var(--scribe-font-size-xs);
 	white-space: nowrap;
+}
+
+.scribe-ui .scribe-model-type-tabs > .scribe-ui-tab[data-active] {
+	--scribe-button-fill: var(--scribe-accent);
+	--scribe-button-ink: var(--scribe-text-on-accent);
 }
 
 .scribe-model-type-results:not([hidden]) {
@@ -3793,7 +3838,13 @@ video.scribe-chat-player {
 }
 
 .scribe-model-panel .scribe-model-checklist:not(:empty) {
-	min-height: min(6em, 35vh);
+	min-height: calc(var(--scribe-font-size-sm) * var(--scribe-leading-tight) + var(--scribe-space-3) + var(--scribe-space-half));
+}
+
+@media (max-height: 400px) {
+	.scribe-model-panel .scribe-model-checklist:not(:empty) {
+		min-height: min(calc(6 * var(--scribe-font-size-sm)), 35vh);
+	}
 }
 
 .scribe-ui .scribe-ui-list-item.scribe-model-candidate {
@@ -3802,8 +3853,55 @@ video.scribe-chat-player {
 	gap: var(--scribe-space-2);
 }
 
+.scribe-ui :is(.scribe-model-panel, .scribe-model-added-rows) .scribe-ui-list-item {
+	padding: 6px 10px;
+	border-radius: 0;
+	line-height: var(--scribe-leading-tight);
+}
+
 .scribe-ui .scribe-model-candidate:hover {
-	background: var(--scribe-surface-hover);
+	background: var(--scribe-hover);
+}
+
+.scribe-ui .scribe-model-panel .scribe-ui-checkbox[data-shape="round"][type="checkbox"] {
+	--scribe-check-fill: var(--scribe-surface);
+	--scribe-check-edge: var(--scribe-checkbox-border);
+	width: var(--scribe-font-size-md);
+	height: var(--scribe-font-size-md);
+	margin-inline-end: 6px;
+	border-color: var(--scribe-check-edge);
+	border-radius: var(--scribe-radius-host-checkbox);
+	cursor: pointer;
+}
+
+.scribe-ui .scribe-model-panel .scribe-ui-checkbox[data-shape="round"][type="checkbox"]:hover:where(:not(:checked, :disabled)) {
+	--scribe-check-edge: var(--scribe-checkbox-border-hover);
+	background: var(--scribe-check-fill);
+}
+
+.scribe-ui .scribe-model-panel .scribe-ui-checkbox[data-shape="round"][type="checkbox"]:checked {
+	--scribe-check-fill: var(--scribe-accent);
+	--scribe-check-edge: var(--scribe-accent);
+	box-shadow: var(--scribe-model-check-inset);
+}
+
+.scribe-ui .scribe-model-panel .scribe-ui-checkbox[data-shape="round"][type="checkbox"]:checked:hover:where(:not(:disabled)) {
+	--scribe-check-fill: var(--scribe-checkbox-accent-hover);
+	--scribe-check-edge: var(--scribe-check-fill);
+}
+
+.scribe-ui .scribe-model-panel .scribe-ui-checkbox[data-shape="round"][type="checkbox"]:checked::after {
+	width: var(--scribe-font-size-md);
+	height: var(--scribe-font-size-md);
+}
+
+.scribe-ui .scribe-model-panel .scribe-ui-checkbox[data-shape="round"][type="checkbox"]:focus-visible {
+	outline: 2px solid var(--scribe-focus);
+	outline-offset: var(--scribe-space-half);
+}
+
+.scribe-ui .scribe-model-panel .scribe-ui-checkbox[data-shape="round"][type="checkbox"]:not(:checked):focus-visible {
+	box-shadow: none;
 }
 
 .scribe-model-candidate-capabilities {
@@ -3835,6 +3933,23 @@ video.scribe-chat-player {
 	padding: var(--scribe-space-half);
 }
 
+:is(.scribe-configure-modal, .scribe-model-panel) .scribe-model-panel-capabilities {
+	gap: 6px;
+	color: var(--scribe-text-muted);
+}
+
+:is(.scribe-configure-modal, .scribe-model-panel) .scribe-model-panel-capabilities .scribe-ui-badge[data-capability] {
+	padding: 0;
+	color: color-mix(in srgb, var(--scribe-capability-color) 68%, var(--scribe-text));
+	background: transparent;
+}
+
+.scribe-model-panel-capabilities [data-capability="eye"] { --scribe-capability-color: var(--scribe-model-vision); }
+.scribe-model-panel-capabilities [data-capability="ear"] { --scribe-capability-color: var(--scribe-model-audio); }
+.scribe-model-panel-capabilities [data-capability="video"] { --scribe-capability-color: var(--scribe-model-video); }
+.scribe-model-panel-capabilities [data-capability="lightbulb"] { --scribe-capability-color: var(--scribe-model-reasoning); }
+.scribe-model-panel-capabilities [data-capability="wrench"] { --scribe-capability-color: var(--scribe-model-tool-use); }
+
 .scribe-model-panel-name {
 	min-width: 0;
 	flex: 0 1 auto;
@@ -3851,16 +3966,12 @@ video.scribe-chat-player {
 }
 
 .scribe-model-added-row:hover {
-	background: var(--scribe-surface-hover);
+	background: var(--scribe-hover);
 }
 
 .scribe-model-added-row .scribe-model-panel-summary {
 	flex-wrap: wrap;
 	gap: var(--scribe-space-1) var(--scribe-space-2);
-}
-
-.scribe-model-added-row .scribe-model-panel-name {
-	flex: 1 1 min(9ch, 100%);
 }
 
 .scribe-model-added-row .scribe-model-panel-capabilities {
@@ -3871,14 +3982,29 @@ video.scribe-chat-player {
 .scribe-model-added-actions {
 	display: flex;
 	align-items: center;
-	gap: var(--scribe-space-1);
+	gap: 6px;
 }
 
-.scribe-model-context {
+.scribe-ui .scribe-ui-badge.scribe-model-context {
+	padding: 0;
+	font: inherit;
 	font-variant-numeric: tabular-nums;
+	color: var(--scribe-text-muted);
+	background: transparent;
 }
 
-.scribe-ui .scribe-ui-button.scribe-model-added-remove:hover {
+.scribe-ui :is(.scribe-model-added-actions, .scribe-model-candidate) > .scribe-ui-icon-button {
+	--scribe-button-ink: var(--scribe-text-muted);
+	--scribe-button-hover: transparent;
+	--scribe-button-pressed: transparent;
+	margin-inline: calc((var(--scribe-icon-sm) - var(--scribe-control-sm)) / 2);
+}
+
+.scribe-ui .scribe-model-candidate > .scribe-ui-icon-button {
+	margin-block: calc((var(--scribe-icon-sm) - var(--scribe-control-sm)) / 2);
+}
+
+.scribe-ui :is(.scribe-model-added-actions, .scribe-model-candidate) > .scribe-ui-icon-button:hover {
 	--scribe-button-ink: var(--scribe-danger);
 }
 
@@ -3888,7 +4014,7 @@ video.scribe-chat-player {
 	min-height: 0;
 	flex: 1;
 	flex-direction: column;
-	gap: var(--scribe-space-2);
+	gap: 6px;
 	padding: var(--scribe-space-2) var(--scribe-space-2) 0;
 }
 
@@ -3896,9 +4022,16 @@ video.scribe-chat-player {
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
-	gap: var(--scribe-space-2);
+	gap: 6px;
 	color: var(--scribe-text-muted);
 	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-ui .scribe-model-added-title > .scribe-ui-badge {
+	padding: 0;
+	font: inherit;
+	color: var(--scribe-text-faint);
+	background: transparent;
 }
 
 .scribe-model-added-rows {
@@ -3907,11 +4040,13 @@ video.scribe-chat-player {
 	overflow-y: auto;
 	flex-direction: column;
 	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
+	border-radius: var(--scribe-radius-host-md);
 }
 
-.scribe-model-added-rows > .scribe-ui-empty-state {
-	text-align: center;
+.scribe-ui :is(.scribe-model-added-rows, .scribe-model-panel) .scribe-ui-empty-state.scribe-models-empty {
+	padding: var(--scribe-space-6);
+	border-radius: var(--scribe-radius-host-md);
+	line-height: var(--scribe-leading-tight);
 }
 
 /* 模型配置：模态/能力/推理档位的选中按钮，以及“自定义”数字输入 */
@@ -5970,8 +6105,9 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-ui .scribe-ui-checkbox[type="checkbox"]:focus-visible { box-shadow: var(--scribe-focus-ring); }
 .scribe-ui .scribe-ui-checkbox[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
 .scribe-ui .scribe-ui-checkbox[type="checkbox"]::before,
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]::after { content: none; }
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:is(:checked, :indeterminate)::after {
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"]))::after { content: none; }
+/* The round model picker checkbox keeps the host theme's check mark. */
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"])):is(:checked, :indeterminate)::after {
 	content: "";
 	position: static;
 	display: block;

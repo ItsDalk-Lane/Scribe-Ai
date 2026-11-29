@@ -65,7 +65,7 @@ export function renderModelPickerTab(type: ConfiguredModelType, label: string) {
 }
 
 export function renderModelPickerEmpty(message: string) {
-	return <EmptyState>{message}</EmptyState>;
+	return <EmptyState className="scribe-models-empty">{message}</EmptyState>;
 }
 
 interface PickerPanel {
