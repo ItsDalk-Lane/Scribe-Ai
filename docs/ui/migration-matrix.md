@@ -266,7 +266,7 @@
 
 | 起点文件 | 行（同一写法） | 现有写法 | 主目标 | 状态／批次证据 |
 |---|---|---|---|---|
-| interaction/ChatTabs.tsx | [283](../../src/interaction/ChatTabs.tsx#L283) | JSX div (role=tabpanel) | Tabs | 待迁移 |
+| interaction/ChatTabs.tsx | [283](../../src/interaction/ChatTabs.tsx#L283) | JSX div (role=tabpanel) | Tabs | 已迁移（按原可见状态常驻面板，保留面板关联） |
 | interaction/components/BackgroundShellJobs.tsx | [109](../../src/interaction/components/BackgroundShellJobs.tsx#L109) | JSX span | Badge | 待迁移 |
 | interaction/components/BackgroundShellJobs.tsx | [113](../../src/interaction/components/BackgroundShellJobs.tsx#L113), [180](../../src/interaction/components/BackgroundShellJobs.tsx#L180), [538](../../src/interaction/components/BackgroundShellJobs.tsx#L538), [597](../../src/interaction/components/BackgroundShellJobs.tsx#L597) | JSX ChatIcon | Icon | 待迁移 |
 | interaction/components/BackgroundShellJobs.tsx | [118](../../src/interaction/components/BackgroundShellJobs.tsx#L118) | JSX span | 浏览器 title → 宿主文字提示 | 待迁移 |
@@ -296,14 +296,14 @@
 | interaction/components/ChatNavigation.tsx | [112](../../src/interaction/components/ChatNavigation.tsx#L112) | JSX button (type=button) | IconButton | 已迁移（历史与最近列表共享，原回调及提示保留） |
 | interaction/components/ChatNavigation.tsx | [116](../../src/interaction/components/ChatNavigation.tsx#L116) | JSX button (type=button) | Button | 已迁移（历史与最近列表共享，原回调及提示保留） |
 | interaction/components/ChatNavigation.tsx | [119](../../src/interaction/components/ChatNavigation.tsx#L119) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（加载、空历史与空归档的原状态播报） |
-| interaction/components/ChatTabBar.tsx | [102](../../src/interaction/components/ChatTabBar.tsx#L102), [198](../../src/interaction/components/ChatTabBar.tsx#L198) | 宿主构造 Menu | 宿主 Menu 保留 | 待复核保留 |
+| interaction/components/ChatTabBar.tsx | [102](../../src/interaction/components/ChatTabBar.tsx#L102), [198](../../src/interaction/components/ChatTabBar.tsx#L198) | 宿主构造 Menu | 宿主 Menu 保留 | 保留已复核（右键和溢出菜单使用各自的宿主菜单及动作） |
 | interaction/components/ChatTabBar.tsx | [103](../../src/interaction/components/ChatTabBar.tsx#L103), [105](../../src/interaction/components/ChatTabBar.tsx#L105), [203](../../src/interaction/components/ChatTabBar.tsx#L203) | 宿主图标 setIcon | 宿主菜单项图标 | 待复核保留 |
-| interaction/components/ChatTabBar.tsx | [150](../../src/interaction/components/ChatTabBar.tsx#L150) | JSX div (role=tablist) | Tabs | 待迁移 |
-| interaction/components/ChatTabBar.tsx | [157](../../src/interaction/components/ChatTabBar.tsx#L157) | JSX input (type=text) | Input | 待迁移 |
-| interaction/components/ChatTabBar.tsx | [174](../../src/interaction/components/ChatTabBar.tsx#L174) | JSX button (type=button, role=tab) | Tabs | 待迁移 |
-| interaction/components/ChatTabBar.tsx | [178](../../src/interaction/components/ChatTabBar.tsx#L178) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
-| interaction/components/ChatTabBar.tsx | [186](../../src/interaction/components/ChatTabBar.tsx#L186), [191](../../src/interaction/components/ChatTabBar.tsx#L191), [209](../../src/interaction/components/ChatTabBar.tsx#L209) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/ChatTabBar.tsx | [189](../../src/interaction/components/ChatTabBar.tsx#L189), [196](../../src/interaction/components/ChatTabBar.tsx#L196) | JSX button (type=button) | IconButton | 待迁移 |
+| interaction/components/ChatTabBar.tsx | [150](../../src/interaction/components/ChatTabBar.tsx#L150) | JSX div (role=tablist) | Tabs | 已迁移（共享标签和行内控件，状态及截断提示交宿主） |
+| interaction/components/ChatTabBar.tsx | [157](../../src/interaction/components/ChatTabBar.tsx#L157) | JSX input (type=text) | Input | 已迁移（共享标签和行内控件，状态及截断提示交宿主） |
+| interaction/components/ChatTabBar.tsx | [174](../../src/interaction/components/ChatTabBar.tsx#L174) | JSX button (type=button, role=tab) | Tabs | 已迁移（共享标签和行内控件，状态及截断提示交宿主） |
+| interaction/components/ChatTabBar.tsx | [178](../../src/interaction/components/ChatTabBar.tsx#L178) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（共享标签和行内控件，状态及截断提示交宿主） |
+| interaction/components/ChatTabBar.tsx | [186](../../src/interaction/components/ChatTabBar.tsx#L186), [191](../../src/interaction/components/ChatTabBar.tsx#L191), [209](../../src/interaction/components/ChatTabBar.tsx#L209) | JSX ChatIcon | Icon | 已迁移（共享标签和行内控件，状态及截断提示交宿主） |
+| interaction/components/ChatTabBar.tsx | [189](../../src/interaction/components/ChatTabBar.tsx#L189), [196](../../src/interaction/components/ChatTabBar.tsx#L196) | JSX button (type=button) | IconButton | 已迁移（共享标签和行内控件，状态及截断提示交宿主） |
 | interaction/components/ContextPicker.tsx | [240](../../src/interaction/components/ContextPicker.tsx#L240) | 系统对话框 pickExternalReference | 系统文件/文件夹选择器 | 待复核保留 |
 | interaction/components/ContextPicker.tsx | [327](../../src/interaction/components/ContextPicker.tsx#L327) | JSX div (role=group) | Popover | 待迁移 |
 | interaction/components/ContextPicker.tsx | [331](../../src/interaction/components/ContextPicker.tsx#L331) | JSX button (type=button) | IconButton | 待迁移 |

@@ -204,66 +204,39 @@ body {
 
 .scribe-chat-tab-strip {
 	--scribe-tab-width: 144px;
-	--scribe-tab-action-width: 28px;
 	box-sizing: border-box;
 	display: flex;
 	flex: 0 0 auto;
-	gap: 4px;
+	gap: var(--scribe-space-1);
 	inline-size: 100%;
 	min-inline-size: 0;
-	padding: 0 8px 4px;
-	background: var(--background-primary);
+	padding: 0 var(--scribe-space-2) var(--scribe-space-1);
+	background: var(--scribe-surface);
 }
 
-.scribe-chat-tab-list,
+.scribe-ui .scribe-ui-tab-list.scribe-chat-tab-list {
+	min-inline-size: 0;
+	overflow: visible;
+}
+
 .scribe-chat-tab-item {
+	position: relative;
 	display: flex;
+	flex: 0 1 var(--scribe-tab-width);
+	inline-size: var(--scribe-tab-width);
 	min-inline-size: 0;
 }
 
-.scribe-chat-tab-list {
-	gap: 4px;
-}
-
-.scribe-chat-tab-item {
-	--scribe-tab-surface: var(--background-primary);
-	position: relative;
-	flex: 0 1 var(--scribe-tab-width);
-	inline-size: var(--scribe-tab-width);
-	border-radius: var(--radius-s);
-	color: var(--text-muted);
-}
-
-.scribe-chat-tab-item[data-active] {
-	--scribe-tab-surface: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-primary));
-	background: var(--scribe-tab-surface);
-	box-shadow: inset 0 -2px var(--interactive-accent);
-	color: var(--text-normal);
-}
-
-.scribe-chat-tab-strip button {
+.scribe-ui .scribe-ui-tab.scribe-chat-tab-select {
 	display: flex;
-	align-items: center;
-	gap: 5px;
-	block-size: 28px;
-	padding: 0 6px;
-	border: 0;
-	border-radius: var(--radius-s);
-	background: transparent;
-	box-shadow: none;
-	color: inherit;
-	font: 12px / 18px var(--font-interface);
-}
-
-.scribe-chat-tab-strip button:focus-visible,
-.scribe-chat-tab-strip input:focus-visible {
-	outline-offset: -2px;
-}
-
-button.scribe-chat-tab-select {
 	flex: 1 1 auto;
 	justify-content: flex-start;
 	min-inline-size: 0;
+	padding-inline-end: calc(var(--scribe-control-sm) + var(--scribe-space-half));
+}
+
+.scribe-ui .scribe-chat-tab-select:not([data-active]) {
+	--scribe-button-ink: var(--scribe-text-muted);
 }
 
 .scribe-chat-tab-select > span:last-child {
@@ -272,21 +245,21 @@ button.scribe-chat-tab-select {
 	white-space: nowrap;
 }
 
-.scribe-chat-tab-select > .scribe-chat-icon {
-	inline-size: 14px;
-	block-size: 14px;
+.scribe-ui .scribe-chat-tab-strip .scribe-ui-icon[data-size="sm"] {
+	inline-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	block-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
 }
 
-.scribe-chat-tab-item[data-status="running"] .scribe-chat-tab-select > .scribe-chat-icon {
-	animation: scribe-chat-tab-spin 1s linear infinite;
+.scribe-chat-tab-item[data-status="running"] .scribe-chat-tab-select > .scribe-ui-icon {
+	animation: scribe-chat-tab-spin var(--scribe-duration-spin) linear infinite;
 }
 
-.scribe-chat-tab-item[data-status="attention"] .scribe-chat-tab-select > .scribe-chat-icon {
-	color: var(--interactive-accent);
+.scribe-chat-tab-item[data-status="attention"] .scribe-chat-tab-select > .scribe-ui-icon {
+	color: var(--scribe-accent);
 }
 
-.scribe-chat-tab-item[data-status="error"] .scribe-chat-tab-select > .scribe-chat-icon {
-	color: var(--text-error);
+.scribe-chat-tab-item[data-status="error"] .scribe-chat-tab-select > .scribe-ui-icon {
+	color: var(--scribe-danger);
 }
 
 @keyframes scribe-chat-tab-spin {
@@ -294,32 +267,15 @@ button.scribe-chat-tab-select {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.scribe-chat-tab-item[data-status="running"] .scribe-chat-tab-select > .scribe-chat-icon {
+	.scribe-chat-tab-item[data-status="running"] .scribe-chat-tab-select > .scribe-ui-icon {
 		animation: none;
 	}
 }
 
-.scribe-chat-tab-strip :is(.scribe-chat-tab-action, .scribe-chat-tab-close) {
-	flex: none;
-	justify-content: center;
-	inline-size: var(--scribe-tab-action-width);
-	color: var(--text-muted);
-}
-
-.scribe-chat-tab-strip .scribe-chat-tab-close {
-	--scribe-hover: color-mix(in srgb, var(--text-normal) 10%, var(--scribe-tab-surface));
-	--scribe-active: color-mix(in srgb, var(--text-normal) 18%, var(--scribe-tab-surface));
+.scribe-chat-tab-close {
 	position: absolute;
 	inset-inline-end: 0;
 	align-self: center;
-	inline-size: 24px;
-	block-size: 24px;
-	background: var(--scribe-tab-surface);
-}
-
-.scribe-chat-tab-close .scribe-chat-icon {
-	inline-size: 13px;
-	block-size: 13px;
 }
 
 @media (hover: hover) {
@@ -329,14 +285,8 @@ button.scribe-chat-tab-select {
 	}
 }
 
-.scribe-chat-tab-strip .scribe-chat-tab-rename {
-	box-sizing: border-box;
+.scribe-chat-tab-rename {
 	inline-size: 100%;
-	min-inline-size: 0;
-	block-size: 28px;
-	padding: 0 6px;
-	border-radius: var(--radius-s);
-	font: 12px / 18px var(--font-interface);
 }
 
 .scribe-chat-workspace {

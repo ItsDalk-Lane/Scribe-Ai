@@ -1,9 +1,13 @@
 import { Menu } from 'obsidian';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
+import { Input } from '../../ui/Input';
+import { Tab, TabList } from '../../ui/Tabs';
+import { setTooltip } from '../../ui/host/tooltip';
 import { updateOverflowTitle } from '../overflowTitle';
 import { uiText } from '../uiText';
-import ChatIcon from './ChatIcon';
 
 interface Tab {
 	id: string;
@@ -45,7 +49,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 		const measure = () => {
 			const style = win.getComputedStyle(element);
 			const tabWidth = Number.parseFloat(style.getPropertyValue('--scribe-tab-width')) || 144;
-			const overflowWidth = Number.parseFloat(style.getPropertyValue('--scribe-tab-action-width')) || 28;
+			const overflowWidth = Number.parseFloat(style.getPropertyValue('--scribe-control-md')) || 30;
 			const gap = Number.parseFloat(style.columnGap) || 0;
 			const width = element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
 			const fit = (reserved: number) => Math.floor((width - reserved + gap) / (tabWidth + gap));
@@ -146,15 +150,18 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 		onActivate(target.id);
 	}
 
+	// The workspace navigates tabs in the overflow menu as well as the visible strip.
 	return <div className="scribe-chat-tab-strip" ref={strip}>
-		<div className="scribe-chat-tab-list" role="tablist" aria-label={text.chatTabs}>
+		<TabList className="scribe-chat-tab-list" aria-label={text.chatTabs}
+			onKeyDown={event => event.preventBaseUIHandler()} onFocus={event => event.preventBaseUIHandler()}>
 			{visible.map((tab) => {
 				const title = tab.title || text.chatUntitled;
 				const description = tab.status && statuses[tab.status];
+				const tooltip = description ? `${title} · ${description}` : undefined;
 				const selected = tab.id === activeId;
-				return <div className="scribe-chat-tab-item" key={tab.id} data-active={selected || undefined} data-status={tab.status}>
+				return <div className="scribe-chat-tab-item" key={tab.id} data-status={tab.status}>
 					{editing?.id === tab.id
-						? <input type="text" className="scribe-chat-tab-rename" ref={renameInput} aria-label={text.chatConversationTitle}
+						? <Input className="scribe-chat-tab-rename" ref={renameInput} aria-label={text.chatConversationTitle}
 							value={editing.title} maxLength={120} readOnly={saving}
 							onChange={(event) => setEditing({ id: tab.id, title: event.currentTarget.value })}
 							onBlur={() => { void finishRename(tab, false); }}
@@ -171,11 +178,18 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 								}
 							}} />
 						: <>
-							<button type="button" className="scribe-chat-tab-select" role="tab" id={`scribe-tab-${tab.id}`}
-								aria-controls={`scribe-tab-panel-${tab.id}`} aria-selected={selected} tabIndex={selected ? 0 : -1}
-								ref={selected ? activeButton : undefined} aria-description={description}
-								title={description ? `${title} · ${description}` : undefined} onClick={() => onActivate(tab.id)}
-								onPointerEnter={description ? undefined : ({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('span:last-child'))}
+							<Tab value={tab.id} className="scribe-chat-tab-select" id={`scribe-tab-${tab.id}`}
+								aria-controls={`scribe-tab-panel-${tab.id}`} aria-labelledby={`scribe-tab-label-${tab.id}`} tabIndex={selected ? 0 : -1}
+								ref={element => {
+									if (!element) return;
+									if (selected) activeButton.current = element;
+									if (tooltip !== undefined) setTooltip(element, tooltip);
+									return () => {
+										if (activeButton.current === element) activeButton.current = null;
+										if (tooltip !== undefined) element.removeAttribute('aria-label');
+									};
+								}} aria-description={description} onClick={() => onActivate(tab.id)}
+								onPointerEnter={description ? undefined : ({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.lastElementChild, setTooltip)}
 								onKeyDown={(event) => navigate(event, tab)}
 								onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
 								onAuxClick={(event) => { if (event.button === 1) close(tab.id); }}
@@ -183,17 +197,17 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 									event.preventDefault();
 									contextMenu(tab, event.currentTarget, { x: event.clientX, y: event.clientY });
 								}}>
-								<ChatIcon name={tab.status ? statusIcons[tab.status] : 'message-circle'} />
-								<span>{title}</span>
-							</button>
-							<button type="button" className="scribe-chat-tab-close" title={text.chatCloseTab}
+								<Icon name={tab.status ? statusIcons[tab.status] : 'message-circle'} />
+								<span id={`scribe-tab-label-${tab.id}`}>{title}</span>
+							</Tab>
+							<IconButton icon="x" size="sm" variant="ghost" className="scribe-chat-tab-close" title={text.chatCloseTab}
 								aria-label={`${text.chatCloseTab} · ${title}`} tabIndex={selected ? 0 : -1}
-								onClick={() => close(tab.id)}><ChatIcon name="x" /></button>
+								onClick={() => close(tab.id)} />
 						</>}
 				</div>;
 			})}
-		</div>
-		{overflow.length > 0 && <button type="button" className="scribe-chat-tab-action" aria-haspopup="menu"
+		</TabList>
+		{overflow.length > 0 && <IconButton icon="ellipsis" variant="ghost" aria-haspopup="menu"
 			aria-label={text.chatMoreTabs} title={text.chatMoreTabs} onClick={(event) => {
 				const next = new Menu();
 				for (const tab of overflow) {
@@ -206,6 +220,6 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 						}));
 				}
 				showMenu(next, event.currentTarget);
-			}}><ChatIcon name="ellipsis" /></button>}
+			}} />}
 	</div>;
 }

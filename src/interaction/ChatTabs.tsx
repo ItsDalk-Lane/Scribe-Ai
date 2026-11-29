@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type ScribeAiPlugin from '../main';
 import { MissingConversationError } from '../types';
 import type { ConversationSnapshot, ConversationSummary, ExecutionMode } from '../types';
+import { TabPanel, Tabs } from '../ui/Tabs';
 import App from './App';
 import { replaceActiveTabPane } from './chatTabWorkspace';
 import type { HistoryTrigger } from './components/ChatNavigation';
@@ -274,14 +275,14 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 		status: pane.status,
 	}));
 
-	return <div className="scribe-chat-workspace">
+	return <Tabs value={workspace.activeId} className="scribe-chat-workspace">
 		<ChatTabBar tabs={tabs} activeId={workspace.activeId}
 			onActivate={(id) => { const pane = workspace.panes.find(({ conversation }) => conversation.id === id); if (pane && !archiveChanges.current.has(id)) show(pane); }}
 			onClose={close} onRename={rename} />
 		{workspace.panes.map(({ conversation, initialError, executionMode, initialDraft, open }) => {
 			const selected = conversation.id === workspace.activeId;
-			return <div key={conversation.id} className="scribe-chat-tab-panel" id={`scribe-tab-panel-${conversation.id}`}
-				role="tabpanel" aria-labelledby={`scribe-tab-${conversation.id}`} hidden={!selected}>
+			return <TabPanel value={conversation.id} keepMounted key={conversation.id} className="scribe-chat-tab-panel" id={`scribe-tab-panel-${conversation.id}`}
+				aria-labelledby={`scribe-tab-${conversation.id}`} hidden={!selected} tabIndex={undefined}>
 				<App plugin={plugin} historyTrigger={historyTrigger} conversation={conversation} mode={executionMode} selected={selected}
 					open={open} conversations={all} initialError={initialError ?? ''} initialDraft={initialDraft}
 					onModeChange={(mode) => setWorkspace((current) => current && { ...current, panes: current.panes.map((pane) =>
@@ -290,7 +291,7 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 					onOpen={openHistory} onRename={rename} onDelete={remove} onRefresh={refresh}
 					onFork={(snapshot) => show(newPane(executionMode, snapshot),
 						latestWorkspace.current?.activeId === conversation.id)} onActivity={updateActivity} />
-			</div>;
+			</TabPanel>;
 		})}
-	</div>;
+	</Tabs>;
 }

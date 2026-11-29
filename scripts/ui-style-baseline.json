@@ -2,17 +2,17 @@
   "version": 1,
   "totals": {
     "S1": 20,
-    "S2": 516,
-    "S3": 225,
+    "S2": 499,
+    "S3": 218,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 145,
+    "C1": 141,
     "C2": 95,
     "C3": 5,
-    "C4": 16
+    "C4": 15
   },
   "files": {
     "src/interaction/ConfirmModal.ts": {
@@ -62,10 +62,6 @@
     },
     "src/interaction/components/ChatModelPicker.tsx": {
       "C1": 5
-    },
-    "src/interaction/components/ChatTabBar.tsx": {
-      "C1": 4,
-      "C4": 1
     },
     "src/interaction/components/ContextPicker.tsx": {
       "C1": 7,
@@ -157,8 +153,8 @@
     },
     "styles.css": {
       "S1": 20,
-      "S2": 516,
-      "S3": 225,
+      "S2": 499,
+      "S3": 218,
       "S5": 4
     }
   }
