@@ -13,6 +13,7 @@ type ToolView = McpServerView['tools'][number];
 
 export class McpSettingsEditor extends Modal {
 	private unsubscribe?: () => void;
+	private disposeForm?: () => void;
 
 	constructor(app: App, private readonly manager: McpSettingsManager, private readonly serverId?: string) { super(app); }
 
@@ -63,7 +64,8 @@ export class McpSettingsEditor extends Modal {
 		], (value) => { section = value; paintSection(); });
 		const toolsTab = sections.find(({ value }) => value === 'tools')?.content;
 		const general = body.createDiv({ cls: 'scribe-mcp-fields' });
-		const fields = renderMcpServerForm(this.app, general, original);
+		const fields = renderMcpServerForm(this, general, original);
+		this.disposeForm = fields.dispose;
 		const readDraft = () => {
 			const previous = serverId ? manager.draft(serverId) : original;
 			if (!previous) throw new Error(tr('此服务器已被移除。', 'This server was removed.'));
@@ -224,6 +226,8 @@ export class McpSettingsEditor extends Modal {
 	onClose(): void {
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
+		this.disposeForm?.();
+		this.disposeForm = undefined;
 		this.contentEl.empty();
 	}
 }

@@ -1,7 +1,8 @@
-import { SecretComponent, type App } from 'obsidian';
+import { SecretComponent, type App, type Modal } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { createHostBadge, createHostButton, createHostCheckbox, createHostIcon, createHostIconButton, createHostInput, createHostTextarea } from '../ui/host/nativeControls';
 import { validateMcpDraft, type McpServerDraft, type McpTransport } from '../tools/external/mcpConfig';
-import { mcpButton } from './mcpSettingsControls';
+import { mountMcpTransportSelect } from './mcpTransportSelect';
 import { tr } from './skills/dialog';
 
 function field(parent: HTMLElement, name: string, wide = false, hint?: string): HTMLLabelElement {
@@ -12,7 +13,9 @@ function field(parent: HTMLElement, name: string, wide = false, hint?: string): 
 }
 
 function input(parent: HTMLElement, name: string, value = '', options: { wide?: boolean; hint?: string; type?: string; placeholder?: string } = {}): HTMLInputElement {
-	const control = field(parent, name, options.wide, options.hint).createEl('input', { attr: { type: options.type ?? 'text', autocomplete: 'off', spellcheck: 'false' } });
+	const control = createHostInput(field(parent, name, options.wide, options.hint), {
+		type: options.type ?? 'text', attr: { autocomplete: 'off', spellcheck: 'false' },
+	});
 	control.value = value;
 	if (options.placeholder) control.placeholder = options.placeholder;
 	if (options.type === 'number') { control.min = '0'; control.step = 'any'; }
@@ -20,7 +23,7 @@ function input(parent: HTMLElement, name: string, value = '', options: { wide?: 
 }
 
 function textarea(parent: HTMLElement, name: string, value: string, hint?: string): HTMLTextAreaElement {
-	const control = field(parent, name, true, hint).createEl('textarea', { cls: 'scribe-mcp-code', attr: { rows: '2', spellcheck: 'false' } });
+	const control = createHostTextarea(field(parent, name, true, hint), { attr: { rows: '2', spellcheck: 'false' } }, 'scribe-mcp-code');
 	control.value = value;
 	return control;
 }
@@ -29,12 +32,12 @@ function secretPicker(app: App, parent: HTMLElement, name: string, initialRef?: 
 	const controls = parent.createDiv({ cls: 'scribe-secret-row scribe-mcp-secret-picker' });
 	const host = controls.createDiv({ cls: 'scribe-secret-host' });
 	const picker = new SecretComponent(app, host).setValue(initialRef ?? '');
-	const link = controls.createEl('button', { cls: 'scribe-secret-button', attr: { type: 'button' } });
+	const link = createHostButton(controls, 'scribe-secret-button');
 	const label = link.createSpan({ cls: 'scribe-mcp-secret-label' });
-	const dot = link.createSpan({ cls: 'scribe-secret-dot', attr: { 'aria-hidden': 'true' } });
+	const dot = createHostBadge(link, 'done', 'scribe-secret-dot', { 'aria-hidden': 'true' });
 	const removeLabel = tr(`移除${name}关联`, `Remove ${name} link`);
-	const remove = controls.createEl('button', { cls: 'scribe-secret-unlink', attr: { type: 'button', 'aria-label': removeLabel, title: removeLabel } });
-	drawIcon(remove, 'trash-2');
+	const remove = createHostIconButton(controls, 'trash-2', removeLabel, drawIcon, 'scribe-secret-unlink');
+	remove.title = removeLabel;
 	let ref = initialRef;
 	let literal = original;
 	const paint = () => {
@@ -67,8 +70,9 @@ function secretMap(app: App, parent: HTMLElement, name: string, original: Record
 	const append = (originalKey?: string) => {
 		const row = rows.createDiv({ cls: 'scribe-mcp-secret-row is-wide' });
 		const nameLabel = tr('名称', 'Name');
-		const key = row.createEl('input', { cls: 'scribe-mcp-secret-name',
-			attr: { type: 'text', placeholder: nameLabel, 'aria-label': nameLabel, autocomplete: 'off', spellcheck: 'false' } });
+		const key = createHostInput(row, { type: 'text', attr: { autocomplete: 'off', spellcheck: 'false' } }, 'scribe-mcp-secret-name');
+		key.placeholder = nameLabel;
+		key.setAttribute('aria-label', nameLabel);
 		key.value = originalKey ?? '';
 		const readSecret = secretPicker(app, row, tr('钥匙串', 'secret storage'),
 			originalKey === undefined ? undefined : references[originalKey],
@@ -78,7 +82,9 @@ function secretMap(app: App, parent: HTMLElement, name: string, original: Record
 		return key;
 	};
 	for (const name of new Set([...Object.keys(original), ...Object.keys(references)])) append(name);
-	const add = mcpButton(group, tr('添加一项', 'Add entry'), 'scribe-icon-text-button', 'plus');
+	const add = createHostButton(group, '');
+	createHostIcon(add, 'plus', drawIcon);
+	add.createSpan({ text: tr('添加一项', 'Add entry') });
 	add.addEventListener('click', () => append().focus());
 	return () => {
 		const literals = new Map<string, string>();
@@ -121,20 +127,19 @@ function readArguments(value: string) {
 	return { args, refs: Object.keys(refs).length ? refs : undefined };
 }
 
-export function renderMcpServerForm(app: App, parent: HTMLElement, original: McpServerDraft): {
+export function renderMcpServerForm(modal: Modal, parent: HTMLElement, original: McpServerDraft): {
 	name: HTMLInputElement;
-	type: HTMLSelectElement;
+	dispose: () => void;
 	read: (enabled: boolean, previous: McpServerDraft) => McpServerDraft;
 } {
+	const { app } = modal;
 	const name = input(parent, tr('名称', 'Name'), original.name);
 	name.required = true;
-	const type = field(parent, tr('连接类型', 'Connection type')).createEl('select', { cls: 'dropdown' });
-	for (const [value, label] of [
-		['stdio', tr('本地命令（STDIO）', 'Local command (STDIO)')],
-		['http', tr('流式 HTTP（远程连接推荐）', 'Streamable HTTP (recommended for remote servers)')],
-		['sse', tr('服务器推送（旧版 SSE）', 'Server-sent events (legacy SSE)')],
-	] as const) type.createEl('option', { text: label, attr: { value } });
-	type.value = original.type;
+	const typeField = parent.createDiv({ cls: 'scribe-mcp-field' });
+	const typeId = `scribe-mcp-transport-${crypto.randomUUID()}`;
+	const typeLabel = typeField.createEl('label', { text: tr('连接类型', 'Connection type'), attr: { id: typeId + '-label', for: typeId } });
+	const typeHost = typeField.createDiv();
+	let transport: McpTransport = original.type;
 	const description = input(parent, tr('说明', 'Description'), original.description, { wide: true });
 	const local = parent.createDiv({ cls: 'scribe-mcp-fields is-wide' });
 	local.createEl('p', { cls: 'scribe-mcp-description is-wide', text: tr('启用后，Obsidian 会在本机运行这里配置的命令。', 'When enabled, Obsidian runs this command on your computer.') });
@@ -158,7 +163,9 @@ export function renderMcpServerForm(app: App, parent: HTMLElement, original: Mcp
 	if (keepUrlQuery) {
 		const query = remote.createDiv({ cls: 'scribe-mcp-auth is-wide' });
 		query.createEl('small', { cls: 'scribe-mcp-description', text: tr('已保存私密地址参数。修改地址将替换这些参数。', 'Private URL parameters are saved. Editing the URL replaces them.') });
-		mcpButton(query, tr('移除地址参数', 'Remove URL parameters')).addEventListener('click', () => { keepUrlQuery = false; query.remove(); });
+		const remove = createHostButton(query, '');
+		remove.setText(tr('移除地址参数', 'Remove URL parameters'));
+		remove.addEventListener('click', () => { keepUrlQuery = false; query.remove(); });
 	}
 	const headers = secretMap(app, remote, tr('请求头', 'Headers'), original.secrets?.headers, original.secretRefs?.headers);
 	const envHeaders = textarea(remote, tr('引用本机环境变量的请求头', 'Headers from local environment variables'), Object.entries(original.envHeaders ?? {}).map(([key, value]) => `${key}=${value}`).join('\n'), tr('每行填写「请求头=环境变量名」。', 'One header=environment variable per line.'));
@@ -183,19 +190,21 @@ export function renderMcpServerForm(app: App, parent: HTMLElement, original: Mcp
 	const toolTimeout = input(advancedFields, tr('工具等待时间（秒）', 'Tool timeout (seconds)'), original.toolTimeout?.toString(), { type: 'number', placeholder: '60' });
 	const tags = textarea(advancedFields, tr('标签', 'Tags'), original.tags?.join('\n') ?? '', tr('每行填写一个标签，可用于搜索。', 'One tag per line. Tags can be searched.'));
 	const requiredLabel = advancedFields.createEl('label', { cls: 'scribe-mcp-required is-wide' });
-	const required = requiredLabel.createEl('input', { attr: { type: 'checkbox' } });
+	const required = createHostCheckbox(requiredLabel);
 	required.checked = original.required === true;
 	requiredLabel.createSpan({ text: tr('启用后必须连接成功才能开始聊天', 'Require this server to connect before chat can start when enabled') });
 	const showType = () => {
-		local.hidden = type.value !== 'stdio';
+		local.hidden = transport !== 'stdio';
 		remote.hidden = !local.hidden;
 	};
-	type.addEventListener('change', showType);
 	showType();
+	const dispose = mountMcpTransportSelect(modal, typeHost, typeLabel, transport, next => {
+		transport = next;
+		showType();
+	});
 	return {
-		name, type,
+		name, dispose,
 		read: (enabled, previous) => {
-			const transport = type.value as McpTransport;
 			const common = {
 				...previous, name: name.value, type: transport, description: description.value, enabled, required: required.checked,
 				tags: lines(tags.value), startupTimeout: optionalNumber(startupTimeout.value), toolTimeout: optionalNumber(toolTimeout.value),

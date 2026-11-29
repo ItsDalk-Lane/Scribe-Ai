@@ -1,4 +1,3 @@
-import { drawIcon } from '../ui/host/drawIcon';
 import { createHostInput, createHostSegmentedRadio, createHostSegmentedRadioGroup } from '../ui/host/nativeControls';
 import type { App } from 'obsidian';
 import { extractMcpArgumentSecrets } from '../tools/external/mcpArgumentSecrets';
@@ -25,13 +24,6 @@ export async function setMcpEnabled(app: App, manager: McpSettingsManager, serve
 		if (!approved) return;
 	}
 	await manager.setEnabled(server.id, enabled, server);
-}
-
-export function mcpButton(parent: HTMLElement, label: string, cls = '', icon?: string): HTMLButtonElement {
-	const button = parent.createEl('button', { cls, attr: { type: 'button' } });
-	if (icon) drawIcon(button.createSpan({ cls: 'scribe-icon-text-icon', attr: { 'aria-hidden': 'true' } }), icon);
-	button.createSpan({ text: label });
-	return button;
 }
 
 export function mcpSegments<T extends string>(parent: HTMLElement, label: string, options: readonly (readonly [T, string])[], change: (value: T) => void) {

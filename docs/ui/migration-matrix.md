@@ -594,23 +594,23 @@
 | interaction/WritingRulesSettings.ts | [54](../../src/interaction/WritingRulesSettings.ts#L54) | DOM textarea | Textarea | 待迁移 |
 | interaction/dataDirectorySettings.ts | [71](../../src/interaction/dataDirectorySettings.ts#L71), [101](../../src/interaction/dataDirectorySettings.ts#L101) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/dataDirectorySettings.ts | [76](../../src/interaction/dataDirectorySettings.ts#L76) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
-| interaction/mcpServerForm.ts | [14](../../src/interaction/mcpServerForm.ts#L14) | DOM input (type=options.type ?? 'text') | Input | 待迁移 |
-| interaction/mcpServerForm.ts | [22](../../src/interaction/mcpServerForm.ts#L22) | DOM textarea | Textarea | 待迁移 |
-| interaction/mcpServerForm.ts | [30](../../src/interaction/mcpServerForm.ts#L30) | 宿主构造 SecretComponent | 宿主 SecretComponent 保留 | 待复核保留 |
-| interaction/mcpServerForm.ts | [31](../../src/interaction/mcpServerForm.ts#L31) | DOM button (type=button) | Button | 待迁移 |
-| interaction/mcpServerForm.ts | [33](../../src/interaction/mcpServerForm.ts#L33) | DOM span | Badge | 待迁移 |
-| interaction/mcpServerForm.ts | [35](../../src/interaction/mcpServerForm.ts#L35) | DOM button (type=button) | IconButton | 待迁移 |
-| interaction/mcpServerForm.ts | [36](../../src/interaction/mcpServerForm.ts#L36) | 宿主图标 setIcon | Icon | 待迁移 |
-| interaction/mcpServerForm.ts | [69](../../src/interaction/mcpServerForm.ts#L69) | DOM input (type=text) | Input | 待迁移 |
-| interaction/mcpServerForm.ts | [80](../../src/interaction/mcpServerForm.ts#L80), [160](../../src/interaction/mcpServerForm.ts#L160) | 辅助调用 mcpButton | Button | 待迁移 |
-| interaction/mcpServerForm.ts | [128](../../src/interaction/mcpServerForm.ts#L128), [137](../../src/interaction/mcpServerForm.ts#L137), [140](../../src/interaction/mcpServerForm.ts#L140), [146](../../src/interaction/mcpServerForm.ts#L146), [155](../../src/interaction/mcpServerForm.ts#L155), [169](../../src/interaction/mcpServerForm.ts#L169), [170](../../src/interaction/mcpServerForm.ts#L170), [174](../../src/interaction/mcpServerForm.ts#L174), [181](../../src/interaction/mcpServerForm.ts#L181), [182](../../src/interaction/mcpServerForm.ts#L182) | 辅助调用 input | Input | 待迁移 |
-| interaction/mcpServerForm.ts | [130](../../src/interaction/mcpServerForm.ts#L130) | DOM select | Select | 待迁移 |
-| interaction/mcpServerForm.ts | [145](../../src/interaction/mcpServerForm.ts#L145), [148](../../src/interaction/mcpServerForm.ts#L148), [163](../../src/interaction/mcpServerForm.ts#L163), [173](../../src/interaction/mcpServerForm.ts#L173), [183](../../src/interaction/mcpServerForm.ts#L183) | 辅助调用 textarea | Textarea | 待迁移 |
-| interaction/mcpServerForm.ts | [164](../../src/interaction/mcpServerForm.ts#L164), [178](../../src/interaction/mcpServerForm.ts#L178) | DOM details | 原生 details/summary | 待复核保留 |
-| interaction/mcpServerForm.ts | [165](../../src/interaction/mcpServerForm.ts#L165), [179](../../src/interaction/mcpServerForm.ts#L179) | DOM summary | 原生 details/summary | 待复核保留 |
-| interaction/mcpServerForm.ts | [185](../../src/interaction/mcpServerForm.ts#L185) | DOM input (type=checkbox) | 共享复选框（原生 checkbox） | 待迁移 |
-| interaction/mcpSettingsControls.ts | [30](../../src/interaction/mcpSettingsControls.ts#L30) | DOM button (type=button) | Button | 待迁移 |
-| interaction/mcpSettingsControls.ts | [31](../../src/interaction/mcpSettingsControls.ts#L31) | 宿主图标 setIcon | Icon | 待迁移 |
+| interaction/mcpServerForm.ts | [14](../../src/interaction/mcpServerForm.ts#L14) | DOM input (type=options.type ?? 'text') | Input | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [22](../../src/interaction/mcpServerForm.ts#L22) | DOM textarea | Textarea | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [30](../../src/interaction/mcpServerForm.ts#L30) | 宿主构造 SecretComponent | 宿主 SecretComponent 保留 | 保留已复核（宿主密钥和原生折叠） |
+| interaction/mcpServerForm.ts | [31](../../src/interaction/mcpServerForm.ts#L31) | DOM button (type=button) | Button | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [33](../../src/interaction/mcpServerForm.ts#L33) | DOM span | Badge | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [35](../../src/interaction/mcpServerForm.ts#L35) | DOM button (type=button) | IconButton | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [36](../../src/interaction/mcpServerForm.ts#L36) | 宿主图标 setIcon | Icon | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [69](../../src/interaction/mcpServerForm.ts#L69) | DOM input (type=text) | Input | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [80](../../src/interaction/mcpServerForm.ts#L80), [160](../../src/interaction/mcpServerForm.ts#L160) | 辅助调用 mcpButton | Button | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [128](../../src/interaction/mcpServerForm.ts#L128), [137](../../src/interaction/mcpServerForm.ts#L137), [140](../../src/interaction/mcpServerForm.ts#L140), [146](../../src/interaction/mcpServerForm.ts#L146), [155](../../src/interaction/mcpServerForm.ts#L155), [169](../../src/interaction/mcpServerForm.ts#L169), [170](../../src/interaction/mcpServerForm.ts#L170), [174](../../src/interaction/mcpServerForm.ts#L174), [181](../../src/interaction/mcpServerForm.ts#L181), [182](../../src/interaction/mcpServerForm.ts#L182) | 辅助调用 input | Input | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [130](../../src/interaction/mcpServerForm.ts#L130) | DOM select | Select | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [145](../../src/interaction/mcpServerForm.ts#L145), [148](../../src/interaction/mcpServerForm.ts#L148), [163](../../src/interaction/mcpServerForm.ts#L163), [173](../../src/interaction/mcpServerForm.ts#L173), [183](../../src/interaction/mcpServerForm.ts#L183) | 辅助调用 textarea | Textarea | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpServerForm.ts | [164](../../src/interaction/mcpServerForm.ts#L164), [178](../../src/interaction/mcpServerForm.ts#L178) | DOM details | 原生 details/summary | 保留已复核（宿主密钥和原生折叠） |
+| interaction/mcpServerForm.ts | [165](../../src/interaction/mcpServerForm.ts#L165), [179](../../src/interaction/mcpServerForm.ts#L179) | DOM summary | 原生 details/summary | 保留已复核（宿主密钥和原生折叠） |
+| interaction/mcpServerForm.ts | [185](../../src/interaction/mcpServerForm.ts#L185) | DOM input (type=checkbox) | 共享复选框（原生 checkbox） | 已迁移（连接表单原生与集成独立复核通过） |
+| interaction/mcpSettingsControls.ts | [30](../../src/interaction/mcpSettingsControls.ts#L30) | DOM button (type=button) | Button | 已迁移（最后使用处接共享按钮和图标，原帮助函数移除） |
+| interaction/mcpSettingsControls.ts | [31](../../src/interaction/mcpSettingsControls.ts#L31) | 宿主图标 setIcon | Icon | 已迁移（最后使用处接共享按钮和图标，原帮助函数移除） |
 | interaction/mcpSettingsControls.ts | [37](../../src/interaction/mcpSettingsControls.ts#L37) | DOM div (role=group) | 共享分段单选 | 已迁移（原生分段单选，独立复核通过） |
 | interaction/mcpSettingsControls.ts | [39](../../src/interaction/mcpSettingsControls.ts#L39) | 辅助调用 mcpButton | 共享分段单选 | 已迁移（原生分段单选，独立复核通过） |
 | interaction/mcpSettingsControls.ts | [48](../../src/interaction/mcpSettingsControls.ts#L48) | DOM input (type=search) | Input | 已迁移（使用共享搜索和开关适配） |
