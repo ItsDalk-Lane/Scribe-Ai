@@ -1,17 +1,19 @@
-import type { App, TAbstractFile, TFolder } from 'obsidian';
+import type { App, TAbstractFile, TFolder, Vault } from 'obsidian';
 
 export function isVaultFolder(item: TAbstractFile): item is TFolder {
 	return 'children' in item;
 }
 
+/** 配置目录和插件私有存储里的文件不作为聊天资料。 */
+export function isPublicVaultItem(vault: Pick<Vault, 'configDir'>, { path }: TAbstractFile): boolean {
+	const folded = path.toLowerCase();
+	return ![vault.configDir.toLowerCase(), '.scribe-ai'].some((root) => folded === root || folded.startsWith(`${root}/`));
+}
+
 export function vaultSuggestions<T extends TAbstractFile>(app: Pick<App, 'vault' | 'workspace'>, query: string,
 	accepts: (item: TAbstractFile) => item is T, limit = 40): T[] {
 	const { vault, workspace } = app;
-	const privateRoots = [vault.configDir.toLowerCase(), '.scribe-ai'];
-	const publicItem = ({ path }: TAbstractFile) => {
-		const folded = path.toLowerCase();
-		return !privateRoots.some((root) => folded === root || folded.startsWith(`${root}/`));
-	};
+	const publicItem = (item: TAbstractFile) => isPublicVaultItem(vault, item);
 	const needle = query.trim().toLocaleLowerCase();
 	const results = new Map<string, T>();
 	if (!needle) {

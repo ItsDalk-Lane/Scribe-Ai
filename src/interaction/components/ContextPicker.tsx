@@ -28,6 +28,8 @@ export interface ContextPickerProps {
 	onRemove: (path: string) => void;
 	onRemoveQuotes: (quotes: string[]) => void;
 	onFocusInput?: () => void;
+	/** 按聊天界面所在位置返回活跃笔记的路径，没有时返回空。 */
+	activeNote?: (host: HTMLElement) => string | null;
 }
 
 export function ContextChips({ app, refs, quotes, disabled, onRemove, onRemoveQuotes, onFocusInput }: Pick<
@@ -91,7 +93,8 @@ export function ContextChips({ app, refs, quotes, disabled, onRemove, onRemoveQu
 	);
 }
 
-export interface ReferenceSuggestionOptions extends Pick<ContextPickerProps, 'app' | 'conversationStore' | 'conversationIndex' | 'onAdd' | 'onAddQuote' | 'disabled'> {
+export interface ReferenceSuggestionOptions extends Pick<ContextPickerProps,
+	'app' | 'conversationStore' | 'conversationIndex' | 'onAdd' | 'onAddQuote' | 'disabled' | 'activeNote'> {
 	conversationId: string | null;
 	vaultOnly?: boolean;
 }
@@ -127,7 +130,7 @@ export function useReferenceSuggestions({ options, launcher, inputRef, instructi
 	onComplete: (instruction: string, caret: number) => void;
 }) {
 	const text = uiText();
-	const { app, conversationStore, conversationIndex, conversationId, onAdd, onAddQuote, vaultOnly } = options ?? {};
+	const { app, conversationStore, conversationIndex, conversationId, onAdd, onAddQuote, vaultOnly, activeNote } = options ?? {};
 	const manual = launcher?.open === true;
 	const range = !manual && caret !== null ? referenceQuery(instruction, caret) : undefined;
 	const search = useRef<HTMLInputElement>(null);
@@ -268,6 +271,9 @@ export function useReferenceSuggestions({ options, launcher, inputRef, instructi
 			}
 		} else if (!browsing) {
 			choices.push({ key: 'vault', label: text.chatVaultReference, icon: 'folder-open', select: () => changeCategory('vault') });
+			const note = inputRef.current ? activeNote?.(inputRef.current) : null;
+			if (note) choices.push({ key: 'active-note', label: text.chatAddActiveNote, detail: note, icon: 'file-text',
+				select: () => complete({ path: note, kind: 'file' }) });
 			if (!vaultOnly) {
 				const external = (mode: ExternalReferenceMode, label: string, icon: string) => ({
 					key: mode, label, icon, select: () => void pickOutside(mode, label),

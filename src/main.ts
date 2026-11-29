@@ -3,6 +3,7 @@ import { diagnostics } from './communication/diagnostics';
 import { CHAT_VIEW_ICON, CHAT_VIEW_TYPE, SIDE_CHAT_VIEW_TYPE, SUBAGENT_VIEW_TYPE } from './constants';
 import { openGithubSkillReview, openSkillDraftReview } from './interaction/skills/skillUi';
 import { skillNameTokens } from './skills/mentions';
+import { ActiveNote } from './interaction/activeNote';
 import { ChatView } from './interaction/ChatView';
 import { SideChatView } from './interaction/SideChatView';
 import { SubagentView } from './interaction/SubagentView';
@@ -23,6 +24,7 @@ import type { ScribeServices, ScribeSettings, VideoSourceKind } from './types';
 export default class ScribeAiPlugin extends Plugin {
 	services!: ScribeServices;
 	conversationViews = new ConversationViews(this.app.workspace);
+	readonly activeNote = new ActiveNote(this.app);
 	private settingsSave = Promise.resolve();
 	private settingsListeners = new Set<() => void>();
 	private writeSettings!: (settings: ScribeSettings) => Promise<void>;
@@ -60,6 +62,11 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 		const catalog = this.services.communication.modelCatalog;
 		this.app.workspace.onLayoutReady(() => { void this.services?.mediaVideos?.recoverAll().catch(() => {}); });
+		const { workspace } = this.app;
+		workspace.onLayoutReady(() => {
+			this.activeNote.seed();
+			this.registerEvent(workspace.on('active-leaf-change', this.activeNote.track));
+		});
 		this.register(() => catalog.dispose());
 		queueMicrotask(() => { void sweepRetainedFiles(this); });
 

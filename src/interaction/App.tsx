@@ -1239,7 +1239,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				skills={services.orchestration.skills} skillScope={skillScope} skillMentions={skillMentions}
 				target={target} onRemoveTarget={() => setTarget(undefined)}
 				context={{
-					app: services.app, refs, quotes, onAdd: addRef, onAddQuote: addQuote,
+					app: services.app, refs, quotes, onAdd: addRef, onAddQuote: addQuote, activeNote: plugin.activeNote.note,
 					conversationStore: services.orchestration.conversations, conversationIndex: conversations,
 					onRemove: (path) => { setSkillScope(undefined); setRefs((previous) => previous.filter((ref) => ref.path !== path)); },
 					onRemoveQuotes: (removed) => setQuotes((previous) => previous.filter((quote) => !removed.includes(quote))),
