@@ -1,5 +1,6 @@
 import { Icon } from '../src/ui/Icon';
 import { IconButton } from '../src/ui/IconButton';
+import { Textarea } from '../src/ui/Textarea';
 
 export function PrimitiveSamples({ report }: { report: (message: string) => void }) {
 	return <section><h3>共享组件</h3>
@@ -12,5 +13,9 @@ export function PrimitiveSamples({ report }: { report: (message: string) => void
 				<IconButton icon="plus" size={size} variant={variant} aria-label="添加示例" disabled/>{' '}
 			</span>)}
 		</p>)}
+		<h4>多行输入框</h4>
+		<p><label>三行文字<br/><Textarea rows={3} defaultValue={'第一行文字\n第二行可以编辑，窄栏时这段较长的文字会自动换行。'}/></label></p>
+		<p><label>错误状态<br/><Textarea variant="error" rows={2}/></label></p>
+		<p><label>禁用状态<br/><Textarea disabled rows={2} defaultValue="只供查看"/></label></p>
 	</section>;
 }

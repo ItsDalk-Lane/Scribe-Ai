@@ -6196,4 +6196,11 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	width: var(--scribe-control-sm);
 }
 
+/* Textarea · shares field, error and focus states with Input. */
+.scribe-ui .scribe-ui-textarea {
+	height: auto;
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	line-height: var(--scribe-leading-normal);
+}
+
 /* @scribe-ui:end */
