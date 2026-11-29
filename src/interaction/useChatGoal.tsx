@@ -2,6 +2,7 @@ import { getLanguage, Modal, Setting } from 'obsidian';
 import type { App } from 'obsidian';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { LocalState } from '../orchestration/storage/localState';
+import { createHostDialogLayout } from '../ui/host/nativeControls';
 import type { ConversationStore, RunState } from '../types';
 import { finishGoalRound, MAX_GOAL_CRITERIA, MAX_GOAL_LENGTH, parseChatGoal,
 	setGoalWorkClock, validGoalCriteria } from './chatGoal';
@@ -46,7 +47,7 @@ type GoalDraft = Pick<ChatGoal, 'objective' | 'criteria'>;
 
 function editGoal(app: App, draft: GoalDraft, ui?: SlashUi) {
 	const text = goalText();
-	function render(host: HTMLElement, done: (value?: GoalDraft) => void) {
+	function render(host: HTMLElement, done: (value?: GoalDraft) => void, actions = host) {
 		let objective: HTMLTextAreaElement | undefined;
 		let criteria: HTMLTextAreaElement | undefined;
 		new Setting(host).setName(text.objective).addTextArea((field) => {
@@ -61,7 +62,7 @@ function editGoal(app: App, draft: GoalDraft, ui?: SlashUi) {
 			criteria.setAttribute('aria-label', text.criteria);
 		});
 		const error = host.createDiv({ cls: 'scribe-chat-error', attr: { role: 'alert' } });
-		new Setting(host).addButton((button) => button.setButtonText(text.cancel).onClick(() => done()))
+		new Setting(actions).addButton((button) => button.setButtonText(text.cancel).onClick(() => done()))
 			.addButton((button) => button.setButtonText(text.save).setCta().onClick(() => {
 				const value = objective?.value.trim();
 				const checks = [...new Set(criteria?.value.split(/\r?\n/u).map((line) => line.trim()).filter(Boolean))];
@@ -80,7 +81,10 @@ function editGoal(app: App, draft: GoalDraft, ui?: SlashUi) {
 		modal.modalEl.addClass('scribe-goal-modal');
 		let result: GoalDraft | undefined;
 		modal.setTitle(text.title);
-		modal.onOpen = () => render(modal.contentEl, (value) => { result = value; modal.close(); });
+		modal.onOpen = () => {
+			const { body, actions } = createHostDialogLayout(modal.contentEl);
+			render(body, (value) => { result = value; modal.close(); }, actions);
+		};
 		modal.onClose = () => resolve(result);
 		modal.open();
 	});

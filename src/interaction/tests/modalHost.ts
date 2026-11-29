@@ -23,6 +23,7 @@ export function mockModalHost(t: TestContext) {
 					node.empty = () => node.replaceChildren();
 					return parent.appendChild(node);
 				}
+				window.HTMLElement.prototype.createDiv = function(options) { return append(this, 'div', options); };
 				exports.getLanguage = () => 'en';
 				exports.setIcon = () => {};
 				exports.setTooltip = () => {};
@@ -46,11 +47,29 @@ export function mockModalHost(t: TestContext) {
 					constructor(parent) { this.buttonEl = parent.createEl('button', { type: 'button' }); }
 					setButtonText(text) { this.buttonEl.setText(text); return this; }
 					setClass(name) { this.buttonEl.addClass(name); return this; }
+					setCta() { return this.setClass('mod-cta'); }
 					setDisabled(disabled) { this.buttonEl.disabled = disabled; return this; }
 					onClick(callback) {
 						this.buttonEl.addEventListener('click', event => { this.buttonEl.clickResult = callback(event); });
 						return this;
 					}
+				};
+				exports.Setting = class {
+					constructor(parent) {
+						this.row = parent.createDiv({ cls: 'setting-item' });
+						const info = this.row.createDiv({ cls: 'setting-item-info' });
+						this.name = info.createDiv({ cls: 'setting-item-name' });
+						this.desc = info.createDiv({ cls: 'setting-item-description' });
+						this.control = this.row.createDiv({ cls: 'setting-item-control' });
+					}
+					setName(text) { this.name.setText(text); return this; }
+					setDesc(text) { this.desc.setText(text); return this; }
+					addTextArea(build) {
+						const inputEl = this.control.createEl('textarea');
+						build({ inputEl, setValue(value) { inputEl.value = value; return this; } });
+						return this;
+					}
+					addButton(build) { build(new exports.ButtonComponent(this.control)); return this; }
 				};
 			`,
 		} : next(url, context),
