@@ -1,11 +1,13 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useState } from 'react';
 import type { ConversationSummary } from '../../types';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { ListItem } from '../../ui/ListItem';
+import { Popover } from '../../ui/Popover';
+import { useOverlayHost } from '../../ui/host/PortalProvider';
 import { setTooltip } from '../../ui/host/tooltip';
+import { isImeComposing } from '../composerKeyboard';
 import { updateOverflowTitle } from '../overflowTitle';
 import { uiText } from '../uiText';
 import EditableConversation from './EditableConversation';
@@ -50,8 +52,10 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 	onSelect, onRename, onArchive, onDelete, onRefresh }: HistoryProps) {
 	const text = uiText();
 	const panelId = useId();
-	const panel = useRef<HTMLElement>(null);
-	const host = trigger.button.closest('.view-header');
+	const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+	const { button } = trigger;
+	const anchor = button.closest<HTMLElement>('.view-header');
+	const content = useOverlayHost()?.root;
 	const [page, setPage] = useState<'history' | 'archived' | null>(null);
 	const open = page !== null;
 	const showArchived = page === 'archived';
@@ -64,29 +68,20 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 	}, [trigger]);
 
 	useLayoutEffect(() => {
-		if (!page || !panel.current) return;
-		panel.current.scrollTop = 0;
-		panel.current.focus({ preventScroll: true });
-	}, [page]);
+		if (!page || !panel) return;
+		panel.scrollTop = 0;
+		panel.focus({ preventScroll: true });
+	}, [page, panel]);
 
 	useLayoutEffect(() => {
-		const popup = panel.current;
-		if (!open || !popup) return;
-		const { button } = trigger;
-		const doc = button.ownerDocument;
+		if (!open || !panel) return;
 		button.setAttribute('aria-expanded', 'true');
 		button.setAttribute('aria-controls', panelId);
-		const dismiss = (event: PointerEvent) => {
-			const path = event.composedPath();
-			if (!path.includes(button) && !path.includes(popup) && !(event.target as Element | null)?.closest?.('.modal-container')) setPage(null);
-		};
-		doc.addEventListener('pointerdown', dismiss);
 		return () => {
 			button.setAttribute('aria-expanded', 'false');
 			button.removeAttribute('aria-controls');
-			doc.removeEventListener('pointerdown', dismiss);
 		};
-	}, [open, panelId, trigger]);
+	}, [button, open, panel, panelId]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -98,20 +93,49 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 		return () => { current = false; };
 	}, [open]);
 
-	if (!open || !host) return null;
-	const entries = conversations.filter(({ archived }) => Boolean(archived) === showArchived);
+	const entries = open ? conversations.filter(({ archived }) => Boolean(archived) === showArchived) : [];
+
+	function passEscape(event: KeyboardEvent) {
+		const win = panel?.ownerDocument.defaultView;
+		return !win || !(event.target instanceof win.Element) || !panel?.contains(event.target)
+			|| event.target.closest('.scribe-conversation-editor') !== null;
+	}
 
 	function close() {
 		setPage(null);
-		trigger.button.focus({ preventScroll: true });
+		button.focus({ preventScroll: true });
 	}
 
-	return createPortal(<section ref={panel} className="scribe-history-panel scribe-ui" id={panelId}
-		role="dialog" aria-label={showArchived ? text.chatArchived : text.chatHistory} tabIndex={-1} onKeyDown={(event) => {
-			if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
-			event.preventDefault();
-			event.stopPropagation();
-			close();
+	return <Popover ref={setPanel} className="scribe-history-panel" id={panelId} anchor={anchor} open={open}
+		side="bottom" align="end" sideOffset={4} alignOffset={8} collisionPadding={{ left: 8, right: 8 }}
+		aria-label={showArchived ? text.chatArchived : text.chatHistory} tabIndex={-1}
+		initialFocus={false} finalFocus={false} passEscape={passEscape} onAnchorHidden={() => setPage(null)}
+		onKeyDown={event => {
+			if (event.key !== 'Tab' || event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
+			const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled):not([tabindex="-1"])');
+			const edge = controls.item(event.shiftKey ? 0 : controls.length - 1);
+			if (edge && event.target !== edge && !(event.shiftKey && event.target === event.currentTarget)) return;
+			if (content?.ownerDocument === event.currentTarget.ownerDocument) {
+				// Continue native tab traversal between the title bar and view content.
+				const addTabIndex = !content.hasAttribute('tabindex');
+				if (addTabIndex) content.tabIndex = -1;
+				content.focus({ preventScroll: true });
+				if (addTabIndex) content.removeAttribute('tabindex');
+			}
+		}} onOpenChange={(next, detail) => {
+			if (next) return;
+			if (detail.reason === 'escape-key' && (isImeComposing(detail.event) || passEscape(detail.event))) {
+				detail.cancel();
+				detail.allowPropagation();
+				return;
+			}
+			if (detail.reason === 'focus-out' || (detail.reason === 'outside-press' && detail.event.composedPath().some((target) =>
+				target === button || (target as Element).classList?.contains('modal-container')))) {
+				detail.cancel();
+				return;
+			}
+			if (detail.reason === 'escape-key' || detail.reason === 'imperative-action') close();
+			else setPage(null);
 		}}>
 		{showArchived ? <header className="scribe-history-archive-header">
 			<IconButton icon="arrow-left" variant="ghost" aria-label={text.back} title={text.back} onClick={() => setPage('history')} />
@@ -126,5 +150,5 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 				close();
 				onSelect(id);
 			}} />}
-	</section>, host);
+	</Popover>;
 }

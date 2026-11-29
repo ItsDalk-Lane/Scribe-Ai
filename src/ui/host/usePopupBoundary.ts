@@ -30,9 +30,12 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 			for (let el = origin.parentElement; el; el = el.parentElement) ancestors.add(el);
 		}
 		const measure = () => {
-			if (onAnchorHidden && anchor.isConnected && anchor.ownerDocument === portal.ownerDocument && !anchor.getClientRects().length) {
-				onAnchorHidden();
-				return;
+			if (onAnchorHidden && anchor.isConnected && anchor.ownerDocument === portal.ownerDocument) {
+				const { visibility } = win.getComputedStyle(anchor);
+				if (!anchor.getClientRects().length || visibility === 'hidden' || visibility === 'collapse') {
+					onAnchorHidden();
+					return;
+				}
 			}
 			let x = 0, y = 0, right = doc.documentElement.clientWidth, bottom = doc.documentElement.clientHeight;
 			for (const panel of ancestors) {
@@ -62,7 +65,10 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 		measure();
 		const sizes = new win.ResizeObserver(measure);
 		const attributes = new win.MutationObserver(measure);
-		if (onAnchorHidden) sizes.observe(anchor, { box: 'border-box' });
+		if (onAnchorHidden) {
+			sizes.observe(anchor, { box: 'border-box' });
+			attributes.observe(anchor, { attributes: true });
+		}
 		for (const element of ancestors) {
 			sizes.observe(element);
 			attributes.observe(element, { attributes: true });

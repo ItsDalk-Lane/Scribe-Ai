@@ -9,26 +9,29 @@ export interface PopoverProps extends ComponentPropsWithRef<'div'>,
 	Pick<Parts.Root.Props, 'open' | 'defaultOpen' | 'onOpenChange'>,
 	Pick<Parts.Popup.Props, 'initialFocus' | 'finalFocus'>,
 	Pick<Parts.Trigger.Props, 'openOnHover' | 'delay' | 'closeDelay' | 'nativeButton'>,
-	Pick<Parts.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'alignOffset'> {
+	Pick<Parts.Positioner.Props, 'side' | 'align' | 'sideOffset' | 'alignOffset' | 'collisionPadding'> {
 	trigger?: ReactElement<{ id?: string }>;
 	/** Keep external elements in callback-ref state so replacement and removal reach the positioner. */
 	anchor?: PopoverAnchor | null;
+	onAnchorHidden?: () => void;
+	/** Lets a child handle Escape in the DOM without delegating to the parent keymap. */
+	passEscape?: (event: KeyboardEvent) => boolean;
 }
 
-export function Popover({ trigger, anchor, open: controlled, defaultOpen = false, onOpenChange,
-	openOnHover, delay, closeDelay, nativeButton, initialFocus, finalFocus, side, align, sideOffset, alignOffset,
+export function Popover({ trigger, anchor, open: controlled, defaultOpen = false, onOpenChange, onAnchorHidden, passEscape,
+	openOnHover, delay, closeDelay, nativeButton, initialFocus, finalFocus, side, align, sideOffset, alignOffset, collisionPadding = 0,
 	children, ref, className, ...surface }: PopoverProps) {
 	const generatedId = useId();
 	const triggerId = trigger?.props.id ?? generatedId;
 	const source = anchor && 'contextElement' in anchor ? anchor.contextElement : anchor;
-	const host = usePopupHost({ open: controlled, defaultOpen, onOpenChange }, source);
+	const host = usePopupHost({ open: controlled, defaultOpen, onOpenChange, onAnchorHidden, passEscape }, source);
 	return <Parts.Root {...host.root} modal={false} triggerId={trigger ? triggerId : undefined}>
 		{trigger && <Parts.Trigger render={trigger} ref={host.setTrigger} id={triggerId} nativeButton={nativeButton}
 			openOnHover={openOnHover} delay={delay} closeDelay={closeDelay} />}
 		<PopupBoundary.Provider value={host.boundary}>
 			<Parts.Portal container={host.container}>
 				<Parts.Positioner ref={fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner" anchor={anchor} side={side} align={align}
-					sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={host.boundary} collisionPadding={0}>
+					sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={host.boundary} collisionPadding={collisionPadding}>
 					<Parts.Popup {...surface} ref={ref}
 						aria-labelledby={surface['aria-labelledby'] ?? (trigger && !surface['aria-label'] ? triggerId : undefined)}
 						initialFocus={initialFocus} finalFocus={finalFocus}

@@ -2,8 +2,8 @@ import type { Keymap, Scope } from 'obsidian';
 import { isImeComposing } from '../../interaction/composerKeyboard';
 
 let openOrder = 0;
-export function createEscapeLayer(close: () => void) {
-	return { order: ++openOrder, close };
+export function createEscapeLayer(close: () => void, passEscape?: (event: KeyboardEvent) => boolean) {
+	return { order: ++openOrder, close, passEscape };
 }
 type EscapeLayer = ReturnType<typeof createEscapeLayer>;
 const layersByPortal = new WeakMap<HTMLElement, Set<EscapeLayer>>();
@@ -43,10 +43,11 @@ export function bindOverlayEscape(root: HTMLElement, portal: HTMLElement, keymap
 			if (!event.isComposing) event.stopPropagation();
 			return true;
 		}
-		event.preventDefault();
-		event.stopPropagation();
 		let top = layer;
 		for (const candidate of layers) if (candidate.order > top.order) top = candidate;
+		if (top.passEscape?.(event)) return true;
+		event.preventDefault();
+		event.stopPropagation();
 		top.close();
 		return false;
 	});

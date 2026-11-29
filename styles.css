@@ -363,8 +363,7 @@ button.scribe-chat-tab-select {
 	display: none;
 }
 
-.scribe-app,
-.scribe-history-panel {
+.scribe-app {
 	--scribe-radius-detail: 4px;
 	--scribe-radius-compact: 8px;
 	--scribe-radius-control: 12px;
@@ -846,25 +845,6 @@ button.scribe-chat-tab-select {
 	color: var(--scribe-muted);
 	font-size: var(--font-ui-small);
 	font-weight: 600;
-}
-
-.scribe-history-panel {
-	position: absolute;
-	z-index: 6;
-	inset-block-start: calc(100% + 4px);
-	inset-inline-end: 8px;
-	box-sizing: border-box;
-	inline-size: min(320px, calc(100% - 16px));
-	max-block-size: min(400px, 42dvh);
-	padding: var(--scribe-space-action);
-	overflow-y: auto;
-	overscroll-behavior: contain;
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--radius-m);
-	background: var(--scribe-page);
-	color: var(--scribe-ink);
-	box-shadow: var(--scribe-shadow);
-	font: var(--scribe-type-secondary) var(--font-interface);
 }
 
 .scribe-ui .scribe-ui-button.scribe-history-archive-entry,
@@ -1649,7 +1629,7 @@ button.scribe-chat-tab-select {
 .scribe-chat-loading {
 	margin: 0;
 	padding: 24px 4px;
-	color: var(--scribe-muted);
+	color: var(--scribe-text-muted);
 	text-align: center;
 }
 
@@ -6013,6 +5993,16 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 
 .scribe-ui .scribe-ui-popover {
 	padding: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-ui-popover-positioner:has(> .scribe-history-panel) {
+	z-index: var(--scribe-layer-raised);
+}
+
+.scribe-ui .scribe-ui-popover.scribe-history-panel {
+	inline-size: 320px;
+	max-block-size: min(400px, 42dvh);
+	overscroll-behavior: contain;
 }
 
 /* Icon · Legacy chat sizing keeps precedence while its remaining regions are migrated. */

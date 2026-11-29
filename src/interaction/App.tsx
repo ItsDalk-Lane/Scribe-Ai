@@ -1166,7 +1166,6 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			event.stopPropagation();
 			stop();
 		}}>
-			{historyNavigation}
 			{landing ? <h1 className="scribe-chat-hero">
 				<svg className="scribe-chat-icon" viewBox="0 0 100 100" aria-hidden="true">
 					<path fill="currentColor" d="M72 10a8 8 0 0 1 11.3 0l6.7 6.7a8 8 0 0 1 0 11.3L39 79 17 84l5-22L72 10zm-3 14L29 64l-2 10 10-2 40-40-8-8zM13 90h74v6H13z" />
@@ -1282,6 +1281,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					onSelect={(id) => void switchConversation(id)} onRename={manageConversation}
 					onArchive={confirmArchiveConversation} onDelete={confirmDeleteConversation} />
 			</section>}
+			{historyNavigation}
 		</div>
 	</MetricPopoverProvider>;
 }

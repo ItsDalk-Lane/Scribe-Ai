@@ -2,8 +2,8 @@
   "version": 1,
   "totals": {
     "S1": 20,
-    "S2": 518,
-    "S3": 227,
+    "S2": 516,
+    "S3": 225,
     "S4": 0,
     "S5": 4,
     "S6": 0,
@@ -11,7 +11,7 @@
     "S8": 1,
     "C1": 145,
     "C2": 95,
-    "C3": 6,
+    "C3": 5,
     "C4": 16
   },
   "files": {
@@ -62,9 +62,6 @@
     },
     "src/interaction/components/ChatModelPicker.tsx": {
       "C1": 5
-    },
-    "src/interaction/components/ChatNavigation.tsx": {
-      "C3": 1
     },
     "src/interaction/components/ChatTabBar.tsx": {
       "C1": 4,
@@ -160,8 +157,8 @@
     },
     "styles.css": {
       "S1": 20,
-      "S2": 518,
-      "S3": 227,
+      "S2": 516,
+      "S3": 225,
       "S5": 4
     }
   }
