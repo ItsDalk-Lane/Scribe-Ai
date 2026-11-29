@@ -107,7 +107,12 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 	}
 
 	return <Popover raised ref={setPanel} className="scribe-history-panel" id={panelId} anchor={anchor} open={open}
-		side="bottom" align="end" sideOffset={4} alignOffset={8} collisionPadding={{ left: 8, right: 8 }}
+		side="bottom" align="end" sideOffset={({ side }) => {
+			if (side !== 'bottom' || !anchor) return 4;
+			// The original gap starts at the padding edge of the host header.
+			const border = anchor.ownerDocument.defaultView?.getComputedStyle(anchor).borderBottomWidth;
+			return 4 - (Number.parseFloat(border ?? '') || 0);
+		}} alignOffset={8} collisionPadding={{ left: 8, right: 8 }}
 		aria-label={showArchived ? text.chatArchived : text.chatHistory} tabIndex={-1}
 		initialFocus={false} finalFocus={false} passEscape={passEscape} onAnchorHidden={() => setPage(null)}
 		onKeyDown={event => {
