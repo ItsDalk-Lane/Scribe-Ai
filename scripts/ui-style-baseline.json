@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 13,
-    "S2": 299,
-    "S3": 133,
+    "S2": 293,
+    "S3": 130,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 42,
+    "C1": 35,
     "C2": 95,
     "C3": 3,
     "C4": 13
@@ -66,7 +66,6 @@
       "C4": 1
     },
     "src/interaction/components/TaskInput.tsx": {
-      "C1": 7,
       "C3": 1
     },
     "src/interaction/credentialLink.ts": {
@@ -112,8 +111,8 @@
     },
     "styles.css": {
       "S1": 13,
-      "S2": 299,
-      "S3": 133,
+      "S2": 293,
+      "S3": 130,
       "S5": 4
     }
   }

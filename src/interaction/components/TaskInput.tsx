@@ -17,7 +17,9 @@ import { tr } from '../skills/dialog';
 import type { Preset } from '../slashPresets';
 import { uiText } from '../uiText';
 import type { ChatModelGroup } from '../useChatModel';
-import ChatIcon from './ChatIcon';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
 import ChatModelPicker from './ChatModelPicker';
 import ExecutionModePicker from './ExecutionModePicker';
 import type { ThinkingSelection } from './ThinkingSlider';
@@ -336,54 +338,49 @@ export default function TaskInput({
 					`The PDF and your question will be sent to ${pdfAnalysisModelLabel}.`)}</div>}
 				{(pdfIssue || skillError || error) && <div className="scribe-chat-error" role="alert">{pdfIssue || skillError || error}</div>}
 				<div className="scribe-compose-toolbar">
-					<button type="button" className="scribe-compose-action scribe-compose-reference" disabled={referencesDisabled}
+					<IconButton icon="plus" variant="ghost" size="sm" className="scribe-compose-tool scribe-compose-reference" disabled={referencesDisabled}
 						aria-label={text.chatAddContext} title={text.chatAddContext} aria-expanded={referenceMenuOpen}
 						aria-controls={referenceMenuOpen ? referenceMenuId : undefined} onMouseDown={(event) => event.preventDefault()}
 						onClick={() => {
 							closeMenu.current?.();
 							setReferenceMenuOpen(!referenceMenuOpen);
 							if (referenceMenuOpen) focusInput();
-						}}><ChatIcon name="plus" /></button>
-					{slashCommands?.surface === 'main' && <button type="button" className="scribe-compose-action scribe-compose-slash"
+						}} />
+					{slashCommands?.surface === 'main' && <IconButton icon="square-slash" variant="ghost" size="sm" className="scribe-compose-tool scribe-compose-slash"
 						disabled={draftLocked || commandRunning} aria-label={slashText.label} aria-haspopup="listbox"
 						aria-expanded={slashMenuOpen} aria-controls={slashMenuOpen ? slashMenuId : undefined}
 						onMouseDown={(event) => event.preventDefault()} onClick={() => {
 							setReferenceMenuOpen(false);
 							setSlashMenuOpen((open) => !open);
 							focusInput();
-						}}>
-						<ChatIcon name="square-slash" />
-					</button>}
+						}} />}
 					{executionMode && <ExecutionModePicker value={executionMode.value} onChange={executionMode.onChange}
 						triggerRef={permissionsTrigger}
 						disabled={locked || executionMode.queuePending}
 						description={busy || executionMode.queuePending ? text.chatModeLocked : undefined} />}
-					{composerMode && <button type="button" className="scribe-compose-action scribe-compose-mode" disabled={draftLocked || commandRunning}
+					{composerMode && <Button size="sm" className="scribe-compose-tool scribe-compose-mode" disabled={draftLocked || commandRunning}
 						aria-label={modeKind === 'goal' ? tr('关闭目标输入', 'Close goal draft') : tr('退出计划模式', 'Exit plan mode')}
 						onClick={() => { composerMode.onClose(); focusInput(); }}>
-						<span className="scribe-compose-mode-icon"><ChatIcon name={modeKind === 'goal' ? 'target' : 'lightbulb'} /><ChatIcon name="x" /></span>
+						<span className="scribe-compose-mode-icon"><Icon name={modeKind === 'goal' ? 'target' : 'lightbulb'} /><Icon name="x" /></span>
 						{modeKind === 'goal' ? tr('目标', 'Goal') : tr('计划', 'Plan')}
-					</button>}
+					</Button>}
 					<div className="scribe-compose-submit">
-						{onClose && <button type="button" className="scribe-compose-action" onClick={onClose}
-							aria-label={text.sideChatClose} title={text.sideChatClose}><ChatIcon name="x" /></button>}
-						{onResume && <button type="button" className="scribe-compose-action" disabled={modelSaving} onClick={() => { focusInput(); onResume(); }}
-							aria-label={text.chatResumeReview} title={text.chatResumeReview}>
-							<ChatIcon name="play" />
-						</button>}
-						{onContinueQueue && <button type="button" className="scribe-compose-action scribe-compose-queue-resume"
+						{onClose && <IconButton icon="x" variant="ghost" size="sm" className="scribe-compose-tool" onClick={onClose}
+							aria-label={text.sideChatClose} title={text.sideChatClose} />}
+						{onResume && <IconButton icon="play" variant="ghost" size="sm" className="scribe-compose-tool" disabled={modelSaving}
+							onClick={() => { focusInput(); onResume(); }} aria-label={text.chatResumeReview} title={text.chatResumeReview} />}
+						{onContinueQueue && <Button variant="ghost" size="sm" className="scribe-compose-tool scribe-compose-queue-resume"
 								disabled={locked || modelSaving || queueContinuingDisabled} onClick={() => { focusInput(); onContinueQueue(); }}>
-								{text.queueResume}</button>}
+								{text.queueResume}</Button>}
 						{contextMetric && <div className="scribe-composer-context">{contextMetric}</div>}
 						<ChatModelPicker groups={modelGroups} value={modelValue} disabled={locked} saving={modelSaving}
 							triggerRef={modelTrigger}
 							selecting={modelSelecting} thinking={thinking} onSelect={onModelChange} onThinkingChange={onThinkingChange} />
-						<button type={busy ? 'button' : 'submit'} className="scribe-compose-action scribe-compose-primary"
+						<IconButton icon={busy ? 'square' : isSkillMenu ? 'book-open' : isSideCommand ? SIDE_CHAT_ICON : 'arrow-up'}
+							type={busy ? 'button' : 'submit'} className="scribe-compose-primary"
 							disabled={!busy && blocked} onClick={busy ? () => { focusInput(); onStop(); } : undefined}
 							aria-label={actionLabel} aria-description={actionDescription} aria-keyshortcuts={busy ? 'Escape' : undefined}
-							title={`${actionLabel} (${busy ? 'Esc' : 'Enter'})${actionDescription ? `\n${actionDescription}` : ''}`}>
-							<ChatIcon name={busy ? 'square' : isSkillMenu ? 'book-open' : isSideCommand ? SIDE_CHAT_ICON : 'arrow-up'} />
-						</button>
+							title={`${actionLabel} (${busy ? 'Esc' : 'Enter'})${actionDescription ? `\n${actionDescription}` : ''}`} />
 					</div>
 				</div>
 			</form>

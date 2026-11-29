@@ -979,21 +979,26 @@ body {
 .scribe-compose-toolbar,
 .scribe-compose-submit {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px;
+	gap: var(--scribe-space-1);
 }
 
 .scribe-compose-toolbar {
-	min-width: 0;
-	padding-inline: 4px;
+	min-inline-size: 0;
+	padding-inline: var(--scribe-space-1);
 }
 
 .scribe-compose-submit {
+	flex: 1 1 min-content;
+	max-inline-size: max-content;
+	justify-content: flex-end;
 	min-inline-size: 0;
 	margin-inline-start: auto;
 }
 
 .scribe-chat-model-picker {
+	flex: 1 1 12ch;
 	position: relative;
 	inline-size: max-content;
 	min-inline-size: 0;
@@ -1159,48 +1164,51 @@ body {
 	background-color: transparent;
 	color: var(--text-muted);
 	box-shadow: none;
-}
-
-.scribe-app button.scribe-compose-action {
 	flex: 0 0 auto;
 	width: 28px;
 	min-height: 28px;
 	height: 28px;
 }
 
-.scribe-app button.scribe-compose-queue-resume {
-	width: auto;
-	padding-inline: 8px;
-	font-size: var(--font-ui-small);
-	white-space: nowrap;
-}
-
-.scribe-app button.scribe-compose-action:not(.scribe-compose-primary, :disabled):hover {
+.scribe-app button.scribe-compose-action:not(:disabled):hover {
 	background-color: var(--background-modifier-hover);
 	color: var(--text-normal);
 }
 
-.scribe-app button.scribe-compose-primary {
-	--scribe-hover: var(--scribe-accent);
-	--scribe-active: var(--scribe-hover);
-	border-radius: 50%;
-	background-color: var(--scribe-hover);
-	color: var(--text-on-accent);
+.scribe-ui .scribe-ui-button.scribe-compose-tool {
+	--scribe-button-ink: var(--scribe-text-muted);
+	flex: none;
 }
 
-.scribe-app button.scribe-compose-primary:disabled {
-	--scribe-hover: var(--scribe-raised);
-	border: 1px solid var(--scribe-border);
-	color: var(--scribe-muted);
-	opacity: 1;
+.scribe-ui .scribe-ui-button.scribe-compose-tool:hover:where(:not(:disabled)) {
+	--scribe-button-ink: var(--scribe-text);
 }
 
-.scribe-compose-primary[type="button"] .scribe-chat-icon {
-	width: 12px;
-	height: 12px;
+.scribe-compose-queue-resume {
+	white-space: nowrap;
 }
 
-.scribe-compose-primary[type="button"] svg {
+.scribe-ui .scribe-ui-button.scribe-compose-primary {
+	--scribe-button-fill: var(--scribe-accent);
+	--scribe-button-hover: var(--scribe-accent-hover);
+	--scribe-button-pressed: var(--scribe-accent-hover);
+	--scribe-button-edge: var(--scribe-accent);
+	--scribe-button-ink: var(--scribe-text-on-accent);
+	border-radius: var(--scribe-radius-full);
+}
+
+.scribe-ui .scribe-ui-button.scribe-compose-primary:disabled {
+	--scribe-button-fill: var(--scribe-surface-subtle);
+	--scribe-button-edge: var(--scribe-border);
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-compose-primary[type="button"] > .scribe-ui-icon {
+	width: var(--scribe-space-3);
+	height: var(--scribe-space-3);
+}
+
+.scribe-compose-primary[type="button"] > .scribe-ui-icon > svg {
 	fill: currentColor;
 }
 
@@ -5196,39 +5204,35 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	.scribe-mcp-tool-head button.scribe-mcp-tool-name { flex-basis: 100%; }
 }
 
-.scribe-app button.scribe-compose-mode {
-	width: auto;
-	padding-inline: 7px;
-	gap: 4px;
-	border: 1px solid var(--background-modifier-border);
-	background-color: var(--background-secondary);
-	font-size: var(--font-ui-small);
+.scribe-ui .scribe-ui-button.scribe-compose-mode {
+	--scribe-button-fill: var(--scribe-surface-subtle);
+	--scribe-button-hover: var(--scribe-surface-hover);
 	white-space: nowrap;
 }
 
 .scribe-compose-mode-icon {
 	display: grid;
-	color: var(--text-accent);
+	color: var(--scribe-accent);
 }
 
-.scribe-compose-mode-icon .scribe-chat-icon {
+.scribe-ui .scribe-compose-mode-icon > .scribe-ui-icon {
 	grid-area: 1 / 1;
-	width: 14px;
-	height: 14px;
+	width: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	height: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
 }
 
-.scribe-compose-mode-icon .scribe-chat-icon:last-child,
-.scribe-compose-mode:not(:disabled):is(:hover, :focus-visible) .scribe-compose-mode-icon .scribe-chat-icon:first-child {
+.scribe-compose-mode-icon > .scribe-ui-icon:last-child,
+.scribe-compose-mode:not(:disabled):is(:hover, :focus-visible) .scribe-compose-mode-icon > .scribe-ui-icon:first-child {
 	visibility: hidden;
 }
 
-.scribe-compose-mode:not(:disabled):is(:hover, :focus-visible) .scribe-compose-mode-icon .scribe-chat-icon:last-child {
+.scribe-compose-mode:not(:disabled):is(:hover, :focus-visible) .scribe-compose-mode-icon > .scribe-ui-icon:last-child {
 	visibility: visible;
 }
 
 @media (hover: none) {
-	.scribe-compose-mode:not(:disabled) .scribe-compose-mode-icon .scribe-chat-icon:first-child { visibility: hidden; }
-	.scribe-compose-mode:not(:disabled) .scribe-compose-mode-icon .scribe-chat-icon:last-child { visibility: visible; }
+	.scribe-compose-mode:not(:disabled) .scribe-compose-mode-icon > .scribe-ui-icon:first-child { visibility: hidden; }
+	.scribe-compose-mode:not(:disabled) .scribe-compose-mode-icon > .scribe-ui-icon:last-child { visibility: visible; }
 }
 
 /* @scribe-ui:start */

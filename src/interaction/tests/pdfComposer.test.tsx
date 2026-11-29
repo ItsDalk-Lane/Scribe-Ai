@@ -30,21 +30,26 @@ void test('the composer warns immediately about attached PDFs and enables sendin
 		onChange: ignore, onModelChange: async () => false, onThinkingChange: ignore, onSubmit: ignore, onStop: ignore,
 	};
 	const render = (override: Partial<Props> = {}) => renderToStaticMarkup(<Composer {...props} {...override} />);
-	const disabled = /class="scribe-compose-action scribe-compose-primary" disabled/u;
+	const submitButton = (markup: string) => {
+		const button = markup.match(/<button\b[^>]*\btype="submit"[^>]*>/u)?.[0];
+		assert.ok(button, 'The composer has a native submit button');
+		return button;
+	};
+	const disabled = /\sdisabled=""(?:\s|>)/u;
 	const unconfigured = render();
 	assert.match(unconfigured, /role="alert">Select an available PDF analysis model/u);
-	assert.match(unconfigured, disabled);
+	assert.match(submitButton(unconfigured), disabled);
 
 	const configured = render({ pdfAnalysisModelLabel: 'PDF provider / pdf-model' });
 	assert.match(configured, /The PDF and your question will be sent to PDF provider \/ pdf-model\./u);
 	assert.doesNotMatch(configured, /role="alert"/u);
-	assert.doesNotMatch(configured, disabled);
+	assert.doesNotMatch(submitButton(configured), disabled);
 
 	const unsupported = render({ pdfAnalysisSupported: false, pdfAnalysisModelLabel: 'PDF provider / pdf-model' });
 	assert.match(unsupported, /role="alert">Send PDFs in a regular chat\./u);
-	assert.match(unsupported, disabled);
+	assert.match(submitButton(unsupported), disabled);
 
 	const removed = render({ instruction: '普通对话', context: { ...props.context, refs: [] } });
 	assert.doesNotMatch(removed, /role="alert"/u);
-	assert.doesNotMatch(removed, disabled);
+	assert.doesNotMatch(submitButton(removed), disabled);
 });

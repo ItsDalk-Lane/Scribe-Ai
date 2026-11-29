@@ -517,10 +517,10 @@
 | interaction/components/SkillTextArea.tsx | [222](../../src/interaction/components/SkillTextArea.tsx#L222) | JSX ChatIcon | Icon | 待迁移 |
 | interaction/components/SkillTextArea.tsx | [227](../../src/interaction/components/SkillTextArea.tsx#L227) | JSX textarea | Textarea | 待迁移 |
 | interaction/components/TaskInput.tsx | [272](../../src/interaction/components/TaskInput.tsx#L272) | JSX SkillTextArea | Textarea | 待迁移 |
-| interaction/components/TaskInput.tsx | [339](../../src/interaction/components/TaskInput.tsx#L339), [347](../../src/interaction/components/TaskInput.tsx#L347), [368](../../src/interaction/components/TaskInput.tsx#L368), [370](../../src/interaction/components/TaskInput.tsx#L370) | JSX button (type=button) | IconButton | 待迁移 |
-| interaction/components/TaskInput.tsx | [346](../../src/interaction/components/TaskInput.tsx#L346), [355](../../src/interaction/components/TaskInput.tsx#L355), [364](../../src/interaction/components/TaskInput.tsx#L364) ×2, [369](../../src/interaction/components/TaskInput.tsx#L369), [372](../../src/interaction/components/TaskInput.tsx#L372), [385](../../src/interaction/components/TaskInput.tsx#L385) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/TaskInput.tsx | [361](../../src/interaction/components/TaskInput.tsx#L361), [374](../../src/interaction/components/TaskInput.tsx#L374) | JSX button (type=button) | Button | 待迁移 |
-| interaction/components/TaskInput.tsx | [381](../../src/interaction/components/TaskInput.tsx#L381) | JSX button (type=busy ? 'button' : 'submit') | IconButton | 待迁移 |
+| interaction/components/TaskInput.tsx | [339](../../src/interaction/components/TaskInput.tsx#L339), [347](../../src/interaction/components/TaskInput.tsx#L347), [368](../../src/interaction/components/TaskInput.tsx#L368), [370](../../src/interaction/components/TaskInput.tsx#L370) | JSX button (type=button) | IconButton | 已迁移（输入区工具栏，独立复审与实机通过） |
+| interaction/components/TaskInput.tsx | [346](../../src/interaction/components/TaskInput.tsx#L346), [355](../../src/interaction/components/TaskInput.tsx#L355), [364](../../src/interaction/components/TaskInput.tsx#L364) ×2, [369](../../src/interaction/components/TaskInput.tsx#L369), [372](../../src/interaction/components/TaskInput.tsx#L372), [385](../../src/interaction/components/TaskInput.tsx#L385) | JSX ChatIcon | Icon | 已迁移（输入区工具栏，独立复审与实机通过） |
+| interaction/components/TaskInput.tsx | [361](../../src/interaction/components/TaskInput.tsx#L361), [374](../../src/interaction/components/TaskInput.tsx#L374) | JSX button (type=button) | Button | 已迁移（输入区工具栏，独立复审与实机通过） |
+| interaction/components/TaskInput.tsx | [381](../../src/interaction/components/TaskInput.tsx#L381) | JSX button (type=busy ? 'button' : 'submit') | IconButton | 已迁移（输入区工具栏，独立复审与实机通过） |
 
 ### 区域 5 · 设置行与设置页面
 
@@ -692,7 +692,7 @@
 | interaction/components/SkillTextArea.tsx · [52](../../src/interaction/components/SkillTextArea.tsx#L52), [59](../../src/interaction/components/SkillTextArea.tsx#L59), [286](../../src/interaction/components/SkillTextArea.tsx#L286) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主提示，保留候选描述和开关名称） |
 | interaction/components/SlashSuggestions.tsx · [208](../../src/interaction/components/SlashSuggestions.tsx#L208), [210](../../src/interaction/components/SlashSuggestions.tsx#L210) | 原生 JSX title → 宿主纯文字提示 | 已迁移（返回和关闭共享图标按钮，沿用原宿主文字提示和可访问名称。） |
 | interaction/components/SubagentsPanel.tsx · [76](../../src/interaction/components/SubagentsPanel.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主提示，保留详情关闭按钮名称） |
-| interaction/components/TaskInput.tsx · [340](../../src/interaction/components/TaskInput.tsx#L340), [369](../../src/interaction/components/TaskInput.tsx#L369), [371](../../src/interaction/components/TaskInput.tsx#L371), [384](../../src/interaction/components/TaskInput.tsx#L384) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/TaskInput.tsx · [340](../../src/interaction/components/TaskInput.tsx#L340), [369](../../src/interaction/components/TaskInput.tsx#L369), [371](../../src/interaction/components/TaskInput.tsx#L371), [384](../../src/interaction/components/TaskInput.tsx#L384) | 原生 JSX title → 宿主纯文字提示 | 已迁移（共享图标按钮交宿主处理，原提示及快捷键全文保留） |
 | interaction/components/ToolActivityRow.tsx · [136](../../src/interaction/components/ToolActivityRow.tsx#L136) | 原生 JSX title → 宿主纯文字提示 | 已迁移（单一宿主路径提示，保留原链接角色、完整名称及描述） |
 | interaction/mcpServerForm.ts · [35](../../src/interaction/mcpServerForm.ts#L35) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
 | interaction/mcpServerForm.ts · [43](../../src/interaction/mcpServerForm.ts#L43) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
