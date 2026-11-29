@@ -214,6 +214,11 @@ body {
   --scribe-border: var(--background-modifier-border);
 }
 
+.scribe-app :is(summary.scribe-message-chip, .scribe-ui-badge.scribe-message-chip) {
+  --scribe-font: var(--font-interface, system-ui, sans-serif);
+  --scribe-radius-host-sm: var(--radius-s);
+}
+
 .scribe-ui .scribe-context-chip.has-thumbnail > .scribe-ui-button.scribe-context-chip-remove {
   --scribe-cursor: var(--cursor, default);
 }
@@ -2053,21 +2058,25 @@ body {
 	gap: var(--scribe-space-1);
 	min-width: 0;
 	max-width: 100%;
-}
-
-.scribe-app summary.scribe-message-chip {
 	min-height: 0;
-	padding: 1px 6px;
+	padding: 1px calc(var(--scribe-space-1) + var(--scribe-space-half));
 	border: 1px solid var(--scribe-border);
-	border-radius: var(--radius-s);
+	border-radius: var(--scribe-radius-host-sm);
 	background: var(--scribe-page);
 	color: var(--scribe-muted);
-	font: var(--scribe-type-caption) var(--font-interface);
+	font: var(--scribe-type-caption) var(--scribe-font);
 	list-style: none;
 }
 
 .scribe-app .scribe-message-context > .scribe-ui-list-item {
 	padding: 0;
+	font: inherit;
+	color: inherit;
+}
+
+.scribe-app .scribe-message-chip > .scribe-ui-icon {
+	inline-size: var(--scribe-space-3);
+	block-size: var(--scribe-space-3);
 }
 
 .scribe-message-chip::-webkit-details-marker {
