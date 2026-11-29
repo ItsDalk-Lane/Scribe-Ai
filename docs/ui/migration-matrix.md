@@ -552,20 +552,20 @@
 | interaction/McpSettingsEditor.ts | [95](../../src/interaction/McpSettingsEditor.ts#L95), [131](../../src/interaction/McpSettingsEditor.ts#L131), [140](../../src/interaction/McpSettingsEditor.ts#L140), [149](../../src/interaction/McpSettingsEditor.ts#L149), [170](../../src/interaction/McpSettingsEditor.ts#L170), [178](../../src/interaction/McpSettingsEditor.ts#L178), [180](../../src/interaction/McpSettingsEditor.ts#L180) | 辅助调用 mcpButton | Button | 待迁移 |
 | interaction/McpSettingsEditor.ts | [99](../../src/interaction/McpSettingsEditor.ts#L99) | DOM pre | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/McpSettingsEditor.ts | [106](../../src/interaction/McpSettingsEditor.ts#L106) | 宿主图标 setIcon | Icon | 待迁移 |
-| interaction/ModelSettings.ts | [68](../../src/interaction/ModelSettings.ts#L68) | DOM button (type=button) | Button | 待迁移 |
-| interaction/ModelSettings.ts | [70](../../src/interaction/ModelSettings.ts#L70), [105](../../src/interaction/ModelSettings.ts#L105) | 宿主图标 setIcon | Icon | 待迁移 |
-| interaction/ModelSettings.ts | [78](../../src/interaction/ModelSettings.ts#L78), [198](../../src/interaction/ModelSettings.ts#L198) | DOM div | EmptyState | 待迁移 |
-| interaction/ModelSettings.ts | [98](../../src/interaction/ModelSettings.ts#L98) | DOM div (role=listitem) | 卡片组合（内部原语分列） | 待迁移 |
-| interaction/ModelSettings.ts | [100](../../src/interaction/ModelSettings.ts#L100) | DOM div (role=button) | 组合卡头（独立展开 Button 与并列的宿主开关、配置、删除动作） | 待迁移 |
-| interaction/ModelSettings.ts | [107](../../src/interaction/ModelSettings.ts#L107) | 品牌图标 paintProviderIcon | 资源图片/品牌标识，保留 | 待复核保留 |
-| interaction/ModelSettings.ts | [111](../../src/interaction/ModelSettings.ts#L111) | DOM span | 行内只读内容（有模型显示数量，无模型显示原简短副标题） | 待复核保留 |
-| interaction/ModelSettings.ts | [124](../../src/interaction/ModelSettings.ts#L124) | 宿主构造 ToggleComponent | 宿主 ToggleComponent 保留 | 待复核保留 |
-| interaction/ModelSettings.ts | [127](../../src/interaction/ModelSettings.ts#L127), [138](../../src/interaction/ModelSettings.ts#L138), [147](../../src/interaction/ModelSettings.ts#L147), [165](../../src/interaction/ModelSettings.ts#L165), [173](../../src/interaction/ModelSettings.ts#L173) | 宿主提示 setTooltip | 宿主文字提示 | 待复核保留 |
-| interaction/ModelSettings.ts | [136](../../src/interaction/ModelSettings.ts#L136), [145](../../src/interaction/ModelSettings.ts#L145), [163](../../src/interaction/ModelSettings.ts#L163), [171](../../src/interaction/ModelSettings.ts#L171) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 待复核保留 |
-| interaction/ModelSettings.ts | [137](../../src/interaction/ModelSettings.ts#L137), [146](../../src/interaction/ModelSettings.ts#L146), [164](../../src/interaction/ModelSettings.ts#L164), [172](../../src/interaction/ModelSettings.ts#L172) | 宿主图标 setIcon | 宿主按钮的图标 | 待复核保留 |
-| interaction/ModelSettings.ts | [158](../../src/interaction/ModelSettings.ts#L158) | DOM div (role=listitem) | ListItem | 待迁移 |
+| interaction/ModelSettings.ts | [68](../../src/interaction/ModelSettings.ts#L68) | DOM button (type=button) | Button | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
+| interaction/ModelSettings.ts | [70](../../src/interaction/ModelSettings.ts#L70), [105](../../src/interaction/ModelSettings.ts#L105) | 宿主图标 setIcon | Icon | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
+| interaction/ModelSettings.ts | [78](../../src/interaction/ModelSettings.ts#L78), [198](../../src/interaction/ModelSettings.ts#L198) | DOM div | EmptyState | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
+| interaction/ModelSettings.ts | [98](../../src/interaction/ModelSettings.ts#L98) | DOM div (role=listitem) | 卡片组合（内部原语分列） | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
+| interaction/ModelSettings.ts | [100](../../src/interaction/ModelSettings.ts#L100) | DOM div (role=button) | 组合卡头（独立展开 Button 与并列的宿主开关、配置、删除动作） | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
+| interaction/ModelSettings.ts | [107](../../src/interaction/ModelSettings.ts#L107) | 品牌图标 paintProviderIcon | 资源图片/品牌标识，保留 | 保留已复核（原生作用、品牌和状态文字） |
+| interaction/ModelSettings.ts | [111](../../src/interaction/ModelSettings.ts#L111) | DOM span | 行内只读内容（有模型显示数量，无模型显示原简短副标题） | 保留已复核（原生作用、品牌和状态文字） |
+| interaction/ModelSettings.ts | [124](../../src/interaction/ModelSettings.ts#L124) | 宿主构造 ToggleComponent | 宿主 ToggleComponent 保留 | 保留已复核（原生作用、品牌和状态文字） |
+| interaction/ModelSettings.ts | [127](../../src/interaction/ModelSettings.ts#L127), [138](../../src/interaction/ModelSettings.ts#L138), [147](../../src/interaction/ModelSettings.ts#L147), [165](../../src/interaction/ModelSettings.ts#L165), [173](../../src/interaction/ModelSettings.ts#L173) | 宿主提示 setTooltip | 宿主文字提示 | 保留已复核（原生作用、品牌和状态文字） |
+| interaction/ModelSettings.ts | [136](../../src/interaction/ModelSettings.ts#L136), [145](../../src/interaction/ModelSettings.ts#L145), [163](../../src/interaction/ModelSettings.ts#L163), [171](../../src/interaction/ModelSettings.ts#L171) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 保留已复核（原生作用、品牌和状态文字） |
+| interaction/ModelSettings.ts | [137](../../src/interaction/ModelSettings.ts#L137), [146](../../src/interaction/ModelSettings.ts#L146), [164](../../src/interaction/ModelSettings.ts#L164), [172](../../src/interaction/ModelSettings.ts#L172) | 宿主图标 setIcon | 宿主按钮的图标 | 保留已复核（原生作用、品牌和状态文字） |
+| interaction/ModelSettings.ts | [158](../../src/interaction/ModelSettings.ts#L158) | DOM div (role=listitem) | ListItem | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
 | interaction/ServiceSettings.ts | [35](../../src/interaction/ServiceSettings.ts#L35), [73](../../src/interaction/ServiceSettings.ts#L73), [124](../../src/interaction/ServiceSettings.ts#L124) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
-| interaction/ServiceSettings.ts | [67](../../src/interaction/ServiceSettings.ts#L67), [138](../../src/interaction/ServiceSettings.ts#L138) | DOM div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
+| interaction/ServiceSettings.ts | [67](../../src/interaction/ServiceSettings.ts#L67), [138](../../src/interaction/ServiceSettings.ts#L138) | DOM div (role=status) | 状态正文/播报（沿用语义） | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/ServiceSettings.ts | [120](../../src/interaction/ServiceSettings.ts#L120) | 宿主方法 addToggle | 宿主 addToggle 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/ServiceSettings.ts | [170](../../src/interaction/ServiceSettings.ts#L170) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/ServiceSettings.ts | [190](../../src/interaction/ServiceSettings.ts#L190) | DOM details | 原生 details/summary | 保留已复核（方案 A，普通原生设置与宿主说明） |

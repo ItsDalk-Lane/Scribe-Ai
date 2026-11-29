@@ -2857,6 +2857,7 @@ video.scribe-chat-player {
 }
 
 .scribe-models-panel {
+	container: scribe-model-settings / inline-size;
 	display: flex;
 	flex-direction: column;
 	gap: 16px;
@@ -2909,7 +2910,14 @@ video.scribe-chat-player {
 .scribe-provider-list {
 	display: flex;
 	flex-direction: column;
-	gap: 12px;
+	gap: var(--scribe-space-3);
+}
+
+.scribe-provider-list,
+.scribe-provider-models {
+	margin: 0;
+	padding: 0;
+	list-style: none;
 }
 
 .scribe-provider-card {
@@ -2924,29 +2932,37 @@ video.scribe-chat-player {
 }
 
 .scribe-provider-header {
+	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	padding: 6px 12px;
-	background: transparent;
-	cursor: pointer;
+	padding-inline-end: var(--scribe-space-3);
 }
 
-.scribe-provider-header:focus-visible {
-	outline: 2px solid var(--interactive-accent);
-	outline-offset: -2px;
+.scribe-ui .scribe-ui-button.scribe-provider-toggle {
+	flex: 1;
+	align-self: stretch;
+	justify-content: flex-start;
+	gap: var(--scribe-space-2);
+	min-width: 0;
+	height: auto;
+	padding: calc(var(--scribe-space-1) + var(--scribe-space-half)) var(--scribe-space-3);
+	text-align: start;
+	white-space: normal;
+}
+
+.scribe-provider-toggle::before {
+	position: absolute;
+	inset: 0;
+	content: '';
+}
+
+.scribe-ui .scribe-ui-button.scribe-provider-toggle:focus-visible {
+	box-shadow: var(--scribe-focus-ring-inset);
 }
 
 .scribe-provider-chevron {
-	display: flex;
-	flex-shrink: 0;
-	color: var(--text-muted);
-	transition: transform 150ms ease;
-}
-
-.scribe-provider-chevron svg {
-	width: 16px;
-	height: 16px;
+	color: var(--scribe-text-muted);
+	transition: transform var(--scribe-duration-fast) var(--scribe-ease);
 }
 
 .scribe-provider-card.is-open > .scribe-provider-header .scribe-provider-chevron {
@@ -2995,22 +3011,24 @@ video.scribe-chat-player {
 	max-width: 100%;
 }
 
-.scribe-models-empty {
-	padding: 24px;
-	border: 1px dashed var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
+.scribe-ui .scribe-ui-empty-state.scribe-models-empty {
+	border: 1px dashed var(--scribe-border);
+	border-radius: var(--scribe-radius-lg);
 	text-align: center;
+}
+
+.scribe-provider-models > .scribe-models-empty {
+	margin-inline: var(--scribe-space-3);
 }
 
 .scribe-provider-subline {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 4px 8px;
+	gap: var(--scribe-space-1) var(--scribe-space-2);
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	overflow-wrap: anywhere;
 }
 
 .scribe-provider-status::before {
@@ -3032,6 +3050,12 @@ video.scribe-chat-player {
 	display: flex;
 	align-items: center;
 	gap: 4px;
+}
+
+.scribe-provider-actions {
+	/* The disclosure also covers the surrounding whitespace in the card header. */
+	position: relative;
+	flex: none;
 }
 
 /* 交互状态：宿主原生 hover 很弱，这里用主题变量统一补齐 hover / 按下 / 键盘焦点三种反馈 */
@@ -3097,19 +3121,24 @@ video.scribe-chat-player {
 	border-top: 0;
 }
 
-.scribe-configured-model-row {
+.scribe-ui .scribe-ui-list-item.scribe-configured-model-row {
 	display: flex;
 	align-items: center;
 	box-sizing: border-box;
 	min-block-size: var(--scribe-settings-row-height);
-	gap: 8px;
-	padding: 2px 12px 2px 40px;
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-half) var(--scribe-space-3);
+	padding-inline-start: calc(var(--scribe-space-8) + var(--scribe-space-2));
 }
 
 .scribe-configured-model-row:hover {
-	background: var(--scribe-hover);
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-configured-model-row .scribe-model-panel-summary,
+.scribe-configured-model-row .scribe-model-panel-capabilities {
+	max-width: 100%;
+	flex-wrap: wrap;
 }
 
 .scribe-configured-model-name {
@@ -3117,13 +3146,42 @@ video.scribe-chat-player {
 	overflow-wrap: anywhere;
 }
 
-.scribe-configured-model-row .scribe-model-row-actions {
-	opacity: 0;
+.scribe-model-row-actions {
+	flex: none;
 }
 
-.scribe-configured-model-row:hover .scribe-model-row-actions,
-.scribe-configured-model-row:focus-within .scribe-model-row-actions {
-	opacity: 1;
+.scribe-models-panel :is(.scribe-provider-actions, .scribe-model-row-actions) > .scribe-icon-button {
+	/* 宿主的窄设置行将按钮设为整行宽，卡内操作保留原有的命中面积。 */
+	flex: 0 0 calc(var(--scribe-space-6) + var(--scribe-space-1));
+}
+
+@container scribe-model-settings (max-width: 260px) {
+	.scribe-provider-header {
+		flex-wrap: wrap;
+		justify-content: flex-end;
+	}
+
+	.scribe-ui .scribe-ui-button.scribe-provider-toggle {
+		flex-basis: 100%;
+	}
+
+	.scribe-provider-actions {
+		margin-block-end: var(--scribe-space-1);
+	}
+}
+
+@container scribe-model-settings (max-width: 399px) {
+	.scribe-ui .scribe-ui-list-item.scribe-configured-model-row {
+		padding-inline-start: var(--scribe-space-3);
+	}
+}
+
+@media (hover: hover) {
+	@container scribe-model-settings (min-width: 400px) {
+		.scribe-configured-model-row:not(:hover, :focus-within) .scribe-model-row-actions {
+			opacity: 0;
+		}
+	}
 }
 
 .scribe-add-provider-modal {

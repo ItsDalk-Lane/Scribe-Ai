@@ -65,7 +65,7 @@ export function mockModalHost(t: TestContext) {
 				};
 				exports.Component = class {};
 				exports.ItemView = class {};
-				exports.PluginSettingTab = class {};
+				exports.PluginSettingTab = class { hide() {} };
 				exports.Modal = class {
 					constructor(app) {
 						this.app = app;

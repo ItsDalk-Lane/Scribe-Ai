@@ -11,7 +11,7 @@ import {
 	createHostSegmentedRadio, createHostSegmentedRadioGroup,
 } from '../ui/host/nativeControls';
 import { setTooltip } from '../ui/host/tooltip';
-import { dialogClass, emptyStateClass } from '../ui/presentation';
+import { dialogClass, emptyStateClass, listItemClass } from '../ui/presentation';
 import { API_PROTOCOLS } from '../communication/providers';
 import { providerCategory, type ProviderCategory } from './providerCategories';
 import { groupProviders } from './providerGroups';
@@ -45,6 +45,7 @@ export function renderModelSettings(
 ): void {
 	panel.empty();
 	panel.addClass('scribe-models-panel');
+	panel.addClass('scribe-ui');
 	const settings = plugin.services.settings;
 	const modelService = plugin.services.communication.models;
 	const providers = modelService.providers();
@@ -70,18 +71,16 @@ export function renderModelSettings(
 	title.createSpan({ text: text.modelsTitle });
 	createHelpIcon(title, text.modelsDescription);
 	const actions = header.createDiv({ cls: 'scribe-models-header-actions' });
-	// ButtonComponent 的 setButtonText 会清掉 setIcon 写入的图标，因此图标与文字各占一个子元素
-	const addProv = actions.createEl('button', { cls: 'scribe-icon-text-button', attr: { type: 'button' } });
-	const addProvIcon = addProv.createSpan({ cls: 'scribe-icon-text-icon' });
-	drawIcon(addProvIcon, 'plus');
+	const addProv = createHostButton(actions, '');
+	createHostIcon(addProv, 'plus', drawIcon);
 	addProv.createSpan({ text: text.addProvider });
 	const rerender = () => {
 		if (!settingsSignal?.aborted) renderModelSettings(app, panel, plugin, text, openState, settingsSignal);
 	};
 	addProv.addEventListener('click', () => new AddProviderModal(app, plugin, text, rerender, settingsSignal).open());
 
-	const list = panel.createDiv({ cls: 'scribe-provider-list', attr: { role: 'list' } });
-	const empty = panel.createDiv({ cls: 'scribe-models-empty' });
+	const list = panel.createEl('ul', { cls: 'scribe-provider-list', attr: { role: 'list' } });
+	const empty = panel.createEl('p', { cls: emptyStateClass('scribe-models-empty') });
 
 	const removeProvider = (provider: ModelProviderInfo) => {
 		confirmAction(app, {
@@ -101,19 +100,19 @@ export function renderModelSettings(
 	const renderCard = (provider: ModelProviderInfo, models: string[]) => {
 		const hasChatModels = models.some((model) => isTextModel(settings, { providerId: provider.id, model }, modelService.modelType));
 		const label = providerLabel(plugin, provider.id, provider.label);
-		const card = list.createDiv({ cls: 'scribe-provider-card', attr: { role: 'listitem' } });
+		const card = list.createEl('li', { cls: 'scribe-provider-card' });
 		const isOpen = openState.has(provider.id);
-		const cardHeader = card.createDiv({
-			cls: 'scribe-provider-header',
-			attr: { role: 'button', tabindex: '0', 'aria-expanded': String(isOpen) },
-		});
-		const chevron = cardHeader.createSpan({ cls: 'scribe-provider-chevron' });
-		drawIcon(chevron, 'chevron-right');
-		const tile = cardHeader.createSpan({ cls: 'scribe-provider-icon-tile' });
+		const contentId = 'scribe-provider-cards-' + crypto.randomUUID();
+		const cardHeader = card.createDiv({ cls: 'scribe-provider-header' });
+		const expand = createHostButton(cardHeader, 'scribe-provider-toggle', 'ghost');
+		expand.setAttribute('aria-expanded', String(isOpen));
+		expand.setAttribute('aria-controls', contentId);
+		createHostIcon(expand, 'chevron-right', drawIcon).addClass('scribe-provider-chevron');
+		const tile = expand.createSpan({ cls: 'scribe-provider-icon-tile', attr: { 'aria-hidden': 'true' } });
 		paintProviderIcon(tile, provider.id, label);
-		const title = cardHeader.createDiv({ cls: 'scribe-provider-heading' });
-		title.createDiv({ cls: 'scribe-provider-title', text: label });
-		const subline = title.createDiv({ cls: 'scribe-provider-subline' });
+		const title = expand.createSpan({ cls: 'scribe-provider-heading' });
+		title.createSpan({ cls: 'scribe-provider-title', text: label });
+		const subline = title.createSpan({ cls: 'scribe-provider-subline' });
 		subline.createSpan({
 			text: models.length ? text.modelsCount.replace('{count}', String(models.length)) : text.noModelsAdded,
 		});
@@ -125,8 +124,6 @@ export function renderModelSettings(
 		});
 
 		const actions = cardHeader.createDiv({ cls: 'scribe-provider-actions' });
-		actions.addEventListener('click', (event) => event.stopPropagation());
-		actions.addEventListener('keydown', (event) => event.stopPropagation());
 		new ToggleComponent(actions)
 			.setValue(hasChatModels && isProviderEnabled(settings, provider.id))
 			.setDisabled(!hasChatModels)
@@ -155,13 +152,16 @@ export function renderModelSettings(
 			.setClass('scribe-danger-icon')
 			.onClick(() => removeProvider(provider));
 
-		const content = card.createDiv({ cls: 'scribe-provider-content scribe-provider-models' });
+		const content = card.createEl(models.length ? 'ul' : 'div', {
+			cls: 'scribe-provider-content scribe-provider-models',
+			attr: { id: contentId, ...(models.length ? { role: 'list' } : {}) },
+		});
 		content.hidden = !isOpen;
 		card.toggleClass('is-open', isOpen);
 		const modelSummaries: Array<{ model: string; summary: HTMLDivElement }> = [];
 		if (models.length) {
 			for (const model of models) {
-				const row = content.createDiv({ cls: 'scribe-configured-model-row', attr: { role: 'listitem' } });
+				const row = content.createEl('li', { cls: listItemClass('scribe-configured-model-row') });
 				const summary = row.createDiv({ cls: 'scribe-model-panel-summary' });
 				summary.createSpan({ cls: 'scribe-configured-model-name', text: model });
 				modelSummaries.push({ model, summary });
@@ -201,7 +201,7 @@ export function renderModelSettings(
 					}));
 			}
 		} else {
-			content.createDiv({ cls: 'scribe-models-empty', text: text.noModelsAdded });
+			content.createEl('p', { cls: emptyStateClass('scribe-models-empty'), text: text.noModelsAdded });
 		}
 
 		const refreshCapabilities = async () => {
@@ -212,7 +212,7 @@ export function renderModelSettings(
 			const catalogAddress = modelCatalogAddress(provider, baseUrl, Boolean(custom));
 			const catalog = await plugin.services.communication.modelCatalog.read(provider.id, catalogAddress, credentialId,
 				custom || protocol !== provider.protocol ? protocol : '').catch(() => undefined);
-			if (!panel.contains(card)) return;
+			if (settingsSignal?.aborted || !panel.contains(card)) return;
 			for (const { model, summary } of modelSummaries) {
 				summary.querySelector('.scribe-model-panel-capabilities')?.remove();
 				const details = modelDetailsForConnection(provider, model, {
@@ -229,14 +229,12 @@ export function renderModelSettings(
 			const nowOpen = openState.has(provider.id);
 			content.hidden = !nowOpen;
 			card.toggleClass('is-open', nowOpen);
-			cardHeader.setAttribute('aria-expanded', String(nowOpen));
+			expand.setAttribute('aria-expanded', String(nowOpen));
 			if (nowOpen) void refreshCapabilities();
 		};
-		cardHeader.addEventListener('click', toggle);
-		cardHeader.addEventListener('keydown', (event) => {
-			if (event.key !== 'Enter' && event.key !== ' ') return;
-			event.preventDefault();
-			toggle();
+		expand.addEventListener('click', toggle);
+		expand.addEventListener('keydown', (event) => {
+			if (event.key === 'Enter' && event.repeat) event.preventDefault();
 		});
 	};
 
