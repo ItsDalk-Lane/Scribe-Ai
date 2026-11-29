@@ -2,11 +2,15 @@ import { realpath } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createTwoFilesPatch } from 'diff';
 import type { App, FileSystemAdapter } from 'obsidian';
+import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import type ScribeAiPlugin from '../main';
 import { isModelAvailable } from '../orchestration/settings/modelAvailability';
 import { BUILTIN_SUBAGENT_ROLES, normalizeSubagentSettings } from '../orchestration/settings/subagentSettings';
 import { isWithinPath, normalizeVaultRelativePath } from '../tools/support/pathUtils';
+import { Button } from '../ui/Button';
+import { EmptyState } from '../ui/EmptyState';
+import { ListItem } from '../ui/ListItem';
 import { stripGoalReport } from './chatGoal';
 import { stripPlanMarkers } from './chatPlan';
 import ChatMarkdown from './components/ChatMarkdown';
@@ -19,12 +23,27 @@ import { tr } from './skills/dialog';
 import { uiText } from './uiText';
 import type { NoteChange, RunState, SavedRun, TaskTarget } from '../types';
 
+function mountSlashContent(host: HTMLElement, content: (revision: number, isCurrent: () => boolean) => ReactNode,
+	subscribe?: (refresh: () => void) => () => void) {
+	const root = createRoot(host);
+	let revision = 0;
+	let mounted = true;
+	const refresh = () => {
+		if (!mounted) return;
+		const current = ++revision;
+		root.render(content(current, () => mounted && current === revision));
+	};
+	refresh();
+	const unsubscribe = subscribe?.(refresh);
+	return () => {
+		mounted = false;
+		try { unsubscribe?.(); }
+		finally { root.unmount(); }
+	};
+}
+
 export async function showSlashSummary(app: App, ui: SlashUi, title: string, summary: string): Promise<boolean> {
-	return ui.panel(title, (host) => {
-		const root = createRoot(host);
-		root.render(<ChatMarkdown app={app} content={summary} />);
-		return () => root.unmount();
-	});
+	return ui.panel(title, (host) => mountSlashContent(host, () => <ChatMarkdown app={app} content={summary} />));
 }
 
 export async function openSlashSettings(plugin: ScribeAiPlugin): Promise<boolean> {
@@ -101,62 +120,83 @@ export function getSlashTargets(plugin: ScribeAiPlugin): SlashTargetChoice[] {
 	return [...(plugin.services.tools.mcp?.snapshot().map(mcpSlashTarget) ?? []), ...agentSlashTargets(plugin)];
 }
 
-function drawSlashMcp(host: HTMLElement, manager?: McpSettingsManager, select?: (value: McpSelection) => void) {
-	const draw = () => {
-		const focused = host.ownerDocument.activeElement as HTMLElement | null;
-		const activeId = host.contains(focused) ? focused?.dataset.targetId : undefined;
-		host.empty();
-		const servers = manager?.snapshot() ?? [];
+interface SlashMcpListProps {
+	host: HTMLElement;
+	revision: number;
+	servers: readonly McpServerView[];
+	select?: (value: McpSelection) => void;
+}
+
+type SlashMcpFocus = { id: string; document: Document } | null;
+
+class SlashMcpList extends Component<SlashMcpListProps, object, SlashMcpFocus> {
+	override getSnapshotBeforeUpdate(): SlashMcpFocus {
+		const { host } = this.props;
+		const { activeElement } = host.ownerDocument;
+		const id = host.contains(activeElement) ? activeElement?.getAttribute('data-target-id') : undefined;
+		return id ? { id, document: host.ownerDocument } : null;
+	}
+
+	override componentDidUpdate(_previous: SlashMcpListProps, _state: object, focus: SlashMcpFocus) {
+		const { host } = this.props;
+		const doc = host.ownerDocument;
+		if (!focus || doc !== focus.document || doc.activeElement !== doc.body || !host.isConnected) return;
+		Array.from(host.querySelectorAll<HTMLButtonElement>('button[data-target-id]:not(:disabled)'))
+			.find(button => button.dataset.targetId === focus.id)?.focus({ preventScroll: true });
+	}
+
+	override render() {
+		const { servers, select, revision } = this.props;
 		if (!servers.length) {
-			host.createEl('p', { cls: 'scribe-slash-panel-message', text: tr('还没有配置 MCP 服务。', 'No MCP services configured yet.') });
-			return;
+			return <EmptyState className="scribe-slash-mcp-empty">{tr('还没有配置 MCP 服务。', 'No MCP services configured yet.')}</EmptyState>;
 		}
-		const list = host.createDiv({ cls: 'scribe-slash-panel-list', attr: { role: 'list' } });
-		for (const view of servers) {
-			const { server, state } = view;
-			const choice = mcpSlashTarget(view);
-			const item = list.createDiv({ attr: { role: 'listitem' } });
-			const button = select && item.createEl('button', { cls: 'scribe-slash-mcp-row', attr: { type: 'button' } });
-			const row = button ?? item.createDiv({ cls: 'scribe-slash-mcp-row' });
-			if (select && button) {
-				button.disabled = Boolean(choice.reason);
-				button.dataset.targetId = server.id;
-				button.addEventListener('click', () => select(choice.target));
-				if (activeId === server.id) button.focus({ preventScroll: true });
-			}
-			row.createSpan({ cls: 'scribe-mcp-status-dot', attr: { 'data-state': state, 'aria-hidden': 'true' } });
-			row.createEl('strong', { text: server.name });
-			row.createSpan({ cls: 'scribe-mcp-type', text: mcpTypeLabels[server.type] });
-			row.createSpan({ cls: 'scribe-slash-mcp-status', text: mcpStatus(view, false) });
-			if (select && state === 'ready' && view.prompts) {
-				const prompts = item.createEl('button', { cls: 'scribe-slash-mcp-row', text: tr('选择提示模板', 'Choose prompt template'), attr: { type: 'button' } });
-				prompts.addEventListener('click', () => select({ promptServerId: server.id }));
-			}
-		}
-	};
-	draw();
-	return manager?.subscribe(draw);
+		return <div key={revision} className="scribe-slash-panel-list" role="list">
+			{servers.map((view) => {
+				const { server, state } = view;
+				const choice = mcpSlashTarget(view);
+				const contents = <>
+					<span className="scribe-mcp-status-dot" data-state={state} aria-hidden="true" />
+					<strong>{server.name}</strong>
+					<span className="scribe-mcp-type">{mcpTypeLabels[server.type]}</span>
+					<span className="scribe-slash-mcp-status">{mcpStatus(view, false)}</span>
+				</>;
+				return <ListItem as="div" key={server.id}>
+					{select ? <Button variant="ghost" className="scribe-slash-mcp-row" disabled={Boolean(choice.reason)}
+						data-target-id={server.id} onClick={() => select(choice.target)}>{contents}</Button>
+						: <div className="scribe-slash-mcp-row">{contents}</div>}
+					{select && state === 'ready' && view.prompts
+						&& <Button variant="ghost" className="scribe-slash-mcp-row" onClick={() => select({ promptServerId: server.id })}>
+							{tr('选择提示模板', 'Choose prompt template')}
+						</Button>}
+				</ListItem>;
+			})}
+		</div>;
+	}
+}
+
+function drawSlashMcp(host: HTMLElement, manager?: McpSettingsManager, select?: (value: McpSelection) => void) {
+	return mountSlashContent(host, (revision, isCurrent) => <SlashMcpList host={host} revision={revision}
+		servers={manager?.snapshot() ?? []} select={select && (value => { if (isCurrent()) select(value); })} />,
+	manager ? refresh => manager.subscribe(refresh) : undefined);
 }
 
 export function chooseSlashAgent(plugin: ScribeAiPlugin, ui: SlashUi): Promise<TaskTarget | undefined> {
-	return ui.custom<TaskTarget>(slashCommandText().commandLabel('agents'), (host, select) => {
-		const draw = () => {
-			host.empty();
+	return ui.custom<TaskTarget>(slashCommandText().commandLabel('agents'), (host, select) =>
+		mountSlashContent(host, (revision, isCurrent) => {
 			const off = plugin.services.settings.subagents?.mode === 'off';
-			if (off) host.createEl('p', { cls: 'scribe-slash-panel-message', text: tr('子 Agent 已关闭，可以在 Scribe Ai 设置中启用。', 'Subagents are off. Enable them in Scribe Ai settings.') });
-			const list = host.createDiv({ cls: 'scribe-slash-panel-list', attr: { role: 'list' } });
-			for (const { target, description, reason } of agentSlashTargets(plugin)) {
-				const item = list.createDiv({ attr: { role: 'listitem' } });
-				const button = item.createEl('button', { cls: 'scribe-slash-agent-row', attr: { type: 'button' } });
-				button.disabled = Boolean(reason);
-				button.createEl('strong', { text: target.label });
-				button.createSpan({ cls: 'scribe-slash-agent-description', text: [description, off ? undefined : reason].filter(Boolean).join(' · ') });
-				button.addEventListener('click', () => select(target));
-			}
-		};
-		draw();
-		return plugin.subscribeSettings(draw);
-	});
+			return <>
+				{off && <p className="scribe-slash-panel-message">{tr('子 Agent 已关闭，可以在 Scribe Ai 设置中启用。', 'Subagents are off. Enable them in Scribe Ai settings.')}</p>}
+				<div key={revision} className="scribe-slash-panel-list" role="list">
+					{agentSlashTargets(plugin).map(({ target, description, reason }) => <ListItem as="div" key={target.id}>
+						<Button variant="ghost" className="scribe-slash-agent-row" disabled={Boolean(reason)}
+							onClick={() => { if (isCurrent()) select(target); }}>
+							<strong>{target.label}</strong>
+							<span className="scribe-slash-agent-description">{[description, off ? undefined : reason].filter(Boolean).join(' · ')}</span>
+						</Button>
+					</ListItem>)}
+				</div>
+			</>;
+		}, refresh => plugin.subscribeSettings(refresh)));
 }
 
 export async function showSlashWarnings(plugin: ScribeAiPlugin, ui: SlashUi): Promise<boolean> {

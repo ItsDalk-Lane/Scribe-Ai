@@ -4901,37 +4901,44 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr) auto;
 	align-items: center;
-	gap: 2px 8px;
+	gap: var(--scribe-space-half) var(--scribe-space-2);
 	padding: 6px 4px;
-	font-size: var(--font-ui-small);
+	font-size: var(--scribe-font-size-sm);
 	overflow-wrap: anywhere;
 }
 
 .scribe-slash-mcp-status {
 	grid-column: 2 / -1;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
 }
 
-.scribe-ui .scribe-slash-suggestions :is(button.scribe-slash-mcp-row, button.scribe-slash-agent-row) {
+.scribe-ui .scribe-slash-suggestions .scribe-ui-button:is(.scribe-slash-mcp-row, .scribe-slash-agent-row) {
 	display: grid;
+	inline-size: 100%;
+	min-inline-size: 0;
+	block-size: auto;
+	min-block-size: var(--scribe-control-md);
 	justify-items: start;
-	gap: 2px 8px;
+	justify-content: start;
+	gap: var(--scribe-space-half) var(--scribe-space-2);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
 	text-align: start;
 	white-space: normal;
 	overflow-wrap: anywhere;
 }
 
-.scribe-ui .scribe-slash-suggestions :is(button.scribe-slash-mcp-row, button.scribe-slash-agent-row):disabled {
-	background: transparent;
-	color: var(--text-muted);
-	cursor: default;
-	opacity: .55;
+.scribe-ui .scribe-slash-suggestions .scribe-ui-button:is(.scribe-slash-mcp-row, .scribe-slash-agent-row):disabled {
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-ui-empty-state.scribe-slash-mcp-empty {
+	padding: var(--scribe-space-2) var(--scribe-space-1);
 }
 
 .scribe-slash-agent-description {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
 }
 
 .scribe-ui .scribe-ui-input.scribe-slash-panel-field {
