@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/../../.."
 subject="${1:-gallery}"
-case "$subject" in gallery|gallery-ime) ;; *) exit 2 ;; esac
+case "$subject" in gallery|gallery-ime|gallery-2b) ;; *) exit 2 ;; esac
 node --input-type=module - "$subject" <<'JS'
 import { build } from 'esbuild';
 import { spawnSync } from 'node:child_process';

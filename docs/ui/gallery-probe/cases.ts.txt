@@ -1,3 +1,6 @@
+import { createElement as h, createRef } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Tab, TabList, TabPanel, Tabs } from './src/ui/Tabs';
 import { makePlugin } from 'obsidian';
 import { registerGallery } from './dev/gallery';
 
@@ -42,6 +45,66 @@ async function verifyCandidate(view) {
 	key('Enter');await wait();
 	check(row.getAttribute('aria-selected')==='true' && status.textContent==='选中次数 1，最近选中：春天','ordinary Enter selected exactly once');
 }
+async function verifyPanelIds(doc) {
+	const mount = doc.body.appendChild(doc.createElement('div')), root = createRoot(mount), panelRef = createRef();
+	const customRef = createRef();
+	let firstSection;
+	function group(name, phase) {
+		const next = phase === 1;
+		const id = phase === 2 ? undefined : name + (next ? '-changed' : '-old');
+		const tabId = name + '-a' + (name === 'second' && next ? '-new' : '');
+		const tab = name === 'second' ? { render: props => h('button', { ...props, id: tabId }) } : { id: tabId };
+		const panel = name === 'second' ? { render: h('section', { id, ref: customRef }) } : { id };
+		return h(Tabs, { key: name, value: next ? 'b' : 'a' },
+			h(TabList, null, h(Tab, { ...tab, value: 'a' }, 'A'), h(Tab, { id: name + '-b', value: 'b' }, 'B')),
+			h(TabPanel, { ...panel, value: 'a', keepMounted: true }, 'A'),
+			h(TabPanel, { id: name + '-new', value: 'b', ref: name === 'first' ? panelRef : undefined }, 'B'));
+	}
+	try {
+		for (const phase of [0, 1, 2]) {
+			const next = phase === 1;
+			root.render(['first', 'second'].map(name => group(name, phase)));
+			await wait();
+			for (const name of ['first', 'second']) {
+				for (const [key, id] of [['a', name + (next ? '-changed' : '-old')], ['b', name + '-new']]) {
+					const tab = doc.getElementById(name + '-' + key + (name === 'second' && key === 'a' && next ? '-new' : ''));
+					const panel = doc.getElementById(phase === 2 && key === 'a' ? tab.getAttribute('aria-controls') : id);
+					if (key === 'b' && !next) {
+						check(!panel && !tab.hasAttribute('aria-controls'), 'unmounted panel releases association');
+					} else {
+						check(panel && tab.getAttribute('aria-controls') === panel.id && panel.getAttribute('aria-labelledby') === tab.id,
+							'custom panel id and tab label agree in group ' + name + ' for ' + key);
+					}
+				}
+			}
+			check(panelRef.current === doc.getElementById('first-new'), 'ref follows the active panel');
+			if (phase === 0) firstSection = customRef.current;
+			check(firstSection?.tagName === 'SECTION' && customRef.current === firstSection, 'custom section and its ref stay mounted during ID updates');
+			if (phase === 0) {
+				firstSection.id = 'section-local-change';
+				await wait();
+				check(doc.getElementById('second-a').getAttribute('aria-controls') === firstSection.id, 'local host ID change updates its tab');
+			}
+		}
+	} finally { root.unmount(); mount.remove(); }
+}
+async function verifyNewControls(view) {
+	await verifyPanelIds(view.ownerDocument);
+	const tabs = [...view.querySelectorAll('[role="tab"]')];
+	const [first, disabled, last] = tabs;
+	check(tabs.length === 3 && first.getAttribute('aria-selected') === 'true', 'initial selected tab');
+	disabled.click();
+	await wait();
+	check(first.getAttribute('aria-selected') === 'true', 'disabled tab cannot activate');
+	first.focus();
+	const right = () => view.ownerDocument.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true}));
+	right(); await wait();
+	if (view.ownerDocument.activeElement === disabled) { right(); await wait(); }
+	check(view.ownerDocument.activeElement === last, 'arrow navigation reaches the last tab');
+	last.click(); await wait();
+	const panel = view.ownerDocument.getElementById(last.getAttribute('aria-controls'));
+	check(last.getAttribute('aria-selected') === 'true' && panel?.textContent === '长标签内容' && panel.getAttribute('aria-labelledby') === last.id, 'selected tab labels its visible panel');
+}
 async function verify() {
 	const {plugin,host,commands,leaves,unload}=makePlugin();
 	registerGallery(plugin);
@@ -49,6 +112,7 @@ async function verify() {
 	commands[0].callback();commands[0].callback();await wait();
 	check(leaves.length===1 && plugin.app.revealed===leaves[0],'repeated opening shares the same view');
 	const leaf=leaves[0],view=leaf.element, main=view.ownerDocument;
+	if (location.hash === '#gallery-2b') { await verifyNewControls(view); unload(); return; }
 	await verifyCandidate(view);
 	if(location.hash==='#gallery-ime') { unload();return; }
 	check(leaf.view.scope.parent===plugin.app.scope && view.classList.contains('scribe-ui'),'actual owning view scope');

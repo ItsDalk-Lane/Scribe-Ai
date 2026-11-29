@@ -6203,4 +6203,35 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	line-height: var(--scribe-leading-normal);
 }
 
+/* Tabs */
+.scribe-ui .scribe-ui-tab-list {
+	display: flex;
+	gap: var(--scribe-space-1);
+	max-width: 100%;
+	overflow: auto;
+}
+.scribe-ui .scribe-ui-tab-list[data-orientation="vertical"] {
+	flex-direction: column;
+}
+.scribe-ui .scribe-ui-tab {
+	display: block;
+	flex: none;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.scribe-ui .scribe-ui-tab[data-active] {
+	--scribe-button-fill: var(--scribe-surface-selected);
+}
+.scribe-ui .scribe-ui-tab[data-disabled] {
+	--scribe-button-hover: var(--scribe-button-fill);
+	--scribe-button-pressed: var(--scribe-button-fill);
+	opacity: 0.5;
+	cursor: default;
+}
+.scribe-ui .scribe-ui-tab:focus-visible {
+	box-shadow: var(--scribe-focus-ring-inset);
+}
+
 /* @scribe-ui:end */

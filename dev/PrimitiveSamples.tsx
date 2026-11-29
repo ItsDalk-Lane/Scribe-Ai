@@ -1,8 +1,11 @@
+import { useId } from 'react';
+import { Tab, TabList, TabPanel, Tabs } from '../src/ui/Tabs';
 import { Icon } from '../src/ui/Icon';
 import { IconButton } from '../src/ui/IconButton';
 import { Textarea } from '../src/ui/Textarea';
 
 export function PrimitiveSamples({ report }: { report: (message: string) => void }) {
+	const id = useId();
 	return <section><h3>共享组件</h3>
 		<h4>图标</h4>
 		<p><Icon name="search" size="sm"/> 16 像素　<Icon name="search" size="md"/> 18 像素</p>
@@ -17,5 +20,13 @@ export function PrimitiveSamples({ report }: { report: (message: string) => void
 		<p><label>三行文字<br/><Textarea rows={3} defaultValue={'第一行文字\n第二行可以编辑，窄栏时这段较长的文字会自动换行。'}/></label></p>
 		<p><label>错误状态<br/><Textarea variant="error" rows={2}/></label></p>
 		<p><label>禁用状态<br/><Textarea disabled rows={2} defaultValue="只供查看"/></label></p>
+		<h4 id={id + '-tabs'}>标签页</h4>
+		<Tabs defaultValue="first">
+			<TabList aria-labelledby={id + '-tabs'}>
+				<Tab value="first">概览</Tab><Tab value="off" disabled>禁用页</Tab>
+				<Tab value="last">用于检查窄栏和键盘焦点的长标签名称</Tab>
+			</TabList>
+			<TabPanel value="first">概览内容</TabPanel><TabPanel value="last">长标签内容</TabPanel>
+		</Tabs>
 	</section>;
 }
