@@ -6,6 +6,7 @@ type ViewportRect = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
 export interface PopupCollisionArea {
 	root: HTMLElement;
 	bottom?: HTMLElement | null;
+	horizontalOnly?: boolean;
 }
 
 export const PopupBoundary = createContext<ViewportRect | undefined>(undefined);
@@ -46,10 +47,11 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 			let x = 0, y = 0, right = doc.documentElement.clientWidth, bottom = doc.documentElement.clientHeight;
 			for (const panel of ancestors) {
 				if (panel === doc.body || panel === doc.documentElement) continue;
-				if (collisionArea && panel !== collisionArea.root && collisionArea.root.contains(panel)) continue;
+				const insideCollisionRoot = collisionArea && panel !== collisionArea.root && collisionArea.root.contains(panel);
+				if (insideCollisionRoot && !collisionArea.horizontalOnly) continue;
 				const style = win.getComputedStyle(panel);
 				const clipRoot = panel === root || panel === collisionArea?.root;
-				const clipX = clipRoot || style.overflowX !== 'visible';
+				const clipX = !insideCollisionRoot && (clipRoot || style.overflowX !== 'visible');
 				const clipY = clipRoot || style.overflowY !== 'visible';
 				if (!clipX && !clipY) continue;
 				const rect = panel.getBoundingClientRect();

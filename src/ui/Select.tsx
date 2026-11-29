@@ -6,6 +6,7 @@ import { Icon } from './Icon';
 import { isImeComposing } from '../interaction/composerKeyboard';
 import { usePortalContainer } from './host/PortalProvider';
 import { fitPopupToAvailableSpace, usePopupBoundary } from './host/usePopupBoundary';
+import type { PopupCollisionArea } from './host/usePopupBoundary';
 import { useOverlayEscape } from './host/useOverlayEscape';
 
 export interface SelectProps extends Omit<ButtonProps, 'children' | 'value' | 'defaultValue' | 'variant'>,
@@ -17,6 +18,7 @@ export interface SelectProps extends Omit<ButtonProps, 'children' | 'value' | 'd
 	popupLabel?: string;
 	popupClassName?: string;
 	matchAnchorWidth?: boolean;
+	collisionArea?: PopupCollisionArea;
 	loopFocus?: boolean;
 	openOnArrowKeyDown?: boolean;
 	onItemSelect?: (value: string) => void;
@@ -58,7 +60,7 @@ function optionLabels(children: ReactNode) {
 
 export function Select({ children, value, defaultValue, onValueChange, onItemSelect, name, form, autoComplete, required, readOnly,
 	id, size, disabled, className, onKeyDown, onKeyUp, placeholder, trigger, popupLabel, popupClassName,
-	side, sideOffset, alignOffset, matchAnchorWidth,
+	side, sideOffset, alignOffset, matchAnchorWidth, collisionArea,
 	loopFocus, openOnArrowKeyDown = true, ...triggerAttributes }: SelectProps) {
 	const generatedId = useId();
 	const triggerId = id ?? generatedId;
@@ -78,7 +80,7 @@ export function Select({ children, value, defaultValue, onValueChange, onItemSel
 		setOpen(false);
 		actionsRef.current?.unmount();
 	}, [actionsRef]);
-	const boundary = usePopupBoundary(open, anchor, closeWhenHidden);
+	const boundary = usePopupBoundary(open, anchor, closeWhenHidden, collisionArea);
 	const fitPopup = useCallback((popup: HTMLElement | null) => fitPopupToAvailableSpace(popup, matchAnchorWidth), [matchAnchorWidth]);
 	const items = optionLabels(children);
 	return <Parts.Root<string> id={triggerId} items={items} value={value} defaultValue={defaultValue}

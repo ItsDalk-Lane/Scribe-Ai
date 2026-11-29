@@ -36,9 +36,11 @@ body {
   --scribe-host-field-hover: var(--background-modifier-form-field-hover, var(--scribe-field));
   --scribe-control: var(--interactive-normal); /* default 按钮的底，与宿主按钮一致 */
   --scribe-control-hover: var(--interactive-hover);
-  --scribe-mcp-transport-menu-fill: color-mix(in srgb, var(--scribe-control) 94%, transparent);
-  --scribe-mcp-transport-highlight: #007aff; /* 原生菜单的默认控件强调色 */
-  --scribe-mcp-transport-highlight-text: white;
+  --scribe-host-dropdown-fill: var(--dropdown-background, var(--scribe-control));
+  --scribe-host-dropdown-hover: var(--dropdown-background-hover, var(--scribe-control-hover));
+  --scribe-host-select-menu-fill: color-mix(in srgb, var(--scribe-control) 94%, transparent);
+  --scribe-host-select-highlight: #007aff; /* 原生菜单的默认控件强调色 */
+  --scribe-host-select-highlight-text: white;
 
   /* ---------- 颜色：交互状态 ---------- */
   --scribe-surface-hover: var(--background-modifier-hover); /* 悬停：半透明叠加，任何背景上都成立 */
@@ -178,15 +180,15 @@ body {
 
 @supports (color: AccentColor) and (color: AccentColorText) {
   body {
-    --scribe-mcp-transport-highlight: AccentColor;
-    --scribe-mcp-transport-highlight-text: AccentColorText;
+    --scribe-host-select-highlight: AccentColor;
+    --scribe-host-select-highlight-text: AccentColorText;
   }
 }
 
 @media (forced-colors: active) {
   body {
-    --scribe-mcp-transport-highlight: Highlight;
-    --scribe-mcp-transport-highlight-text: HighlightText;
+    --scribe-host-select-highlight: Highlight;
+    --scribe-host-select-highlight-text: HighlightText;
   }
 }
 
@@ -5565,11 +5567,11 @@ video.scribe-chat-player {
 	filter: brightness(.95);
 }
 
-.scribe-ui .scribe-ui-dialog-layout.scribe-skill-confirm {
+.scribe-ui .scribe-ui-dialog-layout:is(.scribe-skill-confirm, .scribe-skill-review) {
 	gap: var(--scribe-space-4);
 }
 
-.scribe-ui .scribe-skill-confirm > .scribe-ui-dialog-actions {
+.scribe-ui :is(.scribe-skill-confirm, .scribe-skill-review) > .scribe-ui-dialog-actions {
 	align-items: center;
 }
 
@@ -5769,7 +5771,7 @@ video.scribe-chat-player {
 .scribe-ui .scribe-skill-dialog-body .scribe-ui-button.scribe-skill-drop:is([data-dragging="true"], :disabled:hover) {
 	--scribe-button-fill: var(--scribe-surface-hover);
 }
-.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:not(.scribe-skill-drop, .scribe-ui-select-trigger) {
+.scribe-ui :is(.scribe-skill-dialog-body, .scribe-skill-review-actions) .scribe-ui-button:not(.scribe-skill-drop, .scribe-ui-select-trigger) {
 	--scribe-button-hover: var(--scribe-hover);
 	--scribe-button-pressed: var(--scribe-active);
 	height: calc(var(--scribe-space-8) + var(--scribe-space-1));
@@ -5781,27 +5783,27 @@ video.scribe-chat-player {
 	line-height: normal;
 	box-shadow: var(--scribe-shadow-host-input);
 }
-.scribe-ui .scribe-skill-dialog-body .scribe-ui-button[data-variant="primary"] {
+.scribe-ui :is(.scribe-skill-dialog-body, .scribe-skill-review-actions) .scribe-ui-button[data-variant="primary"] {
 	--scribe-button-hover: var(--scribe-legacy-accent-hover);
 	--scribe-button-pressed: var(--scribe-accent-active);
 }
 @media (hover: hover) {
-	.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:hover:where(:not(.scribe-skill-drop, .scribe-ui-select-trigger)) {
+	.scribe-ui :is(.scribe-skill-dialog-body, .scribe-skill-review-actions) .scribe-ui-button:hover:where(:not(.scribe-skill-drop, .scribe-ui-select-trigger)) {
 		box-shadow: var(--scribe-shadow-host-input-hover);
 	}
-	.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:disabled:hover:where(:not(.scribe-skill-drop, .scribe-ui-select-trigger)) {
+	.scribe-ui :is(.scribe-skill-dialog-body, .scribe-skill-review-actions) .scribe-ui-button:disabled:hover:where(:not(.scribe-skill-drop, .scribe-ui-select-trigger)) {
 		--scribe-button-fill: var(--scribe-control-hover);
 	}
-	.scribe-ui .scribe-skill-dialog-body .scribe-ui-button[data-variant="primary"]:disabled:hover {
+	.scribe-ui :is(.scribe-skill-dialog-body, .scribe-skill-review-actions) .scribe-ui-button[data-variant="primary"]:disabled:hover {
 		--scribe-button-fill: var(--scribe-accent-hover);
 	}
 }
 @media (forced-colors: active) {
-	.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:not(.scribe-skill-drop, .scribe-ui-select-trigger) {
+	.scribe-ui :is(.scribe-skill-dialog-body, .scribe-skill-review-actions) .scribe-ui-button:not(.scribe-skill-drop, .scribe-ui-select-trigger) {
 		border: 1px solid ButtonBorder;
 	}
 }
-.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:focus-visible:where(:not(.scribe-ui-select-trigger)) {
+.scribe-ui :is(.scribe-skill-dialog-body, .scribe-skill-review-actions) .scribe-ui-button:focus-visible:where(:not(.scribe-ui-select-trigger)) {
 	outline: 2px solid var(--scribe-accent);
 	outline-offset: 2px;
 	box-shadow: var(--scribe-host-button-focus-ring);
@@ -5809,7 +5811,7 @@ video.scribe-chat-player {
 .scribe-ui .scribe-skill-dialog-body .scribe-ui-button.scribe-skill-drop:focus-visible {
 	box-shadow: none;
 }
-.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:disabled:where(:not(.scribe-ui-select-trigger)) {
+.scribe-ui :is(.scribe-skill-dialog-body, .scribe-skill-review-actions) .scribe-ui-button:disabled:where(:not(.scribe-ui-select-trigger)) {
 	opacity: .7;
 	cursor: not-allowed;
 }
@@ -6037,9 +6039,120 @@ video.scribe-chat-player {
 	box-shadow: none;
 }
 
-.scribe-skill-draft { display: grid; gap: var(--scribe-space-2); }
-.scribe-skill-draft-name { font-size: var(--scribe-font-size-sm); font-weight: var(--scribe-weight-medium); }
-.scribe-ui .scribe-ui-textarea.scribe-skill-draft-editor { display: block; width: 100%; min-height: 20rem; resize: vertical; font-family: var(--scribe-font-mono); }
+.scribe-skill-draft {
+	border-radius: var(--scribe-radius-skill-control);
+	background: var(--scribe-surface-subtle);
+	overflow: hidden;
+}
+
+.scribe-skill-draft-name {
+	border-bottom: 1px solid var(--scribe-border);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-medium);
+}
+
+.scribe-ui .scribe-skill-draft .scribe-ui-textarea.scribe-skill-draft-editor {
+	display: block;
+	width: 100%;
+	min-height: 20rem;
+	padding: var(--scribe-space-3);
+	resize: vertical;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	font-family: var(--scribe-font-mono);
+	font-size: var(--scribe-font-size-sm);
+	line-height: var(--scribe-leading-host-textarea);
+	box-shadow: none;
+}
+
+.scribe-ui .scribe-skill-draft .scribe-skill-draft-editor:focus-visible {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 2px;
+}
+
+.scribe-ui .scribe-skill-draft .scribe-skill-draft-editor:disabled {
+	opacity: 1;
+}
+
+.scribe-ui .scribe-skill-review details > ul > .scribe-ui-list-item {
+	padding: 0;
+	border-radius: 0;
+	font: inherit;
+	color: inherit;
+}
+
+.scribe-skill-review-destination {
+	display: grid;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+
+.scribe-skill-review-destination > * { grid-area: 1 / 1; }
+
+.scribe-skill-review-destination-width {
+	display: grid;
+	block-size: 0;
+	overflow: hidden;
+	visibility: hidden;
+	white-space: nowrap;
+}
+
+.scribe-ui .scribe-skill-review-destination :is(.scribe-ui-select-trigger, .scribe-skill-review-destination-width) {
+	padding: var(--scribe-padding-host-dropdown);
+	font-family: inherit;
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-host-input);
+	line-height: var(--scribe-leading-host-textarea);
+}
+
+.scribe-ui .scribe-skill-review-destination .scribe-ui-select-trigger:is([data-size], :disabled) {
+	--scribe-button-fill: var(--scribe-host-dropdown-fill);
+	--scribe-button-hover: var(--scribe-button-fill);
+	--scribe-button-pressed: var(--scribe-button-fill);
+	width: 100%;
+	height: var(--scribe-height-host-input);
+	border: 0;
+	border-radius: var(--scribe-radius-host-input);
+	box-shadow: var(--scribe-shadow-host-input);
+}
+
+@media (hover: hover) {
+	.scribe-ui .scribe-skill-review-destination .scribe-ui-select-trigger:hover {
+		background-color: var(--scribe-host-dropdown-hover);
+		box-shadow: var(--scribe-shadow-host-input-hover);
+	}
+}
+
+.scribe-ui .scribe-skill-review-destination .scribe-ui-select-trigger:focus-visible {
+	box-shadow: var(--scribe-host-button-focus-ring);
+}
+
+.scribe-ui .scribe-skill-review-destination .scribe-ui-select-trigger:disabled {
+	opacity: .7;
+}
+
+.scribe-skill-review-destination .scribe-ui-select-trigger > [aria-hidden="true"] {
+	display: none;
+}
+
+@media (forced-colors: active) {
+	.scribe-ui .scribe-skill-review-destination .scribe-ui-select-trigger[data-size] {
+		border: 1px solid ButtonBorder;
+	}
+	.scribe-skill-review-destination .scribe-skill-review-destination-width {
+		border-inline: 1px solid transparent;
+	}
+	.scribe-ui .scribe-skill-review-destination .scribe-ui-select-trigger:disabled {
+		opacity: 1;
+	}
+}
+
+.scribe-ui .scribe-ui-select-popup.scribe-skill-review-destination-popup {
+	inline-size: max-content;
+}
+
 .scribe-ui .scribe-skill-document .scribe-ui-textarea.scribe-skill-file-editor {
 	display: block;
 	width: 100%;
@@ -6856,12 +6969,12 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	display: none;
 }
 
-.scribe-ui .scribe-ui-select-popup.scribe-mcp-transport-popup {
+.scribe-ui .scribe-ui-select-popup:is(.scribe-mcp-transport-popup, .scribe-skill-review-destination-popup) {
 	border-color: var(--scribe-border-strong);
-	background: var(--scribe-mcp-transport-menu-fill);
+	background: var(--scribe-host-select-menu-fill);
 }
 
-.scribe-ui .scribe-mcp-transport-popup .scribe-ui-select-option {
+.scribe-ui :is(.scribe-mcp-transport-popup, .scribe-skill-review-destination-popup) .scribe-ui-select-option {
 	display: grid;
 	grid-template-columns: var(--scribe-space-3) minmax(0, 1fr);
 	align-items: center;
@@ -6872,23 +6985,23 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	line-height: var(--scribe-leading-tight);
 }
 
-.scribe-ui .scribe-mcp-transport-popup .scribe-ui-select-option > :not(.scribe-ui-select-option-indicator) {
+.scribe-ui :is(.scribe-mcp-transport-popup, .scribe-skill-review-destination-popup) .scribe-ui-select-option > :not(.scribe-ui-select-option-indicator) {
 	grid-column: 2;
 }
 
-.scribe-ui .scribe-mcp-transport-popup .scribe-ui-select-option-indicator {
+.scribe-ui :is(.scribe-mcp-transport-popup, .scribe-skill-review-destination-popup) .scribe-ui-select-option-indicator {
 	inline-size: var(--scribe-space-3);
 	block-size: var(--scribe-space-3);
 }
 
-.scribe-ui .scribe-mcp-transport-popup .scribe-ui-select-option:not([data-highlighted]) {
+.scribe-ui :is(.scribe-mcp-transport-popup, .scribe-skill-review-destination-popup) .scribe-ui-select-option:not([data-highlighted]) {
 	background-color: transparent;
 	box-shadow: none;
 }
 
-.scribe-ui .scribe-mcp-transport-popup .scribe-ui-select-option[data-highlighted]:where(:not([data-disabled])) {
-	background-color: var(--scribe-mcp-transport-highlight);
-	color: var(--scribe-mcp-transport-highlight-text);
+.scribe-ui :is(.scribe-mcp-transport-popup, .scribe-skill-review-destination-popup) .scribe-ui-select-option[data-highlighted]:where(:not([data-disabled])) {
+	background-color: var(--scribe-host-select-highlight);
+	color: var(--scribe-host-select-highlight-text);
 	box-shadow: none;
 }
 
