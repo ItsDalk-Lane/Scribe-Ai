@@ -1,3 +1,4 @@
+import { IconButton } from '../../ui/IconButton';
 import { Notice } from 'obsidian';
 import type { App } from 'obsidian';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -341,9 +342,9 @@ export default memo(function ChatTurn({
 					{!running && hasReply && !readOnly && <button type="button" className="scribe-message-action"
 						disabled={!onFork} onClick={onFork}><ChatIcon name="git-branch" /><span>{text.chatForkReply}</span></button>}
 					{usage && <UsagePopover usage={usage} model={model} turn />}
-					{!running && Boolean(copyText.trim()) && <button type="button" className="scribe-message-action scribe-reply-copy"
+					{!running && Boolean(copyText.trim()) && <IconButton icon="copy" size="sm" variant="ghost" className="scribe-reply-copy"
 						aria-label={text.chatCopyReply}
-						onClick={() => void copyReply(copyText)}><ChatIcon name="copy" /></button>}
+						onClick={() => void copyReply(copyText)} />}
 				</div>}
 			</div>}
 			{!editing && subagentReport && <div className="scribe-assistant-turn scribe-subagent-report" role="group"
@@ -351,8 +352,8 @@ export default memo(function ChatTurn({
 				<AnswerContent app={app} content={subagentReport.content} />
 				<div className="scribe-message-actions scribe-assistant-actions">
 					<Timestamp timestamp={subagentReport.sentAt} />
-					<button type="button" className="scribe-message-action scribe-reply-copy" aria-label={text.chatCopyReply}
-						onClick={() => void copyReply(subagentReport.content)}><ChatIcon name="copy" /></button>
+					<IconButton icon="copy" size="sm" variant="ghost" className="scribe-reply-copy" aria-label={text.chatCopyReply}
+						onClick={() => void copyReply(subagentReport.content)} />
 				</div>
 			</div>}
 		</article>

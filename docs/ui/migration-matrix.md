@@ -197,7 +197,7 @@
 | interaction/components/ChatTurn.tsx | [155](../../src/interaction/components/ChatTurn.tsx#L155) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
 | interaction/components/ChatTurn.tsx | [178](../../src/interaction/components/ChatTurn.tsx#L178) | JSX div (role=live && item.tone === 'error' ? 'alert' : undefined) | 浏览器 title → 宿主文字提示 | 待迁移 |
 | interaction/components/ChatTurn.tsx | [286](../../src/interaction/components/ChatTurn.tsx#L286) | JSX ActivityDisclosure | 卡片组合（内部原语分列） | 待迁移 |
-| interaction/components/ChatTurn.tsx | [344](../../src/interaction/components/ChatTurn.tsx#L344), [354](../../src/interaction/components/ChatTurn.tsx#L354) | JSX button (type=button) | IconButton | 待迁移 |
+| interaction/components/ChatTurn.tsx | [344](../../src/interaction/components/ChatTurn.tsx#L344), [354](../../src/interaction/components/ChatTurn.tsx#L354) | JSX button (type=button) | IconButton | 已迁移（复制反馈操作，独立审查通过） |
 | interaction/components/CollaborationActivity.tsx | [11](../../src/interaction/components/CollaborationActivity.tsx#L11) | JSX button (type=button) | Button | 待迁移 |
 | interaction/components/EditableConversation.tsx | [46](../../src/interaction/components/EditableConversation.tsx#L46) | JSX input (type=text) | Input | 已迁移（历史与最近会话共用控件，独立审查通过） |
 | interaction/components/EditableConversation.tsx | [48](../../src/interaction/components/EditableConversation.tsx#L48) | JSX button (type=submit) | IconButton | 已迁移（历史与最近会话共用控件，独立审查通过） |
@@ -205,8 +205,8 @@
 | interaction/components/EditableConversation.tsx | [50](../../src/interaction/components/EditableConversation.tsx#L50), [57](../../src/interaction/components/EditableConversation.tsx#L57), [62](../../src/interaction/components/EditableConversation.tsx#L62), [65](../../src/interaction/components/EditableConversation.tsx#L65) | JSX button (type=button) | IconButton | 已迁移（历史与最近会话共用控件，独立审查通过） |
 | interaction/components/ExecutionView.tsx | [129](../../src/interaction/components/ExecutionView.tsx#L129) | JSX div (role=region) | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/components/ExecutionView.tsx | [144](../../src/interaction/components/ExecutionView.tsx#L144) | JSX p (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/components/ExecutionView.tsx | [152](../../src/interaction/components/ExecutionView.tsx#L152) | JSX button (type=button) | IconButton | 待迁移 |
-| interaction/components/ExecutionView.tsx | [161](../../src/interaction/components/ExecutionView.tsx#L161) | JSX ChatIcon | Icon | 待迁移 |
+| interaction/components/ExecutionView.tsx | [152](../../src/interaction/components/ExecutionView.tsx#L152) | JSX button (type=button) | IconButton | 已迁移（返回最新回合，独立审查通过） |
+| interaction/components/ExecutionView.tsx | [161](../../src/interaction/components/ExecutionView.tsx#L161) | JSX ChatIcon | Icon | 已迁移（返回最新回合，独立审查通过） |
 | interaction/components/FileChanges.tsx | [11](../../src/interaction/components/FileChanges.tsx#L11) | JSX div (role=region) | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/components/FileChanges.tsx | [26](../../src/interaction/components/FileChanges.tsx#L26) | JSX td | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/components/FileChanges.tsx | [42](../../src/interaction/components/FileChanges.tsx#L42) | JSX details | 原生 details/summary | 待复核保留 |
@@ -257,8 +257,8 @@
 | interaction/renderChatMedia.ts | [110](../../src/interaction/renderChatMedia.ts#L110) | 对已渲染链接追加行为 a | 原生链接 | 待复核保留 |
 | interaction/renderChatMedia.ts | [136](../../src/interaction/renderChatMedia.ts#L136) | DOM img | 原生图片 | 待复核保留 |
 | interaction/renderChatMedia.ts | [152](../../src/interaction/renderChatMedia.ts#L152) | DOM img / a | 正文图片/已有链接，保留放大行为 | 待复核保留 |
-| interaction/skills/dialog.tsx | [14](../../src/interaction/skills/dialog.tsx#L14) | JSX button (type=button) | IconButton | 待迁移 |
-| interaction/skills/dialog.tsx | [15](../../src/interaction/skills/dialog.tsx#L15) | JSX ChatIcon | Icon | 待迁移 |
+| interaction/skills/dialog.tsx | [14](../../src/interaction/skills/dialog.tsx#L14) | JSX button (type=button) | IconButton | 已迁移（技能页共用图标动作，独立审查通过） |
+| interaction/skills/dialog.tsx | [15](../../src/interaction/skills/dialog.tsx#L15) | JSX ChatIcon | Icon | 已迁移（技能页共用图标动作，独立审查通过） |
 | interaction/skills/skillDetails.tsx | [30](../../src/interaction/skills/skillDetails.tsx#L30) | JSX button (type=button, role=switch) | Switch | 已迁移（共享开关，技能列表及详情独立审查通过） |
 | main.ts | [72](../../src/main.ts#L72) | 宿主方法 addRibbonIcon | 宿主 addRibbonIcon 保留 | 待复核保留 |
 
@@ -681,7 +681,7 @@
 | interaction/components/ContextPicker.tsx · [67](../../src/interaction/components/ContextPicker.tsx#L67), [76](../../src/interaction/components/ContextPicker.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/EditableConversation.tsx · [48](../../src/interaction/components/EditableConversation.tsx#L48), [50](../../src/interaction/components/EditableConversation.tsx#L50), [58](../../src/interaction/components/EditableConversation.tsx#L58), [63](../../src/interaction/components/EditableConversation.tsx#L63), [66](../../src/interaction/components/EditableConversation.tsx#L66) | 原生 JSX title → 宿主纯文字提示 | 已迁移（短提示由宿主处理，原可访问名称完整） |
 | interaction/components/ExecutionModePicker.tsx · [65](../../src/interaction/components/ExecutionModePicker.tsx#L65) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
-| interaction/components/ExecutionView.tsx · [152](../../src/interaction/components/ExecutionView.tsx#L152) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/ExecutionView.tsx · [152](../../src/interaction/components/ExecutionView.tsx#L152) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |
 | interaction/components/JumpNavigator.tsx · [125](../../src/interaction/components/JumpNavigator.tsx#L125) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/QueuedMessages.tsx · [81](../../src/interaction/components/QueuedMessages.tsx#L81), [99](../../src/interaction/components/QueuedMessages.tsx#L99) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/SkillTextArea.tsx · [52](../../src/interaction/components/SkillTextArea.tsx#L52), [59](../../src/interaction/components/SkillTextArea.tsx#L59), [286](../../src/interaction/components/SkillTextArea.tsx#L286) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
@@ -693,7 +693,7 @@
 | interaction/mcpServerForm.ts · [43](../../src/interaction/mcpServerForm.ts#L43) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
 | interaction/modelCapabilityIcons.ts · [64](../../src/interaction/modelCapabilityIcons.ts#L64) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
 | interaction/overflowTitle.ts · [2](../../src/interaction/overflowTitle.ts#L2) | DOM 后置 title → 宿主纯文字提示。仅当目标宽或高溢出时读取原文本，恢复可容纳时清除提示 | 待迁移 |
-| interaction/skills/dialog.tsx · [14](../../src/interaction/skills/dialog.tsx#L14) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/skills/dialog.tsx · [14](../../src/interaction/skills/dialog.tsx#L14) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |
 
 ## 分支起点的例外及复核条件
 

@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 27,
-    "S2": 548,
-    "S3": 242,
+    "S2": 544,
+    "S3": 240,
     "S4": 0,
     "S5": 5,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 176,
+    "C1": 172,
     "C2": 95,
     "C3": 6,
     "C4": 16
@@ -78,7 +78,7 @@
       "C4": 1
     },
     "src/interaction/components/ChatTurn.tsx": {
-      "C1": 7
+      "C1": 5
     },
     "src/interaction/components/CollaborationActivity.tsx": {
       "C1": 1
@@ -89,9 +89,6 @@
     },
     "src/interaction/components/ExecutionModePicker.tsx": {
       "C1": 2
-    },
-    "src/interaction/components/ExecutionView.tsx": {
-      "C1": 1
     },
     "src/interaction/components/JumpNavigator.tsx": {
       "C1": 2
@@ -163,7 +160,7 @@
       "S8": 1
     },
     "src/interaction/skills/dialog.tsx": {
-      "C1": 7
+      "C1": 6
     },
     "src/interaction/skills/generalSettings.ts": {
       "C2": 5
@@ -186,8 +183,8 @@
     },
     "styles.css": {
       "S1": 27,
-      "S2": 548,
-      "S3": 242,
+      "S2": 544,
+      "S3": 240,
       "S5": 5
     }
   }

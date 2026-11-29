@@ -10,7 +10,7 @@ import { restoreExecution } from '../context';
 import type { ChatExecution, DisplayedRun } from '../context';
 import { uiText } from '../uiText';
 import ChatTurn from './ChatTurn';
-import ChatIcon from './ChatIcon';
+import { IconButton } from '../../ui/IconButton';
 import type { InspectSubagent } from './SubagentsPanel';
 import TranscriptSelection from './TranscriptSelection';
 import TurnNavigator from './TurnNavigator';
@@ -149,7 +149,7 @@ export default function ExecutionView({
 				content={content} onQuote={onQuoteSelection} onSideChat={onSideChatSelection} />}
 			{!loading && entries.length > 1 && <TurnNavigator key={`${conversationId}:turns`} entries={entries} current={current} onJump={jumpTo} />}
 			{!loading && away && (
-				<button type="button" className="scribe-chat-jump" aria-label={text.chatLatest} title={text.chatLatest} onClick={() => {
+				<IconButton icon="arrow-down" className="scribe-chat-jump" aria-label={text.chatLatest} title={text.chatLatest} onClick={() => {
 					const element = scroll.current;
 					if (!element) return;
 					element.focus({ preventScroll: true });
@@ -158,7 +158,7 @@ export default function ExecutionView({
 					element.scrollTop = element.scrollHeight;
 					setAway(false);
 					setCurrent(last);
-				}}><ChatIcon name="arrow-down" /></button>
+				}} />
 			)}
 		</div>
 	);

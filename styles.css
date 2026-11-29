@@ -1941,19 +1941,12 @@ button.scribe-chat-tab-select {
 	-webkit-line-clamp: 1;
 }
 
-.scribe-app button.scribe-chat-jump {
+.scribe-ui .scribe-ui-button.scribe-chat-jump {
 	position: absolute;
-	z-index: 1;
-	inset-block-end: 12px;
+	z-index: var(--scribe-layer-raised);
+	inset-block-end: var(--scribe-space-3);
 	inset-inline: 0;
-	display: grid;
-	width: 32px;
-	height: 32px;
-	place-items: center;
 	margin-inline: auto;
-	padding: 0;
-	border-radius: 50%;
-	background: var(--scribe-page);
 }
 
 /* 用户消息和回复 */
@@ -5293,7 +5286,9 @@ video.scribe-chat-player {
 .scribe-skill-toolbar { flex-wrap: nowrap; gap: var(--size-4-3); font-size: var(--font-ui-small); }
 .scribe-skill-toolbar > strong { flex: none; }
 .scribe-skill-actions { margin-inline-start: auto; }
-.scribe-skill-actions button, .scribe-skill-detail-head button:not(.scribe-ui-switch), .scribe-skill-doc-head button { display: inline-flex; align-items: center; gap: .35em; }
+.scribe-skill-actions button:where(:not(.scribe-ui-button)),
+.scribe-skill-detail-head button:not(.scribe-ui-switch):where(:not(.scribe-ui-button)),
+.scribe-skill-doc-head button:where(:not(.scribe-ui-button)) { display: inline-flex; align-items: center; gap: .35em; }
 .scribe-skill-search { display: inline-flex; align-items: center; position: relative; flex: 1 1 12rem; width: 256px; min-width: 0; max-width: 100%; }
 .scribe-skill-search > .scribe-chat-icon { position: absolute; inset-inline-end: 12px; width: 16px; height: 16px; color: var(--text-muted); pointer-events: none; }
 .scribe-skill-search > .scribe-chat-icon svg { width: 16px; height: 16px; }
@@ -5314,11 +5309,8 @@ video.scribe-chat-player {
 .scribe-skill-summary .scribe-skill-description { display: block; max-width: 540px; margin-top: 4px; line-height: 1.625; }
 .scribe-skill-summary small { display: block; margin-top: 2px; }
 .scribe-skill-list .scribe-skill-card > .scribe-skill-inline { flex-shrink: 0; gap: 8px; }
-.scribe-skill-card .clickable-icon { width: 28px; height: 28px; justify-content: center; border: 0; background: transparent; box-shadow: none; color: var(--text-muted); }
-.scribe-skill-card .clickable-icon:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
-.scribe-skill-card .clickable-icon svg { width: 16px; height: 16px; }
-.scribe-skill-page :is(button,input,summary):focus-visible:where(:not(.scribe-ui-switch)), .scribe-skill-dialog-body :is(button,input,textarea,summary):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
-.scribe-skill-page button:disabled:where(:not(.scribe-ui-switch)) { opacity: .5; }
+.scribe-skill-page :is(button,input,summary):focus-visible:where(:not(.scribe-ui-switch, .scribe-ui-button)), .scribe-skill-dialog-body :is(button,input,textarea,summary):focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.scribe-skill-page button:disabled:where(:not(.scribe-ui-switch, .scribe-ui-button)) { opacity: .5; }
 .scribe-skill-summary strong, .scribe-skill-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scribe-skill-badge { flex: 0 0 auto; padding: 0 .4em; border-radius: var(--radius-s); color: var(--text-muted); background: var(--background-modifier-hover); font-size: var(--font-ui-smaller); }
 .scribe-skill-icon { width: 1.15rem; height: 1.15rem; object-fit: contain; border-radius: 3px; }
@@ -5350,7 +5342,6 @@ video.scribe-chat-player {
 .scribe-skill-detail-head { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: start; gap: .6rem; }
 .scribe-skill-detail-head h3 { margin: 0; line-height: 1.55; font-weight: 600; font-size: var(--font-ui-larger); overflow-wrap: anywhere; }
 .scribe-skill-detail-head p { font-size: var(--font-ui-small); color: var(--text-muted); }
-.scribe-skill-detail-head .clickable-icon { box-sizing: border-box; width: 28px; height: 28px; padding: 4px; border: 0; box-shadow: none; color: var(--text-muted); }
 .scribe-skill-detail-head .scribe-skill-detail-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.625; }
 .scribe-skill-detail-head > .scribe-skill-inline button.mod-cta { color: var(--text-normal); background: transparent; border: 0; box-shadow: none; white-space: nowrap; }
 .scribe-skill-detail-head > .scribe-skill-inline, .scribe-skill-detail-head .scribe-skill-inline { gap: 6px; flex-wrap: nowrap; }

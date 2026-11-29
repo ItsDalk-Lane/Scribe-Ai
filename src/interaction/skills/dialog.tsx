@@ -3,7 +3,7 @@ import type { App } from 'obsidian';
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import ChatIcon from '../components/ChatIcon';
+import { IconButton as SharedIconButton } from '../../ui/IconButton';
 
 export const tr = (zh: string, en: string): string => getLanguage().toLowerCase().startsWith('zh') ? zh : en;
 export const errorText = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
@@ -11,9 +11,7 @@ export const errorText = (cause: unknown): string => cause instanceof Error ? ca
 export function IconButton({ name, label, disabled, onClick }: {
 	name: string; label: string; disabled?: boolean; onClick: () => void;
 }) {
-	return <button type="button" className="clickable-icon" title={label} aria-label={label} disabled={disabled} onClick={onClick}>
-		<ChatIcon name={name} />
-	</button>;
+	return <SharedIconButton icon={name} variant="ghost" title={label} aria-label={label} disabled={disabled} onClick={onClick} />;
 }
 
 export function openSkillDialog(app: App, title: string, render: (done: (result?: boolean) => void, signal: AbortSignal) => ReactNode, signal?: AbortSignal): Promise<boolean> {
