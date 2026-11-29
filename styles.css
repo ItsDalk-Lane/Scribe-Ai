@@ -70,6 +70,7 @@ body {
   --scribe-font-size-xs: var(--font-ui-smaller, 12px); /* 描述、元信息 */
   --scribe-font-size-sm: var(--font-ui-small, 13px); /* 控件文字、列表项 */
   --scribe-font-size-md: var(--font-ui-medium, 15px); /* 设置项名称、小标题 */
+  --scribe-font-size-chat: calc(var(--font-text-size, 16px) - 2px);
 
   --scribe-weight-regular: 400;
   --scribe-weight-medium: 500;
@@ -109,6 +110,10 @@ body {
   --scribe-switch-width: 32px; /* 轨道宽 */
   --scribe-switch-height: 18px; /* 轨道高 */
   --scribe-thinking-fill: linear-gradient(to right, #008c61, #0588ef);
+  --scribe-image-chip-ink: white;
+  --scribe-image-chip-border: rgb(255 255 255 / 25%);
+  --scribe-image-chip-fill: rgb(0 0 0 / 70%);
+  --scribe-image-chip-hover: rgb(0 0 0 / 90%);
 
   /* ---------- 阴影：只给浮起的元素 ---------- */
   --scribe-shadow-popover: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.12));
@@ -1307,12 +1312,17 @@ body {
 }
 
 .scribe-ui .scribe-ui-popover.scribe-reference-menu {
+	--scribe-type-reference-field: 13px / 20px;
+	--scribe-radius-reference-field: 12px;
+	--scribe-radius-reference-option: 8px;
 	display: flex;
 	flex-direction: column;
 	inline-size: var(--anchor-width);
 	max-block-size: min(30rem, 55dvh, var(--available-height, 30rem));
 	overscroll-behavior: contain;
 	padding: 6px;
+	border-radius: var(--scribe-radius-reference-field);
+	font: var(--scribe-font-size-chat) / 1.6 var(--scribe-font);
 	box-shadow: var(--scribe-shadow-dialog);
 }
 
@@ -1328,6 +1338,21 @@ body {
 	min-width: 0;
 }
 
+.scribe-ui .scribe-reference-menu .scribe-ui-input {
+	--scribe-field: var(--scribe-surface-raised);
+	height: auto;
+	min-height: var(--scribe-space-8);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-reference-field);
+	font: var(--scribe-type-reference-field) var(--scribe-font);
+}
+
+.scribe-ui .scribe-reference-menu .scribe-ui-input:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
 .scribe-reference-menu [role="listbox"] {
 	min-height: 0;
 	overflow-y: auto;
@@ -1337,19 +1362,52 @@ body {
 	padding: 0;
 }
 
+.scribe-ui .scribe-ui-popover.scribe-reference-menu .scribe-ui-button {
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-text) 16%, transparent);
+	height: auto;
+	min-height: var(--scribe-space-8);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-host-md);
+	font: var(--scribe-type-reference-field) var(--scribe-font);
+}
+
+.scribe-ui .scribe-reference-menu .scribe-ui-button:hover:where(:not(:disabled)) {
+	--scribe-button-pressed: var(--scribe-surface-hover);
+}
+
 .scribe-ui .scribe-reference-menu .scribe-ui-button[role="option"] {
 	justify-content: flex-start;
 	gap: var(--scribe-space-2);
 	width: 100%;
-	height: auto;
 	min-height: var(--scribe-control-md);
-	padding: var(--scribe-space-1) var(--scribe-space-2);
+	padding-block: 5px;
+	border-radius: var(--scribe-radius-reference-option);
 	text-align: start;
 	white-space: nowrap;
 }
 
 .scribe-ui .scribe-reference-menu .scribe-ui-button[aria-selected="true"] {
-	background: var(--scribe-surface-hover);
+	--scribe-button-fill: var(--scribe-surface-hover);
+}
+
+.scribe-ui .scribe-reference-search > .scribe-ui-button.scribe-ui-icon-button {
+	width: var(--scribe-space-8);
+}
+
+.scribe-ui .scribe-reference-search > .scribe-ui-icon-button > .scribe-ui-icon {
+	width: var(--scribe-icon-sm);
+	height: var(--scribe-icon-sm);
+}
+
+.scribe-ui .scribe-reference-menu .scribe-ui-button:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-ui .scribe-reference-menu .scribe-ui-button:disabled {
+	opacity: .55;
 }
 
 .scribe-reference-menu [role="option"] :is(span:not(.scribe-ui-icon), small) {
@@ -1362,6 +1420,11 @@ body {
 	color: var(--scribe-text-muted);
 }
 
+.scribe-ui .scribe-reference-menu .scribe-chat-loading {
+	padding: var(--scribe-space-6) var(--scribe-space-1);
+	font: inherit;
+}
+
 .scribe-reference-menu .scribe-chat-error {
 	color: color-mix(in srgb, var(--scribe-danger) 65%, var(--scribe-text));
 }
@@ -1371,6 +1434,7 @@ body {
 }
 
 .scribe-context-chips {
+	--scribe-chip-line-height: 20px;
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--scribe-space-1);
@@ -1388,6 +1452,8 @@ body {
 	padding: 0;
 	padding-inline-start: calc(var(--scribe-space-1) + var(--scribe-space-half));
 	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-font-size-xs) / var(--scribe-chip-line-height) var(--scribe-font);
 }
 
 .scribe-context-chip > .scribe-ui-icon,
@@ -1407,12 +1473,28 @@ body {
 	height: var(--scribe-space-3);
 }
 
-.scribe-ui .scribe-ui-button.scribe-context-chip-remove {
+.scribe-ui .scribe-context-chips .scribe-ui-button.scribe-context-chip-remove {
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	--scribe-button-ink: var(--scribe-text-muted);
+	width: var(--scribe-chip-line-height);
+	height: var(--scribe-chip-line-height);
+	border-radius: var(--scribe-radius-host-md);
 }
 
-.scribe-ui .scribe-ui-button.scribe-context-chip-remove:not(:disabled):hover {
+.scribe-ui .scribe-context-chips .scribe-ui-button.scribe-context-chip-remove:not(:disabled):hover {
+	--scribe-button-pressed: var(--scribe-button-hover);
 	--scribe-button-ink: var(--scribe-text);
+}
+
+.scribe-ui .scribe-context-chips .scribe-ui-button.scribe-context-chip-remove:disabled {
+	opacity: .55;
+}
+
+.scribe-ui .scribe-context-chips .scribe-ui-button.scribe-context-chip-remove:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
 }
 
 .scribe-ui .scribe-ui-badge.scribe-context-chip.has-thumbnail {
@@ -1430,12 +1512,10 @@ body {
 	cursor: zoom-in;
 }
 
-.scribe-ui .scribe-pasted-image-button:focus-visible::after {
-	content: "";
-	position: absolute;
-	inset: 0;
-	box-shadow: var(--scribe-focus-ring-inset);
-	pointer-events: none;
+.scribe-ui .scribe-context-chip .scribe-ui-button.scribe-pasted-image-button:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: -2px;
 }
 
 .scribe-pasted-image-button img {
@@ -1446,15 +1526,20 @@ body {
 }
 
 .scribe-ui .scribe-context-chip.has-thumbnail > .scribe-ui-button.scribe-context-chip-remove {
-	--scribe-button-fill: var(--scribe-surface);
-	--scribe-button-hover: var(--scribe-control-hover);
-	--scribe-button-pressed: var(--scribe-control);
-	--scribe-button-edge: var(--scribe-border);
-	--scribe-button-ink: var(--scribe-text);
+	--scribe-button-fill: var(--scribe-image-chip-fill);
+	--scribe-button-hover: var(--scribe-image-chip-hover);
+	--scribe-button-edge: var(--scribe-image-chip-border);
+	--scribe-button-ink: var(--scribe-image-chip-ink);
 	position: absolute;
-	inset-block-start: var(--scribe-space-half);
-	inset-inline-end: var(--scribe-space-half);
+	inset-block-start: 3px;
+	inset-inline-end: 3px;
+	width: var(--scribe-control-sm);
+	height: var(--scribe-control-sm);
 	border-width: 1px;
+}
+
+.scribe-ui .scribe-context-chip.has-thumbnail > .scribe-ui-button.scribe-context-chip-remove:not(:disabled):hover {
+	--scribe-button-ink: var(--scribe-image-chip-ink);
 }
 
 .scribe-chat-quote-chip .scribe-context-chip-remove:not(:hover, :focus-visible) .scribe-ui-icon {
@@ -1471,12 +1556,11 @@ body {
 }
 
 .scribe-app .scribe-selection-preview > summary {
-	min-height: var(--scribe-control-sm);
+	min-height: var(--scribe-chip-line-height);
 	padding: 0 var(--scribe-space-1) 0 0;
 	overflow: hidden;
 	color: inherit;
 	font: inherit;
-	line-height: var(--scribe-control-sm);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -1505,9 +1589,17 @@ body {
 	gap: var(--scribe-space-2);
 	padding: var(--scribe-space-1) var(--scribe-space-2) var(--scribe-space-2);
 	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-sm);
+	line-height: 1.4;
+	overflow-wrap: anywhere;
 }
 
-.scribe-context-path > .scribe-ui-button {
+.scribe-ui .scribe-context-path > .scribe-ui-input[aria-invalid="true"] {
+	--scribe-input-edge: var(--scribe-border);
+}
+
+.scribe-ui .scribe-reference-menu .scribe-context-path > .scribe-ui-button {
+	--scribe-button-fill: transparent;
 	justify-self: start;
 }
 
