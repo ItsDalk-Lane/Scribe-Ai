@@ -6168,4 +6168,21 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
+/* Icon */
+.scribe-ui .scribe-ui-icon {
+	display: inline-flex;
+	flex: none;
+	width: var(--scribe-icon-sm);
+	height: var(--scribe-icon-sm);
+}
+.scribe-ui .scribe-ui-icon[data-size="md"] {
+	width: var(--scribe-icon-md);
+	height: var(--scribe-icon-md);
+}
+.scribe-ui .scribe-ui-icon > svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
 /* @scribe-ui:end */

@@ -53,7 +53,7 @@ async function verify() {
 	if(location.hash==='#gallery-ime') { unload();return; }
 	check(leaf.view.scope.parent===plugin.app.scope && view.classList.contains('scribe-ui'),'actual owning view scope');
 	const headings=[...view.querySelectorAll('h3')].map(e=>e.textContent).join(',');
-	check(headings==='按钮,输入框,单选下拉,浮层,菜单','all samples mounted');
+	check(headings==='按钮,输入框,单选下拉,浮层,菜单,共享组件','all samples mounted');
 	const input=view.querySelector('input'),count=view.querySelector('output');
 	input.focus();input.value='中文';
 	for (const extras of [{isComposing:true},{keyCode:229}]) input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,...extras}));

@@ -1,4 +1,5 @@
-import { setIcon, Setting } from 'obsidian';
+import { Setting } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import type ScribeAiPlugin from '../main';
 import { isModelAvailable, isPdfAnalysisModelAvailable, videoModelFor } from '../orchestration/settings/modelAvailability';
 import { chatModelKey } from '../orchestration/settings/thinking';
@@ -191,7 +192,7 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 	const summary = advanced.createEl('summary');
 	summary.createSpan({ text: tr('高级设置', 'Advanced settings') });
 	const chevron = summary.createSpan({ cls: 'scribe-advanced-chevron', attr: { 'aria-hidden': 'true' } });
-	const syncChevron = () => setIcon(chevron, advanced.open ? 'chevron-up' : 'chevron-down');
+	const syncChevron = () => drawIcon(chevron, advanced.open ? 'chevron-up' : 'chevron-down');
 	advanced.addEventListener('toggle', syncChevron);
 	syncChevron();
 	const fields = advanced.createDiv();

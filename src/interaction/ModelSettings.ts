@@ -4,8 +4,8 @@ import {
 	Modal,
 	Notice,
 	ToggleComponent,
-	setIcon,
 } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import { API_PROTOCOLS } from '../communication/providers';
 import { providerCategory, type ProviderCategory } from './providerCategories';
 import { groupProviders } from './providerGroups';
@@ -67,7 +67,7 @@ export function renderModelSettings(
 	// ButtonComponent 的 setButtonText 会清掉 setIcon 写入的图标，因此图标与文字各占一个子元素
 	const addProv = actions.createEl('button', { cls: 'scribe-icon-text-button', attr: { type: 'button' } });
 	const addProvIcon = addProv.createSpan({ cls: 'scribe-icon-text-icon' });
-	setIcon(addProvIcon, 'plus');
+	drawIcon(addProvIcon, 'plus');
 	addProv.createSpan({ text: text.addProvider });
 	const rerender = () => {
 		if (!settingsSignal?.aborted) renderModelSettings(app, panel, plugin, text, openState, settingsSignal);
@@ -102,7 +102,7 @@ export function renderModelSettings(
 			attr: { role: 'button', tabindex: '0', 'aria-expanded': String(isOpen) },
 		});
 		const chevron = cardHeader.createSpan({ cls: 'scribe-provider-chevron' });
-		setIcon(chevron, 'chevron-right');
+		drawIcon(chevron, 'chevron-right');
 		const tile = cardHeader.createSpan({ cls: 'scribe-provider-icon-tile' });
 		paintProviderIcon(tile, provider.id, label);
 		const title = cardHeader.createDiv({ cls: 'scribe-provider-heading' });
@@ -212,7 +212,7 @@ export function renderModelSettings(
 				const details = modelDetailsForConnection(provider, model, {
 					baseUrl, protocol, catalogAddress, catalog, overrides: settings.modelOverrides[provider.id],
 				});
-				renderModelCapabilityIcons(summary, details, text.modelCapabilityLabels, setIcon);
+				renderModelCapabilityIcons(summary, details, text.modelCapabilityLabels, drawIcon);
 			}
 		};
 		if (isOpen) void refreshCapabilities();
@@ -332,13 +332,13 @@ class AddProviderModal extends Modal {
 					attr: { role: 'button', tabindex: '0', 'aria-label': name },
 				});
 				const tile = card.createSpan({ cls: 'scribe-provider-icon-tile' });
-				setIcon(tile, icon);
+				drawIcon(tile, icon);
 				const label = card.createSpan({ cls: 'scribe-add-provider-label' });
 				const nameEl = label.createSpan({ cls: 'scribe-add-provider-name', text: name });
 				nameEl.addEventListener('pointerenter', () => updateOverflowTitle(nameEl));
 				label.createSpan({ cls: 'scribe-add-provider-detail', text: detail });
 				const plus = card.createSpan({ cls: 'scribe-provider-plus' });
-				setIcon(plus, 'plus');
+				drawIcon(plus, 'plus');
 				card.addEventListener('click', () => openCustom(kind));
 				card.addEventListener('keydown', (event) => {
 					if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -379,7 +379,7 @@ class AddProviderModal extends Modal {
 						: provider.id,
 				});
 				const plus = card.createSpan({ cls: 'scribe-provider-plus' });
-				setIcon(plus, 'plus');
+				drawIcon(plus, 'plus');
 				const pick = () => {
 					new ConfigureProviderModal(this.app, this.plugin, provider, this.text, {
 						mode: 'new',

@@ -1,4 +1,5 @@
-import { ButtonComponent, Modal, Notice, Setting, setIcon } from 'obsidian';
+import { ButtonComponent, Modal, Notice, Setting } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import type { App } from 'obsidian';
 import { readWritingRule, saveWritingRule, WRITING_RULE_FILENAME, WritingRuleChangedError } from '../orchestration/context/writingRules';
 import type { UiText } from './uiText';
@@ -37,7 +38,7 @@ export class CustomInstructionsEditor extends Modal {
 		const back = new ButtonComponent(heading).setClass('scribe-instructions-back')
 			.setButtonText(text.back).onClick(() => this.close());
 		const arrow = back.buttonEl.createSpan({ attr: { 'aria-hidden': 'true' } });
-		setIcon(arrow, 'arrow-left');
+		drawIcon(arrow, 'arrow-left');
 		back.buttonEl.prepend(arrow);
 		heading.createEl('h2', { text: WRITING_RULE_FILENAME });
 

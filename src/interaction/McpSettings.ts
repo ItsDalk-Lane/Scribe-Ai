@@ -1,4 +1,5 @@
-import { App, DropdownComponent, Menu, Modal, Notice, setIcon } from 'obsidian';
+import { App, DropdownComponent, Menu, Modal, Notice } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import type ScribeAiPlugin from '../main';
 import { exportMcpJson, previewMcpImport } from '../tools/external/mcpConfig';
 import { McpSettingsEditor } from './McpSettingsEditor';
@@ -18,7 +19,7 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 	const heading = page.createDiv({ cls: 'scribe-mcp-header' });
 	const loading = heading.createDiv({ cls: 'scribe-mcp-loading' });
 	const add = mcpButton(heading, tr('添加服务器', 'Add server'), 'scribe-icon-text-button', 'plus');
-	setIcon(add.createSpan({ cls: 'scribe-icon-text-icon', attr: { 'aria-hidden': 'true' } }), 'chevron-down');
+	drawIcon(add.createSpan({ cls: 'scribe-icon-text-icon', attr: { 'aria-hidden': 'true' } }), 'chevron-down');
 	add.setAttribute('aria-haspopup', 'menu');
 	let activeMenu: Menu | undefined;
 	let activeModal: Modal | undefined;
@@ -132,7 +133,7 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 				type: 'button', 'aria-label': tr(`调整 ${server.name} 的顺序`, `Reorder ${server.name}`),
 				'aria-haspopup': 'menu', 'data-mcp-action': 'reorder', draggable: 'true',
 			} });
-			setIcon(handle, 'grip-vertical');
+			drawIcon(handle, 'grip-vertical');
 			handle.disabled = filtered.length < 2;
 			handle.addEventListener('click', () => {
 				const menu = new Menu();

@@ -1,4 +1,5 @@
-import { SecretComponent, setIcon, type App } from 'obsidian';
+import { SecretComponent, type App } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import type { UiText } from './uiText';
 
 export function renderCredentialLink(app: App, parent: HTMLElement, name: HTMLElement | null, options: {
@@ -16,7 +17,7 @@ export function renderCredentialLink(app: App, parent: HTMLElement, name: HTMLEl
 	const unlink = row.createEl('button', {
 		cls: 'scribe-secret-unlink', attr: { type: 'button', 'aria-label': text.credentialUnlink },
 	});
-	setIcon(unlink, 'trash-2');
+	drawIcon(unlink, 'trash-2');
 
 	const paint = () => {
 		const id = read();

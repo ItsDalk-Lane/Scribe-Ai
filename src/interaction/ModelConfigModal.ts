@@ -1,4 +1,5 @@
-import { App, ButtonComponent, DropdownComponent, Modal, Notice, setIcon } from 'obsidian';
+import { App, ButtonComponent, DropdownComponent, Modal, Notice } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import { createCredentialStore } from '../communication/credentials';
 import { isOpenCodeProvider } from '../communication/openCodeModels';
 import { createModelService } from '../communication/providers';
@@ -430,7 +431,7 @@ export class ScribeModelConfigModal extends Modal {
 					const button = typeGroup.createEl('button', {
 						cls: 'scribe-choice-button scribe-input-modality', attr: { type: 'button' },
 					});
-					setIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
+					drawIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
 					button.createSpan({ text: this.text.modelTypeLabels[type] });
 					button.disabled = Boolean(this.confirmedType);
 					button.addEventListener('click', () => {
@@ -481,7 +482,7 @@ export class ScribeModelConfigModal extends Modal {
 			const button = choices.createEl('button', {
 				cls: 'scribe-choice-button scribe-input-modality', attr: { type: 'button' },
 			});
-			setIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
+			drawIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
 			button.createSpan({ text: this.text.modelCapabilityLabels[icon] });
 			const sync = () => {
 				const selected = this.draftInput.has(modality);
@@ -506,7 +507,7 @@ export class ScribeModelConfigModal extends Modal {
 		const trigger = chips.createEl('button', { cls: 'scribe-thinking-add', attr: {
 			type: 'button', 'aria-label': this.text.addThinkingLevel, 'aria-expanded': 'false', title: this.text.addThinkingLevel,
 		} });
-		setIcon(trigger, 'plus');
+		drawIcon(trigger, 'plus');
 		const panel = container.createDiv({ cls: 'scribe-thinking-editor scribe-hidden' });
 		const presets = panel.createDiv({ cls: 'scribe-thinking-chips' });
 		const entry = panel.createDiv({ cls: 'scribe-thinking-entry' });
@@ -543,7 +544,7 @@ export class ScribeModelConfigModal extends Modal {
 				const label = this.text.removeThinkingLevel.replace('{level}', () => level);
 				const remove = chip.createEl('button', { attr: { type: 'button', 'aria-label': label, title: label } });
 				remove.disabled = this.draftThinking.length === 1;
-				setIcon(remove, 'x');
+				drawIcon(remove, 'x');
 				remove.addEventListener('click', () => {
 					this.draftThinking = this.draftThinking.filter((item) => item !== level);
 					render();

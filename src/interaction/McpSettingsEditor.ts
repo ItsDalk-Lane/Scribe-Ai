@@ -1,4 +1,5 @@
-import { App, Modal, setIcon } from 'obsidian';
+import { App, Modal } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import type { McpServerDraft } from '../tools/external/mcpConfig';
 import { confirmAction } from './ConfirmModal';
 import { renderMcpServerForm } from './mcpServerForm';
@@ -103,7 +104,7 @@ export class McpSettingsEditor extends Modal {
 					detail.hidden = !open;
 					title.setAttribute('aria-expanded', String(open));
 					const icon = title.querySelector('span');
-					if (icon) setIcon(icon, open ? 'chevron-down' : 'chevron-right');
+					if (icon) drawIcon(icon, open ? 'chevron-down' : 'chevron-right');
 				};
 				setExpanded(expanded.has(item.name));
 				title.addEventListener('click', () => setExpanded(detail.hidden));

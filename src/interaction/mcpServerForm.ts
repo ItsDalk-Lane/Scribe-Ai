@@ -1,4 +1,5 @@
-import { SecretComponent, setIcon, type App } from 'obsidian';
+import { SecretComponent, type App } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import { validateMcpDraft, type McpServerDraft, type McpTransport } from '../tools/external/mcpConfig';
 import { mcpButton } from './mcpSettingsControls';
 import { tr } from './skills/dialog';
@@ -33,7 +34,7 @@ function secretPicker(app: App, parent: HTMLElement, name: string, initialRef?: 
 	const dot = link.createSpan({ cls: 'scribe-secret-dot', attr: { 'aria-hidden': 'true' } });
 	const removeLabel = tr(`移除${name}关联`, `Remove ${name} link`);
 	const remove = controls.createEl('button', { cls: 'scribe-secret-unlink', attr: { type: 'button', 'aria-label': removeLabel, title: removeLabel } });
-	setIcon(remove, 'trash-2');
+	drawIcon(remove, 'trash-2');
 	let ref = initialRef;
 	let literal = original;
 	const paint = () => {

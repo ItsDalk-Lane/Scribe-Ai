@@ -4,8 +4,8 @@ import {
 	DropdownComponent,
 	Modal,
 	Notice,
-	setIcon,
 } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import { createCredentialStore, credentialIdForProvider } from '../communication/credentials';
 import { isVolcengineSubscriptionProvider } from '../communication/extraProviders';
 import { createModelService } from '../communication/providers';
@@ -522,7 +522,7 @@ export class ConfigureProviderModal extends Modal {
 		this.triggerEl = trigger;
 		trigger.createSpan({ text: this.text.addModel });
 		const chevron = trigger.createSpan({ cls: 'scribe-model-trigger-icon' });
-		setIcon(chevron, 'chevron-down');
+		drawIcon(chevron, 'chevron-down');
 		trigger.setAttribute('aria-expanded', String(this.panelOpen));
 
 		const panel = picker.createDiv({ cls: 'scribe-model-panel' });
@@ -593,7 +593,7 @@ export class ConfigureProviderModal extends Modal {
 			const name = summary.createSpan({ cls: 'scribe-model-panel-name', text: model });
 			name.addEventListener('pointerenter', () => updateOverflowTitle(name));
 			const evidence = this.modelDetails(model);
-			renderModelCapabilityIcons(summary, evidence, this.text.modelCapabilityLabels, setIcon);
+			renderModelCapabilityIcons(summary, evidence, this.text.modelCapabilityLabels, drawIcon);
 			const context = evidence.override?.contextWindow ?? evidence.details?.contextWindow ?? evidence.bundled?.contextWindow ?? 0;
 			const type = this.confirmedModelType(model, evidence) ?? evidence.override?.type;
 			summary.createSpan({ cls: 'scribe-model-context',
@@ -635,7 +635,7 @@ export class ConfigureProviderModal extends Modal {
 					});
 				});
 			const remove = meta.createSpan({ cls: 'scribe-model-panel-remove' });
-			setIcon(remove, 'x');
+			drawIcon(remove, 'x');
 			remove.setAttribute('aria-label', this.text.removeModel);
 			remove.addEventListener('click', () => this.toggleModel(model));
 		}
@@ -737,10 +737,10 @@ export class ConfigureProviderModal extends Modal {
 			const summary = row.createDiv({ cls: 'scribe-model-panel-summary' });
 			const name = summary.createSpan({ cls: 'scribe-model-panel-name', text: model });
 			name.addEventListener('pointerenter', () => updateOverflowTitle(name));
-			renderModelCapabilityIcons(summary, evidence, this.text.modelCapabilityLabels, setIcon);
+			renderModelCapabilityIcons(summary, evidence, this.text.modelCapabilityLabels, drawIcon);
 			if (this.isAdded(model) && !selectable) {
 				const remove = row.createSpan({ cls: 'scribe-model-panel-remove' });
-				setIcon(remove, 'x');
+				drawIcon(remove, 'x');
 				remove.setAttribute('aria-label', this.text.removeModel);
 				remove.addEventListener('click', () => this.toggleModel(model));
 			}

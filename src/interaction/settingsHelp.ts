@@ -1,11 +1,12 @@
-import { setIcon, setTooltip } from 'obsidian';
+import { setTooltip } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 
 // Obsidian 把 0 当作未指定延迟，从而使用约 1 秒的默认值。
 export const HELP_TOOLTIP = { placement: 'top', delay: 1 } as const;
 
 export function createHelpIcon(parent: HTMLElement, text: string): HTMLElement {
 	const help = parent.createSpan({ cls: 'scribe-setting-help', attr: { tabindex: '0', role: 'img' } });
-	setIcon(help, 'circle-help');
+	drawIcon(help, 'circle-help');
 	setTooltip(help, text, HELP_TOOLTIP);
 	return help;
 }

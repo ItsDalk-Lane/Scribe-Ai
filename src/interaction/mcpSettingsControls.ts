@@ -1,4 +1,4 @@
-import { setIcon } from 'obsidian';
+import { drawIcon } from '../ui/host/drawIcon';
 import type { App } from 'obsidian';
 import { extractMcpArgumentSecrets } from '../tools/external/mcpArgumentSecrets';
 import { confirmAction } from './ConfirmModal';
@@ -28,7 +28,7 @@ export async function setMcpEnabled(app: App, manager: McpSettingsManager, serve
 
 export function mcpButton(parent: HTMLElement, label: string, cls = '', icon?: string): HTMLButtonElement {
 	const button = parent.createEl('button', { cls, attr: { type: 'button' } });
-	if (icon) setIcon(button.createSpan({ cls: 'scribe-icon-text-icon', attr: { 'aria-hidden': 'true' } }), icon);
+	if (icon) drawIcon(button.createSpan({ cls: 'scribe-icon-text-icon', attr: { 'aria-hidden': 'true' } }), icon);
 	button.createSpan({ text: label });
 	return button;
 }
