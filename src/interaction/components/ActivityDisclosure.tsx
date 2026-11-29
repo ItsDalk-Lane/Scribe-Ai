@@ -5,6 +5,12 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { setTooltip } from '../../ui/host/tooltip';
 
+function setDisclosureTooltip(element: HTMLElement, value: string) {
+	setTooltip(element, value);
+	if (value) element.setAttribute('aria-description', value);
+	else element.removeAttribute('aria-description');
+}
+
 export default function ActivityDisclosure({
 	icon, label, labelContent, title, accessibilityLabel, end, preview, expanded, onToggle, children, className, state,
 	plain = false, keepMounted = false,
@@ -31,8 +37,8 @@ export default function ActivityDisclosure({
 	useLayoutEffect(() => {
 		const node = toggle.current;
 		if (!node) return;
-		if (title) setTooltip(node, title);
-		else updateOverflowTitle(node, null, setTooltip);
+		if (title) setDisclosureTooltip(node, title);
+		else updateOverflowTitle(node, null, setDisclosureTooltip);
 	}, [title, plain, accessibilityLabel, label]);
 	const open = plain || expanded;
 	const [opened, setOpened] = useState(open);
@@ -44,7 +50,7 @@ export default function ActivityDisclosure({
 				<Button variant="ghost" className="scribe-activity-toggle" aria-expanded={open} aria-controls={bodyId}
 					aria-label={accessibilityLabel ?? label} aria-labelledby={labelId} onClick={onToggle}
 					ref={toggle}
-					onPointerEnter={title ? undefined : ({ currentTarget }) => updateOverflowTitle(currentTarget, labelElement.current, setTooltip)}>
+					onPointerEnter={title ? undefined : ({ currentTarget }) => updateOverflowTitle(currentTarget, labelElement.current, setDisclosureTooltip)}>
 					<span id={labelId} hidden children={accessibilityLabel ?? label}/>
 				</Button>
 				{icon && <Icon name={icon} />}

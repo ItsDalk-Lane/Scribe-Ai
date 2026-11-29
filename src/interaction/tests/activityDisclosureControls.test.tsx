@@ -26,11 +26,13 @@ void test('activity controls keep the full action name and expose a tooltip only
 	const pane = toggle.ownerDocument.getElementById(toggle.getAttribute('aria-controls') ?? '');
 	assert.ok(label && pane);
 	assert.equal(toggle.getAttribute('aria-label'), '');
+	assert.equal(toggle.getAttribute('aria-description'), null);
 	dispatchInDom(() => fireEvent.pointerEnter(toggle));
 	assert.equal(toggle.getAttribute('aria-label'), '');
 	Object.defineProperty(label, 'scrollWidth', {value: 250, configurable: true});
 	dispatchInDom(() => fireEvent.pointerEnter(toggle));
 	assert.equal(toggle.getAttribute('aria-label'), 'Reading the note');
+	assert.equal(toggle.getAttribute('aria-description'), 'Reading the note');
 	assert.equal(toggle.getAttribute('title'), null);
 	assert.equal(view.getByRole('button', {name: 'Reading the selected note'}), toggle);
 	dispatchInDom(() => fireEvent.click(toggle));
@@ -39,9 +41,15 @@ void test('activity controls keep the full action name and expose a tooltip only
 	assert.equal(toggle.getAttribute('aria-label'), 'Reading the note');
 	dispatchInDom(() => fireEvent.click(toggle));
 	assert.equal(pane.hasAttribute('inert'), true);
+	Object.defineProperty(label, 'scrollWidth', {value: 0, configurable: true});
+	dispatchInDom(() => fireEvent.pointerEnter(toggle));
+	assert.equal(toggle.getAttribute('aria-label'), '');
+	assert.equal(toggle.getAttribute('aria-description'), null);
+	assert.equal(view.getByRole('button', {name: 'Reading the selected note'}), toggle);
 
 	const explicit = renderInDom(t, <ActivityDisclosure className="fixture"
 		label="Visible name" title="Full filename" expanded={false} onToggle={() => {}}>Details</ActivityDisclosure>);
 	const titled = explicit.getByRole('button', {name: 'Visible name'});
 	assert.equal(titled.getAttribute('aria-label'), 'Full filename');
+	assert.equal(titled.getAttribute('aria-description'), 'Full filename');
 });

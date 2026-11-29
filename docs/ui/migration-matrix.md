@@ -17,7 +17,7 @@
 
 | 阶段 3 区域 | 工作边界 | 当前进度 |
 |---|---|---|
-| 1 · 叶子组件与共用小部件 | 三种聊天视图的挂载与共用展示、消息、审批、计划、图标、徽标、空态、列表、原生媒体与正文边界。 | 待迁移 |
+| 1 · 叶子组件与共用小部件 | 三种聊天视图的挂载与共用展示、消息、审批、计划、图标、徽标、空态、列表、原生媒体与正文边界。 | 分区迁移完成，14 项独立审查通过。108 条中 56 条迁移、52 条保留。 [区域报告](../ui-reports/phase-3-region-1.md) |
 | 2 · 下拉、选择、标签、弹层与菜单 | 先在展厅覆盖场景，再迁移选择和弹层的触发、内容、关闭与焦点。输入区的候选面板及独立小根归本批。 | 待迁移 |
 | 3 · 弹窗内容 | 模型、服务商、登录、技能导入/审阅、记忆、确认和图片预览等。宿主保留弹窗外壳。 | 待迁移 |
 | 4 · 聊天输入区 | 主聊与侧聊共用编辑器、工具栏、输入区资料标签、排队消息。核对粘贴、拖放、输入法、自动增高与快捷键。 | 待迁移 |
@@ -63,9 +63,9 @@
 
 | 界面入口 | 所属批次与主目标 | 状态 |
 |---|---|---|
-| 主聊天 · [main.ts L72](../../src/main.ts#L72), [main.ts L109](../../src/main.ts#L109), [ChatTabs.tsx L277](../../src/interaction/ChatTabs.tsx#L277), [App.tsx L1170](../../src/interaction/App.tsx#L1170), [ChatView.tsx L61](../../src/interaction/ChatView.tsx#L61), [ChatView.tsx L69](../../src/interaction/ChatView.tsx#L69) | 1 · 宿主 ItemView 及 React 根；区域内原语接入 | 样式作用域已接入，内容按下表逐项登记 |
-| 侧聊 · [App.tsx L514](../../src/interaction/App.tsx#L514), [SideChatView.tsx L257](../../src/interaction/SideChatView.tsx#L257), [SideChatView.tsx L231](../../src/interaction/SideChatView.tsx#L231), [SideChatView.tsx L251](../../src/interaction/SideChatView.tsx#L251) | 1 · 宿主 ItemView 及已有叶子/React 根；输入区在 4 复用 | 样式作用域已接入，内容按下表逐项登记 |
-| 子助手详情 · [App.tsx L581](../../src/interaction/App.tsx#L581), [SubagentView.tsx L76](../../src/interaction/SubagentView.tsx#L76), [conversationViews.ts L20](../../src/interaction/conversationViews.ts#L20), [SubagentView.tsx L34](../../src/interaction/SubagentView.tsx#L34), [SubagentView.tsx L41](../../src/interaction/SubagentView.tsx#L41) | 1 · 宿主 ItemView 及状态驱动的既有根 | 样式作用域已接入，内容按下表逐项登记 |
+| 主聊天 · [main.ts L72](../../src/main.ts#L72), [main.ts L109](../../src/main.ts#L109), [ChatTabs.tsx L277](../../src/interaction/ChatTabs.tsx#L277), [App.tsx L1170](../../src/interaction/App.tsx#L1170), [ChatView.tsx L61](../../src/interaction/ChatView.tsx#L61), [ChatView.tsx L69](../../src/interaction/ChatView.tsx#L69) | 1 · 宿主 ItemView 及 React 根；区域内原语接入 | 宿主挂载已复核，区域 1 内容迁移完成 |
+| 侧聊 · [App.tsx L514](../../src/interaction/App.tsx#L514), [SideChatView.tsx L257](../../src/interaction/SideChatView.tsx#L257), [SideChatView.tsx L231](../../src/interaction/SideChatView.tsx#L231), [SideChatView.tsx L251](../../src/interaction/SideChatView.tsx#L251) | 1 · 宿主 ItemView 及已有叶子/React 根；输入区在 4 复用 | 宿主挂载已复核，区域 1 叶子内容迁移完成 |
+| 子助手详情 · [App.tsx L581](../../src/interaction/App.tsx#L581), [SubagentView.tsx L76](../../src/interaction/SubagentView.tsx#L76), [conversationViews.ts L20](../../src/interaction/conversationViews.ts#L20), [SubagentView.tsx L34](../../src/interaction/SubagentView.tsx#L34), [SubagentView.tsx L41](../../src/interaction/SubagentView.tsx#L41) | 1 · 宿主 ItemView 及状态驱动的既有根 | 宿主挂载已复核，区域 1 内容迁移完成 |
 | 技能设置 React 根 · [SettingsTab.ts L278](../../src/interaction/SettingsTab.ts#L278), [skillUi.tsx L16](../../src/interaction/skills/skillUi.tsx#L16), [skillUi.tsx L36](../../src/interaction/skills/skillUi.tsx#L36), [skillUi.tsx L39](../../src/interaction/skills/skillUi.tsx#L39), [SettingsTab.ts L323](../../src/interaction/SettingsTab.ts#L323) | 5 · 现有 React 根与宿主偏好设置行 | 待迁移 |
 | 技能弹窗 React 根 · [dialog.tsx L19](../../src/interaction/skills/dialog.tsx#L19), [dialog.tsx L25](../../src/interaction/skills/dialog.tsx#L25), [dialog.tsx L39](../../src/interaction/skills/dialog.tsx#L39) | 3 · DialogLayout，宿主 Modal 内 React 根 | 待迁移 |
 | 斜杠技能选择小根 · [App.tsx L1006](../../src/interaction/App.tsx#L1006), [SideChatView.tsx L164](../../src/interaction/SideChatView.tsx#L164), [TaskInput.tsx L203](../../src/interaction/components/TaskInput.tsx#L203), [TaskInput.tsx L205](../../src/interaction/components/TaskInput.tsx#L205), [SlashSuggestions.tsx L190](../../src/interaction/components/SlashSuggestions.tsx#L190) | 2 · Popover 的技能列表内容，保留独立根与释放回调 | 待迁移 |
@@ -97,7 +97,7 @@
 | 通用操作确认 · [ConfirmModal.ts L16](../../src/interaction/ConfirmModal.ts#L16), [App.tsx L323](../../src/interaction/App.tsx#L323), [App.tsx L384](../../src/interaction/App.tsx#L384), [App.tsx L427](../../src/interaction/App.tsx#L427), [App.tsx L648](../../src/interaction/App.tsx#L648), [useChatGoal.tsx L94](../../src/interaction/useChatGoal.tsx#L94), [ModelSettings.ts L81](../../src/interaction/ModelSettings.ts#L81), [ModelSettings.ts L176](../../src/interaction/ModelSettings.ts#L176), [ProviderConfigModal.ts L806](../../src/interaction/ProviderConfigModal.ts#L806), [SubagentSettings.ts L80](../../src/interaction/SubagentSettings.ts#L80), [mcpSettingsControls.ts L18](../../src/interaction/mcpSettingsControls.ts#L18), [McpSettingsEditor.ts L171](../../src/interaction/McpSettingsEditor.ts#L171) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
 | 续做发送预览 · [SubagentRequests.tsx L39](../../src/interaction/components/SubagentRequests.tsx#L39), [ResumeConfirmModal.ts L17](../../src/interaction/ResumeConfirmModal.ts#L17) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
 | 技能弹窗系列 · [dialog.tsx L22](../../src/interaction/skills/dialog.tsx#L22), [main.ts L44](../../src/main.ts#L44), [skillUi.tsx L22](../../src/interaction/skills/skillUi.tsx#L22), [skillUi.tsx L105](../../src/interaction/skills/skillUi.tsx#L105), [skillUi.tsx L119](../../src/interaction/skills/skillUi.tsx#L119), [skillUi.tsx L130](../../src/interaction/skills/skillUi.tsx#L130), [importDialogs.tsx L22](../../src/interaction/skills/importDialogs.tsx#L22), [importDialogs.tsx L127](../../src/interaction/skills/importDialogs.tsx#L127), [importDialogs.tsx L184](../../src/interaction/skills/importDialogs.tsx#L184) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
-| 设置 → 服务中的搜索 API 密钥，以及模型服务商配置弹窗中的凭据 · [ServiceSettings.ts L154](../../src/interaction/ServiceSettings.ts#L154), [ProviderConfigModal.ts L320](../../src/interaction/ProviderConfigModal.ts#L320), [credentialLink.ts L14](../../src/interaction/credentialLink.ts#L14), [credentialLink.ts L39](../../src/interaction/credentialLink.ts#L39) | 3 / 5 · 宿主 SecretComponent 以及原生选择窗口，在 React 中使用 NativeSlot | 待复核保留 |
+| 设置 → 服务中的搜索 API 密钥，以及模型服务商配置弹窗中的凭据 · [ServiceSettings.ts L154](../../src/interaction/ServiceSettings.ts#L154), [ProviderConfigModal.ts L320](../../src/interaction/ProviderConfigModal.ts#L320), [credentialLink.ts L14](../../src/interaction/credentialLink.ts#L14), [credentialLink.ts L39](../../src/interaction/credentialLink.ts#L39) | 3 / 5 · 宿主 SecretComponent 以及原生选择窗口，在 React 中使用 NativeSlot | 保留已复核（宿主选择器）。行内自绘操作在区域 1 迁移。 |
 | 设置 → MCP 的服务器编辑弹窗 · [mcpServerForm.ts L147](../../src/interaction/mcpServerForm.ts#L147), [mcpServerForm.ts L162](../../src/interaction/mcpServerForm.ts#L162), [mcpServerForm.ts L72](../../src/interaction/mcpServerForm.ts#L72), [mcpServerForm.ts L167](../../src/interaction/mcpServerForm.ts#L167), [mcpServerForm.ts L171](../../src/interaction/mcpServerForm.ts#L171), [mcpServerForm.ts L30](../../src/interaction/mcpServerForm.ts#L30), [mcpServerForm.ts L48](../../src/interaction/mcpServerForm.ts#L48) | 3 / 5 · 宿主 SecretComponent 以及原生选择窗口，在 React 中使用 NativeSlot | 待复核保留 |
 | 聊天历史／已归档 · [ChatView.tsx L42](../../src/interaction/ChatView.tsx#L42), [ChatNavigation.tsx L49](../../src/interaction/components/ChatNavigation.tsx#L49), [ChatNavigation.tsx L104](../../src/interaction/components/ChatNavigation.tsx#L104) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 待迁移 |
 | 指标详情、任务清单 · [ChatMetrics.tsx L26](../../src/interaction/components/ChatMetrics.tsx#L26), [ChatTaskProgress.tsx L35](../../src/interaction/components/ChatTaskProgress.tsx#L35), [MetricPopover.tsx L27](../../src/interaction/components/MetricPopover.tsx#L27), [MetricPopover.tsx L136](../../src/interaction/components/MetricPopover.tsx#L136) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 待迁移 |
@@ -119,21 +119,21 @@
 
 | 宿主或资料入口 | 绑定的目标 | 进度 |
 |---|---|---|
-| [extends ItemView（3 处）](host-inventory.md#extends-itemview3-处) | 保留宿主 ItemView | 待复核保留 |
+| [extends ItemView（3 处）](host-inventory.md#extends-itemview3-处) | 保留宿主 ItemView | 保留已复核（三处挂载，区域 1 添加共享样式作用域） |
 | [extends Modal（7 处）](host-inventory.md#extends-modal7-处) | 保留宿主外壳；插件内容用 DialogLayout | 待复核保留 |
 | [extends PluginSettingTab（1 处）](host-inventory.md#extends-pluginsettingtab1-处) | 保留宿主 PluginSettingTab | 待复核保留 |
-| [MarkdownRenderer.render（2 处）](host-inventory.md#markdownrendererrender2-处) | 保留宿主 MarkdownRenderer 与渲染生命周期 | 待复核保留 |
+| [MarkdownRenderer.render（2 处）](host-inventory.md#markdownrendererrender2-处) | 保留宿主 MarkdownRenderer 与渲染生命周期 | 保留已复核（聊天正文与技能预览） |
 | [pickExternalReference（3 处）](host-inventory.md#pickexternalreference3-处) | 保留系统文件/目录选择窗口 | 待复核保留 |
 | [vaultSuggestions（2 处）](host-inventory.md#vaultsuggestions2-处) | 插件自绘的库内候选使用 Select/Popover；Vault 搜索逻辑沿用 | 待迁移 |
 | [宿主 setTooltip（4 处）](host-inventory.md#宿主-settooltip4-处) | 保留宿主提示；文案和仅溢出条件按各调用处核对 | 待复核保留 |
 | [控件的 setTooltip（9 处）](host-inventory.md#控件的-settooltip9-处) | 保留宿主提示；文案和仅溢出条件按各调用处核对 | 待复核保留 |
 | [构造 ButtonComponent（31 处）](host-inventory.md#构造-buttoncomponent31-处) | 保留宿主 ButtonComponent | 待复核保留 |
-| [构造 Component（2 处）](host-inventory.md#构造-component2-处) | 保留宿主 MarkdownRenderer 与渲染生命周期 | 待复核保留 |
+| [构造 Component（2 处）](host-inventory.md#构造-component2-处) | 保留宿主 MarkdownRenderer 与渲染生命周期 | 保留已复核（原宿主组件挂载及释放） |
 | [构造 DropdownComponent（12 处）](host-inventory.md#构造-dropdowncomponent12-处) | 保留宿主 DropdownComponent | 待复核保留 |
 | [构造 Menu（6 处）](host-inventory.md#构造-menu6-处) | 保留宿主 Menu | 待复核保留 |
 | [构造 Modal（11 处）](host-inventory.md#构造-modal11-处) | 保留宿主外壳；插件内容用 DialogLayout | 待复核保留 |
 | [构造 Notice（51 处）](host-inventory.md#构造-notice51-处) | 保留宿主 Notice | 待复核保留 |
-| [构造 SecretComponent（2 处）](host-inventory.md#构造-secretcomponent2-处) | 保留宿主密钥控件；React 挂载点用 NativeSlot | 待复核保留 |
+| [构造 SecretComponent（2 处）](host-inventory.md#构造-secretcomponent2-处) | 保留宿主密钥控件；React 挂载点用 NativeSlot | 部分已复核（共享凭据行已复核，MCP 构造留在区域 5） |
 | [构造 Setting（48 处）](host-inventory.md#构造-setting48-处) | 保留宿主 Setting | 待复核保留 |
 | [构造 ToggleComponent（2 处）](host-inventory.md#构造-togglecomponent2-处) | 保留宿主 ToggleComponent | 待复核保留 |
 | [设置行 addButton（19 处）](host-inventory.md#设置行-addbutton19-处) | 保留宿主 addButton | 待复核保留 |
@@ -709,7 +709,7 @@
 | [引用原生展开](../../src/interaction/components/ContextPicker.tsx#L49)、[轮次预览](../../src/interaction/components/JumpNavigator.tsx#L142)、[指标详情](../../src/interaction/components/MetricPopover.tsx#L136) | 点开 details 的引用保留原生展开。可悬停后点击的预览与可固定的指标详情归 Popover。纯文字的名称、说明与溢出提示交给宿主，新增名称仍需人工确认。 | 待迁移 |
 | [读取品牌图像](../../src/interaction/paintProviderIcon.ts#L4)、[技能资源图像](../../src/interaction/skills/skillDetails.tsx#L19)、[宿主菜单项图标](../../src/interaction/components/ChatTabBar.tsx#L103) | 品牌图片/SVG/首字母与技能图片保留其资源来源。宿主 MenuItem/ButtonComponent 的 setIcon 是给宿主控件配置图标名。插件绘制普通 Obsidian 图标的独立 setIcon 收敛到共享 Icon 对宿主的适配。 | 待复核保留 |
 | [原生折叠目录和文件叶子](../../src/interaction/skills/skillDetails.tsx#L50)、[技能拖放导入](../../src/interaction/skills/importDialogs.tsx#L71)、[服务重排手柄](../../src/interaction/McpSettings.ts#L131) | 文件树保留 tree/group/treeitem、目录展开和选中文件。拖放区保留事件、来源窗口与点击选取替代路径；排序手柄另保留宿主重排菜单。 | 待迁移 |
-| [宿主设置行及自绘嵌入](settings-rows.md)、[密钥代理按钮](../../src/interaction/credentialLink.ts#L39)、[MCP 密钥代理按钮](../../src/interaction/mcpServerForm.ts#L48) | 原生设置行及宿主已有实例保留，行内自绘操作用共享原语。NativeSlot 仅为 React 中的宿主专有控件提供挂载与释放，实际关联、解除、重绘保持原入口。 | 待复核保留 |
+| [宿主设置行及自绘嵌入](settings-rows.md)、[密钥代理按钮](../../src/interaction/credentialLink.ts#L39)、[MCP 密钥代理按钮](../../src/interaction/mcpServerForm.ts#L48) | 原生设置行及宿主已有实例保留，行内自绘操作用共享原语。NativeSlot 仅为 React 中的宿主专有控件提供挂载与释放，实际关联、解除、重绘保持原入口。 | 部分已复核（区域 1 凭据行已迁移，MCP 与其余设置行归区域 5） |
 | [弹层与层级](overlay-inventory.md)、[类名的非样式用途](class-contracts.md) | 视图迁移到其他窗口、弹窗内 Esc、外部点击、悬停/固定切换、嵌套焦点与恢复仍待在 Obsidian 中人工确认。改动类名时同步复核定位、状态写入和测试。 | 待核实 |
 
 **机器验证范围。** 本表的源码位置从已审控件、宿主与视图清单提取，控件表的 27 个分类按原数核对。**读代码推断。** 所有目标与例外均为分支起点的归属判断。**待人工确认。** 真实主题、焦点、浮层层叠及弹出窗口迁移还需后续实测。

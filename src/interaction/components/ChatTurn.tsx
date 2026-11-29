@@ -38,13 +38,15 @@ function markOpenContext({ currentTarget }: ToggleEvent<HTMLDetailsElement>) {
 }
 
 function Timestamp({ timestamp }: { timestamp?: number }) {
+	const labelId = useId();
 	if (!timestamp) return null;
 	const date = new Date(timestamp);
 	if (!Number.isFinite(date.getTime())) return null;
 	const clock = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
 	const today = date.toDateString() === new Date().toDateString();
-	return <time dateTime={date.toISOString()} ref={node => { if (node) setTooltip(node, date.toLocaleString()); }}>
-		{!today && <>{date.toLocaleDateString()} </>}{date.toLocaleTimeString(undefined, clock)}
+	return <time dateTime={date.toISOString()} aria-labelledby={labelId} aria-description={date.toLocaleString()}
+		ref={node => { if (node) setTooltip(node, date.toLocaleString()); }}>
+		<span id={labelId}>{!today && <>{date.toLocaleDateString()} </>}{date.toLocaleTimeString(undefined, clock)}</span>
 	</time>;
 }
 
@@ -121,6 +123,7 @@ export function UserMessage({ app, content, request, timestamp, editing, onEdit,
 					{selection ? <ListItem>
 						<details className="scribe-message-selection" onToggle={markOpenContext}>
 							<summary className="scribe-message-chip" aria-labelledby={selection.title ? selectionTitleId : undefined}
+								aria-description={selection.title ? selection.path : undefined}
 								ref={node => { if (node) setTooltip(node, selection.path); }}>
 								<Icon name="text-select" />
 								<span id={selectionTitleId}>{selection.title}</span>
@@ -171,6 +174,7 @@ function TurnProcess({ summary, initiallyOpen, render }: { summary: string; init
 
 function TimelineNotice({ item, live, lastStep }: { item: NoticeRow; live?: boolean; lastStep?: string }) {
 	const text = uiText();
+	const labelId = useId();
 	const label = {
 		reconnect: text.chatReconnecting,
 		connection: text.chatWaitingForConnection,
@@ -184,15 +188,18 @@ function TimelineNotice({ item, live, lastStep }: { item: NoticeRow; live?: bool
 	}[item.code];
 	const icon = item.resolved ? 'circle-check'
 		: { error: 'circle-alert', warning: 'triangle-alert', info: 'info' }[item.tone];
+	const alert = live && item.tone === 'error';
+	const described = !alert && lastStep !== undefined;
 	return (
-		<div className="scribe-timeline-notice" data-tone={item.tone} ref={node => {
+		<div className="scribe-timeline-notice" data-tone={item.tone} aria-labelledby={described ? labelId : undefined}
+			aria-description={described ? lastStep : undefined} ref={node => {
 			if (!node) return;
 			if (lastStep !== undefined) setTooltip(node, lastStep);
 			else node.removeAttribute('aria-label');
 		}}
-			role={live && item.tone === 'error' ? 'alert' : undefined}>
+			role={alert ? 'alert' : undefined}>
 			<Icon name={icon} />
-			<span>{label}{item.detail && item.detail !== label && <> · {item.detail}</>}
+			<span id={described ? labelId : undefined}>{label}{item.detail && item.detail !== label && <> · {item.detail}</>}
 				{item.resolved && <> · {text.chatResolved}</>}</span>
 		</div>
 	);

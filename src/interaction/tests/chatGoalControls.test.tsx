@@ -40,6 +40,7 @@ void test('goal controls forward the same commands and keep the status clock nam
 	const clock = view.container.querySelector('time');
 	assert.ok(clock);
 	assert.equal(clock.getAttribute('aria-label'), 'AI work time');
+	assert.equal(clock.getAttribute('aria-description'), 'AI work time');
 	const id = clock.getAttribute('aria-labelledby') ?? '';
 	assert.match(clock.ownerDocument.getElementById(id)?.textContent ?? '', /^AI work time · /u);
 	for (const name of ['Pause', 'Resume', 'Edit', 'Clear']) {

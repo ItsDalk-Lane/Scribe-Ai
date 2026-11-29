@@ -67,9 +67,9 @@ void test('configured rows render confirmed icons from the saved catalog for the
 	assert.deepEqual(tooltips, ['视觉', '工具', '结构化']);
 	assert.deepEqual(icons, ['eye', 'wrench', 'braces']);
 	assert.deepEqual(badges, [
-		{ 'data-capability': 'eye', role: 'img', 'aria-label': '视觉', 'data-tone': 'neutral' },
-		{ 'data-capability': 'wrench', role: 'img', 'aria-label': '工具', 'data-tone': 'neutral' },
-		{ 'data-capability': 'braces', role: 'img', 'aria-label': '结构化', 'data-tone': 'neutral' },
+		{ 'data-capability': 'eye', role: 'img', 'aria-label': '视觉', 'aria-description': '视觉', 'data-tone': 'neutral' },
+		{ 'data-capability': 'wrench', role: 'img', 'aria-label': '工具', 'aria-description': '工具', 'data-tone': 'neutral' },
+		{ 'data-capability': 'braces', role: 'img', 'aria-label': '结构化', 'aria-description': '结构化', 'data-tone': 'neutral' },
 	]);
 
 	for (const override of [{ baseUrl: 'https://different.test/v1' }, { protocol: 'anthropic-messages' }]) {

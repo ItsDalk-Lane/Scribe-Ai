@@ -22,6 +22,7 @@ export function IconButton({ icon, className, size = 'md', ref, title, 'aria-lab
 	useImperativeHandle(ref, () => element.current!, []);
 	return <Button {...props} ref={element} size={size} aria-label={label}
 		aria-labelledby={separateName ? labelId : props['aria-labelledby']}
+		aria-description={props['aria-description'] ?? (props['aria-describedby'] === undefined ? title : undefined)}
 		className={iconButtonClass(className)}>
 		<Icon name={icon} size={size}/>
 		{separateName && <span id={labelId} hidden children={label}/>}

@@ -29,7 +29,7 @@ function GoalClock({ elapsedMs, workStartedAt }: { elapsedMs: number; workStarte
 		if (element.current) setTooltip(element.current, label);
 	}, [label, duration]);
 	return <time ref={element} className="scribe-goal-status-time" dateTime={`PT${Math.floor(elapsed / 1000)}S`}
-		aria-label={`${label} · ${duration}`} aria-labelledby={nameId}>
+		aria-label={`${label} · ${duration}`} aria-labelledby={nameId} aria-description={label}>
 		{duration}<span id={nameId} hidden children={`${label} · ${duration}`}/>
 	</time>;
 }

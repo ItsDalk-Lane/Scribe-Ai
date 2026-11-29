@@ -65,6 +65,7 @@ export function renderModelCapabilityIcons(
 		const label = labels[icon];
 		const badge = createHostBadge(badges, 'neutral', undefined, { 'data-capability': icon, role: 'img' });
 		badge.setAttribute('aria-label', label);
+		badge.setAttribute('aria-description', label);
 		setTooltip(badge, label);
 		createHostIcon(badge, icon, setIcon);
 	}
