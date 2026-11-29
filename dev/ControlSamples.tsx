@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { SegmentedRadio, SegmentedRadioGroup } from '../src/ui/SegmentedRadio';
+import { useId, useState } from 'react';
 import { DiscreteSlider } from '../src/ui/DiscreteSlider';
 import { Checkbox } from '../src/ui/Checkbox';
 
@@ -9,6 +10,7 @@ function mixed(node: HTMLInputElement | null) {
 }
 
 export function ControlSamples({ report }: { report: (message: string) => void }) {
+	const id = useId();
 	const [level, setLevel] = useState(2);
 	return <>
 		<h4>复选框</h4>
@@ -23,5 +25,11 @@ export function ControlSamples({ report }: { report: (message: string) => void }
 			onChange={e => setLevel(e.currentTarget.valueAsNumber)}/></label>
 		<output>当前级别：{levels[level - 1]}</output>
 		<label>仅一个可选级别 <DiscreteSlider max={1} defaultValue={1} aria-valuetext="固定"/></label>
+		<h4 id={id + '-segments'}>分段单选</h4>
+		<SegmentedRadioGroup aria-labelledby={id + '-segments'}>
+			<SegmentedRadio value="preview" defaultChecked onChange={() => report('预览')}>预览</SegmentedRadio>
+			<SegmentedRadio value="off" disabled>禁用选项</SegmentedRadio>
+			<SegmentedRadio value="edit" onChange={() => report('编辑')}>编辑较长的分段选项</SegmentedRadio>
+		</SegmentedRadioGroup>
 	</>;
 }

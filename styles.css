@@ -6441,4 +6441,70 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	background: var(--scribe-accent-hover);
 }
 
+/* SegmentedRadio */
+.scribe-ui .scribe-ui-radio-group {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: stretch;
+	gap: var(--scribe-space-half);
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.scribe-ui .scribe-ui-radio-label {
+	position: relative;
+	display: inline-flex;
+	min-width: 0;
+	max-width: 100%;
+}
+.scribe-ui .scribe-ui-radio[type="radio"] {
+	appearance: none;
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	opacity: 0;
+	cursor: var(--scribe-cursor);
+}
+.scribe-ui .scribe-ui-radio-text {
+	--scribe-segment-fill: transparent;
+	--scribe-segment-edge: var(--scribe-border);
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	min-width: 0;
+	min-height: var(--scribe-control-sm);
+	height: auto;
+	padding: var(--scribe-space-half) var(--scribe-space-2);
+	margin: 0;
+	border: 1px solid var(--scribe-segment-edge);
+	border-radius: var(--scribe-radius-md);
+	font: var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-tight) var(--scribe-font);
+	line-height: var(--scribe-leading-tight);
+	color: var(--scribe-text);
+	background: var(--scribe-segment-fill);
+	box-shadow: none;
+	outline: none;
+	overflow-wrap: anywhere;
+}
+.scribe-ui .scribe-ui-radio:checked + .scribe-ui-radio-text {
+	--scribe-segment-fill: var(--scribe-surface-selected);
+	--scribe-segment-edge: var(--scribe-focus);
+}
+.scribe-ui .scribe-ui-radio:is(:hover, :focus, :focus-visible, :active, :disabled) + .scribe-ui-radio-text {
+	background-color: var(--scribe-segment-fill);
+	border-color: var(--scribe-segment-edge);
+	box-shadow: none;
+	color: var(--scribe-text);
+	outline: none;
+}
+.scribe-ui .scribe-ui-radio:hover:where(:not(:disabled)) + .scribe-ui-radio-text { background-color: var(--scribe-surface-hover); }
+.scribe-ui .scribe-ui-radio:active:where(:not(:disabled)) + .scribe-ui-radio-text { background-color: var(--scribe-surface-pressed); }
+.scribe-ui .scribe-ui-radio:focus-visible + .scribe-ui-radio-text { box-shadow: var(--scribe-focus-ring-inset); }
+.scribe-ui .scribe-ui-radio:disabled + .scribe-ui-radio-text { opacity: 0.5; cursor: default; }
+
 /* @scribe-ui:end */
