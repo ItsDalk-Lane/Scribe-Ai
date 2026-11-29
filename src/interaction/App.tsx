@@ -43,6 +43,7 @@ import { useChatHistoryUsage } from './useChatHistoryUsage';
 import { useChatModel } from './useChatModel';
 import { useChatPaneLifecycle } from './useChatPaneLifecycle';
 import { useMessageQueue } from './useMessageQueue';
+import { useVisibleChatHistory } from './useVisibleChatHistory';
 import { imageLinkSource } from './composerImages';
 import { isImageFile } from '../tools/support/imageData';
 import { chooseSlashAgent, chooseSlashMcp, exportSlash, getSlashTargets, openSlashSettings, reviewChanges,
@@ -187,17 +188,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		source: { id: childPrompt.agentId, name: agentSnapshot.agents.find(({ id }) => id === childPrompt.agentId)?.name ?? childPrompt.agentId },
 		respond: (accepted: boolean) => subagents?.respond(conversationId, childPrompt.id, accepted),
 	} : parentPrompt;
-	const selectVisibleHistory = useCallback((runs: DisplayedRun[]) => {
-		const visible = editIndex < 0 ? runs : liveTaskId ? runs.slice(0, editIndex) : runs.slice(0, editIndex + 1);
-		return visible.filter((run) => run.state.taskId !== liveTaskId);
-	}, [liveTaskId, editIndex]);
-	const visibleHistory = useMemo(() => selectVisibleHistory(history), [selectVisibleHistory, history]);
-	const shownHistory = useMemo(() => historyWithUsage === history ? visibleHistory : selectVisibleHistory(historyWithUsage),
-		[historyWithUsage, history, visibleHistory, selectVisibleHistory]);
-	const receivedSubmissions = useMemo(() => new Set([
-		...visibleHistory.map(({ state }) => state.messages), ...agentRuns.map(({ state }) => state.messages), execution.state?.messages ?? [],
-	].flatMap((messages) => messages.flatMap(({ subagentActivity }) => subagentActivity?.kind === 'result' ? [subagentActivity.id] : []))),
-	[visibleHistory, agentRuns, execution.state?.messages]);
+	const { visibleHistory, shownHistory, receivedSubmissions } = useVisibleChatHistory({
+		editIndex, liveTaskId, history, historyWithUsage, agentRuns, execution,
+	});
 	const landing = !loading && !history.length && !execution.state && !queue.rows.length;
 	const referenceShape = (refs: NoteRef[]) => JSON.stringify(refs.map(({ path, kind, lines }) => [path, kind, lines]));
 	const expectedRefs = vaultRefs((liveTaskId ? liveRequest : lastRun?.request)?.refs ?? []);
