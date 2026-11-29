@@ -18,7 +18,7 @@
 | 阶段 3 区域 | 工作边界 | 当前进度 |
 |---|---|---|
 | 1 · 叶子组件与共用小部件 | 三种聊天视图的挂载与共用展示、消息、审批、计划、图标、徽标、空态、列表、原生媒体与正文边界。 | 分区迁移完成，14 项独立审查通过。108 条中 56 条迁移、52 条保留。 [区域报告](../ui-reports/phase-3-region-1.md) |
-| 2 · 下拉、选择、标签、弹层与菜单 | 先在展厅覆盖场景，再迁移选择和弹层的触发、内容、关闭与焦点。输入区的候选面板及独立小根归本批。 | 三个聊天视图的共享弹层容器已接入并通过独立审查。 [区域报告](../ui-reports/phase-3-region-2.md) |
+| 2 · 下拉、选择、标签、弹层与菜单 | 先在展厅覆盖场景，再迁移选择和弹层的触发、内容、关闭与焦点。输入区的候选面板及独立小根归本批。 | 分区迁移完成，18 项独立审查通过。125 条中 102 条迁移、23 条保留。 [区域报告](../ui-reports/phase-3-region-2.md) |
 | 3 · 弹窗内容 | 模型、服务商、登录、技能导入/审阅、记忆、确认和图片预览等。宿主保留弹窗外壳。 | 待迁移 |
 | 4 · 聊天输入区 | 主聊与侧聊共用编辑器、工具栏、输入区资料标签、排队消息。核对粘贴、拖放、输入法、自动增高与快捷键。 | 待迁移 |
 | 5 · 设置行及设置页面 | 八个设置分区、MCP 配置与指令编辑。方案 A 保留宿主设置行，同时核对自绘控件、宿主控件与设置行样式。 | 待迁移 |
@@ -106,14 +106,19 @@
 | 资料、技能、斜杠建议与命令二级面板 · [ContextPicker.tsx L327](../../src/interaction/components/ContextPicker.tsx#L327), [ContextPicker.tsx L359](../../src/interaction/components/ContextPicker.tsx#L359), [SkillTextArea.tsx L283](../../src/interaction/components/SkillTextArea.tsx#L283), [SlashSuggestions.tsx L432](../../src/interaction/components/SlashSuggestions.tsx#L432), [SlashSuggestions.tsx L200](../../src/interaction/components/SlashSuggestions.tsx#L200) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 已迁移。草稿持焦时由编辑器管理活动候选，二级面板通过共享浮层在所属窗口显示。 |
 | 斜杠命令 `/mcp` · [App.tsx L1008](../../src/interaction/App.tsx#L1008), [slashActions.tsx L52](../../src/interaction/slashActions.tsx#L52), [SideChatView.tsx L165](../../src/interaction/SideChatView.tsx#L165), [slashActions.tsx L43](../../src/interaction/slashActions.tsx#L43), [slashActions.tsx L104](../../src/interaction/slashActions.tsx#L104), [slashActions.tsx L138](../../src/interaction/slashActions.tsx#L138), [SlashSuggestions.tsx L190](../../src/interaction/components/SlashSuggestions.tsx#L190) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 已迁移（主聊选择和提示模板入口，侧聊只读；状态刷新及退出释放订阅。） |
 | 主聊天斜杠命令 `/agents` · [App.tsx L1008](../../src/interaction/App.tsx#L1008), [slashActions.tsx L142](../../src/interaction/slashActions.tsx#L142), [slashActions.tsx L158](../../src/interaction/slashActions.tsx#L158), [SlashSuggestions.tsx L190](../../src/interaction/components/SlashSuggestions.tsx#L190) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 已迁移（共享角色行和动作，延续现有角色范围、禁用与设置订阅。） |
-| 执行模式 · [ExecutionModePicker.tsx L45](../../src/interaction/components/ExecutionModePicker.tsx#L45) | 2 · Select，弹层呈现单选模式 | 待迁移 |
+| 执行模式 · [聊天工具栏的单选](../../src/interaction/components/ExecutionModePicker.tsx#L45) | 2 · 使用共享 Select，明确选择「完全访问」后沿用宿主确认。确认窗内容归区域 3 | 已迁移，独立复审通过。早期构建实机验证取消与回焦，最终交接用离线 Chromium 复验。 [验收记录](../ui-reports/phase-3-region-2-host.md#主聊执行模式) |
 | 子助手列表 · [子助手活动和面板](../../src/interaction/components/SubagentsPanel.tsx) | 2 · 共享 Popover、按钮、列表项、状态标识和输入框，保留宿主菜单 | 已迁移，独立复审通过。 [实机](../ui-reports/phase-3-region-2-host.md#子助手面板和详情) |
 | 文本选区工具条 · [选区和操作](../../src/interaction/components/TranscriptSelection.tsx) | 2 · Popover，按首个可见选区矩形定位 | 已迁移，独立复审通过。 [实机](../ui-reports/phase-3-region-2-host.md#聊天正文选区) |
 | 轮次导航与预览 · [宽窄栏导航](../../src/interaction/components/JumpNavigator.tsx), [轮次预览内容](../../src/interaction/components/TurnNavigator.tsx) | 2 · Popover，保留刻度导航及有序列表 | 已迁移，独立复审通过。 [实机](../ui-reports/phase-3-region-2-host.md#聊天轮次导航) |
 | 服务商配置中的模型名单 · [ProviderConfigModal.ts L521](../../src/interaction/ProviderConfigModal.ts#L521), [ProviderConfigModal.ts L528](../../src/interaction/ProviderConfigModal.ts#L528) | 3 · Popover，内嵌 Tabs、Input、复选框及 ListItem | 待迁移 |
-| 技能页操作菜单 · [skillUi.tsx L172](../../src/interaction/skills/skillUi.tsx#L172) | 2 · Menu，区域 5 复核设置页接入 | 待迁移 |
+| 技能页的「添加技能」 · [菜单入口](../../src/interaction/skills/skillUi.tsx#L172) | 2 · 共享 Menu 与宿主弹窗交接。弹窗内容归区域 3，设置页其余接入归区域 5 | 已迁移，独立复审通过。实机核对菜单键盘、回焦及本地导入弹窗交接。 [验收记录](../ui-reports/phase-3-region-2-host.md#技能页的添加菜单) |
 | 原生菜单 · [ChatTabBar.tsx L102](../../src/interaction/components/ChatTabBar.tsx#L102), [ChatTabBar.tsx L198](../../src/interaction/components/ChatTabBar.tsx#L198), [McpSettings.ts L43](../../src/interaction/McpSettings.ts#L43), [McpSettings.ts L90](../../src/interaction/McpSettings.ts#L90), [McpSettings.ts L138](../../src/interaction/McpSettings.ts#L138), [SubagentsPanel.tsx L209](../../src/interaction/components/SubagentsPanel.tsx#L209) | 2 / 5 · 宿主 Menu 及其菜单项 | 主聊标签栏与子助手菜单保留已复核，MCP 设置待复核。 |
-| 其他展开内容及宿主边界 · [ContextPicker.tsx L49](../../src/interaction/components/ContextPicker.tsx#L49), [ChatTurn.tsx L107](../../src/interaction/components/ChatTurn.tsx#L107), [ModelConfigModal.ts L510](../../src/interaction/ModelConfigModal.ts#L510), [ExecutionView.tsx L152](../../src/interaction/components/ExecutionView.tsx#L152), [settingsHelp.ts L9](../../src/interaction/settingsHelp.ts#L9), [externalReferencePicker.ts L42](../../src/interaction/externalReferencePicker.ts#L42) | 1–5 · 跨类索引，原生 details、内联编辑器、IconButton、宿主提示和系统窗口分别按位置表入账 | 待迁移 |
+| 聊天消息的引用展开 · [消息内引用](../../src/interaction/components/ChatTurn.tsx#L107) | 1 · 保留浏览器原生折叠 | 保留已复核。 |
+| 返回最新回合 · [正文导航按钮](../../src/interaction/components/ExecutionView.tsx#L152) | 1 · IconButton 与宿主文字提示 | 已迁移，独立审查通过。 |
+| 模型配置的内联编辑 · [模型配置弹窗](../../src/interaction/ModelConfigModal.ts#L510) | 3 · 内联编辑区使用 Button 与 Input | 待迁移。 |
+| 输入区的引用展开 · [资料标签](../../src/interaction/components/ContextPicker.tsx#L49) | 4 · 保留浏览器原生折叠 | 待复核保留。 |
+| 设置页帮助说明 · [帮助图标的文字提示](../../src/interaction/settingsHelp.ts#L9) | 5 · 保留宿主提示 | 待复核保留。 |
+| 原生文件与文件夹选择 · [系统窗口入口](../../src/interaction/externalReferencePicker.ts#L42) | 2 / 3 / 5 · 保留所属文档的系统窗口 | 区域 2 聊天资料已用离线替身复核。技能导入与共享目录分别归区域 3、5 复核。 |
 
 另按宿主调用表继承以下目标。本表每项涵盖所链接章节中的**全部文件和行号**。已进入下方控件位置表的同一个构造只需登记一次。Setting 工厂的动态设置键和状态变体按[逐行设置清单](settings-rows.md)分别核对；方案 A 没有 SettingsSection / SettingsRow 迁移目标。
 
@@ -123,8 +128,8 @@
 | [extends Modal（7 处）](host-inventory.md#extends-modal7-处) | 保留宿主外壳；插件内容用 DialogLayout | 待复核保留 |
 | [extends PluginSettingTab（1 处）](host-inventory.md#extends-pluginsettingtab1-处) | 保留宿主 PluginSettingTab | 待复核保留 |
 | [MarkdownRenderer.render（2 处）](host-inventory.md#markdownrendererrender2-处) | 保留宿主 MarkdownRenderer 与渲染生命周期 | 保留已复核（聊天正文与技能预览） |
-| [pickExternalReference（3 处）](host-inventory.md#pickexternalreference3-处) | 保留系统文件/目录选择窗口 | 待复核保留 |
-| [vaultSuggestions（2 处）](host-inventory.md#vaultsuggestions2-处) | 插件自绘的库内候选使用 Select/Popover；Vault 搜索逻辑沿用 | 待迁移 |
+| [pickExternalReference（3 处）](host-inventory.md#pickexternalreference3-处) | 保留系统文件/目录选择窗口 | 区域 2 聊天资料已用离线替身复核系统选择与取消。区域 3 技能导入内容和区域 5 共享技能目录待复核保留。 [聊天资料验收记录](../ui-reports/phase-3-region-2-host.md#聊天参考资料选择) |
+| [vaultSuggestions（2 处）](host-inventory.md#vaultsuggestions2-处) | 库内候选接入共享 Popover，沿用 Vault 搜索逻辑 | 主聊手动选择和草稿内引用均已迁移并通过实机验证。读代码确认 `/review` 的笔记选择也进入已迁移的斜杠二级选择面板，沿用原筛选。 [聊天资料验收记录](../ui-reports/phase-3-region-2-host.md#聊天参考资料选择) · [斜杠二级面板验收记录](../ui-reports/phase-3-region-2-host.md#斜杠命令候选和二级面板) |
 | [宿主 setTooltip（4 处）](host-inventory.md#宿主-settooltip4-处) | 保留宿主提示；文案和仅溢出条件按各调用处核对 | 待复核保留 |
 | [控件的 setTooltip（9 处）](host-inventory.md#控件的-settooltip9-处) | 保留宿主提示；文案和仅溢出条件按各调用处核对 | 待复核保留 |
 | [构造 ButtonComponent（31 处）](host-inventory.md#构造-buttoncomponent31-处) | 保留宿主 ButtonComponent | 待复核保留 |
@@ -703,11 +708,11 @@
 | [服务商卡头](../../src/interaction/ModelSettings.ts#L100)、[卡头动作区](../../src/interaction/ModelSettings.ts#L121)、[展开控制](../../src/interaction/ModelSettings.ts#L220)、[点击与键盘](../../src/interaction/ModelSettings.ts#L229) | 标题区是可聚焦的独立展开 Button，与宿主启停开关、配置按钮、删除按钮并列，各自独立接收焦点。点击标题或按 Enter／空格只切换一次，保持展开状态的播报及原有刷新时机。三个宿主操作各自处理点击、键盘和禁用状态，不触发展开。 | 待迁移 |
 | [卡头副标题](../../src/interaction/ModelSettings.ts#L111)、[展开内容中的空态](../../src/interaction/ModelSettings.ts#L198) | 卡头常驻，副标题有模型时显示数量、无模型时显示原短文案。展开区在没有模型行时单独展示 EmptyState。 | 待复核保留（副标题）／待迁移（展开区空态） |
 | [多选能力](../../src/interaction/ModelConfigModal.ts#L394)、[输入模态](../../src/interaction/ModelConfigModal.ts#L481)、[模型类别](../../src/interaction/ModelConfigModal.ts#L430)、[模型清单](../../src/interaction/ProviderConfigModal.ts#L731)、[后置页签面板角色](../../src/interaction/ProviderConfigModal.ts#L695) | 能力与模态可同时选中多个，分别保留独立按压状态。模型类别只能单选。清单每种模型可独立勾选，圆形外观沿用原生复选语义。结果容器在有分类时关联当前页签，无分类时用 group。 | 待迁移 |
-| [技能菜单同一行的两项](../../src/interaction/skills/skillUi.tsx#L180)、[同一行的技能开关与卸载按钮](../../src/interaction/skills/skillUi.tsx#L199) | 系统搜索和本地导入各是 Menu 项。列表开关归 Switch，卸载是单独的 IconButton。技能列表“添加”是菜单的触发按钮。 | 待迁移 |
+| [技能菜单同一行的两项](../../src/interaction/skills/skillUi.tsx#L180)、[同一行的技能开关与卸载按钮](../../src/interaction/skills/skillUi.tsx#L199) | 系统搜索和本地导入各是 Menu 项。列表开关归 Switch，卸载是单独的 IconButton。技能列表“添加”是菜单的触发按钮。 | 区域 2 的共享添加菜单和宿主导入交接已复核。导入弹窗内容归区域 3，技能列表与设置标签归区域 5，均待所属批次验收。 |
 | [后台命令停止](../../src/interaction/components/BackgroundShellJobs.tsx#L172)、[模型目录刷新](../../src/interaction/ProviderConfigModal.ts#L575) | 停止操作的普通/等待状态仅有图标，确认/失败状态又有可见文字，按同一 Button 处理并具备图标态名称，保持焦点与按钮身份。刷新是宿主按钮，忙碌转圈单独归 Spinner。 | 后台停止已迁移，独立复审通过。模型目录刷新待迁移。 |
 | [复合技能候选](../../src/interaction/components/SkillTextArea.tsx#L51)、[选择框](../../src/interaction/components/ContextPicker.tsx#L335)、[嵌套模型选择](../../src/interaction/components/ChatModelPicker.tsx#L148) | 技能候选复用共享列表行与 Button，保留输入框的活动候选和管理分组，启停使用 Switch。资料搜索使用 Input 与共享列表行，编辑器管理活动候选；模型外层 Popover 另容纳共享搜索、服务商子列表和离散滑块。 | 模型、资料和技能候选已迁移并通过独立审查。 |
-| [引用原生展开](../../src/interaction/components/ContextPicker.tsx#L49)、[轮次预览](../../src/interaction/components/JumpNavigator.tsx#L142)、[指标详情](../../src/interaction/components/MetricPopover.tsx#L136) | 点开 details 的引用保留原生展开。可悬停后点击的预览与可固定的指标详情归 Popover。纯文字的名称、说明与溢出提示交给宿主，新增名称仍需人工确认。 | 待迁移 |
-| [读取品牌图像](../../src/interaction/paintProviderIcon.ts#L4)、[技能资源图像](../../src/interaction/skills/skillDetails.tsx#L19)、[宿主菜单项图标](../../src/interaction/components/ChatTabBar.tsx#L103) | 品牌图片/SVG/首字母与技能图片保留其资源来源。宿主 MenuItem/ButtonComponent 的 setIcon 是给宿主控件配置图标名。插件绘制普通 Obsidian 图标的独立 setIcon 收敛到共享 Icon 对宿主的适配。 | 待复核保留 |
+| [引用原生展开](../../src/interaction/components/ContextPicker.tsx#L49)、[轮次预览](../../src/interaction/components/JumpNavigator.tsx#L142)、[指标详情](../../src/interaction/components/MetricPopover.tsx#L136) | 点开 details 的引用保留原生展开。可悬停后点击的预览与可固定的指标详情归 Popover。纯文字的名称、说明与溢出提示交给宿主，新增名称仍需人工确认。 | 轮次与指标浮层已迁移并通过独立复核。输入区的资料标签引用折叠归区域 4 复核保留。 |
+| [读取品牌图像](../../src/interaction/paintProviderIcon.ts#L4)、[技能资源图像](../../src/interaction/skills/skillDetails.tsx#L19)、[宿主菜单项图标](../../src/interaction/components/ChatTabBar.tsx#L103) | 品牌图片/SVG/首字母与技能图片保留其资源来源。宿主 MenuItem/ButtonComponent 的 setIcon 是给宿主控件配置图标名。插件绘制普通 Obsidian 图标的独立 setIcon 收敛到共享 Icon 对宿主的适配。 | 区域 1 的品牌图像与首字母回退、区域 2 的聊天标签原生菜单项图标均保留已复核。技能资源图像归区域 5，待复核保留。 |
 | [原生折叠目录和文件叶子](../../src/interaction/skills/skillDetails.tsx#L50)、[技能拖放导入](../../src/interaction/skills/importDialogs.tsx#L71)、[服务重排手柄](../../src/interaction/McpSettings.ts#L131) | 文件树保留 tree/group/treeitem、目录展开和选中文件。拖放区保留事件、来源窗口与点击选取替代路径；排序手柄另保留宿主重排菜单。 | 待迁移 |
 | [宿主设置行及自绘嵌入](settings-rows.md)、[密钥代理按钮](../../src/interaction/credentialLink.ts#L39)、[MCP 密钥代理按钮](../../src/interaction/mcpServerForm.ts#L48) | 原生设置行及宿主已有实例保留，行内自绘操作用共享原语。NativeSlot 仅为 React 中的宿主专有控件提供挂载与释放，实际关联、解除、重绘保持原入口。 | 部分已复核（区域 1 凭据行已迁移，MCP 与其余设置行归区域 5） |
 | [弹层与层级](overlay-inventory.md)、[类名的非样式用途](class-contracts.md) | 视图迁移到其他窗口、弹窗内 Esc、外部点击、悬停/固定切换、嵌套焦点与恢复仍待在 Obsidian 中人工确认。改动类名时同步复核定位、状态写入和测试。 | 待核实 |
