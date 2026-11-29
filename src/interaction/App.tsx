@@ -16,21 +16,17 @@ import { logScope } from '../communication/diagnostics';
 import { approvedPlanRequest, submittedPlan } from './chatPlan';
 import { goalRoundInstruction, validGoalRef } from './chatGoal';
 import type { ChatGoal } from './chatGoal';
-import BackgroundShellJobs from './components/BackgroundShellJobs';
+import ChatConversationBody from './components/ChatConversationBody';
 import ChatGoalStatus from './components/ChatGoalStatus';
 import ChatPlanCard from './components/ChatPlanCard';
-import ChatTaskProgress from './components/ChatTaskProgress';
 import { chatStatusBarSpace } from './components/chatStatusBarSpace';
-import { ActivityMetric, ContextMetric, UsagePopover, useChatMetrics } from './components/ChatMetrics';
+import { ContextMetric, useChatMetrics } from './components/ChatMetrics';
 import ChatNavigation, { ConversationList } from './components/ChatNavigation';
 import type { HistoryTrigger } from './components/ChatNavigation';
-import ExecutionView from './components/ExecutionView';
-import { GeneratedVideoJobsProvider, UnlinkedGeneratedVideoJobs } from './components/GeneratedVideoJobs';
 import { MetricPopoverProvider } from './components/MetricPopover';
 import QueuedMessages from './components/QueuedMessages';
-import SubagentRequests from './components/SubagentRequests';
 import type { ChatRequestContent, ParentPrompt } from './components/SubagentRequests';
-import SubagentsPanel, { subagentIsActive, renderSubagentsActivity } from './components/SubagentsPanel';
+import { subagentIsActive } from './components/SubagentsPanel';
 import type { InspectSubagent } from './components/SubagentsPanel';
 import TaskInput from './components/TaskInput';
 import { prepareSkillMentions, sliceSkillMentions } from './components/skillMentionText';
@@ -1097,36 +1093,15 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			event.stopPropagation();
 			stop();
 		}}>
-			{landing ? <h1 className="scribe-chat-hero">
-				<svg className="scribe-chat-icon" viewBox="0 0 100 100" aria-hidden="true">
-					<path fill="currentColor" d="M72 10a8 8 0 0 1 11.3 0l6.7 6.7a8 8 0 0 1 0 11.3L39 79 17 84l5-22L72 10zm-3 14L29 64l-2 10 10-2 40-40-8-8zM13 90h74v6H13z" />
-				</svg>
-				{text.chatEmptyHeading}
-			</h1> : <GeneratedVideoJobsProvider service={services.mediaVideos} conversationId={conversationId}>
-				<ExecutionView key={conversationId} app={services.app} localState={services.localState} skills={services.orchestration.skills}
-				execution={shownExecution} liveRequest={liveRequest} liveModel={liveModel}
-				history={shownHistory} reports={agentSnapshot.reports} loading={loading} conversationId={conversationId} editingId={editing?.taskId}
-				automaticReview={active.current?.executionMode === 'auto-review'}
-					submissions={agentSnapshot.submissions} inspectSubagent={openAgent} subagentNames={subagentNames}
-				renderActivity={(taskId) => renderSubagentsActivity({ taskId, agents: agentSnapshot.agents, onSelect: openAgent, received: receivedSubmissions })}
-				onQuoteSelection={loading || managingHistory ? undefined : addQuote}
-				onSideChatSelection={loading || managingHistory ? undefined : (quote) => void askSideChatQuote(quote)}
-				trailingActivity={<UnlinkedGeneratedVideoJobs app={services.app} linkedJobIds={new Set([
-					...shownHistory.flatMap(({ state }) => state.messages), ...(shownExecution.state?.messages ?? []),
-				].flatMap(({ generatedVideoJobId }) => generatedVideoJobId ? [generatedVideoJobId] : []))} />}
-				onEdit={busy || loading || hasActiveAgents ? undefined : editTurn} onFork={busy || loading ? undefined : (id) => void forkTurn(id)} />
-			</GeneratedVideoJobsProvider>}
-			<SubagentRequests app={services.app} prompt={displayedPrompt} selected={selected} onInspect={openAgent} />
-			<div className="scribe-composer-capsules" key={`${conversationId}:capsules`}>
-				{selected && open && <ChatTaskProgress store={services.orchestration.conversations.chatTasks} conversationId={conversationId} />}
-				{!landing && <BackgroundShellJobs jobs={services.tools.shellJobs} conversationId={conversationId} />}
-				{selected && <SubagentsPanel controller={subagents} conversationId={conversationId} snapshot={agentSnapshot}
-					executionMode={active.current?.executionMode ?? mode} onSelect={openAgent} />}
-				{!landing && !loading && <>
-					<ActivityMetric metrics={metrics} busy={busy || hasActiveAgents} />
-					{metrics.usage && <UsagePopover usage={metrics.usage} />}
-				</>}
-			</div>
+			<ChatConversationBody landing={landing} text={text} services={services} conversationId={conversationId}
+				shownExecution={shownExecution} liveRequest={liveRequest} liveModel={liveModel} shownHistory={shownHistory}
+				agentSnapshot={agentSnapshot} loading={loading} editing={editing}
+				automaticReview={!landing && active.current?.executionMode === 'auto-review'}
+				openAgent={openAgent} subagentNames={subagentNames} receivedSubmissions={receivedSubmissions}
+				managingHistory={managingHistory} addQuote={addQuote} askSideChatQuote={askSideChatQuote}
+				busy={busy} hasActiveAgents={hasActiveAgents} editTurn={editTurn} forkTurn={forkTurn}
+				displayedPrompt={displayedPrompt} selected={selected} open={open} subagents={subagents}
+				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics} />
 			{composerMode !== 'goal' && plan && <ChatPlanCard key={plan.taskId} app={services.app} plan={plan} disabled={!eligiblePlan}
 				onRevise={() => {
 					planDraftRun.current = plan.taskId;
