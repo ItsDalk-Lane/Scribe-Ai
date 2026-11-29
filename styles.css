@@ -3767,7 +3767,7 @@ video.scribe-chat-player {
 	overflow-y: auto;
 }
 
-.scribe-model-panel .scribe-model-checklist:has(.scribe-model-candidate) {
+.scribe-model-panel .scribe-model-checklist:not(:empty) {
 	min-height: min(6em, 35vh);
 }
 
@@ -3782,7 +3782,11 @@ video.scribe-chat-player {
 }
 
 .scribe-model-candidate-capabilities {
-	display: contents;
+	flex: none;
+}
+
+.scribe-model-candidate-capabilities:empty {
+	display: none;
 }
 
 .scribe-model-panel-summary {
