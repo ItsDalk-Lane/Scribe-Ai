@@ -1,13 +1,18 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { formatWorkingElapsed } from '../formatWorkingElapsed';
 import { tr } from '../skills/dialog';
 import { uiText } from '../uiText';
 import { goalText } from '../useChatGoal';
 import type { useChatGoal } from '../useChatGoal';
-import ChatIcon from './ChatIcon';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
+import { ListItem } from '../../ui/ListItem';
+import { setTooltip } from '../../ui/host/tooltip';
 
 function GoalClock({ elapsedMs, workStartedAt }: { elapsedMs: number; workStartedAt?: number }) {
 	const element = useRef<HTMLTimeElement>(null);
+	const nameId = useId();
 	const [now, setNow] = useState(() => performance.now());
 	useEffect(() => {
 		const win = element.current?.ownerDocument.defaultView;
@@ -20,8 +25,13 @@ function GoalClock({ elapsedMs, workStartedAt }: { elapsedMs: number; workStarte
 	const elapsed = elapsedMs + (workStartedAt === undefined ? 0 : Math.max(0, now - workStartedAt));
 	const duration = formatWorkingElapsed(elapsed, uiText());
 	const label = tr('AI 工作时间', 'AI work time');
+	useLayoutEffect(() => {
+		if (element.current) setTooltip(element.current, label);
+	}, [label, duration]);
 	return <time ref={element} className="scribe-goal-status-time" dateTime={`PT${Math.floor(elapsed / 1000)}S`}
-		aria-label={`${label} · ${duration}`} title={label}>{duration}</time>;
+		aria-label={`${label} · ${duration}`} aria-labelledby={nameId}>
+		{duration}<span id={nameId} hidden children={`${label} · ${duration}`}/>
+	</time>;
 }
 
 export default function ChatGoalStatus({ goal, hide = false }: { goal: ReturnType<typeof useChatGoal>; hide?: boolean }) {
@@ -37,23 +47,23 @@ export default function ChatGoalStatus({ goal, hide = false }: { goal: ReturnTyp
 		{goal.error && <div role="alert" className="scribe-chat-error">{goal.error}</div>}
 		{value && !hide && <section className="scribe-goal-status" data-status={value.status} aria-label={text.title}>
 			<div className="scribe-goal-status-row">
-				<button type="button" className="scribe-goal-status-toggle" aria-expanded={goal.opened} aria-controls={detailsId}
+				<Button variant="ghost" className="scribe-goal-status-toggle" aria-expanded={goal.opened} aria-controls={detailsId}
 					onClick={() => goal.setOpened(!goal.opened)}>
-					<span className="scribe-goal-status-icon"><ChatIcon name="target" /></span>
+					<span className="scribe-goal-status-icon"><Icon name="target" /></span>
 					<strong>{text[value.status]}</strong>
-					<span className="scribe-goal-status-objective" title={value.objective}>{value.objective}</span>
-					<span className="scribe-goal-status-chevron"><ChatIcon name="chevron-down" /></span>
-				</button>
+					<span className="scribe-goal-status-objective" ref={node => { if (node) setTooltip(node, value.objective); }}>{value.objective}</span>
+					<span className="scribe-goal-status-chevron"><Icon name="chevron-down" /></span>
+				</Button>
 				<GoalClock elapsedMs={goal.elapsedMs} workStartedAt={goal.workStartedAt} />
 				<div className="scribe-goal-status-actions">
-					<button type="button" className="scribe-chat-icon-button" aria-label={text.edit} title={text.edit}
-						onClick={() => control('edit')}><ChatIcon name="square-pen" /></button>
-					<button type="button" className="scribe-chat-icon-button" aria-label={text.clear} title={text.clear}
-						onClick={() => control('clear')}><ChatIcon name="trash-2" /></button>
-					{value.status === 'active' && <button type="button" className="scribe-chat-icon-button" aria-label={text.pause} title={text.pause}
-						onClick={() => control('pause')}><ChatIcon name="circle-pause" /></button>}
-					{value.status === 'paused' && <button type="button" className="scribe-chat-icon-button" aria-label={text.resume} title={text.resume}
-						onClick={() => control('resume')}><ChatIcon name="circle-play" /></button>}
+					<IconButton size="sm" variant="ghost" icon="square-pen" aria-label={text.edit} title={text.edit}
+						onClick={() => control('edit')} />
+					<IconButton size="sm" variant="ghost" icon="trash-2" aria-label={text.clear} title={text.clear}
+						onClick={() => control('clear')} />
+					{value.status === 'active' && <IconButton size="sm" variant="ghost" icon="circle-pause" aria-label={text.pause} title={text.pause}
+						onClick={() => control('pause')} />}
+					{value.status === 'paused' && <IconButton size="sm" variant="ghost" icon="circle-play" aria-label={text.resume} title={text.resume}
+						onClick={() => control('resume')} />}
 				</div>
 			</div>
 			<div id={detailsId} hidden={!goal.opened} className="scribe-goal-status-details">
@@ -63,9 +73,9 @@ export default function ChatGoalStatus({ goal, hide = false }: { goal: ReturnTyp
 				{value.progress?.blocked && value.status !== 'complete' && <p>{value.progress.blocked}</p>}
 				{value.status === 'active' && !goal.error && <p>{goal.working ? text.working : text.waiting}</p>}
 				{checks.length > 0 && <><strong>{text.checked}</strong><ul>{checks.map(({ criterion, evidence, notePaths }) =>
-					<li key={criterion}>{criterion} · {evidence}{notePaths?.length ? ` (${notePaths.join('、')})` : ''}</li>)}</ul></>}
+					<ListItem key={criterion}>{criterion} · {evidence}{notePaths?.length ? ` (${notePaths.join('、')})` : ''}</ListItem>)}</ul></>}
 				{pending.length > 0 && value.status !== 'complete' && <><strong>{text.remaining}</strong><ul>
-					{pending.map((item, index) => <li key={`${item}:${index}`}>{item}</li>)}
+					{pending.map((item, index) => <ListItem key={`${item}:${index}`}>{item}</ListItem>)}
 				</ul></>}
 				{value.evidence && !checks.length && <p><strong>{text.proof}</strong> · {value.evidence}</p>}
 			</div>
