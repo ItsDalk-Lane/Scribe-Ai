@@ -1446,7 +1446,46 @@ body {
 }
 
 .scribe-ui .scribe-ui-select-popup.scribe-execution-menu {
-	width: 18rem;
+	--scribe-execution-width: var(--scribe-select-boundary-width, 56rem);
+	--scribe-select-height-limit: min(22rem, 42dvh);
+	--scribe-execution-gutter: clamp(var(--scribe-space-2), calc(var(--scribe-execution-width) * .04), var(--scribe-space-6));
+	display: grid;
+	inline-size: min(18rem, max(0px, calc(var(--scribe-execution-width) - 2 * var(--scribe-execution-gutter) - 2 * var(--scribe-space-6))));
+	max-height: var(--scribe-select-height-limit);
+	border-radius: var(--scribe-radius-host-md);
+}
+
+.scribe-ui .scribe-execution-menu .scribe-ui-select-option {
+	min-block-size: var(--scribe-space-8);
+	padding: 6px var(--scribe-space-2);
+	border-radius: var(--scribe-radius-host-md);
+	font: var(--scribe-type-model-row) var(--scribe-font);
+}
+
+.scribe-ui .scribe-execution-menu .scribe-ui-select-option:is([data-selected], [data-highlighted]) {
+	background: transparent;
+}
+
+.scribe-ui .scribe-execution-menu .scribe-ui-select-option:active:where(:not([data-disabled])) {
+	background: color-mix(in srgb, var(--scribe-text) 16%, transparent);
+}
+
+.scribe-ui .scribe-execution-menu .scribe-ui-select-option:hover:where(:not([data-disabled])) {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-ui .scribe-execution-menu .scribe-ui-select-option:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-execution-menu .scribe-ui-select-option-detail > .scribe-ui-icon {
+	margin-block-start: var(--scribe-space-half);
+}
+
+.scribe-ui .scribe-execution-menu .scribe-ui-select-option-detail small {
+	font: var(--scribe-type-thinking-caption) var(--scribe-font);
 }
 
 .scribe-context-chips {
@@ -3688,16 +3727,21 @@ video.scribe-chat-player {
 	color: var(--text-error);
 }
 
-.scribe-ui .scribe-confirm-message {
-	margin: 0;
+.scribe-ui.scribe-confirm-modal .scribe-ui-dialog-layout {
+	display: block;
+	overflow-wrap: normal;
+}
+
+.scribe-ui.scribe-confirm-modal .scribe-ui-dialog-actions {
+	padding-inline: var(--scribe-space-2);
 }
 
 .scribe-ui .scribe-confirm-checkbox {
 	display: flex;
 	align-items: center;
 	gap: var(--scribe-space-2);
-	margin-block-start: var(--scribe-space-2);
-	cursor: var(--scribe-cursor);
+	margin-block-end: var(--scribe-space-3);
+	cursor: pointer;
 }
 
 .scribe-modal-actions {
@@ -6536,8 +6580,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	.scribe-ui .scribe-ui-spinner { animation: none; }
 }
 
-/* Checkbox */
-.scribe-ui .scribe-ui-checkbox[type="checkbox"] {
+/* Checkbox · confirmation dialogs keep the host checkbox skin. */
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"] {
 	--scribe-check-fill: var(--scribe-field);
 	--scribe-check-edge: var(--scribe-border-strong);
 	appearance: none;
@@ -6562,28 +6606,28 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	vertical-align: middle;
 	cursor: var(--scribe-cursor);
 }
-.scribe-ui .scribe-ui-checkbox[data-shape="round"] { border-radius: var(--scribe-radius-full); }
-.scribe-ui .scribe-ui-checkbox:is(:checked, :indeterminate) {
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[data-shape="round"] { border-radius: var(--scribe-radius-full); }
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *)):is(:checked, :indeterminate) {
 	--scribe-check-fill: var(--scribe-accent);
 	--scribe-check-edge: var(--scribe-accent);
 }
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:is(:hover, :focus, :focus-visible, :active, :disabled) {
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]:is(:hover, :focus, :focus-visible, :active, :disabled) {
 	background-color: var(--scribe-check-fill);
 	border-color: var(--scribe-check-edge);
 	box-shadow: none;
 	color: var(--scribe-text-on-accent);
 	outline: none;
 }
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:hover:where(:not(:checked, :indeterminate, :disabled)) {
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]:hover:where(:not(:checked, :indeterminate, :disabled)) {
 	background-color: var(--scribe-surface-hover);
 }
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:active:where(:not(:disabled)) { border-color: var(--scribe-focus); }
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:focus-visible { box-shadow: var(--scribe-focus-ring); }
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]::before,
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"]))::after { content: none; }
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]:active:where(:not(:disabled)) { border-color: var(--scribe-focus); }
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]:focus-visible { box-shadow: var(--scribe-focus-ring); }
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]::before,
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"]))::after { content: none; }
 /* The round model picker checkbox keeps the host theme's check mark. */
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"])):is(:checked, :indeterminate)::after {
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"])):is(:checked, :indeterminate)::after {
 	content: "";
 	position: static;
 	display: block;
@@ -6598,7 +6642,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	mask: none;
 	transform: rotate(45deg);
 }
-.scribe-ui .scribe-ui-checkbox[type="checkbox"]:indeterminate::after {
+.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *))[type="checkbox"]:indeterminate::after {
 	width: var(--scribe-space-2);
 	height: 0;
 	border-width: 0 0 var(--scribe-space-half);

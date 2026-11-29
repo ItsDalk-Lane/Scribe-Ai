@@ -16,8 +16,9 @@ export function confirmAction(
 ) {
 	const modal = new Modal(app);
 	modal.titleEl.setText(options.title);
+	modal.contentEl.addClass('scribe-confirm-modal');
 	const { body, actions } = createHostDialogLayout(modal.contentEl);
-	body.createEl('p', { cls: 'scribe-confirm-message', text: options.message });
+	body.createEl('p', { text: options.message });
 	if (options.checkbox) {
 		const label = body.createEl('label', { cls: 'scribe-confirm-checkbox' });
 		const box = createHostCheckbox(label);

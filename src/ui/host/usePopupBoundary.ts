@@ -97,10 +97,10 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 
 /** Base UI's positioner publishes its measured space in pixels after choosing the popup's side. */
 export function fitPopupToAvailableSpace(popup: HTMLElement | null) {
-	return fitPositionerToAvailableSpace(popup?.parentElement ?? null, popup);
+	return fitPositionerToAvailableSpace(popup?.parentElement ?? null, popup, '--scribe-select-height-limit');
 }
 
-export function fitPositionerToAvailableSpace(positioner: HTMLElement | null, target = positioner) {
+export function fitPositionerToAvailableSpace(positioner: HTMLElement | null, target = positioner, heightLimit?: string) {
 	const win = positioner?.ownerDocument.defaultView;
 	if (!target || !positioner || !win) return;
 	const fit = () => {
@@ -109,8 +109,11 @@ export function fitPositionerToAvailableSpace(positioner: HTMLElement | null, ta
 			const length = style.getPropertyValue(variable).trim();
 			if (!length.endsWith('px')) continue;
 			const pixels = Number(length.slice(0, -2));
+			if (!Number.isFinite(pixels)) continue;
 			const available = Math.max(0, pixels) + 'px';
-			if (Number.isFinite(pixels) && target.style[property] !== available) target.style[property] = available;
+			const fitted = property === 'maxHeight' && heightLimit
+				? `min(${available}, var(${heightLimit}, ${available}))` : available;
+			if (target.style[property] !== fitted) target.style[property] = fitted;
 		}
 	};
 	fit();

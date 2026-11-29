@@ -1,5 +1,5 @@
 import { Select as Parts } from '@base-ui/react/select';
-import { Children, Fragment, isValidElement, useCallback, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Children, Fragment, isValidElement, useCallback, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { keepComposition } from './host/popupKeyboard';
 import { Button, type ButtonProps } from './Button';
 import { Icon } from './Icon';
@@ -109,6 +109,7 @@ export function Select({ children, value, defaultValue, onValueChange, onItemSel
 				side={side} sideOffset={sideOffset} collisionBoundary={boundary} collisionPadding={0}>
 				<Parts.Popup className={popupClassName ? 'scribe-ui-select-popup ' + popupClassName : 'scribe-ui-select-popup'}
 					ref={fitPopupToAvailableSpace} aria-label={popupLabel}
+					style={boundary ? { '--scribe-select-boundary-width': `${boundary.width}px` } as CSSProperties : undefined}
 					aria-labelledby={popupLabel ? undefined : triggerAttributes['aria-labelledby'] ?? triggerId}
 					onKeyDown={event => {
 						keepComposition(event);
