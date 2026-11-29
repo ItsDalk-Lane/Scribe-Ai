@@ -667,6 +667,7 @@ body {
 .scribe-app > .scribe-queued-messages {
 	--scribe-queue-inset: min(16px, 2.5cqw);
 	--scribe-queue-overlap: 8px;
+	--scribe-queue-file-size: 10px;
 	flex: none;
 	inline-size: max(0px, calc(var(--scribe-chat-width) - 2 * var(--scribe-queue-inset)));
 	margin-block: 4px calc(-1 * var(--scribe-queue-overlap));
@@ -681,14 +682,31 @@ body {
 }
 
 .scribe-ui .scribe-ui-button.scribe-queue-heading {
+	--scribe-button-pressed: var(--scribe-active);
 	inline-size: 100%;
+	block-size: var(--scribe-space-8);
+	gap: 6px;
 	justify-content: space-between;
+	padding-inline: 10px;
+	border-radius: var(--scribe-radius-host-md);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	font-weight: var(--scribe-weight-medium);
 	text-align: start;
 }
 
+.scribe-queue-heading > span:first-child {
+	flex: 1;
+}
+
 .scribe-ui .scribe-ui-button.scribe-queue-heading:focus-visible {
-	box-shadow: var(--scribe-focus-ring-inset);
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: -3px;
+}
+
+.scribe-ui .scribe-ui-button.scribe-queue-heading:disabled {
+	opacity: .55;
+	cursor: not-allowed;
 }
 
 .scribe-queue-expansion {
@@ -719,8 +737,10 @@ body {
 	align-items: center;
 	gap: calc(var(--scribe-space-1) + var(--scribe-space-half));
 	min-block-size: calc(var(--scribe-control-md) + var(--scribe-space-1));
-	padding-inline-end: var(--scribe-space-1);
+	padding-block: 3px;
+	padding-inline: 10px var(--scribe-space-1);
 	border-radius: 0;
+	font: var(--scribe-type-model-row) var(--scribe-font);
 }
 
 .scribe-queue-row + .scribe-queue-row {
@@ -780,7 +800,7 @@ body {
 
 .scribe-queue-file-size {
 	flex: none;
-	font-size: var(--scribe-font-size-xs);
+	font-size: var(--scribe-queue-file-size);
 	white-space: nowrap;
 }
 
@@ -804,19 +824,48 @@ body {
 	justify-content: flex-end;
 }
 
-.scribe-ui .scribe-ui-button.scribe-queue-action {
+.scribe-ui .scribe-queue-actions .scribe-ui-button.scribe-queue-action {
 	--scribe-button-ink: var(--scribe-text-muted);
+	--scribe-button-pressed: var(--scribe-active);
+	inline-size: clamp(var(--scribe-control-sm), 8cqw, var(--scribe-height-compact));
+	block-size: var(--scribe-height-compact);
+	border-radius: var(--scribe-radius-host-md);
 }
 
-.scribe-ui .scribe-ui-button.scribe-queue-action:not([aria-disabled="true"]):hover {
-	--scribe-button-ink: var(--scribe-text);
-}
-
-.scribe-ui .scribe-ui-button.scribe-queue-action[aria-disabled="true"] {
-	--scribe-button-hover: var(--scribe-button-fill);
+.scribe-ui .scribe-queue-actions .scribe-ui-button.scribe-queue-action[aria-disabled="true"] {
 	--scribe-button-pressed: var(--scribe-button-fill);
-	opacity: .5;
+	opacity: .55;
 	cursor: default;
+}
+
+.scribe-ui .scribe-queue-actions .scribe-ui-button.scribe-queue-action:hover {
+	--scribe-button-ink: var(--scribe-text);
+	--scribe-button-pressed: var(--scribe-button-hover);
+}
+
+.scribe-ui .scribe-queue-actions .scribe-ui-button.scribe-queue-action:focus-visible,
+.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-queue-editor:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-queue-editor:focus {
+	box-shadow: var(--scribe-host-field-focus-ring);
+}
+
+@container (max-width: 180px) {
+	.scribe-ui .scribe-ui-list-item.scribe-queue-row {
+		flex-wrap: wrap;
+	}
+
+	.scribe-queue-files {
+		max-inline-size: calc(75% - var(--scribe-space-1) - var(--scribe-space-half));
+	}
+
+	.scribe-queue-actions {
+		margin-inline-start: auto;
+	}
 }
 
 .scribe-app[data-layout="landing"] {
@@ -5961,8 +6010,9 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	.scribe-ui .scribe-ui-button.scribe-mcp-tool-name { flex-basis: 100%; }
 }
 
-.scribe-ui .scribe-ui-button.scribe-compose-mode {
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button.scribe-compose-mode {
 	--scribe-button-fill: var(--scribe-surface-subtle);
+	gap: var(--scribe-space-1);
 	padding-inline: calc(var(--scribe-space-2) - 1px);
 	white-space: nowrap;
 }
