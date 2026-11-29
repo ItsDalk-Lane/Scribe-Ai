@@ -1,9 +1,13 @@
 import { Notice, setTooltip } from 'obsidian';
-import type { App } from 'obsidian';
-import { useEffect, useRef, useState } from 'react';
+import type { App, Modal } from 'obsidian';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type ScribeAiPlugin from '../../main';
 import type { ImportPreview, LibrarySkill } from '../../skills/library/contracts';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { Menu, MenuItem } from '../../ui/Menu';
+import { PortalProvider } from '../../ui/host/PortalProvider';
 import ChatIcon from '../components/ChatIcon';
 import { updateOverflowTitle } from '../overflowTitle';
 import { HELP_TOOLTIP } from '../settingsHelp';
@@ -29,23 +33,33 @@ export function openGithubSkillReview(app: App, preview: ImportPreview, install:
 	return openPackageReview(app, preview, install, signal, sharedDirectories);
 }
 
-function settingsClose(app: App) { (app as App & { setting?: { close(): void } }).setting?.close(); }
+function settingsHost(app: App) {
+	return (app as App & { setting?: Pick<Modal, 'close'> & { scope?: Modal['scope'] } }).setting;
+}
 
 export interface SkillPageHandle { beforeLeave: () => Promise<void>; dispose: () => void }
 export function renderSkillSettings(plugin: ScribeAiPlugin, container: HTMLElement, warning: (count: number) => void): SkillPageHandle {
 	container.classList.add('scribe-ui');
 	const root = createRoot(container);
 	const leave = { current: null as (() => Promise<void>) | null };
-	root.render(<SkillPage plugin={plugin} leave={leave} warning={warning} />);
+	const closeMenu = { current: null as (() => void) | null };
+	const { app } = plugin;
+	const parentScope = settingsHost(app)?.scope;
+	root.render(<PortalProvider root={container} keyboard={parentScope ? { keymap: app.keymap, parentScope } : undefined}>
+		<SkillPage plugin={plugin} leave={leave} closeMenu={closeMenu} warning={warning} />
+	</PortalProvider>);
 	return {
-		beforeLeave: async () => { await leave.current?.(); },
+		beforeLeave: async () => { closeMenu.current?.(); await leave.current?.(); },
 		dispose: () => {
 			root.unmount();
 			container.classList.remove('scribe-ui');
 		},
 	};
 }
-function SkillPage({ plugin, leave, warning }: { plugin: ScribeAiPlugin; leave: { current: (() => Promise<void>) | null }; warning: (count: number) => void }) {
+function SkillPage({ plugin, leave, closeMenu, warning }: {
+	plugin: ScribeAiPlugin; leave: { current: (() => Promise<void>) | null };
+	closeMenu: { current: (() => void) | null }; warning: (count: number) => void;
+}) {
 	const { app } = plugin;
 	const registry = plugin.services.orchestration.skills;
 	const { library } = registry;
@@ -60,9 +74,15 @@ function SkillPage({ plugin, leave, warning }: { plugin: ScribeAiPlugin; leave: 
 	const lastBudget = useRef(registry.budgetStatus());
 	const notifying = useRef(false);
 	const [menu, setMenu] = useState(false);
+	const menuTrigger = useRef<HTMLButtonElement>(null);
+	const menuPopup = useRef<HTMLDivElement>(null);
+	const skipMenuReturnFocus = useRef(false);
+	useImperativeHandle(closeMenu, () => () => {
+		skipMenuReturnFocus.current = true;
+		setMenu(false);
+	}, []);
 	const controller = useRef<AbortController>(new AbortController());
 	const host = useRef<HTMLDivElement>(null);
-	const menuButton = useRef<HTMLButtonElement>(null);
 	const searchInput = useRef<HTMLInputElement>(null);
 	const generation = useRef(0);
 	const lock = useRef(false);
@@ -114,11 +134,11 @@ function SkillPage({ plugin, leave, warning }: { plugin: ScribeAiPlugin; leave: 
 		}
 		const draft = kind === 'create' ? tr('请帮我创建一个技能。', 'Help me create a skill.') : skill.defaultPrompt || ('$' + skill.name + ' ');
 		await plugin.openSkillChat({ kind, skillId: skill.path, draft });
-		settingsClose(app);
+		settingsHost(app)?.close();
 	};
 	const repair = async (skill: LibrarySkill) => {
 		await plugin.openSkillChat({ kind: 'repair', skillId: skill.path, draft: tr('请修复这个技能。', 'Please repair this skill.') + '\n' + skill.path + '\n' + (skill.error ?? tr('无法打开技能文件。', 'The skill file could not be opened.')) });
-		settingsClose(app);
+		settingsHost(app)?.close();
 	};
 	const uninstall = async (skill: LibrarySkill) => {
 		const builtin = skill.source.kind === 'builtin';
@@ -132,6 +152,8 @@ function SkillPage({ plugin, leave, warning }: { plugin: ScribeAiPlugin; leave: 
 	};
 	const toggle = (skill: LibrarySkill, enabled: boolean) => perform(async () => { await library.setEnabled(skill.name, enabled); await changed(); });
 	function show(which: 'restore' | 'system' | 'local') {
+		// The native dialog blurs the menu item before its React content can receive focus.
+		if (which !== 'restore') skipMenuReturnFocus.current = true;
 		setMenu(false);
 		const title = which === 'restore' ? tr('恢复内置技能', 'Restore built-in skills') : which === 'system' ? tr('系统搜索', 'System search') : tr('本地导入', 'Local import');
 		void openSkillDialog(app, title, (done, signal) => {
@@ -176,16 +198,25 @@ function SkillPage({ plugin, leave, warning }: { plugin: ScribeAiPlugin; leave: 
 					{query && <button className="scribe-skill-search-clear" aria-label={tr('清除搜索', 'Clear search')} onClick={() => { setQuery(''); searchInput.current?.focus(); }}><ChatIcon name="circle-x" /></button>}
 					<ChatIcon name="search" /></div>
 				<div className="scribe-skill-actions"><button type="button" disabled={busy} onClick={() => show('restore')}><ChatIcon name="rotate-ccw" />{tr('恢复内置技能', 'Restore built-in skills')}</button>
-					<div className="scribe-skill-menu-anchor" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(false); }}
-						onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setMenu(false); menuButton.current?.focus(); } }}>
-						<button type="button" ref={menuButton} disabled={busy} className="mod-cta" aria-expanded={menu} onClick={() => setMenu(!menu)}><ChatIcon name="plus" />{tr('添加技能', 'Add skill')}</button>
-						{menu && <div className="scribe-skill-menu"><button onClick={() => { setMenu(false); void perform(async () => {
+					<Menu open={menu} ref={menuPopup} onOpenChange={(open, { reason }) => {
+						if (open) skipMenuReturnFocus.current = false;
+						else if (reason === 'outside-press' || reason === 'focus-out') skipMenuReturnFocus.current = true;
+						setMenu(open);
+					}} finalFocus={() => {
+						const trigger = menuTrigger.current;
+						if (skipMenuReturnFocus.current || !trigger?.isConnected) return false;
+						const { activeElement, body } = trigger.ownerDocument;
+						return activeElement === body || activeElement === trigger || Boolean(menuPopup.current?.contains(activeElement));
+					}} disabled={busy} side="bottom" align="end"
+						trigger={<Button ref={menuTrigger} variant="primary"><Icon name="plus" />{tr('添加技能', 'Add skill')}</Button>}>
+						<MenuItem onClick={() => { setMenu(false); void perform(async () => {
 							const creator = (await library.list()).find((item) => item.name === 'skill-creator' && item.source.kind === 'builtin' && !item.error && item.userInvocable);
 							if (!creator) throw new Error(tr('请先恢复内置的 skill-creator 技能。', 'Restore the built-in skill-creator first.'));
 							await launch(creator, 'create');
-						}); }}>{tr('Agent 创建', 'Create with Agent')}</button>
-						<button onClick={() => show('system')}>{tr('系统搜索', 'System search')}</button><button onClick={() => show('local')}>{tr('本地导入', 'Local import')}</button></div>}
-					</div></div></header>
+						}); }}>{tr('Agent 创建', 'Create with Agent')}</MenuItem>
+						<MenuItem onClick={() => show('system')}>{tr('系统搜索', 'System search')}</MenuItem>
+						<MenuItem onClick={() => show('local')}>{tr('本地导入', 'Local import')}</MenuItem>
+					</Menu></div></header>
 			{(busy || loading) && <p role="status">{busy ? tr('正在更新技能…', 'Updating skills…') : tr('正在读取…', 'Loading…')}</p>}
 			{attention && <p className="scribe-skill-meta" role="status">{tr('部分内置技能需要处理。打开“恢复内置技能”可查看名称冲突或本地修改。', 'Some built-in skills need attention. Open Restore built-in skills to review conflicts or local changes.')}</p>}
 			{(budget.shortened || budget.omitted.length > 0 || (budget.listed ?? 0) > 0) && <p className="scribe-skill-meta" role="status">{

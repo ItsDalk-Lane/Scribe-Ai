@@ -381,10 +381,10 @@
 | interaction/components/TranscriptSelection.tsx | [124](../../src/interaction/components/TranscriptSelection.tsx#L124) | JSX div (role=group) | Popover | 待迁移 |
 | interaction/components/TranscriptSelection.tsx | [133](../../src/interaction/components/TranscriptSelection.tsx#L133), [134](../../src/interaction/components/TranscriptSelection.tsx#L134) | JSX button (type=button) | Button | 待迁移 |
 | interaction/components/TurnNavigator.tsx | [20](../../src/interaction/components/TurnNavigator.tsx#L20) | JSX button (type=button) | Button | 待迁移 |
-| interaction/skills/skillUi.tsx | [174](../../src/interaction/skills/skillUi.tsx#L174) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/skills/skillUi.tsx | [174](../../src/interaction/skills/skillUi.tsx#L174) | JSX button (type=button) | Button | 待迁移 |
-| interaction/skills/skillUi.tsx | [175](../../src/interaction/skills/skillUi.tsx#L175), [180](../../src/interaction/skills/skillUi.tsx#L180) ×2 | JSX button | Menu 项 | 待迁移 |
-| interaction/skills/skillUi.tsx | [175](../../src/interaction/skills/skillUi.tsx#L175) | JSX div | Menu | 待迁移 |
+| interaction/skills/skillUi.tsx | [174](../../src/interaction/skills/skillUi.tsx#L174) | JSX ChatIcon | Icon | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
+| interaction/skills/skillUi.tsx | [174](../../src/interaction/skills/skillUi.tsx#L174) | JSX button (type=button) | Button | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
+| interaction/skills/skillUi.tsx | [175](../../src/interaction/skills/skillUi.tsx#L175), [180](../../src/interaction/skills/skillUi.tsx#L180) ×2 | JSX button | Menu 项 | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
+| interaction/skills/skillUi.tsx | [175](../../src/interaction/skills/skillUi.tsx#L175) | JSX div | Menu | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
 | interaction/slashActions.tsx | [111](../../src/interaction/slashActions.tsx#L111) | DOM p | EmptyState | 待迁移 |
 | interaction/slashActions.tsx | [118](../../src/interaction/slashActions.tsx#L118), [149](../../src/interaction/slashActions.tsx#L149) | DOM div (role=listitem) | ListItem | 待迁移 |
 | interaction/slashActions.tsx | [119](../../src/interaction/slashActions.tsx#L119), [132](../../src/interaction/slashActions.tsx#L132), [150](../../src/interaction/slashActions.tsx#L150) | DOM button (type=button) | Button（ListItem 内动作） | 待迁移 |
