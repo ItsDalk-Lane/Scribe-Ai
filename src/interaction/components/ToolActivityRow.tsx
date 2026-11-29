@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { Keymap } from 'obsidian';
 import type { App, FileSystemAdapter } from 'obsidian';
@@ -8,7 +9,7 @@ import type { RunStatus, ShellOutputPreview, ToolCall, ToolResult } from '../../
 import { formatToolInput, formatToolOutput, toolHeadingTarget, toolKind, toolTarget, toolTextPreview } from '../toolCardDetails';
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
-import ChatIcon from './ChatIcon';
+import { Icon } from '../../ui/Icon';
 
 const toolIcons = {
 	read: 'file-text',
@@ -92,7 +93,7 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 			expanded={expanded} onToggle={onToggle} title={title} accessibilityLabel={title}
 			preview={state === 'running' && shellOutput && <ShellPreview output={shellOutput} />}
 			end={<span className="scribe-tool-status" aria-hidden="true">
-				<ChatIcon name={toolStatusIcons[state]} />{reviewLabel ? outcome : executionLabel}
+				<Icon name={toolStatusIcons[state]} />{reviewLabel ? outcome : executionLabel}
 			</span>}>
 			<div className="scribe-tool-body">
 				<ToolInput app={app} call={call} />
@@ -162,8 +163,8 @@ function ToolOutput({ content, terminal }: { content: string; terminal: boolean 
 	return (
 		<section aria-label={text.chatToolOutput}>
 			<pre id={id} className="scribe-chat-pre" tabIndex={0}>{full || preview === null ? value : preview + '\n…'}</pre>
-			{preview !== null && <button type="button" className="scribe-tool-more" aria-expanded={full} aria-controls={id}
-				onClick={() => setFull(!full)}>{full ? text.chatToolLessText : text.chatToolMoreText}</button>}
+			{preview !== null && <Button variant="ghost" size="sm" aria-expanded={full} aria-controls={id}
+				onClick={() => setFull(!full)}>{full ? text.chatToolLessText : text.chatToolMoreText}</Button>}
 		</section>
 	);
 }

@@ -21,7 +21,6 @@ import { actionTarget } from '../toolCardDetails';
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
 import AnswerContent from './AnswerContent';
-import ChatIcon from './ChatIcon';
 import ChatMarkdown from './ChatMarkdown';
 import CollaborationActivity from './CollaborationActivity';
 import GeneratedMedia from './GeneratedMedia';
@@ -159,12 +158,13 @@ export function UserMessage({ app, content, request, timestamp, editing, onEdit,
 function TurnProcess({ summary, initiallyOpen, render }: { summary: string; initiallyOpen: boolean; render: () => ReactNode }) {
 	const [open, setOpen] = useState(initiallyOpen);
 	const id = useId();
+	const summaryId = useId();
 	return <div className="scribe-turn-process">
-		<button type="button" className="scribe-process-summary" aria-expanded={open} aria-controls={open ? id : undefined}
+		<Button variant="ghost" size="sm" className="scribe-process-summary" aria-labelledby={summaryId} aria-expanded={open} aria-controls={open ? id : undefined}
 			onClick={() => setOpen(!open)}
-			onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('span:last-child'))}>
-			<ChatIcon name={open ? 'chevron-down' : 'chevron-right'} /><span>{summary}</span>
-		</button>
+			onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('span:last-child'), setTooltip)}>
+			<Icon name={open ? 'chevron-down' : 'chevron-right'} /><span id={summaryId}>{summary}</span>
+		</Button>
 		{open && <div id={id}>{render()}</div>}
 	</div>;
 }

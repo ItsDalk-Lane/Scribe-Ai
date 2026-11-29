@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 27,
-    "S2": 544,
-    "S3": 240,
+    "S2": 540,
+    "S3": 238,
     "S4": 0,
     "S5": 5,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 168,
+    "C1": 161,
     "C2": 95,
     "C3": 6,
     "C4": 16
@@ -56,9 +56,6 @@
       "C1": 1,
       "C2": 9
     },
-    "src/interaction/components/ActivityDisclosure.tsx": {
-      "C1": 1
-    },
     "src/interaction/components/BackgroundShellJobs.tsx": {
       "C1": 6,
       "C3": 1
@@ -76,12 +73,6 @@
     "src/interaction/components/ChatTabBar.tsx": {
       "C1": 4,
       "C4": 1
-    },
-    "src/interaction/components/ChatTurn.tsx": {
-      "C1": 1
-    },
-    "src/interaction/components/CollaborationActivity.tsx": {
-      "C1": 1
     },
     "src/interaction/components/ContextPicker.tsx": {
       "C1": 7,
@@ -111,18 +102,12 @@
       "C1": 11,
       "C4": 1
     },
-    "src/interaction/components/SubagentRequests.tsx": {
-      "C1": 3
-    },
     "src/interaction/components/SubagentsPanel.tsx": {
       "C1": 8
     },
     "src/interaction/components/TaskInput.tsx": {
       "C1": 7,
       "C3": 1
-    },
-    "src/interaction/components/ToolActivityRow.tsx": {
-      "C1": 1
     },
     "src/interaction/components/TranscriptSelection.tsx": {
       "C1": 2
@@ -183,8 +168,8 @@
     },
     "styles.css": {
       "S1": 27,
-      "S2": 544,
-      "S3": 240,
+      "S2": 540,
+      "S3": 238,
       "S5": 5
     }
   }

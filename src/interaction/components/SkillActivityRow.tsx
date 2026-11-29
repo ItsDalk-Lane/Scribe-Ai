@@ -5,7 +5,7 @@ import type { RunStatus, ToolCall, ToolResult } from '../../types';
 import { toolTextField } from '../toolCardDetails';
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
-import ChatIcon from './ChatIcon';
+import { Icon } from '../../ui/Icon';
 
 const stateIcons = {
 	running: 'loader-circle',
@@ -66,7 +66,7 @@ export function SkillActivityRow({
 	return (
 		<ActivityDisclosure className="scribe-tool-card scribe-skill-activity" state={state} icon="book-open"
 			label={label} expanded={expanded} onToggle={onToggle}
-			end={<span className="scribe-tool-status" aria-hidden="true"><ChatIcon name={stateIcons[state]} /></span>}>
+			end={<span className="scribe-tool-status" aria-hidden="true"><Icon name={stateIcons[state]} /></span>}>
 			<div className="scribe-tool-body">
 				<section aria-label={contentLabel}>
 					{content !== undefined

@@ -384,7 +384,6 @@ button.scribe-chat-tab-select {
 	--scribe-timeline-turn-gap: 16px;
 	--scribe-timeline-detail-gap: 6px;
 	--scribe-timeline-icon: 16px;
-	--scribe-timeline-small-icon: 14px;
 	--scribe-timeline-command-height: 256px;
 	--scribe-timeline-motion: 140ms ease;
 	--scribe-timeline-chevron-motion: 120ms ease;
@@ -441,7 +440,7 @@ button.scribe-chat-tab-select {
 ) :where(
 	[role="group"], [role="region"], [role="dialog"], [role="listbox"], [role="tablist"], [role="radiogroup"],
 	section, nav, ul, pre, progress, td, input, textarea, select, [title]:not([title=""]),
-	.scribe-activity-toggle, .scribe-job-row, .scribe-queue-file, .scribe-chat-provider-trigger, .scribe-subagent-stop,
+	.scribe-job-row, .scribe-queue-file, .scribe-chat-provider-trigger, .scribe-subagent-stop,
 	.scribe-skill-suggestions, .scribe-thinking-track, .scribe-add-provider-card,
 	.scribe-turn-navigator:not([data-compact]) .scribe-turn-marker, .scribe-turn-preview-action
 )[aria-label]:not(:where(.scribe-markdown-block *)),
@@ -2096,17 +2095,7 @@ button.scribe-chat-tab-select {
 	white-space: nowrap;
 }
 
-.scribe-app button.scribe-tool-more {
-	min-height: var(--scribe-space-section);
-	padding: 2px var(--scribe-space-row);
-	border: 0;
-	border-radius: var(--radius-s);
-	background: transparent;
-	color: var(--scribe-muted);
-	font: var(--scribe-type-caption) var(--font-interface);
-}
-
-.scribe-app button:is(.scribe-message-action, .scribe-process-summary, .scribe-metric-label):where(:not(.scribe-ui-button)) {
+.scribe-app button.scribe-metric-label:where(:not(.scribe-ui-button)) {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -2122,7 +2111,7 @@ button.scribe-chat-tab-select {
 	white-space: nowrap;
 }
 
-.scribe-app button:is(.scribe-message-action, .scribe-process-summary, .scribe-metric-label):where(:not(.scribe-ui-button)):not(:disabled):is(:hover, [aria-expanded="true"]) {
+.scribe-app button.scribe-metric-label:where(:not(.scribe-ui-button)):not(:disabled):is(:hover, [aria-expanded="true"]) {
 	background: var(--background-modifier-hover);
 	color: var(--text-normal);
 }
@@ -2133,16 +2122,24 @@ button.scribe-chat-tab-select {
 	text-overflow: ellipsis;
 }
 
+.scribe-app button.scribe-process-summary > span:last-child {
+	white-space: nowrap;
+}
+
 .scribe-app button.scribe-process-summary {
 	justify-content: flex-start;
 	width: 100%;
+}
+
+.scribe-ui .scribe-ui-button.scribe-process-summary[aria-expanded="true"] {
+	--scribe-button-fill: var(--scribe-surface-hover);
 }
 
 .scribe-turn-process > div {
 	padding-block-start: var(--scribe-timeline-row-gap);
 }
 
-.scribe-app :is(.scribe-message-action, .scribe-process-summary, .scribe-metric-label) .scribe-chat-icon {
+.scribe-app .scribe-metric-label .scribe-chat-icon {
 	width: 14px;
 	height: 14px;
 }
@@ -2456,21 +2453,19 @@ video.scribe-chat-player {
 	color: var(--scribe-ink);
 }
 
-.scribe-app button.scribe-activity-toggle {
-	--scribe-hover: transparent;
-	--scribe-active: transparent;
+.scribe-ui .scribe-ui-button.scribe-activity-toggle {
 	position: absolute;
 	inset: 0;
 	width: 100%;
-	min-height: var(--scribe-timeline-row-height);
+	height: 100%;
 	padding: 0;
-	border: 0;
-	border-radius: var(--scribe-radius-compact);
-	background: transparent;
-	cursor: pointer;
 }
 
-.scribe-app :is(button.scribe-activity-toggle, a.scribe-tool-target):focus-visible {
+.scribe-ui .scribe-ui-button.scribe-activity-toggle:focus-visible {
+	box-shadow: var(--scribe-focus-ring-inset);
+}
+
+.scribe-app a.scribe-tool-target:focus-visible {
 	outline: 2px solid var(--background-modifier-border-focus, var(--scribe-accent));
 	outline-offset: -2px;
 }
@@ -2478,11 +2473,6 @@ video.scribe-chat-player {
 .scribe-activity-heading > span {
 	position: relative;
 	pointer-events: none;
-}
-
-.scribe-activity-heading > .scribe-chat-icon {
-	width: var(--scribe-timeline-icon);
-	height: var(--scribe-timeline-icon);
 }
 
 .scribe-activity-label {
@@ -2560,11 +2550,6 @@ video.scribe-chat-player {
 	gap: var(--scribe-space-action);
 	font: var(--scribe-type-caption);
 	color: var(--scribe-muted);
-}
-
-.scribe-activity-heading :is(.scribe-activity-chevron, .scribe-tool-status) .scribe-chat-icon {
-	width: var(--scribe-timeline-small-icon);
-	height: var(--scribe-timeline-small-icon);
 }
 
 .scribe-tool-card[data-state="success"] .scribe-tool-status {
@@ -3145,8 +3130,7 @@ video.scribe-chat-player {
 	font-weight: 600;
 }
 
-.scribe-approval-warning > .scribe-ui-icon,
-.scribe-approval-warning .scribe-chat-icon {
+.scribe-approval-warning .scribe-ui-icon {
 	color: var(--scribe-accent);
 }
 
@@ -3183,12 +3167,6 @@ video.scribe-chat-player {
 	justify-content: flex-end;
 	padding: 8px 12px;
 	border-block-start: 1px solid var(--scribe-border);
-}
-
-.scribe-app .scribe-approval-actions button:where(:not(.scribe-ui-button)) {
-	min-height: 24px;
-	padding-block: 2px;
-	border-radius: var(--radius-m);
 }
 
 .scribe-approval-view h3,
@@ -5096,15 +5074,6 @@ video.scribe-chat-player {
 	padding-inline-start: var(--scribe-space-row);
 }
 
-.scribe-app button.scribe-subagent-activity-link {
-	justify-content: flex-start;
-	gap: var(--scribe-space-action);
-	border-radius: var(--scribe-radius-detail);
-	text-align: start;
-	white-space: normal;
-	overflow-wrap: anywhere;
-}
-
 .scribe-collab-event {
 	display: flex;
 	align-items: baseline;
@@ -5114,17 +5083,18 @@ video.scribe-chat-player {
 	font: var(--scribe-type-caption) var(--font-interface);
 }
 
-.scribe-app button.scribe-collab-agent-name {
+.scribe-ui .scribe-ui-button.scribe-collab-agent-name {
+	justify-content: flex-start;
 	min-width: 0;
-	min-height: 24px;
+	min-height: var(--scribe-control-sm);
 	height: auto;
 	padding: 0;
-	color: var(--text-accent);
-	background: transparent;
-	border: 0;
-	box-shadow: none;
-	font: inherit;
-	cursor: pointer;
+	text-align: start;
+	overflow-wrap: anywhere;
+}
+
+.scribe-collab-agent-name > bdi {
+	min-width: 0;
 }
 
 .scribe-app button.scribe-collab-agent-name:is(:hover, :focus-visible) {
@@ -5136,7 +5106,7 @@ video.scribe-chat-player {
 	flex-wrap: wrap;
 }
 
-.scribe-subagent-request-source {
+.scribe-ui .scribe-ui-button.scribe-subagent-request-source {
 	margin-inline-start: auto;
 }
 
