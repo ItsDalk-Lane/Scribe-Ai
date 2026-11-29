@@ -169,7 +169,7 @@
 | interaction/components/ChatGoalStatus.tsx | [44](../../src/interaction/components/ChatGoalStatus.tsx#L44) | JSX span | 浏览器 title → 宿主文字提示 | 已迁移（共享目标操作及宿主提示） |
 | interaction/components/ChatGoalStatus.tsx | [49](../../src/interaction/components/ChatGoalStatus.tsx#L49), [51](../../src/interaction/components/ChatGoalStatus.tsx#L51), [53](../../src/interaction/components/ChatGoalStatus.tsx#L53), [55](../../src/interaction/components/ChatGoalStatus.tsx#L55) | JSX button (type=button) | IconButton | 已迁移（共享目标操作及宿主提示） |
 | interaction/components/ChatGoalStatus.tsx | [66](../../src/interaction/components/ChatGoalStatus.tsx#L66), [68](../../src/interaction/components/ChatGoalStatus.tsx#L68) | JSX li | ListItem | 已迁移（共享目标操作及宿主提示） |
-| interaction/components/ChatIcon.tsx | [6](../../src/interaction/components/ChatIcon.tsx#L6) | 宿主图标 setIcon | Icon | 待迁移 |
+| interaction/components/ChatIcon.tsx | [6](../../src/interaction/components/ChatIcon.tsx#L6) | 宿主图标 setIcon | Icon | 已迁移（绘制由共享图标统一，后续区域局部尺寸仍按台账） |
 | interaction/components/ChatMarkdown.tsx | [46](../../src/interaction/components/ChatMarkdown.tsx#L46) | DOM a | 原生链接 | 待复核保留 |
 | interaction/components/ChatMetrics.tsx | [92](../../src/interaction/components/ChatMetrics.tsx#L92) | JSX ContextRing | 指标图形（保留数值语义） | 待核实 |
 | interaction/components/ChatMetrics.tsx | [95](../../src/interaction/components/ChatMetrics.tsx#L95) | JSX progress | 原生 progress | 待复核保留 |

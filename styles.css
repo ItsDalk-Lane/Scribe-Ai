@@ -994,8 +994,8 @@ button.scribe-chat-tab-select {
 .scribe-chat-icon {
 	display: inline-flex;
 	flex: 0 0 auto;
-	width: 16px;
-	height: 16px;
+	width: var(--scribe-icon-sm);
+	height: var(--scribe-icon-sm);
 }
 
 .scribe-chat-icon svg {
@@ -6093,8 +6093,9 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
-/* Icon */
-.scribe-ui .scribe-ui-icon {
+/* Icon · Legacy chat sizing keeps precedence while its remaining regions are migrated. */
+.scribe-ui .scribe-ui-icon:where(:not(.scribe-chat-icon)),
+.scribe-ui :where(.scribe-ui-icon.scribe-chat-icon) {
 	display: inline-flex;
 	flex: none;
 	width: var(--scribe-icon-sm);
@@ -6104,7 +6105,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	width: var(--scribe-icon-md);
 	height: var(--scribe-icon-md);
 }
-.scribe-ui .scribe-ui-icon > svg {
+.scribe-ui .scribe-ui-icon:where(:not(.scribe-chat-icon)) > svg,
+.scribe-ui :where(.scribe-ui-icon.scribe-chat-icon) > svg {
 	display: block;
 	width: 100%;
 	height: 100%;
