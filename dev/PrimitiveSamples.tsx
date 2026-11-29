@@ -1,3 +1,5 @@
+import { Button } from '../src/ui/Button';
+import { DialogActions, DialogBody, DialogHeading, DialogLayout } from '../src/ui/DialogLayout';
 import { useId } from 'react';
 import { Tab, TabList, TabPanel, Tabs } from '../src/ui/Tabs';
 import { Icon } from '../src/ui/Icon';
@@ -28,5 +30,14 @@ export function PrimitiveSamples({ report }: { report: (message: string) => void
 			</TabList>
 			<TabPanel value="first">概览内容</TabPanel><TabPanel value="last">长标签内容</TabPanel>
 		</Tabs>
+		<h4>弹窗布局</h4>
+		<DialogLayout>
+			<DialogHeading>示例标题</DialogHeading>
+			<DialogBody>这段较长的正文用于核对窄栏换行，以及正文与操作区的顺序。</DialogBody>
+			<DialogActions>
+			<Button onClick={() => report('取消示例')}>取消</Button>
+			<Button variant="primary" onClick={() => report('确认示例')}>确认</Button>
+			</DialogActions>
+		</DialogLayout>
 	</section>;
 }

@@ -6234,4 +6234,27 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	box-shadow: var(--scribe-focus-ring-inset);
 }
 
+/* DialogLayout */
+.scribe-ui .scribe-ui-dialog-layout {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-3);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.scribe-ui .scribe-ui-dialog-heading {
+	margin: 0;
+	font: var(--scribe-weight-semibold) var(--scribe-font-size-md)/var(--scribe-leading-tight) var(--scribe-font);
+	color: var(--scribe-text);
+}
+.scribe-ui .scribe-ui-dialog-body {
+	min-width: 0;
+}
+.scribe-ui .scribe-ui-dialog-actions {
+	display: flex;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-2);
+}
+
 /* @scribe-ui:end */
