@@ -9,6 +9,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { ListItem } from '../../ui/ListItem';
 import { Popover } from '../../ui/Popover';
+import { SuggestionList } from '../../ui/Suggestions';
 import { Switch } from '../../ui/Switch';
 import { Textarea } from '../../ui/Textarea';
 import { setTooltip } from '../../ui/host/tooltip';
@@ -448,11 +449,10 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 				</details>}
 				{!error && !items && <p role="status">{text.loading}</p>}
 				{!error && items && !matches.length && <EmptyState role="status">{text.empty}</EmptyState>}
-				<div ref={results} id={id} role={manage ? 'group' : 'listbox'} aria-labelledby={`${id}-choose`}>
-					<SkillMenuLabel id={`${id}-choose`} aria-label={text.choose} />
+				<SuggestionList ref={results} id={id} group={manage} labelId={`${id}-choose`} aria-label={text.choose}>
 					{matches.map((item, index) => <SkillMenuRow key={item.id} item={item} text={text} id={`${id}-${index}`}
 						selected={index === active} toggle={manage} choosing={changing} tabIndex={popupTabIndex} onChoose={choose} onToggle={(row) => void toggle(row)} />)}
-				</div>
+				</SuggestionList>
 			</Popover>
 			{popup && <span className="scribe-skill-tab-position" ref={endTabPosition} tabIndex={0} aria-hidden="true"
 				onFocus={event => {

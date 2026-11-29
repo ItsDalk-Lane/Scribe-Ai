@@ -313,10 +313,10 @@
 | interaction/components/ContextPicker.tsx | [327](../../src/interaction/components/ContextPicker.tsx#L327) | JSX div (role=group) | Popover | 已迁移（资料弹层，独立审查通过） |
 | interaction/components/ContextPicker.tsx | [331](../../src/interaction/components/ContextPicker.tsx#L331) | JSX button (type=button) | IconButton | 已迁移（资料弹层，独立审查通过） |
 | interaction/components/ContextPicker.tsx | [333](../../src/interaction/components/ContextPicker.tsx#L333), [351](../../src/interaction/components/ContextPicker.tsx#L351) | JSX ChatIcon | Icon | 已迁移（资料弹层，独立审查通过） |
-| interaction/components/ContextPicker.tsx | [335](../../src/interaction/components/ContextPicker.tsx#L335) | JSX input (type=text, role=combobox) | Input（可编辑组合框） | 已迁移（资料弹层，独立审查通过） |
+| interaction/components/ContextPicker.tsx | [335](../../src/interaction/components/ContextPicker.tsx#L335) | JSX input (type=text, role=combobox) | 共享候选搜索输入 | 已迁移（区域 4 复核命名、活动项和实机回焦） |
 | interaction/components/ContextPicker.tsx | [345](../../src/interaction/components/ContextPicker.tsx#L345) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（系统选择器及读取状态播报） |
 | interaction/components/ContextPicker.tsx | [347](../../src/interaction/components/ContextPicker.tsx#L347) | JSX p (role=status) | EmptyState | 已迁移（资料弹层，独立审查通过） |
-| interaction/components/ContextPicker.tsx | [348](../../src/interaction/components/ContextPicker.tsx#L348) | JSX div (role=listbox) | 共享列表行，沿用可编辑列表语义 | 已迁移（资料弹层，独立审查通过） |
+| interaction/components/ContextPicker.tsx | [348](../../src/interaction/components/ContextPicker.tsx#L348) | JSX div (role=listbox) | 共享候选列表及列表行 | 已迁移（区域 4 复核与资料搜索的命名和关联） |
 | interaction/components/ContextPicker.tsx | [349](../../src/interaction/components/ContextPicker.tsx#L349) | JSX button (type=button, role=option) | 共享 ListItem 与 Button，保留编辑框的活动候选 | 已迁移（资料弹层，独立审查通过） |
 | interaction/components/ContextPicker.tsx | [387](../../src/interaction/components/ContextPicker.tsx#L387) | JSX input (type=text) | Input | 已迁移（资料弹层，独立审查通过） |
 | interaction/components/ContextPicker.tsx | [405](../../src/interaction/components/ContextPicker.tsx#L405) | JSX button (type=button) | Button | 已迁移（资料弹层，独立审查通过） |
@@ -347,7 +347,7 @@
 | interaction/components/SkillTextArea.tsx | [291](../../src/interaction/components/SkillTextArea.tsx#L291) | JSX li | ListItem | 已迁移（技能候选和管理，独立复审通过） |
 | interaction/components/SkillTextArea.tsx | [293](../../src/interaction/components/SkillTextArea.tsx#L293) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（宿主原生折叠与读取状态） |
 | interaction/components/SkillTextArea.tsx | [294](../../src/interaction/components/SkillTextArea.tsx#L294) | JSX p (role=status) | EmptyState | 已迁移（技能候选和管理，独立复审通过） |
-| interaction/components/SkillTextArea.tsx | [295](../../src/interaction/components/SkillTextArea.tsx#L295) | JSX div (role=manage ? 'group' : 'listbox') | 保留列表与管理分组语义，以共享行实现候选 | 已迁移（技能候选和管理，独立复审通过） |
+| interaction/components/SkillTextArea.tsx | [295](../../src/interaction/components/SkillTextArea.tsx#L295) | JSX div (role=manage ? 'group' : 'listbox') | 共享候选列表及管理分组 | 已迁移（区域 4 独立复核命名、活动项和管理分组） |
 | interaction/components/SlashSkillPanel.tsx | [61](../../src/interaction/components/SlashSkillPanel.tsx#L61) | JSX input (type=search) | Input | 已迁移（斜杠技能管理内容，独立审查通过） |
 | interaction/components/SlashSkillPanel.tsx | [63](../../src/interaction/components/SlashSkillPanel.tsx#L63) | JSX button (type=button) | Button | 已迁移（斜杠技能管理内容，独立审查通过） |
 | interaction/components/SlashSkillPanel.tsx | [65](../../src/interaction/components/SlashSkillPanel.tsx#L65) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原生折叠、播报和分组语义） |
@@ -364,7 +364,7 @@
 | interaction/components/SlashSuggestions.tsx | [225](../../src/interaction/components/SlashSuggestions.tsx#L225) | JSX textarea | Textarea | 已迁移（共享多行输入，普通 Enter 换行） |
 | interaction/components/SlashSuggestions.tsx | [232](../../src/interaction/components/SlashSuggestions.tsx#L232) | JSX input (type=text) | Input | 已迁移（共享单行输入，保留确认策略） |
 | interaction/components/SlashSuggestions.tsx | [240](../../src/interaction/components/SlashSuggestions.tsx#L240), [241](../../src/interaction/components/SlashSuggestions.tsx#L241), [247](../../src/interaction/components/SlashSuggestions.tsx#L247), [248](../../src/interaction/components/SlashSuggestions.tsx#L248) | JSX button (type=button) | Button | 已迁移（共享确认和取消按钮） |
-| interaction/components/SlashSuggestions.tsx | [432](../../src/interaction/components/SlashSuggestions.tsx#L432) | JSX div (role=panel ? undefined : 'listbox') | 共享 Popover（编辑器管理活动候选） | 已迁移（共享浮层，编辑器保留焦点） |
+| interaction/components/SlashSuggestions.tsx | [432](../../src/interaction/components/SlashSuggestions.tsx#L432) | JSX div (role=panel ? undefined : 'listbox') | 共享候选 Popover（编辑器管理活动候选） | 已迁移（区域 4 复核列表和二级对话框之间的可访问性与回焦） |
 | interaction/components/SlashSuggestions.tsx | [435](../../src/interaction/components/SlashSuggestions.tsx#L435) | JSX button (type=button, role=option) | 共享列表行和按钮 | 已迁移（共享行与按钮，保留活动后代和禁用语义） |
 | interaction/components/SlashSuggestions.tsx | [437](../../src/interaction/components/SlashSuggestions.tsx#L437) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（原溢出条件触发宿主文字提示） |
 | interaction/components/SubagentsPanel.tsx | [47](../../src/interaction/components/SubagentsPanel.tsx#L47) | JSX div (role=group) | 语义容器/正文（名称随载体） | 保留已复核（宿主菜单与正文语义） |

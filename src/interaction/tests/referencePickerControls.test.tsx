@@ -89,23 +89,31 @@ void test('reference suggestions keep the active editor and discard a read after
 
 	draft.focus();
 	dispatchInDom(() => fireEvent.click(launcher));
-	const search = await outer.findByRole('combobox');
+	const search = await outer.findByRole('combobox', { name: 'Search files, folders or chats' });
 	await waitFor(() => assert(doc.activeElement === search, 'Manual search receives focus through its portal'));
-	const options = await outer.findByRole('listbox');
-	assert(!view.container.contains(options));
+	const options = await outer.findByRole('listbox', { name: 'Search files, folders or chats' });
+	assert(!view.container.contains(options) && !options.hasAttribute('aria-label'));
+	assert.equal(search.getAttribute('aria-expanded'), 'true');
+	assert.equal(search.getAttribute('aria-autocomplete'), 'list');
 	assert.equal(search.getAttribute('aria-controls'), options.id);
 	assert.equal(active(search)?.textContent, 'Note or folder');
+	assert(options.contains(active(search)));
 	key(search, 'Enter');
 	assert(doc.activeElement === search);
+	assert(outer.getByRole('listbox', { name: 'Select a vault file or folder' }) === options);
+	assert(outer.getByRole('combobox', { name: 'Select a vault file or folder' }) === search);
 	assert(active(search)?.textContent?.startsWith('Beta.md'));
 	key(search, 'Enter');
 	assert(!listbox() && doc.activeElement === draft);
 	assert.deepEqual(attach.mock.calls.map(call => call.arguments[0]), [{ path: note.path, kind: 'file' }]);
 
 	change(draft, 'Prompt @Beta');
-	await outer.findByRole('option', { name: /^Beta\.md/u });
+	const inline = await outer.findByRole('option', { name: /^Beta\.md/u });
 	assert(doc.activeElement === draft);
-	assert.equal(active(draft)?.getAttribute('aria-selected'), 'true');
+	assert(active(draft) === inline);
+	const inlineList = inline.closest('[role="listbox"]');
+	assert(inlineList && draft.getAttribute('aria-controls') === inlineList.id);
+	assert.equal(inline.getAttribute('aria-selected'), 'true');
 	key(draft, 'Tab');
 	assert(!listbox() && doc.activeElement === draft);
 	assert.equal(draft.value, 'Prompt ');

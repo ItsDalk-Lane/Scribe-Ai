@@ -5,7 +5,7 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { ListItem } from '../../ui/ListItem';
-import { Popover } from '../../ui/Popover';
+import { SuggestionPopover } from '../../ui/Suggestions';
 import { Textarea } from '../../ui/Textarea';
 import { useHostDocument } from '../../ui/host/PortalProvider';
 import { setTooltip } from '../../ui/host/tooltip';
@@ -606,8 +606,8 @@ export function useSlashSuggestions({
 					const controls = tabStops();
 					(event.relatedTarget === inputRef.current ? controls[0] : controls.at(-1))?.focus({ preventScroll: true });
 				}} />}
-			<Popover ref={setList} anchor={anchor} open manageFocus={false} preserveOnWindowMigration id={id}
-				role={panel ? 'dialog' : 'listbox'} aria-labelledby={labelId} tabIndex={panel ? -1 : undefined}
+			<SuggestionPopover ref={setList} anchor={anchor} open preserveOnWindowMigration id={id}
+				dialog={Boolean(panel)} labelId={labelId}
 				className="scribe-slash-suggestions" dir={direction} side={placement.side} align="center" sideOffset={10}
 				collisionPadding={{ top: 2, bottom: 2 }} collisionAvoidance={{ side: 'none', align: 'shift' }}
 				style={placement.height === undefined ? undefined : {
@@ -648,7 +648,7 @@ export function useSlashSuggestions({
 						</ListItem>;
 					})}
 				</>}
-			</Popover>
+			</SuggestionPopover>
 		</>,
 	};
 }

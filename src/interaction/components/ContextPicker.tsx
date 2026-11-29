@@ -11,6 +11,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { ListItem } from '../../ui/ListItem';
 import { Popover } from '../../ui/Popover';
+import { SuggestionList, SuggestionSearch } from '../../ui/Suggestions';
 import { setTooltip } from '../../ui/host/tooltip';
 import type { ConversationStore, ConversationSummary, NoteRef } from '../../types';
 import { isImageFile } from '../../tools/support/imageData';
@@ -386,8 +387,7 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 					{(manual || category !== 'all') && <div className="scribe-reference-search">
 						{category !== 'all' && <IconButton icon="arrow-left" variant="ghost" aria-label={text.back} disabled={busy}
 							onMouseDown={(event) => event.preventDefault()} onClick={() => changeCategory('all')} />}
-						{manual && <Input ref={search} role="combobox" aria-autocomplete="list" aria-expanded={true}
-							aria-controls={`${id}-options`} aria-activedescendant={activeId}
+						{manual && <SuggestionSearch ref={search} optionsId={`${id}-options`} activeId={activeId}
 							aria-label={searchLabel} placeholder={searchLabel} value={manualQuery} readOnly={busy}
 							onChange={(event) => {
 								setManualQuery(event.currentTarget.value);
@@ -399,15 +399,14 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 					{showHistoryStatus ? <p className="scribe-chat-loading" role="status">
 						{historyFailed ? text.chatHistoryError : text.chatLoadingHistory}
 					</p> : !rows.length && <EmptyState className="scribe-chat-loading" role="status">{text.chatNoReferences}</EmptyState>}
-					<div ref={list} id={`${id}-options`} role="listbox" aria-labelledby={`${id}-options-label`}>
-						<ReferenceLabel id={`${id}-options-label`} aria-label={searchLabel} />
+					<SuggestionList ref={list} id={`${id}-options`} labelId={`${id}-options-label`} aria-label={searchLabel}>
 						{rows.map((row, index) => <ListItem as="div" role="presentation" key={row.key}>
 							<Button variant="ghost" role="option" id={`${id}-${index}`} tabIndex={-1}
 								aria-selected={active === index} disabled={busy} onMouseDown={(event) => event.preventDefault()} onClick={row.select}>
 								<Icon name={row.icon} size="sm" /><span>{row.label}</span>{row.detail && <small>{row.detail}</small>}
 							</Button>
 						</ListItem>)}
-					</div>
+					</SuggestionList>
 				</>}
 			</Popover>
 			{popover && <span className="scribe-reference-tab-position" ref={endTabPosition} tabIndex={0} aria-hidden="true"

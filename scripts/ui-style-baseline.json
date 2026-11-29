@@ -12,7 +12,7 @@
     "C1": 32,
     "C2": 95,
     "C3": 0,
-    "C4": 13
+    "C4": 9
   },
   "files": {
     "src/interaction/ConfirmModal.ts": {
@@ -51,15 +51,6 @@
     "src/interaction/WritingRulesSettings.ts": {
       "C1": 1,
       "C2": 9
-    },
-    "src/interaction/components/ContextPicker.tsx": {
-      "C4": 2
-    },
-    "src/interaction/components/SkillTextArea.tsx": {
-      "C4": 1
-    },
-    "src/interaction/components/SlashSuggestions.tsx": {
-      "C4": 1
     },
     "src/interaction/credentialLink.ts": {
       "C2": 1

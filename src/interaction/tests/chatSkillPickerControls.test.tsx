@@ -134,7 +134,8 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	const choice = await outer.findByRole('option', { name: /^Alpha fixture/u });
 	const suggestions = outer.getByRole('listbox', { name: 'Choose a skill' });
 	assert(!view.container.contains(suggestions));
-	assert(suggestions.contains(choice));
+	assert(suggestions.contains(choice) && !suggestions.hasAttribute('aria-label'));
+	assert.equal(draft.getAttribute('aria-controls'), suggestions.id);
 	assert.equal(choice.tabIndex, 0);
 	assert.equal(draft.getAttribute('aria-activedescendant'), null);
 	assert.equal(choice.getAttribute('aria-description'), 'First choice\nLocal\nfixture/alpha');
@@ -240,13 +241,22 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	assert(doc.activeElement === draft);
 
 	change(draft, '/warnings');
+	const commands = await outer.findByRole('listbox', { name: 'Slash commands' });
+	const activeCommandId = draft.getAttribute('aria-activedescendant');
+	assert(activeCommandId && commands.contains(doc.getElementById(activeCommandId)));
+	assert.equal(draft.getAttribute('aria-controls'), commands.id);
+	assert.equal(commands.querySelector('[aria-selected="true"]')?.id, activeCommandId);
 	key(draft, 'Enter');
 	const warning = await outer.findByRole('dialog', { name: 'Offline notice' });
-	assert(!warning.hasAttribute('aria-label'));
+	assert(warning === commands && !warning.hasAttribute('aria-label'));
+	assert.equal(draft.getAttribute('aria-activedescendant'), null);
 	await waitFor(() => assert(doc.activeElement === warning));
 	key(warning, 'Escape');
 	await waitFor(() => assert.deepEqual(noticeResults, [false]));
-	await outer.findByRole('listbox', { name: 'Slash commands' });
+	const restoredCommands = await outer.findByRole('listbox', { name: 'Slash commands' });
+	assert.equal(restoredCommands.id, commands.id);
+	assert.equal(draft.getAttribute('aria-activedescendant'), activeCommandId);
+	assert(restoredCommands.contains(doc.getElementById(activeCommandId)));
 	assert(doc.activeElement === draft);
 	key(draft, 'Escape');
 	await waitFor(() => assert(!outer.queryByRole('listbox', { name: 'Slash commands' })));
