@@ -3262,6 +3262,20 @@ video.scribe-chat-player {
 	border-top: var(--scribe-memory-action-divider);
 }
 
+.scribe-role-modal .scribe-ui .scribe-ui-dialog-layout {
+	display: block;
+	overflow-wrap: normal;
+}
+
+.scribe-role-modal .scribe-ui .scribe-ui-dialog-body > .setting-item:last-child {
+	padding-bottom: var(--size-4-4, var(--scribe-padding-host-modal));
+}
+
+.scribe-role-modal .scribe-ui .scribe-ui-dialog-actions {
+	flex-wrap: nowrap;
+	padding-inline: var(--scribe-space-2);
+}
+
 .scribe-settings-description {
 	margin: -4px 0 8px;
 	color: var(--text-muted);
