@@ -23,7 +23,7 @@ export function ControlSamples({ report }: { report: (message: string) => void }
 		</div>)}
 		<label><Checkbox ref={mixed}/> 部分选中</label>
 		<h4>离散滑块</h4>
-		<label>级别 <DiscreteSlider max={levels.length} value={level} aria-valuetext={levels[level - 1]}
+		<label>级别 <DiscreteSlider max={levels.length} value={level} ticks={levels} aria-valuetext={levels[level - 1]}
 			onChange={e => setLevel(e.currentTarget.valueAsNumber)}/></label>
 		<output>当前级别：{levels[level - 1]}</output>
 		<label>仅一个可选级别 <DiscreteSlider max={1} defaultValue={1} aria-valuetext="固定"/></label>

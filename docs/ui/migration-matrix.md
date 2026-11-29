@@ -375,9 +375,9 @@
 | interaction/components/SubagentsPanel.tsx | [253](../../src/interaction/components/SubagentsPanel.tsx#L253), [272](../../src/interaction/components/SubagentsPanel.tsx#L272) | JSX button (type=button) | Button | 待迁移 |
 | interaction/components/SubagentsPanel.tsx | [270](../../src/interaction/components/SubagentsPanel.tsx#L270) | JSX textarea | Textarea | 待迁移 |
 | interaction/components/SubagentsPanel.tsx | [273](../../src/interaction/components/SubagentsPanel.tsx#L273) | JSX button (type=submit) | Button | 待迁移 |
-| interaction/components/ThinkingSlider.tsx | [39](../../src/interaction/components/ThinkingSlider.tsx#L39) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/ThinkingSlider.tsx | [41](../../src/interaction/components/ThinkingSlider.tsx#L41) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
-| interaction/components/ThinkingSlider.tsx | [43](../../src/interaction/components/ThinkingSlider.tsx#L43) | JSX div (role=slider) | 共享离散滑块 | 待迁移 |
+| interaction/components/ThinkingSlider.tsx | [39](../../src/interaction/components/ThinkingSlider.tsx#L39) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（原推理档位区段与名称） |
+| interaction/components/ThinkingSlider.tsx | [41](../../src/interaction/components/ThinkingSlider.tsx#L41) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（仅原档位文字溢出时交给宿主） |
+| interaction/components/ThinkingSlider.tsx | [43](../../src/interaction/components/ThinkingSlider.tsx#L43) | JSX div (role=slider) | 共享离散滑块 | 已迁移（共享离散滑块、原键鼠行为和回车发送隔离） |
 | interaction/components/TranscriptSelection.tsx | [124](../../src/interaction/components/TranscriptSelection.tsx#L124) | JSX div (role=group) | Popover | 待迁移 |
 | interaction/components/TranscriptSelection.tsx | [133](../../src/interaction/components/TranscriptSelection.tsx#L133), [134](../../src/interaction/components/TranscriptSelection.tsx#L134) | JSX button (type=button) | Button | 待迁移 |
 | interaction/components/TurnNavigator.tsx | [20](../../src/interaction/components/TurnNavigator.tsx#L20) | JSX button (type=button) | Button | 待迁移 |

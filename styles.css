@@ -441,7 +441,7 @@ button.scribe-chat-tab-select {
 	[role="group"], [role="region"], [role="dialog"], [role="listbox"], [role="tablist"], [role="radiogroup"],
 	section, nav, ul, pre, progress, td, input, textarea, select, [title]:not([title=""]),
 	.scribe-job-row, .scribe-queue-file, .scribe-chat-provider-trigger, .scribe-subagent-stop,
-	.scribe-skill-suggestions, .scribe-thinking-track, .scribe-add-provider-card,
+	.scribe-skill-suggestions, .scribe-add-provider-card,
 	.scribe-turn-navigator:not([data-compact]) .scribe-turn-marker, .scribe-turn-preview-action
 )[aria-label]:not(:where(.scribe-markdown-block *)),
 :where(.scribe-history-panel, .scribe-settings-tabs, .scribe-settings-tab)[aria-label] {
@@ -1278,85 +1278,25 @@ button.scribe-chat-tab-select {
 
 .scribe-thinking-card-slider {
 	flex: none;
-	padding: 8px 11px 12px;
+	padding: var(--scribe-space-2) var(--scribe-space-3) var(--scribe-space-3);
 	border-block-start: 1px solid var(--scribe-border);
 }
 
 .scribe-thinking-caption {
 	display: flex;
 	align-items: baseline;
-	gap: 7px;
-	margin-block-end: 7px;
-	color: var(--scribe-muted);
-	font: var(--scribe-type-caption) var(--font-interface);
+	gap: var(--scribe-space-2);
+	margin-block-end: var(--scribe-space-2);
+	color: var(--scribe-text-muted);
+	font: var(--scribe-type-caption) var(--scribe-font);
 }
 
 .scribe-thinking-caption strong {
 	min-width: 0;
 	overflow: hidden;
-	color: var(--scribe-ink);
+	color: var(--scribe-text);
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.scribe-thinking-track {
-	--scribe-thinking-thumb-size: 23px;
-	--scribe-thinking-thumb-radius: calc(var(--scribe-thinking-thumb-size) / 2);
-	--scribe-level-position: calc(var(--scribe-thinking-thumb-radius) + (100% - var(--scribe-thinking-thumb-size)) * var(--scribe-level-progress));
-	position: relative;
-	height: 21px;
-	border-radius: 999px;
-	background: linear-gradient(to right, #008c61, #0588ef) left / var(--scribe-level-position) 100% no-repeat var(--background-modifier-border);
-	direction: ltr;
-	touch-action: none;
-	user-select: none;
-	cursor: pointer;
-}
-
-.scribe-thinking-track[aria-disabled="true"] {
-	cursor: default;
-}
-
-.scribe-app .scribe-thinking-track:focus-visible {
-	outline: 2px solid var(--scribe-accent);
-	outline-offset: 3px;
-}
-
-.scribe-thinking-ticks {
-	position: absolute;
-	inset: 0 calc(var(--scribe-thinking-thumb-radius) - 2px);
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	pointer-events: none;
-}
-
-.scribe-thinking-ticks > span {
-	width: 4px;
-	height: 4px;
-	border-radius: 50%;
-	background: var(--scribe-muted);
-}
-
-.scribe-thinking-ticks > [data-state="filled"] {
-	background: color-mix(in srgb, var(--text-on-accent) 65%, transparent);
-}
-
-.scribe-thinking-ticks > [data-state="current"] {
-	visibility: hidden;
-}
-
-.scribe-thinking-thumb {
-	position: absolute;
-	top: 50%;
-	left: var(--scribe-level-position);
-	width: var(--scribe-thinking-thumb-size);
-	height: var(--scribe-thinking-thumb-size);
-	transform: translate(-50%, -50%);
-	border-radius: 50%;
-	background: var(--text-on-accent);
-	box-shadow: var(--shadow-s);
-	pointer-events: none;
 }
 
 .scribe-app button.scribe-compose-action,
@@ -6310,6 +6250,20 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 /* DiscreteSlider */
+.scribe-ui .scribe-ui-slider-with-ticks {
+	display: grid;
+}
+.scribe-ui .scribe-ui-slider-ticks {
+	display: flex;
+	justify-content: space-between;
+	margin-inline: calc((var(--scribe-icon-sm) - var(--scribe-space-half)) / 2);
+}
+.scribe-ui .scribe-ui-slider-ticks > span {
+	width: var(--scribe-space-half);
+	height: var(--scribe-space-half);
+	border-radius: var(--scribe-radius-full);
+	background: var(--scribe-text-muted);
+}
 .scribe-ui .scribe-ui-slider[type="range"] {
 	appearance: none;
 	box-sizing: border-box;
