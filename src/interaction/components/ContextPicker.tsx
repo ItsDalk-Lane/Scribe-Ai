@@ -3,6 +3,7 @@ import { Platform } from 'obsidian';
 import type { App } from 'obsidian';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
+import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
@@ -10,6 +11,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { ListItem } from '../../ui/ListItem';
 import { Popover } from '../../ui/Popover';
+import { setTooltip } from '../../ui/host/tooltip';
 import type { ConversationStore, ConversationSummary, NoteRef } from '../../types';
 import { isImageFile } from '../../tools/support/imageData';
 import { pastedImagePreview } from '../chatMedia';
@@ -19,7 +21,6 @@ import { externalReferenceAt, pickExternalReference } from '../externalReference
 import type { ExternalReferenceMode } from '../externalReferencePicker';
 import { uiText } from '../uiText';
 import { isVaultFolder, vaultSuggestions } from '../vaultSuggestions';
-import ChatIcon from './ChatIcon';
 import PastedImageThumbnail from './PastedImageThumbnail';
 
 export interface ContextPickerProps {
@@ -51,33 +52,34 @@ export function ContextChips({ app, refs, quotes, disabled, onRemove, onRemoveQu
 	] : historyQuotes;
 	return (
 		<ul className="scribe-context-chips" aria-label={text.chatContextLabel}>
-			{quoteGroups.map((group) => <li key={group.history ? group.quotes[0] : 'excerpts'} className="scribe-context-chip scribe-chat-quote-chip">
+			{quoteGroups.map((group) => <Badge as="li" key={group.history ? group.quotes[0] : 'excerpts'} className="scribe-context-chip scribe-chat-quote-chip">
 				<details className="scribe-selection-preview" onToggle={({ currentTarget }) => {
 					currentTarget.parentElement?.classList.toggle('is-open', currentTarget.open);
 				}}>
-					<summary><ChatIcon name={group.history ? 'message-circle' : 'quote'} />{group.title}</summary>
+					<summary><Icon name={group.history ? 'message-circle' : 'quote'} />{group.title}</summary>
 					<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{group.quotes.join('\n\n')}</pre>
 				</details>
-				<button type="button" className="scribe-context-chip-remove" aria-label={group.history ? `${text.remove} ${group.title}` : text.chatRemoveQuotes}
+				<IconButton icon="x" variant="ghost" size="sm" className="scribe-context-chip-remove"
+					aria-label={group.history ? `${text.remove} ${group.title}` : text.chatRemoveQuotes}
 					disabled={disabled} onClick={() => {
 						onFocusInput?.();
 						onRemoveQuotes(group.quotes);
-					}}><ChatIcon name="x" /></button>
-			</li>)}
+					}} />
+			</Badge>)}
 			{refs.map((ref) => {
 				const name = basename(ref.path) || ref.path;
 				const label = `${text.remove} ${ref.pastedImage ? name : ref.path}`;
 				const source = pastedImagePreview(app.vault.adapter, ref);
 				const fileLabel = <>
-					<ChatIcon name={ref.kind === 'folder' ? 'folder' : isImageFile(ref.path) ? 'image' : 'file-text'} />
-					<span className="scribe-context-name" title={ref.path}>{isAbsolute(ref.path) ? ref.path : name}</span>
+					<Icon name={ref.kind === 'folder' ? 'folder' : isImageFile(ref.path) ? 'image' : 'file-text'} />
+					<span className="scribe-context-name" ref={node => { if (node) setTooltip(node, ref.path); }}>
+						{isAbsolute(ref.path) ? ref.path : name}
+					</span>
 				</>;
 				return (
-					<li className="scribe-context-chip" key={ref.path}>
+					<Badge as="li" className="scribe-context-chip" key={ref.path}>
 						{source ? <PastedImageThumbnail key={source} app={app} source={source} label={name} fallback={fileLabel} /> : fileLabel}
-						<button
-							type="button"
-							className="scribe-context-chip-remove"
+						<IconButton icon="x" variant="ghost" size="sm" className="scribe-context-chip-remove"
 							aria-label={label}
 							title={label}
 							disabled={disabled}
@@ -89,8 +91,8 @@ export function ContextChips({ app, refs, quotes, disabled, onRemove, onRemoveQu
 								else onFocusInput?.();
 								onRemove(ref.path);
 							}}
-						><ChatIcon name="x" /></button>
-					</li>
+						/>
+					</Badge>
 				);
 			})}
 		</ul>

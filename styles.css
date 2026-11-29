@@ -1149,8 +1149,7 @@ body {
 	white-space: nowrap;
 }
 
-.scribe-app button.scribe-compose-action,
-.scribe-app button.scribe-context-chip-remove {
+.scribe-app button.scribe-compose-action {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1176,7 +1175,7 @@ body {
 	white-space: nowrap;
 }
 
-.scribe-app button:is(.scribe-compose-action, .scribe-context-chip-remove):not(.scribe-compose-primary, :disabled):hover {
+.scribe-app button.scribe-compose-action:not(.scribe-compose-primary, :disabled):hover {
 	background-color: var(--background-modifier-hover);
 	color: var(--text-normal);
 }
@@ -1276,53 +1275,49 @@ body {
 .scribe-context-chips {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 4px;
+	gap: var(--scribe-space-1);
 	max-height: 9rem;
 	margin: 0;
-	padding: 0 4px 2px;
+	padding: 0 var(--scribe-space-1) var(--scribe-space-half);
 	overflow-y: auto;
 	list-style: none;
 }
 
-.scribe-context-chip {
+.scribe-ui .scribe-ui-badge.scribe-context-chip {
 	display: flex;
 	align-items: flex-start;
-	gap: 4px;
-	box-sizing: border-box;
-	min-width: 0;
-	max-width: 100%;
-	padding-inline-start: 6px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-s);
-	background: var(--background-secondary);
-	color: var(--text-muted);
-	font: var(--font-ui-smaller) / 20px var(--font-interface);
+	gap: var(--scribe-space-1);
+	padding: 0;
+	padding-inline-start: calc(var(--scribe-space-1) + var(--scribe-space-half));
+	border: 1px solid var(--scribe-border);
 }
 
-.scribe-context-chip > .scribe-chat-icon,
+.scribe-context-chip > .scribe-ui-icon,
 .scribe-context-name {
 	align-self: center;
 }
 
 .scribe-context-name {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.scribe-context-chip .scribe-chat-icon {
-	width: 12px;
-	height: 12px;
+.scribe-ui .scribe-ui-badge.scribe-context-chip .scribe-ui-icon {
+	width: var(--scribe-space-3);
+	height: var(--scribe-space-3);
 }
 
-.scribe-app button.scribe-context-chip-remove {
-	flex: 0 0 auto;
-	width: 20px;
-	min-height: 20px;
-	height: 20px;
+.scribe-ui .scribe-ui-button.scribe-context-chip-remove {
+	--scribe-button-ink: var(--scribe-text-muted);
 }
 
-.scribe-context-chip.has-thumbnail {
+.scribe-ui .scribe-ui-button.scribe-context-chip-remove:not(:disabled):hover {
+	--scribe-button-ink: var(--scribe-text);
+}
+
+.scribe-ui .scribe-ui-badge.scribe-context-chip.has-thumbnail {
 	position: relative;
 	padding: 0;
 	overflow: hidden;
@@ -1352,24 +1347,19 @@ body {
 	object-fit: cover;
 }
 
-.scribe-app .scribe-context-chip.has-thumbnail > .scribe-context-chip-remove {
+.scribe-ui .scribe-context-chip.has-thumbnail > .scribe-ui-button.scribe-context-chip-remove {
+	--scribe-button-fill: var(--scribe-surface);
+	--scribe-button-hover: var(--scribe-control-hover);
+	--scribe-button-pressed: var(--scribe-control);
+	--scribe-button-edge: var(--scribe-border);
+	--scribe-button-ink: var(--scribe-text);
 	position: absolute;
-	inset-block-start: 3px;
-	inset-inline-end: 3px;
-	width: 24px;
-	min-height: 24px;
-	height: 24px;
-	border: 1px solid rgb(255 255 255 / 25%);
-	background: rgb(0 0 0 / 70%);
-	color: white;
+	inset-block-start: var(--scribe-space-half);
+	inset-inline-end: var(--scribe-space-half);
+	border-width: 1px;
 }
 
-.scribe-app .scribe-context-chip.has-thumbnail > .scribe-context-chip-remove:not(:disabled):hover {
-	background: rgb(0 0 0 / 90%);
-	color: white;
-}
-
-.scribe-chat-quote-chip .scribe-context-chip-remove:not(:hover, :focus-visible) .scribe-chat-icon {
+.scribe-chat-quote-chip .scribe-context-chip-remove:not(:hover, :focus-visible) .scribe-ui-icon {
 	visibility: hidden;
 }
 
@@ -1383,11 +1373,12 @@ body {
 }
 
 .scribe-app .scribe-selection-preview > summary {
-	min-height: 20px;
-	padding: 0 4px 0 0;
+	min-height: var(--scribe-control-sm);
+	padding: 0 var(--scribe-space-1) 0 0;
 	overflow: hidden;
 	color: inherit;
 	font: inherit;
+	line-height: var(--scribe-control-sm);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
@@ -1396,14 +1387,14 @@ body {
 	list-style: none;
 }
 
-.scribe-selection-preview summary .scribe-chat-icon {
-	margin-inline-end: 4px;
-	vertical-align: -2px;
+.scribe-selection-preview summary .scribe-ui-icon {
+	margin-inline-end: var(--scribe-space-1);
+	vertical-align: calc(-1 * var(--scribe-space-half));
 }
 
 .scribe-app .scribe-selection-preview pre {
 	max-height: 4rem;
-	margin-inline-end: 4px;
+	margin-inline-end: var(--scribe-space-1);
 }
 
 .scribe-compose-form > .scribe-chat-error {

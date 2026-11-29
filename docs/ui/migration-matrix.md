@@ -20,7 +20,7 @@
 | 1 · 叶子组件与共用小部件 | 三种聊天视图的挂载与共用展示、消息、审批、计划、图标、徽标、空态、列表、原生媒体与正文边界。 | 分区迁移完成，14 项独立审查通过。108 条中 56 条迁移、52 条保留。 [区域报告](../ui-reports/phase-3-region-1.md) |
 | 2 · 下拉、选择、标签、弹层与菜单 | 先在展厅覆盖场景，再迁移选择和弹层的触发、内容、关闭与焦点。输入区的候选面板及独立小根归本批。 | 分区迁移完成，18 项独立审查通过。125 条中 102 条迁移、23 条保留。 [区域报告](../ui-reports/phase-3-region-2.md) |
 | 3 · 弹窗内容 | 模型、服务商、登录、技能导入/审阅、记忆、确认和图片预览等。宿主保留弹窗外壳。 | 分区迁移完成，15 项独立审查通过。88 条中 49 条迁移、39 条保留。 [区域报告](../ui-reports/phase-3-region-3.md) |
-| 4 · 聊天输入区 | 主聊与侧聊共用编辑器、工具栏、输入区资料标签、排队消息。核对粘贴、拖放、输入法、自动增高与快捷键。 | 待迁移 |
+| 4 · 聊天输入区 | 主聊与侧聊共用编辑器、工具栏、输入区资料标签、排队消息。核对粘贴、拖放、输入法、自动增高与快捷键。 | 迁移中。 [区域报告](../ui-reports/phase-3-region-4.md) |
 | 5 · 设置行及设置页面 | 八个设置分区、MCP 配置与指令编辑。方案 A 保留宿主设置行，同时核对自绘控件、宿主控件与设置行样式。 | 待迁移 |
 
 各位置以其实现归属登记一次。区域 2 建好的弹层会由区域 3 至 5 的页面使用，后续批次只登记新接入处。区域 3 中带有原生设置行的弹窗也遵循方案 A。区域 5 负责 MCP、指令编辑以及设置标签的整页接入。
@@ -494,14 +494,14 @@
 
 | 起点文件 | 行（同一写法） | 现有写法 | 主目标 | 状态／批次证据 |
 |---|---|---|---|---|
-| interaction/components/ContextPicker.tsx | [47](../../src/interaction/components/ContextPicker.tsx#L47) | JSX ul | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/ContextPicker.tsx | [48](../../src/interaction/components/ContextPicker.tsx#L48), [70](../../src/interaction/components/ContextPicker.tsx#L70) | JSX li | Badge | 待迁移 |
-| interaction/components/ContextPicker.tsx | [49](../../src/interaction/components/ContextPicker.tsx#L49) | JSX details | 原生 details/summary | 待复核保留 |
-| interaction/components/ContextPicker.tsx | [52](../../src/interaction/components/ContextPicker.tsx#L52), [59](../../src/interaction/components/ContextPicker.tsx#L59), [66](../../src/interaction/components/ContextPicker.tsx#L66), [86](../../src/interaction/components/ContextPicker.tsx#L86) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/ContextPicker.tsx | [52](../../src/interaction/components/ContextPicker.tsx#L52) | JSX summary | 原生 details/summary | 待复核保留 |
-| interaction/components/ContextPicker.tsx | [53](../../src/interaction/components/ContextPicker.tsx#L53) | JSX pre | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/ContextPicker.tsx | [55](../../src/interaction/components/ContextPicker.tsx#L55), [72](../../src/interaction/components/ContextPicker.tsx#L72) | JSX button (type=button) | IconButton | 待迁移 |
-| interaction/components/ContextPicker.tsx | [67](../../src/interaction/components/ContextPicker.tsx#L67) | JSX span | 浏览器 title → 宿主文字提示 | 待迁移 |
+| interaction/components/ContextPicker.tsx | [47](../../src/interaction/components/ContextPicker.tsx#L47) | JSX ul | 语义容器/正文（名称随载体） | 保留已复核（原生列表、引用折叠与正文） |
+| interaction/components/ContextPicker.tsx | [48](../../src/interaction/components/ContextPicker.tsx#L48), [70](../../src/interaction/components/ContextPicker.tsx#L70) | JSX li | Badge | 已迁移（已选资料和引用，独立审查通过） |
+| interaction/components/ContextPicker.tsx | [49](../../src/interaction/components/ContextPicker.tsx#L49) | JSX details | 原生 details/summary | 保留已复核（原生列表、引用折叠与正文） |
+| interaction/components/ContextPicker.tsx | [52](../../src/interaction/components/ContextPicker.tsx#L52), [59](../../src/interaction/components/ContextPicker.tsx#L59), [66](../../src/interaction/components/ContextPicker.tsx#L66), [86](../../src/interaction/components/ContextPicker.tsx#L86) | JSX ChatIcon | Icon | 已迁移（已选资料和引用，独立审查通过） |
+| interaction/components/ContextPicker.tsx | [52](../../src/interaction/components/ContextPicker.tsx#L52) | JSX summary | 原生 details/summary | 保留已复核（原生列表、引用折叠与正文） |
+| interaction/components/ContextPicker.tsx | [53](../../src/interaction/components/ContextPicker.tsx#L53) | JSX pre | 语义容器/正文（名称随载体） | 保留已复核（原生列表、引用折叠与正文） |
+| interaction/components/ContextPicker.tsx | [55](../../src/interaction/components/ContextPicker.tsx#L55), [72](../../src/interaction/components/ContextPicker.tsx#L72) | JSX button (type=button) | IconButton | 已迁移（已选资料和引用，独立审查通过） |
+| interaction/components/ContextPicker.tsx | [67](../../src/interaction/components/ContextPicker.tsx#L67) | JSX span | 浏览器 title → 宿主文字提示 | 已迁移（已选资料和引用，独立审查通过） |
 | interaction/components/QueuedMessages.tsx | [80](../../src/interaction/components/QueuedMessages.tsx#L80) | JSX img | 原生图片 | 待复核保留 |
 | interaction/components/QueuedMessages.tsx | [85](../../src/interaction/components/QueuedMessages.tsx#L85) | JSX span (role=img) | 文件标识组合（Icon 与文字） | 待迁移 |
 | interaction/components/QueuedMessages.tsx | [86](../../src/interaction/components/QueuedMessages.tsx#L86) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
@@ -683,7 +683,7 @@
 | interaction/components/ChatNavigation.tsx · [112](../../src/interaction/components/ChatNavigation.tsx#L112) | 原生 JSX title → 宿主纯文字提示 | 已迁移（归档返回图标使用宿主提示及原读屏说明） |
 | interaction/components/ChatTabBar.tsx · [177](../../src/interaction/components/ChatTabBar.tsx#L177), [189](../../src/interaction/components/ChatTabBar.tsx#L189), [197](../../src/interaction/components/ChatTabBar.tsx#L197) | 原生 JSX title → 宿主纯文字提示 | 已迁移（第 7 项已复核，截断、关闭与更多操作使用宿主提示。） |
 | interaction/components/ChatTurn.tsx · [41](../../src/interaction/components/ChatTurn.tsx#L41), [103](../../src/interaction/components/ChatTurn.tsx#L103), [116](../../src/interaction/components/ChatTurn.tsx#L116), [123](../../src/interaction/components/ChatTurn.tsx#L123), [178](../../src/interaction/components/ChatTurn.tsx#L178) | 原生 JSX title → 宿主纯文字提示 | 已迁移（日期、资料位置及通知提示由宿主处理） |
-| interaction/components/ContextPicker.tsx · [67](../../src/interaction/components/ContextPicker.tsx#L67), [76](../../src/interaction/components/ContextPicker.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/ContextPicker.tsx · [67](../../src/interaction/components/ContextPicker.tsx#L67), [76](../../src/interaction/components/ContextPicker.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 已迁移（资料全路径与移除说明由宿主提示处理） |
 | interaction/components/EditableConversation.tsx · [48](../../src/interaction/components/EditableConversation.tsx#L48), [50](../../src/interaction/components/EditableConversation.tsx#L50), [58](../../src/interaction/components/EditableConversation.tsx#L58), [63](../../src/interaction/components/EditableConversation.tsx#L63), [66](../../src/interaction/components/EditableConversation.tsx#L66) | 原生 JSX title → 宿主纯文字提示 | 已迁移（短提示由宿主处理，原可访问名称完整） |
 | interaction/components/ExecutionModePicker.tsx · [65](../../src/interaction/components/ExecutionModePicker.tsx#L65) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主说明与原完整可访问名称均保留） |
 | interaction/components/ExecutionView.tsx · [152](../../src/interaction/components/ExecutionView.tsx#L152) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |
@@ -711,7 +711,7 @@
 | [技能菜单同一行的两项](../../src/interaction/skills/skillUi.tsx#L180)、[同一行的技能开关与卸载按钮](../../src/interaction/skills/skillUi.tsx#L199) | 系统搜索和本地导入各是 Menu 项。列表开关归 Switch，卸载是单独的 IconButton。技能列表“添加”是菜单的触发按钮。 | 区域 2 的菜单、区域 3 的本地导入及系统搜索弹窗已验收。列表和设置标签仍按区域 5 台账合入。 |
 | [后台命令停止](../../src/interaction/components/BackgroundShellJobs.tsx#L172)、[模型目录刷新](../../src/interaction/ProviderConfigModal.ts#L575) | 停止操作的普通/等待状态仅有图标，确认/失败状态又有可见文字，按同一 Button 处理并具备图标态名称，保持焦点与按钮身份。刷新是宿主按钮，忙碌转圈单独归 Spinner。 | 区域 2 的后台停止及区域 3 的原生目录刷新按钮、共享忙碌指示均已通过独立审查。 |
 | [复合技能候选](../../src/interaction/components/SkillTextArea.tsx#L51)、[选择框](../../src/interaction/components/ContextPicker.tsx#L335)、[嵌套模型选择](../../src/interaction/components/ChatModelPicker.tsx#L148) | 技能候选复用共享列表行与 Button，保留输入框的活动候选和管理分组，启停使用 Switch。资料搜索使用 Input 与共享列表行，编辑器管理活动候选；模型外层 Popover 另容纳共享搜索、服务商子列表和离散滑块。 | 模型、资料和技能候选已迁移并通过独立审查。 |
-| [引用原生展开](../../src/interaction/components/ContextPicker.tsx#L49)、[轮次预览](../../src/interaction/components/JumpNavigator.tsx#L142)、[指标详情](../../src/interaction/components/MetricPopover.tsx#L136) | 点开 details 的引用保留原生展开。可悬停后点击的预览与可固定的指标详情归 Popover。纯文字的名称、说明与溢出提示交给宿主，新增名称仍需人工确认。 | 轮次与指标浮层已迁移并通过独立复核。输入区的资料标签引用折叠归区域 4 复核保留。 |
+| [引用原生展开](../../src/interaction/components/ContextPicker.tsx#L49)、[轮次预览](../../src/interaction/components/JumpNavigator.tsx#L142)、[指标详情](../../src/interaction/components/MetricPopover.tsx#L136) | 点开 details 的引用保留原生展开。可悬停后点击的预览与可固定的指标详情归 Popover。纯文字的名称、说明与溢出提示交给宿主，新增名称仍需人工确认。 | 轮次与指标浮层已迁移并通过独立复核。区域 4 独立审查和实机确认保留原生引用展开。 |
 | [读取品牌图像](../../src/interaction/paintProviderIcon.ts#L4)、[技能资源图像](../../src/interaction/skills/skillDetails.tsx#L19)、[宿主菜单项图标](../../src/interaction/components/ChatTabBar.tsx#L103) | 品牌图片/SVG/首字母与技能图片保留其资源来源。宿主 MenuItem/ButtonComponent 的 setIcon 是给宿主控件配置图标名。插件绘制普通 Obsidian 图标的独立 setIcon 收敛到共享 Icon 对宿主的适配。 | 区域 1 的品牌图像与首字母回退、区域 2 的聊天标签原生菜单项图标均保留已复核。技能资源图像归区域 5，待复核保留。 |
 | [原生折叠目录和文件叶子](../../src/interaction/skills/skillDetails.tsx#L50)、[技能拖放导入](../../src/interaction/skills/importDialogs.tsx#L71)、[服务重排手柄](../../src/interaction/McpSettings.ts#L131) | 文件树保留 tree/group/treeitem、目录展开和选中文件。拖放区保留事件、来源窗口与点击选取替代路径；排序手柄另保留宿主重排菜单。 | 本地导入的复合按钮、拖放来源与系统选择已复核。技能文件树和服务排序按区域 5 条目继续。 |
 | [宿主设置行及自绘嵌入](settings-rows.md)、[密钥代理按钮](../../src/interaction/credentialLink.ts#L39)、[MCP 密钥代理按钮](../../src/interaction/mcpServerForm.ts#L48) | 原生设置行及宿主已有实例保留，行内自绘操作用共享原语。NativeSlot 仅为 React 中的宿主专有控件提供挂载与释放，实际关联、解除、重绘保持原入口。 | 部分已复核（区域 1 凭据行已迁移，MCP 与其余设置行归区域 5） |
