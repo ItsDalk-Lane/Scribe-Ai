@@ -1,12 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
+import { Button } from '../../ui/Button';
+import { Popover } from '../../ui/Popover';
+import { useHostDocument } from '../../ui/host/PortalProvider';
+import { isImeComposing } from '../composerKeyboard';
 import { uiText } from '../uiText';
 
 interface SelectedPassage {
 	quote: string;
-	center: number;
+	region: HTMLDivElement;
+	column: HTMLDivElement;
+	left: number;
 	top: number;
-	bottom: number;
 	width: number;
 	height: number;
 }
@@ -19,7 +24,15 @@ export default function TranscriptSelection({ scroll, content, onQuote, onSideCh
 }) {
 	const text = uiText();
 	const toolbar = useRef<HTMLDivElement>(null);
+	const lastAction = useRef<HTMLButtonElement>(null);
+	const tabPosition = useRef<HTMLSpanElement>(null);
+	const [hasToolbar, setHasToolbar] = useState(false);
+	const bindToolbar = useCallback((element: HTMLDivElement | null) => {
+		toolbar.current = element;
+		setHasToolbar(element !== null);
+	}, []);
 	const [passage, setPassage] = useState<SelectedPassage | null>(null);
+	const hostDocument = useHostDocument();
 
 	useEffect(() => {
 		const region = scroll.current;
@@ -44,10 +57,10 @@ export default function TranscriptSelection({ scroll, content, onQuote, onSideCh
 			const rect = quote && Array.from(selection.getRangeAt(0).getClientRects()).find((line) =>
 				line.width > 0 && line.height > 0 && line.bottom > bounds.top && line.top < bounds.bottom
 				&& line.right > bounds.left && line.left < right);
-			setPassage(rect ? {
-				quote, center: (Math.max(rect.left, bounds.left) + Math.min(rect.right, right)) / 2 - bounds.left,
-				top: rect.top - bounds.top, bottom: rect.bottom - bounds.top, width: region.clientWidth, height: region.clientHeight,
-			} : null);
+			if (!rect) { setPassage(null); return; }
+			const left = Math.max(rect.left, bounds.left);
+			setPassage({ quote, region, column, left: left - bounds.left, top: rect.top - bounds.top,
+				width: Math.min(rect.right, right) - left, height: rect.height });
 		};
 		const updateSoon = () => {
 			win.cancelAnimationFrame(frame);
@@ -70,7 +83,7 @@ export default function TranscriptSelection({ scroll, content, onQuote, onSideCh
 		};
 		const focusActions = (event: KeyboardEvent) => {
 			const first = toolbar.current?.querySelector('button');
-			if (!first) return;
+			if (!first || event.defaultPrevented || isImeComposing(event)) return;
 			if (event.key === 'Escape') {
 				event.preventDefault();
 				event.stopPropagation();
@@ -92,6 +105,7 @@ export default function TranscriptSelection({ scroll, content, onQuote, onSideCh
 		region.addEventListener('scroll', updateSoon);
 		region.addEventListener('keydown', focusActions);
 		win.addEventListener('blur', dismiss);
+		updateSoon();
 		return () => {
 			win.cancelAnimationFrame(frame);
 			resize.disconnect();
@@ -103,34 +117,64 @@ export default function TranscriptSelection({ scroll, content, onQuote, onSideCh
 			region.removeEventListener('keydown', focusActions);
 			win.removeEventListener('blur', dismiss);
 		};
-	}, [content, scroll]);
+	}, [content, scroll, hostDocument]);
 
-	useLayoutEffect(() => {
-		const actions = toolbar.current;
-		if (!passage || !actions) return;
-		const gap = 6;
-		const left = Math.max(gap, Math.min(passage.center - actions.offsetWidth / 2, passage.width - actions.offsetWidth - gap));
-		const above = passage.top - actions.offsetHeight - gap;
-		const top = above >= gap ? above : Math.max(gap, Math.min(passage.bottom + gap, passage.height - actions.offsetHeight - gap));
-		actions.style.left = `${left}px`;
-		actions.style.top = `${top}px`;
+	const anchor = useMemo(() => {
+		if (!passage) return null;
+		const { region, column, left, top, width, height } = passage;
+		return { contextElement: column, getBoundingClientRect: () => {
+			const bounds = region.getBoundingClientRect();
+			const owner = region.ownerDocument.defaultView;
+			return owner ? new owner.DOMRect(bounds.left + left, bounds.top + top, width, height) : bounds;
+		} };
 	}, [passage]);
 
 	if (!passage) return null;
+	const { quote, region } = passage;
 	function clear() {
-		content.current?.ownerDocument.getSelection()?.removeAllRanges();
+		region.ownerDocument.getSelection()?.removeAllRanges();
 		setPassage(null);
 	}
-	return <div ref={toolbar} className="scribe-selection-actions" role="group" aria-label={text.chatSelectionPreview}
-		style={{ maxWidth: Math.max(0, passage.width - 12) }} onPointerDown={(event) => event.preventDefault()}
-		onKeyDown={(event) => {
-			if (event.key !== 'Escape') return;
-			event.preventDefault();
-			event.stopPropagation();
-			clear();
-			scroll.current?.focus({ preventScroll: true });
-		}}>
-		{onQuote && <button type="button" onClick={() => { clear(); onQuote(passage.quote); }}>{text.chatAddSelection}</button>}
-		{onSideChat && <button type="button" onClick={() => { clear(); onSideChat(passage.quote); }}>{text.sideChatAskSelection}</button>}
-	</div>;
+	return <>
+		<Popover anchor={anchor} open ref={bindToolbar} className="scribe-selection-actions" role="group" aria-label={text.chatSelectionPreview}
+			side="top" align="center" sideOffset={6} collisionPadding={6} initialFocus={false} finalFocus={false}
+			onAnchorHidden={() => setPassage(null)} onPointerDown={event => event.preventDefault()}
+			onKeyDown={event => {
+				const action = lastAction.current;
+				const position = tabPosition.current;
+				const doc = event.currentTarget.ownerDocument;
+				if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.metaKey
+					|| event.defaultPrevented || isImeComposing(event.nativeEvent)
+					|| !action || event.target !== action || position?.ownerDocument !== doc) return;
+				// Continue the same native Tab from the toolbar's original position in the transcript.
+				position.focus({ preventScroll: true });
+				doc.defaultView?.requestAnimationFrame(() => {
+					// Return to the action if the host cancels native traversal after this handler.
+					if (doc.activeElement === position && doc.hasFocus() && lastAction.current === action
+						&& action.isConnected && action.ownerDocument === doc) action.focus({ preventScroll: true });
+				});
+			}}
+			onOpenChange={(open, detail) => {
+				if (open) return;
+				if (detail.reason !== 'imperative-action' && (detail.reason !== 'escape-key' || isImeComposing(detail.event))) {
+					detail.cancel();
+					return;
+				}
+				const focusInToolbar = toolbar.current?.contains(region.ownerDocument.activeElement);
+				clear();
+				if (focusInToolbar) region.focus({ preventScroll: true });
+			}}>
+			{onQuote && <Button variant="ghost" size="sm" ref={onSideChat ? undefined : lastAction}
+				onClick={() => { clear(); onQuote(quote); }}>{text.chatAddSelection}</Button>}
+			{onSideChat && <Button variant="ghost" size="sm" ref={lastAction}
+				onClick={() => { clear(); onSideChat(quote); }}>{text.sideChatAskSelection}</Button>}
+		</Popover>
+		<span ref={tabPosition} className="scribe-selection-tab-position" aria-hidden="true" tabIndex={hasToolbar ? 0 : -1}
+			onFocus={event => {
+				const last = lastAction.current;
+				if (last?.ownerDocument === event.currentTarget.ownerDocument && !toolbar.current?.contains(event.relatedTarget)) {
+					last.focus({ preventScroll: true });
+				}
+			}} />
+	</>;
 }

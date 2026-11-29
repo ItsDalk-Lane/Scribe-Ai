@@ -4512,33 +4512,6 @@ video.scribe-chat-player {
 	min-width: 0;
 }
 
-.scribe-selection-actions {
-	position: absolute;
-	z-index: 4;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 2px;
-	box-sizing: border-box;
-	inline-size: max-content;
-	padding: 2px;
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-compact);
-	background: var(--scribe-raised);
-	box-shadow: var(--scribe-shadow);
-	user-select: none;
-}
-
-.scribe-app .scribe-selection-actions > button {
-	min-height: var(--scribe-height-compact);
-	padding: 2px var(--scribe-space-action);
-	border: 0;
-	border-radius: var(--radius-s);
-	background: transparent;
-	font: var(--scribe-type-caption) var(--font-interface);
-	overflow-wrap: anywhere;
-	white-space: normal;
-}
-
 .scribe-composer-capsules > * {
 	min-inline-size: 0;
 	max-inline-size: 100%;
@@ -5868,8 +5841,34 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
-.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel)) {
+.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions)) {
 	z-index: var(--scribe-layer-raised);
+}
+
+.scribe-ui .scribe-ui-popover.scribe-selection-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-half);
+	inline-size: max-content;
+	padding: var(--scribe-space-half);
+	user-select: none;
+}
+
+.scribe-selection-tab-position {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	clip-path: inset(50%);
+	pointer-events: none;
+}
+
+.scribe-ui .scribe-selection-actions > .scribe-ui-button[data-size="sm"] {
+	min-block-size: var(--scribe-control-sm);
+	block-size: auto;
+	max-inline-size: 100%;
+	padding-block: var(--scribe-space-half);
+	overflow-wrap: anywhere;
+	white-space: normal;
 }
 
 .scribe-ui .scribe-ui-popover.scribe-history-panel {

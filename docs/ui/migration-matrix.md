@@ -108,7 +108,7 @@
 | 主聊天斜杠命令 `/agents` · [App.tsx L1008](../../src/interaction/App.tsx#L1008), [slashActions.tsx L142](../../src/interaction/slashActions.tsx#L142), [slashActions.tsx L158](../../src/interaction/slashActions.tsx#L158), [SlashSuggestions.tsx L190](../../src/interaction/components/SlashSuggestions.tsx#L190) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 待迁移 |
 | 执行模式 · [ExecutionModePicker.tsx L45](../../src/interaction/components/ExecutionModePicker.tsx#L45) | 2 · Select，弹层呈现单选模式 | 待迁移 |
 | 子助手列表 · [SubagentsPanel.tsx L229](../../src/interaction/components/SubagentsPanel.tsx#L229), [SubagentsPanel.tsx L209](../../src/interaction/components/SubagentsPanel.tsx#L209) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 待迁移 |
-| 文本选区工具条 · [TranscriptSelection.tsx L27](../../src/interaction/components/TranscriptSelection.tsx#L27), [TranscriptSelection.tsx L124](../../src/interaction/components/TranscriptSelection.tsx#L124) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 待迁移 |
+| 文本选区工具条 · [选区和操作](../../src/interaction/components/TranscriptSelection.tsx) | 2 · Popover，按首个可见选区矩形定位 | 已迁移，独立复审通过。 [实机](../ui-reports/phase-3-region-2-host.md#聊天正文选区) |
 | 轮次导航与预览 · [JumpNavigator.tsx L125](../../src/interaction/components/JumpNavigator.tsx#L125), [JumpNavigator.tsx L142](../../src/interaction/components/JumpNavigator.tsx#L142), [TurnNavigator.tsx L20](../../src/interaction/components/TurnNavigator.tsx#L20) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 待迁移 |
 | 服务商配置中的模型名单 · [ProviderConfigModal.ts L521](../../src/interaction/ProviderConfigModal.ts#L521), [ProviderConfigModal.ts L528](../../src/interaction/ProviderConfigModal.ts#L528) | 3 · Popover，内嵌 Tabs、Input、复选框及 ListItem | 待迁移 |
 | 技能页操作菜单 · [skillUi.tsx L172](../../src/interaction/skills/skillUi.tsx#L172) | 2 · Menu，区域 5 复核设置页接入 | 待迁移 |
@@ -378,8 +378,8 @@
 | interaction/components/ThinkingSlider.tsx | [39](../../src/interaction/components/ThinkingSlider.tsx#L39) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（原推理档位区段与名称） |
 | interaction/components/ThinkingSlider.tsx | [41](../../src/interaction/components/ThinkingSlider.tsx#L41) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（仅原档位文字溢出时交给宿主） |
 | interaction/components/ThinkingSlider.tsx | [43](../../src/interaction/components/ThinkingSlider.tsx#L43) | JSX div (role=slider) | 共享离散滑块 | 已迁移（共享离散滑块、原键鼠行为和回车发送隔离） |
-| interaction/components/TranscriptSelection.tsx | [124](../../src/interaction/components/TranscriptSelection.tsx#L124) | JSX div (role=group) | Popover | 待迁移 |
-| interaction/components/TranscriptSelection.tsx | [133](../../src/interaction/components/TranscriptSelection.tsx#L133), [134](../../src/interaction/components/TranscriptSelection.tsx#L134) | JSX button (type=button) | Button | 待迁移 |
+| interaction/components/TranscriptSelection.tsx | [124](../../src/interaction/components/TranscriptSelection.tsx#L124) | JSX div (role=group) | Popover | 已迁移（按正文首个可见选区定位，保留动作和原键盘顺序） |
+| interaction/components/TranscriptSelection.tsx | [133](../../src/interaction/components/TranscriptSelection.tsx#L133), [134](../../src/interaction/components/TranscriptSelection.tsx#L134) | JSX button (type=button) | Button | 已迁移（按正文首个可见选区定位，保留动作和原键盘顺序） |
 | interaction/components/TurnNavigator.tsx | [20](../../src/interaction/components/TurnNavigator.tsx#L20) | JSX button (type=button) | Button | 待迁移 |
 | interaction/skills/skillUi.tsx | [174](../../src/interaction/skills/skillUi.tsx#L174) | JSX ChatIcon | Icon | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
 | interaction/skills/skillUi.tsx | [174](../../src/interaction/skills/skillUi.tsx#L174) | JSX button (type=button) | Button | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
