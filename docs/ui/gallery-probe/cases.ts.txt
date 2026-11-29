@@ -107,6 +107,31 @@ async function verifyNativeSlot(view, host) {
 		check(picker() !== moved && picker().ownerDocument === main && !moved.isConnected, 'native control recreated on return');
 	} finally { frame.remove(); }
 }
+async function verifyVerticalTabs(surface) {
+	const doc = surface.ownerDocument, list = surface.querySelector('[role="tablist"]');
+	const horizontal = surface.querySelector('input[type="radio"][value="horizontal"]');
+	const vertical = surface.querySelector('input[type="radio"][value="vertical"]');
+	check(horizontal?.checked && vertical?.labels[0]?.textContent === '纵向', 'gallery offers a named orientation choice, initially horizontal');
+	const group = vertical.closest('[role="radiogroup"]');
+	check(doc.getElementById(group.getAttribute('aria-labelledby'))?.textContent === '标签排列方向', 'orientation group has a visible name');
+	vertical.click(); await wait();
+	check(vertical.checked && list.getAttribute('aria-orientation') === 'vertical'
+		&& doc.defaultView.getComputedStyle(list).flexDirection === 'column', 'vertical tabs expose and display their orientation');
+	const [first, disabled, last] = list.querySelectorAll('[role="tab"]');
+	first.focus();
+	for (const [key, destination, content] of [['ArrowDown', last, '长标签内容'], ['ArrowUp', first, '概览内容']]) {
+		function arrow() { doc.activeElement.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})); }
+		arrow(); await wait();
+		if (doc.activeElement === disabled) { arrow(); await wait(); }
+		check(doc.activeElement === destination, 'vertical tabs follow ' + key);
+		destination.click(); await wait();
+		const panel = doc.getElementById(destination.getAttribute('aria-controls'));
+		check(destination.getAttribute('aria-selected') === 'true' && surface.contains(panel) && panel?.textContent === content
+			&& panel.getAttribute('aria-labelledby') === destination.id, 'selected vertical tab controls the panel on its own surface');
+	}
+	horizontal.click(); await wait();
+	check(horizontal.checked && list.dataset.orientation === 'horizontal', 'gallery switches back to horizontal');
+}
 async function verifyNewControls(view) {
 	await verifyPanelIds(view.ownerDocument);
 	const tabs = [...view.querySelectorAll('[role="tab"]')];
@@ -132,7 +157,13 @@ async function verify() {
 	check(leaves.length===1 && plugin.app.revealed===leaves[0],'repeated opening shares the same view');
 	const leaf=leaves[0],view=leaf.element, main=view.ownerDocument;
 	if (location.hash === '#gallery-native-slot') { await verifyNativeSlot(view, host); unload(); return; }
-	if (location.hash === '#gallery-2b') { await verifyNewControls(view); unload(); return; }
+	if (location.hash === '#gallery-2b') {
+		await verifyVerticalTabs(view);
+		await verifyNewControls(view);
+		button(view, '在原生弹窗中打开').click(); await wait();
+		await verifyVerticalTabs(plugin.app.dialog.contentEl);
+		unload(); return;
+	}
 	await verifyCandidate(view);
 	if(location.hash==='#gallery-ime') { unload();return; }
 	check(leaf.view.scope.parent===plugin.app.scope && view.classList.contains('scribe-ui'),'actual owning view scope');

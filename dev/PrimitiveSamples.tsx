@@ -6,12 +6,14 @@ import { DialogActions, DialogBody, DialogHeading, DialogLayout } from '../src/u
 import { useId, useState } from 'react';
 import { Tab, TabList, TabPanel, Tabs } from '../src/ui/Tabs';
 import { Icon } from '../src/ui/Icon';
+import { SegmentedRadio, SegmentedRadioGroup } from '../src/ui/SegmentedRadio';
 import { IconButton } from '../src/ui/IconButton';
 import { Textarea } from '../src/ui/Textarea';
 
 export function PrimitiveSamples({ report, mountNative }: { report: (message: string) => void; mountNative?: NativeSlotProps['mount'] }) {
 	const id = useId();
 	const [showNative, setShowNative] = useState(true);
+	const [orientation, setOrientation] = useState<'horizontal' | 'vertical'>('horizontal');
 	return <section><h3>共享组件</h3>
 		<h4>图标</h4>
 		<p><Icon name="search" size="sm"/> 16 像素&#x3000;<Icon name="search" size="md"/> 18 像素</p>
@@ -27,7 +29,12 @@ export function PrimitiveSamples({ report, mountNative }: { report: (message: st
 		<p><label>错误状态<br/><Textarea variant="error" rows={2}/></label></p>
 		<p><label>禁用状态<br/><Textarea disabled rows={2} defaultValue="只供查看"/></label></p>
 		<h4 id={id + '-tabs'}>标签页</h4>
-		<Tabs defaultValue="first">
+		<SegmentedRadioGroup aria-labelledby={id + '-direction'}>
+			<legend id={id + '-direction'}>标签排列方向</legend>
+			<SegmentedRadio value="horizontal" checked={orientation === 'horizontal'} onChange={() => setOrientation('horizontal')}>横向</SegmentedRadio>
+			<SegmentedRadio value="vertical" checked={orientation === 'vertical'} onChange={() => setOrientation('vertical')}>纵向</SegmentedRadio>
+		</SegmentedRadioGroup>
+		<Tabs defaultValue="first" orientation={orientation}>
 			<TabList aria-labelledby={id + '-tabs'}>
 				<Tab value="first">概览</Tab><Tab value="off" disabled>禁用页</Tab>
 				<Tab value="last">用于检查窄栏和键盘焦点的长标签名称</Tab>

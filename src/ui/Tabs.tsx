@@ -1,5 +1,6 @@
 import { Tabs as Parts } from '@base-ui/react/tabs';
 import { useRender } from '@base-ui/react/use-render';
+import { observeElementId } from './host/observeElementId';
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 
 function useIds() { return useState(() => new Map<unknown, string>()); }
@@ -30,11 +31,9 @@ function useActualId(registry: Registry | undefined, value: unknown, custom: boo
 		};
 		readId.current = publish;
 		publish();
-		const win = element.ownerDocument.defaultView;
-		const observer = win && new win.MutationObserver(publish);
-		observer?.observe(element, { attributes: true, attributeFilter: ['id'] });
+		const stopObserving = observeElementId(element, publish);
 		return () => {
-			observer?.disconnect();
+			stopObserving?.();
 			readId.current = null;
 			setIds(previous => {
 				if (previous.get(value) !== actualId) return previous;
