@@ -33,10 +33,17 @@ function settingsClose(app: App) { (app as App & { setting?: { close(): void } }
 
 export interface SkillPageHandle { beforeLeave: () => Promise<void>; dispose: () => void }
 export function renderSkillSettings(plugin: ScribeAiPlugin, container: HTMLElement, warning: (count: number) => void): SkillPageHandle {
+	container.classList.add('scribe-ui');
 	const root = createRoot(container);
 	const leave = { current: null as (() => Promise<void>) | null };
 	root.render(<SkillPage plugin={plugin} leave={leave} warning={warning} />);
-	return { beforeLeave: async () => { await leave.current?.(); }, dispose: () => root.unmount() };
+	return {
+		beforeLeave: async () => { await leave.current?.(); },
+		dispose: () => {
+			root.unmount();
+			container.classList.remove('scribe-ui');
+		},
+	};
 }
 function SkillPage({ plugin, leave, warning }: { plugin: ScribeAiPlugin; leave: { current: (() => Promise<void>) | null }; warning: (count: number) => void }) {
 	const { app } = plugin;

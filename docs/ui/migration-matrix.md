@@ -259,7 +259,7 @@
 | interaction/renderChatMedia.ts | [152](../../src/interaction/renderChatMedia.ts#L152) | DOM img / a | 正文图片/已有链接，保留放大行为 | 待复核保留 |
 | interaction/skills/dialog.tsx | [14](../../src/interaction/skills/dialog.tsx#L14) | JSX button (type=button) | IconButton | 待迁移 |
 | interaction/skills/dialog.tsx | [15](../../src/interaction/skills/dialog.tsx#L15) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/skills/skillDetails.tsx | [30](../../src/interaction/skills/skillDetails.tsx#L30) | JSX button (type=button, role=switch) | Switch | 待迁移 |
+| interaction/skills/skillDetails.tsx | [30](../../src/interaction/skills/skillDetails.tsx#L30) | JSX button (type=button, role=switch) | Switch | 已迁移（共享开关，技能列表及详情独立审查通过） |
 | main.ts | [72](../../src/main.ts#L72) | 宿主方法 addRibbonIcon | 宿主 addRibbonIcon 保留 | 待复核保留 |
 
 ### 区域 2 · 选择与弹层

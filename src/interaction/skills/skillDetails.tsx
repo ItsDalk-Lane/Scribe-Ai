@@ -3,6 +3,7 @@ import type { App } from 'obsidian';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SKILL_LIBRARY } from '../../skills/library/SkillLibrary';
 import type { LibrarySkill, ManagedSkillLibrary } from '../../skills/library/contracts';
+import { Switch } from '../../ui/Switch';
 import ChatIcon from '../components/ChatIcon';
 import { HELP_TOOLTIP } from '../settingsHelp';
 import { IconButton, errorText, tr } from './dialog';
@@ -27,8 +28,8 @@ export function SkillIcon({ library, skill }: { library: ManagedSkillLibrary; sk
 	return src ? <img className="scribe-skill-icon" src={src} alt="" /> : null;
 }
 export function SkillSwitch({ skill, busy, onToggle }: { skill: LibrarySkill; busy: boolean; onToggle: (enabled: boolean) => void }) {
-	return <button type="button" role="switch" aria-checked={skill.enabled && !skill.error} className="scribe-skill-switch"
-		aria-label={tr('启用', 'Enable') + ' ' + skill.name} disabled={busy || Boolean(skill.error)} onClick={() => onToggle(!skill.enabled)}><span aria-hidden="true" /></button>;
+	return <Switch checked={skill.enabled && !skill.error}
+		aria-label={tr('启用', 'Enable') + ' ' + skill.name} disabled={busy || Boolean(skill.error)} onCheckedChange={onToggle} />;
 }
 function Preview({ app, file, text, sourcePath }: { app: App; file: string; text: string; sourcePath: string }) {
 	const host = useRef<HTMLDivElement>(null);

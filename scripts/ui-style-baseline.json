@@ -1,18 +1,18 @@
 {
   "version": 1,
   "totals": {
-    "S1": 28,
-    "S2": 565,
-    "S3": 246,
+    "S1": 27,
+    "S2": 550,
+    "S3": 243,
     "S4": 0,
     "S5": 5,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 183,
+    "C1": 182,
     "C2": 95,
     "C3": 6,
-    "C4": 17
+    "C4": 16
   },
   "files": {
     "src/interaction/ConfirmModal.ts": {
@@ -175,8 +175,7 @@
       "C1": 12
     },
     "src/interaction/skills/skillDetails.tsx": {
-      "C1": 13,
-      "C4": 1
+      "C1": 12
     },
     "src/interaction/skills/skillUi.tsx": {
       "C1": 8
@@ -189,9 +188,9 @@
       "C2": 3
     },
     "styles.css": {
-      "S1": 28,
-      "S2": 565,
-      "S3": 246,
+      "S1": 27,
+      "S2": 550,
+      "S3": 243,
       "S5": 5
     }
   }
