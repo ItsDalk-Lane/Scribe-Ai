@@ -4043,12 +4043,15 @@ video.scribe-chat-player {
 	color: var(--text-error);
 }
 
-.scribe-ui.scribe-confirm-modal .scribe-ui-dialog-layout {
+:is(.scribe-ui.scribe-confirm-modal, .scribe-resume-modal .scribe-ui) .scribe-ui-dialog-layout {
 	display: block;
+}
+
+.scribe-ui.scribe-confirm-modal .scribe-ui-dialog-layout {
 	overflow-wrap: normal;
 }
 
-.scribe-ui.scribe-confirm-modal .scribe-ui-dialog-actions {
+:is(.scribe-ui.scribe-confirm-modal, .scribe-resume-modal .scribe-ui) .scribe-ui-dialog-actions {
 	padding-inline: var(--scribe-space-2);
 }
 
@@ -4310,6 +4313,13 @@ video.scribe-chat-player {
 		width: calc(var(--scribe-control-sm) + 1px);
 		height: calc(var(--scribe-control-sm) + var(--scribe-space-half));
 	}
+}
+
+.scribe-resume-modal .scribe-ui .scribe-ui-list-item {
+	padding: 0;
+	border-radius: 0;
+	font: inherit;
+	color: inherit;
 }
 
 .scribe-resume-contents {
