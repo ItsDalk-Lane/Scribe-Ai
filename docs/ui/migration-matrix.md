@@ -21,7 +21,7 @@
 | 2 · 下拉、选择、标签、弹层与菜单 | 先在展厅覆盖场景，再迁移选择和弹层的触发、内容、关闭与焦点。输入区的候选面板及独立小根归本批。 | 分区迁移完成，18 项独立审查通过。125 条中 102 条迁移、23 条保留。 [区域报告](../ui-reports/phase-3-region-2.md) |
 | 3 · 弹窗内容 | 模型、服务商、登录、技能导入/审阅、记忆、确认和图片预览等。宿主保留弹窗外壳。 | 分区迁移完成，15 项独立审查通过。88 条中 49 条迁移、39 条保留。 [区域报告](../ui-reports/phase-3-region-3.md) |
 | 4 · 聊天输入区 | 主聊与侧聊共用编辑器、工具栏、输入区资料标签、排队消息。核对粘贴、拖放、输入法、自动增高与快捷键。 | 分区迁移完成，6 项独立审查通过。27 条中 20 条迁移、7 条保留。 [区域报告](../ui-reports/phase-3-region-4.md) |
-| 5 · 设置行及设置页面 | 八个设置分区、MCP 配置与指令编辑。方案 A 保留宿主设置行，同时核对自绘控件、宿主控件与设置行样式。 | 待迁移 |
+| 5 · 设置行及设置页面 | 八个设置分区、MCP 配置与指令编辑。方案 A 保留宿主设置行，同时核对自绘控件、宿主控件与设置行样式。 | 迁移中。 [区域报告](../ui-reports/phase-3-region-5.md) |
 
 各位置以其实现归属登记一次。区域 2 建好的弹层会由区域 3 至 5 的页面使用，后续批次只登记新接入处。区域 3 中带有原生设置行的弹窗也遵循方案 A。区域 5 负责 MCP、指令编辑以及设置标签的整页接入。
 
@@ -526,8 +526,8 @@
 
 | 起点文件 | 行（同一写法） | 现有写法 | 主目标 | 状态／批次证据 |
 |---|---|---|---|---|
-| interaction/ContextPreferences.ts | [86](../../src/interaction/ContextPreferences.ts#L86) | 宿主方法 addToggle | 宿主 addToggle 保留 | 待复核保留 |
-| interaction/ContextPreferences.ts | [105](../../src/interaction/ContextPreferences.ts#L105) | 宿主方法 addButton | 宿主 addButton 保留 | 待复核保留 |
+| interaction/ContextPreferences.ts | [86](../../src/interaction/ContextPreferences.ts#L86) | 宿主方法 addToggle | 宿主 addToggle 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/ContextPreferences.ts | [105](../../src/interaction/ContextPreferences.ts#L105) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/McpSettings.ts | [20](../../src/interaction/McpSettings.ts#L20), [86](../../src/interaction/McpSettings.ts#L86), [203](../../src/interaction/McpSettings.ts#L203), [204](../../src/interaction/McpSettings.ts#L204) | 辅助调用 mcpButton | Button | 待迁移 |
 | interaction/McpSettings.ts | [21](../../src/interaction/McpSettings.ts#L21), [135](../../src/interaction/McpSettings.ts#L135) | 宿主图标 setIcon | Icon | 待迁移 |
 | interaction/McpSettings.ts | [43](../../src/interaction/McpSettings.ts#L43), [90](../../src/interaction/McpSettings.ts#L90), [138](../../src/interaction/McpSettings.ts#L138) | 宿主构造 Menu | 宿主 Menu 保留 | 待复核保留 |
@@ -564,34 +564,34 @@
 | interaction/ModelSettings.ts | [136](../../src/interaction/ModelSettings.ts#L136), [145](../../src/interaction/ModelSettings.ts#L145), [163](../../src/interaction/ModelSettings.ts#L163), [171](../../src/interaction/ModelSettings.ts#L171) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 待复核保留 |
 | interaction/ModelSettings.ts | [137](../../src/interaction/ModelSettings.ts#L137), [146](../../src/interaction/ModelSettings.ts#L146), [164](../../src/interaction/ModelSettings.ts#L164), [172](../../src/interaction/ModelSettings.ts#L172) | 宿主图标 setIcon | 宿主按钮的图标 | 待复核保留 |
 | interaction/ModelSettings.ts | [158](../../src/interaction/ModelSettings.ts#L158) | DOM div (role=listitem) | ListItem | 待迁移 |
-| interaction/ServiceSettings.ts | [35](../../src/interaction/ServiceSettings.ts#L35), [73](../../src/interaction/ServiceSettings.ts#L73), [124](../../src/interaction/ServiceSettings.ts#L124) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 待复核保留 |
+| interaction/ServiceSettings.ts | [35](../../src/interaction/ServiceSettings.ts#L35), [73](../../src/interaction/ServiceSettings.ts#L73), [124](../../src/interaction/ServiceSettings.ts#L124) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/ServiceSettings.ts | [67](../../src/interaction/ServiceSettings.ts#L67), [138](../../src/interaction/ServiceSettings.ts#L138) | DOM div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/ServiceSettings.ts | [120](../../src/interaction/ServiceSettings.ts#L120) | 宿主方法 addToggle | 宿主 addToggle 保留 | 待复核保留 |
-| interaction/ServiceSettings.ts | [170](../../src/interaction/ServiceSettings.ts#L170) | 宿主方法 addButton | 宿主 addButton 保留 | 待复核保留 |
-| interaction/ServiceSettings.ts | [190](../../src/interaction/ServiceSettings.ts#L190) | DOM details | 原生 details/summary | 待复核保留 |
-| interaction/ServiceSettings.ts | [191](../../src/interaction/ServiceSettings.ts#L191) | DOM summary | 原生 details/summary | 待复核保留 |
-| interaction/ServiceSettings.ts | [194](../../src/interaction/ServiceSettings.ts#L194) | 宿主图标 setIcon | Icon | 待迁移 |
-| interaction/ServiceSettings.ts | [201](../../src/interaction/ServiceSettings.ts#L201) | 宿主方法 addText | 宿主 addText 保留 | 待复核保留 |
+| interaction/ServiceSettings.ts | [120](../../src/interaction/ServiceSettings.ts#L120) | 宿主方法 addToggle | 宿主 addToggle 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/ServiceSettings.ts | [170](../../src/interaction/ServiceSettings.ts#L170) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/ServiceSettings.ts | [190](../../src/interaction/ServiceSettings.ts#L190) | DOM details | 原生 details/summary | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/ServiceSettings.ts | [191](../../src/interaction/ServiceSettings.ts#L191) | DOM summary | 原生 details/summary | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/ServiceSettings.ts | [194](../../src/interaction/ServiceSettings.ts#L194) | 宿主图标 setIcon | Icon | 已迁移（已接共用宿主图标，独立复核与实机验证） |
+| interaction/ServiceSettings.ts | [201](../../src/interaction/ServiceSettings.ts#L201) | 宿主方法 addText | 宿主 addText 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/ServiceSettings.ts | [227](../../src/interaction/ServiceSettings.ts#L227) | 辅助调用 mcpSegments | 共享分段单选 | 待迁移 |
 | interaction/SettingsTab.ts | [90](../../src/interaction/SettingsTab.ts#L90) | DOM div (role=tablist) | Tabs | 待迁移 |
 | interaction/SettingsTab.ts | [95](../../src/interaction/SettingsTab.ts#L95), [99](../../src/interaction/SettingsTab.ts#L99), [103](../../src/interaction/SettingsTab.ts#L103), [107](../../src/interaction/SettingsTab.ts#L107), [111](../../src/interaction/SettingsTab.ts#L111), [115](../../src/interaction/SettingsTab.ts#L115), [119](../../src/interaction/SettingsTab.ts#L119), [123](../../src/interaction/SettingsTab.ts#L123) | DOM div (role=tabpanel) | Tabs | 待迁移 |
 | interaction/SettingsTab.ts | [129](../../src/interaction/SettingsTab.ts#L129), [134](../../src/interaction/SettingsTab.ts#L134), [139](../../src/interaction/SettingsTab.ts#L139), [144](../../src/interaction/SettingsTab.ts#L144), [149](../../src/interaction/SettingsTab.ts#L149), [154](../../src/interaction/SettingsTab.ts#L154), [159](../../src/interaction/SettingsTab.ts#L159), [164](../../src/interaction/SettingsTab.ts#L164) | DOM div (role=tab) | Tabs | 待迁移 |
-| interaction/SettingsTab.ts | [177](../../src/interaction/SettingsTab.ts#L177) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 待复核保留 |
-| interaction/SettingsTab.ts | [192](../../src/interaction/SettingsTab.ts#L192), [235](../../src/interaction/SettingsTab.ts#L235) | 宿主方法 addToggle | 宿主 addToggle 保留 | 待复核保留 |
-| interaction/SettingsTab.ts | [227](../../src/interaction/SettingsTab.ts#L227) | 宿主方法 addText | 宿主 addText 保留 | 待复核保留 |
-| interaction/SettingsTab.ts | [228](../../src/interaction/SettingsTab.ts#L228), [229](../../src/interaction/SettingsTab.ts#L229) | 宿主方法 addButton | 宿主 addButton 保留 | 待复核保留 |
-| interaction/SubagentSettings.ts | [34](../../src/interaction/SubagentSettings.ts#L34) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 待复核保留 |
-| interaction/SubagentSettings.ts | [45](../../src/interaction/SubagentSettings.ts#L45) | 宿主方法 addText | 宿主 addText 保留 | 待复核保留 |
-| interaction/SubagentSettings.ts | [78](../../src/interaction/SubagentSettings.ts#L78), [94](../../src/interaction/SubagentSettings.ts#L94) | 宿主方法 addButton | 宿主 addButton 保留 | 待复核保留 |
-| interaction/SubagentSettings.ts | [79](../../src/interaction/SubagentSettings.ts#L79) | 宿主图标 setIcon | 宿主按钮的图标 | 待复核保留 |
-| interaction/SubagentSettings.ts | [79](../../src/interaction/SubagentSettings.ts#L79) | 宿主提示 setTooltip | 宿主文字提示 | 待复核保留 |
-| interaction/SubagentSettings.ts | [79](../../src/interaction/SubagentSettings.ts#L79) | 宿主方法 addExtraButton | 宿主 addExtraButton 保留 | 待复核保留 |
+| interaction/SettingsTab.ts | [177](../../src/interaction/SettingsTab.ts#L177) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SettingsTab.ts | [192](../../src/interaction/SettingsTab.ts#L192), [235](../../src/interaction/SettingsTab.ts#L235) | 宿主方法 addToggle | 宿主 addToggle 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SettingsTab.ts | [227](../../src/interaction/SettingsTab.ts#L227) | 宿主方法 addText | 宿主 addText 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SettingsTab.ts | [228](../../src/interaction/SettingsTab.ts#L228), [229](../../src/interaction/SettingsTab.ts#L229) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SubagentSettings.ts | [34](../../src/interaction/SubagentSettings.ts#L34) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SubagentSettings.ts | [45](../../src/interaction/SubagentSettings.ts#L45) | 宿主方法 addText | 宿主 addText 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SubagentSettings.ts | [78](../../src/interaction/SubagentSettings.ts#L78), [94](../../src/interaction/SubagentSettings.ts#L94) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SubagentSettings.ts | [79](../../src/interaction/SubagentSettings.ts#L79) | 宿主图标 setIcon | 宿主按钮的图标 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SubagentSettings.ts | [79](../../src/interaction/SubagentSettings.ts#L79) | 宿主提示 setTooltip | 宿主文字提示 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/SubagentSettings.ts | [79](../../src/interaction/SubagentSettings.ts#L79) | 宿主方法 addExtraButton | 宿主 addExtraButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/WritingRulesSettings.ts | [10](../../src/interaction/WritingRulesSettings.ts#L10) | 宿主方法 addButton | 宿主 addButton 保留 | 待复核保留 |
 | interaction/WritingRulesSettings.ts | [37](../../src/interaction/WritingRulesSettings.ts#L37), [45](../../src/interaction/WritingRulesSettings.ts#L45), [50](../../src/interaction/WritingRulesSettings.ts#L50), [51](../../src/interaction/WritingRulesSettings.ts#L51), [86](../../src/interaction/WritingRulesSettings.ts#L86), [88](../../src/interaction/WritingRulesSettings.ts#L88), [90](../../src/interaction/WritingRulesSettings.ts#L90) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 待复核保留 |
 | interaction/WritingRulesSettings.ts | [40](../../src/interaction/WritingRulesSettings.ts#L40) | 宿主图标 setIcon | Icon | 待迁移 |
 | interaction/WritingRulesSettings.ts | [54](../../src/interaction/WritingRulesSettings.ts#L54) | DOM textarea | Textarea | 待迁移 |
-| interaction/dataDirectorySettings.ts | [71](../../src/interaction/dataDirectorySettings.ts#L71), [101](../../src/interaction/dataDirectorySettings.ts#L101) | 宿主方法 addButton | 宿主 addButton 保留 | 待复核保留 |
-| interaction/dataDirectorySettings.ts | [76](../../src/interaction/dataDirectorySettings.ts#L76) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 待复核保留 |
+| interaction/dataDirectorySettings.ts | [71](../../src/interaction/dataDirectorySettings.ts#L71), [101](../../src/interaction/dataDirectorySettings.ts#L101) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/dataDirectorySettings.ts | [76](../../src/interaction/dataDirectorySettings.ts#L76) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/mcpServerForm.ts | [14](../../src/interaction/mcpServerForm.ts#L14) | DOM input (type=options.type ?? 'text') | Input | 待迁移 |
 | interaction/mcpServerForm.ts | [22](../../src/interaction/mcpServerForm.ts#L22) | DOM textarea | Textarea | 待迁移 |
 | interaction/mcpServerForm.ts | [30](../../src/interaction/mcpServerForm.ts#L30) | 宿主构造 SecretComponent | 宿主 SecretComponent 保留 | 待复核保留 |
@@ -613,12 +613,12 @@
 | interaction/mcpSettingsControls.ts | [39](../../src/interaction/mcpSettingsControls.ts#L39) | 辅助调用 mcpButton | 共享分段单选 | 待迁移 |
 | interaction/mcpSettingsControls.ts | [48](../../src/interaction/mcpSettingsControls.ts#L48) | DOM input (type=search) | Input | 待迁移 |
 | interaction/mcpSettingsControls.ts | [54](../../src/interaction/mcpSettingsControls.ts#L54) | DOM button (type=button, role=switch) | Switch | 待迁移 |
-| interaction/mediaSettingsUi.ts | [22](../../src/interaction/mediaSettingsUi.ts#L22) | 宿主方法 addText | 宿主 addText 保留 | 待复核保留 |
-| interaction/mediaSettingsUi.ts | [43](../../src/interaction/mediaSettingsUi.ts#L43), [85](../../src/interaction/mediaSettingsUi.ts#L85) | DOM div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/mediaSettingsUi.ts | [59](../../src/interaction/mediaSettingsUi.ts#L59) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 待复核保留 |
-| interaction/settingsHelp.ts | [7](../../src/interaction/settingsHelp.ts#L7) | DOM span | 宿主文字提示（图标触发点） | 待复核保留 |
-| interaction/settingsHelp.ts | [8](../../src/interaction/settingsHelp.ts#L8) | 宿主图标 setIcon | Icon | 待迁移 |
-| interaction/settingsHelp.ts | [9](../../src/interaction/settingsHelp.ts#L9), [24](../../src/interaction/settingsHelp.ts#L24) | 宿主提示 setTooltip | 宿主文字提示 | 待复核保留 |
+| interaction/mediaSettingsUi.ts | [22](../../src/interaction/mediaSettingsUi.ts#L22) | 宿主方法 addText | 宿主 addText 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/mediaSettingsUi.ts | [43](../../src/interaction/mediaSettingsUi.ts#L43), [85](../../src/interaction/mediaSettingsUi.ts#L85) | DOM div (role=status) | 状态正文/播报（沿用语义） | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/mediaSettingsUi.ts | [59](../../src/interaction/mediaSettingsUi.ts#L59) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/settingsHelp.ts | [7](../../src/interaction/settingsHelp.ts#L7) | DOM span | 宿主文字提示（图标触发点） | 保留已复核（方案 A，普通原生设置与宿主说明） |
+| interaction/settingsHelp.ts | [8](../../src/interaction/settingsHelp.ts#L8) | 宿主图标 setIcon | Icon | 已迁移（已接共用宿主图标，独立复核与实机验证） |
+| interaction/settingsHelp.ts | [9](../../src/interaction/settingsHelp.ts#L9), [24](../../src/interaction/settingsHelp.ts#L24) | 宿主提示 setTooltip | 宿主文字提示 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/skills/generalSettings.ts | [30](../../src/interaction/skills/generalSettings.ts#L30), [55](../../src/interaction/skills/generalSettings.ts#L55) | 宿主方法 addText | 宿主 addText 保留 | 待复核保留 |
 | interaction/skills/generalSettings.ts | [32](../../src/interaction/skills/generalSettings.ts#L32), [42](../../src/interaction/skills/generalSettings.ts#L42) | 宿主方法 addButton | 宿主 addButton 保留 | 待复核保留 |
 | interaction/skills/generalSettings.ts | [44](../../src/interaction/skills/generalSettings.ts#L44) | 系统对话框 pickExternalReference | 系统文件/文件夹选择器 | 待复核保留 |
