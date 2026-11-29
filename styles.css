@@ -6322,4 +6322,72 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	.scribe-ui .scribe-ui-spinner { animation: none; }
 }
 
+/* Checkbox */
+.scribe-ui .scribe-ui-checkbox[type="checkbox"] {
+	--scribe-check-fill: var(--scribe-field);
+	--scribe-check-edge: var(--scribe-border-strong);
+	appearance: none;
+	position: relative;
+	display: inline-grid;
+	place-items: center;
+	box-sizing: border-box;
+	flex: none;
+	width: var(--scribe-icon-sm);
+	height: var(--scribe-icon-sm);
+	min-height: 0;
+	padding: 0;
+	margin: 0;
+	border: 1px solid var(--scribe-check-edge);
+	border-radius: var(--scribe-radius-sm);
+	font: inherit;
+	line-height: var(--scribe-leading-tight);
+	color: var(--scribe-text-on-accent);
+	background: var(--scribe-check-fill);
+	box-shadow: none;
+	outline: none;
+	vertical-align: middle;
+	cursor: var(--scribe-cursor);
+}
+.scribe-ui .scribe-ui-checkbox[data-shape="round"] { border-radius: var(--scribe-radius-full); }
+.scribe-ui .scribe-ui-checkbox:is(:checked, :indeterminate) {
+	--scribe-check-fill: var(--scribe-accent);
+	--scribe-check-edge: var(--scribe-accent);
+}
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:is(:hover, :focus, :focus-visible, :active, :disabled) {
+	background-color: var(--scribe-check-fill);
+	border-color: var(--scribe-check-edge);
+	box-shadow: none;
+	color: var(--scribe-text-on-accent);
+	outline: none;
+}
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:hover:where(:not(:checked, :indeterminate, :disabled)) {
+	background-color: var(--scribe-surface-hover);
+}
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:active:where(:not(:disabled)) { border-color: var(--scribe-focus); }
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:focus-visible { box-shadow: var(--scribe-focus-ring); }
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]::before,
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]::after { content: none; }
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:is(:checked, :indeterminate)::after {
+	content: "";
+	position: static;
+	display: block;
+	box-sizing: border-box;
+	width: var(--scribe-space-1);
+	height: var(--scribe-space-2);
+	margin: 0;
+	border: solid currentColor;
+	border-width: 0 var(--scribe-space-half) var(--scribe-space-half) 0;
+	border-radius: 0;
+	background: transparent;
+	mask: none;
+	transform: rotate(45deg);
+}
+.scribe-ui .scribe-ui-checkbox[type="checkbox"]:indeterminate::after {
+	width: var(--scribe-space-2);
+	height: 0;
+	border-width: 0 0 var(--scribe-space-half);
+	transform: none;
+}
+
 /* @scribe-ui:end */

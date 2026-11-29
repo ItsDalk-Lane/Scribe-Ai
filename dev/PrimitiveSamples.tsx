@@ -1,3 +1,4 @@
+import { ControlSamples } from './ControlSamples';
 import { DisplaySamples } from './DisplaySamples';
 import { Button } from '../src/ui/Button';
 import { DialogActions, DialogBody, DialogHeading, DialogLayout } from '../src/ui/DialogLayout';
@@ -41,5 +42,6 @@ export function PrimitiveSamples({ report }: { report: (message: string) => void
 			</DialogActions>
 		</DialogLayout>
 		<DisplaySamples report={report}/>
+		<ControlSamples report={report}/>
 	</section>;
 }
