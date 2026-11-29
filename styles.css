@@ -3231,19 +3231,33 @@ video.scribe-chat-player {
 	overflow: hidden;
 }
 
-.scribe-dialog-header {
+.scribe-configure-modal .scribe-dialog-content > .scribe-ui-dialog-layout {
+	min-height: 0;
+	flex: 1;
+	gap: var(--scribe-space-4);
+	overflow-wrap: inherit;
+}
+
+.scribe-configure-modal .scribe-dialog-header {
 	display: flex;
 	flex-shrink: 0;
 	flex-direction: column;
-	gap: 4px;
-	padding: 0 8px 12px;
-	border-bottom: 1px solid var(--background-modifier-border);
+	gap: var(--scribe-space-1);
+	max-block-size: 16vh;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	padding: 0 var(--scribe-space-2) var(--scribe-space-3);
+	border-bottom: 1px solid var(--scribe-border);
 }
 
-.scribe-dialog-title {
-	color: var(--text-normal);
-	font-size: var(--font-ui-medium);
-	font-weight: var(--font-semibold);
+.scribe-configure-modal .scribe-ui-dialog-body {
+	overflow-wrap: anywhere;
+}
+
+.scribe-configure-modal .scribe-dialog-fields > .scribe-form-field:not(.is-stacked) > label {
+	flex: 0 1 auto;
+	min-width: 0;
+	white-space: normal;
 }
 
 .scribe-dialog-muted,
@@ -3509,8 +3523,12 @@ video.scribe-chat-player {
 	justify-content: flex-end;
 }
 
-.scribe-modal-actions.is-between {
+.scribe-configure-modal .scribe-ui-dialog-actions.is-between {
 	justify-content: space-between;
+}
+
+.scribe-configure-modal .scribe-ui-dialog-actions .scribe-modal-action-group {
+	flex-wrap: wrap;
 }
 
 .scribe-task-card {

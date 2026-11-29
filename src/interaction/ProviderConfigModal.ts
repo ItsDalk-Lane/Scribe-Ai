@@ -6,7 +6,9 @@ import {
 	Notice,
 } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { createHostDialogContainer, createHostInput } from '../ui/host/nativeControls';
 import { setTooltip } from '../ui/host/tooltip';
+import { dialogClass } from '../ui/presentation';
 import { createCredentialStore, credentialIdForProvider } from '../communication/credentials';
 import { isVolcengineSubscriptionProvider } from '../communication/extraProviders';
 import { createModelService } from '../communication/providers';
@@ -74,9 +76,9 @@ interface ProviderDraft {
 	protocol: string;
 }
 
-function formField(container: HTMLElement, label: string): HTMLDivElement {
+function formField(container: HTMLElement, label: string, inputId?: string): HTMLDivElement {
 	const field = container.createDiv({ cls: 'scribe-form-field' });
-	field.createEl('label', { text: label });
+	field.createEl('label', { text: label, attr: inputId ? { for: inputId } : undefined });
 	return field.createDiv({ cls: 'scribe-form-control' });
 }
 
@@ -179,9 +181,9 @@ export class ConfigureProviderModal extends Modal {
 		this.contentEl.empty();
 	}
 
-	private renderHeader(title: string, description: string): HTMLDivElement {
-		const header = this.contentEl.createDiv({ cls: 'scribe-dialog-header' });
-		const titleEl = header.createDiv({ cls: 'scribe-dialog-title', text: title });
+	private renderHeader(parent: HTMLElement, title: string, description: string): HTMLHeadingElement {
+		const header = parent.createDiv({ cls: 'scribe-dialog-header' });
+		const titleEl = header.createEl('h2', { cls: dialogClass('heading'), text: title });
 		header.createDiv({ cls: 'scribe-dialog-muted', text: description });
 		return titleEl;
 	}
@@ -280,8 +282,9 @@ export class ConfigureProviderModal extends Modal {
 		this.fetchButton = null;
 		this.panel = this.triggerEl = this.pickerEl = null;
 		this.addedListEl = this.panelList = this.panelEmpty = this.panelStatus = this.panelTypes = this.panelResults = null;
-		const headerTitle = this.renderHeader(`${this.text.configureProvider} ${this.draftName}`, this.text.configureProviderDescription);
-		const scroll = this.contentEl.createDiv({ cls: 'scribe-dialog-scroll' });
+		const layout = createHostDialogContainer(this.contentEl);
+		const headerTitle = this.renderHeader(layout, `${this.text.configureProvider} ${this.draftName}`, this.text.configureProviderDescription);
+		const scroll = layout.createDiv({ cls: dialogClass('body', 'scribe-dialog-scroll') });
 		const fields = scroll.createDiv({ cls: 'scribe-dialog-fields' });
 
 		const variants = this.options.variants ?? [];
@@ -296,11 +299,13 @@ export class ConfigureProviderModal extends Modal {
 			});
 		}
 
-		const nameControl = formField(fields, this.text.providerName);
-		const nameInput = nameControl.createEl('input', {
-			cls: 'scribe-full-input',
-			attr: { type: 'text', maxlength: String(NAME_MAX), value: this.draftName, placeholder: this.provider.label },
-		});
+		const fieldPrefix = `scribe-provider-field-${crypto.randomUUID()}`;
+		const nameId = fieldPrefix + '-name';
+		const nameControl = formField(fields, this.text.providerName, nameId);
+		const nameInput = createHostInput(nameControl, {
+			type: 'text', value: this.draftName, attr: { id: nameId, maxlength: String(NAME_MAX) },
+		}, 'scribe-full-input');
+		nameInput.placeholder = this.provider.label;
 		const nameNote = nameControl.createDiv({ cls: 'scribe-field-note is-warn' });
 		const renderNameNote = () => {
 			const empty = !this.draftName.trim();
@@ -347,11 +352,12 @@ export class ConfigureProviderModal extends Modal {
 				if (value) applyPreset?.(value);
 			});
 		}
-		const baseUrlControl = formField(fields, this.text.baseUrl);
-		const baseUrlInput = baseUrlControl.createEl('input', {
-			cls: 'scribe-full-input',
-			attr: { type: 'text', value: this.draftBaseUrl, placeholder: this.provider.baseUrl || this.text.baseUrlNone },
-		});
+		const addressId = fieldPrefix + '-address';
+		const baseUrlControl = formField(fields, this.text.baseUrl, addressId);
+		const baseUrlInput = createHostInput(baseUrlControl, {
+			type: 'text', value: this.draftBaseUrl, attr: { id: addressId },
+		}, 'scribe-full-input');
+		baseUrlInput.placeholder = this.provider.baseUrl || this.text.baseUrlNone;
 		applyPreset = (url) => {
 			this.draftBaseUrl = url;
 			baseUrlInput.value = url;
@@ -382,18 +388,19 @@ export class ConfigureProviderModal extends Modal {
 			void this.requestModelCatalog(baseUrlInput, false);
 		});
 
-		this.renderModelBar(baseUrlInput);
+		this.renderModelBar(layout, baseUrlInput);
 		this.renderAddedList();
 		void this.requestModelCatalog(baseUrlInput, false);
 
+		const actions = layout.createDiv({
+			cls: dialogClass('actions', this.options.mode === 'new' ? 'scribe-modal-actions' : 'scribe-modal-actions is-between'),
+		});
 		if (this.options.mode === 'new') {
-			const actions = this.contentEl.createDiv({ cls: 'scribe-modal-actions is-end' });
 			new ButtonComponent(actions).setButtonText(this.text.cancel).onClick(() => this.close());
 			const save = new ButtonComponent(actions).setCta().setButtonText(this.text.save);
 			save.onClick(() => void this.save());
 			this.saveButtons.push(save);
 		} else {
-			const actions = this.contentEl.createDiv({ cls: 'scribe-modal-actions is-between' });
 			new ButtonComponent(actions).setClass('mod-warning').setButtonText(this.text.removeProvider).onClick(() => this.remove());
 			const right = actions.createDiv({ cls: 'scribe-modal-action-group' });
 			new ButtonComponent(right).setButtonText(this.text.cancel).onClick(() => this.close());
@@ -515,8 +522,8 @@ export class ConfigureProviderModal extends Modal {
 		}
 	}
 
-	private renderModelBar(baseUrlInput: HTMLInputElement): void {
-		const bar = this.contentEl.createDiv({ cls: 'scribe-model-bar' });
+	private renderModelBar(parent: HTMLElement, baseUrlInput: HTMLInputElement): void {
+		const bar = parent.createDiv({ cls: 'scribe-model-bar' });
 		const picker = bar.createDiv({ cls: 'scribe-model-picker' });
 		this.pickerEl = picker;
 		const trigger = picker.createEl('button', { cls: 'scribe-model-trigger', attr: { type: 'button' } });
@@ -577,7 +584,7 @@ export class ConfigureProviderModal extends Modal {
 			.setTooltip(this.text.fetchModelsDescription).onClick(() => void this.requestModelCatalog(baseUrlInput, true));
 
 		this.renderPanelRows();
-		this.addedListEl = this.contentEl.createDiv({ cls: 'scribe-model-added-list' });
+		this.addedListEl = parent.createDiv({ cls: 'scribe-model-added-list' });
 	}
 
 	/** “添加模型”一行下方的常驻区域：显示已添加模型，浮层只管搜索与挑选。 */

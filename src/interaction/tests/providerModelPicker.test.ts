@@ -37,8 +37,9 @@ void test('the provider picker waits for fetched models and only shows candidate
 			shortCircuit: true, format: 'commonjs', source: `
 				class Element {
 					children = []; events = {}; disabled = false;
-					constructor(tag = 'div', { attr, text, cls } = {}) {
-						this.tag = tag; this.attrs = attr ?? {}; this.value = this.attrs.value ?? '';
+					constructor(tag = 'div', { attr, text, cls, type, value } = {}) {
+						this.tag = tag; this.attrs = attr ?? {}; this.value = value ?? this.attrs.value ?? '';
+						if (type) this.attrs.type = type;
 						this.className = cls ?? ''; this.text = text ?? '';
 					}
 					createEl(tag, options) {

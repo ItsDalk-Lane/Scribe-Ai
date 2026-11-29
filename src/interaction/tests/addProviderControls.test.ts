@@ -3,10 +3,12 @@ import { dispatchInDom, fireEvent } from '../../ui/tests/renderInDom';
 import { waitFor, within } from '@testing-library/react/pure';
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import type { App } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { DEFAULT_SETTINGS } from '../../orchestration/settings/defaults';
-import type { ModelProviderInfo } from '../../types';
+import type { ModelCatalogStore } from '../../orchestration/storage/modelCatalogStore';
+import type { ModelCatalogResult, ModelProviderInfo } from '../../types';
 import { mockModalHost } from './modalHost';
 
 function provider(id: string, label: string, model?: string): ModelProviderInfo {
@@ -41,7 +43,10 @@ void test('Add provider preserves catalogue filters, native selection, and the c
 	const custom = provider('custom-hidden', 'Unavailable stored endpoint');
 	settings.customProviders[custom.id] = { label: custom.label, baseUrl: custom.baseUrl, protocol: custom.protocol };
 	const providers = t.mock.fn(() => [variant, other, global, domestic, openCode, custom]);
-	const read = t.mock.fn(async () => undefined);
+	const lateAddress = 'https://late.fixture.invalid/v1';
+	let finishCatalog!: (catalog: ModelCatalogResult) => void;
+	const lateCatalog = new Promise<ModelCatalogResult>(resolve => { finishCatalog = resolve; });
+	const read = t.mock.fn<ModelCatalogStore['read']>(async (_id, address) => address === lateAddress ? lateCatalog : undefined);
 	const fetchConnection = t.mock.fn(async () => { assert.fail('The fixture does not fetch provider models'); });
 	const saveSettings = t.mock.fn(async () => {});
 	const getSecret = t.mock.fn(() => { assert.fail('The fixture has no credentials'); });
@@ -157,14 +162,57 @@ void test('Add provider preserves catalogue filters, native selection, and the c
 		return editor;
 	};
 	const groupedEditor = openByKey(cards()[0]!, 'Enter');
-	assert.ok(within(groupedEditor).getByText(text.configureProvider + ' ' + openCode.label));
+	const layout = groupedEditor.querySelector('.modal-content.scribe-ui > .scribe-ui-dialog-layout');
+	assert.ok(layout && layout.querySelector('.scribe-ui-dialog-body'), 'Provider configuration uses the shared dialog body');
+	assert.ok(layout.querySelector('.scribe-ui-dialog-heading')?.textContent === text.configureProvider + ' ' + openCode.label);
+	assert.ok(layout.querySelector('.scribe-ui-dialog-actions > button:not(.scribe-ui-button)'));
+	assert.ok(layout.querySelector('.scribe-model-bar .scribe-model-picker > .scribe-model-panel')
+		&& !layout.querySelector('.scribe-ui-dialog-body .scribe-model-picker'));
+	const editFields = (editor: HTMLElement) => ({
+		name: within(editor).getByRole<HTMLInputElement>('textbox', { name: text.providerName }),
+		address: within(editor).getByRole<HTMLInputElement>('textbox', { name: text.baseUrl }),
+	});
+	const editInput = (element: HTMLInputElement, value: string) =>
+		dispatchInDom(() => fireEvent.input(element, { target: { value } }));
+	const changeValue = (element: HTMLInputElement | HTMLSelectElement, value: string) =>
+		dispatchInDom(() => fireEvent.change(element, { target: { value } }));
+	const first = editFields(groupedEditor);
+	for (const [input, label] of [[first.name, text.providerName], [first.address, text.baseUrl]] as const) {
+		assert.ok(input.classList.contains('scribe-ui-input') && input.labels?.item(0)?.textContent === label);
+	}
+	const primaryName = 'Edited primary fixture';
+	const primaryAddress = 'https://primary.fixture.invalid/v1';
+	first.name.focus();
+	editInput(first.name, primaryName);
+	assert.ok(doc.activeElement === first.name);
+	assert.ok(within(groupedEditor).getByRole('heading', { name: text.configureProvider + ' ' + primaryName }));
+	editInput(first.address, primaryAddress);
+	changeValue(first.address, primaryAddress);
 	const variants = groupedEditor.querySelector('select');
 	assert.ok(variants && variants.value === openCode.id);
 	assert.deepEqual(Array.from(variants.options, option => option.value), [openCode.id, variant.id]);
+	const selectVariant = (id: string) => {
+		const select = groupedEditor.querySelector('select');
+		assert.ok(select);
+		changeValue(select, id);
+	};
+	selectVariant(variant.id);
+	const second = editFields(groupedEditor);
+	assert.ok(!first.name.isConnected && second.name.value === variant.label);
+	editInput(second.name, 'Edited secondary fixture');
+	editInput(second.address, 'https://secondary.fixture.invalid/v1');
+	selectVariant(openCode.id);
+	const restored = editFields(groupedEditor);
+	assert.deepEqual([restored.name.value, restored.address.value], [primaryName, primaryAddress]);
+	assert.ok(read.mock.calls.some(call => call.arguments[0] === openCode.id && call.arguments[1] === primaryAddress));
 	within(groupedEditor).getByRole('button', { name: text.save }).click();
 	await waitFor(() => assert.ok(!groupedEditor.isConnected));
 	assert.equal(saveSettings.mock.callCount(), 1);
 	assert.deepEqual(settings.providerModels[openCode.id], ['primary-model']);
+	assert.equal(settings.communication.providerNames[openCode.id], primaryName);
+	assert.equal(settings.communication.baseUrls[openCode.id], primaryAddress);
+	assert.equal(settings.communication.providerNames[variant.id], undefined);
+	assert.equal(settings.providerModels[variant.id], undefined);
 	assert.ok(!open.isConnected && modal.isConnected && aggregators.checked);
 	assert.equal(search.value, ' VARIANT-ONLY-MODEL ');
 	assert.deepEqual(labels(), [cardName('OpenCode')]);
@@ -174,15 +222,47 @@ void test('Add provider preserves catalogue filters, native selection, and the c
 	assert.deepEqual(labels(), [text.localModel]);
 	const localEditor = openByKey(cards()[0]!, ' ');
 	assert.ok(within(localEditor).getByText(text.configureProvider + ' ' + text.localModel));
-	assert.ok(localEditor.querySelector('input[value="http://127.0.0.1:11434/v1"]'));
+	const localAddress = editFields(localEditor).address;
+	assert.equal(localAddress.value, 'http://127.0.0.1:11434/v1');
+	const localService = localEditor.querySelector('select');
+	assert.ok(localService && localService.value === localAddress.value);
+	const studio = 'http://127.0.0.1:1234/v1';
+	changeValue(localService, studio);
+	assert.equal(localAddress.value, studio);
+	assert.equal(read.mock.calls.at(-1)?.arguments[1], studio);
+	editInput(localAddress, 'http://127.0.0.1:9000/v1');
+	assert.equal(localService.value, '');
 	within(localEditor).getByRole('button', { name: text.cancel }).click();
 	assert.ok(!localEditor.isConnected && modal.isConnected);
 	query('');
 	view.getByRole('button', { name: text.customEndpoint }).click();
 	const customEditor = child();
 	assert.ok(within(customEditor).getByText(text.configureProvider + ' ' + text.customEndpoint));
+	const address = editFields(customEditor).address;
+	editInput(address, lateAddress);
+	changeValue(address, lateAddress);
+	assert.equal(read.mock.calls.at(-1)?.arguments[1], lateAddress);
 	controller.abort();
 	assert.ok(!modal.isConnected && !customEditor.isConnected);
+	finishCatalog({ source: 'provider', models: ['late-from-closed-editor'] });
+	await setImmediate();
+	assert.ok(!modals.queryAllByRole('dialog').length && !customEditor.querySelector('.scribe-model-panel'));
+
+	const editController = new AbortController();
+	t.after(() => editController.abort());
+	renderModelSettings(app, panel, plugin, text, undefined, editController.signal);
+	within(panel).getByRole('button', { name: text.editCredential }).click();
+	const edit = modals.getByRole('dialog');
+	const actual = editFields(edit);
+	assert.deepEqual([actual.name.value, actual.address.value], [primaryName, primaryAddress]);
+	const actions = edit.querySelector<HTMLElement>('.scribe-ui-dialog-actions.is-between');
+	assert.ok(actions);
+	assert.deepEqual(within(actions).getAllByRole('button').map(button => button.textContent),
+		[text.removeProvider, text.cancel, text.save]);
+	editInput(actual.name, 'Cancelled name');
+	within(actions).getByRole('button', { name: text.cancel }).click();
+	assert.ok(!edit.isConnected);
+	assert.equal(settings.communication.providerNames[openCode.id], primaryName);
 	assert.equal(saveSettings.mock.callCount(), 1);
 	assert.equal(fetchConnection.mock.callCount(), 0);
 	assert.equal(getSecret.mock.callCount(), 0);
