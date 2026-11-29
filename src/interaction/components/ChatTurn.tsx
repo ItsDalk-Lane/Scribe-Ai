@@ -1,3 +1,8 @@
+import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { ListItem } from '../../ui/ListItem';
+import { setTooltip } from '../../ui/host/tooltip';
 import { IconButton } from '../../ui/IconButton';
 import { Notice } from 'obsidian';
 import type { App } from 'obsidian';
@@ -39,7 +44,7 @@ function Timestamp({ timestamp }: { timestamp?: number }) {
 	if (!Number.isFinite(date.getTime())) return null;
 	const clock = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
 	const today = date.toDateString() === new Date().toDateString();
-	return <time dateTime={date.toISOString()} title={date.toLocaleString()}>
+	return <time dateTime={date.toISOString()} ref={node => { if (node) setTooltip(node, date.toLocaleString()); }}>
 		{!today && <>{date.toLocaleDateString()} </>}{date.toLocaleTimeString(undefined, clock)}
 	</time>;
 }
@@ -49,6 +54,7 @@ export function UserMessage({ app, content, request, timestamp, editing, onEdit,
 }) {
 	const text = uiText();
 	const id = useId();
+	const selectionTitleId = useId();
 	const prompt = useRef<HTMLDivElement>(null);
 	const [expanded, setExpanded] = useState(false);
 	const [clampable, setClampable] = useState(false);
@@ -101,30 +107,33 @@ export function UserMessage({ app, content, request, timestamp, editing, onEdit,
 		<div className="scribe-chat-message is-user" role="group" aria-label={text.chatYou}>
 			{(selection || refs.length > 0 || quotes.length > 0 || skills.length > 0) && (
 				<ul className="scribe-message-context" aria-label={text.chatContextLabel}>
-					{skills.map((skill) => <li className="scribe-message-chip" key={skill.id} title={skill.id}>
-						<ChatIcon name="book-open" /><span>${skill.name} · {skill.sourceLabel ?? skill.id}</span>
-					</li>)}
-					{quotes.length > 0 && <li>
+					{skills.map((skill) => <Badge as="li" className="scribe-message-chip" key={skill.id}
+						ref={node => { if (node) setTooltip(node, skill.id); }}>
+						<Icon name="book-open" /><span>${skill.name} · {skill.sourceLabel ?? skill.id}</span>
+					</Badge>)}
+					{quotes.length > 0 && <ListItem>
 						<details className="scribe-message-selection" onToggle={markOpenContext}>
-							<summary className="scribe-message-chip"><ChatIcon name="quote" />
+							<summary className="scribe-message-chip"><Icon name="quote" />
 								<span>{text.chatQuotedText.replace('{n}', String(quotes.length))}</span>
 							</summary>
 							<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{quotes.join('\n\n')}</pre>
 						</details>
-					</li>}
-					{selection ? <li>
+					</ListItem>}
+					{selection ? <ListItem>
 						<details className="scribe-message-selection" onToggle={markOpenContext}>
-							<summary className="scribe-message-chip" title={selection.path}>
-								<ChatIcon name="text-select" />
-								<span>{selection.title}</span>
+							<summary className="scribe-message-chip" aria-labelledby={selection.title ? selectionTitleId : undefined}
+								ref={node => { if (node) setTooltip(node, selection.path); }}>
+								<Icon name="text-select" />
+								<span id={selectionTitleId}>{selection.title}</span>
 							</summary>
 							<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{selection.text}</pre>
 						</details>
-					</li> : refs.map((ref, index) => (
-						<li key={`${ref.path}:${index}`} className="scribe-message-chip" title={ref.path}>
-							<ChatIcon name={ref.kind === 'folder' ? 'folder' : 'file-text'} />
+					</ListItem> : refs.map((ref, index) => (
+						<Badge as="li" key={`${ref.path}:${index}`} className="scribe-message-chip"
+							ref={node => { if (node) setTooltip(node, ref.path); }}>
+							<Icon name={ref.kind === 'folder' ? 'folder' : 'file-text'} />
 							<span>{ref.path.split(/[\\/]/u).filter(Boolean).at(-1) ?? ref.path}</span>
-						</li>
+						</Badge>
 					))}
 				</ul>
 			)}
@@ -132,15 +141,15 @@ export function UserMessage({ app, content, request, timestamp, editing, onEdit,
 				onFocus={() => { if (clampable) setExpanded(true); }}>
 				<AnswerContent app={app} content={content} media={false} />
 			</div>
-			{clampable && <button type="button" className="scribe-expand-message" aria-controls={id} aria-expanded={expanded}
-				onClick={() => setExpanded(!expanded)}>{expanded ? text.chatCollapseMessage : text.chatExpandMessage}</button>}
+			{clampable && <Button variant="ghost" size="sm" className="scribe-expand-message" aria-controls={id} aria-expanded={expanded}
+				onClick={() => setExpanded(!expanded)}>{expanded ? text.chatCollapseMessage : text.chatExpandMessage}</Button>}
 			<div className="scribe-message-actions scribe-user-actions">
-				<button type="button" className="scribe-message-action" onClick={() => void copy()}>
-					<ChatIcon name={copied ? 'check' : 'copy'} /><span aria-live="polite">{copied ? text.chatMessageCopied : text.chatCopyMessage}</span>
-				</button>
-				{!readOnly && <button type="button" className="scribe-message-action" disabled={!onEdit} onClick={onEdit}>
-					<ChatIcon name={editing ? 'x' : 'pencil'} /><span>{editing ? text.chatCancelEdit : text.chatEditFromHere}</span>
-				</button>}
+				<Button variant="ghost" size="sm" className="scribe-message-action" onClick={() => void copy()}>
+					<Icon name={copied ? 'check' : 'copy'} /><span aria-live="polite">{copied ? text.chatMessageCopied : text.chatCopyMessage}</span>
+				</Button>
+				{!readOnly && <Button variant="ghost" size="sm" className="scribe-message-action" disabled={!onEdit} onClick={onEdit}>
+					<Icon name={editing ? 'x' : 'pencil'} /><span>{editing ? text.chatCancelEdit : text.chatEditFromHere}</span>
+				</Button>}
 				<Timestamp timestamp={timestamp} />
 			</div>
 		</div>
@@ -176,9 +185,13 @@ function TimelineNotice({ item, live, lastStep }: { item: NoticeRow; live?: bool
 	const icon = item.resolved ? 'circle-check'
 		: { error: 'circle-alert', warning: 'triangle-alert', info: 'info' }[item.tone];
 	return (
-		<div className="scribe-timeline-notice" data-tone={item.tone} title={lastStep}
+		<div className="scribe-timeline-notice" data-tone={item.tone} ref={node => {
+			if (!node) return;
+			if (lastStep !== undefined) setTooltip(node, lastStep);
+			else node.removeAttribute('aria-label');
+		}}
 			role={live && item.tone === 'error' ? 'alert' : undefined}>
-			<ChatIcon name={icon} />
+			<Icon name={icon} />
 			<span>{label}{item.detail && item.detail !== label && <> · {item.detail}</>}
 				{item.resolved && <> · {text.chatResolved}</>}</span>
 		</div>
@@ -339,8 +352,8 @@ export default memo(function ChatTurn({
 					override={status === 'awaiting-approval' || modelRetry ? statusLabel : undefined} />}
 				{(usage || !running && copyText.trim()) && <div className="scribe-message-actions scribe-assistant-actions">
 					{!running && <Timestamp timestamp={messageTime(answerMessage) ?? answerMessage?.rawAssistant?.timestamp} />}
-					{!running && hasReply && !readOnly && <button type="button" className="scribe-message-action"
-						disabled={!onFork} onClick={onFork}><ChatIcon name="git-branch" /><span>{text.chatForkReply}</span></button>}
+					{!running && hasReply && !readOnly && <Button size="sm" variant="ghost" className="scribe-message-action"
+						disabled={!onFork} onClick={onFork}><Icon name="git-branch" /><span>{text.chatForkReply}</span></Button>}
 					{usage && <UsagePopover usage={usage} model={model} turn />}
 					{!running && Boolean(copyText.trim()) && <IconButton icon="copy" size="sm" variant="ghost" className="scribe-reply-copy"
 						aria-label={text.chatCopyReply}

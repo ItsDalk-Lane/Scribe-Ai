@@ -1988,12 +1988,16 @@ button.scribe-chat-tab-select {
 	flex-basis: 100%;
 }
 
-.scribe-app .scribe-message-chip {
+.scribe-app :is(summary.scribe-message-chip, .scribe-ui-badge.scribe-message-chip) {
 	display: inline-flex;
 	align-items: center;
-	gap: 4px;
-	min-height: 0;
+	gap: var(--scribe-space-1);
+	min-width: 0;
 	max-width: 100%;
+}
+
+.scribe-app summary.scribe-message-chip {
+	min-height: 0;
 	padding: 1px 6px;
 	border: 1px solid var(--scribe-border);
 	border-radius: var(--radius-s);
@@ -2003,20 +2007,18 @@ button.scribe-chat-tab-select {
 	list-style: none;
 }
 
+.scribe-app .scribe-message-context > .scribe-ui-list-item {
+	padding: 0;
+}
+
 .scribe-message-chip::-webkit-details-marker {
 	display: none;
 }
 
-.scribe-message-chip > span:not(.scribe-chat-icon) {
+.scribe-message-chip > span:not(.scribe-ui-icon) {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.scribe-message-chip .scribe-chat-icon,
-.scribe-message-chip svg {
-	width: 12px;
-	height: 12px;
 }
 
 .scribe-user-prompt {
@@ -2094,7 +2096,6 @@ button.scribe-chat-tab-select {
 	white-space: nowrap;
 }
 
-.scribe-app button.scribe-expand-message,
 .scribe-app button.scribe-tool-more {
 	min-height: var(--scribe-space-section);
 	padding: 2px var(--scribe-space-row);
@@ -2105,7 +2106,7 @@ button.scribe-chat-tab-select {
 	font: var(--scribe-type-caption) var(--font-interface);
 }
 
-.scribe-app button:is(.scribe-message-action, .scribe-process-summary, .scribe-metric-label) {
+.scribe-app button:is(.scribe-message-action, .scribe-process-summary, .scribe-metric-label):where(:not(.scribe-ui-button)) {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -2121,7 +2122,7 @@ button.scribe-chat-tab-select {
 	white-space: nowrap;
 }
 
-.scribe-app button:is(.scribe-message-action, .scribe-process-summary, .scribe-metric-label):not(:disabled):is(:hover, [aria-expanded="true"]) {
+.scribe-app button:is(.scribe-message-action, .scribe-process-summary, .scribe-metric-label):where(:not(.scribe-ui-button)):not(:disabled):is(:hover, [aria-expanded="true"]) {
 	background: var(--background-modifier-hover);
 	color: var(--text-normal);
 }

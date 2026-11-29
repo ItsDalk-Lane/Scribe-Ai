@@ -1,9 +1,16 @@
 import type { ComponentPropsWithRef } from 'react';
 
-export interface BadgeProps extends ComponentPropsWithRef<'span'> {
-	tone?: 'neutral' | 'active' | 'done' | 'stopped' | 'error';
-}
+type BadgeElement = ({ as?: 'span' } & ComponentPropsWithRef<'span'>)
+	| ({ as: 'li' } & ComponentPropsWithRef<'li'>);
+
+export type BadgeProps = BadgeElement & { tone?: 'neutral' | 'active' | 'done' | 'stopped' | 'error' };
 
 export function Badge({ tone = 'neutral', className, ...props }: BadgeProps) {
-	return <span {...props} data-tone={tone} className={className ? 'scribe-ui-badge ' + className : 'scribe-ui-badge'}/>;
+	const classes = className ? 'scribe-ui-badge ' + className : 'scribe-ui-badge';
+	if (props.as === 'li') {
+		const { as: _tag, ...item } = props;
+		return <li {...item} data-tone={tone} className={classes}/>;
+	}
+	const { as: _tag, ...label } = props;
+	return <span {...label} data-tone={tone} className={classes}/>;
 }
