@@ -1993,7 +1993,7 @@ video.scribe-chat-player {
 	max-width: 94vw;
 }
 
-.scribe-image-preview-modal .modal-content > img {
+.scribe-image-preview-modal .scribe-ui-dialog-body > img {
 	display: block;
 	max-width: 100%;
 	max-height: 82vh;

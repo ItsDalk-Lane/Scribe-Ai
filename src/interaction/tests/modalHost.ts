@@ -8,17 +8,19 @@ export function mockModalHost(t: TestContext) {
 		load: (url, context, next) => url === 'test:modal-host' ? {
 			format: 'commonjs', shortCircuit: true, source: `
 				Object.assign(global, { Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node });
-				function append(parent, tag, { cls, text, type, attr } = {}) {
+				function append(parent, tag, { cls, text, type, href, attr } = {}) {
 					const node = parent.ownerDocument.createElement(tag);
 					if (cls) node.className = cls;
 					if (text !== undefined) node.textContent = text;
 					if (type) node.type = type;
+					if (href !== undefined) node.setAttribute('href', href);
 					for (const [key, value] of Object.entries(attr ?? {})) node.setAttribute(key, value);
 					node.createEl = (tag, options) => append(node, tag, options);
 					node.createDiv = options => append(node, 'div', options);
 					node.createSpan = options => append(node, 'span', options);
 					node.setText = value => { node.textContent = value; };
 					node.addClass = name => node.classList.add(name);
+					node.empty = () => node.replaceChildren();
 					return parent.appendChild(node);
 				}
 				exports.getLanguage = () => 'en';
@@ -34,7 +36,9 @@ export function mockModalHost(t: TestContext) {
 						this.modalEl = append(fragment, 'div', { attr: { role: 'dialog' } });
 						this.titleEl = this.modalEl.createDiv({ cls: 'modal-title' });
 						this.contentEl = this.modalEl.createDiv({ cls: 'modal-content' });
+						this.modalEl.addEventListener('keydown', event => { if (event.key === 'Escape') this.close(); });
 					}
+					setTitle(title) { this.titleEl.setText(title); return this; }
 					open() { this.parent.appendChild(this.modalEl); this.onOpen?.(); }
 					close() { if (this.modalEl.isConnected) { this.modalEl.remove(); this.onClose?.(); } }
 				};

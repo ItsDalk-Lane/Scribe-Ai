@@ -1,5 +1,6 @@
 import { Modal } from 'obsidian';
 import type { App } from 'obsidian';
+import { dialogClass } from '../ui/presentation';
 import { tr } from './skills/dialog';
 
 export const imagePreviewLabel = () => tr('放大图片', 'Enlarge image');
@@ -9,14 +10,17 @@ export function openImagePreview(app: App, source: string, label: string, trigge
 	modal.modalEl.addClass('scribe-image-preview-modal');
 	let opened = true;
 	modal.onOpen = () => {
-		const image = modal.contentEl.createEl('img', { attr: { alt: label, referrerpolicy: 'no-referrer' } });
+		modal.contentEl.addClass('scribe-ui');
+		const layout = modal.contentEl.createDiv({ cls: dialogClass('layout') });
+		const body = layout.createDiv({ cls: dialogClass('body') });
+		const image = body.createEl('img', { attr: { alt: label, referrerpolicy: 'no-referrer' } });
 		image.addEventListener('error', () => {
 			image.remove();
-			modal.contentEl.createEl('p', {
+			body.createEl('p', {
 				text: tr('图片无法加载，文件可能已移除或链接已失效。', 'Could not load the image. The file or link may no longer be available.'),
 				attr: { role: 'status' },
 			});
-			if (remote) modal.contentEl.createEl('a', {
+			if (remote) body.createEl('a', {
 				text: tr('打开原链接', 'Open original link'), href: source,
 				attr: { target: '_blank', rel: 'noopener noreferrer' },
 			});
