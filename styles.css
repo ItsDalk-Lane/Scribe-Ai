@@ -4672,7 +4672,7 @@ video.scribe-chat-player {
 .scribe-skill-summary .scribe-skill-description { display: block; max-width: 540px; margin-top: 4px; line-height: 1.625; }
 .scribe-skill-summary small { display: block; margin-top: 2px; }
 .scribe-skill-list .scribe-skill-card > .scribe-skill-inline { flex-shrink: 0; gap: 8px; }
-.scribe-skill-page :is(button,input,summary):focus-visible:where(:not(.scribe-ui-switch, .scribe-ui-button)), .scribe-skill-dialog-body :is(button,input,textarea,summary):focus-visible:where(:not(.scribe-ui-button, .scribe-ui-input)) { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+.scribe-skill-page :is(button,input,summary):focus-visible:where(:not(.scribe-ui-switch, .scribe-ui-button)), .scribe-skill-dialog-body summary:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
 .scribe-skill-page button:disabled:where(:not(.scribe-ui-switch, .scribe-ui-button)) { opacity: .5; }
 .scribe-skill-summary strong, .scribe-skill-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scribe-skill-badge { flex: 0 0 auto; padding: 0 .4em; border-radius: var(--radius-s); color: var(--text-muted); background: var(--background-modifier-hover); font-size: var(--font-ui-smaller); }
@@ -4701,9 +4701,7 @@ video.scribe-chat-player {
 .scribe-ui .scribe-ui-button.scribe-skill-drop[data-dragging="true"]:not(:disabled) {
 	--scribe-button-fill: var(--scribe-surface-hover);
 }
-.scribe-skill-dialog-body button:not(.scribe-skill-drop):where(:not(.scribe-ui-button)), .scribe-skill-detail button.mod-cta, .scribe-skill-dependency-head button, .scribe-skill-metadata form button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 36px; padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 500; }
-.scribe-skill-dialog-body .scribe-chat-icon, .scribe-skill-dialog-body .scribe-chat-icon svg { flex-shrink: 0; }
-.scribe-skill-dialog-body .scribe-skill-inline .scribe-chat-icon svg { width: 16px; height: 16px; }
+.scribe-skill-detail button.mod-cta, .scribe-skill-dependency-head button, .scribe-skill-metadata form button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 36px; padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 500; }
 .scribe-skill-modal { max-height: 88vh; }
 .scribe-skill-modal .modal-content { max-height: 75vh; overflow-y: auto; }
 .scribe-skill-warning { color: var(--text-warning); }

@@ -2,7 +2,9 @@ import type { App } from 'obsidian';
 import { useEffect, useRef, useState } from 'react';
 import type { BuiltinStatus, ImportPreview, ManagedSkillLibrary, SystemCandidate } from '../../skills/library/contracts';
 import { Button } from '../../ui/Button';
+import { Checkbox } from '../../ui/Checkbox';
 import { DialogBody, DialogLayout } from '../../ui/DialogLayout';
+import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { ListItem } from '../../ui/ListItem';
@@ -143,24 +145,27 @@ export function SystemImport({ app, library, changed, signal }: Props) {
 			}
 		} finally { lock.current = false; if (!signal.aborted) setBusy(false); }
 	}
-	return <section className="scribe-skill-dialog-body"><p>{tr('从其他工具导入技能副本，原文件夹保留在原处。', 'Import a copy of skills from other tools. Their original folders are kept.')}</p>
-		<div className="scribe-skill-inline"><button disabled={busy || loading} onClick={() => void search()}>{tr('刷新', 'Refresh')}</button>
-			<button className="mod-cta" disabled={busy || loading || !selected.size} onClick={() => void add(candidates.filter((item) => selected.has(item.path)))}>{tr('导入所选技能', 'Import selected')}</button></div>
-		{loading && <p role="status">{tr('正在搜索技能…', 'Searching for skills…')}</p>}
-		{warnings.length > 0 && <div role="alert" className="scribe-skill-warning"><p>{tr('部分位置未能检查，可刷新后重试。', 'Some locations could not be checked. Refresh to retry.')}</p>{warnings.map((w, i) => <p key={i}>{w}</p>)}</div>}
-		{!loading && !candidates.length && !warnings.length && <p>{tr('未在支持的位置找到技能。', 'No skills found in the supported locations.')}</p>}
-		{candidates.map((item) => <div key={item.path} className="scribe-skill-card scribe-skill-import-row">
-			<input type="checkbox" aria-label={item.name} checked={selected.has(item.path)} disabled={busy || loading || Boolean(item.error) || item.status === 'conflict'}
-				onChange={(e) => { const checked = e.currentTarget.checked; setSelected((old) => { const next = new Set(old); if (checked) next.add(item.path); else next.delete(item.path); return next; }); }} />
-			<div><strong>{item.name}</strong><p>{item.description}</p><small>{item.sources.join(', ')}</small><small>{item.path}</small>
-				<p>{item.status === 'available' ? tr('可导入', 'Available to import') : item.status === 'conflict' ? tr('名称冲突', 'Name conflict') : tr('已导入', 'Already imported')}</p>
-				{item.error && <p role="alert" className="scribe-skill-error">{item.error}</p>}
-				{item.renamedFrom && <p className="scribe-skill-warning">{tr('名称将在导入时调整', 'Name changes on import')} · {item.renamedFrom} → {item.name}</p>}
-				{Boolean(item.repair?.length) && <details><summary>{tr('查看格式修正', 'View formatting repairs')}</summary>{item.repair?.map((change, i) => <pre className="scribe-skill-diff" key={i}><del>{change.before}</del>{'\n'}<ins>{change.after}</ins></pre>)}</details>}
-				{results[item.path] && <p role="status">{results[item.path]}</p>}</div>
-			<button className="mod-cta" disabled={busy || loading || Boolean(item.error) || item.status === 'conflict'} onClick={() => void add([item])}>{item.status === 'installed' ? tr('重新导入', 'Reimport') : tr('导入', 'Import')}</button>
-		</div>)}
-	</section>;
+	return <DialogLayout>
+		<DialogBody className="scribe-skill-dialog-body">
+			<p>{tr('从其他工具导入技能副本，原文件夹保留在原处。', 'Import a copy of skills from other tools. Their original folders are kept.')}</p>
+			<div className="scribe-skill-inline"><Button disabled={busy || loading} onClick={() => void search()}>{tr('刷新', 'Refresh')}</Button>
+				<Button variant="primary" disabled={busy || loading || !selected.size} onClick={() => void add(candidates.filter((item) => selected.has(item.path)))}>{tr('导入所选技能', 'Import selected')}</Button></div>
+			{loading && <p role="status">{tr('正在搜索技能…', 'Searching for skills…')}</p>}
+			{warnings.length > 0 && <div role="alert" className="scribe-skill-warning"><p>{tr('部分位置未能检查，可刷新后重试。', 'Some locations could not be checked. Refresh to retry.')}</p>{warnings.map((w, i) => <p key={i}>{w}</p>)}</div>}
+			{!loading && !candidates.length && !warnings.length && <EmptyState>{tr('未在支持的位置找到技能。', 'No skills found in the supported locations.')}</EmptyState>}
+			{candidates.map((item) => <div key={item.path} className="scribe-skill-card scribe-skill-import-row">
+				<Checkbox aria-label={item.name} checked={selected.has(item.path)} disabled={busy || loading || Boolean(item.error) || item.status === 'conflict'}
+					onChange={(e) => { const checked = e.currentTarget.checked; setSelected((old) => { const next = new Set(old); if (checked) next.add(item.path); else next.delete(item.path); return next; }); }} />
+				<div><strong>{item.name}</strong><p>{item.description}</p><small>{item.sources.join(', ')}</small><small>{item.path}</small>
+					<p>{item.status === 'available' ? tr('可导入', 'Available to import') : item.status === 'conflict' ? tr('名称冲突', 'Name conflict') : tr('已导入', 'Already imported')}</p>
+					{item.error && <p role="alert" className="scribe-skill-error">{item.error}</p>}
+					{item.renamedFrom && <p className="scribe-skill-warning">{tr('名称将在导入时调整', 'Name changes on import')} · {item.renamedFrom} → {item.name}</p>}
+					{Boolean(item.repair?.length) && <details><summary>{tr('查看格式修正', 'View formatting repairs')}</summary>{item.repair?.map((change, i) => <pre className="scribe-skill-diff" key={i}><del>{change.before}</del>{'\n'}<ins>{change.after}</ins></pre>)}</details>}
+					{results[item.path] && <p role="status">{results[item.path]}</p>}</div>
+				<Button variant="primary" disabled={busy || loading || Boolean(item.error) || item.status === 'conflict'} onClick={() => void add([item])}>{item.status === 'installed' ? tr('重新导入', 'Reimport') : tr('导入', 'Import')}</Button>
+			</div>)}
+		</DialogBody>
+	</DialogLayout>;
 }
 
 const builtinLabel = (state: BuiltinStatus['status']) => ({
@@ -200,13 +205,16 @@ export function RestoreBuiltins({ app, library, changed, signal }: Props) {
 		finally { lock.current = false; if (!signal.aborted) setBusy(false); }
 	}
 	const recoverable = states?.filter((entry) => entry.status !== 'installed' && entry.status !== 'conflict') ?? [];
-	return <section className="scribe-skill-dialog-body"><p>{tr('重新安装已卸载的技能，或将被修改的内置技能恢复到随插件附带的版本。', 'Restore uninstalled skills or reset modified built-ins to the version included with Scribe.')}</p>
-		{!states && !error && <p role="status">{tr('正在读取…', 'Loading…')}</p>}
-		{states?.every((entry) => entry.status === 'installed') && <p>{tr('所有内置技能均已安装。', 'All built-in skills are installed.')}</p>}
-		{error && <p role="alert" className="scribe-skill-error">{error}</p>}
-		<div><button className="mod-cta" disabled={busy || !recoverable.length} onClick={() => void restore(recoverable)}>{tr('恢复全部', 'Restore all')}</button></div>
-		{states?.map((item) => <div className="scribe-skill-card" key={item.name}><div><strong>{item.name}</strong><p>{builtinLabel(item.status)}</p>
-			{results[item.name] && <small role="status">{results[item.name]}</small>}</div>
-			{item.status !== 'installed' && <button className="mod-cta" disabled={busy || item.status === 'conflict'} onClick={() => void restore([item])}>{item.status === 'modified' ? tr('重置', 'Reset') : tr('恢复', 'Restore')}</button>}</div>)}
-	</section>;
+	return <DialogLayout>
+		<DialogBody className="scribe-skill-dialog-body">
+			<p>{tr('重新安装已卸载的技能，或将被修改的内置技能恢复到随插件附带的版本。', 'Restore uninstalled skills or reset modified built-ins to the version included with Scribe.')}</p>
+			{!states && !error && <p role="status">{tr('正在读取…', 'Loading…')}</p>}
+			{states?.every((entry) => entry.status === 'installed') && <EmptyState>{tr('所有内置技能均已安装。', 'All built-in skills are installed.')}</EmptyState>}
+			{error && <p role="alert" className="scribe-skill-error">{error}</p>}
+			<div><Button variant="primary" disabled={busy || !recoverable.length} onClick={() => void restore(recoverable)}>{tr('恢复全部', 'Restore all')}</Button></div>
+			{states?.map((item) => <div className="scribe-skill-card" key={item.name}><div><strong>{item.name}</strong><p>{builtinLabel(item.status)}</p>
+				{results[item.name] && <small role="status">{results[item.name]}</small>}</div>
+				{item.status !== 'installed' && <Button variant="primary" disabled={busy || item.status === 'conflict'} onClick={() => void restore([item])}>{item.status === 'modified' ? tr('重置', 'Reset') : tr('恢复', 'Restore')}</Button>}</div>)}
+		</DialogBody>
+	</DialogLayout>;
 }
