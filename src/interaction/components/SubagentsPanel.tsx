@@ -302,7 +302,7 @@ export default function SubagentsPanel({ controller, conversationId, snapshot, o
 			onFocus={event => {
 				if (event.relatedTarget === anchor) popover.querySelector<HTMLElement>(tabbableControls)?.focus();
 			}} />}
-		{expanded && anchor && <Popover ref={setPopover} anchor={anchor} open id={id} className="scribe-subagent-popover"
+		{expanded && anchor && <Popover raised ref={setPopover} anchor={anchor} open id={id} className="scribe-subagent-popover"
 			surfaceKey={agents.length ? 'list' : 'error'}
 			aria-labelledby={`${id}-popup-label`} initialFocus={false} finalFocus={false}
 			dir={direction} side="top" align="center" sideOffset={5} collisionPadding={8} collisionArea={collisionArea}

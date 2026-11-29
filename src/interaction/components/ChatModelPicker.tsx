@@ -244,7 +244,7 @@ export default function ChatModelPicker({ groups, value, thinking, disabled, sav
 			<Icon name="chevron-down" />
 			<span id={modelNameId} hidden children={modelName} />
 		</Button>}
-			id={id} anchor={button} open={expanded} className="scribe-chat-model-panel" ref={bindPopup} aria-labelledby={dialogLabelId}
+			raised id={id} anchor={button} open={expanded} className="scribe-chat-model-panel" ref={bindPopup} aria-labelledby={dialogLabelId}
 			dir={layout?.direction} side="top" align="end" sideOffset={4} collisionPadding={4}
 			collisionArea={collisionArea} collisionAvoidance={{ side: 'none', align: 'none' }}
 			initialFocus={false} finalFocus={false} passEscape={event => event.repeat}

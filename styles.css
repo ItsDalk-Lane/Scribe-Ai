@@ -5403,7 +5403,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
-.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-skill-suggestions, .scribe-slash-suggestions)) {
+.scribe-ui .scribe-ui-popover-positioner[data-raised] {
 	z-index: var(--scribe-layer-raised);
 }
 

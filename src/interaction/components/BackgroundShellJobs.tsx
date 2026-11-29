@@ -584,7 +584,7 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 				<span className="scribe-job-count" id={countId}>{countLabel}</span>
 			</Button>
 			{liveRows.length > 0 && <span id={activityId} hidden>{text.chatBackgroundSectionLive}</span>}
-			{open && anchor && <Popover anchor={anchor} open ref={setMenu} id={menuId} className="scribe-job-menu"
+			{open && anchor && <Popover raised anchor={anchor} open ref={setMenu} id={menuId} className="scribe-job-menu"
 				aria-labelledby={`${menuId}-label`} initialFocus={false} finalFocus={false}
 				dir={placement.direction} side={placement.side} align={placement.direction === 'rtl' ? 'end' : 'start'}
 				sideOffset={5} collisionPadding={{ top: 7, bottom: 7, left: 8, right: 8 }} collisionArea={collisionArea}

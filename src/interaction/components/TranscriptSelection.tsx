@@ -136,7 +136,7 @@ export default function TranscriptSelection({ scroll, content, onQuote, onSideCh
 		setPassage(null);
 	}
 	return <>
-		<Popover anchor={anchor} open ref={bindToolbar} className="scribe-selection-actions" role="group" aria-label={text.chatSelectionPreview}
+		<Popover raised anchor={anchor} open ref={bindToolbar} className="scribe-selection-actions" role="group" aria-label={text.chatSelectionPreview}
 			side="top" align="center" sideOffset={6} collisionPadding={6} initialFocus={false} finalFocus={false}
 			onAnchorHidden={() => setPassage(null)} onPointerDown={event => event.preventDefault()}
 			onKeyDown={event => {

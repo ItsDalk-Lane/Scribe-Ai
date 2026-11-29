@@ -371,7 +371,7 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 				onFocus={event => {
 					if (event.relatedTarget === inputRef.current) tabStops()[0]?.focus();
 				}} />}
-			<Popover ref={setPopover} anchor={anchor} open id={id} className="scribe-reference-menu"
+			<Popover raised ref={setPopover} anchor={anchor} open id={id} className="scribe-reference-menu"
 				role="group" aria-labelledby={`${id}-label`} dir={direction} initialFocus={false} finalFocus={false}
 				side="top" align="center" sideOffset={10} collisionPadding={{ top: 2 }}
 				collisionAvoidance={{ side: 'none', align: 'shift' }}

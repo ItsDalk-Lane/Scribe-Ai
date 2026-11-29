@@ -83,6 +83,7 @@ void test('the chat model picker preserves the trigger, browsing, and asynchrono
 	click(trigger);
 	const dialog = await body.findByRole('dialog', { name: 'Choose a model' });
 	assert(dialog.classList.contains('scribe-ui-popover') && !view.container.contains(dialog), 'The model popup is owned by the host portal');
+	assert.equal(dialog.parentElement?.hasAttribute('data-raised'), true);
 	assert.equal(trigger.getAttribute('aria-controls'), dialog.id);
 	assert.equal(dialog.getAttribute('aria-label'), null);
 	assert.equal(within(dialog).getByRole('group', { name: 'Choose a model' }).getAttribute('aria-label'), null);

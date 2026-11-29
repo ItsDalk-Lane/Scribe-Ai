@@ -191,7 +191,7 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 		}}>
 		{!compact && items}
 		{(compact || showPreview) && <DirectionProvider direction={direction}>
-			<Popover dir={direction}
+			<Popover raised dir={direction}
 				trigger={compact ? <IconButton icon="list" ref={setToggle} className="scribe-turn-nav-toggle" title={label}
 					aria-label={label} aria-expanded={expanded} aria-controls={expanded ? listId : undefined} /> : undefined}
 				anchor={compact ? undefined : source} open={expanded || showPreview} ref={setPanel}

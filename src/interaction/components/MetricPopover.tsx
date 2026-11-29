@@ -127,7 +127,7 @@ export default function MetricPopover({ label, icon, heading, value, children, w
 			{typeof icon === 'string' ? <Icon name={icon} /> : icon}
 			<span id={labelId} ref={labelElement}>{label}</span>
 		</Button>
-		{open && <Popover id={id} anchor={anchor} open ref={setPanel} className="scribe-metric-panel" aria-label={heading} tabIndex={-1}
+		{open && <Popover raised id={id} anchor={anchor} open ref={setPanel} className="scribe-metric-panel" aria-label={heading} tabIndex={-1}
 			side="top" align={inComposer ? 'end' : 'start'} sideOffset={4} collisionArea={collisionArea}
 			collisionPadding={{ top: 6, right: 6, bottom: 4, left: 6 }}
 			collisionAvoidance={{ side: inComposer ? 'none' : 'flip', align: 'shift', fallbackAxisSide: 'none' }}

@@ -424,7 +424,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 				tabIndex={manage || error || matches.length > 0 ? 0 : -1} aria-hidden="true" onFocus={event => {
 					if (event.relatedTarget === inputRef.current) tabStops()[0]?.focus();
 				}} />}
-			<Popover anchor={field} ref={bindPopup} open className="scribe-skill-suggestions" role="group"
+			<Popover raised anchor={field} ref={bindPopup} open className="scribe-skill-suggestions" role="group"
 				aria-labelledby={`${id}-title`} dir={direction} side="top" align="center" sideOffset={4}
 				manageFocus={false} collisionAvoidance={{ side: 'none', align: 'shift' }}
 				onFocus={() => setFocusWithinPopup(true)}

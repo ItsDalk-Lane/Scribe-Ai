@@ -106,7 +106,7 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 		button.focus({ preventScroll: true });
 	}
 
-	return <Popover ref={setPanel} className="scribe-history-panel" id={panelId} anchor={anchor} open={open}
+	return <Popover raised ref={setPanel} className="scribe-history-panel" id={panelId} anchor={anchor} open={open}
 		side="bottom" align="end" sideOffset={4} alignOffset={8} collisionPadding={{ left: 8, right: 8 }}
 		aria-label={showArchived ? text.chatArchived : text.chatHistory} tabIndex={-1}
 		initialFocus={false} finalFocus={false} passEscape={passEscape} onAnchorHidden={() => setPage(null)}

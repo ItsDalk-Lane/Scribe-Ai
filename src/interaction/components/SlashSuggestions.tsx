@@ -606,7 +606,7 @@ export function useSlashSuggestions({
 					const controls = tabStops();
 					(event.relatedTarget === inputRef.current ? controls[0] : controls.at(-1))?.focus({ preventScroll: true });
 				}} />}
-			<SuggestionPopover ref={setList} anchor={anchor} open preserveOnWindowMigration id={id}
+			<SuggestionPopover raised ref={setList} anchor={anchor} open preserveOnWindowMigration id={id}
 				dialog={Boolean(panel)} labelId={labelId}
 				className="scribe-slash-suggestions" dir={direction} side={placement.side} align="center" sideOffset={10}
 				collisionPadding={{ top: 2, bottom: 2 }} collisionAvoidance={{ side: 'none', align: 'shift' }}

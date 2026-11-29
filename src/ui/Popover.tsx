@@ -20,6 +20,8 @@ export interface PopoverProps extends ComponentPropsWithRef<'div'>,
 	preserveOnWindowMigration?: boolean;
 	/** Recreate the popup surface while keeping the open overlay and its Escape scope. */
 	surfaceKey?: Key;
+	/** Raise this floating surface above other content in its host. */
+	raised?: boolean;
 	/** Clips to a containing view rather than to the anchor’s internal scroll containers. */
 	collisionArea?: PopupCollisionArea;
 	/** Lets a child handle Escape in the DOM without delegating to the parent keymap. */
@@ -28,7 +30,7 @@ export interface PopoverProps extends ComponentPropsWithRef<'div'>,
 
 export function Popover({ trigger, anchor, open: controlled, defaultOpen = false, onOpenChange, onAnchorHidden, passEscape,
 	openOnHover, delay, closeDelay, nativeButton, initialFocus, finalFocus, side, align, sideOffset, alignOffset, collisionPadding = 0, collisionAvoidance, collisionArea,
-	children, ref, className, surfaceKey, manageFocus = true, preserveOnWindowMigration = false, ...surface }: PopoverProps) {
+	children, ref, className, surfaceKey, raised, manageFocus = true, preserveOnWindowMigration = false, ...surface }: PopoverProps) {
 	const generatedId = useId();
 	const triggerId = trigger?.props.id ?? generatedId;
 	const source = anchor && 'contextElement' in anchor ? anchor.contextElement : anchor;
@@ -58,7 +60,8 @@ export function Popover({ trigger, anchor, open: controlled, defaultOpen = false
 			openOnHover={openOnHover} delay={delay} closeDelay={closeDelay} />}
 		<PopupBoundary.Provider value={host.boundary}>
 			<Parts.Portal container={preserveOnWindowMigration ? stableContainer : host.container} keepMounted={preserveOnWindowMigration}>
-				<Parts.Positioner ref={preserveOnWindowMigration ? setStablePositioner : fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner" dir={surface.dir} anchor={positionedAnchor} side={side} align={align}
+				<Parts.Positioner ref={preserveOnWindowMigration ? setStablePositioner : fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner"
+					data-raised={raised ? '' : undefined} dir={surface.dir} anchor={positionedAnchor} side={side} align={align}
 					sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={host.boundary} collisionPadding={collisionPadding} collisionAvoidance={collisionAvoidance}>
 					{!manageFocus
 						? <div key={surfaceKey} {...surface} ref={ref} aria-labelledby={labelledBy} className={popupClass}>{children}</div>

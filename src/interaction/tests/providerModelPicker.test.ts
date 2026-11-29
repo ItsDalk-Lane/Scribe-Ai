@@ -145,6 +145,7 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	assert.ok(editor);
 	let panel = await openPicker(editor);
 	assert.ok(panel.classList.contains('scribe-ui-popover') && panel.ownerDocument === editor.ownerDocument && !editor.contains(panel));
+	assert.equal(panel.parentElement?.hasAttribute('data-raised'), false);
 	assert.ok(trigger(editor).classList.contains('scribe-ui-button'));
 	const manualRow = panel.querySelector('.scribe-manual-model-row');
 	const tabList = within(panel).getByRole('tablist', { name: text.modelType });
