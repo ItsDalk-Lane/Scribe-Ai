@@ -3490,12 +3490,16 @@ video.scribe-chat-player {
 	color: var(--text-error);
 }
 
-.scribe-confirm-checkbox {
+.scribe-ui .scribe-confirm-message {
+	margin: 0;
+}
+
+.scribe-ui .scribe-confirm-checkbox {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin-block-end: 12px;
-	cursor: pointer;
+	gap: var(--scribe-space-2);
+	margin-block-start: var(--scribe-space-2);
+	cursor: var(--scribe-cursor);
 }
 
 .scribe-modal-actions {

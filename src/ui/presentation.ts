@@ -1,6 +1,7 @@
 export type ControlSize = 'sm' | 'md';
 export type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger';
 export type BadgeTone = 'neutral' | 'active' | 'done' | 'stopped' | 'error';
+export type CheckboxShape = 'square' | 'round';
 
 function classes(base: string, custom?: string) {
 	return custom ? base + ' ' + custom : base;
@@ -20,4 +21,12 @@ export function iconAppearance(size: ControlSize, className?: string) {
 
 export function badgeAppearance(tone: BadgeTone, className?: string) {
 	return { 'data-tone': tone, className: classes('scribe-ui-badge', className) };
+}
+
+export function checkboxAppearance(shape: CheckboxShape = 'square', className?: string) {
+	return { 'data-shape': shape, className: classes('scribe-ui-checkbox', className) };
+}
+
+export function dialogClass(part: 'layout' | 'heading' | 'body' | 'actions', className?: string) {
+	return classes('scribe-ui-dialog-' + part, className);
 }

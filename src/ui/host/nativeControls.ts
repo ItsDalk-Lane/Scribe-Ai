@@ -1,4 +1,4 @@
-import { badgeAppearance, buttonAppearance, iconAppearance, iconButtonClass } from '../presentation';
+import { badgeAppearance, buttonAppearance, checkboxAppearance, dialogClass, iconAppearance, iconButtonClass } from '../presentation';
 import type { BadgeTone, ButtonVariant } from '../presentation';
 
 export function createHostButton(parent: HTMLElement, customClass: string, variant: ButtonVariant = 'default') {
@@ -25,4 +25,17 @@ export function createHostIconButton(parent: HTMLElement, name: string, label: s
 export function createHostBadge(parent: HTMLElement, tone: BadgeTone, customClass?: string, attr?: DomElementInfo['attr']) {
 	const { className, ...attributes } = badgeAppearance(tone, customClass);
 	return parent.createSpan({ cls: className, attr: { ...attr, ...attributes } });
+}
+
+export function createHostCheckbox(parent: HTMLElement) {
+	const { className, ...attributes } = checkboxAppearance();
+	return parent.createEl('input', { cls: className, type: 'checkbox', attr: attributes });
+}
+
+export function createHostDialogLayout(parent: HTMLElement) {
+	parent.addClass('scribe-ui');
+	const layout = parent.createDiv({ cls: dialogClass('layout') });
+	const body = layout.createDiv({ cls: dialogClass('body') });
+	const actions = layout.createDiv({ cls: dialogClass('actions') });
+	return { body, actions };
 }

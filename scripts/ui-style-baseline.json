@@ -9,14 +9,13 @@
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 90,
+    "C1": 89,
     "C2": 95,
     "C3": 3,
     "C4": 14
   },
   "files": {
     "src/interaction/ConfirmModal.ts": {
-      "C1": 1,
       "C2": 2
     },
     "src/interaction/ContextPreferences.ts": {

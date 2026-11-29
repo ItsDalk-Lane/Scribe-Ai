@@ -1,4 +1,5 @@
 import { App, ButtonComponent, Modal } from 'obsidian';
+import { createHostCheckbox, createHostDialogLayout } from '../ui/host/nativeControls';
 
 export function confirmAction(
 	app: App,
@@ -15,16 +16,16 @@ export function confirmAction(
 ) {
 	const modal = new Modal(app);
 	modal.titleEl.setText(options.title);
-	modal.contentEl.createEl('p', { text: options.message });
+	const { body, actions } = createHostDialogLayout(modal.contentEl);
+	body.createEl('p', { cls: 'scribe-confirm-message', text: options.message });
 	if (options.checkbox) {
-		const label = modal.contentEl.createEl('label', { cls: 'scribe-confirm-checkbox' });
-		const box = label.createEl('input', { type: 'checkbox' });
+		const label = body.createEl('label', { cls: 'scribe-confirm-checkbox' });
+		const box = createHostCheckbox(label);
 		box.checked = options.checkbox.checked;
 		label.createSpan({ text: options.checkbox.label });
 		const { onChange } = options.checkbox;
 		box.addEventListener('change', () => void onChange(box.checked));
 	}
-	const actions = modal.contentEl.createDiv({ cls: 'scribe-modal-actions is-end' });
 	const cancel = new ButtonComponent(actions).setButtonText(options.cancelText).onClick(() => modal.close());
 	const confirm = new ButtonComponent(actions).setClass('mod-warning').setButtonText(options.confirmText).onClick(async () => {
 		confirm.setDisabled(true);
