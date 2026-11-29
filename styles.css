@@ -5721,7 +5721,7 @@ video.scribe-chat-player {
 	background-color: var(--scribe-active);
 }
 
-.scribe-ui .scribe-skill-list > p.scribe-ui-empty-state {
+.scribe-ui :is(.scribe-skill-list, .scribe-skill-dialog-body) > p.scribe-ui-empty-state {
 	margin: .3em 0;
 	padding: 0;
 	color: inherit;
@@ -5744,6 +5744,8 @@ video.scribe-chat-player {
 .scribe-ui .scribe-ui-button.scribe-skill-drop {
 	--scribe-button-fill: transparent;
 	--scribe-button-ink: var(--scribe-text-muted);
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	flex-direction: column;
 	gap: var(--scribe-space-2);
 	width: 100%;
@@ -5751,18 +5753,79 @@ video.scribe-chat-player {
 	min-height: 9rem;
 	padding: calc(var(--scribe-space-8) + var(--scribe-space-2)) var(--scribe-space-6);
 	border-style: dashed;
+	border-radius: var(--scribe-radius-host-md);
+	line-height: normal;
 	text-align: center;
 	white-space: normal;
 }
 .scribe-ui .scribe-skill-drop > .scribe-ui-icon {
+	flex-shrink: 0;
 	width: var(--scribe-space-8);
 	height: var(--scribe-space-8);
 }
-.scribe-ui .scribe-ui-button.scribe-skill-drop:where(:hover, [data-dragging="true"]):not(:disabled) {
+.scribe-ui .scribe-skill-dialog-body .scribe-ui-button.scribe-skill-drop:is(:hover, [data-dragging="true"]) {
 	--scribe-button-edge: var(--scribe-accent);
 }
-.scribe-ui .scribe-ui-button.scribe-skill-drop[data-dragging="true"]:not(:disabled) {
+.scribe-ui .scribe-skill-dialog-body .scribe-ui-button.scribe-skill-drop:is([data-dragging="true"], :disabled:hover) {
 	--scribe-button-fill: var(--scribe-surface-hover);
+}
+.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:not(.scribe-skill-drop, .scribe-ui-select-trigger) {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	height: calc(var(--scribe-space-8) + var(--scribe-space-1));
+	padding: var(--scribe-space-2) var(--scribe-space-4);
+	border: 0;
+	border-radius: var(--scribe-radius-skill-control);
+	font-size: var(--scribe-font-size-skill-control);
+	font-weight: var(--scribe-weight-medium);
+	line-height: normal;
+	box-shadow: var(--scribe-shadow-host-input);
+}
+.scribe-ui .scribe-skill-dialog-body .scribe-ui-button[data-variant="primary"] {
+	--scribe-button-hover: var(--scribe-legacy-accent-hover);
+	--scribe-button-pressed: var(--scribe-accent-active);
+}
+@media (hover: hover) {
+	.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:hover:where(:not(.scribe-skill-drop, .scribe-ui-select-trigger)) {
+		box-shadow: var(--scribe-shadow-host-input-hover);
+	}
+	.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:disabled:hover:where(:not(.scribe-skill-drop, .scribe-ui-select-trigger)) {
+		--scribe-button-fill: var(--scribe-control-hover);
+	}
+	.scribe-ui .scribe-skill-dialog-body .scribe-ui-button[data-variant="primary"]:disabled:hover {
+		--scribe-button-fill: var(--scribe-accent-hover);
+	}
+}
+@media (forced-colors: active) {
+	.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:not(.scribe-skill-drop, .scribe-ui-select-trigger) {
+		border: 1px solid ButtonBorder;
+	}
+}
+.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:focus-visible:where(:not(.scribe-ui-select-trigger)) {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 2px;
+	box-shadow: var(--scribe-host-button-focus-ring);
+}
+.scribe-ui .scribe-skill-dialog-body .scribe-ui-button.scribe-skill-drop:focus-visible {
+	box-shadow: none;
+}
+.scribe-ui .scribe-skill-dialog-body .scribe-ui-button:disabled:where(:not(.scribe-ui-select-trigger)) {
+	opacity: .7;
+	cursor: not-allowed;
+}
+.scribe-ui .scribe-skill-dialog-body .scribe-skill-inline .scribe-ui-icon {
+	flex-shrink: 0;
+	width: var(--scribe-space-4);
+	height: var(--scribe-space-4);
+}
+.scribe-ui .scribe-skill-dialog-body form .scribe-ui-input {
+	all: revert;
+	box-sizing: border-box;
+	max-inline-size: 100%;
+}
+.scribe-ui .scribe-skill-dialog-body :is(form .scribe-ui-input, .scribe-skill-import-row .scribe-ui-checkbox):focus-visible {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 2px;
 }
 .scribe-skill-modal { max-height: 88vh; }
 .scribe-skill-modal .modal-content { max-height: 75vh; overflow-y: auto; }
@@ -7784,8 +7847,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	.scribe-ui .scribe-ui-spinner { animation: none; }
 }
 
-/* Checkbox · confirmation dialogs keep the host checkbox skin. */
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"] {
+/* Checkbox · selected host dialogs keep the host checkbox skin. */
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"] {
 	--scribe-check-fill: var(--scribe-field);
 	--scribe-check-edge: var(--scribe-border-strong);
 	appearance: none;
@@ -7810,28 +7873,28 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	vertical-align: middle;
 	cursor: var(--scribe-cursor);
 }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[data-shape="round"] { border-radius: var(--scribe-radius-full); }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *)):is(:checked, :indeterminate) {
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[data-shape="round"] { border-radius: var(--scribe-radius-full); }
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *)):is(:checked, :indeterminate) {
 	--scribe-check-fill: var(--scribe-accent);
 	--scribe-check-edge: var(--scribe-accent);
 }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]:is(:hover, :focus, :focus-visible, :active, :disabled) {
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]:is(:hover, :focus, :focus-visible, :active, :disabled) {
 	background-color: var(--scribe-check-fill);
 	border-color: var(--scribe-check-edge);
 	box-shadow: none;
 	color: var(--scribe-text-on-accent);
 	outline: none;
 }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]:hover:where(:not(:checked, :indeterminate, :disabled)) {
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]:hover:where(:not(:checked, :indeterminate, :disabled)) {
 	background-color: var(--scribe-surface-hover);
 }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]:active:where(:not(:disabled)) { border-color: var(--scribe-focus); }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]:focus-visible { box-shadow: var(--scribe-focus-ring); }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]::before,
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"]))::after { content: none; }
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]:active:where(:not(:disabled)) { border-color: var(--scribe-focus); }
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]:focus-visible { box-shadow: var(--scribe-focus-ring); }
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]::before,
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"]))::after { content: none; }
 /* The round model picker checkbox keeps the host theme's check mark. */
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"])):is(:checked, :indeterminate)::after {
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]:where(:not(.scribe-model-panel [data-shape="round"])):is(:checked, :indeterminate)::after {
 	content: "";
 	position: static;
 	display: block;
@@ -7846,7 +7909,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	mask: none;
 	transform: rotate(45deg);
 }
-.scribe-ui .scribe-ui-checkbox:where(:not(.scribe-confirm-checkbox *, .scribe-mcp-required *))[type="checkbox"]:indeterminate::after {
+.scribe-ui .scribe-ui-checkbox:where(:not(:is(.scribe-confirm-checkbox, .scribe-mcp-required, .scribe-skill-import-row) *))[type="checkbox"]:indeterminate::after {
 	width: var(--scribe-space-2);
 	height: 0;
 	border-width: 0 0 var(--scribe-space-half);
