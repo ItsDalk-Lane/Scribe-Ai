@@ -170,7 +170,7 @@ function ToolOutput({ content, terminal }: { content: string; terminal: boolean 
 	return (
 		<section aria-label={text.chatToolOutput}>
 			<pre id={id} className="scribe-chat-pre" tabIndex={0}>{full || preview === null ? value : preview + '\n…'}</pre>
-			{preview !== null && <Button variant="ghost" size="sm" aria-expanded={full} aria-controls={id}
+			{preview !== null && <Button variant="ghost" size="sm" className="scribe-tool-more" aria-expanded={full} aria-controls={id}
 				onClick={() => setFull(!full)}>{full ? text.chatToolLessText : text.chatToolMoreText}</Button>}
 		</section>
 	);

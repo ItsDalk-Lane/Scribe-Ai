@@ -198,6 +198,11 @@ body {
   --scribe-radius-host-md: var(--radius-m);
 }
 
+.scribe-ui .scribe-ui-button.scribe-tool-more {
+  --scribe-font: var(--font-interface, system-ui, sans-serif);
+  --scribe-radius-host-sm: var(--radius-s);
+}
+
 .scribe-ui .scribe-ui-button.scribe-subagent-request-source {
   --scribe-font: var(--font-interface, system-ui, sans-serif);
   --scribe-radius-host-sm: var(--radius-s);
@@ -2165,7 +2170,7 @@ body {
 	block-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
 }
 
-.scribe-ui .scribe-ui-button:is(.scribe-expand-message, .scribe-message-action, .scribe-process-summary, .scribe-reply-copy,
+.scribe-ui .scribe-ui-button:is(.scribe-expand-message, .scribe-tool-more, .scribe-message-action, .scribe-process-summary, .scribe-reply-copy,
 	.scribe-chat-jump, .scribe-turn-nav-toggle):focus-visible {
 	box-shadow: none;
 	outline: 2px solid var(--scribe-accent);
@@ -2296,6 +2301,21 @@ body {
 	flex: 0 0 auto;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+}
+
+.scribe-ui .scribe-timeline-activity > .scribe-ui-spinner {
+	display: inline-flex;
+	width: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	height: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	border: 0;
+	border-radius: 0;
+	color: inherit;
+	animation: var(--scribe-chat-spin, scribe-chat-spin) 1s linear infinite;
+}
+
+.scribe-ui .scribe-timeline-activity > .scribe-ui-spinner > .scribe-ui-icon {
+	width: 100%;
+	height: 100%;
 }
 
 .scribe-working-separator,
@@ -2460,19 +2480,22 @@ video.scribe-chat-player {
 	color: var(--scribe-ink);
 }
 
-.scribe-ui .scribe-ui-button.scribe-activity-toggle {
+.scribe-ui .scribe-ui-button[data-variant="ghost"].scribe-activity-toggle {
+	--scribe-button-hover: transparent;
+	--scribe-button-pressed: transparent;
 	position: absolute;
 	inset: 0;
 	width: 100%;
 	height: 100%;
+	min-height: var(--scribe-timeline-row-height);
 	padding: 0;
+	border-radius: var(--scribe-radius-compact);
+	cursor: pointer;
 }
 
-.scribe-ui .scribe-ui-button.scribe-activity-toggle:focus-visible {
-	box-shadow: var(--scribe-focus-ring-inset);
-}
-
+.scribe-ui .scribe-ui-button.scribe-activity-toggle:focus-visible,
 .scribe-app a.scribe-tool-target:focus-visible {
+	box-shadow: none;
 	outline: 2px solid var(--background-modifier-border-focus, var(--scribe-accent));
 	outline-offset: -2px;
 }
@@ -2557,6 +2580,11 @@ video.scribe-chat-player {
 	gap: var(--scribe-space-action);
 	font: var(--scribe-type-caption);
 	color: var(--scribe-muted);
+}
+
+.scribe-ui .scribe-activity-heading :is(.scribe-activity-chevron, .scribe-tool-status) > .scribe-ui-icon {
+	width: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	height: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
 }
 
 .scribe-tool-card[data-state="success"] .scribe-tool-status {
@@ -2655,6 +2683,17 @@ video.scribe-chat-player {
 
 .scribe-app .scribe-tool-body .scribe-tool-command {
 	max-height: var(--scribe-timeline-command-height);
+}
+
+.scribe-ui .scribe-ui-button[data-size="sm"].scribe-tool-more {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	--scribe-button-ink: var(--scribe-muted);
+	height: auto;
+	min-height: var(--scribe-space-section);
+	padding: var(--scribe-space-half) var(--scribe-space-row);
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-type-caption) var(--scribe-font);
 }
 
 .scribe-app :is(.scribe-chat-pre, .scribe-approval-diff) {
@@ -5453,15 +5492,16 @@ video.scribe-chat-player {
 	font: var(--scribe-type-caption) var(--font-interface);
 }
 
-.scribe-ui .scribe-ui-button.scribe-collab-agent-name {
-	--scribe-button-ink: var(--scribe-text-accent);
+.scribe-ui .scribe-ui-button[data-variant="ghost"].scribe-collab-agent-name {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-ink: var(--text-accent);
 	--scribe-button-pressed: var(--scribe-active);
 	justify-content: flex-start;
 	min-width: 0;
 	min-height: var(--scribe-control-sm);
 	height: auto;
 	padding: 0;
-	border-radius: var(--scribe-radius-sm);
+	border-radius: var(--scribe-radius-detail);
 	font: inherit;
 	text-align: start;
 	white-space: normal;
