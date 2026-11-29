@@ -3,8 +3,13 @@ import type { App } from 'obsidian';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SKILL_LIBRARY } from '../../skills/library/SkillLibrary';
 import type { LibrarySkill, ManagedSkillLibrary } from '../../skills/library/contracts';
+import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { Input } from '../../ui/Input';
+import { SegmentedRadio, SegmentedRadioGroup } from '../../ui/SegmentedRadio';
 import { Switch } from '../../ui/Switch';
-import ChatIcon from '../components/ChatIcon';
+import { Textarea } from '../../ui/Textarea';
 import { HELP_TOOLTIP } from '../settingsHelp';
 import { IconButton, errorText, tr } from './dialog';
 import { SkillEditorSession } from './editorDraft';
@@ -51,9 +56,11 @@ function FileTree({ files, selected, busy, choose, prefix = '' }: { files: strin
 	return <ul role={prefix ? 'group' : 'tree'} aria-label={prefix ? undefined : tr('源文件', 'Source files')}>{names.map((name) => {
 		const file = prefix + name;
 		const folder = files.some((path) => path.startsWith(file + '/'));
-		return <li role="none" key={file}>{folder ? <details><summary><ChatIcon name="folder" />{name}</summary>
+		return <li role="none" key={file}>{folder ? <details><summary><Icon name="folder" />{name}</summary>
 			<FileTree files={files} selected={selected} busy={busy} choose={choose} prefix={file + '/'} /></details>
-			: <button type="button" role="treeitem" aria-label={prefix ? file : undefined} aria-selected={selected === file} disabled={busy} onClick={() => choose(file)}><ChatIcon name="file-text" />{name}</button>}</li>;
+			: <Button variant="ghost" role="treeitem" aria-label={prefix ? file : undefined} aria-selected={selected === file} disabled={busy} onClick={() => choose(file)}>
+				<Icon name="file-text" /><span>{name}</span>
+			</Button>}</li>;
 	})}</ul>;
 }
 const fields = {
@@ -72,7 +79,7 @@ function Metadata({ skill, library, disabled, refresh, flush }: { skill: Library
 	const editedFields = fieldKeys.filter((key) => edit[key] !== original[key]);
 	const dirty = pathsChanged || editedFields.length > 0;
 	useEffect(() => { if (!dirty) { setEdit(skill); setOriginal(skill); } }, [skill, dirty]);
-	return <details className="scribe-skill-metadata"><summary><ChatIcon name="chevron-down" />{tr('技能设置', 'Skill settings')}</summary>
+	return <details className="scribe-skill-metadata"><summary><Icon name="chevron-down" />{tr('技能设置', 'Skill settings')}</summary>
 		<form onSubmit={(event) => {
 			event.preventDefault();
 			setBusy(true); setMessage('');
@@ -82,17 +89,17 @@ function Metadata({ skill, library, disabled, refresh, flush }: { skill: Library
 			void flush().then(() => library.saveMetadata(skill.name, patch, original))
 				.then(async () => { setOriginal(edit); await refresh(); }).catch((cause: unknown) => setMessage(errorText(cause))).finally(() => setBusy(false));
 		}}>{fieldKeys.map((key) => <label key={key} className="scribe-skill-field">{fields[key]()}
-			<input value={edit[key] ?? ''} disabled={busy || disabled} onChange={(event) => setEdit({ ...edit, [key]: event.currentTarget.value })} /></label>)}
+			<Input value={edit[key] ?? ''} disabled={busy || disabled} onChange={(event) => setEdit({ ...edit, [key]: event.currentTarget.value })} /></label>)}
 			<label className="scribe-skill-field"><span>{tr('自动推荐范围', 'Automatic recommendation scope')}<span className="scribe-setting-help" tabIndex={0} role="img"
 				aria-label={tr('每行一项。可填笔记（会议/本周.md）、文件夹（会议/）或匹配规则（项目/**/*.md）。只影响自动推荐，留空表示不限范围。',
 					'One vault-relative path per line. Use a note (Meetings/Weekly.md), a folder (Meetings/), or a pattern (Projects/**/*.md). Affects automatic recommendations only. Leave blank for any note.')}
 				ref={(element) => { if (element) setTooltip(element, tr('每行一项。可填笔记（会议/本周.md）、文件夹（会议/）或匹配规则（项目/**/*.md）。只影响自动推荐，留空表示不限范围。',
-					'One vault-relative path per line. Use a note (Meetings/Weekly.md), a folder (Meetings/), or a pattern (Projects/**/*.md). Affects automatic recommendations only. Leave blank for any note.'), HELP_TOOLTIP); }}><ChatIcon name="circle-help" /></span></span>
-				<textarea rows={3} cols={28} value={paths} spellCheck={false} disabled={busy || disabled}
+					'One vault-relative path per line. Use a note (Meetings/Weekly.md), a folder (Meetings/), or a pattern (Projects/**/*.md). Affects automatic recommendations only. Leave blank for any note.'), HELP_TOOLTIP); }}><Icon name="circle-help" /></span></span>
+				<Textarea rows={3} cols={28} value={paths} spellCheck={false} disabled={busy || disabled}
 					onChange={(event) => setEdit({ ...edit, paths: event.currentTarget.value.split('\n') })} />
 			</label>
 			{message && <p className="scribe-skill-error" role="alert">{message}</p>}
-			<div><button disabled={busy || disabled || !dirty}>{tr('保存设置', 'Save settings')}</button></div></form>
+			<div><Button type="submit" disabled={busy || disabled || !dirty}>{tr('保存设置', 'Save settings')}</Button></div></form>
 	</details>;
 }
 function Dependencies({ skill, library }: { skill: LibrarySkill; library: ManagedSkillLibrary }) {
@@ -106,7 +113,7 @@ function Dependencies({ skill, library }: { skill: LibrarySkill; library: Manage
 		return () => { live = false; };
 	}, [skill.name, library, version]);
 	return <section aria-label={tr('技能依赖', 'Skill dependencies')}><div className="scribe-skill-dependency-head"><strong>{tr('技能依赖', 'Skill dependencies')}</strong>
-		<button onClick={() => setVersion(version + 1)}><ChatIcon name="refresh-cw" />{tr('重新检测依赖', 'Recheck dependencies')}</button></div>
+		<Button onClick={() => setVersion(version + 1)}><Icon name="refresh-cw" />{tr('重新检测依赖', 'Recheck dependencies')}</Button></div>
 		{!result && !error && <p role="status">{tr('正在检测依赖…', 'Checking dependencies…')}</p>}
 		{error && <p role="alert">{error}</p>}
 		{result?.map((item, i) => <p key={i} className="scribe-skill-dependency"><span aria-label={item.ready ? tr('就绪', 'Ready') : tr('未就绪', 'Not ready')} className={item.ready ? 'is-ready' : 'is-missing'} />
@@ -207,8 +214,8 @@ export function SkillDetails({ app, library, skill, busy, actions, leave }: {
 	return <div className="scribe-skill-page scribe-skill-detail" ref={host}>
 		<header className="scribe-skill-detail-head"><IconButton name="arrow-left" label={tr('返回技能列表', 'Back to skills')} disabled={busy} onClick={() => afterFlush(actions.back)} />
 			<div><div className="scribe-skill-inline"><SkillIcon skill={skill} library={library} /><h3>{skill.displayName || skill.name}</h3>
-				<span className="scribe-skill-badge">{sourceLabel(skill.source.kind)}</span>
-				{builtin && <span className="scribe-skill-badge">{tr('只读', 'Read only')}</span>}
+				<Badge>{sourceLabel(skill.source.kind)}</Badge>
+				{builtin && <Badge>{tr('只读', 'Read only')}</Badge>}
 				<span className="scribe-skill-meta">{tr('全局启用', 'Global enabled')}</span>
 				<SkillSwitch skill={skill} busy={busy} onToggle={(enabled) => afterFlush(async () => {
 					await actions.toggle(enabled, session.name);
@@ -217,7 +224,7 @@ export function SkillDetails({ app, library, skill, busy, actions, leave }: {
 				{valid && <p className="scribe-skill-detail-description">{skill.shortDescription || skill.description}</p>}{(skill.author || skill.tags?.length) && <small>{[skill.author, skill.tags?.join(', ')].filter(Boolean).join(' · ')}</small>}
 				{(skill.source.displayPath || skill.source.origin) && <p className="scribe-skill-meta">{tr('导入来源', 'Imported from')} · {skill.source.displayPath || skill.source.origin}</p>}
 			</div>
-			<div className="scribe-skill-inline"><button className="mod-cta" disabled={busy || saving || !valid || !skill.userInvocable} onClick={() => afterFlush(() => actions.use(session.name))}><ChatIcon name="play" />{tr('立即使用', 'Use now')}</button>
+			<div className="scribe-skill-inline"><Button variant="ghost" disabled={busy || saving || !valid || !skill.userInvocable} onClick={() => afterFlush(() => actions.use(session.name))}><Icon name="play" />{tr('立即使用', 'Use now')}</Button>
 				<IconButton name="trash-2" label={tr('卸载', 'Uninstall') + ' ' + skill.name} disabled={busy} onClick={() => afterFlush(() => actions.remove(session.name))} /></div>
 		</header>
 		{valid && skill.dependencies.length > 0 && <Dependencies skill={skill} library={library} />}
@@ -227,28 +234,22 @@ export function SkillDetails({ app, library, skill, busy, actions, leave }: {
 		}} />}
 		{recovered && session.dirty && <p role="status">{tr('已恢复尚未保存的修改。', 'Restored your unsaved edits.')}</p>}
 		{(!valid || loadError) ? <div><p role="alert" className="scribe-skill-error">{skill.error || loadError}</p>
-			<button onClick={() => builtin ? actions.restore() : void actions.repair()}>{builtin ? tr('恢复内置技能', 'Restore built-in skills') : tr('让 Agent 修复', 'Ask Agent to repair')}</button></div>
+			<Button onClick={() => builtin ? actions.restore() : void actions.repair()}>{builtin ? tr('恢复内置技能', 'Restore built-in skills') : tr('让 Agent 修复', 'Ask Agent to repair')}</Button></div>
 			: <div className="scribe-skill-workspace"><aside><strong>{tr('源文件', 'Source files')}</strong><FileTree files={files} selected={file} busy={busy} choose={switchFile} /></aside>
-				<section className="scribe-skill-document"><div className="scribe-skill-doc-head"><ChatIcon name="file-text" /><strong>{file.split('/').pop()}</strong>
+				<section className="scribe-skill-document"><div className="scribe-skill-doc-head"><Icon name="file-text" /><strong>{file.split('/').pop()}</strong>
 					{!builtin && doc && <><small role="status">{saveError ? tr('保存失败', 'Save failed') : saving || session.dirty ? tr('正在保存…', 'Saving…') : tr('已保存', 'Saved')}</small>
-						<div className="scribe-skill-segments" role="radiogroup" aria-label={tr('技能视图', 'Skill view')}
-							onKeyDown={(event) => {
-								if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-								event.preventDefault();
-								event.currentTarget.querySelectorAll('button')[editing ? 0 : 1]?.focus();
-								setEditing(!editing);
-							}}>
-							<button type="button" role="radio" aria-checked={!editing} tabIndex={editing ? -1 : 0} onClick={() => setEditing(false)}>{tr('预览', 'Preview')}</button>
-							<button type="button" role="radio" aria-checked={editing} tabIndex={editing ? 0 : -1} onClick={() => setEditing(true)}>{tr('编辑', 'Edit')}</button>
-						</div></>}</div>
+						<SegmentedRadioGroup aria-label={tr('技能视图', 'Skill view')}>
+							<SegmentedRadio value="preview" checked={!editing} onChange={() => setEditing(false)}>{tr('预览', 'Preview')}</SegmentedRadio>
+							<SegmentedRadio value="edit" checked={editing} onChange={() => setEditing(true)}>{tr('编辑', 'Edit')}</SegmentedRadio>
+						</SegmentedRadioGroup></>}</div>
 					{loading ? <p role="status">{tr('正在读取…', 'Loading…')}</p> : fileError ? <p className="scribe-skill-error" role="alert">{fileError}</p>
-						: doc && (editing && !builtin ? <textarea spellCheck={false} className="scribe-skill-file-editor" value={doc.text} disabled={busy}
+						: doc && (editing && !builtin ? <Textarea spellCheck={false} className="scribe-skill-file-editor" value={doc.text} disabled={busy}
 							aria-label={tr('文件内容', 'File contents')} onChange={(e) => { session.edit(e.currentTarget.value); redraw((n) => n + 1); setSaveError('');
 								const win = host.current?.ownerDocument.defaultView; win?.clearTimeout(timer.current); timer.current = win?.setTimeout(() => void flush().catch(() => {}), 600); }} />
 							: <Preview app={app} file={file} text={doc.text} sourcePath={SKILL_LIBRARY + '/' + skill.name + '/' + file} />)}
 				</section></div>}
 		{saveError && <div className="scribe-skill-inline" role="alert"><span className="scribe-skill-error">{saveError}</span>
-			<button disabled={saving} onClick={() => void reload()}>{tr('重新读取文件', 'Reload from disk')}</button>
-			<button disabled={saving} onClick={() => afterFlush(() => {})}>{tr('重试保存', 'Retry save')}</button></div>}
+			<Button disabled={saving} onClick={() => void reload()}>{tr('重新读取文件', 'Reload from disk')}</Button>
+			<Button disabled={saving} onClick={() => afterFlush(() => {})}>{tr('重试保存', 'Retry save')}</Button></div>}
 	</div>;
 }

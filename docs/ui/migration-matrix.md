@@ -627,26 +627,26 @@
 | interaction/skills/generalSettings.ts | [49](../../src/interaction/skills/generalSettings.ts#L49) | 宿主图标 setIcon | 宿主按钮的图标 | 待复核保留 |
 | interaction/skills/generalSettings.ts | [49](../../src/interaction/skills/generalSettings.ts#L49) | 宿主提示 setTooltip | 宿主文字提示 | 待复核保留 |
 | interaction/skills/generalSettings.ts | [49](../../src/interaction/skills/generalSettings.ts#L49) | 宿主方法 addExtraButton | 宿主 addExtraButton 保留 | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [50](../../src/interaction/skills/skillDetails.tsx#L50) | JSX ul (role=prefix ? 'group' : 'tree') | 文件树组合（保留 tree/group） | 待迁移 |
-| interaction/skills/skillDetails.tsx | [53](../../src/interaction/skills/skillDetails.tsx#L53), [55](../../src/interaction/skills/skillDetails.tsx#L55), [74](../../src/interaction/skills/skillDetails.tsx#L74), [89](../../src/interaction/skills/skillDetails.tsx#L89), [108](../../src/interaction/skills/skillDetails.tsx#L108), [219](../../src/interaction/skills/skillDetails.tsx#L219), [231](../../src/interaction/skills/skillDetails.tsx#L231) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/skills/skillDetails.tsx | [53](../../src/interaction/skills/skillDetails.tsx#L53), [74](../../src/interaction/skills/skillDetails.tsx#L74) | JSX details | 原生 details/summary | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [53](../../src/interaction/skills/skillDetails.tsx#L53), [74](../../src/interaction/skills/skillDetails.tsx#L74) | JSX summary | 原生 details/summary | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [55](../../src/interaction/skills/skillDetails.tsx#L55) | JSX button (type=button, role=treeitem) | Button（文件树叶项） | 待迁移 |
-| interaction/skills/skillDetails.tsx | [84](../../src/interaction/skills/skillDetails.tsx#L84) | JSX input | Input | 待迁移 |
-| interaction/skills/skillDetails.tsx | [85](../../src/interaction/skills/skillDetails.tsx#L85) | JSX span (role=img) | 宿主文字提示（图标触发点） | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [88](../../src/interaction/skills/skillDetails.tsx#L88) | 宿主提示 setTooltip | 宿主文字提示 | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [90](../../src/interaction/skills/skillDetails.tsx#L90), [244](../../src/interaction/skills/skillDetails.tsx#L244) | JSX textarea | Textarea | 待迁移 |
-| interaction/skills/skillDetails.tsx | [94](../../src/interaction/skills/skillDetails.tsx#L94), [108](../../src/interaction/skills/skillDetails.tsx#L108), [219](../../src/interaction/skills/skillDetails.tsx#L219), [229](../../src/interaction/skills/skillDetails.tsx#L229), [250](../../src/interaction/skills/skillDetails.tsx#L250), [251](../../src/interaction/skills/skillDetails.tsx#L251) | JSX button | Button | 待迁移 |
-| interaction/skills/skillDetails.tsx | [107](../../src/interaction/skills/skillDetails.tsx#L107) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [109](../../src/interaction/skills/skillDetails.tsx#L109), [227](../../src/interaction/skills/skillDetails.tsx#L227), [243](../../src/interaction/skills/skillDetails.tsx#L243) | JSX p (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [111](../../src/interaction/skills/skillDetails.tsx#L111) | JSX span | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [207](../../src/interaction/skills/skillDetails.tsx#L207), [220](../../src/interaction/skills/skillDetails.tsx#L220) | JSX IconButton | IconButton | 待迁移 |
-| interaction/skills/skillDetails.tsx | [208](../../src/interaction/skills/skillDetails.tsx#L208) | JSX SkillIcon | 资源图片/品牌标识，保留 | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [209](../../src/interaction/skills/skillDetails.tsx#L209), [210](../../src/interaction/skills/skillDetails.tsx#L210) | JSX span | Badge | 待迁移 |
-| interaction/skills/skillDetails.tsx | [212](../../src/interaction/skills/skillDetails.tsx#L212) | JSX SkillSwitch | Switch | 待迁移 |
-| interaction/skills/skillDetails.tsx | [232](../../src/interaction/skills/skillDetails.tsx#L232) | JSX small (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/skills/skillDetails.tsx | [233](../../src/interaction/skills/skillDetails.tsx#L233) | JSX div (role=radiogroup) | 共享分段单选 | 待迁移 |
-| interaction/skills/skillDetails.tsx | [240](../../src/interaction/skills/skillDetails.tsx#L240), [241](../../src/interaction/skills/skillDetails.tsx#L241) | JSX button (type=button, role=radio) | 共享分段单选 | 待迁移 |
+| interaction/skills/skillDetails.tsx | [50](../../src/interaction/skills/skillDetails.tsx#L50) | JSX ul (role=prefix ? 'group' : 'tree') | 文件树组合（保留 tree/group） | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [53](../../src/interaction/skills/skillDetails.tsx#L53), [55](../../src/interaction/skills/skillDetails.tsx#L55), [74](../../src/interaction/skills/skillDetails.tsx#L74), [89](../../src/interaction/skills/skillDetails.tsx#L89), [108](../../src/interaction/skills/skillDetails.tsx#L108), [219](../../src/interaction/skills/skillDetails.tsx#L219), [231](../../src/interaction/skills/skillDetails.tsx#L231) | JSX ChatIcon | Icon | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [53](../../src/interaction/skills/skillDetails.tsx#L53), [74](../../src/interaction/skills/skillDetails.tsx#L74) | JSX details | 原生 details/summary | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [53](../../src/interaction/skills/skillDetails.tsx#L53), [74](../../src/interaction/skills/skillDetails.tsx#L74) | JSX summary | 原生 details/summary | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [55](../../src/interaction/skills/skillDetails.tsx#L55) | JSX button (type=button, role=treeitem) | Button（文件树叶项） | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [84](../../src/interaction/skills/skillDetails.tsx#L84) | JSX input | Input | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [85](../../src/interaction/skills/skillDetails.tsx#L85) | JSX span (role=img) | 宿主文字提示（图标触发点） | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [88](../../src/interaction/skills/skillDetails.tsx#L88) | 宿主提示 setTooltip | 宿主文字提示 | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [90](../../src/interaction/skills/skillDetails.tsx#L90), [244](../../src/interaction/skills/skillDetails.tsx#L244) | JSX textarea | Textarea | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [94](../../src/interaction/skills/skillDetails.tsx#L94), [108](../../src/interaction/skills/skillDetails.tsx#L108), [219](../../src/interaction/skills/skillDetails.tsx#L219), [229](../../src/interaction/skills/skillDetails.tsx#L229), [250](../../src/interaction/skills/skillDetails.tsx#L250), [251](../../src/interaction/skills/skillDetails.tsx#L251) | JSX button | Button | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [107](../../src/interaction/skills/skillDetails.tsx#L107) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [109](../../src/interaction/skills/skillDetails.tsx#L109), [227](../../src/interaction/skills/skillDetails.tsx#L227), [243](../../src/interaction/skills/skillDetails.tsx#L243) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [111](../../src/interaction/skills/skillDetails.tsx#L111) | JSX span | 语义容器/正文（名称随载体） | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [207](../../src/interaction/skills/skillDetails.tsx#L207), [220](../../src/interaction/skills/skillDetails.tsx#L220) | JSX IconButton | IconButton | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [208](../../src/interaction/skills/skillDetails.tsx#L208) | JSX SkillIcon | 资源图片/品牌标识，保留 | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [209](../../src/interaction/skills/skillDetails.tsx#L209), [210](../../src/interaction/skills/skillDetails.tsx#L210) | JSX span | Badge | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [212](../../src/interaction/skills/skillDetails.tsx#L212) | JSX SkillSwitch | Switch | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [232](../../src/interaction/skills/skillDetails.tsx#L232) | JSX small (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原生折叠、正文、资源标识、状态及提示） |
+| interaction/skills/skillDetails.tsx | [233](../../src/interaction/skills/skillDetails.tsx#L233) | JSX div (role=radiogroup) | 共享分段单选 | 已迁移（文件树组合、技能详情与共用输入和选择） |
+| interaction/skills/skillDetails.tsx | [240](../../src/interaction/skills/skillDetails.tsx#L240), [241](../../src/interaction/skills/skillDetails.tsx#L241) | JSX button (type=button, role=radio) | 共享分段单选 | 已迁移（文件树组合、技能详情与共用输入和选择） |
 | interaction/skills/skillUi.tsx | [167](../../src/interaction/skills/skillUi.tsx#L167) | JSX input (type=text) | Input | 已迁移（技能列表的共享呈现与操作） |
 | interaction/skills/skillUi.tsx | [169](../../src/interaction/skills/skillUi.tsx#L169), [170](../../src/interaction/skills/skillUi.tsx#L170), [171](../../src/interaction/skills/skillUi.tsx#L171), [194](../../src/interaction/skills/skillUi.tsx#L194), [201](../../src/interaction/skills/skillUi.tsx#L201) | JSX ChatIcon | Icon | 已迁移（技能列表的共享呈现与操作） |
 | interaction/skills/skillUi.tsx | [169](../../src/interaction/skills/skillUi.tsx#L169) | JSX button | IconButton | 已迁移（技能列表的共享呈现与操作） |
