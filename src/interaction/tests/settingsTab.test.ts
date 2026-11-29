@@ -47,6 +47,11 @@ void test('native settings search and legacy settings open the same tabs and use
 					containerEl = new Element();
 					hide() {}
 				};
+				exports.TFolder = class {};
+				exports.AbstractInputSuggest = class {
+					constructor(_app, inputEl) { inputEl.suggest = this; }
+					setValue() {}
+				};
 				exports.Setting = class {
 					constructor(container) {
 						this.settingEl = container.createDiv();
@@ -97,6 +102,7 @@ void test('native settings search and legacy settings open the same tabs and use
 	const permissions: boolean[] = [];
 	const plugin = {
 		register() {},
+		app: { vault: { configDir: 'plugin-config', getAllFolders: () => [] } },
 		saveSettings() { saved++; },
 		saveMediaSettings(update: (current: MediaSettings) => MediaSettings) {
 			settings.media = update(settings.media ?? {});
@@ -119,6 +125,11 @@ void test('native settings search and legacy settings open the same tabs and use
 				modelCatalog: { clearSettings: () => { clearedModelCatalogs++; } } },
 			orchestration: { skills: { library: { list: async () => [] } } } },
 	} as unknown as ScribeAiPlugin;
+	type Row = HTMLElement & {
+		name?: string; value?: boolean; disabled?: boolean; change: (value: boolean) => Promise<void>;
+		textField?: { getValue(): string; setValue(value: string): void; inputEl: { listeners: { change(): void }; suggest?: unknown } };
+	};
+	const rowsOf = (panel: Element) => Array.from(panel.children).flatMap((group) => Array.from(group.children)) as Row[];
 
 	for (const native of [false, true]) {
 		const tab = new ScribeAiSettingTab({} as App, plugin);
@@ -149,12 +160,25 @@ void test('native settings search and legacy settings open the same tabs and use
 		assert.equal(tabs.children.length, 8);
 		assert.deepEqual(Array.from(container.children).slice(1).map((node) => (node as HTMLElement).hidden),
 			[false, true, true, true, true, true, true, true]);
-		const general = container.children[1]!.children[0]!;
+		const generalPanel = container.children[1]!;
+		const general = generalPanel.children[0]!;
 		const location = general.children[1] as unknown as Setting['settingEl'] & {
 			change: (value: string) => Promise<void>;
 		};
 		await location.change(native ? 'editor-tab' : 'left-sidebar');
 		assert.equal(settings.chatLocation, native ? 'editor-tab' : 'left-sidebar');
+		const generalRows = rowsOf(generalPanel);
+		for (const [label, key] of [['Image output folder', 'imageDirectory'], ['Video output folder', 'videoDirectory'],
+			['Generated speech output folder', 'speechDirectory']] as const) {
+			const field = generalRows.find((row) => row.name === label)?.textField;
+			assert.ok(field, `${label} is rendered in General`);
+			assert.ok(field.inputEl.suggest, `${label} offers the vault folders`);
+			assert.equal(field.getValue(), settings.media?.[key]);
+			const updated = `${settings.media?.[key]}/New`;
+			field.setValue(updated);
+			field.inputEl.listeners.change();
+			assert.equal(settings.media?.[key], updated);
+		}
 		const servicesTab = Array.from(tabs.children).find((node) =>
 			(node as typeof tabs).attrs.id === 'scribe-ai-settings-tab-services') as HTMLElement;
 		settings.providerModels = { pc: ['reads-pdf', 'text-only', 'image-model'], disabled: ['reads-pdf'] };
@@ -187,10 +211,7 @@ void test('native settings search and legacy settings open the same tabs and use
 			(node as typeof tabs).attrs.id === 'scribe-ai-settings-tab-advanced') as HTMLElement;
 		advancedTab.click();
 		const advanced = Array.from(container.children).find((node) => (node as typeof tabs).attrs.id === 'scribe-ai-settings-advanced');
-		const rows = Array.from(advanced!.children).flatMap((group) => Array.from(group.children)) as (HTMLElement & {
-			name?: string; value?: boolean; disabled?: boolean; change: (value: boolean) => Promise<void>;
-			textField?: { getValue(): string; setValue(value: string): void; inputEl: { listeners: { change(): void } } };
-		})[];
+		const rows = rowsOf(advanced!);
 		const approval = rows.find((row) => row.name === 'Require approval for elevated actions in full access');
 		assert.ok(approval);
 		assert.equal(approval.value, !native);
@@ -198,16 +219,7 @@ void test('native settings search and legacy settings open the same tabs and use
 		assert.equal(settings.confirmFullAccessExternalActions, native);
 		assert.equal(approval.value, native);
 		assert.ok(rows.some((row) => row.name === 'Current plugin version'));
-		for (const [label, key] of [['Image output folder', 'imageDirectory'], ['Video output folder', 'videoDirectory'],
-			['Generated speech output folder', 'speechDirectory']] as const) {
-			const field = rows.find((row) => row.name === label)?.textField;
-			assert.ok(field);
-			assert.equal(field.getValue(), settings.media?.[key]);
-			const updated = `${settings.media?.[key]}/New`;
-			field.setValue(updated);
-			field.inputEl.listeners.change();
-			assert.equal(settings.media?.[key], updated);
-		}
+		assert.ok(!rows.some((row) => row.name === 'Image output folder'), 'media folders no longer render in Advanced');
 		if (native) {
 			rejectPermissionSave = true;
 			await approval.change(false);

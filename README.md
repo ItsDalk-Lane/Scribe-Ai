@@ -118,7 +118,7 @@ For example, Agent Plan Seedream offers image size, PNG or JPEG, and supported b
 
 Scribe saves defaults separately for each media model and operation. A model you have not configured uses the service defaults. **Ask for approval** shows the destination, operation details, and selected files before sending. **Approve for me** submits the preview to the selected chat model for automatic approval. **Full access** can send an available tool request directly within the task's permissions. Plan mode, side chats, and read-only roles keep their existing restrictions.
 
-Open **Settings → Scribe Ai → Advanced → Media output folders** to set **Image output folder**, **Video output folder**, and **Generated speech output folder** independently. Use a path relative to the current vault, such as `Assets/Speech`. Leave a setting blank to keep its generated files in the original chat's private cache.
+Open **Settings → Scribe Ai → General → Media output folders** to set **Image output folder**, **Video output folder**, and **Generated speech output folder** independently. Select a folder from the list that appears when you click a field, or type a path relative to the current vault, such as `Assets/Speech`. Leave a setting blank to keep its generated files in the original chat's private cache.
 
 ## MCP
 
