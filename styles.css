@@ -4197,7 +4197,7 @@ video.scribe-chat-player {
 	color: var(--scribe-text-muted);
 }
 
-.scribe-model-config-modal .scribe-ui-dialog-layout {
+.scribe-model-config-modal .scribe-ui .scribe-ui-dialog-layout {
 	min-height: 0;
 	flex: 1;
 	gap: var(--scribe-space-4);
@@ -4207,6 +4207,25 @@ video.scribe-chat-player {
 	flex: 0 1 auto;
 	min-width: 0;
 	white-space: normal;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-input {
+	block-size: var(--scribe-height-host-input);
+	padding: var(--scribe-padding-host-input);
+	border-radius: var(--scribe-radius-host-input);
+	font-weight: var(--scribe-weight-host-input);
+	line-height: normal;
+	box-shadow: var(--scribe-shadow-host-input);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-input:hover {
+	--scribe-field: var(--scribe-host-field-hover);
+	--scribe-input-edge: var(--scribe-border-strong);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-input:is(:focus, :active) {
+	--scribe-input-edge: var(--scribe-focus);
+	box-shadow: var(--scribe-host-field-focus-ring);
 }
 
 .scribe-model-config-modal .scribe-ui-input.scribe-model-config-address {
@@ -4223,6 +4242,10 @@ video.scribe-chat-player {
 
 .scribe-model-config-header .scribe-dialog-heading {
 	flex: 1;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-dialog-heading {
+	line-height: inherit;
 }
 
 .scribe-model-config-header .scribe-connection-status {
@@ -4255,6 +4278,10 @@ video.scribe-chat-player {
 .scribe-model-config-footer {
 	flex-shrink: 0;
 	padding: 0 8px;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-dialog-actions {
+	gap: var(--scribe-space-1);
 }
 
 @media (max-width: 600px) {
@@ -4617,14 +4644,73 @@ video.scribe-chat-player {
 }
 
 /* 模型配置：模态/能力/推理档位的选中按钮，以及“自定义”数字输入 */
-.scribe-model-config-modal .scribe-choice-group {
+.scribe-model-config-modal .scribe-choice-group,
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio-group {
 	display: flex;
 	flex-wrap: wrap;
-	gap: var(--scribe-space-1);
+	gap: 6px;
 }
 
-.scribe-model-config-modal .scribe-ui-radio-text {
-	gap: var(--scribe-space-1);
+.scribe-model-config-modal .scribe-ui .scribe-choice-group > .scribe-ui-button,
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio-text {
+	block-size: var(--scribe-height-host-input);
+	min-block-size: 0;
+	gap: 6px;
+	padding: var(--scribe-space-1) 10px;
+	border-radius: var(--scribe-radius-host-sm);
+	font-size: var(--scribe-font-size-xs);
+	line-height: normal;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-choice-group > .scribe-ui-button {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	cursor: pointer;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-choice-group > .scribe-ui-button[aria-pressed="true"] {
+	--scribe-button-fill: var(--scribe-accent);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio[type="radio"],
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio-text {
+	cursor: pointer;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio-text {
+	--scribe-segment-fill: var(--scribe-control);
+	white-space: nowrap;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio:checked + .scribe-ui-radio-text {
+	--scribe-segment-fill: var(--scribe-accent);
+	--scribe-segment-edge: var(--scribe-accent);
+	color: var(--scribe-text-on-accent);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio:hover:where(:not(:disabled)) + .scribe-ui-radio-text {
+	background: var(--scribe-hover);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio:active:where(:not(:disabled)) + .scribe-ui-radio-text {
+	background: var(--scribe-active);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-button:focus-visible,
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio:focus-visible + .scribe-ui-radio-text {
+	box-shadow: var(--scribe-host-button-focus-ring);
+	outline: 2px solid var(--scribe-legacy-accent-hover);
+	outline-offset: 1px;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio[type="radio"]:disabled {
+	cursor: not-allowed;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-button:disabled,
+.scribe-model-config-modal .scribe-ui .scribe-ui-radio:disabled + .scribe-ui-radio-text {
+	opacity: .7;
+	cursor: not-allowed;
 }
 
 /* 数字预设一键填充，下方输入框始终可见 */
@@ -4638,47 +4724,107 @@ video.scribe-chat-player {
 	flex-wrap: wrap;
 }
 
-.scribe-ui .scribe-ui-button.scribe-number-preset {
-	--scribe-button-fill: transparent;
+.scribe-model-config-modal .scribe-ui .scribe-ui-button.scribe-number-preset {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	min-width: calc(var(--scribe-space-8) + var(--scribe-space-3));
+	block-size: var(--scribe-height-host-input);
+	min-block-size: 26px;
+	padding: 0 6px;
 	border-radius: var(--scribe-radius-full);
+	font-size: var(--scribe-font-size-xs);
+	line-height: normal;
+	cursor: pointer;
 }
 
 .scribe-thinking-chips,
 .scribe-thinking-entry {
 	display: flex;
 	align-items: center;
-	gap: var(--scribe-space-1);
+	gap: 5px;
 }
 
 .scribe-thinking-chips {
 	flex-wrap: wrap;
 }
 
-.scribe-ui .scribe-ui-badge.scribe-thinking-chip {
+.scribe-ui .scribe-ui-badge.scribe-thinking-chip,
+.scribe-model-config-modal .scribe-ui .scribe-ui-button.scribe-thinking-add {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--scribe-space-half);
-	padding-inline: var(--scribe-space-2) var(--scribe-space-half);
+	box-sizing: border-box;
+	min-block-size: var(--scribe-space-8);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-host-md);
+}
+
+.scribe-ui .scribe-ui-badge.scribe-thinking-chip {
+	gap: 3px;
+	min-width: 0;
+	padding-block: 0;
+	padding-inline: var(--scribe-space-2) var(--scribe-space-1);
+	background: var(--scribe-surface);
+	color: var(--scribe-text);
+	font: inherit;
+	font-size: var(--scribe-font-size-sm);
 }
 
 .scribe-thinking-chip > span {
 	min-width: 0;
 	overflow: hidden;
+	overflow-wrap: normal;
 	text-overflow: ellipsis;
 }
 
-.scribe-thinking-chip > .scribe-ui-icon-button {
+.scribe-model-config-modal .scribe-ui .scribe-ui-button.scribe-thinking-add,
+.scribe-model-config-modal .scribe-ui .scribe-thinking-chip > .scribe-ui-button {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	--scribe-button-ink: var(--scribe-text-muted);
+	padding: 0;
+	line-height: normal;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-button.scribe-thinking-add {
+	--scribe-button-fill: var(--scribe-surface);
+	--scribe-button-edge: var(--scribe-border);
+	inline-size: var(--scribe-space-8);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-thinking-add > .scribe-ui-icon {
+	inline-size: var(--scribe-icon-sm);
+	block-size: var(--scribe-icon-sm);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-thinking-chip > .scribe-ui-button {
 	flex: none;
+	inline-size: 20px;
+	block-size: 22px;
+	border-radius: var(--scribe-radius-host-button);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-button:is(.scribe-thinking-add, .scribe-thinking-chip > .scribe-ui-button):focus-visible {
+	box-shadow: none;
 }
 
 .scribe-thinking-editor {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	gap: var(--scribe-space-2);
-	padding: var(--scribe-space-2);
+	padding: 6px;
 	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
+	border-radius: var(--scribe-radius-host-md);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-thinking-editor .scribe-ui-button {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	block-size: var(--scribe-height-host-input);
+	padding: var(--scribe-space-1) var(--scribe-space-3);
+	border: 0;
+	border-radius: var(--scribe-radius-host-button);
+	font-weight: var(--scribe-weight-host-input);
+	line-height: normal;
 }
 
 .scribe-thinking-entry > .scribe-ui-input {

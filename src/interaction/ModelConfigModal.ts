@@ -530,7 +530,7 @@ export class ScribeModelConfigModal extends Modal {
 
 	private renderThinkingPicker(container: HTMLElement): void {
 		const chips = container.createDiv({ cls: 'scribe-thinking-chips' });
-		const trigger = createHostIconButton(chips, 'plus', this.text.addThinkingLevel, drawIcon, '');
+		const trigger = createHostIconButton(chips, 'plus', this.text.addThinkingLevel, drawIcon, 'scribe-thinking-add');
 		trigger.setAttribute('aria-expanded', 'false');
 		setTooltip(trigger, this.text.addThinkingLevel);
 		const panel = container.createDiv({ cls: 'scribe-thinking-editor scribe-hidden' });
