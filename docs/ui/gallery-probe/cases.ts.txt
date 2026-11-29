@@ -17,6 +17,31 @@ async function physicalClick(element) {
 	marker.dataset.needsClick=x+','+y;
 	await new Promise(resolve=>element.addEventListener('click',resolve,{once:true}));marker.remove();await wait();
 }
+async function verifyCandidate(view) {
+	const sample=view.querySelector('fieldset'), field=sample.querySelector('input[role="combobox"]');
+	const row=sample.querySelector('[role="option"]'), status=sample.querySelector('output');
+	const key=(name,extras={})=>field.dispatchEvent(new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,...extras}));
+	const compose=(type,data)=>field.dispatchEvent(new CompositionEvent(type,{bubbles:true,data}));
+	const edit=(value,isComposing)=>{
+		Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,value);
+		field.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',data:value,isComposing}));
+	};
+	const highlighted=()=>document.activeElement===field && field.getAttribute('aria-activedescendant')===row.id
+		&& row.hasAttribute('data-highlighted') && row.textContent.includes('当前高亮');
+	field.focus();key('ArrowDown');await wait();
+	check(highlighted(),'input focuses and highlights real candidate');
+	compose('compositionstart','');compose('compositionupdate','chun');edit('chun',true);await wait();
+	for (const extras of [{isComposing:true},{keyCode:229}]) {
+		check(highlighted() && field.value==='chun','same candidate highlighted while editing pinyin');
+		check(key('Enter',extras),'composition keeps native Enter');
+		await wait();
+		check(highlighted() && row.getAttribute('aria-selected')==='false' && status.textContent.includes('选中次数 0'),'composition did not select candidate');
+	}
+	compose('compositionend','春');edit('春',false);await wait();
+	check(highlighted() && status.textContent.includes('选中次数 0'),'committed text keeps a selectable candidate');
+	key('Enter');await wait();
+	check(row.getAttribute('aria-selected')==='true' && status.textContent==='选中次数 1，最近选中：春天','ordinary Enter selected exactly once');
+}
 async function verify() {
 	const {plugin,host,commands,leaves,unload}=makePlugin();
 	registerGallery(plugin);
@@ -24,6 +49,8 @@ async function verify() {
 	commands[0].callback();commands[0].callback();await wait();
 	check(leaves.length===1 && plugin.app.revealed===leaves[0],'repeated opening shares the same view');
 	const leaf=leaves[0],view=leaf.element, main=view.ownerDocument;
+	await verifyCandidate(view);
+	if(location.hash==='#gallery-ime') { unload();return; }
 	check(leaf.view.scope.parent===plugin.app.scope && view.classList.contains('scribe-ui'),'actual owning view scope');
 	const headings=[...view.querySelectorAll('h3')].map(e=>e.textContent).join(',');
 	check(headings==='按钮,输入框,单选下拉,浮层,菜单','all samples mounted');

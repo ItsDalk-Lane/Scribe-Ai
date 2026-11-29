@@ -1,8 +1,10 @@
+import { Combobox } from '@base-ui/react/combobox';
 import { useId, useRef, useState } from 'react';
 import { isImeComposing } from '../src/interaction/composerKeyboard';
 import ChatIcon from '../src/interaction/components/ChatIcon';
 import { Button } from '../src/ui/Button';
 import { Input } from '../src/ui/Input';
+import { keepComposition } from '../src/ui/host/popupKeyboard';
 import { Menu, MenuItem, Submenu } from '../src/ui/Menu';
 import { Popover } from '../src/ui/Popover';
 import { Select, SelectOption } from '../src/ui/Select';
@@ -28,6 +30,24 @@ function ButtonSamples({ report }: { report: (message: string) => void }) {
 	</section>;
 }
 
+const candidates = ['春天'];
+
+function CandidateSample() {
+	const [chosen, setChosen] = useState({ count: 0, value: '' });
+	return <fieldset>
+		<legend>组合输入与候选选择</legend>
+		<Combobox.Root<string> items={candidates} inline autoHighlight filter={null} onValueChange={value => {
+			if (value !== null) setChosen(previous => ({ count: previous.count + 1, value }));
+		}}>
+			<label>候选输入框<br/><Combobox.Input render={<Input/>} onKeyDown={keepComposition} onKeyUp={keepComposition}/></label>
+			<Combobox.List>{(item: string) => <Combobox.Item key={item} value={item} className="scribe-ui-popup-item"
+				render={(props, state) => <div {...props}>{item}{state.highlighted && <strong>（当前高亮）</strong>}</div>}/>}</Combobox.List>
+		</Combobox.Root>
+		<p>先按向下键高亮候选，再用拼音输入法输入 chun。按一次回车结束组字，再按一次回车选择候选。</p>
+		<output aria-live="polite">选中次数 {chosen.count}，最近选中：{chosen.value || '无'}</output>
+	</fieldset>;
+}
+
 export function GalleryContent() {
 	const id = useId();
 	const [narrow, setNarrow] = useState(false);
@@ -48,6 +68,7 @@ export function GalleryContent() {
 					setSubmitted(previous => ({ count: previous.count + 1, value }));
 				}}/></label></p>
 				<p><output aria-live="polite">提交次数 {submitted.count}，最近内容：{submitted.value || '无'}</output></p>
+				<CandidateSample/>
 				<p><label>错误状态（24 像素）<br/><Input size="sm" variant="error" defaultValue="示例格式错误"/></label></p>
 				<p><label>长文本<br/><Input defaultValue={longText}/></label></p>
 				<p><label>禁用输入框<br/><Input disabled defaultValue="无法输入"/></label></p>
