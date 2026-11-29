@@ -71,7 +71,7 @@ export function renderModelSettings(
 	title.createSpan({ text: text.modelsTitle });
 	createHelpIcon(title, text.modelsDescription);
 	const actions = header.createDiv({ cls: 'scribe-models-header-actions' });
-	const addProv = createHostButton(actions, '');
+	const addProv = createHostButton(actions, 'scribe-add-provider-trigger');
 	createHostIcon(addProv, 'plus', drawIcon);
 	addProv.createSpan({ text: text.addProvider });
 	const rerender = () => {
