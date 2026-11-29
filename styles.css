@@ -5005,7 +5005,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	overflow-wrap: anywhere;
 }
 
-.scribe-mcp-description, .scribe-mcp-loading, .scribe-mcp-field small, .scribe-mcp-tool-detail {
+.scribe-mcp-description, .scribe-mcp-loading, .scribe-mcp-field small {
 	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
 	line-height: 1.5;
@@ -5060,15 +5060,9 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-mcp-tool {
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-}
-
-.scribe-mcp-empty {
-	padding: 28px 12px;
-	text-align: center;
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
+	min-width: 0;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
 }
 
 .scribe-ui .scribe-ui-empty-state.scribe-mcp-page-empty {
@@ -5079,19 +5073,16 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-mcp-tool-head {
 	display: flex;
 	align-items: center;
-	gap: 8px;
+	gap: var(--scribe-space-2);
 	min-width: 0;
-	padding: 3px 8px;
+	padding: var(--scribe-space-half) var(--scribe-space-2);
 }
 
-.scribe-mcp-tool-head button.scribe-mcp-tool-name {
+.scribe-ui .scribe-ui-button.scribe-mcp-tool-name {
 	min-width: 0;
-	height: auto;
 	flex: 1;
 	justify-content: flex-start;
-	padding: 4px 0;
-	background: transparent;
-	box-shadow: none;
+	padding-inline: 0;
 	text-align: start;
 }
 
@@ -5103,7 +5094,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	text-align: start;
 }
 
-.scribe-mcp-row-name, .scribe-mcp-tool-name span:last-child {
+.scribe-mcp-row-name, .scribe-mcp-tool-label {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -5157,33 +5148,10 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	white-space: nowrap;
 }
 
-.scribe-mcp-modal button[role="switch"] {
-	position: relative;
-	width: 30px;
-	height: 17px;
-	min-width: 0;
-	flex: 0 0 30px;
-	padding: 0;
-	border: 0;
-	border-radius: 10px;
-	background: var(--background-modifier-border-hover);
-	box-shadow: none;
+.scribe-mcp-modal button:focus-visible:where(:not(.scribe-ui-button, .scribe-ui-switch)) {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
 }
-
-.scribe-mcp-modal button[role="switch"]::after {
-	position: absolute;
-	inset-block-start: 3px;
-	inset-inline-start: 3px;
-	width: 11px;
-	height: 11px;
-	border-radius: 50%;
-	background: var(--toggle-thumb-color, white);
-	content: '';
-}
-
-.scribe-mcp-modal button[role="switch"][aria-checked="true"] { background: var(--interactive-accent); }
-.scribe-mcp-modal button[role="switch"][aria-checked="true"]::after { inset-inline-start: 16px; }
-.scribe-mcp-modal button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 .scribe-mcp-panel .scribe-mcp-page [hidden], .scribe-mcp-modal [hidden] { display: none; }
 
 .scribe-mcp-threshold:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
@@ -5217,12 +5185,33 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-search-advanced summary::-webkit-details-marker { display: none; }
 .scribe-advanced-chevron { display: inline-flex; color: var(--text-muted); }
 .scribe-mcp-required { display: flex; align-items: center; gap: 4px; font-size: var(--font-ui-small); }
-.scribe-mcp-status, .scribe-mcp-tool-switch { display: inline-flex; align-items: center; gap: 5px; color: var(--text-muted); font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
-.scribe-mcp-tool-detail { padding: 0 8px 8px; overflow-wrap: anywhere; }
-.scribe-mcp-tool-detail pre { margin: 8px 0 0; max-height: 12em; overflow: auto; white-space: pre-wrap; }
+.scribe-mcp-status, .scribe-mcp-tool-switch {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	overflow-wrap: anywhere;
+}
+.scribe-mcp-tool-detail {
+	padding: 0 var(--scribe-space-2) var(--scribe-space-2);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	overflow-wrap: anywhere;
+}
+.scribe-mcp-tool-detail pre { margin: var(--scribe-space-2) 0 0; max-height: 12em; overflow: auto; white-space: pre-wrap; }
 .scribe-mcp-issue { margin: 0; color: var(--text-error); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
-.scribe-mcp-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.scribe-mcp-actions .mod-warning { margin-inline-end: auto; }
+.scribe-mcp-editor .scribe-ui-dialog-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-4);
+}
+.scribe-mcp-editor .scribe-ui-dialog-body > .scribe-mcp-issue {
+	color: var(--scribe-danger);
+	font-size: var(--scribe-font-size-sm);
+}
+.scribe-ui .scribe-ui-button.scribe-mcp-delete { margin-inline-end: auto; }
 .scribe-mcp-import .scribe-ui-dialog-body {
 	display: grid;
 	gap: var(--scribe-space-3);
@@ -5246,7 +5235,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 @media (max-width: 540px) {
 	.scribe-mcp-fields { grid-template-columns: minmax(0, 1fr); }
 	.scribe-mcp-tool-head { flex-wrap: wrap; }
-	.scribe-mcp-tool-head button.scribe-mcp-tool-name { flex-basis: 100%; }
+	.scribe-ui .scribe-ui-button.scribe-mcp-tool-name { flex-basis: 100%; }
 }
 
 .scribe-ui .scribe-ui-button.scribe-compose-mode {

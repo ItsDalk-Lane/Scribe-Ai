@@ -1,5 +1,5 @@
 import { drawIcon } from '../ui/host/drawIcon';
-import { createHostSegmentedRadio, createHostSegmentedRadioGroup } from '../ui/host/nativeControls';
+import { createHostInput, createHostSegmentedRadio, createHostSegmentedRadioGroup } from '../ui/host/nativeControls';
 import type { App } from 'obsidian';
 import { extractMcpArgumentSecrets } from '../tools/external/mcpArgumentSecrets';
 import { confirmAction } from './ConfirmModal';
@@ -77,15 +77,11 @@ export function mcpSegments<T extends string>(parent: HTMLElement, label: string
 
 export function mcpSearch(parent: HTMLElement, label: string, change: (query: string) => void): HTMLInputElement {
 	const container = parent.createDiv({ cls: 'search-input-container' });
-	const input = container.createEl('input', { attr: { type: 'search', placeholder: label, 'aria-label': label } });
+	const input = createHostInput(container, { type: 'search' }, 'scribe-mcp-search');
+	input.placeholder = label;
+	input.setAttribute('aria-label', label);
 	input.addEventListener('input', () => change(input.value.trim().toLowerCase()));
 	return input;
-}
-
-export function mcpSwitch(parent: HTMLElement, label: string, value: boolean, change: (enabled: boolean) => void): HTMLButtonElement {
-	const button = parent.createEl('button', { attr: { type: 'button', role: 'switch', 'aria-checked': String(value), 'aria-label': label } });
-	button.addEventListener('click', () => change(button.getAttribute('aria-checked') !== 'true'));
-	return button;
 }
 
 export function mcpStatus(view?: McpServerView, includeError = true): string {

@@ -546,14 +546,14 @@
 | interaction/McpSettings.ts | [176](../../src/interaction/McpSettings.ts#L176) | 辅助调用 mcpSwitch | Switch | 已迁移（MCP 列表原生验收及集成独立复核通过） |
 | interaction/McpSettings.ts | [199](../../src/interaction/McpSettings.ts#L199) | DOM textarea | Textarea | 已迁移（MCP 导入弹窗原生与集成独立复核通过） |
 | interaction/McpSettings.ts | [201](../../src/interaction/McpSettings.ts#L201) | DOM p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原导入诊断及预览状态） |
-| interaction/McpSettingsEditor.ts | [31](../../src/interaction/McpSettingsEditor.ts#L31) | DOM div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/McpSettingsEditor.ts | [38](../../src/interaction/McpSettingsEditor.ts#L38), [115](../../src/interaction/McpSettingsEditor.ts#L115) | 辅助调用 mcpSwitch | Switch | 待迁移 |
+| interaction/McpSettingsEditor.ts | [31](../../src/interaction/McpSettingsEditor.ts#L31) | DOM div (role=status) | 状态正文/播报（沿用语义） | 保留已复核（状态提示和原生参数正文） |
+| interaction/McpSettingsEditor.ts | [38](../../src/interaction/McpSettingsEditor.ts#L38), [115](../../src/interaction/McpSettingsEditor.ts#L115) | 辅助调用 mcpSwitch | Switch | 已迁移（MCP 编辑器外层与工具，原生及集成复核通过） |
 | interaction/McpSettingsEditor.ts | [56](../../src/interaction/McpSettingsEditor.ts#L56) | 辅助调用 mcpSegments | 共享分段单选 | 已迁移（共用分段，原生与集成独立审查通过） |
-| interaction/McpSettingsEditor.ts | [71](../../src/interaction/McpSettingsEditor.ts#L71) | 辅助调用 mcpSearch | Input | 待迁移 |
-| interaction/McpSettingsEditor.ts | [90](../../src/interaction/McpSettingsEditor.ts#L90) | DOM div | EmptyState | 待迁移 |
-| interaction/McpSettingsEditor.ts | [95](../../src/interaction/McpSettingsEditor.ts#L95), [131](../../src/interaction/McpSettingsEditor.ts#L131), [140](../../src/interaction/McpSettingsEditor.ts#L140), [149](../../src/interaction/McpSettingsEditor.ts#L149), [170](../../src/interaction/McpSettingsEditor.ts#L170), [178](../../src/interaction/McpSettingsEditor.ts#L178), [180](../../src/interaction/McpSettingsEditor.ts#L180) | 辅助调用 mcpButton | Button | 待迁移 |
-| interaction/McpSettingsEditor.ts | [99](../../src/interaction/McpSettingsEditor.ts#L99) | DOM pre | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/McpSettingsEditor.ts | [106](../../src/interaction/McpSettingsEditor.ts#L106) | 宿主图标 setIcon | Icon | 待迁移 |
+| interaction/McpSettingsEditor.ts | [71](../../src/interaction/McpSettingsEditor.ts#L71) | 辅助调用 mcpSearch | Input | 已迁移（MCP 编辑器外层与工具，原生及集成复核通过） |
+| interaction/McpSettingsEditor.ts | [90](../../src/interaction/McpSettingsEditor.ts#L90) | DOM div | EmptyState | 已迁移（MCP 编辑器外层与工具，原生及集成复核通过） |
+| interaction/McpSettingsEditor.ts | [95](../../src/interaction/McpSettingsEditor.ts#L95), [131](../../src/interaction/McpSettingsEditor.ts#L131), [140](../../src/interaction/McpSettingsEditor.ts#L140), [149](../../src/interaction/McpSettingsEditor.ts#L149), [170](../../src/interaction/McpSettingsEditor.ts#L170), [178](../../src/interaction/McpSettingsEditor.ts#L178), [180](../../src/interaction/McpSettingsEditor.ts#L180) | 辅助调用 mcpButton | Button | 已迁移（MCP 编辑器外层与工具，原生及集成复核通过） |
+| interaction/McpSettingsEditor.ts | [99](../../src/interaction/McpSettingsEditor.ts#L99) | DOM pre | 语义容器/正文（名称随载体） | 保留已复核（状态提示和原生参数正文） |
+| interaction/McpSettingsEditor.ts | [106](../../src/interaction/McpSettingsEditor.ts#L106) | 宿主图标 setIcon | Icon | 已迁移（MCP 编辑器外层与工具，原生及集成复核通过） |
 | interaction/ModelSettings.ts | [68](../../src/interaction/ModelSettings.ts#L68) | DOM button (type=button) | Button | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
 | interaction/ModelSettings.ts | [70](../../src/interaction/ModelSettings.ts#L70), [105](../../src/interaction/ModelSettings.ts#L105) | 宿主图标 setIcon | Icon | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
 | interaction/ModelSettings.ts | [78](../../src/interaction/ModelSettings.ts#L78), [198](../../src/interaction/ModelSettings.ts#L198) | DOM div | EmptyState | 已迁移（模型页卡片、空态及列表，独立复审与实机通过） |
@@ -613,8 +613,8 @@
 | interaction/mcpSettingsControls.ts | [31](../../src/interaction/mcpSettingsControls.ts#L31) | 宿主图标 setIcon | Icon | 待迁移 |
 | interaction/mcpSettingsControls.ts | [37](../../src/interaction/mcpSettingsControls.ts#L37) | DOM div (role=group) | 共享分段单选 | 已迁移（原生分段单选，独立复核通过） |
 | interaction/mcpSettingsControls.ts | [39](../../src/interaction/mcpSettingsControls.ts#L39) | 辅助调用 mcpButton | 共享分段单选 | 已迁移（原生分段单选，独立复核通过） |
-| interaction/mcpSettingsControls.ts | [48](../../src/interaction/mcpSettingsControls.ts#L48) | DOM input (type=search) | Input | 待迁移 |
-| interaction/mcpSettingsControls.ts | [54](../../src/interaction/mcpSettingsControls.ts#L54) | DOM button (type=button, role=switch) | Switch | 待迁移 |
+| interaction/mcpSettingsControls.ts | [48](../../src/interaction/mcpSettingsControls.ts#L48) | DOM input (type=search) | Input | 已迁移（使用共享搜索和开关适配） |
+| interaction/mcpSettingsControls.ts | [54](../../src/interaction/mcpSettingsControls.ts#L54) | DOM button (type=button, role=switch) | Switch | 已迁移（使用共享搜索和开关适配） |
 | interaction/mediaSettingsUi.ts | [22](../../src/interaction/mediaSettingsUi.ts#L22) | 宿主方法 addText | 宿主 addText 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/mediaSettingsUi.ts | [43](../../src/interaction/mediaSettingsUi.ts#L43), [85](../../src/interaction/mediaSettingsUi.ts#L85) | DOM div (role=status) | 状态正文/播报（沿用语义） | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/mediaSettingsUi.ts | [59](../../src/interaction/mediaSettingsUi.ts#L59) | 宿主方法 addDropdown | 宿主 addDropdown 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |

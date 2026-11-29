@@ -1,9 +1,11 @@
 import { App, Modal } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { createHostButton, createHostDialogContainer, createHostDialogLayout, createHostIcon, createHostSwitch } from '../ui/host/nativeControls';
+import { dialogClass, emptyStateClass } from '../ui/presentation';
 import type { McpServerDraft } from '../tools/external/mcpConfig';
 import { confirmAction } from './ConfirmModal';
 import { renderMcpServerForm } from './mcpServerForm';
-import { mcpButton, mcpSearch, mcpSegments, mcpStatus, mcpSwitch, setMcpEnabled, type McpServerView, type McpSettingsManager } from './mcpSettingsControls';
+import { mcpSearch, mcpSegments, mcpStatus, setMcpEnabled, type McpServerView, type McpSettingsManager } from './mcpSettingsControls';
 import { errorText, tr } from './skills/dialog';
 
 type EditorSection = 'general' | 'tools';
@@ -16,19 +18,21 @@ export class McpSettingsEditor extends Modal {
 
 	onOpen(): void {
 		const { manager, serverId, contentEl } = this;
-		this.modalEl.addClass('scribe-mcp-modal');
+		this.modalEl.addClass('scribe-mcp-modal', 'scribe-mcp-editor');
 		let saved: McpServerDraft | undefined;
 		try { saved = serverId ? manager.draft(serverId) : undefined; }
 		catch {
 			this.setTitle(tr('无法读取服务器配置', 'Could not load server configuration'));
-			contentEl.createEl('p', { cls: 'scribe-mcp-issue', text: tr('无法读取已保存的连接信息。', 'Could not read saved connection details.') });
+			const body = createHostDialogContainer(contentEl).createDiv({ cls: dialogClass('body') });
+			body.createEl('p', { cls: 'scribe-mcp-issue', text: tr('无法读取已保存的连接信息。', 'Could not read saved connection details.') });
 			return;
 		}
 		if (serverId && !saved) { this.close(); return; }
 		const original: McpServerDraft = saved ?? { id: '', name: '', type: 'stdio', enabled: false };
 
 		this.setTitle(original.name || tr('新建 MCP 服务器', 'New MCP server'));
-		const heading = contentEl.createDiv({ cls: 'scribe-mcp-modal-heading' });
+		const { body, actions } = createHostDialogLayout(contentEl);
+		const heading = body.createDiv({ cls: 'scribe-mcp-modal-heading' });
 		const status = heading.createDiv({ cls: 'scribe-mcp-status', attr: { role: 'status' } });
 		const dot = status.createSpan({ cls: 'scribe-mcp-status-dot', attr: { 'aria-hidden': 'true' } });
 		const statusText = status.createSpan();
@@ -36,12 +40,12 @@ export class McpSettingsEditor extends Modal {
 		const enabledLabel = tr('启用服务器', 'Enable server');
 		enableSetting.createSpan({ text: enabledLabel });
 		let enabled = manager.snapshot().find(({ server }) => server.id === serverId)?.server.enabled ?? false;
-		const enabledSwitch = mcpSwitch(enableSetting, enabledLabel, enabled, (checked) => {
+		const enabledSwitch = createHostSwitch(enableSetting, enabledLabel, enabled, (checked) => {
 			enabled = checked;
 			enabledSwitch.setAttribute('aria-checked', String(enabled));
 		});
-		const auth = contentEl.createDiv({ cls: 'scribe-mcp-auth' });
-		const alert = contentEl.createEl('p', { cls: 'scribe-mcp-issue', attr: { role: 'alert' } });
+		const auth = body.createDiv({ cls: 'scribe-mcp-auth' });
+		const alert = body.createEl('p', { cls: 'scribe-mcp-issue', attr: { role: 'alert' } });
 		alert.hidden = true;
 		const showError = (message = '') => { alert.hidden = !message; alert.setText(message); };
 		const act = async (action: () => Promise<void>) => {
@@ -50,7 +54,7 @@ export class McpSettingsEditor extends Modal {
 			catch (cause) { if (alert.isConnected) showError(errorText(cause)); }
 		};
 
-		const navigation = contentEl.createDiv({ cls: 'scribe-mcp-toolbar' });
+		const navigation = body.createDiv({ cls: 'scribe-mcp-toolbar' });
 		let section: EditorSection = 'general';
 		const generalLabel = tr('常规', 'General');
 		const toolsLabel = tr('工具', 'Tools');
@@ -58,14 +62,14 @@ export class McpSettingsEditor extends Modal {
 			['general', generalLabel], ['tools', toolsLabel],
 		], (value) => { section = value; paintSection(); });
 		const toolsTab = sections.find(({ value }) => value === 'tools')?.content;
-		const general = contentEl.createDiv({ cls: 'scribe-mcp-fields' });
+		const general = body.createDiv({ cls: 'scribe-mcp-fields' });
 		const fields = renderMcpServerForm(this.app, general, original);
 		const readDraft = () => {
 			const previous = serverId ? manager.draft(serverId) : original;
 			if (!previous) throw new Error(tr('此服务器已被移除。', 'This server was removed.'));
 			return fields.read(enabled, previous);
 		};
-		const tools = contentEl.createDiv({ cls: 'scribe-mcp-tools' });
+		const tools = body.createDiv({ cls: 'scribe-mcp-tools' });
 		const paintSection = () => { setSection(section); general.hidden = section !== 'general'; tools.hidden = section !== 'tools'; };
 		paintSection();
 		let toolsQuery = '';
@@ -88,12 +92,14 @@ export class McpSettingsEditor extends Modal {
 			const focusKey = toolList.contains(activeElement) ? activeElement?.dataset.mcpTool : undefined;
 			toolList.empty();
 			const matched = entries.filter((item) => `${item.name} ${item.description ?? ''}`.toLowerCase().includes(toolsQuery));
-			if (!matched.length) toolList.createDiv({ cls: 'scribe-mcp-empty', text: entries.length ? tr('没有找到匹配的工具。', 'No matching tools.')
+			if (!matched.length) toolList.createDiv({ cls: emptyStateClass('scribe-mcp-page-empty'), text: entries.length ? tr('没有找到匹配的工具。', 'No matching tools.')
 				: tr('保存并启用服务器后，这里会显示可用工具。', 'Save and enable this server to see its tools.') });
 			for (const item of matched) {
 				const row = toolList.createDiv({ cls: 'scribe-mcp-tool' });
 				const head = row.createDiv({ cls: 'scribe-mcp-tool-head' });
-				const title = mcpButton(head, item.name, 'scribe-mcp-tool-name', expanded.has(item.name) ? 'chevron-down' : 'chevron-right');
+				const title = createHostButton(head, 'scribe-mcp-tool-name', 'ghost', 'sm');
+				const icon = createHostIcon(title, expanded.has(item.name) ? 'chevron-down' : 'chevron-right', drawIcon);
+				title.createSpan({ cls: 'scribe-mcp-tool-label', text: item.name });
 				title.title = item.name;
 				const detail = row.createDiv({ cls: 'scribe-mcp-tool-detail' });
 				if (item.description) detail.createDiv({ text: item.description });
@@ -103,8 +109,7 @@ export class McpSettingsEditor extends Modal {
 					else expanded.delete(item.name);
 					detail.hidden = !open;
 					title.setAttribute('aria-expanded', String(open));
-					const icon = title.querySelector('span');
-					if (icon) drawIcon(icon, open ? 'chevron-down' : 'chevron-right');
+					drawIcon(icon, open ? 'chevron-down' : 'chevron-right');
 				};
 				setExpanded(expanded.has(item.name));
 				title.addEventListener('click', () => setExpanded(detail.hidden));
@@ -113,7 +118,7 @@ export class McpSettingsEditor extends Modal {
 				const label = tr('启用', 'Enabled');
 				const control = head.createDiv({ cls: 'scribe-mcp-tool-switch' });
 				control.createSpan({ text: label });
-				const enable = mcpSwitch(control, `${label} · ${item.name}`, item.enabled,
+				const enable = createHostSwitch(control, `${label} · ${item.name}`, item.enabled,
 					(checked) => void updateTool(item.name, () => manager.setToolEnabled(serverId!, item.name, checked)));
 				enable.dataset.mcpTool = `${item.name}:enabled`;
 				enable.disabled = disabled;
@@ -129,7 +134,9 @@ export class McpSettingsEditor extends Modal {
 			auth.hidden = false;
 			if (signingIn && view.state === 'connecting') {
 				auth.createSpan({ cls: 'scribe-mcp-description', text: tr('请在浏览器中完成登录。', 'Finish signing in in your browser.') });
-				mcpButton(auth, tr('取消登录并停用', 'Cancel sign-in and disable')).addEventListener('click', () => void act(async () => {
+				const cancelSignIn = createHostButton(auth, '');
+				cancelSignIn.setText(tr('取消登录并停用', 'Cancel sign-in and disable'));
+				cancelSignIn.addEventListener('click', () => void act(async () => {
 					await manager.setEnabled(serverId, false);
 					enabled = false;
 					enabledSwitch.setAttribute('aria-checked', 'false');
@@ -138,7 +145,9 @@ export class McpSettingsEditor extends Modal {
 			}
 			if (view.state === 'connecting') { auth.hidden = true; return; }
 			if (view.state === 'error') {
-				const retry = mcpButton(auth, tr('保存并重试', 'Save and retry'), '', 'refresh-cw');
+				const retry = createHostButton(auth, '');
+				createHostIcon(retry, 'refresh-cw', drawIcon);
+				retry.createSpan({ text: tr('保存并重试', 'Save and retry') });
 				retry.addEventListener('click', () => void act(async () => {
 					retry.disabled = true;
 					try { await manager.save(readDraft(), true); }
@@ -147,7 +156,9 @@ export class McpSettingsEditor extends Modal {
 			}
 			if (view.server.type !== 'stdio') {
 				const signedIn = view.signedIn;
-				mcpButton(auth, signedIn ? tr('退出登录', 'Sign out') : tr('在浏览器中登录', 'Sign in in browser')).addEventListener('click', () => void act(async () => {
+				const signIn = createHostButton(auth, '');
+				signIn.setText(signedIn ? tr('退出登录', 'Sign out') : tr('在浏览器中登录', 'Sign in in browser'));
+				signIn.addEventListener('click', () => void act(async () => {
 					if (signedIn) { await manager.logout(serverId); return; }
 					signingIn = true;
 					try { await manager.login(serverId); }
@@ -167,18 +178,23 @@ export class McpSettingsEditor extends Modal {
 		this.unsubscribe = manager.subscribe(paint);
 		paint();
 
-		const actions = contentEl.createDiv({ cls: 'scribe-mcp-actions' });
-		if (serverId) mcpButton(actions, tr('删除', 'Delete'), 'mod-warning').addEventListener('click', () => {
-			confirmAction(this.app, {
-				title: tr('移除 MCP 服务器', 'Remove MCP server'),
-				message: tr(`要移除「${original.name}」吗？关联的钥匙串条目会保留。`, `Remove “${original.name}”? Linked secret storage entries will be kept.`),
-				confirmText: tr('移除', 'Remove'), cancelText: tr('取消', 'Cancel'),
-				onConfirm: () => act(async () => { await manager.remove(serverId); this.close(); }),
+		if (serverId) {
+			const remove = createHostButton(actions, 'scribe-mcp-delete', 'danger');
+			remove.setText(tr('删除', 'Delete'));
+			remove.addEventListener('click', () => {
+				confirmAction(this.app, {
+					title: tr('移除 MCP 服务器', 'Remove MCP server'),
+					message: tr(`要移除「${original.name}」吗？关联的钥匙串条目会保留。`, `Remove “${original.name}”? Linked secret storage entries will be kept.`),
+					confirmText: tr('移除', 'Remove'), cancelText: tr('取消', 'Cancel'),
+					onConfirm: () => act(async () => { await manager.remove(serverId); this.close(); }),
+				});
 			});
-		});
-		const cancel = mcpButton(actions, tr('取消', 'Cancel'));
+		}
+		const cancel = createHostButton(actions, '');
+		cancel.setText(tr('取消', 'Cancel'));
 		cancel.addEventListener('click', () => this.close());
-		const save = mcpButton(actions, tr('保存', 'Save'), 'mod-cta');
+		const save = createHostButton(actions, '', 'primary');
+		save.setText(tr('保存', 'Save'));
 		const initialName = original.name;
 		fields.name.addEventListener('input', () => this.setTitle(fields.name.value.trim() || initialName || tr('新建 MCP 服务器', 'New MCP server')));
 		const doSave = () => void act(async () => {
