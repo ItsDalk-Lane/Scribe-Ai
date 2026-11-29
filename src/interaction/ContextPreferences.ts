@@ -8,6 +8,7 @@ import { tr } from './skills/dialog';
 
 function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntry, refresh: () => void) {
 	const modal = new Modal(plugin.app).setTitle(entry.topic);
+	modal.contentEl.addClass('scribe-memory-content', 'scribe-memory-editor');
 	const { body, actions } = createHostDialogLayout(modal.contentEl);
 	let summary = entry.summary;
 	let content = entry.content;
@@ -31,6 +32,7 @@ function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntr
 	}));
 	controls.addButton((button) => button.setButtonText(tr('删除', 'Delete')).onClick(() => {
 		const confirm = new Modal(plugin.app).setTitle(tr('删除这条记忆？', 'Delete this memory?'));
+		confirm.contentEl.addClass('scribe-memory-content');
 		const confirmActions = createHostDialogContainer(confirm.contentEl).createDiv({ cls: dialogClass('actions') });
 		const controls = new Setting(confirmActions);
 		controls.addButton((cancel) => cancel.setButtonText(tr('取消', 'Cancel')).onClick(() => confirm.close()));
@@ -53,6 +55,7 @@ function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntr
 
 function manageMemory(plugin: ScribeAiPlugin, memory: MemoryRun) {
 	const modal = new Modal(plugin.app).setTitle(tr('管理长期记忆', 'Manage long-term memory'));
+	modal.contentEl.addClass('scribe-memory-content');
 	const body = createHostDialogContainer(modal.contentEl).createDiv({ cls: dialogClass('body') });
 	function refresh() {
 		body.empty();

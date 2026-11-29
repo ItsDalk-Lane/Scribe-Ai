@@ -179,6 +179,12 @@ body {
   --scribe-cursor: var(--cursor, default);
 }
 
+/* 让操作行读取当前弹窗内的宿主主题变量。 */
+.scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
+  --scribe-padding-host-modal: var(--size-4-4, var(--scribe-space-4));
+  --scribe-memory-action-divider: var(--border-width, 1px) solid var(--background-modifier-border);
+}
+
 @supports (color: AccentColor) and (color: AccentColorText) {
   body {
     --scribe-host-select-highlight: AccentColor;
@@ -242,36 +248,36 @@ body {
 }
 
 /* 下面每条规则都写两种形态：元素自带 scribe- 类（按钮本身），以及处于 scribe- 容器内部。 */
-:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)),
-:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)) {
+:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):where(:not(.scribe-memory-content button)),
+:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):where(:not(.scribe-memory-content button)) {
 	transition: background-color var(--scribe-control-motion, 120ms ease), color var(--scribe-control-motion, 120ms ease);
 }
 
 /* 普通控件：悬停浅染，按下加深 */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):hover,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):hover {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):hover:where(:not(.scribe-memory-content button)),
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):hover:where(:not(.scribe-memory-content button)) {
 	background-color: var(--scribe-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):active,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):active {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):active:where(:not(.scribe-memory-content button)),
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, :disabled):active:where(:not(.scribe-memory-content button)) {
 	background-color: var(--scribe-active);
 }
 
 /* 主按钮：强调色朝文字色混合，明暗主题下都比常态更"实" */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover:where(:not(.scribe-memory-content button)),
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover:where(:not(.scribe-memory-content button)) {
 	background-color: var(--scribe-legacy-accent-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active,
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active:where(:not(.scribe-memory-content button)),
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active:where(:not(.scribe-memory-content button)) {
 	background-color: var(--scribe-accent-active);
 }
 
 /* 键盘焦点：任何主题下都看得见的环 */
-:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible,
-:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible {
+:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible:where(:not(.scribe-memory-content button)),
+:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible:where(:not(.scribe-memory-content button)) {
 	outline: 2px solid var(--scribe-legacy-accent-hover);
 	outline-offset: 1px;
 }
@@ -3238,6 +3244,22 @@ video.scribe-chat-player {
 	border-radius: 50%;
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: 2px;
+}
+
+.scribe-memory-content.scribe-ui :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-actions) {
+	display: block;
+}
+
+.scribe-memory-content.scribe-ui .scribe-ui-empty-state {
+	margin: 1em 0;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+}
+
+.scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
+	padding-top: var(--scribe-padding-host-modal);
+	border-top: var(--scribe-memory-action-divider);
 }
 
 .scribe-settings-description {
