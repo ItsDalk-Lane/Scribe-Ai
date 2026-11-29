@@ -1,7 +1,7 @@
 import { Combobox } from '@base-ui/react/combobox';
 import { useId, useRef, useState } from 'react';
 import { isImeComposing } from '../src/interaction/composerKeyboard';
-import ChatIcon from '../src/interaction/components/ChatIcon';
+import { IconButton } from '../src/ui/IconButton';
 import { Button } from '../src/ui/Button';
 import { PrimitiveSamples } from './PrimitiveSamples';
 import { Input } from '../src/ui/Input';
@@ -26,7 +26,7 @@ function ButtonSamples({ report }: { report: (message: string) => void }) {
 				</td>))}
 			</tr>)}</tbody>
 		</table>
-		<p><Button aria-label="刷新示例" size="sm" onClick={() => report('刷新示例')}><ChatIcon name="refresh-cw"/></Button>
+		<p><IconButton icon="refresh-cw" aria-label="刷新示例" size="sm" onClick={() => report('刷新示例')}/>
 			{' '}图标按钮的悬停提示应为“刷新示例”。</p>
 	</section>;
 }
@@ -110,7 +110,7 @@ export function GalleryContent() {
 				</Menu>{' '}
 				<Menu disabled trigger={<Button>禁用菜单</Button>}><MenuItem>示例操作</MenuItem></Menu>
 			</section>
-			<PrimitiveSamples/>
+			<PrimitiveSamples report={report}/>
 			<p tabIndex={0} {...showFocus('外部可聚焦目标')}>弹层外焦点测试区（无操作）</p>
 			<p>下方空行是外击空白测试区。</p><p data-gallery-blank=""><br/></p>
 			<p><output>当前测试焦点：{focus}</output></p>

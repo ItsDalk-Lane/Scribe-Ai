@@ -6185,4 +6185,15 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	height: 100%;
 }
 
+/* IconButton · Button supplies the shared states. */
+.scribe-ui .scribe-ui-icon-button {
+	flex: none;
+	width: var(--scribe-control-md);
+	min-width: 0;
+	padding: 0;
+}
+.scribe-ui .scribe-ui-icon-button[data-size="sm"] {
+	width: var(--scribe-control-sm);
+}
+
 /* @scribe-ui:end */
