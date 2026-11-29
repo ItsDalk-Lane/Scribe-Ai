@@ -183,6 +183,17 @@ body {
   --scribe-font: var(--font-interface, system-ui, sans-serif);
 }
 
+.scribe-task-card {
+  --scribe-plan-card-border: var(--background-modifier-border);
+  --scribe-radius-host-md: var(--radius-m);
+}
+
+.scribe-ui .scribe-task-card .scribe-modal-actions > .scribe-ui-button {
+  --scribe-font: var(--font-interface, system-ui, sans-serif);
+  --scribe-text-on-accent: var(--text-on-accent);
+  --scribe-cursor: var(--cursor, default);
+}
+
 /* 让操作行读取当前弹窗内的宿主主题变量。 */
 .scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child,
 .scribe-goal-modal .scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
@@ -4062,14 +4073,42 @@ video.scribe-chat-player {
 	overflow: auto;
 	overflow-wrap: anywhere;
 	padding: var(--scribe-space-2) var(--scribe-space-3);
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
+	border: 1px solid var(--scribe-plan-card-border);
+	border-radius: var(--scribe-radius-host-md);
 }
 
 .scribe-task-card .scribe-modal-actions {
 	flex-wrap: wrap;
 	margin-block-start: var(--scribe-space-2);
 	padding: 0;
+}
+
+.scribe-ui .scribe-task-card .scribe-modal-actions > .scribe-ui-button {
+	--scribe-button-fill: var(--scribe-raised);
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	--scribe-button-ink: var(--scribe-ink);
+	max-width: 100%;
+	min-height: var(--scribe-height-control);
+	height: auto;
+	padding: var(--scribe-space-row) var(--scribe-space-action);
+	border-radius: var(--scribe-radius-control);
+	font: var(--scribe-type-secondary) var(--scribe-font);
+	transition: color var(--scribe-motion), background-color var(--scribe-motion), border-color var(--scribe-motion);
+}
+
+.scribe-ui .scribe-task-card .scribe-modal-actions > .scribe-ui-button[data-variant="primary"] {
+	--scribe-button-fill: var(--scribe-accent);
+	--scribe-button-hover: var(--scribe-legacy-accent-hover);
+	--scribe-button-pressed: var(--scribe-accent-active);
+	--scribe-button-edge: transparent;
+	--scribe-button-ink: var(--scribe-text-on-accent);
+	min-height: var(--scribe-height-primary);
+}
+
+.scribe-ui .scribe-task-card .scribe-modal-actions > .scribe-ui-button:disabled {
+	opacity: .55;
+	cursor: not-allowed;
 }
 
 .scribe-task-card-plan {
@@ -4081,6 +4120,27 @@ video.scribe-chat-player {
 	box-sizing: border-box;
 	inline-size: 100%;
 	resize: vertical;
+}
+
+.scribe-app .scribe-task-card-plan > .scribe-ui-textarea {
+	transition: color var(--scribe-motion), background-color var(--scribe-motion), border-color var(--scribe-motion);
+}
+
+.scribe-ui .scribe-task-card .scribe-ui-button:focus-visible,
+.scribe-app .scribe-task-card-plan > .scribe-ui-textarea:focus-visible {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-ui .scribe-task-card .scribe-ui-button:focus-visible {
+	box-shadow: none;
+}
+
+.scribe-ui .scribe-task-card-plan .scribe-ui-list-item {
+	padding: 0;
+	border-radius: 0;
+	font: inherit;
+	color: inherit;
 }
 
 .scribe-goal-status {
@@ -7386,7 +7446,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 /* Input */
-.scribe-ui .scribe-ui-input:where(:not(.scribe-mcp-field > [type="url"])) {
+.scribe-ui .scribe-ui-input:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea)) {
 	--scribe-input-edge: var(--scribe-border);
 	appearance: auto;
 	box-sizing: border-box;
@@ -7415,7 +7475,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	--scribe-input-edge: var(--scribe-danger);
 }
 
-.scribe-ui .scribe-ui-input:is(:hover, :focus, :focus-visible, :active, :disabled):where(:not(.scribe-mcp-field > [type="url"])) {
+.scribe-ui .scribe-ui-input:is(:hover, :focus, :focus-visible, :active, :disabled):where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea)) {
 	background-color: var(--scribe-field);
 	border-color: var(--scribe-input-edge);
 	transition: border-color var(--scribe-duration-fast) var(--scribe-ease);
@@ -7424,11 +7484,11 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	outline: none;
 }
 
-.scribe-ui .scribe-ui-input:focus-visible:where(:not(.scribe-mcp-field > [type="url"])) {
+.scribe-ui .scribe-ui-input:focus-visible:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea)) {
 	box-shadow: var(--scribe-focus-ring);
 }
 
-.scribe-ui .scribe-ui-input:disabled:where(:not(.scribe-mcp-field > [type="url"])) {
+.scribe-ui .scribe-ui-input:disabled:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea)) {
 	opacity: 0.5;
 	cursor: default;
 }
@@ -8011,7 +8071,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 /* Textarea · shares field, error and focus states with Input. */
-.scribe-ui .scribe-ui-textarea {
+.scribe-ui .scribe-ui-textarea:where(:not(.scribe-task-card-plan > .scribe-ui-textarea)) {
 	height: auto;
 	padding: var(--scribe-space-1) var(--scribe-space-2);
 	line-height: var(--scribe-leading-normal);
