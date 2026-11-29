@@ -1,10 +1,15 @@
+import { useState } from 'react';
+import { DiscreteSlider } from '../src/ui/DiscreteSlider';
 import { Checkbox } from '../src/ui/Checkbox';
+
+const levels = ['低', '中', '高'] as const;
 
 function mixed(node: HTMLInputElement | null) {
 	if (node) node.indeterminate = true;
 }
 
 export function ControlSamples({ report }: { report: (message: string) => void }) {
+	const [level, setLevel] = useState(2);
 	return <>
 		<h4>复选框</h4>
 		{(['square', 'round'] as const).map(shape => <div key={shape}>
@@ -13,5 +18,10 @@ export function ControlSamples({ report }: { report: (message: string) => void }
 			<label><Checkbox shape={shape} disabled defaultChecked/> 禁用</label>
 		</div>)}
 		<label><Checkbox ref={mixed}/> 部分选中</label>
+		<h4>离散滑块</h4>
+		<label>级别 <DiscreteSlider max={levels.length} value={level} aria-valuetext={levels[level - 1]}
+			onChange={e => setLevel(e.currentTarget.valueAsNumber)}/></label>
+		<output>当前级别：{levels[level - 1]}</output>
+		<label>仅一个可选级别 <DiscreteSlider max={1} defaultValue={1} aria-valuetext="固定"/></label>
 	</>;
 }
