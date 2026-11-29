@@ -4134,16 +4134,25 @@ video.scribe-chat-player {
 	color: var(--text-error);
 }
 
-:is(.scribe-ui.scribe-confirm-modal, .scribe-resume-modal .scribe-ui) .scribe-ui-dialog-layout {
+:is(.scribe-ui.scribe-confirm-modal, .scribe-resume-modal .scribe-ui, .scribe-oauth-prompt .scribe-ui) .scribe-ui-dialog-layout {
 	display: block;
 }
 
-.scribe-ui.scribe-confirm-modal .scribe-ui-dialog-layout {
+:is(.scribe-ui.scribe-confirm-modal, .scribe-oauth-prompt .scribe-ui) .scribe-ui-dialog-layout {
 	overflow-wrap: normal;
 }
 
-:is(.scribe-ui.scribe-confirm-modal, .scribe-resume-modal .scribe-ui) .scribe-ui-dialog-actions {
+:is(.scribe-ui.scribe-confirm-modal, .scribe-resume-modal .scribe-ui, .scribe-oauth-prompt .scribe-ui) .scribe-ui-dialog-actions {
 	padding-inline: var(--scribe-space-2);
+}
+
+.scribe-oauth-prompt .scribe-ui .scribe-ui-dialog-actions {
+	flex-wrap: nowrap;
+}
+
+.is-phone .scribe-oauth-prompt .scribe-ui-dialog-body {
+	display: flex;
+	flex-direction: column;
 }
 
 .scribe-ui .scribe-confirm-checkbox {
@@ -7598,7 +7607,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 /* Input */
-.scribe-ui .scribe-ui-input:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea)) {
+.scribe-ui .scribe-ui-input:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea, .scribe-oauth-input)) {
 	--scribe-input-edge: var(--scribe-border);
 	appearance: auto;
 	box-sizing: border-box;
@@ -7627,7 +7636,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	--scribe-input-edge: var(--scribe-danger);
 }
 
-.scribe-ui .scribe-ui-input:is(:hover, :focus, :focus-visible, :active, :disabled):where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea)) {
+.scribe-ui .scribe-ui-input:is(:hover, :focus, :focus-visible, :active, :disabled):where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea, .scribe-oauth-input)) {
 	background-color: var(--scribe-field);
 	border-color: var(--scribe-input-edge);
 	transition: border-color var(--scribe-duration-fast) var(--scribe-ease);
@@ -7636,11 +7645,11 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	outline: none;
 }
 
-.scribe-ui .scribe-ui-input:focus-visible:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea)) {
+.scribe-ui .scribe-ui-input:focus-visible:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea, .scribe-oauth-input)) {
 	box-shadow: var(--scribe-focus-ring);
 }
 
-.scribe-ui .scribe-ui-input:disabled:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea)) {
+.scribe-ui .scribe-ui-input:disabled:where(:not(.scribe-mcp-field > [type="url"], .scribe-task-card-plan > .scribe-ui-textarea, .scribe-oauth-input)) {
 	opacity: 0.5;
 	cursor: default;
 }

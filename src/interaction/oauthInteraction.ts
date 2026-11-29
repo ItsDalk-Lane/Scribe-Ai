@@ -32,6 +32,7 @@ class AuthPromptModal extends Modal {
 	}
 
 	onOpen(): void {
+		this.modalEl.addClass('scribe-oauth-prompt');
 		this.titleEl.setText(this.text.oauthLogin);
 		const { body, actions } = createHostDialogLayout(this.contentEl);
 		body.createEl('p', { text: this.prompt.message });
@@ -39,7 +40,7 @@ class AuthPromptModal extends Modal {
 			this.select = new DropdownComponent(body);
 			for (const option of this.prompt.options) this.select.addOption(option.id, option.label);
 		} else {
-			this.input = createHostInput(body, { type: this.prompt.type === 'secret' ? 'password' : 'text' }, 'scribe-full-input');
+			this.input = createHostInput(body, { type: this.prompt.type === 'secret' ? 'password' : 'text' }, 'scribe-full-input scribe-oauth-input');
 			this.input.placeholder = this.prompt.placeholder ?? '';
 			this.input.addEventListener('keydown', (event) => {
 				if (event.key !== 'Enter') return;
@@ -102,7 +103,7 @@ export function createOAuthInteraction(app: App, text: UiText, signal: AbortSign
 				win.open(event.verificationUri);
 				const notice = win.createFragment();
 				const label = notice.createEl('label', { cls: 'scribe-ui', text: text.oauthDeviceCode });
-				const code = createHostInput(label, { type: 'text', value: event.userCode });
+				const code = createHostInput(label, { type: 'text', value: event.userCode }, 'scribe-oauth-input');
 				code.readOnly = true;
 				code.addEventListener('focus', () => code.select());
 				label.addEventListener('click', (event) => event.stopPropagation());
