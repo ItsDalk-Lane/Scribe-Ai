@@ -135,7 +135,7 @@ npm run build
 
 - Bump `version` in `manifest.json` (SemVer) and update `versions.json` to map plugin version → minimum app version.
 - Use `npm run check:release` to verify the plugin manifest and matching package, lockfile, and Obsidian compatibility versions. The release tag uses `x.y.z` and points to the exact reviewed commit.
-- Run Obsidian **Review branch** on the full commit SHA and confirm the completed preview shows zero **Error** entries. The tag build runs lint, tests, and an independent comparison build before signing `manifest.json`, `main.js`, and `styles.css`.
+- Run Obsidian **Review branch** on the full commit SHA and confirm the completed preview shows zero **Error** entries. The tag build runs lint and tests. Its `npm run build:release` requires `npm run check:ui` to pass before type checking and bundling. An independent comparison build precedes signing `manifest.json`, `main.js`, and `styles.css`.
 - Run **Publish release** from the default branch with the reviewed SHA and version. Verify GitHub's stored hashes and asset list against the signed build before making the draft public.
 - After the initial release, follow the process to add/update your plugin in the community catalog as required.
 
@@ -159,6 +159,14 @@ Follow Obsidian's **Developer Policies** and **Plugin Guidelines**. In particula
 - Use **bold** to indicate literal UI labels. Prefer "select" for interactions.
 - Use arrow notation for navigation: **Settings → Community plugins**.
 - Keep in-app strings short, consistent, and free of jargon.
+
+## 界面实现约定
+
+- 插件自绘控件复用共享原语。新增自绘控件先在共享层实现，并在开发专用展厅补充可操作样例，再接入业务界面。正式产物排除展厅。[共享原语](src/ui/) · [展厅入口](dev/gallery.tsx)
+- 插件样式集中在根样式表，选择器限定在 `scribe-` 前缀作用域。仅 token 区允许使用裸 `body` 选择器。新样式通过 `--scribe-*` 表达颜色、圆角、字号、间距、阴影、层级和动效。宿主变量映射集中在 token 区，聊天 Markdown 正文可沿用宿主变量。遗留样式按 UI 检查的基线逐步减少，确认没有源码、动态类名或宿主引用后再删除。[根样式表](styles.css) · [UI 检查](scripts/check-ui-style.mjs)
+- 保留 Obsidian 的 `ItemView`、`Modal` 和设置页挂载方式。弹窗遮罩、关闭及焦点交给宿主，设置继续用原生行，只在行内迁移自绘控件。通知、既有原生菜单、纯文字悬停提示、Markdown 渲染、密钥选择、文件与路径建议以及系统选择器继续使用宿主能力。React 界面通过原生控件挂载点创建和卸载宿主控件。折叠、进度、链接和媒体播放保留浏览器原生语义。[原生控件挂载点](src/ui/NativeSlot.tsx) · [宿主边界决定](docs/ui-decisions.md)
+- 自绘菜单、下拉、浮层及带可点内容的悬停预览使用统一弹层容器。从所属根元素的 `ownerDocument` 取得容器，视图换窗后更新。沿用宿主键盘作用域。Esc 由有焦点的宿主中的顶层弹层或其内部控件处理。触发关闭时只收当前层，并按控件语义保留或恢复焦点。处理按键时尊重输入法组字及控件对重复按键、行内编辑的既有行为。[统一弹层容器](src/ui/host/PortalProvider.tsx)
+- 原语保留键盘操作、明确的可访问名称和统一的 `:focus-visible` 焦点环，遵守 `prefers-reduced-motion`。迁移时保留已有文案，图标按钮优先用原有提示作 `aria-label`，列表、菜单、标签组和分区用 `aria-labelledby` 指向可见文字。
 
 ## Performance
 
