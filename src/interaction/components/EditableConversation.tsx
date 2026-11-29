@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import type { ConversationSummary } from '../../types';
 import { uiText } from '../uiText';
-import ChatIcon from './ChatIcon';
+import { Input } from '../../ui/Input';
+import { IconButton } from '../../ui/IconButton';
 
 export interface EditableConversationProps {
 	conversation: ConversationSummary;
@@ -43,28 +44,28 @@ export default function EditableConversation({ conversation, disabled, onRename,
 		event.stopPropagation();
 		if (!disabled) setDraft(null);
 	}}>
-		<input ref={field} type="text" aria-label={text.chatConversationTitle} value={draft} maxLength={120} readOnly={disabled}
+		<Input ref={field} aria-label={text.chatConversationTitle} value={draft} maxLength={120} readOnly={disabled}
 			onChange={(event) => setDraft(event.currentTarget.value)} />
-		<button type="submit" className="scribe-chat-icon-button" aria-label={text.save} title={text.save}
-			disabled={disabled || !draft.trim()}><ChatIcon name="check" /></button>
-		<button type="button" className="scribe-chat-icon-button" aria-label={text.cancel} title={text.cancel}
-			disabled={disabled} onClick={() => setDraft(null)}><ChatIcon name="x" /></button>
+		<IconButton type="submit" variant="ghost" icon="check" aria-label={text.save} title={text.save}
+			disabled={disabled || !draft.trim()} />
+		<IconButton variant="ghost" icon="x" aria-label={text.cancel} title={text.cancel}
+			disabled={disabled} onClick={() => setDraft(null)} />
 	</form>;
 
 	return <>
 		{children}
 		<div className="scribe-history-actions">
-			<button type="button" ref={edit} className="scribe-chat-icon-button" disabled={disabled}
+			<IconButton ref={edit} variant="ghost" icon="pencil" disabled={disabled}
 				aria-label={`${text.chatRenameConversation} ${label}`} title={text.chatRenameConversation} onClick={() => {
 					restoreFocus.current = true;
 					setDraft(title);
-				}}><ChatIcon name="pencil" /></button>
-			<button type="button" className="scribe-chat-icon-button" disabled={disabled}
+				}} />
+			<IconButton variant="ghost" icon={archived ? 'archive-restore' : 'archive'} disabled={disabled}
 				aria-label={`${archiveLabel} ${label}`} title={archiveLabel}
-				onClick={(event) => onArchive(conversation, event.currentTarget)}><ChatIcon name={archived ? 'archive-restore' : 'archive'} /></button>
-			<button type="button" className="scribe-chat-icon-button scribe-conversation-delete" disabled={disabled}
+				onClick={(event) => onArchive(conversation, event.currentTarget)} />
+			<IconButton variant="ghost" icon="trash-2" className="scribe-conversation-delete" disabled={disabled}
 				aria-label={`${text.chatDeleteConversation} ${label}`} title={text.chatDeleteConversation}
-				onClick={(event) => onDelete(conversation, event.currentTarget)}><ChatIcon name="trash-2" /></button>
+				onClick={(event) => onDelete(conversation, event.currentTarget)} />
 		</div>
 	</>;
 }

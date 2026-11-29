@@ -978,8 +978,8 @@ button.scribe-chat-tab-select {
 	align-self: start;
 }
 
-:is(.scribe-app, .scribe-history-panel) button.scribe-conversation-delete:hover {
-	color: var(--text-error);
+:is(.scribe-app, .scribe-history-panel) button.scribe-conversation-delete:hover:where(:not(:disabled)) {
+	color: var(--scribe-danger);
 }
 
 .scribe-conversation-editor {
@@ -987,15 +987,9 @@ button.scribe-chat-tab-select {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto auto;
 	align-items: center;
-	gap: 4px;
-	min-height: 36px;
-	padding-inline: 4px;
-}
-
-:is(.scribe-app, .scribe-history-panel) .scribe-conversation-editor input {
-	min-width: 0;
-	min-height: 28px;
-	border-radius: var(--radius-m);
+	gap: var(--scribe-space-1);
+	min-height: var(--scribe-control-md);
+	padding-inline: var(--scribe-space-1);
 }
 
 .scribe-chat-icon {

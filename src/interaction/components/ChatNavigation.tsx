@@ -101,7 +101,7 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 		trigger.button.focus({ preventScroll: true });
 	}
 
-	return createPortal(<section ref={panel} className="scribe-history-panel" id={panelId}
+	return createPortal(<section ref={panel} className="scribe-history-panel scribe-ui" id={panelId}
 		role="dialog" aria-label={showArchived ? text.chatArchived : text.chatHistory} tabIndex={-1} onKeyDown={(event) => {
 			if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
 			event.preventDefault();
