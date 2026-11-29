@@ -4,6 +4,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } fro
 import type { RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { PortalProvider } from '../ui/host/PortalProvider';
 import { SIDE_CHAT_ICON, SIDE_CHAT_VIEW_TYPE } from '../constants';
 import type ScribeAiPlugin from '../main';
 import { isModelAvailable } from '../orchestration/settings/modelAvailability';
@@ -230,8 +231,12 @@ export class SideChatView extends ItemView {
 		this.chat = chat;
 		this.contentEl.classList.add('scribe-ui');
 		this.root = createRoot(this.contentEl);
-		flushSync(() => this.root?.render(<SideChatPanel plugin={this.plugin} chat={chat} handoff={this.handoff}
-			initialModel={initialModel} onClose={() => this.leaf.detach()} />));
+		flushSync(() => this.root?.render(
+			<PortalProvider root={this.contentEl} keyboard={{ keymap: this.app.keymap, parentScope: this.scope ?? this.app.scope }}>
+				<SideChatPanel plugin={this.plugin} chat={chat} handoff={this.handoff}
+					initialModel={initialModel} onClose={() => this.leaf.detach()} />
+			</PortalProvider>
+		));
 	}
 
 	async receiveDraft(opening: SideChatOpening) {

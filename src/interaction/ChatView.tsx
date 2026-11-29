@@ -1,6 +1,7 @@
 import { ItemView, WorkspaceLeaf } from 'obsidian';
 import type { IconName } from 'obsidian';
 import { createRoot } from 'react-dom/client';
+import { PortalProvider } from '../ui/host/PortalProvider';
 import ChatTabs from './ChatTabs';
 import { CHAT_VIEW_DISPLAY, CHAT_VIEW_ICON, CHAT_VIEW_TYPE } from '../constants';
 import type ScribeAiPlugin from '../main';
@@ -60,7 +61,9 @@ export class ChatView extends ItemView {
 	override async onOpen(): Promise<void> {
 		this.contentEl.classList.add('scribe-ui');
 		this.root = createRoot(this.contentEl);
-		this.root.render(<ChatTabs plugin={this.plugin} registerTabOpener={this.registerTabOpener} historyTrigger={this.historyTrigger} />);
+		this.root.render(<PortalProvider root={this.contentEl} keyboard={{ keymap: this.app.keymap, parentScope: this.scope ?? this.app.scope }}>
+			<ChatTabs plugin={this.plugin} registerTabOpener={this.registerTabOpener} historyTrigger={this.historyTrigger} />
+		</PortalProvider>);
 	}
 
 	override async onClose(): Promise<void> {

@@ -1,6 +1,7 @@
 import { ItemView } from 'obsidian';
 import type { ViewStateResult, WorkspaceLeaf } from 'obsidian';
 import { createRoot } from 'react-dom/client';
+import { PortalProvider } from '../ui/host/PortalProvider';
 import { SUBAGENT_VIEW_TYPE } from '../constants';
 import type ScribeAiPlugin from '../main';
 import { MetricPopoverProvider } from './components/MetricPopover';
@@ -67,15 +68,17 @@ export class SubagentView extends ItemView {
 				return;
 			}
 			const names = new Map(snapshot.agents.map(({ id, name }) => [id, name]));
-			root.render(<MetricPopoverProvider>
-				<div ref={chatStatusBarSpace} className="scribe-app scribe-subagent-sidebar" data-layout="conversation">
-					<GeneratedVideoJobsProvider service={this.plugin.services.mediaVideos} conversationId={conversationId}>
-						<SubagentDetail key={agent.id} agent={agent} app={this.app} skills={skills} submissions={snapshot.submissions}
-							subagentNames={names} inspectSubagent={(id) => this.plugin.openSubagent(conversationId, id)}
-							onCloseTab={() => this.leaf.detach()} />
-					</GeneratedVideoJobsProvider>
-				</div>
-			</MetricPopoverProvider>);
+			root.render(<PortalProvider root={this.contentEl} keyboard={{ keymap: this.app.keymap, parentScope: this.scope ?? this.app.scope }}>
+				<MetricPopoverProvider>
+					<div ref={chatStatusBarSpace} className="scribe-app scribe-subagent-sidebar" data-layout="conversation">
+						<GeneratedVideoJobsProvider service={this.plugin.services.mediaVideos} conversationId={conversationId}>
+							<SubagentDetail key={agent.id} agent={agent} app={this.app} skills={skills} submissions={snapshot.submissions}
+								subagentNames={names} inspectSubagent={(id) => this.plugin.openSubagent(conversationId, id)}
+								onCloseTab={() => this.leaf.detach()} />
+						</GeneratedVideoJobsProvider>
+					</div>
+				</MetricPopoverProvider>
+			</PortalProvider>);
 		};
 		this.unsubscribe = controller.subscribe(conversationId, render);
 		render();
