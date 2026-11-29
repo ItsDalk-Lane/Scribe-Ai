@@ -203,6 +203,21 @@ body {
   --scribe-radius-host-sm: var(--radius-s);
 }
 
+.scribe-ui .scribe-generated-video-job > .scribe-ui-button {
+  --scribe-font: var(--font-interface, system-ui, sans-serif);
+  --scribe-cursor: var(--cursor, default);
+}
+
+.scribe-ui .scribe-ui-badge.scribe-context-chip.has-thumbnail {
+  --scribe-radius-host-sm: var(--radius-s);
+  --scribe-surface-subtle: var(--background-secondary);
+  --scribe-border: var(--background-modifier-border);
+}
+
+.scribe-ui .scribe-context-chip.has-thumbnail > .scribe-ui-button.scribe-context-chip-remove {
+  --scribe-cursor: var(--cursor, default);
+}
+
 .scribe-ui .scribe-ui-button.scribe-subagent-request-source {
   --scribe-font: var(--font-interface, system-ui, sans-serif);
   --scribe-radius-host-sm: var(--radius-s);
@@ -1695,10 +1710,13 @@ body {
 	overflow: hidden;
 }
 
-.scribe-ui .scribe-ui-button.scribe-pasted-image-button {
+.scribe-ui .scribe-ui-button[data-variant="ghost"].scribe-pasted-image-button {
+	--scribe-button-hover: var(--scribe-hover, var(--scribe-surface-hover));
+	--scribe-button-pressed: var(--scribe-active, var(--scribe-surface-pressed));
 	position: relative;
 	width: var(--scribe-thumbnail-size);
 	height: var(--scribe-thumbnail-size);
+	max-width: 100%;
 	padding: 0;
 	border-radius: 0;
 	cursor: zoom-in;
@@ -1732,6 +1750,10 @@ body {
 
 .scribe-ui .scribe-context-chip.has-thumbnail > .scribe-ui-button.scribe-context-chip-remove:not(:disabled):hover {
 	--scribe-button-ink: var(--scribe-image-chip-ink);
+}
+
+.scribe-ui .scribe-context-chip.has-thumbnail > .scribe-ui-button.scribe-context-chip-remove:disabled {
+	cursor: not-allowed;
 }
 
 .scribe-chat-quote-chip .scribe-context-chip-remove:not(:hover, :focus-visible) .scribe-ui-icon {
@@ -2405,13 +2427,36 @@ body {
 	justify-items: start;
 }
 
+.scribe-ui :is(.scribe-ui-button.scribe-generated-image-preview[data-variant="ghost"], .scribe-generated-video-job > .scribe-ui-button[data-size="sm"]) {
+	--scribe-button-fill: var(--scribe-raised);
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	--scribe-button-edge: var(--scribe-border);
+	--scribe-button-ink: var(--scribe-ink);
+	max-width: 100%;
+	height: auto;
+	min-height: var(--scribe-height-control);
+	padding: var(--scribe-space-row) var(--scribe-space-action);
+	border: 1px solid var(--scribe-button-edge);
+	border-radius: var(--scribe-radius-control);
+	font: var(--scribe-type-secondary) var(--scribe-font);
+}
+
 .scribe-ui .scribe-ui-button.scribe-generated-image-preview {
 	display: block;
 	width: fit-content;
-	max-width: 100%;
-	height: auto;
-	padding: 0;
 	cursor: zoom-in;
+}
+
+.scribe-ui .scribe-generated-video-job > .scribe-ui-button:disabled {
+	opacity: .55;
+	cursor: not-allowed;
+}
+
+.scribe-ui :is(.scribe-ui-button.scribe-generated-image-preview, .scribe-generated-video-job > .scribe-ui-button):focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
 }
 
 .scribe-generated-image-preview img {
@@ -2438,6 +2483,11 @@ video.scribe-chat-player {
 .modal.scribe-image-preview-modal {
 	width: fit-content;
 	max-width: 94vw;
+}
+
+.is-phone .scribe-image-preview-modal .scribe-ui-dialog-body {
+	display: flex;
+	flex-direction: column;
 }
 
 .scribe-image-preview-modal .scribe-ui-dialog-body > img {
