@@ -6,7 +6,12 @@ import {
 	ToggleComponent,
 } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import {
+	createHostBadge, createHostButton, createHostDialogContainer, createHostIcon, createHostInput,
+	createHostSegmentedRadio, createHostSegmentedRadioGroup,
+} from '../ui/host/nativeControls';
 import { setTooltip } from '../ui/host/tooltip';
+import { dialogClass, emptyStateClass } from '../ui/presentation';
 import { API_PROTOCOLS } from '../communication/providers';
 import { providerCategory, type ProviderCategory } from './providerCategories';
 import { groupProviders } from './providerGroups';
@@ -264,35 +269,64 @@ class AddProviderModal extends Modal {
 		this.settingsSignal?.addEventListener('abort', this.closeOnSettingsLeave, { once: true });
 		this.modalEl.addClass('scribe-add-provider-modal');
 		this.contentEl.addClass('scribe-dialog-content');
-		this.contentEl.createDiv({ cls: 'scribe-dialog-muted', text: this.text.pickProvider });
-		const search = this.contentEl.createEl('input', {
-			cls: 'scribe-provider-search',
-			attr: { type: 'search', placeholder: this.text.searchProviders, 'aria-label': this.text.searchProviders },
-		});
-		const categories = this.contentEl.createDiv({ cls: 'scribe-provider-categories' });
-		const tabs: Array<{ id: 'all' | ProviderCategory; el: HTMLButtonElement; count: HTMLSpanElement }> = [
-			{ id: 'all', label: this.text.allProviders },
-			{ id: 'domestic', label: this.text.categoryDomestic },
-			{ id: 'global', label: this.text.categoryGlobal },
-			{ id: 'aggregator', label: this.text.categoryAggregator },
-			{ id: 'other', label: this.text.categoryOther },
-		].map(({ id, label }, index) => {
-			const el = categories.createEl('button', { cls: 'scribe-provider-category' });
-			if (index === 0) el.addClass('is-active');
-			el.createSpan({ text: label });
-			return { id: id as 'all' | ProviderCategory, el, count: el.createSpan({ cls: 'scribe-provider-category-count' }) };
-		});
+		const body = createHostDialogContainer(this.contentEl).createDiv({ cls: dialogClass('body') });
+		const groupName = `scribe-provider-category-${crypto.randomUUID()}`;
+		const hint = body.createDiv({ cls: 'scribe-dialog-muted', text: this.text.pickProvider, attr: { id: groupName + '-hint' } });
+		const search = createHostInput(body, { type: 'search' }, 'scribe-provider-search');
+		search.placeholder = this.text.searchProviders;
+		search.setAttribute('aria-label', this.text.searchProviders);
+		const categories = createHostSegmentedRadioGroup(body, groupName, hint.id);
 		let category: 'all' | ProviderCategory = 'all';
-		for (const tab of tabs) {
-			tab.el.addEventListener('click', () => {
-				category = tab.id;
-				for (const entry of tabs) entry.el.toggleClass('is-active', entry.id === tab.id);
+		const tabs = ([
+			['all', this.text.allProviders],
+			['domestic', this.text.categoryDomestic],
+			['global', this.text.categoryGlobal],
+			['aggregator', this.text.categoryAggregator],
+			['other', this.text.categoryOther],
+		] as const).map(([id, label]) => {
+			const { input, content } = createHostSegmentedRadio(categories, id, label);
+			input.checked = id === category;
+			content.id = `${groupName}-${id}-label`;
+			input.setAttribute('aria-labelledby', content.id);
+			const count = createHostBadge(content, 'neutral');
+			// 再次点选当前分类时仍刷新目录。
+			input.addEventListener('click', () => {
+				if (category === id) render();
+			});
+			// Chromium 不会在已选单选上按空格时再触发点击。
+			input.addEventListener('keydown', (event) => {
+				if (event.key !== ' ' || !input.checked) return;
+				event.preventDefault();
+				if (!event.repeat) render();
+			});
+			input.addEventListener('change', () => {
+				if (!input.checked) return;
+				category = id;
 				render();
 			});
-		}
-		const grid = this.contentEl.createDiv({ cls: 'scribe-add-provider-grid' });
-		const empty = this.contentEl.createDiv({ cls: 'scribe-models-empty', text: this.text.noProvidersMatch });
+			return { id, count };
+		});
+		const grid = body.createDiv({ cls: 'scribe-add-provider-grid' });
+		const empty = body.createDiv({ cls: emptyStateClass(), text: this.text.noProvidersMatch });
 		empty.hidden = true;
+
+		const createCard = (name: string, detail: string, drawTile: (tile: HTMLElement) => void, pick: () => void) => {
+			const card = createHostButton(grid, 'scribe-add-provider-card');
+			const tile = card.createSpan({ cls: 'scribe-provider-icon-tile', attr: { 'aria-hidden': 'true' } });
+			drawTile(tile);
+			const label = card.createSpan({ cls: 'scribe-add-provider-label' });
+			const nameEl = label.createSpan({ cls: 'scribe-add-provider-name', text: name });
+			nameEl.addEventListener('pointerenter', () => updateOverflowTitle(nameEl, nameEl, setTooltip));
+			label.createSpan({ cls: 'scribe-add-provider-detail', text: detail });
+			createHostIcon(card, 'plus', drawIcon).addClass('scribe-provider-plus');
+			card.addEventListener('click', pick);
+			card.addEventListener('keydown', (event) => {
+				if (event.key !== 'Enter' && event.key !== ' ') return;
+				event.preventDefault();
+				if (!event.repeat) pick();
+			});
+			return card;
+		};
 
 		const openCustom = (kind: 'custom' | 'local') => {
 			// 删除后新建的服务应有独立身份，旧聊天和角色仍引用原服务。
@@ -328,24 +362,8 @@ class AddProviderModal extends Modal {
 				['local', this.text.localModel, this.text.localModelDescription, 'server'],
 			] as const).filter(([, name, detail]) => `${name} ${detail}`.toLowerCase().includes(query));
 			for (const [kind, name, detail, icon] of category === 'all' ? customEntries : []) {
-				const card = grid.createDiv({
-					cls: 'scribe-add-provider-card',
-					attr: { role: 'button', tabindex: '0', 'aria-label': name },
-				});
-				const tile = card.createSpan({ cls: 'scribe-provider-icon-tile' });
-				drawIcon(tile, icon);
-				const label = card.createSpan({ cls: 'scribe-add-provider-label' });
-				const nameEl = label.createSpan({ cls: 'scribe-add-provider-name', text: name });
-				nameEl.addEventListener('pointerenter', () => updateOverflowTitle(nameEl));
-				label.createSpan({ cls: 'scribe-add-provider-detail', text: detail });
-				const plus = card.createSpan({ cls: 'scribe-provider-plus' });
-				drawIcon(plus, 'plus');
-				card.addEventListener('click', () => openCustom(kind));
-				card.addEventListener('keydown', (event) => {
-					if (event.key !== 'Enter' && event.key !== ' ') return;
-					event.preventDefault();
-					openCustom(kind);
-				});
+				const card = createCard(name, detail, (tile) => { createHostIcon(tile, icon, drawIcon, 'md'); }, () => openCustom(kind));
+				card.setAttribute('aria-label', name);
 			}
 			const matched = groups.filter((group) => !query
 				|| group.label.toLowerCase().includes(query)
@@ -364,23 +382,9 @@ class AddProviderModal extends Modal {
 			for (const group of visible) {
 				const provider = group.providers[0];
 				if (!provider) continue;
-				const card = grid.createDiv({
-					cls: 'scribe-add-provider-card',
-					attr: { role: 'button', tabindex: '0', 'aria-label': `${this.text.addProvider}: ${group.label}` },
-				});
-				const tile = card.createSpan({ cls: 'scribe-provider-icon-tile' });
-				paintProviderIcon(tile, group.providers[0]?.id ?? group.id, group.label);
-				const label = card.createSpan({ cls: 'scribe-add-provider-label' });
-				const nameEl = label.createSpan({ cls: 'scribe-add-provider-name', text: group.label });
-				nameEl.addEventListener('pointerenter', () => updateOverflowTitle(nameEl));
-				label.createSpan({
-					cls: 'scribe-add-provider-detail',
-					text: group.providers.length > 1
-						? this.text.providerEndpoints.replace('{count}', String(group.providers.length))
-						: provider.id,
-				});
-				const plus = card.createSpan({ cls: 'scribe-provider-plus' });
-				drawIcon(plus, 'plus');
+				const detail = group.providers.length > 1
+					? this.text.providerEndpoints.replace('{count}', String(group.providers.length))
+					: provider.id;
 				const pick = () => {
 					new ConfigureProviderModal(this.app, this.plugin, provider, this.text, {
 						mode: 'new',
@@ -392,12 +396,8 @@ class AddProviderModal extends Modal {
 						},
 					}).open();
 				};
-				card.addEventListener('click', pick);
-				card.addEventListener('keydown', (event) => {
-					if (event.key !== 'Enter' && event.key !== ' ') return;
-					event.preventDefault();
-					pick();
-				});
+				const card = createCard(group.label, detail, (tile) => paintProviderIcon(tile, provider.id, group.label), pick);
+				card.setAttribute('aria-label', `${this.text.addProvider}: ${group.label}`);
 			}
 		};
 		search.addEventListener('input', render);

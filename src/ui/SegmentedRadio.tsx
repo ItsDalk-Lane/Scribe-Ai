@@ -1,4 +1,5 @@
 import { createContext, useContext, useId, type ComponentPropsWithRef, type ReactNode } from 'react';
+import { segmentedRadioClass } from './presentation';
 
 const GroupName = createContext<string | undefined>(undefined);
 
@@ -6,7 +7,7 @@ export function SegmentedRadioGroup({ name, children, className, ...props }: Com
 	const id = useId();
 	return <GroupName.Provider value={name ?? id}>
 		<fieldset role="radiogroup" {...props} name={name}
-			className={className ? 'scribe-ui-radio-group ' + className : 'scribe-ui-radio-group'}>{children}</fieldset>
+			className={segmentedRadioClass('group', className)}>{children}</fieldset>
 	</GroupName.Provider>;
 }
 
@@ -16,9 +17,9 @@ export interface SegmentedRadioProps extends Omit<ComponentPropsWithRef<'input'>
 
 export function SegmentedRadio({ children, name, className, ...props }: SegmentedRadioProps) {
 	const group = useContext(GroupName);
-	return <label className="scribe-ui-radio-label">
+	return <label className={segmentedRadioClass('label')}>
 		<input {...props} type="radio" name={name ?? group}
-			className={className ? 'scribe-ui-radio ' + className : 'scribe-ui-radio'}/>
-		<span className="scribe-ui-radio-text">{children}</span>
+			className={segmentedRadioClass('input', className)}/>
+		<span className={segmentedRadioClass('text')}>{children}</span>
 	</label>;
 }

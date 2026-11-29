@@ -3110,9 +3110,7 @@ video.scribe-chat-player {
 
 /* 交互状态：宿主原生 hover 很弱，这里用主题变量统一补齐 hover / 按下 / 键盘焦点三种反馈 */
 .scribe-icon-text-button,
-.scribe-icon-button,
-.scribe-provider-category,
-.scribe-add-provider-card {
+.scribe-icon-button {
 	cursor: pointer;
 	transition: background-color var(--scribe-control-motion, 120ms ease), color var(--scribe-control-motion, 120ms ease);
 }
@@ -3162,8 +3160,6 @@ video.scribe-chat-player {
 
 .scribe-icon-text-button:focus-visible,
 .scribe-icon-button:focus-visible,
-.scribe-provider-category:focus-visible,
-.scribe-add-provider-card:focus-visible,
 .scribe-model-check-row:focus-within {
 	outline: 2px solid var(--scribe-legacy-accent-hover);
 	outline-offset: 1px;
@@ -3662,40 +3658,19 @@ video.scribe-chat-player {
 	margin-top: 8px;
 }
 
-.scribe-provider-categories {
+.scribe-add-provider-modal :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-body) {
+	min-height: 0;
+	flex: 1;
+}
+
+.scribe-add-provider-modal .scribe-ui-dialog-body {
 	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
+	flex-direction: column;
+	gap: var(--scribe-space-4);
 }
 
-.scribe-provider-category {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	height: 28px;
-	padding: 0 10px;
-	border: 0;
-	background: transparent;
-	box-shadow: none;
-	color: var(--text-normal);
-}
-
-.scribe-provider-category.is-active {
-	background: var(--scribe-active);
-	font-weight: var(--font-medium);
-}
-
-.scribe-provider-category:hover {
-	background: var(--scribe-hover);
-}
-
-.scribe-provider-category:active {
-	background: var(--scribe-active);
-}
-
-.scribe-provider-category-count {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+.scribe-add-provider-modal .scribe-ui-radio-text {
+	gap: var(--scribe-space-1);
 }
 
 .scribe-add-provider-grid {
@@ -3703,21 +3678,25 @@ video.scribe-chat-player {
 	min-height: 0;
 	flex: 1;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 8px;
+	gap: var(--scribe-space-2);
 	align-content: start;
 	overflow-y: auto;
 }
 
-.scribe-add-provider-card {
-	display: flex;
-	box-sizing: border-box;
-	align-items: center;
-	gap: 12px;
-	height: 52px;
-	padding: 0 12px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	cursor: pointer;
+.scribe-ui .scribe-ui-button.scribe-add-provider-card {
+	--scribe-button-fill: transparent;
+	justify-content: flex-start;
+	gap: var(--scribe-space-3);
+	min-width: 0;
+	height: auto;
+	min-height: calc(var(--scribe-space-8) + var(--scribe-space-4) + var(--scribe-space-1));
+	padding: 0 var(--scribe-space-3);
+	border-radius: var(--scribe-radius-lg);
+	text-align: start;
+}
+
+.scribe-ui .scribe-ui-button.scribe-add-provider-card:focus-visible {
+	box-shadow: var(--scribe-focus-ring-inset);
 }
 
 .scribe-provider-icon-tile {
@@ -3760,24 +3739,18 @@ video.scribe-chat-player {
 }
 
 .scribe-add-provider-name {
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	font-weight: var(--font-medium);
+	color: var(--scribe-text);
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-medium);
 }
 
 .scribe-add-provider-detail {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
 }
 
 .scribe-provider-plus {
-	display: flex;
-	color: var(--text-muted);
-}
-
-.scribe-provider-plus svg {
-	width: 16px;
-	height: 16px;
+	color: var(--scribe-text-muted);
 }
 
 .scribe-model-config-header {

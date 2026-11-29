@@ -1,4 +1,4 @@
-import { badgeAppearance, buttonAppearance, checkboxAppearance, dialogClass, iconAppearance, iconButtonClass, inputAppearance } from '../presentation';
+import { badgeAppearance, buttonAppearance, checkboxAppearance, dialogClass, iconAppearance, iconButtonClass, inputAppearance, segmentedRadioClass } from '../presentation';
 import type { BadgeTone, ButtonVariant } from '../presentation';
 
 export function createHostButton(parent: HTMLElement, customClass: string, variant: ButtonVariant = 'default') {
@@ -47,4 +47,19 @@ export function createHostDialogLayout(parent: HTMLElement) {
 	const body = layout.createDiv({ cls: dialogClass('body') });
 	const actions = layout.createDiv({ cls: dialogClass('actions') });
 	return { body, actions };
+}
+
+export function createHostSegmentedRadioGroup(parent: HTMLElement, name: string, labelledBy?: string) {
+	return parent.createEl('fieldset', {
+		cls: segmentedRadioClass('group'),
+		attr: { role: 'radiogroup', name, ...(labelledBy ? { 'aria-labelledby': labelledBy } : {}) },
+	});
+}
+
+export function createHostSegmentedRadio(group: HTMLFieldSetElement, value: string, label: string) {
+	const option = group.createEl('label', { cls: segmentedRadioClass('label') });
+	const input = option.createEl('input', { cls: segmentedRadioClass('input'), attr: { type: 'radio', name: group.name, value } });
+	const content = option.createSpan({ cls: segmentedRadioClass('text') });
+	content.createSpan({ text: label });
+	return { input, content };
 }

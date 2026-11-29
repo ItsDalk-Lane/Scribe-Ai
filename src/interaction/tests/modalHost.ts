@@ -27,6 +27,7 @@ export function mockModalHost(t: TestContext) {
 					node.createSpan = options => append(node, 'span', options);
 					node.setText = value => { node.textContent = value; };
 					node.addClass = name => node.classList.add(name);
+					node.toggleClass = (name, force) => node.classList.toggle(name, force);
 					node.empty = () => node.replaceChildren();
 					node.onWindowMigrated = () => () => {};
 					return parent.appendChild(node);
@@ -39,7 +40,10 @@ export function mockModalHost(t: TestContext) {
 				};
 				exports.getLanguage = () => 'en';
 				exports.setIcon = () => {};
-				exports.setTooltip = () => {};
+				exports.setTooltip = (element, text) => {
+					if (text) element.dataset.testTooltip = text;
+					else delete element.dataset.testTooltip;
+				};
 				exports.Notice = class {
 					constructor(message, duration) {
 						this.noticeEl = document.body.createDiv({ cls: 'notice', attr: { 'data-duration': duration ?? '' } });
@@ -58,6 +62,7 @@ export function mockModalHost(t: TestContext) {
 				exports.PluginSettingTab = class {};
 				exports.Modal = class {
 					constructor(app) {
+						this.app = app;
 						this.parent = app.modalHost;
 						this.scope = new exports.Scope(app.scope);
 						const fragment = this.parent.ownerDocument.createDocumentFragment();
@@ -80,6 +85,24 @@ export function mockModalHost(t: TestContext) {
 					setDisabled(disabled) { this.buttonEl.disabled = disabled; return this; }
 					onClick(callback) {
 						this.buttonEl.addEventListener('click', event => { this.buttonEl.clickResult = callback(event); });
+						return this;
+					}
+				};
+				exports.SecretComponent = class {
+					constructor(_app, parent) { this.buttonEl = parent.createEl('button', { type: 'button' }); }
+					setValue(value) { this.buttonEl.value = value; return this; }
+					onChange(callback) {
+						this.buttonEl.addEventListener('change', () => callback(this.buttonEl.value));
+						return this;
+					}
+				};
+				exports.ToggleComponent = class {
+					constructor(parent) { this.toggleEl = parent.createEl('input', { type: 'checkbox' }); }
+					setValue(value) { this.toggleEl.checked = value; return this; }
+					setDisabled(disabled) { this.toggleEl.disabled = disabled; return this; }
+					setTooltip(text) { exports.setTooltip(this.toggleEl, text); return this; }
+					onChange(callback) {
+						this.toggleEl.addEventListener('change', () => callback(this.toggleEl.checked));
 						return this;
 					}
 				};

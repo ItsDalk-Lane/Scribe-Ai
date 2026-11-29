@@ -43,3 +43,7 @@ export function listItemClass(className?: string) {
 export function emptyStateClass(className?: string) {
 	return classes('scribe-ui-empty-state', className);
 }
+
+export function segmentedRadioClass(part: 'group' | 'label' | 'input' | 'text', className?: string) {
+	return classes(part === 'input' ? 'scribe-ui-radio' : 'scribe-ui-radio-' + part, className);
+}
