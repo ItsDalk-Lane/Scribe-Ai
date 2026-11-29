@@ -179,10 +179,15 @@ body {
   --scribe-cursor: var(--cursor, default);
 }
 
+.scribe-ui .scribe-goal-status .scribe-ui-button.scribe-goal-status-toggle {
+  --scribe-font: var(--font-interface, system-ui, sans-serif);
+}
+
 /* 让操作行读取当前弹窗内的宿主主题变量。 */
-.scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
+.scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child,
+.scribe-goal-modal .scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
   --scribe-padding-host-modal: var(--size-4-4, var(--scribe-space-4));
-  --scribe-memory-action-divider: var(--border-width, 1px) solid var(--background-modifier-border);
+  --scribe-native-action-divider: var(--border-width, 1px) solid var(--background-modifier-border);
 }
 
 @supports (color: AccentColor) and (color: AccentColorText) {
@@ -3246,8 +3251,13 @@ video.scribe-chat-player {
 	outline-offset: 2px;
 }
 
-.scribe-memory-content.scribe-ui :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-actions) {
+.scribe-memory-content.scribe-ui :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-actions),
+.scribe-goal-modal .scribe-ui :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-actions) {
 	display: block;
+}
+
+.scribe-goal-modal .scribe-ui .scribe-ui-dialog-layout {
+	overflow-wrap: normal;
 }
 
 .scribe-memory-content.scribe-ui .scribe-ui-empty-state {
@@ -3257,9 +3267,10 @@ video.scribe-chat-player {
 	color: inherit;
 }
 
-.scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
+.scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child,
+.scribe-goal-modal .scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
 	padding-top: var(--scribe-padding-host-modal);
-	border-top: var(--scribe-memory-action-divider);
+	border-top: var(--scribe-native-action-divider);
 }
 
 .scribe-role-modal .scribe-ui .scribe-ui-dialog-layout {
@@ -4092,9 +4103,34 @@ video.scribe-chat-player {
 	padding: 2px 5px;
 }
 
-.scribe-ui .scribe-ui-button.scribe-goal-status-toggle {
-	justify-content: flex-start;
+.scribe-ui .scribe-goal-status .scribe-ui-button {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	transition: color var(--scribe-motion), background-color var(--scribe-motion), border-color var(--scribe-motion);
+}
+
+.scribe-ui .scribe-goal-status .scribe-ui-button:hover {
+	--scribe-button-ink: var(--scribe-ink);
+	--scribe-button-pressed: var(--scribe-hover);
+}
+
+.scribe-ui .scribe-goal-status .scribe-ui-button:focus-visible {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+	box-shadow: none;
+}
+
+.scribe-ui .scribe-goal-status .scribe-ui-button.scribe-goal-status-toggle {
+	--scribe-button-ink: var(--scribe-ink);
+	display: flex;
+	gap: calc(var(--scribe-space-1) + var(--scribe-space-half));
 	min-width: 0;
+	max-width: 100%;
+	min-height: var(--scribe-height-compact);
+	height: auto;
+	padding: var(--scribe-space-half) 5px;
+	border-radius: var(--scribe-radius-compact);
+	font: var(--scribe-type-secondary) var(--scribe-font);
 	text-align: start;
 }
 
@@ -4142,6 +4178,19 @@ video.scribe-chat-player {
 	gap: 1px;
 }
 
+.scribe-ui .scribe-goal-status-actions > .scribe-ui-button.scribe-ui-icon-button {
+	--scribe-button-ink: var(--scribe-muted);
+	display: grid;
+	place-items: center;
+	width: var(--scribe-height-compact);
+	height: var(--scribe-height-compact);
+	border-radius: var(--scribe-radius-host-md);
+}
+
+.scribe-ui .scribe-goal-status-actions > .scribe-ui-button.scribe-ui-icon-button:hover {
+	--scribe-button-ink: var(--scribe-ink);
+}
+
 .scribe-goal-status-details {
 	max-block-size: min(32vh, 240px);
 	overflow: auto;
@@ -4159,11 +4208,21 @@ video.scribe-chat-player {
 	white-space: pre-wrap;
 }
 
+.scribe-ui .scribe-goal-status-details .scribe-ui-list-item {
+	padding: 0;
+	font: inherit;
+	color: inherit;
+}
+
 @container (max-width: 360px) {
 	.scribe-goal-status-chevron {
 		display: none;
 	}
 
+	.scribe-ui .scribe-goal-status-actions > .scribe-ui-button.scribe-ui-icon-button {
+		width: calc(var(--scribe-control-sm) + 1px);
+		height: calc(var(--scribe-control-sm) + var(--scribe-space-half));
+	}
 }
 
 .scribe-resume-contents {
