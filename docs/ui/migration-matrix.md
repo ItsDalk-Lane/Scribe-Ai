@@ -288,14 +288,14 @@
 | interaction/components/ChatModelPicker.tsx | [179](../../src/interaction/components/ChatModelPicker.tsx#L179) | JSX input (type=search) | Input | 待迁移 |
 | interaction/components/ChatModelPicker.tsx | [192](../../src/interaction/components/ChatModelPicker.tsx#L192) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
 | interaction/components/ChatModelPicker.tsx | [198](../../src/interaction/components/ChatModelPicker.tsx#L198) | JSX p (role=status) | EmptyState | 待迁移 |
-| interaction/components/ChatNavigation.tsx | [24](../../src/interaction/components/ChatNavigation.tsx#L24) | JSX li | ListItem | 待迁移 |
-| interaction/components/ChatNavigation.tsx | [26](../../src/interaction/components/ChatNavigation.tsx#L26) | JSX button (type=button) | Button（ListItem 内动作） | 待迁移 |
-| interaction/components/ChatNavigation.tsx | [28](../../src/interaction/components/ChatNavigation.tsx#L28), [113](../../src/interaction/components/ChatNavigation.tsx#L113), [117](../../src/interaction/components/ChatNavigation.tsx#L117) ×2 | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/ChatNavigation.tsx | [29](../../src/interaction/components/ChatNavigation.tsx#L29) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
+| interaction/components/ChatNavigation.tsx | [24](../../src/interaction/components/ChatNavigation.tsx#L24) | JSX li | ListItem | 已迁移（历史与最近列表共享，原回调及提示保留） |
+| interaction/components/ChatNavigation.tsx | [26](../../src/interaction/components/ChatNavigation.tsx#L26) | JSX button (type=button) | Button（ListItem 内动作） | 已迁移（历史与最近列表共享，原回调及提示保留） |
+| interaction/components/ChatNavigation.tsx | [28](../../src/interaction/components/ChatNavigation.tsx#L28), [113](../../src/interaction/components/ChatNavigation.tsx#L113), [117](../../src/interaction/components/ChatNavigation.tsx#L117) ×2 | JSX ChatIcon | Icon | 已迁移（历史与最近列表共享，原回调及提示保留） |
+| interaction/components/ChatNavigation.tsx | [29](../../src/interaction/components/ChatNavigation.tsx#L29) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（历史与最近列表共享，原回调及提示保留） |
 | interaction/components/ChatNavigation.tsx | [104](../../src/interaction/components/ChatNavigation.tsx#L104) | JSX section (role=dialog) | Popover | 待迁移 |
-| interaction/components/ChatNavigation.tsx | [112](../../src/interaction/components/ChatNavigation.tsx#L112) | JSX button (type=button) | IconButton | 待迁移 |
-| interaction/components/ChatNavigation.tsx | [116](../../src/interaction/components/ChatNavigation.tsx#L116) | JSX button (type=button) | Button | 待迁移 |
-| interaction/components/ChatNavigation.tsx | [119](../../src/interaction/components/ChatNavigation.tsx#L119) | JSX p (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
+| interaction/components/ChatNavigation.tsx | [112](../../src/interaction/components/ChatNavigation.tsx#L112) | JSX button (type=button) | IconButton | 已迁移（历史与最近列表共享，原回调及提示保留） |
+| interaction/components/ChatNavigation.tsx | [116](../../src/interaction/components/ChatNavigation.tsx#L116) | JSX button (type=button) | Button | 已迁移（历史与最近列表共享，原回调及提示保留） |
+| interaction/components/ChatNavigation.tsx | [119](../../src/interaction/components/ChatNavigation.tsx#L119) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（加载、空历史与空归档的原状态播报） |
 | interaction/components/ChatTabBar.tsx | [102](../../src/interaction/components/ChatTabBar.tsx#L102), [198](../../src/interaction/components/ChatTabBar.tsx#L198) | 宿主构造 Menu | 宿主 Menu 保留 | 待复核保留 |
 | interaction/components/ChatTabBar.tsx | [103](../../src/interaction/components/ChatTabBar.tsx#L103), [105](../../src/interaction/components/ChatTabBar.tsx#L105), [203](../../src/interaction/components/ChatTabBar.tsx#L203) | 宿主图标 setIcon | 宿主菜单项图标 | 待复核保留 |
 | interaction/components/ChatTabBar.tsx | [150](../../src/interaction/components/ChatTabBar.tsx#L150) | JSX div (role=tablist) | Tabs | 待迁移 |
@@ -675,7 +675,7 @@
 | interaction/components/ChatGoalStatus.tsx · [24](../../src/interaction/components/ChatGoalStatus.tsx#L24), [44](../../src/interaction/components/ChatGoalStatus.tsx#L44), [49](../../src/interaction/components/ChatGoalStatus.tsx#L49), [51](../../src/interaction/components/ChatGoalStatus.tsx#L51), [53](../../src/interaction/components/ChatGoalStatus.tsx#L53), [55](../../src/interaction/components/ChatGoalStatus.tsx#L55) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主提示，目标计时保留完整读屏名称） |
 | interaction/components/ChatMarkdown.tsx · [46](../../src/interaction/components/ChatMarkdown.tsx#L46) | 正文引用原有路径提示 | 保留已复核（按任务书 §1.1 保留 Markdown 正文及引用；外部工具链接另行迁移） |
 | interaction/components/ChatModelPicker.tsx · [133](../../src/interaction/components/ChatModelPicker.tsx#L133) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
-| interaction/components/ChatNavigation.tsx · [112](../../src/interaction/components/ChatNavigation.tsx#L112) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/ChatNavigation.tsx · [112](../../src/interaction/components/ChatNavigation.tsx#L112) | 原生 JSX title → 宿主纯文字提示 | 已迁移（归档返回图标使用宿主提示及原读屏说明） |
 | interaction/components/ChatTabBar.tsx · [177](../../src/interaction/components/ChatTabBar.tsx#L177), [189](../../src/interaction/components/ChatTabBar.tsx#L189), [197](../../src/interaction/components/ChatTabBar.tsx#L197) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/ChatTurn.tsx · [41](../../src/interaction/components/ChatTurn.tsx#L41), [103](../../src/interaction/components/ChatTurn.tsx#L103), [116](../../src/interaction/components/ChatTurn.tsx#L116), [123](../../src/interaction/components/ChatTurn.tsx#L123), [178](../../src/interaction/components/ChatTurn.tsx#L178) | 原生 JSX title → 宿主纯文字提示 | 已迁移（日期、资料位置及通知提示由宿主处理） |
 | interaction/components/ContextPicker.tsx · [67](../../src/interaction/components/ContextPicker.tsx#L67), [76](../../src/interaction/components/ContextPicker.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |

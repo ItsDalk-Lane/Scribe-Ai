@@ -782,7 +782,7 @@ button.scribe-chat-tab-select {
 	cursor: default;
 }
 
-:is(.scribe-app, .scribe-history-panel) button.scribe-chat-icon-button {
+.scribe-app button.scribe-chat-icon-button {
 	display: grid;
 	width: 28px;
 	height: 28px;
@@ -867,20 +867,24 @@ button.scribe-chat-tab-select {
 	font: var(--scribe-type-secondary) var(--font-interface);
 }
 
-.scribe-history-panel button.scribe-history-archive-entry,
+.scribe-ui .scribe-ui-button.scribe-history-archive-entry,
+.scribe-history-archive-header {
+	margin-block-end: var(--scribe-space-1);
+}
+
 .scribe-history-archive-header {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	margin-block-end: 4px;
+	gap: var(--scribe-space-2);
 }
 
-.scribe-history-panel button.scribe-history-archive-entry {
+.scribe-ui .scribe-ui-button.scribe-history-archive-entry {
+	gap: var(--scribe-space-2);
 	width: 100%;
 	text-align: start;
 }
 
-.scribe-history-archive-entry > span:not(.scribe-chat-icon) {
+.scribe-history-archive-entry > span:not(.scribe-ui-icon) {
 	flex: 1;
 }
 
@@ -892,10 +896,10 @@ button.scribe-chat-tab-select {
 	list-style: none;
 }
 
-.scribe-conversation-list li {
+.scribe-ui .scribe-conversation-list > .scribe-ui-list-item {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	min-width: 0;
+	padding: 0;
 }
 
 .scribe-conversation-list :is(.scribe-conversation-row, .scribe-history-actions) {
@@ -906,66 +910,60 @@ button.scribe-chat-tab-select {
 	z-index: 1;
 	flex-direction: row;
 	place-self: center end;
-	gap: 4px;
-	margin-inline-end: 4px;
+	gap: var(--scribe-space-1);
+	margin-inline-end: var(--scribe-space-1);
 }
 
-:is(.scribe-app, .scribe-history-panel) button.scribe-conversation-row {
-	display: flex;
-	align-items: center;
-	gap: 8px;
+.scribe-ui .scribe-ui-button.scribe-conversation-row {
+	justify-content: flex-start;
+	gap: var(--scribe-space-2);
 	width: 100%;
-	min-height: 36px;
-	padding: 4px 8px;
-	border: 0;
-	border-radius: var(--radius-m);
-	background: transparent;
 	text-align: start;
 }
 
-:is(.scribe-app, .scribe-history-panel) button.scribe-conversation-row[aria-current] {
-	background: var(--scribe-hover);
+.scribe-ui .scribe-ui-button.scribe-conversation-row[aria-current="true"] {
+	--scribe-button-fill: var(--scribe-surface-selected);
 }
 
-.scribe-conversation-row .scribe-chat-icon {
+.scribe-ui .scribe-ui-icon.scribe-conversation-icon {
 	display: grid;
-	width: 24px;
-	height: 24px;
+	width: var(--scribe-control-sm);
+	height: var(--scribe-control-sm);
 	place-items: center;
-	border-radius: var(--radius-m);
-	background: var(--scribe-surface);
-	color: var(--scribe-muted);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-subtle);
+	color: var(--scribe-text-muted);
 }
 
-.scribe-conversation-row .scribe-chat-icon svg {
-	width: 14px;
-	height: 14px;
+.scribe-ui .scribe-ui-icon.scribe-conversation-icon > svg {
+	width: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	height: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
 }
 
 .scribe-conversation-title {
 	flex: 1;
 	min-width: 0;
 	overflow: hidden;
-	font-weight: 500;
+	font-weight: var(--scribe-weight-medium);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
 .scribe-conversation-row time {
 	flex: none;
-	min-inline-size: calc(3 * var(--scribe-height-compact) + 2 * var(--scribe-space-row));
-	color: var(--scribe-muted);
-	font-size: var(--font-ui-smaller);
+	min-inline-size: calc(3 * var(--scribe-control-md) + 2 * var(--scribe-space-1));
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
 	text-align: end;
 	opacity: 0;
 }
 
 @media (hover: hover) {
-	.scribe-conversation-list li:not(:hover, :focus-within) time {
+	.scribe-conversation-list .scribe-ui-list-item:not(:hover, :focus-within) time {
 		opacity: 1;
 	}
 
-	.scribe-conversation-list li:not(:hover, :focus-within) .scribe-history-actions {
+	.scribe-conversation-list .scribe-ui-list-item:not(:hover, :focus-within) .scribe-history-actions {
 		opacity: 0;
 		pointer-events: none;
 	}

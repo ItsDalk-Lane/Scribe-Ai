@@ -1,9 +1,13 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ConversationSummary } from '../../types';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
+import { ListItem } from '../../ui/ListItem';
+import { setTooltip } from '../../ui/host/tooltip';
 import { updateOverflowTitle } from '../overflowTitle';
 import { uiText } from '../uiText';
-import ChatIcon from './ChatIcon';
 import EditableConversation from './EditableConversation';
 import type { EditableConversationProps } from './EditableConversation';
 
@@ -21,18 +25,19 @@ interface ConversationListProps extends Omit<EditableConversationProps, 'convers
 export function ConversationList({ conversations, conversationId, disabled, onSelect, onRename, onArchive, onDelete }: ConversationListProps) {
 	const text = uiText();
 	return <ul className="scribe-conversation-list">
-		{conversations.map((conversation) => <li key={conversation.id}>
+		{conversations.map((conversation) => <ListItem key={conversation.id}>
 			<EditableConversation conversation={conversation} disabled={disabled} onRename={onRename} onArchive={onArchive} onDelete={onDelete}>
-				<button type="button" className="scribe-conversation-row" disabled={disabled}
+				<Button variant="ghost" className="scribe-conversation-row" disabled={disabled}
 					aria-current={conversation.id === conversationId || undefined} onClick={() => onSelect(conversation.id)}>
-					<ChatIcon name="message-circle" />
-					<span className="scribe-conversation-title" onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget)}>
+					<Icon name="message-circle" className="scribe-conversation-icon" />
+					<span key={conversation.title} className="scribe-conversation-title"
+						onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>
 						{conversation.title || text.chatUntitled}
 					</span>
 					<time>{new Date(conversation.updatedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</time>
-				</button>
+				</Button>
 			</EditableConversation>
-		</li>)}
+		</ListItem>)}
 	</ul>;
 }
 
@@ -109,13 +114,11 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 			close();
 		}}>
 		{showArchived ? <header className="scribe-history-archive-header">
-			<button type="button" className="scribe-chat-icon-button" aria-label={text.back} title={text.back} onClick={() => setPage('history')}>
-				<ChatIcon name="arrow-left" />
-			</button>
+			<IconButton icon="arrow-left" variant="ghost" aria-label={text.back} title={text.back} onClick={() => setPage('history')} />
 			<strong>{text.chatArchived}</strong>
-		</header> : <button type="button" className="scribe-history-archive-entry" onClick={() => setPage('archived')}>
-			<ChatIcon name="archive" /><span>{text.chatArchived}</span><ChatIcon name="chevron-right" />
-		</button>}
+		</header> : <Button variant="ghost" className="scribe-history-archive-entry" onClick={() => setPage('archived')}>
+			<Icon name="archive" /><span>{text.chatArchived}</span><Icon name="chevron-right" />
+		</Button>}
 		{refreshing || !entries.length ? <p className="scribe-chat-loading" role="status">
 			{refreshing ? text.chatLoadingHistory : showArchived ? text.chatNoArchivedConversations : text.chatNoSavedConversations}
 		</p> : <ConversationList conversations={entries} conversationId={conversationId} disabled={disabled}
