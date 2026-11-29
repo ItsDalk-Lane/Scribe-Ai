@@ -2,17 +2,17 @@
   "version": 1,
   "totals": {
     "S1": 18,
-    "S2": 338,
-    "S3": 150,
+    "S2": 315,
+    "S3": 138,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 49,
+    "C1": 44,
     "C2": 95,
     "C3": 3,
-    "C4": 14
+    "C4": 13
   },
   "files": {
     "src/interaction/ConfirmModal.ts": {
@@ -33,9 +33,7 @@
       "C2": 5
     },
     "src/interaction/ProviderConfigModal.ts": {
-      "C1": 5,
-      "C2": 12,
-      "C4": 1
+      "C2": 12
     },
     "src/interaction/ResumeConfirmModal.ts": {
       "C2": 2
@@ -115,8 +113,8 @@
     },
     "styles.css": {
       "S1": 18,
-      "S2": 338,
-      "S3": 150,
+      "S2": 315,
+      "S3": 138,
       "S5": 4
     }
   }

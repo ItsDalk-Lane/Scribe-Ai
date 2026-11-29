@@ -36,6 +36,7 @@ export function mockModalHost(t: TestContext) {
 					node.onWindowMigrated = () => () => {};
 					return parent.appendChild(node);
 				}
+				window.HTMLElement.prototype.createEl = function(tag, options) { return append(this, tag, options); };
 				window.HTMLElement.prototype.createDiv = function(options) { return append(this, 'div', options); };
 				window.createFragment = function() {
 					const fragment = this.document.createDocumentFragment();
@@ -71,7 +72,7 @@ export function mockModalHost(t: TestContext) {
 						this.parent = app.modalHost;
 						this.scope = new exports.Scope(app.scope);
 						const fragment = this.parent.ownerDocument.createDocumentFragment();
-						this.modalEl = append(fragment, 'div', { attr: { role: 'dialog' } });
+						this.containerEl = this.modalEl = append(fragment, 'div', { cls: 'modal-container', attr: { role: 'dialog' } });
 						this.titleEl = this.modalEl.createDiv({ cls: 'modal-title' });
 						this.contentEl = this.modalEl.createDiv({ cls: 'modal-content' });
 						this.modalEl.addEventListener('keydown', event => { if (event.key === 'Escape') this.close(); });

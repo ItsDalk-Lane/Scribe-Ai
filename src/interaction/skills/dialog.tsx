@@ -2,13 +2,12 @@ import { getLanguage, Modal } from 'obsidian';
 import type { App } from 'obsidian';
 import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
 import { Button } from '../../ui/Button';
 import { DialogActions, DialogBody, DialogLayout } from '../../ui/DialogLayout';
 import { IconButton as SharedIconButton } from '../../ui/IconButton';
 import { Select, SelectOption } from '../../ui/Select';
 import { Textarea } from '../../ui/Textarea';
-import { PortalProvider } from '../../ui/host/PortalProvider';
+import { createModalContentRoot } from '../../ui/host/createModalContentRoot';
 
 export const tr = (zh: string, en: string): string => getLanguage().toLowerCase().startsWith('zh') ? zh : en;
 export const errorText = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
@@ -25,7 +24,7 @@ export function openSkillDialog(app: App, title: string, render: (done: (result?
 		const modal = new Modal(app);
 		modal.titleEl.setText(title);
 		modal.modalEl.addClass('scribe-skill-modal');
-		const root = createRoot(modal.contentEl);
+		const root = createModalContentRoot(modal, app.keymap);
 		const controller = new AbortController();
 		let confirmed = false;
 		const finish = modal.close.bind(modal);
@@ -34,8 +33,7 @@ export function openSkillDialog(app: App, title: string, render: (done: (result?
 			if (!modal.contentEl.querySelector('[data-skill-saving="true"]')) finish();
 		};
 		const done = (result = false) => { confirmed = result; close(); };
-		modal.onOpen = () => root.render(<PortalProvider root={modal.contentEl} keyboard={{ keymap: app.keymap, parentScope: modal.scope }}
-			children={render(done, controller.signal)} />);
+		modal.onOpen = () => root.render(render(done, controller.signal));
 		modal.onClose = () => {
 			controller.abort();
 			signal?.removeEventListener('abort', close);

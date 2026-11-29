@@ -40,6 +40,8 @@ export function listItemClass(className?: string) {
 	return classes('scribe-ui-list-item', className);
 }
 
+export function spinnerClass(className?: string) { return classes('scribe-ui-spinner', className); }
+
 export function emptyStateClass(className?: string) {
 	return classes('scribe-ui-empty-state', className);
 }

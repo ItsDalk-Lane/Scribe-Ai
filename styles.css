@@ -384,7 +384,7 @@ body {
 
 /* 朗读标签和原生悬停提示各司其职，子控件保留自己的提示。 */
 :where(
-	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-skill-suggestions, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
+	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-skill-suggestions, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content, .scribe-model-panel,
 	.scribe-skill-modal, .scribe-resume-modal, .scribe-goal-modal, .scribe-role-modal
 ) :where(
 	[role="group"], [role="region"], [role="dialog"], [role="listbox"], [role="tablist"], [role="radiogroup"],
@@ -3658,22 +3658,8 @@ video.scribe-chat-player {
 	overflow: auto;
 }
 
-.scribe-manual-model-row {
-	display: flex;
-	gap: 8px;
-	margin-bottom: 8px;
-}
-
-.scribe-manual-model-row .scribe-full-input {
-	flex: 1;
-}
-
 .scribe-dialog-scroll > .scribe-provider-search {
 	margin-bottom: 8px;
-}
-
-.scribe-model-checklist {
-	margin-top: 8px;
 }
 
 .scribe-add-provider-modal :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-body) {
@@ -3870,94 +3856,73 @@ video.scribe-chat-player {
 	visibility: hidden;
 }
 
-.scribe-model-fetch-spinner {
-	box-sizing: border-box;
-	width: 16px;
-	height: 16px;
-	border: 2px solid var(--background-modifier-border);
-	border-top-color: var(--text-muted);
-	border-radius: 50%;
-	animation: scribe-chat-spin 0.8s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.scribe-model-fetch-spinner { animation: none; }
-}
-
 .scribe-model-picker {
-	display: flex;
 	min-width: 0;
 	flex: 1;
-	flex-direction: column;
-	gap: 8px;
 }
 
-.scribe-model-trigger {
-	display: flex;
+.scribe-ui .scribe-ui-button.scribe-model-trigger {
 	width: 100%;
-	align-items: center;
 	justify-content: space-between;
-	gap: 6px;
-	padding: 6px 12px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	background: var(--interactive-normal);
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	cursor: pointer;
 }
 
 .scribe-model-trigger-icon {
-	display: inline-flex;
-	align-items: center;
-	color: var(--text-muted);
+	color: var(--scribe-text-muted);
 }
 
 .scribe-model-trigger[aria-expanded="true"] .scribe-model-trigger-icon {
 	transform: rotate(180deg);
 }
 
-.scribe-model-panel {
-	/* 居中于配置窗口，面板高度不超过窗口可见区域。 */
-	position: absolute;
-	top: 50%;
-	left: 50%;
-	z-index: 20;
+.scribe-ui .scribe-ui-popover.scribe-model-panel {
 	display: flex;
-	box-sizing: border-box;
-	width: min(440px, calc(100% - 16px));
-	max-height: min(400px, calc(100% - 16px));
+	width: min(440px, max(0px, calc(var(--anchor-width, 456px) - var(--scribe-space-4))));
+	max-height: min(400px, var(--available-height, 400px), max(0px, calc(var(--anchor-height, 416px) - var(--scribe-space-4))));
 	flex-direction: column;
-	gap: 8px;
-	overflow: auto;
-	padding: 10px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	background: var(--background-primary);
-	box-shadow: var(--shadow-l);
-	transform: translate(-50%, -50%);
+	gap: var(--scribe-space-2);
 }
 
 .scribe-model-panel-title {
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
 }
 
-.scribe-model-type-tabs {
-	display: flex;
+.scribe-model-panel > :is(.scribe-ui-input, .scribe-manual-model-row) {
 	flex-shrink: 0;
+}
+
+.scribe-manual-model-row {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-manual-model-row .scribe-ui-input {
+	min-width: 0;
+	flex: 1;
+}
+
+.scribe-model-types {
+	display: flex;
+	min-height: 0;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-ui-tab-list.scribe-model-type-tabs {
+	min-width: 0;
+	flex: none;
+	flex-wrap: nowrap;
 	overflow-x: auto;
-	gap: 4px;
-	padding: 1px;
 	scrollbar-width: thin;
 }
 
 .scribe-model-type-tabs > button {
-	flex: 0 0 auto;
+	flex: none;
 	white-space: nowrap;
 }
 
-.scribe-model-type-results {
+.scribe-model-type-results:not([hidden]) {
 	display: flex;
 	min-height: 0;
 	flex: 1;
@@ -3967,8 +3932,25 @@ video.scribe-chat-player {
 .scribe-model-panel .scribe-model-checklist {
 	min-height: 0;
 	flex: 1;
-	margin-top: 0;
 	overflow-y: auto;
+}
+
+.scribe-model-panel .scribe-model-checklist:has(.scribe-model-candidate) {
+	min-height: min(6em, 35vh);
+}
+
+.scribe-ui .scribe-ui-list-item.scribe-model-candidate {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-model-candidate:hover {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-model-candidate-capabilities {
+	display: contents;
 }
 
 .scribe-model-panel-row {
@@ -4026,24 +4008,6 @@ video.scribe-chat-player {
 	font-variant-numeric: tabular-nums;
 }
 
-/* 圆角勾选：外观像单选圆点，但保留多选语义 */
-.scribe-model-radio {
-	width: 16px;
-	height: 16px;
-	flex-shrink: 0;
-	border: 1.5px solid var(--background-modifier-border);
-	border-radius: 50%;
-	background: var(--background-primary);
-	appearance: none;
-	cursor: pointer;
-}
-
-.scribe-model-radio:checked {
-	border-color: var(--interactive-accent);
-	background: var(--interactive-accent);
-	box-shadow: inset 0 0 0 3px var(--background-primary);
-}
-
 .scribe-model-panel-remove {
 	display: inline-flex;
 	align-items: center;
@@ -4096,22 +4060,6 @@ video.scribe-chat-player {
 
 .scribe-model-config-modal .scribe-ui-radio-text {
 	gap: var(--scribe-space-1);
-}
-
-.scribe-choice-button {
-	padding: 4px 10px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-s);
-	background: transparent;
-	color: var(--text-normal);
-	font-size: var(--font-ui-smaller);
-	cursor: pointer;
-}
-
-.scribe-choice-button.is-selected {
-	border-color: var(--interactive-accent);
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
 }
 
 /* 数字预设一键填充，下方输入框始终可见 */

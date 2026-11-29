@@ -166,8 +166,8 @@ void test('Add provider preserves catalogue filters, native selection, and the c
 	assert.ok(layout && layout.querySelector('.scribe-ui-dialog-body'), 'Provider configuration uses the shared dialog body');
 	assert.ok(layout.querySelector('.scribe-ui-dialog-heading')?.textContent === text.configureProvider + ' ' + openCode.label);
 	assert.ok(layout.querySelector('.scribe-ui-dialog-actions > button:not(.scribe-ui-button)'));
-	assert.ok(layout.querySelector('.scribe-model-bar .scribe-model-picker > .scribe-model-panel')
-		&& !layout.querySelector('.scribe-ui-dialog-body .scribe-model-picker'));
+	await waitFor(() => assert.ok(layout.querySelector('.scribe-model-bar .scribe-model-picker > .scribe-model-trigger')));
+	assert.ok(!layout.querySelector('.scribe-ui-dialog-body .scribe-model-picker'));
 	const editFields = (editor: HTMLElement) => ({
 		name: within(editor).getByRole<HTMLInputElement>('textbox', { name: text.providerName }),
 		address: within(editor).getByRole<HTMLInputElement>('textbox', { name: text.baseUrl }),

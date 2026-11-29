@@ -5,10 +5,11 @@ import {
 	Modal,
 	Notice,
 } from 'obsidian';
+import { createModalContentRoot } from '../ui/host/createModalContentRoot';
 import { drawIcon } from '../ui/host/drawIcon';
 import { createHostDialogContainer, createHostInput } from '../ui/host/nativeControls';
 import { setTooltip } from '../ui/host/tooltip';
-import { dialogClass } from '../ui/presentation';
+import { dialogClass, spinnerClass } from '../ui/presentation';
 import { createCredentialStore, credentialIdForProvider } from '../communication/credentials';
 import { isVolcengineSubscriptionProvider } from '../communication/extraProviders';
 import { createModelService } from '../communication/providers';
@@ -25,6 +26,7 @@ import { applyModelDraft } from './modelDraft';
 import { createOAuthInteraction } from './oauthInteraction';
 import { ScribeModelConfigModal } from './ModelConfigModal';
 import { updateOverflowTitle } from './overflowTitle';
+import { renderModelPickerEmpty, renderModelPickerPanel, renderModelPickerPopover, renderModelPickerRow, renderModelPickerTab, type PickerAutoOpen } from './providerModelPicker';
 import { removeProviderSettings } from './providerSettings';
 import type { UiText } from './uiText';
 
@@ -99,20 +101,23 @@ export class ConfigureProviderModal extends Modal {
 	private fetchRequest: { controller: AbortController; manual: boolean } | null = null;
 	private fetchedCatalog: { connection: Parameters<ModelCatalogStore['fetchConnection']>[1]; result: ModelCatalogResult & { baseUrl?: string } } | null = null;
 	private fetchButton: ButtonComponent | null = null;
-	private panel: HTMLElement | null = null;
-	private triggerEl: HTMLButtonElement | null = null;
-	private pickerEl: HTMLElement | null = null;
+	private picker: { root: ReturnType<typeof createModalContentRoot>; baseUrlInput: HTMLInputElement } | null = null;
 	private addedListEl: HTMLElement | null = null;
 	private saveButtons: ButtonComponent[] = [];
-	private onOutside: ((event: MouseEvent) => void) | null = null;
-	private panelList: HTMLDivElement | null = null;
-	private panelEmpty: HTMLDivElement | null = null;
-	private panelStatus: HTMLDivElement | null = null;
-	private panelTypes: HTMLDivElement | null = null;
-	private panelResults: HTMLDivElement | null = null;
 	private panelType: ConfiguredModelType = 'text';
-	private readonly panelResultsId = `scribe-provider-models-${crypto.randomUUID()}`;
-	private panelSearch?: HTMLInputElement;
+	private readonly panelTitleId = 'scribe-provider-models-' + crypto.randomUUID();
+	private panelQuery = '';
+	private panelManual = '';
+	private panelSearch: HTMLInputElement | null = null;
+	private manualInput: HTMLInputElement | null = null;
+	private readonly setManualInput = (element: HTMLInputElement | null) => {
+		this.manualInput = element;
+		if (element) element.value = this.panelManual;
+	};
+	private pickerTrigger: HTMLButtonElement | null = null;
+	private readonly setPickerTrigger = (button: HTMLButtonElement | null) => { this.pickerTrigger = button; };
+	private addModelButton: ButtonComponent | null = null;
+	private pickerAutoOpen?: PickerAutoOpen;
 	private loginController: AbortController | null = null;
 	private loginButton: ButtonComponent | null = null;
 	private pendingOAuthSecrets = new Set<string>();
@@ -154,12 +159,6 @@ export class ConfigureProviderModal extends Modal {
 		this.modalEl.addClass('scribe-configure-modal');
 		this.contentEl.addClass('scribe-dialog-content');
 		this.renderForm();
-		// 面板不是 modal：点面板与触发按钮以外的地方就收起来
-		const doc = this.modalEl.ownerDocument;
-		this.onOutside = (event) => {
-			if (this.panelOpen && !this.pickerEl?.contains(event.target as Node)) this.setPanelOpen(false);
-		};
-		doc.addEventListener('mousedown', this.onOutside);
 	}
 
 	onClose(): void {
@@ -170,6 +169,7 @@ export class ConfigureProviderModal extends Modal {
 		this.modelCatalog = null;
 		this.catalogMessage = '';
 		this.panelOpen = false;
+		this.pickerAutoOpen = undefined;
 		this.loginController?.abort();
 		this.loginController = null;
 		const linked = new Set(Object.values(this.plugin.services.settings.communication.credentialIds));
@@ -177,7 +177,7 @@ export class ConfigureProviderModal extends Modal {
 			if (!linked.has(id) && this.app.secretStorage.getSecret(id)) this.app.secretStorage.setSecret(id, '');
 		}
 		this.pendingOAuthSecrets.clear();
-		if (this.onOutside) this.modalEl.ownerDocument.removeEventListener('mousedown', this.onOutside);
+		this.releasePicker();
 		this.contentEl.empty();
 	}
 
@@ -274,14 +274,22 @@ export class ConfigureProviderModal extends Modal {
 		this.renderForm();
 	}
 
+	private releasePicker(): void {
+		const picker = this.picker;
+		this.picker = null;
+		picker?.root.unmount();
+	}
+
 	private renderForm(): void {
+		this.releasePicker();
 		this.contentEl.empty();
 		// 重绘时旧引用全部失效，避免叠加上一轮的按钮和面板
 		this.saveButtons = [];
 		this.loginButton = null;
 		this.fetchButton = null;
-		this.panel = this.triggerEl = this.pickerEl = null;
-		this.addedListEl = this.panelList = this.panelEmpty = this.panelStatus = this.panelTypes = this.panelResults = null;
+		this.addedListEl = null;
+		this.panelQuery = this.panelManual = '';
+		this.pickerAutoOpen = undefined;
 		const layout = createHostDialogContainer(this.contentEl);
 		const headerTitle = this.renderHeader(layout, `${this.text.configureProvider} ${this.draftName}`, this.text.configureProviderDescription);
 		const scroll = layout.createDiv({ cls: dialogClass('body', 'scribe-dialog-scroll') });
@@ -451,11 +459,26 @@ export class ConfigureProviderModal extends Modal {
 		}
 	}
 
-	private setPanelOpen(open: boolean): void {
+	private readonly ownsPickerForeground = () => {
+		const host = this.containerEl;
+		const doc = host.ownerDocument;
+		if (!host.isConnected || !doc.hasFocus()) return false;
+		// Obsidian appends each Modal over its siblings. A disabled fetch button can leave focus on the body.
+		const stack = host.parentElement?.querySelectorAll(':scope > .modal-container');
+		return stack?.item(stack.length - 1) === host
+			&& (doc.activeElement === doc.body || host.contains(doc.activeElement));
+	};
+
+	private setPanelOpen(open: boolean, focusSearch = false): void {
 		this.panelOpen = open;
-		if (open) this.renderPanelRows();
-		this.panel?.toggleClass('scribe-hidden', !open);
-		this.triggerEl?.setAttribute('aria-expanded', String(open));
+		const automatic = focusSearch ? {
+			allowed: this.ownsPickerForeground,
+			cancel: () => {
+				if (this.pickerAutoOpen === automatic) this.setPanelOpen(false);
+			},
+		} : undefined;
+		this.pickerAutoOpen = automatic;
+		this.renderPanelRows();
 	}
 
 	private resetModelCatalog(): void {
@@ -465,7 +488,9 @@ export class ConfigureProviderModal extends Modal {
 		this.modelCatalog = null;
 		this.catalogMessage = '';
 		this.panelType = 'text';
-		this.renderPanelRows();
+		if (this.pickerAutoOpen) {
+			this.pickerAutoOpen.cancel();
+		} else this.renderPanelRows();
 		this.renderAddedList();
 	}
 
@@ -487,7 +512,7 @@ export class ConfigureProviderModal extends Modal {
 		const catalog = this.plugin.services.communication.modelCatalog;
 		this.catalogMessage = '';
 		if (manual) this.setPanelOpen(false);
-		this.renderPanelRows();
+		else this.renderPanelRows();
 		let ready = false;
 		try {
 			const found = manual
@@ -511,9 +536,8 @@ export class ConfigureProviderModal extends Modal {
 		} finally {
 			if (isCurrent()) {
 				this.fetchRequest = null;
-				if (manual && ready) {
-					this.setPanelOpen(true);
-					this.panelSearch?.focus();
+				if (manual && ready && this.ownsPickerForeground()) {
+					this.setPanelOpen(true, true);
 				} else {
 					this.renderPanelRows();
 					if (manual && this.catalogMessage) new Notice(this.catalogMessage);
@@ -525,61 +549,7 @@ export class ConfigureProviderModal extends Modal {
 	private renderModelBar(parent: HTMLElement, baseUrlInput: HTMLInputElement): void {
 		const bar = parent.createDiv({ cls: 'scribe-model-bar' });
 		const picker = bar.createDiv({ cls: 'scribe-model-picker' });
-		this.pickerEl = picker;
-		const trigger = picker.createEl('button', { cls: 'scribe-model-trigger', attr: { type: 'button' } });
-		this.triggerEl = trigger;
-		trigger.createSpan({ text: this.text.addModel });
-		const chevron = trigger.createSpan({ cls: 'scribe-model-trigger-icon' });
-		drawIcon(chevron, 'chevron-down');
-		trigger.setAttribute('aria-expanded', String(this.panelOpen));
-
-		const panel = picker.createDiv({ cls: 'scribe-model-panel' });
-		this.panel = panel;
-		panel.toggleClass('scribe-hidden', !this.panelOpen);
-
-		panel.createDiv({ cls: 'scribe-model-panel-title', text: this.text.models });
-		const search = this.panelSearch = panel.createEl('input', {
-			cls: 'scribe-provider-search',
-			attr: { type: 'search', placeholder: this.text.searchAvailableModels, 'aria-label': this.text.searchAvailableModels },
-		});
-		const manualRow = panel.createDiv({ cls: 'scribe-manual-model-row' });
-		const manualInput = manualRow.createEl('input', {
-			cls: 'scribe-full-input',
-			attr: { type: 'text', placeholder: this.text.enterModelId },
-		});
-		const addButton = new ButtonComponent(manualRow).setButtonText(this.text.add).setDisabled(true);
-		const addCustom = () => {
-			const id = manualInput.value.trim();
-			if (!id) return;
-			if (!this.provider.models.some((entry) => entry.id === id)) this.customIds.add(id);
-			if (!this.isAdded(id)) this.draftModels = [...this.draftModels, id];
-			manualInput.value = '';
-			addButton.setDisabled(true);
-			this.renderPanelRows();
-			this.renderAddedList();
-			this.refreshSaveState();
-		};
-		manualInput.addEventListener('input', () => {
-			addButton.setDisabled(!manualInput.value.trim());
-		});
-		manualInput.addEventListener('keydown', (event) => {
-			if (event.key !== 'Enter') return;
-			event.preventDefault();
-			addCustom();
-		});
-		addButton.onClick(addCustom);
-		this.panelTypes = panel.createDiv({ cls: 'scribe-model-type-tabs', attr: { role: 'tablist', 'aria-label': this.text.modelType } });
-		this.panelStatus = panel.createDiv({ cls: 'scribe-dialog-muted', attr: { role: 'status' } });
-		const results = this.panelResults = panel.createDiv({ cls: 'scribe-model-type-results', attr: { id: this.panelResultsId } });
-		this.panelList = results.createDiv({ cls: 'scribe-model-checklist', attr: { role: 'list' } });
-		this.panelEmpty = results.createDiv({ cls: 'scribe-models-empty' });
-		search.addEventListener('input', () => this.renderPanelRows());
-
-		trigger.addEventListener('click', () => {
-			if (this.fetchRequest?.manual) return;
-			this.setPanelOpen(!this.panelOpen);
-			if (this.panelOpen) void this.requestModelCatalog(baseUrlInput, false);
-		});
+		this.picker = { root: createModalContentRoot(this, this.app.keymap, picker), baseUrlInput };
 		this.fetchButton = new ButtonComponent(bar).setClass('scribe-model-fetch')
 			.setTooltip(this.text.fetchModelsDescription).onClick(() => void this.requestModelCatalog(baseUrlInput, true));
 
@@ -652,19 +622,71 @@ export class ConfigureProviderModal extends Modal {
 
 	private renderPanelRows(): void {
 		const fetching = this.fetchRequest?.manual === true;
-		if (this.triggerEl) this.triggerEl.disabled = fetching;
 		const fetchControl = this.fetchButton?.setDisabled(fetching).buttonEl;
 		if (fetchControl) {
 			fetchControl.setAttribute('aria-busy', String(fetching));
 			fetchControl.setAttribute('aria-label', fetching ? this.text.loadingModels : this.text.fetchModels);
 			fetchControl.empty();
 			fetchControl.createSpan({ cls: 'scribe-model-fetch-label', text: this.text.fetchModels });
-			if (fetching) fetchControl.createSpan({ cls: 'scribe-model-fetch-spinner', attr: { 'aria-hidden': 'true' } });
+			if (fetching) fetchControl.createSpan({ cls: spinnerClass(), attr: { 'aria-hidden': 'true' } });
 		}
-		const { panelList: list, panelTypes: typeTabs, panelResults: results } = this;
-		if (!this.panelOpen || !list || !typeTabs || !results) return;
-		list.empty();
-		const normalized = this.panelSearch?.value.trim().toLowerCase() ?? '';
+
+		const picker = this.picker;
+		if (!picker) return;
+		const automatic = this.pickerAutoOpen;
+		picker.root.render(renderModelPickerPopover(this.text.addModel, fetching, {
+			'aria-labelledby': this.panelTitleId,
+			anchor: this.contentEl,
+			open: this.panelOpen,
+			triggerRef: this.setPickerTrigger,
+			automatic,
+			initialFocus: () => {
+				if (automatic && this.pickerAutoOpen === automatic) {
+					if (automatic.allowed() && this.panelSearch) {
+						this.pickerAutoOpen = undefined;
+						// Base UI otherwise defers focusing the returned element to the next frame.
+						this.panelSearch.focus();
+					} else automatic.cancel();
+				}
+				return false;
+			},
+			onOpenChange: (open, change) => {
+				if (open && this.fetchRequest?.manual) {
+					change.cancel();
+					return;
+				}
+				this.setPanelOpen(open);
+				if (open) void this.requestModelCatalog(picker.baseUrlInput, false);
+				else if (change.reason === 'imperative-action') this.pickerTrigger?.focus();
+			},
+			children: this.panelOpen ? this.renderPickerContents() : null,
+		}));
+	}
+
+	private addCustomModel(): void {
+		const id = this.panelManual.trim();
+		if (!id) return;
+		if (!this.provider.models.some((entry) => entry.id === id)) this.customIds.add(id);
+		if (!this.isAdded(id)) this.draftModels = [...this.draftModels, id];
+		this.panelManual = '';
+		if (this.manualInput) this.manualInput.value = '';
+		this.addModelButton?.setDisabled(true);
+		this.renderPanelRows();
+		this.renderAddedList();
+		this.refreshSaveState();
+	}
+
+	private readonly mountManualAddButton = (parent: HTMLDivElement) => {
+		const button = this.addModelButton = new ButtonComponent(parent)
+			.setButtonText(this.text.add).setDisabled(!this.panelManual.trim());
+		button.onClick(() => this.addCustomModel());
+		return () => {
+			if (this.addModelButton === button) this.addModelButton = null;
+		};
+	};
+
+	private renderPickerContents() {
+		const normalized = this.panelQuery.trim().toLowerCase();
 		const catalog = this.modelCatalog;
 		const status = catalog?.source === 'provider' ? this.text.modelsFromProvider
 			: catalog?.source === 'pi' ? this.text.modelsFromPi
@@ -675,8 +697,6 @@ export class ConfigureProviderModal extends Modal {
 		const freshness = catalog ? [catalog.stale && this.text.modelsStale, catalog.partial && this.text.modelsPartial,
 			checkedAt && Number.isFinite(checkedAt.getTime()) ? checkedAt.toLocaleString() : ''] : [];
 		const panelStatus = [status, ...freshness, this.catalogMessage].filter(Boolean).join(' · ');
-		this.panelStatus?.setText(panelStatus);
-		this.panelStatus?.toggleClass('scribe-hidden', !panelStatus);
 		const arkModels = this.provider.id === AGENT_PLAN_PROVIDER_ID ? Object.values(MEDIA_MODELS).flat() : [];
 		const mediaModels = mediaAdapters.flatMap((adapter) => adapter.providerId === this.provider.id ? adapter.models : []);
 		const availableSpecialized = catalog?.specializedModels ?? [...catalog?.details ?? []]
@@ -697,62 +717,46 @@ export class ConfigureProviderModal extends Modal {
 		const types = CONFIGURED_MODEL_TYPES.filter((type) => typesWithModels.has(type));
 		const activeType = types.includes(this.panelType) ? this.panelType : types[0];
 		if (activeType) this.panelType = activeType;
-		const tabId = (type: ConfiguredModelType) => `${this.panelResultsId}-${type}`;
-		typeTabs.empty();
-		typeTabs.toggleClass('scribe-hidden', !activeType);
-		results.setAttribute('role', activeType ? 'tabpanel' : 'group');
-		if (activeType) results.setAttribute('aria-labelledby', tabId(activeType));
-		else results.removeAttribute('aria-labelledby');
-		const selectType = (type: ConfiguredModelType) => {
-			this.panelType = type;
-			this.renderPanelRows();
-			typeTabs.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
-		};
-		for (const [index, type] of types.entries()) {
-			const selected = type === activeType;
-			const tab = typeTabs.createEl('button', {
-				cls: ['scribe-choice-button', ...(selected ? ['is-selected'] : [])].join(' '), text: this.text.modelTypeLabels[type],
-				attr: { type: 'button', role: 'tab', id: tabId(type), 'aria-controls': this.panelResultsId,
-					'aria-selected': String(selected), tabindex: selected ? '0' : '-1' },
-			});
-			tab.addEventListener('click', () => selectType(type));
-			tab.addEventListener('keydown', (event) => {
-				const next = event.key === 'ArrowLeft' ? types[(index + types.length - 1) % types.length]
-					: event.key === 'ArrowRight' ? types[(index + 1) % types.length]
-						: event.key === 'Home' ? types[0] : event.key === 'End' ? types.at(-1) : undefined;
-				if (!next) return;
-				event.preventDefault();
-				selectType(next);
-			});
-		}
 		const visible = items.filter(({ model, type }) => type === activeType && (!normalized || model.toLowerCase().includes(normalized)));
-		if (this.panelEmpty) {
-			this.panelEmpty.setText(normalized ? this.text.noModelsMatch
-				: catalog ? this.text.noModelsDiscovered : this.text.noModelsAdded);
-			this.panelEmpty.toggleClass('scribe-hidden', visible.length > 0 || this.fetchRequest !== null || Boolean(this.catalogMessage && !catalog));
-		}
-		for (const { model, evidence } of visible) {
-			const row = list.createDiv({ cls: 'scribe-model-panel-row', attr: { role: 'listitem' } });
-			const selectable = catalog || knownMediaModelType(this.provider.id, model);
-			if (selectable) {
-				// 圆角复选框：外观像单选，但允许多选
-				const pick = row.createEl('input', {
-					cls: 'scribe-model-radio',
-					attr: { type: 'checkbox', 'aria-label': model, ...(this.isAdded(model) ? { checked: 'true' } : {}) },
-				});
-				pick.addEventListener('change', () => this.toggleModel(model));
-			}
-			const summary = row.createDiv({ cls: 'scribe-model-panel-summary' });
-			const name = summary.createSpan({ cls: 'scribe-model-panel-name', text: model });
-			name.addEventListener('pointerenter', () => updateOverflowTitle(name));
-			renderModelCapabilityIcons(summary, evidence, this.text.modelCapabilityLabels, drawIcon, setTooltip);
-			if (this.isAdded(model) && !selectable) {
-				const remove = row.createSpan({ cls: 'scribe-model-panel-remove' });
-				drawIcon(remove, 'x');
-				remove.setAttribute('aria-label', this.text.removeModel);
-				remove.addEventListener('click', () => this.toggleModel(model));
-			}
-		}
+		const showEmpty = !visible.length && !this.fetchRequest && !(this.catalogMessage && !catalog);
+		return renderModelPickerPanel({
+			title: this.text.models,
+			titleId: this.panelTitleId,
+			searchLabel: this.text.searchAvailableModels,
+			setSearchElement: (element) => { this.panelSearch = element; },
+			query: this.panelQuery,
+			setQuery: (query) => {
+				this.panelQuery = query;
+				this.renderPanelRows();
+			},
+			manualPlaceholder: this.text.enterModelId,
+			setManualElement: this.setManualInput,
+			setManual: (manual) => {
+				this.panelManual = manual;
+				this.addModelButton?.setDisabled(!manual.trim());
+			},
+			addManual: () => this.addCustomModel(),
+			mountAddButton: this.mountManualAddButton,
+			typeLabel: this.text.modelType,
+			activeType,
+			selectType: (type) => {
+				this.panelType = type;
+				this.renderPanelRows();
+			},
+			types,
+			tabs: types.map((type) => renderModelPickerTab(type, this.text.modelTypeLabels[type])),
+			panelStatus,
+			rows: visible.map(({ model, evidence }) => renderModelPickerRow({
+				model,
+				selectable: Boolean(catalog || knownMediaModelType(this.provider.id, model)),
+				added: this.isAdded(model),
+				mountCapabilities: (host) => renderModelCapabilityIcons(host, evidence, this.text.modelCapabilityLabels, drawIcon, setTooltip),
+				removeLabel: this.text.removeModel,
+				toggle: () => this.toggleModel(model),
+			})),
+			empty: showEmpty ? renderModelPickerEmpty(normalized ? this.text.noModelsMatch
+				: catalog ? this.text.noModelsDiscovered : this.text.noModelsAdded) : null,
+		});
 	}
 
 	private async save(): Promise<void> {
