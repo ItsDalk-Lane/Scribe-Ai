@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { useEffect, useRef, useState } from 'react';
 import { readGeneratedPcmAsWave, resolveGeneratedMediaPath } from '../../orchestration/storage/generatedMedia';
@@ -57,13 +58,13 @@ function MediaPreview({ app, kind, path, sampleRate }: GeneratedMediaRef & { app
 		{tr(`无法打开媒体文件 ${label}。`, `Could not open media file ${label}.`)}
 	</span>;
 	if (kind !== 'image') return <MediaPlayer kind={kind} source={source} label={label} onError={() => setSource(null)} />;
-	return <button type="button" className="scribe-generated-image-preview" aria-label={`${imagePreviewLabel()} · ${label}`}
+	return <Button variant="ghost" className="scribe-generated-image-preview" aria-label={`${imagePreviewLabel()} · ${label}`}
 		onClick={({ currentTarget }) => {
 			closeImage.current?.();
 			closeImage.current = openImagePreview(app, source, label, currentTarget);
 		}}>
 		<img className="scribe-chat-zoomable" src={source} alt={label} loading="lazy" onError={() => setSource(null)} />
-	</button>;
+	</Button>;
 }
 
 export default function GeneratedMedia({ app, media }: { app: App; media: readonly GeneratedMediaRef[] }) {

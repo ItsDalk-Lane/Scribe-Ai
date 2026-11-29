@@ -9,7 +9,7 @@
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 186,
+    "C1": 183,
     "C2": 95,
     "C3": 6,
     "C4": 17
@@ -96,21 +96,12 @@
     "src/interaction/components/ExecutionView.tsx": {
       "C1": 1
     },
-    "src/interaction/components/GeneratedMedia.tsx": {
-      "C1": 1
-    },
-    "src/interaction/components/GeneratedVideoJobs.tsx": {
-      "C1": 1
-    },
     "src/interaction/components/JumpNavigator.tsx": {
       "C1": 2
     },
     "src/interaction/components/MetricPopover.tsx": {
       "C1": 1,
       "C3": 1
-    },
-    "src/interaction/components/PastedImageThumbnail.tsx": {
-      "C1": 1
     },
     "src/interaction/components/QueuedMessages.tsx": {
       "C1": 2

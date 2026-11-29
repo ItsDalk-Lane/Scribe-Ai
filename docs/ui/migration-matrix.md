@@ -211,18 +211,18 @@
 | interaction/components/FileChanges.tsx | [26](../../src/interaction/components/FileChanges.tsx#L26) | JSX td | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/components/FileChanges.tsx | [42](../../src/interaction/components/FileChanges.tsx#L42) | JSX details | 原生 details/summary | 待复核保留 |
 | interaction/components/FileChanges.tsx | [43](../../src/interaction/components/FileChanges.tsx#L43) | JSX summary | 原生 details/summary | 待复核保留 |
-| interaction/components/GeneratedMedia.tsx | [23](../../src/interaction/components/GeneratedMedia.tsx#L23) | JSX audio | 原生媒体播放器 | 待复核保留 |
-| interaction/components/GeneratedMedia.tsx | [23](../../src/interaction/components/GeneratedMedia.tsx#L23) | JSX video | 原生媒体播放器 | 待复核保留 |
-| interaction/components/GeneratedMedia.tsx | [56](../../src/interaction/components/GeneratedMedia.tsx#L56) | JSX span (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/components/GeneratedMedia.tsx | [59](../../src/interaction/components/GeneratedMedia.tsx#L59) | JSX MediaPlayer | 原生媒体播放器 | 待复核保留 |
-| interaction/components/GeneratedMedia.tsx | [60](../../src/interaction/components/GeneratedMedia.tsx#L60) | JSX button (type=button) | Button（预览缩略图） | 待迁移 |
-| interaction/components/GeneratedMedia.tsx | [65](../../src/interaction/components/GeneratedMedia.tsx#L65) | JSX img | 原生图片 | 待复核保留 |
-| interaction/components/GeneratedVideoJobs.tsx | [46](../../src/interaction/components/GeneratedVideoJobs.tsx#L46) | JSX p (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/components/GeneratedVideoJobs.tsx | [60](../../src/interaction/components/GeneratedVideoJobs.tsx#L60) | JSX section | 卡片组合（内部原语分列） | 待迁移 |
-| interaction/components/GeneratedVideoJobs.tsx | [61](../../src/interaction/components/GeneratedVideoJobs.tsx#L61) | JSX div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/components/GeneratedVideoJobs.tsx | [67](../../src/interaction/components/GeneratedVideoJobs.tsx#L67) | JSX button (type=button) | Button | 待迁移 |
-| interaction/components/PastedImageThumbnail.tsx | [20](../../src/interaction/components/PastedImageThumbnail.tsx#L20) | JSX button (type=button) | Button（预览缩略图） | 待迁移 |
-| interaction/components/PastedImageThumbnail.tsx | [25](../../src/interaction/components/PastedImageThumbnail.tsx#L25) | JSX img | 原生图片 | 待复核保留 |
+| interaction/components/GeneratedMedia.tsx | [23](../../src/interaction/components/GeneratedMedia.tsx#L23) | JSX audio | 原生媒体播放器 | 保留已复核（原生播放、图片及加载错误） |
+| interaction/components/GeneratedMedia.tsx | [23](../../src/interaction/components/GeneratedMedia.tsx#L23) | JSX video | 原生媒体播放器 | 保留已复核（原生播放、图片及加载错误） |
+| interaction/components/GeneratedMedia.tsx | [56](../../src/interaction/components/GeneratedMedia.tsx#L56) | JSX span (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原生播放、图片及加载错误） |
+| interaction/components/GeneratedMedia.tsx | [59](../../src/interaction/components/GeneratedMedia.tsx#L59) | JSX MediaPlayer | 原生媒体播放器 | 保留已复核（原生播放、图片及加载错误） |
+| interaction/components/GeneratedMedia.tsx | [60](../../src/interaction/components/GeneratedMedia.tsx#L60) | JSX button (type=button) | Button（预览缩略图） | 已迁移（共享图片预览按钮） |
+| interaction/components/GeneratedMedia.tsx | [65](../../src/interaction/components/GeneratedMedia.tsx#L65) | JSX img | 原生图片 | 保留已复核（原生播放、图片及加载错误） |
+| interaction/components/GeneratedVideoJobs.tsx | [46](../../src/interaction/components/GeneratedVideoJobs.tsx#L46) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原有视频任务状态） |
+| interaction/components/GeneratedVideoJobs.tsx | [60](../../src/interaction/components/GeneratedVideoJobs.tsx#L60) | JSX section | 卡片组合（内部原语分列） | 已迁移（继续查询使用共享按钮） |
+| interaction/components/GeneratedVideoJobs.tsx | [61](../../src/interaction/components/GeneratedVideoJobs.tsx#L61) | JSX div (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原有视频任务状态） |
+| interaction/components/GeneratedVideoJobs.tsx | [67](../../src/interaction/components/GeneratedVideoJobs.tsx#L67) | JSX button (type=button) | Button | 已迁移（继续查询使用共享按钮） |
+| interaction/components/PastedImageThumbnail.tsx | [20](../../src/interaction/components/PastedImageThumbnail.tsx#L20) | JSX button (type=button) | Button（预览缩略图） | 已迁移（共享按钮，实机及独立复审通过） |
+| interaction/components/PastedImageThumbnail.tsx | [25](../../src/interaction/components/PastedImageThumbnail.tsx#L25) | JSX img | 原生图片 | 保留已复核（图片加载及文字回退） |
 | interaction/components/ShimmerText.tsx | [61](../../src/interaction/components/ShimmerText.tsx#L61) | JSX span | 工作中文字（既有播报与动效） | 待核实 |
 | interaction/components/SkillActivityRow.tsx | [67](../../src/interaction/components/SkillActivityRow.tsx#L67) | JSX ActivityDisclosure | 卡片组合（内部原语分列） | 待迁移 |
 | interaction/components/SkillActivityRow.tsx | [69](../../src/interaction/components/SkillActivityRow.tsx#L69) | JSX ChatIcon | Icon | 待迁移 |

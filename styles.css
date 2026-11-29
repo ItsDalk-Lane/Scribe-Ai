@@ -86,6 +86,7 @@ body {
   --scribe-control-md: 30px; /* 与 Obsidian 默认输入框高度一致 */
   --scribe-icon-sm: 16px;
   --scribe-icon-md: 18px;
+  --scribe-thumbnail-size: 64px; /* 粘贴图片的小预览，沿用原尺寸 */
   --scribe-switch-width: 32px; /* 轨道宽 */
   --scribe-switch-height: 18px; /* 轨道高 */
 
@@ -1584,18 +1585,21 @@ button.scribe-chat-tab-select {
 	overflow: hidden;
 }
 
-.scribe-app button.scribe-pasted-image-button {
-	width: 64px;
-	height: 64px;
+.scribe-ui .scribe-ui-button.scribe-pasted-image-button {
+	position: relative;
+	width: var(--scribe-thumbnail-size);
+	height: var(--scribe-thumbnail-size);
 	padding: 0;
-	border: 0;
 	border-radius: 0;
-	background: transparent;
 	cursor: zoom-in;
 }
 
-.scribe-app button.scribe-pasted-image-button:focus-visible {
-	outline-offset: -2px;
+.scribe-ui .scribe-pasted-image-button:focus-visible::after {
+	content: "";
+	position: absolute;
+	inset: 0;
+	box-shadow: var(--scribe-focus-ring-inset);
+	pointer-events: none;
 }
 
 .scribe-pasted-image-button img {
@@ -2389,14 +2393,12 @@ button.scribe-chat-tab-select {
 	justify-items: start;
 }
 
-button.scribe-generated-image-preview {
+.scribe-ui .scribe-ui-button.scribe-generated-image-preview {
 	display: block;
 	width: fit-content;
 	max-width: 100%;
 	height: auto;
 	padding: 0;
-	background: transparent;
-	box-shadow: none;
 	cursor: zoom-in;
 }
 

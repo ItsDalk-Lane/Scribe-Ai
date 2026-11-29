@@ -12,7 +12,7 @@ function mount(app: App, element: HTMLElement, scope: Scope, openModal?: () => v
 	const mountNative = (host: HTMLDivElement) => { new SecretComponent(app, host).setValue(''); };
 	root.render(<PortalProvider root={element} keyboard={{ keymap: app.keymap, parentScope: scope }}>
 		{openModal && <p><Button onClick={openModal}>在原生弹窗中打开</Button></p>}
-		<GalleryContent mountNative={mountNative}/>
+		<GalleryContent app={app} mountNative={mountNative}/>
 	</PortalProvider>);
 	return () => root.unmount();
 }

@@ -1,3 +1,5 @@
+import type { App } from 'obsidian';
+import PastedImageThumbnail from '../src/interaction/components/PastedImageThumbnail';
 import type { NativeSlotProps } from '../src/ui/NativeSlot';
 import { Combobox } from '@base-ui/react/combobox';
 import { useId, useRef, useState } from 'react';
@@ -10,6 +12,8 @@ import { keepComposition } from '../src/ui/host/popupKeyboard';
 import { Menu, MenuItem, Submenu } from '../src/ui/Menu';
 import { Popover } from '../src/ui/Popover';
 import { Select, SelectOption } from '../src/ui/Select';
+
+const previewImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABICAIAAACGBWc0AAAAoklEQVR4nO3QQQ2AQBAEwVOGLRQhCg28+WNiEzqXSkZAT637eUd2nNfIaj2rFlTrAQQIECBAgAABAhQJqvUAAgQIECBAgAABigTVegABAgToV6Bdj031AAIECBAgQIAAAYoE1XoAAQIECBAgQIAARYJqPYAAAQIEqAy067GpHkCAAAECBAgQIECRoFoPIECAAAECBAgQoEhQrQcQIECAAIWBPua+A7qxqPirAAAAAElFTkSuQmCC';
 
 const variants = { default: '普通', primary: '强调', ghost: '无底色', danger: '危险操作' } as const;
 const longText = '这是一段用于检查窄面板中长文字显示的示例，最后几个字是「文本末尾」。';
@@ -50,7 +54,7 @@ function CandidateSample() {
 	</fieldset>;
 }
 
-export function GalleryContent({ mountNative }: { mountNative?: NativeSlotProps['mount'] } = {}) {
+export function GalleryContent({ app, mountNative }: { app?: App; mountNative?: NativeSlotProps['mount'] } = {}) {
 	const id = useId();
 	const [narrow, setNarrow] = useState(false);
 	const returnButton = useRef<HTMLButtonElement>(null);
@@ -112,6 +116,11 @@ export function GalleryContent({ mountNative }: { mountNative?: NativeSlotProps[
 				<Menu disabled trigger={<Button>禁用菜单</Button>}><MenuItem>示例操作</MenuItem></Menu>
 			</section>
 			<PrimitiveSamples report={report} mountNative={mountNative}/>
+			{app && <section><h4>聊天图片缩略图</h4>
+				<div className="scribe-context-chip">
+					<PastedImageThumbnail app={app} source={previewImage} label="缩略图样例" fallback="缩略图未能加载"/>
+				</div>
+			</section>}
 			<p tabIndex={0} {...showFocus('外部可聚焦目标')}>弹层外焦点测试区（无操作）</p>
 			<p>下方空行是外击空白测试区。</p><p data-gallery-blank=""><br/></p>
 			<p><output>当前测试焦点：{focus}</output></p>

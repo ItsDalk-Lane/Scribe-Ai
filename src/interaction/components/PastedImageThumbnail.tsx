@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button';
 import type { App } from 'obsidian';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -17,11 +18,11 @@ export default function PastedImageThumbnail({ app, source, label, fallback }: {
 	const closePreview = useRef<() => void>(undefined);
 	useEffect(() => () => closePreview.current?.(), []);
 	if (failed) return <>{fallback}</>;
-	return <button type="button" ref={markThumbnail} className="scribe-pasted-image-button" aria-label={`${imagePreviewLabel()} · ${label}`}
+	return <Button variant="ghost" ref={markThumbnail} className="scribe-pasted-image-button" aria-label={`${imagePreviewLabel()} · ${label}`}
 		onClick={({ currentTarget }) => {
 			closePreview.current?.();
 			closePreview.current = openImagePreview(app, source, label, currentTarget);
 		}}>
 		<img src={source} alt={label} onError={() => setFailed(true)} />
-	</button>;
+	</Button>;
 }

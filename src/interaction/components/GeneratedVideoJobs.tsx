@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button';
 import type { App } from 'obsidian';
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -64,12 +65,12 @@ export function GeneratedVideoJobCard({ app, id }: { app: App; id: string }) {
 			{canRecover && failed && <div>{tr('暂时无法查询视频任务。', 'Could not check the video job.')}</div>}
 		</div>
 		{job.media && <GeneratedMedia app={app} media={[job.media]} />}
-		{canRecover && <button type="button" disabled={checking} onClick={() => {
+		{canRecover && <Button size="sm" disabled={checking} onClick={() => {
 			if (!context) return;
 			setChecking(true);
 			setFailed(false);
 			void context.recover().catch(() => setFailed(true)).finally(() => setChecking(false));
-		}}>{tr('继续查询', 'Resume checking')}</button>}
+		}}>{tr('继续查询', 'Resume checking')}</Button>}
 	</section>;
 }
 
