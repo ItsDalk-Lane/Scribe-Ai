@@ -36,6 +36,7 @@ body {
   --scribe-text-muted: var(--text-muted);
   --scribe-text-faint: var(--text-faint);
   --scribe-text-on-accent: var(--text-on-accent);
+  --scribe-text-accent: var(--text-accent);
 
   /* ---------- 颜色：边框与焦点 ---------- */
   --scribe-border: var(--background-modifier-border);
@@ -1090,13 +1091,43 @@ body {
 	white-space: nowrap;
 }
 
-.scribe-ui .scribe-ui-button.scribe-compose-tool {
-	--scribe-button-ink: var(--scribe-text-muted);
-	flex: none;
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button.scribe-ui-icon-button {
+	width: var(--scribe-height-compact);
 }
 
-.scribe-ui .scribe-ui-button.scribe-compose-tool:hover:where(:not(:disabled)) {
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button.scribe-ui-icon-button > .scribe-ui-icon {
+	width: var(--scribe-icon-sm);
+	height: var(--scribe-icon-sm);
+}
+
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button:is(.scribe-compose-tool, .scribe-compose-execution, .scribe-compose-primary) {
+	height: var(--scribe-height-compact);
+	min-height: var(--scribe-height-compact);
+}
+
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button:is(.scribe-compose-tool, .scribe-compose-execution) {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	--scribe-button-ink: var(--scribe-text-muted);
+	flex: none;
+	border-radius: var(--scribe-radius-card);
+	font: var(--scribe-type-secondary) var(--scribe-font);
+	font-size: var(--scribe-font-size-sm);
+}
+
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button:is(.scribe-compose-tool, .scribe-compose-execution):hover:where(:not(:disabled)) {
+	--scribe-button-pressed: var(--scribe-button-hover);
 	--scribe-button-ink: var(--scribe-text);
+}
+
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button:is(.scribe-compose-tool, .scribe-compose-execution):disabled {
+	opacity: .55;
 }
 
 .scribe-compose-queue-resume {
@@ -1105,20 +1136,24 @@ body {
 
 .scribe-ui .scribe-ui-button.scribe-compose-primary {
 	--scribe-button-fill: var(--scribe-accent);
-	--scribe-button-hover: var(--scribe-accent-hover);
-	--scribe-button-pressed: var(--scribe-accent-hover);
-	--scribe-button-edge: var(--scribe-accent);
+	--scribe-button-hover: var(--scribe-accent);
+	--scribe-button-pressed: var(--scribe-accent);
+	--scribe-button-edge: transparent;
 	--scribe-button-ink: var(--scribe-text-on-accent);
+	border: 0;
 	border-radius: var(--scribe-radius-full);
 }
 
 .scribe-ui .scribe-ui-button.scribe-compose-primary:disabled {
-	--scribe-button-fill: var(--scribe-surface-subtle);
+	--scribe-button-fill: var(--scribe-raised);
 	--scribe-button-edge: var(--scribe-border);
 	--scribe-button-ink: var(--scribe-text-muted);
+	border-width: 1px;
+	border-style: solid;
+	opacity: 1;
 }
 
-.scribe-ui .scribe-compose-primary[type="button"] > .scribe-ui-icon {
+.scribe-ui .scribe-compose-toolbar .scribe-compose-primary[type="button"] > .scribe-ui-icon {
 	width: var(--scribe-space-3);
 	height: var(--scribe-space-3);
 }
@@ -4270,6 +4305,12 @@ video.scribe-chat-player {
 	user-select: text;
 }
 
+/* 只读输入框没有插入光标，保留键盘焦点环。 */
+.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-input:not([readonly]):focus {
+	box-shadow: none;
+	outline: none;
+}
+
 .scribe-ui .scribe-ui-textarea.scribe-input::placeholder {
 	color: var(--scribe-text-faint);
 }
@@ -4287,7 +4328,7 @@ video.scribe-chat-player {
 .scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-input,
 .scribe-skill-mention-layer {
 	padding: 0 var(--scribe-space-2);
-	border-radius: var(--scribe-radius-md);
+	border-radius: var(--scribe-radius-card);
 	font: 14px / var(--scribe-compose-line-height) var(--scribe-font);
 }
 
@@ -5134,13 +5175,13 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 
 .scribe-ui .scribe-ui-button.scribe-compose-mode {
 	--scribe-button-fill: var(--scribe-surface-subtle);
-	--scribe-button-hover: var(--scribe-surface-hover);
+	padding-inline: calc(var(--scribe-space-2) - 1px);
 	white-space: nowrap;
 }
 
 .scribe-compose-mode-icon {
 	display: grid;
-	color: var(--scribe-accent);
+	color: var(--scribe-text-accent);
 }
 
 .scribe-ui .scribe-compose-mode-icon > .scribe-ui-icon {
@@ -5407,14 +5448,24 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	z-index: var(--scribe-layer-raised);
 }
 
-.scribe-ui .scribe-ui-button.scribe-compose-model {
+.scribe-ui .scribe-compose-toolbar .scribe-ui-button.scribe-compose-model {
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	--scribe-button-ink: var(--scribe-text-muted);
 	inline-size: 100%;
 	min-inline-size: 0;
-	block-size: calc(var(--scribe-control-md) - var(--scribe-space-half));
+	block-size: var(--scribe-height-compact);
+	min-block-size: var(--scribe-height-compact);
 	justify-content: space-between;
 	padding-inline: var(--scribe-space-1);
+	border-radius: var(--scribe-radius-card);
+	font: var(--scribe-type-secondary) var(--scribe-font);
+	font-size: var(--scribe-font-size-sm);
 	overflow: hidden;
+}
+
+.scribe-ui .scribe-ui-button.scribe-compose-model:disabled {
+	opacity: .55;
 }
 
 .scribe-ui .scribe-compose-model > .scribe-ui-icon {
@@ -5648,7 +5699,35 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-ui .scribe-composer-context .scribe-ui-button.scribe-metric-label {
-	padding-inline: var(--scribe-space-1);
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	--scribe-button-ink: var(--scribe-text-faint, var(--scribe-text-muted));
+	block-size: var(--scribe-height-compact);
+	gap: calc(var(--scribe-space-1) + var(--scribe-space-half));
+	padding-inline: calc(var(--scribe-space-1) + 1px);
+	border-radius: var(--scribe-radius-sm);
+	font-size: var(--scribe-font-size-sm);
+	line-height: 20px;
+}
+
+.scribe-ui .scribe-composer-context .scribe-ui-button.scribe-metric-label:is(:hover, [aria-expanded="true"]) {
+	--scribe-button-pressed: var(--scribe-button-hover);
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-composer-context .scribe-ui-button.scribe-metric-label:focus-visible {
+	outline-offset: -2px;
+}
+
+.scribe-ui .scribe-composer-context .scribe-metric-label > .scribe-ui-icon {
+	inline-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	block-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+}
+
+.scribe-composer-context .scribe-metric-label > span:last-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .scribe-ui .scribe-ui-popover.scribe-metric-panel {
