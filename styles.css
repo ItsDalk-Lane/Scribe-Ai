@@ -91,6 +91,7 @@ body {
   --scribe-leading-host-textarea: var(--line-height-tight, var(--scribe-leading-tight));
   --scribe-leading-normal: 1.5;
   --scribe-type-model-row: 13px / 20px;
+  --scribe-type-message-action: 12px / 20px;
   --scribe-type-thinking-caption: 12px / 18px;
 
   /* ---------- 间距：4px 基准 ---------- */
@@ -1753,7 +1754,7 @@ body {
 	border-radius: 2px;
 	background: var(--scribe-text-muted);
 	opacity: .5;
-	transition: inline-size var(--scribe-duration-fast) var(--scribe-ease);
+	transition: inline-size var(--scribe-motion);
 }
 
 @container (width >= 600px) {
@@ -1801,7 +1802,7 @@ body {
 }
 
 .scribe-turn-preview-action > span {
-	line-height: var(--scribe-leading-normal);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	-webkit-line-clamp: 3;
 }
 
@@ -1824,16 +1825,28 @@ body {
 
 .scribe-turn-nav-label > span + span {
 	color: var(--scribe-text-muted);
-	font-size: var(--scribe-font-size-xs);
+	font: var(--scribe-type-thinking-caption) var(--scribe-font);
 	-webkit-line-clamp: 1;
 }
 
 .scribe-ui .scribe-ui-button.scribe-chat-jump {
+	--scribe-button-fill: var(--scribe-page);
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	position: absolute;
 	z-index: var(--scribe-layer-raised);
 	inset-block-end: var(--scribe-space-3);
 	inset-inline: 0;
+	inline-size: var(--scribe-space-8);
+	block-size: var(--scribe-space-8);
 	margin-inline: auto;
+	border-radius: var(--scribe-radius-full);
+}
+
+.scribe-ui .scribe-ui-button.scribe-chat-jump > .scribe-ui-icon,
+.scribe-ui .scribe-ui-button.scribe-turn-nav-toggle > .scribe-ui-icon {
+	inline-size: var(--scribe-icon-sm);
+	block-size: var(--scribe-icon-sm);
 }
 
 /* 用户消息和回复 */
@@ -1972,8 +1985,9 @@ body {
 	align-self: flex-end;
 }
 
-.scribe-app button.scribe-reply-copy {
+.scribe-ui .scribe-ui-button.scribe-ui-icon-button.scribe-reply-copy {
 	flex: none;
+	inline-size: auto;
 	margin-inline-start: auto;
 }
 
@@ -1981,6 +1995,50 @@ body {
 	flex: 0 0 auto;
 	padding-inline: 3px;
 	white-space: nowrap;
+}
+
+.scribe-ui .scribe-ui-button.scribe-expand-message {
+	--scribe-button-ink: var(--scribe-text-muted);
+	--scribe-button-pressed: var(--scribe-active);
+	min-block-size: var(--scribe-control-sm);
+	padding: var(--scribe-space-half) var(--scribe-space-1);
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-type-thinking-caption) var(--scribe-font);
+}
+
+.scribe-ui .scribe-ui-button[data-size="sm"]:is(.scribe-message-action, .scribe-process-summary, .scribe-reply-copy) {
+	--scribe-button-ink: var(--scribe-text-muted);
+	--scribe-button-pressed: var(--scribe-active);
+	min-inline-size: 0;
+	block-size: auto;
+	gap: 6px;
+	padding: 1px var(--scribe-space-2);
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-type-message-action) var(--scribe-font);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.scribe-ui .scribe-ui-button:is(.scribe-message-action, .scribe-process-summary, .scribe-reply-copy):hover:where(:not(:disabled)) {
+	--scribe-button-ink: var(--scribe-text);
+	--scribe-button-pressed: var(--scribe-button-hover);
+}
+
+.scribe-ui .scribe-ui-button:is(.scribe-message-action, .scribe-process-summary, .scribe-reply-copy):disabled {
+	opacity: .55;
+	cursor: not-allowed;
+}
+
+.scribe-ui .scribe-ui-button:is(.scribe-message-action, .scribe-process-summary, .scribe-reply-copy) > .scribe-ui-icon {
+	inline-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	block-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+}
+
+.scribe-ui .scribe-ui-button:is(.scribe-expand-message, .scribe-message-action, .scribe-process-summary, .scribe-reply-copy,
+	.scribe-chat-jump, .scribe-turn-nav-toggle):focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
 }
 
 .scribe-app button.scribe-process-summary > span:last-child,
@@ -2001,6 +2059,8 @@ body {
 
 .scribe-ui .scribe-ui-button.scribe-process-summary[aria-expanded="true"] {
 	--scribe-button-fill: var(--scribe-surface-hover);
+	--scribe-button-ink: var(--scribe-text);
+	--scribe-button-pressed: var(--scribe-surface-hover);
 }
 
 .scribe-turn-process > div {
@@ -6260,18 +6320,36 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-ui .scribe-ui-popover.scribe-turn-preview {
 	inline-size: 320px;
 	padding: 0;
+	border-radius: var(--scribe-space-3);
+}
+
+.scribe-ui .scribe-ui-button.scribe-turn-nav-toggle {
+	--scribe-button-fill: var(--scribe-page);
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	inline-size: var(--scribe-space-8);
+	block-size: var(--scribe-space-8);
+	border-radius: var(--scribe-space-3);
 }
 
 .scribe-ui .scribe-ui-popover.scribe-turn-list-panel {
+	--scribe-turn-list-gutter: clamp(var(--scribe-space-2), calc(var(--scribe-turn-pane-width) * .04), var(--scribe-space-6));
 	display: flex;
 	flex-direction: column;
-	inline-size: 20rem;
-	padding: var(--scribe-space-1);
+	inline-size: min(20rem, calc(var(--scribe-turn-pane-width) - 2 * var(--scribe-turn-list-gutter)));
+	max-block-size: min(20rem, 48dvh);
+	padding: 0;
+	border: 0;
+	border-radius: var(--scribe-space-2);
 	overflow: hidden;
 }
 
 .scribe-turn-list-panel .scribe-turn-nav-items {
+	box-sizing: border-box;
 	inline-size: 100%;
+	padding: var(--scribe-space-1);
+	border: 1px solid var(--scribe-border);
+	border-radius: inherit;
 	scrollbar-width: thin;
 }
 
@@ -6288,31 +6366,41 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	min-block-size: 10px;
 	place-items: center start;
 	justify-content: start;
-	padding: 0 var(--scribe-space-half);
+	padding: 0;
+	padding-inline-start: var(--scribe-space-half);
+	border-radius: var(--scribe-radius-sm);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 }
 
 .scribe-ui .scribe-ui-button.scribe-turn-marker:focus-visible {
-	box-shadow: var(--scribe-focus-ring-inset);
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: -2px;
 }
 
 .scribe-ui .scribe-turn-list-panel .scribe-ui-button.scribe-turn-marker {
 	--scribe-button-hover: var(--scribe-surface-hover);
-	--scribe-button-pressed: var(--scribe-surface-pressed);
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-text) 16%, transparent);
 	min-block-size: var(--scribe-control-sm);
 	grid-template-columns: var(--scribe-control-sm) minmax(0, 1fr);
+	gap: 0;
 	justify-items: center;
 	padding: var(--scribe-space-1);
 	text-align: start;
 }
 
 .scribe-ui .scribe-ui-button.scribe-turn-preview-action {
+	--scribe-button-hover: transparent;
+	--scribe-button-pressed: transparent;
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	inline-size: 100%;
 	block-size: auto;
 	gap: var(--scribe-space-1);
 	padding: var(--scribe-space-2);
+	border-radius: var(--scribe-space-3);
 	text-align: start;
+	cursor: pointer;
 }
 
 .scribe-ui .scribe-ui-popover.scribe-selection-actions {

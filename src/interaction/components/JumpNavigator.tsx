@@ -1,6 +1,6 @@
 import { DirectionProvider } from '@base-ui/react/direction-provider';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import { ListItem } from '../../ui/ListItem';
@@ -32,7 +32,8 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 	const [list, setList] = useState<HTMLOListElement | null>(null);
 	const [toggle, setToggle] = useState<HTMLButtonElement | null>(null);
 	const [panel, setPanel] = useState<HTMLDivElement | null>(null);
-	const [compact, setCompact] = useState(false);
+	const [compactWidth, setCompactWidth] = useState<number>();
+	const compact = compactWidth !== undefined;
 	const [direction, setDirection] = useState<'ltr' | 'rtl'>('ltr');
 	const [open, setOpen] = useState(false);
 	const [anchor, setAnchor] = useState<{ id: string; element: HTMLButtonElement }>();
@@ -63,7 +64,8 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 		if (!container || !win) return;
 		const touch = win.matchMedia('(hover: none)');
 		const measure = () => {
-			if (container.ownerDocument === win.document) setCompact(container.getBoundingClientRect().width < 600 || touch.matches);
+			if (container.ownerDocument !== win.document) return;
+			setCompactWidth(container.getBoundingClientRect().width < 600 || touch.matches ? container.clientWidth : undefined);
 		};
 		measure();
 		const resize = new win.ResizeObserver(measure);
@@ -196,6 +198,7 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 					aria-label={label} aria-expanded={expanded} aria-controls={expanded ? listId : undefined} /> : undefined}
 				anchor={compact ? undefined : source} open={expanded || showPreview} ref={setPanel}
 				role={compact ? 'dialog' : 'presentation'} className={compact ? 'scribe-turn-list-panel' : 'scribe-turn-preview'}
+				style={compact ? { '--scribe-turn-pane-width': `${compactWidth}px` } as CSSProperties : undefined}
 				side={compact ? 'top' : 'inline-end'} align={compact ? 'start' : 'center'} sideOffset={compact ? 4 : 24}
 				collisionArea={collisionArea} collisionAvoidance={{ side: 'none', align: compact ? 'none' : 'shift' }}
 				initialFocus={false} finalFocus={false} onAnchorHidden={close}
