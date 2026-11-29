@@ -23,7 +23,17 @@ body {
   --scribe-surface: var(--background-primary); /* 浮起元素的底：弹层、菜单、卡片 */
   --scribe-surface-subtle: var(--background-secondary); /* 次级面板、分区底、代码块 */
   --scribe-surface-raised: var(--background-primary-alt, var(--background-secondary));
+  --scribe-mention-fill: linear-gradient(
+    color-mix(in srgb, var(--scribe-accent) 34%, var(--scribe-surface-raised)),
+    color-mix(in srgb, var(--scribe-accent) 19%, var(--scribe-surface-raised))
+  );
+  --scribe-mention-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--scribe-accent) 78%, var(--scribe-text)),
+    inset 0 2px 2px rgb(255 255 255 / 18%),
+    0 1px 1px rgb(0 0 0 / 22%),
+    0 3px 5px rgb(0 0 0 / 34%);
   --scribe-field: var(--background-modifier-form-field); /* 输入框、文本域的底，与宿主输入框一致 */
+  --scribe-host-field-hover: var(--background-modifier-form-field-hover, var(--scribe-field));
   --scribe-control: var(--interactive-normal); /* default 按钮的底，与宿主按钮一致 */
   --scribe-control-hover: var(--interactive-hover);
 
@@ -46,6 +56,7 @@ body {
   --scribe-checkbox-border-hover: var(--checkbox-border-color-hover, var(--scribe-checkbox-border));
   --scribe-focus: var(--background-modifier-border-focus, var(--interactive-accent)); /* 宿主输入框用的焦点色 */
   --scribe-focus-ring: 0 0 0 2px var(--scribe-focus);
+  --scribe-host-field-focus-ring: 0 0 0 var(--input-border-width-focus, 2px) var(--scribe-focus);
   --scribe-focus-ring-inset: inset 0 0 0 2px var(--scribe-focus); /* 滚动容器里的条目用，避免被裁掉 */
 
   /* ---------- 颜色：强调与状态 ---------- */
@@ -77,6 +88,7 @@ body {
   --scribe-weight-semibold: 600;
   --scribe-weight-host-input: var(--input-font-weight, var(--scribe-weight-regular));
   --scribe-leading-tight: 1.3;
+  --scribe-leading-host-textarea: var(--line-height-tight, var(--scribe-leading-tight));
   --scribe-leading-normal: 1.5;
   --scribe-type-model-row: 13px / 20px;
   --scribe-type-thinking-caption: 12px / 18px;
@@ -89,6 +101,8 @@ body {
   --scribe-space-4: 16px;
   --scribe-space-6: 24px;
   --scribe-space-8: 32px;
+  --scribe-padding-host-input: var(--input-padding, var(--scribe-space-1) var(--scribe-space-2));
+  --scribe-padding-host-textarea: var(--textarea-padding, var(--scribe-padding-host-input));
 
   /* ---------- 圆角：按层级区分，不是一个值走天下 ---------- */
   --scribe-radius-sm: 4px; /* 标签、小徽标 */
@@ -98,12 +112,14 @@ body {
   --scribe-radius-host-sm: var(--radius-s);
   --scribe-radius-host-md: var(--radius-m);
   --scribe-radius-host-input: var(--input-radius, var(--scribe-radius-host-md));
+  --scribe-radius-host-textarea: var(--textarea-radius, var(--scribe-radius-host-input));
   --scribe-radius-host-button: var(--button-radius, var(--scribe-radius-host-input));
   --scribe-radius-host-checkbox: var(--checkbox-radius, var(--scribe-radius-host-sm));
 
   /* ---------- 控件尺寸：单行控件只有两档 ---------- */
   --scribe-control-sm: 24px;
   --scribe-control-md: 30px; /* 与 Obsidian 默认输入框高度一致 */
+  --scribe-height-host-input: var(--input-height, var(--scribe-control-md));
   --scribe-icon-sm: 16px;
   --scribe-icon-md: 18px;
   --scribe-thumbnail-size: 64px; /* 粘贴图片的小预览，沿用原尺寸 */
@@ -4781,7 +4797,8 @@ video.scribe-chat-player {
 	white-space: inherit;
 	overflow-wrap: inherit;
 	color: inherit;
-	background: var(--scribe-surface-selected);
+	background: var(--scribe-mention-fill);
+	box-shadow: var(--scribe-mention-shadow);
 }
 
 .scribe-ui .scribe-composer-skill-field[data-target] > .scribe-ui-textarea.scribe-input,
@@ -4824,9 +4841,12 @@ video.scribe-chat-player {
 }
 
 .scribe-ui .scribe-ui-popover.scribe-skill-suggestions {
+	display: grid;
 	inline-size: var(--anchor-width);
 	max-block-size: min(22rem, 42dvh, var(--available-height, 22rem));
 	padding: var(--scribe-space-1);
+	border-radius: var(--scribe-radius-host-md);
+	font: var(--scribe-font-size-chat) / 1.6 var(--scribe-font);
 }
 
 .scribe-skill-suggestions p {
@@ -4840,14 +4860,16 @@ video.scribe-chat-player {
 	overflow-wrap: anywhere;
 }
 
-.scribe-skill-suggestions .scribe-skill-scan-notices > summary {
-	padding: var(--scribe-space-1) var(--scribe-space-2);
-	color: var(--scribe-text-muted);
-	cursor: var(--scribe-cursor);
+.scribe-ui :is(.scribe-skill-suggestions, .scribe-slash-suggestions) .scribe-skill-scan-notices .scribe-ui-list-item {
+	padding: 0;
+	font: inherit;
+	color: inherit;
 }
 
-.scribe-skill-suggestions .scribe-skill-scan-notices > summary:hover {
-	background: var(--scribe-surface-hover);
+.scribe-ui .scribe-skill-suggestions .scribe-ui-empty-state {
+	margin: var(--scribe-space-1) var(--scribe-space-2);
+	padding: 0;
+	font: inherit;
 }
 
 .scribe-ui .scribe-ui-list-item.scribe-skill-menu-row,
@@ -4865,6 +4887,12 @@ video.scribe-chat-player {
 	padding: var(--scribe-space-1);
 }
 
+.scribe-ui .scribe-skill-menu-header > .scribe-ui-icon-button {
+	inline-size: var(--scribe-space-8);
+	min-block-size: var(--scribe-space-8);
+	border-radius: var(--scribe-radius-host-md);
+}
+
 .scribe-skill-menu-header > .scribe-ui-input,
 .scribe-ui .scribe-skill-menu-row > .scribe-ui-button {
 	flex: 1;
@@ -4876,18 +4904,49 @@ video.scribe-chat-player {
 	align-items: baseline;
 	gap: var(--scribe-space-2);
 	height: auto;
-	min-height: var(--scribe-control-md);
+	min-height: var(--scribe-space-8);
 	padding-block: var(--scribe-space-1);
+	border-radius: var(--scribe-radius-host-md);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	text-align: start;
 	overflow: hidden;
 }
 
 .scribe-ui .scribe-skill-menu-row > .scribe-ui-button[aria-selected="true"] {
-	background: var(--scribe-surface-hover);
+	--scribe-button-fill: var(--scribe-surface-hover);
 }
 
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-button:disabled { opacity: .55; }
+
 .scribe-skill-menu-name { flex: 0 0 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--scribe-text); font-size: var(--scribe-font-size-sm); font-weight: var(--scribe-weight-medium); }
-.scribe-ui .scribe-skill-menu-row .scribe-skill-badge { flex: none; padding-block: 0; white-space: nowrap; }
+.scribe-ui .scribe-skill-menu-row .scribe-skill-badge {
+	flex: none;
+	padding: 0 .4em;
+	border-radius: var(--scribe-radius-host-sm);
+	font: inherit;
+	font-size: var(--scribe-font-size-xs);
+	background: var(--scribe-surface-hover);
+	white-space: nowrap;
+}
+
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-switch[role="switch"] {
+	--scribe-switch-fill: transparent;
+	--scribe-switch-hover: var(--scribe-surface-hover);
+	--scribe-switch-edge: transparent;
+	--scribe-switch-ink: var(--scribe-text);
+	justify-content: flex-start;
+	inline-size: 28px;
+	block-size: 28px;
+	padding: 0;
+	border: 0;
+	border-radius: var(--scribe-radius-host-md);
+	font: var(--scribe-type-model-row) var(--scribe-font);
+}
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-switch[role="switch"]::after { content: none; }
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-switch[role="switch"]:disabled { opacity: .55; }
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-switch[role="switch"]:active:where(:not(:hover, :disabled)) {
+	background-color: var(--scribe-suggestion-keypress);
+}
 .scribe-skill-menu-description { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--scribe-text-muted); font-size: var(--scribe-font-size-xs); }
 
 /* 技能设置页与管理弹窗 */
@@ -5082,6 +5141,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	inline-size: var(--anchor-width);
 	max-block-size: min(30rem, 55dvh, var(--scribe-composer-popover-height, 30rem));
 	padding: calc(var(--scribe-space-1) + var(--scribe-space-half));
+	border-radius: var(--scribe-space-3);
+	font: var(--scribe-font-size-chat) / 1.6 var(--scribe-font);
 	box-shadow: var(--scribe-shadow-dialog);
 	overscroll-behavior: contain;
 }
@@ -5098,9 +5159,10 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	min-height: var(--scribe-control-md);
 	padding: 5px var(--scribe-space-2);
 	border: 0;
-	border-radius: var(--scribe-radius-md);
+	border-radius: var(--scribe-space-2);
 	background: transparent;
 	color: var(--scribe-text);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	box-shadow: none;
 	text-align: start;
 	white-space: normal;
@@ -5111,20 +5173,36 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	background-color: var(--scribe-surface-hover);
 }
 
-.scribe-ui .scribe-slash-suggestions :is(button, summary, a):focus-visible:where(:not(.scribe-ui-button, .scribe-ui-input, .scribe-ui-switch)) {
-	box-shadow: var(--scribe-focus-ring);
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) {
+	--scribe-suggestion-keypress: color-mix(in srgb, var(--scribe-text) 16%, transparent);
 }
 
-.scribe-ui .scribe-slash-suggestions summary {
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) .scribe-ui-button:where(:not([data-variant="primary"])) {
+	--scribe-button-pressed: var(--scribe-suggestion-keypress);
+}
+
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) .scribe-ui-button:where(:not([data-variant="primary"])):hover {
+	--scribe-button-pressed: var(--scribe-button-hover);
+}
+
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) :is(button, summary, a):focus-visible,
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-switch[role="switch"]:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) summary {
 	box-sizing: border-box;
-	min-block-size: var(--scribe-control-sm);
+	min-block-size: calc(var(--scribe-control-sm) + var(--scribe-space-1));
 	padding: var(--scribe-space-1) var(--scribe-space-2);
-	border-radius: var(--scribe-radius-md);
+	border-radius: var(--scribe-space-2);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	color: var(--scribe-text-muted);
 	cursor: var(--scribe-cursor);
 }
 
-.scribe-ui .scribe-slash-suggestions summary:hover {
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) summary:hover {
 	background: var(--scribe-surface-hover);
 	color: var(--scribe-text);
 }
@@ -5133,33 +5211,56 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: 0;
 }
 
-.scribe-ui .scribe-slash-suggestions :is(.scribe-slash-option > .scribe-ui-button, .scribe-ui-button.scribe-slash-row) {
-	inline-size: 100%;
+.scribe-ui .scribe-slash-suggestions :is(
+	.scribe-slash-option > .scribe-ui-button, .scribe-ui-button.scribe-slash-row, .scribe-skill-menu-row > .scribe-ui-button,
+	.scribe-ui-button.scribe-slash-mcp-row, .scribe-ui-button.scribe-slash-agent-row, .scribe-ui-button.scribe-skill-command-retry
+) {
 	block-size: auto;
 	min-block-size: var(--scribe-control-md);
 	justify-content: flex-start;
 	gap: var(--scribe-space-2);
-	padding: var(--scribe-space-1) var(--scribe-space-2);
+	padding: 5px var(--scribe-space-2);
+	border-radius: var(--scribe-space-2);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	text-align: start;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.scribe-ui .scribe-slash-suggestions :is(.scribe-slash-option > .scribe-ui-button, .scribe-ui-button.scribe-slash-row) {
+	inline-size: 100%;
+}
+
+.scribe-ui .scribe-slash-suggestions .scribe-skill-menu-row > .scribe-ui-button {
+	align-items: center;
 }
 
 .scribe-ui .scribe-slash-option > .scribe-ui-button[aria-selected="true"] {
-	background: var(--scribe-surface-hover);
+	--scribe-button-fill: var(--scribe-surface-hover);
 }
 
 .scribe-ui .scribe-slash-option > .scribe-ui-button[aria-disabled="true"] {
 	--scribe-button-ink: var(--scribe-text-muted);
-	--scribe-button-hover: var(--scribe-button-fill);
 	cursor: default;
 }
 
-.scribe-ui .scribe-slash-option .scribe-ui-icon {
+.scribe-ui .scribe-slash-option .scribe-ui-icon,
+.scribe-ui .scribe-slash-panel-head .scribe-ui-icon {
 	color: var(--scribe-text-muted);
 }
 
 .scribe-ui .scribe-slash-option .scribe-slash-submenu-icon {
-	--scribe-icon-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	inline-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	block-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
 	margin-inline-start: auto;
+	color: var(--scribe-text-faint);
+}
+
+.scribe-ui .scribe-slash-suggestions .scribe-skill-menu-row > .scribe-ui-switch[role="switch"] {
+	border-radius: var(--scribe-space-2);
+}
+.scribe-ui .scribe-slash-suggestions .scribe-skill-menu-row > .scribe-ui-switch .scribe-ui-icon {
+	color: var(--scribe-text-muted);
 }
 
 .scribe-slash-name {
@@ -5194,8 +5295,12 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.scribe-ui .scribe-slash-panel-head > .scribe-ui-button {
+.scribe-ui .scribe-slash-panel-head > .scribe-ui-button.scribe-ui-icon-button {
 	flex: 0 0 auto;
+	inline-size: var(--scribe-space-8);
+	min-block-size: var(--scribe-control-md);
+	border-radius: var(--scribe-space-2);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 }
 
 .scribe-slash-panel-title {
@@ -5240,23 +5345,22 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	display: grid;
 	inline-size: 100%;
 	min-inline-size: 0;
-	block-size: auto;
-	min-block-size: var(--scribe-control-md);
 	justify-items: start;
 	justify-content: start;
 	gap: var(--scribe-space-half) var(--scribe-space-2);
-	padding: var(--scribe-space-1) var(--scribe-space-2);
-	text-align: start;
-	white-space: normal;
-	overflow-wrap: anywhere;
 }
 
 .scribe-ui .scribe-slash-suggestions .scribe-ui-button:is(.scribe-slash-mcp-row, .scribe-slash-agent-row):disabled {
 	--scribe-button-ink: var(--scribe-text-muted);
+	opacity: .55;
 }
 
 .scribe-ui .scribe-ui-empty-state.scribe-slash-mcp-empty {
-	padding: var(--scribe-space-2) var(--scribe-space-1);
+	margin: var(--scribe-space-2) var(--scribe-space-1);
+	padding: 0;
+	font: inherit;
+	font-size: var(--scribe-font-size-sm);
+	color: var(--scribe-text);
 }
 
 .scribe-slash-agent-description {
@@ -5264,9 +5368,51 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	font-size: var(--scribe-font-size-xs);
 }
 
-.scribe-ui .scribe-ui-input.scribe-slash-panel-field {
+.scribe-ui .scribe-ui-input.scribe-slash-panel-field,
+.scribe-ui .scribe-ui-input.scribe-skill-command-search {
 	inline-size: 100%;
 	margin-block-start: var(--scribe-space-2);
+}
+
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-menu-header) .scribe-ui-input[type="text"] {
+	--scribe-field: var(--scribe-surface-raised);
+	block-size: auto;
+	min-block-size: var(--scribe-space-8);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-space-3);
+	font: var(--scribe-type-model-row) var(--scribe-font);
+}
+
+.scribe-ui .scribe-slash-suggestions .scribe-ui-input[type="search"] {
+	block-size: var(--scribe-height-host-input);
+	padding: var(--scribe-padding-host-input);
+	border-radius: var(--scribe-radius-host-input);
+	line-height: normal;
+}
+
+.scribe-ui .scribe-slash-suggestions .scribe-ui-textarea.scribe-slash-panel-field {
+	padding: var(--scribe-padding-host-textarea);
+	border-radius: var(--scribe-radius-host-textarea);
+	line-height: var(--scribe-leading-host-textarea);
+}
+
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-menu-header) .scribe-ui-input:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-ui .scribe-slash-suggestions .scribe-ui-input:is([type="search"], .scribe-ui-textarea):hover:where(:not(:disabled)) {
+	--scribe-field: var(--scribe-host-field-hover);
+}
+
+.scribe-ui .scribe-slash-suggestions .scribe-ui-input:is([type="search"], .scribe-ui-textarea):hover:where(:not(:disabled, [data-variant="error"], [aria-invalid="true"], :invalid)) {
+	--scribe-input-edge: var(--scribe-border-strong);
+}
+
+.scribe-ui .scribe-slash-suggestions .scribe-ui-input:is([type="search"], .scribe-ui-textarea):is(:focus, :active):where(:not([data-variant="error"], [aria-invalid="true"], :invalid)) {
+	--scribe-input-edge: var(--scribe-focus);
+	box-shadow: var(--scribe-host-field-focus-ring);
 }
 
 .scribe-slash-panel-actions {
@@ -5274,6 +5420,34 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	justify-content: flex-end;
 	gap: 8px;
 	padding: 8px 2px 2px;
+}
+
+.scribe-ui .scribe-slash-panel-actions .scribe-ui-button {
+	--scribe-button-fill: transparent;
+	--scribe-button-edge: transparent;
+	--scribe-button-hover: var(--scribe-surface-hover);
+	flex: 1 1 0;
+	justify-content: flex-start;
+	min-inline-size: 0;
+	block-size: auto;
+	min-block-size: var(--scribe-control-md);
+	padding: 5px var(--scribe-space-2);
+	border: 0;
+	border-radius: var(--scribe-space-2);
+	font: var(--scribe-type-model-row) var(--scribe-font);
+	text-align: start;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.scribe-ui .scribe-slash-panel-actions .scribe-ui-button[data-variant="primary"] {
+	--scribe-button-fill: var(--scribe-accent);
+	--scribe-button-hover: var(--scribe-accent-hover);
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-accent-hover) 86%, var(--scribe-text));
+}
+
+.scribe-ui .scribe-slash-panel-actions .scribe-ui-button[data-variant="primary"]:hover {
+	--scribe-button-ink: var(--scribe-text);
 }
 
 .scribe-slash-panel-message {
@@ -5300,22 +5474,19 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	overflow: hidden;
 }
 
-.scribe-ui .scribe-ui-input.scribe-skill-command-search {
-	inline-size: 100%;
-	margin-block-start: var(--scribe-space-2);
-}
-
 .scribe-ui .scribe-slash-suggestions .scribe-ui-button.scribe-skill-command-retry {
+	--scribe-button-fill: transparent;
+	--scribe-button-hover: var(--scribe-surface-hover);
 	display: flex;
 	inline-size: 100%;
+	border: 0;
 }
 
 .scribe-ui .scribe-ui-empty-state.scribe-skill-command-empty {
-	padding: var(--scribe-space-1);
-}
-
-.scribe-ui .scribe-ui-list-item.scribe-skill-command-notice {
-	padding: 0;
+	margin-block: 1em;
+	padding: var(--scribe-space-half) var(--scribe-space-1);
+	font: inherit;
+	color: inherit;
 }
 
 .scribe-skill-command-list {

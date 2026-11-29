@@ -84,7 +84,9 @@ export function SkillMenuRow({ item, text, id, selected, toggle, choosing, tabIn
 		</Button>
 		{toggle && item.id !== INSTALLER_ID && <>
 			<Switch {...switchTooltip} tabIndex={tabIndex} checked={item.enabled} disabled={choosing} aria-labelledby={`${label}-switch`}
-				onCheckedChange={() => onToggle(item)} />
+				onCheckedChange={() => onToggle(item)}>
+				<Icon name={item.enabled ? 'toggle-right' : 'toggle-left'} />
+			</Switch>
 			<SkillMenuLabel id={`${label}-switch`} aria-label={`${item.name} · ${item.sourceLabel}`} />
 		</>}
 	</ListItem>;
