@@ -166,6 +166,7 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	assert.deepEqual(rows(panel), ['verified-video']);
 	click(within(panel).getByRole('checkbox', { name: 'verified-video' }));
 	assert.ok(within(panel).getByRole<HTMLInputElement>('checkbox', { name: 'verified-video' }).checked);
+	assert.equal(editor.querySelector('.scribe-model-added-rows [role="listitem"] .scribe-model-panel-name')?.textContent, 'verified-video');
 	click(typeTab(panel, 'embedding'));
 	await waitFor(() => assert.deepEqual(rows(panel), ['verified-embedding']));
 	const getSearch = () => within(panel).getByRole<HTMLInputElement>('searchbox', { name: text.searchAvailableModels });
@@ -353,4 +354,157 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	await waitFor(() => assert.ok(doc.activeElement === outside, 'The user left before the popup committed'));
 	await waitForBackgroundReply(outside);
 	await assertCandidateKept('fetched-between-reply-and-mount');
+});
+
+void test('the added model list keeps native configuration, draft order and removal focus', async (t) => {
+	mockModalHost(t);
+	const { renderModelSettings } = await import('../ModelSettings');
+	const { uiText } = await import('../uiText');
+	const text = uiText();
+	const doc = testWindow.document as unknown as Document;
+	const host = doc.body.createDiv();
+	const settingsPanel = host.createDiv();
+	const modalHost = host.createDiv();
+	const lifetime = new AbortController();
+	t.after(() => { lifetime.abort(); host.remove(); });
+
+	const settings = structuredClone(DEFAULT_SETTINGS);
+	const provider: ModelProviderInfo = {
+		id: 'added-fixture', label: 'Fixture model list', models: [], baseUrl: 'https://added.fixture.invalid/v1',
+		protocol: 'openai-completions', protocols: ['openai-completions'],
+	};
+	const first = 'fixture-first';
+	const long = 'model/"label"/' + 'very-long-id-'.repeat(14);
+	const video = 'fixture-video';
+	const renamed = 'renamed-first-model';
+	const original = [first, long, video];
+	settings.customProviders[provider.id] = { label: provider.label, baseUrl: provider.baseUrl, protocol: provider.protocol };
+	settings.providerModels[provider.id] = [...original];
+	settings.modelOverrides[provider.id] = { [long]: { contextWindow: 200_000 } };
+	const catalog: ModelCatalogResult = {
+		source: 'provider', models: [first, long, video],
+		details: new Map([
+			[first, { type: 'text' as const }],
+			[long, { type: 'text' as const, contextWindow: 128_000, inputModalities: ['text', 'image'] }],
+			[video, { type: 'video' as const }],
+		]),
+	};
+	const saveSettings = t.mock.fn(async () => { assert.fail('Only the model draft is saved in this fixture'); });
+	const noRequest = t.mock.fn(async () => { assert.fail('The fixture does not use a provider connection'); });
+	const app = { modalHost, secretStorage: { getSecret: () => '' } } as unknown as App;
+	const plugin = {
+		services: { settings, communication: {
+			modelCatalog: {
+				read: () => Promise.resolve(catalog),
+				subscribeProtocols: () => () => {},
+				fetchConnection: noRequest,
+			},
+			models: { providers: () => [provider], modelType: () => 'text' },
+			transport: { fetch: noRequest },
+		} },
+		saveSettings,
+	} as unknown as ScribeAiPlugin;
+	renderModelSettings(app, settingsPanel, plugin, text, undefined, lifetime.signal);
+	const launch = () => within(settingsPanel).getByRole('button', { name: text.editCredential }).click();
+	launch();
+	const editor = modalHost.querySelector<HTMLElement>('.scribe-configure-modal');
+	assert.ok(editor);
+	const list = editor.querySelector<HTMLElement>('.scribe-model-added-list');
+	assert.ok(list);
+	const rows = () => within(list).queryAllByRole('listitem');
+	const nameOf = (row: HTMLElement) => row.querySelector<HTMLElement>('.scribe-model-panel-name');
+	const names = () => rows().map(row => nameOf(row)?.textContent);
+	const rowFor = (model: string) => {
+		const row = rows().find(item => nameOf(item)?.textContent === model);
+		assert.ok(row, 'Expected the row for ' + model);
+		return row;
+	};
+	const remove = (model: string) => {
+		const button = within(rowFor(model)).queryByRole<HTMLButtonElement>('button', { name: text.removeModel });
+		assert.ok(button && button.type === 'button' && button.classList.contains('scribe-ui-icon-button'),
+			'Each model can be removed by a keyboard-operable button');
+		return button;
+	};
+	const configure = (model: string) => within(rowFor(model)).getByRole<HTMLButtonElement>('button', { name: text.configureModel });
+	const trigger = await waitFor(() => within(editor).getByRole<HTMLButtonElement>('button', { name: text.addModel }));
+	assert.deepEqual(names(), original);
+	const longRemove = remove(long);
+	assert.ok(rows().every(item => item.classList.contains('scribe-ui-list-item')));
+	assert.equal(list.querySelector('.scribe-model-added-title .scribe-ui-badge')?.textContent, '3');
+	assert.equal(rowFor(long).querySelector('.scribe-ui-badge.scribe-model-context')?.textContent, '200K');
+	assert.ok(within(rowFor(long)).getByRole('img', { name: text.modelCapabilityLabels.eye }));
+	assert.equal(rowFor(video).querySelector('.scribe-model-context')?.textContent, text.modelTypeLabels.video);
+	for (const action of [longRemove, configure(long)]) {
+		const description = doc.getElementById(action.getAttribute('aria-describedby') ?? '');
+		assert.ok(description === nameOf(rowFor(long)) && description?.textContent === long);
+	}
+	assert.ok(!configure(long).classList.contains('scribe-ui-button'));
+	const longName = nameOf(rowFor(long));
+	assert.ok(longName);
+	Object.defineProperties(longName, { clientWidth: { value: 80 }, scrollWidth: { value: 160, configurable: true } });
+	dispatchInDom(() => fireEvent.pointerEnter(longName));
+	assert.equal(longName.dataset.testTooltip, long);
+	assert.equal(longName.title, '');
+	Object.defineProperty(longName, 'scrollWidth', { value: 80 });
+	dispatchInDom(() => fireEvent.pointerEnter(longName));
+	assert.equal(longName.dataset.testTooltip, undefined);
+
+	const openModel = async (model: string) => {
+		configure(model).click();
+		return waitFor(() => {
+			const child = modalHost.querySelector<HTMLElement>('.scribe-model-config-modal');
+			assert.ok(child, 'The host opened the model configuration');
+			return child;
+		}, { onTimeout: error => error });
+	};
+	const child = await openModel(first);
+	const field = within(child).getByRole<HTMLInputElement>('textbox', { name: text.modelId });
+	assert.equal(field.value, first);
+	dispatchInDom(() => fireEvent.input(field, { target: { value: renamed } }));
+	within(child).getByRole('button', { name: text.save }).click();
+	await waitFor(() => {
+		assert.ok(!child.isConnected && nameOf(rows()[0]!)?.textContent === renamed,
+			doc.querySelector('.notice')?.textContent ?? 'The child saved its draft and refreshed the first model');
+	}, { onTimeout: error => error });
+	assert.deepEqual(names(), [renamed, long, video]);
+	assert.deepEqual(settings.providerModels[provider.id], original);
+	const cancelled = await openModel(video);
+	const cancelledId = within(cancelled).getByRole<HTMLInputElement>('textbox', { name: text.modelId });
+	dispatchInDom(() => fireEvent.input(cancelledId, { target: { value: 'discarded-model-id' } }));
+	within(cancelled).getByRole('button', { name: text.cancel }).click();
+	assert.ok(!cancelled.isConnected);
+	assert.deepEqual(names(), [renamed, long, video]);
+
+	const old = remove(long);
+	old.focus();
+	old.click();
+	assert.deepEqual(names(), [renamed, video]);
+	assert.ok(doc.activeElement === remove(video), 'Removing the middle row focuses the next model');
+	dispatchInDom(() => fireEvent.click(old));
+	assert.deepEqual(names(), [renamed, video], 'A detached action cannot add its old model back');
+	dispatchInDom(() => assert.equal(fireEvent.keyDown(remove(video), { key: 'Enter', repeat: true }), false));
+	remove(video).click();
+	assert.deepEqual(names(), [renamed]);
+	assert.ok(doc.activeElement === remove(renamed), 'Removing the last of several rows focuses the previous model');
+	remove(renamed).click();
+	assert.deepEqual(names(), []);
+	assert.ok(within(list).getByText(text.noModelsAdded).classList.contains('scribe-ui-empty-state'));
+	assert.ok(doc.activeElement === trigger && trigger.isConnected);
+	dispatchInDom(() => assert.equal(fireEvent.keyDown(trigger, { key: 'Enter', repeat: true }), false));
+	assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+
+	within(editor).getByRole('button', { name: text.cancel }).click();
+	assert.ok(!editor.isConnected);
+	assert.deepEqual(settings.providerModels[provider.id], original);
+	assert.equal(settings.modelOverrides[provider.id]?.[long]?.contextWindow, 200_000);
+
+	launch();
+	const reopened = modalHost.querySelector<HTMLElement>('.scribe-configure-modal');
+	assert.ok(reopened);
+	within(reopened).getAllByRole('button', { name: text.configureModel })[0]?.click();
+	await waitFor(() => assert.ok(modalHost.querySelector('.scribe-model-config-modal')));
+	lifetime.abort();
+	assert.ok(!reopened.isConnected && !modalHost.querySelector('.scribe-model-config-modal'));
+	assert.equal(saveSettings.mock.callCount(), 0);
+	assert.equal(noRequest.mock.callCount(), 0);
 });

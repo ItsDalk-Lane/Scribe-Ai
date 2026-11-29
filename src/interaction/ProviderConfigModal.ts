@@ -7,9 +7,9 @@ import {
 } from 'obsidian';
 import { createModalContentRoot } from '../ui/host/createModalContentRoot';
 import { drawIcon } from '../ui/host/drawIcon';
-import { createHostDialogContainer, createHostInput } from '../ui/host/nativeControls';
+import { createHostBadge, createHostDialogContainer, createHostIconButton, createHostInput } from '../ui/host/nativeControls';
 import { setTooltip } from '../ui/host/tooltip';
-import { dialogClass, spinnerClass } from '../ui/presentation';
+import { dialogClass, emptyStateClass, listItemClass, spinnerClass } from '../ui/presentation';
 import { createCredentialStore, credentialIdForProvider } from '../communication/credentials';
 import { isVolcengineSubscriptionProvider } from '../communication/extraProviders';
 import { createModelService } from '../communication/providers';
@@ -56,6 +56,10 @@ function formatContext(tokens: number): string {
 	if (tokens < 1000) return String(tokens);
 	if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`;
 	return `${Math.round(tokens / 100) / 10}K`;
+}
+
+function preventRepeatedActivation(event: KeyboardEvent): void {
+	if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
 }
 
 interface ConfigureOptions {
@@ -554,30 +558,36 @@ export class ConfigureProviderModal extends Modal {
 			.setTooltip(this.text.fetchModelsDescription).onClick(() => void this.requestModelCatalog(baseUrlInput, true));
 
 		this.renderPanelRows();
-		this.addedListEl = parent.createDiv({ cls: 'scribe-model-added-list' });
+		this.addedListEl = parent.createDiv({ cls: 'scribe-model-added-list', attr: { tabindex: '-1' } });
 	}
 
 	/** “添加模型”一行下方的常驻区域：显示已添加模型，浮层只管搜索与挑选。 */
 	private renderAddedList(): void {
 		const list = this.addedListEl;
 		if (!list) return;
+		const previous = Array.from(list.querySelectorAll<HTMLButtonElement>('.scribe-model-added-remove'));
+		const active = list.ownerDocument.activeElement;
+		const focusedIndex = previous.findIndex((button) => button === active);
+		const focusedModel = previous[focusedIndex]?.dataset.model;
+		const removeButtons: HTMLButtonElement[] = [];
 		list.empty();
 		const title = list.createDiv({ cls: 'scribe-model-added-title', text: this.text.selectedModels });
-		if (this.draftModels.length) title.createSpan({ cls: 'scribe-model-added-count', text: String(this.draftModels.length) });
+		if (this.draftModels.length) createHostBadge(title, 'neutral').setText(String(this.draftModels.length));
 		const rows = list.createDiv({ cls: 'scribe-model-added-rows', attr: { role: 'list' } });
 		for (const model of this.draftModels) {
-			const row = rows.createDiv({ cls: 'scribe-model-panel-row', attr: { role: 'listitem' } });
+			const row = rows.createDiv({ cls: listItemClass('scribe-model-added-row'), attr: { role: 'listitem' } });
 			const summary = row.createDiv({ cls: 'scribe-model-panel-summary' });
 			const name = summary.createSpan({ cls: 'scribe-model-panel-name', text: model });
-			name.addEventListener('pointerenter', () => updateOverflowTitle(name));
+			name.id = 'scribe-added-model-' + crypto.randomUUID();
+			name.addEventListener('pointerenter', () => updateOverflowTitle(name, name, setTooltip));
 			const evidence = this.modelDetails(model);
 			renderModelCapabilityIcons(summary, evidence, this.text.modelCapabilityLabels, drawIcon, setTooltip);
 			const context = evidence.override?.contextWindow ?? evidence.details?.contextWindow ?? evidence.bundled?.contextWindow ?? 0;
 			const type = this.confirmedModelType(model, evidence) ?? evidence.override?.type;
-			summary.createSpan({ cls: 'scribe-model-context',
-				text: type && type !== 'text' ? this.text.modelTypeLabels[type] : formatContext(context) });
-			const meta = row.createSpan({ cls: 'scribe-model-panel-meta' });
-			new ButtonComponent(meta)
+			createHostBadge(summary, 'neutral', 'scribe-model-context')
+				.setText(type && type !== 'text' ? this.text.modelTypeLabels[type] : formatContext(context));
+			const meta = row.createSpan({ cls: 'scribe-model-added-actions' });
+			const configure = new ButtonComponent(meta)
 				.setIcon('pencil')
 				.setTooltip(this.text.configureModel)
 				.setClass('scribe-icon-button')
@@ -612,12 +622,34 @@ export class ConfigureProviderModal extends Modal {
 						},
 					});
 				});
-			const remove = meta.createSpan({ cls: 'scribe-model-panel-remove' });
-			drawIcon(remove, 'x');
-			remove.setAttribute('aria-label', this.text.removeModel);
-			remove.addEventListener('click', () => this.toggleModel(model));
+			configure.buttonEl.setAttribute('aria-describedby', name.id);
+			const remove = createHostIconButton(meta, 'x', this.text.removeModel, drawIcon, 'scribe-model-added-remove', 'sm');
+			remove.setAttribute('aria-describedby', name.id);
+			remove.dataset.model = model;
+			remove.addEventListener('keydown', preventRepeatedActivation);
+			remove.addEventListener('click', () => {
+				if (list.contains(remove) && this.isAdded(model)) this.toggleModel(model);
+			});
+			removeButtons.push(remove);
 		}
-		if (!this.draftModels.length) rows.createDiv({ cls: 'scribe-models-empty', text: this.text.noModelsAdded });
+		if (!this.draftModels.length) rows.createDiv({ cls: emptyStateClass(), text: this.text.noModelsAdded });
+		if (focusedIndex < 0) return;
+		const next = removeButtons.find((button) => button.dataset.model === focusedModel)
+			?? removeButtons[Math.min(focusedIndex, removeButtons.length - 1)];
+		if (next) next.focus();
+		else this.focusAfterLastRemoval(list);
+	}
+
+	private focusAfterLastRemoval(list: HTMLElement): void {
+		const trigger = this.pickerTrigger;
+		if (!trigger || trigger.disabled) {
+			list.focus();
+			return;
+		}
+		// A held key that removed the final row must not activate the newly focused trigger.
+		trigger.addEventListener('keydown', preventRepeatedActivation);
+		trigger.addEventListener('blur', () => trigger.removeEventListener('keydown', preventRepeatedActivation), { once: true });
+		trigger.focus();
 	}
 
 	private renderPanelRows(): void {
