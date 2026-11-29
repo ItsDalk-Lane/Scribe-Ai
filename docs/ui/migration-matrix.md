@@ -159,9 +159,9 @@
 | interaction/components/ActivityDisclosure.tsx | [34](../../src/interaction/components/ActivityDisclosure.tsx#L34) | JSX button (type=button) | Button | 待迁移 |
 | interaction/components/ActivityDisclosure.tsx | [36](../../src/interaction/components/ActivityDisclosure.tsx#L36) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
 | interaction/components/ActivityDisclosure.tsx | [37](../../src/interaction/components/ActivityDisclosure.tsx#L37), [42](../../src/interaction/components/ActivityDisclosure.tsx#L42) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/ApprovalView.tsx | [35](../../src/interaction/components/ApprovalView.tsx#L35) | DOM section | 卡片组合（内部原语分列） | 待迁移 |
-| interaction/components/ApprovalView.tsx | [37](../../src/interaction/components/ApprovalView.tsx#L37) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/ApprovalView.tsx | [57](../../src/interaction/components/ApprovalView.tsx#L57), [58](../../src/interaction/components/ApprovalView.tsx#L58) | JSX button (type=button) | Button | 待迁移 |
+| interaction/components/ApprovalView.tsx | [35](../../src/interaction/components/ApprovalView.tsx#L35) | DOM section | 卡片组合（内部原语分列） | 已迁移（审批卡片，独立复审通过） |
+| interaction/components/ApprovalView.tsx | [37](../../src/interaction/components/ApprovalView.tsx#L37) | JSX ChatIcon | Icon | 已迁移（审批卡片，独立复审通过） |
+| interaction/components/ApprovalView.tsx | [57](../../src/interaction/components/ApprovalView.tsx#L57), [58](../../src/interaction/components/ApprovalView.tsx#L58) | JSX button (type=button) | Button | 已迁移（审批卡片，独立复审通过） |
 | interaction/components/ChatGoalStatus.tsx | [23](../../src/interaction/components/ChatGoalStatus.tsx#L23) | JSX time | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/components/ChatGoalStatus.tsx | [38](../../src/interaction/components/ChatGoalStatus.tsx#L38) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/components/ChatGoalStatus.tsx | [40](../../src/interaction/components/ChatGoalStatus.tsx#L40) | JSX button (type=button) | Button | 待迁移 |

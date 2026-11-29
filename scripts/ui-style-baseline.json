@@ -9,7 +9,7 @@
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 195,
+    "C1": 193,
     "C2": 95,
     "C3": 6,
     "C4": 17
@@ -58,9 +58,6 @@
     },
     "src/interaction/components/ActivityDisclosure.tsx": {
       "C1": 1
-    },
-    "src/interaction/components/ApprovalView.tsx": {
-      "C1": 2
     },
     "src/interaction/components/BackgroundShellJobs.tsx": {
       "C1": 6,

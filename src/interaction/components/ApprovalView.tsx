@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import type { ChatApproval } from '../context';
 import { tr } from '../skills/dialog';
 import { uiText } from '../uiText';
-import ChatIcon from './ChatIcon';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
 import FileChanges from './FileChanges';
 
 function preserveApprovalFocus(card: HTMLElement | null) {
@@ -34,7 +35,7 @@ export default function ApprovalView({ approval, source }: { approval: ChatAppro
 	return (
 		<section className="scribe-approval-view" ref={preserveApprovalFocus} aria-labelledby={headingId} aria-describedby={warningId}>
 			<div className="scribe-approval-warning" id={warningId}>
-				<ChatIcon name="shield-question" />
+				<Icon name="shield-question" />
 				<span>{text.chatApprovalHeading}</span>
 				{source}
 			</div>
@@ -54,8 +55,8 @@ export default function ApprovalView({ approval, source }: { approval: ChatAppro
 				</div> : <FileChanges before={approval.before} after={approval.after} />)}
 			</div>
 			<div className="scribe-chat-actions scribe-approval-actions">
-				<button type="button" onClick={() => approval.decide(false)}>{text.chatDeny}</button>
-				<button type="button" className={shell ? 'mod-warning' : 'mod-cta'} onClick={() => approval.decide(true)}>{text.chatApprove}</button>
+				<Button size="sm" onClick={() => approval.decide(false)}>{text.chatDeny}</Button>
+				<Button size="sm" variant={shell ? 'danger' : 'primary'} onClick={() => approval.decide(true)}>{text.chatApprove}</Button>
 			</div>
 		</section>
 	);

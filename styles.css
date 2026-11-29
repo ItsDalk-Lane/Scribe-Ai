@@ -492,7 +492,7 @@ button.scribe-chat-tab-select {
 	color: var(--scribe-ink);
 }
 
-:is(.scribe-app, .scribe-history-panel) button:disabled {
+:is(.scribe-app, .scribe-history-panel) button:disabled:where(:not(.scribe-ui-button)) {
 	--scribe-hover: var(--scribe-raised);
 	--scribe-active: var(--scribe-raised);
 	--scribe-legacy-accent-hover: var(--scribe-accent);
@@ -500,11 +500,11 @@ button.scribe-chat-tab-select {
 	opacity: .55;
 }
 
-.scribe-app :is(button, select, input, textarea, summary) {
+.scribe-app :is(button, select, input, textarea, summary):where(:not(.scribe-ui-button, .scribe-ui-input)) {
 	transition: color var(--scribe-motion), background-color var(--scribe-motion), border-color var(--scribe-motion);
 }
 
-.scribe-app :is(button, select, input, textarea, summary, a, [tabindex="0"]):focus-visible {
+.scribe-app :is(button, select, input, textarea, summary, a, [tabindex="0"]):focus-visible:where(:not(.scribe-ui-button, .scribe-ui-input)) {
 	outline: 2px solid var(--scribe-accent);
 	outline-offset: 1px;
 }
@@ -3165,6 +3165,7 @@ video.scribe-chat-player {
 	font-weight: 600;
 }
 
+.scribe-approval-warning > .scribe-ui-icon,
 .scribe-approval-warning .scribe-chat-icon {
 	color: var(--scribe-accent);
 }
@@ -3204,7 +3205,7 @@ video.scribe-chat-player {
 	border-block-start: 1px solid var(--scribe-border);
 }
 
-.scribe-app .scribe-approval-actions button {
+.scribe-app .scribe-approval-actions button:where(:not(.scribe-ui-button)) {
 	min-height: 24px;
 	padding-block: 2px;
 	border-radius: var(--radius-m);
