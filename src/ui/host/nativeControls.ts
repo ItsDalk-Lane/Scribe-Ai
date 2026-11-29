@@ -32,9 +32,13 @@ export function createHostCheckbox(parent: HTMLElement) {
 	return parent.createEl('input', { cls: className, type: 'checkbox', attr: attributes });
 }
 
-export function createHostDialogLayout(parent: HTMLElement) {
+export function createHostDialogContainer(parent: HTMLElement) {
 	parent.addClass('scribe-ui');
-	const layout = parent.createDiv({ cls: dialogClass('layout') });
+	return parent.createDiv({ cls: dialogClass('layout') });
+}
+
+export function createHostDialogLayout(parent: HTMLElement) {
+	const layout = createHostDialogContainer(parent);
 	const body = layout.createDiv({ cls: dialogClass('body') });
 	const actions = layout.createDiv({ cls: dialogClass('actions') });
 	return { body, actions };

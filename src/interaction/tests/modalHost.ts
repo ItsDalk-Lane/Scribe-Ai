@@ -64,9 +64,19 @@ export function mockModalHost(t: TestContext) {
 					}
 					setName(text) { this.name.setText(text); return this; }
 					setDesc(text) { this.desc.setText(text); return this; }
-					addTextArea(build) {
-						const inputEl = this.control.createEl('textarea');
-						build({ inputEl, setValue(value) { inputEl.value = value; return this; } });
+					addText(build) { return this.addField('input', build); }
+					addTextArea(build) { return this.addField('textarea', build); }
+					addField(tag, build) {
+						const inputEl = this.control.createEl(tag);
+						build({ inputEl, setValue(value) { inputEl.value = value; return this; },
+							onChange(callback) { inputEl.addEventListener('input', () => callback(inputEl.value)); return this; } });
+						return this;
+					}
+					addToggle(build) {
+						const inputEl = this.control.createEl('input', { type: 'checkbox' });
+						build({ setValue(value) { inputEl.checked = value; return this; },
+							setDisabled(value) { inputEl.disabled = value; return this; },
+							onChange(callback) { inputEl.addEventListener('change', () => callback(inputEl.checked)); return this; } });
 						return this;
 					}
 					addButton(build) { build(new exports.ButtonComponent(this.control)); return this; }

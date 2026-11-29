@@ -34,3 +34,7 @@ export function dialogClass(part: 'layout' | 'heading' | 'body' | 'actions', cla
 export function listItemClass(className?: string) {
 	return classes('scribe-ui-list-item', className);
 }
+
+export function emptyStateClass(className?: string) {
+	return classes('scribe-ui-empty-state', className);
+}

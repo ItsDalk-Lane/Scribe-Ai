@@ -1,20 +1,23 @@
 import { Modal, Notice, Setting } from 'obsidian';
 import type { FileSystemAdapter } from 'obsidian';
 import type ScribeAiPlugin from '../main';
+import { createHostDialogContainer, createHostDialogLayout } from '../ui/host/nativeControls';
+import { dialogClass, emptyStateClass } from '../ui/presentation';
 import { createLongTermMemory, type MemoryEntry, type MemoryRun } from '../orchestration/context/longTermMemory';
 import { tr } from './skills/dialog';
 
 function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntry, refresh: () => void) {
 	const modal = new Modal(plugin.app).setTitle(entry.topic);
+	const { body, actions } = createHostDialogLayout(modal.contentEl);
 	let summary = entry.summary;
 	let content = entry.content;
-	new Setting(modal.contentEl).setName(tr('摘要', 'Summary')).addText((input) =>
+	new Setting(body).setName(tr('摘要', 'Summary')).addText((input) =>
 		input.setValue(summary).onChange((value) => { summary = value; }));
-	new Setting(modal.contentEl).setName(tr('正文', 'Notes')).addTextArea((input) =>
+	new Setting(body).setName(tr('正文', 'Notes')).addTextArea((input) =>
 		input.setValue(content).onChange((value) => { content = value; }));
-	const error = modal.contentEl.createEl('p', { attr: { role: 'alert' } });
-	const actions = new Setting(modal.contentEl);
-	actions.addButton((button) => button.setButtonText(tr('保存', 'Save')).setCta().onClick(async () => {
+	const error = body.createEl('p', { attr: { role: 'alert' } });
+	const controls = new Setting(actions);
+	controls.addButton((button) => button.setButtonText(tr('保存', 'Save')).setCta().onClick(async () => {
 		button.setDisabled(true);
 		try {
 			await memory.save(entry.topic, summary, content, entry, true);
@@ -26,9 +29,10 @@ function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntr
 			button.setDisabled(false);
 		}
 	}));
-	actions.addButton((button) => button.setButtonText(tr('删除', 'Delete')).onClick(() => {
+	controls.addButton((button) => button.setButtonText(tr('删除', 'Delete')).onClick(() => {
 		const confirm = new Modal(plugin.app).setTitle(tr('删除这条记忆？', 'Delete this memory?'));
-		const controls = new Setting(confirm.contentEl);
+		const confirmActions = createHostDialogContainer(confirm.contentEl).createDiv({ cls: dialogClass('actions') });
+		const controls = new Setting(confirmActions);
 		controls.addButton((cancel) => cancel.setButtonText(tr('取消', 'Cancel')).onClick(() => confirm.close()));
 		controls.addButton((remove) => remove.setButtonText(tr('删除', 'Delete')).onClick(async () => {
 			remove.setDisabled(true);
@@ -49,11 +53,12 @@ function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntr
 
 function manageMemory(plugin: ScribeAiPlugin, memory: MemoryRun) {
 	const modal = new Modal(plugin.app).setTitle(tr('管理长期记忆', 'Manage long-term memory'));
+	const body = createHostDialogContainer(modal.contentEl).createDiv({ cls: dialogClass('body') });
 	function refresh() {
-		modal.contentEl.empty();
+		body.empty();
 		void Promise.all([memory.list(), memory.hasLegacy()]).then(([entries, hasLegacy]) => {
-			if (!modal.contentEl.isConnected) return;
-			if (hasLegacy) new Setting(modal.contentEl).setName(tr('旧版长期记忆', 'Memories from the previous version'))
+			if (!body.isConnected) return;
+			if (hasLegacy) new Setting(body).setName(tr('旧版长期记忆', 'Memories from the previous version'))
 				.setDesc(tr('合并旧版记忆，保留现有同名主题。导入后仍由你决定是否启用长期记忆。',
 					'Merge memories, keeping current topics with the same names. Long-term memory remains under your control.'))
 				.addButton((button) => button.setButtonText(tr('导入', 'Import')).onClick(async () => {
@@ -61,8 +66,8 @@ function manageMemory(plugin: ScribeAiPlugin, memory: MemoryRun) {
 					try { await memory.restoreLegacy(); refresh(); }
 					catch (error) { new Notice(error instanceof Error ? error.message : String(error)); button.setDisabled(false); }
 				}));
-			if (!entries.length) modal.contentEl.createEl('p', { text: tr('还没有已保存的记忆。', 'No memories saved yet.') });
-			for (const { topic, summary, updatedAt } of entries) new Setting(modal.contentEl).setName(topic)
+			if (!entries.length) body.createEl('p', { cls: emptyStateClass(), text: tr('还没有已保存的记忆。', 'No memories saved yet.') });
+			for (const { topic, summary, updatedAt } of entries) new Setting(body).setName(topic)
 				.setDesc(summary + ' · ' + updatedAt.slice(0, 10)).addButton((button) =>
 					button.setButtonText(tr('打开', 'Open')).onClick(async () => {
 						try {
@@ -72,7 +77,7 @@ function manageMemory(plugin: ScribeAiPlugin, memory: MemoryRun) {
 						} catch (error) { new Notice(error instanceof Error ? error.message : String(error)); }
 					}));
 		}).catch((error: unknown) => {
-			if (modal.contentEl.isConnected) modal.contentEl.createEl('p', { text: error instanceof Error ? error.message : String(error) });
+			if (body.isConnected) body.createEl('p', { text: error instanceof Error ? error.message : String(error) });
 		});
 	}
 	modal.open();
