@@ -1,4 +1,4 @@
-import { badgeAppearance, buttonAppearance, checkboxAppearance, dialogClass, iconAppearance, iconButtonClass } from '../presentation';
+import { badgeAppearance, buttonAppearance, checkboxAppearance, dialogClass, iconAppearance, iconButtonClass, inputAppearance } from '../presentation';
 import type { BadgeTone, ButtonVariant } from '../presentation';
 
 export function createHostButton(parent: HTMLElement, customClass: string, variant: ButtonVariant = 'default') {
@@ -25,6 +25,11 @@ export function createHostIconButton(parent: HTMLElement, name: string, label: s
 export function createHostBadge(parent: HTMLElement, tone: BadgeTone, customClass?: string, attr?: DomElementInfo['attr']) {
 	const { className, ...attributes } = badgeAppearance(tone, customClass);
 	return parent.createSpan({ cls: className, attr: { ...attr, ...attributes } });
+}
+
+export function createHostInput(parent: HTMLElement, options: Omit<DomElementInfo, 'cls'>, customClass?: string) {
+	const { className, ...attributes } = inputAppearance('default', 'md', customClass);
+	return parent.createEl('input', { ...options, cls: className, attr: { ...options.attr, ...attributes } });
 }
 
 export function createHostCheckbox(parent: HTMLElement) {

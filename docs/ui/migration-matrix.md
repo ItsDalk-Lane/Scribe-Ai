@@ -82,7 +82,7 @@
 | 添加服务商 · [ModelSettings.ts L75](../../src/interaction/ModelSettings.ts#L75), [ModelSettings.ts L247](../../src/interaction/ModelSettings.ts#L247) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
 | 配置服务商 · [ModelSettings.ts L140](../../src/interaction/ModelSettings.ts#L140), [ModelSettings.ts L307](../../src/interaction/ModelSettings.ts#L307), [ModelSettings.ts L384](../../src/interaction/ModelSettings.ts#L384), [ProviderConfigModal.ts L82](../../src/interaction/ProviderConfigModal.ts#L82) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
 | 配置单个模型 · [ModelSettings.ts L167](../../src/interaction/ModelSettings.ts#L167), [ProviderConfigModal.ts L607](../../src/interaction/ProviderConfigModal.ts#L607), [ModelConfigModal.ts L97](../../src/interaction/ModelConfigModal.ts#L97), [modelConfigFields.ts L149](../../src/interaction/modelConfigFields.ts#L149) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
-| 登录提示 · [ProviderConfigModal.ts L417](../../src/interaction/ProviderConfigModal.ts#L417), [oauthInteraction.ts L98](../../src/interaction/oauthInteraction.ts#L98) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
+| 登录提示 · [ProviderConfigModal.ts L417](../../src/interaction/ProviderConfigModal.ts#L417), [oauthInteraction.ts L98](../../src/interaction/oauthInteraction.ts#L98) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 交互提示已使用共享布局和输入。设备码沿用宿主通知。服务商设置入口按其所属条目复核。 [实机](../ui-reports/phase-3-region-3-host.md#登录提示) |
 | MCP 服务器编辑 · [McpSettings.ts L44](../../src/interaction/McpSettings.ts#L44), [McpSettings.ts L173](../../src/interaction/McpSettings.ts#L173), [McpSettingsEditor.ts L11](../../src/interaction/McpSettingsEditor.ts#L11), [mcpServerForm.ts L123](../../src/interaction/mcpServerForm.ts#L123) | 5 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
 | MCP 导入配置 · [McpSettings.ts L45](../../src/interaction/McpSettings.ts#L45), [McpSettings.ts L190](../../src/interaction/McpSettings.ts#L190) | 5 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
 | 自定义指令编辑 · [SettingsTab.ts L206](../../src/interaction/SettingsTab.ts#L206), [WritingRulesSettings.ts L13](../../src/interaction/WritingRulesSettings.ts#L13) | 5 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
@@ -137,7 +137,7 @@
 | [构造 DropdownComponent（12 处）](host-inventory.md#构造-dropdowncomponent12-处) | 保留宿主 DropdownComponent | 子助手角色的模型和档位选择已复核。其余按所在区域逐项登记。 |
 | [构造 Menu（6 处）](host-inventory.md#构造-menu6-处) | 保留宿主 Menu | 待复核保留 |
 | [构造 Modal（11 处）](host-inventory.md#构造-modal11-处) | 保留宿主外壳；插件内容用 DialogLayout | 通用操作确认已复核原生外壳，其余按所在区域逐项登记。 |
-| [构造 Notice（51 处）](host-inventory.md#构造-notice51-处) | 保留宿主 Notice | 待复核保留 |
+| [构造 Notice（51 处）](host-inventory.md#构造-notice51-处) | 保留宿主 Notice | 登录通知已复核，设备码只由通知呈现。其余按所在区域逐项登记。 |
 | [构造 SecretComponent（2 处）](host-inventory.md#构造-secretcomponent2-处) | 保留宿主密钥控件；React 挂载点用 NativeSlot | 部分已复核（共享凭据行已复核，MCP 构造留在区域 5） |
 | [构造 Setting（48 处）](host-inventory.md#构造-setting48-处) | 保留宿主 Setting | 待复核保留 |
 | [构造 ToggleComponent（2 处）](host-inventory.md#构造-togglecomponent2-处) | 保留宿主 ToggleComponent | 待复核保留 |
@@ -467,10 +467,10 @@
 | interaction/modelConfigFields.ts | [143](../../src/interaction/modelConfigFields.ts#L143) | 宿主构造 ToggleComponent | 宿主 ToggleComponent 保留 | 待复核保留 |
 | interaction/modelConfigFields.ts | [160](../../src/interaction/modelConfigFields.ts#L160) | DOM div (role=group) | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/modelConfigFields.ts | [180](../../src/interaction/modelConfigFields.ts#L180) | DOM input (type=number ? 'number' : 'text') | Input | 待迁移 |
-| interaction/oauthInteraction.ts | [37](../../src/interaction/oauthInteraction.ts#L37) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 待复核保留 |
-| interaction/oauthInteraction.ts | [40](../../src/interaction/oauthInteraction.ts#L40) | DOM input (type=this.prompt.type === 'secret' ? 'password' : 'text') | Input | 待迁移 |
-| interaction/oauthInteraction.ts | [55](../../src/interaction/oauthInteraction.ts#L55), [56](../../src/interaction/oauthInteraction.ts#L56) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 待复核保留 |
-| interaction/oauthInteraction.ts | [109](../../src/interaction/oauthInteraction.ts#L109) | DOM input (type=text) | Input | 待迁移 |
+| interaction/oauthInteraction.ts | [37](../../src/interaction/oauthInteraction.ts#L37) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 保留已复核（原生下拉及选项 ID） |
+| interaction/oauthInteraction.ts | [40](../../src/interaction/oauthInteraction.ts#L40) | DOM input (type=this.prompt.type === 'secret' ? 'password' : 'text') | Input | 已迁移（共享输入，保留原生密码和占位语义） |
+| interaction/oauthInteraction.ts | [55](../../src/interaction/oauthInteraction.ts#L55), [56](../../src/interaction/oauthInteraction.ts#L56) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 保留已复核（宿主提交与取消按钮） |
+| interaction/oauthInteraction.ts | [109](../../src/interaction/oauthInteraction.ts#L109) | DOM input (type=text) | Input | 已迁移（同一共享输入，设备码留在原生通知并只读） |
 | interaction/skills/dialog.tsx | [50](../../src/interaction/skills/dialog.tsx#L50), [51](../../src/interaction/skills/dialog.tsx#L51), [85](../../src/interaction/skills/dialog.tsx#L85), [86](../../src/interaction/skills/dialog.tsx#L86) | JSX button (type=button) | Button | 待迁移 |
 | interaction/skills/dialog.tsx | [77](../../src/interaction/skills/dialog.tsx#L77) | JSX textarea | Textarea | 待迁移 |
 | interaction/skills/dialog.tsx | [80](../../src/interaction/skills/dialog.tsx#L80) | JSX select | Select | 待迁移 |

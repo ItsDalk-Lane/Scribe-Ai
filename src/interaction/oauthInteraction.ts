@@ -1,6 +1,7 @@
 import type { App } from 'obsidian';
 import { ButtonComponent, DropdownComponent, Modal, Notice } from 'obsidian';
 import type { AuthEvent, AuthInteraction, AuthPrompt } from '@earendil-works/pi-ai';
+import { createHostDialogLayout, createHostInput } from '../ui/host/nativeControls';
 import type { UiText } from './uiText';
 
 export interface OAuthInteraction extends AuthInteraction {
@@ -32,18 +33,14 @@ class AuthPromptModal extends Modal {
 
 	onOpen(): void {
 		this.titleEl.setText(this.text.oauthLogin);
-		this.contentEl.createEl('p', { text: this.prompt.message });
+		const { body, actions } = createHostDialogLayout(this.contentEl);
+		body.createEl('p', { text: this.prompt.message });
 		if (this.prompt.type === 'select') {
-			this.select = new DropdownComponent(this.contentEl);
+			this.select = new DropdownComponent(body);
 			for (const option of this.prompt.options) this.select.addOption(option.id, option.label);
 		} else {
-			this.input = this.contentEl.createEl('input', {
-				cls: 'scribe-full-input',
-				attr: {
-					type: this.prompt.type === 'secret' ? 'password' : 'text',
-					placeholder: this.prompt.placeholder ?? '',
-				},
-			});
+			this.input = createHostInput(body, { type: this.prompt.type === 'secret' ? 'password' : 'text' }, 'scribe-full-input');
+			this.input.placeholder = this.prompt.placeholder ?? '';
 			this.input.addEventListener('keydown', (event) => {
 				if (event.key !== 'Enter') return;
 				event.preventDefault();
@@ -51,7 +48,6 @@ class AuthPromptModal extends Modal {
 			});
 			this.input.focus();
 		}
-		const actions = this.contentEl.createDiv({ cls: 'scribe-modal-actions is-end' });
 		new ButtonComponent(actions).setButtonText(this.text.cancel).onClick(() => this.close());
 		new ButtonComponent(actions).setCta().setButtonText(this.text.submit).onClick(() => this.submit());
 		this.prompt.signal?.addEventListener('abort', this.onAbort, { once: true });
@@ -105,8 +101,8 @@ export function createOAuthInteraction(app: App, text: UiText, signal: AbortSign
 				const win = app.workspace.containerEl.ownerDocument.defaultView ?? window;
 				win.open(event.verificationUri);
 				const notice = win.createFragment();
-				const label = notice.createEl('label', { text: text.oauthDeviceCode });
-				const code = label.createEl('input', { type: 'text', value: event.userCode });
+				const label = notice.createEl('label', { cls: 'scribe-ui', text: text.oauthDeviceCode });
+				const code = createHostInput(label, { type: 'text', value: event.userCode });
 				code.readOnly = true;
 				code.addEventListener('focus', () => code.select());
 				label.addEventListener('click', (event) => event.stopPropagation());

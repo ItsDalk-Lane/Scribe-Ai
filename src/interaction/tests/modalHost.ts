@@ -8,11 +8,12 @@ export function mockModalHost(t: TestContext) {
 		load: (url, context, next) => url === 'test:modal-host' ? {
 			format: 'commonjs', shortCircuit: true, source: `
 				Object.assign(global, { Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node });
-				function append(parent, tag, { cls, text, type, href, attr } = {}) {
+				function append(parent, tag, { cls, text, type, href, value, attr } = {}) {
 					const node = parent.ownerDocument.createElement(tag);
 					if (cls) node.className = cls;
 					if (text !== undefined) node.textContent = text;
 					if (type) node.type = type;
+					if (value !== undefined) node.value = value;
 					if (href !== undefined) node.setAttribute('href', href);
 					for (const [key, value] of Object.entries(attr ?? {})) node.setAttribute(key, value);
 					node.createEl = (tag, options) => append(node, tag, options);
@@ -24,11 +25,21 @@ export function mockModalHost(t: TestContext) {
 					return parent.appendChild(node);
 				}
 				window.HTMLElement.prototype.createDiv = function(options) { return append(this, 'div', options); };
+				window.createFragment = function() {
+					const fragment = this.document.createDocumentFragment();
+					fragment.createEl = (tag, options) => append(fragment, tag, options);
+					return fragment;
+				};
 				exports.getLanguage = () => 'en';
 				exports.setIcon = () => {};
 				exports.setTooltip = () => {};
 				exports.Notice = class {
-					constructor(text) { document.body.createDiv({ cls: 'notice', text }); }
+					constructor(message, duration) {
+						this.noticeEl = document.body.createDiv({ cls: 'notice', attr: { 'data-duration': duration ?? '' } });
+						this.setMessage(message);
+					}
+					setMessage(message) { this.noticeEl.replaceChildren(message); return this; }
+					hide() { this.noticeEl.remove(); }
 				};
 				exports.Component = class {};
 				exports.ItemView = class {};
@@ -63,6 +74,7 @@ export function mockModalHost(t: TestContext) {
 					constructor(parent) { this.selectEl = parent.createEl('select'); }
 					addOption(value, text) { this.selectEl.createEl('option', { text, attr: { value } }); return this; }
 					setValue(value) { this.selectEl.value = value; return this; }
+					getValue() { return this.selectEl.value; }
 					setDisabled(disabled) { this.selectEl.disabled = disabled; return this; }
 					onChange(callback) {
 						this.selectEl.addEventListener('change', () => callback(this.selectEl.value));

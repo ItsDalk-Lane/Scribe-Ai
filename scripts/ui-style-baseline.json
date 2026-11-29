@@ -9,7 +9,7 @@
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 89,
+    "C1": 87,
     "C2": 95,
     "C3": 3,
     "C4": 14
@@ -95,7 +95,6 @@
       "C2": 5
     },
     "src/interaction/oauthInteraction.ts": {
-      "C1": 2,
       "C2": 3
     },
     "src/interaction/paintProviderIcon.ts": {
