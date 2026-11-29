@@ -47,7 +47,7 @@ export function openSkillDialog(app: App, title: string, render: (done: (result?
 }
 
 export function confirmSkill(app: App, title: string, content: ReactNode, label: string, signal?: AbortSignal): Promise<boolean> {
-	return openSkillDialog(app, title, (done) => <DialogLayout>
+	return openSkillDialog(app, title, (done) => <DialogLayout className="scribe-skill-confirm">
 		<DialogBody className="scribe-skill-dialog-body">{content}</DialogBody>
 		<DialogActions>
 			<Button onClick={() => done()}>{tr('取消', 'Cancel')}</Button>

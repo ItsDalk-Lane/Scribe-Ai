@@ -6,13 +6,13 @@ import { usePopupHost } from './host/usePopupHost';
 
 export interface MenuProps extends ComponentPropsWithRef<'div'>,
 	Pick<Parts.Root.Props, 'open' | 'defaultOpen' | 'onOpenChange' | 'disabled'>,
-	Pick<Parts.Popup.Props, 'finalFocus'>, Pick<Parts.Positioner.Props, 'side' | 'align'> {
+	Pick<Parts.Popup.Props, 'finalFocus'>, Pick<Parts.Positioner.Props, 'side' | 'align' | 'sideOffset'> {
 	trigger: ReactElement<{ id?: string; disabled?: boolean }>;
 	nativeButton?: boolean;
 }
 
 function MenuLayer({ nested = false, trigger, nativeButton, open, defaultOpen = false, onOpenChange, disabled,
-	side, align, children, ref, className, onKeyDown, onKeyUp, ...surface }: MenuProps & { nested?: boolean }) {
+	side, align, sideOffset, children, ref, className, onKeyDown, onKeyUp, ...surface }: MenuProps & { nested?: boolean }) {
 	const generatedId = useId();
 	const triggerId = trigger.props.id ?? generatedId;
 	const inactive = disabled || trigger.props.disabled;
@@ -26,7 +26,7 @@ function MenuLayer({ nested = false, trigger, nativeButton, open, defaultOpen = 
 		{host.root.open && <PopupBoundary.Provider value={host.boundary}>
 			<Parts.Portal container={host.container}>
 				<Parts.Positioner ref={fitPositionerToAvailableSpace} className="scribe-ui-menu-positioner" side={side}
-					align={align} collisionBoundary={host.boundary} collisionPadding={0}>
+					align={align} sideOffset={sideOffset} collisionBoundary={host.boundary} collisionPadding={0}>
 					<Parts.Popup {...surface} ref={ref} className={className ? 'scribe-ui-menu-popup ' + className : 'scribe-ui-menu-popup'}
 						aria-labelledby={surface['aria-labelledby'] ?? (surface['aria-label'] ? undefined : triggerId)}
 						onKeyDown={event => { onKeyDown?.(event); keepComposition(event); }}

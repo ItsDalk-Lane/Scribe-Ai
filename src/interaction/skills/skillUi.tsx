@@ -211,7 +211,7 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 						if (skipMenuReturnFocus.current || !trigger?.isConnected) return false;
 						const { activeElement, body } = trigger.ownerDocument;
 						return activeElement === body || activeElement === trigger || Boolean(menuPopup.current?.contains(activeElement));
-					}} disabled={busy} side="bottom" align="end"
+					}} disabled={busy} side="bottom" align="end" sideOffset={4} className="scribe-skill-add-menu"
 						trigger={<Button ref={menuTrigger} variant="primary"><Icon name="plus" />{tr('添加技能', 'Add skill')}</Button>}>
 						<MenuItem onClick={() => { setMenu(false); void perform(async () => {
 							const creator = (await library.list()).find((item) => item.name === 'skill-creator' && item.source.kind === 'builtin' && !item.error && item.userInvocable);
