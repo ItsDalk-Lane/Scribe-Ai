@@ -27,6 +27,9 @@ export function mockModalHost(t: TestContext) {
 				exports.getLanguage = () => 'en';
 				exports.setIcon = () => {};
 				exports.setTooltip = () => {};
+				exports.Notice = class {
+					constructor(text) { document.body.createDiv({ cls: 'notice', text }); }
+				};
 				exports.Component = class {};
 				exports.ItemView = class {};
 				exports.PluginSettingTab = class {};
@@ -48,9 +51,21 @@ export function mockModalHost(t: TestContext) {
 					setButtonText(text) { this.buttonEl.setText(text); return this; }
 					setClass(name) { this.buttonEl.addClass(name); return this; }
 					setCta() { return this.setClass('mod-cta'); }
+					setIcon() { return this; }
+					setTooltip(text) { this.buttonEl.setAttribute('title', text); return this; }
 					setDisabled(disabled) { this.buttonEl.disabled = disabled; return this; }
 					onClick(callback) {
 						this.buttonEl.addEventListener('click', event => { this.buttonEl.clickResult = callback(event); });
+						return this;
+					}
+				};
+				exports.DropdownComponent = class {
+					constructor(parent) { this.selectEl = parent.createEl('select'); }
+					addOption(value, text) { this.selectEl.createEl('option', { text, attr: { value } }); return this; }
+					setValue(value) { this.selectEl.value = value; return this; }
+					setDisabled(disabled) { this.selectEl.disabled = disabled; return this; }
+					onChange(callback) {
+						this.selectEl.addEventListener('change', () => callback(this.selectEl.value));
 						return this;
 					}
 				};
@@ -60,26 +75,29 @@ export function mockModalHost(t: TestContext) {
 						const info = this.row.createDiv({ cls: 'setting-item-info' });
 						this.name = info.createDiv({ cls: 'setting-item-name' });
 						this.desc = info.createDiv({ cls: 'setting-item-description' });
-						this.control = this.row.createDiv({ cls: 'setting-item-control' });
+						this.controlEl = this.row.createDiv({ cls: 'setting-item-control' });
 					}
 					setName(text) { this.name.setText(text); return this; }
 					setDesc(text) { this.desc.setText(text); return this; }
+					setHeading() { return this; }
+					addDropdown(build) { build(new exports.DropdownComponent(this.controlEl)); return this; }
 					addText(build) { return this.addField('input', build); }
 					addTextArea(build) { return this.addField('textarea', build); }
 					addField(tag, build) {
-						const inputEl = this.control.createEl(tag);
+						const inputEl = this.controlEl.createEl(tag);
 						build({ inputEl, setValue(value) { inputEl.value = value; return this; },
 							onChange(callback) { inputEl.addEventListener('input', () => callback(inputEl.value)); return this; } });
 						return this;
 					}
 					addToggle(build) {
-						const inputEl = this.control.createEl('input', { type: 'checkbox' });
+						const inputEl = this.controlEl.createEl('input', { type: 'checkbox' });
 						build({ setValue(value) { inputEl.checked = value; return this; },
 							setDisabled(value) { inputEl.disabled = value; return this; },
 							onChange(callback) { inputEl.addEventListener('change', () => callback(inputEl.checked)); return this; } });
 						return this;
 					}
-					addButton(build) { build(new exports.ButtonComponent(this.control)); return this; }
+					addButton(build) { build(new exports.ButtonComponent(this.controlEl)); return this; }
+					addExtraButton(build) { return this.addButton(build); }
 				};
 			`,
 		} : next(url, context),

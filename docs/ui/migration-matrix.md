@@ -91,7 +91,7 @@
 | 编辑记忆 · [ContextPreferences.ts L70](../../src/interaction/ContextPreferences.ts#L70), [ContextPreferences.ts L8](../../src/interaction/ContextPreferences.ts#L8) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 共享正文和动作已迁移。原生字段及保存错误回执已复核。 [实机](../ui-reports/phase-3-region-3-host.md#长期记忆弹窗) |
 | 删除记忆 · [ContextPreferences.ts L29](../../src/interaction/ContextPreferences.ts#L29), [ContextPreferences.ts L30](../../src/interaction/ContextPreferences.ts#L30) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 共享动作区已迁移。宿主嵌套确认和逐层取消已复核。 [实机](../ui-reports/phase-3-region-3-host.md#长期记忆弹窗) |
 | 添加共享技能目录 · [generalSettings.ts L45](../../src/interaction/skills/generalSettings.ts#L45), [generalSettings.ts L27](../../src/interaction/skills/generalSettings.ts#L27) | 5 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
-| 子助手角色编辑 · [SubagentSettings.ts L68](../../src/interaction/SubagentSettings.ts#L68), [SubagentSettings.ts L105](../../src/interaction/SubagentSettings.ts#L105) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
+| 子助手角色编辑 · [SubagentSettings.ts L68](../../src/interaction/SubagentSettings.ts#L68), [SubagentSettings.ts L105](../../src/interaction/SubagentSettings.ts#L105) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 内容已迁移。六个原生字段、保存与取消已复核。 [实机](../ui-reports/phase-3-region-3-host.md#子助手角色编辑) |
 | 编辑目标 · [useChatGoal.tsx L264](../../src/interaction/useChatGoal.tsx#L264), [useChatGoal.tsx L77](../../src/interaction/useChatGoal.tsx#L77), [useChatGoal.tsx L79](../../src/interaction/useChatGoal.tsx#L79) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 共享弹窗正文和动作已迁移。原生设置行、浏览器焦点与斜杠入口均已复核。 [实机](../ui-reports/phase-3-region-3-host.md#目标编辑) |
 | 图片预览 · [renderChatMedia.ts L98](../../src/interaction/renderChatMedia.ts#L98), [GeneratedMedia.tsx L63](../../src/interaction/components/GeneratedMedia.tsx#L63), [PastedImageThumbnail.tsx L23](../../src/interaction/components/PastedImageThumbnail.tsx#L23), [imagePreview.ts L8](../../src/interaction/imagePreview.ts#L8) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 内容已迁移，宿主外壳、原生图片与失败回退已复核。 [实机](../ui-reports/phase-3-region-3-host.md#图片预览) |
 | 通用操作确认 · [ConfirmModal.ts L16](../../src/interaction/ConfirmModal.ts#L16), [App.tsx L323](../../src/interaction/App.tsx#L323), [App.tsx L384](../../src/interaction/App.tsx#L384), [App.tsx L427](../../src/interaction/App.tsx#L427), [App.tsx L648](../../src/interaction/App.tsx#L648), [useChatGoal.tsx L94](../../src/interaction/useChatGoal.tsx#L94), [ModelSettings.ts L81](../../src/interaction/ModelSettings.ts#L81), [ModelSettings.ts L176](../../src/interaction/ModelSettings.ts#L176), [ProviderConfigModal.ts L806](../../src/interaction/ProviderConfigModal.ts#L806), [SubagentSettings.ts L80](../../src/interaction/SubagentSettings.ts#L80), [mcpSettingsControls.ts L18](../../src/interaction/mcpSettingsControls.ts#L18), [McpSettingsEditor.ts L171](../../src/interaction/McpSettingsEditor.ts#L171) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 内容已迁移，原生外壳和按钮已复核。 [实机与对照](../ui-reports/phase-3-region-3-host.md#通用操作确认) |
@@ -134,7 +134,7 @@
 | [控件的 setTooltip（9 处）](host-inventory.md#控件的-settooltip9-处) | 保留宿主提示；文案和仅溢出条件按各调用处核对 | 待复核保留 |
 | [构造 ButtonComponent（31 处）](host-inventory.md#构造-buttoncomponent31-处) | 保留宿主 ButtonComponent | 通用操作确认的两个按钮保留并复核，其余按所在区域逐项登记。 |
 | [构造 Component（2 处）](host-inventory.md#构造-component2-处) | 保留宿主 MarkdownRenderer 与渲染生命周期 | 保留已复核（原宿主组件挂载及释放） |
-| [构造 DropdownComponent（12 处）](host-inventory.md#构造-dropdowncomponent12-处) | 保留宿主 DropdownComponent | 待复核保留 |
+| [构造 DropdownComponent（12 处）](host-inventory.md#构造-dropdowncomponent12-处) | 保留宿主 DropdownComponent | 子助手角色的模型和档位选择已复核。其余按所在区域逐项登记。 |
 | [构造 Menu（6 处）](host-inventory.md#构造-menu6-处) | 保留宿主 Menu | 待复核保留 |
 | [构造 Modal（11 处）](host-inventory.md#构造-modal11-处) | 保留宿主外壳；插件内容用 DialogLayout | 通用操作确认已复核原生外壳，其余按所在区域逐项登记。 |
 | [构造 Notice（51 处）](host-inventory.md#构造-notice51-处) | 保留宿主 Notice | 待复核保留 |
@@ -453,11 +453,11 @@
 | interaction/ResumeConfirmModal.ts | [36](../../src/interaction/ResumeConfirmModal.ts#L36) | DOM li | ListItem | 已迁移（原生列表项复用共享外观） |
 | interaction/ResumeConfirmModal.ts | [39](../../src/interaction/ResumeConfirmModal.ts#L39) | DOM div (role=region) | 语义容器/正文（名称随载体） | 保留已复核（原名称、滚动和内容顺序） |
 | interaction/ResumeConfirmModal.ts | [54](../../src/interaction/ResumeConfirmModal.ts#L54), [55](../../src/interaction/ResumeConfirmModal.ts#L55) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 保留已复核（宿主确认与取消按钮） |
-| interaction/SubagentSettings.ts | [109](../../src/interaction/SubagentSettings.ts#L109), [113](../../src/interaction/SubagentSettings.ts#L113) | 宿主方法 addText | 宿主 addText 保留 | 待复核保留 |
-| interaction/SubagentSettings.ts | [117](../../src/interaction/SubagentSettings.ts#L117) | 宿主方法 addTextArea | 宿主 addTextArea 保留 | 待复核保留 |
-| interaction/SubagentSettings.ts | [122](../../src/interaction/SubagentSettings.ts#L122) | 宿主方法 addToggle | 宿主 addToggle 保留 | 待复核保留 |
-| interaction/SubagentSettings.ts | [129](../../src/interaction/SubagentSettings.ts#L129), [143](../../src/interaction/SubagentSettings.ts#L143) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 待复核保留 |
-| interaction/SubagentSettings.ts | [168](../../src/interaction/SubagentSettings.ts#L168), [169](../../src/interaction/SubagentSettings.ts#L169) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 待复核保留 |
+| interaction/SubagentSettings.ts | [109](../../src/interaction/SubagentSettings.ts#L109), [113](../../src/interaction/SubagentSettings.ts#L113) | 宿主方法 addText | 宿主 addText 保留 | 保留已复核（原生名称与角色说明） |
+| interaction/SubagentSettings.ts | [117](../../src/interaction/SubagentSettings.ts#L117) | 宿主方法 addTextArea | 宿主 addTextArea 保留 | 保留已复核（原生角色指令） |
+| interaction/SubagentSettings.ts | [122](../../src/interaction/SubagentSettings.ts#L122) | 宿主方法 addToggle | 宿主 addToggle 保留 | 保留已复核（原生只读角色选项） |
+| interaction/SubagentSettings.ts | [129](../../src/interaction/SubagentSettings.ts#L129), [143](../../src/interaction/SubagentSettings.ts#L143) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 保留已复核（继承、不可用模型及推理档位） |
+| interaction/SubagentSettings.ts | [168](../../src/interaction/SubagentSettings.ts#L168), [169](../../src/interaction/SubagentSettings.ts#L169) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 保留已复核（原生取消、保存与失败回执） |
 | interaction/imagePreview.ts | [12](../../src/interaction/imagePreview.ts#L12) | DOM img | 原生图片 | 保留已复核（共享正文中的原生图像和尺寸限制） |
 | interaction/imagePreview.ts | [15](../../src/interaction/imagePreview.ts#L15) | DOM p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原生失败播报） |
 | interaction/imagePreview.ts | [19](../../src/interaction/imagePreview.ts#L19) | DOM a | 原生链接 | 保留已复核（远程失败时显示原链接） |

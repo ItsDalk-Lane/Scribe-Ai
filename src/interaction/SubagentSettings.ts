@@ -4,6 +4,7 @@ import { isModelAvailable } from '../orchestration/settings/modelAvailability';
 import { BUILTIN_SUBAGENT_ROLES, DEFAULT_SUBAGENT_SETTINGS, normalizeSubagentRole } from '../orchestration/settings/subagentSettings';
 import { chatModelKey } from '../orchestration/settings/thinking';
 import type { SubagentRole, SubagentSettings } from '../types';
+import { createHostDialogLayout } from '../ui/host/nativeControls';
 import { confirmAction } from './ConfirmModal';
 import { subagentSettingsText } from './subagentSettingsText';
 import { thinkingLabel, type UiText } from './uiText';
@@ -105,7 +106,7 @@ function openRoleEditor(
 	const modal = new Modal(plugin.app);
 	modal.modalEl.addClass('scribe-role-modal');
 	modal.setTitle(role ? copy.editRole : copy.addRole);
-	const content = modal.contentEl;
+	const { body: content, actions } = createHostDialogLayout(modal.contentEl);
 	new Setting(content).setName(copy.roleName).addText((input) => {
 		input.inputEl.setAttribute('aria-label', copy.roleName);
 		input.setValue(draft.name).onChange((value) => { draft.name = value; });
@@ -164,7 +165,6 @@ function openRoleEditor(
 	});
 	syncModel();
 
-	const actions = content.createDiv({ cls: 'scribe-modal-actions is-end' });
 	new ButtonComponent(actions).setButtonText(text.cancel).onClick(() => modal.close());
 	const save = new ButtonComponent(actions).setCta().setButtonText(text.save);
 	save.onClick(async () => {
