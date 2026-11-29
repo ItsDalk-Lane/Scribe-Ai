@@ -188,9 +188,22 @@ body {
   --scribe-radius-host-md: var(--radius-m);
 }
 
-.scribe-ui .scribe-task-card .scribe-modal-actions > .scribe-ui-button {
+.scribe-ui :is(.scribe-task-card .scribe-modal-actions, .scribe-approval-view .scribe-approval-actions) > .scribe-ui-button {
   --scribe-font: var(--font-interface, system-ui, sans-serif);
   --scribe-text-on-accent: var(--text-on-accent);
+  --scribe-cursor: var(--cursor, default);
+}
+
+.scribe-ui .scribe-approval-view .scribe-approval-actions > .scribe-ui-button {
+  --scribe-radius-host-md: var(--radius-m);
+}
+
+.scribe-ui .scribe-ui-button.scribe-subagent-request-source {
+  --scribe-font: var(--font-interface, system-ui, sans-serif);
+  --scribe-radius-host-sm: var(--radius-s);
+  --scribe-text: var(--text-normal);
+  --scribe-text-muted: var(--text-muted);
+  --scribe-surface-hover: var(--background-modifier-hover);
   --scribe-cursor: var(--cursor, default);
 }
 
@@ -4083,7 +4096,7 @@ video.scribe-chat-player {
 	padding: 0;
 }
 
-.scribe-ui .scribe-task-card .scribe-modal-actions > .scribe-ui-button {
+.scribe-ui :is(.scribe-task-card .scribe-modal-actions, .scribe-approval-view .scribe-approval-actions) > .scribe-ui-button {
 	--scribe-button-fill: var(--scribe-raised);
 	--scribe-button-hover: var(--scribe-hover);
 	--scribe-button-pressed: var(--scribe-active);
@@ -4097,7 +4110,7 @@ video.scribe-chat-player {
 	transition: color var(--scribe-motion), background-color var(--scribe-motion), border-color var(--scribe-motion);
 }
 
-.scribe-ui .scribe-task-card .scribe-modal-actions > .scribe-ui-button[data-variant="primary"] {
+.scribe-ui :is(.scribe-task-card .scribe-modal-actions, .scribe-approval-view .scribe-approval-actions) > .scribe-ui-button[data-variant="primary"] {
 	--scribe-button-fill: var(--scribe-accent);
 	--scribe-button-hover: var(--scribe-legacy-accent-hover);
 	--scribe-button-pressed: var(--scribe-accent-active);
@@ -4106,9 +4119,23 @@ video.scribe-chat-player {
 	min-height: var(--scribe-height-primary);
 }
 
-.scribe-ui .scribe-task-card .scribe-modal-actions > .scribe-ui-button:disabled {
+.scribe-ui :is(.scribe-task-card .scribe-modal-actions, .scribe-approval-view .scribe-approval-actions) > .scribe-ui-button:disabled {
 	opacity: .55;
 	cursor: not-allowed;
+}
+
+.scribe-ui .scribe-approval-view .scribe-approval-actions > .scribe-ui-button[data-size] {
+	min-height: var(--scribe-control-sm);
+	padding-block: var(--scribe-space-half);
+	border-radius: var(--scribe-radius-host-md);
+}
+
+.scribe-ui .scribe-approval-view .scribe-approval-actions > .scribe-ui-button[data-variant="danger"] {
+	--scribe-button-fill: color-mix(in srgb, var(--scribe-warning) 10%, var(--scribe-surface));
+	--scribe-button-edge: color-mix(in srgb, var(--scribe-warning) 35%, transparent);
+	--scribe-button-hover: color-mix(in srgb, var(--scribe-warning) 20%, var(--scribe-surface));
+	--scribe-button-pressed: var(--scribe-button-hover);
+	--scribe-button-ink: var(--scribe-ink);
 }
 
 .scribe-task-card-plan {
@@ -4126,13 +4153,13 @@ video.scribe-chat-player {
 	transition: color var(--scribe-motion), background-color var(--scribe-motion), border-color var(--scribe-motion);
 }
 
-.scribe-ui .scribe-task-card .scribe-ui-button:focus-visible,
+.scribe-ui :is(.scribe-task-card, .scribe-approval-actions) .scribe-ui-button:focus-visible,
 .scribe-app .scribe-task-card-plan > .scribe-ui-textarea:focus-visible {
 	outline: 2px solid var(--scribe-accent);
 	outline-offset: 1px;
 }
 
-.scribe-ui .scribe-task-card .scribe-ui-button:focus-visible {
+.scribe-ui :is(.scribe-task-card, .scribe-approval-actions) .scribe-ui-button:focus-visible {
 	box-shadow: none;
 }
 
@@ -5446,6 +5473,7 @@ video.scribe-chat-player {
 }
 
 .scribe-ui .scribe-ui-button.scribe-subagent-request-source {
+	max-width: 100%;
 	margin-inline-start: auto;
 }
 
