@@ -1,16 +1,17 @@
 import type { ComponentPropsWithRef } from 'react';
+import { badgeAppearance, type BadgeTone } from './presentation';
 
 type BadgeElement = ({ as?: 'span' } & ComponentPropsWithRef<'span'>)
 	| ({ as: 'li' } & ComponentPropsWithRef<'li'>);
 
-export type BadgeProps = BadgeElement & { tone?: 'neutral' | 'active' | 'done' | 'stopped' | 'error' };
+export type BadgeProps = BadgeElement & { tone?: BadgeTone };
 
 export function Badge({ tone = 'neutral', className, ...props }: BadgeProps) {
-	const classes = className ? 'scribe-ui-badge ' + className : 'scribe-ui-badge';
+	const attributes = badgeAppearance(tone, className);
 	if (props.as === 'li') {
 		const { as: _tag, ...item } = props;
-		return <li {...item} data-tone={tone} className={classes}/>;
+		return <li {...item} {...attributes}/>;
 	}
 	const { as: _tag, ...label } = props;
-	return <span {...label} data-tone={tone} className={classes}/>;
+	return <span {...label} {...attributes}/>;
 }

@@ -1,3 +1,4 @@
+import { createHostBadge, createHostIcon } from '../ui/host/nativeControls';
 import { documentedRouteDetails, mergeModelCatalogDetails } from '../communication/modelCatalog';
 import { catalogVideoInput } from '../communication/modelVideo';
 import type { ModelCatalogDetails, ModelCatalogResult, ModelOverride, ModelProviderInfo, ProviderModelInfo } from '../types';
@@ -55,13 +56,16 @@ export function renderModelCapabilityIcons(
 	evidence: { details?: ModelCatalogDetails; bundled?: Pick<ProviderModelInfo, 'input' | 'reasoning'> },
 	labels: Record<ModelCapabilityIcon, string>,
 	setIcon: (element: HTMLElement, icon: ModelCapabilityIcon) => void,
+	setTooltip: (element: HTMLElement, label: string) => void,
 ): void {
 	const icons = modelCapabilityIcons(evidence.details, evidence.bundled);
 	if (!icons.length) return;
-	const badges = parent.createDiv({ cls: 'scribe-model-panel-capabilities' });
+	const badges = parent.createDiv({ cls: 'scribe-model-panel-capabilities scribe-ui' });
 	for (const icon of icons) {
 		const label = labels[icon];
-		const badge = badges.createSpan({ attr: { 'data-capability': icon, role: 'img', 'aria-label': label, title: label } });
-		setIcon(badge, icon);
+		const badge = createHostBadge(badges, 'neutral', undefined, { 'data-capability': icon, role: 'img' });
+		badge.setAttribute('aria-label', label);
+		setTooltip(badge, label);
+		createHostIcon(badge, icon, setIcon);
 	}
 }

@@ -1,15 +1,15 @@
 {
   "version": 1,
   "totals": {
-    "S1": 27,
-    "S2": 540,
+    "S1": 22,
+    "S2": 536,
     "S3": 238,
     "S4": 0,
     "S5": 5,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 156,
+    "C1": 154,
     "C2": 95,
     "C3": 6,
     "C4": 16
@@ -113,7 +113,6 @@
       "C1": 1
     },
     "src/interaction/credentialLink.ts": {
-      "C1": 2,
       "C2": 1
     },
     "src/interaction/dataDirectorySettings.ts": {
@@ -164,8 +163,8 @@
       "C2": 3
     },
     "styles.css": {
-      "S1": 27,
-      "S2": 540,
+      "S1": 22,
+      "S2": 536,
       "S3": 238,
       "S5": 5
     }

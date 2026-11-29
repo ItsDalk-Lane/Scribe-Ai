@@ -242,13 +242,13 @@
 | interaction/components/WorkingRow.tsx | [28](../../src/interaction/components/WorkingRow.tsx#L28) | JSX ChatIcon | Spinner | 已迁移（共享 Spinner，区域 1 首项复审通过） |
 | interaction/components/WorkingRow.tsx | [31](../../src/interaction/components/WorkingRow.tsx#L31) | JSX ShimmerText | 工作中文字（既有播报与动效） | 保留已复核（单次状态播报及原文字动效） |
 | interaction/components/WorkingRow.tsx | [32](../../src/interaction/components/WorkingRow.tsx#L32) | JSX span | 状态正文/播报（沿用语义） | 保留已复核（单次状态播报及原文字动效） |
-| interaction/credentialLink.ts | [11](../../src/interaction/credentialLink.ts#L11) | DOM span | Badge | 待迁移 |
-| interaction/credentialLink.ts | [14](../../src/interaction/credentialLink.ts#L14) | 宿主构造 SecretComponent | 宿主 SecretComponent 保留 | 待复核保留 |
-| interaction/credentialLink.ts | [15](../../src/interaction/credentialLink.ts#L15) | DOM button (type=button) | Button | 待迁移 |
-| interaction/credentialLink.ts | [16](../../src/interaction/credentialLink.ts#L16) | DOM button (type=button) | IconButton | 待迁移 |
-| interaction/credentialLink.ts | [19](../../src/interaction/credentialLink.ts#L19) | 宿主图标 setIcon | Icon | 待迁移 |
-| interaction/modelCapabilityIcons.ts | [64](../../src/interaction/modelCapabilityIcons.ts#L64) | DOM span (role=img) | Badge | 待迁移 |
-| interaction/modelCapabilityIcons.ts | [65](../../src/interaction/modelCapabilityIcons.ts#L65) | 宿主图标 setIcon | Icon | 待迁移 |
+| interaction/credentialLink.ts | [11](../../src/interaction/credentialLink.ts#L11) | DOM span | Badge | 已迁移（共享宿主 DOM 原语） |
+| interaction/credentialLink.ts | [14](../../src/interaction/credentialLink.ts#L14) | 宿主构造 SecretComponent | 宿主 SecretComponent 保留 | 保留已复核（宿主密钥选择、关联和保存顺序） |
+| interaction/credentialLink.ts | [15](../../src/interaction/credentialLink.ts#L15) | DOM button (type=button) | Button | 已迁移（共享宿主 DOM 原语） |
+| interaction/credentialLink.ts | [16](../../src/interaction/credentialLink.ts#L16) | DOM button (type=button) | IconButton | 已迁移（共享宿主 DOM 原语） |
+| interaction/credentialLink.ts | [19](../../src/interaction/credentialLink.ts#L19) | 宿主图标 setIcon | Icon | 已迁移（共享宿主 DOM 原语） |
+| interaction/modelCapabilityIcons.ts | [64](../../src/interaction/modelCapabilityIcons.ts#L64) | DOM span (role=img) | Badge | 已迁移（主题徽标、共享图标与宿主提示） |
+| interaction/modelCapabilityIcons.ts | [65](../../src/interaction/modelCapabilityIcons.ts#L65) | 宿主图标 setIcon | Icon | 已迁移（主题徽标、共享图标与宿主提示） |
 | interaction/paintProviderIcon.ts | [7](../../src/interaction/paintProviderIcon.ts#L7) | DOM img | 资源图片/品牌标识，保留 | 待复核保留 |
 | interaction/paintProviderIcon.ts | [15](../../src/interaction/paintProviderIcon.ts#L15) | DOM svg | 资源图片/品牌标识，保留 | 待复核保留 |
 | interaction/renderChatMedia.ts | [31](../../src/interaction/renderChatMedia.ts#L31) | DOM audio / video | 原生媒体播放器 | 待复核保留 |
@@ -691,7 +691,7 @@
 | interaction/components/ToolActivityRow.tsx · [136](../../src/interaction/components/ToolActivityRow.tsx#L136) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/mcpServerForm.ts · [35](../../src/interaction/mcpServerForm.ts#L35) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
 | interaction/mcpServerForm.ts · [43](../../src/interaction/mcpServerForm.ts#L43) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
-| interaction/modelCapabilityIcons.ts · [64](../../src/interaction/modelCapabilityIcons.ts#L64) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
+| interaction/modelCapabilityIcons.ts · [64](../../src/interaction/modelCapabilityIcons.ts#L64) | DOM 构造的 title → 宿主纯文字提示 | 已迁移（保留原图标名称及宿主提示） |
 | interaction/overflowTitle.ts · [2](../../src/interaction/overflowTitle.ts#L2) | DOM 后置 title → 宿主纯文字提示。仅当目标宽或高溢出时读取原文本，恢复可容纳时清除提示 | 待迁移 |
 | interaction/skills/dialog.tsx · [14](../../src/interaction/skills/dialog.tsx#L14) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |
 

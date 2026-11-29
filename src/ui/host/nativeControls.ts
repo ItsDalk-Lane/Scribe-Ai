@@ -1,0 +1,28 @@
+import { badgeAppearance, buttonAppearance, iconAppearance, iconButtonClass } from '../presentation';
+import type { BadgeTone, ButtonVariant } from '../presentation';
+
+export function createHostButton(parent: HTMLElement, customClass: string, variant: ButtonVariant = 'default') {
+	const { className, ...attributes } = buttonAppearance(variant, 'md', customClass);
+	return parent.createEl('button', { cls: className, attr: { type: 'button', ...attributes } });
+}
+
+export function createHostIcon<Name extends string>(parent: HTMLElement, name: Name, draw: (element: HTMLElement, name: Name) => void,
+	size: 'sm' | 'md' = 'sm') {
+	const { className, ...attributes } = iconAppearance(size);
+	const element = parent.createSpan({ cls: className, attr: { 'aria-hidden': 'true', ...attributes } });
+	draw(element, name);
+	return element;
+}
+
+export function createHostIconButton(parent: HTMLElement, name: string, label: string,
+	draw: (element: HTMLElement, name: string) => void, className: string) {
+	const button = createHostButton(parent, iconButtonClass(className), 'ghost');
+	button.setAttribute('aria-label', label);
+	createHostIcon(button, name, draw, 'md');
+	return button;
+}
+
+export function createHostBadge(parent: HTMLElement, tone: BadgeTone, customClass?: string, attr?: DomElementInfo['attr']) {
+	const { className, ...attributes } = badgeAppearance(tone, customClass);
+	return parent.createSpan({ cls: className, attr: { ...attr, ...attributes } });
+}

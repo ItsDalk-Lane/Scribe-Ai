@@ -1,5 +1,6 @@
 import { SecretComponent, type App } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { createHostBadge, createHostButton, createHostIconButton } from '../ui/host/nativeControls';
 import type { UiText } from './uiText';
 
 export function renderCredentialLink(app: App, parent: HTMLElement, name: HTMLElement | null, options: {
@@ -9,15 +10,13 @@ export function renderCredentialLink(app: App, parent: HTMLElement, name: HTMLEl
 	isLinked?: () => boolean;
 }): void {
 	const { text, read, change, isLinked } = options;
-	const dot = name?.createSpan({ cls: 'scribe-secret-dot', attr: { 'aria-hidden': 'true' } });
-	const row = parent.createDiv({ cls: 'scribe-secret-row' });
+	name?.addClass('scribe-ui');
+	const dot = name && createHostBadge(name, 'done', 'scribe-secret-dot', { 'aria-hidden': 'true' });
+	const row = parent.createDiv({ cls: 'scribe-secret-row scribe-ui' });
 	const host = row.createDiv({ cls: 'scribe-secret-host' });
 	const picker = new SecretComponent(app, host);
-	const link = row.createEl('button', { cls: 'scribe-secret-button', attr: { type: 'button' } });
-	const unlink = row.createEl('button', {
-		cls: 'scribe-secret-unlink', attr: { type: 'button', 'aria-label': text.credentialUnlink },
-	});
-	drawIcon(unlink, 'trash-2');
+	const link = createHostButton(row, 'scribe-secret-button');
+	const unlink = createHostIconButton(row, 'trash-2', text.credentialUnlink, drawIcon, 'scribe-secret-unlink');
 
 	const paint = () => {
 		const id = read();

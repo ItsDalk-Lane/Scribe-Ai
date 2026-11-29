@@ -6,6 +6,7 @@ import {
 	ToggleComponent,
 } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { setTooltip } from '../ui/host/tooltip';
 import { API_PROTOCOLS } from '../communication/providers';
 import { providerCategory, type ProviderCategory } from './providerCategories';
 import { groupProviders } from './providerGroups';
@@ -212,7 +213,7 @@ export function renderModelSettings(
 				const details = modelDetailsForConnection(provider, model, {
 					baseUrl, protocol, catalogAddress, catalog, overrides: settings.modelOverrides[provider.id],
 				});
-				renderModelCapabilityIcons(summary, details, text.modelCapabilityLabels, drawIcon);
+				renderModelCapabilityIcons(summary, details, text.modelCapabilityLabels, drawIcon, setTooltip);
 			}
 		};
 		if (isOpen) void refreshCapabilities();

@@ -3865,11 +3865,11 @@ video.scribe-chat-player {
 	justify-content: center;
 }
 
-.scribe-secret-button.is-linked {
+.scribe-secret-button.is-linked:where(:not(.scribe-ui-button)) {
 	color: var(--text-normal);
 }
 
-.scribe-secret-unlink {
+.scribe-secret-unlink:where(:not(.scribe-ui-icon-button)) {
 	display: flex;
 	flex: 0 0 auto;
 	align-items: center;
@@ -3880,7 +3880,7 @@ video.scribe-chat-player {
 }
 
 /* 已链接时名称后面的绿点 */
-.scribe-secret-dot {
+.scribe-secret-dot:where(:not(.scribe-ui-badge)) {
 	display: inline-block;
 	width: 6px;
 	height: 6px;
@@ -3888,6 +3888,15 @@ video.scribe-chat-player {
 	border-radius: 50%;
 	background: var(--color-green);
 	vertical-align: middle;
+}
+
+.scribe-ui .scribe-ui-badge.scribe-secret-dot:where(:not(.scribe-hidden)) {
+	width: calc(var(--scribe-space-1) + var(--scribe-space-half));
+	height: calc(var(--scribe-space-1) + var(--scribe-space-half));
+	margin-inline-start: calc(var(--scribe-space-1) + var(--scribe-space-half));
+	padding: 0;
+	border-radius: var(--scribe-radius-full);
+	background: var(--scribe-success);
 }
 
 :is(.scribe-dialog-content, .scribe-settings-panel) .scribe-hidden[class] {
@@ -4502,24 +4511,13 @@ video.scribe-chat-player {
 	display: flex;
 	flex-shrink: 0;
 	align-items: center;
-	gap: 6px;
-	color: var(--text-muted);
+	gap: var(--scribe-space-1);
 }
 
-.scribe-model-panel-capabilities [data-capability] {
+.scribe-model-panel-capabilities .scribe-ui-badge[data-capability] {
 	display: inline-flex;
-	color: color-mix(in srgb, var(--scribe-capability-color) 68%, var(--text-normal));
-}
-
-.scribe-model-panel-capabilities [data-capability="eye"] { --scribe-capability-color: #00b96b; }
-.scribe-model-panel-capabilities [data-capability="ear"] { --scribe-capability-color: #13c2c2; }
-.scribe-model-panel-capabilities [data-capability="video"] { --scribe-capability-color: #722ed1; }
-.scribe-model-panel-capabilities [data-capability="lightbulb"] { --scribe-capability-color: #6372bd; }
-.scribe-model-panel-capabilities [data-capability="wrench"] { --scribe-capability-color: #f18737; }
-
-.scribe-model-panel-capabilities svg {
-	width: var(--icon-s, 16px);
-	height: var(--icon-s, 16px);
+	align-items: center;
+	padding: var(--scribe-space-half);
 }
 
 .scribe-model-panel-name {

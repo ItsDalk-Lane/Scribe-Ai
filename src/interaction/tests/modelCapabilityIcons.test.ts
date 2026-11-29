@@ -39,15 +39,23 @@ void test('configured rows render confirmed icons from the saved catalog for the
 	assert.equal(modelCatalogAddress(provider, ' https://proxy.test/v1/ ', false), 'https://proxy.test/v1/');
 	assert.equal(modelCatalogAddress(provider, connection.baseUrl, true), connection.baseUrl);
 
-	const icons: string[] = [];
+	const icons: string[] = [], tooltips: string[] = [];
 	const badges: Record<string, string>[] = [];
 	const row = {
 		createDiv({ cls }: { cls: string }) {
-			assert.equal(cls, 'scribe-model-panel-capabilities');
+			assert.equal(cls, 'scribe-model-panel-capabilities scribe-ui');
 			return {
-				createSpan({ attr }: { attr: Record<string, string> }) {
+				createSpan({ cls, attr }: { cls: string; attr: Record<string, string> }) {
+					assert.equal(cls, 'scribe-ui-badge');
 					badges.push(attr);
-					return {};
+					return {
+						setAttribute(name: string, value: string) { attr[name] = value; },
+						createSpan({ cls, attr }: { cls: string; attr: Record<string, string> }) {
+							assert.equal(cls, 'scribe-ui-icon');
+							assert.equal(attr['aria-hidden'], 'true');
+							return {};
+						},
+					};
 				},
 			};
 		},
@@ -55,12 +63,13 @@ void test('configured rows render confirmed icons from the saved catalog for the
 	const labels = { eye: '视觉', ear: '音频', video: '视频', 'file-text': 'PDF', lightbulb: '推理', wrench: '工具', braces: '结构化' };
 	renderModelCapabilityIcons(row, modelDetailsForConnection(provider, model, {
 		...connection, catalogAddress, catalog,
-	}), labels, (_, icon) => icons.push(icon));
+	}), labels, (_, icon) => icons.push(icon), (_, label) => tooltips.push(label));
+	assert.deepEqual(tooltips, ['视觉', '工具', '结构化']);
 	assert.deepEqual(icons, ['eye', 'wrench', 'braces']);
 	assert.deepEqual(badges, [
-		{ 'data-capability': 'eye', role: 'img', 'aria-label': '视觉', title: '视觉' },
-		{ 'data-capability': 'wrench', role: 'img', 'aria-label': '工具', title: '工具' },
-		{ 'data-capability': 'braces', role: 'img', 'aria-label': '结构化', title: '结构化' },
+		{ 'data-capability': 'eye', role: 'img', 'aria-label': '视觉', 'data-tone': 'neutral' },
+		{ 'data-capability': 'wrench', role: 'img', 'aria-label': '工具', 'data-tone': 'neutral' },
+		{ 'data-capability': 'braces', role: 'img', 'aria-label': '结构化', 'data-tone': 'neutral' },
 	]);
 
 	for (const override of [{ baseUrl: 'https://different.test/v1' }, { protocol: 'anthropic-messages' }]) {

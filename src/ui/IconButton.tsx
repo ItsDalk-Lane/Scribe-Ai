@@ -2,6 +2,7 @@ import { useId, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { Button, type ButtonProps } from './Button';
 import { Icon } from './Icon';
 import { setTooltip } from './host/tooltip';
+import { iconButtonClass } from './presentation';
 
 export interface IconButtonProps extends Omit<ButtonProps, 'variant' | 'children' | 'dangerouslySetInnerHTML'> {
 	icon: string;
@@ -21,7 +22,7 @@ export function IconButton({ icon, className, size = 'md', ref, title, 'aria-lab
 	useImperativeHandle(ref, () => element.current!, []);
 	return <Button {...props} ref={element} size={size} aria-label={label}
 		aria-labelledby={separateName ? labelId : props['aria-labelledby']}
-		className={className ? 'scribe-ui-icon-button ' + className : 'scribe-ui-icon-button'}>
+		className={iconButtonClass(className)}>
 		<Icon name={icon} size={size}/>
 		{separateName && <span id={labelId} hidden children={label}/>}
 	</Button>;
