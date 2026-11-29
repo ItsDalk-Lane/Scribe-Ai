@@ -6,7 +6,7 @@ type ViewportRect = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
 export const PopupBoundary = createContext<ViewportRect | undefined>(undefined);
 
 /** Give the library the view's visible rectangle, including each ancestor's per-axis clipping. */
-export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<HTMLElement | null> | null) {
+export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<HTMLElement | null> | null, onAnchorHidden?: () => void) {
 	const host = useOverlayHost();
 	const inherited = useContext(PopupBoundary);
 	const root = host?.root;
@@ -30,6 +30,10 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 			for (let el = origin.parentElement; el; el = el.parentElement) ancestors.add(el);
 		}
 		const measure = () => {
+			if (onAnchorHidden && anchor.isConnected && anchor.ownerDocument === portal.ownerDocument && !anchor.getClientRects().length) {
+				onAnchorHidden();
+				return;
+			}
 			let x = 0, y = 0, right = doc.documentElement.clientWidth, bottom = doc.documentElement.clientHeight;
 			for (const panel of ancestors) {
 				if (panel === doc.body || panel === doc.documentElement) continue;
@@ -58,6 +62,7 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 		measure();
 		const sizes = new win.ResizeObserver(measure);
 		const attributes = new win.MutationObserver(measure);
+		if (onAnchorHidden) sizes.observe(anchor, { box: 'border-box' });
 		for (const element of ancestors) {
 			sizes.observe(element);
 			attributes.observe(element, { attributes: true });
@@ -70,7 +75,7 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 			doc.removeEventListener('scroll', measure, true);
 			win.removeEventListener('resize', measure);
 		};
-	}, [open, source, root, portal, inherited]);
+	}, [open, source, root, portal, inherited, onAnchorHidden]);
 	return boundary;
 }
 

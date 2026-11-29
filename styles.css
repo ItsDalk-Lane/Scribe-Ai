@@ -1357,13 +1357,8 @@ button.scribe-chat-tab-select {
 	fill: currentColor;
 }
 
-.scribe-execution-picker {
-	position: relative;
-	flex: 0 0 auto;
-}
-
-.scribe-app button.scribe-compose-execution[data-full-access] {
-	color: var(--scribe-warning);
+.scribe-ui .scribe-ui-button.scribe-compose-execution[data-full-access] {
+	--scribe-button-ink: var(--scribe-warning);
 }
 
 .scribe-context-popover {
@@ -1437,30 +1432,8 @@ button.scribe-chat-tab-select {
 	color: var(--text-muted);
 }
 
-.scribe-context-popover.scribe-execution-menu {
-	z-index: 3;
-	inline-size: min(18rem, calc(var(--scribe-chat-width) - 48px));
-}
-
-.scribe-app .scribe-execution-menu button {
-	align-items: flex-start;
-	padding-block: 6px;
-}
-
-.scribe-execution-menu button > .scribe-chat-icon {
-	margin-block-start: 2px;
-}
-
-.scribe-execution-option {
-	display: grid;
-	flex: 1;
-	gap: 2px;
-	min-inline-size: 0;
-}
-
-.scribe-execution-option > small {
-	color: var(--text-muted);
-	font: var(--scribe-type-caption) var(--font-interface);
+.scribe-ui .scribe-ui-select-popup.scribe-execution-menu {
+	width: 18rem;
 }
 
 .scribe-context-chips {
@@ -5943,6 +5916,24 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.scribe-ui .scribe-ui-select-option-detail {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-ui-select-option-detail > span:not(.scribe-ui-icon) {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+	gap: var(--scribe-space-half);
+}
+
+.scribe-ui .scribe-ui-select-option-detail small {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
 }
 
 /* Shared popover positioning and surface */

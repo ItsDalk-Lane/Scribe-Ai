@@ -1246,8 +1246,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				}}
 				contextMetric={!loading && (metrics.context || metrics.contextCompaction) &&
 					<ContextMetric context={metrics.context} compaction={metrics.contextCompaction} busy={busy} />}
-				executionMode={{ value: active.current?.executionMode ?? mode, queuePending: Boolean(queue.rows.length) || hasActiveAgents,
-					onChange: changeExecutionMode }}
+				executionMode={selected ? { value: active.current?.executionMode ?? mode, queuePending: Boolean(queue.rows.length) || hasActiveAgents,
+					onChange: changeExecutionMode } : undefined}
 				composerMode={composerMode ? { kind: composerMode, onClose: () => setComposerMode(undefined) } : undefined}
 				modelGroups={chatModel.groups}
 				modelValue={chatModel.value}

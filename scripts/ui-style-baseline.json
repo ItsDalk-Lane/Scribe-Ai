@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 20,
-    "S2": 523,
-    "S3": 231,
+    "S2": 521,
+    "S3": 230,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 150,
+    "C1": 148,
     "C2": 95,
     "C3": 6,
     "C4": 16
@@ -74,9 +74,6 @@
     "src/interaction/components/ContextPicker.tsx": {
       "C1": 7,
       "C4": 2
-    },
-    "src/interaction/components/ExecutionModePicker.tsx": {
-      "C1": 2
     },
     "src/interaction/components/JumpNavigator.tsx": {
       "C1": 2
@@ -164,8 +161,8 @@
     },
     "styles.css": {
       "S1": 20,
-      "S2": 523,
-      "S3": 231,
+      "S2": 521,
+      "S3": 230,
       "S5": 4
     }
   }

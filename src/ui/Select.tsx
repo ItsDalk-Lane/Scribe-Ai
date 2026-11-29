@@ -1,26 +1,43 @@
 import { Select as Parts } from '@base-ui/react/select';
-import { Children, Fragment, isValidElement, useId, useRef, useState, type ReactNode } from 'react';
+import { Children, Fragment, isValidElement, useCallback, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { keepComposition } from './host/popupKeyboard';
 import { Button, type ButtonProps } from './Button';
+import { Icon } from './Icon';
+import { isImeComposing } from '../interaction/composerKeyboard';
 import { usePortalContainer } from './host/PortalProvider';
 import { fitPopupToAvailableSpace, usePopupBoundary } from './host/usePopupBoundary';
 import { useOverlayEscape } from './host/useOverlayEscape';
 
 export interface SelectProps extends Omit<ButtonProps, 'children' | 'value' | 'defaultValue' | 'variant'>,
-	Pick<Parts.Root.Props<string>, 'value' | 'defaultValue' | 'onValueChange' | 'readOnly' | 'required' | 'autoComplete'> {
+	Pick<Parts.Root.Props<string>, 'value' | 'defaultValue' | 'onValueChange' | 'readOnly' | 'required' | 'autoComplete'>,
+	Pick<Parts.Positioner.Props, 'side' | 'sideOffset'> {
 	children: ReactNode;
 	placeholder?: string;
+	trigger?: ReactElement;
+	popupLabel?: string;
+	popupClassName?: string;
+	loopFocus?: boolean;
+	openOnArrowKeyDown?: boolean;
+	onItemSelect?: (value: string) => void;
 }
 
 export interface SelectOptionProps {
 	value: string;
 	children: string;
 	disabled?: boolean;
+	icon?: string;
+	description?: string;
 }
 
-export function SelectOption({ value, children, disabled }: SelectOptionProps) {
+export function SelectOption({ value, children, disabled, icon, description }: SelectOptionProps) {
+	const text = <Parts.ItemText>{children}</Parts.ItemText>;
 	return <Parts.Item value={value} label={children} disabled={disabled} className="scribe-ui-popup-item scribe-ui-select-option"
-		onKeyDown={keepComposition} onKeyUp={keepComposition}><Parts.ItemText>{children}</Parts.ItemText></Parts.Item>;
+		onKeyDown={keepComposition} onKeyUp={keepComposition}>{icon || description ?
+			<span className="scribe-ui-select-option-detail">
+				{icon && <Icon name={icon}/>}
+				<span>{text}{description && <small>{description}</small>}</span>
+				<Parts.ItemIndicator render={<Icon name="check"/>}/>
+			</span> : text}</Parts.Item>;
 }
 
 // The closed trigger needs a label even before its portaled options have mounted.
@@ -34,35 +51,78 @@ function optionLabels(children: ReactNode) {
 	return items;
 }
 
-export function Select({ children, value, defaultValue, onValueChange, name, form, autoComplete, required, readOnly,
-	id, size, disabled, className, onKeyDown, onKeyUp, placeholder, ...trigger }: SelectProps) {
+export function Select({ children, value, defaultValue, onValueChange, onItemSelect, name, form, autoComplete, required, readOnly,
+	id, size, disabled, className, onKeyDown, onKeyUp, placeholder, trigger, popupLabel, popupClassName, side, sideOffset,
+	loopFocus, openOnArrowKeyDown = true, ...triggerAttributes }: SelectProps) {
 	const generatedId = useId();
 	const triggerId = id ?? generatedId;
 	const container = usePortalContainer();
 	const [open, setOpen] = useState(false);
+	const itemPress = useRef<{ value: string; event: Event } | undefined>(undefined);
+	useLayoutEffect(() => {
+		if (disabled) {
+			itemPress.current = undefined;
+			setOpen(false);
+		}
+	}, [disabled]);
 	const anchor = useRef<HTMLButtonElement>(null);
-	const boundary = usePopupBoundary(open, anchor);
-	const overlay = useOverlayEscape(open);
+	const { actionsRef, acceptChange } = useOverlayEscape(open);
+	const closeWhenHidden = useCallback(() => {
+		itemPress.current = undefined;
+		setOpen(false);
+		actionsRef.current?.unmount();
+	}, [actionsRef]);
+	const boundary = usePopupBoundary(open, anchor, closeWhenHidden);
 	const items = optionLabels(children);
-	return <Parts.Root<string> id={triggerId} items={items} value={value} defaultValue={defaultValue} onValueChange={onValueChange}
+	return <Parts.Root<string> id={triggerId} items={items} value={value} defaultValue={defaultValue}
+		onValueChange={(next, detail) => {
+			onValueChange?.(next, detail);
+			// A single explicit selection sends the value and the close with the same native event.
+			itemPress.current = onItemSelect && open && !disabled && !detail.isCanceled && detail.reason === 'item-press' && next !== null
+				? { value: next, event: detail.event } : undefined;
+		}}
 		name={name} form={form} autoComplete={autoComplete} required={required} readOnly={readOnly} disabled={disabled}
-		modal={false} open={open && container !== null} actionsRef={overlay.actionsRef} onOpenChange={(next, detail) => {
-			if (overlay.acceptChange(detail)) setOpen(next);
+		modal={false} open={open && container !== null} actionsRef={actionsRef} onOpenChange={(next, detail) => {
+			const selected = itemPress.current;
+			itemPress.current = undefined;
+			if (disabled) { detail.cancel(); return; }
+			if (!acceptChange(detail)) return;
+			setOpen(next);
+			if (!next && detail.reason === 'item-press' && selected?.event === detail.event && anchor.current?.getClientRects().length) {
+				onItemSelect?.(selected.value);
+			}
 		}}>
-		<Parts.Trigger {...trigger} form={form} render={<Button ref={anchor} size={size}/>}
-			className={className ? 'scribe-ui-select-trigger ' + className : 'scribe-ui-select-trigger'}
-			onKeyDown={event => { onKeyDown?.(event); keepComposition(event); }}
+		<Parts.Trigger {...triggerAttributes} ref={anchor} form={form} render={trigger ?? <Button size={size}/>}
+			className={trigger ? className : className ? 'scribe-ui-select-trigger ' + className : 'scribe-ui-select-trigger'}
+			onKeyDown={event => {
+				onKeyDown?.(event);
+				keepComposition(event);
+				if (!open && !openOnArrowKeyDown && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) event.preventBaseUIHandler();
+			}}
 			onKeyUp={event => { onKeyUp?.(event); keepComposition(event); }}>
-			<Parts.Value className="scribe-ui-select-value">{(selected: string | null) =>
+			{!trigger && <><Parts.Value className="scribe-ui-select-value">{(selected: string | null) =>
 				selected == null ? placeholder : items.find(item => item.value === selected)?.label ?? selected}</Parts.Value>
-			<Parts.Icon/>
+			<Parts.Icon/></>}
 		</Parts.Trigger>
 		<Parts.Portal container={container}>
 			<Parts.Positioner alignItemWithTrigger={false} align="start" className="scribe-ui-select-positioner"
-				collisionBoundary={boundary} collisionPadding={0}>
-				<Parts.Popup className="scribe-ui-select-popup" ref={fitPopupToAvailableSpace}
-					aria-labelledby={trigger['aria-labelledby'] ?? triggerId}
-					onKeyDown={keepComposition} onKeyUp={keepComposition}>
+				side={side} sideOffset={sideOffset} collisionBoundary={boundary} collisionPadding={0}>
+				<Parts.Popup className={popupClassName ? 'scribe-ui-select-popup ' + popupClassName : 'scribe-ui-select-popup'}
+					ref={fitPopupToAvailableSpace} aria-label={popupLabel}
+					aria-labelledby={popupLabel ? undefined : triggerAttributes['aria-labelledby'] ?? triggerId}
+					onKeyDown={event => {
+						keepComposition(event);
+						if (!loopFocus || isImeComposing(event.nativeEvent) || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+						const options = event.currentTarget.querySelectorAll<HTMLElement>('[role="option"]:not([aria-disabled="true"])');
+						const first = options.item(0);
+						const last = options.item(options.length - 1);
+						const forward = event.key === 'ArrowDown';
+						if (event.target === (forward ? last : first)) {
+							event.preventDefault();
+							event.preventBaseUIHandler();
+							(forward ? first : last)?.focus({ preventScroll: true });
+						}
+					}} onKeyUp={keepComposition}>
 					{children}
 				</Parts.Popup>
 			</Parts.Positioner>

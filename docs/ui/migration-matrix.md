@@ -315,10 +315,10 @@
 | interaction/components/ContextPicker.tsx | [349](../../src/interaction/components/ContextPicker.tsx#L349) | JSX button (type=button, role=option) | Select 候选 | 待迁移 |
 | interaction/components/ContextPicker.tsx | [387](../../src/interaction/components/ContextPicker.tsx#L387) | JSX input (type=text) | Input | 待迁移 |
 | interaction/components/ContextPicker.tsx | [405](../../src/interaction/components/ContextPicker.tsx#L405) | JSX button (type=button) | Button | 待迁移 |
-| interaction/components/ExecutionModePicker.tsx | [61](../../src/interaction/components/ExecutionModePicker.tsx#L61) | JSX button (type=button) | IconButton | 待迁移 |
-| interaction/components/ExecutionModePicker.tsx | [70](../../src/interaction/components/ExecutionModePicker.tsx#L70), [80](../../src/interaction/components/ExecutionModePicker.tsx#L80), [85](../../src/interaction/components/ExecutionModePicker.tsx#L85) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/ExecutionModePicker.tsx | [72](../../src/interaction/components/ExecutionModePicker.tsx#L72) | JSX div (role=group) | Select（执行模式单选） | 待迁移 |
-| interaction/components/ExecutionModePicker.tsx | [75](../../src/interaction/components/ExecutionModePicker.tsx#L75) | JSX button (type=button) | Select 候选 | 待迁移 |
+| interaction/components/ExecutionModePicker.tsx | [61](../../src/interaction/components/ExecutionModePicker.tsx#L61) | JSX button (type=button) | IconButton | 已迁移（共享单选和主题图标，原确认与焦点交接） |
+| interaction/components/ExecutionModePicker.tsx | [70](../../src/interaction/components/ExecutionModePicker.tsx#L70), [80](../../src/interaction/components/ExecutionModePicker.tsx#L80), [85](../../src/interaction/components/ExecutionModePicker.tsx#L85) | JSX ChatIcon | Icon | 已迁移（共享单选和主题图标，原确认与焦点交接） |
+| interaction/components/ExecutionModePicker.tsx | [72](../../src/interaction/components/ExecutionModePicker.tsx#L72) | JSX div (role=group) | Select（执行模式单选） | 已迁移（共享单选和主题图标，原确认与焦点交接） |
+| interaction/components/ExecutionModePicker.tsx | [75](../../src/interaction/components/ExecutionModePicker.tsx#L75) | JSX button (type=button) | Select 候选 | 已迁移（共享单选和主题图标，原确认与焦点交接） |
 | interaction/components/JumpNavigator.tsx | [110](../../src/interaction/components/JumpNavigator.tsx#L110) | JSX nav | 导航容器（组合 Button 与 Popover） | 待迁移 |
 | interaction/components/JumpNavigator.tsx | [125](../../src/interaction/components/JumpNavigator.tsx#L125) | JSX button (type=button) | IconButton | 待迁移 |
 | interaction/components/JumpNavigator.tsx | [127](../../src/interaction/components/JumpNavigator.tsx#L127) | JSX ChatIcon | Icon | 待迁移 |
@@ -680,7 +680,7 @@
 | interaction/components/ChatTurn.tsx · [41](../../src/interaction/components/ChatTurn.tsx#L41), [103](../../src/interaction/components/ChatTurn.tsx#L103), [116](../../src/interaction/components/ChatTurn.tsx#L116), [123](../../src/interaction/components/ChatTurn.tsx#L123), [178](../../src/interaction/components/ChatTurn.tsx#L178) | 原生 JSX title → 宿主纯文字提示 | 已迁移（日期、资料位置及通知提示由宿主处理） |
 | interaction/components/ContextPicker.tsx · [67](../../src/interaction/components/ContextPicker.tsx#L67), [76](../../src/interaction/components/ContextPicker.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/EditableConversation.tsx · [48](../../src/interaction/components/EditableConversation.tsx#L48), [50](../../src/interaction/components/EditableConversation.tsx#L50), [58](../../src/interaction/components/EditableConversation.tsx#L58), [63](../../src/interaction/components/EditableConversation.tsx#L63), [66](../../src/interaction/components/EditableConversation.tsx#L66) | 原生 JSX title → 宿主纯文字提示 | 已迁移（短提示由宿主处理，原可访问名称完整） |
-| interaction/components/ExecutionModePicker.tsx · [65](../../src/interaction/components/ExecutionModePicker.tsx#L65) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/ExecutionModePicker.tsx · [65](../../src/interaction/components/ExecutionModePicker.tsx#L65) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主说明与原完整可访问名称均保留） |
 | interaction/components/ExecutionView.tsx · [152](../../src/interaction/components/ExecutionView.tsx#L152) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |
 | interaction/components/JumpNavigator.tsx · [125](../../src/interaction/components/JumpNavigator.tsx#L125) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/QueuedMessages.tsx · [81](../../src/interaction/components/QueuedMessages.tsx#L81), [99](../../src/interaction/components/QueuedMessages.tsx#L99) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
