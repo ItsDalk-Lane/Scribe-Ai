@@ -22,22 +22,22 @@ export function mockModalHost(t: TestContext) {
 					if (value !== undefined) node.value = value;
 					if (href !== undefined) node.setAttribute('href', href);
 					for (const [key, value] of Object.entries(attr ?? {})) node.setAttribute(key, value);
-					node.createEl = (tag, options) => append(node, tag, options);
-					node.createDiv = options => append(node, 'div', options);
-					node.createSpan = options => append(node, 'span', options);
-					node.setText = value => { node.textContent = value; };
-					node.addClass = name => node.classList.add(name);
-					node.hasClass = name => node.classList.contains(name);
-					node.setAttrs = attrs => {
-						for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-					};
-					node.toggleClass = (name, force) => node.classList.toggle(name, force);
-					node.empty = () => node.replaceChildren();
-					node.onWindowMigrated = () => () => {};
 					return parent.appendChild(node);
 				}
-				window.HTMLElement.prototype.createEl = function(tag, options) { return append(this, tag, options); };
-				window.HTMLElement.prototype.createDiv = function(options) { return append(this, 'div', options); };
+				Object.assign(window.HTMLElement.prototype, {
+					createEl(tag, options) { return append(this, tag, options); },
+					createDiv(options) { return append(this, 'div', options); },
+					createSpan(options) { return append(this, 'span', options); },
+					setText(value) { this.textContent = value; },
+					addClass(name) { this.classList.add(name); },
+					hasClass(name) { return this.classList.contains(name); },
+					setAttrs(attrs) {
+						for (const [key, value] of Object.entries(attrs)) this.setAttribute(key, value);
+					},
+					toggleClass(name, force) { return this.classList.toggle(name, force); },
+					empty() { this.replaceChildren(); },
+					onWindowMigrated() { return () => {}; },
+				});
 				window.createFragment = function() {
 					const fragment = this.document.createDocumentFragment();
 					fragment.createEl = (tag, options) => append(fragment, tag, options);
@@ -93,7 +93,11 @@ export function mockModalHost(t: TestContext) {
 				};
 				exports.Component = class {};
 				exports.ItemView = class {};
-				exports.PluginSettingTab = class { hide() {} };
+				exports.Platform = { isDesktopApp: true };
+				exports.PluginSettingTab = class {
+					constructor(app) { this.app = app; this.containerEl = app.settingsHost; }
+					hide() {}
+				};
 				exports.Modal = class {
 					constructor(app) {
 						this.app = app;
@@ -147,7 +151,7 @@ export function mockModalHost(t: TestContext) {
 					getValue() { return this.selectEl.value; }
 					setDisabled(disabled) { this.selectEl.disabled = disabled; return this; }
 					onChange(callback) {
-						this.selectEl.addEventListener('change', () => callback(this.selectEl.value));
+						this.selectEl.addEventListener('change', () => { this.selectEl.changeResult = callback(this.selectEl.value); });
 						return this;
 					}
 				};
@@ -156,8 +160,8 @@ export function mockModalHost(t: TestContext) {
 						this.row = parent.createDiv({ cls: 'setting-item' });
 						this.settingEl = this.row;
 						const info = this.row.createDiv({ cls: 'setting-item-info' });
-						this.name = info.createDiv({ cls: 'setting-item-name' });
-						this.desc = info.createDiv({ cls: 'setting-item-description' });
+						this.nameEl = this.name = info.createDiv({ cls: 'setting-item-name' });
+						this.descEl = this.desc = info.createDiv({ cls: 'setting-item-description' });
 						this.controlEl = this.row.createDiv({ cls: 'setting-item-control' });
 					}
 					setName(text) { this.name.setText(text); return this; }
@@ -168,7 +172,11 @@ export function mockModalHost(t: TestContext) {
 					addTextArea(build) { return this.addField('textarea', build); }
 					addField(tag, build) {
 						const inputEl = this.controlEl.createEl(tag);
-						build({ inputEl, setValue(value) { inputEl.value = value; return this; },
+						build({ inputEl,
+							setValue(value) { inputEl.value = value; return this; },
+							getValue() { return inputEl.value; },
+							setPlaceholder(value) { inputEl.placeholder = value; return this; },
+							setDisabled(value) { inputEl.disabled = value; return this; },
 							onChange(callback) { inputEl.addEventListener('input', () => callback(inputEl.value)); return this; } });
 						return this;
 					}
@@ -176,7 +184,7 @@ export function mockModalHost(t: TestContext) {
 						const inputEl = this.controlEl.createEl('input', { type: 'checkbox' });
 						build({ setValue(value) { inputEl.checked = value; return this; },
 							setDisabled(value) { inputEl.disabled = value; return this; },
-							onChange(callback) { inputEl.addEventListener('change', () => callback(inputEl.checked)); return this; } });
+							onChange(callback) { inputEl.addEventListener('change', () => { inputEl.changeResult = callback(inputEl.checked); }); return this; } });
 						return this;
 					}
 					addButton(build) { build(new exports.ButtonComponent(this.controlEl)); return this; }

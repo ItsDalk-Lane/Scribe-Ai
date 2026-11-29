@@ -155,13 +155,15 @@ void test('model settings keep the disclosure and native actions independent acr
 
 	unmount();
 	unmount = mount();
-	const reopened = disclosure(cards()[0]!, alphaName);
+	const oldPanel = panel();
+	const oldCard = cards()[0]!;
+	const reopened = disclosure(oldCard, alphaName);
 	assert.ok(reopened.content.hidden, 'A fresh settings render starts closed');
 	let finishRead!: (catalogue: ModelCatalogResult) => void;
 	nextRead = new Promise(resolve => { finishRead = resolve; });
 	reopened.expand.click();
 	tab.hide();
-	assert.ok(reopened.content.isConnected, 'The host can retain the settings DOM while hidden');
+	assert.ok(!oldPanel.isConnected && oldPanel.contains(oldCard), 'Hide removes the panel while the pending catalogue still refers to its card');
 	finishRead(catalogue);
 	await setImmediate();
 	assert.ok(!reopened.content.querySelector('[data-capability]'), 'A late catalogue result cannot update a hidden settings lifetime');

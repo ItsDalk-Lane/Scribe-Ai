@@ -393,7 +393,7 @@ body {
 	.scribe-skill-suggestions, .scribe-add-provider-card,
 	.scribe-turn-navigator:not([data-compact]) .scribe-turn-marker, .scribe-turn-preview-action
 )[aria-label]:not(:where(.scribe-markdown-block *)),
-:where(.scribe-history-panel, .scribe-metric-panel, .scribe-settings-tabs, .scribe-settings-tab)[aria-label] {
+:where(.scribe-history-panel, .scribe-metric-panel, .scribe-settings-tabs)[aria-label] {
 	& > * {
 		--no-tooltip: initial;
 	}
@@ -2599,12 +2599,15 @@ video.scribe-chat-player {
 	color: var(--scribe-muted);
 }
 
-.scribe-settings-tabs {
-	display: flex;
+.scribe-ui .scribe-ui-tab-list.scribe-settings-tabs {
 	flex-wrap: wrap;
-	gap: 2px;
-	margin-bottom: 8px;
-	border-bottom: 1px solid var(--background-modifier-border);
+	margin-block-end: var(--scribe-space-2);
+	border-bottom: 1px solid var(--scribe-border);
+	overflow: visible;
+}
+
+.scribe-ui .scribe-ui-tab.scribe-settings-tab {
+	align-content: center;
 }
 
 .setting-group.scribe-settings-native {
@@ -2629,30 +2632,6 @@ video.scribe-chat-player {
 .setting-item.scribe-settings-host > .setting-item-control {
 	display: block;
 	text-align: start;
-}
-
-.scribe-settings-tab,
-.scribe-settings-tab:hover,
-.scribe-settings-tab:active,
-.scribe-settings-tab:focus {
-	padding: 6px 8px;
-	border: 0;
-	border-bottom: 2px solid transparent;
-	border-radius: 0;
-	background: transparent;
-	box-shadow: none;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	cursor: pointer;
-}
-
-.scribe-settings-tab:hover {
-	color: var(--text-normal);
-}
-
-.scribe-settings-tab.is-active {
-	border-bottom-color: var(--interactive-accent);
-	color: var(--text-normal);
 }
 
 .scribe-settings-panel[hidden] {

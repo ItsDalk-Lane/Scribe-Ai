@@ -1,89 +1,42 @@
+import { testWindow } from '../../ui/tests/domWindow';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
 import test from 'node:test';
-import type { App, Setting } from 'obsidian';
+import { flushSync } from 'react-dom';
+import { within } from '@testing-library/react/pure';
+import type { App } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import type { MediaSettings } from '../../orchestration/settings/mediaSettings';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
 import { chatModelKey } from '../../orchestration/settings/thinking';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
 import type { ScribeSettings } from '../../types';
+import type { LibrarySkill, ManagedSkillLibrary } from '../../skills/library/contracts';
+import type { SkillPageHandle } from '../skills/skillUi';
+import { mockModalHost } from './modalHost';
 
-void test('native settings search and legacy settings open the same tabs and use the same settings', async (t) => {
-	const hooks = registerHooks({
-		resolve: (id, context, next) => id === 'obsidian'
-			? { shortCircuit: true, format: 'commonjs', url: 'test:obsidian-settings' } : next(id, context),
-		load: (url, context, next) => url === 'test:obsidian-settings' ? {
-			shortCircuit: true, format: 'commonjs', source: `
-				class Element {
-					children = []; attrs = {}; listeners = {}; style = {}; ownerDocument = { defaultView: null };
-					createEl(_tag, options) { return this.createDiv(options); }
-					createDiv({ cls, attr } = {}) {
-						const element = new Element();
-						element.parent = this;
-						element.className = cls;
-						element.attrs = attr ?? {};
-						this.children.push(element);
-						return element;
-					}
-					createSpan(options) { return this.createDiv(options); }
-					addClass(cls) { this.className = cls; }
-					addEventListener(name, listener) { this.listeners[name] = listener; }
-					click() { this.listeners.click?.(); }
-					empty() { this.children = []; }
-					toggleClass() {}
-					setText(text) { this.text = text; }
-					setAttribute(key, value) { this.attrs[key] = value; }
-					querySelectorAll() { return []; }
-					remove() { this.parent.children = this.parent.children.filter((child) => child !== this); }
-				}
-				exports.getLanguage = () => 'en';
-				exports.setIcon = () => {};
-				exports.setTooltip = () => {};
-				exports.Platform = { isDesktopApp: true };
-				exports.Modal = class {};
-				exports.Notice = class {};
-				exports.PluginSettingTab = class {
-					containerEl = new Element();
-					hide() {}
-				};
-				exports.Setting = class {
-					constructor(container) {
-						this.settingEl = container.createDiv();
-						this.controlEl = this.settingEl.createDiv();
-						this.descEl = new Element();
-					}
-					setName(name) { this.settingEl.name = name; return this; }
-					setDesc() { return this; }
-					setHeading() { return this; }
-					addDropdown(callback) {
-						const field = { selectEl: new Element(), addOption: (value, label) => {
-							(this.settingEl.options ??= []).push([value, label]); return field;
-						}, setValue: (value) => { this.settingEl.value = value; return field; },
-							setDisabled: (value) => { this.settingEl.disabled = value; return field; },
-							onChange: (change) => { this.settingEl.change = change; return field; } };
-						callback(field);
-						return this;
-					}
-					addToggle(callback) { return this.addDropdown(callback); }
-					addText(callback) {
-						let value = '';
-						const field = { inputEl: new Element(), setPlaceholder: () => field, setDisabled: () => field,
-							setValue: (text) => { value = text; return field; }, getValue: () => value };
-						this.settingEl.textField = field;
-						callback(field);
-						return this;
-					}
-					addButton(callback) {
-						const button = { setButtonText: () => button, setClass: () => button, onClick: () => button };
-						callback(button);
-						return this;
-					}
-				};`,
-		} : next(url, context),
-	});
-	t.after(() => hooks.deregister());
+const sections = ['general', 'personalization', 'models', 'services', 'skills', 'subagents', 'mcp', 'advanced'];
+const document = testWindow.document as unknown as Document;
+const event = (type: string) => new testWindow.Event(type, { bubbles: true }) as unknown as Event;
+const set = (control: HTMLInputElement | HTMLSelectElement, value: string | boolean) => {
+	if (typeof value === 'string') control.value = value;
+	else (control as HTMLInputElement).checked = value;
+	control.dispatchEvent(event('change'));
+	return (control as typeof control & { changeResult?: Promise<void> }).changeResult;
+};
+function deferred<T>() {
+	let resolve!: (value: T) => void;
+	let reject!: (error: Error) => void;
+	const promise = new Promise<T>((ok, fail) => { resolve = ok; reject = fail; });
+	return { promise, resolve, reject };
+}
+
+const rowFor = (panel: HTMLElement, name: string) => Array.from(panel.querySelectorAll('.setting-item'))
+	.find(row => row.querySelector('.setting-item-name')?.textContent === name);
+
+void test('both settings entries use the same Base UI navigation and native settings', async (t) => {
+	mockModalHost(t);
 	const { ScribeAiSettingTab } = await import('../SettingsTab');
+	const { SkillEditorSession } = await import('../skills/editorDraft');
 	const { Setting: SettingStub } = await import('obsidian');
 	const settings = normalizeSettings({
 		webSearch: normalizeWebSearchSettings({ provider: 'exa' }),
@@ -95,8 +48,18 @@ void test('native settings search and legacy settings open the same tabs and use
 	let rejectPermissionSave = false;
 	let rejectPdfSave = false;
 	const permissions: boolean[] = [];
+	const unload: Array<() => void> = [];
+	const host = document.body.createDiv();
+	t.after(() => host.remove());
+	const app = { settingsHost: host } as unknown as App;
+	let probeSignal: AbortSignal | undefined;
+	let probe = deferred<[]>();
+	let warning = deferred<LibrarySkill[]>();
+	let nextWarning: typeof warning | undefined = warning;
+
 	const plugin = {
-		register() {},
+		app,
+		register(dispose: () => void) { unload.push(dispose); },
 		saveSettings() { saved++; },
 		saveMediaSettings(update: (current: MediaSettings) => MediaSettings) {
 			settings.media = update(settings.media ?? {});
@@ -117,115 +80,294 @@ void test('native settings search and legacy settings open the same tabs and use
 				modelCapabilities: (_provider: string, model: string) => ({ pdfAnalysis: model !== 'text-only' }),
 				modelType: (_provider: string, model: string) => model === 'image-model' ? 'image' : 'text' },
 				modelCatalog: { clearSettings: () => { clearedModelCatalogs++; } } },
-			orchestration: { skills: { library: { list: async () => [] } } } },
+			webSearch: { test: (_provider: string, signal: AbortSignal) => { probeSignal = signal; return probe.promise; } },
+			orchestration: { skills: {
+				library: { list: () => { const next = nextWarning; nextWarning = undefined; return next?.promise ?? Promise.resolve([]); },
+					builtinStatus: async () => [] },
+				budgetStatus: () => ({ omitted: [], shortened: false }),
+				options: () => ({ sharedDirectories: [], catalogBudgetPercent: 2, catalogBudgetMaxTokens: 10000 }),
+				subscribe: () => () => {},
+			} } },
 	} as unknown as ScribeAiPlugin;
 
 	for (const native of [false, true]) {
-		const tab = new ScribeAiSettingTab({} as App, plugin);
-		let container = tab.containerEl;
-		let cleanup: (() => void) | void = undefined;
-		if (native) {
+		const tab = new ScribeAiSettingTab(app, plugin);
+		let container: HTMLElement = host;
+		const lifecycle: { cleanup?: () => void } = {};
+		const open = () => {
+			if (!native) {
+				const legacyHost: { display(): void } = tab;
+				legacyHost.display();
+				return;
+			}
 			const [group] = tab.getSettingDefinitions();
 			assert.ok(group && 'type' in group && group.type === 'group');
 			assert.equal(group.cls, 'scribe-settings-native');
 			const [definition] = group.items ?? [];
 			assert.ok(definition && 'render' in definition && definition.render);
 			assert.equal(definition.name, 'Scribe Ai');
-			assert.ok(definition.aliases?.includes('Proxy URL'));
-			assert.ok(definition.aliases?.includes('Web search'));
-			assert.ok(definition.aliases?.includes('PDF analysis'));
-			assert.ok(definition.aliases?.includes('Media output folders'));
-			assert.ok(definition.aliases?.includes('Require approval for elevated actions in full access'));
-			const shell = new SettingStub(tab.containerEl);
-			cleanup = definition.render(shell, {} as Parameters<typeof definition.render>[1]);
-			container = shell.controlEl.children[0] as HTMLElement;
-			assert.equal(shell.settingEl.className, 'scribe-settings-host');
-		} else {
-			const legacyHost: { display(): void } = tab;
-			legacyHost.display();
-		}
-		const tabs = container.children[0] as HTMLElement & { attrs: Record<string, string> };
-		assert.equal(tabs.attrs.role, 'tablist');
-		assert.equal(tabs.children.length, 8);
-		assert.deepEqual(Array.from(container.children).slice(1).map((node) => (node as HTMLElement).hidden),
-			[false, true, true, true, true, true, true, true]);
-		const general = container.children[1]!.children[0]!;
-		const location = general.children[1] as unknown as Setting['settingEl'] & {
-			change: (value: string) => Promise<void>;
+			for (const alias of ['Proxy URL', 'Web search', 'PDF analysis', 'Media output folders', 'Require approval for elevated actions in full access']) {
+				assert.ok(definition.aliases?.includes(alias));
+			}
+			const shell = new SettingStub(host);
+			const release = definition.render(shell, {} as Parameters<typeof definition.render>[1]);
+			if (release) lifecycle.cleanup = release;
+			container = shell.controlEl.firstElementChild as HTMLElement;
+			assert.ok(shell.settingEl.classList.contains('scribe-settings-host'));
 		};
-		await location.change(native ? 'editor-tab' : 'left-sidebar');
+		open();
+		t.after(() => tab.hide());
+		const tabs = () => Array.from(container.querySelectorAll<HTMLElement>('[role=tab]'));
+		const button = (section: string) => container.querySelector<HTMLElement>('#scribe-ai-settings-tab-' + section)!;
+		const panel = (section: string) => container.querySelector<HTMLDivElement>('#scribe-ai-settings-' + section)!;
+		const current = (section: string) => {
+			assert.deepEqual(tabs().filter(el => el.tabIndex === 0).map(el => el.id), [button(section).id]);
+			assert.deepEqual(tabs().filter(el => el.getAttribute('aria-selected') === 'true').map(el => el.id), [button(section).id]);
+			assert.deepEqual(sections.filter(key => !panel(key).hidden), [section]);
+		};
+		const click = (section: string) => flushSync(() => button(section).click());
+		const press = async (section: string, key: string) => {
+			const ctrl = button(section);
+			const keyEvent = new testWindow.KeyboardEvent('keydown', { key, cancelable: true, bubbles: true }) as unknown as KeyboardEvent;
+			flushSync(() => ctrl.dispatchEvent(keyEvent));
+			await Promise.resolve(); // Base UI moves composite focus in a microtask.
+			await Promise.resolve(); // The old tab takes focus back while a skills leave is pending.
+			assert.ok(keyEvent.defaultPrevented);
+		};
+		assert.deepEqual(tabs().map(el => el.id), sections.map(key => 'scribe-ai-settings-tab-' + key));
+		assert.deepEqual(tabs().map(el => el.textContent), ['General', 'Personalization', 'Models', 'Services', 'Skills', 'Subagents', 'MCP', 'Advanced']);
+		for (const key of sections) {
+			assert.equal(button(key).getAttribute('aria-controls'), panel(key).id);
+			assert.equal(panel(key).getAttribute('aria-labelledby'), button(key).id);
+			assert.equal(Boolean(panel(key).childElementCount), key === 'general');
+		}
+		current('general');
+		const general = panel('general');
+		const location = general.querySelector('select')!;
+		await set(location, native ? 'editor-tab' : 'left-sidebar');
 		assert.equal(settings.chatLocation, native ? 'editor-tab' : 'left-sidebar');
-		const servicesTab = Array.from(tabs.children).find((node) =>
-			(node as typeof tabs).attrs.id === 'scribe-ai-settings-tab-services') as HTMLElement;
+
+		button('general').focus();
+		await press('general', 'End');
+		current('advanced');
+		assert.ok(document.activeElement === button('advanced'));
+		await press('advanced', 'ArrowRight');
+		current('general');
+		assert.ok(document.activeElement === button('general'));
+		await press('general', 'ArrowLeft');
+		current('advanced');
+		await press('advanced', 'Home');
+		current('general');
+		assert.ok(document.activeElement === button('general'));
+		for (const key of ['Enter', ' ']) {
+			button('advanced').focus();
+			current('general');
+			await press('advanced', key);
+			current('advanced');
+			await press('advanced', 'Home');
+			current('general');
+		}
+		assert.ok(panel('general') === general && general.contains(location));
+
 		settings.providerModels = { pc: ['reads-pdf', 'text-only', 'image-model'], disabled: ['reads-pdf'] };
 		settings.disabledProviderIds = ['disabled'];
-		servicesTab.click();
-		const services = Array.from(container.children).find((node) => (node as typeof tabs).attrs.id === 'scribe-ai-settings-services');
-		const pdf = Array.from(services!.children).flatMap((group) => Array.from(group.children))
-			.find((row) => (row as HTMLElement & { name?: string }).name === 'PDF analysis model') as HTMLElement & {
-				value: string; options: [string, string][]; change(value: string): Promise<void>;
-			};
+		click('services');
+		const services = panel('services');
+		const pdf = services.querySelector<HTMLSelectElement>('[aria-label="PDF analysis model"]')!;
 		const model = chatModelKey('pc', 'reads-pdf');
-		assert.ok(pdf);
-		assert.deepEqual(pdf.options, [['', 'Not configured'], [model, 'Provider / reads-pdf']]);
+		assert.deepEqual(Array.from(pdf.options).map(({ value, text }) => [value, text]), [['', 'Not configured'], [model, 'Provider / reads-pdf']]);
 		assert.equal(pdf.value, native ? model : '');
-		await pdf.change(chatModelKey('pc', 'text-only'));
+		const staleOption = pdf.createEl('option', { value: chatModelKey('pc', 'text-only') });
+		await set(pdf, staleOption.value);
+		staleOption.remove();
+		pdf.value = native ? model : '';
 		assert.equal(settings.pdfModel?.model, native ? 'reads-pdf' : undefined);
 		rejectPdfSave = native;
-		await pdf.change(native ? '' : model);
+		await set(pdf, native ? '' : model);
 		assert.deepEqual(settings.pdfModel, { providerId: 'pc', model: 'reads-pdf' });
 		if (native) {
 			assert.equal(pdf.value, model);
 			rejectPdfSave = false;
-			await pdf.change('');
+			await set(pdf, '');
 			assert.equal(settings.pdfModel, undefined);
 		}
 		settings.providerModels = {};
 		settings.disabledProviderIds = [];
+		probe = deferred<[]>();
+		const testSearch = rowFor(services, 'Test search')?.querySelector('button');
+		assert.ok(testSearch);
+		testSearch.click();
+		assert.ok(probeSignal && !probeSignal.aborted);
+		click('advanced');
+		assert.ok(probeSignal.aborted);
+		assert.equal(services.childElementCount, 0);
+		probe.resolve([]);
+		await probe.promise;
+		assert.equal(services.childElementCount, 0);
 
-		const advancedTab = Array.from(tabs.children).find((node) =>
-			(node as typeof tabs).attrs.id === 'scribe-ai-settings-tab-advanced') as HTMLElement;
-		advancedTab.click();
-		const advanced = Array.from(container.children).find((node) => (node as typeof tabs).attrs.id === 'scribe-ai-settings-advanced');
-		const rows = Array.from(advanced!.children).flatMap((group) => Array.from(group.children)) as (HTMLElement & {
-			name?: string; value?: boolean; disabled?: boolean; change: (value: boolean) => Promise<void>;
-			textField?: { getValue(): string; setValue(value: string): void; inputEl: { listeners: { change(): void } } };
-		})[];
-		const approval = rows.find((row) => row.name === 'Require approval for elevated actions in full access');
+		const advanced = panel('advanced');
+		const approval = rowFor(advanced, 'Require approval for elevated actions in full access')?.querySelector('input');
 		assert.ok(approval);
-		assert.equal(approval.value, !native);
-		await approval.change(native);
+		assert.equal(approval.checked, !native);
+		await set(approval, native);
 		assert.equal(settings.confirmFullAccessExternalActions, native);
-		assert.equal(approval.value, native);
-		assert.ok(rows.some((row) => row.name === 'Current plugin version'));
+		assert.equal(approval.checked, native);
+		assert.ok(rowFor(advanced, 'Current plugin version'));
 		for (const [label, key] of [['Image output folder', 'imageDirectory'], ['Video output folder', 'videoDirectory'],
 			['Generated speech output folder', 'speechDirectory']] as const) {
-			const field = rows.find((row) => row.name === label)?.textField;
-			assert.ok(field);
-			assert.equal(field.getValue(), settings.media?.[key]);
+			const input = rowFor(advanced, label)?.querySelector('input');
+			assert.ok(input);
+			assert.equal(input.value, settings.media?.[key]);
 			const updated = `${settings.media?.[key]}/New`;
-			field.setValue(updated);
-			field.inputEl.listeners.change();
+			await set(input, updated);
 			assert.equal(settings.media?.[key], updated);
 		}
 		if (native) {
 			rejectPermissionSave = true;
-			await approval.change(false);
-			assert.equal(approval.value, true);
+			await set(approval, false);
+			assert.ok(approval.checked);
 			assert.equal(approval.disabled, false);
 		}
-		const modelTab = Array.from(tabs.children).find((node) =>
-			(node as typeof tabs).attrs.id === 'scribe-ai-settings-tab-models') as HTMLElement;
 		const clearedBefore = clearedModelCatalogs;
-		modelTab.click();
+		click('models');
 		assert.equal(clearedModelCatalogs, clearedBefore);
-		advancedTab.click();
+		click('advanced');
 		assert.equal(clearedModelCatalogs, clearedBefore + 1);
-		modelTab.click();
-		if (native) cleanup?.();
-		else tab.hide();
+		assert.equal(panel('models').childElementCount, 0);
+
+		// A late warning and a rejected leave stay local to the current settings instance.
+		warning.resolve([{ error: 'synthetic failure' } as LibrarySkill]);
+		await warning.promise;
+		if (!native) {
+			const warnedTab = within(container).getByRole('tab', { name: 'Skills · Some skills failed to load' });
+			assert.ok(warnedTab === button('skills'));
+			assert.equal(warnedTab.dataset.testTooltip, 'Some skills failed to load');
+			assert.ok(!warnedTab.hasAttribute('title'));
+			assert.ok(warnedTab.classList.contains('has-skill-warning'));
+		}
+		click('skills');
+		current('skills');
+		const skills = panel('skills');
+		const page = (tab as unknown as { skillPage: SkillPageHandle }).skillPage;
+		assert.ok(page);
+		let leave = deferred<void>();
+		let leaveSkills = () => leave.promise;
+		const beforeLeave = t.mock.method(page, 'beforeLeave', () => leaveSkills());
+		await press('skills', 'ArrowRight');
+		current('skills');
+		assert.ok(document.activeElement === button('skills'));
+		await press('skills', 'End');
+		assert.ok(document.activeElement === button('skills'));
+		leave.reject(new Error('save rejected'));
+		await leave.promise.catch(() => {});
+		await Promise.resolve();
+		assert.equal(beforeLeave.mock.callCount(), 2);
+		current('skills');
+
+		leave = deferred<void>();
+		await press('skills', 'ArrowLeft');
+		assert.equal(beforeLeave.mock.callCount(), 3);
+		current('skills');
+		assert.ok(document.activeElement === button('skills'));
+		leave.resolve();
+		await leave.promise;
+		await Promise.resolve();
+		current('services');
+		assert.ok(document.activeElement === button('services'));
+		assert.ok(panel('skills') === skills);
+		assert.ok(within(container).getByRole('tab', { name: 'Skills' }) === button('skills'));
+		assert.equal(button('skills').dataset.testTooltip, undefined);
+		assert.ok(services.contains(services.querySelector('[aria-label="PDF analysis model"]')));
+		assert.ok(!services.contains(pdf));
+
+		click('skills');
+		const started = deferred<void>();
+		const write = deferred<string>();
+		const writes: string[][] = [];
+		const library = { saveFile: (...args: string[]) => {
+			writes.push(args);
+			started.resolve();
+			return write.promise;
+		} } as unknown as ManagedSkillLibrary;
+		const draft = new SkillEditorSession(library, 'fixture');
+		draft.doc = { file: 'SKILL.md', original: 'original body', text: 'edited body' };
+		let requests = 0;
+		let beforeSecond = '';
+		leaveSkills = () => {
+			const request = ++requests;
+			return draft.flush().then(() => {
+				if (request === 2) beforeSecond = document.activeElement?.id ?? '';
+			});
+		};
+		click('models');
+		click('advanced');
+		await started.promise;
+		current('skills');
+		assert.ok(document.activeElement === button('skills'));
+		const expectedWrite = ['fixture', 'SKILL.md', 'edited body', 'original body'];
+		assert.deepEqual(writes, [expectedWrite]);
+		write.resolve('fixture');
+		await new Promise<void>(resolve => setImmediate(resolve));
+		current('advanced');
+		assert.ok(document.activeElement === button('advanced'));
+		assert.equal(beforeSecond, button('models').id);
+		assert.equal(panel('models').childElementCount, 0);
 		assert.equal(clearedModelCatalogs, clearedBefore + 2);
+		assert.deepEqual(writes, [expectedWrite]);
+
+		click('skills');
+		leave = deferred<void>();
+		leaveSkills = () => leave.promise;
+		click('models');
+		click('advanced');
+		const oldSkills = button('skills');
+		const earlierCleanup = lifecycle.cleanup;
+		warning = deferred<LibrarySkill[]>();
+		nextWarning = warning;
+		open();
+		if (native) earlierCleanup?.();
+		const newSkills = button('skills');
+		assert.ok(oldSkills !== newSkills && !oldSkills.isConnected);
+		const latest = deferred<LibrarySkill[]>();
+		nextWarning = latest;
+		open();
+		warning.resolve([{ error: 'stale failure' } as LibrarySkill]);
+		leave.resolve();
+		await Promise.all([warning.promise, leave.promise]);
+		await Promise.resolve();
+		current('skills');
+		assert.ok(!button('skills').classList.contains('has-skill-warning'));
+		latest.resolve([]);
+		await latest.promise;
+		click('models');
+		const activeSkills = (tab as unknown as { skillPage: SkillPageHandle }).skillPage;
+		if (activeSkills) await activeSkills.beforeLeave();
+		await Promise.resolve();
+		current('models');
+		if (native) lifecycle.cleanup?.();
+		else tab.hide();
+		assert.equal(clearedModelCatalogs, clearedBefore + 3);
+		assert.equal(tabs().length, 0);
+		open();
+		current('models');
+		click('skills');
+		const aborted = deferred<void>();
+		const closingSkills = (tab as unknown as { skillPage: SkillPageHandle }).skillPage;
+		assert.ok(closingSkills);
+		const pendingLeave = t.mock.method(closingSkills, 'beforeLeave', () => aborted.promise);
+		click('advanced');
+		assert.equal(pendingLeave.mock.callCount(), 1);
+		unload.at(-1)?.();
+		aborted.resolve();
+		await aborted.promise;
+		assert.equal(tabs().length, 0);
+		assert.equal(clearedModelCatalogs, clearedBefore + 4);
+		open();
+		current('skills');
 		tab.hide();
+		host.replaceChildren();
+		warning = deferred<LibrarySkill[]>();
+		nextWarning = warning;
 	}
 	assert.equal(saved, 2);
 	assert.deepEqual(permissions, [false, true]);
