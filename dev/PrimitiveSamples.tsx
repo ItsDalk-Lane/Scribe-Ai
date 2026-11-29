@@ -1,3 +1,4 @@
+import { DisplaySamples } from './DisplaySamples';
 import { Button } from '../src/ui/Button';
 import { DialogActions, DialogBody, DialogHeading, DialogLayout } from '../src/ui/DialogLayout';
 import { useId } from 'react';
@@ -39,5 +40,6 @@ export function PrimitiveSamples({ report }: { report: (message: string) => void
 			<Button variant="primary" onClick={() => report('确认示例')}>确认</Button>
 			</DialogActions>
 		</DialogLayout>
+		<DisplaySamples/>
 	</section>;
 }

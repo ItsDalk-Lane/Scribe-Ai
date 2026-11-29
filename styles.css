@@ -6257,4 +6257,23 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	gap: var(--scribe-space-2);
 }
 
+/* Badge */
+.scribe-ui .scribe-ui-badge {
+	display: inline-block;
+	box-sizing: border-box;
+	max-width: 100%;
+	padding: var(--scribe-space-half) var(--scribe-space-1);
+	border-radius: var(--scribe-radius-sm);
+	font: var(--scribe-weight-medium) var(--scribe-font-size-xs)/var(--scribe-leading-tight) var(--scribe-font);
+	color: var(--scribe-text-muted);
+	background: var(--scribe-surface-subtle);
+	vertical-align: middle;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.scribe-ui .scribe-ui-badge[data-tone="active"] { color: var(--scribe-accent); }
+.scribe-ui .scribe-ui-badge[data-tone="done"] { color: var(--scribe-success); }
+.scribe-ui .scribe-ui-badge[data-tone="stopped"] { color: var(--scribe-warning); }
+.scribe-ui .scribe-ui-badge[data-tone="error"] { color: var(--scribe-danger); }
+
 /* @scribe-ui:end */
