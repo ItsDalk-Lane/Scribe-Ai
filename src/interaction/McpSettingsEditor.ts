@@ -54,10 +54,10 @@ export class McpSettingsEditor extends Modal {
 		let section: EditorSection = 'general';
 		const generalLabel = tr('常规', 'General');
 		const toolsLabel = tr('工具', 'Tools');
-		const setSection = mcpSegments<EditorSection>(navigation, tr('服务器设置', 'Server settings'), [
+		const { setValue: setSection, controls: sections } = mcpSegments<EditorSection>(navigation, tr('服务器设置', 'Server settings'), [
 			['general', generalLabel], ['tools', toolsLabel],
 		], (value) => { section = value; paintSection(); });
-		const toolsTab = navigation.querySelectorAll<HTMLButtonElement>('button')[1];
+		const toolsTab = sections.find(({ value }) => value === 'tools')?.content;
 		const general = contentEl.createDiv({ cls: 'scribe-mcp-fields' });
 		const fields = renderMcpServerForm(this.app, general, original);
 		const readDraft = () => {

@@ -225,7 +225,7 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 		setMode(truncate ? 'truncate' : 'none');
 		limitRow.settingEl.style.display = truncate ? '' : 'none';
 	};
-	const setMode = mcpSegments(method.controlEl, tr('压缩方法', 'Summary method'),
+	const { setValue: setMode } = mcpSegments(method.controlEl, tr('压缩方法', 'Summary method'),
 		[['none', tr('不压缩', 'Keep full')], ['truncate', tr('截断', 'Truncate')]] as const, (value) => {
 			const truncate = value === 'truncate';
 			void save((config) => ({ ...config, summaryLimit: truncate ? limit : 0 })).then((saved) => {

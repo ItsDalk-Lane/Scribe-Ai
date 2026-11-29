@@ -1,4 +1,5 @@
 import { drawIcon } from '../ui/host/drawIcon';
+import { createHostSegmentedRadio, createHostSegmentedRadioGroup } from '../ui/host/nativeControls';
 import type { App } from 'obsidian';
 import { extractMcpArgumentSecrets } from '../tools/external/mcpArgumentSecrets';
 import { confirmAction } from './ConfirmModal';
@@ -33,14 +34,45 @@ export function mcpButton(parent: HTMLElement, label: string, cls = '', icon?: s
 	return button;
 }
 
-export function mcpSegments<T extends string>(parent: HTMLElement, label: string, options: readonly (readonly [T, string])[], change: (value: T) => void): (value: T) => void {
-	const group = parent.createDiv({ cls: 'scribe-mcp-group', attr: { role: 'group', 'aria-label': label } });
-	const controls = options.map(([value, name]) => {
-		const button = mcpButton(group, name);
-		button.addEventListener('click', () => change(value));
-		return { button, value };
-	});
-	return (selected) => controls.forEach(({ button, value }) => button.setAttribute('aria-pressed', String(value === selected)));
+export function mcpSegments<T extends string>(parent: HTMLElement, label: string, options: readonly (readonly [T, string])[], change: (value: T) => void) {
+	parent.addClass('scribe-ui');
+	const group = createHostSegmentedRadioGroup(parent, 'scribe-settings-segments-' + crypto.randomUUID());
+	group.setAttribute('aria-label', label);
+	const controls = options.map(([value, name]) => ({ value, ...createHostSegmentedRadio(group, value, name) }));
+	let selected: T | undefined;
+	function setValue(next: T | undefined) {
+		selected = next;
+		for (const { input, value } of controls) input.checked = value === next;
+	}
+	for (const { input, content, value } of controls) {
+		content.id = `${group.name}-${value}-label`;
+		input.setAttribute('aria-labelledby', content.id);
+		input.addEventListener('click', () => {
+			// Native activation checks the radio before click. Keep the applied choice until the caller updates it.
+			setValue(selected);
+			change(value);
+		});
+		// Chromium does not click an already checked radio on Space.
+		let reselectOnRelease = false;
+		input.addEventListener('keydown', (event) => {
+			if (event.key !== ' ' || event.defaultPrevented) {
+				reselectOnRelease = false;
+				return;
+			}
+			if (!event.repeat) reselectOnRelease = input.checked;
+			if (reselectOnRelease) event.preventDefault();
+		});
+		input.addEventListener('blur', () => { reselectOnRelease = false; });
+		input.addEventListener('keyup', (event) => {
+			if (event.key !== ' ') return;
+			const reselect = reselectOnRelease;
+			reselectOnRelease = false;
+			if (!reselect || event.defaultPrevented) return;
+			event.preventDefault();
+			input.click();
+		});
+	}
+	return { setValue, controls };
 }
 
 export function mcpSearch(parent: HTMLElement, label: string, change: (query: string) => void): HTMLInputElement {

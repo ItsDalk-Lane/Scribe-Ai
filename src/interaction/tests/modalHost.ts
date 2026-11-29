@@ -154,6 +154,7 @@ export function mockModalHost(t: TestContext) {
 				exports.Setting = class {
 					constructor(parent) {
 						this.row = parent.createDiv({ cls: 'setting-item' });
+						this.settingEl = this.row;
 						const info = this.row.createDiv({ cls: 'setting-item-info' });
 						this.name = info.createDiv({ cls: 'setting-item-name' });
 						this.desc = info.createDiv({ cls: 'setting-item-description' });

@@ -5030,27 +5030,6 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	width: 100%;
 }
 
-.scribe-mcp-group {
-	display: inline-flex;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-}
-
-.scribe-mcp-group button {
-	border: 0;
-	border-radius: 0;
-	padding-inline: 10px;
-	color: var(--text-muted);
-	background: transparent;
-	box-shadow: none;
-	font-size: var(--font-ui-smaller);
-}
-
-.scribe-mcp-group button:first-child { border-start-start-radius: var(--radius-m); border-end-start-radius: var(--radius-m); }
-.scribe-mcp-group button:last-child { border-start-end-radius: var(--radius-m); border-end-end-radius: var(--radius-m); }
-.scribe-mcp-group button + button { border-inline-start: 1px solid var(--background-modifier-border); }
-.scribe-mcp-group button[aria-pressed="true"] { color: var(--text-normal); background: var(--background-modifier-hover); }
-
 .scribe-mcp-list, .scribe-mcp-fields, .scribe-mcp-tools {
 	display: grid;
 	min-width: 0;
@@ -5204,7 +5183,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 
 .scribe-mcp-modal button[role="switch"][aria-checked="true"] { background: var(--interactive-accent); }
 .scribe-mcp-modal button[role="switch"][aria-checked="true"]::after { inset-inline-start: 16px; }
-.scribe-mcp-panel .scribe-mcp-group button:focus-visible, .scribe-mcp-modal button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
+.scribe-mcp-modal button:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 1px; }
 .scribe-mcp-panel .scribe-mcp-page [hidden], .scribe-mcp-modal [hidden] { display: none; }
 
 .scribe-mcp-threshold:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }

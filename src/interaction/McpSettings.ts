@@ -88,7 +88,7 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 	let state: StateFilter = 'all';
 	let query = '';
 	const typeFilter = new Set<ServerType>();
-	const setState = mcpSegments<StateFilter>(toolbar, tr('按启用状态筛选', 'Filter by enabled state'), [
+	const { setValue: setState } = mcpSegments<StateFilter>(toolbar, tr('按启用状态筛选', 'Filter by enabled state'), [
 		['all', tr('全部', 'All')], ['enabled', tr('已启用', 'Enabled')], ['disabled', tr('已停用', 'Disabled')],
 	], (value) => { state = value; paint(); });
 	const typeButton = createHostButton(toolbar, '');

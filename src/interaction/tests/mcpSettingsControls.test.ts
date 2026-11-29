@@ -38,9 +38,10 @@ void test('MCP settings filter and reorder server rows while keeping loading and
 		observer?.();
 	});
 	const setEnabled = t.mock.fn<McpSettingsManager['setEnabled']>(async () => {});
+	const snapshot = t.mock.fn((): McpServerView[] =>
+		current.servers.map(server => ({ server, state: server.enabled ? 'ready' : 'disabled', tools: [] })));
 	const mcp = {
-		settings: () => current, setLoading, reorder, setEnabled,
-		snapshot: (): McpServerView[] => current.servers.map(server => ({ server, state: server.enabled ? 'ready' : 'disabled', tools: [] })),
+		settings: () => current, setLoading, reorder, setEnabled, snapshot,
 		subscribe: (callback: () => void) => { observer = callback; return unsubscribe; },
 	};
 	const plugin = { app: { modalHost }, services: { tools: { mcp } } } as unknown as ScribeAiPlugin;
@@ -48,11 +49,11 @@ void test('MCP settings filter and reorder server rows while keeping loading and
 	t.after(() => { if (observer) dispose(); root.remove(); });
 	const ui = within(panel);
 	const host = within(document.body);
-	const state = within(ui.getByRole('group', { name: 'Filter by enabled state' }));
-	const options = state.getAllByRole('button');
-	const pressed = () => options.map(option => option.getAttribute('aria-pressed'));
+	const state = within(ui.getByRole('radiogroup', { name: 'Filter by enabled state' }));
+	const options = state.getAllByRole<HTMLInputElement>('radio');
+	const selected = () => options.map(option => option.checked);
 	const rows = () => ui.queryAllByRole('listitem').map(row => row.dataset.serverId);
-	assert.deepEqual(pressed(), ['true', 'false', 'false']);
+	assert.deepEqual(selected(), [true, false, false]);
 	assert.deepEqual(rows(), ['local', 'http', 'sse']);
 	assert.ok(ui.getAllByRole('listitem').every(row => row.classList.contains('scribe-ui-list-item')));
 	assert.ok(ui.getByRole('button', { name: 'Add server' }).classList.contains('scribe-ui-button'));
@@ -61,9 +62,34 @@ void test('MCP settings filter and reorder server rows while keeping loading and
 	assert.ok(search.classList.contains('scribe-ui-input'));
 	dispatchInDom(() => fireEvent.input(search, { target: { value: '  TEAM  ' } }));
 	assert.deepEqual(rows(), ['local', 'http']);
-	click(state.getByRole('button', { name: 'Enabled' }));
+	click(state.getByRole('radio', { name: 'Enabled' }));
 	assert.deepEqual(rows(), ['http']);
-	assert.deepEqual(pressed(), ['false', 'true', 'false']);
+	assert.deepEqual(selected(), [false, true, false]);
+	const paints = snapshot.mock.callCount();
+	const enabled = state.getByRole('radio', { name: 'Enabled' });
+	click(enabled);
+	assert.equal(snapshot.mock.callCount(), paints + 1);
+	dispatchInDom(() => {
+		fireEvent.keyDown(search, { key: ' ' });
+		enabled.focus();
+		fireEvent.keyUp(enabled, { key: ' ' });
+		fireEvent.keyDown(enabled, { key: ' ', repeat: true });
+		fireEvent.keyUp(enabled, { key: ' ' });
+		fireEvent.keyDown(enabled, { key: ' ' });
+		search.focus();
+		enabled.focus();
+		fireEvent.keyUp(enabled, { key: ' ' });
+		fireEvent.keyDown(enabled, { key: ' ' });
+		fireEvent.keyDown(enabled, { key: 'Escape' });
+		fireEvent.keyUp(enabled, { key: ' ' });
+	});
+	assert.equal(snapshot.mock.callCount(), paints + 1);
+	dispatchInDom(() => {
+		fireEvent.keyDown(enabled, { key: ' ' });
+		fireEvent.keyDown(enabled, { key: ' ', repeat: true });
+		fireEvent.keyUp(enabled, { key: ' ' });
+	});
+	assert.equal(snapshot.mock.callCount(), paints + 2);
 	assert.ok(ui.getByRole<HTMLButtonElement>('button', { name: 'Reorder Remote notes' }).disabled);
 
 	const filter = () => ui.getByRole('button', { name: /^Filter/u });
@@ -74,7 +100,7 @@ void test('MCP settings filter and reorder server rows while keeping loading and
 	click(filter());
 	assert.equal(host.getByRole('menuitemcheckbox', { name: 'SSE' }).getAttribute('aria-checked'), 'true');
 	click(host.getByRole('menuitemcheckbox', { name: 'SSE' }));
-	click(state.getByRole('button', { name: 'All' }));
+	click(state.getByRole('radio', { name: 'All' }));
 	assert.deepEqual(rows(), ['local', 'http']);
 
 	const handle = ui.getByRole<HTMLButtonElement>('button', { name: 'Reorder Remote notes' });
@@ -118,4 +144,58 @@ void test('MCP settings filter and reorder server rows while keeping loading and
 	assert.equal(unsubscribe.mock.callCount(), 1);
 	assert.equal(host.queryByRole('menu'), null);
 	assert.equal(host.queryByRole('dialog'), null);
+});
+
+void test('MCP editor updates the tools radio name in place and keeps the selected section', async t => {
+	mockModalHost(t);
+	const { renderMcpSettings } = await import('../McpSettings');
+	const document = testWindow.document as unknown as Document;
+	const root = document.body.createDiv();
+	const panel = root.createDiv();
+	const modalHost = root.createDiv();
+	const server = { id: 'local', name: 'Local fixture', command: 'fixture-program', type: 'stdio', enabled: false } as const;
+	let tools: McpServerView['tools'] = [];
+	const listeners = new Set<() => void>();
+	const mcp = {
+		settings: (): McpSettings => ({ loading: 'auto', threshold: 4000, servers: [server] }),
+		draft: () => server,
+		snapshot: (): McpServerView[] => [{ server, state: 'disabled', tools }],
+		subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+	};
+	const plugin = { app: { modalHost }, services: { tools: { mcp } } } as unknown as ScribeAiPlugin;
+	const dispose = renderMcpSettings(panel, plugin);
+	t.after(() => { dispose(); root.remove(); });
+	click(within(panel).getByRole('button', { name: 'Local fixture · Disabled' }));
+	const dialog = within(modalHost).getByRole('dialog');
+	const editor = within(dialog);
+	const group = within(editor.getByRole('radiogroup', { name: 'Server settings' }));
+	const general = group.getByRole<HTMLInputElement>('radio', { name: 'General' });
+	const toolsRadio = group.getByRole<HTMLInputElement>('radio', { name: 'Tools (0)' });
+	const toolsLabel = document.getElementById(toolsRadio.getAttribute('aria-labelledby') ?? '');
+	assert.equal(toolsLabel?.textContent, 'Tools (0)');
+	assert.ok(general.checked && !toolsRadio.checked);
+	assert.notEqual(toolsRadio.name, within(panel).getAllByRole<HTMLInputElement>('radio')[0]?.name);
+	click(toolsRadio);
+	toolsRadio.focus();
+	assert.ok(toolsRadio.checked && !general.checked);
+	assert.equal(editor.queryByRole('textbox', { name: 'Name' }), null);
+	assert.ok(editor.getByText('Save and enable this server to see its tools.'));
+
+	tools = [{ name: 'fixture-tool', inputSchema: { type: 'object' }, enabled: false }];
+	for (const listener of listeners) listener();
+	assert.equal(group.getByRole('radio', { name: 'Tools (1)' }), toolsRadio);
+	assert.equal(toolsLabel?.textContent, 'Tools (1)');
+	assert.equal(document.activeElement, toolsRadio);
+	assert.ok(toolsRadio.checked && editor.getByRole('button', { name: 'fixture-tool' }));
+	const search = editor.getByRole<HTMLInputElement>('searchbox', { name: 'Search tools…' });
+	dispatchInDom(() => fireEvent.input(search, { target: { value: 'missing' } }));
+	assert.ok(editor.getByText('No matching tools.'));
+	click(general);
+	assert.ok(general.checked && editor.getByRole('textbox', { name: 'Name' }));
+	click(toolsRadio);
+	assert.equal(search.value, 'missing');
+
+	dispatchInDom(() => fireEvent.keyDown(toolsRadio, { key: 'Escape' }));
+	assert.equal(within(modalHost).queryByRole('dialog'), null);
+	assert.equal(listeners.size, 1);
 });
