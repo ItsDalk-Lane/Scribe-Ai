@@ -3,7 +3,6 @@ import { dirname, resolve } from 'node:path';
 import { createTwoFilesPatch } from 'diff';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { Component, type ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
 import type ScribeAiPlugin from '../main';
 import { isModelAvailable } from '../orchestration/settings/modelAvailability';
 import { BUILTIN_SUBAGENT_ROLES, normalizeSubagentSettings } from '../orchestration/settings/subagentSettings';
@@ -11,6 +10,7 @@ import { isWithinPath, normalizeVaultRelativePath } from '../tools/support/pathU
 import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/EmptyState';
 import { ListItem } from '../ui/ListItem';
+import { createHostContentRoot } from '../ui/host/createHostContentRoot';
 import { stripGoalReport } from './chatGoal';
 import { stripPlanMarkers } from './chatPlan';
 import ChatMarkdown from './components/ChatMarkdown';
@@ -25,7 +25,7 @@ import type { NoteChange, RunState, SavedRun, TaskTarget } from '../types';
 
 function mountSlashContent(host: HTMLElement, content: (revision: number, isCurrent: () => boolean) => ReactNode,
 	subscribe?: (refresh: () => void) => () => void) {
-	const root = createRoot(host);
+	const root = createHostContentRoot(host);
 	let revision = 0;
 	let mounted = true;
 	const refresh = () => {
@@ -261,7 +261,7 @@ export function slashNoteChanges(runs: readonly SavedRun[], live?: RunState | nu
 export async function showSlashDiff(changes: NoteChange[], ui: SlashUi): Promise<boolean> {
 	if (!changes.length) throw new Error(tr('这个聊天暂无已记录的笔记改动。', 'No note changes have been recorded for this chat.'));
 	return ui.panel(tr('本次聊天的笔记改动', 'Note changes in this chat'), (host) => {
-		const root = createRoot(host);
+		const root = createHostContentRoot(host);
 		root.render(<>{changes.map((change, index) => <details key={index} open={index === changes.length - 1}>
 			<summary>{change.path}</summary>
 			{'omitted' in change ? <p>{tr('改动过长，未保存完整差异。', 'This change was too large to record in full.')}</p>

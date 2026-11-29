@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
-import { createRoot } from 'react-dom/client';
 import { SIDE_CHAT_ICON } from '../../constants';
 import { retainDraftImages } from '../../orchestration/storage/retainedImages';
 import { userImageReferences } from '../../orchestration/context/imageAttachments';
@@ -20,6 +19,7 @@ import type { ChatModelGroup } from '../useChatModel';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
+import { createHostContentRoot } from '../../ui/host/createHostContentRoot';
 import ChatModelPicker from './ChatModelPicker';
 import ExecutionModePicker from './ExecutionModePicker';
 import type { ThinkingSelection } from './ThinkingSlider';
@@ -202,7 +202,7 @@ export default function TaskInput({
 				openSkills: async () => {
 					const scope = skillScope ?? skills.scope(context.refs);
 					const chosen = await panel.custom<SkillInfo>(skillMenuText().title, (host, done) => {
-						const root = createRoot(host);
+						const root = createHostContentRoot(host);
 						root.render(<SlashSkillPanel registry={skills} scope={scope} onChoose={(item) => done(item)} />);
 						return () => root.unmount();
 					});

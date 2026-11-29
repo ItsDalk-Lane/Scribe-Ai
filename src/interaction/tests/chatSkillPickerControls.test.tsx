@@ -45,6 +45,7 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	});
 	t.after(() => mock.deregister());
 	const { default: TaskInput } = await import('../components/TaskInput');
+	const { showSlashDiff } = await import('../slashActions');
 	const { PortalProvider } = await import('../../ui/host/PortalProvider');
 	const doc = testWindow.document as unknown as Document;
 	const alpha: SkillInfo = {
@@ -86,6 +87,10 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	const noticeResults: boolean[] = [];
 	const run = t.mock.fn(async (command: SlashCommand, ui: SlashCommandUi) => {
 		if (command.name === 'skills') return ui.openSkills();
+		if (command.name === 'diff') return showSlashDiff([
+			{ path: 'Fixture/First.md', omitted: true },
+			{ path: 'Fixture/Second.md', before: 'Old fixture text\n', after: 'New fixture text\n' },
+		], ui.ui);
 		assert.equal(command.name, 'warnings');
 		noticeResults.push(await ui.ui.show('Offline notice', ['Only fixture data']));
 		return false;
@@ -152,6 +157,8 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	assert(!view.container.contains(skillDialog));
 	const skills = within(skillDialog);
 	const search = await skills.findByRole<HTMLInputElement>('searchbox', { name: 'Search skills' });
+	const skillsHost = search.closest('.scribe-slash-panel-custom');
+	assert(skillsHost);
 	await waitFor(() => assert(doc.activeElement === search));
 	assert.equal(run.mock.callCount(), 1);
 	assert.equal((await skills.findByRole('status')).textContent, 'Loading skills…');
@@ -214,8 +221,23 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	click(betaButton());
 	await waitFor(() => assert.equal(draft.value, '$fixture-beta '));
 	assert(!outer.queryByRole('dialog', { name: 'Skills' }));
+	assert.equal(skillsHost.childElementCount, 0);
 	assert(doc.activeElement === draft);
 	assert.equal(submit.mock.callCount(), 0);
+
+	change(draft, '/diff');
+	key(draft, 'Enter');
+	const diff = await outer.findByRole('dialog', { name: 'Note changes in this chat' });
+	await within(diff).findByText('Fixture/Second.md');
+	const diffHost = diff.querySelector('.scribe-slash-panel-custom');
+	assert(diffHost);
+	assert.deepEqual(Array.from(diffHost.children, child => [
+		child.querySelector('summary')?.textContent, child.hasAttribute('open'),
+	]), [['Fixture/First.md', false], ['Fixture/Second.md', true]]);
+	key(diff, 'Escape');
+	await waitFor(() => assert(!outer.queryByRole('dialog', { name: 'Note changes in this chat' })));
+	assert.equal(diffHost.childElementCount, 0);
+	assert(doc.activeElement === draft);
 
 	change(draft, '/warnings');
 	key(draft, 'Enter');
