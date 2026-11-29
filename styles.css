@@ -1150,8 +1150,7 @@ body {
 }
 
 .scribe-app button.scribe-compose-action,
-.scribe-app button.scribe-context-chip-remove,
-.scribe-app .scribe-context-popover button:where(:not(.scribe-ui-button, .scribe-ui-switch)) {
+.scribe-app button.scribe-context-chip-remove {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1177,8 +1176,7 @@ body {
 	white-space: nowrap;
 }
 
-.scribe-app button:is(.scribe-compose-action, .scribe-context-chip-remove):not(.scribe-compose-primary, :disabled):hover,
-.scribe-app .scribe-context-popover button:not(:disabled):where(:not(.scribe-ui-button, .scribe-ui-switch)):hover {
+.scribe-app button:is(.scribe-compose-action, .scribe-context-chip-remove):not(.scribe-compose-primary, :disabled):hover {
 	background-color: var(--background-modifier-hover);
 	color: var(--text-normal);
 }
@@ -1209,36 +1207,6 @@ body {
 
 .scribe-ui .scribe-ui-button.scribe-compose-execution[data-full-access] {
 	--scribe-button-ink: var(--scribe-warning);
-}
-
-.scribe-context-popover {
-	position: absolute;
-	z-index: 2;
-	inset-block-end: calc(100% + 4px);
-	inset-inline-start: 0;
-	display: grid;
-	box-sizing: border-box;
-	width: max-content;
-	max-width: min(19rem, calc(var(--scribe-chat-width) - 20px));
-	max-height: min(22rem, 42dvh);
-	padding: 4px;
-	overflow-y: auto;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	background: var(--background-primary);
-	box-shadow: var(--shadow-s);
-}
-
-.scribe-app .scribe-context-popover button:where(:not(.scribe-ui-button, .scribe-ui-switch)) {
-	justify-content: flex-start;
-	gap: 8px;
-	min-width: 0;
-	min-height: 32px;
-	padding: 4px 8px;
-	color: var(--text-normal);
-	text-align: start;
-	white-space: normal;
-	overflow-wrap: anywhere;
 }
 
 .scribe-ui .scribe-ui-popover.scribe-reference-menu {
@@ -4786,71 +4754,103 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	.scribe-skill-detail-head > :last-child { grid-column: 2; }
 }
 
-.scribe-slash-suggestions.scribe-context-popover {
-	z-index: 6;
-	inset-block-end: calc(100% + 10px);
-	width: 100%;
-	max-width: 100%;
-	max-height: min(30rem, 55dvh, var(--scribe-composer-popover-height, 30rem));
-	padding: 6px;
-	border-radius: 12px;
-	box-shadow: var(--shadow-l);
+.scribe-ui .scribe-ui-popover.scribe-slash-suggestions {
+	display: grid;
+	inline-size: var(--anchor-width);
+	max-block-size: min(30rem, 55dvh, var(--scribe-composer-popover-height, 30rem));
+	padding: calc(var(--scribe-space-1) + var(--scribe-space-half));
+	box-shadow: var(--scribe-shadow-dialog);
 	overscroll-behavior: contain;
 }
 
-.scribe-slash-suggestions.scribe-context-popover[data-placement="below"] {
-	inset-block-end: auto;
-	inset-block-start: calc(100% + 10px);
-}
-
-.scribe-app .scribe-slash-suggestions button:where(:not(.scribe-ui-button, .scribe-ui-switch)) {
+.scribe-ui .scribe-slash-suggestions button:where(:not(.scribe-ui-button, .scribe-ui-switch)) {
+	box-sizing: border-box;
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	width: 100%;
+	justify-content: flex-start;
+	gap: var(--scribe-space-2);
+	inline-size: 100%;
+	min-inline-size: 0;
 	height: auto;
-	min-height: 30px;
-	padding: 5px 8px;
-	border-radius: 8px;
+	min-height: var(--scribe-control-md);
+	padding: 5px var(--scribe-space-2);
+	border: 0;
+	border-radius: var(--scribe-radius-md);
+	background: transparent;
+	color: var(--scribe-text);
+	box-shadow: none;
+	text-align: start;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
-.scribe-app .scribe-slash-suggestions button > .scribe-chat-icon:first-child {
-	flex: 0 0 auto;
-	width: 16px;
-	height: 16px;
-	color: var(--text-muted);
+.scribe-ui .scribe-slash-suggestions button:not(:disabled):where(:not(.scribe-ui-button, .scribe-ui-switch)):hover {
+	background-color: var(--scribe-surface-hover);
 }
 
-.scribe-app .scribe-slash-suggestions button > .scribe-chat-icon:last-child:not(:first-child) {
-	flex: 0 0 auto;
-	width: 14px;
-	height: 14px;
-	margin-inline-start: auto;
-	color: var(--text-faint);
+.scribe-ui .scribe-slash-suggestions :is(button, summary, a):focus-visible:where(:not(.scribe-ui-button, .scribe-ui-input, .scribe-ui-switch)) {
+	box-shadow: var(--scribe-focus-ring);
 }
 
-.scribe-app .scribe-slash-suggestions button[aria-selected="true"] {
-	background: var(--background-modifier-hover);
+.scribe-ui .scribe-slash-suggestions summary {
+	box-sizing: border-box;
+	min-block-size: var(--scribe-control-sm);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-md);
+	color: var(--scribe-text-muted);
+	cursor: var(--scribe-cursor);
 }
 
-.scribe-app .scribe-slash-suggestions button[aria-disabled="true"],
-.scribe-app .scribe-slash-suggestions button[aria-disabled="true"]:hover {
-	color: var(--text-muted);
+.scribe-ui .scribe-slash-suggestions summary:hover {
+	background: var(--scribe-surface-hover);
+	color: var(--scribe-text);
+}
+
+.scribe-ui .scribe-slash-suggestions :is(.scribe-slash-option, .scribe-slash-panel-list > .scribe-ui-list-item) {
+	padding: 0;
+}
+
+.scribe-ui .scribe-slash-suggestions :is(.scribe-slash-option > .scribe-ui-button, .scribe-ui-button.scribe-slash-row) {
+	inline-size: 100%;
+	block-size: auto;
+	min-block-size: var(--scribe-control-md);
+	justify-content: flex-start;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	text-align: start;
+}
+
+.scribe-ui .scribe-slash-option > .scribe-ui-button[aria-selected="true"] {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-ui .scribe-slash-option > .scribe-ui-button[aria-disabled="true"] {
+	--scribe-button-ink: var(--scribe-text-muted);
+	--scribe-button-hover: var(--scribe-button-fill);
 	cursor: default;
+}
+
+.scribe-ui .scribe-slash-option .scribe-ui-icon {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-slash-option .scribe-slash-submenu-icon {
+	--scribe-icon-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	margin-inline-start: auto;
 }
 
 .scribe-slash-name {
 	flex: 0 0 auto;
-	color: var(--text-normal);
-	font-size: var(--font-ui-small);
-	font-weight: 500;
+	color: var(--scribe-text);
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-medium);
 	white-space: nowrap;
 }
 
 .scribe-slash-suggestions small {
 	min-width: 0;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -4871,12 +4871,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	border-bottom: 1px solid var(--background-modifier-border);
 }
 
-.scribe-app .scribe-slash-panel-head > button {
+.scribe-ui .scribe-slash-panel-head > .scribe-ui-button {
 	flex: 0 0 auto;
-	width: 24px;
-	height: 24px;
-	padding: 0;
-	border-radius: 6px;
 }
 
 .scribe-slash-panel-title {
@@ -4917,7 +4913,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	font-size: var(--font-ui-smaller);
 }
 
-.scribe-app .scribe-slash-suggestions :is(button.scribe-slash-mcp-row, button.scribe-slash-agent-row) {
+.scribe-ui .scribe-slash-suggestions :is(button.scribe-slash-mcp-row, button.scribe-slash-agent-row) {
 	display: grid;
 	justify-items: start;
 	gap: 2px 8px;
@@ -4926,10 +4922,11 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	overflow-wrap: anywhere;
 }
 
-.scribe-app .scribe-slash-suggestions :is(button.scribe-slash-mcp-row, button.scribe-slash-agent-row):disabled {
+.scribe-ui .scribe-slash-suggestions :is(button.scribe-slash-mcp-row, button.scribe-slash-agent-row):disabled {
 	background: transparent;
 	color: var(--text-muted);
 	cursor: default;
+	opacity: .55;
 }
 
 .scribe-slash-agent-description {
@@ -4937,9 +4934,9 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	font-size: var(--font-ui-smaller);
 }
 
-.scribe-slash-panel-field {
-	width: 100%;
-	margin-top: 8px;
+.scribe-ui .scribe-ui-input.scribe-slash-panel-field {
+	inline-size: 100%;
+	margin-block-start: var(--scribe-space-2);
 }
 
 .scribe-slash-panel-actions {
@@ -4947,15 +4944,6 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	justify-content: flex-end;
 	gap: 8px;
 	padding: 8px 2px 2px;
-}
-
-.scribe-app .scribe-slash-panel-actions button {
-	padding-inline: 10px;
-}
-
-.scribe-app .scribe-slash-panel-actions button.mod-cta {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
 }
 
 .scribe-slash-panel-message {
@@ -5543,7 +5531,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
-.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-skill-suggestions)) {
+.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-skill-suggestions, .scribe-slash-suggestions)) {
 	z-index: var(--scribe-layer-raised);
 }
 
@@ -5744,6 +5732,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-job-tab-position,
 .scribe-subagent-tab-position,
 .scribe-reference-tab-position,
+.scribe-slash-tab-position,
 .scribe-skill-tab-position {
 	position: absolute;
 	inline-size: 1px;

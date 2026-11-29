@@ -1,5 +1,14 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
+import { Input } from '../../ui/Input';
+import { ListItem } from '../../ui/ListItem';
+import { Popover } from '../../ui/Popover';
+import { Textarea } from '../../ui/Textarea';
+import { useHostDocument } from '../../ui/host/PortalProvider';
+import { setTooltip } from '../../ui/host/tooltip';
 import type { SkillInfo, TaskTarget } from '../../types';
 import { isImeComposing } from '../composerKeyboard';
 import { updateOverflowTitle } from '../overflowTitle';
@@ -15,7 +24,6 @@ import { presetLabel } from '../slashPresets';
 import type { Preset } from '../slashPresets';
 import type { SlashUi } from '../slashUi';
 import { uiText } from '../uiText';
-import ChatIcon from './ChatIcon';
 import { useComposerPopoverPosition } from './useComposerPopoverPosition';
 
 export interface SlashSuggestionOptions {
@@ -61,6 +69,122 @@ type Panel =
 	| PanelBase & { kind: 'info'; lines: readonly string[] }
 	| PanelBase & { kind: 'panel'; draw: (host: HTMLElement) => (() => void) | void }
 	| PanelBase & { kind: 'custom'; draw: (host: HTMLElement, done: (value: unknown) => void) => (() => void) | void };
+
+export function afterHostTab(event: KeyboardEvent, win: Window, resume: () => void) {
+	const afterHost = (key: KeyboardEvent) => {
+		if (key === event && !key.defaultPrevented) resume();
+	};
+	// The host may still cancel this key or move focus in its Window handlers.
+	win.addEventListener('keydown', afterHost, { once: true });
+	win.setTimeout(() => win.removeEventListener('keydown', afterHost), 0);
+}
+
+const panelTabStops = 'a[href], button, input, textarea, select, summary, [tabindex]';
+
+function asDomNode(target: EventTarget | null): Node | null {
+	return target && 'nodeType' in target ? target as Node : null;
+}
+
+function useSlashPanelTabOrder(popup: HTMLElement | null, open: boolean, tabPosition: RefObject<HTMLSpanElement | null>) {
+	const paused = useRef(new Map<HTMLElement, string | null>());
+	const hostDocument = useHostDocument();
+	const controls = useCallback(() => Array.from(popup?.querySelectorAll<HTMLElement>(panelTabStops) ?? [])
+		.filter(control => (control.tabIndex >= 0 || paused.current.has(control)) && !control.matches(':disabled')
+			&& !control.closest('[inert]') && control.getClientRects().length
+			&& control.ownerDocument.defaultView?.getComputedStyle(control).visibility === 'visible'), [popup]);
+
+	useLayoutEffect(() => {
+		const doc = hostDocument;
+		const win = doc?.defaultView;
+		if (!open || !popup || !doc || !win || popup.ownerDocument !== doc) return;
+		let removedResult: { row: HTMLElement; group: HTMLElement } | undefined;
+		const saved = paused.current;
+		const restore = (control: HTMLElement, value: string | null) => {
+			if (control.tabIndex !== -1) return;
+			if (value === null) control.removeAttribute('tabindex');
+			else control.setAttribute('tabindex', value);
+		};
+		const restoreSaved = (inside: boolean) => {
+			for (const [control, value] of saved) {
+				if (!inside && popup.contains(control)) continue;
+				restore(control, value);
+				saved.delete(control);
+			}
+		};
+		const pause = () => {
+			restoreSaved(false);
+			// Keep an open panel out of the trailing body tab order while its editor is elsewhere.
+			popup.querySelectorAll<HTMLElement>(panelTabStops).forEach(control => {
+				if (control.tabIndex < 0) return;
+				saved.set(control, control.getAttribute('tabindex'));
+				control.tabIndex = -1;
+			});
+			observer.observe(popup, { childList: true, subtree: true });
+		};
+		const sync = () => {
+			if (popup.contains(doc.activeElement)) {
+				observer.disconnect();
+				restoreSaved(true);
+			} else pause();
+		};
+		const observer = new win.MutationObserver(sync);
+		const focus = () => {
+			removedResult = undefined;
+			sync();
+		};
+		const leave = (event: FocusEvent) => {
+			const target = asDomNode(event.target);
+			if (target?.nodeType !== 1 || !popup.contains(target) || popup.contains(asDomNode(event.relatedTarget))) return;
+			if (!event.relatedTarget) {
+				const row = target as HTMLElement;
+				const group = row.closest<HTMLElement>('.scribe-skill-command-list');
+				if (group) removedResult = { row, group };
+			}
+			// Record the controls before the portal also removes them from sequential focus.
+			pause();
+		};
+		const resume = (event: KeyboardEvent) => {
+			const previous = removedResult;
+			if (!previous || previous.row.isConnected || !popup.contains(previous.group) || doc.activeElement !== doc.body
+				|| event.target !== doc.body || event.key !== 'Tab' || event.metaKey || event.ctrlKey || isImeComposing(event)) return;
+			afterHostTab(event, win, () => {
+				if (doc.activeElement !== doc.body || removedResult !== previous || !popup.contains(previous.group)) return;
+				const candidates = controls();
+				const target = event.shiftKey ? candidates.filter(control => !previous.group.contains(control)).at(-1)
+					: candidates.find(control => previous.group.contains(control));
+				if (target) {
+					event.preventDefault();
+					target.focus({ preventScroll: true });
+					return;
+				}
+				const position = tabPosition.current;
+				if (position?.ownerDocument !== doc) return;
+				// Keep the marker silent while native Tab selects the next control outside the panel.
+				const skipMarker = (next: FocusEvent) => {
+					if (next.target === position) next.stopImmediatePropagation();
+				};
+				win.addEventListener('focusin', skipMarker, true);
+				try { position.focus({ preventScroll: true }); }
+				finally { win.removeEventListener('focusin', skipMarker, true); }
+				win.requestAnimationFrame(() => {
+					if (doc.activeElement === position && doc.hasFocus()) position.blur();
+				});
+			});
+		};
+		doc.addEventListener('focusin', focus, true);
+		doc.addEventListener('focusout', leave, true);
+		doc.addEventListener('keydown', resume);
+		sync();
+		return () => {
+			observer.disconnect();
+			doc.removeEventListener('focusin', focus, true);
+			doc.removeEventListener('focusout', leave, true);
+			doc.removeEventListener('keydown', resume);
+			restoreSaved(true);
+		};
+	}, [open, popup, controls, hostDocument, tabPosition]);
+	return controls;
+}
 
 function argumentKey(command: SlashCommand, prefix: string) {
 	return `args:${command.name}:${prefix}:${command.args}`;
@@ -159,20 +283,21 @@ function suggestions(instruction: string, caret: number, options: SlashSuggestio
 	return { key: argumentKey(command, queryArg), choices };
 }
 
-function SlashPanelView({ panel, settle, text }: {
+function SlashPanelView({ panel, focusPanel, labelId, settle, text }: {
 	panel: Panel;
-	settle: (value: unknown, close: boolean) => void;
+	focusPanel: () => void;
+	labelId: string;
+	settle: (panel: Panel, value: unknown, close: boolean) => void;
 	text: SlashCommandText;
 }) {
 	const labels = uiText();
 	const [value, setValue] = useState(panel.kind === 'prompt' ? panel.initial : '');
 	const [filter, setFilter] = useState('');
-	const root = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 	const filterField = useRef<HTMLInputElement>(null);
 	const host = useRef<HTMLDivElement>(null);
-	const back = () => settle(panel.backValue, false);
-	const close = () => settle(panel.closeValue, true);
+	const back = () => settle(panel, panel.backValue, false);
+	const close = () => settle(panel, panel.closeValue, true);
 
 	useEffect(() => {
 		setValue(panel.kind === 'prompt' ? panel.initial : '');
@@ -183,53 +308,49 @@ function SlashPanelView({ panel, settle, text }: {
 		} else if (panel.kind === 'choose' && panel.search) {
 			filterField.current?.focus();
 		} else {
-			root.current?.focus({ preventScroll: true });
+			focusPanel();
 		}
-	}, [panel]);
+	}, [panel, focusPanel]);
 
 	useEffect(() => {
 		if (!host.current) return;
-		if (panel.kind === 'custom') return panel.draw(host.current, (next) => settle(next, false));
+		if (panel.kind === 'custom') return panel.draw(host.current, (next) => settle(panel, next, false));
 		if (panel.kind === 'panel') return panel.draw(host.current);
 	}, [panel, settle]);
 
 	function accept() {
-		settle(panel.kind === 'prompt' && !panel.multiline ? value.trim() : value.trimEnd(), false);
+		settle(panel, panel.kind === 'prompt' && !panel.multiline ? value.trim() : value.trimEnd(), false);
 	}
 
-	return <div ref={root} className="scribe-slash-panel" role="dialog" aria-label={panel.title} tabIndex={-1}
-		onKeyDown={(event) => {
-			if (event.key !== 'Escape' || isImeComposing(event.nativeEvent)) return;
-			event.preventDefault();
-			event.stopPropagation();
-			back();
-		}}>
+	return <div className="scribe-slash-panel">
+		<span id={labelId} hidden aria-label={panel.title} />
 		<div className="scribe-slash-panel-head">
-			<button type="button" aria-label={text.back} title={text.back} onClick={back}><ChatIcon name="arrow-left" /></button>
+			<IconButton icon="arrow-left" size="sm" variant="ghost" aria-label={text.back} title={text.back} onClick={back} />
 			<span className="scribe-slash-panel-title">{panel.title}</span>
-			<button type="button" aria-label={text.close} title={text.close} onClick={close}><ChatIcon name="x" /></button>
+			<IconButton icon="x" size="sm" variant="ghost" aria-label={text.close} title={text.close} onClick={close} />
 		</div>
 		{panel.kind === 'choose' && <>
-			{panel.search && <input ref={filterField} className="scribe-slash-panel-field" type="search" value={filter}
+			{panel.search && <Input ref={filterField} className="scribe-slash-panel-field" type="search" value={filter}
 				aria-label={panel.title} placeholder={panel.title} onChange={(event) => setFilter(event.currentTarget.value)} />}
 			<div className="scribe-slash-panel-list">
 				{panel.items(filter)
-					.map((item, index) => <button key={index} type="button" className="scribe-slash-row"
-						onClick={() => settle(item, false)}>
-						<span className="scribe-slash-name">{panel.label(item)}</span>
-					</button>)}
+					.map((item, index) => <ListItem as="div" role="presentation" key={index}>
+						<Button variant="ghost" className="scribe-slash-row" onClick={() => settle(panel, item, false)}>
+							<span className="scribe-slash-name">{panel.label(item)}</span>
+						</Button>
+					</ListItem>)}
 			</div>
 		</>}
 		{panel.kind === 'prompt' && <>
 			{panel.multiline
-				? <textarea ref={(node) => { field.current = node; }} className="scribe-slash-panel-field" rows={5}
+				? <Textarea ref={(node) => { field.current = node; }} className="scribe-slash-panel-field" rows={5}
 					aria-label={panel.title} value={value} onChange={(event) => setValue(event.currentTarget.value)}
 					onKeyDown={(event) => {
 						if (event.key !== 'Enter' || isImeComposing(event.nativeEvent) || (!event.metaKey && !event.ctrlKey)) return;
 						event.preventDefault();
 						accept();
 					}} />
-				: <input ref={(node) => { field.current = node; }} className="scribe-slash-panel-field" type="text"
+				: <Input ref={(node) => { field.current = node; }} className="scribe-slash-panel-field" type="text"
 					aria-label={panel.title} value={value} onChange={(event) => setValue(event.currentTarget.value)}
 					onKeyDown={(event) => {
 						if (event.key !== 'Enter' || isImeComposing(event.nativeEvent)) return;
@@ -237,15 +358,15 @@ function SlashPanelView({ panel, settle, text }: {
 						accept();
 					}} />}
 			<div className="scribe-slash-panel-actions">
-				<button type="button" onClick={back}>{labels.cancel}</button>
-				<button type="button" className="mod-cta" onClick={accept}>{labels.save}</button>
+				<Button onClick={back}>{labels.cancel}</Button>
+				<Button variant="primary" onClick={accept}>{labels.save}</Button>
 			</div>
 		</>}
 		{panel.kind === 'confirm' && <>
 			<p className="scribe-slash-panel-message">{panel.message}</p>
 			<div className="scribe-slash-panel-actions">
-				<button type="button" onClick={back}>{labels.cancel}</button>
-				<button type="button" className="mod-cta" onClick={() => settle(true, false)}>{panel.confirmText ?? labels.save}</button>
+				<Button onClick={back}>{labels.cancel}</Button>
+				<Button variant="primary" onClick={() => settle(panel, true, false)}>{panel.confirmText ?? labels.save}</Button>
 			</div>
 		</>}
 		{panel.kind === 'info' && <div className="scribe-slash-panel-info">
@@ -256,8 +377,10 @@ function SlashPanelView({ panel, settle, text }: {
 }
 
 export function useSlashSuggestions({
-	instruction, caret, options, launcher, skills, onChooseSkill, onComplete,
+	anchor, inputRef, instruction, caret, options, launcher, skills, onChooseSkill, onComplete,
 }: {
+	anchor: HTMLDivElement | null;
+	inputRef: RefObject<HTMLTextAreaElement | null>;
 	instruction: string;
 	caret: number | null;
 	options?: SlashSuggestionOptions;
@@ -270,8 +393,14 @@ export function useSlashSuggestions({
 	const generatedId = useId();
 	const id = launcher?.id ?? generatedId;
 	const list = useRef<HTMLDivElement>(null);
-	const optionsRef = useRef(options);
-	optionsRef.current = options;
+	const [popup, setPopup] = useState<HTMLDivElement | null>(null);
+	const setList = useCallback((element: HTMLDivElement | null) => {
+		list.current = element;
+		setPopup(element);
+	}, []);
+	const focusPanel = useCallback(() => list.current?.focus({ preventScroll: true }), []);
+	const tabPosition = useRef<HTMLSpanElement>(null);
+	const mounted = useRef(false);
 	const focusInputRef = useRef(options?.focusInput);
 	if (options?.focusInput) focusInputRef.current = options.focusInput;
 	const instructionRef = useRef(instruction);
@@ -287,28 +416,38 @@ export function useSlashSuggestions({
 	const [closedInput, setClosedInput] = useState<string | null>(null);
 	const [panel, setPanel] = useState<Panel | null>(null);
 	const panelRef = useRef<Panel | null>(null);
+	const tabStops = useSlashPanelTabOrder(popup, panel !== null, tabPosition);
 	if (selection.key !== key) setSelection({ key, index: -1, dismissed: false });
 	useEffect(() => setClosedInput(null), [instruction]);
 
-	const settlePanel = useCallback((value: unknown, close: boolean) => {
-		const currentPanel = panelRef.current;
-		if (!currentPanel) return;
+	const settlePanel = useCallback((currentPanel: Panel, value: unknown, close: boolean, focus = true) => {
+		if (panelRef.current !== currentPanel) return;
 		panelRef.current = null;
 		setPanel(null);
 		if (close) setClosedInput(instructionRef.current);
-		focusInputRef.current?.();
+		if (focus) focusInputRef.current?.();
 		currentPanel.resolve(value);
 	}, []);
 
-	useEffect(() => () => {
-		const currentPanel = panelRef.current;
-		if (!currentPanel) return;
-		panelRef.current = null;
-		currentPanel.resolve(currentPanel.backValue);
+	useLayoutEffect(() => {
+		mounted.current = true;
+		return () => {
+			mounted.current = false;
+			const currentPanel = panelRef.current;
+			panelRef.current = null;
+			if (currentPanel) currentPanel.resolve(currentPanel.backValue);
+		};
 	}, []);
 
 	function pushPanel(next: Panel) {
-		if (panelRef.current) settlePanel(panelRef.current.backValue, false);
+		const owner = anchor?.ownerDocument.defaultView;
+		const visibility = anchor && owner?.getComputedStyle(anchor).visibility;
+		if (!mounted.current || !anchor?.isConnected || !anchor.getClientRects().length || visibility === 'hidden' || visibility === 'collapse') {
+			next.resolve(next.backValue);
+			return;
+		}
+		const previous = panelRef.current;
+		if (previous) settlePanel(previous, previous.backValue, false);
 		panelRef.current = next;
 		setPanel(next);
 	}
@@ -366,14 +505,21 @@ export function useSlashSuggestions({
 	useEffect(() => {
 		if (panel) return;
 		list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-	}, [activeId, key, panel]);
-	useComposerPopoverPosition(list, visible);
+	}, [activeId, key, panel, popup]);
+	const placement = useComposerPopoverPosition(anchor, visible);
 
-	function dismiss() {
+	function dismiss(anchorHidden = false) {
 		launcher?.close();
-		if (panelRef.current) settlePanel(panelRef.current.closeValue, true);
+		const currentPanel = panelRef.current;
+		if (currentPanel) settlePanel(currentPanel, anchorHidden ? currentPanel.backValue : currentPanel.closeValue, true, !anchorHidden);
 		setSelection({ key, index: -1, dismissed: true });
 		setClosedInput(instruction);
+	}
+
+	function backOrDismiss() {
+		const currentPanel = panelRef.current;
+		if (currentPanel) settlePanel(currentPanel, currentPanel.backValue, false);
+		else dismiss();
 	}
 
 	function choose(choice: Choice, complete: boolean) {
@@ -395,12 +541,12 @@ export function useSlashSuggestions({
 		if (completed) setSelection({ key: argumentKey(completed, completed.args.toLowerCase()), index: -1, dismissed: true });
 	}
 
-	function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+	function onKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>): boolean {
 		if (panel) {
 			if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event.nativeEvent)) return false;
 			event.preventDefault();
 			event.stopPropagation();
-			settlePanel(panel.backValue, false);
+			settlePanel(panel, panel.backValue, false);
 			return true;
 		}
 		if (!visible || event.defaultPrevented || isImeComposing(event.nativeEvent) || event.shiftKey || event.altKey || event.metaKey) return false;
@@ -427,21 +573,82 @@ export function useSlashSuggestions({
 		return true;
 	}
 
+	function prepareTab(event: ReactKeyboardEvent<HTMLElement>) {
+		const position = tabPosition.current;
+		const doc = popup?.ownerDocument;
+		const win = doc?.defaultView;
+		if (!position || !popup || !panel || !doc || !win || event.key !== 'Tab' || event.defaultPrevented
+			|| event.ctrlKey || event.metaKey || isImeComposing(event.nativeEvent)) return;
+		const controls = tabStops();
+		const source = event.shiftKey ? (event.target === popup ? popup : controls[0]) : controls.at(-1);
+		if (!source || source !== event.target || position.ownerDocument !== doc) return;
+		afterHostTab(event.nativeEvent, win, () => {
+			if (doc.activeElement !== source || !position.isConnected) return;
+			position.focus({ preventScroll: true });
+			win.requestAnimationFrame(() => {
+				if (doc.activeElement === position && doc.hasFocus() && source.isConnected && source.ownerDocument === doc) {
+					source.focus({ preventScroll: true });
+				}
+			});
+		});
+	}
+
+	const labelId = `${id}-label`;
+	const direction = visible && anchor?.ownerDocument.defaultView?.getComputedStyle(anchor).direction === 'rtl' ? 'rtl' : 'ltr';
 	return {
 		activeId, id: visible ? id : undefined, dismiss, onKeyDown, ui,
-		menu: visible && <div ref={list} id={id} role={panel ? undefined : 'listbox'} aria-label={panel ? undefined : text.label}
-			className="scribe-context-popover scribe-slash-suggestions">
-			{panel ? <SlashPanelView panel={panel} settle={settlePanel} text={text} /> : choices.map((choice, row) =>
-				<button key={`${choice.command?.name ?? choice.label}:${row}`} type="button" tabIndex={-1} role="option"
-					id={`${id}-${row}`} aria-selected={row === index} aria-disabled={Boolean(choice.reason)}
-					onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('small'))}
-					onMouseDown={(event) => event.preventDefault()}
-					onClick={() => choose(choice, !choice.command)}>
-					{choice.icon && <ChatIcon name={choice.icon} />}
-					<span className="scribe-slash-name">{choice.label}</span>
-					{(choice.reason || choice.description) && <small>{choice.reason || choice.description}</small>}
-					{choice.submenu && <ChatIcon name="chevron-right" />}
-				</button>)}
-		</div>,
+		prepareTab,
+		contains: (target: Node | null) => list.current?.contains(target) ?? false,
+		menu: visible && anchor && <>
+			{panel && popup && <span className="scribe-slash-tab-position" ref={tabPosition} tabIndex={0} aria-hidden="true"
+				onFocus={event => {
+					if (popup.contains(event.relatedTarget)) return;
+					const controls = tabStops();
+					(event.relatedTarget === inputRef.current ? controls[0] : controls.at(-1))?.focus({ preventScroll: true });
+				}} />}
+			<Popover ref={setList} anchor={anchor} open manageFocus={false} preserveOnWindowMigration id={id}
+				role={panel ? 'dialog' : 'listbox'} aria-labelledby={labelId} tabIndex={panel ? -1 : undefined}
+				className="scribe-slash-suggestions" dir={direction} side={placement.side} align="center" sideOffset={10}
+				collisionPadding={{ top: 2, bottom: 2 }} collisionAvoidance={{ side: 'none', align: 'shift' }}
+				style={placement.height === undefined ? undefined : {
+					'--scribe-composer-popover-height': `${placement.height}px`,
+				} as CSSProperties}
+				onAnchorHidden={() => dismiss(true)} passEscape={event => event.repeat}
+				onOpenChange={(next, detail) => {
+					if (!next && (detail.reason === 'imperative-action'
+						|| (detail.reason === 'escape-key' && !isImeComposing(detail.event)))) {
+						if (detail.reason === 'escape-key') {
+							detail.event.preventDefault();
+							detail.event.stopPropagation();
+						}
+						backOrDismiss();
+					} else detail.cancel();
+				}}
+				onKeyDown={event => {
+					if (!panel || event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
+					event.preventDefault();
+					event.stopPropagation();
+					backOrDismiss();
+				}}>
+				{panel ? <SlashPanelView panel={panel} focusPanel={focusPanel} labelId={labelId} settle={settlePanel} text={text} /> : <>
+					<span id={labelId} hidden aria-label={panel ? undefined : text.label} />
+					{choices.map((choice, row) => {
+						const optionId = `${id}-${row}`;
+						return <ListItem as="div" role="presentation" className="scribe-slash-option" key={`${choice.command?.name ?? choice.label}:${row}`}>
+							<Button variant="ghost" tabIndex={-1} role="option" id={optionId} aria-selected={row === index}
+								aria-labelledby={`${optionId}-name${choice.reason || choice.description ? ` ${optionId}-detail` : ''}`}
+								aria-disabled={Boolean(choice.reason)}
+								onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('small'), setTooltip)}
+								onMouseDown={(event) => event.preventDefault()} onClick={() => choose(choice, !choice.command)}>
+								{choice.icon && <Icon name={choice.icon} />}
+								<span className="scribe-slash-name" id={`${optionId}-name`}>{choice.label}</span>
+								{(choice.reason || choice.description) && <small id={`${optionId}-detail`}>{choice.reason || choice.description}</small>}
+								{choice.submenu && <Icon name="chevron-right" className="scribe-slash-submenu-icon" />}
+							</Button>
+						</ListItem>;
+					})}
+				</>}
+			</Popover>
+		</>,
 	};
 }

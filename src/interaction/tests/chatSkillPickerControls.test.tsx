@@ -3,6 +3,7 @@ import { testWindow } from '../../ui/tests/domWindow';
 import type { App } from 'obsidian';
 import type { SkillInfo, SkillRegistry } from '../../types';
 import { waitFor, within } from '@testing-library/react/pure';
+import { Window } from 'happy-dom';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
@@ -29,7 +30,10 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 					child.className = cls;
 					return child;
 				};
-				window.HTMLElement.prototype.onWindowMigrated = () => () => {};
+				window.HTMLElement.prototype.onWindowMigrated = function(handler) {
+					this.addEventListener('fixture-window-migrated', handler);
+					return () => this.removeEventListener('fixture-window-migrated', handler);
+				};
 				exports.getLanguage = () => 'en';
 				exports.setIcon = () => {};
 				exports.setTooltip = (element, text) => element.setAttribute('aria-label', text);
@@ -79,9 +83,12 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	const conversationStore = { list: async () => [], load: async (id: string) => ({ id, runs: [] }) };
 	const commit = t.mock.fn<(draft: SkillDraft) => void>();
 	const submit = t.mock.fn();
+	const noticeResults: boolean[] = [];
 	const run = t.mock.fn(async (command: SlashCommand, ui: SlashCommandUi) => {
-		assert.equal(command.name, 'skills');
-		return ui.openSkills();
+		if (command.name === 'skills') return ui.openSkills();
+		assert.equal(command.name, 'warnings');
+		noticeResults.push(await ui.ui.show('Offline notice', ['Only fixture data']));
+		return false;
 	});
 
 	function Fixture({ useCommandRunner = true }: { useCommandRunner?: boolean }) {
@@ -135,8 +142,10 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	inspection = new Promise<void>((_resolve, reject) => { failInspection = reject; });
 	change(draft, '/skills');
 	key(draft, 'Enter');
-	const search = await view.findByRole('searchbox', { name: 'Search skills' });
-	const skills = within(view.getByRole('dialog', { name: 'Skills' }));
+	const skillDialog = await outer.findByRole('dialog', { name: 'Skills' });
+	assert(!view.container.contains(skillDialog));
+	const skills = within(skillDialog);
+	const search = await skills.findByRole<HTMLInputElement>('searchbox', { name: 'Search skills' });
 	await waitFor(() => assert(doc.activeElement === search));
 	assert.equal(run.mock.callCount(), 1);
 	assert.equal((await skills.findByRole('status')).textContent, 'Loading skills…');
@@ -161,25 +170,68 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	assert.equal(empty.textContent, 'No matching skills');
 	assert(empty.classList.contains('scribe-ui-empty-state'));
 	assert(doc.activeElement === search);
-	assert(!view.queryByRole('switch', { name: /skill-installer/u }));
+	assert(!skills.queryByRole('switch', { name: /skill-installer/u }));
 	change(search, 'Beta');
-	const toggle = await view.findByRole('switch', { name: 'fixture-beta · Local' });
-	const betaButton = () => view.getByRole<HTMLButtonElement>('button', { name: /^Beta fixture/u });
+
+	const destinationWindow = new Window();
+	t.after(() => destinationWindow.happyDOM.close());
+	const destination = destinationWindow.document as unknown as Document;
+	const host = view.container.firstElementChild;
+	assert(host);
+	const move = (target: Document) => dispatchInDom(() => {
+		assert(target.defaultView);
+		target.body.append(view.container);
+		host.dispatchEvent(new target.defaultView.Event('fixture-window-migrated'));
+	});
+	search.setSelectionRange(1, 3);
+	const beforeMove = inspect.mock.callCount();
+	move(destination);
+	await waitFor(() => assert(search.ownerDocument === destination, 'The original search field should move with the panel'));
+	assert(within(destination.body).getByRole('searchbox', { name: 'Search skills' }) === search);
+	assert.equal(search.value, 'Beta');
+	assert.deepEqual([search.selectionStart, search.selectionEnd], [1, 3]);
+	assert(!outer.queryByRole('dialog', { name: 'Skills' }));
+	move(doc);
+	await waitFor(() => assert(search.ownerDocument === doc, 'The original search field should move back'));
+	assert.equal(inspect.mock.callCount(), beforeMove);
+
+	const toggle = await skills.findByRole('switch', { name: 'fixture-beta · Local' });
+	const betaButton = () => skills.getByRole<HTMLButtonElement>('button', { name: /^Beta fixture/u });
 	assert(betaButton().disabled);
 	assert.equal(toggle.getAttribute('aria-description'), 'Enable');
 	click(toggle);
-	await waitFor(() => assert.equal(view.getByRole('switch', { name: 'fixture-beta · Local' }).getAttribute('aria-checked'), 'true'));
+	await waitFor(() => assert.equal(skills.getByRole('switch', { name: 'fixture-beta · Local' }).getAttribute('aria-checked'), 'true'));
 	assert(!betaButton().disabled);
-	click(view.getByRole('switch', { name: 'fixture-beta · Local' }));
-	await waitFor(() => assert.match(view.getByRole('alert').textContent ?? '', /Synthetic registry rejection/u));
+	click(skills.getByRole('switch', { name: 'fixture-beta · Local' }));
+	await waitFor(() => assert.match(skills.getByRole('alert').textContent ?? '', /Synthetic registry rejection/u));
 	assert.deepEqual(setEnabled.mock.calls.map(call => call.arguments), [['fixture/beta', true], ['fixture/beta', false]]);
 	click(betaButton());
 	await waitFor(() => assert.equal(draft.value, '$fixture-beta '));
-	assert(!view.queryByRole('dialog', { name: 'Skills' }));
+	assert(!outer.queryByRole('dialog', { name: 'Skills' }));
 	assert(doc.activeElement === draft);
 	assert.equal(submit.mock.callCount(), 0);
 
+	change(draft, '/warnings');
+	key(draft, 'Enter');
+	const warning = await outer.findByRole('dialog', { name: 'Offline notice' });
+	assert(!warning.hasAttribute('aria-label'));
+	await waitFor(() => assert(doc.activeElement === warning));
+	key(warning, 'Escape');
+	await waitFor(() => assert.deepEqual(noticeResults, [false]));
+	await outer.findByRole('listbox', { name: 'Slash commands' });
+	assert(doc.activeElement === draft);
+	key(draft, 'Escape');
+	await waitFor(() => assert(!outer.queryByRole('listbox', { name: 'Slash commands' })));
+	assert.equal(draft.value, '/warnings');
+
+	change(draft, '/warning');
+	change(draft, '/warnings');
+	key(draft, 'Enter');
+	await outer.findByRole('dialog', { name: 'Offline notice' });
 	view.unmount();
+	await waitFor(() => assert.deepEqual(noticeResults, [false, false]));
+	assert(!outer.queryByRole('dialog', { name: 'Offline notice' }));
+
 	const manager = renderInDom(t, <Fixture useCommandRunner={false} />);
 	const managerDraft = manager.getByRole<HTMLTextAreaElement>('textbox', { name: 'Skill draft' });
 	managerDraft.focus();

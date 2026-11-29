@@ -1,5 +1,5 @@
 import { Popover as Parts } from '@base-ui/react/popover';
-import { useId, type ComponentPropsWithRef, type Key, type ReactElement } from 'react';
+import { useId, useLayoutEffect, useMemo, useState, type ComponentPropsWithRef, type Key, type ReactElement } from 'react';
 import { usePopupHost } from './host/usePopupHost';
 import { fitPositionerToAvailableSpace, PopupBoundary, type PopupCollisionArea } from './host/usePopupBoundary';
 
@@ -16,6 +16,8 @@ export interface PopoverProps extends ComponentPropsWithRef<'div'>,
 	onAnchorHidden?: () => void;
 	/** Leave focus in a separate editor or in controls coordinated with that editor. */
 	manageFocus?: boolean;
+	/** Retain mounted content while the host supplies a portal in another window. */
+	preserveOnWindowMigration?: boolean;
 	/** Recreate the popup surface while keeping the open overlay and its Escape scope. */
 	surfaceKey?: Key;
 	/** Clips to a containing view rather than to the anchor’s internal scroll containers. */
@@ -26,19 +28,37 @@ export interface PopoverProps extends ComponentPropsWithRef<'div'>,
 
 export function Popover({ trigger, anchor, open: controlled, defaultOpen = false, onOpenChange, onAnchorHidden, passEscape,
 	openOnHover, delay, closeDelay, nativeButton, initialFocus, finalFocus, side, align, sideOffset, alignOffset, collisionPadding = 0, collisionAvoidance, collisionArea,
-	children, ref, className, surfaceKey, manageFocus = true, ...surface }: PopoverProps) {
+	children, ref, className, surfaceKey, manageFocus = true, preserveOnWindowMigration = false, ...surface }: PopoverProps) {
 	const generatedId = useId();
 	const triggerId = trigger?.props.id ?? generatedId;
 	const source = anchor && 'contextElement' in anchor ? anchor.contextElement : anchor;
 	const host = usePopupHost({ open: controlled, defaultOpen, onOpenChange, onAnchorHidden, passEscape, collisionArea }, source);
+	const [stableContainer, setStableContainer] = useState<HTMLElement | null>(null);
+	const [stablePositioner, setStablePositioner] = useState<HTMLDivElement | null>(null);
+	useLayoutEffect(() => {
+		const portal = host.container;
+		if (!preserveOnWindowMigration || !portal) return undefined;
+		const mount = stableContainer ?? portal.createDiv();
+		if (stableContainer) portal.append(mount);
+		else setStableContainer(mount);
+		return () => mount.remove();
+	}, [preserveOnWindowMigration, host.container, stableContainer]);
+	useLayoutEffect(() => {
+		return preserveOnWindowMigration && host.container ? fitPositionerToAvailableSpace(stablePositioner) : undefined;
+	}, [preserveOnWindowMigration, host.container, stablePositioner]);
+	const positionedAnchor = useMemo(() => {
+		if (!preserveOnWindowMigration || !anchor || !source || source.ownerDocument !== host.container?.ownerDocument) return anchor;
+		// A new virtual anchor rebinds the positioning observers to the destination document.
+		return { contextElement: source, getBoundingClientRect: () => anchor.getBoundingClientRect() };
+	}, [preserveOnWindowMigration, anchor, source, host.container]);
 	const popupClass = className ? 'scribe-ui-popover ' + className : 'scribe-ui-popover';
 	const labelledBy = surface['aria-labelledby'] ?? (trigger && !surface['aria-label'] ? triggerId : undefined);
 	return <Parts.Root {...host.root} modal={false} triggerId={trigger ? triggerId : undefined}>
 		{trigger && <Parts.Trigger render={trigger} ref={host.setTrigger} id={triggerId} nativeButton={nativeButton}
 			openOnHover={openOnHover} delay={delay} closeDelay={closeDelay} />}
 		<PopupBoundary.Provider value={host.boundary}>
-			<Parts.Portal container={host.container}>
-				<Parts.Positioner ref={fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner" dir={surface.dir} anchor={anchor} side={side} align={align}
+			<Parts.Portal container={preserveOnWindowMigration ? stableContainer : host.container} keepMounted={preserveOnWindowMigration}>
+				<Parts.Positioner ref={preserveOnWindowMigration ? setStablePositioner : fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner" dir={surface.dir} anchor={positionedAnchor} side={side} align={align}
 					sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={host.boundary} collisionPadding={collisionPadding} collisionAvoidance={collisionAvoidance}>
 					{!manageFocus
 						? <div key={surfaceKey} {...surface} ref={ref} aria-labelledby={labelledBy} className={popupClass}>{children}</div>

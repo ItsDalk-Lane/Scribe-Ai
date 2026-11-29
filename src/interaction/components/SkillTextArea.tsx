@@ -19,7 +19,7 @@ import { isImeComposing } from '../composerKeyboard';
 import { composerBodyEdit, composerTargetPrefix, deleteSkillAtCaret, editSkillText, insertSkill, skillMentionParts, skillQuery } from './skillMentionText';
 import type { SkillDraft } from './skillMentionText';
 import ChatIcon from './ChatIcon';
-import { useSlashSuggestions } from './SlashSuggestions';
+import { afterHostTab, useSlashSuggestions } from './SlashSuggestions';
 import type { SlashLauncher, SlashSuggestionOptions } from './SlashSuggestions';
 import { useReferenceSuggestions } from './ContextPicker';
 import type { ReferenceLauncher, ReferenceSuggestionOptions } from './ContextPicker';
@@ -89,15 +89,6 @@ export function SkillMenuRow({ item, text, id, selected, toggle, choosing, tabIn
 }
 
 const skillTabStops = 'input:not(:disabled), button:not(:disabled), summary';
-
-function afterHostTab(event: KeyboardEvent, win: Window, resume: () => void) {
-	const afterHost = (key: KeyboardEvent) => {
-		if (key === event && !key.defaultPrevented) resume();
-	};
-	// The host may still cancel this key or move focus in its Window handlers.
-	win.addEventListener('keydown', afterHost, { once: true });
-	win.setTimeout(() => win.removeEventListener('keydown', afterHost), 0);
-}
 
 export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, closeMenuRef, registry, refs, scope, slash, slashLauncher,
 	references, referenceLauncher, panelUiRef, draft, target, onRemoveTarget, onDraftChange, onSuggestionsChange, readOnly, onKeyDown, ...input }: Props) {
@@ -169,7 +160,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 		? JSON.stringify(scope ?? registry.scope(refs)) : '';
 	const items = catalog?.scopeKey === scopeKey ? catalog.items : undefined;
 	const commands = useSlashSuggestions({
-		instruction: draft.instruction, caret, options: manage || readOnly || context.visible ? undefined : slash, launcher: slashLauncher,
+		anchor: field, inputRef, instruction: draft.instruction, caret, options: manage || readOnly || context.visible ? undefined : slash, launcher: slashLauncher,
 		skills: items ?? [], onChooseSkill: (item, tokenEnd) => applySkill(item, 0, tokenEnd),
 		onComplete: completeText,
 	});
@@ -349,10 +340,11 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 	return <div ref={setField} className="scribe-composer-skill-field" data-target={target?.kind} data-has-chips={hasChips || undefined} onBlur={(event) => {
 		if (event.target === continuingFrom.current) return;
 		if (!event.currentTarget.contains(event.relatedTarget) && !context.contains(event.relatedTarget)
-			&& !popup?.contains(event.relatedTarget) && !context.keepOnBlur()) close(false);
+			&& !commands.contains(event.relatedTarget) && !popup?.contains(event.relatedTarget) && !context.keepOnBlur()) close(false);
 	}} onKeyDown={(event) => {
 		if (context.onKeyDown(event)) return;
 		context.prepareTab(event);
+		commands.prepareTab(event);
 		prepareSkillTab(event);
 		if (event.defaultPrevented || (!visible && !commands.id) || isImeComposing(event.nativeEvent) || event.key !== 'Escape') return;
 		event.preventDefault();

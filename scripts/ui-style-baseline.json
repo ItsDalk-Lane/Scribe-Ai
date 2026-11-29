@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 18,
-    "S2": 394,
-    "S3": 176,
+    "S2": 379,
+    "S3": 166,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 104,
+    "C1": 93,
     "C2": 95,
     "C3": 3,
     "C4": 14
@@ -68,7 +68,6 @@
       "C4": 1
     },
     "src/interaction/components/SlashSuggestions.tsx": {
-      "C1": 11,
       "C4": 1
     },
     "src/interaction/components/TaskInput.tsx": {
@@ -127,8 +126,8 @@
     },
     "styles.css": {
       "S1": 18,
-      "S2": 394,
-      "S3": 176,
+      "S2": 379,
+      "S3": 166,
       "S5": 4
     }
   }

@@ -1,23 +1,22 @@
-import { useLayoutEffect } from 'react';
-import type { RefObject } from 'react';
+import { useLayoutEffect, useState } from 'react';
+import { useHostDocument } from '../../ui/host/PortalProvider';
 
-export function useComposerPopoverPosition(popover: RefObject<HTMLDivElement | null>, visible: boolean, aboveOnly = false) {
+export function useComposerPopoverPosition(field: HTMLElement | null, visible: boolean) {
+	const hostDocument = useHostDocument();
+	const [placement, setPlacement] = useState<{ side: 'top' | 'bottom'; height?: number }>({ side: 'top' });
 	useLayoutEffect(() => {
-		if (!visible) return;
-		const menu = popover.current;
-		const field = menu?.parentElement;
+		if (!visible || !field || field.ownerDocument !== hostDocument) return;
 		const win = field?.ownerDocument.defaultView;
-		if (!menu || !field || !win) return;
+		if (!win) return;
 		const pane = field.closest('.scribe-app') ?? field.ownerDocument.documentElement;
 		const measure = () => {
 			const rect = field.getBoundingClientRect();
 			const bounds = pane.getBoundingClientRect();
 			const above = rect.top - Math.max(0, bounds.top) - 12;
 			const below = Math.min(win.innerHeight, bounds.bottom) - rect.bottom - 12;
-			const placement = aboveOnly || above >= 200 || above >= below ? 'above' : 'below';
-			menu.dataset.placement = placement;
-			menu.style.setProperty('--scribe-composer-popover-height',
-				`${Math.max(aboveOnly ? 48 : 120, Math.floor(placement === 'above' ? above : below))}px`);
+			const side = above >= 200 || above >= below ? 'top' : 'bottom';
+			const height = Math.max(120, Math.floor(side === 'top' ? above : below));
+			setPlacement(previous => previous.side === side && previous.height === height ? previous : { side, height });
 		};
 		measure();
 		const observer = new win.ResizeObserver(measure);
@@ -28,5 +27,6 @@ export function useComposerPopoverPosition(popover: RefObject<HTMLDivElement | n
 			observer.disconnect();
 			win.removeEventListener('resize', measure);
 		};
-	}, [aboveOnly, popover, visible]);
+	}, [field, hostDocument, visible]);
+	return placement;
 }
