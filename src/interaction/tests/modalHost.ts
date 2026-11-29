@@ -58,6 +58,34 @@ export function mockModalHost(t: TestContext) {
 					setMessage(message) { this.noticeEl.replaceChildren(message); return this; }
 					hide() { this.noticeEl.remove(); }
 				};
+				exports.Menu = class {
+					items = [];
+					addItem(build) {
+						const item = {
+							setTitle(title) { this.title = title; return this; },
+							setIcon() { return this; },
+							setDisabled(disabled) { this.disabled = disabled; return this; },
+							setChecked(checked) { this.checked = checked; return this; },
+							onClick(select) { this.select = select; return this; },
+						};
+						build(item);
+						this.items.push(item);
+						return this;
+					}
+					showAtPosition(_position, ownerDocument) {
+						this.container = ownerDocument.body.createDiv({ attr: { role: 'menu' } });
+						for (const item of this.items) {
+							const button = this.container.createEl('button', { text: item.title, attr: {
+								role: item.checked === undefined ? 'menuitem' : 'menuitemcheckbox',
+							} });
+							if (item.checked !== undefined) button.setAttribute('aria-checked', String(item.checked));
+							button.disabled = Boolean(item.disabled);
+							button.addEventListener('click', () => { this.hide(); item.select?.(); });
+						}
+					}
+					onHide(callback) { this.dismiss = callback; return this; }
+					hide() { this.container?.remove(); this.dismiss?.(); }
+				};
 				exports.Scope = class {
 					constructor(parent) { this.parent = parent; }
 					register(_modifiers, _key, handler) { this.handle = handler; return handler; }

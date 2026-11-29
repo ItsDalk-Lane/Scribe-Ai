@@ -528,20 +528,22 @@
 |---|---|---|---|---|
 | interaction/ContextPreferences.ts | [86](../../src/interaction/ContextPreferences.ts#L86) | 宿主方法 addToggle | 宿主 addToggle 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
 | interaction/ContextPreferences.ts | [105](../../src/interaction/ContextPreferences.ts#L105) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（方案 A，普通原生设置与宿主说明） |
-| interaction/McpSettings.ts | [20](../../src/interaction/McpSettings.ts#L20), [86](../../src/interaction/McpSettings.ts#L86), [203](../../src/interaction/McpSettings.ts#L203), [204](../../src/interaction/McpSettings.ts#L204) | 辅助调用 mcpButton | Button | 待迁移 |
-| interaction/McpSettings.ts | [21](../../src/interaction/McpSettings.ts#L21), [135](../../src/interaction/McpSettings.ts#L135) | 宿主图标 setIcon | Icon | 待迁移 |
-| interaction/McpSettings.ts | [43](../../src/interaction/McpSettings.ts#L43), [90](../../src/interaction/McpSettings.ts#L90), [138](../../src/interaction/McpSettings.ts#L138) | 宿主构造 Menu | 宿主 Menu 保留 | 待复核保留 |
-| interaction/McpSettings.ts | [44](../../src/interaction/McpSettings.ts#L44), [45](../../src/interaction/McpSettings.ts#L45), [46](../../src/interaction/McpSettings.ts#L46) | 宿主图标 setIcon | 宿主菜单项图标 | 待复核保留 |
-| interaction/McpSettings.ts | [57](../../src/interaction/McpSettings.ts#L57) | DOM input (type=number) | Input | 待迁移 |
-| interaction/McpSettings.ts | [62](../../src/interaction/McpSettings.ts#L62) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 待复核保留 |
+| interaction/McpSettings.ts | [20](../../src/interaction/McpSettings.ts#L20), [86](../../src/interaction/McpSettings.ts#L86) | 列表辅助调用 mcpButton | Button | 已迁移（MCP 列表原生验收及集成独立复核通过） |
+| interaction/McpSettings.ts | [203](../../src/interaction/McpSettings.ts#L203), [204](../../src/interaction/McpSettings.ts#L204) | 导入辅助调用 mcpButton | Button | 待迁移 |
+| interaction/McpSettings.ts | [21](../../src/interaction/McpSettings.ts#L21), [135](../../src/interaction/McpSettings.ts#L135) | 宿主图标 setIcon | Icon | 已迁移（MCP 列表原生验收及集成独立复核通过） |
+| interaction/McpSettings.ts | [43](../../src/interaction/McpSettings.ts#L43), [90](../../src/interaction/McpSettings.ts#L90), [138](../../src/interaction/McpSettings.ts#L138) | 宿主构造 Menu | 宿主 Menu 保留 | 保留已复核（原生菜单、图标与下拉） |
+| interaction/McpSettings.ts | [44](../../src/interaction/McpSettings.ts#L44), [45](../../src/interaction/McpSettings.ts#L45), [46](../../src/interaction/McpSettings.ts#L46) | 宿主图标 setIcon | 宿主菜单项图标 | 保留已复核（原生菜单、图标与下拉） |
+| interaction/McpSettings.ts | [57](../../src/interaction/McpSettings.ts#L57) | DOM input (type=number) | Input | 已迁移（MCP 列表原生验收及集成独立复核通过） |
+| interaction/McpSettings.ts | [62](../../src/interaction/McpSettings.ts#L62) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 保留已复核（原生菜单、图标与下拉） |
 | interaction/McpSettings.ts | [83](../../src/interaction/McpSettings.ts#L83) | 辅助调用 mcpSegments | 共享分段单选 | 待迁移 |
-| interaction/McpSettings.ts | [97](../../src/interaction/McpSettings.ts#L97) | 辅助调用 mcpSearch | Input | 待迁移 |
-| interaction/McpSettings.ts | [101](../../src/interaction/McpSettings.ts#L101), [200](../../src/interaction/McpSettings.ts#L200) | DOM div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/McpSettings.ts | [124](../../src/interaction/McpSettings.ts#L124) | DOM div | EmptyState | 待迁移 |
-| interaction/McpSettings.ts | [129](../../src/interaction/McpSettings.ts#L129) | DOM div (role=listitem) | ListItem | 待迁移 |
-| interaction/McpSettings.ts | [131](../../src/interaction/McpSettings.ts#L131) | DOM button (type=button) | IconButton | 待迁移 |
-| interaction/McpSettings.ts | [169](../../src/interaction/McpSettings.ts#L169) | DOM button (type=button) | Button | 待迁移 |
-| interaction/McpSettings.ts | [176](../../src/interaction/McpSettings.ts#L176) | 辅助调用 mcpSwitch | Switch | 待迁移 |
+| interaction/McpSettings.ts | [97](../../src/interaction/McpSettings.ts#L97) | 辅助调用 mcpSearch | Input | 已迁移（MCP 列表原生验收及集成独立复核通过） |
+| interaction/McpSettings.ts | [101](../../src/interaction/McpSettings.ts#L101) | DOM div (role=status) 列表 | 状态正文/播报（沿用语义） | 保留已复核（原排序通知） |
+| interaction/McpSettings.ts | [200](../../src/interaction/McpSettings.ts#L200) | DOM div (role=status) 导入 | 状态正文/播报（沿用语义） | 待复核保留 |
+| interaction/McpSettings.ts | [124](../../src/interaction/McpSettings.ts#L124) | DOM div | EmptyState | 已迁移（MCP 列表原生验收及集成独立复核通过） |
+| interaction/McpSettings.ts | [129](../../src/interaction/McpSettings.ts#L129) | DOM div (role=listitem) | ListItem | 已迁移（MCP 列表原生验收及集成独立复核通过） |
+| interaction/McpSettings.ts | [131](../../src/interaction/McpSettings.ts#L131) | DOM button (type=button) | IconButton | 已迁移（MCP 列表原生验收及集成独立复核通过） |
+| interaction/McpSettings.ts | [169](../../src/interaction/McpSettings.ts#L169) | DOM button (type=button) | Button | 已迁移（MCP 列表原生验收及集成独立复核通过） |
+| interaction/McpSettings.ts | [176](../../src/interaction/McpSettings.ts#L176) | 辅助调用 mcpSwitch | Switch | 已迁移（MCP 列表原生验收及集成独立复核通过） |
 | interaction/McpSettings.ts | [199](../../src/interaction/McpSettings.ts#L199) | DOM textarea | Textarea | 待迁移 |
 | interaction/McpSettings.ts | [201](../../src/interaction/McpSettings.ts#L201) | DOM p (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
 | interaction/McpSettingsEditor.ts | [31](../../src/interaction/McpSettingsEditor.ts#L31) | DOM div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |

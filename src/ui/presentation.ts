@@ -32,6 +32,10 @@ export function checkboxAppearance(shape: CheckboxShape = 'square', className?: 
 	return { 'data-shape': shape, className: classes('scribe-ui-checkbox', className) };
 }
 
+export function switchClass(className?: string) {
+	return classes('scribe-ui-switch', className);
+}
+
 export function dialogClass(part: 'layout' | 'heading' | 'body' | 'actions', className?: string) {
 	return classes('scribe-ui-dialog-' + part, className);
 }

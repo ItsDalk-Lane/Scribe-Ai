@@ -1,9 +1,14 @@
 import { App, DropdownComponent, Menu, Modal, Notice } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import {
+	createHostBadge, createHostButton, createHostIcon, createHostIconButton, createHostInput,
+	createHostSwitch,
+} from '../ui/host/nativeControls';
+import { emptyStateClass, listItemClass } from '../ui/presentation';
 import type ScribeAiPlugin from '../main';
 import { exportMcpJson, previewMcpImport } from '../tools/external/mcpConfig';
 import { McpSettingsEditor } from './McpSettingsEditor';
-import { mcpButton, mcpSearch, mcpSegments, mcpStatus, mcpSwitch, mcpTypeLabels, setMcpEnabled, type McpServerView, type McpSettingsManager } from './mcpSettingsControls';
+import { mcpButton, mcpSegments, mcpStatus, mcpTypeLabels, setMcpEnabled, type McpServerView, type McpSettingsManager } from './mcpSettingsControls';
 import { errorText, tr } from './skills/dialog';
 
 type StateFilter = 'all' | 'enabled' | 'disabled';
@@ -15,11 +20,13 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 	if (!mcp) return () => {};
 	const manager: McpSettingsManager = mcp;
 	panel.addClass('scribe-mcp-panel');
-	const page = panel.createDiv({ cls: 'scribe-mcp-page' });
+	const page = panel.createDiv({ cls: 'scribe-ui scribe-mcp-page' });
 	const heading = page.createDiv({ cls: 'scribe-mcp-header' });
 	const loading = heading.createDiv({ cls: 'scribe-mcp-loading' });
-	const add = mcpButton(heading, tr('添加服务器', 'Add server'), 'scribe-icon-text-button', 'plus');
-	drawIcon(add.createSpan({ cls: 'scribe-icon-text-icon', attr: { 'aria-hidden': 'true' } }), 'chevron-down');
+	const add = createHostButton(heading, 'scribe-mcp-add');
+	createHostIcon(add, 'plus', drawIcon);
+	add.createSpan({ text: tr('添加服务器', 'Add server') });
+	createHostIcon(add, 'chevron-down', drawIcon);
 	add.setAttribute('aria-haspopup', 'menu');
 	let activeMenu: Menu | undefined;
 	let activeModal: Modal | undefined;
@@ -55,7 +62,7 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 	});
 
 	const thresholdLabel = loading.createEl('label', { cls: 'scribe-mcp-threshold', text: tr('字符阈值', 'Character threshold') });
-	const threshold = thresholdLabel.createEl('input', { attr: { type: 'number', min: '1', step: '1' } });
+	const threshold = createHostInput(thresholdLabel, { attr: { type: 'number', min: '1', step: '1' } }, 'scribe-mcp-threshold-input');
 	const readThreshold = () => {
 		const value = threshold.valueAsNumber;
 		return Number.isSafeInteger(value) && value > 0 ? value : manager.settings().threshold;
@@ -84,9 +91,11 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 	const setState = mcpSegments<StateFilter>(toolbar, tr('按启用状态筛选', 'Filter by enabled state'), [
 		['all', tr('全部', 'All')], ['enabled', tr('已启用', 'Enabled')], ['disabled', tr('已停用', 'Disabled')],
 	], (value) => { state = value; paint(); });
-	const typeButton = mcpButton(toolbar, tr('筛选', 'Filter'), '', 'list-filter');
+	const typeButton = createHostButton(toolbar, '');
+	createHostIcon(typeButton, 'list-filter', drawIcon);
+	typeButton.createSpan({ text: tr('筛选', 'Filter') });
 	typeButton.setAttribute('aria-haspopup', 'menu');
-	const count = typeButton.createSpan({ cls: 'scribe-mcp-type' });
+	const count = createHostBadge(typeButton, 'neutral');
 	typeButton.addEventListener('click', () => {
 		const menu = new Menu();
 		for (const type of types) menu.addItem((item) => item.setTitle(mcpTypeLabels[type]).setChecked(typeFilter.has(type)).onClick(() => {
@@ -95,7 +104,12 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 		}));
 		showMenu(typeButton, menu);
 	});
-	mcpSearch(toolbar, tr('搜索 MCP 服务器…', 'Search MCP servers…'), (value) => { query = value; paint(); });
+	const searchBox = toolbar.createDiv({ cls: 'search-input-container' });
+	const searchLabel = tr('搜索 MCP 服务器…', 'Search MCP servers…');
+	const search = createHostInput(searchBox, { type: 'search' }, 'scribe-mcp-search');
+	search.placeholder = searchLabel;
+	search.setAttribute('aria-label', searchLabel);
+	search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); paint(); });
 	const list = page.createDiv({ cls: 'scribe-mcp-list', attr: { role: 'list' } });
 	let dragged: string | undefined;
 	let reorderAnnouncement = '';
@@ -122,18 +136,18 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 		count.setText(String(typeFilter.size));
 		announcement.setText(reorderAnnouncement);
 		list.empty();
-		if (!filtered.length) list.createDiv({ cls: 'scribe-mcp-empty', text: views.length
+		if (!filtered.length) list.createDiv({ cls: emptyStateClass('scribe-mcp-page-empty'), text: views.length
 			? tr('没有符合筛选条件的服务器。', 'No servers match the current filters.')
 			: tr('还没有配置 MCP 服务器。', 'No MCP servers configured yet.') });
 		for (const [index, view] of filtered.entries()) {
 			const { server } = view;
-			const row = list.createDiv({ cls: 'scribe-mcp-row', attr: { role: 'listitem', 'data-server-id': server.id } });
+			const row = list.createDiv({ cls: listItemClass('scribe-mcp-row'), attr: { role: 'listitem', 'data-server-id': server.id } });
 			const destination = (step: number) => filtered[index + step]?.server.id;
-			const handle = row.createEl('button', { cls: 'clickable-icon scribe-mcp-reorder', attr: {
-				type: 'button', 'aria-label': tr(`调整 ${server.name} 的顺序`, `Reorder ${server.name}`),
-				'aria-haspopup': 'menu', 'data-mcp-action': 'reorder', draggable: 'true',
-			} });
-			drawIcon(handle, 'grip-vertical');
+			const handle = createHostIconButton(row, 'grip-vertical', tr(`调整 ${server.name} 的顺序`, `Reorder ${server.name}`),
+				drawIcon, 'scribe-mcp-reorder', 'sm');
+			handle.setAttribute('aria-haspopup', 'menu');
+			handle.dataset.mcpAction = 'reorder';
+			handle.draggable = true;
 			handle.disabled = filtered.length < 2;
 			handle.addEventListener('click', () => {
 				const menu = new Menu();
@@ -167,14 +181,16 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 				if (moved && moved.id !== server.id) move(moved, server.id);
 			});
 			const status = mcpStatus(view);
-			const open = row.createEl('button', { cls: 'scribe-mcp-row-main', attr: { type: 'button', title: status,
-				'aria-label': `${server.name} · ${status}`, 'data-mcp-action': 'edit' } });
+			const open = createHostButton(row, 'scribe-mcp-row-main', 'ghost', 'sm');
+			open.title = status;
+			open.setAttribute('aria-label', `${server.name} · ${status}`);
+			open.dataset.mcpAction = 'edit';
 			open.createSpan({ cls: 'scribe-mcp-status-dot', attr: { 'data-state': view.state, 'aria-hidden': 'true' } });
-			open.createSpan({ text: server.name });
+			open.createSpan({ cls: 'scribe-mcp-row-name', text: server.name });
 			open.addEventListener('click', () => showModal(new McpSettingsEditor(plugin.app, manager, server.id)));
 			row.createSpan({ cls: 'scribe-mcp-version', text: view.version ?? '—' });
-			row.createSpan({ cls: 'scribe-mcp-type', text: mcpTypeLabels[server.type] });
-			const toggle = mcpSwitch(row, tr(`启用 ${server.name}`, `Enable ${server.name}`), server.enabled, (enabled) => {
+			createHostBadge(row, 'neutral', 'scribe-mcp-row-type').setText(mcpTypeLabels[server.type]);
+			const toggle = createHostSwitch(row, tr(`启用 ${server.name}`, `Enable ${server.name}`), server.enabled, (enabled) => {
 				toggle.disabled = true;
 				void act(() => setMcpEnabled(plugin.app, manager, server, enabled));
 			});

@@ -1,4 +1,5 @@
 import { useState, type ComponentPropsWithRef } from 'react';
+import { switchClass } from './presentation';
 
 export interface SwitchProps extends Omit<ComponentPropsWithRef<'button'>, 'role' | 'aria-checked' | 'children' | 'dangerouslySetInnerHTML'> {
 	checked?: boolean;
@@ -10,7 +11,7 @@ export function Switch({ checked, defaultChecked = false, onCheckedChange, onCli
 	const [local, setLocal] = useState(defaultChecked);
 	const on = checked ?? local;
 	return <button {...props} type={type} role="switch" aria-checked={on}
-		className={className ? 'scribe-ui-switch ' + className : 'scribe-ui-switch'}
+		className={switchClass(className)}
 		onClick={event => {
 			onClick?.(event);
 			if (event.defaultPrevented) return;
