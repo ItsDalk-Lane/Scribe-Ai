@@ -2340,12 +2340,6 @@ button.scribe-chat-tab-select {
 	white-space: nowrap;
 }
 
-.scribe-timeline-activity .scribe-chat-icon {
-	width: var(--scribe-timeline-small-icon);
-	height: var(--scribe-timeline-small-icon);
-	animation: var(--scribe-chat-spin, scribe-chat-spin) 1s linear infinite;
-}
-
 .scribe-timeline-notice {
 	overflow-wrap: anywhere;
 }

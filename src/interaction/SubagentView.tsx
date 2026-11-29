@@ -31,6 +31,7 @@ export class SubagentView extends ItemView {
 	}
 
 	override async onOpen() {
+		this.contentEl.classList.add('scribe-ui');
 		this.root = createRoot(this.contentEl);
 		this.subscribe();
 	}
@@ -39,6 +40,7 @@ export class SubagentView extends ItemView {
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
 		this.root?.unmount();
+		this.contentEl.classList.remove('scribe-ui');
 		this.root = undefined;
 	}
 

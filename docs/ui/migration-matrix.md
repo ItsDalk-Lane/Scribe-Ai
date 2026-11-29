@@ -63,9 +63,9 @@
 
 | 界面入口 | 所属批次与主目标 | 状态 |
 |---|---|---|
-| 主聊天 · [main.ts L72](../../src/main.ts#L72), [main.ts L109](../../src/main.ts#L109), [ChatTabs.tsx L277](../../src/interaction/ChatTabs.tsx#L277), [App.tsx L1170](../../src/interaction/App.tsx#L1170), [ChatView.tsx L61](../../src/interaction/ChatView.tsx#L61), [ChatView.tsx L69](../../src/interaction/ChatView.tsx#L69) | 1 · 宿主 ItemView 及 React 根；区域内原语接入 | 待迁移 |
-| 侧聊 · [App.tsx L514](../../src/interaction/App.tsx#L514), [SideChatView.tsx L257](../../src/interaction/SideChatView.tsx#L257), [SideChatView.tsx L231](../../src/interaction/SideChatView.tsx#L231), [SideChatView.tsx L251](../../src/interaction/SideChatView.tsx#L251) | 1 · 宿主 ItemView 及已有叶子/React 根；输入区在 4 复用 | 待迁移 |
-| 子助手详情 · [App.tsx L581](../../src/interaction/App.tsx#L581), [SubagentView.tsx L76](../../src/interaction/SubagentView.tsx#L76), [conversationViews.ts L20](../../src/interaction/conversationViews.ts#L20), [SubagentView.tsx L34](../../src/interaction/SubagentView.tsx#L34), [SubagentView.tsx L41](../../src/interaction/SubagentView.tsx#L41) | 1 · 宿主 ItemView 及状态驱动的既有根 | 待迁移 |
+| 主聊天 · [main.ts L72](../../src/main.ts#L72), [main.ts L109](../../src/main.ts#L109), [ChatTabs.tsx L277](../../src/interaction/ChatTabs.tsx#L277), [App.tsx L1170](../../src/interaction/App.tsx#L1170), [ChatView.tsx L61](../../src/interaction/ChatView.tsx#L61), [ChatView.tsx L69](../../src/interaction/ChatView.tsx#L69) | 1 · 宿主 ItemView 及 React 根；区域内原语接入 | 样式作用域已接入，内容按下表逐项登记 |
+| 侧聊 · [App.tsx L514](../../src/interaction/App.tsx#L514), [SideChatView.tsx L257](../../src/interaction/SideChatView.tsx#L257), [SideChatView.tsx L231](../../src/interaction/SideChatView.tsx#L231), [SideChatView.tsx L251](../../src/interaction/SideChatView.tsx#L251) | 1 · 宿主 ItemView 及已有叶子/React 根；输入区在 4 复用 | 样式作用域已接入，内容按下表逐项登记 |
+| 子助手详情 · [App.tsx L581](../../src/interaction/App.tsx#L581), [SubagentView.tsx L76](../../src/interaction/SubagentView.tsx#L76), [conversationViews.ts L20](../../src/interaction/conversationViews.ts#L20), [SubagentView.tsx L34](../../src/interaction/SubagentView.tsx#L34), [SubagentView.tsx L41](../../src/interaction/SubagentView.tsx#L41) | 1 · 宿主 ItemView 及状态驱动的既有根 | 样式作用域已接入，内容按下表逐项登记 |
 | 技能设置 React 根 · [SettingsTab.ts L278](../../src/interaction/SettingsTab.ts#L278), [skillUi.tsx L16](../../src/interaction/skills/skillUi.tsx#L16), [skillUi.tsx L36](../../src/interaction/skills/skillUi.tsx#L36), [skillUi.tsx L39](../../src/interaction/skills/skillUi.tsx#L39), [SettingsTab.ts L323](../../src/interaction/SettingsTab.ts#L323) | 5 · 现有 React 根与宿主偏好设置行 | 待迁移 |
 | 技能弹窗 React 根 · [dialog.tsx L19](../../src/interaction/skills/dialog.tsx#L19), [dialog.tsx L25](../../src/interaction/skills/dialog.tsx#L25), [dialog.tsx L39](../../src/interaction/skills/dialog.tsx#L39) | 3 · DialogLayout，宿主 Modal 内 React 根 | 待迁移 |
 | 斜杠技能选择小根 · [App.tsx L1006](../../src/interaction/App.tsx#L1006), [SideChatView.tsx L164](../../src/interaction/SideChatView.tsx#L164), [TaskInput.tsx L203](../../src/interaction/components/TaskInput.tsx#L203), [TaskInput.tsx L205](../../src/interaction/components/TaskInput.tsx#L205), [SlashSuggestions.tsx L190](../../src/interaction/components/SlashSuggestions.tsx#L190) | 2 · Popover 的技能列表内容，保留独立根与释放回调 | 待迁移 |
@@ -238,10 +238,10 @@
 | interaction/components/ToolActivityRow.tsx | [136](../../src/interaction/components/ToolActivityRow.tsx#L136) | JSX a | 原生链接 | 待复核保留 |
 | interaction/components/ToolActivityRow.tsx | [150](../../src/interaction/components/ToolActivityRow.tsx#L150), [163](../../src/interaction/components/ToolActivityRow.tsx#L163) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/components/ToolActivityRow.tsx | [165](../../src/interaction/components/ToolActivityRow.tsx#L165) | JSX button (type=button) | Button | 待迁移 |
-| interaction/components/WorkingRow.tsx | [27](../../src/interaction/components/WorkingRow.tsx#L27) | JSX div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/components/WorkingRow.tsx | [28](../../src/interaction/components/WorkingRow.tsx#L28) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/WorkingRow.tsx | [31](../../src/interaction/components/WorkingRow.tsx#L31) | JSX ShimmerText | 工作中文字（既有播报与动效） | 待核实 |
-| interaction/components/WorkingRow.tsx | [32](../../src/interaction/components/WorkingRow.tsx#L32) | JSX span | 状态正文/播报（沿用语义） | 待复核保留 |
+| interaction/components/WorkingRow.tsx | [27](../../src/interaction/components/WorkingRow.tsx#L27) | JSX div (role=status) | 状态正文/播报（沿用语义） | 保留已复核（单次状态播报及原文字动效） |
+| interaction/components/WorkingRow.tsx | [28](../../src/interaction/components/WorkingRow.tsx#L28) | JSX ChatIcon | Spinner | 已迁移（共享 Spinner，区域 1 首项复审通过） |
+| interaction/components/WorkingRow.tsx | [31](../../src/interaction/components/WorkingRow.tsx#L31) | JSX ShimmerText | 工作中文字（既有播报与动效） | 保留已复核（单次状态播报及原文字动效） |
+| interaction/components/WorkingRow.tsx | [32](../../src/interaction/components/WorkingRow.tsx#L32) | JSX span | 状态正文/播报（沿用语义） | 保留已复核（单次状态播报及原文字动效） |
 | interaction/credentialLink.ts | [11](../../src/interaction/credentialLink.ts#L11) | DOM span | Badge | 待迁移 |
 | interaction/credentialLink.ts | [14](../../src/interaction/credentialLink.ts#L14) | 宿主构造 SecretComponent | 宿主 SecretComponent 保留 | 待复核保留 |
 | interaction/credentialLink.ts | [15](../../src/interaction/credentialLink.ts#L15) | DOM button (type=button) | Button | 待迁移 |

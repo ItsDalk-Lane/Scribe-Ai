@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { renderToStaticMarkup } from 'react-dom/server';
+
+void test('working rows use a silent spinner and announce the same action once', async t => {
+	const mock = registerHooks({
+		resolve: (id, context, next) => id === 'obsidian'
+			? { url: 'test:working-row-host', format: 'commonjs', shortCircuit: true } : next(id, context),
+		load: (url, context, next) => url === 'test:working-row-host'
+			? { source: 'exports.getLanguage = () => "en";', format: 'commonjs', shortCircuit: true } : next(url, context),
+	});
+	t.after(() => mock.deregister());
+	const { default: WorkingRow } = await import('../components/WorkingRow');
+	const html = renderToStaticMarkup(<WorkingRow override="Checking the note"
+		state={{ taskId: 'working', turn: 1, status: 'running', messages: [], pendingCalls: [] }}/>);
+	assert.equal((html.match(/role="status"/gu) ?? []).length, 1);
+	assert.match(html, /<span aria-hidden="true" class="scribe-ui-spinner"><\/span>/u);
+	assert.match(html, /<span class="scribe-working-shimmer" aria-hidden="true">Checking the note<\/span>/u);
+	assert.match(html, /<span class="scribe-working-announcement">Checking the note<\/span>/u);
+});

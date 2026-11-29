@@ -58,6 +58,7 @@ export class ChatView extends ItemView {
 	}
 
 	override async onOpen(): Promise<void> {
+		this.contentEl.classList.add('scribe-ui');
 		this.root = createRoot(this.contentEl);
 		this.root.render(<ChatTabs plugin={this.plugin} registerTabOpener={this.registerTabOpener} historyTrigger={this.historyTrigger} />);
 	}
@@ -67,6 +68,7 @@ export class ChatView extends ItemView {
 		this.toggleHistory = undefined;
 		for (const item of this.waiting.splice(0)) item.closed();
 		this.root?.unmount();
+		this.contentEl.classList.remove('scribe-ui');
 		this.root = null;
 	}
 }

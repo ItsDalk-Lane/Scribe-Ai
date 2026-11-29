@@ -228,6 +228,7 @@ export class SideChatView extends ItemView {
 
 	showChat(chat: SideChat, initialModel?: RunContext['model']) {
 		this.chat = chat;
+		this.contentEl.classList.add('scribe-ui');
 		this.root = createRoot(this.contentEl);
 		flushSync(() => this.root?.render(<SideChatPanel plugin={this.plugin} chat={chat} handoff={this.handoff}
 			initialModel={initialModel} onClose={() => this.leaf.detach()} />));
@@ -249,6 +250,7 @@ export class SideChatView extends ItemView {
 		this.chat = undefined;
 		this.plugin.conversationViews.sideChatParents.delete(this.leaf);
 		this.root?.unmount();
+		this.contentEl.classList.remove('scribe-ui');
 		this.root = undefined;
 		if (id && images) await removeConversationSpills(this.plugin.services.paths.cache, id, images, () => retainedImagePaths(store, id));
 	}
