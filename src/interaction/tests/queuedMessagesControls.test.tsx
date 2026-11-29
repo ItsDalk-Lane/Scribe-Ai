@@ -146,7 +146,9 @@ void test('queued attachments keep their names and the original actions keep foc
 	const editPlain = () => button(plain, 'Edit queued message');
 	const editor = () => plain.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit queued message' });
 	click(editPlain());
-	assert(doc.activeElement === editor() && count.disabled);
+	const nativeEditor = editor();
+	assert(nativeEditor.matches('textarea.scribe-queue-editor.scribe-ui-textarea') && nativeEditor.getAttribute('rows') === '2');
+	assert(doc.activeElement === nativeEditor && count.disabled);
 	escape(editor());
 	assert(doc.activeElement === editPlain());
 	click(editPlain());

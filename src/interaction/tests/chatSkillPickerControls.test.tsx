@@ -1,7 +1,7 @@
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
 import { testWindow } from '../../ui/tests/domWindow';
 import type { App } from 'obsidian';
-import type { SkillInfo, SkillRegistry } from '../../types';
+import type { SkillInfo, SkillRegistry, TaskTarget } from '../../types';
 import { waitFor, within } from '@testing-library/react/pure';
 import { Window } from 'happy-dom';
 import assert from 'node:assert/strict';
@@ -35,7 +35,7 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 					return () => this.removeEventListener('fixture-window-migrated', handler);
 				};
 				exports.getLanguage = () => 'en';
-				exports.setIcon = () => {};
+				exports.setIcon = (element, icon) => { element.dataset.testIcon = icon; };
 				exports.setTooltip = (element, text) => element.setAttribute('aria-label', text);
 				exports.Platform = { isMacOS: true };
 				exports.Modal = class {};
@@ -91,16 +91,17 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 		return false;
 	});
 
-	function Fixture({ useCommandRunner = true }: { useCommandRunner?: boolean }) {
+	function Fixture({ useCommandRunner = true, initialTarget }: { useCommandRunner?: boolean; initialTarget?: TaskTarget }) {
 		const [host, setHost] = useState<HTMLDivElement | null>(null);
 		const [draft, setDraft] = useState<SkillDraft>({ instruction: '' });
+		const [target, setTarget] = useState(initialTarget);
 		const input = useRef<HTMLTextAreaElement>(null);
 		return <div ref={setHost}><PortalProvider root={host}>
 			<div className="scribe-app">
 				<TaskInput inputRef={input} busy={false} disabled={false} conversationId="fixture" placeholder="Skill draft"
 					context={{ app, conversationStore, refs: [], onAdd() {}, onAddQuote() {}, onRemove() {}, onRemoveQuotes() {} }}
 					modelGroups={[]} modelValue="" thinking={{ levels: [] }} error="" instruction={draft.instruction}
-					skillMentions={draft.skillMentions ?? []} skills={registry}
+					skillMentions={draft.skillMentions ?? []} skills={registry} target={target} onRemoveTarget={() => setTarget(undefined)}
 					onChange={(instruction, skillMentions, skillScope) => {
 						const next = { instruction, skillMentions, skillScope };
 						commit(next);
@@ -114,6 +115,8 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 
 	const view = renderInDom(t, <Fixture />);
 	const draft = view.getByRole<HTMLTextAreaElement>('textbox', { name: 'Skill draft' });
+	assert(draft.matches('textarea.scribe-input.scribe-ui-textarea') && draft.getAttribute('rows') === '3' && draft.getAttribute('spellcheck') === 'false');
+	assert(draft.form?.classList.contains('scribe-compose-form'));
 	const outer = within(doc.body);
 	const key = (element: HTMLElement, key: string) => dispatchInDom(() => fireEvent.keyDown(element, { key }));
 	const change = (element: HTMLElement, value: string) => dispatchInDom(() => fireEvent.change(element, {
@@ -135,6 +138,9 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	assert.equal(draft.getAttribute('aria-activedescendant'), choice.id);
 	key(draft, 'Tab');
 	assert.equal(draft.value, 'Use $fixture-alpha ');
+	const marker = draft.previousElementSibling?.querySelector('.scribe-skill-mention-chip.scribe-ui-badge');
+	assert.equal(marker?.textContent, '$fixture-alpha');
+	assert.equal(marker?.parentElement?.getAttribute('aria-hidden'), 'true');
 	assert(doc.activeElement === draft);
 	assert.deepEqual(commit.mock.calls.at(-1)?.arguments[0].skillScope, ['fixture-scope']);
 
@@ -259,4 +265,18 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	managerSearch.focus();
 	await waitFor(() => assert.equal(skillSwitch().tabIndex, 0));
 	assert.equal(submit.mock.callCount(), 0);
+	manager.unmount();
+
+	const targeted = renderInDom(t, <Fixture initialTarget={{ kind: 'mcp', id: 'fixture-server', label: 'Fixture service' }} />);
+	const targetDraft = targeted.getByRole<HTMLTextAreaElement>('textbox', { name: 'Skill draft' });
+	const targetLayer = targetDraft.previousElementSibling;
+	assert.equal(targetLayer?.querySelector('.scribe-target-mention-chip.scribe-ui-badge')?.textContent, 'Fixture service');
+	assert.equal(targetLayer?.querySelector('.scribe-target-mention-icon > .scribe-ui-icon')?.getAttribute('data-test-icon'), 'plug');
+	assert.equal(targetDraft.value, 'Fixture service  ');
+	targetDraft.focus();
+	targetDraft.setSelectionRange(targetDraft.value.length, targetDraft.value.length);
+	key(targetDraft, 'Backspace');
+	await waitFor(() => assert.deepEqual([targetDraft.value, targetDraft.selectionStart, targetDraft.selectionEnd], ['', 0, 0]));
+	assert(doc.activeElement === targetDraft);
+	assert(!targeted.container.querySelector('.scribe-target-mention-chip'));
 });

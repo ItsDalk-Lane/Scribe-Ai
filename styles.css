@@ -659,8 +659,7 @@ body {
 }
 
 .scribe-queue-file-name,
-.scribe-queue-preview,
-.scribe-queue-editor {
+.scribe-queue-preview {
 	flex: 1 1 0;
 }
 
@@ -681,21 +680,6 @@ body {
 
 .scribe-queue-status {
 	color: var(--scribe-text-faint);
-}
-
-.scribe-app textarea.scribe-queue-editor {
-	box-sizing: border-box;
-	min-width: 0;
-	min-height: 28px;
-	max-height: 96px;
-	padding: 2px 4px;
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-detail);
-	background: var(--scribe-page);
-	color: var(--scribe-ink);
-	font: inherit;
-	field-sizing: content;
-	resize: none;
 }
 
 .scribe-queue-actions {
@@ -938,36 +922,6 @@ body {
 	gap: 2px;
 	min-width: 0;
 	padding: 8px 4px 4px;
-}
-
-.scribe-app textarea.scribe-input {
-	position: relative;
-	display: block;
-	box-sizing: border-box;
-	width: 100%;
-	min-height: 60px;
-	max-height: 240px;
-	padding: 0 8px;
-	border: 0;
-	border-radius: var(--radius-m);
-	background: transparent;
-	color: var(--text-normal);
-	box-shadow: none;
-	font: 14px / var(--scribe-compose-line-height, 20px) var(--font-interface);
-	field-sizing: content;
-	resize: none;
-	overflow-y: auto;
-	user-select: text;
-}
-
-.scribe-app textarea.scribe-input:focus,
-.scribe-app textarea.scribe-input:focus-visible {
-	outline: none;
-	box-shadow: none;
-}
-
-.scribe-input::placeholder {
-	color: var(--text-faint);
 }
 
 .scribe-compose-toolbar,
@@ -4384,8 +4338,30 @@ video.scribe-chat-player {
 }
 
 .scribe-composer-skill-field {
+	--scribe-compose-line-height: 20px;
 	position: relative;
 	min-width: 0;
+}
+
+.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea:is(.scribe-input, .scribe-queue-editor) {
+	inline-size: 100%;
+	field-sizing: content;
+	resize: none;
+}
+
+.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-input {
+	--scribe-field: transparent;
+	position: relative;
+	display: block;
+	min-block-size: 60px;
+	max-block-size: 240px;
+	border-width: 0;
+	overflow-y: auto;
+	user-select: text;
+}
+
+.scribe-ui .scribe-ui-textarea.scribe-input::placeholder {
+	color: var(--scribe-text-faint);
 }
 
 .scribe-composer-skill-field[data-has-chips] {
@@ -4394,61 +4370,63 @@ video.scribe-chat-player {
 
 /* 背景层绘制标签和图标，文字仍由输入框绘制。 */
 .scribe-composer-skill-field[data-target] {
-	--scribe-target-icon-width: 12px;
-	--scribe-target-icon-gap: 4px;
+	--scribe-target-icon-width: var(--scribe-space-3);
+	--scribe-target-icon-gap: var(--scribe-space-1);
+}
+
+.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-input,
+.scribe-skill-mention-layer {
+	padding: 0 var(--scribe-space-2);
+	border-radius: var(--scribe-radius-md);
+	font: 14px / var(--scribe-compose-line-height) var(--scribe-font);
 }
 
 .scribe-skill-mention-layer {
 	position: absolute;
 	inset: 0;
 	box-sizing: border-box;
-	padding: 0 8px;
-	border-radius: var(--radius-m);
 	overflow: hidden;
 	color: transparent;
 	pointer-events: none;
 	user-select: none;
-	font: 14px / var(--scribe-compose-line-height, 20px) var(--font-interface);
 	white-space: pre-wrap;
 	overflow-wrap: break-word;
 }
 
-.scribe-skill-mention-chip {
+.scribe-ui .scribe-ui-badge.scribe-skill-mention-chip {
 	/* 左右留白与外边距相抵，标签和原文字的换行位置保持一致。 */
+	display: inline;
 	padding: .15em .23em;
 	margin-inline: -.23em;
-	border-radius: 999px;
+	border-radius: var(--scribe-radius-full);
 	-webkit-box-decoration-break: clone;
 	box-decoration-break: clone;
-	background: linear-gradient(
-		color-mix(in srgb, var(--scribe-accent) 34%, var(--scribe-raised)),
-		color-mix(in srgb, var(--scribe-accent) 19%, var(--scribe-raised))
-	);
-	box-shadow:
-		inset 0 0 0 1px color-mix(in srgb, var(--scribe-accent) 78%, var(--text-normal)),
-		inset 0 2px 2px rgb(255 255 255 / 18%),
-		0 1px 1px rgb(0 0 0 / 22%),
-		0 3px 5px rgb(0 0 0 / 34%);
+	font: inherit;
+	vertical-align: baseline;
+	white-space: inherit;
+	overflow-wrap: inherit;
+	color: inherit;
+	background: var(--scribe-surface-selected);
 }
 
-.scribe-app .scribe-composer-skill-field[data-target] > textarea.scribe-input,
+.scribe-ui .scribe-composer-skill-field[data-target] > .scribe-ui-textarea.scribe-input,
 .scribe-composer-skill-field[data-target] > .scribe-skill-mention-layer {
-	padding-inline-start: calc(8px + var(--scribe-target-icon-width) + var(--scribe-target-icon-gap));
+	padding-inline-start: calc(var(--scribe-space-2) + var(--scribe-target-icon-width) + var(--scribe-target-icon-gap));
 }
 
-.scribe-target-mention-chip {
+.scribe-ui .scribe-ui-badge.scribe-target-mention-chip {
 	padding-inline-start: calc(.23em + var(--scribe-target-icon-width) + var(--scribe-target-icon-gap));
 	margin-inline-start: calc(-.23em - var(--scribe-target-icon-width) - var(--scribe-target-icon-gap));
 }
 
 .scribe-target-mention-icon {
 	position: absolute;
-	inset-block-start: calc((var(--scribe-compose-line-height, 20px) - var(--scribe-target-icon-width)) / 2);
-	inset-inline-start: 8px;
-	color: var(--text-normal);
+	inset-block-start: calc((var(--scribe-compose-line-height) - var(--scribe-target-icon-width)) / 2);
+	inset-inline-start: var(--scribe-space-2);
+	color: var(--scribe-text);
 }
 
-.scribe-target-mention-icon > .scribe-chat-icon {
+.scribe-ui .scribe-target-mention-icon > .scribe-ui-icon {
 	width: var(--scribe-target-icon-width);
 	height: var(--scribe-target-icon-width);
 }
@@ -4457,8 +4435,13 @@ video.scribe-chat-player {
 	flex: 1 1 0;
 }
 
-.scribe-composer-skill-field .scribe-queue-editor {
-	width: 100%;
+.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-queue-editor {
+	--scribe-field: var(--scribe-page);
+	min-block-size: 28px;
+	max-block-size: 96px;
+	padding: var(--scribe-space-half) var(--scribe-space-1);
+	border-radius: var(--scribe-radius-sm);
+	font: inherit;
 }
 
 .scribe-queue-list[data-suggesting] {

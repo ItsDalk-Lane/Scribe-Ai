@@ -80,6 +80,7 @@ void test('the composer toolbar sends and stops through the same native control 
 
 	assert.ok([add, slash, closePlan, resume, continueQueue].every(action => action.type === 'button'));
 	assert.equal(send.type, 'submit');
+	assert(draft.form && draft.form === send.form && draft.matches('textarea.scribe-input.scribe-ui-textarea'));
 	update({ modelSaving: true });
 	assert.ok(resume.disabled && continueQueue.disabled && send.disabled);
 	[resume, continueQueue, send].forEach(click);
@@ -102,6 +103,14 @@ void test('the composer toolbar sends and stops through the same native control 
 	assert.deepEqual(events, [['close plan', false], ['resume', true], ['continue', true]]);
 	assert.equal(submit.mock.callCount(), 0);
 
+	const enter = (keys: KeyboardEventInit & { keyCode?: number } = {}) => dispatchInDom(() => fireEvent.keyDown(draft, { key: 'Enter', ...keys }));
+	for (const keys of [{ isComposing: true }, { keyCode: 229 }, { shiftKey: true }]) enter(keys);
+	assert.equal(submit.mock.callCount(), 0);
+	dispatchInDom(() => assert(fireEvent.paste(draft, { clipboardData: { files: [], items: [] } })));
+	update({ disabled: true });
+	const clipboardData = { files: [new testWindow.File(['fixture'], 'local.png', { type: 'image/png' })], items: [] };
+	dispatchInDom(() => assert.equal(fireEvent.paste(draft, { clipboardData }), false));
+	update({ disabled: false });
 	click(send);
 	await waitFor(() => assert.deepEqual(submit.mock.calls.map(call => call.arguments), [['Fixture instruction', [], ['fixture-scope']]]));
 	await waitFor(() => assert(!send.disabled));
@@ -136,4 +145,9 @@ void test('the composer toolbar sends and stops through the same native control 
 	assert.equal(submit.mock.callCount(), 1);
 	assert(button('Submit') === send);
 	assert.equal(send.dataset.testTooltip, 'Submit (Enter)\n' + disclosure);
+	draft.focus();
+	enter();
+	enter({ repeat: true });
+	await waitFor(() => assert.equal(submit.mock.callCount(), 2));
+	assert.deepEqual(submit.mock.calls[1]?.arguments, ['Fixture instruction', [], ['fixture-scope']]);
 });

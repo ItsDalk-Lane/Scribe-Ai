@@ -4,11 +4,13 @@ import type { KeyboardEvent as ReactKeyboardEvent, RefObject, TextareaHTMLAttrib
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
+import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { ListItem } from '../../ui/ListItem';
 import { Popover } from '../../ui/Popover';
 import { Switch } from '../../ui/Switch';
+import { Textarea } from '../../ui/Textarea';
 import { setTooltip } from '../../ui/host/tooltip';
 import type { NoteRef, SkillInfo, SkillRegistry, TaskTarget } from '../../types';
 import type { SkillScanIssue } from '../../skills/discovery';
@@ -18,7 +20,6 @@ import { INSTALLER_ID } from '../../orchestration/context/skills';
 import { isImeComposing } from '../composerKeyboard';
 import { composerBodyEdit, composerTargetPrefix, deleteSkillAtCaret, editSkillText, insertSkill, skillMentionParts, skillQuery } from './skillMentionText';
 import type { SkillDraft } from './skillMentionText';
-import ChatIcon from './ChatIcon';
 import { afterHostTab, useSlashSuggestions } from './SlashSuggestions';
 import type { SlashLauncher, SlashSuggestionOptions } from './SlashSuggestions';
 import { useReferenceSuggestions } from './ContextPicker';
@@ -355,13 +356,13 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 		} else close(true);
 	}}>
 		{chipped && <div ref={layer} className="scribe-skill-mention-layer" aria-hidden="true">
-			{target && <><span className="scribe-skill-mention-chip scribe-target-mention-chip">{target.label}</span>
-				<span className="scribe-target-mention-icon"><ChatIcon name={target.kind === 'mcp' ? 'plug' : 'bot'} /></span>
+			{target && <><Badge className="scribe-skill-mention-chip scribe-target-mention-chip">{target.label}</Badge>
+				<span className="scribe-target-mention-icon"><Icon name={target.kind === 'mcp' ? 'plug' : 'bot'} /></span>
 				{prefix.slice(target.label.length)}</>}
 			{parts.map((part, index) => typeof part === 'string' ? part
-				: <span key={index} className="scribe-skill-mention-chip">{part.text}</span>)}{'\u200b'}
+				: <Badge key={index} className="scribe-skill-mention-chip">{part.text}</Badge>)}{'\u200b'}
 		</div>}
-		<textarea {...input} ref={inputRef} value={prefix + draft.instruction} readOnly={readOnly} spellCheck={false}
+		<Textarea {...input} ref={inputRef} value={prefix + draft.instruction} readOnly={readOnly} spellCheck={false}
 			aria-autocomplete="list" aria-controls={context.optionsId ?? commands.id ?? (visible ? id : undefined)}
 			aria-activedescendant={context.activeId ?? commands.activeId ?? (visible && chosen ? `${id}-${active}` : undefined)}
 			onScroll={(event) => { if (layer.current) layer.current.scrollTop = event.currentTarget.scrollTop; }}
