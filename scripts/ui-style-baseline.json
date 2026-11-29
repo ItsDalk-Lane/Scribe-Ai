@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 9,
-    "S2": 234,
-    "S3": 102,
+    "S2": 223,
+    "S3": 95,
     "S4": 0,
     "S5": 3,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 16,
+    "C1": 12,
     "C2": 95,
     "C3": 0,
     "C4": 0
@@ -75,16 +75,13 @@
     "src/interaction/skills/skillDetails.tsx": {
       "C1": 12
     },
-    "src/interaction/skills/skillUi.tsx": {
-      "C1": 4
-    },
     "src/interaction/useChatGoal.tsx": {
       "C2": 3
     },
     "styles.css": {
       "S1": 9,
-      "S2": 234,
-      "S3": 102,
+      "S2": 223,
+      "S3": 95,
       "S5": 3
     }
   }

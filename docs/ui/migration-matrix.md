@@ -647,22 +647,22 @@
 | interaction/skills/skillDetails.tsx | [232](../../src/interaction/skills/skillDetails.tsx#L232) | JSX small (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
 | interaction/skills/skillDetails.tsx | [233](../../src/interaction/skills/skillDetails.tsx#L233) | JSX div (role=radiogroup) | 共享分段单选 | 待迁移 |
 | interaction/skills/skillDetails.tsx | [240](../../src/interaction/skills/skillDetails.tsx#L240), [241](../../src/interaction/skills/skillDetails.tsx#L241) | JSX button (type=button, role=radio) | 共享分段单选 | 待迁移 |
-| interaction/skills/skillUi.tsx | [167](../../src/interaction/skills/skillUi.tsx#L167) | JSX input (type=text) | Input | 待迁移 |
-| interaction/skills/skillUi.tsx | [169](../../src/interaction/skills/skillUi.tsx#L169), [170](../../src/interaction/skills/skillUi.tsx#L170), [171](../../src/interaction/skills/skillUi.tsx#L171), [194](../../src/interaction/skills/skillUi.tsx#L194), [201](../../src/interaction/skills/skillUi.tsx#L201) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/skills/skillUi.tsx | [169](../../src/interaction/skills/skillUi.tsx#L169) | JSX button | IconButton | 待迁移 |
-| interaction/skills/skillUi.tsx | [171](../../src/interaction/skills/skillUi.tsx#L171), [190](../../src/interaction/skills/skillUi.tsx#L190) | JSX button (type=button) | Button | 待迁移 |
-| interaction/skills/skillUi.tsx | [182](../../src/interaction/skills/skillUi.tsx#L182), [183](../../src/interaction/skills/skillUi.tsx#L183), [184](../../src/interaction/skills/skillUi.tsx#L184), [202](../../src/interaction/skills/skillUi.tsx#L202) | JSX p (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/skills/skillUi.tsx | [189](../../src/interaction/skills/skillUi.tsx#L189) | JSX div | 卡片组合（内部原语分列） | 待迁移 |
-| interaction/skills/skillUi.tsx | [189](../../src/interaction/skills/skillUi.tsx#L189) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/skills/skillUi.tsx | [191](../../src/interaction/skills/skillUi.tsx#L191) | JSX SkillIcon | 资源图片/品牌标识，保留 | 待复核保留 |
-| interaction/skills/skillUi.tsx | [192](../../src/interaction/skills/skillUi.tsx#L192) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
-| interaction/skills/skillUi.tsx | [193](../../src/interaction/skills/skillUi.tsx#L193) | JSX span (role=img) | 宿主文字提示（图标触发点） | 待复核保留 |
-| interaction/skills/skillUi.tsx | [194](../../src/interaction/skills/skillUi.tsx#L194) | 宿主提示 setTooltip | 宿主文字提示 | 待复核保留 |
-| interaction/skills/skillUi.tsx | [195](../../src/interaction/skills/skillUi.tsx#L195) | JSX span | Badge | 待迁移 |
-| interaction/skills/skillUi.tsx | [198](../../src/interaction/skills/skillUi.tsx#L198), [199](../../src/interaction/skills/skillUi.tsx#L199) | JSX IconButton | IconButton | 待迁移 |
-| interaction/skills/skillUi.tsx | [199](../../src/interaction/skills/skillUi.tsx#L199) | JSX SkillSwitch | Switch | 待迁移 |
-| interaction/skills/skillUi.tsx | [201](../../src/interaction/skills/skillUi.tsx#L201) | JSX div | EmptyState（库中无技能） | 待迁移 |
-| interaction/skills/skillUi.tsx | [201](../../src/interaction/skills/skillUi.tsx#L201) | JSX p | EmptyState（搜索无匹配） | 待迁移 |
+| interaction/skills/skillUi.tsx | [167](../../src/interaction/skills/skillUi.tsx#L167) | JSX input (type=text) | Input | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [169](../../src/interaction/skills/skillUi.tsx#L169), [170](../../src/interaction/skills/skillUi.tsx#L170), [171](../../src/interaction/skills/skillUi.tsx#L171), [194](../../src/interaction/skills/skillUi.tsx#L194), [201](../../src/interaction/skills/skillUi.tsx#L201) | JSX ChatIcon | Icon | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [169](../../src/interaction/skills/skillUi.tsx#L169) | JSX button | IconButton | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [171](../../src/interaction/skills/skillUi.tsx#L171), [190](../../src/interaction/skills/skillUi.tsx#L190) | JSX button (type=button) | Button | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [182](../../src/interaction/skills/skillUi.tsx#L182), [183](../../src/interaction/skills/skillUi.tsx#L183), [184](../../src/interaction/skills/skillUi.tsx#L184), [202](../../src/interaction/skills/skillUi.tsx#L202) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（状态播报、内容容器、资源图标和宿主提示） |
+| interaction/skills/skillUi.tsx | [189](../../src/interaction/skills/skillUi.tsx#L189) | JSX div | 卡片组合（内部原语分列） | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [189](../../src/interaction/skills/skillUi.tsx#L189) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（状态播报、内容容器、资源图标和宿主提示） |
+| interaction/skills/skillUi.tsx | [191](../../src/interaction/skills/skillUi.tsx#L191) | JSX SkillIcon | 资源图片/品牌标识，保留 | 保留已复核（状态播报、内容容器、资源图标和宿主提示） |
+| interaction/skills/skillUi.tsx | [192](../../src/interaction/skills/skillUi.tsx#L192) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [193](../../src/interaction/skills/skillUi.tsx#L193) | JSX span (role=img) | 宿主文字提示（图标触发点） | 保留已复核（状态播报、内容容器、资源图标和宿主提示） |
+| interaction/skills/skillUi.tsx | [194](../../src/interaction/skills/skillUi.tsx#L194) | 宿主提示 setTooltip | 宿主文字提示 | 保留已复核（状态播报、内容容器、资源图标和宿主提示） |
+| interaction/skills/skillUi.tsx | [195](../../src/interaction/skills/skillUi.tsx#L195) | JSX span | Badge | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [198](../../src/interaction/skills/skillUi.tsx#L198), [199](../../src/interaction/skills/skillUi.tsx#L199) | JSX IconButton | IconButton | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [199](../../src/interaction/skills/skillUi.tsx#L199) | JSX SkillSwitch | Switch | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [201](../../src/interaction/skills/skillUi.tsx#L201) | JSX div | EmptyState（库中无技能） | 已迁移（技能列表的共享呈现与操作） |
+| interaction/skills/skillUi.tsx | [201](../../src/interaction/skills/skillUi.tsx#L201) | JSX p | EmptyState（搜索无匹配） | 已迁移（技能列表的共享呈现与操作） |
 
 ## 纯文字提示的附加迁移项
 

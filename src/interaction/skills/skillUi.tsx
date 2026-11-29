@@ -4,11 +4,14 @@ import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type ScribeAiPlugin from '../../main';
 import type { ImportPreview, LibrarySkill } from '../../skills/library/contracts';
+import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
+import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
+import { IconButton as SharedIconButton } from '../../ui/IconButton';
+import { Input } from '../../ui/Input';
 import { Menu, MenuItem } from '../../ui/Menu';
 import { PortalProvider } from '../../ui/host/PortalProvider';
-import ChatIcon from '../components/ChatIcon';
 import { updateOverflowTitle } from '../overflowTitle';
 import { HELP_TOOLTIP } from '../settingsHelp';
 import { confirmSkill, errorText, IconButton, openSkillDialog, SaveReview, tr } from './dialog';
@@ -193,11 +196,12 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 			<SkillPreferences plugin={plugin} />
 			<section className="scribe-settings-group scribe-skill-library">
 			<header className="scribe-skill-toolbar"><strong>{tr('技能', 'Skills')} <span className="scribe-skill-meta">{rows.length}</span></strong>
-				<div className="scribe-skill-search"><input type="text" ref={searchInput} aria-label={tr('搜索技能', 'Search skills')} placeholder={tr('搜索技能…', 'Search skills…')}
+				<div className="scribe-skill-search"><Input type="text" ref={searchInput} aria-label={tr('搜索技能', 'Search skills')} placeholder={tr('搜索技能…', 'Search skills…')}
 					value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
-					{query && <button className="scribe-skill-search-clear" aria-label={tr('清除搜索', 'Clear search')} onClick={() => { setQuery(''); searchInput.current?.focus(); }}><ChatIcon name="circle-x" /></button>}
-					<ChatIcon name="search" /></div>
-				<div className="scribe-skill-actions"><button type="button" disabled={busy} onClick={() => show('restore')}><ChatIcon name="rotate-ccw" />{tr('恢复内置技能', 'Restore built-in skills')}</button>
+					{query && <SharedIconButton className="scribe-skill-search-clear" icon="circle-x" size="sm" variant="ghost"
+						aria-label={tr('清除搜索', 'Clear search')} onClick={() => { setQuery(''); searchInput.current?.focus(); }} />}
+					<Icon name="search" /></div>
+				<div className="scribe-skill-actions"><Button disabled={busy} onClick={() => show('restore')}><Icon name="rotate-ccw" />{tr('恢复内置技能', 'Restore built-in skills')}</Button>
 					<Menu open={menu} ref={menuPopup} onOpenChange={(open, { reason }) => {
 						if (open) skipMenuReturnFocus.current = false;
 						else if (reason === 'outside-press' || reason === 'focus-out') skipMenuReturnFocus.current = true;
@@ -225,18 +229,19 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 						: tr('模型可见目录正常，共 ', 'Model-visible catalog: ') + budget.listed + tr(' 项。', ' skills.')
 			}</p>}
 			<section className="scribe-skill-list" aria-label={tr('您的技能', 'Your skills')}>{filtered.map((skill) => <div key={skill.path} className="scribe-skill-card">
-				<button type="button" className="scribe-skill-summary" onClick={() => setSelected(skill.name)}>
+				<Button variant="ghost" className="scribe-skill-summary" onClick={() => setSelected(skill.name)}>
 					<span className="scribe-skill-inline"><SkillIcon skill={skill} library={library} />
-						<strong onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget)}>{skill.displayName || skill.name}</strong>
+						<strong onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>{skill.displayName || skill.name}</strong>
 						<span className="scribe-setting-help" tabIndex={0} role="img" aria-label={skill.error || skill.shortDescription || skill.description}
-							ref={(element) => { if (element) setTooltip(element, skill.error || skill.shortDescription || skill.description, HELP_TOOLTIP); }}><ChatIcon name="circle-help" /></span>
-						<span className="scribe-skill-badge">{sourceLabel(skill.source.kind)}</span>
+							ref={(element) => { if (element) setTooltip(element, skill.error || skill.shortDescription || skill.description, HELP_TOOLTIP); }}><Icon name="circle-help" /></span>
+						<Badge>{sourceLabel(skill.source.kind)}</Badge>
 					</span>
-				</button>
+				</Button>
 				<div className="scribe-skill-inline"><IconButton label={tr('立即使用 ', 'Use now: ') + skill.name} name="play" disabled={busy || Boolean(skill.error) || !skill.userInvocable} onClick={() => void perform(() => launch(skill, 'use'))} />
 					<SkillSwitch skill={skill} busy={busy} onToggle={(enabled) => void toggle(skill, enabled)} /><IconButton label={tr('卸载 ', 'Uninstall ') + skill.name} name="trash-2" disabled={busy} onClick={() => void perform(() => uninstall(skill))} /></div>
 			</div>)}
-			{!loading && !filtered.length && (rows.length ? <p>{tr('没有符合搜索条件的技能。', 'No skills match your search.')}</p> : <div className="scribe-skill-empty"><ChatIcon name="layout-grid" />{tr('暂无技能', 'No skills yet')}</div>)}</section>
+			{!loading && !filtered.length && (rows.length ? <EmptyState>{tr('没有符合搜索条件的技能。', 'No skills match your search.')}</EmptyState>
+				: <EmptyState as="div" className="scribe-skill-empty"><Icon name="layout-grid" />{tr('暂无技能', 'No skills yet')}</EmptyState>)}</section>
 			{stale.length > 0 && <p role="status" className="scribe-skill-meta">{tr('以下技能已超过 90 天未使用', 'Not used in over 90 days')} · {stale.map((s) => s.name).join(', ')}</p>}
 			</section>
 		</>}
