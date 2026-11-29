@@ -25,6 +25,8 @@
 
 各位置以其实现归属登记一次。区域 2 建好的弹层会由区域 3 至 5 的页面使用，后续批次只登记新接入处。区域 3 中带有原生设置行的弹窗也遵循方案 A。区域 5 负责 MCP、指令编辑以及设置标签的整页接入。
 
+**阶段 4。** 主聊天的组件和钩子结构已拆分，三个 JSX 键和五个区域的控件验收状态均沿用。以下源位置以起点行号为准。 [阶段 4 报告](../ui-reports/phase-4.md)
+
 ## 现有 27 类写法的分流
 
 | 控件索引分类 | 起点命中数 | 主目标及例外 |
@@ -63,7 +65,7 @@
 
 | 界面入口 | 所属批次与主目标 | 状态 |
 |---|---|---|
-| 主聊天 · [main.ts L72](../../src/main.ts#L72), [main.ts L109](../../src/main.ts#L109), [ChatTabs.tsx L277](../../src/interaction/ChatTabs.tsx#L277), [App.tsx L1170](../../src/interaction/App.tsx#L1170), [ChatView.tsx L61](../../src/interaction/ChatView.tsx#L61), [ChatView.tsx L69](../../src/interaction/ChatView.tsx#L69) | 1 · 宿主 ItemView 及 React 根；区域内原语接入 | 宿主挂载已复核，区域 1 内容迁移完成 |
+| 主聊天 · [main.ts L72](../../src/main.ts#L72), [main.ts L109](../../src/main.ts#L109), [ChatTabs.tsx L277](../../src/interaction/ChatTabs.tsx#L277), [App.tsx L1170](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/e4bff4ff40f970d3150091b285d95ec6eb705a42/src/interaction/App.tsx#L1170), [ChatView.tsx L61](../../src/interaction/ChatView.tsx#L61), [ChatView.tsx L69](../../src/interaction/ChatView.tsx#L69) | 1 · 宿主 ItemView 及 React 根；区域内原语接入 | 宿主挂载已复核，区域 1 内容迁移完成 |
 | 侧聊 · [App.tsx L514](../../src/interaction/App.tsx#L514), [SideChatView.tsx L257](../../src/interaction/SideChatView.tsx#L257), [SideChatView.tsx L231](../../src/interaction/SideChatView.tsx#L231), [SideChatView.tsx L251](../../src/interaction/SideChatView.tsx#L251) | 1 · 宿主 ItemView 及已有叶子/React 根；输入区在 4 复用 | 宿主挂载已复核，区域 1 叶子内容迁移完成 |
 | 子助手详情 · [App.tsx L581](../../src/interaction/App.tsx#L581), [SubagentView.tsx L76](../../src/interaction/SubagentView.tsx#L76), [conversationViews.ts L20](../../src/interaction/conversationViews.ts#L20), [SubagentView.tsx L34](../../src/interaction/SubagentView.tsx#L34), [SubagentView.tsx L41](../../src/interaction/SubagentView.tsx#L41) | 1 · 宿主 ItemView 及状态驱动的既有根 | 宿主挂载已复核，区域 1 内容迁移完成 |
 | 技能设置 React 根 · [SettingsTab.ts L278](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/e4bff4ff40f970d3150091b285d95ec6eb705a42/src/interaction/SettingsTab.ts#L278), [skillUi.tsx L16](../../src/interaction/skills/skillUi.tsx#L16), [skillUi.tsx L36](../../src/interaction/skills/skillUi.tsx#L36), [skillUi.tsx L39](../../src/interaction/skills/skillUi.tsx#L39), [SettingsTab.ts L323](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/e4bff4ff40f970d3150091b285d95ec6eb705a42/src/interaction/SettingsTab.ts#L323) | 5 · 现有 React 根与宿主偏好设置行 | 共用挂载已验，技能草稿退出前依原顺序保存，关闭后释放。 [实机](../ui-reports/phase-3-region-5-host.md#共用设置导航与生命周期) |
@@ -158,7 +160,7 @@
 
 | 起点文件 | 行（同一写法） | 现有写法 | 主目标 | 状态／批次证据 |
 |---|---|---|---|---|
-| interaction/App.tsx | [1279](../../src/interaction/App.tsx#L1279) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（近期区存在时按原名称分组） |
+| interaction/App.tsx | [1279](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/e4bff4ff40f970d3150091b285d95ec6eb705a42/src/interaction/App.tsx#L1279) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（近期区存在时按原名称分组） |
 | interaction/ChatTabs.tsx | [263](../../src/interaction/ChatTabs.tsx#L263) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（加载历史状态正文） |
 | interaction/ChatView.tsx | [41](../../src/interaction/ChatView.tsx#L41), [42](../../src/interaction/ChatView.tsx#L42) | 宿主方法 addAction | 宿主 addAction 保留 | 保留已复核（宿主视图工具栏入口） |
 | interaction/components/ActivityDisclosure.tsx | [34](../../src/interaction/components/ActivityDisclosure.tsx#L34) | JSX button (type=button) | Button | 已迁移（共享折叠动作和宿主溢出提示） |

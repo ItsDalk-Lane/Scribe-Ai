@@ -625,7 +625,7 @@
 
 | 文件（src/ 下） | 行 | 写法 | 控件类 | 包围类或插入点 | CSS 线索 |
 |---|---|---|---|---|---|
-| interaction/App.tsx | [1279](../../src/interaction/App.tsx#L1279) | JSX section | `scribe-chat-recents` | `scribe-app` | [L707](../../styles.css#L707) |
+| interaction/App.tsx | [1279](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/e4bff4ff40f970d3150091b285d95ec6eb705a42/src/interaction/App.tsx#L1279) | JSX section | `scribe-chat-recents` | `scribe-app` | [L707](../../styles.css#L707) |
 | interaction/McpSettings.ts | [131](../../src/interaction/McpSettings.ts#L131) | DOM button (type=button) | `clickable-icon scribe-mcp-reorder` | `row` | [L5667](../../styles.css#L5667) |
 | interaction/McpSettings.ts | [169](../../src/interaction/McpSettings.ts#L169) | DOM button (type=button) | `scribe-mcp-row-main` | `row` | 按插入点查[外观索引](control-style-index.md) |
 | interaction/McpSettingsEditor.ts | [99](../../src/interaction/McpSettingsEditor.ts#L99) | DOM pre | — | `detail` | 按插入点查[外观索引](control-style-index.md) |
