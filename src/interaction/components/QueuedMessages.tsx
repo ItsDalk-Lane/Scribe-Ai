@@ -10,7 +10,11 @@ import { composerShortcut } from '../composerKeyboard';
 import { tr } from '../skills/dialog';
 import { updateOverflowTitle } from '../overflowTitle';
 import { uiText } from '../uiText';
-import ChatIcon from './ChatIcon';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
+import { ListItem } from '../../ui/ListItem';
+import { setTooltip } from '../../ui/host/tooltip';
 import SkillTextArea from './SkillTextArea';
 import type { SkillDraft } from './skillMentionText';
 
@@ -39,8 +43,16 @@ function fileSize(bytes: number): string {
 	}).format(bytes / 1000 ** index);
 }
 
+function setAttachmentTooltip(element: HTMLElement, value: string) {
+	setTooltip(element, value);
+	if (value) element.setAttribute('aria-description', value);
+	else element.removeAttribute('aria-description');
+}
+
 function QueueAttachment({ app, attachment: { kind, path }, visible }: { app: App; attachment: NoteRef; visible: boolean }) {
 	const text = uiText();
+	const labelId = useId();
+	const fileLabel = useRef<HTMLSpanElement>(null);
 	const external = isAbsolute(path);
 	const extension = extname(path).toLowerCase();
 	const imageType = kind === 'folder' ? undefined : imageTypes[extension];
@@ -77,16 +89,25 @@ function QueueAttachment({ app, attachment: { kind, path }, visible }: { app: Ap
 
 	const name = entry?.name ?? (basename(path) || path);
 	const source = imageType && file ? app.vault.getResourcePath(file) : externalImage;
-	if (source && source !== failedImage) return <img className="scribe-queue-image" src={source}
-		alt={text.queueImage} title={name} loading="lazy" onError={() => setFailedImage(source)} />;
+	const label = text.queueFile.replace('{name}', () => name);
+	useLayoutEffect(() => {
+		if (fileLabel.current) updateOverflowTitle(fileLabel.current, null, setAttachmentTooltip);
+	}, [label, source, failedImage]);
+
+	if (source && source !== failedImage) return <>
+		<img className="scribe-queue-image" src={source} alt={text.queueImage} aria-labelledby={labelId}
+			ref={node => { if (node) setAttachmentTooltip(node, name); }} loading="lazy" onError={() => setFailedImage(source)} />
+		<span id={labelId} hidden children={text.queueImage} />
+	</>;
 
 	const size = file?.stat.size ?? externalSize;
-	const label = text.queueFile.replace('{name}', () => name);
-	return <span className="scribe-queue-file" role="img" aria-label={label}
-		onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('.scribe-queue-file-name'))}>
-		<ChatIcon name={kind === 'folder' ? 'folder' : imageType ? 'image' : 'file-text'} />
+	return <span ref={fileLabel} className="scribe-queue-file" role="img" aria-label={label} aria-labelledby={labelId}
+		onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget,
+			currentTarget.querySelector('.scribe-queue-file-name'), setAttachmentTooltip)}>
+		<Icon name={kind === 'folder' ? 'folder' : imageType ? 'image' : 'file-text'} />
 		<span className="scribe-queue-file-name">{name}</span>
 		{size !== undefined && <span className="scribe-queue-file-size">{fileSize(size)}</span>}
+		<span id={labelId} hidden children={label} />
 	</span>;
 }
 
@@ -95,10 +116,10 @@ function Action({ icon, label, reason, disabled, onClick, edit, sideChat }: {
 	edit?: boolean; sideChat?: boolean;
 }) {
 	const unavailable = disabled || Boolean(reason);
-	return <button type="button" className="scribe-compose-action scribe-queue-action" aria-label={label}
+	return <IconButton icon={icon} variant="ghost" size="sm" className="scribe-queue-action" aria-label={label}
 		aria-disabled={unavailable} aria-description={reason} title={reason ?? label} data-queue-edit={edit || undefined}
 		data-queue-side-chat={sideChat || undefined}
-		onClick={(event) => { if (!unavailable) onClick(event); }}><ChatIcon name={icon} /></button>;
+		onClick={(event) => { if (!unavailable) onClick(event); }} />;
 }
 
 export default function QueuedMessages({
@@ -175,10 +196,10 @@ export default function QueuedMessages({
 	if (!rows.length) return null;
 	const count = text.queueCount.replace('{n}', String(rows.length));
 	return <div ref={capturePanel} className="scribe-queued-messages">
-		{multiple && <button type="button" className="scribe-queue-heading" aria-expanded={showing} aria-controls={listId}
+		{multiple && <Button variant="ghost" className="scribe-queue-heading" aria-expanded={showing} aria-controls={listId}
 			disabled={forced} onClick={() => setExpanded((previous) => !previous)}>
-			<span>{count}</span><ChatIcon name={showing ? 'chevron-down' : 'chevron-up'} />
-		</button>}
+			<span>{count}</span><Icon name={showing ? 'chevron-down' : 'chevron-up'} />
+		</Button>}
 		<div className="scribe-queue-expansion" data-expanded={showing} inert={!showing}>
 			<ul className="scribe-queue-list" id={listId} aria-label={count} data-suggesting={suggesting || undefined}>
 				{rows.map(({ id, request, pending, failed }) => {
@@ -189,7 +210,7 @@ export default function QueuedMessages({
 					const targetUnavailable = request.target ? tr('请在主聊天中单独发送这条任务。', 'Send this as a separate task in the main chat.') : undefined;
 					const preview = request.instruction.replace(/\s+/gu, ' ').trim();
 					const attachments = request.selection ? [{ path: request.selection.path }] : request.refs;
-					return <li className="scribe-queue-row" key={id} onKeyDown={(event) => {
+					return <ListItem className="scribe-queue-row" key={id} onKeyDown={(event) => {
 						if (!edit || composerShortcut(event.nativeEvent) !== 'escape') return;
 						event.preventDefault();
 						event.stopPropagation();
@@ -198,7 +219,7 @@ export default function QueuedMessages({
 							setEditing(undefined);
 						}
 					}}>
-						{single && <ChatIcon name="list-ordered" />}
+						{single && <Icon name="list-ordered" />}
 						{attachments.length > 0 && <div className="scribe-queue-files">
 							{attachments.map((ref) => <QueueAttachment key={ref.path} app={app} attachment={ref} visible={showing} />)}
 						</div>}
@@ -238,7 +259,7 @@ export default function QueuedMessages({
 										() => onSideChat(id, () => moveSideChatFocus(trigger)));
 								}} />}
 						</div>
-					</li>;
+					</ListItem>;
 				})}
 			</ul>
 		</div>

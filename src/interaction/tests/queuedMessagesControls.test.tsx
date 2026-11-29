@@ -1,0 +1,199 @@
+import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
+import { testWindow } from '../../ui/tests/domWindow';
+import { Button } from '../../ui/Button';
+import { Textarea } from '../../ui/Textarea';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import test from 'node:test';
+import { createRef, useState, type ComponentProps, type Dispatch, type SetStateAction } from 'react';
+import { flushSync } from 'react-dom';
+import { waitFor, within } from '@testing-library/react/pure';
+import type QueuedMessages from '../components/QueuedMessages';
+
+type Props = ComponentProps<typeof QueuedMessages>;
+type RoleQueries = Pick<ReturnType<typeof renderInDom>, 'getByRole'>;
+
+void test('queued attachments keep their names and the original actions keep focus through async results', async t => {
+	const mock = registerHooks({
+		resolve: (id, context, next) => id === 'obsidian'
+			? { shortCircuit: true, format: 'commonjs', url: 'test:queue-host' } : next(id, context),
+		load: (url, context, next) => url === 'test:queue-host' ? {
+			shortCircuit: true, format: 'commonjs', source: [
+				"exports.getLanguage = () => 'en'; exports.Platform = { isMacOS: true };",
+				'exports.Modal = class {}; exports.Scope = class {}; exports.Component = class {}; exports.TFile = class {};',
+				'exports.setIcon = (node, icon) => { node.dataset.testIcon = icon; };',
+				'exports.setTooltip = (node, text) => { node.dataset.testTooltip = text; node.setAttribute("aria-label", text); };',
+				'exports.Notice = class { constructor(message) {',
+				'	const node = document.body.appendChild(document.createElement("span"));',
+				'	node.className = "fixture-queue-notice"; node.textContent = message;',
+				'} };',
+			].join('\n'),
+		} : next(url, context),
+	});
+	t.after(() => mock.deregister());
+
+	const { default: Queue } = await import('../components/QueuedMessages');
+	const { TFile } = await import('obsidian');
+	const doc = testWindow.document as unknown as Document;
+	t.after(() => doc.querySelectorAll('.fixture-queue-notice').forEach(notice => notice.remove()));
+	const inputRef = createRef<HTMLTextAreaElement>();
+	const longName = 'Long queued filename with important text beyond the visible width.md';
+	const shortName = 'Short.md';
+	const imageName = 'Queued.png';
+	const entries = new Map([longName, shortName, imageName].map(name => [
+		'Fixture/' + name, Object.assign(new TFile(), { name, stat: { size: 1200 } }),
+	]));
+	const app = { vault: {
+		getAbstractFileByPath: (path: string) => entries.get(path),
+		getResourcePath: () => 'data:image/png,fixture',
+	} } as unknown as Props['app'];
+	const row = (id: string, instruction: string, refs: Props['rows'][number]['request']['refs'] = []) => ({
+		id, request: { conversationId: 'fixture', instruction, refs },
+	});
+	const initialRows: Props['rows'] = [
+		row('first', 'Plain queued draft'),
+		row('media', 'Draft with attachments', [longName, shortName, imageName].map(name => ({ path: 'Fixture/' + name, kind: 'file' }))),
+		{ ...row('third', 'Another queued draft'), pending: true },
+		row('last', 'Last queued draft'),
+	];
+	let changeRows: Dispatch<SetStateAction<Props['rows']>> = () => assert.fail('The queue has not mounted');
+	const deferred: { edit?: { resolve: () => void; reject: (error: Error) => void }; side?: () => void } = {};
+	const edit = t.mock.fn<Props['onEdit']>(async (id, draft) => {
+		await new Promise<void>((resolve, reject) => { deferred.edit = { resolve, reject }; });
+		changeRows(rows => rows.map(item => item.id === id
+			? { ...item, request: { ...item.request, instruction: draft.instruction } } : item));
+	});
+	const handoff = t.mock.fn<Props['onSideChat']>(async (id, beforeRemove) => {
+		await new Promise<void>(resolve => { deferred.side = resolve; });
+		beforeRemove();
+		changeRows(rows => rows.filter(item => item.id !== id));
+	});
+	const remove = t.mock.fn<Props['onDelete']>();
+	const steer = t.mock.fn<Props['onSteer']>();
+	const skills = { scope: () => [] } as unknown as Props['skills'];
+
+	function Fixture() {
+		const [rows, setRows] = useState(initialRows);
+		changeRows = setRows;
+		return <div className="scribe-app scribe-ui">
+			<Queue app={app} skills={skills} rows={rows} canSteer={false} inputRef={inputRef}
+				onEdit={edit} onDelete={remove} onSteer={steer} onSideChat={handoff} />
+			<Textarea ref={inputRef} aria-label="Main draft" />
+			<Button>Outside the queue</Button>
+		</div>;
+	}
+	const view = renderInDom(t, <Fixture />);
+	const button = (scope: RoleQueries, name: string) => scope.getByRole<HTMLButtonElement>('button', { name });
+	const click = (node: HTMLElement) => flushSync(() => node.click());
+	const escape = (node: HTMLElement) => dispatchInDom(() => fireEvent.keyDown(node, { key: 'Escape' }));
+	const count = button(view, '4 queued messages');
+	const list = doc.getElementById(count.getAttribute('aria-controls') ?? '');
+	assert(list?.tagName === 'UL' && list.parentElement?.hasAttribute('inert'));
+	assert.equal(count.getAttribute('aria-expanded'), 'false');
+	click(count);
+	assert(!list.parentElement?.hasAttribute('inert'));
+	assert.equal(count.getAttribute('aria-expanded'), 'true');
+	const items = Array.from(list.children);
+	assert.ok(items.length === 4 && items.every(item => item.tagName === 'LI'));
+	const scopes = items.map(item => within(item as HTMLElement));
+	const [plain, media, third, last] = scopes;
+	assert(plain && media && third && last);
+
+	const namedFile = (name: string) => media.getByRole('img', { name: 'Queued file ' + name });
+	for (const [name, overflow] of [[longName, true], [shortName, false]] as const) {
+		const file = namedFile(name);
+		assert.equal(file.dataset.testTooltip || '', '');
+		const label = file.querySelector('.scribe-queue-file-name');
+		assert(label);
+		Object.defineProperties(label, {
+			clientWidth: { value: 36, configurable: true }, scrollWidth: { value: overflow ? 90 : 36, configurable: true },
+		});
+		dispatchInDom(() => fireEvent.pointerOver(file));
+		assert.equal(file.dataset.testTooltip, overflow ? name : '');
+		assert(!file.hasAttribute('title'));
+		assert(namedFile(name) === file);
+		assert.equal(file.getAttribute('aria-description'), overflow ? name : null);
+	}
+	const longFile = namedFile(longName);
+	const resized = longFile.querySelector('.scribe-queue-file-name');
+	assert(resized);
+	Object.defineProperty(resized, 'clientWidth', { value: 90 });
+	dispatchInDom(() => { fireEvent.pointerOut(longFile); fireEvent.pointerOver(longFile); });
+	assert.equal(longFile.dataset.testTooltip, '');
+	assert.equal(longFile.getAttribute('aria-description'), null);
+	const image = media.getByRole('img', { name: 'Queued message image' });
+	assert.equal(image.getAttribute('aria-description'), imageName);
+	assert.equal(image.tagName, 'IMG');
+	assert.equal(image.getAttribute('loading'), 'lazy');
+	assert.equal(image.getAttribute('alt'), 'Queued message image');
+	assert.equal(image.dataset.testTooltip, imageName);
+	dispatchInDom(() => fireEvent.error(image));
+	assert.equal(namedFile(imageName).querySelector('[data-test-icon]')?.getAttribute('data-test-icon'), 'image');
+	const editMedia = button(media, 'Edit queued message');
+	assert.equal(editMedia.getAttribute('aria-description'), 'Messages with non-text content cannot be edited yet');
+	editMedia.focus();
+	assert(doc.activeElement === editMedia && !editMedia.disabled);
+	assert.equal(editMedia.getAttribute('aria-disabled'), 'true');
+	assert.equal(editMedia.dataset.testTooltip, 'Messages with non-text content cannot be edited yet');
+	click(editMedia);
+	click(button(media, 'Send into current task'));
+	assert(!media.queryByRole('textbox'));
+	assert.equal(steer.mock.callCount(), 0);
+	assert.equal(third.getByRole('status').textContent, 'Sending…');
+	click(button(third, 'Delete queued message'));
+	assert.equal(remove.mock.callCount(), 0);
+
+	const editPlain = () => button(plain, 'Edit queued message');
+	const editor = () => plain.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit queued message' });
+	click(editPlain());
+	assert(doc.activeElement === editor() && count.disabled);
+	escape(editor());
+	assert(doc.activeElement === editPlain());
+	click(editPlain());
+	dispatchInDom(() => fireEvent.change(editor(), { target: { value: 'Revised queued draft' } }));
+	const save = () => button(plain, 'Save queued message');
+	click(save());
+	assert(editor().readOnly && count.disabled);
+	escape(editor());
+	click(button(plain, 'Cancel edit'));
+	click(save());
+	assert.equal(edit.mock.callCount(), 1);
+	assert.equal(edit.mock.calls[0]?.arguments[0], 'first');
+	assert.equal(edit.mock.calls[0]?.arguments[1].instruction, 'Revised queued draft');
+	deferred.edit?.reject(new Error('Fixture cannot save this draft yet'));
+	await waitFor(() => assert.equal(doc.querySelector('.fixture-queue-notice')?.textContent, 'Fixture cannot save this draft yet'));
+	assert.equal(editor().value, 'Revised queued draft');
+	await waitFor(() => assert(!editor().readOnly));
+	click(save());
+	deferred.edit?.resolve();
+	await waitFor(() => assert(!plain.queryByRole('textbox')));
+	assert.equal(plain.getByText('Revised queued draft').textContent, 'Revised queued draft');
+	assert(doc.activeElement === editPlain());
+
+	flushSync(() => changeRows(rows => rows.map(item => ({ ...item, pending: false }))));
+	const side = (scope: RoleQueries) => button(scope, 'Ask in side chat');
+	for (const [from, expected] of [[media, third], [last, third]] as const) {
+		const action = side(from);
+		action.focus();
+		click(action);
+		assert.equal(action.getAttribute('aria-description'), 'An action on this message is in progress…');
+		deferred.side?.();
+		const item = action.closest('li');
+		await waitFor(() => assert(!item?.isConnected));
+		assert(doc.activeElement === side(expected));
+	}
+	const outside = button(view, 'Outside the queue');
+	const late = side(third);
+	late.focus();
+	click(late);
+	outside.focus();
+	deferred.side?.();
+	await waitFor(() => assert(!late.isConnected));
+	assert(doc.activeElement === outside);
+	side(plain).focus();
+	click(side(plain));
+	deferred.side?.();
+	await waitFor(() => assert(!list.isConnected));
+	assert(doc.activeElement === inputRef.current);
+	assert.deepEqual(handoff.mock.calls.map(call => call.arguments[0]), ['media', 'last', 'third', 'first']);
+});

@@ -502,17 +502,17 @@
 | interaction/components/ContextPicker.tsx | [53](../../src/interaction/components/ContextPicker.tsx#L53) | JSX pre | 语义容器/正文（名称随载体） | 保留已复核（原生列表、引用折叠与正文） |
 | interaction/components/ContextPicker.tsx | [55](../../src/interaction/components/ContextPicker.tsx#L55), [72](../../src/interaction/components/ContextPicker.tsx#L72) | JSX button (type=button) | IconButton | 已迁移（已选资料和引用，独立审查通过） |
 | interaction/components/ContextPicker.tsx | [67](../../src/interaction/components/ContextPicker.tsx#L67) | JSX span | 浏览器 title → 宿主文字提示 | 已迁移（已选资料和引用，独立审查通过） |
-| interaction/components/QueuedMessages.tsx | [80](../../src/interaction/components/QueuedMessages.tsx#L80) | JSX img | 原生图片 | 待复核保留 |
-| interaction/components/QueuedMessages.tsx | [85](../../src/interaction/components/QueuedMessages.tsx#L85) | JSX span (role=img) | 文件标识组合（Icon 与文字） | 待迁移 |
-| interaction/components/QueuedMessages.tsx | [86](../../src/interaction/components/QueuedMessages.tsx#L86) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 待迁移 |
-| interaction/components/QueuedMessages.tsx | [87](../../src/interaction/components/QueuedMessages.tsx#L87), [101](../../src/interaction/components/QueuedMessages.tsx#L101), [176](../../src/interaction/components/QueuedMessages.tsx#L176), [197](../../src/interaction/components/QueuedMessages.tsx#L197) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/QueuedMessages.tsx | [98](../../src/interaction/components/QueuedMessages.tsx#L98) | JSX button (type=button) | IconButton | 待迁移 |
-| interaction/components/QueuedMessages.tsx | [174](../../src/interaction/components/QueuedMessages.tsx#L174) | JSX button (type=button) | Button | 待迁移 |
-| interaction/components/QueuedMessages.tsx | [179](../../src/interaction/components/QueuedMessages.tsx#L179) | JSX ul | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/QueuedMessages.tsx | [188](../../src/interaction/components/QueuedMessages.tsx#L188) | JSX li | ListItem | 待迁移 |
+| interaction/components/QueuedMessages.tsx | [80](../../src/interaction/components/QueuedMessages.tsx#L80) | JSX img | 原生图片 | 保留已复核（原生图片、列表与状态播报） |
+| interaction/components/QueuedMessages.tsx | [85](../../src/interaction/components/QueuedMessages.tsx#L85) | JSX span (role=img) | 文件标识组合（Icon 与文字） | 已迁移（排队消息和附件，独立复审与实机通过） |
+| interaction/components/QueuedMessages.tsx | [86](../../src/interaction/components/QueuedMessages.tsx#L86) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（排队消息和附件，独立复审与实机通过） |
+| interaction/components/QueuedMessages.tsx | [87](../../src/interaction/components/QueuedMessages.tsx#L87), [101](../../src/interaction/components/QueuedMessages.tsx#L101), [176](../../src/interaction/components/QueuedMessages.tsx#L176), [197](../../src/interaction/components/QueuedMessages.tsx#L197) | JSX ChatIcon | Icon | 已迁移（排队消息和附件，独立复审与实机通过） |
+| interaction/components/QueuedMessages.tsx | [98](../../src/interaction/components/QueuedMessages.tsx#L98) | JSX button (type=button) | IconButton | 已迁移（排队消息和附件，独立复审与实机通过） |
+| interaction/components/QueuedMessages.tsx | [174](../../src/interaction/components/QueuedMessages.tsx#L174) | JSX button (type=button) | Button | 已迁移（排队消息和附件，独立复审与实机通过） |
+| interaction/components/QueuedMessages.tsx | [179](../../src/interaction/components/QueuedMessages.tsx#L179) | JSX ul | 语义容器/正文（名称随载体） | 保留已复核（原生图片、列表与状态播报） |
+| interaction/components/QueuedMessages.tsx | [188](../../src/interaction/components/QueuedMessages.tsx#L188) | JSX li | ListItem | 已迁移（排队消息和附件，独立复审与实机通过） |
 | interaction/components/QueuedMessages.tsx | [201](../../src/interaction/components/QueuedMessages.tsx#L201) | JSX SkillTextArea | Textarea | 待迁移 |
-| interaction/components/QueuedMessages.tsx | [205](../../src/interaction/components/QueuedMessages.tsx#L205) | JSX span (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/components/QueuedMessages.tsx | [208](../../src/interaction/components/QueuedMessages.tsx#L208), [215](../../src/interaction/components/QueuedMessages.tsx#L215), [220](../../src/interaction/components/QueuedMessages.tsx#L220), [223](../../src/interaction/components/QueuedMessages.tsx#L223), [225](../../src/interaction/components/QueuedMessages.tsx#L225), [229](../../src/interaction/components/QueuedMessages.tsx#L229) | JSX Action | IconButton | 待迁移 |
+| interaction/components/QueuedMessages.tsx | [205](../../src/interaction/components/QueuedMessages.tsx#L205) | JSX span (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原生图片、列表与状态播报） |
+| interaction/components/QueuedMessages.tsx | [208](../../src/interaction/components/QueuedMessages.tsx#L208), [215](../../src/interaction/components/QueuedMessages.tsx#L215), [220](../../src/interaction/components/QueuedMessages.tsx#L220), [223](../../src/interaction/components/QueuedMessages.tsx#L223), [225](../../src/interaction/components/QueuedMessages.tsx#L225), [229](../../src/interaction/components/QueuedMessages.tsx#L229) | JSX Action | IconButton | 已迁移（排队消息和附件，独立复审与实机通过） |
 | interaction/components/SkillTextArea.tsx | [221](../../src/interaction/components/SkillTextArea.tsx#L221), [225](../../src/interaction/components/SkillTextArea.tsx#L225) | JSX span | Badge | 待迁移 |
 | interaction/components/SkillTextArea.tsx | [222](../../src/interaction/components/SkillTextArea.tsx#L222) | JSX ChatIcon | Icon | 待迁移 |
 | interaction/components/SkillTextArea.tsx | [227](../../src/interaction/components/SkillTextArea.tsx#L227) | JSX textarea | Textarea | 待迁移 |
@@ -688,7 +688,7 @@
 | interaction/components/ExecutionModePicker.tsx · [65](../../src/interaction/components/ExecutionModePicker.tsx#L65) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主说明与原完整可访问名称均保留） |
 | interaction/components/ExecutionView.tsx · [152](../../src/interaction/components/ExecutionView.tsx#L152) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |
 | interaction/components/JumpNavigator.tsx · [紧凑触发器](../../src/interaction/components/JumpNavigator.tsx) | 原生 JSX title → 宿主纯文字提示 | 已迁移（使用共享图标按钮，原标题和可访问名称保留） |
-| interaction/components/QueuedMessages.tsx · [81](../../src/interaction/components/QueuedMessages.tsx#L81), [99](../../src/interaction/components/QueuedMessages.tsx#L99) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/QueuedMessages.tsx · [81](../../src/interaction/components/QueuedMessages.tsx#L81), [99](../../src/interaction/components/QueuedMessages.tsx#L99) | 原生 JSX title → 宿主纯文字提示 | 已迁移（图像和行内操作用宿主提示，保留原名与禁用说明） |
 | interaction/components/SkillTextArea.tsx · [52](../../src/interaction/components/SkillTextArea.tsx#L52), [59](../../src/interaction/components/SkillTextArea.tsx#L59), [286](../../src/interaction/components/SkillTextArea.tsx#L286) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主提示，保留候选描述和开关名称） |
 | interaction/components/SlashSuggestions.tsx · [208](../../src/interaction/components/SlashSuggestions.tsx#L208), [210](../../src/interaction/components/SlashSuggestions.tsx#L210) | 原生 JSX title → 宿主纯文字提示 | 已迁移（返回和关闭共享图标按钮，沿用原宿主文字提示和可访问名称。） |
 | interaction/components/SubagentsPanel.tsx · [76](../../src/interaction/components/SubagentsPanel.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主提示，保留详情关闭按钮名称） |
