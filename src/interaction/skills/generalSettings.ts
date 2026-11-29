@@ -1,6 +1,7 @@
 import { Modal, Notice, Setting } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import type { SkillSettings } from '../../types';
+import { createHostDialogLayout } from '../../ui/host/nativeControls';
 import { externalReferenceAt, pickExternalReference } from '../externalReferencePicker';
 import { tr, errorText } from './dialog';
 
@@ -26,10 +27,11 @@ export function renderSkillPreferences(plugin: ScribeAiPlugin, container: HTMLEl
 	function manual() {
 		const modal = new Modal(plugin.app);
 		modal.setTitle(tr('添加共享技能文件夹', 'Add shared skills folder'));
+		const { body, actions } = createHostDialogLayout(modal.contentEl);
 		let path = '';
-		new Setting(modal.contentEl).setName(tr('文件夹完整路径', 'Full folder path')).addText((input) => input.onChange((value) => { path = value; }));
-		const msg = modal.contentEl.createEl('p', { attr: { role: 'alert' } });
-		new Setting(modal.contentEl).addButton((button) => button.setButtonText(tr('添加', 'Add')).onClick(async () => {
+		new Setting(body).setName(tr('文件夹完整路径', 'Full folder path')).addText((input) => input.onChange((value) => { path = value; }));
+		const msg = body.createEl('p', { attr: { role: 'alert' } });
+		new Setting(actions).addButton((button) => button.setButtonText(tr('添加', 'Add')).onClick(async () => {
 			try { await add(path.trim()); modal.close(); } catch (e) { msg.setText(errorText(e)); }
 		}));
 		modal.open();
