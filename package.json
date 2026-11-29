@@ -7,7 +7,7 @@
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
 		"build": "npm run build:release && node scripts/sync-vault.mjs",
-		"build:release": "npm run check:release && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"build:release": "npm run check:release && npm run check:ui && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"check:release": "node scripts/check-release.mjs",
 		"test": "node --test scripts/*.test.mjs && node scripts/test-bundle.mjs",
 		"test:communication": "node scripts/test-bundle.mjs communication",
