@@ -2651,13 +2651,14 @@ video.scribe-chat-player {
 	display: flex;
 	padding: 0;
 	flex-direction: column;
+	font: inherit;
 }
 
 .scribe-job-row-line {
 	display: flex;
 	align-items: stretch;
 	gap: 6px;
-	border-radius: var(--scribe-radius-md);
+	border-radius: var(--scribe-space-2);
 }
 
 .scribe-job-row-line.is-live {
@@ -2676,7 +2677,8 @@ video.scribe-chat-player {
 	min-width: 0;
 }
 
-.scribe-ui .scribe-job-row {
+.scribe-ui .scribe-job-menu :is(.scribe-job-row.scribe-ui-button, .scribe-job-row.is-static) {
+	--scribe-button-pressed: var(--scribe-job-pressed);
 	display: flex;
 	box-sizing: border-box;
 	align-items: center;
@@ -2686,19 +2688,23 @@ video.scribe-chat-player {
 	block-size: auto;
 	min-block-size: 28px;
 	padding: var(--scribe-space-1) 7px;
+	border-radius: var(--scribe-space-2);
+	font: var(--scribe-job-type-row) var(--scribe-font);
 	text-align: start;
+	cursor: pointer;
 }
 
-.scribe-ui .scribe-job-row.is-live {
+.scribe-ui .scribe-job-menu .scribe-job-row.is-live {
 	--scribe-button-hover: transparent;
+	border-radius: var(--scribe-radius-sm);
 }
 
-.scribe-ui .scribe-job-row.is-settled {
+.scribe-ui .scribe-job-menu .scribe-job-row.is-settled {
 	--scribe-button-ink: var(--scribe-text-muted);
 	color: var(--scribe-button-ink);
 }
 
-.scribe-job-row.is-static {
+.scribe-ui .scribe-job-menu .scribe-job-row.is-static {
 	cursor: default;
 }
 
@@ -2757,7 +2763,7 @@ video.scribe-chat-player {
 }
 
 .scribe-job-row-line.is-live .scribe-job-kind {
-	background: var(--scribe-surface);
+	background: var(--scribe-surface-subtle);
 }
 
 .scribe-job-label {
@@ -2789,6 +2795,13 @@ video.scribe-chat-player {
 	font-variant-numeric: tabular-nums;
 }
 
+.scribe-job-row.is-settled > :is(.scribe-job-status, .scribe-job-duration) {
+	flex-shrink: 1;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
 .scribe-job-chevron-box {
 	display: inline-flex;
 	flex: none;
@@ -2798,8 +2811,8 @@ video.scribe-chat-player {
 	width: 20px;
 	height: 20px;
 	border: 0.5px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
-	background: var(--scribe-surface);
+	border-radius: var(--scribe-space-2);
+	background: var(--scribe-surface-subtle);
 	color: var(--scribe-text-muted);
 }
 
@@ -2815,7 +2828,7 @@ video.scribe-chat-player {
 .scribe-job-terminal {
 	overflow: hidden;
 	border: 0.5px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
+	border-radius: var(--scribe-space-2);
 	background: var(--scribe-surface);
 }
 
@@ -2844,6 +2857,8 @@ video.scribe-chat-player {
 }
 
 .scribe-job-output {
+	--scribe-hover: var(--scribe-surface-hover);
+	--scribe-active: var(--scribe-job-pressed);
 	max-height: 288px;
 	margin: 0;
 	padding: 8px 10px;
@@ -6268,12 +6283,32 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-ui .scribe-ui-button.scribe-job-trigger {
+	--scribe-button-pressed: var(--scribe-active);
+	gap: calc(var(--scribe-space-1) + var(--scribe-space-half));
 	max-inline-size: 100%;
 	border-radius: var(--scribe-radius-full);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	white-space: nowrap;
+	cursor: pointer;
+}
+
+.scribe-ui .scribe-composer-capsules .scribe-ui-button.scribe-job-trigger:focus-visible {
+	--scribe-button-ink: var(--scribe-text-muted);
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: -2px;
+}
+
+@media (hover: hover) {
+	.scribe-ui .scribe-composer-capsules .scribe-ui-button.scribe-job-trigger:hover {
+		--scribe-button-ink: var(--scribe-text-muted);
+	}
 }
 
 .scribe-ui .scribe-ui-popover.scribe-job-menu {
+	--scribe-job-pressed: color-mix(in srgb, var(--scribe-text) 16%, transparent);
+	--scribe-job-type-action: 11px / 16px;
+	--scribe-job-type-secondary: 11px / 18px;
+	--scribe-job-type-row: 12px / 17px;
 	display: flex;
 	flex-direction: column;
 	inline-size: 500px;
@@ -6281,32 +6316,62 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	overflow: hidden;
 	overscroll-behavior: contain;
 	padding: 0;
+	border-radius: var(--scribe-radius-host-md);
 	background: var(--scribe-surface-subtle);
-	font-size: var(--scribe-font-size-xs);
+	font: var(--scribe-type-thinking-caption) var(--scribe-font);
 }
 
-.scribe-ui :is(.scribe-job-section-toggle, .scribe-job-clear, .scribe-job-copy).scribe-ui-button {
-	--scribe-button-ink: var(--scribe-text-faint);
+.scribe-ui .scribe-job-menu .scribe-ui-button {
+	--scribe-button-pressed: var(--scribe-job-pressed);
+	cursor: pointer;
+}
+
+.scribe-ui .scribe-job-menu :is(.scribe-ui-button, .scribe-job-output):focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-ui .scribe-job-menu .scribe-ui-button:is(.scribe-job-section-toggle, .scribe-job-clear) {
+	--scribe-button-ink: var(--scribe-text-faint, var(--scribe-text-muted));
 	block-size: auto;
+	gap: 3px;
 	min-block-size: 20px;
 	padding: var(--scribe-space-half) var(--scribe-space-1);
-	font-size: var(--scribe-font-size-xs);
+	border-radius: var(--scribe-space-2);
+	font: var(--scribe-job-type-action) var(--scribe-font);
+}
+
+.scribe-ui .scribe-job-menu .scribe-ui-button.scribe-job-copy:is(:hover, :focus-visible) {
+	--scribe-button-ink: var(--scribe-text-muted);
 }
 
 .scribe-ui .scribe-ui-button.scribe-job-copy {
+	--scribe-button-hover: transparent;
+	--scribe-button-ink: var(--scribe-text-faint, var(--scribe-text-muted));
 	flex: none;
+	block-size: 18px;
 	min-block-size: 18px;
-	padding-block: 0;
+	padding: 0;
+	border-radius: var(--scribe-space-3);
+	font: var(--scribe-job-type-secondary) var(--scribe-font);
 }
 
 .scribe-ui .scribe-ui-button.scribe-job-stop {
-	--scribe-button-fill: var(--scribe-surface);
+	--scribe-button-fill: var(--scribe-surface-subtle);
+	--scribe-button-hover: transparent;
 	--scribe-button-ink: var(--scribe-text-muted);
 	flex: none;
 	align-self: center;
 	inline-size: 20px;
 	block-size: 20px;
 	padding: 0;
+	border-width: 0.5px;
+	border-radius: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-ui-button.scribe-job-stop:disabled {
+	opacity: .55;
 }
 
 .scribe-ui .scribe-ui-button.scribe-job-stop > .scribe-ui-icon {
@@ -6318,13 +6383,16 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	--scribe-button-ink: var(--scribe-danger);
 	inline-size: auto;
 	padding-inline: var(--scribe-space-1);
-	font-size: var(--scribe-font-size-xs);
+	font: var(--scribe-job-type-secondary) var(--scribe-font);
 	white-space: nowrap;
 }
 
 .scribe-ui .scribe-ui-button.scribe-job-stop.is-armed {
 	--scribe-button-edge: color-mix(in srgb, var(--scribe-danger) 45%, transparent);
 	--scribe-button-fill: color-mix(in srgb, var(--scribe-danger) 12%, transparent);
+	--scribe-button-hover: var(--scribe-button-fill);
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-danger) 18%, transparent);
+	padding-inline: 7px;
 }
 
 .scribe-ui .scribe-ui-popover.scribe-turn-preview {
@@ -6480,7 +6548,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	outline-offset: -2px;
 }
 
-.scribe-ui .scribe-composer-capsules .scribe-ui-button.scribe-metric-label {
+.scribe-ui .scribe-composer-capsules .scribe-ui-button:is(.scribe-metric-label, .scribe-job-trigger) {
 	--scribe-button-fill: var(--scribe-page);
 	--scribe-button-edge: var(--scribe-border);
 	--scribe-button-ink: var(--scribe-text);
