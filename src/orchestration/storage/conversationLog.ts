@@ -64,25 +64,34 @@ export function createConversationLogStore(directory: string): ConversationLogSt
 		if (info && info.stat.mtimeMs < cutoff) unlinkSync(info.path);
 	}
 	return {
-		append(scope, entry) {
-			const owner = scopeName(scope) ?? fallbackScope;
-			if (removed.has(owner)) return;
-			const name = owner + '.jsonl';
-			try {
-				checkedDirectory(true);
-				const previous = inspect(name);
-				const fd = openSync(join(logs, name), constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0)
-					| (constants.O_NONBLOCK ?? 0) | (previous ? 0 : constants.O_CREAT | constants.O_EXCL), 0o600);
+			append(scope, entry) {
+				const owner = scopeName(scope) ?? fallbackScope;
+				if (removed.has(owner)) return;
+				const name = owner + '.jsonl';
+				const path = join(logs, name);
+				const flags = constants.O_RDWR | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 				try {
-					const current = fstatSync(fd);
-					const actual = inspect(name)?.stat;
-					if (!actual || !current.isFile() || current.nlink !== 1 || current.ino !== actual.ino || current.dev !== actual.dev
-						|| (previous && (current.ino !== previous.stat.ino || current.dev !== previous.stat.dev))) return;
-					if (current.size > MAX_FILE_BYTES) {
-						const lines = readFileSync(fd, 'utf8').trimEnd().split('\n').slice(-KEPT_LINES);
-						ftruncateSync(fd, 0);
-						writeSync(fd, lines.join('\n') + '\n');
-					}
+					checkedDirectory(true);
+					const previous = inspect(name);
+					const fd = openSync(path, flags | constants.O_APPEND | (previous ? 0 : constants.O_CREAT | constants.O_EXCL), 0o600);
+					try {
+						const current = fstatSync(fd);
+						const actual = inspect(name)?.stat;
+						if (!actual || !current.isFile() || current.nlink !== 1 || current.ino !== actual.ino || current.dev !== actual.dev
+							|| (previous && (current.ino !== previous.stat.ino || current.dev !== previous.stat.dev))) return;
+						if (current.size > MAX_FILE_BYTES) {
+							const lines = readFileSync(fd, 'utf8').trimEnd().split('\n').slice(-KEPT_LINES);
+							// Windows 的追加句柄没有截断权限，改经同一文件的普通写句柄保留最近几行。
+							const rotating = openSync(path, flags);
+							try {
+								const kept = fstatSync(rotating);
+								if (!kept.isFile() || kept.nlink !== 1 || kept.ino !== current.ino || kept.dev !== current.dev) {
+									throw new Error('诊断日志文件位置已变化。');
+								}
+								ftruncateSync(rotating, 0);
+								writeSync(rotating, lines.join('\n') + '\n');
+							} finally { closeSync(rotating); }
+						}
 					writeSync(fd, JSON.stringify(entry) + '\n');
 				} finally { closeSync(fd); }
 			} catch { /* 诊断写入失败不影响模型请求。 */ }

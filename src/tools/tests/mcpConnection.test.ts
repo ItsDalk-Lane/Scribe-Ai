@@ -250,7 +250,10 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:msg.id,result})+'\\n'); })
 			secrets: { env: { [tokenVariable]: 'fixture-linked-token' } } });
 		await connection.start();
 		const result = await connection.callTool('echo', {}, new AbortController().signal);
-		assert.deepEqual(JSON.parse(result.content), explicit.length
+		const actual = JSON.parse(result.content) as Record<string, unknown>;
+		// 新版 libuv 在 Windows 上会自行从父进程补回这两项，与传入的环境无关。
+		if (process.platform === 'win32') for (const name of ['USERNAME', 'USERPROFILE']) delete actual[name];
+		assert.deepEqual(actual, explicit.length
 			? { hasPath, HOME: 'fixture-HOME', SCRIBE_MCP_FIXTURE: 'fixture-SCRIBE_MCP_FIXTURE', SCRIBE_MCP_TOKEN: '[已隐藏]' }
 			: { hasPath, SCRIBE_MCP_TOKEN: '[已隐藏]' });
 		await connection.close();

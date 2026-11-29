@@ -27,7 +27,8 @@ export function ownedPrivateDirectory(path: string): boolean {
 	try {
 		const stat = lstatSync(path);
 		const uid = process.getuid?.();
-		return stat.isDirectory() && (stat.mode & 0o022) === 0 && (uid === undefined || stat.uid === uid);
+		// Windows 没有 POSIX 权限位，目录固定上报 0o666，访问控制由系统 ACL 负责。
+		return stat.isDirectory() && (process.platform === 'win32' || ((stat.mode & 0o022) === 0 && (uid === undefined || stat.uid === uid)));
 	} catch {
 		return false;
 	}

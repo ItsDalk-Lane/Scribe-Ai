@@ -43,6 +43,22 @@ void test('files with no new entries inside the retention window are swept; 0 ke
 	assert.deepEqual((await readdir(directory)).sort(), ['new-chat.jsonl']);
 });
 
+void test('oversized logs keep the newest lines and still accept later entries', async (t) => {
+	const root = await mkdtemp(join(tmpdir(), 'scribe-logs-rotate-'));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const logged = (index: number, error = 'x'): CommunicationLogEntry => ({ requestId: String(index), phase: 'done', at: index, error });
+	const directory = join(root, 'logs');
+	await mkdir(directory);
+	await writeFile(join(directory, 'chat.jsonl'), Array.from({ length: 600 }, (_, index) => JSON.stringify(logged(index + 1)) + '\n').join(''));
+	const store = createConversationLogStore(directory);
+	store.append('chat', logged(601, 'x'.repeat(1_000_000)));
+	store.append('chat', logged(602, 'after rotation'));
+	const lines = (await readFile(join(directory, 'chat.jsonl'), 'utf8')).trimEnd().split('\n')
+		.map((line) => (JSON.parse(line) as CommunicationLogEntry).requestId);
+	assert.deepEqual(lines, [...Array.from({ length: 499 }, (_, index) => String(102 + index)), '601', '602']);
+	assert.ok(store.size() > 1_000_000);
+});
+
 void test('connection records land in the log file of the conversation that issued them', async (t) => {
 	const root = await mkdtemp(join(tmpdir(), 'scribe-logs-scope-'));
 	t.after(() => { diagnostics.useSink(undefined); return rm(root, { recursive: true, force: true }); });
@@ -90,7 +106,7 @@ void test('日志目录拒绝链接；追加、统计和清除不会改动链接
 	await mkdir(elsewhere);
 	const original = join(elsewhere, 'chat.jsonl');
 	await writeFile(original, 'existing\n');
-	await symlink(elsewhere, logs, 'dir');
+	await symlink(elsewhere, logs, process.platform === 'win32' ? 'junction' : 'dir');
 	const store = createConversationLogStore(logs);
 	store.append('chat', entry(1));
 	assert.equal(store.size(), 0);

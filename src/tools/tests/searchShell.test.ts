@@ -37,7 +37,8 @@ const execute = (ctx: ToolContext, name: string, input: unknown) => executor.exe
 
 async function fixture(t: TestContext) {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-search-shell-')));
-	t.after(async () => { await rm(root, { recursive: true, force: true }); });
+	// Windows 上仍在运行的后台命令占着工作目录，等它退出后再删。
+	t.after(async () => { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 	const cwd = join(root, 'vault');
 	const outside = join(root, 'authorized');
 	const denied = join(root, 'unlisted');

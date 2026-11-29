@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { statSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import timers from 'node:timers';
@@ -650,7 +650,7 @@ void test('automatic review can approve an external read but sends external edit
 	}, undefined, { executionMode: 'auto-review' }).result;
 	assert.equal(result.status, 'done', result.error);
 	assert.equal(human.length, 2);
-	assert.ok(human[0]?.endsWith('/approval-diff.txt'));
+	assert.equal(basename(human[0] ?? ''), 'approval-diff.txt');
 	assert.equal(human[1], 'AGENTS.md');
 	assert.equal(reviews.length, 1);
 	assert.match(reviews[0]!, /approval-diff\.txt/u);
