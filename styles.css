@@ -54,6 +54,7 @@ body {
   /* ---------- 字体：沿用 Obsidian 界面字体，不引入新字体 ---------- */
   --scribe-font: var(--font-interface, system-ui, sans-serif);
   --scribe-font-mono: var(--font-monospace, ui-monospace, monospace);
+  --scribe-font-text: var(--font-text, var(--scribe-font)); /* 正文编辑跟随 Obsidian 的文字字体 */
 
   /* 字号用 font-size 前缀，和文字颜色的 --scribe-text-* 区分开 */
   --scribe-font-size-xs: var(--font-ui-smaller, 12px); /* 描述、元信息 */
@@ -2776,9 +2777,14 @@ video.scribe-chat-player {
 	overflow: hidden;
 }
 
+.scribe-instructions-modal .scribe-ui > .scribe-ui-dialog-layout {
+	min-height: 0;
+	flex: 1;
+	gap: 0;
+}
+
 .scribe-instructions-toolbar,
-.scribe-instructions-heading,
-.scribe-instructions-actions {
+.scribe-instructions-heading {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -2800,10 +2806,6 @@ video.scribe-chat-player {
 	gap: 5px;
 }
 
-.scribe-instructions-back span {
-	display: flex;
-}
-
 .scribe-instructions-body {
 	display: flex;
 	min-height: 0;
@@ -2812,22 +2814,21 @@ video.scribe-chat-player {
 	padding: clamp(16px, 4vh, 40px) clamp(20px, 8vw, 72px) 24px;
 }
 
-.scribe-instructions-modal textarea.scribe-instructions-input {
+.scribe-instructions-modal .scribe-ui .scribe-instructions-input.scribe-ui-textarea {
 	width: 100%;
 	min-height: 0;
 	flex: 1;
 	resize: none;
 	border: 0;
-	padding: 4px;
+	padding: var(--scribe-space-1);
 	background: transparent;
-	box-shadow: none;
-	font-family: var(--font-text);
-	font-size: var(--font-ui-medium);
+	font-family: var(--scribe-font-text);
+	font-size: var(--scribe-font-size-md);
 	line-height: 1.65;
 }
 
-.scribe-instructions-modal textarea.scribe-instructions-input.is-source {
-	font-family: var(--font-monospace);
+.scribe-instructions-modal .scribe-ui .scribe-instructions-input.scribe-ui-textarea.is-source {
+	font-family: var(--scribe-font-mono);
 }
 
 .scribe-instructions-error {

@@ -1,5 +1,7 @@
 import { ButtonComponent, Modal, Notice, Setting } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { createHostDialogContainer, createHostIcon, createHostTextarea } from '../ui/host/nativeControls';
+import { dialogClass } from '../ui/presentation';
 import type { App } from 'obsidian';
 import { readWritingRule, saveWritingRule, WRITING_RULE_FILENAME, WritingRuleChangedError } from '../orchestration/context/writingRules';
 import type { UiText } from './uiText';
@@ -33,16 +35,16 @@ export class CustomInstructionsEditor extends Modal {
 		this.setTitle(WRITING_RULE_FILENAME);
 		this.modalEl.setAttribute('aria-label', text.customInstructions);
 
-		const toolbar = this.contentEl.createDiv({ cls: 'scribe-instructions-toolbar' });
+		const layout = createHostDialogContainer(this.contentEl);
+		const toolbar = layout.createDiv({ cls: 'scribe-instructions-toolbar' });
 		const heading = toolbar.createDiv({ cls: 'scribe-instructions-heading' });
 		const back = new ButtonComponent(heading).setClass('scribe-instructions-back')
 			.setButtonText(text.back).onClick(() => this.close());
-		const arrow = back.buttonEl.createSpan({ attr: { 'aria-hidden': 'true' } });
-		drawIcon(arrow, 'arrow-left');
+		const arrow = createHostIcon(back.buttonEl, 'arrow-left', drawIcon);
 		back.buttonEl.prepend(arrow);
 		heading.createEl('h2', { text: WRITING_RULE_FILENAME });
 
-		const actions = toolbar.createDiv({ cls: 'scribe-instructions-actions' });
+		const actions = toolbar.createDiv({ cls: dialogClass('actions') });
 		this.sourceButton = new ButtonComponent(actions).setButtonText(text.viewInstructionsSource).onClick(() => {
 			this.showingSource = !this.showingSource;
 			this.refresh();
@@ -51,11 +53,12 @@ export class CustomInstructionsEditor extends Modal {
 		new ButtonComponent(actions).setButtonText(text.cancel).onClick(() => this.close());
 		this.saveButton = new ButtonComponent(actions).setButtonText(text.save).setCta().onClick(() => void this.save());
 
-		const body = this.contentEl.createDiv({ cls: 'scribe-instructions-body' });
-		this.input = body.createEl('textarea', {
-			cls: 'scribe-instructions-input',
-			attr: { 'aria-label': text.customInstructions, placeholder: text.instructionsPlaceholder, spellcheck: 'false' },
-		});
+		const body = layout.createDiv({ cls: dialogClass('body', 'scribe-instructions-body') });
+		this.input = createHostTextarea(body, {
+			attr: { spellcheck: 'false' },
+		}, 'scribe-instructions-input');
+		this.input.setAttribute('aria-label', text.customInstructions);
+		this.input.placeholder = text.instructionsPlaceholder;
 		this.input.addEventListener('input', () => this.refresh());
 		this.message = body.createEl('p', { cls: 'scribe-instructions-error', attr: { role: 'alert' } });
 		this.showError();
@@ -83,7 +86,8 @@ export class CustomInstructionsEditor extends Modal {
 
 		const prompt = new Modal(this.app).setTitle(this.text.unsavedInstructions);
 		this.decision = prompt;
-		const actions = prompt.contentEl.createDiv({ cls: 'scribe-modal-actions is-end' });
+		const layout = createHostDialogContainer(prompt.contentEl);
+		const actions = layout.createDiv({ cls: dialogClass('actions') });
 		new ButtonComponent(actions).setButtonText(this.text.discardInstructions)
 			.onClick(() => this.dispose());
 		const stay = new ButtonComponent(actions).setButtonText(this.text.continueEditing)
