@@ -53,6 +53,13 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	const items = [alpha, second, beta, installer];
 	const listeners = new Set<() => void>();
 	let inspection: Promise<void> | undefined;
+	const inspect = t.mock.fn(async () => {
+		await inspection;
+		return {
+			items: items.map(item => ({ ...item })),
+			issues: [{ path: 'fixture/notice', reason: 'Synthetic scan notice' }],
+		};
+	});
 	const setEnabled = t.mock.fn(async (id: string, enabled: boolean) => {
 		const matched = items.find(item => item.id === id);
 		assert(matched);
@@ -61,10 +68,7 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	});
 	const registry = {
 		scope: () => ['fixture-scope'],
-		inspect: async () => {
-			await inspection;
-			return { items: items.map(item => ({ ...item })), issues: [] };
-		},
+		inspect,
 		subscribe: (refresh: () => void) => {
 			listeners.add(refresh);
 			return () => listeners.delete(refresh);
@@ -127,11 +131,36 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	assert(doc.activeElement === draft);
 	assert.deepEqual(commit.mock.calls.at(-1)?.arguments[0].skillScope, ['fixture-scope']);
 
+	let failInspection: ((error: Error) => void) | undefined;
+	inspection = new Promise<void>((_resolve, reject) => { failInspection = reject; });
 	change(draft, '/skills');
 	key(draft, 'Enter');
 	const search = await view.findByRole('searchbox', { name: 'Search skills' });
+	const skills = within(view.getByRole('dialog', { name: 'Skills' }));
 	await waitFor(() => assert(doc.activeElement === search));
 	assert.equal(run.mock.callCount(), 1);
+	assert.equal((await skills.findByRole('status')).textContent, 'Loading skills…');
+	failInspection?.(new Error('Synthetic catalog failure'));
+	const failure = await skills.findByRole('alert');
+	assert.match(failure.textContent ?? '', /Synthetic catalog failure/u);
+	const retry = within(failure).getByRole<HTMLButtonElement>('button', { name: 'Retry' });
+	assert.equal(retry.type, 'button');
+	inspection = undefined;
+	const beforeRetry = inspect.mock.callCount();
+	click(retry);
+	await skills.findByRole('button', { name: /^Alpha fixture/u });
+	assert.equal(inspect.mock.callCount(), beforeRetry + 1);
+	assert(!skills.queryByRole('alert'));
+	const skillGroup = skills.getByRole('group', { name: 'Choose a skill' });
+	assert(!skillGroup.hasAttribute('aria-label'));
+	const notice = skills.getByRole('listitem', { hidden: true });
+	assert.equal(notice.closest('details')?.open, false);
+	assert.equal(notice.textContent, 'fixture/noticeSynthetic scan notice');
+	change(search, 'missing-fixture-skill');
+	const empty = skills.getByRole('status');
+	assert.equal(empty.textContent, 'No matching skills');
+	assert(empty.classList.contains('scribe-ui-empty-state'));
+	assert(doc.activeElement === search);
 	assert(!view.queryByRole('switch', { name: /skill-installer/u }));
 	change(search, 'Beta');
 	const toggle = await view.findByRole('switch', { name: 'fixture-beta · Local' });
@@ -146,6 +175,7 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	assert.deepEqual(setEnabled.mock.calls.map(call => call.arguments), [['fixture/beta', true], ['fixture/beta', false]]);
 	click(betaButton());
 	await waitFor(() => assert.equal(draft.value, '$fixture-beta '));
+	assert(!view.queryByRole('dialog', { name: 'Skills' }));
 	assert(doc.activeElement === draft);
 	assert.equal(submit.mock.callCount(), 0);
 

@@ -1,4 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { Button } from '../../ui/Button';
+import { EmptyState } from '../../ui/EmptyState';
+import { Input } from '../../ui/Input';
+import { ListItem } from '../../ui/ListItem';
 import type { SkillScanIssue } from '../../skills/discovery';
 import type { SkillInfo, SkillRegistry } from '../../types';
 import { SkillMenuRow, skillMenuText } from './SkillTextArea';
@@ -9,6 +13,7 @@ export default function SlashSkillPanel({ registry, scope, onChoose }: {
 	onChoose: (item: SkillInfo) => void;
 }) {
 	const text = skillMenuText();
+	const listLabel = useId();
 	const [items, setItems] = useState<SkillInfo[]>();
 	const [issues, setIssues] = useState<SkillScanIssue[]>([]);
 	const [error, setError] = useState('');
@@ -58,17 +63,20 @@ export default function SlashSkillPanel({ registry, scope, onChoose }: {
 		[item.name, item.displayName, item.description, item.sourceLabel].some((part) => part?.toLowerCase().includes(term))) ?? [];
 
 	return <>
-		<input className="scribe-slash-panel-field" type="search" autoFocus aria-label={text.search} placeholder={text.search}
+		<Input className="scribe-skill-command-search" type="search" autoFocus aria-label={text.search} placeholder={text.search}
 			value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-		{error && <p className="scribe-slash-panel-info" role="alert">{error} <button type="button"
-			onClick={() => setRefresh((value) => value + 1)}>{text.retry}</button></p>}
+		{error && <p className="scribe-slash-panel-info" role="alert">{error} <Button className="scribe-skill-command-retry"
+			onClick={() => setRefresh((value) => value + 1)}>{text.retry}</Button></p>}
 		{!error && !items && <p className="scribe-slash-panel-info" role="status">{text.loading}</p>}
-		{!error && items && !matches.length && <p className="scribe-slash-panel-info" role="status">{text.empty}</p>}
+		{!error && items && !matches.length && <EmptyState className="scribe-skill-command-empty" role="status">{text.empty}</EmptyState>}
 		{issues.length > 0 && <details className="scribe-skill-scan-notices">
 			<summary>{text.issues} ({issues.length})</summary>
-			<ul>{issues.map((issue) => <li key={issue.path}><strong>{issue.path}</strong><div>{issue.reason}</div></li>)}</ul>
+			<ul>{issues.map((issue) => <ListItem className="scribe-skill-command-notice" key={issue.path}>
+				<strong>{issue.path}</strong><div>{issue.reason}</div>
+			</ListItem>)}</ul>
 		</details>}
-		<div className="scribe-skill-command-list" role="group" aria-label={text.choose}>
+		<span id={listLabel} hidden aria-label={text.choose} />
+		<div className="scribe-skill-command-list" role="group" aria-labelledby={listLabel}>
 			{matches.map((item) => <SkillMenuRow key={item.id} item={item} text={text} toggle choosing={changing}
 				onChoose={onChoose} onToggle={(row) => void toggle(row)} />)}
 		</div>

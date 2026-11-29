@@ -4982,6 +4982,24 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	overflow: hidden;
 }
 
+.scribe-ui .scribe-ui-input.scribe-skill-command-search {
+	inline-size: 100%;
+	margin-block-start: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-slash-suggestions .scribe-ui-button.scribe-skill-command-retry {
+	display: flex;
+	inline-size: 100%;
+}
+
+.scribe-ui .scribe-ui-empty-state.scribe-skill-command-empty {
+	padding: var(--scribe-space-1);
+}
+
+.scribe-ui .scribe-ui-list-item.scribe-skill-command-notice {
+	padding: 0;
+}
+
 .scribe-skill-command-list {
 	display: grid;
 	gap: 2px;

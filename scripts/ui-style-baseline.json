@@ -9,7 +9,7 @@
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 106,
+    "C1": 104,
     "C2": 95,
     "C3": 3,
     "C4": 14
@@ -66,9 +66,6 @@
     "src/interaction/components/SkillTextArea.tsx": {
       "C1": 1,
       "C4": 1
-    },
-    "src/interaction/components/SlashSkillPanel.tsx": {
-      "C1": 2
     },
     "src/interaction/components/SlashSuggestions.tsx": {
       "C1": 11,
