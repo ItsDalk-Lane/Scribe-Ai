@@ -67,6 +67,8 @@ body {
   --scribe-weight-semibold: 600;
   --scribe-leading-tight: 1.3;
   --scribe-leading-normal: 1.5;
+  --scribe-type-model-row: 13px / 20px;
+  --scribe-type-thinking-caption: 12px / 18px;
 
   /* ---------- 间距：4px 基准 ---------- */
   --scribe-space-half: 2px; /* 只用于控件内部的微调：开关滑块留边、徽标上下留白 */
@@ -82,6 +84,9 @@ body {
   --scribe-radius-md: 6px; /* 按钮、输入框、下拉、列表项 */
   --scribe-radius-lg: 10px; /* 弹层、卡片 */
   --scribe-radius-full: 999px; /* 开关、胶囊 */
+  --scribe-radius-host-sm: var(--radius-s);
+  --scribe-radius-host-md: var(--radius-m);
+  --scribe-radius-host-input: var(--input-radius, var(--scribe-radius-host-md));
 
   /* ---------- 控件尺寸：单行控件只有两档 ---------- */
   --scribe-control-sm: 24px;
@@ -91,6 +96,7 @@ body {
   --scribe-thumbnail-size: 64px; /* 粘贴图片的小预览，沿用原尺寸 */
   --scribe-switch-width: 32px; /* 轨道宽 */
   --scribe-switch-height: 18px; /* 轨道高 */
+  --scribe-thinking-fill: linear-gradient(to right, #008c61, #0588ef);
 
   /* ---------- 阴影：只给浮起的元素 ---------- */
   --scribe-shadow-popover: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.12));
@@ -966,7 +972,7 @@ body {
 
 .scribe-chat-provider-row {
 	flex: none;
-	padding: var(--scribe-space-half);
+	padding: 3px;
 	border-block-end: 1px solid var(--scribe-border);
 }
 
@@ -974,41 +980,23 @@ body {
 	position: absolute;
 	z-index: var(--scribe-layer-raised);
 	inset-block-start: 0;
-	inset-inline-end: calc(100% + var(--scribe-space-1));
+	inset-inline-end: calc(100% - var(--scribe-space-half));
 	display: flex;
 	flex-direction: column;
 	inline-size: min(210px, var(--scribe-provider-width, 210px));
 	max-block-size: min(295px, 100%);
 }
 
-/* Cover the gap and panel edge so the pointer stays in the provider row. */
-.scribe-chat-provider-flyout::before {
-	position: absolute;
-	inset-block: 0;
-	inset-inline-start: 100%;
-	inline-size: calc(var(--scribe-space-1) + var(--scribe-space-half));
-	content: "";
-}
-
 .scribe-chat-model-panel[data-provider-side="after"] .scribe-chat-provider-flyout {
 	inset-inline-end: auto;
-	inset-inline-start: calc(100% + var(--scribe-space-1));
-}
-
-.scribe-chat-model-panel[data-provider-side="after"] .scribe-chat-provider-flyout::before {
-	inset-inline-start: auto;
-	inset-inline-end: 100%;
+	inset-inline-start: calc(100% - var(--scribe-space-half));
 }
 
 .scribe-chat-model-panel[data-provider-side="inside"] .scribe-chat-provider-flyout {
-	inset-block-start: calc(var(--scribe-control-md) + var(--scribe-space-1));
+	inset-block-start: 36px;
 	inset-inline: 0 var(--scribe-space-6);
 	inline-size: auto;
-	max-block-size: min(295px, calc(100% - var(--scribe-control-md) - var(--scribe-space-1)));
-}
-
-.scribe-chat-model-panel[data-provider-side="inside"] .scribe-chat-provider-flyout::before {
-	display: none;
+	max-block-size: min(295px, calc(100% - 36px));
 }
 
 .scribe-chat-provider-icon {
@@ -1035,8 +1023,8 @@ body {
 .scribe-chat-model-search {
 	display: flex;
 	align-items: center;
-	gap: var(--scribe-space-1);
-	padding: var(--scribe-space-1) var(--scribe-space-2) var(--scribe-space-half);
+	gap: 6px;
+	padding: 6px var(--scribe-space-2) var(--scribe-space-half);
 	color: var(--scribe-text-muted);
 	font-size: var(--scribe-font-size-xs);
 }
@@ -1050,13 +1038,15 @@ body {
 }
 
 .scribe-ui .scribe-chat-model-options .scribe-ui-empty-state {
-	padding: var(--scribe-space-1) var(--scribe-space-2);
+	padding: 6px var(--scribe-space-2);
+	color: var(--scribe-text-muted);
 	font-size: var(--scribe-font-size-xs);
+	line-height: 1.6;
 }
 
 .scribe-chat-model-options small {
 	flex: none;
-	padding-inline: var(--scribe-space-1);
+	padding-inline: 5px;
 	border-radius: var(--scribe-radius-full);
 	background: var(--scribe-surface-hover);
 	color: var(--scribe-text-muted);
@@ -1070,17 +1060,17 @@ body {
 
 .scribe-thinking-card-slider {
 	flex: none;
-	padding: var(--scribe-space-2) var(--scribe-space-3) var(--scribe-space-3);
+	padding: var(--scribe-space-2) 11px var(--scribe-space-3);
 	border-block-start: 1px solid var(--scribe-border);
 }
 
 .scribe-thinking-caption {
 	display: flex;
 	align-items: baseline;
-	gap: var(--scribe-space-2);
-	margin-block-end: var(--scribe-space-2);
+	gap: 7px;
+	margin-block-end: 7px;
 	color: var(--scribe-text-muted);
-	font: var(--scribe-type-caption) var(--scribe-font);
+	font: var(--scribe-type-thinking-caption) var(--scribe-font);
 }
 
 .scribe-thinking-caption strong {
@@ -5478,17 +5468,20 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-ui .scribe-ui-popover.scribe-chat-model-panel {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	inline-size: min(19rem, var(--scribe-model-width, 100%));
 	max-block-size: 360px;
 	padding: 0;
+	border-radius: var(--scribe-radius-host-md);
 	overflow: visible;
 }
 
 .scribe-ui .scribe-ui-popover.scribe-chat-provider-options {
 	min-block-size: 0;
 	padding: var(--scribe-space-1);
+	border-radius: var(--scribe-radius-host-md);
 	overscroll-behavior: contain;
 }
 
@@ -5502,20 +5495,53 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: 0;
 }
 
+.scribe-ui .scribe-chat-model-search > .scribe-ui-icon {
+	inline-size: 13px;
+	block-size: 13px;
+	margin-inline-start: var(--scribe-space-1);
+}
+
 .scribe-ui .scribe-chat-model-search .scribe-ui-input {
+	--scribe-field: transparent;
 	flex: 1 1 auto;
 	min-inline-size: 0;
+	block-size: 28px;
+	padding-inline: 3px;
+	border-width: 0;
+	border-radius: var(--scribe-radius-host-input);
+	font-size: var(--scribe-font-size-xs);
+	line-height: normal;
+}
+
+.scribe-ui .scribe-chat-model-search .scribe-ui-input:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
 }
 
 .scribe-ui :is(.scribe-chat-model-options, .scribe-chat-provider-row) .scribe-ui-button {
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-text) 16%, transparent);
 	inline-size: 100%;
 	min-inline-size: 0;
+	block-size: var(--scribe-space-8);
+	gap: 6px;
 	justify-content: flex-start;
+	padding-block: 3px;
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	text-align: start;
 }
 
 .scribe-ui :is(.scribe-chat-model-options, .scribe-chat-provider-row) .scribe-ui-button > .scribe-ui-icon:last-child {
+	inline-size: 13px;
+	block-size: 13px;
 	margin-inline-start: auto;
+}
+
+.scribe-ui .scribe-chat-model-panel .scribe-ui-button:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
 }
 
 .scribe-ui :is(.scribe-chat-model-options, .scribe-chat-provider-options) .scribe-ui-button[aria-current="true"] {
@@ -6030,6 +6056,77 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 .scribe-ui .scribe-ui-slider[type="range"]:is(:hover, :active):where(:not(:disabled))::-webkit-slider-thumb {
 	background: var(--scribe-accent-hover);
+}
+
+/* The native input owns interaction; the visible track keeps the original level markers. */
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider-with-ticks {
+	--scribe-thinking-thumb-size: 23px;
+	--scribe-thinking-thumb-radius: calc(var(--scribe-thinking-thumb-size) / 2);
+	--scribe-level-position: calc(var(--scribe-thinking-thumb-radius) + (100% - var(--scribe-thinking-thumb-size)) * var(--scribe-level-progress));
+	position: relative;
+	border-radius: var(--scribe-radius-full);
+	background: var(--scribe-thinking-fill) left / var(--scribe-level-position) 100% no-repeat var(--scribe-border);
+	direction: ltr;
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider[type="range"],
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider[type="range"]::-webkit-slider-runnable-track {
+	block-size: 21px;
+	background: transparent;
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider[type="range"]:not(:disabled) {
+	touch-action: none;
+	cursor: pointer;
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider[type="range"]:focus-visible {
+	border-radius: var(--scribe-radius-full);
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 3px;
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider[type="range"]::-webkit-slider-thumb {
+	inline-size: var(--scribe-thinking-thumb-size);
+	block-size: var(--scribe-thinking-thumb-size);
+	margin-block-start: -1px;
+	opacity: 0;
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider-ticks {
+	position: absolute;
+	inset: 0 calc(var(--scribe-thinking-thumb-radius) - var(--scribe-space-half));
+	align-items: center;
+	margin: 0;
+	pointer-events: none;
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider-ticks > span {
+	inline-size: var(--scribe-space-1);
+	block-size: var(--scribe-space-1);
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider-ticks > [data-state="filled"] {
+	background: color-mix(in srgb, var(--scribe-text-on-accent) 65%, transparent);
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider-ticks > [data-state="current"] {
+	visibility: hidden;
+}
+
+.scribe-ui .scribe-thinking-card-slider .scribe-ui-slider-with-ticks::after {
+	position: absolute;
+	top: 50%;
+	left: var(--scribe-level-position);
+	inline-size: var(--scribe-thinking-thumb-size);
+	block-size: var(--scribe-thinking-thumb-size);
+	transform: translate(-50%, -50%);
+	border-radius: var(--scribe-radius-full);
+	background: var(--scribe-text-on-accent);
+	box-shadow: var(--scribe-shadow-popover);
+	pointer-events: none;
+	content: "";
 }
 
 /* SegmentedRadio */

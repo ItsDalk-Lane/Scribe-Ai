@@ -35,8 +35,6 @@ interface ModelPanelLayout {
 	providerWidth: number;
 }
 
-const providerGap = 4;
-
 function useModelPanelLayout(button: HTMLButtonElement | null, panel: HTMLDivElement | null, open: boolean) {
 	const hostDocument = useHostDocument();
 	const [layout, setLayout] = useState<ModelPanelLayout>();
@@ -60,7 +58,7 @@ function useModelPanelLayout(button: HTMLButtonElement | null, panel: HTMLDivEle
 			const before = inline - parentWidth;
 			const after = rtl ? anchor.left - left : right - anchor.right;
 			const providerSide = before >= 142 ? 'before' : after >= 142 ? 'after' : 'inside';
-			const providerWidth = Math.max(0, Math.floor((providerSide === 'before' ? before : after) - providerGap));
+			const providerWidth = Math.max(0, Math.floor(providerSide === 'before' ? before : after));
 			setLayout(previous => previous?.direction === direction && previous.width === width
 				&& previous.providerSide === providerSide && previous.providerWidth === providerWidth
 				? previous : { direction, width, providerSide, providerWidth });

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { DiscreteSlider } from '../../ui/DiscreteSlider';
 import { setTooltip } from '../../ui/host/tooltip';
 import { isImeComposing } from '../composerKeyboard';
@@ -28,7 +28,8 @@ export default function ThinkingSlider({ levels, level, disabled, onChange }:
 		onChange(value);
 	}
 
-	return <section className="scribe-thinking-card-slider" aria-label={text.thinkingLevel}>
+	return <section className="scribe-thinking-card-slider" aria-label={text.thinkingLevel}
+		style={{ '--scribe-level-progress': levels.length > 1 ? index / (levels.length - 1) : 0.5 } as CSSProperties}>
 		<div className="scribe-thinking-caption"><span>{text.thinkingLevel}</span>
 			<strong key={label} onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>{label}</strong>
 		</div>
