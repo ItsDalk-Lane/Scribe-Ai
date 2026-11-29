@@ -17,7 +17,7 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 	videoGroup.createDiv({ cls: 'scribe-settings-group-title', text: tr('视频解析', 'Video analysis') });
 	const pdfGroup = panel.createDiv({ cls: 'scribe-settings-group' });
 	pdfGroup.createDiv({ cls: 'scribe-settings-group-title', text: tr('PDF 解析', 'PDF analysis') });
-	const searchGroup = panel.createDiv({ cls: 'scribe-settings-group' });
+	const searchGroup = panel.createDiv({ cls: 'scribe-settings-group scribe-web-search-settings' });
 	const { settings, webSearch, communication: { models } } = plugin.services;
 	const labels = new Map(models.providers().map(({ id, label }) => [id, label]));
 	const videoOptions = Object.entries(settings.providerModels).flatMap(([providerId, ids]) => {
