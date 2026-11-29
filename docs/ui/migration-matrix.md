@@ -179,11 +179,11 @@
 | interaction/components/ChatPlanCard.tsx | [31](../../src/interaction/components/ChatPlanCard.tsx#L31) | JSX textarea | Textarea | 已迁移（计划卡片，独立复审通过） |
 | interaction/components/ChatPlanCard.tsx | [36](../../src/interaction/components/ChatPlanCard.tsx#L36) | JSX li | ListItem | 已迁移（计划卡片，独立复审通过） |
 | interaction/components/ChatPlanCard.tsx | [43](../../src/interaction/components/ChatPlanCard.tsx#L43), [44](../../src/interaction/components/ChatPlanCard.tsx#L44), [46](../../src/interaction/components/ChatPlanCard.tsx#L46), [47](../../src/interaction/components/ChatPlanCard.tsx#L47), [48](../../src/interaction/components/ChatPlanCard.tsx#L48), [49](../../src/interaction/components/ChatPlanCard.tsx#L49) | JSX button (type=button) | Button | 已迁移（计划卡片，独立复审通过） |
-| interaction/components/ChatTaskProgress.tsx | [19](../../src/interaction/components/ChatTaskProgress.tsx#L19) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/ChatTaskProgress.tsx | [29](../../src/interaction/components/ChatTaskProgress.tsx#L29) | JSX span (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/components/ChatTaskProgress.tsx | [33](../../src/interaction/components/ChatTaskProgress.tsx#L33), [39](../../src/interaction/components/ChatTaskProgress.tsx#L39) | JSX span | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/components/ChatTaskProgress.tsx | [35](../../src/interaction/components/ChatTaskProgress.tsx#L35), [38](../../src/interaction/components/ChatTaskProgress.tsx#L38) | JSX TaskMark | Icon（任务状态） | 待迁移 |
-| interaction/components/ChatTaskProgress.tsx | [37](../../src/interaction/components/ChatTaskProgress.tsx#L37) | JSX li | ListItem | 待迁移 |
+| interaction/components/ChatTaskProgress.tsx | [19](../../src/interaction/components/ChatTaskProgress.tsx#L19) | JSX ChatIcon | Icon | 已迁移（共享图标、加载指示及列表项，独立复审通过） |
+| interaction/components/ChatTaskProgress.tsx | [29](../../src/interaction/components/ChatTaskProgress.tsx#L29) | JSX span (role=status) | 状态正文/播报（沿用语义） | 保留已复核（任务计数及读取失败播报） |
+| interaction/components/ChatTaskProgress.tsx | [33](../../src/interaction/components/ChatTaskProgress.tsx#L33), [39](../../src/interaction/components/ChatTaskProgress.tsx#L39) | JSX span | 状态正文/播报（沿用语义） | 保留已复核（任务计数及读取失败播报） |
+| interaction/components/ChatTaskProgress.tsx | [35](../../src/interaction/components/ChatTaskProgress.tsx#L35), [38](../../src/interaction/components/ChatTaskProgress.tsx#L38) | JSX TaskMark | Icon（任务状态） | 已迁移（共享图标、加载指示及列表项，独立复审通过） |
+| interaction/components/ChatTaskProgress.tsx | [37](../../src/interaction/components/ChatTaskProgress.tsx#L37) | JSX li | ListItem | 已迁移（共享图标、加载指示及列表项，独立复审通过） |
 | interaction/components/ChatTurn.tsx | [41](../../src/interaction/components/ChatTurn.tsx#L41) | JSX time | 浏览器 title → 宿主文字提示 | 待迁移 |
 | interaction/components/ChatTurn.tsx | [100](../../src/interaction/components/ChatTurn.tsx#L100), [329](../../src/interaction/components/ChatTurn.tsx#L329), [349](../../src/interaction/components/ChatTurn.tsx#L349) | JSX div (role=group) | 语义容器/正文（名称随载体） | 待复核保留 |
 | interaction/components/ChatTurn.tsx | [102](../../src/interaction/components/ChatTurn.tsx#L102) | JSX ul | 语义容器/正文（名称随载体） | 待复核保留 |

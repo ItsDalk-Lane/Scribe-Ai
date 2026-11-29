@@ -565,21 +565,15 @@ button.scribe-chat-tab-select {
 	color: var(--scribe-muted);
 }
 
-.scribe-chat-task-mark .scribe-chat-icon {
-	inline-size: 14px;
-	block-size: 14px;
-}
-
 .scribe-chat-task-mark[data-status="completed"] {
 	color: var(--scribe-success);
 }
 
-.scribe-chat-task-mark[data-status="in_progress"] {
+.scribe-chat-task-mark[data-status="in_progress"] .scribe-ui-spinner {
 	color: var(--scribe-accent);
-	animation: var(--scribe-chat-spin, scribe-chat-spin) 1s linear infinite;
 }
 
-.scribe-chat-task-mark[data-status="stopped"] .scribe-chat-icon svg {
+.scribe-chat-task-mark[data-status="stopped"] .scribe-ui-icon svg {
 	fill: currentColor;
 }
 
@@ -596,14 +590,10 @@ button.scribe-chat-tab-select {
 	list-style: none;
 }
 
-.scribe-chat-task-list > li {
+.scribe-chat-task-list > .scribe-ui-list-item {
 	display: flex;
 	align-items: flex-start;
-	gap: 8px;
-	padding: 6px 4px;
-	color: var(--scribe-ink);
-	font: var(--font-ui-small) / 1.5 var(--font-interface);
-	overflow-wrap: anywhere;
+	gap: var(--scribe-space-2);
 }
 
 .scribe-chat-task-list .scribe-chat-task-mark {
