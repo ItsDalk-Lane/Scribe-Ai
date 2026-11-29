@@ -1,0 +1,55 @@
+import { registerHooks } from 'node:module';
+import type { TestContext } from 'node:test';
+
+export function mockModalHost(t: TestContext) {
+	const host = registerHooks({
+		resolve: (id, context, next) => id === 'obsidian'
+			? { url: 'test:modal-host', format: 'commonjs', shortCircuit: true } : next(id, context),
+		load: (url, context, next) => url === 'test:modal-host' ? {
+			format: 'commonjs', shortCircuit: true, source: `
+				Object.assign(global, { Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node });
+				function append(parent, tag, { cls, text, type, attr } = {}) {
+					const node = parent.ownerDocument.createElement(tag);
+					if (cls) node.className = cls;
+					if (text !== undefined) node.textContent = text;
+					if (type) node.type = type;
+					for (const [key, value] of Object.entries(attr ?? {})) node.setAttribute(key, value);
+					node.createEl = (tag, options) => append(node, tag, options);
+					node.createDiv = options => append(node, 'div', options);
+					node.createSpan = options => append(node, 'span', options);
+					node.setText = value => { node.textContent = value; };
+					node.addClass = name => node.classList.add(name);
+					return parent.appendChild(node);
+				}
+				exports.getLanguage = () => 'en';
+				exports.setIcon = () => {};
+				exports.setTooltip = () => {};
+				exports.Component = class {};
+				exports.ItemView = class {};
+				exports.PluginSettingTab = class {};
+				exports.Modal = class {
+					constructor(app) {
+						this.parent = app.modalHost;
+						const fragment = this.parent.ownerDocument.createDocumentFragment();
+						this.modalEl = append(fragment, 'div', { attr: { role: 'dialog' } });
+						this.titleEl = this.modalEl.createDiv({ cls: 'modal-title' });
+						this.contentEl = this.modalEl.createDiv({ cls: 'modal-content' });
+					}
+					open() { this.parent.appendChild(this.modalEl); this.onOpen?.(); }
+					close() { if (this.modalEl.isConnected) { this.modalEl.remove(); this.onClose?.(); } }
+				};
+				exports.ButtonComponent = class {
+					constructor(parent) { this.buttonEl = parent.createEl('button', { type: 'button' }); }
+					setButtonText(text) { this.buttonEl.setText(text); return this; }
+					setClass(name) { this.buttonEl.addClass(name); return this; }
+					setDisabled(disabled) { this.buttonEl.disabled = disabled; return this; }
+					onClick(callback) {
+						this.buttonEl.addEventListener('click', event => { this.buttonEl.clickResult = callback(event); });
+						return this;
+					}
+				};
+			`,
+		} : next(url, context),
+	});
+	t.after(() => host.deregister());
+}

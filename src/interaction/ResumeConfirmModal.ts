@@ -1,5 +1,7 @@
 import { ButtonComponent, Modal } from 'obsidian';
 import type { App } from 'obsidian';
+import { createHostDialogLayout } from '../ui/host/nativeControls';
+import { listItemClass } from '../ui/presentation';
 import type { Message, ResumePreview } from '../types';
 import { uiText } from './uiText';
 import { tr } from './skills/dialog';
@@ -23,20 +25,21 @@ export function confirmResume(app: App, preview: ResumePreview, signal: AbortSig
 			resolve(approved && !signal.aborted);
 		};
 		modal.titleEl.setText(labelsOverride.title ?? text.chatResumeReview);
-		const destination = modal.contentEl.createEl('p');
+		const { body, actions } = createHostDialogLayout(modal.contentEl);
+		const destination = body.createEl('p');
 		destination.createEl('strong', { text: text.chatResumeAddress });
 		destination.createDiv({ cls: 'scribe-chat-content', text: address });
 		destination.createDiv({ text: request.model });
-		modal.contentEl.createEl('p', { text: labelsOverride.disclosure ?? text.chatResumeDisclosure });
+		body.createEl('p', { text: labelsOverride.disclosure ?? text.chatResumeDisclosure });
 
 		if (source.refs.length) {
-			const scope = modal.contentEl.createEl('details');
+			const scope = body.createEl('details');
 			scope.createEl('summary', { text: labelsOverride.scope ?? text.chatResumeScope });
 			const paths = scope.createEl('ul');
-			for (const ref of source.refs) paths.createEl('li', { text: ref.path });
+			for (const ref of source.refs) paths.createEl('li', { cls: listItemClass(), text: ref.path });
 		}
-		modal.contentEl.createEl('h3', { text: text.chatResumeContents });
-		const contents = modal.contentEl.createDiv({
+		body.createEl('h3', { text: text.chatResumeContents });
+		const contents = body.createDiv({
 			cls: 'scribe-resume-contents',
 			attr: { role: 'region', 'aria-label': text.chatResumeContents, tabindex: '0' },
 		});
@@ -50,7 +53,6 @@ export function confirmResume(app: App, preview: ResumePreview, signal: AbortSig
 			contents.createEl('strong', { text: message.toolName ?? labels[message.role] });
 			contents.createEl('pre', { cls: 'scribe-chat-pre', text: data.filter(Boolean).join('\n') });
 		}
-		const actions = modal.contentEl.createDiv({ cls: 'scribe-modal-actions is-end' });
 		new ButtonComponent(actions).setButtonText(text.cancel).onClick(close);
 		new ButtonComponent(actions).setClass('mod-cta').setButtonText(labelsOverride.confirm ?? text.chatResume).onClick(() => {
 			approved = true;
