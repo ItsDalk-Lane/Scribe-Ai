@@ -6276,4 +6276,17 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-ui .scribe-ui-badge[data-tone="stopped"] { color: var(--scribe-warning); }
 .scribe-ui .scribe-ui-badge[data-tone="error"] { color: var(--scribe-danger); }
 
+/* ListItem · actions remain separate native controls inside each row. */
+.scribe-ui .scribe-ui-list-item {
+	min-width: 0;
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-md);
+	font: var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-normal) var(--scribe-font);
+	color: var(--scribe-text);
+	overflow-wrap: anywhere;
+}
+.scribe-ui .scribe-ui-list-item[aria-current]:not([aria-current="false"]) {
+	background: var(--scribe-surface-selected);
+}
+
 /* @scribe-ui:end */

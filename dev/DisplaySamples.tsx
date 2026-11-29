@@ -1,10 +1,15 @@
+import { Button } from '../src/ui/Button';
+import { ListItem } from '../src/ui/ListItem';
 import { Badge } from '../src/ui/Badge';
 
-export function DisplaySamples() {
+export function DisplaySamples({ report }: { report: (message: string) => void }) {
 	return <>
 		<h4>徽标</h4>
 		<p><Badge>来源</Badge>{' '}<Badge tone="active">进行中</Badge>{' '}<Badge tone="done">已完成</Badge>{' '}
 			<Badge tone="stopped">已停止</Badge>{' '}<Badge tone="error">错误</Badge></p>
 		<p><Badge>很长的引用文件名和来源标签在窄栏内可以完整换行</Badge></p>
+		<h4>列表项</h4>
+		<ol><ListItem>第一项 <Badge>来源</Badge></ListItem><ListItem aria-current="true">当前项，窄栏内可以换行的较长说明</ListItem></ol>
+		<div role="list"><ListItem as="div">有独立操作的行　<Button size="sm" onClick={() => report('列表行内操作')}>查看</Button></ListItem></div>
 	</>;
 }

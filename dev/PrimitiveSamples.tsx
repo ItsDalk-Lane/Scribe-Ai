@@ -40,6 +40,6 @@ export function PrimitiveSamples({ report }: { report: (message: string) => void
 			<Button variant="primary" onClick={() => report('确认示例')}>确认</Button>
 			</DialogActions>
 		</DialogLayout>
-		<DisplaySamples/>
+		<DisplaySamples report={report}/>
 	</section>;
 }
