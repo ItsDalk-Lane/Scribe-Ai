@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 20,
-    "S2": 476,
-    "S3": 207,
+    "S2": 463,
+    "S3": 193,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 135,
+    "C1": 130,
     "C2": 95,
     "C3": 4,
     "C4": 15
@@ -59,9 +59,6 @@
     "src/interaction/components/BackgroundShellJobs.tsx": {
       "C1": 6,
       "C3": 1
-    },
-    "src/interaction/components/ChatModelPicker.tsx": {
-      "C1": 5
     },
     "src/interaction/components/ContextPicker.tsx": {
       "C1": 7,
@@ -140,8 +137,8 @@
     },
     "styles.css": {
       "S1": 20,
-      "S2": 476,
-      "S3": 207,
+      "S2": 463,
+      "S3": 193,
       "S5": 4
     }
   }
