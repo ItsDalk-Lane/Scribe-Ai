@@ -22,10 +22,11 @@ void test('the MCP transport picker keeps all form drafts and scoping through se
 	type Scope = { handle?: (event: KeyboardEvent) => boolean | undefined; parent?: Scope };
 	const scopes = new Set<Scope>();
 	const settingsScope = {};
+	let missingSecret: string | undefined;
 	const app = {
 		modalHost, scope: settingsScope,
 		keymap: { pushScope: (scope: Scope) => scopes.add(scope), popScope: (scope: Scope) => scopes.delete(scope) },
-		secretStorage: { getSecret: (id: string) => id.startsWith('fixture-') ? 'inert-fixture-value' : null },
+		secretStorage: { getSecret: (id: string) => id.startsWith('fixture-') && id !== missingSecret ? 'inert-fixture-value' : null },
 	};
 	const observers = new Set<() => void>();
 	const save = t.mock.fn<McpSettingsManager['save']>(async draft => {
@@ -112,18 +113,42 @@ void test('the MCP transport picker keeps all form drafts and scoping through se
 	assert.equal(remote.text('Server URL').value, 'https://mcp.invalid/events');
 	click(remote.editor.getByText('Authentication', { selector: 'summary' }));
 	const link = remote.editor.getByRole('button', { name: 'Bearer token · Connected' });
+	assert.equal(link.dataset.testTooltip, 'Bearer token · Connected');
+	assert.equal(link.getAttribute('aria-description'), 'Bearer token · Connected');
+	assert.ok(!link.hasAttribute('title'));
 	const anchor = link.parentElement?.querySelector<HTMLButtonElement>('.scribe-secret-host > button');
 	const badge = link.querySelector<HTMLElement>('.scribe-ui-badge');
 	assert.ok(anchor && badge && !badge.hidden);
-	const unlink = remote.editor.getByRole<HTMLButtonElement>('button', { name: 'Remove Bearer token link' });
-	assert.ok(unlink.classList.contains('scribe-ui-icon-button'));
+	const removeLabel = 'Remove Bearer token link';
+	const unlink = remote.editor.getByRole<HTMLButtonElement>('button', { name: removeLabel });
+	assert.ok(unlink.classList.contains('scribe-ui-icon-button') && !unlink.hasAttribute('title'));
+	assert.equal(unlink.dataset.testTooltip, removeLabel);
+	assert.equal(unlink.getAttribute('aria-description'), removeLabel);
 	click(unlink);
 	assert.ok(unlink.hidden && badge.hidden && document.activeElement === link);
+	assert.ok(remote.editor.getByRole('button', { name: 'Connect Bearer token' }) === link);
+	assert.equal(link.dataset.testTooltip, 'Connect Bearer token');
+	assert.equal(link.getAttribute('aria-description'), null);
 	const nativeOpen = t.mock.fn(() => {});
 	anchor.addEventListener('click', nativeOpen);
 	click(link);
 	assert.equal(nativeOpen.mock.callCount(), 1);
-	dispatchInDom(() => fireEvent.change(anchor, { target: { value: 'fixture-replaced-bearer' } }));
+	assert.equal(link.getAttribute('aria-description'), null);
+	const chooseBearer = () => dispatchInDom(() => fireEvent.change(anchor, { target: { value: 'fixture-replaced-bearer' } }));
+	chooseBearer();
+	assert.ok(remote.editor.getByRole('button', { name: 'Bearer token · Connected' }) === link);
+	assert.equal(link.dataset.testTooltip, 'Bearer token · Connected');
+	assert.equal(link.getAttribute('aria-description'), 'Bearer token · Connected');
+	assert.ok(!unlink.hidden && unlink.dataset.testTooltip === removeLabel);
+	missingSecret = 'fixture-replaced-bearer';
+	chooseBearer();
+	assert.ok(remote.editor.getByRole('button', { name: 'Connect Bearer token' }) === link);
+	assert.equal(link.dataset.testTooltip, 'Connect Bearer token');
+	assert.equal(link.getAttribute('aria-description'), null);
+	assert.ok(unlink.hidden && badge.hidden);
+	missingSecret = undefined;
+	chooseBearer();
+	assert.equal(link.getAttribute('aria-description'), 'Bearer token · Connected');
 	await remote.choose(http);
 	click(remote.editor.getByRole('button', { name: 'Save' }));
 	await wait(() => assert.ok(!remote.dialog.isConnected));

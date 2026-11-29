@@ -97,6 +97,28 @@ test('moving native button text or a DOM label to shared React controls preserve
 	assert.notEqual(await f.snapshot(),before);
 });
 
+test('moving an immediate DOM title-to-label copy to a host tooltip keeps both copies checked', async t => {
+	const f = await fixture(t);
+	const file = 'src/view.tsx';
+	const element = 'const button = document.createElement("button");';
+	const value = 'enabled ? "Open" : "Closed"';
+	await f.write(file, `${element} button.title = ${value}; button.setAttribute("aria-label", button.title);`);
+	const original = await f.snapshot();
+	const tooltip = `${element} const label = ${value}; setTooltip(button,label);`;
+	await f.write(file, tooltip + ' button.setAttrs({"aria-label":label});');
+	assert.equal(await f.snapshot(),original);
+	await f.write(file, tooltip);
+	assert.notEqual(await f.snapshot(),original, 'the authored accessible name is still protected');
+	await f.write(file, tooltip.replace('setTooltip(button,label)', 'setTooltip(button,"Changed")') + ' button.setAttrs({"aria-label":label});');
+	assert.notEqual(await f.snapshot(),original, 'the visible text is still protected');
+	await f.write(file, `${element} button.title = ${value}; updateTitle(button); button.setAttribute("aria-label", button.title);`);
+	assert.notEqual(await f.snapshot(),original, 'a call between the writes can change the title');
+	await f.write(file, `${element} const other = document.createElement("button"); button.title = ${value}; other.setAttribute("aria-label", other.title);`);
+	assert.notEqual(await f.snapshot(),original, 'the assigned title belongs to a different DOM receiver');
+	await f.write(file, `${element.replace('const','let')} button.title = ${value}; button.setAttribute("aria-label", button.title);`);
+	assert.notEqual(await f.snapshot(),original, 'a mutable receiver can be reassigned while calculating the title');
+});
+
 test('both check modes reject changed words, counts and dictionaries before either baseline can be written', async t => {
 	const f = await fixture(t);
 	const original = 'const a = <button title="Tip">Save</button>;';

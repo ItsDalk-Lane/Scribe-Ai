@@ -1,5 +1,6 @@
 import { App, DropdownComponent, Menu, Modal, Notice } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { setTooltip } from '../ui/host/tooltip';
 import {
 	createHostBadge, createHostButton, createHostDialogLayout, createHostIcon, createHostIconButton, createHostInput,
 	createHostSwitch, createHostTextarea,
@@ -12,6 +13,12 @@ import { mcpSegments, mcpStatus, mcpTypeLabels, setMcpEnabled, type McpServerVie
 import { errorText, tr } from './skills/dialog';
 
 type StateFilter = 'all' | 'enabled' | 'disabled';
+
+function statusAddsDescription(name: string, status: string): boolean {
+	// Chromium collapses the rendered name, then trims the name and title before checking for duplicates.
+	const edgeWhitespace = /^[\t\n\v\f\r \u1680\u2000-\u200A\u2028\u205F\u3000]+|[\t\n\v\f\r \u1680\u2000-\u200A\u2028\u205F\u3000]+$/gu;
+	return name.replace(/[\t\n\r ]+/gu, ' ').replace(edgeWhitespace, '') !== status.replace(edgeWhitespace, '');
+}
 type ServerType = McpServerView['server']['type'];
 const types: readonly ServerType[] = ['stdio', 'sse', 'http'];
 
@@ -182,8 +189,16 @@ export function renderMcpSettings(panel: HTMLElement, plugin: ScribeAiPlugin): (
 			});
 			const status = mcpStatus(view);
 			const open = createHostButton(row, 'scribe-mcp-row-main', 'ghost', 'sm');
-			open.title = status;
-			open.setAttribute('aria-label', `${server.name} · ${status}`);
+			// Obsidian uses aria-label for its tooltip. The hidden label names the server action.
+			const name = open.createSpan({ attr: {
+				id: 'scribe-mcp-server-name-' + crypto.randomUUID(), role: 'img', hidden: '',
+				'aria-label': `${server.name} · ${status}`,
+			} });
+			open.setAttribute('aria-labelledby', name.id);
+			if (statusAddsDescription(server.name, status)) {
+				open.setAttribute('aria-description', status);
+			}
+			setTooltip(open, status);
 			open.dataset.mcpAction = 'edit';
 			open.createSpan({ cls: 'scribe-mcp-status-dot', attr: { 'data-state': view.state, 'aria-hidden': 'true' } });
 			open.createSpan({ cls: 'scribe-mcp-row-name', text: server.name });

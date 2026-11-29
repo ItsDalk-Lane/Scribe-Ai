@@ -1,5 +1,6 @@
 import { SecretComponent, type App, type Modal } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { setTooltip } from '../ui/host/tooltip';
 import { createHostBadge, createHostButton, createHostCheckbox, createHostIcon, createHostIconButton, createHostInput, createHostTextarea } from '../ui/host/nativeControls';
 import { validateMcpDraft, type McpServerDraft, type McpTransport } from '../tools/external/mcpConfig';
 import { mountMcpTransportSelect } from './mcpTransportSelect';
@@ -37,15 +38,19 @@ function secretPicker(app: App, parent: HTMLElement, name: string, initialRef?: 
 	const dot = createHostBadge(link, 'done', 'scribe-secret-dot', { 'aria-hidden': 'true' });
 	const removeLabel = tr(`移除${name}关联`, `Remove ${name} link`);
 	const remove = createHostIconButton(controls, 'trash-2', removeLabel, drawIcon, 'scribe-secret-unlink');
-	remove.title = removeLabel;
+	setTooltip(remove, removeLabel);
+	remove.setAttribute('aria-description', removeLabel);
 	let ref = initialRef;
 	let literal = original;
 	const paint = () => {
 		const linked = Boolean(literal || (ref && app.secretStorage.getSecret(ref)));
 		const text = linked ? tr('已连接', 'Connected') : tr(`连接${name}`, `Connect ${name}`);
 		label.setText(text);
-		link.title = linked ? `${name} · ${text}` : text;
-		link.setAttribute('aria-label', link.title);
+		const tooltip = linked ? `${name} · ${text}` : text;
+		link.setAttribute('aria-label', tooltip);
+		if (linked) link.setAttribute('aria-description', tooltip);
+		else link.removeAttribute('aria-description');
+		setTooltip(link, tooltip);
 		link.toggleClass('is-linked', linked);
 		dot.hidden = remove.hidden = !linked;
 	};

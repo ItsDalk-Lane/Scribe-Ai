@@ -26,6 +26,27 @@ function mixedDictionary(node, checker, add) {
 	});
 }
 
+// Resolve a direct title-to-label copy only when the same DOM receiver was assigned immediately before it.
+function copiedTooltipValue(call, checker) {
+	const value = call.arguments[1];
+	if (!value || !ts.isPropertyAccessExpression(value) || value.name.text !== 'title'
+		|| !ts.isPropertyAccessExpression(call.expression)) return value;
+	const receiver = call.expression.expression;
+	if (!ts.isIdentifier(receiver) || !isDom(receiver,checker)) return value;
+	const symbol = checker.getSymbolAtLocation(receiver);
+	const declaration = symbol?.valueDeclaration;
+	if (!declaration || !ts.isVariableDeclaration(declaration) || !(declaration.parent.flags & ts.NodeFlags.Const)) return value;
+	const sameTitle = node => ts.isPropertyAccessExpression(node) && node.name.text === 'title'
+		&& checker.getSymbolAtLocation(node.expression) === symbol;
+	if (!sameTitle(value) || !ts.isExpressionStatement(call.parent)) return value;
+	const block = call.parent.parent;
+	if (!ts.isBlock(block) && !ts.isSourceFile(block)) return value;
+	const previous = block.statements[block.statements.indexOf(call.parent) - 1];
+	const assignment = previous && ts.isExpressionStatement(previous) ? previous.expression : undefined;
+	return assignment && ts.isBinaryExpression(assignment) && assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken
+		&& sameTitle(assignment.left) ? assignment.right : value;
+}
+
 export async function collectInlineCopy(root) {
 	const files = [];
 	for await (const file of glob('src/**/*.{ts,tsx}', {cwd:root})) {
@@ -94,7 +115,10 @@ export async function collectInlineCopy(root) {
 				}
 				else if (name === 'addAction' || name === 'addRibbonIcon') sink('title',args[1]);
 				else if (name === 'setAttribute' || name === 'setAttr') {
-					if (args[0] && ts.isStringLiteralLike(args[0]) && attributes.has(args[0].text)) sink(args[0].text,args[1]);
+					if (args[0] && ts.isStringLiteralLike(args[0]) && attributes.has(args[0].text)) {
+						const kind = args[0].text;
+						sink(kind,kind === 'aria-label' ? copiedTooltipValue(node,checker) : args[1]);
+					}
 				} else if (name === 'setAttrs') attrs(args[0]);
 				else if (name === 'createEl' || name === 'createDiv' || name === 'createSpan') {
 					for (const [key,init] of objectEntries(args[name === 'createEl' ? 1 : 0],checker)) {

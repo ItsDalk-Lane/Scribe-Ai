@@ -672,8 +672,8 @@
 
 | 写入位置 | 当前写法 → 目标 | 状态 |
 |---|---|---|
-| interaction/McpSettings.ts · [169](../../src/interaction/McpSettings.ts#L169) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
-| interaction/McpSettingsEditor.ts · [96](../../src/interaction/McpSettingsEditor.ts#L96) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
+| interaction/McpSettings.ts · [169](../../src/interaction/McpSettings.ts#L169) | DOM 构造的 title → 宿主纯文字提示 | 已迁移（单一宿主状态提示，保留原可访问名称和诊断） |
+| interaction/McpSettingsEditor.ts · [96](../../src/interaction/McpSettingsEditor.ts#L96) | DOM 后置 title → 宿主纯文字提示 | 已迁移（宿主工具名提示，保留工具展开） |
 | interaction/ModelConfigModal.ts · [331](../../src/interaction/ModelConfigModal.ts#L331), [352](../../src/interaction/ModelConfigModal.ts#L352) | DOM 后置 title → 宿主纯文字提示 | 已迁移（宿主文字提示，字段名称与状态说明仍可访问） |
 | interaction/ModelConfigModal.ts · [507](../../src/interaction/ModelConfigModal.ts#L507), [544](../../src/interaction/ModelConfigModal.ts#L544) | DOM 构造的 title → 宿主纯文字提示 | 已迁移（宿主文字提示，字段名称与状态说明仍可访问） |
 | interaction/SettingsTab.ts · [254](../../src/interaction/SettingsTab.ts#L254) | DOM 后置 title → 宿主纯文字提示 | 已迁移（服务设置的技能警告沿用原文，提示交由 Obsidian） |
@@ -696,8 +696,8 @@
 | interaction/components/SubagentsPanel.tsx · [76](../../src/interaction/components/SubagentsPanel.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主提示，保留详情关闭按钮名称） |
 | interaction/components/TaskInput.tsx · [340](../../src/interaction/components/TaskInput.tsx#L340), [369](../../src/interaction/components/TaskInput.tsx#L369), [371](../../src/interaction/components/TaskInput.tsx#L371), [384](../../src/interaction/components/TaskInput.tsx#L384) | 原生 JSX title → 宿主纯文字提示 | 已迁移（共享图标按钮交宿主处理，原提示及快捷键全文保留） |
 | interaction/components/ToolActivityRow.tsx · [136](../../src/interaction/components/ToolActivityRow.tsx#L136) | 原生 JSX title → 宿主纯文字提示 | 已迁移（单一宿主路径提示，保留原链接角色、完整名称及描述） |
-| interaction/mcpServerForm.ts · [35](../../src/interaction/mcpServerForm.ts#L35) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
-| interaction/mcpServerForm.ts · [43](../../src/interaction/mcpServerForm.ts#L43) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
+| interaction/mcpServerForm.ts · [35](../../src/interaction/mcpServerForm.ts#L35) | DOM 构造的 title → 宿主纯文字提示 | 已迁移（解除关联的原名和原描述由独立替身复核） |
+| interaction/mcpServerForm.ts · [43](../../src/interaction/mcpServerForm.ts#L43) | DOM 后置 title → 宿主纯文字提示 | 已迁移（原生提示、钥匙串入口与回焦已复核） |
 | interaction/modelCapabilityIcons.ts · [64](../../src/interaction/modelCapabilityIcons.ts#L64) | DOM 构造的 title → 宿主纯文字提示 | 已迁移（保留原图标名称及宿主提示） |
 | interaction/overflowTitle.ts · [2](../../src/interaction/overflowTitle.ts#L2) | DOM 后置 title → 宿主纯文字提示。仅当目标宽或高溢出时读取原文本，恢复可容纳时清除提示 | 部分已迁移（区域 1 的活动及流程摘要、区域 3 的服务商卡片与模型名单已接入宿主提示，其余按各自位置登记） |
 | interaction/skills/dialog.tsx · [14](../../src/interaction/skills/dialog.tsx#L14) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |

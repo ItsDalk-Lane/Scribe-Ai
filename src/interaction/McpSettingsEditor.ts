@@ -1,5 +1,6 @@
 import { App, Modal } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import { setTooltip } from '../ui/host/tooltip';
 import { createHostButton, createHostDialogContainer, createHostDialogLayout, createHostIcon, createHostSwitch } from '../ui/host/nativeControls';
 import { dialogClass, emptyStateClass } from '../ui/presentation';
 import type { McpServerDraft } from '../tools/external/mcpConfig';
@@ -102,7 +103,7 @@ export class McpSettingsEditor extends Modal {
 				const title = createHostButton(head, 'scribe-mcp-tool-name', 'ghost', 'sm');
 				const icon = createHostIcon(title, expanded.has(item.name) ? 'chevron-down' : 'chevron-right', drawIcon);
 				title.createSpan({ cls: 'scribe-mcp-tool-label', text: item.name });
-				title.title = item.name;
+				setTooltip(title, item.name);
 				const detail = row.createDiv({ cls: 'scribe-mcp-tool-detail' });
 				if (item.description) detail.createDiv({ text: item.description });
 				detail.createEl('pre', { text: JSON.stringify(item.inputSchema, null, 2), attr: { 'aria-label': tr('工具参数', 'Tool parameters') } });

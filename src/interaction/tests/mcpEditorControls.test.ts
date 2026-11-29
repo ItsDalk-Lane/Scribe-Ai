@@ -49,8 +49,15 @@ void test('MCP editor retains searches and details while applying tool changes a
 	t.after(() => { dispose(); root.remove(); });
 	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
 	const dialogs = within(modalHost);
+	function serverAction(status: string) {
+		const action = within(panel).getByRole('button', { name: 'Remote fixture · ' + status });
+		assert.equal(action.dataset.testTooltip, status);
+		assert.equal(action.getAttribute('aria-description'), status);
+		assert.ok(!action.hasAttribute('title'));
+		return action;
+	}
 	function open() {
-		click(within(panel).getByRole('button', { name: 'Remote fixture · Connected' }));
+		click(serverAction('Connected'));
 		return within(dialogs.getByRole('dialog'));
 	}
 	const editor = open();
@@ -73,6 +80,8 @@ void test('MCP editor retains searches and details while applying tool changes a
 	function title() { return editor.getByRole<HTMLButtonElement>('button', { name: 'Alpha' }); }
 	function toolSwitch() { return editor.getByRole<HTMLButtonElement>('switch', { name: 'Enabled · Alpha' }); }
 	assert.ok(title().classList.contains('scribe-ui-button') && title().querySelector('.scribe-ui-icon'));
+	assert.equal(title().dataset.testTooltip, 'Alpha');
+	assert.ok(!title().hasAttribute('title') && !title().hasAttribute('aria-description'));
 	click(title());
 	assert.equal(title().getAttribute('aria-expanded'), 'true');
 	assert.match(editor.getByLabelText('Tool parameters').textContent ?? '', /"type": "object"/u);
@@ -115,5 +124,28 @@ void test('MCP editor retains searches and details while applying tool changes a
 	await waitFor(() => assert.ok(!dialogs.queryByRole('dialog'), reopened.queryByRole('alert')?.textContent ?? 'saving closes the editor'));
 	assert.equal(save.mock.calls[0]?.arguments[0].enabled, false);
 	assert.equal(setEnabled.mock.callCount(), 0);
+	serverAction('Disabled');
+	view = { ...view, state: 'error', error: 'Fixture connection error' };
+	publish();
+	serverAction('Connection failed · Fixture connection error');
+	for (const [name, state, error, status, description] of [
+		['Disabled', 'disabled', undefined, 'Disabled', null],
+		['disabled', 'disabled', undefined, 'Disabled', 'Disabled'],
+		['Sign-in  required', 'auth', undefined, 'Sign-in required', null],
+		['Sign-in\u00a0required', 'auth', undefined, 'Sign-in required', 'Sign-in required'],
+		['Connection failed · line one line two', 'error', 'line one\nline two', 'Connection failed · line one\nline two', 'Connection failed · line one\nline two'],
+		['Connection failed · line one line two', 'error', 'line one  line two', 'Connection failed · line one  line two', 'Connection failed · line one  line two'],
+		['Connection failed · diagnostic', 'error', 'diagnostic\u2003', 'Connection failed · diagnostic\u2003', null],
+		['Connection failed · diagnostic', 'error', 'diagnostic\u00a0', 'Connection failed · diagnostic\u00a0', 'Connection failed · diagnostic\u00a0'],
+	] as const) {
+		view = { ...view, server: { ...view.server, name }, state, error };
+		publish();
+		const action = panel.querySelector<HTMLButtonElement>('button[data-mcp-action="edit"]');
+		assert.ok(action);
+		const accessible = document.getElementById(action.getAttribute('aria-labelledby') ?? '');
+		assert.equal(accessible?.getAttribute('aria-label'), `${name} · ${status}`);
+		assert.equal(action.dataset.testTooltip, status);
+		assert.equal(action.getAttribute('aria-description'), description, name);
+	}
 	assert.equal(observers.size, 1);
 });
