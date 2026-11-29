@@ -1,3 +1,4 @@
+import { Switch } from '../src/ui/Switch';
 import { SegmentedRadio, SegmentedRadioGroup } from '../src/ui/SegmentedRadio';
 import { useId, useState } from 'react';
 import { DiscreteSlider } from '../src/ui/DiscreteSlider';
@@ -12,6 +13,7 @@ function mixed(node: HTMLInputElement | null) {
 export function ControlSamples({ report }: { report: (message: string) => void }) {
 	const id = useId();
 	const [level, setLevel] = useState(2);
+	const [enabled, setEnabled] = useState(false);
 	return <>
 		<h4>复选框</h4>
 		{(['square', 'round'] as const).map(shape => <div key={shape}>
@@ -31,5 +33,12 @@ export function ControlSamples({ report }: { report: (message: string) => void }
 			<SegmentedRadio value="off" disabled>禁用选项</SegmentedRadio>
 			<SegmentedRadio value="edit" onChange={() => report('编辑')}>编辑较长的分段选项</SegmentedRadio>
 		</SegmentedRadioGroup>
+		<h4>开关（32 × 18 像素）</h4>
+		<p><span id={id + '-switch'}>切换示例</span>{' '}
+			<Switch aria-labelledby={id + '-switch'} checked={enabled} onCheckedChange={setEnabled}/>{' '}
+			<output>{enabled ? '已开启' : '已关闭'}</output></p>
+		<p><span id={id + '-switch-on'}>默认开启</span>{' '}<Switch aria-labelledby={id + '-switch-on'} defaultChecked/></p>
+		<p><span id={id + '-switch-offline'}>禁用</span>{' '}<Switch aria-labelledby={id + '-switch-offline'} disabled/>{' '}
+			<Switch aria-labelledby={id + '-switch-offline'} disabled defaultChecked/></p>
 	</>;
 }

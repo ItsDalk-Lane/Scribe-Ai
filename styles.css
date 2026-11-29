@@ -86,6 +86,8 @@ body {
   --scribe-control-md: 30px; /* 与 Obsidian 默认输入框高度一致 */
   --scribe-icon-sm: 16px;
   --scribe-icon-md: 18px;
+  --scribe-switch-width: 32px; /* 轨道宽 */
+  --scribe-switch-height: 18px; /* 轨道高 */
 
   /* ---------- 阴影：只给浮起的元素 ---------- */
   --scribe-shadow-popover: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.12));
@@ -6509,5 +6511,61 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 
 /* NativeSlot · the host owns all descendant controls. */
 .scribe-ui .scribe-ui-native-slot { min-width: 0; }
+
+/* Switch */
+.scribe-ui .scribe-ui-switch[role="switch"] {
+	--scribe-switch-fill: var(--scribe-field);
+	--scribe-switch-hover: var(--scribe-surface-hover);
+	--scribe-switch-edge: var(--scribe-border-strong);
+	--scribe-switch-ink: var(--scribe-text-muted);
+	appearance: none;
+	box-sizing: border-box;
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: flex-start;
+	width: var(--scribe-switch-width);
+	min-width: 0;
+	height: var(--scribe-switch-height);
+	min-height: 0;
+	padding: var(--scribe-space-half);
+	margin: 0;
+	border: 1px solid var(--scribe-switch-edge);
+	border-radius: var(--scribe-radius-full);
+	font: inherit;
+	line-height: var(--scribe-leading-tight);
+	color: var(--scribe-switch-ink);
+	background: var(--scribe-switch-fill);
+	box-shadow: none;
+	outline: none;
+	vertical-align: middle;
+	cursor: var(--scribe-cursor);
+}
+.scribe-ui .scribe-ui-switch[role="switch"]::after {
+	content: "";
+	flex: none;
+	width: var(--scribe-space-3);
+	height: var(--scribe-space-3);
+	border-radius: var(--scribe-radius-full);
+	background: currentColor;
+}
+.scribe-ui .scribe-ui-switch[aria-checked="true"] {
+	--scribe-switch-fill: var(--scribe-accent);
+	--scribe-switch-hover: var(--scribe-accent-hover);
+	--scribe-switch-edge: var(--scribe-accent);
+	--scribe-switch-ink: var(--scribe-text-on-accent);
+	justify-content: flex-end;
+}
+.scribe-ui .scribe-ui-switch[role="switch"]:is(:hover, :focus, :focus-visible, :active, :disabled) {
+	background-color: var(--scribe-switch-fill);
+	border-color: var(--scribe-switch-edge);
+	box-shadow: none;
+	color: var(--scribe-switch-ink);
+	outline: none;
+}
+.scribe-ui .scribe-ui-switch[role="switch"]:hover:where(:not(:disabled)) { background-color: var(--scribe-switch-hover); }
+.scribe-ui .scribe-ui-switch[role="switch"]:active:where(:not(:disabled)) { border-color: var(--scribe-focus); }
+.scribe-ui .scribe-ui-switch[role="switch"]:focus-visible { box-shadow: var(--scribe-focus-ring); }
+.scribe-ui .scribe-ui-switch[role="switch"]:disabled { opacity: 0.5; cursor: default; }
 
 /* @scribe-ui:end */
