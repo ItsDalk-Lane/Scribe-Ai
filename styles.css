@@ -57,6 +57,7 @@ body {
   --scribe-focus: var(--background-modifier-border-focus, var(--interactive-accent)); /* 宿主输入框用的焦点色 */
   --scribe-focus-ring: 0 0 0 2px var(--scribe-focus);
   --scribe-host-field-focus-ring: 0 0 0 var(--input-border-width-focus, 2px) var(--scribe-focus);
+  --scribe-host-button-focus-ring: 0 0 0 3px var(--scribe-focus);
   --scribe-focus-ring-inset: inset 0 0 0 2px var(--scribe-focus); /* 滚动容器里的条目用，避免被裁掉 */
 
   /* ---------- 颜色：强调与状态 ---------- */
@@ -4039,8 +4040,81 @@ video.scribe-chat-player {
 	gap: var(--scribe-space-4);
 }
 
-.scribe-add-provider-modal .scribe-ui-radio-text {
+.scribe-add-provider-modal .scribe-ui .scribe-provider-search.scribe-ui-input {
+	block-size: var(--scribe-height-host-input);
+	padding: var(--scribe-padding-host-input);
+	border-radius: var(--scribe-radius-host-input);
+	font-weight: var(--scribe-weight-host-input);
+	line-height: normal;
+	box-shadow: var(--scribe-shadow-host-input);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-provider-search.scribe-ui-input:hover {
+	--scribe-field: var(--scribe-host-field-hover);
+	--scribe-input-edge: var(--scribe-border-strong);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-provider-search.scribe-ui-input:is(:focus, :active) {
+	--scribe-input-edge: var(--scribe-focus);
+	box-shadow: var(--scribe-host-field-focus-ring);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio-group {
 	gap: var(--scribe-space-1);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio[type="radio"]:not(:disabled) {
+	cursor: pointer;
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio-text {
+	--scribe-segment-fill: var(--scribe-control);
+	block-size: 28px;
+	gap: 6px;
+	padding: 0 10px;
+	border: 0;
+	border-radius: var(--scribe-radius-host-button);
+	line-height: normal;
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio:checked + .scribe-ui-radio-text {
+	--scribe-segment-fill: var(--scribe-active);
+	font-weight: var(--scribe-weight-medium);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio:hover + .scribe-ui-radio-text {
+	background: var(--scribe-hover);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio:active + .scribe-ui-radio-text {
+	background: var(--scribe-active);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio:focus-visible + .scribe-ui-radio-text,
+.scribe-add-provider-modal .scribe-ui .scribe-ui-button.scribe-add-provider-card:focus-visible {
+	border-radius: var(--scribe-radius-host-sm);
+	box-shadow: none;
+	outline: 2px solid var(--scribe-legacy-accent-hover);
+	outline-offset: 1px;
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio:focus-visible + .scribe-ui-radio-text {
+	box-shadow: var(--scribe-host-button-focus-ring);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-radio-text .scribe-ui-badge {
+	padding: 0;
+	background: transparent;
+	font: inherit;
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-add-provider-modal .scribe-ui .scribe-ui-empty-state {
+	padding: var(--scribe-space-6);
+	border: 1px dashed var(--scribe-border);
+	border-radius: var(--scribe-radius-host-md);
+	line-height: var(--scribe-leading-tight);
+	text-align: center;
 }
 
 .scribe-add-provider-grid {
@@ -4055,18 +4129,18 @@ video.scribe-chat-player {
 
 .scribe-ui .scribe-ui-button.scribe-add-provider-card {
 	--scribe-button-fill: transparent;
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	justify-content: flex-start;
 	gap: var(--scribe-space-3);
 	min-width: 0;
 	height: auto;
 	min-height: calc(var(--scribe-space-8) + var(--scribe-space-4) + var(--scribe-space-1));
 	padding: 0 var(--scribe-space-3);
-	border-radius: var(--scribe-radius-lg);
+	border-radius: var(--scribe-radius-host-md);
+	font: inherit;
 	text-align: start;
-}
-
-.scribe-ui .scribe-ui-button.scribe-add-provider-card:focus-visible {
-	box-shadow: var(--scribe-focus-ring-inset);
+	cursor: pointer;
 }
 
 .scribe-provider-icon-tile {
