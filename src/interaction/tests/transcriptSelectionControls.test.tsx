@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import { useRef, useState } from 'react';
-import { within } from '@testing-library/react/pure';
+import { waitFor, within } from '@testing-library/react/pure';
 
 void test('the transcript popover preserves the range until an action and returns keyboard focus', async t => {
 	const mock = registerHooks({
@@ -30,6 +30,12 @@ void test('the transcript popover preserves the range until an action and return
 	const { default: TranscriptSelection } = await import('../components/TranscriptSelection');
 	const { PortalProvider } = await import('../../ui/host/PortalProvider');
 	const doc = testWindow.document as unknown as Document;
+	const darkScheme = '(prefers-color-scheme: dark)';
+	const colorScheme = testWindow.matchMedia(darkScheme);
+	const matchMedia = testWindow.matchMedia.bind(testWindow);
+	t.mock.method(testWindow, 'matchMedia', (query: string) => query === darkScheme ? colorScheme : matchMedia(query));
+	const watchScheme = t.mock.method(colorScheme, 'addEventListener');
+	const unwatchScheme = t.mock.method(colorScheme, 'removeEventListener');
 	const onQuote = t.mock.fn<(quote: string) => void>();
 	function Fixture() {
 		const [root, setRoot] = useState<HTMLDivElement | null>(null);
@@ -54,6 +60,12 @@ void test('the transcript popover preserves the range until an action and return
 	const body = within(doc.body);
 	const region = view.getByRole('region', { name: 'Transcript' });
 	const column = view.getByText('Saved passage in the transcript');
+	const sourceTheme = region.parentElement?.style;
+	assert(sourceTheme);
+	sourceTheme.setProperty('--scribe-raised', 'navy');
+	sourceTheme.setProperty('--font-interface', 'monospace');
+	sourceTheme.setProperty('--cursor', 'crosshair');
+	sourceTheme.direction = 'rtl';
 	const viewport = new testWindow.DOMRect(20, 30, 220, 180);
 	const line = new testWindow.DOMRect(40, 100, 90, 20);
 	Object.defineProperty(region, 'clientWidth', { value: 220 });
@@ -69,14 +81,23 @@ void test('the transcript popover preserves the range until an action and return
 	select();
 	const panel = await body.findByRole('group', { name: 'Selected text preview' });
 	assert(panel.classList.contains('scribe-ui-popover'));
+	assert.equal(panel.style.getPropertyValue('--scribe-surface-raised'), 'navy');
+	assert.equal(panel.style.getPropertyValue('--scribe-font'), 'monospace');
+	assert.equal(panel.style.getPropertyValue('--scribe-cursor'), 'crosshair');
+	assert.equal(panel.getAttribute('dir'), 'rtl');
+	const selection = current;
+	sourceTheme.setProperty('--scribe-raised', 'maroon');
+	await waitFor(() => assert.equal(panel.style.getPropertyValue('--scribe-surface-raised'), 'maroon'));
+	assert.equal(current, selection);
 	const action = panel.querySelector('button');
 	assert(action);
-	const selection = current;
 	dispatchInDom(() => fireEvent.pointerDown(action, { button: 0 }));
 	assert.equal(current, selection);
 	dispatchInDom(() => fireEvent.click(action));
 	assert.deepEqual(onQuote.mock.calls.map(call => call.arguments), [['Saved passage']]);
 	assert.equal(current, null);
+	assert.equal(watchScheme.mock.callCount(), 1);
+	assert.deepEqual(unwatchScheme.mock.calls[0]?.arguments, watchScheme.mock.calls[0]?.arguments);
 	select();
 	const reopened = await body.findByRole('group', { name: 'Selected text preview' });
 	const first = reopened.querySelector('button');

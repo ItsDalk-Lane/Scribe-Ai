@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, RefObject } from 'react';
 import { Button } from '../../ui/Button';
 import { Popover } from '../../ui/Popover';
 import { useHostDocument } from '../../ui/host/PortalProvider';
@@ -15,6 +15,20 @@ interface SelectedPassage {
 	width: number;
 	height: number;
 }
+
+const actionGap = 6;
+const selectionTheme = {
+	'--scribe-surface-raised': '--scribe-raised',
+	'--scribe-border': '--scribe-border',
+	'--scribe-shadow-popover': '--scribe-shadow',
+	'--scribe-surface-hover': '--scribe-hover',
+	'--scribe-surface-pressed': '--scribe-active',
+	'--scribe-text': '--scribe-ink',
+	'--scribe-accent': '--scribe-accent',
+	'--scribe-font': '--font-interface',
+	'--scribe-radius-host-sm': '--radius-s',
+	'--scribe-cursor': '--cursor',
+};
 
 export default function TranscriptSelection({ scroll, content, onQuote, onSideChat }: {
 	scroll: RefObject<HTMLDivElement | null>;
@@ -32,7 +46,48 @@ export default function TranscriptSelection({ scroll, content, onQuote, onSideCh
 		setHasToolbar(element !== null);
 	}, []);
 	const [passage, setPassage] = useState<SelectedPassage | null>(null);
+	const [layout, setLayout] = useState<{ height: number; direction: string; appearance: CSSProperties }>();
 	const hostDocument = useHostDocument();
+	const selectedRegion = passage?.region;
+
+	useLayoutEffect(() => {
+		const source = selectedRegion?.parentElement ?? selectedRegion;
+		const panel = toolbar.current;
+		const doc = source?.ownerDocument;
+		const win = doc?.defaultView;
+		if (!hasToolbar || !source || !panel || !doc || !win) return;
+		let frame = 0;
+		const measure = () => {
+			frame = 0;
+			if (source.ownerDocument !== doc) return;
+			// The shared overlay sits outside the transcript and does not inherit its pane theme.
+			const theme = win.getComputedStyle(source);
+			const appearance = Object.fromEntries(Object.entries(selectionTheme).map(([token, name]) =>
+				[token, theme.getPropertyValue(name).trim()]).filter(([, value]) => value)) as CSSProperties;
+			setLayout({ height: panel.offsetHeight, direction: theme.direction, appearance });
+		};
+		const schedule = () => { if (!frame) frame = win.requestAnimationFrame(measure); };
+		measure();
+		const changes = new win.MutationObserver(schedule);
+		for (let element: HTMLElement | null = source; element; element = element.parentElement) {
+			changes.observe(element, { attributes: true, attributeFilter: ['dir', 'class', 'style'] });
+		}
+		const head = doc.head;
+		changes.observe(head, { childList: true, characterData: true, subtree: true,
+			attributes: true, attributeFilter: ['media', 'disabled', 'rel', 'href'] });
+		head.addEventListener('load', schedule, true);
+		const colorScheme = win.matchMedia('(prefers-color-scheme: dark)');
+		colorScheme.addEventListener('change', schedule);
+		const sizes = new win.ResizeObserver(schedule);
+		sizes.observe(panel);
+		return () => {
+			win.cancelAnimationFrame(frame);
+			changes.disconnect();
+			sizes.disconnect();
+			colorScheme.removeEventListener('change', schedule);
+			head.removeEventListener('load', schedule, true);
+		};
+	}, [hasToolbar, hostDocument, selectedRegion]);
 
 	useEffect(() => {
 		const region = scroll.current;
@@ -131,13 +186,17 @@ export default function TranscriptSelection({ scroll, content, onQuote, onSideCh
 
 	if (!passage) return null;
 	const { quote, region } = passage;
+	// Preserve the below-selection fallback even when the pane has to overlap the selection.
+	const side = passage.top >= (layout?.height ?? 0) + 2 * actionGap ? 'top' : 'bottom';
 	function clear() {
 		region.ownerDocument.getSelection()?.removeAllRanges();
 		setPassage(null);
 	}
 	return <>
 		<Popover raised anchor={anchor} open ref={bindToolbar} className="scribe-selection-actions" role="group" aria-label={text.chatSelectionPreview}
-			side="top" align="center" sideOffset={6} collisionPadding={6} initialFocus={false} finalFocus={false}
+			dir={layout?.direction || undefined} style={layout?.appearance}
+			side={side} align="center" sideOffset={actionGap} collisionPadding={actionGap} initialFocus={false} finalFocus={false}
+			collisionAvoidance={{ side: 'shift', align: 'shift', fallbackAxisSide: 'none' }}
 			onAnchorHidden={() => setPassage(null)} onPointerDown={event => event.preventDefault()}
 			onKeyDown={event => {
 				const action = lastAction.current;

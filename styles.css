@@ -8003,6 +8003,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	gap: var(--scribe-space-half);
 	inline-size: max-content;
 	padding: var(--scribe-space-half);
+	border-radius: var(--scribe-space-2);
+	background: var(--scribe-surface-raised);
 	user-select: none;
 }
 
@@ -8023,12 +8025,21 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-ui .scribe-selection-actions > .scribe-ui-button[data-size="sm"] {
-	min-block-size: var(--scribe-control-sm);
+	--scribe-button-pressed: var(--scribe-surface-pressed);
+	min-block-size: calc(var(--scribe-control-sm) + var(--scribe-space-1));
 	block-size: auto;
 	max-inline-size: 100%;
-	padding-block: var(--scribe-space-half);
+	padding: var(--scribe-space-half) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-type-thinking-caption) var(--scribe-font);
 	overflow-wrap: anywhere;
 	white-space: normal;
+}
+
+.scribe-ui .scribe-selection-actions > .scribe-ui-button:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
 }
 
 .scribe-ui .scribe-ui-popover.scribe-history-panel {
