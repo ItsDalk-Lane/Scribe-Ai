@@ -30,6 +30,9 @@ export default function MetricPopover({ label, icon, heading, value, children, w
 	const anchor = open ? active.anchor : null;
 	const host = anchor?.closest<HTMLElement>('.scribe-app');
 	const inComposer = Boolean(anchor?.closest('.scribe-composer-context'));
+	const rtl = anchor?.ownerDocument.defaultView?.getComputedStyle(anchor).direction === 'rtl';
+	// Keep the composer aligned to the physical right edge and other metrics to the left.
+	const align = inComposer !== rtl ? 'end' : 'start';
 	const composer = inComposer ? null : host?.querySelector<HTMLElement>('.scribe-task-input');
 	const collisionArea = useMemo(() => host ? { root: host, bottom: composer } : undefined, [host, composer]);
 	const closePreview = useCallback(() => setActive((previous) => previous?.id === id && !previous.pinned ? null : previous), [id, setActive]);
@@ -128,7 +131,7 @@ export default function MetricPopover({ label, icon, heading, value, children, w
 			<span id={labelId} ref={labelElement}>{label}</span>
 		</Button>
 		{open && <Popover raised id={id} anchor={anchor} open ref={setPanel} className="scribe-metric-panel" aria-label={heading} tabIndex={-1}
-			side="top" align={inComposer ? 'end' : 'start'} sideOffset={4} collisionArea={collisionArea}
+			dir={rtl ? 'rtl' : 'ltr'} side="top" align={align} sideOffset={4} collisionArea={collisionArea}
 			collisionPadding={{ top: 6, right: 6, bottom: 4, left: 6 }}
 			collisionAvoidance={{ side: inComposer ? 'none' : 'flip', align: 'shift', fallbackAxisSide: 'none' }}
 			initialFocus={false} finalFocus={false} onAnchorHidden={() => close(false)}

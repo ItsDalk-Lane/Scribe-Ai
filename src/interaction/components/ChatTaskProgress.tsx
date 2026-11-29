@@ -19,7 +19,7 @@ function statusLabel(status: ChatTask['status']) {
 function TaskMark({ status }: { status: ChatTask['status'] }) {
 	const icons = { pending: 'circle', stopped: 'square', completed: 'circle-check' };
 	return <span className="scribe-chat-task-mark" data-status={status} aria-hidden="true">
-		{status === 'in_progress' ? <Spinner /> : <Icon name={icons[status]} />}
+		{status === 'in_progress' ? <Spinner><Icon name="loader-circle" /></Spinner> : <Icon name={icons[status]} />}
 	</span>;
 }
 
