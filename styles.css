@@ -384,7 +384,7 @@ body {
 
 /* 朗读标签和原生悬停提示各司其职，子控件保留自己的提示。 */
 :where(
-	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
+	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
 	.scribe-skill-modal, .scribe-resume-modal, .scribe-goal-modal, .scribe-role-modal
 ) :where(
 	[role="group"], [role="region"], [role="dialog"], [role="listbox"], [role="tablist"], [role="radiogroup"],
@@ -4224,38 +4224,38 @@ video.scribe-chat-player {
 	max-inline-size: 100%;
 }
 
-.scribe-composer-capsules button.scribe-subagent-toggle {
-	display: inline-flex;
-	align-items: center;
+.scribe-ui .scribe-ui-button.scribe-subagent-toggle {
+	--scribe-button-fill: var(--scribe-page);
 	gap: 6px;
-	min-height: 30px;
 	max-inline-size: 100%;
-	padding: 4px 10px 4px 8px;
-	border: 1px solid var(--scribe-border);
-	border-radius: 999px;
-	background: var(--scribe-page);
-	color: var(--scribe-ink);
-	box-shadow: var(--scribe-shadow);
+	padding-inline: var(--scribe-space-2) 10px;
+	border-radius: var(--scribe-radius-full);
 	white-space: nowrap;
+}
+
+.scribe-ui .scribe-ui-button.scribe-subagent-toggle:not(:focus-visible) {
+	box-shadow: var(--scribe-shadow);
 }
 
 .scribe-subagent-count,
 .scribe-subagent-note,
 .scribe-subagent-status,
 .scribe-subagent-model {
-	color: var(--scribe-muted);
-	font: var(--scribe-type-caption) var(--font-interface);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
 }
 
-.scribe-agent-badge {
+.scribe-ui .scribe-ui-badge.scribe-agent-badge {
 	position: relative;
 	display: inline-flex;
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	gap: 2px;
-	width: 16px;
-	height: 16px;
+	gap: var(--scribe-space-half);
+	width: var(--scribe-icon-sm);
+	height: var(--scribe-icon-sm);
+	padding: 0;
 	border-radius: 5px;
 	background: #4384ff;
 }
@@ -4278,7 +4278,7 @@ video.scribe-chat-player {
 	height: 9px;
 	border-radius: 50%;
 	background: #697078;
-	box-shadow: 0 0 0 1px var(--scribe-page);
+	box-shadow: 0 0 0 1px var(--scribe-surface);
 	color: white;
 }
 
@@ -4287,10 +4287,10 @@ video.scribe-chat-player {
 }
 
 .scribe-agent-badge[data-tone="error"] .scribe-agent-mark {
-	background: var(--scribe-error);
+	background: var(--scribe-danger);
 }
 
-.scribe-agent-mark .scribe-chat-icon {
+.scribe-ui .scribe-agent-mark > .scribe-ui-icon {
 	width: 7px;
 	height: 7px;
 }
@@ -4307,38 +4307,15 @@ video.scribe-chat-player {
 	content: "";
 }
 
-.scribe-subagent-popover {
-	position: absolute;
-	z-index: 6;
-	inset-block-end: calc(100% + 5px);
-	left: 50%;
-	transform: translateX(-50%);
-	box-sizing: border-box;
-	inline-size: min(320px, calc(100cqw - 16px));
+.scribe-ui .scribe-ui-popover.scribe-subagent-popover {
+	inline-size: 320px;
 	max-block-size: min(50dvh, 24rem);
-	overflow: auto;
 	overscroll-behavior: contain;
 	padding: 6px;
-	border: 1px solid var(--scribe-border);
-	border-radius: 12px;
-	background: var(--scribe-page);
-	box-shadow: var(--shadow-m, var(--scribe-shadow));
 }
 
-@supports (anchor-scope: --scribe-subagent-toggle) and (left: anchor(center)) {
-	.scribe-composer-capsules {
-		anchor-scope: --scribe-subagent-toggle;
-	}
-
-	.scribe-subagent-toggle {
-		anchor-name: --scribe-subagent-toggle;
-	}
-
-	.scribe-subagent-popover {
-		position-anchor: --scribe-subagent-toggle;
-		left: clamp(min(50%, 160px), anchor(center), max(50%, calc(100% - 160px)));
-		inset-block-end: calc(anchor(top) + 5px);
-	}
+.scribe-subagent-popover > .scribe-chat-error {
+	color: color-mix(in srgb, var(--scribe-danger) 65%, var(--scribe-text));
 }
 
 .scribe-subagent-list {
@@ -4347,26 +4324,26 @@ video.scribe-chat-player {
 	list-style: none;
 }
 
-.scribe-subagent-entry {
+.scribe-ui .scribe-ui-list-item.scribe-subagent-entry {
 	position: relative;
+	padding: 0;
 }
 
-.scribe-app button.scribe-subagent-row {
+.scribe-ui .scribe-ui-button.scribe-subagent-row {
 	display: grid;
-	grid-template-columns: 16px minmax(0, 1fr);
+	grid-template-columns: var(--scribe-icon-sm) minmax(0, 1fr);
 	align-items: start;
-	gap: 8px;
+	gap: var(--scribe-space-2);
 	inline-size: 100%;
-	min-height: var(--scribe-height-compact);
+	height: auto;
+	min-height: var(--scribe-control-sm);
 	padding: 9px 10px;
-	border: 0;
-	border-radius: 8px;
-	background: transparent;
+	line-height: var(--scribe-leading-normal);
 	text-align: start;
 }
 
-.scribe-subagent-entry:is(:hover, :focus-within) .scribe-subagent-row {
-	background: var(--scribe-hover);
+.scribe-ui .scribe-subagent-entry:is(:hover, :focus-within) .scribe-ui-button.scribe-subagent-row {
+	background: var(--scribe-surface-hover);
 }
 
 .scribe-subagent-row .scribe-agent-badge {
@@ -4395,18 +4372,10 @@ video.scribe-chat-player {
 	padding-inline-end: 64px;
 }
 
-.scribe-app button:is(.scribe-subagent-stop, .scribe-subagent-more) {
+.scribe-ui .scribe-ui-button:is(.scribe-subagent-stop, .scribe-subagent-more) {
 	position: absolute;
 	inset-inline-end: 6px;
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	min-height: 24px;
-	padding: 1px 6px;
-	border: 0;
-	border-radius: var(--radius-s);
-	background: transparent;
-	font: var(--scribe-type-caption) var(--font-interface);
+	font-size: var(--scribe-font-size-xs);
 }
 
 .scribe-subagent-stop {
@@ -4417,8 +4386,7 @@ video.scribe-chat-player {
 	inset-block-start: 6px;
 }
 
-.scribe-subagent-stop .scribe-chat-icon,
-.scribe-subagent-more .scribe-chat-icon {
+.scribe-ui :is(.scribe-subagent-stop, .scribe-subagent-more) > .scribe-ui-icon {
 	width: 13px;
 	height: 13px;
 }
@@ -4446,6 +4414,12 @@ video.scribe-chat-player {
 	gap: var(--scribe-space-action);
 	padding: var(--scribe-space-action) var(--scribe-chat-gutter);
 	border-block-end: 1px solid var(--scribe-border);
+}
+
+.scribe-ui .scribe-ui-button.scribe-subagent-close {
+	--scribe-button-ink: var(--scribe-text-muted);
+	inline-size: var(--scribe-height-compact);
+	block-size: var(--scribe-height-compact);
 }
 
 .scribe-subagent-name, .scribe-subagent-model {
@@ -4478,15 +4452,12 @@ video.scribe-chat-player {
 .scribe-subagent-compose {
 	display: flex;
 	align-items: flex-end;
-	gap: var(--scribe-space-action);
-	box-sizing: border-box;
-	inline-size: min(100%, var(--scribe-chat-width));
-	margin-inline: auto;
-	padding-block: var(--scribe-space-action);
+	gap: var(--scribe-space-2);
+	padding-block: var(--scribe-space-2);
 	border-block-start: 1px solid var(--scribe-border);
 }
 
-.scribe-subagent-compose textarea {
+.scribe-subagent-compose > .scribe-ui-textarea {
 	flex: 1;
 	min-width: 0;
 	max-height: 10rem;
@@ -5548,7 +5519,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
-.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu)) {
+.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover)) {
 	z-index: var(--scribe-layer-raised);
 }
 
@@ -5746,7 +5717,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-selection-tab-position,
 .scribe-turn-tab-position,
 .scribe-chat-model-tab-position,
-.scribe-job-tab-position {
+.scribe-job-tab-position,
+.scribe-subagent-tab-position {
 	position: absolute;
 	inline-size: 1px;
 	block-size: 1px;

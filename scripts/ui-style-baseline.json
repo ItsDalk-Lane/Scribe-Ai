@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 18,
-    "S2": 406,
-    "S3": 187,
+    "S2": 402,
+    "S3": 181,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 124,
+    "C1": 116,
     "C2": 95,
     "C3": 3,
     "C4": 15
@@ -74,9 +74,6 @@
       "C1": 11,
       "C4": 1
     },
-    "src/interaction/components/SubagentsPanel.tsx": {
-      "C1": 8
-    },
     "src/interaction/components/TaskInput.tsx": {
       "C1": 7,
       "C3": 1
@@ -133,8 +130,8 @@
     },
     "styles.css": {
       "S1": 18,
-      "S2": 406,
-      "S3": 187,
+      "S2": 402,
+      "S3": 181,
       "S5": 4
     }
   }

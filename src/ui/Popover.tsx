@@ -1,5 +1,5 @@
 import { Popover as Parts } from '@base-ui/react/popover';
-import { useId, type ComponentPropsWithRef, type ReactElement } from 'react';
+import { useId, type ComponentPropsWithRef, type Key, type ReactElement } from 'react';
 import { usePopupHost } from './host/usePopupHost';
 import { fitPositionerToAvailableSpace, PopupBoundary, type PopupCollisionArea } from './host/usePopupBoundary';
 
@@ -14,6 +14,8 @@ export interface PopoverProps extends ComponentPropsWithRef<'div'>,
 	/** Keep external elements in callback-ref state so replacement and removal reach the positioner. */
 	anchor?: PopoverAnchor | null;
 	onAnchorHidden?: () => void;
+	/** Recreate the popup surface while keeping the open overlay and its Escape scope. */
+	surfaceKey?: Key;
 	/** Clips to a containing view rather than to the anchor’s internal scroll containers. */
 	collisionArea?: PopupCollisionArea;
 	/** Lets a child handle Escape in the DOM without delegating to the parent keymap. */
@@ -22,7 +24,7 @@ export interface PopoverProps extends ComponentPropsWithRef<'div'>,
 
 export function Popover({ trigger, anchor, open: controlled, defaultOpen = false, onOpenChange, onAnchorHidden, passEscape,
 	openOnHover, delay, closeDelay, nativeButton, initialFocus, finalFocus, side, align, sideOffset, alignOffset, collisionPadding = 0, collisionAvoidance, collisionArea,
-	children, ref, className, ...surface }: PopoverProps) {
+	children, ref, className, surfaceKey, ...surface }: PopoverProps) {
 	const generatedId = useId();
 	const triggerId = trigger?.props.id ?? generatedId;
 	const source = anchor && 'contextElement' in anchor ? anchor.contextElement : anchor;
@@ -34,7 +36,7 @@ export function Popover({ trigger, anchor, open: controlled, defaultOpen = false
 			<Parts.Portal container={host.container}>
 				<Parts.Positioner ref={fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner" dir={surface.dir} anchor={anchor} side={side} align={align}
 					sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={host.boundary} collisionPadding={collisionPadding} collisionAvoidance={collisionAvoidance}>
-					<Parts.Popup {...surface} ref={ref}
+					<Parts.Popup key={surfaceKey} {...surface} ref={ref}
 						aria-labelledby={surface['aria-labelledby'] ?? (trigger && !surface['aria-label'] ? triggerId : undefined)}
 						initialFocus={initialFocus} finalFocus={finalFocus}
 						className={className ? 'scribe-ui-popover ' + className : 'scribe-ui-popover'}>{children}</Parts.Popup>

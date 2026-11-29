@@ -1,17 +1,28 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Menu, type App } from 'obsidian';
+import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
+import { ListItem } from '../../ui/ListItem';
+import { Popover } from '../../ui/Popover';
+import { Textarea } from '../../ui/Textarea';
+import { useHostDocument } from '../../ui/host/PortalProvider';
 import { canResumeRun } from '../../orchestration/runResume';
 import type { ExecutionMode, SkillRegistry, SubagentController, SubagentSnapshot, SubagentView } from '../../types';
 import { toggleTimelineExpansion } from '../chatTimeline';
 import { questionBody, subagentChatTurns } from '../subagentTranscript';
 import { subagentUiText } from '../subagentUiText';
 import { thinkingLabel, uiText } from '../uiText';
-import ChatIcon from './ChatIcon';
+import { composerShortcut, isImeComposing } from '../composerKeyboard';
 import { chatDuration } from './ChatMetrics';
 import ChatTurn, { UserMessage } from './ChatTurn';
 import AnswerContent from './AnswerContent';
 import CollaborationActivity from './CollaborationActivity';
 import { usePopoverHover } from './usePopoverHover';
+
+const tabbableControls = 'button:not(:disabled), textarea:not(:disabled)';
 
 export function subagentIsActive({ status }: SubagentView) {
 	return status === 'running' || status === 'awaiting-approval';
@@ -34,6 +45,18 @@ function statusLabel(agent: Pick<SubagentView, 'status' | 'closed'>) {
 	}
 }
 
+function SubagentLabel({ id, 'aria-label': label }: { id: string; 'aria-label': string }) {
+	return <span id={id} hidden children={label} />;
+}
+
+function SubagentActivityGroup({ children, 'aria-label': label }: { children: ReactNode; 'aria-label': string }) {
+	const id = useId();
+	return <div className="scribe-subagent-activity" aria-labelledby={id} role="group" aria-live="polite">
+		<SubagentLabel id={id} aria-label={label} />
+		{children}
+	</div>;
+}
+
 export type InspectSubagent = (id: string, trigger: HTMLButtonElement) => void;
 export function renderSubagentsActivity({ agents, taskId, onSelect, received }: {
 	agents: readonly SubagentView[]; taskId: string; onSelect: InspectSubagent; received: ReadonlySet<string>;
@@ -44,13 +67,13 @@ export function renderSubagentsActivity({ agents, taskId, onSelect, received }: 
 			&& !received.has(run.state.taskId) ? [{ agent, state: run.state }] : []));
 	rows.sort((a, b) => (a.state.finishedAt ?? 0) - (b.state.finishedAt ?? 0));
 	if (!rows.length) return null;
-	return <div className="scribe-subagent-activity" aria-label={text.title} role="group" aria-live="polite">
+	return <SubagentActivityGroup aria-label={text.title}>
 		{rows.map(({ agent, state }) => state.status === 'done' || state.status === 'file-changes-done'
 			? <CollaborationActivity key={state.taskId} action="completed" agentId={agent.id} name={agent.name} inspect={onSelect} />
 			: <div key={state.taskId} className="scribe-timeline-notice" data-tone="warning">
-				<ChatIcon name="triangle-alert" /><span>{statusLabel(state)} · <bdi>{agent.name}</bdi></span>
+				<Icon name="triangle-alert" size="sm" /><span>{statusLabel(state)} · <bdi>{agent.name}</bdi></span>
 			</div>)}
-	</div>;
+	</SubagentActivityGroup>;
 }
 
 export function SubagentDetail({ agent, app, skills, submissions, inspectSubagent, subagentNames, onCloseTab }: {
@@ -73,13 +96,14 @@ export function SubagentDetail({ agent, app, skills, submissions, inspectSubagen
 		<div className="scribe-subagent-header">
 			<h3 id={id} className="scribe-subagent-name"><bdi>{agent.name}</bdi></h3>
 			<span className="scribe-subagent-model"><bdi>{model.model} · {reasoning}</bdi></span>
-			<button type="button" className="scribe-chat-icon-button" title={chat.chatCloseTab}
-				aria-label={`${chat.chatCloseTab} · ${agent.name}`} onClick={onCloseTab}><ChatIcon name="x" /></button>
+			<IconButton icon="x" variant="ghost" className="scribe-subagent-close" title={chat.chatCloseTab}
+				aria-label={`${chat.chatCloseTab} · ${agent.name}`} onClick={onCloseTab} />
 		</div>
-		<div className="scribe-chat-scroll scribe-subagent-log" ref={log} role="region" aria-label={text.trace} tabIndex={0}
+		<div className="scribe-chat-scroll scribe-subagent-log" ref={log} role="region" aria-labelledby={`${id}-trace`} tabIndex={0}
 			onScroll={({ currentTarget: element }) => {
 				follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 32;
 			}}>
+			<SubagentLabel id={`${id}-trace`} aria-label={text.trace} />
 			<div className="scribe-chat-column">
 				{turns.map(({ key, request, execution, model: turnModel }, index) => <ChatTurn key={key} app={app} skills={skills}
 					execution={execution} request={request} model={turnModel} readOnly childChat parentAgentId={agent.parentId ?? 'root'}
@@ -104,9 +128,9 @@ function badgeTone(agent: SubagentView) {
 }
 
 function AgentBadge({ tone }: { tone: ReturnType<typeof badgeTone> }) {
-	return <span className="scribe-agent-badge" data-tone={tone} aria-hidden="true">
-		{tone !== 'active' && tone !== 'neutral' && <span className="scribe-agent-mark">{tone === 'done' && <ChatIcon name="check" />}</span>}
-	</span>;
+	return <Badge className="scribe-agent-badge" tone={tone} aria-hidden="true">
+		{tone !== 'active' && tone !== 'neutral' && <span className="scribe-agent-mark">{tone === 'done' && <Icon name="check" size="sm" />}</span>}
+	</Badge>;
 }
 
 function capsuleStatus(agents: readonly SubagentView[], activeCount: number): { label: string; count: string; tone: ReturnType<typeof badgeTone> } {
@@ -141,9 +165,17 @@ export default function SubagentsPanel({ controller, conversationId, snapshot, o
 	const text = subagentUiText();
 	const id = useId();
 	const panel = useRef<HTMLElement>(null);
-	const popover = useRef<HTMLDivElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
+	const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+	const [popover, setPopover] = useState<HTMLDivElement | null>(null);
+	const startTabPosition = useRef<HTMLSpanElement>(null);
+	const endTabPosition = useRef<HTMLSpanElement>(null);
 	const openMenu = useRef<Menu | null>(null);
+	const hostDocument = useHostDocument();
+	const bindTrigger = useCallback((element: HTMLButtonElement | null) => {
+		trigger.current = element;
+		setAnchor(element);
+	}, []);
 	const [mode, setMode] = useState<'closed' | 'hover' | 'pinned'>('closed');
 	const [now, setNow] = useState(Date.now);
 	const [error, setError] = useState('');
@@ -154,11 +186,16 @@ export default function SubagentsPanel({ controller, conversationId, snapshot, o
 	const activeCount = agents.filter((agent) => badgeTone(agent) === 'active').length;
 	const available = Boolean(controller && (agents.length || snapshot.error));
 	const expanded = available && mode !== 'closed';
+	const host = anchor?.closest<HTMLElement>('.scribe-app');
+	const collisionArea = useMemo(() => host ? { root: host } : undefined, [host]);
+	const direction = expanded && anchor?.ownerDocument.defaultView?.getComputedStyle(anchor).direction === 'rtl' ? 'rtl' : 'ltr';
 	const dismissPreview = useCallback(() => setMode((current) => current === 'hover' ? 'closed' : current), []);
 	const preview = usePopoverHover(trigger, popover, available && mode === 'closed', expanded && mode === 'hover', () => {
 		setNow(Date.now());
 		setMode((current) => current === 'closed' ? 'hover' : current);
 	}, dismissPreview);
+	const cancelPreview = preview.cancel;
+	useLayoutEffect(() => cancelPreview(), [hostDocument, cancelPreview]);
 	useEffect(() => {
 		if (!available) setMode('closed');
 	}, [available]);
@@ -167,29 +204,55 @@ export default function SubagentsPanel({ controller, conversationId, snapshot, o
 		const win = panel.current?.ownerDocument.defaultView;
 		const timer = win?.setInterval(() => setNow(Date.now()), 1000);
 		return () => win?.clearInterval(timer);
-	}, [expanded, activeCount]);
-	useEffect(() => {
+	}, [expanded, activeCount, hostDocument]);
+	useLayoutEffect(() => {
+		if (!expanded) return undefined;
+		return () => { openMenu.current?.hide(); };
+	}, [expanded, hostDocument]);
+	useLayoutEffect(() => {
 		const element = panel.current;
 		if (!expanded || !element) return;
 		const doc = element.ownerDocument;
 		const outside = (event: PointerEvent) => {
-			if (!openMenu.current && !event.composedPath().includes(element)) setMode('closed');
+			const path = event.composedPath();
+			if (!openMenu.current && element.ownerDocument === doc
+				&& !path.includes(element) && (!popover || !path.includes(popover))) setMode('closed');
 		};
-		function escape(event: KeyboardEvent) {
-			if (openMenu.current || event.key !== 'Escape' || event.defaultPrevented) return;
+		doc.addEventListener('pointerdown', outside, true);
+		return () => doc.removeEventListener('pointerdown', outside, true);
+	}, [expanded, popover, hostDocument]);
+
+	function closeWithEscape() {
+		const focused = anchor?.ownerDocument.activeElement;
+		setMode('closed');
+		if (mode === 'pinned' || focused === anchor || popover?.contains(focused ?? null)) {
+			anchor?.focus({ preventScroll: true });
+		}
+	}
+
+	function onKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+		if (!expanded || event.defaultPrevented) return;
+		if (composerShortcut(event.nativeEvent) === 'escape') {
+			if (openMenu.current) return;
 			event.preventDefault();
 			event.stopPropagation();
-			setMode('closed');
-			trigger.current?.focus({ preventScroll: true });
+			closeWithEscape();
+			return;
 		}
-		doc.addEventListener('pointerdown', outside, true);
-		doc.addEventListener('keydown', escape, true);
-		return () => {
-			doc.removeEventListener('pointerdown', outside, true);
-			doc.removeEventListener('keydown', escape, true);
-			openMenu.current?.hide();
-		};
-	}, [expanded]);
+		if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || isImeComposing(event.nativeEvent) || !popover || !anchor) return;
+		const controls = Array.from(popover.querySelectorAll<HTMLElement>(tabbableControls));
+		const previous = event.shiftKey ? controls[0] : (controls.at(-1) ?? anchor);
+		const position = (event.shiftKey ? startTabPosition : endTabPosition).current;
+		const doc = anchor.ownerDocument;
+		if (!previous || event.target !== previous || position?.ownerDocument !== doc) return;
+		// Continue native Tab before or after the inline location of the portaled panel.
+		position.focus({ preventScroll: true });
+		doc.defaultView?.requestAnimationFrame(() => {
+			if (doc.activeElement === position && doc.hasFocus() && previous.isConnected && previous.ownerDocument === doc) {
+				previous.focus({ preventScroll: true });
+			}
+		});
+	}
 	if (!controller || (!agents.length && !snapshot.error)) return null;
 	const summary = capsuleStatus(agents, activeCount);
 	const pinPreview = () => { if (mode === 'hover') setMode('pinned'); };
@@ -206,9 +269,10 @@ export default function SubagentsPanel({ controller, conversationId, snapshot, o
 	}
 	function menu(agent: SubagentView, button: HTMLButtonElement) {
 		if (!controller) return;
+		openMenu.current?.hide();
 		const actions = new Menu();
 		openMenu.current = actions;
-		actions.onHide(() => { openMenu.current = null; });
+		actions.onHide(() => { if (openMenu.current === actions) openMenu.current = null; });
 		if (!agent.closed) actions.addItem((item) => item.setTitle(text.instruction).onClick(() => {
 			if (writing !== agent.id) setInstruction('');
 			setWriting(agent.id);
@@ -226,22 +290,37 @@ export default function SubagentsPanel({ controller, conversationId, snapshot, o
 		const at = button.getBoundingClientRect();
 		actions.showAtPosition({ x: at.left, y: at.bottom }, button.ownerDocument);
 	}
-	return <section className="scribe-subagents-panel" ref={panel} aria-labelledby={`${id}-label`}>
+	return <section className="scribe-subagents-panel" ref={panel} aria-labelledby={`${id}-label`} onKeyDown={onKeyDown}>
 		<span id={`${id}-label`} hidden>{text.title}</span>
-		<button type="button" ref={trigger} id={`${id}-toggle`} className="scribe-subagent-toggle" aria-expanded={expanded} aria-haspopup="dialog"
+		<Button ref={bindTrigger} id={`${id}-toggle`} className="scribe-subagent-toggle" aria-expanded={expanded} aria-haspopup="dialog"
 			aria-labelledby={`${id}-label ${id}-toggle`} aria-controls={expanded ? id : undefined}
 			onPointerEnter={preview.enter} onPointerLeave={preview.cancel}
 			onClick={() => { preview.cancel(); setNow(Date.now()); setMode(mode === 'pinned' ? 'closed' : 'pinned'); }}>
 			<AgentBadge tone={summary.tone} /><span>{summary.label}</span>{summary.count && <span className="scribe-subagent-count">{summary.count}</span>}
-		</button>
-		{expanded && <div ref={popover} id={id} className="scribe-subagent-popover" role="dialog" aria-label={text.title}
+		</Button>
+		{expanded && popover && agents.length > 0 && <span className="scribe-subagent-tab-position" ref={startTabPosition} tabIndex={0} aria-hidden="true"
+			onFocus={event => {
+				if (event.relatedTarget === anchor) popover.querySelector<HTMLElement>(tabbableControls)?.focus();
+			}} />}
+		{expanded && anchor && <Popover ref={setPopover} anchor={anchor} open id={id} className="scribe-subagent-popover"
+			surfaceKey={agents.length ? 'list' : 'error'}
+			aria-labelledby={`${id}-popup-label`} initialFocus={false} finalFocus={false}
+			dir={direction} side="top" align="center" sideOffset={5} collisionPadding={8} collisionArea={collisionArea}
+			collisionAvoidance={{ side: 'none', align: 'shift' }} onAnchorHidden={() => setMode('closed')}
+			passEscape={event => event.repeat || openMenu.current !== null}
+			onOpenChange={(next, detail) => {
+				if (!next && !openMenu.current && (detail.reason === 'imperative-action'
+					|| (detail.reason === 'escape-key' && composerShortcut(detail.event) === 'escape'))) closeWithEscape();
+				else detail.cancel();
+			}}
 			onPointerDownCapture={pinPreview} onFocusCapture={pinPreview}>
+		<SubagentLabel id={`${id}-popup-label`} aria-label={text.title} />
 		{(error || snapshot.error) && <p className="scribe-chat-error" role="alert">{error || snapshot.error}</p>}
 		<ul className="scribe-subagent-list">{agents.map((agent) => {
 			const tone = badgeTone(agent);
 			const parent = agent.parentId && agents.find(({ id }) => id === agent.parentId);
-			return <li key={agent.id} className="scribe-subagent-entry" data-can-stop={tone === 'active' || undefined}>
-				<button type="button" className="scribe-subagent-row" data-agent-id={agent.id}
+			return <ListItem key={agent.id} className="scribe-subagent-entry" data-can-stop={tone === 'active' || undefined}>
+				<Button variant="ghost" className="scribe-subagent-row" data-agent-id={agent.id}
 					onClick={(event) => { onSelect(agent.id, event.currentTarget); setMode('closed'); }}
 					onContextMenu={(event) => { event.preventDefault(); menu(agent, event.currentTarget); }}>
 					<AgentBadge tone={tone} />
@@ -249,14 +328,12 @@ export default function SubagentsPanel({ controller, conversationId, snapshot, o
 						{agent.status === 'cancelled' && <span className="scribe-subagent-note">{text.stoppedNote}</span>}
 						<span className="scribe-subagent-status">{rowStatus(agent, tone === 'active', now)}</span>
 					</span>
-				</button>
-				{tone === 'active' && <button type="button" className="scribe-subagent-stop" aria-label={`${text.stop} · ${agent.name}`}
-					onClick={() => { void act(() => controller.stop(conversationId, agent.id)); }}><ChatIcon name="circle-stop" />{text.stop}</button>}
-				<button type="button" className="scribe-subagent-more" aria-haspopup="menu"
-					aria-label={text.manage.replace('{agent}', () => agent.name)} onClick={(event) => menu(agent, event.currentTarget)}>
-					<ChatIcon name="ellipsis" />
-				</button>
-			</li>;
+				</Button>
+				{tone === 'active' && <Button variant="ghost" size="sm" className="scribe-subagent-stop" aria-label={`${text.stop} · ${agent.name}`}
+					onClick={() => { void act(() => controller.stop(conversationId, agent.id)); }}><Icon name="circle-stop" size="sm" />{text.stop}</Button>}
+				<IconButton icon="ellipsis" variant="ghost" size="sm" className="scribe-subagent-more" aria-haspopup="menu"
+					aria-label={text.manage.replace('{agent}', () => agent.name)} onClick={(event) => menu(agent, event.currentTarget)} />
+			</ListItem>;
 		})}</ul>
 		{writing && agents.some((agent) => agent.id === writing && !agent.closed) &&
 			<form className="scribe-subagent-compose" onSubmit={(event) => {
@@ -267,11 +344,17 @@ export default function SubagentsPanel({ controller, conversationId, snapshot, o
 					.then((sent) => { if (sent) { setWriting(undefined); setInstruction(''); } })
 					.finally(() => setSending(false));
 			}}>
-				<textarea rows={2} value={instruction} onChange={(event) => setInstruction(event.currentTarget.value)}
+				<Textarea rows={2} value={instruction} onChange={(event) => setInstruction(event.currentTarget.value)}
 					aria-label={text.instruction} placeholder={text.instruction} />
-				<button type="button" disabled={sending} onClick={() => setWriting(undefined)}>{uiText().cancel}</button>
-				<button type="submit" className="mod-cta" disabled={sending || !instruction.trim()}>{text.send}</button>
+				<Button disabled={sending} onClick={() => setWriting(undefined)}>{uiText().cancel}</Button>
+				<Button type="submit" variant="primary" disabled={sending || !instruction.trim()}>{text.send}</Button>
 			</form>}
-		</div>}
+		</Popover>}
+		{expanded && popover && <span className="scribe-subagent-tab-position" ref={endTabPosition} tabIndex={0} aria-hidden="true"
+			onFocus={event => {
+				if (popover.contains(event.relatedTarget) || event.relatedTarget === anchor) return;
+				const last = Array.from(popover.querySelectorAll<HTMLElement>(tabbableControls)).at(-1);
+				(last ?? anchor)?.focus();
+			}} />}
 	</section>;
 }
