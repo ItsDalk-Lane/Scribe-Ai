@@ -27,6 +27,7 @@ export function renderSkillPreferences(plugin: ScribeAiPlugin, container: HTMLEl
 	function manual() {
 		const modal = new Modal(plugin.app);
 		modal.setTitle(tr('添加共享技能文件夹', 'Add shared skills folder'));
+		modal.contentEl.addClass('scribe-skill-directory-content');
 		const { body, actions } = createHostDialogLayout(modal.contentEl);
 		let path = '';
 		new Setting(body).setName(tr('文件夹完整路径', 'Full folder path')).addText((input) => input.onChange((value) => { path = value; }));
