@@ -5223,8 +5223,25 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-mcp-issue { margin: 0; color: var(--text-error); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .scribe-mcp-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .scribe-mcp-actions .mod-warning { margin-inline-end: auto; }
-.scribe-mcp-import textarea { min-height: 12rem; }
-.scribe-mcp-import .scribe-mcp-issue { max-height: 9rem; overflow: auto; }
+.scribe-mcp-import .scribe-ui-dialog-body {
+	display: grid;
+	gap: var(--scribe-space-3);
+}
+.scribe-mcp-import .scribe-ui .scribe-ui-textarea.scribe-mcp-code {
+	min-height: 12rem;
+	font-family: var(--scribe-font-mono);
+}
+.scribe-mcp-import .scribe-ui-dialog-body > .scribe-mcp-description {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+}
+.scribe-mcp-import .scribe-ui-dialog-body > .scribe-mcp-issue {
+	max-height: 9rem;
+	overflow: auto;
+	color: var(--scribe-danger);
+	font-size: var(--scribe-font-size-sm);
+}
 
 @media (max-width: 540px) {
 	.scribe-mcp-fields { grid-template-columns: minmax(0, 1fr); }

@@ -9,7 +9,7 @@
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 28,
+    "C1": 27,
     "C2": 95,
     "C3": 0,
     "C4": 9
@@ -22,7 +22,6 @@
       "C2": 8
     },
     "src/interaction/McpSettings.ts": {
-      "C1": 1,
       "C2": 1
     },
     "src/interaction/ModelConfigModal.ts": {

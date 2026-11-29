@@ -1,14 +1,14 @@
 import { App, DropdownComponent, Menu, Modal, Notice } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
 import {
-	createHostBadge, createHostButton, createHostIcon, createHostIconButton, createHostInput,
-	createHostSwitch,
+	createHostBadge, createHostButton, createHostDialogLayout, createHostIcon, createHostIconButton, createHostInput,
+	createHostSwitch, createHostTextarea,
 } from '../ui/host/nativeControls';
 import { emptyStateClass, listItemClass } from '../ui/presentation';
 import type ScribeAiPlugin from '../main';
 import { exportMcpJson, previewMcpImport } from '../tools/external/mcpConfig';
 import { McpSettingsEditor } from './McpSettingsEditor';
-import { mcpButton, mcpSegments, mcpStatus, mcpTypeLabels, setMcpEnabled, type McpServerView, type McpSettingsManager } from './mcpSettingsControls';
+import { mcpSegments, mcpStatus, mcpTypeLabels, setMcpEnabled, type McpServerView, type McpSettingsManager } from './mcpSettingsControls';
 import { errorText, tr } from './skills/dialog';
 
 type StateFilter = 'all' | 'enabled' | 'disabled';
@@ -210,15 +210,17 @@ class McpImportModal extends Modal {
 	onOpen(): void {
 		this.modalEl.addClass('scribe-mcp-modal', 'scribe-mcp-import');
 		this.setTitle(tr('导入 MCP 配置', 'Import MCP configuration'));
-		const { contentEl } = this;
-		contentEl.createEl('p', { cls: 'scribe-mcp-description', text: tr('粘贴 MCP 的 JSON 或 Codex 的 TOML 配置。确认导入后，可识别的密钥会存入 Obsidian 钥匙串。服务器保持停用，启用后才会连接。', 'Paste MCP JSON or Codex TOML. Import saves recognized credentials in Obsidian secret storage. Servers stay disabled until enabled.') });
-		const label = contentEl.createEl('label', { cls: 'scribe-mcp-field', text: tr('服务器配置', 'Server configuration') });
-		const input = label.createEl('textarea', { cls: 'scribe-mcp-code', attr: { spellcheck: 'false', placeholder: '{ "mcpServers": { … } }' } });
-		const issues = contentEl.createDiv({ cls: 'scribe-mcp-issue', attr: { role: 'status' } });
-		const result = contentEl.createEl('p', { cls: 'scribe-mcp-description', attr: { role: 'status' } });
-		const actions = contentEl.createDiv({ cls: 'scribe-mcp-actions' });
-		const cancel = mcpButton(actions, tr('取消', 'Cancel'));
-		const submit = mcpButton(actions, tr('导入', 'Import'), 'mod-cta');
+		const { body, actions } = createHostDialogLayout(this.contentEl);
+		body.createEl('p', { cls: 'scribe-mcp-description', text: tr('粘贴 MCP 的 JSON 或 Codex 的 TOML 配置。确认导入后，可识别的密钥会存入 Obsidian 钥匙串。服务器保持停用，启用后才会连接。', 'Paste MCP JSON or Codex TOML. Import saves recognized credentials in Obsidian secret storage. Servers stay disabled until enabled.') });
+		const label = body.createEl('label', { cls: 'scribe-mcp-field', text: tr('服务器配置', 'Server configuration') });
+		const input = createHostTextarea(label, { attr: { spellcheck: 'false' } }, 'scribe-mcp-code');
+		input.placeholder = '{ "mcpServers": { … } }';
+		const issues = body.createDiv({ cls: 'scribe-mcp-issue', attr: { role: 'status' } });
+		const result = body.createEl('p', { cls: 'scribe-mcp-description', attr: { role: 'status' } });
+		const cancel = createHostButton(actions, '');
+		cancel.setText(tr('取消', 'Cancel'));
+		const submit = createHostButton(actions, '', 'primary');
+		submit.setText(tr('导入', 'Import'));
 		const preview = () => {
 			issues.empty();
 			result.empty();

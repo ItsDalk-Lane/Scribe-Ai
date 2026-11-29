@@ -1,10 +1,10 @@
 import type { ComponentPropsWithRef } from 'react';
+import { textareaAppearance, type InputVariant } from './presentation';
 
 export interface TextareaProps extends ComponentPropsWithRef<'textarea'> {
-	variant?: 'default' | 'error';
+	variant?: InputVariant;
 }
 
 export function Textarea({ variant = 'default', className, 'aria-invalid': invalid, ...props }: TextareaProps) {
-	return <textarea {...props} data-variant={variant} aria-invalid={invalid ?? (variant === 'error' || undefined)}
-		className={'scribe-ui-input scribe-ui-textarea' + (className ? ' ' + className : '')}/>;
+	return <textarea {...props} {...textareaAppearance(variant, className)} aria-invalid={invalid ?? (variant === 'error' || undefined)}/>;
 }

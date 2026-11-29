@@ -1,4 +1,4 @@
-import { badgeAppearance, buttonAppearance, checkboxAppearance, dialogClass, iconAppearance, iconButtonClass, inputAppearance, segmentedRadioClass, switchClass } from '../presentation';
+import { badgeAppearance, buttonAppearance, checkboxAppearance, dialogClass, iconAppearance, iconButtonClass, inputAppearance, segmentedRadioClass, switchClass, textareaAppearance } from '../presentation';
 import type { BadgeTone, ButtonVariant, ControlSize } from '../presentation';
 
 export function createHostButton(parent: HTMLElement, customClass: string, variant: ButtonVariant = 'default', size: ControlSize = 'md') {
@@ -44,6 +44,11 @@ export function createHostSwitch(parent: HTMLElement, label: string, checked: bo
 	});
 	button.addEventListener('click', () => onCheckedChange(button.getAttribute('aria-checked') !== 'true'));
 	return button;
+}
+
+export function createHostTextarea(parent: HTMLElement, options: Omit<DomElementInfo, 'cls'>, customClass?: string) {
+	const { className, ...attributes } = textareaAppearance('default', customClass);
+	return parent.createEl('textarea', { ...options, cls: className, attr: { ...options.attr, ...attributes } });
 }
 
 export function createHostDialogContainer(parent: HTMLElement) {

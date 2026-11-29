@@ -28,6 +28,10 @@ export function inputAppearance(variant: InputVariant, size: ControlSize, classN
 	return { 'data-size': size, 'data-variant': variant, className: classes('scribe-ui-input', className) };
 }
 
+export function textareaAppearance(variant: InputVariant, className?: string) {
+	return { 'data-variant': variant, className: classes('scribe-ui-input scribe-ui-textarea', className) };
+}
+
 export function checkboxAppearance(shape: CheckboxShape = 'square', className?: string) {
 	return { 'data-shape': shape, className: classes('scribe-ui-checkbox', className) };
 }
