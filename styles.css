@@ -94,6 +94,7 @@ body {
   /* ---------- 动效：只用于响应用户操作 ---------- */
   --scribe-duration-fast: 100ms;
   --scribe-duration-base: 150ms;
+  --scribe-duration-spin: 800ms; /* 加载指示转一圈，沿用模型获取状态原有节奏 */
   --scribe-ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* ---------- 层级 ---------- */
@@ -6298,6 +6299,27 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	font: var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-normal) var(--scribe-font);
 	color: var(--scribe-text-muted);
 	overflow-wrap: anywhere;
+}
+
+/* Spinner */
+.scribe-ui .scribe-ui-spinner {
+	box-sizing: border-box;
+	display: inline-block;
+	flex: none;
+	width: var(--scribe-icon-sm);
+	height: var(--scribe-icon-sm);
+	vertical-align: middle;
+	border: var(--scribe-space-half) solid var(--scribe-border);
+	border-top-color: currentColor;
+	border-radius: var(--scribe-radius-full);
+	color: var(--scribe-text-muted);
+	animation: scribe-ui-spin var(--scribe-duration-spin) linear infinite;
+}
+@keyframes scribe-ui-spin {
+	to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: reduce) {
+	.scribe-ui .scribe-ui-spinner { animation: none; }
 }
 
 /* @scribe-ui:end */

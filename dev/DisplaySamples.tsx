@@ -1,3 +1,4 @@
+import { Spinner } from '../src/ui/Spinner';
 import { EmptyState } from '../src/ui/EmptyState';
 import { Button } from '../src/ui/Button';
 import { ListItem } from '../src/ui/ListItem';
@@ -15,5 +16,7 @@ export function DisplaySamples({ report }: { report: (message: string) => void }
 		<h4>空状态</h4>
 		<EmptyState>列表中还没有项目。</EmptyState>
 		<EmptyState as="div" role="status">找不到符合当前条件的项目，可以修改搜索条件再试一次。</EmptyState>
+		<h4>加载指示</h4>
+		<p role="status"><Spinner/> 正在加载示例</p>
 	</>;
 }
