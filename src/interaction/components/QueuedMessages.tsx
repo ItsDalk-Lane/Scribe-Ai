@@ -112,6 +112,7 @@ export default function QueuedMessages({
 	const [editing, setEditing] = useState<{ id: string; draft: SkillDraft }>();
 	const [suggesting, setSuggesting] = useState(false);
 	const editor = useRef<HTMLTextAreaElement>(null);
+	const editorSuggestions = useRef<HTMLDivElement>(null);
 	const editRow = useRef<HTMLElement | null>(null);
 	const single = rows.length === 1;
 	const multiple = rows.length > 1;
@@ -121,7 +122,10 @@ export default function QueuedMessages({
 	const capturePanel = useCallback((panel: HTMLDivElement | null) => {
 		if (!panel) return;
 		return () => {
-			if (panel.contains(panel.ownerDocument.activeElement)) inputRef.current?.focus({ preventScroll: true });
+			const focused = panel.ownerDocument.activeElement;
+			if (panel.contains(focused) || editorSuggestions.current?.contains(focused)) {
+				inputRef.current?.focus({ preventScroll: true });
+			}
 		};
 	}, [inputRef]);
 
@@ -198,7 +202,7 @@ export default function QueuedMessages({
 						{attachments.length > 0 && <div className="scribe-queue-files">
 							{attachments.map((ref) => <QueueAttachment key={ref.path} app={app} attachment={ref} visible={showing} />)}
 						</div>}
-						{edit ? <SkillTextArea inputRef={editor} className="scribe-queue-editor" rows={2} aria-label={text.queueEdit}
+						{edit ? <SkillTextArea inputRef={editor} suggestionsRef={editorSuggestions} className="scribe-queue-editor" rows={2} aria-label={text.queueEdit}
 							registry={skills} refs={request.refs} scope={request.skillScope}
 							draft={edit.draft} readOnly={locked} onSuggestionsChange={setSuggesting} onDraftChange={(draft) => setEditing({ id, draft })} />
 							: <span className="scribe-queue-preview">{request.target && <strong>{request.target.label} · </strong>}{preview}</span>}

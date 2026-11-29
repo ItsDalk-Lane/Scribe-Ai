@@ -1,6 +1,15 @@
 import { getLanguage } from 'obsidian';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import type { RefObject, TextareaHTMLAttributes } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject, TextareaHTMLAttributes } from 'react';
+import { Badge } from '../../ui/Badge';
+import { Button } from '../../ui/Button';
+import { EmptyState } from '../../ui/EmptyState';
+import { IconButton } from '../../ui/IconButton';
+import { Input } from '../../ui/Input';
+import { ListItem } from '../../ui/ListItem';
+import { Popover } from '../../ui/Popover';
+import { Switch } from '../../ui/Switch';
+import { setTooltip } from '../../ui/host/tooltip';
 import type { NoteRef, SkillInfo, SkillRegistry, TaskTarget } from '../../types';
 import type { SkillScanIssue } from '../../skills/discovery';
 import type { SlashUi } from '../slashUi';
@@ -17,6 +26,7 @@ import type { ReferenceLauncher, ReferenceSuggestionOptions } from './ContextPic
 
 interface Props extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> {
 	inputRef: RefObject<HTMLTextAreaElement | null>;
+	suggestionsRef?: RefObject<HTMLDivElement | null>;
 	menuRef?: RefObject<(() => void) | null>;
 	closeMenuRef?: RefObject<(() => void) | null>;
 	draft: SkillDraft;
@@ -43,25 +53,53 @@ export function skillMenuText() {
 }
 
 type SkillMenuCopy = ReturnType<typeof skillMenuText>;
-export function SkillMenuRow({ item, text, id, selected, toggle, choosing, onChoose, onToggle }: {
-	item: SkillInfo; text: SkillMenuCopy; id?: string; selected?: boolean; toggle: boolean;
-	choosing: boolean; onChoose: (item: SkillInfo) => void; onToggle: (item: SkillInfo) => void;
-}) {
-	return <div className="scribe-skill-menu-row" role="presentation">
-		<button type="button" id={id} role={id ? 'option' : undefined} aria-selected={id ? Boolean(selected) : undefined}
-			disabled={!item.enabled || !item.manual} title={[item.manual ? item.description : text.manual, item.sourceLabel, item.id].join('\n')}
-			onMouseDown={(event) => event.preventDefault()} onClick={() => onChoose(item)}>
-			<span className="scribe-skill-menu-name">{item.displayName || item.name}</span>
-			<span className="scribe-skill-badge">{item.sourceLabel}</span>
-			{item.description && <span className="scribe-skill-menu-description">{item.description}</span>}
-		</button>
-		{toggle && item.id !== INSTALLER_ID && <button type="button" role="switch" aria-checked={item.enabled} disabled={choosing}
-			aria-label={`${item.name} · ${item.sourceLabel}`} title={item.enabled ? text.disable : text.enable}
-			onClick={() => onToggle(item)}><ChatIcon name={item.enabled ? 'toggle-right' : 'toggle-left'} /></button>}
-	</div>;
+
+function SkillMenuLabel({ id, 'aria-label': label }: { id: string; 'aria-label': string }) {
+	return <span id={id} hidden children={label} />;
 }
 
-export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registry, refs, scope, slash, slashLauncher,
+function useSkillTooltip(hint: string) {
+	const ref = useCallback((element: HTMLButtonElement | null) => {
+		if (element) setTooltip(element, hint);
+	}, [hint]);
+	return { ref, 'aria-description': hint };
+}
+
+export function SkillMenuRow({ item, text, id, selected, toggle, choosing, tabIndex, onChoose, onToggle }: {
+	item: SkillInfo; text: SkillMenuCopy; id?: string; selected?: boolean; toggle: boolean;
+	choosing: boolean; tabIndex?: number; onChoose: (item: SkillInfo) => void; onToggle: (item: SkillInfo) => void;
+}) {
+	const label = useId();
+	const choiceTooltip = useSkillTooltip([item.manual ? item.description : text.manual, item.sourceLabel, item.id].join('\n'));
+	const switchTooltip = useSkillTooltip(item.enabled ? text.disable : text.enable);
+	return <ListItem as="div" className="scribe-skill-menu-row" role="presentation">
+		<Button {...choiceTooltip} tabIndex={tabIndex} variant="ghost" id={id} role={id ? 'option' : undefined} aria-selected={id ? Boolean(selected) : undefined}
+			disabled={!item.enabled || !item.manual} aria-labelledby={`${label}-name ${label}-source${item.description ? ` ${label}-description` : ''}`}
+			onMouseDown={(event) => event.preventDefault()} onClick={() => onChoose(item)}>
+			<span className="scribe-skill-menu-name" id={`${label}-name`}>{item.displayName || item.name}</span>
+			<Badge className="scribe-skill-badge" id={`${label}-source`}>{item.sourceLabel}</Badge>
+			{item.description && <span className="scribe-skill-menu-description" id={`${label}-description`}>{item.description}</span>}
+		</Button>
+		{toggle && item.id !== INSTALLER_ID && <>
+			<Switch {...switchTooltip} tabIndex={tabIndex} checked={item.enabled} disabled={choosing} aria-labelledby={`${label}-switch`}
+				onCheckedChange={() => onToggle(item)} />
+			<SkillMenuLabel id={`${label}-switch`} aria-label={`${item.name} · ${item.sourceLabel}`} />
+		</>}
+	</ListItem>;
+}
+
+const skillTabStops = 'input:not(:disabled), button:not(:disabled), summary';
+
+function afterHostTab(event: KeyboardEvent, win: Window, resume: () => void) {
+	const afterHost = (key: KeyboardEvent) => {
+		if (key === event && !key.defaultPrevented) resume();
+	};
+	// The host may still cancel this key or move focus in its Window handlers.
+	win.addEventListener('keydown', afterHost, { once: true });
+	win.setTimeout(() => win.removeEventListener('keydown', afterHost), 0);
+}
+
+export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, closeMenuRef, registry, refs, scope, slash, slashLauncher,
 	references, referenceLauncher, panelUiRef, draft, target, onRemoveTarget, onDraftChange, onSuggestionsChange, readOnly, onKeyDown, ...input }: Props) {
 	const text = skillMenuText();
 	const id = useId();
@@ -76,7 +114,19 @@ export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registr
 	const [changing, setChanging] = useState(false);
 	const [refresh, setRefresh] = useState(0);
 	const filter = useRef<HTMLInputElement>(null);
-	const options = useRef<HTMLDivElement>(null);
+	const results = useRef<HTMLDivElement>(null);
+	const [popup, setPopup] = useState<HTMLDivElement | null>(null);
+	const [focusWithinPopup, setFocusWithinPopup] = useState(false);
+	const livePopup = useRef<HTMLDivElement | null>(null);
+	const continueAfterRefresh = useRef<{ doc: Document; fromResults: boolean } | null>(null);
+	const continuingFrom = useRef<HTMLSpanElement | null>(null);
+	const bindPopup = useCallback((element: HTMLDivElement | null) => {
+		livePopup.current = element;
+		if (suggestionsRef) suggestionsRef.current = element;
+		setPopup(element);
+	}, [suggestionsRef]);
+	const startTabPosition = useRef<HTMLSpanElement>(null);
+	const endTabPosition = useRef<HTMLSpanElement>(null);
 	const layer = useRef<HTMLDivElement>(null);
 	const chipped = Boolean(input.className?.includes('scribe-input'));
 	const prefix = composerTargetPrefix(target);
@@ -138,6 +188,15 @@ export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registr
 		let version = 0;
 		const load = () => {
 			const current = ++version;
+			const surface = livePopup.current;
+			const focus = surface?.ownerDocument.activeElement;
+			if (focus && surface?.contains(focus) && !filter.current?.parentElement?.contains(focus)) {
+				continueAfterRefresh.current = {
+					doc: surface.ownerDocument,
+					fromResults: Boolean(results.current?.contains(focus)),
+				};
+				setFocusWithinPopup(false);
+			}
 			setError('');
 			setCatalog(undefined);
 			setIssues([]);
@@ -153,18 +212,71 @@ export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registr
 	}, [scopeKey, refresh, registry, text.fail]);
 
 	useEffect(() => {
-		if (manage) filter.current?.focus();
-	}, [manage]);
+		if (manage && popup) filter.current?.focus();
+	}, [manage, popup]);
 	useLayoutEffect(() => {
 		if (!visible || !onSuggestionsChange) return;
 		onSuggestionsChange(true);
 		return () => onSuggestionsChange(false);
 	}, [visible, onSuggestionsChange]);
 	useEffect(() => {
-		if (!manage && active >= 0) options.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-	}, [active, manage]);
+		if (!manage && active >= 0) popup?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+	}, [active, manage, popup]);
+
+	const popupDocument = popup?.ownerDocument;
+	useLayoutEffect(() => {
+		const doc = popupDocument;
+		const win = doc?.defaultView;
+		if (!doc || !win) return;
+		const clearContinuation = () => {
+			if (continueAfterRefresh.current?.doc === doc) continueAfterRefresh.current = null;
+		};
+		const resumeTab = (event: KeyboardEvent) => {
+			const previous = continueAfterRefresh.current;
+			if (previous?.doc !== doc || event.target !== doc.body || doc.activeElement !== doc.body
+				|| event.key !== 'Tab' || event.ctrlKey || event.metaKey || isImeComposing(event)) return;
+			afterHostTab(event, win, () => {
+				if (doc.activeElement !== doc.body || continueAfterRefresh.current !== previous) return;
+				const controls = Array.from(livePopup.current?.querySelectorAll<HTMLElement>(skillTabStops) ?? []);
+				const before = (control: HTMLElement) => previous.fromResults ? !results.current?.contains(control)
+					: filter.current?.parentElement?.contains(control);
+				// A removed inline subtree resumes at its boundary, even if different results are now present.
+				const target = event.shiftKey ? controls.filter(before).at(-1) : controls.find(control => !before(control));
+				if (target) {
+					event.preventDefault();
+					target.focus({ preventScroll: true });
+					return;
+				}
+				const position = (event.shiftKey ? startTabPosition : endTabPosition).current;
+				if (position?.ownerDocument !== doc) return;
+				continuingFrom.current = position;
+				const suppressBridgeFocus = (focus: FocusEvent) => {
+					if (focus.target === position) focus.stopImmediatePropagation();
+				};
+				// Only real focus changes should notify other overlays.
+				win.addEventListener('focusin', suppressBridgeFocus, true);
+				try { position.focus({ preventScroll: true }); }
+				finally { win.removeEventListener('focusin', suppressBridgeFocus, true); }
+				win.requestAnimationFrame(() => {
+					if (continuingFrom.current !== position) return;
+					if (doc.activeElement === position && doc.hasFocus()) position.blur();
+					continuingFrom.current = null;
+				});
+			});
+		};
+		doc.addEventListener('focusin', clearContinuation, true);
+		doc.addEventListener('keydown', resumeTab);
+		return () => {
+			clearContinuation();
+			doc.removeEventListener('focusin', clearContinuation, true);
+			doc.removeEventListener('keydown', resumeTab);
+		};
+	}, [popupDocument]);
 
 	function close(focus: boolean) {
+		continueAfterRefresh.current = null;
+		setFocusWithinPopup(false);
+		continuingFrom.current = null;
 		if (context.visible) context.dismiss();
 		slashLauncher?.close();
 		setManage(false);
@@ -206,11 +318,42 @@ export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registr
 		finally { setChanging(false); }
 	}
 
-	return <div ref={references ? setField : undefined} className="scribe-composer-skill-field" data-target={target?.kind} data-has-chips={hasChips || undefined} onBlur={(event) => {
-		if (!event.currentTarget.contains(event.relatedTarget) && !context.contains(event.relatedTarget) && !context.keepOnBlur()) close(false);
+	function tabStops() {
+		return Array.from(popup?.querySelectorAll<HTMLElement>(skillTabStops) ?? []);
+	}
+
+	function prepareSkillTab(event: ReactKeyboardEvent<HTMLElement>) {
+		if (!visible || !popup || event.key !== 'Tab' || event.defaultPrevented
+			|| event.ctrlKey || event.metaKey || isImeComposing(event.nativeEvent)) return;
+		const controls = tabStops();
+		const source = event.shiftKey ? controls[0] : controls.at(-1) ?? inputRef.current;
+		const position = (event.shiftKey ? startTabPosition : endTabPosition).current;
+		if (!source || event.target !== source || position?.ownerDocument !== source.ownerDocument) return;
+		// Continue native traversal at the inline location of the portaled skills.
+		const doc = source.ownerDocument;
+		const win = doc.defaultView;
+		if (!win) return;
+		afterHostTab(event.nativeEvent, win, () => {
+			if (doc.activeElement !== source || !position.isConnected) return;
+			position.focus({ preventScroll: true });
+			win.requestAnimationFrame(() => {
+				if (doc.activeElement === position && doc.hasFocus() && source.isConnected && source.ownerDocument === doc) {
+					source.focus({ preventScroll: true });
+				}
+			});
+		});
+	}
+
+	const popupTabIndex = focusWithinPopup || field?.contains(field.ownerDocument.activeElement) ? undefined : -1;
+	const direction = visible && field?.ownerDocument.defaultView?.getComputedStyle(field).direction === 'rtl' ? 'rtl' : 'ltr';
+	return <div ref={setField} className="scribe-composer-skill-field" data-target={target?.kind} data-has-chips={hasChips || undefined} onBlur={(event) => {
+		if (event.target === continuingFrom.current) return;
+		if (!event.currentTarget.contains(event.relatedTarget) && !context.contains(event.relatedTarget)
+			&& !popup?.contains(event.relatedTarget) && !context.keepOnBlur()) close(false);
 	}} onKeyDown={(event) => {
 		if (context.onKeyDown(event)) return;
 		context.prepareTab(event);
+		prepareSkillTab(event);
 		if (event.defaultPrevented || (!visible && !commands.id) || isImeComposing(event.nativeEvent) || event.key !== 'Escape') return;
 		event.preventDefault();
 		event.stopPropagation();
@@ -282,22 +425,48 @@ export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registr
 			}} />
 		{context.menu}
 		{commands.menu}
-		{visible && <div ref={options} className="scribe-skill-suggestions scribe-context-popover" aria-label={text.title}>
-			{manage && <div className="scribe-skill-menu-header">
-				<input ref={filter} aria-label={text.search} placeholder={text.search} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
-				<button type="button" title={text.close} aria-label={text.close} onClick={() => close(true)}><ChatIcon name="x" /></button>
-			</div>}
-			{error && <p role="alert">{error} <button type="button" onClick={() => setRefresh((n) => n + 1)}>{text.retry}</button></p>}
-			{manage && issues.length > 0 && <details className="scribe-skill-scan-notices">
-				<summary>{text.issues} ({issues.length})</summary>
-				<ul>{issues.map((issue) => <li key={issue.path}><strong>{issue.path}</strong><div>{issue.reason}</div></li>)}</ul>
-			</details>}
-			{!error && !items && <p role="status">{text.loading}</p>}
-			{!error && items && !matches.length && <p role="status">{text.empty}</p>}
-			<div id={id} role={manage ? 'group' : 'listbox'} aria-label={text.choose}>
-				{matches.map((item, index) => <SkillMenuRow key={item.id} item={item} text={text} id={`${id}-${index}`}
-					selected={index === active} toggle={manage} choosing={changing} onChoose={choose} onToggle={(row) => void toggle(row)} />)}
-			</div>
-		</div>}
+		{visible && field && <>
+			{popup && <span className="scribe-skill-tab-position" ref={startTabPosition}
+				tabIndex={manage || error || matches.length > 0 ? 0 : -1} aria-hidden="true" onFocus={event => {
+					if (event.relatedTarget === inputRef.current) tabStops()[0]?.focus();
+				}} />}
+			<Popover anchor={field} ref={bindPopup} open className="scribe-skill-suggestions" role="group"
+				aria-labelledby={`${id}-title`} dir={direction} side="top" align="center" sideOffset={4}
+				manageFocus={false} collisionAvoidance={{ side: 'none', align: 'shift' }}
+				onFocus={() => setFocusWithinPopup(true)}
+				onBlur={event => {
+					if (!event.currentTarget.contains(event.relatedTarget)) setFocusWithinPopup(false);
+				}}
+				onAnchorHidden={() => close(false)} passEscape={event => event.repeat}
+				onOpenChange={(next, detail) => {
+					if (!next && (detail.reason === 'imperative-action'
+						|| (detail.reason === 'escape-key' && !isImeComposing(detail.event)))) close(true);
+					else detail.cancel();
+				}}>
+				<SkillMenuLabel id={`${id}-title`} aria-label={text.title} />
+				{manage && <div className="scribe-skill-menu-header">
+					<Input ref={filter} tabIndex={popupTabIndex} aria-label={text.search} placeholder={text.search} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
+					<IconButton icon="x" tabIndex={popupTabIndex} variant="ghost" title={text.close} aria-label={text.close} onClick={() => close(true)} />
+				</div>}
+				{error && <p role="alert">{error} <Button tabIndex={popupTabIndex} onClick={() => setRefresh((n) => n + 1)}>{text.retry}</Button></p>}
+				{manage && issues.length > 0 && <details className="scribe-skill-scan-notices">
+					<summary tabIndex={popupTabIndex}>{text.issues} ({issues.length})</summary>
+					<ul>{issues.map((issue) => <ListItem key={issue.path}><strong>{issue.path}</strong><div>{issue.reason}</div></ListItem>)}</ul>
+				</details>}
+				{!error && !items && <p role="status">{text.loading}</p>}
+				{!error && items && !matches.length && <EmptyState role="status">{text.empty}</EmptyState>}
+				<div ref={results} id={id} role={manage ? 'group' : 'listbox'} aria-labelledby={`${id}-choose`}>
+					<SkillMenuLabel id={`${id}-choose`} aria-label={text.choose} />
+					{matches.map((item, index) => <SkillMenuRow key={item.id} item={item} text={text} id={`${id}-${index}`}
+						selected={index === active} toggle={manage} choosing={changing} tabIndex={popupTabIndex} onChoose={choose} onToggle={(row) => void toggle(row)} />)}
+				</div>
+			</Popover>
+			{popup && <span className="scribe-skill-tab-position" ref={endTabPosition} tabIndex={0} aria-hidden="true"
+				onFocus={event => {
+					if (continuingFrom.current === event.currentTarget
+						|| popup.contains(event.relatedTarget) || event.relatedTarget === inputRef.current) return;
+					(tabStops().at(-1) ?? inputRef.current)?.focus();
+				}} />}
+		</>}
 	</div>;
 }

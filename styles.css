@@ -384,7 +384,7 @@ body {
 
 /* 朗读标签和原生悬停提示各司其职，子控件保留自己的提示。 */
 :where(
-	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
+	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-skill-suggestions, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
 	.scribe-skill-modal, .scribe-resume-modal, .scribe-goal-modal, .scribe-role-modal
 ) :where(
 	[role="group"], [role="region"], [role="dialog"], [role="listbox"], [role="tablist"], [role="radiogroup"],
@@ -1151,7 +1151,7 @@ body {
 
 .scribe-app button.scribe-compose-action,
 .scribe-app button.scribe-context-chip-remove,
-.scribe-app .scribe-context-popover button {
+.scribe-app .scribe-context-popover button:where(:not(.scribe-ui-button, .scribe-ui-switch)) {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1178,7 +1178,7 @@ body {
 }
 
 .scribe-app button:is(.scribe-compose-action, .scribe-context-chip-remove):not(.scribe-compose-primary, :disabled):hover,
-.scribe-app .scribe-context-popover button:not(:disabled):hover {
+.scribe-app .scribe-context-popover button:not(:disabled):where(:not(.scribe-ui-button, .scribe-ui-switch)):hover {
 	background-color: var(--background-modifier-hover);
 	color: var(--text-normal);
 }
@@ -1229,7 +1229,7 @@ body {
 	box-shadow: var(--shadow-s);
 }
 
-.scribe-app .scribe-context-popover button {
+.scribe-app .scribe-context-popover button:where(:not(.scribe-ui-button, .scribe-ui-switch)) {
 	justify-content: flex-start;
 	gap: 8px;
 	min-width: 0;
@@ -4600,59 +4600,72 @@ video.scribe-chat-player {
 	overflow: visible;
 }
 
-.scribe-skill-suggestions.scribe-context-popover {
-	z-index: 6;
-	width: 100%;
-	max-width: 100%;
+.scribe-ui .scribe-ui-popover.scribe-skill-suggestions {
+	inline-size: var(--anchor-width);
+	max-block-size: min(22rem, 42dvh, var(--available-height, 22rem));
+	padding: var(--scribe-space-1);
 }
 
 .scribe-skill-suggestions p {
-	margin: 4px 8px;
-	color: var(--text-muted);
+	margin: var(--scribe-space-1) var(--scribe-space-2);
+	color: var(--scribe-text-muted);
 }
 
 .scribe-skill-scan-notices {
-	margin: 4px 8px;
-	font-size: var(--font-ui-small);
+	margin: var(--scribe-space-1) var(--scribe-space-2);
+	font-size: var(--scribe-font-size-sm);
 	overflow-wrap: anywhere;
 }
 
-.scribe-skill-menu-row,
+.scribe-skill-suggestions .scribe-skill-scan-notices > summary {
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	color: var(--scribe-text-muted);
+	cursor: var(--scribe-cursor);
+}
+
+.scribe-skill-suggestions .scribe-skill-scan-notices > summary:hover {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-ui .scribe-ui-list-item.scribe-skill-menu-row,
 .scribe-skill-menu-header {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-ui .scribe-ui-list-item.scribe-skill-menu-row {
+	padding: 0;
 }
 
 .scribe-skill-menu-header {
-	padding: 4px;
+	padding: var(--scribe-space-1);
 }
 
-.scribe-skill-menu-header input,
-.scribe-skill-menu-row > button:first-child {
+.scribe-skill-menu-header > .scribe-ui-input,
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-button {
 	flex: 1;
 	min-width: 0;
 }
 
-.scribe-app .scribe-skill-menu-row > button:first-child {
-	display: flex;
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-button {
+	justify-content: flex-start;
 	align-items: baseline;
-	gap: 8px;
+	gap: var(--scribe-space-2);
 	height: auto;
-	min-width: 0;
+	min-height: var(--scribe-control-md);
+	padding-block: var(--scribe-space-1);
 	text-align: start;
 	overflow: hidden;
 }
 
-.scribe-skill-menu-row button[aria-selected="true"] {
-	background: var(--background-modifier-hover);
+.scribe-ui .scribe-skill-menu-row > .scribe-ui-button[aria-selected="true"] {
+	background: var(--scribe-surface-hover);
 }
 
-.scribe-skill-menu-name { flex: 0 0 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-normal); font-size: var(--font-ui-small); font-weight: 500; }
-.scribe-skill-menu-row > button:first-child .scribe-skill-badge { flex: 0 0 auto; white-space: nowrap; }
-.scribe-skill-menu-description { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: var(--font-ui-smaller); }
-.scribe-skill-menu-row > button[role="switch"] { flex: 0 0 auto; width: 28px; height: 28px; min-height: 0; padding: 0; }
-.scribe-skill-menu-row > button[role="switch"] .scribe-chat-icon { width: 16px; height: 16px; }
+.scribe-skill-menu-name { flex: 0 0 auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--scribe-text); font-size: var(--scribe-font-size-sm); font-weight: var(--scribe-weight-medium); }
+.scribe-ui .scribe-skill-menu-row .scribe-skill-badge { flex: none; padding-block: 0; white-space: nowrap; }
+.scribe-skill-menu-description { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--scribe-text-muted); font-size: var(--scribe-font-size-xs); }
 
 /* 技能设置页与管理弹窗 */
 .scribe-skill-page, .scribe-skill-dialog-body { display: flex; flex-direction: column; gap: var(--size-4-4); min-width: 0; }
@@ -4790,7 +4803,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	inset-block-start: calc(100% + 10px);
 }
 
-.scribe-app .scribe-slash-suggestions button {
+.scribe-app .scribe-slash-suggestions button:where(:not(.scribe-ui-button, .scribe-ui-switch)) {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -4982,24 +4995,6 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	gap: 4px;
 	min-width: 0;
 	width: 100%;
-}
-
-.scribe-app .scribe-slash-suggestions .scribe-skill-menu-row > button:first-child {
-	flex: 1 1 0;
-	width: auto;
-	height: auto;
-	min-width: 0;
-	padding: 5px 8px;
-	text-align: start;
-	overflow: hidden;
-}
-
-.scribe-app .scribe-slash-suggestions .scribe-skill-menu-row > button[role="switch"] {
-	flex: 0 0 auto;
-	width: 28px;
-	height: 28px;
-	min-height: 0;
-	padding: 0;
 }
 
 .scribe-mcp-page, .scribe-mcp-modal .modal-content {
@@ -5530,7 +5525,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
-.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu)) {
+.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-skill-suggestions)) {
 	z-index: var(--scribe-layer-raised);
 }
 
@@ -5730,7 +5725,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-chat-model-tab-position,
 .scribe-job-tab-position,
 .scribe-subagent-tab-position,
-.scribe-reference-tab-position {
+.scribe-reference-tab-position,
+.scribe-skill-tab-position {
 	position: absolute;
 	inline-size: 1px;
 	block-size: 1px;
