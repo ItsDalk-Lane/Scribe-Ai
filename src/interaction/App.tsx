@@ -16,15 +16,13 @@ import { logScope } from '../communication/diagnostics';
 import { approvedPlanRequest, submittedPlan } from './chatPlan';
 import { goalRoundInstruction, validGoalRef } from './chatGoal';
 import type { ChatGoal } from './chatGoal';
+import ChatComposerStatus from './components/ChatComposerStatus';
 import ChatConversationBody from './components/ChatConversationBody';
-import ChatGoalStatus from './components/ChatGoalStatus';
-import ChatPlanCard from './components/ChatPlanCard';
 import { chatStatusBarSpace } from './components/chatStatusBarSpace';
 import { ContextMetric, useChatMetrics } from './components/ChatMetrics';
 import ChatNavigation, { ConversationList } from './components/ChatNavigation';
 import type { HistoryTrigger } from './components/ChatNavigation';
 import { MetricPopoverProvider } from './components/MetricPopover';
-import QueuedMessages from './components/QueuedMessages';
 import type { ChatRequestContent, ParentPrompt } from './components/SubagentRequests';
 import { subagentIsActive } from './components/SubagentsPanel';
 import type { InspectSubagent } from './components/SubagentsPanel';
@@ -1102,40 +1100,11 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				busy={busy} hasActiveAgents={hasActiveAgents} editTurn={editTurn} forkTurn={forkTurn}
 				displayedPrompt={displayedPrompt} selected={selected} open={open} subagents={subagents}
 				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics} />
-			{composerMode !== 'goal' && plan && <ChatPlanCard key={plan.taskId} app={services.app} plan={plan} disabled={!eligiblePlan}
-				onRevise={() => {
-					planDraftRun.current = plan.taskId;
-					setComposerMode('plan');
-					setInstruction(tr('请调整上面的计划：', 'Revise the plan above: '));
-					input.current?.focus();
-				}}
-				onSave={async (markdown, revision) => {
-					const draft = await services.orchestration.conversations.savePlanDraft(conversationId, plan.taskId, { markdown, submitted: true }, revision);
-					setHistory((runs) => runs.map((run) => run.state.taskId === plan.taskId ? { ...run, planDraft: draft } : run));
-				}}
-				onExecute={confirmPlan} />}
-			<QueuedMessages app={services.app} skills={services.orchestration.skills} rows={queue.rows} canSteer={canSteer} inputRef={input}
-				onEdit={async (id, draft) => {
-					const message = queuedMessage(id);
-					const registry = services.orchestration.skills;
-					const scope = message.request.skillScope ?? registry.scope(message.request.refs);
-					const mentions = await prepareSkillMentions(draft, registry, scope);
-					await queue.edit(queuedMessage(id), { instruction: draft.instruction, skillMentions: mentions });
-				}}
-				onDelete={async (id) => queue.delete(queuedMessage(id))}
-				onSteer={async (id) => {
-					const taskId = active.current?.taskId;
-					const message = queuedMessage(id);
-					if (!taskId || liveRequest?.intent || message.request.intent || message.request.target || queue.sentToSide(id)) throw new Error(text.queueSteerFailed);
-					await sessions.steer(taskId, message);
-					queue.remove(id);
-				}}
-				onSideChat={async (id, beforeRemove) => {
-					const message = queuedMessage(id);
-					await queue.delete(message, { ask: () => askSideChat(message.request, message.request.instruction, { destination: message.destination }), beforeRemove });
-				}}
-			/>
-			<ChatGoalStatus goal={goal} hide={Boolean(composerMode)} />
+			<ChatComposerStatus composerMode={composerMode} plan={plan} eligiblePlan={eligiblePlan} services={services}
+				planDraftRun={planDraftRun} setComposerMode={setComposerMode} setInstruction={setInstruction} input={input}
+				conversationId={conversationId} setHistory={setHistory} confirmPlan={confirmPlan} queue={queue} canSteer={canSteer}
+				queuedMessage={queuedMessage} active={active} liveRequest={liveRequest} text={text} sessions={sessions}
+				askSideChat={askSideChat} goal={goal} />
 			<TaskInput
 				inputRef={input}
 				busy={busy}
