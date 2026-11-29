@@ -10,34 +10,39 @@ import { useOverlayEscape } from './host/useOverlayEscape';
 
 export interface SelectProps extends Omit<ButtonProps, 'children' | 'value' | 'defaultValue' | 'variant'>,
 	Pick<Parts.Root.Props<string>, 'value' | 'defaultValue' | 'onValueChange' | 'readOnly' | 'required' | 'autoComplete'>,
-	Pick<Parts.Positioner.Props, 'side' | 'sideOffset'> {
+	Pick<Parts.Positioner.Props, 'side' | 'sideOffset' | 'alignOffset'> {
 	children: ReactNode;
 	placeholder?: string;
 	trigger?: ReactElement;
 	popupLabel?: string;
 	popupClassName?: string;
+	matchAnchorWidth?: boolean;
 	loopFocus?: boolean;
 	openOnArrowKeyDown?: boolean;
 	onItemSelect?: (value: string) => void;
 }
 
-export interface SelectOptionProps {
+export interface SelectOptionProps extends Pick<Parts.Item.Props, 'onPointerDown' | 'onMouseUp'> {
 	value: string;
 	children: string;
 	disabled?: boolean;
 	icon?: string;
 	description?: string;
+	leadingIndicator?: boolean;
 }
 
-export function SelectOption({ value, children, disabled, icon, description }: SelectOptionProps) {
+export function SelectOption({ value, children, disabled, icon, description, leadingIndicator, onPointerDown, onMouseUp }: SelectOptionProps) {
 	const text = <Parts.ItemText>{children}</Parts.ItemText>;
 	return <Parts.Item value={value} label={children} disabled={disabled} className="scribe-ui-popup-item scribe-ui-select-option"
-		onKeyDown={keepComposition} onKeyUp={keepComposition}>{icon || description ?
+		onKeyDown={keepComposition} onKeyUp={keepComposition} onPointerDown={onPointerDown} onMouseUp={onMouseUp}>
+		{leadingIndicator && <Parts.ItemIndicator render={<Icon name="check" className="scribe-ui-select-option-indicator"/>}/>}
+		{icon || description ?
 			<span className="scribe-ui-select-option-detail">
 				{icon && <Icon name={icon}/>}
 				<span>{text}{description && <small>{description}</small>}</span>
-				<Parts.ItemIndicator render={<Icon name="check"/>}/>
-			</span> : text}</Parts.Item>;
+				{!leadingIndicator && <Parts.ItemIndicator render={<Icon name="check"/>}/>}
+			</span> : text}
+	</Parts.Item>;
 }
 
 // The closed trigger needs a label even before its portaled options have mounted.
@@ -52,7 +57,8 @@ function optionLabels(children: ReactNode) {
 }
 
 export function Select({ children, value, defaultValue, onValueChange, onItemSelect, name, form, autoComplete, required, readOnly,
-	id, size, disabled, className, onKeyDown, onKeyUp, placeholder, trigger, popupLabel, popupClassName, side, sideOffset,
+	id, size, disabled, className, onKeyDown, onKeyUp, placeholder, trigger, popupLabel, popupClassName,
+	side, sideOffset, alignOffset, matchAnchorWidth,
 	loopFocus, openOnArrowKeyDown = true, ...triggerAttributes }: SelectProps) {
 	const generatedId = useId();
 	const triggerId = id ?? generatedId;
@@ -73,6 +79,7 @@ export function Select({ children, value, defaultValue, onValueChange, onItemSel
 		actionsRef.current?.unmount();
 	}, [actionsRef]);
 	const boundary = usePopupBoundary(open, anchor, closeWhenHidden);
+	const fitPopup = useCallback((popup: HTMLElement | null) => fitPopupToAvailableSpace(popup, matchAnchorWidth), [matchAnchorWidth]);
 	const items = optionLabels(children);
 	return <Parts.Root<string> id={triggerId} items={items} value={value} defaultValue={defaultValue}
 		onValueChange={(next, detail) => {
@@ -106,9 +113,9 @@ export function Select({ children, value, defaultValue, onValueChange, onItemSel
 		</Parts.Trigger>
 		<Parts.Portal container={container}>
 			<Parts.Positioner alignItemWithTrigger={false} align="start" className="scribe-ui-select-positioner"
-				side={side} sideOffset={sideOffset} collisionBoundary={boundary} collisionPadding={0}>
+				side={side} sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={boundary} collisionPadding={0}>
 				<Parts.Popup className={popupClassName ? 'scribe-ui-select-popup ' + popupClassName : 'scribe-ui-select-popup'}
-					ref={fitPopupToAvailableSpace} aria-label={popupLabel}
+					ref={fitPopup} aria-label={popupLabel}
 					style={boundary ? { '--scribe-select-boundary-width': `${boundary.width}px` } as CSSProperties : undefined}
 					aria-labelledby={popupLabel ? undefined : triggerAttributes['aria-labelledby'] ?? triggerId}
 					onKeyDown={event => {

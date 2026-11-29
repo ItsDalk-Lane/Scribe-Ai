@@ -143,7 +143,7 @@ export function renderMcpServerForm(modal: Modal, parent: HTMLElement, original:
 	const typeField = parent.createDiv({ cls: 'scribe-mcp-field' });
 	const typeId = `scribe-mcp-transport-${crypto.randomUUID()}`;
 	const typeLabel = typeField.createEl('label', { text: tr('连接类型', 'Connection type'), attr: { id: typeId + '-label', for: typeId } });
-	const typeHost = typeField.createDiv();
+	const typeHost = typeField.createDiv({ cls: 'scribe-mcp-transport-host' });
 	let transport: McpTransport = original.type;
 	const description = input(parent, tr('说明', 'Description'), original.description, { wide: true });
 	const local = parent.createDiv({ cls: 'scribe-mcp-fields is-wide' });

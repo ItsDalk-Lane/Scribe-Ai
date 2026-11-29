@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { waitFor, within } from '@testing-library/react/pure';
 import type ScribeAiPlugin from '../../main';
 import type { McpServerDraft, McpSettings } from '../../tools/external/mcpConfig';
@@ -59,9 +60,13 @@ void test('the MCP transport picker keeps all form drafts and scoping through se
 		const trigger = await editor.findByRole<HTMLButtonElement>('combobox', { name: 'Connection type' });
 		const selected = () => trigger.querySelector('.scribe-ui-select-value')?.textContent;
 		function text(name: string) { return editor.getByRole<HTMLInputElement>('textbox', { name }); }
-		async function openList() {
+		async function openList(pressY?: number) {
 			trigger.focus();
-			click(trigger);
+			if (pressY === undefined) dispatchInDom(() => fireEvent.keyDown(trigger, { key: 'ArrowDown' }));
+			else dispatchInDom(() => {
+				fireEvent.pointerDown(trigger, { pointerType: 'mouse', button: 0, clientY: pressY });
+				fireEvent.mouseDown(trigger, { button: 0, clientY: pressY });
+			});
 			const popup = await wait(() => {
 				const popup = within(document.body).queryByRole('listbox', { name: 'Connection type' });
 				assert.ok(popup, 'the transport popup opens and uses the field name');
@@ -95,7 +100,23 @@ void test('the MCP transport picker keeps all form drafts and scoping through se
 	await wait(() => assert.ok(!scopes.size && !within(document.body).queryByRole('listbox') && first.dialog.isConnected));
 	assert.ok(escape.defaultPrevented && document.activeElement === first.trigger);
 
-	await first.choose(http);
+	const pressY = 24;
+	const held = await first.openList(pressY);
+	// Exercise the mouseup that Base UI allows after its opening delay.
+	await delay(450);
+	dispatchInDom(() => fireEvent.mouseUp(held.getByRole('option', { name: http }), { clientY: pressY + 2 }));
+	assert.equal(first.selected(), legacy);
+	assert.equal(first.trigger.getAttribute('aria-expanded'), 'true');
+	const cancelHold = new testWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }) as unknown as KeyboardEvent;
+	dispatchInDom(() => assert.equal([...scopes][0]?.handle?.(cancelHold), false));
+	await wait(() => assert.ok(!scopes.size && !within(document.body).queryByRole('listbox')));
+
+	const dragged = (await first.openList(pressY)).getByRole('option', { name: http });
+	dispatchInDom(() => {
+		fireEvent.pointerMove(dragged, { pointerType: 'mouse', buttons: 1, clientY: pressY + 24, movementY: 24 });
+		fireEvent.mouseUp(dragged, { clientY: pressY + 24 });
+	});
+	await wait(() => assert.ok(!scopes.size && first.selected() === http));
 	fill(first.text('Server URL'), 'https://mcp.invalid/changed');
 	await first.choose(local);
 	assert.ok(!first.editor.queryByRole('textbox', { name: 'Server URL' }));
