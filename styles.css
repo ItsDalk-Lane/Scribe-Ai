@@ -113,12 +113,14 @@ body {
   --scribe-shadow-popover: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.12));
   --scribe-shadow-dialog: var(--shadow-l, 0 8px 32px rgba(0, 0, 0, 0.2));
   --scribe-shadow-host-input: var(--input-shadow, none);
+  --scribe-chat-tab-underline: inset 0 -2px var(--scribe-accent);
   --scribe-model-check-inset: inset 0 0 0 3px var(--scribe-surface);
 
   /* ---------- 动效：只用于响应用户操作 ---------- */
   --scribe-duration-fast: 100ms;
   --scribe-duration-base: 150ms;
   --scribe-duration-spin: 800ms; /* 加载指示转一圈，沿用模型获取状态原有节奏 */
+  --scribe-chat-tab-spin-time: 1s;
   --scribe-ease: cubic-bezier(0.2, 0, 0, 1);
 
   /* ---------- 层级 ---------- */
@@ -225,6 +227,8 @@ body {
 
 .scribe-chat-tab-strip {
 	--scribe-tab-width: 144px;
+	--scribe-tab-action-width: 28px;
+	--scribe-type-chat-tab: 12px / 18px;
 	box-sizing: border-box;
 	display: flex;
 	flex: 0 0 auto;
@@ -241,14 +245,34 @@ body {
 }
 
 .scribe-chat-tab-item {
+	--scribe-tab-surface: var(--scribe-surface);
 	position: relative;
 	display: flex;
 	flex: 0 1 var(--scribe-tab-width);
 	inline-size: var(--scribe-tab-width);
 	min-inline-size: 0;
+	border-radius: var(--scribe-radius-host-sm);
 }
 
-.scribe-ui .scribe-ui-tab.scribe-chat-tab-select {
+.scribe-chat-tab-item[data-active] {
+	--scribe-tab-surface: color-mix(in srgb, var(--scribe-accent) 10%, var(--scribe-surface));
+	background: var(--scribe-tab-surface);
+	box-shadow: var(--scribe-chat-tab-underline);
+}
+
+.scribe-ui .scribe-chat-tab-strip .scribe-ui-button:is(.scribe-chat-tab-select, .scribe-chat-tab-action, .scribe-chat-tab-close) {
+	--scribe-button-fill: transparent;
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
+	--scribe-button-ink: var(--scribe-text-muted);
+	gap: 5px;
+	block-size: var(--scribe-tab-action-width);
+	padding: 0 6px;
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-type-chat-tab) var(--scribe-font);
+}
+
+.scribe-ui .scribe-chat-tab-strip .scribe-ui-button.scribe-chat-tab-select {
 	display: flex;
 	flex: 1 1 auto;
 	justify-content: flex-start;
@@ -256,8 +280,18 @@ body {
 	padding-inline-end: calc(var(--scribe-control-sm) + var(--scribe-space-half));
 }
 
-.scribe-ui .scribe-chat-tab-select:not([data-active]) {
-	--scribe-button-ink: var(--scribe-text-muted);
+.scribe-ui .scribe-chat-tab-item[data-active] .scribe-ui-button.scribe-chat-tab-select {
+	--scribe-button-ink: var(--scribe-text);
+}
+
+.scribe-ui .scribe-chat-tab-strip .scribe-ui-button.scribe-chat-tab-action {
+	inline-size: var(--scribe-tab-action-width);
+}
+
+.scribe-ui .scribe-chat-tab-strip .scribe-ui-button:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-legacy-accent-hover);
+	outline-offset: -2px;
 }
 
 .scribe-chat-tab-select > span:last-child {
@@ -272,7 +306,7 @@ body {
 }
 
 .scribe-chat-tab-item[data-status="running"] .scribe-chat-tab-select > .scribe-ui-icon {
-	animation: scribe-chat-tab-spin var(--scribe-duration-spin) linear infinite;
+	animation: scribe-chat-tab-spin var(--scribe-chat-tab-spin-time) linear infinite;
 }
 
 .scribe-chat-tab-item[data-status="attention"] .scribe-chat-tab-select > .scribe-ui-icon {
@@ -293,10 +327,26 @@ body {
 	}
 }
 
-.scribe-chat-tab-close {
+.scribe-ui .scribe-chat-tab-strip .scribe-ui-button.scribe-chat-tab-close {
+	--scribe-button-fill: var(--scribe-tab-surface);
+	--scribe-button-hover: color-mix(in srgb, var(--scribe-text) 10%, var(--scribe-tab-surface));
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-text) 18%, var(--scribe-tab-surface));
 	position: absolute;
 	inset-inline-end: 0;
 	align-self: center;
+	inline-size: var(--scribe-control-sm);
+	block-size: var(--scribe-control-sm);
+	padding: 0;
+}
+
+.scribe-ui .scribe-chat-tab-strip .scribe-chat-tab-close > .scribe-ui-icon {
+	inline-size: 13px;
+	block-size: 13px;
+}
+
+.scribe-ui .scribe-chat-tab-strip .scribe-chat-tab-action > .scribe-ui-icon {
+	inline-size: var(--scribe-icon-sm);
+	block-size: var(--scribe-icon-sm);
 }
 
 @media (hover: hover) {
@@ -306,8 +356,19 @@ body {
 	}
 }
 
-.scribe-chat-tab-rename {
+.scribe-ui .scribe-chat-tab-strip .scribe-ui-input.scribe-chat-tab-rename {
 	inline-size: 100%;
+	min-inline-size: 0;
+	block-size: var(--scribe-tab-action-width);
+	padding: 0 6px;
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-type-chat-tab) var(--scribe-font);
+}
+
+.scribe-ui .scribe-chat-tab-strip .scribe-ui-input.scribe-chat-tab-rename:is(:active, :focus) {
+	--scribe-input-edge: var(--scribe-focus);
+	box-shadow: var(--scribe-focus-ring);
+	outline-offset: -2px;
 }
 
 .scribe-chat-workspace {

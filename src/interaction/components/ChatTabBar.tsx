@@ -49,7 +49,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 		const measure = () => {
 			const style = win.getComputedStyle(element);
 			const tabWidth = Number.parseFloat(style.getPropertyValue('--scribe-tab-width')) || 144;
-			const overflowWidth = Number.parseFloat(style.getPropertyValue('--scribe-control-md')) || 30;
+			const overflowWidth = Number.parseFloat(style.getPropertyValue('--scribe-tab-action-width')) || 28;
 			const gap = Number.parseFloat(style.columnGap) || 0;
 			const width = element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight);
 			const fit = (reserved: number) => Math.floor((width - reserved + gap) / (tabWidth + gap));
@@ -159,7 +159,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 				const description = tab.status && statuses[tab.status];
 				const tooltip = description ? `${title} · ${description}` : undefined;
 				const selected = tab.id === activeId;
-				return <div className="scribe-chat-tab-item" key={tab.id} data-status={tab.status}>
+				return <div className="scribe-chat-tab-item" key={tab.id} data-active={selected || undefined} data-status={tab.status}>
 					{editing?.id === tab.id
 						? <Input className="scribe-chat-tab-rename" ref={renameInput} aria-label={text.chatConversationTitle}
 							value={editing.title} maxLength={120} readOnly={saving}
@@ -207,7 +207,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 				</div>;
 			})}
 		</TabList>
-		{overflow.length > 0 && <IconButton icon="ellipsis" variant="ghost" aria-haspopup="menu"
+		{overflow.length > 0 && <IconButton icon="ellipsis" variant="ghost" className="scribe-chat-tab-action" aria-haspopup="menu"
 			aria-label={text.chatMoreTabs} title={text.chatMoreTabs} onClick={(event) => {
 				const next = new Menu();
 				for (const tab of overflow) {
