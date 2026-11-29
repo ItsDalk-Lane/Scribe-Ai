@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 18,
-    "S2": 370,
-    "S3": 161,
+    "S2": 367,
+    "S3": 160,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 81,
+    "C1": 75,
     "C2": 95,
     "C3": 3,
     "C4": 14
@@ -104,7 +104,7 @@
       "C2": 5
     },
     "src/interaction/skills/importDialogs.tsx": {
-      "C1": 12
+      "C1": 6
     },
     "src/interaction/skills/skillDetails.tsx": {
       "C1": 12
@@ -120,8 +120,8 @@
     },
     "styles.css": {
       "S1": 18,
-      "S2": 370,
-      "S3": 161,
+      "S2": 367,
+      "S3": 160,
       "S5": 4
     }
   }

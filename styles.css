@@ -4677,10 +4677,30 @@ video.scribe-chat-player {
 .scribe-skill-summary strong, .scribe-skill-description { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scribe-skill-badge { flex: 0 0 auto; padding: 0 .4em; border-radius: var(--radius-s); color: var(--text-muted); background: var(--background-modifier-hover); font-size: var(--font-ui-smaller); }
 .scribe-skill-icon { width: 1.15rem; height: 1.15rem; object-fit: contain; border-radius: 3px; }
-.scribe-skill-empty, .scribe-skill-dialog-body button.scribe-skill-drop { display: flex; flex-direction: column; text-align: center; align-items: center; justify-content: center; gap: .5rem; min-height: 9rem; padding: 1.5rem; border: 1px dashed var(--background-modifier-border); border-radius: var(--radius-m); color: var(--text-muted); background: transparent; box-shadow: none; }
-.scribe-skill-dialog-body button.scribe-skill-drop { width: 100%; height: auto; padding: 40px 24px; white-space: normal; font-size: var(--font-ui-small); }
-.scribe-skill-drop > .scribe-chat-icon, .scribe-skill-drop > .scribe-chat-icon svg { width: 32px; height: 32px; }
-.scribe-skill-dialog-body button.scribe-skill-drop:is(:hover,[data-dragging=true]) { border-color: var(--interactive-accent); background: var(--background-modifier-hover); }
+.scribe-skill-empty { display: flex; flex-direction: column; text-align: center; align-items: center; justify-content: center; gap: .5rem; min-height: 9rem; padding: 1.5rem; border: 1px dashed var(--background-modifier-border); border-radius: var(--radius-m); color: var(--text-muted); background: transparent; box-shadow: none; }
+.scribe-ui .scribe-ui-button.scribe-skill-drop {
+	--scribe-button-fill: transparent;
+	--scribe-button-ink: var(--scribe-text-muted);
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+	width: 100%;
+	height: auto;
+	min-height: 9rem;
+	padding: calc(var(--scribe-space-8) + var(--scribe-space-2)) var(--scribe-space-6);
+	border-style: dashed;
+	text-align: center;
+	white-space: normal;
+}
+.scribe-ui .scribe-skill-drop > .scribe-ui-icon {
+	width: var(--scribe-space-8);
+	height: var(--scribe-space-8);
+}
+.scribe-ui .scribe-ui-button.scribe-skill-drop:where(:hover, [data-dragging="true"]):not(:disabled) {
+	--scribe-button-edge: var(--scribe-accent);
+}
+.scribe-ui .scribe-ui-button.scribe-skill-drop[data-dragging="true"]:not(:disabled) {
+	--scribe-button-fill: var(--scribe-surface-hover);
+}
 .scribe-skill-dialog-body button:not(.scribe-skill-drop):where(:not(.scribe-ui-button)), .scribe-skill-detail button.mod-cta, .scribe-skill-dependency-head button, .scribe-skill-metadata form button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 36px; padding: 8px 16px; border-radius: 8px; font-size: 14px; font-weight: 500; }
 .scribe-skill-dialog-body .scribe-chat-icon, .scribe-skill-dialog-body .scribe-chat-icon svg { flex-shrink: 0; }
 .scribe-skill-dialog-body .scribe-skill-inline .scribe-chat-icon svg { width: 16px; height: 16px; }

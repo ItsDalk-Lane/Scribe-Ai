@@ -1,7 +1,11 @@
 import type { App } from 'obsidian';
 import { useEffect, useRef, useState } from 'react';
 import type { BuiltinStatus, ImportPreview, ManagedSkillLibrary, SystemCandidate } from '../../skills/library/contracts';
-import ChatIcon from '../components/ChatIcon';
+import { Button } from '../../ui/Button';
+import { DialogBody, DialogLayout } from '../../ui/DialogLayout';
+import { Icon } from '../../ui/Icon';
+import { Input } from '../../ui/Input';
+import { ListItem } from '../../ui/ListItem';
 import { pickExternalReference } from '../externalReferencePicker';
 import { confirmSkill, errorText, openSkillDialog, SaveReview, tr } from './dialog';
 
@@ -10,7 +14,7 @@ function previewText(preview: ImportPreview) {
 		<p><strong>{preview.name}</strong></p>
 		<p>{preview.description}</p>
 		<p className="scribe-skill-meta">{preview.source.displayPath ?? preview.source.origin}</p>
-		<details><summary>{tr('随附文件', 'Included files')} · {preview.files.length}</summary><ul>{preview.files.map((path) => <li key={path}>{path}</li>)}</ul></details>
+		<details><summary>{tr('随附文件', 'Included files')} · {preview.files.length}</summary><ul>{preview.files.map((path) => <ListItem key={path}>{path}</ListItem>)}</ul></details>
 		{preview.repairs.length > 0 && <div><p>{tr('以下格式问题已在待导入的副本中修正。', 'These formatting issues were repaired in the import copy.')}</p>
 			{preview.repairs.map((repair, index) => <pre key={index} className="scribe-skill-diff"><del>{repair.before}</del>{'\n'}<ins>{repair.after}</ins></pre>)}</div>}
 		{preview.status === 'replace' && <p className="scribe-skill-warning">{tr('更新将替换已安装的副本和配套文件，包括你的本地编辑。已损坏的技能更新后仍停用。', 'Updating replaces the installed copy and its supporting files, including local edits. A damaged skill stays disabled after updating.')}</p>}
@@ -67,30 +71,32 @@ export function LocalImport({ signal, select, done }: { signal: AbortSignal; sel
 			return selected.path;
 		});
 	}
-	return <div className="scribe-skill-dialog-body" ref={host}>
-		<button type="button" className="scribe-skill-drop" data-dragging={dragging || undefined} disabled={busy}
-			onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true); }}
-			onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
-			onDrop={(event) => {
-				event.preventDefault();
-				setDragging(false);
-				const file = event.dataTransfer.files[0];
-				const doc = event.currentTarget.ownerDocument;
-				void importFrom(() => {
-					const value = file && droppedPath(file, doc);
-					if (!value) throw new Error(tr('请使用下方按钮选择本地技能文件或文件夹。', 'Choose a local skill file or folder using a button below.'));
-					return Promise.resolve(value);
-				});
-			}} onClick={() => void pick('zip')}><ChatIcon name="file-down" /><span>{tr('将技能文件夹或 ZIP 压缩包拖到这里，或点击选择 ZIP', 'Drop a skill folder or a ZIP archive here, or click to choose a ZIP')}</span>
-			<small>{tr('支持 ZIP 压缩包、包含 SKILL.md 的文件夹，以及单个技能 Markdown 文件', 'Supports .zip files, folders containing SKILL.md, and single skill .md files')}</small></button>
-		{err && <p role="alert" className="scribe-skill-error">{err}</p>}
-		<div className="scribe-skill-inline"><button disabled={busy} onClick={() => void pick('folder')}><ChatIcon name="folder-open" />{tr('导入文件夹', 'Import folder')}</button>
-			<button disabled={busy} onClick={() => void pick('zip')}><ChatIcon name="file-down" />{tr('导入 ZIP 压缩包', 'Import ZIP archive')}</button>
-			<button disabled={busy} onClick={() => void pick('md')}><ChatIcon name="file-text" />{tr('导入 Markdown 文件', 'Import Markdown file')}</button></div>
-		{manual && <form onSubmit={(e) => { e.preventDefault(); void importFrom(() => Promise.resolve(path.trim())); }}>
-			<label>{tr('本地完整路径', 'Full local path')} <input value={path} onChange={(e) => setPath(e.currentTarget.value)} /></label>
-			<button disabled={busy || !path.trim()}>{tr('预览', 'Preview')}</button></form>}
-	</div>;
+	return <DialogLayout>
+		<DialogBody className="scribe-skill-dialog-body" ref={host}>
+			<Button className="scribe-skill-drop" data-dragging={dragging || undefined} disabled={busy}
+				onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDragging(true); }}
+				onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false); }}
+				onDrop={(event) => {
+					event.preventDefault();
+					setDragging(false);
+					const file = event.dataTransfer.files[0];
+					const doc = event.currentTarget.ownerDocument;
+					void importFrom(() => {
+						const value = file && droppedPath(file, doc);
+						if (!value) throw new Error(tr('请使用下方按钮选择本地技能文件或文件夹。', 'Choose a local skill file or folder using a button below.'));
+						return Promise.resolve(value);
+					});
+				}} onClick={() => void pick('zip')}><Icon name="file-down" /><span>{tr('将技能文件夹或 ZIP 压缩包拖到这里，或点击选择 ZIP', 'Drop a skill folder or a ZIP archive here, or click to choose a ZIP')}</span>
+				<small>{tr('支持 ZIP 压缩包、包含 SKILL.md 的文件夹，以及单个技能 Markdown 文件', 'Supports .zip files, folders containing SKILL.md, and single skill .md files')}</small></Button>
+			{err && <p role="alert" className="scribe-skill-error">{err}</p>}
+			<div className="scribe-skill-inline"><Button disabled={busy} onClick={() => void pick('folder')}><Icon name="folder-open" />{tr('导入文件夹', 'Import folder')}</Button>
+				<Button disabled={busy} onClick={() => void pick('zip')}><Icon name="file-down" />{tr('导入 ZIP 压缩包', 'Import ZIP archive')}</Button>
+				<Button disabled={busy} onClick={() => void pick('md')}><Icon name="file-text" />{tr('导入 Markdown 文件', 'Import Markdown file')}</Button></div>
+			{manual && <form onSubmit={(e) => { e.preventDefault(); void importFrom(() => Promise.resolve(path.trim())); }}>
+				<label>{tr('本地完整路径', 'Full local path')} <Input value={path} onChange={(e) => setPath(e.currentTarget.value)} /></label>
+				<Button type="submit" disabled={busy || !path.trim()}>{tr('预览', 'Preview')}</Button></form>}
+		</DialogBody>
+	</DialogLayout>;
 }
 
 export function SystemImport({ app, library, changed, signal }: Props) {
