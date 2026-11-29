@@ -1,148 +1,85 @@
+import { testWindow } from '../../ui/tests/domWindow';
+import { dispatchInDom, fireEvent } from '../../ui/tests/renderInDom';
+import { waitFor, within } from '@testing-library/react/pure';
 import assert from 'node:assert/strict';
-import { registerHooks } from 'node:module';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { App } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { AGENT_PLAN_PROVIDER_ID, IMAGE_MODELS, MEDIA_MODELS, VIDEO_MODELS } from '../../orchestration/settings/mediaSettings';
-import type { ModelCatalogDetails, ModelCatalogResult, ModelProviderInfo, ModelOverride } from '../../types';
+import type { ModelCatalogDetails, ModelCatalogResult, ModelProviderInfo, ModelOverride, Transport } from '../../types';
+import { mockModalHost } from './modalHost';
 
-type Element = {
-	tag: string;
-	text: string;
-	className: string;
-	children: Element[];
-	attrs: Record<string, string>;
-	value: string;
-	options: Array<{ value: string; text: string }>;
-	checked: boolean;
-	disabled: boolean;
-	emit(name: string): void | Promise<void>;
-};
+function named<T extends HTMLElement = HTMLElement>(root: HTMLElement, role: string, name?: string): T {
+	const matches = within(root).queryAllByRole<T>(role, { name });
+	const element = matches[0];
+	assert.ok(element && matches.length === 1, `Expected one ${role} ${name ?? ''}, found ${matches.length}`);
+	return element;
+}
 
-void test('the model editor shows only applicable controls and locks confirmed types to the current connection', async (t) => {
-	const hooks = registerHooks({
-		resolve: (id, context, next) => id === 'obsidian'
-			? { shortCircuit: true, format: 'commonjs', url: 'test:obsidian-model-config' } : next(id, context),
-		load: (url, context, next) => url === 'test:obsidian-model-config' ? {
-			shortCircuit: true, format: 'commonjs', source: `
-				class Element {
-					children = []; attrs = {}; events = {}; options = [];
-					constructor(tag = 'div', { attr, text, cls } = {}) {
-						this.tag = tag; this.attrs = attr ?? {}; this.value = this.attrs.value ?? ''; this.text = text ?? '';
-						this.className = cls ?? ''; this.hidden = false; this.disabled = false;
-					}
-					createEl(tag, options) {
-						const child = new Element(tag, options);
-						child.parentElement = this;
-						this.children.push(child);
-						return child;
-					}
-					createDiv(options) { return this.createEl('div', options); }
-					createSpan(options) { return this.createEl('span', options); }
-					toggleClass(name, active) {
-						const classes = new Set(this.className.split(' ').filter(Boolean));
-						if (active) classes.add(name);
-						else classes.delete(name);
-						this.className = [...classes].join(' ');
-					}
-					addClass() {}
-					setText(text) { this.text = text; }
-					setAttribute(key, value) { this.attrs[key] = value; }
-					addEventListener(name, callback) { this.events[name] = callback; }
-					emit(name) { return this.events[name]?.(); }
-					querySelectorAll() { return []; }
-					insertBefore(node, reference) {
-						this.children = this.children.filter((child) => child !== node);
-						this.children.splice(this.children.indexOf(reference), 0, node);
-					}
-					focus() {}
-					empty() { this.children = []; this.options = []; }
-				}
-				exports.getLanguage = () => 'en';
-				exports.setIcon = () => {};
-				let openModal;
-				exports.getOpenModal = () => openModal;
-				exports.Modal = class {
-					modalEl = new Element();
-					contentEl = new Element();
-					constructor(app) { this.app = app; }
-					open() { openModal = this; this.onOpen(); }
-					close() { this.onClose(); }
-				};
-				exports.Notice = class { constructor(message) { throw Error(message); } };
-				exports.DropdownComponent = class {
-					constructor(parent) { this.selectEl = parent.createEl('select'); }
-					addOption(value, text) { this.selectEl.options.push({ value, text }); return this; }
-					setValue(value) { this.selectEl.value = value; return this; }
-					setDisabled(disabled) { this.selectEl.disabled = disabled; return this; }
-					onChange(callback) { this.selectEl.events.change = () => callback(this.selectEl.value); return this; }
-				};
-				exports.ToggleComponent = class {
-					constructor(parent) { this.toggleEl = parent.createEl('input', { attr: { type: 'checkbox' } }); }
-					setValue(value) { this.toggleEl.checked = value; return this; }
-					onChange(callback) {
-						this.toggleEl.events.click = () => {
-							this.toggleEl.checked = !this.toggleEl.checked;
-							return callback(this.toggleEl.checked);
-						};
-						return this;
-					}
-				};
-				exports.ButtonComponent = class {
-					constructor(parent) { this.buttonEl = parent.createEl('button'); }
-					setButtonText(value) { this.buttonEl.text = value; return this; }
-					setCta() { return this; }
-					onClick(callback) { this.buttonEl.events.click = callback; return this; }
-					setDisabled(disabled) { this.buttonEl.disabled = disabled; return this; }
-				};`,
-		} : next(url, context),
-	});
-	t.after(() => hooks.deregister());
+const labels = (root: HTMLElement) => Array.from(root.querySelectorAll('.scribe-form-field > label'), label => label.textContent);
+const textbox = (root: HTMLElement, name: string) => named<HTMLInputElement>(root, 'textbox', name);
+const number = (root: HTMLElement, name: string) => named<HTMLInputElement>(root, 'spinbutton', name);
+const dropdown = (root: HTMLElement, name: string) => named<HTMLSelectElement>(root, 'combobox', name);
+const button = (root: HTMLElement, name: string) => named<HTMLButtonElement>(root, 'button', name);
+const checkbox = (root: HTMLElement, name: string) => named<HTMLInputElement>(root, 'checkbox', name);
+const typeGroup = (root: HTMLElement, name: string) => named(root, 'radiogroup', name);
+const types = (root: HTMLElement, name: string) => within(typeGroup(root, name)).queryAllByRole<HTMLInputElement>('radio');
+const typeNames = (root: HTMLElement, name: string) => types(root, name).map(radio => radio.labels?.item(0)?.textContent);
+const chooseType = (root: HTMLElement, group: string, name: string) => named(typeGroup(root, group), 'radio', name).click();
+const input = (field: HTMLInputElement, value: string) => dispatchInDom(() => fireEvent.input(field, { target: { value } }));
+const change = (field: HTMLInputElement | HTMLSelectElement, value: string) => dispatchInDom(() => fireEvent.change(field, { target: { value } }));
+const wait = <T>(check: () => T) => waitFor(check, { onTimeout: error => error });
+const keydown = (field: HTMLElement, key: string) => dispatchInDom(() => fireEvent.keyDown(field, { key }));
+
+async function save(root: HTMLElement, name: string) {
+	button(root, name).click();
+	await wait(() => assert.ok(!root.isConnected));
+}
+
+void test('the model editor shows only applicable controls and locks confirmed types to the current connection', async t => {
+	mockModalHost(t);
 	const { ScribeModelConfigModal } = await import('../ModelConfigModal');
 	const { uiText } = await import('../uiText');
-	const obsidian = await import('obsidian') as unknown as { getOpenModal(): { contentEl: Element } };
-	const { app, plugin, settings, refreshCatalog } = fixture();
+	const { app, plugin, settings, refreshCatalog, modalHost, controller } = fixture(t);
 	const text = uiText();
+	const dialogs = within(modalHost);
 	const open = async (model: string, connection = provider) => {
-		await ScribeModelConfigModal.openFor(app, plugin, connection, model, text, { onSaved: () => {} });
-		return obsidian.getOpenModal().contentEl;
+		for (const dialog of dialogs.queryAllByRole('dialog')) keydown(dialog, 'Escape');
+		await ScribeModelConfigModal.openFor(app, plugin, connection, model, text, { onSaved() {}, settingsSignal: controller.signal });
+		return named(modalHost, 'dialog');
 	};
 
 	const manualId = 'manual-text-model';
 	const textEditor = await open(manualId);
+	assert.ok(textEditor.querySelector('.modal-content.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-body'),
+		'Model configuration uses the shared dialog body');
 	assert.deepEqual(labels(textEditor).slice(2, 5), [text.protocol, text.modelType, text.contextWindow]);
-	within(textEditor, (elt) => elt.attrs['aria-label'] === text.contextWindow).value = '200000';
-	await within(textEditor, (elt) => elt.attrs['aria-label'] === text.contextWindow).emit('input');
-	await within(textEditor, (elt) => elt.tag === 'button' && elt.children.some((child) => child.text === 'Image')).emit('click');
+	input(textbox(textEditor, text.contextWindow), '200000');
+	chooseType(textEditor, text.modelType, 'Image');
 	assert.ok(!labels(textEditor).includes(text.contextWindow));
-	assert.match(within(textEditor, (elt) => elt.text === text.testConnection).className, /\bscribe-hidden\b/u);
-	const manualModelId = within(textEditor, (elt) => elt.attrs['aria-label'] === text.modelId);
-	manualModelId.value = 'another-manual-id';
-	await manualModelId.emit('input');
+	assert.ok(button(textEditor, text.testConnection).classList.contains('scribe-hidden'));
+	const manualModelId = textbox(textEditor, text.modelId);
+	input(manualModelId, 'another-manual-id');
 	assert.ok(labels(textEditor).includes(text.contextWindow));
-	manualModelId.value = 'glm-5.3-flash';
-	await manualModelId.emit('input');
-	const officialType = modelTypeButtons(textEditor, text.modelType);
-	assert.deepEqual(officialType.map(({ children }) => children.at(-1)?.text), ['Text']);
-	assert.equal(officialType[0]?.disabled, true);
+	input(manualModelId, 'glm-5.3-flash');
+	assert.deepEqual(typeNames(textEditor, text.modelType), ['Text']);
+	assert.equal(types(textEditor, text.modelType)[0]?.disabled, true);
 	assert.ok(labels(textEditor).includes(text.contextWindow));
-	manualModelId.value = manualId;
-	await manualModelId.emit('input');
+	input(manualModelId, manualId);
 	assert.ok(!labels(textEditor).includes(text.contextWindow));
-	await within(textEditor, (elt) => elt.tag === 'button' && elt.children.some((child) => child.text === 'Text')).emit('click');
-	assert.equal(within(textEditor, (elt) => elt.attrs['aria-label'] === text.contextWindow).value, '200000');
+	chooseType(textEditor, text.modelType, 'Text');
+	assert.equal(textbox(textEditor, text.contextWindow).value, '200000');
 
 	const imageEditor = await open(IMAGE_MODELS[0]);
-	assert.deepEqual(modelTypeButtons(imageEditor, text.modelType).map(({ children }) => children.at(-1)?.text), ['Image']);
+	assert.deepEqual(typeNames(imageEditor, text.modelType), ['Image']);
 	assert.ok(labels(imageEditor).includes('Image size'));
 	assert.ok(!labels(imageEditor).includes(text.contextWindow));
 	assert.ok(!labels(imageEditor).includes('Video resolution'));
-	assert.match(within(imageEditor, (elt) => elt.text === text.testConnection).className, /\bscribe-hidden\b/u);
-	const format = within(imageEditor, (elt) => elt.attrs['aria-label'] === 'Image format');
+	assert.ok(button(imageEditor, text.testConnection).classList.contains('scribe-hidden'));
+	const format = dropdown(imageEditor, 'Image format');
 	assert.equal(format.value, 'png');
-	format.value = 'jpeg';
-	await format.emit('change');
-	await within(imageEditor, (elt) => elt.text === text.save).emit('click');
+	change(format, 'jpeg');
+	await save(imageEditor, text.save);
 	assert.deepEqual(settings.modelOverrides[AGENT_PLAN_PROVIDER_ID]?.[IMAGE_MODELS[0]], { imageDefaults: { size: '1K', format: 'jpeg' } });
 	assert.deepEqual(settings.providerModels[AGENT_PLAN_PROVIDER_ID], ['glm-5.3-flash', IMAGE_MODELS[0], VIDEO_MODELS[0],
 		MEDIA_MODELS['speech-synthesis'][0], MEDIA_MODELS['speech-recognition'][0]]);
@@ -154,106 +91,91 @@ void test('the model editor shows only applicable controls and locks confirmed t
 
 	const synthesisModel = MEDIA_MODELS['speech-synthesis'][0];
 	const synthesis = await open(synthesisModel);
-	const voice = byLabel(synthesis, 'Synthesis voice');
+	const voice = textbox(synthesis, 'Synthesis voice');
 	assert.equal(voice.value, 'custom_voice');
-	const outputFormat = byLabel(synthesis, 'Output format');
-	const sampleRate = byLabel(synthesis, 'Sample rate');
+	assert.ok(voice.classList.contains('scribe-ui-input'));
+	const outputFormat = dropdown(synthesis, 'Output format');
+	const sampleRate = dropdown(synthesis, 'Sample rate');
 	assert.equal(outputFormat.value, 'mp3');
 	assert.equal(sampleRate.value, '24000');
-	outputFormat.value = 'ogg_opus';
-	await outputFormat.emit('change');
-	assert.deepEqual(sampleRate.options.map((entry) => entry.value), ['48000']);
+	change(outputFormat, 'ogg_opus');
+	assert.deepEqual(Array.from(sampleRate.options, entry => entry.value), ['48000']);
 	assert.equal(sampleRate.value, '48000');
 	assert.equal(sampleRate.disabled, true);
-	outputFormat.value = 'wav';
-	await outputFormat.emit('change');
-	assert.ok(sampleRate.options.some((entry) => entry.value === '16000'));
+	change(outputFormat, 'wav');
+	assert.ok(Array.from(sampleRate.options).some(entry => entry.value === '16000'));
 	assert.equal(sampleRate.disabled, false);
-	sampleRate.value = '16000';
-	await sampleRate.emit('change');
-	const speechRate = byLabel(synthesis, 'Speech rate adjustment (%)');
-	const volume = byLabel(synthesis, 'Volume adjustment (%)');
-	assert.equal(speechRate.value, '0');
-	assert.equal(volume.value, '0');
-	speechRate.value = '-20';
-	volume.value = '30';
-	await speechRate.emit('input');
-	await volume.emit('input');
-	await within(synthesis, (elt) => elt.text === text.save).emit('click');
+	change(sampleRate, '16000');
+	const speechRate = number(synthesis, 'Speech rate adjustment (%)');
+	const volume = number(synthesis, 'Volume adjustment (%)');
+	assert.deepEqual([speechRate.value, volume.value, speechRate.min, speechRate.max, speechRate.step], ['0', '0', '-50', '100', '1']);
+	assert.ok(speechRate.classList.contains('scribe-ui-input') && volume.classList.contains('scribe-ui-input'));
+	input(speechRate, '-20');
+	input(volume, '30');
+	await save(synthesis, text.save);
 	assert.deepEqual(settings.modelOverrides[AGENT_PLAN_PROVIDER_ID]?.[synthesisModel], {
 		voice: 'custom_voice', speechSynthesis: { format: 'wav', sampleRate: 16_000, speechRate: -20, loudnessRate: 30 },
 	});
 	const reopenedSynthesis = await open(synthesisModel);
-	assert.equal(byLabel(reopenedSynthesis, 'Output format').value, 'wav');
-	assert.equal(byLabel(reopenedSynthesis, 'Sample rate').value, '16000');
+	assert.equal(dropdown(reopenedSynthesis, 'Output format').value, 'wav');
+	assert.equal(dropdown(reopenedSynthesis, 'Sample rate').value, '16000');
 
 	const recognitionModel = MEDIA_MODELS['speech-recognition'][0];
 	const recognition = await open(recognitionModel);
 	assert.ok(!labels(recognition).includes('Output format'));
 	const recognitionOptions = ['Automatic punctuation', 'Text normalization', 'Sentence segments'];
-	assert.deepEqual(recognitionOptions.map((label) => byLabel(recognition, label).checked), [true, true, false]);
-	for (const label of recognitionOptions) await byLabel(recognition, label).emit('click');
-	await within(recognition, (elt) => elt.text === text.save).emit('click');
+	assert.deepEqual(recognitionOptions.map(label => checkbox(recognition, label).checked), [true, true, false]);
+	for (const label of recognitionOptions) checkbox(recognition, label).click();
+	await save(recognition, text.save);
 	assert.deepEqual(settings.modelOverrides[AGENT_PLAN_PROVIDER_ID]?.[recognitionModel], {
 		speechRecognition: { enablePunctuation: false, normalizeText: false, showUtterances: true },
 	});
 	const reopenedRecognition = await open(recognitionModel);
-	assert.deepEqual(recognitionOptions.map((label) => byLabel(reopenedRecognition, label).checked), [false, false, true]);
+	assert.deepEqual(recognitionOptions.map(label => checkbox(reopenedRecognition, label).checked), [false, false, true]);
 
 	const known = await open('catalog-text');
-	const [textType] = modelTypeButtons(known, text.modelType);
-	assert.equal(modelTypeButtons(known, text.modelType).length, 1);
-	assert.equal(textType?.children.at(-1)?.text, 'Text');
-	assert.equal(textType?.attrs['aria-pressed'], 'true');
-	assert.equal(textType?.disabled, true);
+	const [textType] = types(known, text.modelType);
+	assert.deepEqual(typeNames(known, text.modelType), ['Text']);
+	assert.ok(textType?.checked && textType.disabled);
 	assert.ok(labels(known).includes(text.contextWindow));
-	const modelId = within(known, (elt) => elt.attrs['aria-label'] === text.modelId);
-	modelId.value = 'catalog-rerank';
-	await modelId.emit('input');
-	assert.deepEqual(modelTypeButtons(known, text.modelType).map(({ children }) => children.at(-1)?.text), ['Reranking']);
+	const modelId = textbox(known, text.modelId);
+	input(modelId, 'catalog-rerank');
+	assert.deepEqual(typeNames(known, text.modelType), ['Reranking']);
 	assert.ok(!labels(known).includes(text.contextWindow));
-	assert.match(within(known, (elt) => elt.text === text.testConnection).className, /\bscribe-hidden\b/u);
+	assert.ok(button(known, text.testConnection).classList.contains('scribe-hidden'));
 
-	const baseUrl = within(known, (elt) => elt.attrs['aria-label'] === text.baseUrl);
-	baseUrl.value = 'https://alternate.example/v1';
-	await baseUrl.emit('input');
-	assert.equal(modelTypeButtons(known, text.modelType).length, 7);
+	const baseUrl = textbox(known, text.baseUrl);
+	input(baseUrl, 'https://alternate.example/v1');
+	assert.equal(types(known, text.modelType).length, 7);
 	assert.ok(labels(known).includes(text.contextWindow));
-	baseUrl.value = '';
-	await baseUrl.emit('input');
-	const protocol = within(known, (elt) => elt.attrs['aria-label'] === text.protocol);
-	protocol.value = 'anthropic-messages';
-	await protocol.emit('change');
-	assert.equal(modelTypeButtons(known, text.modelType).length, 7);
-	protocol.value = '';
-	await protocol.emit('change');
-	assert.deepEqual(modelTypeButtons(known, text.modelType).map(({ children }) => children.at(-1)?.text), ['Reranking']);
+	input(baseUrl, '');
+	const protocol = dropdown(known, text.protocol);
+	change(protocol, 'anthropic-messages');
+	assert.equal(types(known, text.modelType).length, 7);
+	change(protocol, '');
+	assert.deepEqual(typeNames(known, text.modelType), ['Reranking']);
 
-	modelId.value = 'catalog-conflicted';
-	await modelId.emit('input');
-	assert.equal(modelTypeButtons(known, text.modelType).length, 7);
+	input(modelId, 'catalog-conflicted');
+	assert.equal(types(known, text.modelType).length, 7);
 	assert.ok(labels(known).includes(text.contextWindow));
-	modelId.value = 'catalog-text';
-	await modelId.emit('input');
-	await within(known, (elt) => elt.text === text.save).emit('click');
+	input(modelId, 'catalog-text');
+	await save(known, text.save);
 	assert.equal(settings.modelOverrides[AGENT_PLAN_PROVIDER_ID]?.['catalog-text']?.type, undefined);
 
 	const audio = await open('catalog-audio');
-	assert.deepEqual(modelTypeButtons(audio, text.modelType).map(({ children }) => children.at(-1)?.text), ['Audio']);
+	assert.deepEqual(typeNames(audio, text.modelType), ['Audio']);
 	assert.ok(!labels(audio).includes(text.contextWindow));
 	await refreshCatalog('catalog-audio', { type: 'speech-recognition' });
-	assert.deepEqual(modelTypeButtons(audio, text.modelType).map(({ children }) => children.at(-1)?.text), ['Speech recognition']);
+	assert.deepEqual(typeNames(audio, text.modelType), ['Speech recognition']);
 
 	const openai = { ...provider, id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1' };
 	const image = await open('gpt-image-1.5', openai);
 	assert.ok(labels(image).includes('Source fidelity'));
 	assert.ok(!labels(image).includes('Width × height (pixels)'));
 	assert.ok(!labels(image).includes(text.contextWindow));
-	const quality = byLabel(image, 'Render quality');
-	quality.value = 'high';
-	await quality.emit('change');
-	await byLabel(image, 'Source fidelity').emit('change');
-	await within(image, (elt) => elt.text === text.save).emit('click');
+	change(dropdown(named(image, 'group', 'Image generation'), 'Render quality'), 'high');
+	change(dropdown(named(image, 'group', 'Image editing'), 'Source fidelity'), '');
+	await save(image, text.save);
 	assert.deepEqual(settings.modelOverrides.openai?.['gpt-image-1.5']?.mediaOptions, { image: { quality: 'high' } });
 	const xai = { ...provider, id: 'xai', label: 'xAI', baseUrl: 'https://api.x.ai/v1' };
 	const speech = await open('grok-voice-tts', xai);
@@ -262,12 +184,152 @@ void test('the model editor shows only applicable controls and locks confirmed t
 	assert.ok(!labels(speech).includes('Voice instructions'));
 });
 
+void test('the model settings entry preserves keyboard edits, offline failures, and save and cancel handoff', async t => {
+	mockModalHost(t);
+	const { renderModelSettings } = await import('../ModelSettings');
+	const { ScribeModelConfigModal } = await import('../ModelConfigModal');
+	const { uiText } = await import('../uiText');
+	const text = uiText();
+	const model = 'fixture-manual-model';
+	const baseUrl = 'https://models.fixture.invalid/v1';
+	const connection: ModelProviderInfo = {
+		id: 'custom-test-models', label: 'Fixture model provider', baseUrl, protocol: 'openai-completions', protocols: ['openai-completions'],
+		models: [{
+			id: model, contextWindow: 4096, maxTokens: 1024, input: ['text'], reasoning: false,
+			baseUrl, api: 'openai-completions', thinkingLevels: ['low'],
+		}],
+	};
+	const { app, plugin, settings, panel, modalHost, controller, listeners, saveSettings, fetch } = fixture(t, [connection]);
+	settings.customProviders[connection.id] = { label: connection.label, protocol: connection.protocol, baseUrl };
+	settings.providerModels[connection.id] = [model];
+	settings.modelOverrides[connection.id] = { [model]: { thinkingLevels: ['low'] } };
+	settings.communication.credentialIds[connection.id] = 'fixture-credential';
+	const show = async () => {
+		const row = Array.from(panel.querySelectorAll<HTMLElement>('.scribe-configured-model-row'))
+			.find(item => item.querySelector('.scribe-configured-model-name')?.textContent === model);
+		assert.ok(row);
+		button(row, text.configureModel).click();
+		return wait(() => named(modalHost, 'dialog'));
+	};
+
+	renderModelSettings(app, panel, plugin, text, new Set([connection.id]), controller.signal);
+	const modal = await show();
+	assert.ok(modal.querySelector('.scribe-ui-dialog-actions > button:not(.scribe-ui-button)'));
+	const group = typeGroup(modal, text.modelType);
+	const selected = named<HTMLInputElement>(group, 'radio', 'Text');
+	assert.ok(selected.checked && selected.classList.contains('scribe-ui-radio') && selected.name);
+	assert.equal(group.ownerDocument.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent, text.modelType);
+	const editableId = textbox(modal, text.modelId);
+	editableId.focus();
+	input(editableId, model);
+	assert.ok(modal.ownerDocument.activeElement === editableId && selected.isConnected);
+	selected.focus();
+	dispatchInDom(() => assert.equal(fireEvent.keyDown(selected, { key: ' ' }), false));
+	dispatchInDom(() => assert.equal(fireEvent.keyDown(selected, { key: ' ', repeat: true }), false));
+	assert.ok(modal.ownerDocument.activeElement === selected && selected.checked);
+
+	const address = textbox(modal, text.baseUrl);
+	assert.equal(address.getAttribute('aria-description'), baseUrl);
+	assert.equal(address.dataset.testTooltip, baseUrl);
+	assert.equal(address.title, '');
+	const context = textbox(modal, text.contextWindow);
+	assert.ok(context.classList.contains('scribe-ui-input') && context.inputMode === 'numeric');
+	button(context.parentElement!, '128K').click();
+	assert.equal(context.value, '128000');
+	input(context, '32123.8');
+	change(context, '0');
+	assert.equal(context.value, '32123');
+	const max = textbox(modal, text.maxOutputTokens);
+	button(max.parentElement!, '32K').click();
+	assert.equal(max.value, '32000');
+
+	const modalities = named(modal, 'group', text.inputModality);
+	const firstModality = button(modalities, text.modelCapabilityLabels.eye);
+	const secondModality = button(modalities, text.modelCapabilityLabels['file-text']);
+	firstModality.click();
+	secondModality.click();
+	assert.deepEqual([firstModality, secondModality].map(item => item.getAttribute('aria-pressed')), ['true', 'true']);
+	const capabilities = named(modal, 'group', text.capabilities);
+	const reasoning = button(capabilities, text.capabilityReasoning);
+	const structured = button(capabilities, text.capabilityStructuredOutput);
+	reasoning.click();
+	structured.click();
+	assert.deepEqual([reasoning, structured].map(item => item.getAttribute('aria-pressed')), ['true', 'true']);
+	assert.equal(structured.getAttribute('aria-description'), structured.dataset.testTooltip);
+	assert.equal(structured.title, '');
+
+	const trigger = button(modal, text.addThinkingLevel);
+	assert.ok(trigger.classList.contains('scribe-ui-icon-button'));
+	const entry = textbox(modal, text.customThinkingLevel);
+	const editor = entry.closest<HTMLElement>('.scribe-thinking-editor');
+	assert.ok(editor);
+	trigger.click();
+	assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+	entry.focus();
+	input(entry, '#invalid');
+	keydown(entry, 'Enter');
+	assert.equal(entry.validationMessage, text.invalidThinkingLevel);
+	input(entry, 'fixture-level');
+	keydown(entry, 'Enter');
+	assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+	assert.ok(modal.ownerDocument.activeElement === trigger);
+	const custom = button(modal, text.removeThinkingLevel.replace('{level}', 'fixture-level'));
+	assert.ok(custom.closest('.scribe-ui-badge') && custom.classList.contains('scribe-ui-icon-button'));
+	trigger.click();
+	entry.focus();
+	keydown(entry, 'Escape');
+	assert.ok(modal.isConnected && editor.classList.contains('scribe-hidden') && modal.ownerDocument.activeElement === trigger);
+	trigger.click();
+	button(editor, 'xhigh').click();
+	button(modal, text.removeThinkingLevel.replace('{level}', 'xhigh')).click();
+	assert.ok(modal.ownerDocument.activeElement === trigger);
+
+	button(modal, text.testConnection).click();
+	await wait(() => assert.match(modal.querySelector('.scribe-connection-status.is-error')?.textContent ?? '', /Offline connection fixture/u));
+	assert.equal(fetch.mock.callCount(), 1);
+	assert.equal(button(modal, text.testConnection).disabled, false);
+	await save(modal, text.save);
+	const override = settings.modelOverrides[connection.id]?.[model];
+	assert.deepEqual(override, {
+		type: 'text', contextWindow: 32123, maxTokens: 32000, input: ['text', 'image', 'pdf'],
+		capabilities: { reasoning: true, structuredOutput: true }, thinkingLevels: ['low', 'fixture-level'], literalThinkingLevels: true,
+	});
+	assert.equal(saveSettings.mock.callCount(), 1);
+	assert.equal(listeners.size, 0);
+
+	const reopened = await show();
+	input(textbox(reopened, text.contextWindow), '77777');
+	button(reopened, text.cancel).click();
+	assert.ok(!reopened.isConnected);
+	assert.equal(settings.modelOverrides[connection.id]?.[model]?.contextWindow, 32123);
+
+	const receipts: unknown[] = [];
+	await ScribeModelConfigModal.openFor(app, plugin, connection, model, text, {
+		draft: { models: [model], overrides: {}, save: change => receipts.push(change) },
+		onSaved: () => receipts.push('updated'),
+		settingsSignal: controller.signal,
+	});
+	const draft = named(modalHost, 'dialog');
+	input(textbox(draft, text.contextWindow), '65536');
+	await save(draft, text.save);
+	assert.deepEqual(receipts, [{ model, previousModel: model, override: { contextWindow: 65536 } }, 'updated']);
+	assert.equal(settings.modelOverrides[connection.id]?.[model]?.contextWindow, 32123);
+	assert.equal(saveSettings.mock.callCount(), 1);
+	assert.equal(listeners.size, 0);
+});
+
 const provider: ModelProviderInfo = {
 	id: AGENT_PLAN_PROVIDER_ID, label: 'Agent Plan', models: [],
 	baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3', protocol: 'openai-completions', protocols: ['openai-completions', 'anthropic-messages'],
 };
 
-function fixture() {
+function fixture(t: TestContext, providers: ModelProviderInfo[] = [provider]) {
+	const doc = testWindow.document as unknown as Document;
+	const shell = doc.body.createDiv();
+	const panel = shell.createDiv();
+	const modalHost = shell.createDiv();
+	const controller = new AbortController();
+	t.after(() => { controller.abort(); shell.remove(); });
 	const details = new Map<string, ModelCatalogDetails>([
 		['catalog-text', { type: 'text' }],
 		['catalog-rerank', { type: 'rerank' }],
@@ -281,24 +343,27 @@ function fixture() {
 		await Promise.resolve();
 	};
 	const settings = {
-		communication: { baseUrls: {}, protocols: {}, credentialIds: {}, providerNames: {} },
+		communication: { baseUrls: {}, protocols: {}, credentialIds: {} as Record<string, string>, providerNames: {} },
 		modelOverrides: { [AGENT_PLAN_PROVIDER_ID]: {
 			[IMAGE_MODELS[0]]: { imageDefaults: { size: '1K', format: 'png' } },
 			[MEDIA_MODELS['speech-synthesis'][0]]: { voice: 'custom_voice' },
 			'catalog-text': { type: 'image' },
 		} } as Record<string, Record<string, ModelOverride>>,
 		providerModels: { [AGENT_PLAN_PROVIDER_ID]: ['glm-5.3-flash', IMAGE_MODELS[0], VIDEO_MODELS[0],
-			MEDIA_MODELS['speech-synthesis'][0], MEDIA_MODELS['speech-recognition'][0]] },
+			MEDIA_MODELS['speech-synthesis'][0], MEDIA_MODELS['speech-recognition'][0]] } as Record<string, string[]>,
 		disabledProviderIds: [],
-		customProviders: {},
+		customProviders: {} as Record<string, { label: string; baseUrl: string; protocol: string }>,
 		providerId: AGENT_PLAN_PROVIDER_ID,
 		model: 'glm-5.3-flash',
 	};
-	const app = { secretStorage: { getSecret: () => '' } } as unknown as App;
+	const app = { modalHost, secretStorage: { getSecret: (key: string) => key === 'fixture-credential' ? 'fixture-only' : '' } } as unknown as App;
+	const saveSettings = t.mock.fn(async () => {});
+	const fetch = t.mock.fn<Transport['fetch']>(async () =>
+		Response.json({ error: { message: 'Offline connection fixture' } }, { status: 400 }));
 	const plugin = {
 		services: { settings, communication: {
-			transport: {},
-			models: {},
+			transport: { fetch },
+			models: { providers: () => providers },
 			modelCatalog: {
 				read: () => Promise.resolve({ models: ['catalog-text'], source: 'provider', details: new Map(details) } satisfies ModelCatalogResult),
 				protocol: () => undefined,
@@ -308,29 +373,7 @@ function fixture() {
 				},
 			},
 		} },
-		saveSettings: () => Promise.resolve(),
+		saveSettings,
 	} as unknown as ScribeAiPlugin;
-	return { app, plugin, settings, refreshCatalog };
-}
-
-function collect(element: Element): Element[] {
-	return [element, ...element.children.flatMap(collect)];
-}
-
-function labels(root: Element): string[] {
-	return collect(root).filter((elt) => elt.tag === 'label').map((elt) => elt.text);
-}
-
-function modelTypeButtons(root: Element, label: string): Element[] {
-	return within(root, (elt) => elt.attrs.role === 'group' && elt.attrs['aria-label'] === label).children;
-}
-
-function byLabel(root: Element, label: string): Element {
-	return within(root, (elt) => elt.attrs['aria-label'] === label);
-}
-
-function within(root: Element, predicate: (elt: Element) => boolean): Element {
-	const found = collect(root).find(predicate);
-	assert.ok(found);
-	return found;
+	return { app, plugin, settings, refreshCatalog, modalHost, panel, controller, listeners, saveSettings, fetch };
 }

@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 18,
-    "S2": 355,
-    "S3": 156,
+    "S2": 342,
+    "S3": 151,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 67,
+    "C1": 51,
     "C2": 95,
     "C3": 3,
     "C4": 14
@@ -26,7 +26,6 @@
       "C2": 1
     },
     "src/interaction/ModelConfigModal.ts": {
-      "C1": 12,
       "C2": 4
     },
     "src/interaction/ModelSettings.ts": {
@@ -91,7 +90,6 @@
       "C2": 2
     },
     "src/interaction/modelConfigFields.ts": {
-      "C1": 4,
       "C2": 5
     },
     "src/interaction/oauthInteraction.ts": {
@@ -117,8 +115,8 @@
     },
     "styles.css": {
       "S1": 18,
-      "S2": 355,
-      "S3": 156,
+      "S2": 342,
+      "S3": 151,
       "S5": 4
     }
   }

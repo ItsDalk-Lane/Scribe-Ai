@@ -27,6 +27,10 @@ export function mockModalHost(t: TestContext) {
 					node.createSpan = options => append(node, 'span', options);
 					node.setText = value => { node.textContent = value; };
 					node.addClass = name => node.classList.add(name);
+					node.hasClass = name => node.classList.contains(name);
+					node.setAttrs = attrs => {
+						for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+					};
 					node.toggleClass = (name, force) => node.classList.toggle(name, force);
 					node.empty = () => node.replaceChildren();
 					node.onWindowMigrated = () => () => {};
@@ -41,6 +45,7 @@ export function mockModalHost(t: TestContext) {
 				exports.getLanguage = () => 'en';
 				exports.setIcon = () => {};
 				exports.setTooltip = (element, text) => {
+					element.setAttribute('aria-label', text);
 					if (text) element.dataset.testTooltip = text;
 					else delete element.dataset.testTooltip;
 				};

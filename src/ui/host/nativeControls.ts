@@ -1,13 +1,13 @@
 import { badgeAppearance, buttonAppearance, checkboxAppearance, dialogClass, iconAppearance, iconButtonClass, inputAppearance, segmentedRadioClass } from '../presentation';
-import type { BadgeTone, ButtonVariant } from '../presentation';
+import type { BadgeTone, ButtonVariant, ControlSize } from '../presentation';
 
-export function createHostButton(parent: HTMLElement, customClass: string, variant: ButtonVariant = 'default') {
-	const { className, ...attributes } = buttonAppearance(variant, 'md', customClass);
+export function createHostButton(parent: HTMLElement, customClass: string, variant: ButtonVariant = 'default', size: ControlSize = 'md') {
+	const { className, ...attributes } = buttonAppearance(variant, size, customClass);
 	return parent.createEl('button', { cls: className, attr: { type: 'button', ...attributes } });
 }
 
 export function createHostIcon<Name extends string>(parent: HTMLElement, name: Name, draw: (element: HTMLElement, name: Name) => void,
-	size: 'sm' | 'md' = 'sm') {
+	size: ControlSize = 'sm') {
 	const { className, ...attributes } = iconAppearance(size);
 	const element = parent.createSpan({ cls: className, attr: { 'aria-hidden': 'true', ...attributes } });
 	draw(element, name);
@@ -15,10 +15,10 @@ export function createHostIcon<Name extends string>(parent: HTMLElement, name: N
 }
 
 export function createHostIconButton(parent: HTMLElement, name: string, label: string,
-	draw: (element: HTMLElement, name: string) => void, className: string) {
-	const button = createHostButton(parent, iconButtonClass(className), 'ghost');
+	draw: (element: HTMLElement, name: string) => void, className: string, size: ControlSize = 'md') {
+	const button = createHostButton(parent, iconButtonClass(className), 'ghost', size);
 	button.setAttribute('aria-label', label);
-	createHostIcon(button, name, draw, 'md');
+	createHostIcon(button, name, draw, size);
 	return button;
 }
 

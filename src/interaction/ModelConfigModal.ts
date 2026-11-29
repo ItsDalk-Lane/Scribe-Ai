@@ -1,5 +1,11 @@
 import { App, ButtonComponent, DropdownComponent, Modal, Notice } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
+import {
+	createHostBadge, createHostButton, createHostDialogContainer, createHostIcon, createHostIconButton, createHostInput,
+	createHostSegmentedRadio, createHostSegmentedRadioGroup,
+} from '../ui/host/nativeControls';
+import { setTooltip } from '../ui/host/tooltip';
+import { dialogClass } from '../ui/presentation';
 import { createCredentialStore } from '../communication/credentials';
 import { isOpenCodeProvider } from '../communication/openCodeModels';
 import { createModelService } from '../communication/providers';
@@ -46,6 +52,16 @@ function formatTokens(tokens: number): string {
 	if (!tokens) return '—';
 	if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`;
 	return `${Math.round(tokens / 1000)}K`;
+}
+
+function setPressed(button: HTMLButtonElement, pressed: boolean): void {
+	button.setAttribute('aria-pressed', String(pressed));
+	button.setAttribute('data-variant', pressed ? 'primary' : 'default');
+}
+
+function describeControl(element: HTMLElement, description: string): void {
+	setTooltip(element, description);
+	element.setAttribute('aria-description', description);
 }
 
 export class ScribeModelConfigModal extends Modal {
@@ -213,9 +229,10 @@ export class ScribeModelConfigModal extends Modal {
 
 	private render(): void {
 		this.contentEl.empty();
-		const header = this.contentEl.createDiv({ cls: 'scribe-model-config-header' });
+		const layout = createHostDialogContainer(this.contentEl);
+		const header = layout.createDiv({ cls: 'scribe-model-config-header' });
 		const heading = header.createDiv({ cls: 'scribe-dialog-heading' });
-		heading.createDiv({ cls: 'scribe-dialog-title', text: `${this.text.modelConfiguration} · ${this.draftModel}` });
+		heading.createEl('h2', { cls: dialogClass('heading'), text: `${this.text.modelConfiguration} · ${this.draftModel}` });
 		const label = this.plugin.services.settings.communication.providerNames[this.provider.id] ?? this.provider.label;
 		heading.createDiv({ cls: 'scribe-dialog-muted', text: label });
 		const status = header.createSpan({ cls: 'scribe-connection-status' });
@@ -225,32 +242,34 @@ export class ScribeModelConfigModal extends Modal {
 			void this.testConnection(testButton, status);
 		});
 
-		const scroll = this.contentEl.createDiv({ cls: 'scribe-dialog-scroll scribe-model-config-body' });
+		const scroll = layout.createDiv({ cls: dialogClass('body', 'scribe-dialog-scroll scribe-model-config-body') });
 		const fields = scroll.createDiv({ cls: 'scribe-dialog-fields' });
 
 		const modelControl = formField(fields, this.text.modelId);
-		const modelInput = modelControl.createEl('input', {
-			cls: 'scribe-full-input',
-			attr: { type: 'text', 'aria-label': this.text.modelId, value: this.draftModel, placeholder: this.text.enterModelId },
-		});
+		const modelInput = createHostInput(modelControl, { type: 'text', value: this.draftModel }, 'scribe-full-input');
+		modelInput.setAttribute('aria-label', this.text.modelId);
+		modelInput.placeholder = this.text.enterModelId;
 		modelInput.readOnly = this.fixedMediaType !== undefined || this.mediaProfiles.length > 0;
 		modelInput.addEventListener('input', () => {
 			this.draftModel = modelInput.value.trim();
 			refreshConnection();
 		});
 
-		const baseUrlControl = formField(fields, this.text.baseUrl);
+		const typeName = `scribe-model-type-${crypto.randomUUID()}`;
+		const baseUrlLabelId = typeName + '-address';
+		const baseUrlControl = formField(fields, this.text.baseUrl, false, baseUrlLabelId);
 		let mediaEndpoint = '';
 		if (!this.fixedMediaType && this.mediaProfiles[0]) {
 			try { mediaEndpoint = this.mediaProfiles[0].endpoint({ model: this.draftModel, baseUrl: this.draftBaseUrl || this.catalogSource.catalogAddress }); }
 			catch { /* 需要账号或部署地址的模型可以在此填写。 */ }
 		}
-		const baseUrlInput = baseUrlControl.createEl('input', {
-			cls: 'scribe-full-input',
-			attr: { type: 'text', 'aria-label': this.text.baseUrl,
-				value: this.fixedMediaType ? ARK_MEDIA_CONNECTIONS[this.fixedMediaType].address : this.draftBaseUrl,
-				...(mediaEndpoint && { placeholder: mediaEndpoint }) },
-		});
+		const baseUrlInput = createHostInput(baseUrlControl, {
+			type: 'text',
+			value: this.fixedMediaType ? ARK_MEDIA_CONNECTIONS[this.fixedMediaType].address : this.draftBaseUrl,
+		}, 'scribe-full-input scribe-model-config-address');
+		if (mediaEndpoint) baseUrlInput.placeholder = mediaEndpoint;
+		baseUrlInput.setAttribute('aria-label', this.text.baseUrl);
+		baseUrlInput.setAttribute('aria-labelledby', baseUrlLabelId);
 		baseUrlInput.readOnly = this.fixedMediaType !== undefined;
 		baseUrlInput.addEventListener('input', () => {
 			this.draftBaseUrl = baseUrlInput.value;
@@ -276,8 +295,10 @@ export class ScribeModelConfigModal extends Modal {
 			});
 		}
 		const connectionHint = fields.createDiv({ cls: 'scribe-dialog-muted', attr: { role: 'status' } });
-		const typeControl = formField(fields, this.text.modelType, true);
-		const typeGroup = typeControl.createDiv({ cls: 'scribe-choice-group', attr: { role: 'group', 'aria-label': this.text.modelType } });
+		const typeLabelId = typeName + '-label';
+		const typeControl = formField(fields, this.text.modelType, true, typeLabelId);
+		const typeGroup = createHostSegmentedRadioGroup(typeControl, typeName, typeLabelId);
+		typeGroup.setAttribute('aria-label', this.text.modelType);
 		const typeHint = typeControl.createDiv({ cls: 'scribe-dialog-muted' });
 		const typeFields = fields.createDiv({ cls: 'scribe-dialog-fields' });
 		let structuredOutputButton: HTMLButtonElement | undefined;
@@ -317,8 +338,7 @@ export class ScribeModelConfigModal extends Modal {
 			}
 			syncInputButtons?.();
 			if (!this.editedStructuredOutput) this.caps.structuredOutput = this.featureDefaults.structuredOutput;
-			structuredOutputButton?.toggleClass('is-selected', this.caps.structuredOutput);
-			structuredOutputButton?.setAttribute('aria-pressed', String(this.caps.structuredOutput));
+			if (structuredOutputButton) setPressed(structuredOutputButton, this.caps.structuredOutput);
 			const connection = this.draftService.modelConnection(this.provider.id, this.draftModel);
 			const available = supportsResponseSchema(connection.api, connection.baseUrl, this.draftModel);
 			const evidence = details?.evidence?.structuredOutput;
@@ -329,8 +349,8 @@ export class ScribeModelConfigModal extends Modal {
 					: details?.jsonOutput === true ? labels.jsonOnly : labels.unknown;
 			const notice = !manual && details?.structuredOutput === true && !available ? this.text.capabilityConnectionUnsupported : schemaStatus;
 			structuredOutputStatus?.setText(notice);
-			if (structuredOutputButton) structuredOutputButton.title = [schemaStatus, evidence?.source, evidence?.checkedAt,
-				connection.issue || available ? '' : this.text.capabilityConnectionUnsupported].filter(Boolean).join(' · ');
+			if (structuredOutputButton) describeControl(structuredOutputButton, [schemaStatus, evidence?.source, evidence?.checkedAt,
+				connection.issue || available ? '' : this.text.capabilityConnectionUnsupported].filter(Boolean).join(' · '));
 			const videoFormat = nativeVideoFormat(connection, this.draftModel);
 			videoHint?.setText(this.draftInput.has('video') ? videoTakesOnlyUrls(videoFormat) ? this.text.capabilityStatus.videoUrl
 				: videoFormat ? '' : this.text.capabilityConnectionUnsupported : '');
@@ -350,7 +370,7 @@ export class ScribeModelConfigModal extends Modal {
 					: this.text.modelProtocolUnknown;
 			baseUrlInput.placeholder = connection.addressFromAuth
 				? this.text.modelAddressFromAuth : connection.baseUrl || this.text.modelAddressUnknown;
-			baseUrlInput.title = connection.baseUrl;
+			describeControl(baseUrlInput, connection.baseUrl);
 			connectionHint.setText(connection.issue ? this.text.modelConnectionIssues[connection.issue] : '');
 			connectionHint.toggleClass('scribe-hidden', !connection.issue);
 		};
@@ -380,23 +400,28 @@ export class ScribeModelConfigModal extends Modal {
 					this.draftMaxTokens = value;
 				});
 
-			const inputControl = formField(typeFields, this.text.inputModality, true);
-			syncInputButtons = this.renderInputModalities(inputControl, refreshConnection);
+			const modalityLabelId = typeName + '-modalities';
+			const inputControl = formField(typeFields, this.text.inputModality, true, modalityLabelId);
+			syncInputButtons = this.renderInputModalities(inputControl, modalityLabelId, refreshConnection);
 			videoHint = inputControl.createDiv({ cls: 'scribe-dialog-muted' });
 
-			const capsControl = formField(typeFields, this.text.capabilities, true);
-			const capsGroup = capsControl.createDiv({ cls: 'scribe-choice-group' });
+			const capabilitiesLabelId = typeName + '-capabilities';
+			const capsControl = formField(typeFields, this.text.capabilities, true, capabilitiesLabelId);
+			const capsGroup = capsControl.createDiv({
+				cls: 'scribe-choice-group', attr: { role: 'group', 'aria-labelledby': capabilitiesLabelId },
+			});
 			const capItems: Array<{ key: keyof Caps; label: string }> = [
 				{ key: 'reasoning', label: this.text.capabilityReasoning },
 				{ key: 'tools', label: this.text.capabilityTools },
 				{ key: 'structuredOutput', label: this.text.capabilityStructuredOutput },
 			];
 			for (const item of capItems) {
-				const button = capsGroup.createEl('button', { cls: 'scribe-choice-button', attr: { type: 'button' } });
-				button.setText(item.label);
-				button.toggleClass('is-selected', this.caps[item.key]);
-				button.setAttribute('aria-pressed', String(this.caps[item.key]));
+				const button = createHostButton(capsGroup, '', 'default', 'sm');
+				const buttonLabel = button.createSpan({ text: item.label });
+				setPressed(button, this.caps[item.key]);
 				if (item.key === 'structuredOutput') {
+					buttonLabel.id = typeName + '-schema';
+					button.setAttribute('aria-labelledby', buttonLabel.id);
 					structuredOutputButton = button;
 					structuredOutputStatus = capsControl.createDiv({ cls: 'scribe-dialog-muted', attr: { 'aria-label': item.label } });
 				}
@@ -404,8 +429,7 @@ export class ScribeModelConfigModal extends Modal {
 				button.addEventListener('click', () => {
 					if (item.key === 'structuredOutput') this.editedStructuredOutput = true;
 					this.caps[item.key] = !this.caps[item.key];
-					button.toggleClass('is-selected', this.caps[item.key]);
-					button.setAttribute('aria-pressed', String(this.caps[item.key]));
+					setPressed(button, this.caps[item.key]);
 					thinkingRow?.toggleClass('scribe-hidden', !this.caps.reasoning);
 					refreshConnection();
 				});
@@ -418,35 +442,43 @@ export class ScribeModelConfigModal extends Modal {
 		};
 		let renderedType: ConfiguredModelType | undefined;
 		let renderedConfirmedType: ConfiguredModelType | undefined;
-		const modelTypeButtons = new Map<ConfiguredModelType, HTMLButtonElement>();
+		const modelTypeRadios = new Map<ConfiguredModelType, HTMLInputElement>();
 		const syncModelType = () => {
-			if (!modelTypeButtons.size || this.confirmedType !== renderedConfirmedType) {
+			if (!modelTypeRadios.size || this.confirmedType !== renderedConfirmedType) {
 				renderedConfirmedType = this.confirmedType;
 				typeGroup.empty();
-				modelTypeButtons.clear();
+				modelTypeRadios.clear();
 				const choices = this.confirmedType
 					? MODEL_TYPE_CHOICES.filter(([type]) => type === this.confirmedType)
 					: MANUAL_MODEL_TYPES;
 				for (const [type, icon] of choices) {
-					const button = typeGroup.createEl('button', {
-						cls: 'scribe-choice-button scribe-input-modality', attr: { type: 'button' },
-					});
-					drawIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
-					button.createSpan({ text: this.text.modelTypeLabels[type] });
-					button.disabled = Boolean(this.confirmedType);
-					button.addEventListener('click', () => {
+					const { input, content } = createHostSegmentedRadio(typeGroup, type, this.text.modelTypeLabels[type]);
+					content.prepend(createHostIcon(content, icon, drawIcon));
+					content.id = typeName + '-' + type;
+					input.setAttribute('aria-labelledby', content.id);
+					input.disabled = Boolean(this.confirmedType);
+					const select = () => {
 						if (this.confirmedType) return;
 						this.manualTypes.set(this.typeRoute(), type);
 						refreshConnection();
+					};
+					input.addEventListener('click', () => {
+						if (this.draftType === type) select();
 					});
-					modelTypeButtons.set(type, button);
+					input.addEventListener('change', () => {
+						if (input.checked) select();
+					});
+					// 显式选中默认的文字类型同样会记住当前连接的人工判断。
+					input.addEventListener('keydown', (event) => {
+						if (event.key !== ' ' || !input.checked || input.disabled) return;
+						event.preventDefault();
+						if (!event.repeat) select();
+					});
+					modelTypeRadios.set(type, input);
 				}
 				typeHint.setText(this.confirmedType ? this.text.modelTypeConfirmed : this.text.modelTypeManual);
 			}
-			for (const [type, button] of modelTypeButtons) {
-				button.toggleClass('is-selected', this.draftType === type);
-				button.setAttribute('aria-pressed', String(this.draftType === type));
-			}
+			for (const [type, input] of modelTypeRadios) input.checked = this.draftType === type;
 			if (renderedType === this.draftType) return;
 			renderedType = this.draftType;
 			renderTypeFields();
@@ -467,28 +499,22 @@ export class ScribeModelConfigModal extends Modal {
 		};
 		refreshConnection();
 
-		const footer = this.contentEl.createDiv({ cls: 'scribe-model-config-footer' });
-		const actions = footer.createDiv({ cls: 'scribe-modal-action-group' });
+		const footer = layout.createDiv({ cls: 'scribe-model-config-footer' });
+		const actions = footer.createDiv({ cls: dialogClass('actions') });
 		new ButtonComponent(actions).setButtonText(this.text.cancel).onClick(() => this.close());
 		new ButtonComponent(actions).setCta().setButtonText(this.text.save).onClick(() => void this.save());
 	}
 
-	private renderInputModalities(container: HTMLElement, onChange: () => void): () => void {
+	private renderInputModalities(container: HTMLElement, labelId: string, onChange: () => void): () => void {
 		const choices = container.createDiv({
-			cls: 'scribe-choice-group', attr: { role: 'group', 'aria-label': this.text.inputModality },
+			cls: 'scribe-choice-group', attr: { role: 'group', 'aria-labelledby': labelId, 'aria-label': this.text.inputModality },
 		});
 		const updates: (() => void)[] = [];
 		for (const [modality, icon] of INPUT_CHOICES) {
-			const button = choices.createEl('button', {
-				cls: 'scribe-choice-button scribe-input-modality', attr: { type: 'button' },
-			});
-			drawIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon);
+			const button = createHostButton(choices, '', 'default', 'sm');
+			createHostIcon(button, icon, drawIcon);
 			button.createSpan({ text: this.text.modelCapabilityLabels[icon] });
-			const sync = () => {
-				const selected = this.draftInput.has(modality);
-				button.toggleClass('is-selected', selected);
-				button.setAttribute('aria-pressed', String(selected));
-			};
+			const sync = () => setPressed(button, this.draftInput.has(modality));
 			sync();
 			updates.push(sync);
 			button.addEventListener('click', () => {
@@ -504,18 +530,17 @@ export class ScribeModelConfigModal extends Modal {
 
 	private renderThinkingPicker(container: HTMLElement): void {
 		const chips = container.createDiv({ cls: 'scribe-thinking-chips' });
-		const trigger = chips.createEl('button', { cls: 'scribe-thinking-add', attr: {
-			type: 'button', 'aria-label': this.text.addThinkingLevel, 'aria-expanded': 'false', title: this.text.addThinkingLevel,
-		} });
-		drawIcon(trigger, 'plus');
+		const trigger = createHostIconButton(chips, 'plus', this.text.addThinkingLevel, drawIcon, '');
+		trigger.setAttribute('aria-expanded', 'false');
+		setTooltip(trigger, this.text.addThinkingLevel);
 		const panel = container.createDiv({ cls: 'scribe-thinking-editor scribe-hidden' });
 		const presets = panel.createDiv({ cls: 'scribe-thinking-chips' });
 		const entry = panel.createDiv({ cls: 'scribe-thinking-entry' });
-		const input = entry.createEl('input', { attr: {
-			type: 'text', placeholder: this.text.customThinkingLevel, 'aria-label': this.text.customThinkingLevel,
-			spellcheck: 'false', autocapitalize: 'off',
-		} });
-		const add = entry.createEl('button', { text: this.text.add, attr: { type: 'button' } });
+		const input = createHostInput(entry, { type: 'text', attr: { spellcheck: 'false', autocapitalize: 'off' } });
+		input.placeholder = this.text.customThinkingLevel;
+		input.setAttribute('aria-label', this.text.customThinkingLevel);
+		const add = createHostButton(entry, '');
+		add.setText(this.text.add);
 		const setOpen = (open: boolean) => {
 			panel.toggleClass('scribe-hidden', !open);
 			trigger.setAttribute('aria-expanded', String(open));
@@ -538,13 +563,13 @@ export class ScribeModelConfigModal extends Modal {
 			chips.querySelectorAll('.scribe-thinking-chip').forEach((chip) => chip.remove());
 			presets.empty();
 			for (const level of this.draftThinking) {
-				const chip = chips.createSpan({ cls: 'scribe-thinking-chip' });
+				const chip = createHostBadge(chips, 'neutral', 'scribe-thinking-chip');
 				chips.insertBefore(chip, trigger);
 				chip.createSpan({ text: level });
 				const label = this.text.removeThinkingLevel.replace('{level}', () => level);
-				const remove = chip.createEl('button', { attr: { type: 'button', 'aria-label': label, title: label } });
+				const remove = createHostIconButton(chip, 'x', label, drawIcon, '', 'sm');
 				remove.disabled = this.draftThinking.length === 1;
-				drawIcon(remove, 'x');
+				setTooltip(remove, label);
 				remove.addEventListener('click', () => {
 					this.draftThinking = this.draftThinking.filter((item) => item !== level);
 					render();
@@ -552,7 +577,9 @@ export class ScribeModelConfigModal extends Modal {
 				});
 			}
 			for (const level of this.availableThinking.filter((level) => !this.draftThinking.includes(level))) {
-				presets.createEl('button', { text: level, attr: { type: 'button' } }).addEventListener('click', () => append(level));
+				const preset = createHostButton(presets, '', 'default', 'sm');
+				preset.setText(level);
+				preset.addEventListener('click', () => append(level));
 			}
 		};
 		render();
@@ -580,13 +607,10 @@ export class ScribeModelConfigModal extends Modal {
 	): void {
 		container.addClass('scribe-number-control');
 		const presetsRow = container.createDiv({ cls: 'scribe-number-presets' });
-		const input = container.createEl('input', {
-			cls: 'scribe-custom-number',
-			attr: {
-				type: 'text', inputmode: 'numeric', spellcheck: 'false',
-				placeholder, 'aria-label': label, value: String(initial),
-			},
-		});
+		const input = createHostInput(container, {
+			type: 'text', value: String(initial), attr: { inputmode: 'numeric', spellcheck: 'false' },
+		}, 'scribe-full-input');
+		input.setAttrs({ placeholder, 'aria-label': label });
 		let current = initial;
 		const apply = (value: number): boolean => {
 			if (!Number.isSafeInteger(value) || value <= 0) return false;
@@ -595,9 +619,9 @@ export class ScribeModelConfigModal extends Modal {
 			return true;
 		};
 		for (const preset of presets) {
-			presetsRow.createEl('button', {
-				cls: 'scribe-number-preset', text: formatTokens(preset), attr: { type: 'button' },
-			}).addEventListener('click', () => {
+			const button = createHostButton(presetsRow, 'scribe-number-preset', 'default', 'sm');
+			button.setText(formatTokens(preset));
+			button.addEventListener('click', () => {
 				input.value = String(preset);
 				apply(preset);
 			});

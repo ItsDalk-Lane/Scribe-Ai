@@ -81,7 +81,7 @@
 | 高级 · [SettingsTab.ts L210](../../src/interaction/SettingsTab.ts#L210), [dataDirectorySettings.ts L66](../../src/interaction/dataDirectorySettings.ts#L66), [mediaSettingsUi.ts L82](../../src/interaction/mediaSettingsUi.ts#L82) | 5 · 原设置页挂载；保留宿主行，自绘内容按位置表接入 | 待迁移 |
 | 添加服务商 · [ModelSettings.ts L75](../../src/interaction/ModelSettings.ts#L75), [ModelSettings.ts L247](../../src/interaction/ModelSettings.ts#L247) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 共享正文、搜索、分类和卡片已迁移。宿主外壳、配置窗交接及可访问计数已复核。 [实机](../ui-reports/phase-3-region-3-host.md#添加服务商) |
 | 配置服务商 · [ModelSettings.ts L140](../../src/interaction/ModelSettings.ts#L140), [ModelSettings.ts L307](../../src/interaction/ModelSettings.ts#L307), [ModelSettings.ts L384](../../src/interaction/ModelSettings.ts#L384), [ProviderConfigModal.ts L82](../../src/interaction/ProviderConfigModal.ts#L82) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
-| 配置单个模型 · [ModelSettings.ts L167](../../src/interaction/ModelSettings.ts#L167), [ProviderConfigModal.ts L607](../../src/interaction/ProviderConfigModal.ts#L607), [ModelConfigModal.ts L97](../../src/interaction/ModelConfigModal.ts#L97), [modelConfigFields.ts L149](../../src/interaction/modelConfigFields.ts#L149) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
+| 配置单个模型 · [ModelSettings.ts L167](../../src/interaction/ModelSettings.ts#L167), [ProviderConfigModal.ts L607](../../src/interaction/ProviderConfigModal.ts#L607), [ModelConfigModal.ts L97](../../src/interaction/ModelConfigModal.ts#L97), [modelConfigFields.ts L149](../../src/interaction/modelConfigFields.ts#L149) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 共享正文、类型、预设及档位已迁移。宿主按钮、下拉、开关、取消和草稿交接已复核。 [实机](../ui-reports/phase-3-region-3-host.md#配置单个模型) |
 | 登录提示 · [ProviderConfigModal.ts L417](../../src/interaction/ProviderConfigModal.ts#L417), [oauthInteraction.ts L98](../../src/interaction/oauthInteraction.ts#L98) | 3 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 交互提示已使用共享布局和输入。设备码沿用宿主通知。服务商设置入口按其所属条目复核。 [实机](../ui-reports/phase-3-region-3-host.md#登录提示) |
 | MCP 服务器编辑 · [McpSettings.ts L44](../../src/interaction/McpSettings.ts#L44), [McpSettings.ts L173](../../src/interaction/McpSettings.ts#L173), [McpSettingsEditor.ts L11](../../src/interaction/McpSettingsEditor.ts#L11), [mcpServerForm.ts L123](../../src/interaction/mcpServerForm.ts#L123) | 5 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
 | MCP 导入配置 · [McpSettings.ts L45](../../src/interaction/McpSettings.ts#L45), [McpSettings.ts L190](../../src/interaction/McpSettings.ts#L190) | 5 · DialogLayout（仅内容）＋宿主 Modal 外壳；嵌入的 Setting 与宿主控件保留 | 待迁移 |
@@ -407,21 +407,21 @@
 | interaction/ContextPreferences.ts | [13](../../src/interaction/ContextPreferences.ts#L13) | 宿主方法 addTextArea | 宿主 addTextArea 保留 | 保留已复核（原生正文输入） |
 | interaction/ContextPreferences.ts | [17](../../src/interaction/ContextPreferences.ts#L17), [29](../../src/interaction/ContextPreferences.ts#L29), [32](../../src/interaction/ContextPreferences.ts#L32), [33](../../src/interaction/ContextPreferences.ts#L33), [59](../../src/interaction/ContextPreferences.ts#L59), [66](../../src/interaction/ContextPreferences.ts#L66) | 宿主方法 addButton | 宿主 addButton 保留 | 保留已复核（管理、编辑和嵌套确认的宿主按钮） |
 | interaction/ContextPreferences.ts | [64](../../src/interaction/ContextPreferences.ts#L64) | DOM p | EmptyState | 已迁移（原生空态段落复用共享样式） |
-| interaction/ModelConfigModal.ts | [221](../../src/interaction/ModelConfigModal.ts#L221), [471](../../src/interaction/ModelConfigModal.ts#L471), [472](../../src/interaction/ModelConfigModal.ts#L472) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 待复核保留 |
-| interaction/ModelConfigModal.ts | [231](../../src/interaction/ModelConfigModal.ts#L231), [247](../../src/interaction/ModelConfigModal.ts#L247), [513](../../src/interaction/ModelConfigModal.ts#L513), [582](../../src/interaction/ModelConfigModal.ts#L582) | DOM input (type=text) | Input | 待迁移 |
-| interaction/ModelConfigModal.ts | [262](../../src/interaction/ModelConfigModal.ts#L262) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 待复核保留 |
-| interaction/ModelConfigModal.ts | [277](../../src/interaction/ModelConfigModal.ts#L277) | DOM div (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/ModelConfigModal.ts | [279](../../src/interaction/ModelConfigModal.ts#L279) | DOM div (role=group) | 共享分段单选 | 待迁移 |
-| interaction/ModelConfigModal.ts | [387](../../src/interaction/ModelConfigModal.ts#L387) | DOM div | 多项按压按钮组（Button 组合） | 待迁移 |
-| interaction/ModelConfigModal.ts | [394](../../src/interaction/ModelConfigModal.ts#L394), [481](../../src/interaction/ModelConfigModal.ts#L481) | DOM button (type=button) | Button（独立 aria-pressed） | 待迁移 |
-| interaction/ModelConfigModal.ts | [400](../../src/interaction/ModelConfigModal.ts#L400) | DOM div | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/ModelConfigModal.ts | [430](../../src/interaction/ModelConfigModal.ts#L430) | DOM button (type=button) | 共享分段单选 | 待迁移 |
-| interaction/ModelConfigModal.ts | [433](../../src/interaction/ModelConfigModal.ts#L433), [484](../../src/interaction/ModelConfigModal.ts#L484), [509](../../src/interaction/ModelConfigModal.ts#L509), [546](../../src/interaction/ModelConfigModal.ts#L546) | 宿主图标 setIcon | Icon | 待迁移 |
-| interaction/ModelConfigModal.ts | [476](../../src/interaction/ModelConfigModal.ts#L476) | DOM div (role=group) | 多项按压按钮组（Button 组合） | 待迁移 |
-| interaction/ModelConfigModal.ts | [506](../../src/interaction/ModelConfigModal.ts#L506), [544](../../src/interaction/ModelConfigModal.ts#L544) | DOM button (type=button) | IconButton | 待迁移 |
-| interaction/ModelConfigModal.ts | [510](../../src/interaction/ModelConfigModal.ts#L510) | DOM div | 内联编辑区（Button 与 Input） | 待迁移 |
-| interaction/ModelConfigModal.ts | [517](../../src/interaction/ModelConfigModal.ts#L517), [554](../../src/interaction/ModelConfigModal.ts#L554), [597](../../src/interaction/ModelConfigModal.ts#L597) | DOM button (type=button) | Button | 待迁移 |
-| interaction/ModelConfigModal.ts | [540](../../src/interaction/ModelConfigModal.ts#L540) | DOM span | Badge | 待迁移 |
+| interaction/ModelConfigModal.ts | [221](../../src/interaction/ModelConfigModal.ts#L221), [471](../../src/interaction/ModelConfigModal.ts#L471), [472](../../src/interaction/ModelConfigModal.ts#L472) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 保留已复核（测试连接与取消、保存沿用宿主按钮） |
+| interaction/ModelConfigModal.ts | [231](../../src/interaction/ModelConfigModal.ts#L231), [247](../../src/interaction/ModelConfigModal.ts#L247), [513](../../src/interaction/ModelConfigModal.ts#L513), [582](../../src/interaction/ModelConfigModal.ts#L582) | DOM input (type=text) | Input | 已迁移（共享输入保留连接校验、数字及档位编辑） |
+| interaction/ModelConfigModal.ts | [262](../../src/interaction/ModelConfigModal.ts#L262) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 保留已复核（原协议下拉与禁用） |
+| interaction/ModelConfigModal.ts | [277](../../src/interaction/ModelConfigModal.ts#L277) | DOM div (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原状态播报） |
+| interaction/ModelConfigModal.ts | [279](../../src/interaction/ModelConfigModal.ts#L279) | DOM div (role=group) | 共享分段单选 | 已迁移（分段组关联可见模型类型标题） |
+| interaction/ModelConfigModal.ts | [387](../../src/interaction/ModelConfigModal.ts#L387) | DOM div | 多项按压按钮组（Button 组合） | 已迁移（各能力为独立按压操作） |
+| interaction/ModelConfigModal.ts | [394](../../src/interaction/ModelConfigModal.ts#L394), [481](../../src/interaction/ModelConfigModal.ts#L481) | DOM button (type=button) | Button（独立 aria-pressed） | 已迁移（共享按钮保留 aria-pressed、禁用及回调） |
+| interaction/ModelConfigModal.ts | [400](../../src/interaction/ModelConfigModal.ts#L400) | DOM div | 语义容器/正文（名称随载体） | 保留已复核（原提示内容和语义） |
+| interaction/ModelConfigModal.ts | [430](../../src/interaction/ModelConfigModal.ts#L430) | DOM button (type=button) | 共享分段单选 | 已迁移（共享原生选择、已选确认及确定类型锁定） |
+| interaction/ModelConfigModal.ts | [433](../../src/interaction/ModelConfigModal.ts#L433), [484](../../src/interaction/ModelConfigModal.ts#L484), [509](../../src/interaction/ModelConfigModal.ts#L509), [546](../../src/interaction/ModelConfigModal.ts#L546) | 宿主图标 setIcon | Icon | 已迁移（共享图标，原画法） |
+| interaction/ModelConfigModal.ts | [476](../../src/interaction/ModelConfigModal.ts#L476) | DOM div (role=group) | 多项按压按钮组（Button 组合） | 已迁移（按压组沿用各项独立状态） |
+| interaction/ModelConfigModal.ts | [506](../../src/interaction/ModelConfigModal.ts#L506), [544](../../src/interaction/ModelConfigModal.ts#L544) | DOM button (type=button) | IconButton | 已迁移（共享图标按钮、原焦点和不可删除保护） |
+| interaction/ModelConfigModal.ts | [510](../../src/interaction/ModelConfigModal.ts#L510) | DOM div | 内联编辑区（Button 与 Input） | 已迁移（共享输入、按钮组合） |
+| interaction/ModelConfigModal.ts | [517](../../src/interaction/ModelConfigModal.ts#L517), [554](../../src/interaction/ModelConfigModal.ts#L554), [597](../../src/interaction/ModelConfigModal.ts#L597) | DOM button (type=button) | Button | 已迁移（原档位与数值预设共享按钮） |
+| interaction/ModelConfigModal.ts | [540](../../src/interaction/ModelConfigModal.ts#L540) | DOM span | Badge | 已迁移（档位共享徽标） |
 | interaction/ModelSettings.ts | [267](../../src/interaction/ModelSettings.ts#L267) | DOM input (type=search) | Input | 已迁移（共享搜索保留原占位提示、焦点与查询） |
 | interaction/ModelSettings.ts | [279](../../src/interaction/ModelSettings.ts#L279) | DOM button | 共享分段单选 | 已迁移（原生单选，已选空格保留一次刷新） |
 | interaction/ModelSettings.ts | [282](../../src/interaction/ModelSettings.ts#L282) | DOM span | Badge | 已迁移（共享数量徽标，读屏名称随结果即时更新） |
@@ -461,12 +461,12 @@
 | interaction/imagePreview.ts | [12](../../src/interaction/imagePreview.ts#L12) | DOM img | 原生图片 | 保留已复核（共享正文中的原生图像和尺寸限制） |
 | interaction/imagePreview.ts | [15](../../src/interaction/imagePreview.ts#L15) | DOM p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原生失败播报） |
 | interaction/imagePreview.ts | [19](../../src/interaction/imagePreview.ts#L19) | DOM a | 原生链接 | 保留已复核（远程失败时显示原链接） |
-| interaction/modelConfigFields.ts | [37](../../src/interaction/modelConfigFields.ts#L37), [101](../../src/interaction/modelConfigFields.ts#L101), [107](../../src/interaction/modelConfigFields.ts#L107), [167](../../src/interaction/modelConfigFields.ts#L167) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 待复核保留 |
-| interaction/modelConfigFields.ts | [59](../../src/interaction/modelConfigFields.ts#L59), [93](../../src/interaction/modelConfigFields.ts#L93) | DOM input (type=text) | Input | 待迁移 |
-| interaction/modelConfigFields.ts | [130](../../src/interaction/modelConfigFields.ts#L130) | DOM input (type=number) | Input | 待迁移 |
-| interaction/modelConfigFields.ts | [143](../../src/interaction/modelConfigFields.ts#L143) | 宿主构造 ToggleComponent | 宿主 ToggleComponent 保留 | 待复核保留 |
-| interaction/modelConfigFields.ts | [160](../../src/interaction/modelConfigFields.ts#L160) | DOM div (role=group) | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/modelConfigFields.ts | [180](../../src/interaction/modelConfigFields.ts#L180) | DOM input (type=number ? 'number' : 'text') | Input | 待迁移 |
+| interaction/modelConfigFields.ts | [37](../../src/interaction/modelConfigFields.ts#L37), [101](../../src/interaction/modelConfigFields.ts#L101), [107](../../src/interaction/modelConfigFields.ts#L107), [167](../../src/interaction/modelConfigFields.ts#L167) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 保留已复核（宿主下拉及各媒体字段映射） |
+| interaction/modelConfigFields.ts | [59](../../src/interaction/modelConfigFields.ts#L59), [93](../../src/interaction/modelConfigFields.ts#L93) | DOM input (type=text) | Input | 已迁移（共享文本输入，媒体字段原生语义） |
+| interaction/modelConfigFields.ts | [130](../../src/interaction/modelConfigFields.ts#L130) | DOM input (type=number) | Input | 已迁移（共享数值输入保持范围与解析） |
+| interaction/modelConfigFields.ts | [143](../../src/interaction/modelConfigFields.ts#L143) | 宿主构造 ToggleComponent | 宿主 ToggleComponent 保留 | 保留已复核（宿主原生开关） |
+| interaction/modelConfigFields.ts | [160](../../src/interaction/modelConfigFields.ts#L160) | DOM div (role=group) | 语义容器/正文（名称随载体） | 保留已复核（媒体自绘字段仍按原语义组合） |
+| interaction/modelConfigFields.ts | [180](../../src/interaction/modelConfigFields.ts#L180) | DOM input (type=number ? 'number' : 'text') | Input | 已迁移（适配原文本或数值类型） |
 | interaction/oauthInteraction.ts | [37](../../src/interaction/oauthInteraction.ts#L37) | 宿主构造 DropdownComponent | 宿主 DropdownComponent 保留 | 保留已复核（原生下拉及选项 ID） |
 | interaction/oauthInteraction.ts | [40](../../src/interaction/oauthInteraction.ts#L40) | DOM input (type=this.prompt.type === 'secret' ? 'password' : 'text') | Input | 已迁移（共享输入，保留原生密码和占位语义） |
 | interaction/oauthInteraction.ts | [55](../../src/interaction/oauthInteraction.ts#L55), [56](../../src/interaction/oauthInteraction.ts#L56) | 宿主构造 ButtonComponent | 宿主 ButtonComponent 保留 | 保留已复核（宿主提交与取消按钮） |
@@ -672,8 +672,8 @@
 |---|---|---|
 | interaction/McpSettings.ts · [169](../../src/interaction/McpSettings.ts#L169) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
 | interaction/McpSettingsEditor.ts · [96](../../src/interaction/McpSettingsEditor.ts#L96) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
-| interaction/ModelConfigModal.ts · [331](../../src/interaction/ModelConfigModal.ts#L331), [352](../../src/interaction/ModelConfigModal.ts#L352) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
-| interaction/ModelConfigModal.ts · [507](../../src/interaction/ModelConfigModal.ts#L507), [544](../../src/interaction/ModelConfigModal.ts#L544) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
+| interaction/ModelConfigModal.ts · [331](../../src/interaction/ModelConfigModal.ts#L331), [352](../../src/interaction/ModelConfigModal.ts#L352) | DOM 后置 title → 宿主纯文字提示 | 已迁移（宿主文字提示，字段名称与状态说明仍可访问） |
+| interaction/ModelConfigModal.ts · [507](../../src/interaction/ModelConfigModal.ts#L507), [544](../../src/interaction/ModelConfigModal.ts#L544) | DOM 构造的 title → 宿主纯文字提示 | 已迁移（宿主文字提示，字段名称与状态说明仍可访问） |
 | interaction/SettingsTab.ts · [254](../../src/interaction/SettingsTab.ts#L254) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/ActivityDisclosure.tsx · [35](../../src/interaction/components/ActivityDisclosure.tsx#L35) | 原生 JSX title → 宿主纯文字提示 | 已迁移（显式及溢出提示交给宿主） |
 | interaction/components/BackgroundShellJobs.tsx · [118](../../src/interaction/components/BackgroundShellJobs.tsx#L118), [177](../../src/interaction/components/BackgroundShellJobs.tsx#L177) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主纯文字提示） |

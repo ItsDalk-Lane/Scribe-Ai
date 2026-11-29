@@ -3753,10 +3753,46 @@ video.scribe-chat-player {
 	color: var(--scribe-text-muted);
 }
 
+.scribe-model-config-modal .scribe-ui-dialog-layout {
+	min-height: 0;
+	flex: 1;
+	gap: var(--scribe-space-4);
+}
+
+.scribe-model-config-modal .scribe-dialog-fields > .scribe-form-field:not(.is-stacked) > label {
+	flex: 0 1 auto;
+	min-width: 0;
+	white-space: normal;
+}
+
+.scribe-model-config-modal .scribe-ui-input.scribe-model-config-address {
+	--no-tooltip: initial;
+}
+
 .scribe-model-config-header {
 	flex-shrink: 0;
+	flex-wrap: wrap;
+	justify-content: flex-end;
 	padding: 0 8px 12px;
 	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.scribe-model-config-header .scribe-dialog-heading {
+	flex: 1;
+}
+
+.scribe-model-config-header .scribe-connection-status {
+	flex: 0 0 100%;
+	min-width: 0;
+}
+
+.scribe-model-config-header .scribe-connection-status:empty {
+	display: none;
+}
+
+.scribe-model-config-header :is(.scribe-dialog-heading, .scribe-connection-status) {
+	max-block-size: 16vh;
+	overflow-y: auto;
 }
 
 .scribe-dialog-heading {
@@ -3784,6 +3820,10 @@ video.scribe-chat-player {
 }
 
 @media (max-width: 600px) {
+	.scribe-model-config-header .scribe-dialog-heading {
+		flex-basis: 100%;
+	}
+
 	.scribe-add-provider-grid,
 	.scribe-model-config-footer {
 		align-items: flex-end;
@@ -4030,10 +4070,14 @@ video.scribe-chat-player {
 }
 
 /* 模型配置：模态/能力/推理档位的选中按钮，以及“自定义”数字输入 */
-.scribe-choice-group {
+.scribe-model-config-modal .scribe-choice-group {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 6px;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-model-config-modal .scribe-ui-radio-text {
+	gap: var(--scribe-space-1);
 }
 
 .scribe-choice-button {
@@ -4052,90 +4096,39 @@ video.scribe-chat-player {
 	color: var(--text-on-accent);
 }
 
-.scribe-choice-button.scribe-input-modality {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.scribe-input-modality svg {
-	display: block;
-	width: var(--icon-s, 16px);
-	height: var(--icon-s, 16px);
-}
-
-/* 数字预设：胶囊按钮一键填充，下方输入框始终可见 */
-.scribe-form-control.scribe-number-control {
-	gap: 8px;
+/* 数字预设一键填充，下方输入框始终可见 */
+.scribe-form-control.scribe-number-control,
+.scribe-number-presets {
+	gap: var(--scribe-space-2);
 }
 
 .scribe-number-presets {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 8px;
 }
 
-.scribe-number-preset {
-	display: inline-flex;
-	box-sizing: border-box;
-	align-items: center;
-	justify-content: center;
-	min-width: 44px;
-	min-height: 26px;
-	padding: 0 6px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: 999px;
-	background: transparent;
-	box-shadow: none;
-	color: var(--text-normal);
-	font-size: var(--font-ui-smaller);
-	cursor: pointer;
-}
-
-.scribe-number-preset:hover {
-	background: var(--background-modifier-hover);
-}
-
-.scribe-custom-number {
-	box-sizing: border-box;
-	width: 100%;
-	padding: 6px 10px;
-}
-
-.scribe-model-config-header .scribe-connection-status {
-	flex: 1;
-	min-width: 0;
+.scribe-ui .scribe-ui-button.scribe-number-preset {
+	--scribe-button-fill: transparent;
+	min-width: calc(var(--scribe-space-8) + var(--scribe-space-3));
+	border-radius: var(--scribe-radius-full);
 }
 
 .scribe-thinking-chips,
 .scribe-thinking-entry {
 	display: flex;
 	align-items: center;
-	gap: 5px;
+	gap: var(--scribe-space-1);
 }
 
 .scribe-thinking-chips {
 	flex-wrap: wrap;
 }
 
-.scribe-thinking-chip,
-.scribe-model-config-modal button.scribe-thinking-add {
+.scribe-ui .scribe-ui-badge.scribe-thinking-chip {
 	display: inline-flex;
 	align-items: center;
-	box-sizing: border-box;
-	min-height: 32px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
-	background: var(--background-primary);
-	box-shadow: none;
-}
-
-.scribe-thinking-chip {
-	gap: 3px;
-	min-width: 0;
-	max-width: 100%;
-	padding-inline: 8px 4px;
-	font-size: var(--font-ui-small);
+	gap: var(--scribe-space-half);
+	padding-inline: var(--scribe-space-2) var(--scribe-space-half);
 }
 
 .scribe-thinking-chip > span {
@@ -4144,33 +4137,20 @@ video.scribe-chat-player {
 	text-overflow: ellipsis;
 }
 
-.scribe-model-config-modal .scribe-thinking-chip button,
-.scribe-model-config-modal button.scribe-thinking-add {
-	justify-content: center;
-	padding: 0;
-	color: var(--text-muted);
-}
-
-.scribe-model-config-modal .scribe-thinking-chip button {
-	width: 20px;
-	height: 22px;
-	background: transparent;
-	box-shadow: none;
-}
-
-.scribe-model-config-modal button.scribe-thinking-add {
-	width: 32px;
+.scribe-thinking-chip > .scribe-ui-icon-button {
+	flex: none;
 }
 
 .scribe-thinking-editor {
 	display: grid;
-	gap: 8px;
-	padding: 6px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-2);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
 }
 
-.scribe-thinking-entry input {
+.scribe-thinking-entry > .scribe-ui-input {
 	flex: 1;
 	min-width: 0;
 }

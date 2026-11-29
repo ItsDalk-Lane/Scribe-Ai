@@ -6,6 +6,7 @@ import { DEFAULT_MEDIA_VOICE, IMAGE_FORMATS, IMAGE_SIZES, SPEECH_OUTPUT_FORMATS,
 	resolveSpeechRecognitionOptions, resolveSpeechSynthesisOptions, speechSampleRates, videoDurationLimit, videoResolutions }
 	from '../orchestration/settings/mediaSettings';
 import type { ModelOverride } from '../types';
+import { createHostInput } from '../ui/host/nativeControls';
 import { tr } from './skills/dialog';
 
 export const ARK_MEDIA_CONNECTIONS = {
@@ -26,9 +27,9 @@ export function mediaOperationLabel(operation: MediaOperation): string {
 	return tr(...labels[operation]);
 }
 
-export function formField(container: HTMLElement, label: string, stacked = false): HTMLDivElement {
+export function formField(container: HTMLElement, label: string, stacked = false, labelId?: string): HTMLDivElement {
 	const field = container.createDiv({ cls: stacked ? 'scribe-form-field is-stacked' : 'scribe-form-field' });
-	field.createEl('label', { text: label });
+	field.createEl('label', { text: label, attr: labelId ? { id: labelId } : undefined });
 	return field.createDiv({ cls: 'scribe-form-control' });
 }
 
@@ -56,9 +57,9 @@ function renderImageFields(fields: HTMLElement, model: string, draft: MediaModel
 	const customLabel = tr('宽 × 高（像素）', 'Width × height (pixels)');
 	const custom = formField(fields, customLabel);
 	const customRow = custom.parentElement;
-	const input = custom.createEl('input', { cls: 'scribe-full-input', attr: {
-		type: 'text', 'aria-label': customLabel, value: size && !preset ? size : '', placeholder: '2048×2048',
-	} });
+	const input = createHostInput(custom, { type: 'text', value: size && !preset ? size : '' }, 'scribe-full-input');
+	input.setAttribute('aria-label', customLabel);
+	input.placeholder = '2048×2048';
 	customRow?.toggleClass('scribe-hidden', !size || Boolean(preset));
 	input.addEventListener('input', () => { options.size = input.value.trim() || undefined; });
 	selectOption(fields, tr('图片格式', 'Image format'), IMAGE_FORMATS, options.format,
@@ -90,9 +91,9 @@ function renderSpeechSynthesisFields(fields: HTMLElement, draft: MediaModelField
 	const options = draft.speechSynthesis ??= resolveSpeechSynthesisOptions();
 	const voiceLabel = tr('合成音色', 'Synthesis voice');
 	const voiceField = formField(fields, voiceLabel);
-	const voice = voiceField.createEl('input', { cls: 'scribe-full-input', attr: {
-		type: 'text', 'aria-label': voiceLabel, value: draft.voice ?? '', placeholder: DEFAULT_MEDIA_VOICE,
-	} });
+	const voice = createHostInput(voiceField, { type: 'text', value: draft.voice ?? '' }, 'scribe-full-input');
+	voice.setAttribute('aria-label', voiceLabel);
+	voice.placeholder = DEFAULT_MEDIA_VOICE;
 	voiceField.createDiv({ cls: 'scribe-dialog-muted', text: tr('填入火山 Agent Plan 支持的音色 ID，留空使用服务默认音色。',
 		'Enter a voice ID supported by Agent Plan. Leave blank to use the default voice.') });
 	voice.addEventListener('input', () => { draft.voice = voice.value.trim() || undefined; });
@@ -127,10 +128,11 @@ function renderSpeechSynthesisFields(fields: HTMLElement, draft: MediaModelField
 
 	for (const [key, label] of [['speechRate', tr('语速调整（%）', 'Speech rate adjustment (%)')],
 		['loudnessRate', tr('音量调整（%）', 'Volume adjustment (%)')]] as const) {
-		const input = formField(fields, label).createEl('input', { cls: 'scribe-full-input', attr: {
-			type: 'number', min: '-50', max: '100', step: '1', 'aria-label': label,
-			value: String(options[key]), placeholder: '0',
-		} });
+		const input = createHostInput(formField(fields, label), {
+			type: 'number', value: String(options[key]), attr: { min: '-50', max: '100', step: '1' },
+		}, 'scribe-full-input');
+		input.setAttribute('aria-label', label);
+		input.placeholder = '0';
 		input.addEventListener('input', () => { options[key] = input.validity?.badInput ? NaN : Number(input.value); });
 	}
 }
@@ -157,8 +159,11 @@ export function renderProviderMediaFields(container: HTMLElement, adapter: Media
 	draft: NonNullable<ModelOverride['mediaOptions']>): void {
 	const values = draft[adapter.operation] ??= {};
 	const operation = mediaOperationLabel(adapter.operation);
-	const group = container.createDiv({ cls: 'scribe-dialog-fields', attr: { role: 'group', 'aria-label': operation } });
-	group.createDiv({ cls: 'scribe-settings-group-title', text: operation });
+	const titleId = `scribe-media-defaults-${crypto.randomUUID()}`;
+	const group = container.createDiv({
+		cls: 'scribe-dialog-fields', attr: { role: 'group', 'aria-labelledby': titleId, 'aria-label': operation },
+	});
+	group.createDiv({ cls: 'scribe-settings-group-title', text: operation, attr: { id: titleId } });
 	for (const field of mediaFields(adapter, model)) {
 		const label = typeof field.label === 'string' ? field.label : tr(...field.label);
 		const control = formField(group, label);
@@ -177,11 +182,13 @@ export function renderProviderMediaFields(container: HTMLElement, adapter: Media
 			continue;
 		}
 		const number = field.type === 'number';
-		const input = control.createEl('input', { cls: 'scribe-full-input', attr: {
-			type: number ? 'number' : 'text', 'aria-label': label, value: String(values[field.key] ?? ''),
-			placeholder: String(field.default ?? ''), ...(number && { step: 'any' }),
-			...(field.min !== undefined && { min: String(field.min) }), ...(field.max !== undefined && { max: String(field.max) }),
-		} });
+		const input = createHostInput(control, {
+			type: number ? 'number' : 'text', value: String(values[field.key] ?? ''),
+			attr: { ...(number && { step: 'any' }), ...(field.min !== undefined && { min: String(field.min) }),
+				...(field.max !== undefined && { max: String(field.max) }) },
+		}, 'scribe-full-input');
+		input.setAttribute('aria-label', label);
+		input.placeholder = String(field.default ?? '');
 		input.addEventListener('input', () => {
 			const text = input.value.trim();
 			if (number && input.validity?.badInput) values[field.key] = NaN;
