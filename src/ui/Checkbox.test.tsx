@@ -16,7 +16,7 @@ void test('square and round checkboxes keep native multi-select form and label s
 			<label><Checkbox name="entry" value="b" defaultChecked/>Beta</label></form>;
 	}
 	const view = renderInDom(t, <Sample/>), first = view.getByRole('checkbox', {name: 'Alpha'});
-	const second = view.getByRole('checkbox', {name: 'Beta'}) as HTMLInputElement;
+	const second = view.getByRole<HTMLInputElement>('checkbox', {name: 'Beta'});
 	assert.equal(ref.current, first);
 	dispatchInDom(() => fireEvent.click(first));
 	assert.equal(changes, 1);

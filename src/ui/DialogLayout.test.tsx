@@ -19,7 +19,7 @@ void test('dialog layout adds only content to an existing host dialog and never 
 	assert.equal(view.getAllByRole('dialog').length, 1);
 	assert.equal(ref.current?.id, 'content');
 	assert.ok(ref.current?.classList.contains('custom'));
-	assert.deepEqual(Array.from(ref.current!.children, node => node.textContent), ['Title', 'Message', 'OK']);
+	assert.deepEqual(Array.from(ref.current.children, node => node.textContent), ['Title', 'Message', 'OK']);
 	const button = view.getByRole('button', { name: 'OK' });
 	button.focus();
 	dispatchInDom(() => { fireEvent.keyDown(button, { key: 'Escape' }); fireEvent.click(button); });

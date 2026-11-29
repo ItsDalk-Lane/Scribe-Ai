@@ -14,7 +14,7 @@ void test('native radios submit one named value and leave a second, independentl
 		<SegmentedRadio defaultChecked value="a">A</SegmentedRadio>
 		<SegmentedRadio ref={ref} value="b" onChange={() => changes++}>B</SegmentedRadio>
 	</SegmentedRadioGroup><SegmentedRadioGroup><SegmentedRadio defaultChecked value="c">C</SegmentedRadio></SegmentedRadioGroup></form>);
-	const [a, b, c] = view.getAllByRole('radio') as HTMLInputElement[];
+	const [a, b, c] = view.getAllByRole<HTMLInputElement>('radio');
 	assert.ok(a && b && c);
 	assert.equal(ref.current, b); assert.equal(a.name, b.name); assert.notEqual(b.name, c.name);
 	dispatchInDom(() => fireEvent.click(view.getByRole('radio', { name: 'B' })));
