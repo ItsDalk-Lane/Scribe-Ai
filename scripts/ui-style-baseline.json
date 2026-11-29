@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 18,
-    "S2": 402,
-    "S3": 181,
+    "S2": 399,
+    "S3": 180,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 116,
+    "C1": 111,
     "C2": 95,
     "C3": 3,
     "C4": 15
@@ -57,7 +57,7 @@
       "C2": 9
     },
     "src/interaction/components/ContextPicker.tsx": {
-      "C1": 7,
+      "C1": 2,
       "C4": 2
     },
     "src/interaction/components/QueuedMessages.tsx": {
@@ -130,8 +130,8 @@
     },
     "styles.css": {
       "S1": 18,
-      "S2": 402,
-      "S3": 181,
+      "S2": 399,
+      "S3": 180,
       "S5": 4
     }
   }

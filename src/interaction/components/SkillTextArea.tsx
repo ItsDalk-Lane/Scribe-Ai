@@ -65,6 +65,7 @@ export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registr
 	references, referenceLauncher, panelUiRef, draft, target, onRemoveTarget, onDraftChange, onSuggestionsChange, readOnly, onKeyDown, ...input }: Props) {
 	const text = skillMenuText();
 	const id = useId();
+	const [field, setField] = useState<HTMLDivElement | null>(null);
 	const [caret, setCaret] = useState<number | null>(null);
 	const [manage, setManage] = useState(false);
 	const [search, setSearch] = useState('');
@@ -108,7 +109,7 @@ export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registr
 		restoreCaret(prefix + instruction, prefix.length + cursor);
 	}
 	const context = useReferenceSuggestions({
-		inputRef, instruction: draft.instruction, caret, launcher: referenceLauncher,
+		inputRef, anchor: field, instruction: draft.instruction, caret, launcher: referenceLauncher,
 		options: manage || readOnly || slashLauncher?.open ? undefined : references, onComplete: completeText,
 	});
 	const mentionQuery = caret === null || manage || readOnly || context.visible ? undefined : skillQuery(draft.instruction, caret);
@@ -205,10 +206,11 @@ export default function SkillTextArea({ inputRef, menuRef, closeMenuRef, registr
 		finally { setChanging(false); }
 	}
 
-	return <div className="scribe-composer-skill-field" data-target={target?.kind} data-has-chips={hasChips || undefined} onBlur={(event) => {
-		if (!event.currentTarget.contains(event.relatedTarget) && !context.keepOnBlur()) close(false);
+	return <div ref={references ? setField : undefined} className="scribe-composer-skill-field" data-target={target?.kind} data-has-chips={hasChips || undefined} onBlur={(event) => {
+		if (!event.currentTarget.contains(event.relatedTarget) && !context.contains(event.relatedTarget) && !context.keepOnBlur()) close(false);
 	}} onKeyDown={(event) => {
 		if (context.onKeyDown(event)) return;
+		context.prepareTab(event);
 		if (event.defaultPrevented || (!visible && !commands.id) || isImeComposing(event.nativeEvent) || event.key !== 'Escape') return;
 		event.preventDefault();
 		event.stopPropagation();

@@ -384,7 +384,7 @@ body {
 
 /* 朗读标签和原生悬停提示各司其职，子控件保留自己的提示。 */
 :where(
-	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
+	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
 	.scribe-skill-modal, .scribe-resume-modal, .scribe-goal-modal, .scribe-role-modal
 ) :where(
 	[role="group"], [role="region"], [role="dialog"], [role="listbox"], [role="tablist"], [role="radiogroup"],
@@ -1241,19 +1241,24 @@ body {
 	overflow-wrap: anywhere;
 }
 
-.scribe-context-popover.scribe-reference-menu {
+.scribe-ui .scribe-ui-popover.scribe-reference-menu {
 	display: flex;
 	flex-direction: column;
+	inline-size: var(--anchor-width);
+	max-block-size: min(30rem, 55dvh, var(--available-height, 30rem));
+	overscroll-behavior: contain;
+	padding: 6px;
+	box-shadow: var(--scribe-shadow-dialog);
 }
 
 .scribe-reference-search {
 	display: flex;
 	align-items: center;
-	gap: 4px;
-	padding-block-end: 4px;
+	gap: var(--scribe-space-1);
+	padding-block-end: var(--scribe-space-1);
 }
 
-.scribe-reference-search input {
+.scribe-reference-search > .scribe-ui-input {
 	flex: 1;
 	min-width: 0;
 }
@@ -1263,23 +1268,37 @@ body {
 	overflow-y: auto;
 }
 
-.scribe-app .scribe-reference-menu button[role="option"] {
+.scribe-ui .scribe-reference-menu .scribe-ui-list-item {
+	padding: 0;
+}
+
+.scribe-ui .scribe-reference-menu .scribe-ui-button[role="option"] {
+	justify-content: flex-start;
+	gap: var(--scribe-space-2);
 	width: 100%;
+	height: auto;
+	min-height: var(--scribe-control-md);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	text-align: start;
 	white-space: nowrap;
 }
 
-.scribe-app .scribe-reference-menu button[aria-selected="true"] {
-	background-color: var(--background-modifier-hover);
+.scribe-ui .scribe-reference-menu .scribe-ui-button[aria-selected="true"] {
+	background: var(--scribe-surface-hover);
 }
 
-.scribe-reference-menu [role="option"] :is(span:not(.scribe-chat-icon), small) {
+.scribe-reference-menu [role="option"] :is(span:not(.scribe-ui-icon), small) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.scribe-reference-menu [role="option"] small {
-	color: var(--text-muted);
+.scribe-reference-menu :is([role="option"] small, .scribe-chat-loading) {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-reference-menu .scribe-chat-error {
+	color: color-mix(in srgb, var(--scribe-danger) 65%, var(--scribe-text));
 }
 
 .scribe-ui .scribe-ui-select-popup.scribe-execution-menu {
@@ -1426,21 +1445,13 @@ body {
 .scribe-context-path {
 	display: grid;
 	min-width: 0;
-	gap: 8px;
-	padding: 4px 8px 8px;
-	color: var(--text-muted);
-	font-size: var(--font-ui-small);
-	line-height: 1.4;
-	overflow-wrap: anywhere;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-1) var(--scribe-space-2) var(--scribe-space-2);
+	color: var(--scribe-text-muted);
 }
 
-.scribe-context-path input {
-	min-width: 0;
-}
-
-.scribe-app .scribe-context-path button {
+.scribe-context-path > .scribe-ui-button {
 	justify-self: start;
-	border: 1px solid var(--background-modifier-border);
 }
 
 .scribe-chat-actions {
@@ -4762,7 +4773,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	.scribe-skill-detail-head > :last-child { grid-column: 2; }
 }
 
-:is(.scribe-slash-suggestions, .scribe-reference-menu).scribe-context-popover {
+.scribe-slash-suggestions.scribe-context-popover {
 	z-index: 6;
 	inset-block-end: calc(100% + 10px);
 	width: 100%;
@@ -4779,7 +4790,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	inset-block-start: calc(100% + 10px);
 }
 
-.scribe-app :is(.scribe-slash-suggestions button, .scribe-reference-menu button[role="option"]) {
+.scribe-app .scribe-slash-suggestions button {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -5519,7 +5530,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
-.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover)) {
+.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu)) {
 	z-index: var(--scribe-layer-raised);
 }
 
@@ -5718,7 +5729,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-turn-tab-position,
 .scribe-chat-model-tab-position,
 .scribe-job-tab-position,
-.scribe-subagent-tab-position {
+.scribe-subagent-tab-position,
+.scribe-reference-tab-position {
 	position: absolute;
 	inline-size: 1px;
 	block-size: 1px;

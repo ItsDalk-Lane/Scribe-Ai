@@ -3,6 +3,13 @@ import { Platform } from 'obsidian';
 import type { App } from 'obsidian';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
+import { Button } from '../../ui/Button';
+import { EmptyState } from '../../ui/EmptyState';
+import { Icon } from '../../ui/Icon';
+import { IconButton } from '../../ui/IconButton';
+import { Input } from '../../ui/Input';
+import { ListItem } from '../../ui/ListItem';
+import { Popover } from '../../ui/Popover';
 import type { ConversationStore, ConversationSummary, NoteRef } from '../../types';
 import { isImageFile } from '../../tools/support/imageData';
 import { pastedImagePreview } from '../chatMedia';
@@ -14,7 +21,6 @@ import { uiText } from '../uiText';
 import { isVaultFolder, vaultSuggestions } from '../vaultSuggestions';
 import ChatIcon from './ChatIcon';
 import PastedImageThumbnail from './PastedImageThumbnail';
-import { useComposerPopoverPosition } from './useComposerPopoverPosition';
 
 export interface ContextPickerProps {
 	app: App;
@@ -118,9 +124,16 @@ function referenceRank({ label, detail }: ReferenceChoice, needle: string) {
 	return detail?.toLocaleLowerCase().includes(needle) ? 1 : 0;
 }
 
-export function useReferenceSuggestions({ options, launcher, inputRef, instruction, caret, onComplete }: {
+function ReferenceLabel({ id, 'aria-label': label }: { id: string; 'aria-label': string }) {
+	return <span id={id} hidden children={label} />;
+}
+
+const focusableFields = 'input:not(:disabled), button:not(:disabled):not([role="option"])';
+
+export function useReferenceSuggestions({ options, launcher, anchor, inputRef, instruction, caret, onComplete }: {
 	options?: ReferenceSuggestionOptions;
 	launcher?: ReferenceLauncher;
+	anchor: HTMLDivElement | null;
 	inputRef: RefObject<HTMLTextAreaElement | null>;
 	instruction: string;
 	caret: number | null;
@@ -131,7 +144,9 @@ export function useReferenceSuggestions({ options, launcher, inputRef, instructi
 	const manual = launcher?.open === true;
 	const range = !manual && caret !== null ? referenceQuery(instruction, caret) : undefined;
 	const search = useRef<HTMLInputElement>(null);
-	const popover = useRef<HTMLDivElement>(null);
+	const [popover, setPopover] = useState<HTMLDivElement | null>(null);
+	const startTabPosition = useRef<HTMLSpanElement>(null);
+	const endTabPosition = useRef<HTMLSpanElement>(null);
 	const list = useRef<HTMLDivElement>(null);
 	const pending = useRef<{ native: boolean } | null>(null);
 	const generatedId = useId();
@@ -176,9 +191,8 @@ export function useReferenceSuggestions({ options, launcher, inputRef, instructi
 		return () => { current = false; };
 	}, [menuOpen, conversationIndex, conversationStore]);
 	useEffect(() => {
-		if (menuOpen && manual && !outside) search.current?.focus({ preventScroll: true });
-	}, [menuOpen, manual, category, outside]);
-	useComposerPopoverPosition(popover, menuOpen, true);
+		if (menuOpen && popover && manual && !outside) search.current?.focus({ preventScroll: true });
+	}, [menuOpen, popover, manual, category, outside]);
 
 	function dismiss(focus = false) {
 		pending.current = null;
@@ -291,7 +305,7 @@ export function useReferenceSuggestions({ options, launcher, inputRef, instructi
 	const activeKey = rows[active]?.key;
 	useEffect(() => {
 		if (activeKey) list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-	}, [activeKey]);
+	}, [activeKey, popover]);
 	const searchLabel = category === 'vault' ? text.chatPickVaultItem : text.chatSearchReferences;
 	const showHistoryStatus = category === 'all' && !chats;
 	const activeId = active >= 0 && !busy ? `${id}-${active}` : undefined;
@@ -317,42 +331,89 @@ export function useReferenceSuggestions({ options, launcher, inputRef, instructi
 		return true;
 	}
 
+	function tabStops() {
+		return Array.from(popover?.querySelectorAll<HTMLElement>(focusableFields) ?? []);
+	}
+
+	function prepareTab(event: KeyboardEvent<HTMLElement>) {
+		if (!menuOpen || !popover || event.key !== 'Tab' || event.defaultPrevented
+			|| event.ctrlKey || event.metaKey || isImeComposing(event.nativeEvent)) return;
+		const controls = tabStops();
+		const source = event.shiftKey ? controls[0] : controls.at(-1) ?? inputRef.current;
+		const position = (event.shiftKey ? startTabPosition : endTabPosition).current;
+		if (!source || event.target !== source || position?.ownerDocument !== source.ownerDocument) return;
+		// The next native tab stop belongs to the composer, even when the popup lives in a portal.
+		const doc = source.ownerDocument;
+		position.focus({ preventScroll: true });
+		doc.defaultView?.requestAnimationFrame(() => {
+			if (doc.activeElement === position && doc.hasFocus() && source.isConnected && source.ownerDocument === doc) {
+				source.focus({ preventScroll: true });
+			}
+		});
+	}
+
+	const hasTabStops = manual || outside !== undefined || (category !== 'all' && !busy);
+	const direction = menuOpen && anchor?.ownerDocument.defaultView?.getComputedStyle(anchor).direction === 'rtl' ? 'rtl' : 'ltr';
 	return {
 		visible: menuOpen,
 		optionsId: menuOpen && !outside ? `${id}-options` : undefined,
 		activeId,
 		dismiss,
 		onKeyDown,
+		prepareTab,
+		contains: (target: Node | null) => popover?.contains(target) ?? false,
 		keepOnBlur: () => pending.current?.native === true,
-		menu: menuOpen && <div ref={popover} className="scribe-context-popover scribe-reference-menu" id={id}
-			role="group" aria-label={text.chatAddContext}>
-			{outside ? <ExternalPathFallback mode={outside} onAdd={complete} /> : <>
-				{(manual || category !== 'all') && <div className="scribe-reference-search">
-					{category !== 'all' && <button type="button" aria-label={text.back} disabled={busy}
-						onMouseDown={(event) => event.preventDefault()} onClick={() => changeCategory('all')}>
-						<ChatIcon name="arrow-left" />
-					</button>}
-					{manual && <input ref={search} type="text" role="combobox" aria-autocomplete="list" aria-expanded={true}
-						aria-controls={`${id}-options`} aria-activedescendant={activeId}
-						aria-label={searchLabel} placeholder={searchLabel} value={manualQuery} readOnly={busy}
-						onChange={(event) => {
-							setManualQuery(event.currentTarget.value);
-							setSelection(undefined);
-							setSelectionError('');
-						}} />}
-				</div>}
-				{selectionError && <p className="scribe-chat-error" role="alert">{selectionError}</p>}
-				{showHistoryStatus ? <p className="scribe-chat-loading" role="status">
-					{historyFailed ? text.chatHistoryError : text.chatLoadingHistory}
-				</p> : !rows.length && <p className="scribe-chat-loading" role="status">{text.chatNoReferences}</p>}
-				<div ref={list} id={`${id}-options`} role="listbox" aria-label={searchLabel}>
-					{rows.map((row, index) => <button key={row.key} type="button" role="option" id={`${id}-${index}`} tabIndex={-1}
-						aria-selected={active === index} disabled={busy} onMouseDown={(event) => event.preventDefault()} onClick={row.select}>
-						<ChatIcon name={row.icon} /><span>{row.label}</span>{row.detail && <small>{row.detail}</small>}
-					</button>)}
-				</div>
-			</>}
-		</div>,
+		menu: menuOpen && anchor && <>
+			{popover && hasTabStops && <span className="scribe-reference-tab-position" ref={startTabPosition} tabIndex={0} aria-hidden="true"
+				onFocus={event => {
+					if (event.relatedTarget === inputRef.current) tabStops()[0]?.focus();
+				}} />}
+			<Popover ref={setPopover} anchor={anchor} open id={id} className="scribe-reference-menu"
+				role="group" aria-labelledby={`${id}-label`} dir={direction} initialFocus={false} finalFocus={false}
+				side="top" align="center" sideOffset={10} collisionPadding={{ top: 2 }}
+				collisionAvoidance={{ side: 'none', align: 'shift' }}
+				surfaceKey={outside ? 'path' : manual ? 'search' : category} onAnchorHidden={() => dismiss()}
+				passEscape={event => event.repeat}
+				onOpenChange={(next, detail) => {
+					if (!next && (detail.reason === 'imperative-action'
+						|| (detail.reason === 'escape-key' && composerShortcut(detail.event) === 'escape'))) dismiss(true);
+					else detail.cancel();
+				}}>
+				<ReferenceLabel id={`${id}-label`} aria-label={text.chatAddContext} />
+				{outside ? <ExternalPathFallback mode={outside} onAdd={complete} /> : <>
+					{(manual || category !== 'all') && <div className="scribe-reference-search">
+						{category !== 'all' && <IconButton icon="arrow-left" variant="ghost" aria-label={text.back} disabled={busy}
+							onMouseDown={(event) => event.preventDefault()} onClick={() => changeCategory('all')} />}
+						{manual && <Input ref={search} role="combobox" aria-autocomplete="list" aria-expanded={true}
+							aria-controls={`${id}-options`} aria-activedescendant={activeId}
+							aria-label={searchLabel} placeholder={searchLabel} value={manualQuery} readOnly={busy}
+							onChange={(event) => {
+								setManualQuery(event.currentTarget.value);
+								setSelection(undefined);
+								setSelectionError('');
+							}} />}
+					</div>}
+					{selectionError && <p className="scribe-chat-error" role="alert">{selectionError}</p>}
+					{showHistoryStatus ? <p className="scribe-chat-loading" role="status">
+						{historyFailed ? text.chatHistoryError : text.chatLoadingHistory}
+					</p> : !rows.length && <EmptyState className="scribe-chat-loading" role="status">{text.chatNoReferences}</EmptyState>}
+					<div ref={list} id={`${id}-options`} role="listbox" aria-labelledby={`${id}-options-label`}>
+						<ReferenceLabel id={`${id}-options-label`} aria-label={searchLabel} />
+						{rows.map((row, index) => <ListItem as="div" role="presentation" key={row.key}>
+							<Button variant="ghost" role="option" id={`${id}-${index}`} tabIndex={-1}
+								aria-selected={active === index} disabled={busy} onMouseDown={(event) => event.preventDefault()} onClick={row.select}>
+								<Icon name={row.icon} size="sm" /><span>{row.label}</span>{row.detail && <small>{row.detail}</small>}
+							</Button>
+						</ListItem>)}
+					</div>
+				</>}
+			</Popover>
+			{popover && <span className="scribe-reference-tab-position" ref={endTabPosition} tabIndex={0} aria-hidden="true"
+				onFocus={event => {
+					if (popover.contains(event.relatedTarget) || event.relatedTarget === inputRef.current) return;
+					(tabStops().at(-1) ?? inputRef.current)?.focus();
+				}} />}
+		</>,
 	};
 }
 
@@ -384,7 +445,7 @@ function ExternalPathFallback({ mode, onAdd }: Pick<ContextPickerProps, 'onAdd'>
 	return (
 		<div className="scribe-context-path">
 			<div className="scribe-chat-error" role="alert" id={`${id}-failed`}>{text.chatExternalPickerFailed}</div>
-			<input
+			<Input
 				ref={pathInput}
 				type="text"
 				value={path}
@@ -402,7 +463,7 @@ function ExternalPathFallback({ mode, onAdd }: Pick<ContextPickerProps, 'onAdd'>
 					if (composerShortcut(event.nativeEvent) === 'send') void addPath();
 				}}
 			/>
-			<button type="button" disabled={!path.trim()} onClick={() => void addPath()}>{text.add}</button>
+			<Button disabled={!path.trim()} onClick={() => void addPath()}>{text.add}</Button>
 			{invalidPath && <div id={`${id}-error`} className="scribe-chat-error" role="alert">{text.chatInvalidPath}</div>}
 		</div>
 	);
