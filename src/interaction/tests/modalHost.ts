@@ -7,7 +7,13 @@ export function mockModalHost(t: TestContext) {
 			? { url: 'test:modal-host', format: 'commonjs', shortCircuit: true } : next(id, context),
 		load: (url, context, next) => url === 'test:modal-host' ? {
 			format: 'commonjs', shortCircuit: true, source: `
-				Object.assign(global, { Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node });
+				Object.assign(global, {
+					Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node,
+					MutationObserver: window.MutationObserver,
+					getComputedStyle: window.getComputedStyle.bind(window),
+					requestAnimationFrame: window.requestAnimationFrame.bind(window),
+					cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+				});
 				function append(parent, tag, { cls, text, type, href, value, attr } = {}) {
 					const node = parent.ownerDocument.createElement(tag);
 					if (cls) node.className = cls;
@@ -22,6 +28,7 @@ export function mockModalHost(t: TestContext) {
 					node.setText = value => { node.textContent = value; };
 					node.addClass = name => node.classList.add(name);
 					node.empty = () => node.replaceChildren();
+					node.onWindowMigrated = () => () => {};
 					return parent.appendChild(node);
 				}
 				window.HTMLElement.prototype.createDiv = function(options) { return append(this, 'div', options); };
@@ -41,12 +48,18 @@ export function mockModalHost(t: TestContext) {
 					setMessage(message) { this.noticeEl.replaceChildren(message); return this; }
 					hide() { this.noticeEl.remove(); }
 				};
+				exports.Scope = class {
+					constructor(parent) { this.parent = parent; }
+					register(_modifiers, _key, handler) { this.handle = handler; return handler; }
+					unregister() { this.handle = undefined; }
+				};
 				exports.Component = class {};
 				exports.ItemView = class {};
 				exports.PluginSettingTab = class {};
 				exports.Modal = class {
 					constructor(app) {
 						this.parent = app.modalHost;
+						this.scope = new exports.Scope(app.scope);
 						const fragment = this.parent.ownerDocument.createDocumentFragment();
 						this.modalEl = append(fragment, 'div', { attr: { role: 'dialog' } });
 						this.titleEl = this.modalEl.createDiv({ cls: 'modal-title' });

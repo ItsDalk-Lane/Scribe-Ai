@@ -1,9 +1,14 @@
 import { getLanguage, Modal } from 'obsidian';
 import type { App } from 'obsidian';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Button } from '../../ui/Button';
+import { DialogActions, DialogBody, DialogLayout } from '../../ui/DialogLayout';
 import { IconButton as SharedIconButton } from '../../ui/IconButton';
+import { Select, SelectOption } from '../../ui/Select';
+import { Textarea } from '../../ui/Textarea';
+import { PortalProvider } from '../../ui/host/PortalProvider';
 
 export const tr = (zh: string, en: string): string => getLanguage().toLowerCase().startsWith('zh') ? zh : en;
 export const errorText = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
@@ -29,7 +34,8 @@ export function openSkillDialog(app: App, title: string, render: (done: (result?
 			if (!modal.contentEl.querySelector('[data-skill-saving="true"]')) finish();
 		};
 		const done = (result = false) => { confirmed = result; close(); };
-		modal.onOpen = () => root.render(render(done, controller.signal));
+		modal.onOpen = () => root.render(<PortalProvider root={modal.contentEl} keyboard={{ keymap: app.keymap, parentScope: modal.scope }}
+			children={render(done, controller.signal)} />);
 		modal.onClose = () => {
 			controller.abort();
 			signal?.removeEventListener('abort', close);
@@ -43,11 +49,13 @@ export function openSkillDialog(app: App, title: string, render: (done: (result?
 }
 
 export function confirmSkill(app: App, title: string, content: ReactNode, label: string, signal?: AbortSignal): Promise<boolean> {
-	return openSkillDialog(app, title, (done) => <div className="scribe-skill-dialog-body">
-		<div>{content}</div>
-		<div className="scribe-skill-dialog-actions"><button type="button" onClick={() => done()}>{tr('取消', 'Cancel')}</button>
-			<button type="button" className="mod-cta" onClick={() => done(true)}>{label}</button></div>
-	</div>, signal);
+	return openSkillDialog(app, title, (done) => <DialogLayout>
+		<DialogBody className="scribe-skill-dialog-body">{content}</DialogBody>
+		<DialogActions>
+			<Button onClick={() => done()}>{tr('取消', 'Cancel')}</Button>
+			<Button variant="primary" onClick={() => done(true)}>{label}</Button>
+		</DialogActions>
+	</DialogLayout>, signal);
 }
 
 export function SaveReview({ initialContent, sharedDirectories, children, label, commit, done, signal, disabled }: {
@@ -56,6 +64,8 @@ export function SaveReview({ initialContent, sharedDirectories, children, label,
 }) {
 	const [content, setContent] = useState(initialContent ?? '');
 	const [target, setTarget] = useState('');
+	const targetId = useId();
+	const targetLabelId = targetId + '-label';
 	const [error, setError] = useState('');
 	const [busy, setBusy] = useState(false);
 	const pending = useRef(false);
@@ -70,19 +80,34 @@ export function SaveReview({ initialContent, sharedDirectories, children, label,
 		} catch (cause) { if (!signal.aborted) setError(errorText(cause)); }
 		finally { pending.current = false; if (!signal.aborted) setBusy(false); }
 	}
-	return <div className="scribe-skill-dialog-body" data-skill-saving={busy || undefined}>
-		{children}
-		{initialContent !== undefined && <div className="scribe-skill-draft"><div className="scribe-skill-draft-name">SKILL.md</div><textarea className="scribe-skill-draft-editor" aria-label={tr('完整技能草稿', 'Complete skill draft')}
-			spellCheck={false} value={content} disabled={busy} onChange={(event) => setContent(event.currentTarget.value)} /></div>}
-		{Boolean(sharedDirectories?.length) && <label className="scribe-skill-field">{tr('保存位置', 'Save in')}
-			<select disabled={busy} value={target} onChange={(event) => setTarget(event.currentTarget.value)}>
-				<option value="">{tr('当前库', 'Current vault')}</option>
-				{sharedDirectories?.map((path) => <option key={path} value={path}>{path}</option>)}
-			</select></label>}
-		{error && <p role="alert" className="scribe-skill-error">{error}</p>}
-		<div className="scribe-skill-dialog-actions"><button type="button" disabled={busy} onClick={() => done()}>{tr('取消', 'Cancel')}</button>
-			<button type="button" className="mod-cta" disabled={busy || (disabled && !target) || (initialContent !== undefined && !content.trim())} onClick={() => void save()}>
+	return <DialogLayout data-skill-saving={busy || undefined}>
+		<DialogBody className="scribe-skill-dialog-body">
+			{children}
+			{initialContent !== undefined && <div className="scribe-skill-draft">
+				<div className="scribe-skill-draft-name">SKILL.md</div>
+				<Textarea className="scribe-skill-draft-editor" aria-label={tr('完整技能草稿', 'Complete skill draft')}
+					spellCheck={false} value={content} disabled={busy} onChange={(event) => setContent(event.currentTarget.value)} />
+			</div>}
+			{Boolean(sharedDirectories?.length) && <div className="scribe-skill-field">
+				<label id={targetLabelId} htmlFor={targetId}>{tr('保存位置', 'Save in')}</label>
+				<Select id={targetId} aria-labelledby={targetLabelId} disabled={busy} value={target} onValueChange={(next, change) => {
+					if (pending.current || signal.aborted || next === null || (next && !sharedDirectories?.includes(next))) {
+						change.cancel();
+						return;
+					}
+					setTarget(next);
+				}}>
+					<SelectOption value="">{tr('当前库', 'Current vault')}</SelectOption>
+					{sharedDirectories?.map((path) => <SelectOption key={path} value={path}>{path}</SelectOption>)}
+				</Select>
+			</div>}
+			{error && <p role="alert" className="scribe-skill-error">{error}</p>}
+		</DialogBody>
+		<DialogActions>
+			<Button disabled={busy} onClick={() => done()}>{tr('取消', 'Cancel')}</Button>
+			<Button variant="primary" disabled={busy || (disabled && !target) || (initialContent !== undefined && !content.trim())} onClick={() => void save()}>
 				{busy ? tr('正在保存…', 'Saving…') : label}
-			</button></div>
-	</div>;
+			</Button>
+		</DialogActions>
+	</DialogLayout>;
 }
