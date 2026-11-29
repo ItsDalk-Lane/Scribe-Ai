@@ -153,9 +153,9 @@
 
 | 起点文件 | 行（同一写法） | 现有写法 | 主目标 | 状态／批次证据 |
 |---|---|---|---|---|
-| interaction/App.tsx | [1279](../../src/interaction/App.tsx#L1279) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/ChatTabs.tsx | [263](../../src/interaction/ChatTabs.tsx#L263) | JSX p (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/ChatView.tsx | [41](../../src/interaction/ChatView.tsx#L41), [42](../../src/interaction/ChatView.tsx#L42) | 宿主方法 addAction | 宿主 addAction 保留 | 待复核保留 |
+| interaction/App.tsx | [1279](../../src/interaction/App.tsx#L1279) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（近期区存在时按原名称分组） |
+| interaction/ChatTabs.tsx | [263](../../src/interaction/ChatTabs.tsx#L263) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（加载历史状态正文） |
+| interaction/ChatView.tsx | [41](../../src/interaction/ChatView.tsx#L41), [42](../../src/interaction/ChatView.tsx#L42) | 宿主方法 addAction | 宿主 addAction 保留 | 保留已复核（宿主视图工具栏入口） |
 | interaction/components/ActivityDisclosure.tsx | [34](../../src/interaction/components/ActivityDisclosure.tsx#L34) | JSX button (type=button) | Button | 已迁移（共享折叠动作和宿主溢出提示） |
 | interaction/components/ActivityDisclosure.tsx | [36](../../src/interaction/components/ActivityDisclosure.tsx#L36) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（共享折叠动作和宿主溢出提示） |
 | interaction/components/ActivityDisclosure.tsx | [37](../../src/interaction/components/ActivityDisclosure.tsx#L37), [42](../../src/interaction/components/ActivityDisclosure.tsx#L42) | JSX ChatIcon | Icon | 已迁移（共享折叠动作和宿主溢出提示） |
@@ -170,9 +170,9 @@
 | interaction/components/ChatGoalStatus.tsx | [49](../../src/interaction/components/ChatGoalStatus.tsx#L49), [51](../../src/interaction/components/ChatGoalStatus.tsx#L51), [53](../../src/interaction/components/ChatGoalStatus.tsx#L53), [55](../../src/interaction/components/ChatGoalStatus.tsx#L55) | JSX button (type=button) | IconButton | 已迁移（共享目标操作及宿主提示） |
 | interaction/components/ChatGoalStatus.tsx | [66](../../src/interaction/components/ChatGoalStatus.tsx#L66), [68](../../src/interaction/components/ChatGoalStatus.tsx#L68) | JSX li | ListItem | 已迁移（共享目标操作及宿主提示） |
 | interaction/components/ChatIcon.tsx | [6](../../src/interaction/components/ChatIcon.tsx#L6) | 宿主图标 setIcon | Icon | 已迁移（绘制由共享图标统一，后续区域局部尺寸仍按台账） |
-| interaction/components/ChatMarkdown.tsx | [46](../../src/interaction/components/ChatMarkdown.tsx#L46) | DOM a | 原生链接 | 待复核保留 |
-| interaction/components/ChatMetrics.tsx | [92](../../src/interaction/components/ChatMetrics.tsx#L92) | JSX ContextRing | 指标图形（保留数值语义） | 待核实 |
-| interaction/components/ChatMetrics.tsx | [95](../../src/interaction/components/ChatMetrics.tsx#L95) | JSX progress | 原生 progress | 待复核保留 |
+| interaction/components/ChatMarkdown.tsx | [46](../../src/interaction/components/ChatMarkdown.tsx#L46) | DOM a | 原生链接 | 保留已复核（宿主 Markdown 正文内的引用链接与提示） |
+| interaction/components/ChatMetrics.tsx | [92](../../src/interaction/components/ChatMetrics.tsx#L92) | JSX ContextRing | 指标图形（保留数值语义） | 保留已复核（装饰性用量环，百分比由可见文字与进度条表达） |
+| interaction/components/ChatMetrics.tsx | [95](../../src/interaction/components/ChatMetrics.tsx#L95) | JSX progress | 原生 progress | 保留已复核（原生进度条与数值语义；指标浮层归区域 2） |
 | interaction/components/ChatPlanCard.tsx | [27](../../src/interaction/components/ChatPlanCard.tsx#L27) | JSX section | 卡片组合（内部原语分列） | 已迁移（计划卡片，独立复审通过） |
 | interaction/components/ChatPlanCard.tsx | [28](../../src/interaction/components/ChatPlanCard.tsx#L28) | JSX details | 原生 details/summary | 保留已复核（浏览器原生折叠） |
 | interaction/components/ChatPlanCard.tsx | [29](../../src/interaction/components/ChatPlanCard.tsx#L29) | JSX summary | 原生 details/summary | 保留已复核（浏览器原生折叠） |
@@ -203,14 +203,14 @@
 | interaction/components/EditableConversation.tsx | [48](../../src/interaction/components/EditableConversation.tsx#L48) | JSX button (type=submit) | IconButton | 已迁移（历史与最近会话共用控件，独立审查通过） |
 | interaction/components/EditableConversation.tsx | [49](../../src/interaction/components/EditableConversation.tsx#L49), [51](../../src/interaction/components/EditableConversation.tsx#L51), [61](../../src/interaction/components/EditableConversation.tsx#L61), [64](../../src/interaction/components/EditableConversation.tsx#L64), [67](../../src/interaction/components/EditableConversation.tsx#L67) | JSX ChatIcon | Icon | 已迁移（历史与最近会话共用控件，独立审查通过） |
 | interaction/components/EditableConversation.tsx | [50](../../src/interaction/components/EditableConversation.tsx#L50), [57](../../src/interaction/components/EditableConversation.tsx#L57), [62](../../src/interaction/components/EditableConversation.tsx#L62), [65](../../src/interaction/components/EditableConversation.tsx#L65) | JSX button (type=button) | IconButton | 已迁移（历史与最近会话共用控件，独立审查通过） |
-| interaction/components/ExecutionView.tsx | [129](../../src/interaction/components/ExecutionView.tsx#L129) | JSX div (role=region) | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/ExecutionView.tsx | [144](../../src/interaction/components/ExecutionView.tsx#L144) | JSX p (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
+| interaction/components/ExecutionView.tsx | [129](../../src/interaction/components/ExecutionView.tsx#L129) | JSX div (role=region) | 语义容器/正文（名称随载体） | 保留已复核（原执行区角色及名称） |
+| interaction/components/ExecutionView.tsx | [144](../../src/interaction/components/ExecutionView.tsx#L144) | JSX p (role=status) | 状态正文/播报（沿用语义） | 保留已复核（加载历史状态正文） |
 | interaction/components/ExecutionView.tsx | [152](../../src/interaction/components/ExecutionView.tsx#L152) | JSX button (type=button) | IconButton | 已迁移（返回最新回合，独立审查通过） |
 | interaction/components/ExecutionView.tsx | [161](../../src/interaction/components/ExecutionView.tsx#L161) | JSX ChatIcon | Icon | 已迁移（返回最新回合，独立审查通过） |
-| interaction/components/FileChanges.tsx | [11](../../src/interaction/components/FileChanges.tsx#L11) | JSX div (role=region) | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/FileChanges.tsx | [26](../../src/interaction/components/FileChanges.tsx#L26) | JSX td | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/FileChanges.tsx | [42](../../src/interaction/components/FileChanges.tsx#L42) | JSX details | 原生 details/summary | 待复核保留 |
-| interaction/components/FileChanges.tsx | [43](../../src/interaction/components/FileChanges.tsx#L43) | JSX summary | 原生 details/summary | 待复核保留 |
+| interaction/components/FileChanges.tsx | [11](../../src/interaction/components/FileChanges.tsx#L11) | JSX div (role=region) | 语义容器/正文（名称随载体） | 保留已复核（原差异区域与可聚焦容器） |
+| interaction/components/FileChanges.tsx | [26](../../src/interaction/components/FileChanges.tsx#L26) | JSX td | 语义容器/正文（名称随载体） | 保留已复核（原差异表头、单元格与行变更读屏名称） |
+| interaction/components/FileChanges.tsx | [42](../../src/interaction/components/FileChanges.tsx#L42) | JSX details | 原生 details/summary | 保留已复核（原生全文折叠及默认展开条件） |
+| interaction/components/FileChanges.tsx | [43](../../src/interaction/components/FileChanges.tsx#L43) | JSX summary | 原生 details/summary | 保留已复核（原生全文折叠及默认展开条件） |
 | interaction/components/GeneratedMedia.tsx | [23](../../src/interaction/components/GeneratedMedia.tsx#L23) | JSX audio | 原生媒体播放器 | 保留已复核（原生播放、图片及加载错误） |
 | interaction/components/GeneratedMedia.tsx | [23](../../src/interaction/components/GeneratedMedia.tsx#L23) | JSX video | 原生媒体播放器 | 保留已复核（原生播放、图片及加载错误） |
 | interaction/components/GeneratedMedia.tsx | [56](../../src/interaction/components/GeneratedMedia.tsx#L56) | JSX span (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原生播放、图片及加载错误） |
@@ -223,20 +223,20 @@
 | interaction/components/GeneratedVideoJobs.tsx | [67](../../src/interaction/components/GeneratedVideoJobs.tsx#L67) | JSX button (type=button) | Button | 已迁移（继续查询使用共享按钮） |
 | interaction/components/PastedImageThumbnail.tsx | [20](../../src/interaction/components/PastedImageThumbnail.tsx#L20) | JSX button (type=button) | Button（预览缩略图） | 已迁移（共享按钮，实机及独立复审通过） |
 | interaction/components/PastedImageThumbnail.tsx | [25](../../src/interaction/components/PastedImageThumbnail.tsx#L25) | JSX img | 原生图片 | 保留已复核（图片加载及文字回退） |
-| interaction/components/ShimmerText.tsx | [61](../../src/interaction/components/ShimmerText.tsx#L61) | JSX span | 工作中文字（既有播报与动效） | 待核实 |
+| interaction/components/ShimmerText.tsx | [61](../../src/interaction/components/ShimmerText.tsx#L61) | JSX span | 工作中文字（既有播报与动效） | 保留已复核（状态行单次播报；动效遵循减弱动态效果和窗口可见性） |
 | interaction/components/SkillActivityRow.tsx | [67](../../src/interaction/components/SkillActivityRow.tsx#L67) | JSX ActivityDisclosure | 卡片组合（内部原语分列） | 已迁移（共享活动展开和图标） |
 | interaction/components/SkillActivityRow.tsx | [69](../../src/interaction/components/SkillActivityRow.tsx#L69) | JSX ChatIcon | Icon | 已迁移（共享活动展开和图标） |
-| interaction/components/SkillActivityRow.tsx | [71](../../src/interaction/components/SkillActivityRow.tsx#L71), [77](../../src/interaction/components/SkillActivityRow.tsx#L77) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/SkillActivityRow.tsx | [73](../../src/interaction/components/SkillActivityRow.tsx#L73), [79](../../src/interaction/components/SkillActivityRow.tsx#L79) | JSX pre | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/SkillActivityRow.tsx | [74](../../src/interaction/components/SkillActivityRow.tsx#L74) | JSX span (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
+| interaction/components/SkillActivityRow.tsx | [71](../../src/interaction/components/SkillActivityRow.tsx#L71), [77](../../src/interaction/components/SkillActivityRow.tsx#L77) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（原区段与可聚焦的格式化正文） |
+| interaction/components/SkillActivityRow.tsx | [73](../../src/interaction/components/SkillActivityRow.tsx#L73), [79](../../src/interaction/components/SkillActivityRow.tsx#L79) | JSX pre | 语义容器/正文（名称随载体） | 保留已复核（原区段与可聚焦的格式化正文） |
+| interaction/components/SkillActivityRow.tsx | [74](../../src/interaction/components/SkillActivityRow.tsx#L74) | JSX span (role=status) | 状态正文/播报（沿用语义） | 保留已复核（原运行状态播报） |
 | interaction/components/SubagentRequests.tsx | [56](../../src/interaction/components/SubagentRequests.tsx#L56), [73](../../src/interaction/components/SubagentRequests.tsx#L73), [74](../../src/interaction/components/SubagentRequests.tsx#L74) | JSX button (type=button) | Button | 已迁移（共享请求卡操作及图标） |
 | interaction/components/SubagentRequests.tsx | [59](../../src/interaction/components/SubagentRequests.tsx#L59), [67](../../src/interaction/components/SubagentRequests.tsx#L67) | JSX ChatIcon | Icon | 已迁移（共享请求卡操作及图标） |
-| interaction/components/SubagentRequests.tsx | [65](../../src/interaction/components/SubagentRequests.tsx#L65) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
+| interaction/components/SubagentRequests.tsx | [65](../../src/interaction/components/SubagentRequests.tsx#L65) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（子助手请求原分区及可访问名称） |
 | interaction/components/ToolActivityRow.tsx | [55](../../src/interaction/components/ToolActivityRow.tsx#L55), [88](../../src/interaction/components/ToolActivityRow.tsx#L88) | JSX ActivityDisclosure | 卡片组合（内部原语分列） | 已迁移（共享活动、展开和图标） |
 | interaction/components/ToolActivityRow.tsx | [95](../../src/interaction/components/ToolActivityRow.tsx#L95) | JSX ChatIcon | Icon | 已迁移（共享活动、展开和图标） |
-| interaction/components/ToolActivityRow.tsx | [113](../../src/interaction/components/ToolActivityRow.tsx#L113) | JSX pre | 语义容器/正文（名称随载体） | 待复核保留 |
-| interaction/components/ToolActivityRow.tsx | [136](../../src/interaction/components/ToolActivityRow.tsx#L136) | JSX a | 原生链接 | 待复核保留 |
-| interaction/components/ToolActivityRow.tsx | [150](../../src/interaction/components/ToolActivityRow.tsx#L150), [163](../../src/interaction/components/ToolActivityRow.tsx#L163) | JSX section | 语义容器/正文（名称随载体） | 待复核保留 |
+| interaction/components/ToolActivityRow.tsx | [113](../../src/interaction/components/ToolActivityRow.tsx#L113) | JSX pre | 语义容器/正文（名称随载体） | 保留已复核（原区段、可聚焦正文及文本选择） |
+| interaction/components/ToolActivityRow.tsx | [136](../../src/interaction/components/ToolActivityRow.tsx#L136) | JSX a | 原生链接 | 保留已复核（原生链接沿用选择和打开行为，路径提示交给宿主） |
+| interaction/components/ToolActivityRow.tsx | [150](../../src/interaction/components/ToolActivityRow.tsx#L150), [163](../../src/interaction/components/ToolActivityRow.tsx#L163) | JSX section | 语义容器/正文（名称随载体） | 保留已复核（原区段、可聚焦正文及文本选择） |
 | interaction/components/ToolActivityRow.tsx | [165](../../src/interaction/components/ToolActivityRow.tsx#L165) | JSX button (type=button) | Button | 已迁移（共享活动、展开和图标） |
 | interaction/components/WorkingRow.tsx | [27](../../src/interaction/components/WorkingRow.tsx#L27) | JSX div (role=status) | 状态正文/播报（沿用语义） | 保留已复核（单次状态播报及原文字动效） |
 | interaction/components/WorkingRow.tsx | [28](../../src/interaction/components/WorkingRow.tsx#L28) | JSX ChatIcon | Spinner | 已迁移（共享 Spinner，区域 1 首项复审通过） |
@@ -249,18 +249,18 @@
 | interaction/credentialLink.ts | [19](../../src/interaction/credentialLink.ts#L19) | 宿主图标 setIcon | Icon | 已迁移（共享宿主 DOM 原语） |
 | interaction/modelCapabilityIcons.ts | [64](../../src/interaction/modelCapabilityIcons.ts#L64) | DOM span (role=img) | Badge | 已迁移（主题徽标、共享图标与宿主提示） |
 | interaction/modelCapabilityIcons.ts | [65](../../src/interaction/modelCapabilityIcons.ts#L65) | 宿主图标 setIcon | Icon | 已迁移（主题徽标、共享图标与宿主提示） |
-| interaction/paintProviderIcon.ts | [7](../../src/interaction/paintProviderIcon.ts#L7) | DOM img | 资源图片/品牌标识，保留 | 待复核保留 |
-| interaction/paintProviderIcon.ts | [15](../../src/interaction/paintProviderIcon.ts#L15) | DOM svg | 资源图片/品牌标识，保留 | 待复核保留 |
-| interaction/renderChatMedia.ts | [31](../../src/interaction/renderChatMedia.ts#L31) | DOM audio / video | 原生媒体播放器 | 待复核保留 |
-| interaction/renderChatMedia.ts | [43](../../src/interaction/renderChatMedia.ts#L43), [142](../../src/interaction/renderChatMedia.ts#L142) | DOM span | 状态正文/播报（沿用语义） | 待复核保留 |
-| interaction/renderChatMedia.ts | [77](../../src/interaction/renderChatMedia.ts#L77) | DOM a | 原生链接 | 待复核保留 |
-| interaction/renderChatMedia.ts | [110](../../src/interaction/renderChatMedia.ts#L110) | 对已渲染链接追加行为 a | 原生链接 | 待复核保留 |
-| interaction/renderChatMedia.ts | [136](../../src/interaction/renderChatMedia.ts#L136) | DOM img | 原生图片 | 待复核保留 |
-| interaction/renderChatMedia.ts | [152](../../src/interaction/renderChatMedia.ts#L152) | DOM img / a | 正文图片/已有链接，保留放大行为 | 待复核保留 |
+| interaction/paintProviderIcon.ts | [7](../../src/interaction/paintProviderIcon.ts#L7) | DOM img | 资源图片/品牌标识，保留 | 保留已复核（本地品牌资源与原首字母回退） |
+| interaction/paintProviderIcon.ts | [15](../../src/interaction/paintProviderIcon.ts#L15) | DOM svg | 资源图片/品牌标识，保留 | 保留已复核（本地品牌资源与原首字母回退） |
+| interaction/renderChatMedia.ts | [31](../../src/interaction/renderChatMedia.ts#L31) | DOM audio / video | 原生媒体播放器 | 保留已复核（浏览器原生播放控制及附件来源） |
+| interaction/renderChatMedia.ts | [43](../../src/interaction/renderChatMedia.ts#L43), [142](../../src/interaction/renderChatMedia.ts#L142) | DOM span | 状态正文/播报（沿用语义） | 保留已复核（原媒体状态文本） |
+| interaction/renderChatMedia.ts | [77](../../src/interaction/renderChatMedia.ts#L77) | DOM a | 原生链接 | 保留已复核（原主动打开链接及媒体访问边界） |
+| interaction/renderChatMedia.ts | [110](../../src/interaction/renderChatMedia.ts#L110) | 对已渲染链接追加行为 a | 原生链接 | 保留已复核（原主动打开链接及媒体访问边界） |
+| interaction/renderChatMedia.ts | [136](../../src/interaction/renderChatMedia.ts#L136) | DOM img | 原生图片 | 保留已复核（原图片节点与放大入口） |
+| interaction/renderChatMedia.ts | [152](../../src/interaction/renderChatMedia.ts#L152) | DOM img / a | 正文图片/已有链接，保留放大行为 | 保留已复核（原图片节点与放大入口） |
 | interaction/skills/dialog.tsx | [14](../../src/interaction/skills/dialog.tsx#L14) | JSX button (type=button) | IconButton | 已迁移（技能页共用图标动作，独立审查通过） |
 | interaction/skills/dialog.tsx | [15](../../src/interaction/skills/dialog.tsx#L15) | JSX ChatIcon | Icon | 已迁移（技能页共用图标动作，独立审查通过） |
 | interaction/skills/skillDetails.tsx | [30](../../src/interaction/skills/skillDetails.tsx#L30) | JSX button (type=button, role=switch) | Switch | 已迁移（共享开关，技能列表及详情独立审查通过） |
-| main.ts | [72](../../src/main.ts#L72) | 宿主方法 addRibbonIcon | 宿主 addRibbonIcon 保留 | 待复核保留 |
+| main.ts | [72](../../src/main.ts#L72) | 宿主方法 addRibbonIcon | 宿主 addRibbonIcon 保留 | 保留已复核（宿主功能区入口） |
 
 ### 区域 2 · 选择与弹层
 
@@ -673,7 +673,7 @@
 | interaction/components/ActivityDisclosure.tsx · [35](../../src/interaction/components/ActivityDisclosure.tsx#L35) | 原生 JSX title → 宿主纯文字提示 | 已迁移（显式及溢出提示交给宿主） |
 | interaction/components/BackgroundShellJobs.tsx · [118](../../src/interaction/components/BackgroundShellJobs.tsx#L118), [177](../../src/interaction/components/BackgroundShellJobs.tsx#L177) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/ChatGoalStatus.tsx · [24](../../src/interaction/components/ChatGoalStatus.tsx#L24), [44](../../src/interaction/components/ChatGoalStatus.tsx#L44), [49](../../src/interaction/components/ChatGoalStatus.tsx#L49), [51](../../src/interaction/components/ChatGoalStatus.tsx#L51), [53](../../src/interaction/components/ChatGoalStatus.tsx#L53), [55](../../src/interaction/components/ChatGoalStatus.tsx#L55) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主提示，目标计时保留完整读屏名称） |
-| interaction/components/ChatMarkdown.tsx · [46](../../src/interaction/components/ChatMarkdown.tsx#L46) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/ChatMarkdown.tsx · [46](../../src/interaction/components/ChatMarkdown.tsx#L46) | 正文引用原有路径提示 | 保留已复核（按任务书 §1.1 保留 Markdown 正文及引用；外部工具链接另行迁移） |
 | interaction/components/ChatModelPicker.tsx · [133](../../src/interaction/components/ChatModelPicker.tsx#L133) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/ChatNavigation.tsx · [112](../../src/interaction/components/ChatNavigation.tsx#L112) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/ChatTabBar.tsx · [177](../../src/interaction/components/ChatTabBar.tsx#L177), [189](../../src/interaction/components/ChatTabBar.tsx#L189), [197](../../src/interaction/components/ChatTabBar.tsx#L197) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
@@ -688,18 +688,18 @@
 | interaction/components/SlashSuggestions.tsx · [208](../../src/interaction/components/SlashSuggestions.tsx#L208), [210](../../src/interaction/components/SlashSuggestions.tsx#L210) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/SubagentsPanel.tsx · [76](../../src/interaction/components/SubagentsPanel.tsx#L76) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/TaskInput.tsx · [340](../../src/interaction/components/TaskInput.tsx#L340), [369](../../src/interaction/components/TaskInput.tsx#L369), [371](../../src/interaction/components/TaskInput.tsx#L371), [384](../../src/interaction/components/TaskInput.tsx#L384) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
-| interaction/components/ToolActivityRow.tsx · [136](../../src/interaction/components/ToolActivityRow.tsx#L136) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/ToolActivityRow.tsx · [136](../../src/interaction/components/ToolActivityRow.tsx#L136) | 原生 JSX title → 宿主纯文字提示 | 已迁移（单一宿主路径提示，保留原链接角色、完整名称及描述） |
 | interaction/mcpServerForm.ts · [35](../../src/interaction/mcpServerForm.ts#L35) | DOM 构造的 title → 宿主纯文字提示 | 待迁移 |
 | interaction/mcpServerForm.ts · [43](../../src/interaction/mcpServerForm.ts#L43) | DOM 后置 title → 宿主纯文字提示 | 待迁移 |
 | interaction/modelCapabilityIcons.ts · [64](../../src/interaction/modelCapabilityIcons.ts#L64) | DOM 构造的 title → 宿主纯文字提示 | 已迁移（保留原图标名称及宿主提示） |
-| interaction/overflowTitle.ts · [2](../../src/interaction/overflowTitle.ts#L2) | DOM 后置 title → 宿主纯文字提示。仅当目标宽或高溢出时读取原文本，恢复可容纳时清除提示 | 待迁移 |
+| interaction/overflowTitle.ts · [2](../../src/interaction/overflowTitle.ts#L2) | DOM 后置 title → 宿主纯文字提示。仅当目标宽或高溢出时读取原文本，恢复可容纳时清除提示 | 部分已迁移（区域 1 活动及流程摘要走宿主；其余调用随所属区域迁移） |
 | interaction/skills/dialog.tsx · [14](../../src/interaction/skills/dialog.tsx#L14) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |
 
 ## 分支起点的例外及复核条件
 
 | 位置与边界 | 保留的行为及辅助目标 | 状态 |
 |---|---|---|
-| [消息回答组合](../../src/interaction/components/AnswerContent.tsx#L6)、[消息 Markdown](../../src/interaction/components/ChatMarkdown.tsx#L89)、[技能预览](../../src/interaction/skills/skillDetails.tsx#L43) | 回答保留现有计划/目标标记过滤和媒体开关，技能预览沿用原文件来源。宿主 MarkdownRenderer 与组件清理保持原挂载。只有外部容器参加间距与布局整合。 | 待复核保留 |
+| [消息回答组合](../../src/interaction/components/AnswerContent.tsx#L6)、[消息 Markdown](../../src/interaction/components/ChatMarkdown.tsx#L89)、[技能预览](../../src/interaction/skills/skillDetails.tsx#L43) | 回答保留现有计划/目标标记过滤和媒体开关，技能预览沿用原文件来源。宿主 MarkdownRenderer 与组件清理保持原挂载。只有外部容器参加间距与布局整合。 | 保留已复核（区域 1 正文边界） |
 | [服务商卡头](../../src/interaction/ModelSettings.ts#L100)、[卡头动作区](../../src/interaction/ModelSettings.ts#L121)、[展开控制](../../src/interaction/ModelSettings.ts#L220)、[点击与键盘](../../src/interaction/ModelSettings.ts#L229) | 标题区是可聚焦的独立展开 Button，与宿主启停开关、配置按钮、删除按钮并列，各自独立接收焦点。点击标题或按 Enter／空格只切换一次，保持展开状态的播报及原有刷新时机。三个宿主操作各自处理点击、键盘和禁用状态，不触发展开。 | 待迁移 |
 | [卡头副标题](../../src/interaction/ModelSettings.ts#L111)、[展开内容中的空态](../../src/interaction/ModelSettings.ts#L198) | 卡头常驻，副标题有模型时显示数量、无模型时显示原短文案。展开区在没有模型行时单独展示 EmptyState。 | 待复核保留（副标题）／待迁移（展开区空态） |
 | [多选能力](../../src/interaction/ModelConfigModal.ts#L394)、[输入模态](../../src/interaction/ModelConfigModal.ts#L481)、[模型类别](../../src/interaction/ModelConfigModal.ts#L430)、[模型清单](../../src/interaction/ProviderConfigModal.ts#L731)、[后置页签面板角色](../../src/interaction/ProviderConfigModal.ts#L695) | 能力与模态可同时选中多个，分别保留独立按压状态。模型类别只能单选。清单每种模型可独立勾选，圆形外观沿用原生复选语义。结果容器在有分类时关联当前页签，无分类时用 group。 | 待迁移 |

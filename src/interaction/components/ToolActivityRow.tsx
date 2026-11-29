@@ -1,4 +1,5 @@
 import { Button } from '../../ui/Button';
+import { setTooltip } from '../../ui/host/tooltip';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { Keymap } from 'obsidian';
 import type { App, FileSystemAdapter } from 'obsidian';
@@ -120,10 +121,12 @@ function ShellPreview({ output }: { output: ShellOutputPreview }) {
 
 function ToolInput({ app, call }: { app: App; call: ToolCall }) {
 	const text = uiText();
+	const targetNameId = useId();
 	const value = useMemo(() => formatToolInput(call), [call]);
 	const command = toolKind(call.name) === 'terminal';
 	const target = command ? undefined : toolTarget(call);
 	let body: ReactNode = value;
+	let targetName: string | undefined;
 	if (target) {
 		const field = `\n  ${JSON.stringify(target.field)}: `;
 		const literal = JSON.stringify(target.value);
@@ -132,10 +135,13 @@ function ToolInput({ app, call }: { app: App; call: ToolCall }) {
 		if (note) {
 			const offset = start + field.length;
 			const href = `obsidian://open?vault=${encodeURIComponent(app.vault.getName())}&file=${encodeURIComponent(note.path)}`;
+			const targetLabel = { 'aria-label': text.chatOpenToolTarget.replace('{target}', () => target.value) };
+			targetName = targetLabel['aria-label'];
 			body = <>
 				{value.slice(0, offset)}
-				<a className="scribe-tool-target" href={href} draggable={false} title={target.value}
-					aria-label={text.chatOpenToolTarget.replace('{target}', () => target.value)}
+				<a className="scribe-tool-target" href={href} draggable={false} aria-description={target.value}
+					{...targetLabel} aria-labelledby={targetNameId}
+					ref={node => { if (node) setTooltip(node, target.value); }}
 					onClick={(event) => {
 						event.preventDefault();
 						const selection = event.currentTarget.ownerDocument.getSelection();
@@ -150,6 +156,7 @@ function ToolInput({ app, call }: { app: App; call: ToolCall }) {
 	return (
 		<section aria-label={text.chatToolArguments}>
 			<pre className={command ? 'scribe-chat-pre scribe-tool-command' : 'scribe-chat-pre'} tabIndex={0}>{body}</pre>
+			{targetName && <span id={targetNameId} hidden children={targetName} />}
 		</section>
 	);
 }
