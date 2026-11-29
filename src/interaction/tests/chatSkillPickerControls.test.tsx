@@ -160,6 +160,7 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	const search = await skills.findByRole<HTMLInputElement>('searchbox', { name: 'Search skills' });
 	const skillsHost = search.closest('.scribe-slash-panel-custom');
 	assert(skillsHost);
+	assert(!skillsHost.classList.contains('scribe-slash-reading'));
 	await waitFor(() => assert(doc.activeElement === search));
 	assert.equal(run.mock.callCount(), 1);
 	assert.equal((await skills.findByRole('status')).textContent, 'Loading skills…');
@@ -226,15 +227,52 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	assert(doc.activeElement === draft);
 	assert.equal(submit.mock.callCount(), 0);
 
+	const pane = draft.closest<HTMLElement>('.scribe-app');
+	assert(pane);
+	const sourceTheme = new testWindow.CSSStyleSheet();
+	sourceTheme.replaceSync('body { --link-color: blue; --code-background: white; --code-normal: black; }'
+		+ '.scribe-composer-skill-field { --scribe-raised: navy; --scribe-border: gray; --link-color: navy;'
+		+ ' --code-background: initial; --code-normal: black; --scribe-unmapped-color: black; }'
+		+ '.fixture-alternate-theme .scribe-composer-skill-field { --scribe-raised: maroon; --link-color: maroon; }');
+	const sourceSheets = testWindow.document.adoptedStyleSheets;
+	testWindow.document.adoptedStyleSheets = [...sourceSheets, sourceTheme];
+	t.after(() => { testWindow.document.adoptedStyleSheets = sourceSheets; });
+	const destinationTheme = new destinationWindow.CSSStyleSheet();
+	destinationTheme.replaceSync('body { --link-color: purple; } .scribe-composer-skill-field { --scribe-border: teal; --link-color: purple; }');
+	destinationWindow.document.adoptedStyleSheets = [destinationTheme];
 	change(draft, '/diff');
 	key(draft, 'Enter');
 	const diff = await outer.findByRole('dialog', { name: 'Note changes in this chat' });
 	await within(diff).findByText('Fixture/Second.md');
-	const diffHost = diff.querySelector('.scribe-slash-panel-custom');
+	const diffHost = diff.querySelector<HTMLElement>('.scribe-slash-reading');
 	assert(diffHost);
+	assert.equal(diffHost.style.getPropertyValue('--scribe-surface-raised'), 'navy');
+	assert.equal(diffHost.style.getPropertyValue('--scribe-border'), 'gray');
+	assert.equal(diffHost.style.getPropertyValue('--link-color'), 'navy');
+	assert.equal(diffHost.style.getPropertyValue('--code-background'), 'initial');
+	assert.equal(diffHost.style.getPropertyValue('--code-normal'), '');
+	assert.equal(diffHost.style.getPropertyValue('--scribe-unmapped-color'), '');
+	assert(diffHost.querySelector('.scribe-slash-file-diff'));
 	assert.deepEqual(Array.from(diffHost.children, child => [
 		child.querySelector('summary')?.textContent, child.hasAttribute('open'),
 	]), [['Fixture/First.md', false], ['Fixture/Second.md', true]]);
+	pane.classList.add('fixture-alternate-theme');
+	await waitFor(() => {
+		assert.equal(diffHost.style.getPropertyValue('--scribe-surface-raised'), 'maroon');
+		assert.equal(diffHost.style.getPropertyValue('--link-color'), 'maroon');
+	});
+	move(destination);
+	await waitFor(() => {
+		assert(diffHost.ownerDocument === destination);
+		assert.equal(diffHost.style.getPropertyValue('--scribe-border'), 'teal');
+		assert.equal(diffHost.style.getPropertyValue('--link-color'), '');
+	});
+	move(doc);
+	await waitFor(() => {
+		assert(diffHost.ownerDocument === doc);
+		assert.equal(diffHost.style.getPropertyValue('--scribe-border'), 'gray');
+		assert.equal(diffHost.style.getPropertyValue('--link-color'), 'maroon');
+	});
 	key(diff, 'Escape');
 	await waitFor(() => assert(!outer.queryByRole('dialog', { name: 'Note changes in this chat' })));
 	assert.equal(diffHost.childElementCount, 0);

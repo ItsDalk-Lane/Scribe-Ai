@@ -10,6 +10,6 @@ export interface SlashUi {
 	/** Resolves true when closed with the close button, false when backing out. */
 	show(title: string, lines: readonly string[]): Promise<boolean>;
 	/** Resolves true when closed with the close button, false when backing out. */
-	panel(title: string, draw: (host: HTMLElement) => (() => void) | void): Promise<boolean>;
+	panel(title: string, draw: (host: HTMLElement) => (() => void) | void, appearance?: 'reading'): Promise<boolean>;
 	custom<T>(title: string, draw: (host: HTMLElement, done: (value: T | undefined) => void) => (() => void) | void): Promise<T | undefined>;
 }

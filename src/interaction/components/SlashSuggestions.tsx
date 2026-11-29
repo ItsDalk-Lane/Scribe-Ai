@@ -25,6 +25,7 @@ import type { Preset } from '../slashPresets';
 import type { SlashUi } from '../slashUi';
 import { uiText } from '../uiText';
 import { useComposerPopoverPosition } from './useComposerPopoverPosition';
+import { useSlashReadingTheme } from './useSlashReadingTheme';
 
 export interface SlashSuggestionOptions {
 	surface: SlashCommandSurface;
@@ -67,7 +68,7 @@ type Panel =
 	| PanelBase & { kind: 'prompt'; initial: string; multiline: boolean }
 	| PanelBase & { kind: 'confirm'; message: string; confirmText?: string }
 	| PanelBase & { kind: 'info'; lines: readonly string[] }
-	| PanelBase & { kind: 'panel'; draw: (host: HTMLElement) => (() => void) | void }
+	| PanelBase & { kind: 'panel'; draw: (host: HTMLElement) => (() => void) | void; appearance?: 'reading' }
 	| PanelBase & { kind: 'custom'; draw: (host: HTMLElement, done: (value: unknown) => void) => (() => void) | void };
 
 export function afterHostTab(event: KeyboardEvent, win: Window, resume: () => void) {
@@ -283,8 +284,9 @@ function suggestions(instruction: string, caret: number, options: SlashSuggestio
 	return { key: argumentKey(command, queryArg), choices };
 }
 
-function SlashPanelView({ panel, focusPanel, labelId, settle, text }: {
+function SlashPanelView({ panel, anchor, focusPanel, labelId, settle, text }: {
 	panel: Panel;
+	anchor: HTMLElement;
 	focusPanel: () => void;
 	labelId: string;
 	settle: (panel: Panel, value: unknown, close: boolean) => void;
@@ -296,6 +298,8 @@ function SlashPanelView({ panel, focusPanel, labelId, settle, text }: {
 	const field = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 	const filterField = useRef<HTMLInputElement>(null);
 	const host = useRef<HTMLDivElement>(null);
+	const reading = panel.kind === 'panel' && panel.appearance === 'reading';
+	const readingTheme = useSlashReadingTheme(reading ? anchor : null);
 	const back = () => settle(panel, panel.backValue, false);
 	const close = () => settle(panel, panel.closeValue, true);
 
@@ -372,7 +376,8 @@ function SlashPanelView({ panel, focusPanel, labelId, settle, text }: {
 		{panel.kind === 'info' && <div className="scribe-slash-panel-info">
 			{panel.lines.map((line, index) => <p key={index}>{line}</p>)}
 		</div>}
-		{(panel.kind === 'custom' || panel.kind === 'panel') && <div ref={host} className="scribe-slash-panel-custom" />}
+		{(panel.kind === 'custom' || panel.kind === 'panel') && <div ref={host} style={reading ? readingTheme : undefined}
+			className={reading ? 'scribe-slash-panel-custom scribe-slash-reading' : 'scribe-slash-panel-custom'} />}
 	</div>;
 }
 
@@ -480,9 +485,9 @@ export function useSlashSuggestions({
 				resolve: (value) => resolve(Boolean(value)),
 			});
 		}),
-		panel: (title, draw) => new Promise<boolean>((resolve) => {
+		panel: (title, draw, appearance) => new Promise<boolean>((resolve) => {
 			pushPanel({
-				kind: 'panel', title, draw, backValue: false, closeValue: true,
+				kind: 'panel', title, draw, appearance, backValue: false, closeValue: true,
 				resolve: (value) => resolve(Boolean(value)),
 			});
 		}),
@@ -630,7 +635,7 @@ export function useSlashSuggestions({
 					event.stopPropagation();
 					backOrDismiss();
 				}}>
-				{panel ? <SlashPanelView panel={panel} focusPanel={focusPanel} labelId={labelId} settle={settlePanel} text={text} /> : <>
+				{panel ? <SlashPanelView panel={panel} anchor={anchor} focusPanel={focusPanel} labelId={labelId} settle={settlePanel} text={text} /> : <>
 					<span id={labelId} hidden aria-label={panel ? undefined : text.label} />
 					{choices.map((choice, row) => {
 						const optionId = `${id}-${row}`;

@@ -43,7 +43,7 @@ function mountSlashContent(host: HTMLElement, content: (revision: number, isCurr
 }
 
 export async function showSlashSummary(app: App, ui: SlashUi, title: string, summary: string): Promise<boolean> {
-	return ui.panel(title, (host) => mountSlashContent(host, () => <ChatMarkdown app={app} content={summary} />));
+	return ui.panel(title, (host) => mountSlashContent(host, () => <ChatMarkdown app={app} content={summary} />), 'reading');
 }
 
 export async function openSlashSettings(plugin: ScribeAiPlugin): Promise<boolean> {
@@ -262,13 +262,13 @@ export async function showSlashDiff(changes: NoteChange[], ui: SlashUi): Promise
 	if (!changes.length) throw new Error(tr('这个聊天暂无已记录的笔记改动。', 'No note changes have been recorded for this chat.'));
 	return ui.panel(tr('本次聊天的笔记改动', 'Note changes in this chat'), (host) => {
 		const root = createHostContentRoot(host);
-		root.render(<>{changes.map((change, index) => <details key={index} open={index === changes.length - 1}>
+		root.render(<>{changes.map((change, index) => <details className="scribe-slash-file-diff" key={index} open={index === changes.length - 1}>
 			<summary>{change.path}</summary>
 			{'omitted' in change ? <p>{tr('改动过长，未保存完整差异。', 'This change was too large to record in full.')}</p>
 				: <FileChanges before={change.before} after={change.after} />}
 		</details>)}</>);
 		return () => root.unmount();
-	});
+	}, 'reading');
 }
 
 export function reviewChanges(changes: NoteChange[]): string {

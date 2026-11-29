@@ -583,7 +583,7 @@ body {
 /* 朗读标签和原生悬停提示各司其职，子控件保留自己的提示。 */
 :where(
 	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-model-panel, .scribe-job-menu, .scribe-subagent-popover, .scribe-reference-menu, .scribe-skill-suggestions, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content, .scribe-model-panel,
-	.scribe-skill-modal, .scribe-resume-modal, .scribe-goal-modal, .scribe-role-modal
+	.scribe-skill-modal, .scribe-resume-modal, .scribe-goal-modal, .scribe-role-modal, .scribe-slash-file-diff
 ) :where(
 	[role="group"], [role="region"], [role="dialog"], [role="listbox"], [role="tablist"], [role="radiogroup"],
 	section, nav, ul, pre, progress, td, input, textarea, select, [title]:not([title=""]),
@@ -2746,7 +2746,8 @@ video.scribe-chat-player {
 	font: var(--scribe-type-caption) var(--scribe-font);
 }
 
-.scribe-app :is(.scribe-chat-pre, .scribe-approval-diff) {
+.scribe-app :is(.scribe-chat-pre, .scribe-approval-diff),
+.scribe-slash-panel-custom :is(.scribe-chat-pre, .scribe-approval-diff) {
 	--scribe-hover: var(--scribe-surface);
 	--scribe-active: var(--scribe-surface);
 	min-width: 0;
@@ -2755,7 +2756,8 @@ video.scribe-chat-player {
 	background: var(--scribe-surface);
 }
 
-.scribe-app .scribe-chat-pre {
+.scribe-app .scribe-chat-pre,
+.scribe-slash-panel-custom .scribe-chat-pre {
 	padding: var(--scribe-space-card);
 	font: var(--scribe-type-caption) var(--font-monospace);
 }
@@ -6589,7 +6591,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	--scribe-button-pressed: var(--scribe-button-hover);
 }
 
-.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) :is(button, summary, a):focus-visible,
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) :is(button, summary, a, .scribe-approval-diff):focus-visible,
+.scribe-slash-panel-custom .scribe-chat-pre:focus-visible,
 .scribe-ui .scribe-skill-menu-row > .scribe-ui-switch[role="switch"]:focus-visible {
 	box-shadow: none;
 	outline: 2px solid var(--scribe-accent);
@@ -6609,6 +6612,10 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-ui :is(.scribe-slash-suggestions, .scribe-skill-suggestions) summary:hover {
 	background: var(--scribe-surface-hover);
 	color: var(--scribe-text);
+}
+
+.scribe-ui .scribe-slash-file-diff summary {
+	cursor: pointer;
 }
 
 .scribe-ui .scribe-slash-suggestions :is(.scribe-slash-option, .scribe-slash-panel-list > .scribe-ui-list-item) {
@@ -6873,9 +6880,26 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-slash-panel-custom {
+	--scribe-space-row: var(--scribe-space-1);
+	--scribe-space-action: var(--scribe-space-2);
+	--scribe-space-card: var(--scribe-space-3);
+	--scribe-type-caption: var(--scribe-type-thinking-caption);
+	--scribe-muted: var(--scribe-text-muted);
+	--scribe-raised: var(--scribe-surface-raised);
+	--scribe-error: var(--scribe-danger);
 	min-width: 0;
 	padding-top: 4px;
 	overflow: hidden;
+}
+
+.scribe-slash-reading {
+	color: var(--scribe-text);
+	font-family: var(--scribe-font);
+}
+
+.scribe-slash-panel-custom :is(.scribe-chat-pre, .scribe-approval-diff) {
+	--scribe-radius-code: var(--scribe-radius-host-md);
+	--scribe-surface: var(--scribe-surface-subtle);
 }
 
 .scribe-ui .scribe-slash-suggestions .scribe-ui-button.scribe-skill-command-retry {
