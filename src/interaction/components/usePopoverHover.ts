@@ -12,7 +12,7 @@ export function isInPopoverGap(trigger: Bounds, panel: Bounds, x: number, y: num
 		&& x <= upper.right + (lower.right - upper.right) * progress;
 }
 
-export function usePopoverHover(trigger: RefObject<HTMLElement | null>, panel: RefObject<HTMLElement | null>,
+export function usePopoverHover(trigger: RefObject<HTMLElement | null>, panel: HTMLElement | RefObject<HTMLElement | null> | null,
 	enabled: boolean, previewing: boolean, show: () => void, dismiss: () => void) {
 	const clearTimer = useRef<(() => void) | null>(null);
 	const cancel = useCallback(() => {
@@ -24,26 +24,27 @@ export function usePopoverHover(trigger: RefObject<HTMLElement | null>, panel: R
 	useLayoutEffect(() => {
 		if (!previewing) return;
 		const button = trigger.current;
-		const popup = panel.current;
+		const popup = panel && 'current' in panel ? panel.current : panel;
 		const doc = button?.ownerDocument;
 		const win = doc?.defaultView;
-		if (!button || !popup || !doc || !win) return;
+		if (!button || !popup || !doc || !win || popup.ownerDocument !== doc) return;
 
+		const dismissHere = () => { if (button.ownerDocument === doc) dismiss(); };
 		const track = (event: PointerEvent) => {
 			if (event.pointerType !== 'mouse') return;
 			const path = event.composedPath();
 			if (path.includes(button) || path.includes(popup)) return;
 			// 让鼠标在悬浮面板和按钮之间停留或斜着经过，避免慢速移动时收起。
-			if (!isInPopoverGap(button.getBoundingClientRect(), popup.getBoundingClientRect(), event.clientX, event.clientY)) dismiss();
+			if (!isInPopoverGap(button.getBoundingClientRect(), popup.getBoundingClientRect(), event.clientX, event.clientY)) dismissHere();
 		};
 
 		doc.addEventListener('pointermove', track, true);
-		doc.documentElement.addEventListener('pointerleave', dismiss);
-		win.addEventListener('blur', dismiss);
+		doc.documentElement.addEventListener('pointerleave', dismissHere);
+		win.addEventListener('blur', dismissHere);
 		return () => {
 			doc.removeEventListener('pointermove', track, true);
-			doc.documentElement.removeEventListener('pointerleave', dismiss);
-			win.removeEventListener('blur', dismiss);
+			doc.documentElement.removeEventListener('pointerleave', dismissHere);
+			win.removeEventListener('blur', dismissHere);
 		};
 	}, [previewing, trigger, panel, dismiss]);
 

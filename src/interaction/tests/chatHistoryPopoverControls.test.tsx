@@ -1,6 +1,7 @@
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
 import { testWindow } from '../../ui/tests/domWindow';
 import assert from 'node:assert/strict';
+import { waitFor } from '@testing-library/react/pure';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import type { Keymap, Scope } from 'obsidian';
@@ -39,6 +40,7 @@ void test('the history title action owns one popover with separate page and edit
 	});
 	t.after(() => mock.deregister());
 	const { default: ChatNavigation } = await import('../components/ChatNavigation');
+	const { default: MetricPopover, MetricPopoverProvider } = await import('../components/MetricPopover');
 	const { PortalProvider } = await import('../../ui/host/PortalProvider');
 	const doc = testWindow.document as unknown as Document;
 	const scopes = new Set<{ handle(event: KeyboardEvent): boolean | undefined }>();
@@ -68,6 +70,9 @@ void test('the history title action owns one popover with separate page and edit
 			</header>
 			<div ref={setHost} data-history-host><PortalProvider root={host} keyboard={{ keymap, parentScope }}>
 				<Textarea aria-label="Draft" onKeyDown={event => { if (event.key === 'Escape') onDraftEscape(); }} />
+				<MetricPopoverProvider><div className="scribe-app">
+					<MetricPopover label="Usage" heading="Usage detail" icon="database" hover>Count</MetricPopover>
+				</div></MetricPopoverProvider>
 				{trigger && <ChatNavigation trigger={trigger} conversations={[
 					{ id: 'saved', title: 'Saved chat', updatedAt: 1 },
 					{ id: 'archived', title: 'Archived chat', updatedAt: 0, archived: true },
@@ -109,6 +114,19 @@ void test('the history title action owns one popover with separate page and edit
 	click(action('button[aria-label^="Rename chat"]'));
 	const field = action('.scribe-conversation-editor input');
 	assert.equal(doc.activeElement, field);
+	const metric = view.getByRole('button', { name: 'Usage' });
+	const metricPanel = () => doc.getElementById(metric.getAttribute('aria-controls') ?? '');
+	dispatchInDom(() => fireEvent.pointerOver(metric, { pointerType: 'mouse' }));
+	await waitFor(() => assert(metricPanel()));
+	assert.equal(scopes.size, 2);
+	assert.equal(doc.activeElement, field);
+	dispatchInDom(() => fireEvent.keyDown(field, { key: 'Escape', isComposing: true }));
+	assert(metricPanel());
+	assert.equal(doc.activeElement, field);
+	escape(field);
+	assert.equal(metricPanel(), null);
+	assert.equal(panel(), first);
+	assert(doc.activeElement === field, 'Closing the preview leaves focus in the history editor');
 	escape(field);
 	assert.equal(panel(), first);
 	assert.equal(first.querySelector('.scribe-conversation-editor'), null);

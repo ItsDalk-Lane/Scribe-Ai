@@ -3,10 +3,16 @@ import { useOverlayHost } from './PortalProvider';
 
 type ViewportRect = Pick<DOMRect, 'x' | 'y' | 'width' | 'height'>;
 
+export interface PopupCollisionArea {
+	root: HTMLElement;
+	bottom?: HTMLElement | null;
+}
+
 export const PopupBoundary = createContext<ViewportRect | undefined>(undefined);
 
 /** Give the library the view's visible rectangle, including each ancestor's per-axis clipping. */
-export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<HTMLElement | null> | null, onAnchorHidden?: () => void) {
+export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<HTMLElement | null> | null,
+	onAnchorHidden?: () => void, collisionArea?: PopupCollisionArea) {
 	const host = useOverlayHost();
 	const inherited = useContext(PopupBoundary);
 	const root = host?.root;
@@ -40,9 +46,11 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 			let x = 0, y = 0, right = doc.documentElement.clientWidth, bottom = doc.documentElement.clientHeight;
 			for (const panel of ancestors) {
 				if (panel === doc.body || panel === doc.documentElement) continue;
+				if (collisionArea && panel !== collisionArea.root && collisionArea.root.contains(panel)) continue;
 				const style = win.getComputedStyle(panel);
-				const clipX = panel === root || style.overflowX !== 'visible';
-				const clipY = panel === root || style.overflowY !== 'visible';
+				const clipRoot = panel === root || panel === collisionArea?.root;
+				const clipX = clipRoot || style.overflowX !== 'visible';
+				const clipY = clipRoot || style.overflowY !== 'visible';
 				if (!clipX && !clipY) continue;
 				const rect = panel.getBoundingClientRect();
 				if (clipX && panel.clientWidth) {
@@ -58,6 +66,7 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 					bottom = Math.min(bottom, top + panel.clientHeight * scale);
 				}
 			}
+			if (collisionArea?.bottom) bottom = Math.min(bottom, collisionArea.bottom.getBoundingClientRect().top);
 			const width = Math.max(0, right - x), height = Math.max(0, bottom - y);
 			setBoundary(previous => previous?.x === x && previous.y === y && previous.width === width && previous.height === height
 				? previous : { x, y, width, height });
@@ -73,6 +82,7 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 			sizes.observe(element);
 			attributes.observe(element, { attributes: true });
 		}
+		if (collisionArea?.bottom) sizes.observe(collisionArea.bottom);
 		doc.addEventListener('scroll', measure, true);
 		win.addEventListener('resize', measure);
 		return () => {
@@ -81,7 +91,7 @@ export function usePopupBoundary(open: boolean, source: HTMLElement | RefObject<
 			doc.removeEventListener('scroll', measure, true);
 			win.removeEventListener('resize', measure);
 		};
-	}, [open, source, root, portal, inherited, onAnchorHidden]);
+	}, [open, source, root, portal, inherited, onAnchorHidden, collisionArea]);
 	return boundary;
 }
 

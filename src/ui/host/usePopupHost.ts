@@ -2,7 +2,7 @@ import { useCallback, useEffectEvent, useLayoutEffect, useState } from 'react';
 import { usePortalContainer } from './PortalProvider';
 import type { PopupChange } from './overlayEscape';
 import { useOverlayEscape } from './useOverlayEscape';
-import { usePopupBoundary } from './usePopupBoundary';
+import { usePopupBoundary, type PopupCollisionArea } from './usePopupBoundary';
 
 type ChangeDetails = PopupChange & { isCanceled: boolean };
 
@@ -12,11 +12,12 @@ interface PopupState<Details> {
 	disabled?: boolean;
 	passEscape?: (event: KeyboardEvent) => boolean;
 	onAnchorHidden?: () => void;
+	collisionArea?: PopupCollisionArea;
 	onOpenChange?: (open: boolean, detail: Details) => void;
 }
 
 export function usePopupHost<Details extends ChangeDetails>(
-	{ open: controlled, defaultOpen, onOpenChange, disabled, passEscape, onAnchorHidden }: PopupState<Details>, externalAnchor?: HTMLElement | null
+	{ open: controlled, defaultOpen, onOpenChange, disabled, passEscape, onAnchorHidden, collisionArea }: PopupState<Details>, externalAnchor?: HTMLElement | null
 ) {
 	const [trigger, setTrigger] = useState<HTMLElement | null>(null);
 	const [localOpen, setLocalOpen] = useState(defaultOpen && !disabled);
@@ -29,7 +30,7 @@ export function usePopupHost<Details extends ChangeDetails>(
 		overlay.actionsRef.current?.unmount();
 	});
 	const handleAnchorHidden = useCallback(() => hide(), []);
-	const boundary = usePopupBoundary(requested, source, onAnchorHidden ? handleAnchorHidden : undefined);
+	const boundary = usePopupBoundary(requested, source, onAnchorHidden ? handleAnchorHidden : undefined, collisionArea);
 	const open = requested && source !== null && container !== null && boundary !== undefined;
 	const overlay = useOverlayEscape(requested, open, passEscape);
 	function change(next: boolean, detail: Details) {

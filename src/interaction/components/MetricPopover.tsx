@@ -1,11 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, Dispatch, ReactNode, SetStateAction } from 'react';
-import { createPortal } from 'react-dom';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { Popover } from '../../ui/Popover';
+import { setTooltip } from '../../ui/host/tooltip';
+import { isImeComposing } from '../composerKeyboard';
 import { updateOverflowTitle } from '../overflowTitle';
-import ChatIcon from './ChatIcon';
 import { usePopoverHover } from './usePopoverHover';
 
-type ActiveMetric = { id: string; pinned: boolean } | null;
+type ActiveMetric = { id: string; pinned: boolean; anchor: HTMLButtonElement } | null;
 const ActiveMetric = createContext<[ActiveMetric, Dispatch<SetStateAction<ActiveMetric>>]>([null, () => {}]);
 
 export function MetricPopoverProvider({ children }: { children: ReactNode }) {
@@ -16,135 +19,135 @@ export default function MetricPopover({ label, icon, heading, value, children, w
 	label: ReactNode; icon: string | ReactNode; heading: string; value?: string; children: ReactNode; wrapValues?: boolean; hover?: boolean; showHeading?: boolean;
 }) {
 	const id = useId();
+	const labelId = useId();
 	const [active, setActive] = useContext(ActiveMetric);
 	const trigger = useRef<HTMLButtonElement>(null);
+	const [panel, setPanel] = useState<HTMLDivElement | null>(null);
 	const labelElement = useRef<HTMLSpanElement>(null);
-	const panel = useRef<HTMLElement>(null);
-	const closing = useRef(false);
 	const focusOnPin = useRef(false);
 	const open = active?.id === id;
 	const pinned = open && active.pinned;
-	const host = open ? trigger.current?.closest<HTMLElement>('.scribe-app') : undefined;
+	const anchor = open ? active.anchor : null;
+	const host = anchor?.closest<HTMLElement>('.scribe-app');
+	const inComposer = Boolean(anchor?.closest('.scribe-composer-context'));
+	const composer = inComposer ? null : host?.querySelector<HTMLElement>('.scribe-task-input');
+	const collisionArea = useMemo(() => host ? { root: host, bottom: composer } : undefined, [host, composer]);
 	const closePreview = useCallback(() => setActive((previous) => previous?.id === id && !previous.pinned ? null : previous), [id, setActive]);
-	const preview = usePopoverHover(trigger, panel, hover && !active?.pinned, open && !pinned,
-		() => setActive((previous) => previous?.pinned ? previous : { id, pinned: false }), closePreview);
+	const preview = usePopoverHover(trigger, panel, hover && !active?.pinned, open && !pinned, () => {
+		const button = trigger.current;
+		if (button) setActive((previous) => previous?.pinned ? previous : { id, pinned: false, anchor: button });
+	}, closePreview);
 
 	const close = useCallback((restoreFocus: boolean) => {
-		if (closing.current) return;
-		closing.current = true;
+		focusOnPin.current = false;
 		setActive((previous) => previous?.id === id ? null : previous);
-		if (!restoreFocus) return;
-		const button = trigger.current;
-		button?.ownerDocument.defaultView?.requestAnimationFrame(() => {
-			if (button.isConnected && !host?.querySelector('.scribe-metric-label[aria-expanded="true"]')) {
-				button.focus({ preventScroll: true });
+		if (!restoreFocus || !anchor) return;
+		const doc = anchor.ownerDocument;
+		const focused = doc.activeElement;
+		doc.defaultView?.requestAnimationFrame(() => {
+			if (anchor.isConnected && anchor.ownerDocument === doc && (doc.activeElement === focused || doc.activeElement === doc.body)
+				&& !host?.querySelector('.scribe-metric-label[aria-expanded="true"]')) {
+				anchor.focus({ preventScroll: true });
 			}
 		});
-	}, [host, id, setActive]);
+	}, [anchor, host, id, setActive]);
 
 	function pin(focus = false) {
+		const button = trigger.current;
+		if (!button) return;
 		preview.cancel();
 		focusOnPin.current = focus;
-		setActive({ id, pinned: true });
+		setActive({ id, pinned: true, anchor: button });
 	}
 
 	useEffect(() => () => setActive((previous) => previous?.id === id ? null : previous), [id, setActive]);
 
 	useLayoutEffect(() => {
-		const button = trigger.current;
-		const popup = panel.current;
-		const doc = button?.ownerDocument;
+		const doc = panel?.ownerDocument;
 		const win = doc?.defaultView;
-		if (!open || !host || !button || !popup || !doc || !win) return;
-		closing.current = false;
-		const composer = host.querySelector('.scribe-task-input');
-		const inFooter = button.closest('.scribe-composer-capsules') !== null;
-		const alignEnd = button.closest('.scribe-composer-context') !== null;
-		const transcript = button.closest<HTMLElement>('.scribe-chat-scroll');
-		const position = () => {
-			const bounds = host.getBoundingClientRect();
-			const anchor = button.getBoundingClientRect();
-			const width = Math.max(0, Math.min(320, bounds.width - 12));
-			const anchorLeft = alignEnd ? anchor.right - width : anchor.left;
-			const left = Math.max(6, Math.min(anchorLeft - bounds.left, bounds.width - width - 6));
-			popup.style.left = `${left}px`;
-			popup.style.width = `${width}px`;
-			const viewport = transcript?.getBoundingClientRect();
-			if (viewport && (anchor.bottom <= viewport.top || anchor.top >= viewport.bottom)) {
-				close(pinned);
-				return;
-			}
-			const inputTop = composer?.getBoundingClientRect().top ?? bounds.bottom;
-			const upperEdge = inFooter || alignEnd ? anchor.top : Math.min(anchor.top, inputTop);
-			const above = Math.floor(upperEdge - bounds.top - 10);
-			const below = Math.floor(inputTop - anchor.bottom - 8);
-			const fullHeight = popup.scrollHeight + popup.offsetHeight - popup.clientHeight;
-			const opensBelow = fullHeight > above && below > above;
-			popup.style.top = opensBelow ? `${anchor.bottom - bounds.top + 4}px` : '';
-			popup.style.bottom = opensBelow ? '' : `${bounds.bottom - upperEdge + 4}px`;
-			popup.style.maxHeight = `${Math.max(0, opensBelow ? below : above)}px`;
-		};
+		if (!open || !anchor || !panel || !doc || !win || anchor.ownerDocument !== doc) return;
+		const transcript = anchor.closest<HTMLElement>('.scribe-chat-scroll');
+		const ownsAnchor = () => anchor.isConnected && anchor.ownerDocument === doc;
 		const outside = (event: Event) => {
 			const path = event.composedPath();
-			if (!path.includes(button) && !path.includes(popup)) close(false);
+			if (ownsAnchor() && !path.includes(anchor) && !path.includes(panel)) close(false);
 		};
-		const blur = () => close(pinned);
-		const resize = new win.ResizeObserver(position);
-		resize.observe(host);
-		resize.observe(button);
-		if (composer) resize.observe(composer);
-		resize.observe(popup);
-		position();
+		const blur = () => { if (ownsAnchor()) close(pinned); };
 		doc.addEventListener('click', outside, true);
 		doc.addEventListener('focusin', outside, true);
-		doc.addEventListener('scroll', position, true);
 		win.addEventListener('blur', blur);
+		// The transcript decides when to dismiss a turn's metric, while the full pane positions it.
+		const checkTranscript = () => {
+			if (!transcript || !ownsAnchor()) return;
+			const button = anchor.getBoundingClientRect();
+			const viewport = transcript.getBoundingClientRect();
+			if (button.bottom <= viewport.top || button.top >= viewport.bottom) close(pinned);
+		};
+		const resize = transcript && new win.ResizeObserver(checkTranscript);
+		if (transcript && resize) {
+			resize.observe(transcript);
+			resize.observe(anchor);
+			doc.addEventListener('scroll', checkTranscript, true);
+			checkTranscript();
+		}
 		return () => {
 			doc.removeEventListener('click', outside, true);
 			doc.removeEventListener('focusin', outside, true);
-			doc.removeEventListener('scroll', position, true);
 			win.removeEventListener('blur', blur);
-			resize.disconnect();
+			doc.removeEventListener('scroll', checkTranscript, true);
+			resize?.disconnect();
 		};
-	}, [open, pinned, host, close]);
+	}, [open, pinned, anchor, panel, close]);
 
 	useLayoutEffect(() => {
-		if (!pinned || !focusOnPin.current) return;
+		if (!pinned || !panel || !focusOnPin.current) return;
 		focusOnPin.current = false;
-		panel.current?.focus({ preventScroll: true });
-	}, [pinned]);
+		panel.focus({ preventScroll: true });
+	}, [pinned, panel]);
 
-	function updateTooltip() {
-		if (trigger.current) updateOverflowTitle(trigger.current, labelElement.current);
+	function updateTooltip(element: HTMLButtonElement) {
+		updateOverflowTitle(element, labelElement.current, setTooltip);
 	}
 
 	return <div className="scribe-metric-anchor" onKeyDown={(event) => {
-		if (open && (event.key === 'Escape' || event.key === 'Tab')) {
-			if (!pinned && event.key === 'Tab') { close(false); return; }
-			event.preventDefault();
-			event.stopPropagation();
+		if (!open || event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
+		if (event.key === 'Escape' || event.key === 'Tab') {
+			if (pinned || event.key === 'Escape') {
+				event.preventDefault();
+				event.stopPropagation();
+			}
 			close(pinned);
 		}
 	}}>
-		<button type="button" ref={trigger} className="scribe-metric-label" aria-haspopup="dialog"
-			aria-expanded={open} aria-controls={open ? id : undefined} onFocus={updateTooltip}
-			onPointerEnter={(event) => { updateTooltip(); preview.enter(event); }} onPointerLeave={preview.cancel}
+		<Button variant="ghost" size="sm" ref={trigger} className="scribe-metric-label" aria-haspopup="dialog"
+			aria-labelledby={labelId} aria-expanded={open} aria-controls={open ? id : undefined}
+			onFocus={(event) => updateTooltip(event.currentTarget)}
+			onPointerEnter={(event) => { updateTooltip(event.currentTarget); preview.enter(event); }} onPointerLeave={preview.cancel}
 			onClick={() => { if (pinned) close(true); else pin(true); }}>
-			{typeof icon === 'string' ? <ChatIcon name={icon} /> : icon}
-			<span ref={labelElement}>{label}</span>
-		</button>
-		{host && createPortal(<section id={id} ref={panel} className="scribe-metric-panel" data-wrap-values={wrapValues || undefined} data-hide-heading={!showHeading || undefined}
-			role="dialog" aria-label={heading} tabIndex={-1}
+			{typeof icon === 'string' ? <Icon name={icon} /> : icon}
+			<span id={labelId} ref={labelElement}>{label}</span>
+		</Button>
+		{open && <Popover id={id} anchor={anchor} open ref={setPanel} className="scribe-metric-panel" aria-label={heading} tabIndex={-1}
+			side="top" align={inComposer ? 'end' : 'start'} sideOffset={4} collisionArea={collisionArea}
+			collisionPadding={{ top: 6, right: 6, bottom: 4, left: 6 }}
+			collisionAvoidance={{ side: inComposer ? 'none' : 'flip', align: 'shift', fallbackAxisSide: 'none' }}
+			initialFocus={false} finalFocus={false} onAnchorHidden={() => close(false)}
+			onOpenChange={(next, detail) => {
+				if (next) return;
+				if (detail.reason === 'imperative-action' || detail.reason === 'escape-key') close(pinned);
+				else detail.cancel();
+			}}
+			data-wrap-values={wrapValues || undefined} data-hide-heading={!showHeading || undefined}
 			onPointerDownCapture={() => { if (!pinned) pin(); }} onFocusCapture={() => { if (!pinned) pin(); }}>
-			{showHeading && <header><strong>{typeof icon === 'string' && <ChatIcon name={icon} />}{heading}</strong>{value && <span>{value}</span>}</header>}
+			{showHeading && <header><strong>{typeof icon === 'string' && <Icon name={icon} />}{heading}</strong>{value && <span>{value}</span>}</header>}
 			{children}
-		</section>, host)}
+		</Popover>}
 	</div>;
 }
 
 export function MetricRows({ rows }: { rows: readonly (readonly [string, string | undefined])[] }) {
 	return <dl>{rows.map(([label, value]) => value === undefined ? null : <div key={label}>
-		<dt>{label}</dt><dd onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget)}>{value}</dd>
+		<dt>{label}</dt><dd onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>{value}</dd>
 	</div>)}</dl>;
 }
 
