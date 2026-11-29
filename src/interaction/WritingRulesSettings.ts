@@ -87,7 +87,7 @@ export class CustomInstructionsEditor extends Modal {
 		const prompt = new Modal(this.app).setTitle(this.text.unsavedInstructions);
 		this.decision = prompt;
 		const layout = createHostDialogContainer(prompt.contentEl);
-		const actions = layout.createDiv({ cls: dialogClass('actions') });
+		const actions = layout.createDiv({ cls: dialogClass('actions', 'scribe-modal-actions is-end scribe-instructions-confirm-actions') });
 		new ButtonComponent(actions).setButtonText(this.text.discardInstructions)
 			.onClick(() => this.dispose());
 		const stay = new ButtonComponent(actions).setButtonText(this.text.continueEditing)

@@ -109,6 +109,7 @@ body {
   --scribe-padding-host-input: var(--input-padding, var(--scribe-space-1) var(--scribe-space-2));
   --scribe-padding-host-textarea: var(--textarea-padding, var(--scribe-padding-host-input));
   --scribe-padding-host-dropdown: var(--dropdown-padding, 0 2.4em 0 0.8em);
+  --scribe-padding-host-modal: var(--size-4-4, var(--scribe-space-4));
 
   /* ---------- 圆角：按层级区分，不是一个值走天下 ---------- */
   --scribe-radius-sm: 4px; /* 标签、小徽标 */
@@ -3284,9 +3285,17 @@ video.scribe-chat-player {
 }
 
 .scribe-instructions-toolbar {
+	--scribe-instructions-inline-padding: 14px;
 	flex-wrap: wrap;
 	justify-content: space-between;
-	padding: 10px 14px;
+	padding: 10px var(--scribe-instructions-inline-padding);
+}
+
+.scribe-ui .scribe-instructions-toolbar > .scribe-ui-dialog-actions {
+	flex: 0 0 auto;
+	max-inline-size: calc(100% + var(--scribe-instructions-inline-padding));
+	align-items: center;
+	justify-content: flex-start;
 }
 
 .scribe-instructions-heading h2 {
@@ -3297,6 +3306,11 @@ video.scribe-chat-player {
 
 .scribe-instructions-back {
 	gap: 5px;
+}
+
+.scribe-ui .scribe-instructions-back > .scribe-ui-icon {
+	width: auto;
+	height: auto;
 }
 
 .scribe-instructions-body {
@@ -3315,6 +3329,8 @@ video.scribe-chat-player {
 	border: 0;
 	padding: var(--scribe-space-1);
 	background: transparent;
+	box-shadow: none;
+	opacity: 1;
 	font-family: var(--scribe-font-text);
 	font-size: var(--scribe-font-size-md);
 	line-height: 1.65;
@@ -3327,6 +3343,12 @@ video.scribe-chat-player {
 .scribe-instructions-error {
 	margin: 8px 4px 0;
 	color: var(--text-error);
+}
+
+.scribe-ui .scribe-instructions-confirm-actions {
+	/* Use the host gutter before wrapping the actions. */
+	margin-inline-start: calc(0px - var(--scribe-padding-host-modal));
+	padding-inline-start: var(--scribe-space-1);
 }
 
 .scribe-models-panel {
@@ -7233,7 +7255,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	width: var(--scribe-icon-md);
 	height: var(--scribe-icon-md);
 }
-.scribe-ui .scribe-ui-icon:where(:not(.scribe-chat-icon)) > svg,
+.scribe-ui .scribe-ui-icon:where(:not(.scribe-chat-icon, .scribe-instructions-back > .scribe-ui-icon)) > svg,
 .scribe-ui :where(.scribe-ui-icon.scribe-chat-icon) > svg {
 	display: block;
 	width: 100%;
