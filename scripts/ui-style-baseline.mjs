@@ -110,6 +110,8 @@ const changes = (before, after) => rules.flatMap(rule => {
 	const old = before[rule] ?? 0, current = after[rule] ?? 0;
 	return old === current ? [] : [{ rule, old, current, delta: current - old }];
 });
+// Native Obsidian settings controls are counted under option A without a ceiling.
+const raisesCeiling = ({ rule, delta }) => rule !== 'C2' && delta > 0;
 
 export async function evaluateStyleBaseline(root, findings, update = false) {
 	const original = await workingCopy(root);
@@ -118,15 +120,15 @@ export async function evaluateStyleBaseline(root, findings, update = false) {
 	if (original === null && !update) throw new Error('缺少 ' + baselinePath + '，初次生成须显式使用 --update-baseline');
 	const previous = original === null ? null : parseBaseline(original, baselinePath);
 	const current = snapshot(findings);
-	const strict = findings.filter(item => item.zone !== 'legacy');
+	const strict = findings.filter(item => item.zone !== 'legacy' && item.rule !== 'C2');
 	const errors = strict.map(item => item.file + ':' + item.line + ' ' + item.rule + ' [' + item.zone + '] ' + item.message);
 	const delta = changes(previous?.totals ?? {}, current.totals);
 	if (previous) {
-		for (const {rule, old, current: n} of delta.filter(entry => entry.delta > 0)) {
+		for (const {rule, old, current: n} of delta.filter(raisesCeiling)) {
 			errors.push('规则总数上升 ' + rule + ' ' + old + ' → ' + n);
 		}
 		for (const {label, totals} of recorded) {
-			for (const {rule, old, current: n} of changes(totals, previous.totals).filter(entry => entry.delta > 0)) {
+			for (const {rule, old, current: n} of changes(totals, previous.totals).filter(raisesCeiling)) {
 				errors.push('工作区基线高于' + label + ' ' + rule + ' ' + old + ' → ' + n);
 			}
 		}

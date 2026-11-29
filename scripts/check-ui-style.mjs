@@ -45,7 +45,7 @@ export async function collectProject(root) {
 	return { findings, warnings: result.warnings };
 }
 
-export async function runUiCheck(root, { updateBaseline = false, output = console } = {}) {
+export async function runUiCheck(root, { updateBaseline = false, auditRefactor = false, output = console } = {}) {
 	const { findings, warnings } = await collectProject(root);
 	const pending = [...new Set(warnings.map(warning => warning.message))];
 	if (pending.length) output.warn(pending.join('\n'));
@@ -56,7 +56,9 @@ export async function runUiCheck(root, { updateBaseline = false, output = consol
 		output.log(file + '  ' + differences.map(({ rule, old, current, delta }) =>
 			rule + ' ' + (delta > 0 ? '+' : '') + delta + ' (' + old + ' → ' + current + ')').join('  '));
 	}
-	const errors = [...evaluation.errors, ...await checkCopy(root), ...await checkFrozenPaths(root)];
+	const errors = auditRefactor
+		? [...evaluation.errors, ...await checkCopy(root), ...await checkFrozenPaths(root)]
+		: evaluation.errors;
 	for (const error of errors) output.error(error);
 	if (errors.length) return false;
 	if (updateBaseline) {
@@ -69,10 +71,13 @@ export async function runUiCheck(root, { updateBaseline = false, output = consol
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
 	try {
 		const args = process.argv.slice(2);
-		if (args.length && (args.length !== 1 || args[0] !== '--update-baseline')) {
-			throw new Error('用法：node scripts/check-ui-style.mjs [--update-baseline]');
+		const options = new Set(args);
+		if (options.size !== args.length || args.some(arg => arg !== '--update-baseline' && arg !== '--audit-refactor')) {
+			throw new Error('用法：node scripts/check-ui-style.mjs [--update-baseline] [--audit-refactor]');
 		}
-		if (!await runUiCheck(repository, { updateBaseline: args.length === 1 })) process.exitCode = 1;
+		if (!await runUiCheck(repository, {
+			updateBaseline: options.has('--update-baseline'), auditRefactor: options.has('--audit-refactor'),
+		})) process.exitCode = 1;
 	} catch (error) {
 		console.error(error.message);
 		process.exitCode = 1;

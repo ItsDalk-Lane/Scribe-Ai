@@ -23,19 +23,20 @@ async function fixture(t) {
 	const read = file => readFile(path.join(root, file), 'utf8');
 	const digest = async () => createHash('sha256').update(await read(baselinePath)).digest('hex');
 	await Promise.all(['scripts','src/ui','docs/ui'].map(dir => mkdir(path.join(root,dir), { recursive:true })));
-	await write('protected.txt', 'initial');
-	git('add','protected.txt');
+	await write('manifest.json', '{"version":"1.0.4"}\n');
+	await write('versions.json', '{"1.0.4":"1.11.4"}\n');
+	git('add','manifest.json','versions.json');
 	git('commit','--quiet','-m','fixture branch base');
-	await write('docs/ui/frozen-paths.txt',git('rev-parse','HEAD').toString()+'protected.txt\n');
+	await write('docs/ui/frozen-paths.txt',git('rev-parse','HEAD').toString()+'manifest.json\nversions.json\n');
 	git('add','docs/ui/frozen-paths.txt');
 	git('commit','--quiet','-m','approved list');
 	await write('scripts/ui-copy-baseline.txt','');
 	await write('styles.css',css());
 	await write('src/view.tsx','const a = <button/>;');
-	const run = async (updateBaseline = false) => {
+	const run = async (updateBaseline = false, auditRefactor = false) => {
 		const lines = [];
 		const record = message => lines.push(message);
-		const ok = await runUiCheck(root, { updateBaseline, output:{log:record,warn:record,error:record} });
+		const ok = await runUiCheck(root, { updateBaseline, auditRefactor, output:{log:record,warn:record,error:record} });
 		return { ok, text:lines.join('\n') };
 	};
 	return { root, write, read, digest, git, run };
@@ -86,6 +87,27 @@ test('a decrease of one rule cannot pay for an increase in another rule', async 
 	assert.equal(result.ok,false);
 	assert.match(result.text,/C1 -1 .*C4 \+1/);
 	assert.equal(await f.digest(),hash);
+});
+
+test('native setting counts can rise and fall even after a lower count was committed', async t => {
+	const f = await fixture(t);
+	assert.equal((await f.run(true)).ok, true);
+	commitFixture(f, 'zero native settings');
+	const file = 'src/settings.ts';
+	await f.write(file, "import { Setting } from 'obsidian'; new Setting(host);");
+	const increase = await f.run();
+	assert.equal(increase.ok, true);
+	assert.match(increase.text, /src\/settings\.ts  C2 \+1 \(0 → 1\)/);
+	assert.equal(JSON.parse(await f.read(baselinePath)).totals.C2, 0);
+	assert.equal((await f.run(true)).ok, true);
+	assert.equal(JSON.parse(await f.read(baselinePath)).totals.C2, 1);
+	commitFixture(f, 'one native setting');
+	assert.equal((await f.run()).ok, true);
+	await f.write(file, '');
+	const decrease = await f.run(true);
+	assert.equal(decrease.ok, true);
+	assert.match(decrease.text, /src\/settings\.ts  C2 -1 \(1 → 0\)/);
+	assert.equal(JSON.parse(await f.read(baselinePath)).totals.C2, 0);
 });
 
 test('primitive CSS, shared source and token violations fail both checks and writes, even with fewer legacy findings', async t => {
@@ -235,10 +257,19 @@ test('a shallow clone cannot establish either a check or an update ceiling', asy
 	}
 });
 
-test('a frozen change blocks checks and updates without writing a reduced style baseline', async t => {
+test('release version changes pass the UI gate and fail the refactor audit without writing a reduced baseline', async t => {
 	const f = await fixture(t);
 	assert.equal((await f.run(true)).ok, true);
 	await f.write('src/view.tsx', '');
-	await f.write('protected.txt', 'changed');
-	await assertCeiling(f, /禁改路径发生变化 protected\.txt/);
+	await f.write('manifest.json', '{"version":"1.0.5"}\n');
+	await f.write('versions.json', '{"1.0.4":"1.11.4","1.0.5":"1.11.4"}\n');
+	assert.equal((await f.run()).ok, true);
+	const hash = await f.digest();
+	for (const update of [false, true]) {
+		const audit = await f.run(update, true);
+		assert.equal(audit.ok, false);
+		assert.match(audit.text, /禁改路径发生变化 manifest\.json/);
+		assert.match(audit.text, /禁改路径发生变化 versions\.json/);
+		assert.equal(await f.digest(), hash);
+	}
 });

@@ -24,9 +24,9 @@ async function fixture(t) {
 	git('commit','--quiet','-m','approved list');
 	await write('styles.css',['/* @scribe-tokens:start */','/* @scribe-tokens:end */','/* @scribe-ui:start */','/* @scribe-ui:end */'].join('\n'));
 	const snapshot = async () => serializeCopy(await collectInlineCopy(root));
-	const run = async (updateBaseline = false) => {
+	const run = async (updateBaseline = false, auditRefactor = true) => {
 		const errors = [];
-		const ok = await runUiCheck(root, {updateBaseline, output:{log() {},warn() {},error(e) { errors.push(e); }}});
+		const ok = await runUiCheck(root, {updateBaseline, auditRefactor, output:{log() {},warn() {},error(e) { errors.push(e); }}});
 		return {ok, errors:errors.join('\n')};
 	};
 	return {root, write, read, snapshot, run, git};
@@ -119,7 +119,7 @@ test('moving an immediate DOM title-to-label copy to a host tooltip keeps both c
 	assert.notEqual(await f.snapshot(),original, 'a mutable receiver can be reassigned while calculating the title');
 });
 
-test('both check modes reject changed words, counts and dictionaries before either baseline can be written', async t => {
+test('the refactor audit rejects changed words, counts and dictionaries before either baseline can be written', async t => {
 	const f = await fixture(t);
 	const original = 'const a = <button title="Tip">Save</button>;';
 	await f.write('src/view.tsx',original);
@@ -141,8 +141,9 @@ test('both check modes reject changed words, counts and dictionaries before eith
 			assert.equal(await f.read(baselinePath),style);
 		}
 	}
-	await f.write('src/view.tsx',original.replaceAll('button','div'));
+	await f.write('src/view.tsx',original.replaceAll('button','div').replace('Save','Send'));
 	await f.write('src/interaction/uiText.ts','export const copy = { save:"Edited" };');
+	assert.equal((await f.run(false, false)).ok, true);
 	assert.match((await f.run(true)).errors,/集中语言文件已变更/);
 	assert.equal(await f.read(baselinePath),style);
 	assert.equal(await f.read(copyBaselinePath),copy);

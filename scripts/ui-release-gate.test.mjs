@@ -16,8 +16,11 @@ function releaseFixture(t, failUi) {
 	const stages = join(root, 'stages.txt');
 	writeFileSync(stages, '');
 	writeFileSync(join(root, 'scripts', 'check-release.mjs'), record('metadata'));
-	writeFileSync(join(root, 'scripts', 'check-ui-style.mjs'), record('ui')
-		+ (failUi ? 'console.error("Fixture UI violation"); process.exitCode = 23;' : ''));
+	writeFileSync(join(root, 'scripts', 'check-ui-style.mjs'), record('ui') + `
+		import assert from 'node:assert/strict';
+		assert.deepEqual(process.argv.slice(2), []);
+		${failUi ? 'console.error("Fixture UI violation"); process.exitCode = 23;' : ''}
+	`);
 	writeFileSync(join(root, 'esbuild.config.mjs'), record('bundle') + `
 		import assert from 'node:assert/strict';
 		import { writeFileSync } from 'node:fs';

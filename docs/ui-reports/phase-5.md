@@ -57,10 +57,13 @@
 | 命令或验证路径 | 结果 |
 | --- | --- |
 | `npm test` | 718 项通过，其中脚本 62 项、应用 656 项。阶段 5 新增 2 项发布入口测试。失败 0 项，沿用 6 项平台相关跳过。 |
-| `npm run lint`、`npm run check:ui` | ESLint 0 错误、11 条既有警告。UI 检查通过，冻结的 60 个路径条目覆盖 285 个起点文件，禁改对照差异为空。最低 Obsidian 版本的 32 条主题变量提示见下节。 [禁改清单](../ui/frozen-paths.txt) |
+| `npm run lint`、`npm run check:ui` | ESLint 0 错误、11 条既有警告。结构和样式检查通过。最低 Obsidian 版本的 32 条主题变量提示见下节。 |
+| `npm run check:ui:refactor` | 本次重构的冻结路径与文案快照单独通过审计。冻结的 60 个路径条目覆盖 285 个起点文件，禁改对照差异为空。 [禁改清单](../ui/frozen-paths.txt) |
 | `tsc --noEmit -skipLibCheck`、`npm run check:release` | 类型检查和 1.0.4 发布元数据均通过。 |
 | `npm run build` | 在隔离目标完成正式构建。JavaScript 通过单份生产 React DOM、补丁校验和排除组件展厅的检查。验证了 `main.js`、`manifest.json`、`styles.css` 三个产物。 [生产构建](../../esbuild.config.mjs) |
 | `npm run build:release` 的成功及失败路径 | 独立审查在隔离克隆新增一个未经共享层的聊天按钮。元数据通过后 UI 检查识别 C1 从 0 变为 1，命令退出 1，尚无 `main.js`。清除该违规后，用发布入口和比较构建得到字节相同的三个文件。定向测试另核对延后门禁、提前检查类型和省略门禁等反例。 [入口测试](../../scripts/ui-release-gate.test.mjs) |
+
+合并前复审将本次重构的冻结路径和文案快照移到显式审计命令，常规发布构建继续执行结构和样式检查。方案 A 的 C2 保留计数和增减明细，允许正常增加原生设置控件。[界面规则](../../AGENTS.md#界面实现约定)
 
 **机器验证。** 最终 `main.js` 的 SHA-256 为 `b40210b5b0c557589cda4642a8ceb48c8833b2b28661d31e3223a16f4c4c6710`，`styles.css` 为 `68c553ab35747eeb71ef2794f279713a3be1eaf99ff387e5bca02e2c7ba4af7c`。**读代码推断。** 发布作业只接受匹配标签、评审提交与签名来源的成功产物。实际 GitHub 打标签、签名和发布未执行，本次交付保留在本地分支。 [产物工作流](../../.github/workflows/release-artifacts.yml) · [发布工作流](../../.github/workflows/publish-release.yml)
 

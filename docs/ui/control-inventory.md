@@ -1074,4 +1074,3 @@
 | interaction/components/ContextPicker.tsx | [240](../../src/interaction/components/ContextPicker.tsx#L240) | 系统对话框 pickExternalReference | — | `document` | 按插入点查[外观索引](control-style-index.md) |
 | interaction/skills/generalSettings.ts | [44](../../src/interaction/skills/generalSettings.ts#L44) | 系统对话框 pickExternalReference | — | `container.ownerDocument` | 按插入点查[外观索引](control-style-index.md) |
 | interaction/skills/importDialogs.tsx | [62](../../src/interaction/skills/importDialogs.tsx#L62) | 系统对话框 pickExternalReference | — | `host.current.ownerDocument` | 按插入点查[外观索引](control-style-index.md) |
-
