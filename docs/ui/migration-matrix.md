@@ -173,12 +173,12 @@
 | interaction/components/ChatMarkdown.tsx | [46](../../src/interaction/components/ChatMarkdown.tsx#L46) | DOM a | 原生链接 | 待复核保留 |
 | interaction/components/ChatMetrics.tsx | [92](../../src/interaction/components/ChatMetrics.tsx#L92) | JSX ContextRing | 指标图形（保留数值语义） | 待核实 |
 | interaction/components/ChatMetrics.tsx | [95](../../src/interaction/components/ChatMetrics.tsx#L95) | JSX progress | 原生 progress | 待复核保留 |
-| interaction/components/ChatPlanCard.tsx | [27](../../src/interaction/components/ChatPlanCard.tsx#L27) | JSX section | 卡片组合（内部原语分列） | 待迁移 |
-| interaction/components/ChatPlanCard.tsx | [28](../../src/interaction/components/ChatPlanCard.tsx#L28) | JSX details | 原生 details/summary | 待复核保留 |
-| interaction/components/ChatPlanCard.tsx | [29](../../src/interaction/components/ChatPlanCard.tsx#L29) | JSX summary | 原生 details/summary | 待复核保留 |
-| interaction/components/ChatPlanCard.tsx | [31](../../src/interaction/components/ChatPlanCard.tsx#L31) | JSX textarea | Textarea | 待迁移 |
-| interaction/components/ChatPlanCard.tsx | [36](../../src/interaction/components/ChatPlanCard.tsx#L36) | JSX li | ListItem | 待迁移 |
-| interaction/components/ChatPlanCard.tsx | [43](../../src/interaction/components/ChatPlanCard.tsx#L43), [44](../../src/interaction/components/ChatPlanCard.tsx#L44), [46](../../src/interaction/components/ChatPlanCard.tsx#L46), [47](../../src/interaction/components/ChatPlanCard.tsx#L47), [48](../../src/interaction/components/ChatPlanCard.tsx#L48), [49](../../src/interaction/components/ChatPlanCard.tsx#L49) | JSX button (type=button) | Button | 待迁移 |
+| interaction/components/ChatPlanCard.tsx | [27](../../src/interaction/components/ChatPlanCard.tsx#L27) | JSX section | 卡片组合（内部原语分列） | 已迁移（计划卡片，独立复审通过） |
+| interaction/components/ChatPlanCard.tsx | [28](../../src/interaction/components/ChatPlanCard.tsx#L28) | JSX details | 原生 details/summary | 保留已复核（浏览器原生折叠） |
+| interaction/components/ChatPlanCard.tsx | [29](../../src/interaction/components/ChatPlanCard.tsx#L29) | JSX summary | 原生 details/summary | 保留已复核（浏览器原生折叠） |
+| interaction/components/ChatPlanCard.tsx | [31](../../src/interaction/components/ChatPlanCard.tsx#L31) | JSX textarea | Textarea | 已迁移（计划卡片，独立复审通过） |
+| interaction/components/ChatPlanCard.tsx | [36](../../src/interaction/components/ChatPlanCard.tsx#L36) | JSX li | ListItem | 已迁移（计划卡片，独立复审通过） |
+| interaction/components/ChatPlanCard.tsx | [43](../../src/interaction/components/ChatPlanCard.tsx#L43), [44](../../src/interaction/components/ChatPlanCard.tsx#L44), [46](../../src/interaction/components/ChatPlanCard.tsx#L46), [47](../../src/interaction/components/ChatPlanCard.tsx#L47), [48](../../src/interaction/components/ChatPlanCard.tsx#L48), [49](../../src/interaction/components/ChatPlanCard.tsx#L49) | JSX button (type=button) | Button | 已迁移（计划卡片，独立复审通过） |
 | interaction/components/ChatTaskProgress.tsx | [19](../../src/interaction/components/ChatTaskProgress.tsx#L19) | JSX ChatIcon | Icon | 待迁移 |
 | interaction/components/ChatTaskProgress.tsx | [29](../../src/interaction/components/ChatTaskProgress.tsx#L29) | JSX span (role=status) | 状态正文/播报（沿用语义） | 待复核保留 |
 | interaction/components/ChatTaskProgress.tsx | [33](../../src/interaction/components/ChatTaskProgress.tsx#L33), [39](../../src/interaction/components/ChatTaskProgress.tsx#L39) | JSX span | 状态正文/播报（沿用语义） | 待复核保留 |

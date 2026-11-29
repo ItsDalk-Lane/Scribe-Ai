@@ -1,5 +1,8 @@
 import type { App } from 'obsidian';
 import { useState } from 'react';
+import { Button } from '../../ui/Button';
+import { ListItem } from '../../ui/ListItem';
+import { Textarea } from '../../ui/Textarea';
 import type { ChatPlan } from '../chatPlan';
 import { tr } from '../skills/dialog';
 import ChatMarkdown from './ChatMarkdown';
@@ -28,25 +31,25 @@ export default function ChatPlanCard({ app, plan, disabled, onRevise, onSave, on
 		<details open={draft ? true : undefined}>
 			<summary>{heading}</summary>
 			<div className="scribe-task-card-plan">
-				{draft ? <textarea aria-label={tr('编辑计划正文', 'Edit plan text')} rows={12}
+				{draft ? <Textarea aria-label={tr('编辑计划正文', 'Edit plan text')} rows={12}
 					value={draft.markdown} disabled={saving} onChange={(event) => setDraft({ ...draft, markdown: event.target.value })} />
 					: <ChatMarkdown app={app} content={plan.markdown} />}
 				{plan.request.refs.length > 0 && <>
 					<strong>{tr('已选资料', 'Attached material')}</strong>
-					<ul>{plan.request.refs.map(({ path }, index) => <li key={`${path}:${index}`}>{path}</li>)}</ul>
+					<ul>{plan.request.refs.map(({ path }, index) => <ListItem key={`${path}:${index}`}>{path}</ListItem>)}</ul>
 				</>}
 			</div>
 		</details>
 		{error && <p role="alert">{error}</p>}
 		<div className="scribe-modal-actions">
 			{draft ? <>
-				<button type="button" disabled={saving} onClick={() => { setDraft(undefined); setError(''); }}>{tr('取消', 'Cancel')}</button>
-				<button type="button" disabled={disabled || saving} className="mod-cta" onClick={() => void save()}>{tr('保存修改', 'Save changes')}</button>
+				<Button size="sm" disabled={saving} onClick={() => { setDraft(undefined); setError(''); }}>{tr('取消', 'Cancel')}</Button>
+				<Button size="sm" disabled={disabled || saving} variant="primary" onClick={() => void save()}>{tr('保存修改', 'Save changes')}</Button>
 			</> : <>
-				<button type="button" disabled={disabled} onClick={() => setDraft({ markdown: plan.markdown, revision: plan.revision })}>{tr('编辑计划', 'Edit plan')}</button>
-			<button type="button" disabled={disabled} onClick={onRevise}>{tr('要求修改', 'Revise')}</button>
-			<button type="button" disabled={disabled} onClick={() => onExecute('fresh')}>{tr('以新上下文执行', 'Execute in a fresh context')}</button>
-				<button type="button" disabled={disabled} className="mod-cta" onClick={() => onExecute('continue')}>{tr('按此执行', 'Execute plan')}</button>
+				<Button size="sm" disabled={disabled} onClick={() => setDraft({ markdown: plan.markdown, revision: plan.revision })}>{tr('编辑计划', 'Edit plan')}</Button>
+			<Button size="sm" disabled={disabled} onClick={onRevise}>{tr('要求修改', 'Revise')}</Button>
+			<Button size="sm" disabled={disabled} onClick={() => onExecute('fresh')}>{tr('以新上下文执行', 'Execute in a fresh context')}</Button>
+				<Button size="sm" disabled={disabled} variant="primary" onClick={() => onExecute('continue')}>{tr('按此执行', 'Execute plan')}</Button>
 			</>}
 		</div>
 	</section>;

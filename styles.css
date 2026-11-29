@@ -4102,14 +4102,14 @@ video.scribe-chat-player {
 	max-height: 45%;
 	overflow: auto;
 	overflow-wrap: anywhere;
-	padding: 8px 12px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--radius-m);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
 }
 
 .scribe-task-card .scribe-modal-actions {
 	flex-wrap: wrap;
-	margin-block-start: 8px;
+	margin-block-start: var(--scribe-space-2);
 	padding: 0;
 }
 
