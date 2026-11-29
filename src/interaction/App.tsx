@@ -4,7 +4,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { Notice } from 'obsidian';
 import type { FileSystemAdapter, TFile } from 'obsidian';
 import { MAX_REVIEW_MATERIAL_BYTES } from '../constants';
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import { canResumeRun, ResumeThinkingUnavailable } from '../orchestration/runResume';
 import { composerShortcut } from './composerKeyboard';
 import { vaultSuggestions } from './vaultSuggestions';
@@ -39,6 +39,7 @@ import { openSideChat, SideChatHandoffError } from './SideChatView';
 import { emptyExecution, restoreExecution, updateExecution, withSummaryUsage } from './context';
 import type { DisplayedRun } from './context';
 import { thinkingLabel, uiText } from './uiText';
+import { useChatHistoryUsage } from './useChatHistoryUsage';
 import { useChatModel } from './useChatModel';
 import { useChatPaneLifecycle } from './useChatPaneLifecycle';
 import { useMessageQueue } from './useMessageQueue';
@@ -66,8 +67,6 @@ interface ActiveSubmission {
 	goal?: ChatGoal;
 	settled: Promise<void>;
 }
-
-const noSubagents: SubagentSnapshot = { agents: [], requests: [] };
 
 interface EditDraft {
 	taskId: string;
@@ -174,23 +173,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const resumable = canResumeRun(lastRun) ? lastRun : undefined;
 	const liveTaskId = execution.state?.taskId;
 	const editIndex = editing ? history.findIndex(({ state }) => state.taskId === editing.taskId) : -1;
-	const subscribeAgents = useCallback((changed: () => void) =>
-		subagents?.subscribe(conversationId, changed) ?? (() => {}), [conversationId, subagents]);
-	const getAgents = useCallback(() => subagents?.snapshot(conversationId) ?? noSubagents, [conversationId, subagents]);
-	const agentSnapshot = useSyncExternalStore(subscribeAgents, getAgents);
-	const withPreviews = useCallback((state: RunState) => {
-		const report = withSummaryUsage(state, agentSnapshot.reportUsage?.[state.taskId]);
-		return summaryPreview?.taskId === state.taskId ? withSummaryUsage(report, summaryPreview.usage) : report;
-	}, [agentSnapshot.reportUsage, summaryPreview]);
-	const historyWithUsage = useMemo(() => !summaryPreview && !agentSnapshot.reportUsage ? history : history.map((run) => {
-		const state = withPreviews(run.state);
-		return state === run.state ? run : { ...run, state };
-	}), [history, withPreviews, summaryPreview, agentSnapshot.reportUsage]);
-	const metricHistory = useMemo(() => editIndex < 0 ? historyWithUsage : historyWithUsage.slice(0, editIndex), [historyWithUsage, editIndex]);
-	const shownExecution = useMemo(() => {
-		const state = execution.state && withPreviews(execution.state);
-		return state === execution.state ? execution : { ...execution, state };
-	}, [execution, withPreviews]);
+	const { getAgents, agentSnapshot, historyWithUsage, metricHistory, shownExecution } = useChatHistoryUsage({
+		subagents, conversationId, summaryPreview, history, editIndex, execution,
+	});
 	const hasActiveAgents = agentSnapshot.agents.some(subagentIsActive);
 	const agentRuns = useMemo(() => agentSnapshot.agents.flatMap(({ runs }) => runs), [agentSnapshot.agents]);
 	const subagentNames = useMemo(() => new Map(agentSnapshot.agents.map(({ id, name }) => [id, name])), [agentSnapshot.agents]);
