@@ -71,3 +71,8 @@ export function PortalProvider({ root, keyboard, children }: {
 export function usePortalContainer(): HTMLElement | null {
 	return useOverlayHost()?.container ?? null;
 }
+
+export function useHostDocument(): Document | undefined {
+	const host = useOverlayHost();
+	return host?.container?.ownerDocument ?? host?.root?.ownerDocument;
+}

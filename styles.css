@@ -6507,4 +6507,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-ui .scribe-ui-radio:focus-visible + .scribe-ui-radio-text { box-shadow: var(--scribe-focus-ring-inset); }
 .scribe-ui .scribe-ui-radio:disabled + .scribe-ui-radio-text { opacity: 0.5; cursor: default; }
 
+/* NativeSlot · the host owns all descendant controls. */
+.scribe-ui .scribe-ui-native-slot { min-width: 0; }
+
 /* @scribe-ui:end */

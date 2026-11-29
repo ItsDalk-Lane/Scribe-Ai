@@ -44,3 +44,11 @@ export function makePlugin() {
 	const plugin={app,register:f=>cleanup.push(f),registerView:(type,f)=>views.set(type,f),addCommand:c=>commands.push(c)};
 	return {plugin,commands,leaves,host,unload:()=>cleanup.forEach(f=>f())};
 }
+
+export class SecretComponent {
+	constructor(app, element) {
+		this.button = element.appendChild(element.ownerDocument.createElement('button'));
+		this.button.textContent = '原生选择器';
+	}
+	setValue(value) { this.button.value = value; return this; }
+}

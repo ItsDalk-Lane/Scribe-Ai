@@ -1,15 +1,17 @@
+import { NativeSlot, type NativeSlotProps } from '../src/ui/NativeSlot';
 import { ControlSamples } from './ControlSamples';
 import { DisplaySamples } from './DisplaySamples';
 import { Button } from '../src/ui/Button';
 import { DialogActions, DialogBody, DialogHeading, DialogLayout } from '../src/ui/DialogLayout';
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { Tab, TabList, TabPanel, Tabs } from '../src/ui/Tabs';
 import { Icon } from '../src/ui/Icon';
 import { IconButton } from '../src/ui/IconButton';
 import { Textarea } from '../src/ui/Textarea';
 
-export function PrimitiveSamples({ report }: { report: (message: string) => void }) {
+export function PrimitiveSamples({ report, mountNative }: { report: (message: string) => void; mountNative?: NativeSlotProps['mount'] }) {
 	const id = useId();
+	const [showNative, setShowNative] = useState(true);
 	return <section><h3>共享组件</h3>
 		<h4>图标</h4>
 		<p><Icon name="search" size="sm"/> 16 像素　<Icon name="search" size="md"/> 18 像素</p>
@@ -43,5 +45,9 @@ export function PrimitiveSamples({ report }: { report: (message: string) => void
 		</DialogLayout>
 		<DisplaySamples report={report}/>
 		<ControlSamples report={report}/>
+		{mountNative && <><h4>宿主专用控件</h4>
+			<Button aria-expanded={showNative} onClick={() => setShowNative(!showNative)}>{showNative ? '收起原生选择器' : '显示原生选择器'}</Button>
+			{showNative && <NativeSlot mount={mountNative}/>}
+		</>}
 	</section>;
 }

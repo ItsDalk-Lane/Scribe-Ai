@@ -1,3 +1,4 @@
+import type { NativeSlotProps } from '../src/ui/NativeSlot';
 import { Combobox } from '@base-ui/react/combobox';
 import { useId, useRef, useState } from 'react';
 import { isImeComposing } from '../src/interaction/composerKeyboard';
@@ -49,7 +50,7 @@ function CandidateSample() {
 	</fieldset>;
 }
 
-export function GalleryContent() {
+export function GalleryContent({ mountNative }: { mountNative?: NativeSlotProps['mount'] } = {}) {
 	const id = useId();
 	const [narrow, setNarrow] = useState(false);
 	const returnButton = useRef<HTMLButtonElement>(null);
@@ -110,7 +111,7 @@ export function GalleryContent() {
 				</Menu>{' '}
 				<Menu disabled trigger={<Button>禁用菜单</Button>}><MenuItem>示例操作</MenuItem></Menu>
 			</section>
-			<PrimitiveSamples report={report}/>
+			<PrimitiveSamples report={report} mountNative={mountNative}/>
 			<p tabIndex={0} {...showFocus('外部可聚焦目标')}>弹层外焦点测试区（无操作）</p>
 			<p>下方空行是外击空白测试区。</p><p data-gallery-blank=""><br/></p>
 			<p><output>当前测试焦点：{focus}</output></p>

@@ -1,4 +1,4 @@
-import { ItemView, Modal, Notice, Scope, type App, type Plugin, type WorkspaceLeaf } from 'obsidian';
+import { ItemView, Modal, Notice, Scope, SecretComponent, type App, type Plugin, type WorkspaceLeaf } from 'obsidian';
 import { createRoot } from 'react-dom/client';
 import { Button } from '../src/ui/Button';
 import { PortalProvider } from '../src/ui/host/PortalProvider';
@@ -9,9 +9,10 @@ const title = '界面组件展厅';
 
 function mount(app: App, element: HTMLElement, scope: Scope, openModal?: () => void) {
 	const root = createRoot(element);
+	const mountNative = (host: HTMLDivElement) => { new SecretComponent(app, host).setValue(''); };
 	root.render(<PortalProvider root={element} keyboard={{ keymap: app.keymap, parentScope: scope }}>
 		{openModal && <p><Button onClick={openModal}>在原生弹窗中打开</Button></p>}
-		<GalleryContent/>
+		<GalleryContent mountNative={mountNative}/>
 	</PortalProvider>);
 	return () => root.unmount();
 }

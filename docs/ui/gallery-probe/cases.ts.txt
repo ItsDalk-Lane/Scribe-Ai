@@ -88,6 +88,25 @@ async function verifyPanelIds(doc) {
 		}
 	} finally { root.unmount(); mount.remove(); }
 }
+async function verifyNativeSlot(view, host) {
+	const main = view.ownerDocument;
+	const picker = () => view.querySelector('.scribe-ui-native-slot button');
+	const initial = picker();
+	check(initial?.textContent === '原生选择器', 'host created one native picker');
+	button(view, '收起原生选择器').click(); await wait();
+	check(!picker() && !initial.isConnected, 'hiding disposes the native mount');
+	button(view, '显示原生选择器').click(); await wait();
+	const reopened = picker();
+	check(reopened && reopened !== initial, 'showing remounts the native control');
+	const frame = main.body.appendChild(main.createElement('iframe'));
+	try {
+		host.move(frame.contentDocument); await wait();
+		const moved = picker();
+		check(moved && moved !== reopened && moved.ownerDocument === frame.contentDocument && !reopened.isConnected, 'native control recreated in the new owning document');
+		host.move(main); await wait();
+		check(picker() !== moved && picker().ownerDocument === main && !moved.isConnected, 'native control recreated on return');
+	} finally { frame.remove(); }
+}
 async function verifyNewControls(view) {
 	await verifyPanelIds(view.ownerDocument);
 	const tabs = [...view.querySelectorAll('[role="tab"]')];
@@ -112,6 +131,7 @@ async function verify() {
 	commands[0].callback();commands[0].callback();await wait();
 	check(leaves.length===1 && plugin.app.revealed===leaves[0],'repeated opening shares the same view');
 	const leaf=leaves[0],view=leaf.element, main=view.ownerDocument;
+	if (location.hash === '#gallery-native-slot') { await verifyNativeSlot(view, host); unload(); return; }
 	if (location.hash === '#gallery-2b') { await verifyNewControls(view); unload(); return; }
 	await verifyCandidate(view);
 	if(location.hash==='#gallery-ime') { unload();return; }
