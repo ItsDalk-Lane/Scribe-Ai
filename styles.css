@@ -4569,16 +4569,17 @@ video.scribe-chat-player {
 }
 
 .scribe-ui .scribe-ui-button.scribe-subagent-toggle {
-	--scribe-button-fill: var(--scribe-page);
+	--scribe-button-hover: var(--scribe-hover);
+	--scribe-button-pressed: var(--scribe-active);
 	gap: 6px;
 	max-inline-size: 100%;
-	padding-inline: var(--scribe-space-2) 10px;
-	border-radius: var(--scribe-radius-full);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	white-space: nowrap;
 }
 
-.scribe-ui .scribe-ui-button.scribe-subagent-toggle:not(:focus-visible) {
-	box-shadow: var(--scribe-shadow);
+.scribe-ui .scribe-composer-capsules .scribe-ui-button.scribe-subagent-toggle:focus-visible {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
 }
 
 .scribe-subagent-count,
@@ -4586,8 +4587,7 @@ video.scribe-chat-player {
 .scribe-subagent-status,
 .scribe-subagent-model {
 	color: var(--scribe-text-muted);
-	font-size: var(--scribe-font-size-xs);
-	line-height: var(--scribe-leading-normal);
+	font: var(--scribe-type-thinking-caption) var(--scribe-font);
 }
 
 .scribe-ui .scribe-ui-badge.scribe-agent-badge {
@@ -4656,6 +4656,8 @@ video.scribe-chat-player {
 	max-block-size: min(50dvh, 24rem);
 	overscroll-behavior: contain;
 	padding: 6px;
+	border-radius: var(--scribe-space-3);
+	font: var(--scribe-font-size-chat) / 1.6 var(--scribe-font);
 }
 
 .scribe-subagent-popover > .scribe-chat-error {
@@ -4674,20 +4676,22 @@ video.scribe-chat-player {
 }
 
 .scribe-ui .scribe-ui-button.scribe-subagent-row {
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-text) 16%, transparent);
 	display: grid;
 	grid-template-columns: var(--scribe-icon-sm) minmax(0, 1fr);
 	align-items: start;
 	gap: var(--scribe-space-2);
 	inline-size: 100%;
 	height: auto;
-	min-height: var(--scribe-control-sm);
+	min-height: 28px;
 	padding: 9px 10px;
-	line-height: var(--scribe-leading-normal);
+	border-radius: var(--scribe-space-2);
+	font: var(--scribe-type-model-row) var(--scribe-font);
 	text-align: start;
 }
 
 .scribe-ui .scribe-subagent-entry:is(:hover, :focus-within) .scribe-ui-button.scribe-subagent-row {
-	background: var(--scribe-surface-hover);
+	--scribe-button-fill: var(--scribe-surface-hover);
 }
 
 .scribe-subagent-row .scribe-agent-badge {
@@ -4716,10 +4720,24 @@ video.scribe-chat-player {
 	padding-inline-end: 64px;
 }
 
-.scribe-ui .scribe-ui-button:is(.scribe-subagent-stop, .scribe-subagent-more) {
+.scribe-ui .scribe-subagent-entry .scribe-ui-button:is(.scribe-subagent-stop, .scribe-subagent-more) {
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-text) 16%, transparent);
 	position: absolute;
 	inset-inline-end: 6px;
-	font-size: var(--scribe-font-size-xs);
+	inline-size: auto;
+	min-block-size: var(--scribe-control-sm);
+	padding: 1px 6px;
+	border-radius: var(--scribe-radius-host-sm);
+	font: var(--scribe-type-thinking-caption) var(--scribe-font);
+}
+
+.scribe-ui .scribe-subagent-entry .scribe-ui-button:focus-visible,
+.scribe-ui .scribe-subagent-header .scribe-ui-button:focus-visible,
+.scribe-ui .scribe-subagent-compose .scribe-ui-button:focus-visible,
+.scribe-ui .scribe-ui-button.scribe-collab-agent-name:focus-visible {
+	box-shadow: none;
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
 }
 
 .scribe-subagent-stop {
@@ -4762,8 +4780,15 @@ video.scribe-chat-player {
 
 .scribe-ui .scribe-ui-button.scribe-subagent-close {
 	--scribe-button-ink: var(--scribe-text-muted);
+	--scribe-button-pressed: var(--scribe-active);
 	inline-size: var(--scribe-height-compact);
 	block-size: var(--scribe-height-compact);
+	border-radius: var(--scribe-radius-host-md);
+}
+
+.scribe-ui .scribe-ui-button.scribe-subagent-close > .scribe-ui-icon {
+	inline-size: var(--scribe-icon-sm);
+	block-size: var(--scribe-icon-sm);
 }
 
 .scribe-subagent-name, .scribe-subagent-model {
@@ -4801,11 +4826,44 @@ video.scribe-chat-player {
 	border-block-start: 1px solid var(--scribe-border);
 }
 
-.scribe-subagent-compose > .scribe-ui-textarea {
+.scribe-ui .scribe-subagent-compose > .scribe-ui-textarea {
 	flex: 1;
 	min-width: 0;
 	max-height: 10rem;
+	padding: var(--scribe-padding-host-textarea);
+	border-radius: var(--scribe-radius-host-textarea);
+	line-height: var(--scribe-leading-host-textarea);
 	resize: vertical;
+}
+
+.scribe-ui .scribe-subagent-compose .scribe-ui-textarea:focus-visible {
+	box-shadow: var(--scribe-host-field-focus-ring);
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-ui .scribe-subagent-compose .scribe-ui-button {
+	--scribe-button-fill: var(--scribe-surface-raised);
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-text) 16%, transparent);
+	block-size: auto;
+	min-block-size: var(--scribe-space-8);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-space-3);
+	font: var(--scribe-type-model-row) var(--scribe-font);
+}
+
+.scribe-ui .scribe-subagent-compose .scribe-ui-button[data-variant="primary"] {
+	--scribe-button-fill: var(--scribe-accent);
+	--scribe-button-hover: var(--scribe-accent-hover);
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-accent-hover) 86%, var(--scribe-text));
+	--scribe-button-edge: transparent;
+	min-block-size: calc(var(--scribe-space-8) + var(--scribe-space-1));
+}
+
+.scribe-ui .scribe-subagent-compose .scribe-ui-button:disabled {
+	opacity: .55;
+	cursor: not-allowed;
 }
 
 .scribe-subagent-activity {
@@ -4825,13 +4883,19 @@ video.scribe-chat-player {
 }
 
 .scribe-ui .scribe-ui-button.scribe-collab-agent-name {
+	--scribe-button-ink: var(--scribe-text-accent);
+	--scribe-button-pressed: var(--scribe-active);
 	justify-content: flex-start;
 	min-width: 0;
 	min-height: var(--scribe-control-sm);
 	height: auto;
 	padding: 0;
+	border-radius: var(--scribe-radius-sm);
+	font: inherit;
 	text-align: start;
+	white-space: normal;
 	overflow-wrap: anywhere;
+	cursor: pointer;
 }
 
 .scribe-collab-agent-name > bdi {
@@ -5531,15 +5595,15 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	outline-offset: 1px;
 }
 
-.scribe-ui .scribe-slash-suggestions .scribe-ui-input:is([type="search"], .scribe-ui-textarea):hover:where(:not(:disabled)) {
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-subagent-compose) .scribe-ui-input:is([type="search"], .scribe-ui-textarea):hover:where(:not(:disabled)) {
 	--scribe-field: var(--scribe-host-field-hover);
 }
 
-.scribe-ui .scribe-slash-suggestions .scribe-ui-input:is([type="search"], .scribe-ui-textarea):hover:where(:not(:disabled, [data-variant="error"], [aria-invalid="true"], :invalid)) {
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-subagent-compose) .scribe-ui-input:is([type="search"], .scribe-ui-textarea):hover:where(:not(:disabled, [data-variant="error"], [aria-invalid="true"], :invalid)) {
 	--scribe-input-edge: var(--scribe-border-strong);
 }
 
-.scribe-ui .scribe-slash-suggestions .scribe-ui-input:is([type="search"], .scribe-ui-textarea):is(:focus, :active):where(:not([data-variant="error"], [aria-invalid="true"], :invalid)) {
+.scribe-ui :is(.scribe-slash-suggestions, .scribe-subagent-compose) .scribe-ui-input:is([type="search"], .scribe-ui-textarea):is(:focus, :active):where(:not([data-variant="error"], [aria-invalid="true"], :invalid)) {
 	--scribe-input-edge: var(--scribe-focus);
 	box-shadow: var(--scribe-host-field-focus-ring);
 }
@@ -6548,7 +6612,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	outline-offset: -2px;
 }
 
-.scribe-ui .scribe-composer-capsules .scribe-ui-button:is(.scribe-metric-label, .scribe-job-trigger) {
+.scribe-ui .scribe-composer-capsules .scribe-ui-button:is(.scribe-metric-label, .scribe-job-trigger, .scribe-subagent-toggle) {
 	--scribe-button-fill: var(--scribe-page);
 	--scribe-button-edge: var(--scribe-border);
 	--scribe-button-ink: var(--scribe-text);
