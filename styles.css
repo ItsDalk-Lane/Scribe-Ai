@@ -384,7 +384,7 @@ body {
 
 /* 朗读标签和原生悬停提示各司其职，子控件保留自己的提示。 */
 :where(
-	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
+	.scribe-app, .scribe-history-panel, .scribe-metric-panel, .scribe-turn-preview, .scribe-chat-tab-strip, .scribe-settings-panel, .scribe-dialog-content,
 	.scribe-skill-modal, .scribe-resume-modal, .scribe-goal-modal, .scribe-role-modal
 ) :where(
 	[role="group"], [role="region"], [role="dialog"], [role="listbox"], [role="tablist"], [role="radiogroup"],
@@ -1583,7 +1583,6 @@ body {
 	/* 短线朝聊天内容伸长，最多占用边缘的留白。 */
 	--scribe-turn-tick-range: clamp(0px, calc((100cqw - var(--scribe-chat-width)) / 2 - 12px), 20px);
 	--scribe-turn-rail-width: max(var(--scribe-turn-marker-width), calc(8px + var(--scribe-turn-tick-range)));
-	--scribe-turn-preview-start: calc(var(--scribe-turn-marker-width) + var(--scribe-space-section));
 	position: absolute;
 	z-index: 2;
 	inset-block: 0;
@@ -1606,33 +1605,13 @@ body {
 	list-style: none;
 }
 
-.scribe-app button.scribe-turn-marker {
-	--scribe-hover: transparent;
-	--scribe-active: transparent;
-	display: grid;
-	inline-size: 100%;
-	min-height: 10px;
-	place-items: center;
-	justify-items: start;
-	justify-content: start;
-	padding: 0;
-	padding-inline-start: 2px;
-	border: 0;
-	border-radius: var(--scribe-radius-detail);
-	background: transparent;
-}
-
-.scribe-app button.scribe-turn-marker:focus-visible {
-	outline-offset: -2px;
-}
-
 .scribe-turn-tick {
-	inline-size: calc(6px + var(--scribe-turn-tick-scale, 0) * var(--scribe-turn-tick-range));
+	inline-size: calc(6px + var(--scribe-turn-tick-scale, 0) * var(--scribe-turn-tick-range, 0px));
 	block-size: 2px;
 	border-radius: 2px;
-	background: var(--scribe-muted);
+	background: var(--scribe-text-muted);
 	opacity: .5;
-	transition: inline-size var(--scribe-motion);
+	transition: inline-size var(--scribe-duration-fast) var(--scribe-ease);
 }
 
 @container (width >= 600px) {
@@ -1642,7 +1621,7 @@ body {
 		}
 
 		.scribe-turn-navigator:hover .scribe-turn-nav-items > li[data-previewed] .scribe-turn-tick {
-			background: var(--scribe-ink);
+			background: var(--scribe-text);
 			opacity: 1;
 		}
 
@@ -1665,45 +1644,8 @@ body {
 }
 
 .scribe-turn-marker:is(:hover, :focus-visible) .scribe-turn-tick {
-	background: var(--scribe-ink);
+	background: var(--scribe-text);
 	opacity: 1;
-}
-
-.scribe-turn-preview {
-	position: absolute;
-	inset-block-start: 0;
-	inset-inline-start: var(--scribe-turn-preview-start);
-	inline-size: 320px;
-}
-
-.scribe-turn-preview > :first-child {
-	max-block-size: var(--scribe-preview-max-height);
-	overflow-y: auto;
-}
-
-/* 保持两者之间的空隙可以经过，点击空隙不触发跳转。 */
-.scribe-turn-preview::before {
-	position: absolute;
-	inset-block: 0;
-	inset-inline-end: 100%;
-	inline-size: calc(var(--scribe-turn-preview-start) - var(--scribe-turn-rail-width));
-	content: "";
-}
-
-.scribe-app button.scribe-turn-preview-action {
-	--scribe-hover: var(--scribe-page);
-	--scribe-active: var(--scribe-page);
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	inline-size: 100%;
-	gap: var(--scribe-space-row);
-	padding: var(--scribe-space-action);
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-control);
-	background: var(--scribe-page);
-	box-shadow: var(--scribe-shadow);
-	text-align: start;
-	cursor: pointer;
 }
 
 .scribe-turn-preview-action > span,
@@ -1717,12 +1659,12 @@ body {
 }
 
 .scribe-turn-preview-action > span {
-	font: var(--scribe-type-secondary) var(--font-interface);
+	line-height: var(--scribe-leading-normal);
 	-webkit-line-clamp: 3;
 }
 
 .scribe-turn-preview .scribe-turn-preview-reply {
-	color: var(--scribe-muted);
+	color: var(--scribe-text-muted);
 }
 
 .scribe-turn-navigator[data-compact] {
@@ -1732,38 +1674,6 @@ body {
 	margin-block: 0;
 }
 
-.scribe-app .scribe-turn-navigator[data-compact] button.scribe-turn-nav-toggle {
-	display: grid;
-	inline-size: var(--scribe-height-control);
-	place-items: center;
-	padding: 0;
-	background-color: var(--scribe-page);
-}
-
-.scribe-turn-navigator[data-compact] .scribe-turn-nav-items {
-	position: absolute;
-	inset-block-end: calc(100% + var(--scribe-space-row));
-	inset-inline-start: 0;
-	box-sizing: border-box;
-	inline-size: min(20rem, var(--scribe-chat-width));
-	padding: var(--scribe-space-row);
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-compact);
-	background: var(--scribe-page);
-	box-shadow: var(--scribe-shadow);
-	scrollbar-width: thin;
-}
-
-.scribe-app .scribe-turn-navigator[data-compact] button.scribe-turn-marker {
-	--scribe-hover: inherit;
-	--scribe-active: inherit;
-	min-height: var(--scribe-space-section);
-	grid-template-columns: var(--scribe-space-section) minmax(0, 1fr);
-	justify-items: center;
-	padding: var(--scribe-space-row);
-	text-align: start;
-}
-
 .scribe-turn-nav-label {
 	display: grid;
 	justify-self: stretch;
@@ -1771,8 +1681,8 @@ body {
 }
 
 .scribe-turn-nav-label > span + span {
-	color: var(--scribe-muted);
-	font: var(--scribe-type-caption) var(--font-interface);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
 	-webkit-line-clamp: 1;
 }
 
@@ -5841,8 +5751,66 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	padding: var(--scribe-space-2);
 }
 
-.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions)) {
+.scribe-ui .scribe-ui-popover-positioner:has(> :is(.scribe-history-panel, .scribe-metric-panel, .scribe-selection-actions, .scribe-turn-list-panel, .scribe-turn-preview)) {
 	z-index: var(--scribe-layer-raised);
+}
+
+.scribe-ui .scribe-ui-popover.scribe-turn-preview {
+	inline-size: 320px;
+	padding: 0;
+}
+
+.scribe-ui .scribe-ui-popover.scribe-turn-list-panel {
+	display: flex;
+	flex-direction: column;
+	inline-size: 20rem;
+	padding: var(--scribe-space-1);
+	overflow: hidden;
+}
+
+.scribe-turn-list-panel .scribe-turn-nav-items {
+	inline-size: 100%;
+	scrollbar-width: thin;
+}
+
+.scribe-ui .scribe-turn-nav-items > .scribe-ui-list-item {
+	padding: 0;
+}
+
+.scribe-ui .scribe-ui-button.scribe-turn-marker {
+	--scribe-button-hover: transparent;
+	--scribe-button-pressed: transparent;
+	display: grid;
+	inline-size: 100%;
+	block-size: auto;
+	min-block-size: 10px;
+	place-items: center start;
+	justify-content: start;
+	padding: 0 var(--scribe-space-half);
+}
+
+.scribe-ui .scribe-ui-button.scribe-turn-marker:focus-visible {
+	box-shadow: var(--scribe-focus-ring-inset);
+}
+
+.scribe-ui .scribe-turn-list-panel .scribe-ui-button.scribe-turn-marker {
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-pressed: var(--scribe-surface-pressed);
+	min-block-size: var(--scribe-control-sm);
+	grid-template-columns: var(--scribe-control-sm) minmax(0, 1fr);
+	justify-items: center;
+	padding: var(--scribe-space-1);
+	text-align: start;
+}
+
+.scribe-ui .scribe-ui-button.scribe-turn-preview-action {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	inline-size: 100%;
+	block-size: auto;
+	gap: var(--scribe-space-1);
+	padding: var(--scribe-space-2);
+	text-align: start;
 }
 
 .scribe-ui .scribe-ui-popover.scribe-selection-actions {
@@ -5854,7 +5822,8 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	user-select: none;
 }
 
-.scribe-selection-tab-position {
+.scribe-selection-tab-position,
+.scribe-turn-tab-position {
 	position: absolute;
 	inline-size: 1px;
 	block-size: 1px;

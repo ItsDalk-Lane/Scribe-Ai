@@ -2,14 +2,14 @@
   "version": 1,
   "totals": {
     "S1": 20,
-    "S2": 478,
+    "S2": 476,
     "S3": 207,
     "S4": 0,
     "S5": 4,
     "S6": 0,
     "S7": 0,
     "S8": 1,
-    "C1": 138,
+    "C1": 135,
     "C2": 95,
     "C3": 4,
     "C4": 15
@@ -67,9 +67,6 @@
       "C1": 7,
       "C4": 2
     },
-    "src/interaction/components/JumpNavigator.tsx": {
-      "C1": 2
-    },
     "src/interaction/components/QueuedMessages.tsx": {
       "C1": 2
     },
@@ -90,9 +87,6 @@
     "src/interaction/components/TaskInput.tsx": {
       "C1": 7,
       "C3": 1
-    },
-    "src/interaction/components/TurnNavigator.tsx": {
-      "C1": 1
     },
     "src/interaction/credentialLink.ts": {
       "C2": 1
@@ -146,7 +140,7 @@
     },
     "styles.css": {
       "S1": 20,
-      "S2": 478,
+      "S2": 476,
       "S3": 207,
       "S5": 4
     }

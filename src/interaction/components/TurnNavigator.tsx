@@ -1,3 +1,4 @@
+import { Button } from '../../ui/Button';
 import { uiText } from '../uiText';
 import JumpNavigator from './JumpNavigator';
 
@@ -13,13 +14,13 @@ export default function TurnNavigator({
 	const text = uiText();
 	const turns = entries.map((entry, index) => {
 		const turn = text.chatJumpToTurn.replace('{n}', (index + 1).toLocaleString());
-		return { ...entry, turn, label: [turn, entry.prompt].filter(Boolean).join(' · ') };
+		return { ...entry, turn, hasPreview: Boolean(entry.prompt || entry.reply), label: [turn, entry.prompt].filter(Boolean).join(' · ') };
 	});
 	return <JumpNavigator entries={turns} current={current} label={text.chatTurnNavigator} onJump={onJump}
 		renderListLabel={({ prompt, reply, turn }) => <><span>{prompt || turn}</span>{reply && <span>{reply}</span>}</>}
-		renderPreview={({ prompt, reply, turn }, choose) => (prompt || reply) && <button type="button"
+		renderPreview={({ prompt, reply, turn }, choose) => <Button variant="ghost"
 			className="scribe-turn-preview-action" tabIndex={-1} aria-label={turn} onClick={choose}>
 			{prompt && <span>{prompt}</span>}
 			{reply && <span className="scribe-turn-preview-reply">{reply}</span>}
-		</button>} />;
+		</Button>} />;
 }

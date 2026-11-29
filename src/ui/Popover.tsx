@@ -32,7 +32,7 @@ export function Popover({ trigger, anchor, open: controlled, defaultOpen = false
 			openOnHover={openOnHover} delay={delay} closeDelay={closeDelay} />}
 		<PopupBoundary.Provider value={host.boundary}>
 			<Parts.Portal container={host.container}>
-				<Parts.Positioner ref={fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner" anchor={anchor} side={side} align={align}
+				<Parts.Positioner ref={fitPositionerToAvailableSpace} className="scribe-ui-popover-positioner" dir={surface.dir} anchor={anchor} side={side} align={align}
 					sideOffset={sideOffset} alignOffset={alignOffset} collisionBoundary={host.boundary} collisionPadding={collisionPadding} collisionAvoidance={collisionAvoidance}>
 					<Parts.Popup {...surface} ref={ref}
 						aria-labelledby={surface['aria-labelledby'] ?? (trigger && !surface['aria-label'] ? triggerId : undefined)}

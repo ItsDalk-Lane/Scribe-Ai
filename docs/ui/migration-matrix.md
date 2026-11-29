@@ -109,7 +109,7 @@
 | 执行模式 · [ExecutionModePicker.tsx L45](../../src/interaction/components/ExecutionModePicker.tsx#L45) | 2 · Select，弹层呈现单选模式 | 待迁移 |
 | 子助手列表 · [SubagentsPanel.tsx L229](../../src/interaction/components/SubagentsPanel.tsx#L229), [SubagentsPanel.tsx L209](../../src/interaction/components/SubagentsPanel.tsx#L209) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 待迁移 |
 | 文本选区工具条 · [选区和操作](../../src/interaction/components/TranscriptSelection.tsx) | 2 · Popover，按首个可见选区矩形定位 | 已迁移，独立复审通过。 [实机](../ui-reports/phase-3-region-2-host.md#聊天正文选区) |
-| 轮次导航与预览 · [JumpNavigator.tsx L125](../../src/interaction/components/JumpNavigator.tsx#L125), [JumpNavigator.tsx L142](../../src/interaction/components/JumpNavigator.tsx#L142), [TurnNavigator.tsx L20](../../src/interaction/components/TurnNavigator.tsx#L20) | 2 · Popover，内部候选、动作、内容与宿主菜单按下方节点分列 | 待迁移 |
+| 轮次导航与预览 · [宽窄栏导航](../../src/interaction/components/JumpNavigator.tsx), [轮次预览内容](../../src/interaction/components/TurnNavigator.tsx) | 2 · Popover，保留刻度导航及有序列表 | 已迁移，独立复审通过。 [实机](../ui-reports/phase-3-region-2-host.md#聊天轮次导航) |
 | 服务商配置中的模型名单 · [ProviderConfigModal.ts L521](../../src/interaction/ProviderConfigModal.ts#L521), [ProviderConfigModal.ts L528](../../src/interaction/ProviderConfigModal.ts#L528) | 3 · Popover，内嵌 Tabs、Input、复选框及 ListItem | 待迁移 |
 | 技能页操作菜单 · [skillUi.tsx L172](../../src/interaction/skills/skillUi.tsx#L172) | 2 · Menu，区域 5 复核设置页接入 | 待迁移 |
 | 原生菜单 · [ChatTabBar.tsx L102](../../src/interaction/components/ChatTabBar.tsx#L102), [ChatTabBar.tsx L198](../../src/interaction/components/ChatTabBar.tsx#L198), [McpSettings.ts L43](../../src/interaction/McpSettings.ts#L43), [McpSettings.ts L90](../../src/interaction/McpSettings.ts#L90), [McpSettings.ts L138](../../src/interaction/McpSettings.ts#L138), [SubagentsPanel.tsx L209](../../src/interaction/components/SubagentsPanel.tsx#L209) | 2 / 5 · 宿主 Menu 及其菜单项 | 待复核保留 |
@@ -319,12 +319,12 @@
 | interaction/components/ExecutionModePicker.tsx | [70](../../src/interaction/components/ExecutionModePicker.tsx#L70), [80](../../src/interaction/components/ExecutionModePicker.tsx#L80), [85](../../src/interaction/components/ExecutionModePicker.tsx#L85) | JSX ChatIcon | Icon | 已迁移（共享单选和主题图标，原确认与焦点交接） |
 | interaction/components/ExecutionModePicker.tsx | [72](../../src/interaction/components/ExecutionModePicker.tsx#L72) | JSX div (role=group) | Select（执行模式单选） | 已迁移（共享单选和主题图标，原确认与焦点交接） |
 | interaction/components/ExecutionModePicker.tsx | [75](../../src/interaction/components/ExecutionModePicker.tsx#L75) | JSX button (type=button) | Select 候选 | 已迁移（共享单选和主题图标，原确认与焦点交接） |
-| interaction/components/JumpNavigator.tsx | [110](../../src/interaction/components/JumpNavigator.tsx#L110) | JSX nav | 导航容器（组合 Button 与 Popover） | 待迁移 |
-| interaction/components/JumpNavigator.tsx | [125](../../src/interaction/components/JumpNavigator.tsx#L125) | JSX button (type=button) | IconButton | 待迁移 |
-| interaction/components/JumpNavigator.tsx | [127](../../src/interaction/components/JumpNavigator.tsx#L127) | JSX ChatIcon | Icon | 待迁移 |
-| interaction/components/JumpNavigator.tsx | [131](../../src/interaction/components/JumpNavigator.tsx#L131) | JSX li | ListItem | 待迁移 |
-| interaction/components/JumpNavigator.tsx | [133](../../src/interaction/components/JumpNavigator.tsx#L133) | JSX button (type=button) | Button（导航刻度） | 待迁移 |
-| interaction/components/JumpNavigator.tsx | [142](../../src/interaction/components/JumpNavigator.tsx#L142) | DOM div | Popover | 待迁移 |
+| interaction/components/JumpNavigator.tsx | [110](../../src/interaction/components/JumpNavigator.tsx#L110) | JSX nav | 导航容器（组合 Button 与 Popover） | 已迁移（原导航和列表语义保留，宽窄入口使用共享控件） |
+| interaction/components/JumpNavigator.tsx | [125](../../src/interaction/components/JumpNavigator.tsx#L125) | JSX button (type=button) | IconButton | 已迁移（原导航和列表语义保留，宽窄入口使用共享控件） |
+| interaction/components/JumpNavigator.tsx | [127](../../src/interaction/components/JumpNavigator.tsx#L127) | JSX ChatIcon | Icon | 已迁移（原导航和列表语义保留，宽窄入口使用共享控件） |
+| interaction/components/JumpNavigator.tsx | [131](../../src/interaction/components/JumpNavigator.tsx#L131) | JSX li | ListItem | 已迁移（原导航和列表语义保留，宽窄入口使用共享控件） |
+| interaction/components/JumpNavigator.tsx | [133](../../src/interaction/components/JumpNavigator.tsx#L133) | JSX button (type=button) | Button（导航刻度） | 已迁移（原导航和列表语义保留，宽窄入口使用共享控件） |
+| interaction/components/JumpNavigator.tsx | [142](../../src/interaction/components/JumpNavigator.tsx#L142) | DOM div | Popover | 已迁移（原导航和列表语义保留，宽窄入口使用共享控件） |
 | interaction/components/MetricPopover.tsx | [118](../../src/interaction/components/MetricPopover.tsx#L118), [147](../../src/interaction/components/MetricPopover.tsx#L147) | 溢出提示 updateOverflowTitle | 浏览器 title → 宿主文字提示（仅在原有溢出条件成立时） | 已迁移（共享弹层和触发器，原可见数据与悬停和固定保留） |
 | interaction/components/MetricPopover.tsx | [129](../../src/interaction/components/MetricPopover.tsx#L129) | JSX button (type=button) | Button（面板触发器） | 已迁移（共享弹层和触发器，原可见数据与悬停和固定保留） |
 | interaction/components/MetricPopover.tsx | [133](../../src/interaction/components/MetricPopover.tsx#L133), [139](../../src/interaction/components/MetricPopover.tsx#L139) | JSX ChatIcon | Icon | 已迁移（共享弹层和触发器，原可见数据与悬停和固定保留） |
@@ -380,7 +380,7 @@
 | interaction/components/ThinkingSlider.tsx | [43](../../src/interaction/components/ThinkingSlider.tsx#L43) | JSX div (role=slider) | 共享离散滑块 | 已迁移（共享离散滑块、原键鼠行为和回车发送隔离） |
 | interaction/components/TranscriptSelection.tsx | [124](../../src/interaction/components/TranscriptSelection.tsx#L124) | JSX div (role=group) | Popover | 已迁移（按正文首个可见选区定位，保留动作和原键盘顺序） |
 | interaction/components/TranscriptSelection.tsx | [133](../../src/interaction/components/TranscriptSelection.tsx#L133), [134](../../src/interaction/components/TranscriptSelection.tsx#L134) | JSX button (type=button) | Button | 已迁移（按正文首个可见选区定位，保留动作和原键盘顺序） |
-| interaction/components/TurnNavigator.tsx | [20](../../src/interaction/components/TurnNavigator.tsx#L20) | JSX button (type=button) | Button | 待迁移 |
+| interaction/components/TurnNavigator.tsx | [20](../../src/interaction/components/TurnNavigator.tsx#L20) | JSX button (type=button) | Button | 已迁移（预览动作继续交付所选轮次） |
 | interaction/skills/skillUi.tsx | [174](../../src/interaction/skills/skillUi.tsx#L174) | JSX ChatIcon | Icon | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
 | interaction/skills/skillUi.tsx | [174](../../src/interaction/skills/skillUi.tsx#L174) | JSX button (type=button) | Button | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
 | interaction/skills/skillUi.tsx | [175](../../src/interaction/skills/skillUi.tsx#L175), [180](../../src/interaction/skills/skillUi.tsx#L180) ×2 | JSX button | Menu 项 | 已迁移（共享添加菜单与原生弹窗焦点交接，独立复审通过） |
@@ -682,7 +682,7 @@
 | interaction/components/EditableConversation.tsx · [48](../../src/interaction/components/EditableConversation.tsx#L48), [50](../../src/interaction/components/EditableConversation.tsx#L50), [58](../../src/interaction/components/EditableConversation.tsx#L58), [63](../../src/interaction/components/EditableConversation.tsx#L63), [66](../../src/interaction/components/EditableConversation.tsx#L66) | 原生 JSX title → 宿主纯文字提示 | 已迁移（短提示由宿主处理，原可访问名称完整） |
 | interaction/components/ExecutionModePicker.tsx · [65](../../src/interaction/components/ExecutionModePicker.tsx#L65) | 原生 JSX title → 宿主纯文字提示 | 已迁移（宿主说明与原完整可访问名称均保留） |
 | interaction/components/ExecutionView.tsx · [152](../../src/interaction/components/ExecutionView.tsx#L152) | 原生 JSX title → 宿主纯文字提示 | 已迁移（同名悬停提示由宿主处理） |
-| interaction/components/JumpNavigator.tsx · [125](../../src/interaction/components/JumpNavigator.tsx#L125) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
+| interaction/components/JumpNavigator.tsx · [紧凑触发器](../../src/interaction/components/JumpNavigator.tsx) | 原生 JSX title → 宿主纯文字提示 | 已迁移（使用共享图标按钮，原标题和可访问名称保留） |
 | interaction/components/QueuedMessages.tsx · [81](../../src/interaction/components/QueuedMessages.tsx#L81), [99](../../src/interaction/components/QueuedMessages.tsx#L99) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/SkillTextArea.tsx · [52](../../src/interaction/components/SkillTextArea.tsx#L52), [59](../../src/interaction/components/SkillTextArea.tsx#L59), [286](../../src/interaction/components/SkillTextArea.tsx#L286) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
 | interaction/components/SlashSuggestions.tsx · [208](../../src/interaction/components/SlashSuggestions.tsx#L208), [210](../../src/interaction/components/SlashSuggestions.tsx#L210) | 原生 JSX title → 宿主纯文字提示 | 待迁移 |
