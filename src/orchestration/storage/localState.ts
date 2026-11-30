@@ -18,17 +18,22 @@ const goalKey = (id: string) => `scribe-ai:chat-goal:${id}`;
 export const executionModeKey = (id?: string) => id ? `scribe-ai:execution-mode:${id}` : 'scribe-ai:last-execution-mode';
 const globalLegacyKeys = [executionModeKey(), expansionKey, oauthDeviceIdKey];
 
+export interface ApprovedCommand {
+	cwd: string;
+	command: string;
+}
+
 interface StoredState {
 	device: string;
 	contextScope?: string;
 	legacyMemoryScope?: string;
 	trustDirectoryRules?: true;
 	longTermMemory?: true;
-	searchVaultHistory?: true;
 	lastExecutionMode: ExecutionMode;
 	conversationModes: Record<string, ExecutionMode>;
 	timelineExpanded: string[];
 	oauthDeviceId?: string;
+	approvedCommands: ApprovedCommand[];
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -41,6 +46,17 @@ function executionMode(value: unknown): ExecutionMode | undefined {
 
 function deviceId(value: unknown): string | undefined {
 	return typeof value === 'string' && value.trim() ? value : undefined;
+}
+
+const MAX_APPROVED_COMMANDS = 200;
+
+function approvedCommands(value: unknown): ApprovedCommand[] {
+	if (!Array.isArray(value)) return [];
+	return value.flatMap((item) => {
+		const entry = record(item);
+		return typeof entry.cwd === 'string' && typeof entry.command === 'string' && entry.command.trim()
+			? [{ cwd: entry.cwd, command: entry.command }] : [];
+	}).slice(-MAX_APPROVED_COMMANDS);
 }
 
 function legacyValue(app: Pick<App, 'loadLocalStorage'>, key: string): unknown {
@@ -70,7 +86,6 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		...(legacyMemoryScope && { legacyMemoryScope }),
 		...(sameContext && saved.trustDirectoryRules === true && { trustDirectoryRules: true as const }),
 		...(sameContext && saved.longTermMemory === true && { longTermMemory: true as const }),
-		...(sameContext && saved.searchVaultHistory === true && { searchVaultHistory: true as const }),
 		lastExecutionMode: (sameContext ? executionMode(saved.lastExecutionMode) : oldMode()) ?? 'ask',
 		conversationModes: Object.fromEntries((sameContext ? Object.keys(storedModes) : ids).flatMap((id) => {
 			const mode = sameContext ? executionMode(storedModes[id]) : oldMode(id);
@@ -78,8 +93,10 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		})),
 		timelineExpanded: [...restoredTimelineExpansion(sameContext ? saved.timelineExpanded : legacyValue(app, expansionKey))],
 		oauthDeviceId: deviceId(sameContext ? saved.oauthDeviceId : legacyValue(app, oauthDeviceIdKey)),
+		approvedCommands: sameContext ? approvedCommands(saved.approvedCommands) : [],
 	};
-	if (!sameContext) await writeStoredJson(path, state);
+	if (!sameContext || !Object.prototype.hasOwnProperty.call(saved, 'approvedCommands')
+		|| Object.prototype.hasOwnProperty.call(saved, 'searchVaultHistory')) await writeStoredJson(path, state);
 
 	let persisted = state;
 	let writes = Promise.resolve();
@@ -119,9 +136,9 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		if (legacy) await store.saveGoal(id, legacy);
 		return { goal: legacy ?? restoreChatGoal(recorded), migrated: Boolean(legacy) };
 	}
-	const contextSetting = (key: 'trustDirectoryRules' | 'longTermMemory' | 'searchVaultHistory') =>
+	const contextSetting = (key: 'trustDirectoryRules' | 'longTermMemory') =>
 		state[key] === true && persisted[key] === true;
-	const saveContextSetting = (key: 'trustDirectoryRules' | 'longTermMemory' | 'searchVaultHistory', enabled: boolean) => {
+	const saveContextSetting = (key: 'trustDirectoryRules' | 'longTermMemory', enabled: boolean) => {
 		contextVersion++;
 		return save((current) => ({ ...current, [key]: enabled ? true : undefined })).finally(() => { contextVersion++; });
 	};
@@ -135,16 +152,15 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		saveDirectoryRulesTrust: (enabled: boolean) => saveContextSetting('trustDirectoryRules', enabled),
 		memoryEnabled: () => contextSetting('longTermMemory'),
 		saveMemoryEnabled: (enabled: boolean) => saveContextSetting('longTermMemory', enabled),
-		vaultHistoryEnabled: () => contextSetting('searchVaultHistory'),
-		saveVaultHistoryEnabled: (enabled: boolean) => saveContextSetting('searchVaultHistory', enabled),
 		loadExecutionMode(id?: string): ExecutionMode {
 			return id ? executionMode(state.conversationModes[id]) ?? 'ask' : state.lastExecutionMode;
 		},
-		saveExecutionMode(mode: ExecutionMode, id?: string): Promise<void> {
+		saveExecutionMode(mode: ExecutionMode, id?: string, rememberLast = true): Promise<void> {
 			return save((current) => {
-				if (current.lastExecutionMode === mode && (!id || current.conversationModes[id] === mode)) return current;
+				const lastExecutionMode = rememberLast ? mode : current.lastExecutionMode;
+				if (current.lastExecutionMode === lastExecutionMode && (!id || current.conversationModes[id] === mode)) return current;
 				const conversationModes = id ? { ...current.conversationModes, [id]: mode } : current.conversationModes;
-				return { ...current, lastExecutionMode: mode, conversationModes };
+				return { ...current, lastExecutionMode, conversationModes };
 			});
 		},
 		async forgetConversation(id: string): Promise<void> {
@@ -155,6 +171,24 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 			});
 			clear(executionModeKey(id));
 			clear(goalKey(id));
+		},
+		approvedCommands: () => state.approvedCommands.slice(),
+		isCommandApproved(cwd: string, command: string): boolean {
+			return state.approvedCommands.some((entry) => entry.cwd === cwd && entry.command === command);
+		},
+		approveCommand(cwd: string, command: string): Promise<void> {
+			return save((current) => current.approvedCommands.some((entry) => entry.cwd === cwd && entry.command === command)
+				? current
+				: { ...current, approvedCommands: [...current.approvedCommands, { cwd, command }].slice(-MAX_APPROVED_COMMANDS) });
+		},
+		removeApprovedCommand(cwd: string, command: string): Promise<void> {
+			return save((current) => {
+				const remaining = current.approvedCommands.filter((entry) => entry.cwd !== cwd || entry.command !== command);
+				return remaining.length === current.approvedCommands.length ? current : { ...current, approvedCommands: remaining };
+			});
+		},
+		clearApprovedCommands(): Promise<void> {
+			return save((current) => current.approvedCommands.length ? { ...current, approvedCommands: [] } : current);
 		},
 		timelineExpanded: () => restoredTimelineExpansion(state.timelineExpanded),
 		saveTimelineExpanded(expanded: ReadonlySet<string>) {

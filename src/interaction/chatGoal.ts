@@ -1,4 +1,5 @@
 import { TOOL_NOT_APPROVED } from '../types';
+import { isToolNotApproved } from '../tools/support/approvalDecision';
 import { goalNoteObservations, localNoteCondition, noteConditionMet } from './goalNoteEvidence';
 import type { Message, NoteRef, RunState, SkillMention } from '../types';
 import { isSkillMentionAt } from '../skills/mentions';
@@ -310,7 +311,7 @@ export function finishGoalRound(goal: ChatGoal, result: RunState | undefined, re
 	const legacy = answer && !answer.goalReportRequired && !structured;
 	const report = structured ? goalProgress(structured, criteria) : legacy ? readLegacyReport(lastLine, criteria, !goal.criteria && !goal.progress) : undefined;
 	const denied = result?.messages.some(({ role, content, approvalReview }) => role === 'tool'
-		&& (content === TOOL_NOT_APPROVED || approvalReview === 'denied'));
+		&& (isToolNotApproved(content) || approvalReview === 'denied'));
 	const next = goal.criteria || goal.progress || report ? { ...goal, progress: settleProgress(goal, answer ? answer.content : '', successful && !denied ? report : undefined, notes) } : goal;
 	if (denied) {
 		const progress = next.progress && { ...next.progress, blocked: TOOL_NOT_APPROVED };

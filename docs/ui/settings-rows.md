@@ -14,7 +14,10 @@
 | [174](../../src/interaction/SettingsTab.ts#L174) | `chatLocation` | 下拉，右侧栏、左侧栏或编辑器标签 | 聊天界面位置 ／ 聊天介面位置 ／ Chat location | 新建聊天界面时的打开位置。关闭当前聊天视图后，改动在下次打开时生效。 ／ 新建聊天介面時的開啟位置。關閉目前聊天檢視後，變更在下次開啟時生效。 ／ Where a new chat view opens. Changes apply after closing the current chat view. |
 | [189](../../src/interaction/SettingsTab.ts#L189) | `confirmChatRemoval` | 开关 | 删除或归档对话前询问 ／ 刪除或封存對話前詢問 ／ Ask before deleting or archiving chats | 删除或归档对话前先弹窗确认。关闭后点击删除或归档会直接执行。 ／ 刪除或封存對話前先彈窗確認。關閉後點擊刪除或封存會直接執行。 ／ Show a confirmation before deleting or archiving a chat. Turn off to delete or archive right away. |
 | [224](../../src/interaction/SettingsTab.ts#L224) | `communication.proxyUrl`、`communication.proxyCredentialId` | 文本框、保存代理及解除代理认证关联两个按钮。凭据关联由保存入口处理 | 代理服务器 URL ／ 代理伺服器 URL ／ Proxy URL | 模型请求的可选代理服务器 URL。 ／ 模型請求的可選代理伺服器 URL。 ／ Optional proxy URL for model requests. |
-| [232](../../src/interaction/SettingsTab.ts#L232) | `confirmFullAccessExternalActions` | 开关，保存中禁用 | 完全访问时逐项批准高权限操作 ／ 完全存取時逐項批准高權限操作 ／ Require approval for elevated actions in full access | 默认开启。关闭后，完全访问模式可以直接写入库外文件，并运行超出只读沙箱的命令，无需逐项批准。 ／ 預設開啟。關閉後，完全存取模式可直接寫入庫外檔案，並執行超出唯讀沙箱的指令，無需逐項批准。 ／ Enabled by default. Turn this off to allow full access chats to write outside the vault and run commands beyond the read-only sandbox without asking each time. |
+| [152](../../src/interaction/SettingsTab.ts#L152) | 分组标题 | 标题行 | 命令授权 ／ Command permissions | — |
+| [160](../../src/interaction/SettingsTab.ts#L160) | 本机状态 `approvedCommands` | 无记录时一行文本 | 没有已允许的命令 ／ No allowed commands | 在审批卡片中选择“始终允许此命令”后，完整命令会出现在这里。 ／ Choose “Always allow this command” on an approval card to list the full command here. |
+| [165](../../src/interaction/SettingsTab.ts#L165) | 本机状态 `approvedCommands` | 汇总行，清除全部按钮 | 已允许的命令 ／ Allowed commands | 这些完整命令只在记录时的工作目录中自动放行。 ／ These full commands are auto-approved only in the working folder recorded with them. |
+| [184](../../src/interaction/SettingsTab.ts#L184) | 本机状态 `approvedCommands` | 每个已允许命令一行；移除按钮 | 动态：完整命令文本 | 动态：记录时的工作目录 |
 | [245](../../src/interaction/SettingsTab.ts#L245) | 只读：清单版本 | 文本值 | 当前插件版本 ／ Current plugin version | — |
 
 ## 个性化 · 自定义指令
@@ -34,7 +37,6 @@
 |---|---|---|---|---|
 | [86](../../src/interaction/ContextPreferences.ts#L86) → [93](../../src/interaction/ContextPreferences.ts#L93) | 本机状态 `trustDirectoryRules` | 开关，保存中禁用 | 信任目录规则 ／ Trust folder instructions | 允许将此库相关目录中的 AGENTS.md 随当前任务发送给所用模型。请先核对这些文件的来源。 ／ Allow AGENTS.md files in relevant vault folders to be sent to the current model. Review the sources before enabling. |
 | [86](../../src/interaction/ContextPreferences.ts#L86) → [97](../../src/interaction/ContextPreferences.ts#L97) | 本机状态 `longTermMemory` | 开关，保存中禁用 | 长期记忆 ／ Long-term memory | 在此库保存经你确认的记忆。索引和按需读取的记忆会发给当前模型。文件随笔记库存放。 ／ Save memories you approve in this vault. The index and requested entries are sent to the current model. Memory files are stored with the vault. |
-| [86](../../src/interaction/ContextPreferences.ts#L86) → [101](../../src/interaction/ContextPreferences.ts#L101) | 本机状态 `searchVaultHistory` | 开关，保存中禁用 | 检索此库其他对话 ／ Search other conversations in this vault | 开启长期记忆时，允许按关键词将其他已保存对话的短摘录发送给当前模型。 ／ While long-term memory is enabled, allow short keyword-matched excerpts from other saved conversations to be sent to the current model. |
 | [105](../../src/interaction/ContextPreferences.ts#L105) | 打开管理弹窗 | 管理按钮 | 已保存的记忆 ／ Saved memories | — |
 | [56](../../src/interaction/ContextPreferences.ts#L56) | 导入旧记忆 | 有旧记忆时出现；导入按钮 | 旧版长期记忆 ／ Memories from the previous version | 合并旧版记忆，保留现有同名主题。导入后仍由你决定是否启用长期记忆。 ／ Merge memories, keeping current topics with the same names. Long-term memory remains under your control. |
 | [65](../../src/interaction/ContextPreferences.ts#L65) | 打开记忆条目 | 每个主题一行；打开按钮 | 当前记录的主题 | 当前摘要 +「 · 」+ 更新时间字符串前 10 个字符 |

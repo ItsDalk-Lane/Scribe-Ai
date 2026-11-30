@@ -140,7 +140,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			}
 		},
 		async project(messages: Message[], autoAllowed: boolean) {
-			const inputs = [{ id: '', text: approvedPlanContent(request)?.instruction ?? request.instruction, mentions: request.skillMentions ?? [], scope: primaryScope, paths: primaryNotePaths },
+			const inputs = [{ id: '', text: request.conversationSource ? '' : approvedPlanContent(request)?.instruction ?? request.instruction, mentions: request.skillMentions ?? [], scope: primaryScope, paths: primaryNotePaths },
 				...messages.flatMap((m) => m.id?.startsWith('steer:') && m.role === 'user' && (m.skillInputLength !== undefined || m.skillScope || m.skillNotePaths)
 					? [{ id: m.id, text: m.content.slice(0, m.skillInputLength ?? 0), mentions: m.skillMentions ?? [], scope: m.skillScope ?? [], paths: m.skillNotePaths ?? [] }] : [])];
 			scope = [...new Set(inputs.flatMap((input) => input.scope))];

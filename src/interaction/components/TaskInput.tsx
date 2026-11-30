@@ -38,6 +38,8 @@ interface TaskInputProps {
 	inputRef: RefObject<HTMLTextAreaElement | null>;
 	busy: boolean;
 	disabled: boolean;
+	suspended?: boolean;
+	visible?: boolean;
 	conversationId: string | null;
 	context: Omit<ContextPickerProps, 'disabled'>;
 	contextMetric?: ReactNode;
@@ -87,7 +89,7 @@ interface TaskInputProps {
 }
 
 export default function TaskInput({
-	inputRef, busy, disabled, conversationId, context, contextMetric, executionMode, composerMode, vaultOnly, placeholder,
+	inputRef, busy, disabled, suspended = false, visible = true, conversationId, context, contextMetric, executionMode, composerMode, vaultOnly, placeholder,
 	modelGroups, modelValue, modelSaving = false, modelSelecting = false, pdfAnalysisSupported = false, pdfAnalysisModelLabel,
 	thinking, error, instruction, skills, skillScope, skillMentions,
 	target, onRemoveTarget, onChange, onModelChange, onThinkingChange, onSubmit, onStop, queueDuringRun = false,
@@ -103,7 +105,7 @@ export default function TaskInput({
 	const disclosure = provider
 		? text.chatSubmitDisclosure.replace('{provider}', () => provider)
 		: text.chatModelMissing;
-	const locked = busy || disabled;
+	const locked = busy || disabled || suspended;
 	const [checking, setChecking] = useState(false);
 	const [pasting, setPasting] = useState(false);
 	const [commandRunning, setCommandRunning] = useState(false);
@@ -123,7 +125,7 @@ export default function TaskInput({
 	useLayoutEffect(() => { draftRevision.current++; }, [conversationId, instruction, skillMentions, skillScope]);
 	useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 	const busyWithoutQueue = busy && !queueDuringRun;
-	const draftLocked = checking || disabled || (busyWithoutQueue && !slashCommands);
+	const draftLocked = suspended || checking || disabled || (busyWithoutQueue && !slashCommands);
 	const contextLocked = draftLocked || busyWithoutQueue;
 	const referencesDisabled = contextLocked || commandRunning;
 	useEffect(() => { if (referencesDisabled) setReferenceMenuOpen(false); }, [referencesDisabled]);
@@ -143,6 +145,22 @@ export default function TaskInput({
 	const slashUi = useRef<SlashUi | null>(null);
 	const modelTrigger = useRef<HTMLButtonElement>(null);
 	const permissionsTrigger = useRef<HTMLButtonElement>(null);
+	const selectionBeforeQuestion = useRef<{ start: number; end: number; direction: HTMLTextAreaElement['selectionDirection'] }>(undefined);
+	useLayoutEffect(() => {
+		const field = inputRef.current;
+		if (!field) return;
+		if (suspended) {
+			selectionBeforeQuestion.current ??= { start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection };
+			closeMenu.current?.();
+			setReferenceMenuOpen(false);
+			setSlashMenuOpen(false);
+		} else if (selectionBeforeQuestion.current) {
+			const { start, end, direction } = selectionBeforeQuestion.current;
+			selectionBeforeQuestion.current = undefined;
+			field.setSelectionRange(start, end, direction);
+			if (visible && field.ownerDocument.activeElement === field.ownerDocument.body) field.focus({ preventScroll: true });
+		}
+	}, [suspended, visible, inputRef]);
 	const attachedImages = context.refs.filter(({ kind, lines, path }) => kind !== 'folder' && !lines && isImageFile(path));
 	const hasPdf = context.refs.some(pdfAttachmentPath);
 	const pdfIssue = !hasPdf ? undefined : !pdfAnalysisSupported || isSideCommand
@@ -263,7 +281,7 @@ export default function TaskInput({
 	}
 
 	return (
-		<div className="scribe-task-input">
+		<div className="scribe-task-input" hidden={suspended} inert={suspended || undefined}>
 			<form className="scribe-compose-form" onSubmit={(event) => {
 				event.preventDefault();
 				void submit();
@@ -279,7 +297,7 @@ export default function TaskInput({
 					slashLauncher={slashCommands?.surface === 'main' ? {
 						id: slashMenuId, open: slashMenuOpen, close: () => setSlashMenuOpen(false),
 					} : undefined}
-					slash={slashCommands && !commandRunning ? {
+					slash={slashCommands && !commandRunning && !suspended ? {
 						surface: slashCommands.surface, run: (value, ui, preserveDraft) => void runSlash(value, ui, preserveDraft),
 						unavailable: commandUnavailable,
 						getPresets: slashCommands.getPresets, goalActions: slashCommands.goalActions,

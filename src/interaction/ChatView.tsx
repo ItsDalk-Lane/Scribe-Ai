@@ -3,6 +3,7 @@ import type { IconName } from 'obsidian';
 import { createRoot } from 'react-dom/client';
 import { PortalProvider } from '../ui/host/PortalProvider';
 import ChatTabs from './ChatTabs';
+import type { ChatTabRequest, OpenChatTab } from './ChatTabs';
 import { CHAT_VIEW_DISPLAY, CHAT_VIEW_ICON, CHAT_VIEW_TYPE } from '../constants';
 import type ScribeAiPlugin from '../main';
 import type { HistoryTrigger } from './components/ChatNavigation';
@@ -12,24 +13,24 @@ import { uiText } from './uiText';
 /** Obsidian 聊天视图的宿主接入：视图生命周期归宿主，界面内容归 App */
 export class ChatView extends ItemView {
 	private root: ReturnType<typeof createRoot> | null = null;
-	private openTab?: (draft?: SkillDraft) => void;
+	private openTab?: OpenChatTab;
 	private toggleHistory?: () => void;
 	private readonly historyTrigger: HistoryTrigger;
-	private waiting: { draft: SkillDraft; opened: () => void; closed: () => void }[] = [];
+	private waiting: { request: ChatTabRequest; opened: () => void; failed: (error: Error) => void }[] = [];
 
-	openSkillDraft(draft: SkillDraft): Promise<void> {
-		if (this.openTab) {
-			this.openTab(draft);
-			return Promise.resolve();
-		}
-		return new Promise((opened, reject) => this.waiting.push({ draft, opened, closed: () => reject(new Error('聊天窗口已关闭。')) }));
+	openSkillDraft(draft: SkillDraft): Promise<void> { return this.openChatTab(draft); }
+
+	openSavedConversation(conversationId: string): Promise<void> { return this.openChatTab({ conversationId }); }
+
+	private async openChatTab(request: ChatTabRequest): Promise<void> {
+		if (this.openTab) await this.openTab(request);
+		else await new Promise<void>((opened, failed) => this.waiting.push({ request, opened, failed }));
 	}
 
-	private registerTabOpener = (open?: (draft?: SkillDraft) => void) => {
+	private registerTabOpener = (open?: OpenChatTab) => {
 		this.openTab = open;
-		if (open) for (const { draft, opened } of this.waiting.splice(0)) {
-			open(draft);
-			opened();
+		if (open) for (const { request, opened, failed } of this.waiting.splice(0)) {
+			void Promise.resolve().then(() => open(request)).then(opened, failed);
 		}
 	};
 
@@ -39,7 +40,7 @@ export class ChatView extends ItemView {
 	) {
 		super(leaf);
 		const text = uiText();
-		this.addAction('message-square-plus', text.chatNewTab, () => this.openTab?.());
+		this.addAction('message-square-plus', text.chatNewTab, () => { void this.openTab?.(); });
 		const button = this.addAction('history', text.chatHistory, () => this.toggleHistory?.());
 		button.setAttribute('aria-haspopup', 'dialog');
 		button.setAttribute('aria-expanded', 'false');
@@ -69,7 +70,7 @@ export class ChatView extends ItemView {
 	override async onClose(): Promise<void> {
 		this.openTab = undefined;
 		this.toggleHistory = undefined;
-		for (const item of this.waiting.splice(0)) item.closed();
+		for (const item of this.waiting.splice(0)) item.failed(new Error('聊天窗口已关闭。'));
 		this.root?.unmount();
 		this.contentEl.classList.remove('scribe-ui');
 		this.root = null;

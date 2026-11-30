@@ -42,6 +42,10 @@ export function promptText(message: Message): string {
 		if (quoteEnd < content.length) sections.push({ tag: 'goal-context', text: content.slice(quoteEnd).trimStart() });
 		if (approvedPlan) sections.push({ tag: 'approved-plan', text: content.slice(approvedPlan[1], instruction) });
 	}
+	if (message.conversationSource && message.role === 'user') {
+		const source = message.conversationSource;
+		sections.push({ tag: 'reference-material', text: JSON.stringify({ sourceConversation: source.conversationId, title: source.title, sideChat: source.sideChat }) });
+	}
 	sections.push(...message.promptSections ?? []);
 	const blocks = sections.filter(({ tag, text }) => typeof text === 'string' && tags.slice(1).includes(tag))
 		.map(({ tag, text }) => `<${tag}>\n${xmlText(text)}\n</${tag}>`);

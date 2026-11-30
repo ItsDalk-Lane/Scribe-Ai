@@ -73,7 +73,10 @@ export interface AuxiliaryUsage extends ModelUsageReceipt {
 	id?: string;
 }
 
+export interface ConversationMessageSource { conversationId: string; title: string; sideChat?: true; sideChatId?: string }
+
 export interface Message {
+	conversationSource?: ConversationMessageSource;
 	/** 只由发送层生成，原始消息记录不使用此字段。 */
 	promptSections?: import('./orchestration/context/promptXml').PromptSection[];
 	/** 原始内容各段的长度，用于在发送时区分指令、所选资料与聊天引文。 */
@@ -167,6 +170,7 @@ export interface TaskTarget {
 }
 
 export interface TaskRequest {
+	conversationSource?: ConversationMessageSource;
 	imageSourcePath?: string;
 	/** Limit image link extraction to the user's portion of a generated request. */
 	imageLinkEnd?: number;
@@ -256,7 +260,7 @@ export const TOOL_NOT_APPROVED = '用户未批准本次操作。';
 export type ToolReviewStatus = 'approved' | 'denied' | 'incomplete';
 export class ToolReviewDeniedError extends Error {}
 
-export type NoteChange = { path: string } & ({ before?: string; after: string } | { omitted: true });
+export type NoteChange = { path: string; sideOperation?: FileChangeReceipt['operation']; backup?: string } & ({ before?: string; after: string } | { omitted: true });
 
 export interface ToolResult {
 	callId: string;
@@ -308,7 +312,17 @@ export interface RunChatTasks {
 	update(input: ChatTaskUpdate): Promise<ChatTask>;
 }
 
+export interface FileChangeReceipt {
+	path: string;
+	operation: 'created' | 'modified' | 'deleted';
+	change?: NoteChange;
+	backup?: string;
+}
+
 export interface ToolContext {
+	askUser?: (questions: readonly import('./tools/askUserQuestion').UserQuestion[]) => Promise<import('./tools/askUserQuestion').QuestionResponse>;
+	recordFileChange?: (receipt: FileChangeReceipt) => Promise<void>;
+	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
 	memory?: RunContext['memory'];
 	goalReport?: RunContext['goalReport'];
 	chatTasks?: RunChatTasks;
@@ -325,7 +339,7 @@ export interface ToolContext {
 	readFiles: Map<string, string>;
 	readDelivery: ReadDelivery;
 	cwd: string;
-	approve?: (approval: ToolApproval, identity?: string) => Promise<boolean>;
+	approve?: (approval: ToolApproval, identity?: string) => Promise<ApprovalResult>;
 	retryApproval?: { approval: ToolApproval; identity: string };
 	onShellOutput?: (output: ShellOutputPreview) => void;
 }
@@ -339,8 +353,24 @@ export interface ToolApproval {
 	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-image' | 'media';
 	reason?: string;
 	background?: true;
+	destination?: string;
 	humanRequired?: true;
+	/** 由投递工具核对过来源的当前用户授权原文。 */
+	userAuthorization?: string;
 }
+
+/** 用户对一次审批的完整决定。布尔结果仍表示单纯的允许或拒绝。 */
+export interface ApprovalDecision {
+	allow: boolean;
+	/** 记住当前工作目录下的完整命令，后续相同命令不再询问。 */
+	remember?: boolean;
+	/** 拒绝时交给模型的下一步说明。 */
+	instruction?: string;
+	/** 允许后切换执行模式。 */
+	switchMode?: ExecutionMode;
+}
+
+export type ApprovalResult = boolean | ApprovalDecision;
 
 export interface ImageToolOutput {
 	content: string;
@@ -492,10 +522,14 @@ export interface SavedRetry {
 }
 
 export interface RunObserver {
+	askUser?: {
+		available(): boolean;
+		request(questions: readonly import('./tools/askUserQuestion').UserQuestion[], signal: AbortSignal): Promise<import('./tools/askUserQuestion').QuestionResponse>;
+	};
 	onEvent?: (event: RunEvent) => void;
 	onWork?: (taskId: string, active: boolean) => void;
 	onAutoReviewDenied?: (denial: AutoReviewDenial) => void;
-	approve?: (approval: ToolApproval, signal: AbortSignal) => Promise<boolean>;
+	approve?: (approval: ToolApproval, signal: AbortSignal) => Promise<ApprovalResult>;
 	retryConnection?: (signal: AbortSignal) => Promise<void>;
 	confirmResume?: (preview: ResumePreview, signal: AbortSignal) => Promise<boolean>;
 }
@@ -743,6 +777,7 @@ export interface ConversationStore {
 	savePlanDraft(id: string, taskId: string, draft: import('./interaction/chatPlan').PlanDraft, expectedRevision?: string): Promise<import('./interaction/chatPlan').PlanDraft>;
 	shellJobHistory: ShellJobHistory;
 	list(): Promise<ConversationSummary[]>;
+	createEmpty(id: string, title?: string): Promise<void>;
 	load(id: string): Promise<ConversationSnapshot>;
 	loadGoal(id: string): Promise<ChatGoal | null | undefined>;
 	saveGoal(id: string, goal: ChatGoal | null): Promise<void>;
@@ -757,7 +792,8 @@ export interface ConversationStore {
 	enqueue(id: string, message: QueuedMessage): Promise<void>;
 	editQueued(id: string, messageId: string, instruction: string, skillMentions?: SkillMention[]): Promise<void>;
 	deleteQueued(id: string, messageId: string): Promise<void>;
-	fork(id: string, taskId: string): Promise<ConversationSnapshot>;
+	reorderQueued(id: string, messageIds: string[]): Promise<void>;
+	fork(id: string, taskId?: string): Promise<ConversationSnapshot>;
 	replaceFrom(id: string, taskId: string, entries: ConversationEntry[]): Promise<void>;
 }
 
@@ -772,14 +808,21 @@ export type ConversationEntry = MainConversationEntry
 	| ({ type: 'subagent' } & SavedSubagentEntry)
 	| { type: 'subagent-report'; taskId: string; report: SubagentReport };
 
+export type SideRecord =
+	| { type: 'side-file'; recordId: string; receipt: FileChangeReceipt }
+	| { type: 'side-usage'; recordId: string; messages: Message[]; auxiliaryUsage?: AuxiliaryUsage[] };
+
 export type MainConversationEntry =
+	| SideRecord
 	| { type: 'queue-add'; message: QueuedMessage }
 	| { type: 'queue-edit'; messageId: string; instruction: string; skillMentions?: SkillMention[] }
 	| { type: 'queue-delete'; messageId: string }
+	| { type: 'queue-reorder'; messageIds: string[] }
 	| { type: 'start'; task: Task; model: RunContext['model']; consumedQueueIds?: string[] }
 	| { type: 'messages'; taskId: string; messages: Message[]; step?: RunStep; consumedQueueIds?: string[] }
 	| { type: 'step'; taskId: string; step: RunStep }
 	| { type: 'plan-enter'; taskId: string }
+	| { type: 'destination'; taskId: string; address: string; fingerprint?: string; route?: QueuedModelDestination }
 	| { type: 'retry'; taskId: string; retry: SavedRetry }
 	| { type: 'history-summary'; taskId: string; summary: HistorySummary }
 	| { type: 'run-summary'; taskId: string; summary: RunSummary }
@@ -788,6 +831,7 @@ export type MainConversationEntry =
 	| { type: 'video-analysis'; taskId: string; content: string; sources?: VideoSourceKind[] }
 	| { type: 'context-compaction'; taskId: string; compaction: ContextCompaction }
 	| { type: 'auxiliary-usage'; taskId: string; usage: AuxiliaryUsage }
+	| { type: 'subagent-result'; taskId: string }
 	| { type: 'finish'; taskId: string; status: TerminalRunStatus; turn: number; error?: string; partial?: string; resumed?: boolean; finishedAt?: number };
 
 export interface HistorySummary {
@@ -806,6 +850,7 @@ export interface SavedMediaAnalysisItem {
 }
 
 export interface SavedRun {
+	destination?: { address: string; fingerprint?: string; route?: QueuedModelDestination };
 	request: TaskRequest;
 	planDraft?: import('./interaction/chatPlan').PlanDraft;
 	planArchived?: true;
@@ -866,7 +911,7 @@ export interface SubagentNote {
 
 export type SubagentRecord =
 	| { kind: 'create'; agent: SubagentIdentity; history?: Message[]; instructions?: string; readOnly?: boolean; planning?: true; allowProvider?: boolean; modelOrigin?: string; reportDestination?: QueuedModelDestination }
-	| { kind: 'run'; entry: Exclude<MainConversationEntry, { type: 'queue-add' | 'queue-edit' | 'queue-delete' }> }
+	| { kind: 'run'; entry: Exclude<MainConversationEntry, SideRecord | { type: 'queue-add' | 'queue-edit' | 'queue-delete' | 'queue-reorder' }> }
 	| { kind: 'visibility'; closed: boolean }
 	| { kind: 'note'; note: SubagentNote }
 	| { kind: 'review'; noteId: string; disposition: 'use' | 'defer' | 'revise' | 'blocked'; reason?: string; errorKey?: string }
@@ -913,7 +958,7 @@ export interface SubagentController {
 	close(conversationId: string, agentId: string): Promise<void>;
 	reopen(conversationId: string, agentId: string): Promise<void>;
 	resume(conversationId: string, agentId: string, executionMode?: ExecutionMode): Promise<void>;
-	respond(conversationId: string, requestId: string, accepted: boolean): void;
+	respond(conversationId: string, requestId: string, accepted: ApprovalResult): void;
 }
 
 export interface SubagentToolAccess {
@@ -925,6 +970,8 @@ export interface SubagentToolAccess {
 
 export interface ConversationSnapshot {
 	hasGoal?: true;
+	emptySaved?: true;
+	sideRecords?: SideRecord[];
 	subagents?: SavedSubagentEntry[];
 	id: string;
 	runs: SavedRun[];
@@ -934,8 +981,10 @@ export interface ConversationSnapshot {
 
 export interface ConversationSummary {
 	id: string;
+	latestReply?: string;
 	title: string;
 	updatedAt: number;
+	status?: RunStatus;
 	unreadResult?: boolean;
 	archived?: true;
 }
@@ -949,6 +998,8 @@ export interface SessionRunOptions {
 }
 
 export interface SessionController {
+	activity: import('./orchestration/conversationActivity').ConversationActivity;
+	setConversationArchived(id: string, archived: boolean): Promise<void>;
 	subagents?: SubagentController;
 	createConversation(): Promise<string>;
 	listConversations(): Promise<ConversationSummary[]>;
@@ -956,7 +1007,9 @@ export interface SessionController {
 	forkConversation(id: string, taskId: string, rememberConversation?: boolean): Promise<ConversationSnapshot>;
 	renameConversation(id: string, title: string): Promise<void>;
 	deleteConversation(id: string): Promise<void>;
-	createSideChat(parentRuns: SavedRun[], manualCompaction?: HistorySummary): SideChat;
+	createSideChat(parentRuns: SavedRun[], options: {
+		parentId: string; mode: ExecutionMode; model?: RunContext['model'];
+	}): SideChat;
 	submit(request: TaskRequest, observer?: RunObserver, replaceFromTaskId?: string, options?: SessionRunOptions): { taskId: string; result: Promise<RunState> };
 	submitQueued(message: QueuedMessage, observer: RunObserver, onStarted: () => void, options?: SessionRunOptions): { taskId: string; result: Promise<RunState> };
 	canSteer(conversationId: string, taskId: string): boolean;
@@ -969,14 +1022,18 @@ export interface SessionController {
 
 export interface SideChat {
 	id: string;
+	readPlanDraft(taskId: string): Promise<SavedRun['planDraft']>;
 	skillScope?: string[];
-	submit(draft: Pick<TaskRequest, 'instruction' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'skillNotePaths' | 'imageSourcePath'> & {
+	submit(draft: Pick<TaskRequest, 'instruction' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'skillNotePaths' | 'imageSourcePath' | 'imageLinkEnd' | 'approvedPlanTaskId' | 'approvedPlanRevision' | 'approvedPlanMode'> & {
 		refs?: NoteRef[]; model?: RunContext['model']; queued?: { destination?: QueuedModelDestination };
 	}, observer?: RunObserver): {
 		taskId: string; request: TaskRequest; model: SavedRun['model']; prepared?: Promise<void>; result: Promise<RunState>;
 	};
 	stop(): void;
-	close(): void;
+	close(): Promise<void>;
+	/** 侧聊当前使用的执行模式；切换后用于后续追问。 */
+	executionMode(): ExecutionMode;
+	setExecutionMode(mode: ExecutionMode): void;
 }
 
 export interface SkillInfo {
@@ -998,16 +1055,19 @@ export type ExecutionMode = 'ask' | 'auto-review' | 'full-access';
 
 export interface PermissionPolicy {
 	executionMode?: ExecutionMode;
-	canSkipFullAccessApproval?(): boolean;
 	canRequestPath?(this: void, path: string, operation: 'read' | 'write'): boolean;
 	canRead(path: string): boolean;
 	readLines?(path: string): [number, number] | undefined;
 	canWrite(path: string): boolean;
 	canCallTool(tool: ToolDefinition): boolean;
 	canSendOutbound(): boolean;
+	/** 已记住的命令在本项目内可直接放行，不再请求审批。 */
+	isPreApproved?(this: void, approval: ToolApproval): boolean;
 }
 
 export interface RunContext {
+	recordFileChange?: ToolContext['recordFileChange'];
+	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
 	chatTasks?: RunChatTasks;
 	goalReport?: { criterionCount: number; recorded(): boolean };
 	plan?: import('./tools/planTools').RunPlanTools;
@@ -1023,6 +1083,7 @@ export interface RunContext {
 	subagentInstructions?: string;
 	isolatedAgent?: boolean;
 	destinationCheck?: (request: ModelRequest, address: string, destinationFingerprint?: string) => Promise<void>;
+	recordDestination?: (address: string, destinationFingerprint?: string) => Promise<void>;
 	inbox?: () => readonly SubagentNote[];
 	acceptInbox?: (ids: string[]) => Promise<void>;
 	collaboration?: {
@@ -1031,6 +1092,9 @@ export interface RunContext {
 	};
 	task: Task;
 	sideChat?: boolean;
+	sideReferenceCount?: number;
+	replaySideSkill?: (message: Message) => Promise<string | undefined>;
+	delegatedRun?: boolean;
 	permissions: PermissionPolicy;
 	cwd: string;
 	model: Pick<ModelRequest, 'providerId' | 'model' | 'reasoning'>;
@@ -1155,8 +1219,6 @@ export interface ScribeSettings {
 	chatLocation: ChatLocation;
 	/** 删除、归档对话前是否弹出确认框；缺省视为开启。 */
 	confirmChatRemoval: boolean;
-	/** 完全访问模式下是否仍需本人批准库外写入和超出只读沙箱的命令。 */
-	confirmFullAccessExternalActions?: boolean;
 	/** 诊断日志保留天数；超过该天数没有新写入的日志文件会被清理，0 表示永久保留。 */
 	logRetentionDays: number;
 	/** Days before the one-shot startup cleanup removes spill files; 0 disables cleanup. */

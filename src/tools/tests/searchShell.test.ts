@@ -260,50 +260,33 @@ void test('macOS Bash restricts vault commands until a single escalation is appr
 	assert.equal(local.isError, false, local.content);
 	assert.equal(await readFile(join(ctx.cwd, 'note.md'), 'utf8'), 'work');
 	assert.equal(approvals[2]?.kind, 'vault-shell');
-	assert.equal(approvals[2]?.humanRequired, true);
+	assert.equal(approvals[2]?.humanRequired, undefined);
 	assert.equal((await execute(ctx, 'Bash', { command: 'printf changed > AGENTS.md', vault_write: true })).isError, true);
 	await assert.rejects(readFile(join(ctx.cwd, 'AGENTS.md')), { code: 'ENOENT' });
 	assert.equal((await execute(ctx, 'Bash', { command: 'printf changed > drafts/AGENTS.md', vault_write: true })).isError, true);
 	await assert.rejects(readFile(join(ctx.cwd, 'drafts', 'AGENTS.md')), { code: 'ENOENT' });
 
-	ctx.permissions = { ...baseline, executionMode: 'full-access', canRead: () => true };
-	approved = false;
-	assert.equal((await execute(ctx, 'Bash', { command: 'printf blocked > never.txt', cwd: denied })).isError, true);
-	await assert.rejects(readFile(join(denied, 'never.txt')), { code: 'ENOENT' });
-	assert.equal(approvals.at(-1)?.humanRequired, true);
-	approved = true;
-	assert.equal((await execute(ctx, 'Bash', { command: connect, cwd: denied })).isError, false);
-	assert.equal(approvals.length, 7);
+	assert.equal(approvals.length, 5);
 });
 
-void test('full access can waive approval for commands beyond the read-only sandbox and can revoke a prepared command', {
-	skip: !available('Bash'),
-}, async (t) => {
+void test('full access bypasses the native sandbox with no per-command approval', { skip: !available('Bash') }, async (t) => {
 	const { ctx, outside } = await fixture(t);
-	let confirm = false;
-	ctx.permissions = await createPermissionPolicy(ctx.cwd, ctx.app.vault.configDir, [], undefined, 'full-access', true, () => confirm);
-	ctx.approve = async () => assert.fail('an explicitly waived approval should not be requested');
-	const command = { command: 'printf allowed > direct.txt', cwd: outside, elevated: true };
-	assert.equal((await execute(ctx, 'Bash', command)).isError, false);
+	ctx.permissions = await createPermissionPolicy(ctx.cwd, ctx.app.vault.configDir, [], undefined, 'full-access');
+	ctx.approve = async () => assert.fail('full access should run directly');
+	const result = await execute(ctx, 'Bash', { command: 'printf allowed > direct.txt', cwd: outside });
+	assert.equal(result.isError, false, result.content);
 	assert.equal(await readFile(join(outside, 'direct.txt'), 'utf8'), 'allowed');
-	if (hasMacShellSandbox()) {
-		const write = { command: 'printf local > sandbox.txt' };
-		assert.equal((await execute(ctx, 'Bash', write)).isError, true);
-		assert.equal((await execute(ctx, 'Bash', { ...write, vault_write: true })).isError, false);
-		assert.equal(await readFile(join(ctx.cwd, 'sandbox.txt'), 'utf8'), 'local');
-	}
-	const pending = await registry.find('Bash')!.prepare({ ...command, command: 'printf blocked > revoked.txt' }, ctx);
-	assert.equal(pending.approval, undefined);
-	confirm = true;
-	await assert.rejects(async () => pending.run(), /审批设置已变化/u);
-	await assert.rejects(readFile(join(outside, 'revoked.txt')), { code: 'ENOENT' });
+	const write = { command: 'printf local > unsandboxed.txt' };
+	assert.equal((await execute(ctx, 'Bash', write)).isError, false);
+	assert.equal(await readFile(join(ctx.cwd, 'unsandboxed.txt'), 'utf8'), 'local');
+	assert.equal((await execute(ctx, 'Bash', { ...write, vault_write: true })).isError, false);
 });
 
 void test('Bash without a native vault boundary requires approval before running', {
 	skip: !available('Bash') || hasMacShellSandbox(),
 }, async (t) => {
 	const { ctx } = await fixture(t);
-	ctx.permissions = { ...ctx.permissions, executionMode: 'full-access' };
+	ctx.permissions = { ...ctx.permissions, executionMode: 'ask' };
 	const approvals: ToolApproval[] = [];
 	ctx.approve = async (approval) => {
 		approvals.push(approval);
@@ -571,11 +554,7 @@ void test('subagent shell jobs have isolated access and stop scopes, including s
 	const permissions = await createPermissionPolicy(ctx.cwd, ctx.app.vault.configDir, [], () => true, 'full-access');
 	const main: ToolContext = {
 		...ctx, permissions,
-		async approve(operation) {
-			assert.equal(operation.humanRequired, true);
-			assert.equal(operation.background, true);
-			return true;
-		},
+		async approve() { return assert.fail('Full access should launch directly'); },
 	};
 	const first = { ...main, subagentId: 'worker-one' };
 	const second = { ...main, subagentId: 'worker-two' };

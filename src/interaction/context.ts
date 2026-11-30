@@ -1,11 +1,12 @@
-import type { AuxiliaryUsage, Message, RunEvent, RunState, RunStep, SavedRun, ToolApproval } from '../types';
+import { isConversationTransfer } from './conversationPresentation';
+import type { ApprovalResult, AuxiliaryUsage, Message, RunEvent, RunState, RunStep, SavedRun, ToolApproval } from '../types';
 import { toolSignature } from '../tools/support/toolSignature';
 import { recordedTimeline, skippedNotice, toolRowId } from './chatTurnContent';
 import { applyTimelineChange, attemptGroup, blockId, retryNotice } from './chatTimeline';
 import type { NoticeRow, TimelineItem, ToolRow } from './chatTimeline';
 
 export interface ChatApproval extends ToolApproval {
-	decide(allow: boolean): void;
+	decide(result: ApprovalResult): void;
 }
 
 export interface ChatExecution {
@@ -161,7 +162,7 @@ export function updateExecution(previous: ChatExecution, event: RunEvent): ChatE
 			const items = put(previous.items, item);
 			return {
 				...previous,
-				items: event.type === 'tool-start' ? items : resolveTools(item.skipped ? put(items, skippedNotice(item)) : items),
+				items: event.type === 'tool-start' ? items : resolveTools(item.skipped && !isConversationTransfer(item.call.name) ? put(items, skippedNotice(item)) : items),
 			};
 		}
 		case 'state':

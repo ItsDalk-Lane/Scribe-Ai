@@ -34,11 +34,15 @@ export function createMediaVideoJobs(options: {
 	const submitting = new Set<string>();
 	const recovering = new Map<string, Promise<void>>();
 	const removed = new Set<string>();
+	const temporary = new Map<string, Map<string, SavedVideoJob>>();
+	const listJobs = (id: string) => temporary.has(id) ? Promise.resolve([...temporary.get(id)!.values()]) : history.list(id);
 
 	async function update(conversationId: string, previous: SavedVideoJob, values?: Partial<SavedVideoJob>) {
 		if (removed.has(conversationId)) throw new MissingConversationError('对话已删除。');
 		const job = { ...previous, ...values };
-		await history.save(conversationId, job);
+		const transient = temporary.get(conversationId);
+		if (transient) transient.set(job.id, job);
+		else await history.save(conversationId, job);
 		changes.get(conversationId)?.forEach((listener) => listener());
 		return job;
 	}
@@ -161,7 +165,7 @@ export function createMediaVideoJobs(options: {
 		const existing = recovering.get(conversationId);
 		if (existing) return existing;
 		const recovery = (async () => {
-			for (const job of await history.list(conversationId)) {
+			for (const job of await listJobs(conversationId)) {
 				if (lifetime.signal.aborted || removed.has(conversationId)) break;
 				if (job.state === 'submitting' && !submitting.has(conversationId + job.id)) {
 					await update(conversationId, job, { state: 'unknown', error: '未收到服务商任务编号，请核对服务商记录再决定是否重新生成。' });
@@ -179,7 +183,7 @@ export function createMediaVideoJobs(options: {
 		if (submitting.has(key)) throw new Error('这个视频任务正在提交。');
 		submitting.add(key);
 		try {
-			const jobs = await history.list(conversationId);
+			const jobs = await listJobs(conversationId);
 			const found = jobs.find((job) => job.id === id) ?? jobs.find((job) => requestKey && job.requestKey === requestKey && job.state === 'unknown');
 			if (found) return found;
 			confirm();
@@ -202,7 +206,8 @@ export function createMediaVideoJobs(options: {
 	}
 
 	return {
-		list: (conversationId: string) => history.list(conversationId),
+		list: listJobs,
+		markTemporary(id: string) { temporary.set(id, new Map()); },
 		subscribe(conversationId: string, listener: () => void) {
 			const subscribers = changes.get(conversationId) ?? new Set();
 			subscribers.add(listener);
@@ -232,6 +237,7 @@ export function createMediaVideoJobs(options: {
 		},
 		forget(conversationId: string) {
 			removed.add(conversationId);
+			temporary.delete(conversationId);
 			for (const controller of polling.get(conversationId)?.values() ?? []) controller.abort();
 			polling.delete(conversationId);
 		},

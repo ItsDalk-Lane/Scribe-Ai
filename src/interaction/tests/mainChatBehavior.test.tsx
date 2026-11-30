@@ -1,12 +1,14 @@
+import { createConversationActivity } from '../../orchestration/conversationActivity';
 import { createHostButton } from '../../ui/host/nativeControls';
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import { configure, getConfig, waitFor } from '@testing-library/react/pure';
-import type { ComponentProps } from 'react';
+import { useState, type ComponentProps } from 'react';
 import type MainChat from '../App';
-import type { ConversationSnapshot, RunState, SavedRun, SessionController, SubagentSnapshot } from '../../types';
+import type { QuestionResponse } from '../../tools/askUserQuestion';
+import type { ConversationSnapshot, ConversationSummary, RunState, SavedRun, SessionController, SubagentSnapshot } from '../../types';
 import { mockModalHost } from './modalHost';
 
 type ChatProps = ComponentProps<typeof MainChat>;
@@ -26,7 +28,7 @@ function mockChatHost(t: TestContext) {
 	};
 }
 
-async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?: string } = {}) {
+async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?: string; conversations?: ConversationSummary[] } = {}) {
 	mockChatHost(t);
 	const { default: App } = await import('../App');
 	const { DEFAULT_SETTINGS } = await import('../../orchestration/settings/defaults');
@@ -39,6 +41,7 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 		return () => { lifecycle.push(`release:${name}`); };
 	};
 	let saved = conversation;
+	const activity = createConversationActivity();
 	const submissions: Array<{
 		taskId: string;
 		observer: Parameters<SessionController['submit']>[1];
@@ -55,14 +58,16 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 	const pause = t.mock.fn<SessionController['pause']>();
 	const load = t.mock.fn(async (_id: string) => saved);
 	const onOpen = t.mock.fn<ChatProps['onOpen']>(async () => {});
+	const openLinked = t.mock.fn<ChatProps['plugin']['openLinkedConversation']>(async () => {});
 	const onRefresh = t.mock.fn<ChatProps['onRefresh']>(async () => {});
 	const onActivity = t.mock.fn<ChatProps['onActivity']>(() => { lifecycle.push('activity'); });
 	const historyToggle = t.mock.fn<ChatProps['historyTrigger']['registerToggle']>();
 	const plugin = {
 		activeNote: { note: () => null },
+		openLinkedConversation: openLinked,
 		subscribeSettings: () => subscribed('settings'),
 		services: {
-			app: { workspace: { getActiveFile: () => null } },
+			app: { workspace: { getActiveFile: () => null }, vault: { adapter: { getBasePath: () => '/fixture-vault' } } },
 			settings: { ...DEFAULT_SETTINGS, ...model, providerModels: { [model.providerId]: [model.model] } },
 			communication: {
 				models: { providers: () => [{ id: model.providerId, label: 'Fixture provider' }], thinkingOptions: () => ({ levels: [] }) },
@@ -85,6 +90,7 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 			},
 			orchestration: {
 				sessions: {
+					activity,
 					submit, cancel, pause, canSteer: () => false,
 					subagents: {
 						subscribe: () => subscribed('subagents'),
@@ -107,17 +113,29 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 	t.after(() => document.removeEventListener('focusin', focus));
 	const historyButton = createHostButton(document.body, '');
 	t.after(() => historyButton.remove());
-	const view = renderInDom(t, <App plugin={plugin as unknown as ChatProps['plugin']}
-		historyTrigger={{ button: historyButton, registerToggle: historyToggle }}
-		conversation={conversation} mode="ask" selected open initialError=""
-		initialDraft={options.draft ? { instruction: options.draft } : undefined}
-		conversations={[
+	let setOpen!: (open: boolean) => void;
+	let setConversations!: (rows: ConversationSummary[]) => void;
+	let setSelected!: (selected: boolean) => void;
+	function Fixture() {
+		const [open, updateOpen] = useState(true);
+		const [selected, updateSelected] = useState(true);
+		setOpen = updateOpen;
+		setSelected = updateSelected;
+		const [conversations, updateConversations] = useState<ConversationSummary[]>(options.conversations ?? [
 			{ id: 'recent-fixture', title: 'Recent fixture conversation', updatedAt: 1 },
 			{ id: 'archived-fixture', title: 'Archived fixture conversation', updatedAt: 1, archived: true },
-		]}
-		onNew={() => {}} onArchive={async () => {}} onOpen={onOpen} onRename={async () => true}
-		onDelete={async () => {}} onRefresh={onRefresh} onFork={() => {}} onModeChange={() => {}} onActivity={onActivity}
-	/>);
+		]);
+		setConversations = updateConversations;
+		return <App plugin={plugin as unknown as ChatProps['plugin']}
+			historyTrigger={{ button: historyButton, registerToggle: historyToggle }}
+			conversation={conversation} mode="ask" selected={selected && open} open={open} initialError=""
+			initialDraft={options.draft ? { instruction: options.draft } : undefined}
+			conversations={conversations}
+			onNew={() => {}} onArchive={async () => {}} onOpen={onOpen} onRename={async () => true}
+			onDelete={async () => {}} onRefresh={onRefresh} onFork={() => {}} onModeChange={() => {}} onActivity={onActivity}
+		/>;
+	}
+	const view = renderInDom(t, <Fixture />);
 	const draft = view.getByRole<HTMLTextAreaElement>('textbox');
 	const setDraft = (instruction: string) => dispatchInDom(() => fireEvent.change(draft, { target: { value: instruction } }));
 	const button = (name: string) => view.getByRole<HTMLButtonElement>('button', { name });
@@ -132,7 +150,11 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 	};
 	return {
 		view, draft, setDraft, start, click, button, lifecycle, conversation, model, onOpen, onActivity, submit,
-		onRefresh, load, cancel, pause, historyToggle, save: (runs: SavedRun[]) => { saved = { ...conversation, runs }; },
+		onRefresh, load, cancel, pause, historyToggle, activity, openLinked,
+		setConversations: (rows: ConversationSummary[]) => dispatchInDom(() => setConversations(rows)),
+		setOpen: (open: boolean) => dispatchInDom(() => setOpen(open)),
+		setSelected: (selected: boolean) => dispatchInDom(() => setSelected(selected)),
+		save: (runs: SavedRun[]) => { saved = { ...conversation, runs }; },
 	};
 }
 
@@ -251,4 +273,260 @@ void test('main chat displays stored turns, stops the active request and release
 	assert.equal(chat.load.mock.callCount(), readsBeforeClose);
 	assert.equal(chat.onRefresh.mock.callCount(), refreshesBeforeClose);
 	assert.equal(view.container.childElementCount, 0);
+});
+
+void test('closing the background target reroutes approval and reopening shows the committed reply', async t => {
+	const prompt = 'Background request';
+	const answer = 'Background reply after closing the tab';
+	const request = { conversationId: 'main-chat-fixture', instruction: prompt, refs: [] };
+	const model = { providerId: 'fixture-provider', model: 'fixture-model' };
+	const taskId = 'background-task';
+	const chat = await openMainChat(t, { runs: [{ request, model, state: runState(taskId, 'interrupted', prompt) }] });
+	const { activity, view, conversation } = chat;
+	const source = 'source-chat';
+	const bridge = activity.start(conversation.id, source, 'Background target', request, model);
+	bridge.observer.onEvent?.({ type: 'state', state: runState(taskId, 'awaiting-approval', prompt) });
+	const approval = bridge.observer.approve?.({ title: 'Write test file', target: 'test.md' }, new AbortController().signal);
+	await view.findByText('Write test file');
+	chat.setOpen(false);
+	await waitFor(() => assert.equal(activity.visible(conversation.id).length, 0));
+	const routed = activity.visible(source)[0]?.approval;
+	assert.ok(routed);
+	await new Promise<void>(resolve => setImmediate(resolve));
+	routed.decide(true);
+	assert.equal(await approval, true);
+	const done = runState(taskId, 'done', prompt, answer);
+	chat.save([{ request, model, state: done }]);
+	bridge.finish(done);
+	chat.setOpen(true);
+	assert.ok(await view.findByText(answer));
+	assert.equal(view.getAllByText(prompt).length, 1);
+	assert.equal(view.queryByText('Write test file'), null);
+});
+
+void test('多个后台审批按产生顺序逐张出现在输入框位置', async t => {
+	const prompt = 'Background request';
+	const request = { conversationId: 'main-chat-fixture', instruction: prompt, refs: [] };
+	const model = { providerId: 'fixture-provider', model: 'fixture-model' };
+	const chat = await openMainChat(t, { runs: [{ request, model, state: runState('background-old', 'interrupted', prompt) }] });
+	const { activity, view, conversation } = chat;
+	const first = activity.start('background-first', conversation.id, 'First run', request, model);
+	const second = activity.start('background-second', conversation.id, 'Second run', request, model);
+	const firstApproval = first.observer.approve?.({ title: 'First permission', target: 'first.md' },
+		new AbortController().signal);
+	const secondApproval = second.observer.approve?.({ title: 'Second permission', target: 'second.md' },
+		new AbortController().signal);
+	await view.findByText('First permission');
+	assert.equal(view.queryByText('Second permission'), null);
+	activity.visible(conversation.id).find((run) => run.title === 'First run')?.approval?.decide({ allow: true });
+	await firstApproval;
+	await waitFor(() => assert.equal(view.queryByText('First permission'), null));
+	assert.ok(await view.findByText('Second permission'));
+	activity.visible(conversation.id).find((run) => run.title === 'Second run')?.approval?.decide({ allow: false });
+	await secondApproval;
+	await waitFor(() => assert.equal(view.queryByText('Second permission'), null));
+});
+
+void test('提问卡片保留逐题草稿、避开输入法组字，并恢复原输入框', async t => {
+	const prompt = 'Start question run';
+	const previous = 'A saved chat with an attachment';
+	const chat = await openMainChat(t, { draft: prompt, runs: [{
+		request: { conversationId: 'main-chat-fixture', instruction: previous, refs: [{ path: 'research.md' }] },
+		model: { providerId: 'fixture-provider', model: 'fixture-model' },
+		state: runState('saved-attachment', 'done', previous),
+	}] });
+	const { view, draft, button, setDraft, setSelected } = chat;
+	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
+	const active = await chat.start();
+	dispatchInDom(() => active.onEvent({ type: 'state', state: runState(active.taskId, 'running', prompt) }));
+	setDraft('Draft for after the question');
+	draft.focus();
+	draft.setSelectionRange(2, 7, 'backward');
+	const attachment = button('Remove research.md');
+	const ask = active.observer?.askUser;
+	assert.ok(ask);
+	assert.ok(ask.available());
+	const questions = [
+		{ header: 'Format', question: 'Which format?', options: [{ label: 'Markdown', description: 'Local note' }, { label: 'Plain text', description: 'Portable' }] },
+		{ header: 'Scope', question: 'Which notes?', options: [{ label: 'Recent notes', description: 'This week' }] },
+		{ header: 'Extras', question: 'Need a summary?', options: [{ label: 'Yes', description: 'Include summary' }] },
+	];
+	const signal = new AbortController().signal;
+	const reply = ask.request(questions, signal);
+	await view.findByText('1 / 3');
+	assert.ok(draft.closest('[hidden][inert]'));
+	assert.equal(view.queryByRole('button', { name: 'Remove research.md' }), null);
+	assert.ok(button('Previous question').disabled);
+	const custom = () => view.getByRole<HTMLTextAreaElement>('textbox', { name: 'Enter your answer...' });
+	const markdown = button('Markdown Local note');
+	const plain = button('Plain text Portable');
+	markdown.focus();
+	assert.equal(markdown.getAttribute('aria-pressed'), 'false');
+	dispatchInDom(() => fireEvent.keyDown(markdown, { key: 'ArrowDown', isComposing: true }));
+	assert.equal(document.activeElement, markdown);
+	dispatchInDom(() => fireEvent.keyDown(markdown, { key: 'ArrowDown' }));
+	assert.equal(document.activeElement, plain);
+	dispatchInDom(() => fireEvent.keyDown(plain, { key: 'ArrowDown' }));
+	assert.equal(document.activeElement, custom());
+	click(markdown);
+	assert.equal(markdown.getAttribute('aria-pressed'), 'true');
+	assert.ok(view.getByText('1 / 3'));
+	dispatchInDom(() => fireEvent.change(custom(), { target: { value: 'Custom format' } }));
+	assert.equal(markdown.getAttribute('aria-pressed'), 'false');
+	click(plain);
+	assert.equal(custom().value, '');
+	click(markdown);
+	click(button('Continue'));
+	dispatchInDom(() => fireEvent.change(custom(), { target: { value: '  Specific folder  ' } }));
+	setSelected(false);
+	assert.ok(ask.available());
+	setSelected(true);
+	assert.equal(custom().value, '  Specific folder  ');
+	click(button('Previous question'));
+	assert.equal(markdown.getAttribute('aria-pressed'), 'true');
+	click(button('Next question'));
+	assert.equal(custom().value, '  Specific folder  ');
+	click(button('Continue'));
+	assert.ok(button('Next question').disabled);
+	assert.ok(view.getByText('3 / 3'));
+	const continueButton = button('Continue');
+	click(continueButton);
+	click(continueButton);
+	assert.deepEqual(await reply, { status: 'answered', answers: [{ optionIndex: 0 }, { text: '  Specific folder  ' }] });
+	assert.equal(view.getByRole('textbox'), draft);
+	assert.equal(button('Remove research.md'), attachment);
+	assert.equal(draft.value, 'Draft for after the question');
+	assert.deepEqual([draft.selectionStart, draft.selectionEnd, draft.selectionDirection], [2, 7, 'backward']);
+});
+
+void test('关闭或停止主聊时取消提问，重新打开时保留输入框', async t => {
+	const prompt = 'Start question run';
+	const chat = await openMainChat(t, { draft: prompt });
+	const active = await chat.start();
+	dispatchInDom(() => active.onEvent({ type: 'state', state: runState(active.taskId, 'running', prompt) }));
+	const ask = active.observer?.askUser;
+	assert.ok(ask);
+	const questions = [{ header: 'Format', question: 'Which format?', options: [{ label: 'Markdown', description: 'Local note' }] }];
+	for (const action of ['ignore', 'stop', 'close']) {
+		const controller = new AbortController();
+		chat.cancel.mock.mockImplementation(async () => controller.abort());
+		const reply: Promise<QuestionResponse> = ask.request(questions, controller.signal);
+		const result: Promise<QuestionResponse | undefined> = action === 'ignore' ? reply : assert.rejects(reply, { name: 'AbortError' }).then(() => undefined);
+		const choice = await chat.view.findByRole('button', { name: 'Markdown Local note' });
+		chat.click(choice);
+		if (action === 'ignore') chat.click(chat.button('Ignore'));
+		else if (action === 'stop') dispatchInDom(() => fireEvent.keyDown(choice, { key: 'Escape' }));
+		else chat.setOpen(false);
+		assert.deepEqual(await result, action === 'ignore' ? { status: 'ignored' } : undefined);
+		if (action === 'close') {
+			assert.equal(ask.available(), false);
+			chat.setOpen(true);
+		}
+		assert.equal(chat.view.queryByText('Which format?'), null);
+		assert.equal(chat.view.getByRole('textbox'), chat.draft);
+	}
+	assert.deepEqual(chat.cancel.mock.calls.map(({ arguments: args }) => args), [[active.taskId], [active.taskId]]);
+	assert.equal(chat.pause.mock.callCount(), 0);
+});
+
+void test('创建卡片跟随目标回复，投递只显示原文卡片及气泡来源', async t => {
+	const id = 'main-chat-fixture';
+	const model = { providerId: 'fixture-provider', model: 'fixture-model' };
+	const target = { id: 'created-chat', title: 'Created chat', latestReply: 'First reply', updatedAt: 1 };
+	const source = { conversationId: 'sender-chat', title: 'Sender', sideChat: true as const, sideChatId: 'original-side' };
+	const makeReceipt = (status: string) => JSON.stringify({ referenceOnly: true, id: target.id, status });
+	const outgoing = runState('tools-turn', 'done', 'Create and send', 'Assistant answer');
+	outgoing.messages.splice(1, 0,
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'created', name: 'CreateConversation', input: { message: 'Initial request' } },
+			{ id: 'sent', name: 'SendConversationMessage', input: { message: 'Exact sent message' } }] },
+		{ role: 'tool', content: makeReceipt('started'), toolCallId: 'created', toolName: 'CreateConversation' },
+		{ role: 'tool', content: makeReceipt('accepted'), toolCallId: 'sent', toolName: 'SendConversationMessage' },
+	);
+	const incoming = runState('incoming-turn', 'done', 'First received message', 'Got it');
+	incoming.messages.splice(1, 0, { role: 'user', id: 'steer:busy', content: 'Message appended while busy', conversationSource: source });
+	const chat = await openMainChat(t, { conversations: [target], runs: [
+		{ request: { conversationId: id, instruction: 'Create and send', refs: [] }, model, state: outgoing },
+		{ request: { conversationId: id, instruction: 'First received message', refs: [], conversationSource: source }, model, state: incoming },
+	] });
+	const { view, activity } = chat;
+	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
+	const created = chat.button('Created chat First reply');
+	assert.ok(created.nextElementSibling?.matches('.scribe-assistant-actions'));
+	click(created);
+	assert.deepEqual(chat.openLinked.mock.calls.at(-1)?.arguments, [{ conversationId: target.id }]);
+	dispatchInDom(() => activity.observeReply(target.id, {
+		type: 'text-delta', messageId: 'target-reply', contentIndex: 0, text: 'Latest reply',
+	}));
+	await view.findByRole('button', { name: 'Created chat Latest reply' });
+	assert.equal(view.queryByText('Initial request'), null);
+
+	const process = view.container.querySelector<HTMLElement>('.scribe-assistant-turn .scribe-process-summary');
+	assert.ok(process);
+	click(process);
+	await waitFor(() => assert.ok(view.getByRole('button', { name: 'Sent a message to a chat' })));
+	click(chat.button('Sent a message to a chat'));
+	const sent = chat.button('Exact sent message');
+	click(sent);
+	assert.deepEqual(chat.openLinked.mock.calls.at(-1)?.arguments, [{ conversationId: target.id }]);
+
+	const sources = view.getAllByRole('button', { name: 'Sent by Scribe Ai from another chat' });
+	assert.equal(sources.length, 2);
+	for (const label of sources) assert.ok(label.nextElementSibling?.matches('.scribe-user-bubble'));
+	click(sources[1]!);
+	assert.deepEqual(chat.openLinked.mock.calls.at(-1)?.arguments, [source]);
+
+	chat.setConversations([{ ...target, archived: true }]);
+	const archived = await view.findByRole<HTMLButtonElement>('button', { name: 'Chat archived' });
+	assert.equal(archived, created);
+	assert.ok(archived.disabled);
+	assert.equal(view.queryByText('Latest reply'), null);
+	assert.equal(chat.button('Exact sent message'), sent);
+	chat.setConversations([]);
+	assert.equal(await view.findByRole('button', { name: 'Chat deleted' }), created);
+	assert.equal(chat.button('Exact sent message'), sent);
+	assert.equal(view.getAllByRole('button', { name: 'Sent by Scribe Ai from another chat' }).length, 2);
+	assert.equal(view.queryByLabelText('Background conversations'), null);
+});
+
+void test('投递链接打开原侧聊或所属主聊，并提示目标已归档或删除', async t => {
+	mockChatHost(t);
+	const host = createRequire(__filename)('obsidian') as Record<string, unknown>;
+	host.Plugin = class {};
+	const [{ default: ScribeAiPlugin }, { ChatView }, { SideChatView }] = await Promise.all([
+		import('../../main'), import('../ChatView'), import('../SideChatView'),
+	]);
+	t.after(() => document.querySelectorAll('.notice').forEach((node) => node.remove()));
+	const side = Object.create(SideChatView.prototype) as InstanceType<typeof SideChatView>;
+	Object.defineProperty(side, 'activeSideChatId', { value: 'original-side' });
+	const parent = 'parent-chat';
+	const link = { conversationId: parent, sideChatId: 'original-side' };
+	const sideLeaf = { view: side };
+	const view = Object.create(ChatView.prototype) as InstanceType<typeof ChatView>;
+	const openSavedConversation = t.mock.fn<InstanceType<typeof ChatView>['openSavedConversation']>(async () => {});
+	view.openSavedConversation = openSavedConversation;
+	let rows: ConversationSummary[] = [{ id: parent, title: 'Parent chat', updatedAt: 1 }];
+	const revealLeaf = t.mock.fn(async (_leaf: object) => {});
+	const activateChatView = t.mock.fn(async () => {});
+	const sideChatParents = new Map([[sideLeaf, parent]]);
+	const plugin = {
+		app: { workspace: { revealLeaf, getLeavesOfType: () => [{ view }] } },
+		activateChatView, conversationViews: { sideChatParents },
+		services: { orchestration: { sessions: { listConversations: async () => rows } } },
+	} as unknown as InstanceType<typeof ScribeAiPlugin>;
+	const open = () => ScribeAiPlugin.prototype.openLinkedConversation.call(plugin, link);
+	await open();
+	assert.deepEqual(revealLeaf.mock.calls[0]?.arguments, [sideLeaf]);
+	assert.equal(activateChatView.mock.callCount(), 0);
+	sideChatParents.delete(sideLeaf);
+	await open();
+	assert.equal(activateChatView.mock.callCount(), 1);
+	assert.deepEqual(openSavedConversation.mock.calls[0]?.arguments, [parent]);
+	rows = [{ ...rows[0]!, archived: true }];
+	await open();
+	assert.equal(document.querySelector('.notice:last-of-type')?.textContent, 'Chat archived');
+	rows = [];
+	await open();
+	assert.equal(document.querySelector('.notice:last-of-type')?.textContent, 'Chat deleted');
+	assert.equal(openSavedConversation.mock.callCount(), 1);
+	assert.equal(revealLeaf.mock.callCount(), 1);
 });

@@ -74,6 +74,30 @@ export function useMessageQueue(store: ConversationStore, onSaveError: () => voi
 			const owner = view.current;
 			update(owner, owner.rows.filter(({ id }) => id !== messageId));
 		},
+		async reorder(messageIds: string[]) {
+			const owner = view.current;
+			if (messageIds.length !== owner.rows.length || new Set(messageIds).size !== messageIds.length || messageIds.length < 2) {
+				throw new Error(uiText().queueReorderFailed);
+			}
+			const ordered = messageIds.flatMap((id) => owner.rows.filter((row) => row.id === id));
+			if (ordered.length !== owner.rows.length) throw new Error(uiText().queueReorderFailed);
+			const conversationId = ordered[0]?.request.conversationId;
+			if (!conversationId) throw new Error(uiText().queueReorderFailed);
+			const previous = owner.rows;
+			update(owner, ordered);
+			const operation = owner.saving.catch(() => undefined).then(() => store.reorderQueued(conversationId, messageIds));
+			owner.saving = operation.catch(() => undefined);
+			try {
+				await operation;
+			} catch (error) {
+				if (view.current === owner) {
+					const previousOrder = new Map(previous.map((row, index) => [row.id, index]));
+					update(owner, owner.rows.slice().sort((first, second) =>
+						(previousOrder.get(first.id) ?? previousOrder.size) - (previousOrder.get(second.id) ?? previousOrder.size)));
+				}
+				throw error;
+			}
+		},
 		async edit(message: QueuedMessage, { instruction, skillMentions = [] }: SkillDraft) {
 			const owner = view.current;
 			beginUpdate();

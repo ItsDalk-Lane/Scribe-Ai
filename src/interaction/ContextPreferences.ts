@@ -106,10 +106,6 @@ export function renderContextPreferences(container: HTMLElement, plugin: ScribeA
 		'在此库保存经你确认的记忆。索引和按需读取的记忆会发给当前模型。文件随笔记库存放。',
 		'Save memories you approve in this vault. The index and requested entries are sent to the current model. Memory files are stored with the vault.',
 	), localState.memoryEnabled, localState.saveMemoryEnabled);
-	toggle(tr('检索此库其他对话', 'Search other conversations in this vault'), tr(
-		'开启长期记忆时，允许按关键词将其他已保存对话的短摘录发送给当前模型。',
-		'While long-term memory is enabled, allow short keyword-matched excerpts from other saved conversations to be sent to the current model.',
-	), localState.vaultHistoryEnabled, localState.saveVaultHistoryEnabled);
 	new Setting(group).setName(tr('已保存的记忆', 'Saved memories')).addButton((button) =>
 		button.setButtonText(tr('管理', 'Manage')).onClick(() => {
 			const root = (plugin.app.vault.adapter as FileSystemAdapter).getBasePath();

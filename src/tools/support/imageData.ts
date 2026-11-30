@@ -3,7 +3,7 @@ import { realpath, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { IMAGE_CACHE_PREFIX, isCachedImagePath } from '../../orchestration/storage/paths';
-import { openToolFile } from './fileAccess';
+import { openToolFile } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
 import { createSpillDirectory, type SpillLocation } from './resultSpill';
 

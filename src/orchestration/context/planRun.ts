@@ -3,8 +3,8 @@ import { createRunContext } from '../runContext';
 import { conversationPlanFilename, SCRIBE_DATA_DIRECTORY } from '../storage/paths';
 import type { ConversationStore, PermissionPolicy, RunContext, SavedRun } from '../../types';
 
-export function connectPlanRun(ctx: RunContext, store: ConversationStore, configDir: string,
-	toolsEnabled: () => boolean, canSwitch: () => boolean, onSwitch: () => void, previous?: SavedRun): void {
+export function connectPlanRun(ctx: RunContext, store: Pick<ConversationStore, 'append' | 'readPlanDraft' | 'savePlanDraft'>, configDir: string,
+	toolsEnabled: () => boolean, canSwitch: () => boolean, onSwitch: () => void, previous?: SavedRun, temporary = false): void {
 	const { task, signal } = ctx;
 	const { conversationId } = task.request;
 	const path = `${SCRIBE_DATA_DIRECTORY}/conversations/${conversationPlanFilename(conversationId, task.id)}`;
@@ -13,7 +13,6 @@ export function connectPlanRun(ctx: RunContext, store: ConversationStore, config
 	const policy = () => restricted ?? baseline;
 	ctx.permissions = {
 		get executionMode() { return policy().executionMode; },
-		canSkipFullAccessApproval: () => policy().canSkipFullAccessApproval?.() === true,
 		canRead: (path) => policy().canRead(path),
 		readLines: (path) => policy().readLines?.(path),
 		canWrite: (path) => policy().canWrite(path),
@@ -27,7 +26,7 @@ export function connectPlanRun(ctx: RunContext, store: ConversationStore, config
 		if (task.request.intent !== 'plan') throw new Error('当前任务不在计划模式。');
 	};
 	ctx.plan = {
-		path,
+		path: temporary ? '' : path,
 		canEnter,
 		async enter() {
 			signal.throwIfAborted();
@@ -40,7 +39,7 @@ export function connectPlanRun(ctx: RunContext, store: ConversationStore, config
 			restricted = planning.permissions;
 			task.request.intent = 'plan';
 			onSwitch();
-			return `已进入只读计划模式。使用 SavePlan 保存计划，随后用 SubmitPlan 提请用户确认。计划草案位置 ${path}`;
+			return `已进入只读计划模式。使用 SavePlan 保存计划，随后用 SubmitPlan 提请用户确认。${temporary ? '' : ' 计划草案位置 ' + path}`;
 		},
 		async read() {
 			requirePlanning();
@@ -56,7 +55,7 @@ export function connectPlanRun(ctx: RunContext, store: ConversationStore, config
 		async save(markdown) {
 			requirePlanning();
 			await store.savePlanDraft(conversationId, task.id, { markdown, submitted: false });
-			return `计划草案已保存到 ${path}。定稿后使用 SubmitPlan 请求用户确认。`;
+			return `计划草案已保存${temporary ? '' : '到 ' + path}。定稿后使用 SubmitPlan 请求用户确认。`;
 		},
 		async submit() {
 			requirePlanning();

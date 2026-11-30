@@ -1,10 +1,14 @@
-import { useId } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { ChatApproval } from '../context';
+import type { ApprovalResult, ExecutionMode } from '../../types';
+import { isImeComposing } from '../composerKeyboard';
 import { tr } from '../skills/dialog';
 import { uiText } from '../uiText';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
+import { Select, SelectOption } from '../../ui/Select';
+import { Textarea } from '../../ui/Textarea';
 import FileChanges from './FileChanges';
 
 function preserveApprovalFocus(card: HTMLElement | null) {
@@ -20,43 +24,171 @@ function preserveApprovalFocus(card: HTMLElement | null) {
 	};
 }
 
-export default function ApprovalView({ approval, source }: { approval: ChatApproval | null; source?: ReactNode }) {
+type Option = { id: 'allow' | 'always' | 'switch' | 'deny' | 'tell'; label: string; detail?: string };
+
+export default function ApprovalView({ approval, source, executionMode }: {
+	approval: ChatApproval | null; source?: ReactNode; executionMode?: ExecutionMode;
+}) {
 	const headingId = useId();
 	const warningId = useId();
-	if (!approval) return null;
 	const text = uiText();
+	const list = useRef<HTMLDivElement>(null);
+	const instructionBox = useRef<HTMLTextAreaElement>(null);
+	const [selected, setSelected] = useState(0);
+	const [mode, setMode] = useState<ExecutionMode>(executionMode === 'auto-review' ? 'full-access' : 'auto-review');
+	const [telling, setTelling] = useState(false);
+	const [instruction, setInstruction] = useState('');
+	if (!approval) return null;
 	const shell = approval.kind === 'shell' || approval.kind === 'vault-shell';
 	const access = approval.kind === 'access';
 	const mcp = approval.kind === 'mcp';
 	const webSearch = approval.kind === 'web-search';
 	const media = approval.kind === 'media';
+	const command = shell && approval.after !== undefined;
 	const title = access ? text.chatApprovalAccess : approval.title === '创建文件' ? text.chatApprovalCreate
 		: approval.title === '修改文件' ? text.chatApprovalEdit : approval.title;
+	const modeLabel = mode === 'full-access' ? text.chatModeFullAccess : text.chatModeAutoReview;
+	const options: Option[] = [
+		{ id: 'allow', label: text.chatApprovalAllow, detail: text.chatApprovalAllowDetail },
+		...(command ? [{ id: 'always' as const, label: text.chatApprovalAlways, detail: text.chatApprovalAlwaysDetail }] : []),
+		{ id: 'switch', label: text.chatApprovalAllowSwitch, detail: text.chatApprovalSwitchDetail },
+		{ id: 'deny', label: text.chatDeny, detail: text.chatApprovalDenyDetail },
+		{ id: 'tell', label: text.chatApprovalTellModel },
+	];
+	const current = options[Math.min(selected, options.length - 1)]!;
+
+	useEffect(() => {
+		list.current?.focus({ preventScroll: true });
+	}, []);
+
+	const stopInteraction = (event: ReactPointerEvent | ReactMouseEvent) => event.stopPropagation();
+
+	function choose(option: Option) {
+		switch (option.id) {
+			case 'allow': return decide({ allow: true });
+			case 'always': return decide({ allow: true, remember: true });
+			case 'switch': return decide({ allow: true, switchMode: mode });
+			case 'deny': return decide({ allow: false });
+			case 'tell':
+				setSelected(options.indexOf(option));
+				setTelling(true);
+				queueMicrotask(() => instructionBox.current?.focus({ preventScroll: true }));
+		}
+	}
+
+	function decide(result: ApprovalResult) {
+		approval!.decide(result);
+	}
+
+	function submitInstruction() {
+		decide({ allow: false, ...(instruction.trim() && { instruction: instruction.trim() }) });
+	}
+
+	function move(offset: number) {
+		const next = Math.max(0, Math.min(options.length - 1, selected + offset));
+		setSelected(next);
+		if (options[next]?.id !== 'tell') setTelling(false);
+	}
+
+	function onListKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+		if (event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
+		if ((event.target as Element).closest('.scribe-approval-interactive')) return;
+		if (event.key === 'Tab') {
+			event.preventDefault();
+			move(event.shiftKey ? -1 : 1);
+			return;
+		}
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			move(event.key === 'ArrowDown' ? 1 : -1);
+			return;
+		}
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			choose(current);
+		}
+	}
+
+	function onInstructionKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+		if (isImeComposing(event.nativeEvent)) return;
+		if (event.key === 'Enter' && !event.shiftKey) {
+			event.preventDefault();
+			submitInstruction();
+		}
+	}
+
 	return (
-		<section className="scribe-approval-view" ref={preserveApprovalFocus} aria-labelledby={headingId} aria-describedby={warningId}>
+		<section className="scribe-approval-view scribe-approval-permission" ref={preserveApprovalFocus}
+			aria-labelledby={headingId} aria-describedby={warningId}>
+			<div className="scribe-approval-label">{text.chatApprovalLabel}</div>
 			<div className="scribe-approval-warning" id={warningId}>
 				<Icon name="shield-question" />
 				<span>{text.chatApprovalHeading}</span>
 				{source}
 			</div>
-			<div className="scribe-approval-body" role="group" aria-labelledby={headingId} tabIndex={0}>
+			<div className="scribe-approval-body">
 				<h3 id={headingId}>{title}</h3>
 				{approval.intent && <p className="scribe-chat-disclosure" dir="auto">{approval.intent}</p>}
 				{shell && <div>{text.chatWorkingFolder}</div>}
 				<div className="scribe-chat-path" dir="auto">{approval.target}</div>
+				{approval.destination && <p className="scribe-chat-path" dir="auto">{approval.destination}</p>}
 				{approval.reason && <p className="scribe-chat-disclosure">{approval.reason}</p>}
-				{approval.kind === 'shell' && <p className="scribe-chat-disclosure">{text.chatShellDisclosure}</p>}
+				{shell && <p className="scribe-chat-disclosure">{text.chatShellDisclosure}</p>}
 				{shell && approval.background && <p className="scribe-chat-disclosure">{text.chatBackgroundApproval}</p>}
 				{access && <p className="scribe-chat-disclosure">{text.chatApprovalPathDisclosure}</p>}
-				{approval.after !== undefined && (shell || mcp || webSearch || media ? <div>
-					<strong>{webSearch ? tr('将发送的搜索词', 'Search query to send')
-						: mcp || media ? tr('操作参数', 'Operation parameters') : text.chatCommand}</strong>
-					<pre className="scribe-chat-pre" tabIndex={0}>{approval.after}</pre>
-				</div> : <FileChanges before={approval.before} after={approval.after} />)}
+				{approval.after !== undefined && (shell || mcp || webSearch || media
+					? <div className="scribe-approval-content" data-kind={shell ? 'command' : 'parameters'}>
+						{!shell && <strong>{webSearch ? tr('将发送的搜索词', 'Search query to send')
+							: tr('操作参数', 'Operation parameters')}</strong>}
+						<pre className="scribe-chat-pre" tabIndex={0} dir="auto">{approval.after}</pre>
+					</div>
+					: <div className="scribe-approval-content"><FileChanges before={approval.before} after={approval.after} /></div>)}
 			</div>
-			<div className="scribe-chat-actions scribe-approval-actions">
-				<Button size="sm" onClick={() => approval.decide(false)}>{text.chatDeny}</Button>
-				<Button size="sm" variant={shell ? 'danger' : 'primary'} onClick={() => approval.decide(true)}>{text.chatApprove}</Button>
+			<div className="scribe-approval-options" role="radiogroup" tabIndex={0} ref={list}
+				aria-labelledby={headingId} aria-activedescendant={`${headingId}-option-${Math.min(selected, options.length - 1)}`}
+				onKeyDown={onListKeyDown}>
+				{options.map((option, index) => <div key={option.id} role="radio" tabIndex={-1}
+					id={`${headingId}-option-${index}`} aria-checked={index === selected} className="scribe-approval-option"
+					onClick={() => choose(option)} onPointerDown={() => setSelected(index)}>
+					<span className="scribe-approval-option-index" aria-hidden>{index + 1}.</span>
+					<span className="scribe-approval-option-text">
+						<span className="scribe-approval-option-label">
+							{option.label}
+							{option.id === 'switch' && <span className="scribe-approval-interactive"
+								onClick={stopInteraction} onPointerDown={stopInteraction}>
+								<Select value={mode} className="scribe-approval-mode-trigger" side="top" sideOffset={4}
+									popupLabel={tr('选择执行模式', 'Choose execution mode')} onItemSelect={(next) => {
+										if (next === 'auto-review' || next === 'full-access') setMode(next);
+									}}
+								trigger={<Button size="sm" variant="ghost" className="scribe-approval-mode"
+									aria-label={`${option.label} · ${modeLabel}`}><Icon name={
+										mode === 'full-access' ? 'shield-alert' : 'shield-check'} />
+									<span>{modeLabel}</span><Icon name="chevron-down" /></Button>}>
+									<SelectOption value="auto-review" icon="shield-check" description={text.chatModeAutoReviewDescription}>
+										{text.chatModeAutoReview}
+									</SelectOption>
+									<SelectOption value="full-access" icon="shield-alert" description={text.chatModeFullAccessDescription}>
+										{text.chatModeFullAccess}
+									</SelectOption>
+								</Select>
+							</span>}
+						</span>
+						{option.detail && <span className="scribe-approval-option-detail">{option.detail}</span>}
+					</span>
+					</div>)}
+			</div>
+			{telling && <div className="scribe-approval-instruction">
+				<Textarea ref={instructionBox} className="scribe-approval-instruction-input scribe-approval-interactive" rows={2}
+					placeholder={text.chatApprovalTellPlaceholder} value={instruction} dir="auto"
+					onChange={(event) => setInstruction(event.currentTarget.value)}
+					onKeyDown={onInstructionKeyDown} />
+			</div>}
+			<div className="scribe-approval-footer">
+				<span className="scribe-approval-hint"><Icon name="circle-help" /><span>{text.chatApprovalKeyboardHint}</span></span>
+				<Button size="sm" variant="primary" className="scribe-approval-confirm" onClick={() => {
+					if (telling) submitInstruction();
+					else choose(current);
+				}}>{text.chatApprovalConfirm}</Button>
 			</div>
 		</section>
 	);

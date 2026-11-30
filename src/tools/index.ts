@@ -1,4 +1,7 @@
 import type { App } from 'obsidian';
+import { askUserQuestion } from './askUserQuestion';
+import { backupTools } from './backupTools';
+import { conversationTools } from './conversationTools';
 import { chatTaskTools } from './chatTaskTools';
 import { createToolExecutor } from './executor';
 import { goalTools } from './goalTool';
@@ -35,11 +38,14 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 	const registry = createToolRegistry([
 		readTools,
 		writeTools,
+		backupTools,
 		searchTools,
 		() => workspaceTools(app),
 		() => taskTools(shellJobs),
 		chatTaskTools,
+		conversationTools,
 		planTools,
+		askUserQuestion,
 		goalTools,
 		subagentTools,
 		structuredOutputTool,

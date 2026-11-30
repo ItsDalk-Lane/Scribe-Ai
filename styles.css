@@ -167,6 +167,7 @@ body {
   /* ---------- 阴影：只给浮起的元素 ---------- */
   --scribe-shadow-popover: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.12));
   --scribe-shadow-dialog: var(--shadow-l, 0 8px 32px rgba(0, 0, 0, 0.2));
+  --scribe-queue-drop-shadow: inset 0 0 0 1px var(--scribe-accent);
   --scribe-shadow-host-input: var(--input-shadow, none);
   --scribe-shadow-host-input-hover: var(--input-shadow-hover, var(--scribe-shadow-host-input));
   --scribe-chat-tab-underline: inset 0 -2px var(--scribe-accent);
@@ -532,6 +533,7 @@ body {
 	--scribe-radius-control: 12px;
 	--scribe-radius-code: var(--radius-m);
 	--scribe-radius-card: var(--radius-m);
+	--scribe-radius-message: 24px;
 	--scribe-height-compact: 28px;
 	--scribe-height-control: 32px;
 	--scribe-height-primary: 36px;
@@ -784,42 +786,9 @@ body {
 	background: color-mix(in srgb, var(--scribe-surface) 65%, var(--scribe-page));
 }
 
-.scribe-queued-messages + .scribe-task-input {
+.scribe-queued-messages + .scribe-task-input,
+.scribe-queued-messages + .scribe-task-input[hidden] + .scribe-question-card {
 	position: relative;
-}
-
-.scribe-ui .scribe-ui-button.scribe-queue-heading {
-	--scribe-button-pressed: var(--scribe-active);
-	inline-size: 100%;
-	block-size: var(--scribe-space-8);
-	gap: 6px;
-	justify-content: space-between;
-	padding-inline: 10px;
-	border-radius: var(--scribe-radius-host-md);
-	font: var(--scribe-type-model-row) var(--scribe-font);
-	font-weight: var(--scribe-weight-medium);
-	text-align: start;
-}
-
-.scribe-queue-heading > span:first-child {
-	flex: 1;
-}
-
-.scribe-ui .scribe-ui-button.scribe-queue-heading:focus-visible {
-	box-shadow: none;
-	outline: 2px solid var(--scribe-accent);
-	outline-offset: -3px;
-}
-
-.scribe-queue-expansion {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: 0fr;
-	transition: grid-template-rows var(--scribe-timeline-motion);
-}
-
-.scribe-queue-expansion[data-expanded="true"] {
-	grid-template-rows: 1fr;
 }
 
 .scribe-queue-list {
@@ -847,6 +816,29 @@ body {
 
 .scribe-queue-row + .scribe-queue-row {
 	box-shadow: inset 0 1px var(--scribe-border);
+}
+
+.scribe-ui .scribe-ui-list-item.scribe-queue-row > .scribe-queue-handle {
+	--scribe-button-ink: var(--scribe-text-faint);
+	flex: none;
+	inline-size: var(--scribe-control-sm);
+	block-size: var(--scribe-control-sm);
+	border-radius: var(--scribe-radius-host-md);
+	cursor: grab;
+}
+
+.scribe-ui .scribe-ui-list-item.scribe-queue-row > .scribe-queue-handle:not([aria-disabled="true"]):active {
+	cursor: grabbing;
+}
+
+.scribe-ui .scribe-ui-list-item.scribe-queue-row > .scribe-queue-handle[aria-disabled="true"] {
+	opacity: .45;
+	cursor: default;
+}
+
+.scribe-ui .scribe-ui-list-item.scribe-queue-row[data-drop-target="true"] {
+	background: var(--scribe-active);
+	box-shadow: var(--scribe-queue-drop-shadow);
 }
 
 .scribe-queue-files {
@@ -1209,6 +1201,151 @@ body {
 	border-radius: calc(var(--scribe-radius-control) + 4px);
 	background: var(--scribe-raised);
 	box-shadow: var(--shadow-s);
+}
+
+.scribe-task-input.scribe-question-card:not([hidden]) {
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+	max-block-size: min(28rem, 80%);
+	box-shadow: none;
+}
+
+.scribe-task-input[hidden] { display: none; }
+
+.scribe-question-body {
+	min-block-size: 0;
+	overflow-y: auto;
+	padding: 0 var(--scribe-space-2);
+}
+
+.scribe-question-header,
+.scribe-question-pages,
+.scribe-question-footer,
+.scribe-question-footer > div,
+.scribe-question-footer > span {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-question-header {
+	justify-content: space-between;
+	flex-wrap: wrap;
+	padding: var(--scribe-space-2) var(--scribe-space-1);
+	border-block-end: 1px solid var(--scribe-border);
+}
+
+.scribe-question-header h2 {
+	flex: 1 1 12rem;
+	min-inline-size: 0;
+	margin: 0;
+	color: var(--scribe-text);
+	font: var(--scribe-weight-medium) var(--scribe-font-size-sm)/var(--scribe-leading-normal) var(--scribe-font);
+	overflow-wrap: anywhere;
+}
+
+.scribe-question-header .scribe-question-label {
+	margin-inline-end: var(--scribe-space-1);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-full);
+	color: var(--scribe-text-muted);
+	white-space: normal;
+}
+
+.scribe-question-pages {
+	flex: none;
+	margin-inline-start: auto;
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-question-choices {
+	display: grid;
+	gap: var(--scribe-space-1);
+	padding-block: var(--scribe-space-2);
+}
+
+.scribe-question-card .scribe-question-choice,
+.scribe-question-card .scribe-ui-button.scribe-question-choice {
+	display: grid;
+	grid-template-columns: 1.5em minmax(0, 1fr);
+	align-items: start;
+	justify-content: stretch;
+	gap: var(--scribe-space-2);
+	block-size: auto;
+	min-block-size: var(--scribe-control-md);
+	min-inline-size: 0;
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border-radius: var(--scribe-radius-md);
+	font: var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-normal) var(--scribe-font);
+	text-align: start;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.scribe-question-card .scribe-ui-button.scribe-question-choice[aria-pressed="true"] {
+	--scribe-button-fill: var(--scribe-surface-selected);
+	--scribe-button-hover: var(--scribe-surface-selected);
+}
+
+.scribe-question-card .scribe-ui-button.scribe-question-choice:focus-visible {
+	box-shadow: var(--scribe-focus-ring-inset);
+}
+
+.scribe-question-description,
+.scribe-question-number,
+.scribe-question-footer > span {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-question-custom:hover {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-question-card .scribe-question-custom .scribe-ui-textarea {
+	field-sizing: content;
+	inline-size: 100%;
+	min-inline-size: 0;
+	min-block-size: 0;
+	max-block-size: 8em;
+	padding: 0;
+	border-color: transparent;
+	background: transparent;
+	font: inherit;
+	resize: none;
+	overflow-wrap: anywhere;
+}
+
+.scribe-question-card .scribe-question-custom .scribe-ui-textarea::placeholder {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-question-footer {
+	flex: none;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+}
+
+.scribe-question-footer > span {
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-question-footer > div {
+	margin-inline-start: auto;
+}
+
+.scribe-question-footer > span > .svg-icon {
+	flex: none;
+}
+
+.scribe-ui .scribe-question-footer .scribe-ui-button.scribe-question-continue {
+	--scribe-button-fill: var(--scribe-text);
+	--scribe-button-hover: var(--scribe-text-muted);
+	--scribe-button-pressed: var(--scribe-text-muted);
+	--scribe-button-edge: var(--scribe-text);
+	--scribe-button-ink: var(--scribe-raised);
 }
 
 .scribe-compose-form {
@@ -1925,12 +2062,96 @@ body {
 .scribe-chat-message.is-user {
 	display: flex;
 	flex-direction: column;
+	align-items: flex-end;
+	min-inline-size: 0;
+}
+
+
+.scribe-ui .scribe-ui-button.scribe-conversation-source {
+	--scribe-button-ink: var(--scribe-text-muted);
+	align-self: flex-end;
+	gap: var(--scribe-space-1);
+	height: auto;
+	margin-block-end: var(--scribe-space-1);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	font-size: var(--scribe-font-size-xs);
+	text-align: end;
+	white-space: normal;
+}
+
+.scribe-ui .scribe-ui-button.scribe-conversation-created,
+.scribe-ui .scribe-ui-button.scribe-conversation-sent-message,
+.scribe-conversation-send p.scribe-conversation-sent-message {
+	justify-content: flex-start;
+	gap: var(--scribe-space-3);
+	inline-size: 100%;
+	min-inline-size: 0;
+	block-size: auto;
+	margin: 0;
+	padding: var(--scribe-space-3) var(--scribe-space-4);
+	border-radius: var(--scribe-radius-lg);
+	text-align: start;
+}
+
+.scribe-ui .scribe-ui-button.scribe-conversation-created {
+	min-block-size: calc(var(--scribe-control-md) * 2);
+}
+
+.scribe-ui .scribe-ui-button.scribe-conversation-created:disabled {
+	opacity: 1;
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+
+.scribe-conversation-created > .scribe-ui-icon {
+	flex: none;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-conversation-lines {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.scribe-conversation-lines > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-conversation-lines > .scribe-conversation-reply {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-ui .scribe-ui-button.scribe-conversation-sent-message,
+.scribe-conversation-send p.scribe-conversation-sent-message,
+.scribe-conversation-send-error {
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.scribe-ui .scribe-ui-button.scribe-conversation-sent-message > span {
+	min-inline-size: 0;
+}
+
+.scribe-conversation-send-error {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-user-bubble {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
 	align-items: flex-start;
-	gap: 8px;
-	min-width: 0;
-	padding: 8px;
+	gap: var(--scribe-space-2);
+	inline-size: fit-content;
+	max-inline-size: calc(100% * 2 / 3);
+	min-inline-size: 0;
+	padding: var(--scribe-space-2) var(--scribe-space-4);
 	border: 1px solid var(--scribe-border);
-	border-radius: var(--radius-m);
+	border-radius: var(--scribe-radius-message);
 	background: var(--scribe-hover);
 }
 
@@ -2051,13 +2272,33 @@ body {
 }
 
 .scribe-user-actions {
-	align-self: flex-end;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	padding-block-start: var(--scribe-space-half);
+	padding-inline-end: var(--scribe-space-2);
 }
 
-.scribe-ui .scribe-ui-button.scribe-ui-icon-button.scribe-reply-copy {
-	flex: none;
-	inline-size: auto;
+.scribe-ui .scribe-ui-button.scribe-reply-copy {
 	margin-inline-start: auto;
+}
+
+@media (hover: hover) {
+	.scribe-message-actions {
+		opacity: 0;
+	}
+
+	.scribe-chat-message:has(> .scribe-user-bubble:hover) > .scribe-user-actions,
+	.scribe-chat-message:focus-within > .scribe-user-actions,
+	.scribe-assistant-turn:is(:hover, :focus-within) > .scribe-assistant-actions,
+	.scribe-message-actions:is(:hover, :focus-within, :has([aria-expanded="true"])) {
+		opacity: 1;
+	}
+}
+
+.scribe-ui .scribe-message-actions .scribe-ui-button.scribe-ui-icon-button[data-size="sm"] {
+	inline-size: var(--scribe-control-sm);
+	block-size: var(--scribe-control-sm);
+	padding: 0;
 }
 
 .scribe-message-actions time {
@@ -2182,6 +2423,45 @@ body {
 
 .scribe-metric-panel p {
 	margin: 5px 0 0;
+}
+
+.scribe-backup-list {
+	display: grid;
+	gap: var(--scribe-space-half);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.scribe-ui .scribe-backup-list > .scribe-ui-list-item {
+	padding: 0;
+}
+
+.scribe-ui .scribe-ui-button.scribe-backup-folder {
+	--scribe-button-ink: var(--scribe-text);
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	gap: var(--scribe-space-2);
+	align-items: center;
+	inline-size: 100%;
+	block-size: calc(var(--scribe-control-md) + var(--scribe-space-1));
+	padding-inline: var(--scribe-space-2);
+	border-radius: var(--scribe-radius-md);
+	text-align: start;
+}
+
+.scribe-backup-folder bdi {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-backup-folder > .scribe-ui-icon:first-child {
+	color: var(--scribe-accent);
+}
+
+.scribe-backup-folder > .scribe-ui-icon:last-child {
+	color: var(--scribe-text-muted);
 }
 
 .scribe-timeline-activity,
@@ -3061,6 +3341,163 @@ video.scribe-chat-player {
 .scribe-approval-line-ending {
 	margin-inline-start: var(--scribe-space-action);
 	color: var(--scribe-muted);
+}
+
+/* 固定输入区的权限卡片：顶部标签、独立内容框、可键盘选择的选项列表。 */
+.scribe-approval-permission {
+	display: grid;
+	gap: var(--scribe-space-2);
+	padding: 10px 12px;
+}
+
+.scribe-approval-label {
+	color: var(--scribe-muted);
+	font: var(--scribe-type-caption) var(--scribe-font);
+}
+
+.scribe-approval-permission .scribe-approval-warning {
+	padding: 0;
+	border: 0;
+}
+
+.scribe-approval-permission .scribe-approval-body {
+	max-height: min(20rem, 36dvh);
+	padding: 0;
+}
+
+.scribe-approval-content {
+	display: grid;
+	gap: var(--scribe-space-1);
+	min-width: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-control);
+	background: var(--scribe-raised);
+}
+
+.scribe-approval-content > strong {
+	color: var(--scribe-muted);
+	font: var(--scribe-type-caption) var(--scribe-font);
+	font-weight: 600;
+}
+
+.scribe-approval-content :is(.scribe-chat-pre, .scribe-approval-diff) {
+	max-height: min(14rem, 26dvh);
+	padding: 0;
+	border: 0;
+	background: transparent;
+}
+
+.scribe-approval-content[data-kind="command"] .scribe-chat-pre::before {
+	content: '$ ';
+	color: var(--scribe-muted);
+}
+
+.scribe-approval-options {
+	display: grid;
+	gap: 2px;
+	border-radius: var(--scribe-radius-control);
+	outline: none;
+}
+
+.scribe-approval-options:focus-visible {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: -2px;
+}
+
+.scribe-approval-option {
+	display: flex;
+	align-items: baseline;
+	gap: var(--scribe-space-2);
+	padding: 6px 10px;
+	border-radius: var(--scribe-radius-md);
+	cursor: pointer;
+}
+
+.scribe-approval-option:hover {
+	background: var(--scribe-hover);
+}
+
+.scribe-approval-option[aria-checked="true"] {
+	background: var(--scribe-active);
+}
+
+.scribe-approval-option-index {
+	min-inline-size: 1.4em;
+	color: var(--scribe-muted);
+	font: var(--scribe-type-secondary) var(--scribe-font);
+	font-variant-numeric: tabular-nums;
+}
+
+.scribe-approval-option-text {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 2px var(--scribe-space-2);
+	min-width: 0;
+}
+
+.scribe-approval-option-label {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-action);
+	color: var(--scribe-ink);
+	font: var(--scribe-type-secondary) var(--scribe-font);
+	font-weight: 600;
+}
+
+.scribe-approval-option-detail {
+	color: var(--scribe-muted);
+	font: var(--scribe-type-caption) var(--scribe-font);
+}
+
+.scribe-ui .scribe-ui-button.scribe-approval-mode {
+	--scribe-button-fill: transparent;
+	padding: 0 6px;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-full);
+	font: var(--scribe-type-caption) var(--scribe-font);
+	font-weight: 500;
+}
+
+.scribe-approval-instruction {
+	padding: var(--scribe-space-1) 10px 0 calc(10px + 1.4em + var(--scribe-space-2));
+}
+
+.scribe-approval-instruction-input {
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-height: 3.4em;
+	padding: 6px 8px;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface);
+	color: var(--scribe-ink);
+	font: var(--scribe-type-secondary) var(--scribe-font);
+	resize: vertical;
+}
+
+.scribe-approval-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	padding-block-start: var(--scribe-space-2);
+	border-block-start: 1px solid var(--scribe-border);
+}
+
+.scribe-approval-hint {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	min-width: 0;
+	color: var(--scribe-muted);
+	font: var(--scribe-type-caption) var(--scribe-font);
+}
+
+.scribe-approval-hint .scribe-ui-icon {
+	flex: none;
 }
 
 .scribe-ui .scribe-ui-tab-list.scribe-settings-tabs {
@@ -5207,11 +5644,6 @@ video.scribe-chat-player {
 
 .scribe-subagent-log {
 	padding-block-start: var(--scribe-space-card);
-}
-
-.scribe-subagent-log .scribe-chat-message.is-user {
-	align-self: flex-end;
-	max-inline-size: min(100%, max(65%, 21rem));
 }
 
 .scribe-subagent-compose {

@@ -1,4 +1,7 @@
-import type { Message, RunState, RunStep, SavedRetry, SavedRun, ToolCall } from '../types';
+import { isConversationTransfer } from './conversationPresentation';
+import { isFileBackupPath } from '../orchestration/storage/paths';
+import { backupToolName } from '../tools/backupTools';
+import type { Message, RunState, RunStep, SavedRetry, SavedRun, SubagentView, ToolCall } from '../types';
 import { isSteeringMessage } from '../runtime/continuationText';
 import { blockId, retryNotice, timelineRows } from './chatTimeline';
 import type { NoticeRow, TextRow, TimelineItem, ToolRow } from './chatTimeline';
@@ -101,7 +104,7 @@ export function recordedTimeline(state: RunState, step?: RunStep, retries?: Save
 				if (result.skipped) item.skipped = true;
 			}
 			items.push(item);
-			if (item.skipped) items.push(skippedNotice(item));
+			if (item.skipped && !isConversationTransfer(call.name)) items.push(skippedNotice(item));
 		};
 		const putText = (content: string, index: number) => {
 			if (content) items.push({
@@ -148,6 +151,9 @@ export function recordedTimeline(state: RunState, step?: RunStep, retries?: Save
 		if (message.subagentActivity) {
 			flush();
 			items.push({ kind: 'subagent', id: `subagent:${message.subagentActivity.id}`, activity: message.subagentActivity, content: message.content });
+		} else if (message.role === 'user' && message.id?.startsWith('steer:') && message.conversationSource) {
+			flush();
+			items.push({ kind: 'conversation-delivery', id: message.id, source: message.conversationSource, content: message.content });
 		} else if (message.role === 'user' && message.id?.startsWith('steer:') && message.skillMentions?.length) {
 			flush();
 			items.push({ kind: 'skill-steering', id: message.id, content: message.content.slice(0, message.skillInputLength), mentions: message.skillMentions });
@@ -182,15 +188,74 @@ function finalReply(items: readonly TimelineItem[]): string {
 	return items.flatMap((item) => item.kind === 'text' && item.final ? [item.content] : []).join('');
 }
 
+type FileBackupEntry = [backup: string, source: string];
+
+function fileBackups(messages: readonly Message[]): FileBackupEntry[] {
+	const backups = new Map<string, string>();
+	for (const message of messages) {
+		if (message.role !== 'tool' || message.toolName !== backupToolName || message.isError !== false || message.skipped) continue;
+		try {
+			const record = JSON.parse(message.content) as { source?: unknown; backup?: unknown };
+			if (typeof record?.source === 'string' && typeof record.backup === 'string'
+				&& isFileBackupPath(record.backup)) {
+				backups.set(record.backup, record.source);
+			}
+		} catch { /* A missing or incomplete tool result has no backup receipt. */ }
+	}
+	return Array.from(backups);
+}
+
+function fileBackupsByTurn(agents: readonly SubagentView[]) {
+	const children = new Map(agents.flatMap((agent) => agent.runs.map((run) => [run.state.taskId, {
+		state: run.state, caller: run.request.subagentCallerTaskId ?? agent.parentTaskId ?? agent.rootTaskId,
+	}] as const)));
+	const backupsByTurn = new Map<string, FileBackupEntry[]>();
+	for (const [id, { state, caller }] of children) {
+		const backups = fileBackups(state.messages);
+		if (!backups.length) continue;
+		let turn = caller;
+		const visited = new Set([id]);
+		while (!visited.has(turn)) {
+			const ancestor = children.get(turn);
+			if (!ancestor) {
+				const prior = backupsByTurn.get(turn) ?? [];
+				backupsByTurn.set(turn, [...prior, ...backups]);
+				break;
+			}
+			visited.add(turn);
+			turn = ancestor.caller;
+		}
+	}
+	return backupsByTurn;
+}
+
+export function conversationFileBackups(history: readonly Pick<SavedRun, 'state'>[], current?: RunState | null,
+	agents: readonly SubagentView[] = []) {
+	const states = new Map(history.map(({ state }) => [state.taskId, state]));
+	if (current) states.set(current.taskId, current);
+	const children = fileBackupsByTurn(agents);
+	const backups = new Map<string, string>();
+	for (const state of states.values()) {
+		if (state.status === 'running' || state.status === 'awaiting-approval' || state.status === 'idle') continue;
+		for (const [backup, source] of [...fileBackups(state.messages), ...(children.get(state.taskId) ?? [])]) {
+			backups.set(backup, source);
+		}
+	}
+	return backups;
+}
+
 export function chatTurnContent(execution: ChatExecution) {
 	const messages = execution.state?.messages ?? [];
-	const user = messages.filter(({ role, subagentActivity }) => role === 'user' && !subagentActivity).map(({ content }) => content).join('\n\n');
+	const userMessages = messages.filter(({ role, subagentActivity, conversationSource, id }) => role === 'user' && !subagentActivity
+		&& !(conversationSource && id?.startsWith('steer:')));
+	const user = userMessages.map(({ content }) => content).join('\n\n');
+	const userSource = userMessages[0]?.conversationSource;
 	const rows = timelineRows(execution.items.filter((item) => item.kind !== 'text' || !item.final))
 		.filter((row) => row.kind !== 'text' || row.content.trim());
 	const answer = finalReply(execution.items);
 	const hasReply = Boolean(answer.trim());
 	const copyText = hasReply ? answer : rows.flatMap((row) => row.kind === 'text' ? [row.content] : []).join('');
-	return { user, rows, answer, copyText, hasProcess: rows.length > 0, answerMessage: execution.answerMessage };
+	return { user, userSource, rows, answer, copyText, hasProcess: rows.length > 0, answerMessage: execution.answerMessage };
 }
 
 export function chatTurnPreview(execution: ChatExecution, instruction?: string, report?: SavedRun['subagentReport']) {

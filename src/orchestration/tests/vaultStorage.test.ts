@@ -15,7 +15,7 @@ import { testSecretStorage } from './testSecretStorage';
 void test('服务商启停单独保存，旧设置与新设置重开都保留配置', async (t) => {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-provider-settings-')));
 	t.after(() => rm(root, { recursive: true, force: true }));
-	let legacy: unknown = { providerId: 'first', model: 'one', providerModels: { first: ['one'], second: ['two'] },
+	let legacy: unknown = { confirmFullAccessExternalActions: false, providerId: 'first', model: 'one', providerModels: { first: ['one'], second: ['two'] },
 		modelOverrides: {
 			first: { one: { capabilities: { nativeWebSearch: true, structuredOutput: false }, input: ['text', 'video'] } },
 			second: { two: { capabilities: { nativeWebSearch: false } } },
@@ -33,7 +33,7 @@ void test('服务商启停单独保存，旧设置与新设置重开都保留配
 	} as unknown as Plugin;
 	const first = await initializePluginStorage(plugin);
 	assert.deepEqual(first.settings.disabledProviderIds, []);
-	assert.equal(first.settings.confirmFullAccessExternalActions, true);
+	assert.equal('confirmFullAccessExternalActions' in first.settings, false);
 	assert.equal(first.settings.videoModel, undefined);
 	assert.equal(first.settings.videoLinkModel, null);
 	await first.complete();
@@ -43,19 +43,17 @@ void test('服务商启停单独保存，旧设置与新设置重开都保留配
 	await migrated.writeSettings({ ...migrated.settings, videoModel: previousVideo, videoLinkModel: undefined });
 	assert.deepEqual((await initializePluginStorage(plugin)).settings.videoLinkModel, previousVideo);
 	setProviderEnabled(migrated.settings, 'first', false);
-	migrated.settings.confirmFullAccessExternalActions = false;
 	migrated.settings.videoModel = previousVideo;
 	migrated.settings.videoLinkModel = { providerId: 'second', model: 'two' };
 	await migrated.writeSettings(migrated.settings);
 	const reopened = await initializePluginStorage(plugin);
 	assert.deepEqual(legacy, { storageVersion: STORAGE_VERSION });
 	assert.deepEqual(reopened.settings.disabledProviderIds, ['first']);
-	assert.equal(reopened.settings.confirmFullAccessExternalActions, false);
 	assert.deepEqual(reopened.settings.providerModels, { first: ['one'], second: ['two'] });
 	assert.deepEqual(reopened.settings.videoModel, { providerId: 'first', model: 'one' });
 	assert.deepEqual(reopened.settings.videoLinkModel, { providerId: 'second', model: 'two' });
 	assert.deepEqual(reopened.settings.modelOverrides, { first: { one: { capabilities: { structuredOutput: false }, input: ['text', 'video'] } } });
-	assert.doesNotMatch(await readFile(join(root, '.scribe-ai', 'settings.json'), 'utf8'), /nativeWebSearch/u);
+	assert.doesNotMatch(await readFile(join(root, '.scribe-ai', 'settings.json'), 'utf8'), /nativeWebSearch|confirmFullAccessExternalActions/u);
 	assert.equal(reopened.settings.providerId, 'second');
 	assert.equal(reopened.settings.model, 'two');
 });

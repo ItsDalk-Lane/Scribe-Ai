@@ -12,6 +12,8 @@ import type { RunStep, SavedRun, SkillRegistry, SubagentSnapshot, TaskRequest } 
 import type { SkillReadReceipt } from '../../skills/readReceipt';
 import { abbreviatedNumber, completedMessages, messageTime, runUsage } from '../chatMetrics';
 import { chatTurnContent } from '../chatTurnContent';
+import { conversationReceipt, createConversationTool, isConversationSend } from '../conversationPresentation';
+import { ConversationSourceLabel, CreatedConversationCard, SentConversationActivity } from './ConversationCards';
 import type { NoticeRow, TimelineItem } from '../chatTimeline';
 import type { ChatExecution } from '../context';
 import { updateOverflowTitle } from '../overflowTitle';
@@ -31,7 +33,7 @@ import { SkillActivityRow } from './SkillActivityRow';
 import { ToolActivityGroup, ToolActivityRow } from './ToolActivityRow';
 import WorkingRow from './WorkingRow';
 
-type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope'>;
+type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'conversationSource'>;
 
 function markOpenContext({ currentTarget }: ToggleEvent<HTMLDetailsElement>) {
 	currentTarget.parentElement?.classList.toggle('is-open', currentTarget.open);
@@ -50,8 +52,8 @@ function Timestamp({ timestamp }: { timestamp?: number }) {
 	</time>;
 }
 
-export function UserMessage({ app, content, request, timestamp, editing, onEdit, readOnly }: {
-	app: App; content: string; request?: SubmittedPrompt; timestamp?: number; editing?: boolean; onEdit?: () => void; readOnly?: boolean;
+export function UserMessage({ app, content, request, source = request?.conversationSource, timestamp, editing, onEdit, readOnly }: {
+	app: App; content: string; request?: SubmittedPrompt; source?: NonNullable<SubmittedPrompt['conversationSource']>; timestamp?: number; editing?: boolean; onEdit?: () => void; readOnly?: boolean;
 }) {
 	const text = uiText();
 	const id = useId();
@@ -104,54 +106,57 @@ export function UserMessage({ app, content, request, timestamp, editing, onEdit,
 		return () => observer.disconnect();
 	}, [content]);
 
+	const copyLabel = copied ? text.chatMessageCopied : text.chatCopyMessage;
+	const editLabel = editing ? text.chatCancelEdit : text.chatEditFromHere;
 	return (
 		<div className="scribe-chat-message is-user" role="group" aria-label={text.chatYou}>
-			{(selection || refs.length > 0 || quotes.length > 0 || skills.length > 0) && (
-				<ul className="scribe-message-context" aria-label={text.chatContextLabel}>
-					{skills.map((skill) => <Badge as="li" className="scribe-message-chip" key={skill.id}
-						ref={node => { if (node) setTooltip(node, skill.id); }}>
-						<Icon name="book-open" /><span>${skill.name} · {skill.sourceLabel ?? skill.id}</span>
-					</Badge>)}
-					{quotes.length > 0 && <ListItem>
-						<details className="scribe-message-selection" onToggle={markOpenContext}>
-							<summary className="scribe-message-chip"><Icon name="quote" />
-								<span>{text.chatQuotedText.replace('{n}', String(quotes.length))}</span>
-							</summary>
-							<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{quotes.join('\n\n')}</pre>
-						</details>
-					</ListItem>}
-					{selection ? <ListItem>
-						<details className="scribe-message-selection" onToggle={markOpenContext}>
-							<summary className="scribe-message-chip" aria-labelledby={selection.title ? selectionTitleId : undefined}
-								aria-description={selection.title ? selection.path : undefined}
-								ref={node => { if (node) setTooltip(node, selection.path); }}>
-								<Icon name="text-select" />
-								<span id={selectionTitleId}>{selection.title}</span>
-							</summary>
-							<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{selection.text}</pre>
-						</details>
-					</ListItem> : refs.map((ref, index) => (
-						<Badge as="li" key={`${ref.path}:${index}`} className="scribe-message-chip"
-							ref={node => { if (node) setTooltip(node, ref.path); }}>
-							<Icon name={ref.kind === 'folder' ? 'folder' : 'file-text'} />
-							<span>{ref.path.split(/[\\/]/u).filter(Boolean).at(-1) ?? ref.path}</span>
-						</Badge>
-					))}
-				</ul>
-			)}
-			<div id={id} ref={prompt} className="scribe-user-prompt" data-clamped={clampable && !expanded}
-				onFocus={() => { if (clampable) setExpanded(true); }}>
-				<AnswerContent app={app} content={content} media={false} />
+			{source && <ConversationSourceLabel source={source} />}
+			<div className="scribe-user-bubble">
+				{(selection || refs.length > 0 || quotes.length > 0 || skills.length > 0) && (
+					<ul className="scribe-message-context" aria-label={text.chatContextLabel}>
+						{skills.map((skill) => <Badge as="li" className="scribe-message-chip" key={skill.id}
+							ref={node => { if (node) setTooltip(node, skill.id); }}>
+							<Icon name="book-open" /><span>${skill.name} · {skill.sourceLabel ?? skill.id}</span>
+						</Badge>)}
+						{quotes.length > 0 && <ListItem>
+							<details className="scribe-message-selection" onToggle={markOpenContext}>
+								<summary className="scribe-message-chip"><Icon name="quote" />
+									<span>{text.chatQuotedText.replace('{n}', String(quotes.length))}</span>
+								</summary>
+								<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{quotes.join('\n\n')}</pre>
+							</details>
+						</ListItem>}
+						{selection ? <ListItem>
+							<details className="scribe-message-selection" onToggle={markOpenContext}>
+								<summary className="scribe-message-chip" aria-labelledby={selection.title ? selectionTitleId : undefined}
+									aria-description={selection.title ? selection.path : undefined}
+									ref={node => { if (node) setTooltip(node, selection.path); }}>
+									<Icon name="text-select" />
+									<span id={selectionTitleId}>{selection.title}</span>
+								</summary>
+								<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{selection.text}</pre>
+							</details>
+						</ListItem> : refs.map((ref, index) => (
+							<Badge as="li" key={`${ref.path}:${index}`} className="scribe-message-chip"
+								ref={node => { if (node) setTooltip(node, ref.path); }}>
+								<Icon name={ref.kind === 'folder' ? 'folder' : 'file-text'} />
+								<span>{ref.path.split(/[\\/]/u).filter(Boolean).at(-1) ?? ref.path}</span>
+							</Badge>
+						))}
+					</ul>
+				)}
+				<div id={id} ref={prompt} className="scribe-user-prompt" data-clamped={clampable && !expanded}
+					onFocus={() => { if (clampable) setExpanded(true); }}>
+					<AnswerContent app={app} content={content} media={false} />
+				</div>
+				{clampable && <Button variant="ghost" size="sm" className="scribe-expand-message" aria-controls={id} aria-expanded={expanded}
+					onClick={() => setExpanded(!expanded)}>{expanded ? text.chatCollapseMessage : text.chatExpandMessage}</Button>}
 			</div>
-			{clampable && <Button variant="ghost" size="sm" className="scribe-expand-message" aria-controls={id} aria-expanded={expanded}
-				onClick={() => setExpanded(!expanded)}>{expanded ? text.chatCollapseMessage : text.chatExpandMessage}</Button>}
 			<div className="scribe-message-actions scribe-user-actions">
-				<Button variant="ghost" size="sm" className="scribe-message-action" onClick={() => void copy()}>
-					<Icon name={copied ? 'check' : 'copy'} /><span aria-live="polite">{copied ? text.chatMessageCopied : text.chatCopyMessage}</span>
-				</Button>
-				{!readOnly && <Button variant="ghost" size="sm" className="scribe-message-action" disabled={!onEdit} onClick={onEdit}>
-					<Icon name={editing ? 'x' : 'pencil'} /><span>{editing ? text.chatCancelEdit : text.chatEditFromHere}</span>
-				</Button>}
+				<IconButton icon={copied ? 'check' : 'copy'} variant="ghost" size="sm" className="scribe-message-action"
+					aria-label={copyLabel} title={copyLabel} aria-live="polite" onClick={() => void copy()} />
+				{!readOnly && <IconButton icon={editing ? 'x' : 'pencil'} variant="ghost" size="sm" className="scribe-message-action"
+					aria-label={editLabel} title={editLabel} disabled={!onEdit} onClick={onEdit} />}
 				<Timestamp timestamp={timestamp} />
 			</div>
 		</div>
@@ -241,9 +246,17 @@ export default memo(function ChatTurn({
 		return skills.readRecorded(receipt, [...folders]);
 	}, [skills]);
 	const content = useMemo(() => chatTurnContent(execution), [execution]);
-	const { user, answer, copyText, answerMessage } = content;
-	const rows = useMemo(() => collaborationRows(content.rows, submissions, childChat ? parentAgentId : undefined),
+	const { user, userSource, answer, copyText, answerMessage } = content;
+	const source = request?.conversationSource ?? userSource;
+	const rows = useMemo(() => collaborationRows(content.rows.filter((row) =>
+		(row.kind !== 'tool' || row.call.name !== createConversationTool)
+		&& (row.kind !== 'tool-group' || row.members[0].call.name !== createConversationTool)), submissions, childChat ? parentAgentId : undefined),
 		[childChat, content.rows, submissions, parentAgentId]);
+	const createdConversations = useMemo(() => [...new Set(execution.items.flatMap((item) => {
+		if (item.kind !== 'tool' || item.call.name !== createConversationTool || item.skipped) return [];
+		const receipt = conversationReceipt(item.call, item.result);
+		return receipt ? [receipt.id] : [];
+	}))], [execution.items]);
 	const messages = useMemo(() => completedMessages(state?.messages ?? []), [state?.messages]);
 	const generatedMedia = useMemo(() => [...new Map((state?.messages ?? [])
 		.flatMap((message) => message.generatedMedia ?? []).map((media) => [media.path, media])).values()], [state?.messages]);
@@ -255,9 +268,9 @@ export default memo(function ChatTurn({
 	const lateActivity = !running && completedActivity;
 	const hasProcess = rows.length > 0 || Boolean(lateActivity);
 	const hasReply = Boolean(answer.trim());
-	// 子 Agent 聊天的提问要和收到的答复一起直接可见。
-	const showChildCollaboration = rows.some((row) => row.kind === 'subagent' || row.kind === 'to-parent');
-	const foldProcess = !showChildCollaboration && (hasReply && !running || rows.some((row) => row.kind === 'collaboration') || Boolean(lateActivity));
+	// 对话间的用户消息和协作消息应随回复直接显示。
+	const hasConversationMessages = rows.some(({ kind }) => kind === 'conversation-delivery' || kind === 'subagent' || kind === 'to-parent');
+	const foldProcess = !hasConversationMessages && (hasReply && !running || rows.some((row) => row.kind === 'collaboration') || Boolean(lateActivity));
 	const showActivity = state && running && live;
 	const statusLabel = status === 'awaiting-approval' ? (automaticReview ? text.chatTimelineAutoReview : text.chatTimelineApproval)
 		: modelRetry === 'manual' ? text.chatTimelineWaitingConnection
@@ -295,6 +308,8 @@ export default memo(function ChatTurn({
 							? lastStepLabel(step, execution.items) : undefined} />;
 				case 'subagent':
 					return <UserMessage key={row.id} app={app} content={row.content} readOnly />;
+				case 'conversation-delivery':
+					return <UserMessage key={row.id} app={app} content={row.content} source={row.source} readOnly />;
 				case 'skill-steering':
 					return <UserMessage key={row.id} app={app} content={row.content} readOnly
 						request={{ instruction: row.content, refs: [], skillMentions: row.mentions }} />;
@@ -318,6 +333,8 @@ export default memo(function ChatTurn({
 				}
 				case 'tool':
 				case 'tool-group': {
+					if (row.kind === 'tool' && isConversationSend(row.call.name)) return <SentConversationActivity key={row.id}
+						row={row} expanded={expanded.has(row.id)} onToggle={() => toggleExpanded(row.id)} running={running} />;
 					if (row.kind === 'tool' && row.call.name === 'read_skill') return <SkillActivityRow key={row.id}
 						call={row.call} result={row.result} skipped={row.skipped} status={status}
 						load={loadSkill} expanded={expanded.has(row.id)} onToggle={() => toggleExpanded(row.id)} />;
@@ -345,9 +362,9 @@ export default memo(function ChatTurn({
 
 	return (
 		<article className="scribe-chat-run" data-task-id={state?.taskId} tabIndex={-1}>
-			{(request?.instruction || user) && <UserMessage app={app} request={request} content={request?.instruction || user}
+			{(request?.instruction || user) && <UserMessage app={app} request={request} source={source} content={request?.instruction || user}
 				timestamp={state?.createdAt} editing={editing} onEdit={onEdit} readOnly={readOnly || Boolean(request?.selection)} />}
-			{!editing && (hasProcess || hasReply || showActivity || usage || Boolean(generatedMedia.length || videoJobs.length)) && <div className="scribe-assistant-turn" role="group" aria-label={text.chatAssistant}>
+			{!editing && (hasProcess || hasReply || showActivity || usage || Boolean(generatedMedia.length || videoJobs.length || createdConversations.length)) && <div className="scribe-assistant-turn" role="group" aria-label={text.chatAssistant}>
 				{hasProcess && (foldProcess
 					? <TurnProcess key={running ? 'live' : 'finished'} summary={summary} initiallyOpen={running} render={renderTimeline} />
 					: renderTimeline())}
@@ -357,13 +374,14 @@ export default memo(function ChatTurn({
 				{showActivity && <WorkingRow key={state.taskId} state={state}
 					modelIntent={execution.modelIntent}
 					override={status === 'awaiting-approval' || modelRetry ? statusLabel : undefined} />}
+				{createdConversations.map((id) => <CreatedConversationCard key={id} id={id} />)}
 				{(usage || !running && copyText.trim()) && <div className="scribe-message-actions scribe-assistant-actions">
 					{!running && <Timestamp timestamp={messageTime(answerMessage) ?? answerMessage?.rawAssistant?.timestamp} />}
-					{!running && hasReply && !readOnly && <Button size="sm" variant="ghost" className="scribe-message-action"
-						disabled={!onFork} onClick={onFork}><Icon name="git-branch" /><span>{text.chatForkReply}</span></Button>}
+					{!running && hasReply && !readOnly && <IconButton icon="git-branch" size="sm" variant="ghost" className="scribe-message-action"
+						aria-label={text.chatForkReply} title={text.chatForkReply} disabled={!onFork} onClick={onFork} />}
 					{usage && <UsagePopover usage={usage} model={model} turn />}
 					{!running && Boolean(copyText.trim()) && <IconButton icon="copy" size="sm" variant="ghost" className="scribe-reply-copy"
-						aria-label={text.chatCopyReply}
+						aria-label={text.chatCopyReply} title={text.chatCopyReply}
 						onClick={() => void copyReply(copyText)} />}
 				</div>}
 			</div>}
@@ -372,7 +390,7 @@ export default memo(function ChatTurn({
 				<AnswerContent app={app} content={subagentReport.content} />
 				<div className="scribe-message-actions scribe-assistant-actions">
 					<Timestamp timestamp={subagentReport.sentAt} />
-					<IconButton icon="copy" size="sm" variant="ghost" className="scribe-reply-copy" aria-label={text.chatCopyReply}
+					<IconButton icon="copy" size="sm" variant="ghost" className="scribe-reply-copy" aria-label={text.chatCopyReply} title={text.chatCopyReply}
 						onClick={() => void copyReply(subagentReport.content)} />
 				</div>
 			</div>}

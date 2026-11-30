@@ -31,11 +31,13 @@ interface ChatPaneLifecycle {
 	sessions: SessionController;
 	pending: RefObject<ParentPrompt | undefined>;
 	open: boolean;
+	question: RefObject<unknown>;
+	stopQuestion: () => void;
 }
 
 export function useChatPaneLifecycle({
 	planToConfirm, eligiblePlan, onActivity, conversationId, tabStatus, tabTitle, tabHasDraft, visible, selected,
-	subagents, text, agentSnapshot, history, services, setHistory, setError, mounted, auxiliary, active, sessions, pending, open,
+	subagents, text, agentSnapshot, history, services, setHistory, setError, mounted, auxiliary, active, sessions, pending, open, question, stopQuestion,
 }: ChatPaneLifecycle): void {
 	useLayoutEffect(() => {
 		planToConfirm.current = eligiblePlan;
@@ -84,9 +86,13 @@ export function useChatPaneLifecycle({
 			auxiliary.current?.abort();
 			const submission = active.current;
 			active.current = null;
-			if (submission?.taskId) sessions.pause(submission.taskId);
-			pending.current?.respond(false);
+			if (submission?.taskId) {
+				if (question.current) void sessions.cancel(submission.taskId).catch(() => {});
+				else sessions.pause(submission.taskId);
+			}
+			pending.current?.respond({ allow: false });
 		};
 	}, [sessions]);
+	useLayoutEffect(() => { if (!open && question.current) stopQuestion(); }, [open]);
 	useEffect(() => { if (!open) auxiliary.current?.abort(); }, [open]);
 }

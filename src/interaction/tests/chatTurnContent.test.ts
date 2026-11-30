@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Message, RunState, RunStatus } from '../../types';
+import type { Message, RunState, RunStatus, SubagentView } from '../../types';
 import { parseConversationEntry, replayConversation } from '../../orchestration/storage/taskStore';
 import { createTask } from '../../orchestration/taskManager';
 import { latestIncompleteReply } from '../../runtime/continuationText';
 import { contextWindowRows, conversationMetrics, messageTime, runUsage } from '../chatMetrics';
-import { chatTurnContent, chatTurnPreview } from '../chatTurnContent';
+import { chatTurnContent, chatTurnPreview, conversationFileBackups } from '../chatTurnContent';
 import { emptyExecution, restoreExecution, updateExecution } from '../context';
 import { collaborationRows } from '../subagentTimeline';
 
@@ -56,6 +56,32 @@ const metadata = {
 	usage: { input: 54, output: 18, cacheRead: 0, cacheWrite: 0, totalTokens: 72,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 } as const;
+
+void test('the conversation backup count includes completed, reopened and nested runs once', () => {
+	const backup = '.scribe-ai/backups/task/' + 'a'.repeat(64) + '.bak';
+	const nested = '.scribe-ai/backups/nested-task/' + 'b'.repeat(64) + '.bak';
+	const record: Message = { role: 'tool', toolName: 'BackupFile', isError: false, toolCallId: 'backup',
+		content: JSON.stringify({ source: 'app.json', backup }) };
+	const messages = [record, { ...record, isError: true }, { ...record, role: 'assistant' as const },
+		{ ...record, content: JSON.stringify({ source: 'wrong root', backup: '../backups/task/' + 'c'.repeat(64) + '.bak' }) },
+		{ ...record, toolCallId: 'repeat' }];
+	const savedRun = saved(messages);
+	const live = state(messages, 'running');
+	assert.deepEqual(Array.from(conversationFileBackups([savedRun])), [[backup, 'app.json']]);
+	assert.equal(conversationFileBackups([savedRun], live).size, 0);
+	assert.deepEqual(Array.from(conversationFileBackups([], { ...live, status: 'cancelled' })), [[backup, 'app.json']]);
+
+	const parent = saved([]);
+	const child = saved([{ ...record, content: JSON.stringify({ source: 'child.json', backup: nested }) }]);
+	const agents: SubagentView[] = [
+		{ id: 'parent', name: 'parent', rootTaskId: 'old-main', role: 'worker', model: parent.model, status: 'done',
+			runs: [{ ...parent, state: { ...parent.state, taskId: 'parent-task' }, request: { ...parent.request, subagentCallerTaskId: 'task' } }] },
+		{ id: 'nested', name: 'nested', parentId: 'parent', rootTaskId: 'old-main', role: 'worker', model: child.model, status: 'done',
+			runs: [{ ...child, state: { ...child.state, taskId: 'nested-task' }, request: { ...child.request, subagentCallerTaskId: 'parent-task' } }] },
+	];
+	assert.deepEqual(Array.from(conversationFileBackups([savedRun], undefined, agents)), [[backup, 'app.json'], [nested, 'child.json']]);
+	assert.equal(conversationFileBackups([], undefined, agents).size, 0);
+});
 
 void test('main chat shows each successful dispatch, outgoing contact and submitted draft exactly once', () => {
 	const identity = { id: 'worker', name: '签到负责人' };

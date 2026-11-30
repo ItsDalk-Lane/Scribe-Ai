@@ -264,7 +264,10 @@ export async function showSlashDiff(changes: NoteChange[], ui: SlashUi): Promise
 		const root = createHostContentRoot(host);
 		root.render(<>{changes.map((change, index) => <details className="scribe-slash-file-diff" key={index} open={index === changes.length - 1}>
 			<summary>{change.path}</summary>
-			{'omitted' in change ? <p>{tr('改动过长，未保存完整差异。', 'This change was too large to record in full.')}</p>
+			 {change.sideOperation && <p>{tr('来自侧聊', 'From side chat')} · {change.sideOperation}
+				{change.backup && <> · <bdi>{change.backup}</bdi></>}</p>}
+			{'omitted' in change ? <p>{change.sideOperation ? tr('已记录操作。正文差异不可用。', 'Operation recorded. Content diff unavailable.')
+				: tr('改动过长，未保存完整差异。', 'This change was too large to record in full.')}</p>
 				: <FileChanges before={change.before} after={change.after} />}
 		</details>)}</>);
 		return () => root.unmount();
@@ -272,7 +275,8 @@ export async function showSlashDiff(changes: NoteChange[], ui: SlashUi): Promise
 }
 
 export function reviewChanges(changes: NoteChange[]): string {
-	const parts = changes.flatMap((change) => 'omitted' in change ? []
+	const parts = changes.flatMap((change) => 'omitted' in change ? change.sideOperation
+		? [JSON.stringify({ sideChat: true, path: change.path, operation: change.sideOperation, backup: change.backup })] : []
 		: [createTwoFilesPatch(change.path, change.path, change.before ?? '', change.after, undefined, undefined, { context: 3 })]);
 	const material = parts.join('\n');
 	if (material.length > 28_000 || parts.length < changes.length) {

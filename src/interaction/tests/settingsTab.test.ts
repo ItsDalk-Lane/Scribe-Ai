@@ -47,9 +47,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 	settings.communication.providerNames.pc = 'Provider';
 	let saved = 0;
 	let clearedModelCatalogs = 0;
-	let rejectPermissionSave = false;
 	let rejectPdfSave = false;
-	const permissions: boolean[] = [];
 	const unload: Array<() => void> = [];
 	const host = document.body.createDiv();
 	t.after(() => host.remove());
@@ -70,11 +68,6 @@ void test('both settings entries use the same Base UI navigation and native sett
 		async savePdfModel(pdfModel: ScribeSettings['pdfModel']) {
 			if (rejectPdfSave) throw new Error('Save failed');
 			settings.pdfModel = normalizeSettings({ pdfModel }).pdfModel;
-		},
-		async saveFullAccessExternalActions(approved: boolean) {
-			if (rejectPermissionSave) throw new Error('Save failed');
-			permissions.push(approved);
-			settings.confirmFullAccessExternalActions = approved;
 		},
 		manifest: { name: 'Scribe Ai', version: '1.0.2' },
 		services: { settings, paths: { cache: '', data: '', logs: '' }, logs: { size: () => 0 },
@@ -108,7 +101,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 			const [definition] = group.items ?? [];
 			assert.ok(definition && 'render' in definition && definition.render);
 			assert.equal(definition.name, 'Scribe Ai');
-			for (const alias of ['Proxy URL', 'Web search', 'PDF analysis', 'Media output folders', 'Require approval for elevated actions in full access']) {
+			for (const alias of ['Proxy URL', 'Web search', 'PDF analysis', 'Media output folders']) {
 				assert.ok(definition.aliases?.includes(alias));
 			}
 			const shell = new SettingStub(host);
@@ -217,21 +210,10 @@ void test('both settings entries use the same Base UI navigation and native sett
 		assert.equal(services.childElementCount, 0);
 
 		const advanced = panel('advanced');
-		const approval = rowFor(advanced, 'Require approval for elevated actions in full access')?.querySelector('input');
-		assert.ok(approval);
-		assert.equal(approval.checked, !native);
-		await set(approval, native);
-		assert.equal(settings.confirmFullAccessExternalActions, native);
-		assert.equal(approval.checked, native);
+		assert.equal(rowFor(advanced, 'Require approval for elevated actions in full access'), undefined);
 		assert.ok(rowFor(advanced, 'Current plugin version'));
 		for (const [label] of mediaFolders) {
 			assert.equal(rowFor(advanced, label), undefined, `${label} no longer renders in Advanced`);
-		}
-		if (native) {
-			rejectPermissionSave = true;
-			await set(approval, false);
-			assert.ok(approval.checked);
-			assert.equal(approval.disabled, false);
 		}
 		const clearedBefore = clearedModelCatalogs;
 		click('models');
@@ -375,5 +357,4 @@ void test('both settings entries use the same Base UI navigation and native sett
 		nextWarning = warning;
 	}
 	assert.equal(saved, 2);
-	assert.deepEqual(permissions, [false, true]);
 });

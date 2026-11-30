@@ -5,9 +5,10 @@ import { resolveGeneratedMediaPath } from '../orchestration/storage/generatedMed
 import { MAX_IMAGES, MAX_REQUEST_IMAGE_BYTES, saveCachedImage } from './support/imageData';
 import { boundToolResult } from './support/resultSpill';
 import { isDirectMcpToolName, toolExecutionInput } from './support/toolInput';
+import { conversationToolNames } from './conversationTools';
 import { isChatTaskMutation } from './chatTaskTools';
 import { isPlanMutation } from './planTools';
-import { TOOL_NOT_APPROVED } from '../types';
+import { approvalAllowed, deniedToolContent } from './support/approvalDecision';
 import type { ImageReference, PreparedTool, ToolCall, ToolContext, ToolExecutor, ToolRegistry, ToolResult } from '../types';
 import { readTool } from './readTools';
 import { isWithinPath, toolAbsolutePath } from './support/pathUtils';
@@ -31,12 +32,13 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					|| JSON.stringify(prepared.approval) !== JSON.stringify(retryApproval.approval))) {
 					return failure('操作预览或工作目录已变化，请重新提交任务。');
 				}
-				const needsPreview = !tool.isReadOnly && !(prepared.independent && (permissions.executionMode || isChatTaskMutation(tool) || isPlanMutation(tool)));
+				const needsPreview = !tool.isReadOnly && !(prepared.independent && (permissions.executionMode || isChatTaskMutation(tool) || isPlanMutation(tool) || conversationToolNames.has(tool.name)));
 				if (needsPreview && !prepared.approval) {
 					return failure('工具未提供操作预览，无法批准。');
 				}
-				if (prepared.approval && !await approve?.(prepared.approval, prepared.approvalIdentity)) {
-					return failure(signal.aborted ? '任务已停止。' : TOOL_NOT_APPROVED);
+				if (prepared.approval && !permissions.isPreApproved?.(prepared.approval)) {
+					const result = approve ? await approve(prepared.approval, prepared.approvalIdentity) : false;
+					if (!approvalAllowed(result)) return failure(deniedToolContent(result, signal.aborted));
 				}
 				signal.throwIfAborted();
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`);

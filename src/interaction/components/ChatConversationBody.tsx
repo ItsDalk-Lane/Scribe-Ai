@@ -6,9 +6,8 @@ import { ActivityMetric, UsagePopover } from './ChatMetrics';
 import type { useChatMetrics } from './ChatMetrics';
 import ChatTaskProgress from './ChatTaskProgress';
 import ExecutionView from './ExecutionView';
+import FileBackupsCapsule from './FileBackupsCapsule';
 import { GeneratedVideoJobsProvider, UnlinkedGeneratedVideoJobs } from './GeneratedVideoJobs';
-import SubagentRequests from './SubagentRequests';
-import type { ParentPrompt } from './SubagentRequests';
 import SubagentsPanel, { renderSubagentsActivity } from './SubagentsPanel';
 import type { InspectSubagent } from './SubagentsPanel';
 
@@ -35,9 +34,9 @@ interface ChatConversationBodyProps {
 	hasActiveAgents: boolean;
 	editTurn: (taskId: string) => void;
 	forkTurn: (taskId: string) => Promise<boolean>;
-	displayedPrompt?: ParentPrompt;
 	selected: boolean;
 	open: boolean;
+	questionVisible: boolean;
 	subagents: SessionController['subagents'];
 	executionMode: ExecutionMode;
 	metrics: ReturnType<typeof useChatMetrics>;
@@ -46,7 +45,7 @@ interface ChatConversationBodyProps {
 export default function ChatConversationBody({
 	landing, text, services, conversationId, shownExecution, liveRequest, liveModel, shownHistory, agentSnapshot, loading, editing,
 	automaticReview, openAgent, subagentNames, receivedSubmissions, managingHistory, addQuote, askSideChatQuote, busy, hasActiveAgents,
-	editTurn, forkTurn, displayedPrompt, selected, open, subagents, executionMode, metrics,
+	editTurn, forkTurn, selected, open, subagents, executionMode, metrics, questionVisible,
 }: ChatConversationBodyProps) {
 	return <>
 		{landing ? <h1 className="scribe-chat-hero">
@@ -58,7 +57,7 @@ export default function ChatConversationBody({
 			<ExecutionView key={conversationId} app={services.app} localState={services.localState} skills={services.orchestration.skills}
 			execution={shownExecution} liveRequest={liveRequest} liveModel={liveModel}
 			history={shownHistory} reports={agentSnapshot.reports} loading={loading} conversationId={conversationId} editingId={editing?.taskId}
-			automaticReview={automaticReview}
+			automaticReview={automaticReview} questionVisible={questionVisible}
 				submissions={agentSnapshot.submissions} inspectSubagent={openAgent} subagentNames={subagentNames}
 			renderActivity={(taskId) => renderSubagentsActivity({ taskId, agents: agentSnapshot.agents, onSelect: openAgent, received: receivedSubmissions })}
 			onQuoteSelection={loading || managingHistory ? undefined : addQuote}
@@ -68,7 +67,6 @@ export default function ChatConversationBody({
 			].flatMap(({ generatedVideoJobId }) => generatedVideoJobId ? [generatedVideoJobId] : []))} />}
 			onEdit={busy || loading || hasActiveAgents ? undefined : editTurn} onFork={busy || loading ? undefined : (id) => void forkTurn(id)} />
 		</GeneratedVideoJobsProvider>}
-		<SubagentRequests app={services.app} prompt={displayedPrompt} selected={selected} onInspect={openAgent} />
 		<div className="scribe-composer-capsules" key={`${conversationId}:capsules`}>
 			{selected && open && <ChatTaskProgress store={services.orchestration.conversations.chatTasks} conversationId={conversationId} />}
 			{!landing && <BackgroundShellJobs jobs={services.tools.shellJobs} conversationId={conversationId} />}
@@ -77,6 +75,7 @@ export default function ChatConversationBody({
 			{!landing && !loading && <>
 				<ActivityMetric metrics={metrics} busy={busy || hasActiveAgents} />
 				{metrics.usage && <UsagePopover usage={metrics.usage} />}
+				<FileBackupsCapsule app={services.app} history={shownHistory} current={shownExecution.state} agents={agentSnapshot.agents} />
 			</>}
 		</div>
 	</>;

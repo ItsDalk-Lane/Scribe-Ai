@@ -2,6 +2,7 @@ import type { App } from 'obsidian';
 import { subagentOperation } from '../tools/subagentTools';
 import { isDirectMcpToolName } from '../tools/support/toolInput';
 import { normalizeModelIntent } from './responseIntent';
+import { approvalAllowed } from '../tools/support/approvalDecision';
 import { ToolReviewDeniedError } from '../types';
 import type { ToolContext, ToolCoordinator, ToolExecutor, ToolCall, ToolResult, ToolReviewStatus } from '../types';
 
@@ -11,7 +12,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 	return {
 		async *runCalls(state, ctx, approve, skip) {
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
-			const toolContext = { app, task, signal, permissions, readFiles, readDelivery, cwd,
+			const toolContext = { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools,
 				memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks };
 			const busy = () => ctx.collaboration?.pending().blocking;
 			let reads: Array<() => Promise<ToolResult>> | undefined;
@@ -59,10 +60,12 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 				}
 				if (next < end) break;
 			}
+			let askedUser = false;
+			const input = ctx.subagentId ? undefined : observer.askUser;
 			for (const call of state.pendingCalls.slice(next)) {
 				signal.throwIfAborted();
 				const start = { type: 'tool-start' as const, call };
-				const reason = skip ? await skip(call) : undefined;
+				const reason = askedUser ? '本批次已等待用户作答。请根据提问结果决定是否重新调用此工具。' : await skip?.(call);
 				signal.throwIfAborted();
 				if (reason) {
 					ctx.observer.onEvent?.(start);
@@ -79,9 +82,24 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 				const operation = subagentOperation(call);
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
 				work?.(task.id, true);
-				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd,
+				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange,
 					memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
+					askUser: input && (async (questions) => {
+						signal.throwIfAborted();
+						if (!input.available()) throw new Error('当前对话没有可接收提问的输入区。');
+						askedUser = true;
+						const requested = performance.now();
+						work?.(task.id, false);
+						try {
+							const answer = await input.request(questions, signal);
+							signal.throwIfAborted();
+							return answer;
+						} finally {
+							waiting += performance.now() - requested;
+							if (!signal.aborted) work?.(task.id, true);
+						}
+					}),
 					onShellOutput: observer.onEvent && ((output) => {
 						if (!signal.aborted) observer.onEvent?.({ type: 'tool-output', callId: call.id, output });
 					}),
@@ -91,9 +109,9 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 						const intent = !trackReview && !isDirectMcpToolName(call.name)
 							? normalizeModelIntent((call.input as { intent?: unknown } | null)?.intent) : undefined;
 						try {
-							const allowed = await approve(intent ? { ...approval, intent } : approval);
-							if (trackReview) approvalReview = allowed ? 'approved' : 'incomplete';
-							return allowed;
+							const result = await approve(intent ? { ...approval, intent } : approval);
+							if (trackReview) approvalReview = approvalAllowed(result) ? 'approved' : 'incomplete';
+							return result;
 						} catch (error) {
 							if (trackReview) approvalReview = error instanceof ToolReviewDeniedError ? 'denied' : 'incomplete';
 							if (approval.kind === 'shell' && approvalReview === 'denied' && identity) denied = { approval: { ...approval }, identity };
@@ -103,6 +121,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 						}
 					}),
 				}).finally(() => work?.(task.id, false));
+				if (askedUser) signal.throwIfAborted();
 				if (denied && observer.onAutoReviewDenied && !ctx.subagentId && !signal.aborted) {
 					const retryApproval = denied;
 					const retryCall = structuredClone(call);

@@ -1,5 +1,6 @@
 import { taskMessage } from '../context/contextBuilder';
 import { updateTaskState } from '../taskManager';
+import { approvalAllowed } from '../../tools/support/approvalDecision';
 import { latestIncompleteReply, newContinuationText } from '../../runtime/continuationText';
 import type {
 	AuxiliaryUsage, ConversationEntry, ConversationStore, Message, ModelUsageReceipt, RunCheckpoint, RunObserver, RunState, RunStep, SavedRun, Task, TerminalRunStatus,
@@ -109,6 +110,7 @@ export function trackRun(store: Pick<ConversationStore, 'append'> | undefined, t
 	}
 
 	const observed: RunObserver = {
+		askUser: observer.askUser,
 		onWork: observer.onWork,
 		onAutoReviewDenied: observer.onAutoReviewDenied,
 		retryConnection: observer.retryConnection,
@@ -154,11 +156,12 @@ export function trackRun(store: Pick<ConversationStore, 'append'> | undefined, t
 	if (observer.approve) {
 		const choose = observer.approve;
 		observed.approve = async (preview, signal) => {
-			const approved = await choose(preview, signal);
-			if (!approved || signal.aborted) return false;
+			const decision = await choose(preview, signal);
+			if (signal.aborted) return false;
+			if (!approvalAllowed(decision)) return decision;
 			step = { ...step, phase: 'tool' };
 			await append([{ type: 'step', taskId, step }]);
-			return !signal.aborted;
+			return signal.aborted ? false : decision;
 		};
 	}
 

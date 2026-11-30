@@ -55,11 +55,17 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 				let reviewMs = 0;
 				let composition: ContextComposition | undefined;
 				const usage = modelUsageAttempts(ctx.recordUnfinishedRequest);
+				let actualFingerprint: string | undefined;
 				const stream = service.stream({
 					...input,
 					onContextComposition: value => { composition = value; },
+					onTransmission: async (address) => {
+						await ctx.recordDestination?.(address, actualFingerprint);
+						await input.onTransmission?.(address);
+					},
 					...(attempts === 0 ? {} : { maxRetries: 0 }),
 					beforeSend: async (address: string, destinationFingerprint?: string) => {
+						actualFingerprint = destinationFingerprint;
 						const waitingAt = performance.now();
 						const mayWaitForUser = Boolean(review || ctx.destinationCheck);
 						if (mayWaitForUser) work(false);

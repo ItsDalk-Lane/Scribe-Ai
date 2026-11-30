@@ -1,5 +1,6 @@
 import type { Message, RunEvent, ShellOutputPreview, ToolCall, ToolResult } from '../types';
 import { isSubagentTool } from '../tools/subagentTools';
+import { isConversationSend } from './conversationPresentation';
 import { toolKind } from './toolCardDetails';
 
 export type TextRow = { kind: 'text'; id: string; messageId: string; content: string; draft?: boolean; abandoned?: boolean; final?: true };
@@ -16,7 +17,8 @@ export type NoticeRow = {
 };
 export type SubagentRow = { kind: 'subagent'; id: string; activity: NonNullable<Message['subagentActivity']>; content: string };
 type SkillSteeringRow = { kind: 'skill-steering'; id: string; content: string; mentions: NonNullable<Message['skillMentions']> };
-export type TimelineItem = TextRow | ThinkingRow | ToolRow | NoticeRow | SubagentRow | SkillSteeringRow;
+type ConversationDeliveryRow = { kind: 'conversation-delivery'; id: string; source: NonNullable<Message['conversationSource']>; content: string };
+export type TimelineItem = ConversationDeliveryRow | TextRow | ThinkingRow | ToolRow | NoticeRow | SubagentRow | SkillSteeringRow;
 export type TimelineRow = TimelineItem | { kind: 'tool-group'; id: string; members: [ToolRow, ...ToolRow[]] };
 
 export type TimelineChange =
@@ -59,7 +61,7 @@ export function applyTimelineChange(items: readonly TimelineItem[], change: Time
 }
 
 function groupKind({ id, call }: ToolRow): string {
-	if (call.name === 'read_skill' || isSubagentTool(call.name)) return `single:${id}`;
+	if (call.name === 'read_skill' || isSubagentTool(call.name) || isConversationSend(call.name)) return `single:${id}`;
 	const kind = toolKind(call.name);
 	return kind === 'generic' ? 'tool:' + call.name : kind === 'notebook' ? 'edit' : kind;
 }

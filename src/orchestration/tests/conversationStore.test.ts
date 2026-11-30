@@ -86,6 +86,42 @@ void test('subagent results stay separate from the main chat and a fork keeps on
 	assert.equal((await childRuns(branch.id)).length, 1);
 });
 
+void test('a retired subagent checkpoint leaves the saved conversation and its text result readable', async (t) => {
+	const { directory, store } = await fixture(t);
+	const id = 'retired-subagent-checkpoint';
+	const parent = start(id, 'main', '请分工核对。');
+	const worker = start(id, 'child', '核对原文。');
+	const text = '{"verified":true}';
+	const entries = [parent,
+		{ type: 'subagent', agentId: 'scout', record: { kind: 'create',
+			agent: { id: 'scout', name: '核对', role: 'explorer', rootTaskId: 'main', parentTaskId: 'main', model: worker.model },
+			resultSchema: { type: 'object' },
+		} },
+		subagent('scout', { kind: 'run', entry: worker }),
+		subagent('scout', { kind: 'run', entry: messages('child', { role: 'assistant', content: text }) }),
+		{ type: 'subagent', agentId: 'scout', record: { kind: 'run', entry: {
+			type: 'subagent-result', taskId: 'child', result: { attempts: [[]], accepted: text },
+		} } },
+		subagent('scout', { kind: 'run', entry: { type: 'finish', taskId: 'child', status: 'done', turn: 1 } }),
+		subagent('scout', { kind: 'note', note: { kind: 'result', status: 'done', id: 'child', from: 'scout', to: 'root',
+			text, path: 'subagents/scout/child', review: { status: 'pending' },
+		} }),
+		{ type: 'finish', taskId: 'main', status: 'done', turn: 1 },
+	];
+	const path = join(directory, `${id}.jsonl`);
+	const originalBody = entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n';
+	await writeFile(path, originalBody);
+	const controller = createSubagentController(normalizeSettings(worker.model), store,
+		() => assert.fail('opening the conversation must not restart the child'), (model) => model);
+	t.after(() => controller.dispose());
+	await controller.controls.load(id);
+	const snapshot = controller.controls.snapshot(id);
+	assert.equal(snapshot.agents[0]?.runs[0]?.state.status, 'done');
+	assert.equal(snapshot.agents[0]?.runs[0]?.state.messages.at(-1)?.content, text);
+	assert.equal(snapshot.submissions?.child?.text, text);
+	assert.equal(await readFile(path, 'utf8'), originalBody);
+});
+
 void test('a rejected subagent record leaves the whole append batch unwritten', async (t) => {
 	const { store } = await fixture(t);
 	const parent = start('primary', 'parent-task', '查询资料');
@@ -751,6 +787,30 @@ void test('queued messages keep their original content and order until a durable
 	await reopened.deleteQueued('other', other.id);
 	assert.deepEqual(await createConversationStore(directory).getQueued('other'), []);
 	assert.equal((await reopened.list()).some(({ id }) => id === 'other'), false);
+});
+
+void test('queued messages can be reordered for later sends and the order survives reopening', async (t) => {
+	const { directory, store } = await fixture(t);
+	const first = queued('primary', 'queued-a', '第一条');
+	const second = queued('primary', 'queued-b', '第二条');
+	const third = queued('primary', 'queued-c', '第三条');
+	await Promise.all([store.enqueue('primary', first), store.enqueue('primary', second), store.enqueue('primary', third)]);
+
+	await store.reorderQueued('primary', [third.id, first.id, second.id]);
+	await assert.rejects(store.reorderQueued('primary', [first.id, second.id]), /顺序/);
+	await assert.rejects(store.reorderQueued('primary', [third.id, third.id, first.id]), /顺序/);
+	assert.deepEqual(await createConversationStore(directory).getQueued('primary'), [third, first, second]);
+	await assert.rejects(store.append('primary', [start('primary', 'stale', first.request.instruction)],
+		{ messages: [first], fifo: true }), /顺序/);
+
+	const next = start('primary', 'task-c', third.request.instruction);
+	next.task.request.refs = [];
+	await store.append('primary', [next], { messages: [third], fifo: true });
+	assert.deepEqual(await createConversationStore(directory).getQueued('primary'), [first, second]);
+
+	const fourth = queued('primary', 'queued-d', '后加入');
+	await store.enqueue('primary', fourth);
+	assert.deepEqual((await createConversationStore(directory).load('primary')).queue, [first, second, fourth]);
 });
 
 void test('forking, editing history and deleting preserve isolation of pending messages', async (t) => {

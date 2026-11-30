@@ -84,27 +84,39 @@ void test('independent note reads reach the next request and the saved conversat
 	assert.ok(busyTransitions.includes(true) && busyTransitions.includes(false));
 });
 
-void test('mixed, duplicate and approval-requiring read batches preserve serial execution and denied actions', async (t) => {
+void test('mixed, duplicate and external read batches stay serial and retain both kinds of approval result', async (t) => {
 	const { app, cwd, files, activity } = await notes(t, 2, () => delay(5));
 	const outside = join(cwd, '..', 'outside.md');
 	await writeFile(outside, 'Private external text.');
 	const write = { id: 'write', name: 'Write', input: { file_path: 'created.md', content: '不得写入' } };
-	const batches = [[read(files[0]!), write, read(files[1]!)], [read(files[0]!), read(files[1]!), read(outside)],
-		[read(files[0]!), read(files[1]!), read('./0.md', 'again')]];
-	for (const [i, calls] of batches.entries()) {
+	const external = [read(files[0]!), read(files[1]!), read(outside)];
+	const batches = [
+		{ calls: [read(files[0]!), write, read(files[1]!)], mode: 'ask', denied: 'write' },
+		{ calls: external, mode: 'ask', denied: undefined },
+		{ calls: external, mode: 'auto-review', denied: outside },
+		{ calls: [read(files[0]!), read(files[1]!), read('./0.md', 'again')], mode: 'ask', denied: undefined },
+	] as const;
+	for (const [i, { calls, mode, denied }] of batches.entries()) {
 		let first = true;
-		const sessions = sessionsFor(app, { stream() {
-			const batch = first ? calls : [];
+		let modelReviews = 0;
+		const sessions = sessionsFor(app, { modelCapabilities: () => ({ structuredOutput: false }), stream(request) {
+			if (request.system?.includes('审核一个待执行的工具调用')) {
+				modelReviews++;
+				return fakeStream(emptyModelResponse('DENY'));
+			}
+			const batch = first ? [...calls] : [];
 			first = false;
 			return fakeStream(emptyModelResponse('核对', batch));
 		} }, [readTools, writeTools]);
+		t.after(() => sessions.dispose());
 		const approvals: string[] = [];
 		const run = await sessions.submit({ conversationId: 'mixed-batch-' + i, instruction: '核对', refs: [] }, {
 			approve: async (request) => { approvals.push(request.target); return false; },
-		}, undefined, i === 1 ? { executionMode: 'ask' } : undefined).result;
+		}, undefined, { executionMode: mode }).result;
 		assert.equal(run.status, 'done', run.error);
-		assert.equal(approvals.length, i < 2 ? 1 : 0);
-		assert.deepEqual(paired(run.messages), calls.map(({ id }) => [id, id === 'write' || id === outside, false]));
+		assert.equal(approvals.length, denied === 'write' ? 1 : 0);
+		assert.equal(modelReviews, denied === outside ? 1 : 0);
+		assert.deepEqual(paired(run.messages), calls.map(({ id }) => [id, id === denied, false]));
 	}
 	assert.equal(activity.peak, 1);
 	await assert.rejects(readFile(join(cwd, 'created.md')), { code: 'ENOENT' });

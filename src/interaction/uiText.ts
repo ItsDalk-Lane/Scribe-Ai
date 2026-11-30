@@ -26,8 +26,6 @@ export interface UiText {
 	editorTab: string;
 	modelsTab: string;
 	advancedTab: string;
-	fullAccessApprovalSetting: string;
-	fullAccessApprovalSettingDescription: string;
 	diagnostics: string;
 	noDiagnostics: string;
 	phaseDone: string;
@@ -189,6 +187,8 @@ export interface UiText {
 	chatContextLabel: string;
 	chatAddContext: string;
 	chatExecutionMode: string;
+	chatFileBackups: string;
+	chatBackupFolderUnavailable: string;
 	chatModeAsk: string;
 	chatModeAskDescription: string;
 	chatModeAutoReview: string;
@@ -198,8 +198,6 @@ export interface UiText {
 	chatModeFullAccessWarning: string;
 	chatModeFullAccessConfirm: string;
 	chatModeFullAccessDisclosure: string;
-	chatModeFullAccessUnrestrictedDisclosure: string;
-	chatModeFullAccessPolicyChanged: string;
 	chatModeLocked: string;
 	chatPickVaultItem: string;
 	chatSearchReferences: string;
@@ -363,6 +361,18 @@ export interface UiText {
 	chatApprovalEdit: string;
 	chatApprovalAccess: string;
 	chatApprovalPathDisclosure: string;
+	chatApprovalLabel: string;
+	chatApprovalAllow: string;
+	chatApprovalAllowDetail: string;
+	chatApprovalAlways: string;
+	chatApprovalAlwaysDetail: string;
+	chatApprovalAllowSwitch: string;
+	chatApprovalSwitchDetail: string;
+	chatApprovalDenyDetail: string;
+	chatApprovalTellModel: string;
+	chatApprovalTellPlaceholder: string;
+	chatApprovalKeyboardHint: string;
+	chatApprovalConfirm: string;
 	chatWorkingFolder: string;
 	chatShellDisclosure: string;
 	chatBefore: string;
@@ -387,6 +397,13 @@ export interface UiText {
 	chatForkFailed: string;
 	sideChatOpen: string;
 	sideChatTitle: string;
+	chatConversationMessageFrom: string;
+	chatLinkedDeleted: string;
+	chatLinkedArchived: string;
+	chatLinkedWaiting: string;
+	chatLinkedSent: string;
+	chatLinkedSending: string;
+	chatLinkedSendFailed: string;
 	sideChatAskSelection: string;
 	sideChatClose: string;
 	sideChatPlaceholder: string;
@@ -400,6 +417,10 @@ export interface UiText {
 	queueSave: string;
 	queueCancel: string;
 	queueDelete: string;
+	queueReorder: string;
+	queueMoveUp: string;
+	queueMoveDown: string;
+	queueReorderFailed: string;
 	queueSteer: string;
 	queueSteerUnavailable: string;
 	queueSelectionUnavailable: string;
@@ -477,8 +498,6 @@ const EN: UiText = {
 	editorTab: 'Editor tab',
 	modelsTab: 'Models',
 	advancedTab: 'Advanced',
-	fullAccessApprovalSetting: 'Require approval for elevated actions in full access',
-	fullAccessApprovalSettingDescription: 'Enabled by default. Turn this off to allow full access chats to write outside the vault and run commands beyond the read-only sandbox without asking each time.',
 	diagnostics: 'Diagnostic log',
 	dataDirectory: 'Data directory',
 	appData: 'Plugin data',
@@ -649,17 +668,17 @@ const EN: UiText = {
 	chatContextLabel: 'Attached context',
 	chatAddContext: 'Add context',
 	chatExecutionMode: 'Execution mode',
+	chatFileBackups: 'File backups',
+	chatBackupFolderUnavailable: 'Could not open the backup folder.',
 	chatModeAsk: 'Ask for approval',
-	chatModeAskDescription: 'Work in the vault and ask you for extra permissions.',
+	chatModeAskDescription: 'Read ordinary files directly. Approve file writes and commands that need broader access.',
 	chatModeAutoReview: 'Approve for me',
-	chatModeAutoReviewDescription: 'Send requests for extra permissions to your selected model for a separate review.',
+	chatModeAutoReviewDescription: 'Have your selected model review file writes, unshared external reads, and commands that need broader access.',
 	chatModeFullAccess: 'Full access',
-	chatModeFullAccessDescription: 'Read external files and use configured online tools directly. Advanced settings control approval for external writes and commands beyond the read-only sandbox.',
+	chatModeFullAccessDescription: 'Access files with your computer account’s permissions and run commands without a sandbox.',
 	chatModeFullAccessWarning: 'Full access warning',
 	chatModeFullAccessConfirm: 'Enable full access',
-	chatModeFullAccessDisclosure: 'Scribe Ai can read files your account can access and use configured online tools directly. Writing outside the vault or running commands outside the read-only sandbox needs your approval. This chat saves the mode, and new chats and tabs inherit it.',
-	chatModeFullAccessUnrestrictedDisclosure: 'Scribe Ai can directly read and write files your account can access, including outside the vault, and use configured online tools. Commands can run beyond the read-only sandbox without asking and may change or delete files or access the network. This chat saves the mode, and new chats and tabs inherit it.',
-	chatModeFullAccessPolicyChanged: 'Approval settings changed. Select full access again to review the new permissions.',
+	chatModeFullAccessDisclosure: 'Scribe Ai can access files your computer account can reach, including Obsidian configuration and private plugin data. Commands run without a sandbox or individual approval and can change files or use the network. Built-in file tools require a current backup before changing or deleting protected files. Commands have no such check. This chat saves the mode, and new chats and tabs inherit it.',
 	chatModeLocked: 'You can change modes when the current task and queue finish.',
 	chatPickVaultItem: 'Select a vault file or folder',
 	chatSearchReferences: 'Search files, folders or chats',
@@ -823,6 +842,18 @@ const EN: UiText = {
 	chatApprovalEdit: 'Edit file',
 	chatApprovalAccess: 'Access files outside the vault',
 	chatApprovalPathDisclosure: 'Access is granted for this operation only.',
+	chatApprovalLabel: 'Permission needed',
+	chatApprovalAllow: 'Allow',
+	chatApprovalAllowDetail: 'Only this time',
+	chatApprovalAlways: 'Always allow this command',
+	chatApprovalAlwaysDetail: 'For this project, the same command will not ask again',
+	chatApprovalAllowSwitch: 'Allow and switch to',
+	chatApprovalSwitchDetail: 'New chats in this project will also use the selected mode.',
+	chatApprovalDenyDetail: 'Decline this time',
+	chatApprovalTellModel: 'Tell the model what to do next…',
+	chatApprovalTellPlaceholder: 'Describe what the model should do next',
+	chatApprovalKeyboardHint: 'Use Tab / arrow keys to choose, Enter to confirm',
+	chatApprovalConfirm: 'Confirm',
 	chatWorkingFolder: 'Working folder',
 	chatShellDisclosure: 'After approval, the command can read and write files outside the vault within your computer account’s permissions. It can also access the network. The working folder only determines where the command starts.',
 	chatBefore: 'Before',
@@ -847,6 +878,13 @@ const EN: UiText = {
 	chatForkFailed: 'Could not branch the conversation.',
 	sideChatOpen: 'Open side chat',
 	sideChatTitle: 'Side chat',
+	chatConversationMessageFrom: 'Sent by Scribe Ai from another chat',
+	chatLinkedDeleted: 'Chat deleted',
+	chatLinkedArchived: 'Chat archived',
+	chatLinkedWaiting: 'Waiting for a reply…',
+	chatLinkedSent: 'Sent a message to a chat',
+	chatLinkedSending: 'Sending a message to a chat',
+	chatLinkedSendFailed: 'Could not send the message',
 	sideChatAskSelection: 'Ask in side chat',
 	sideChatClose: 'Close side chat',
 	sideChatPlaceholder: 'Ask a side question',
@@ -860,6 +898,10 @@ const EN: UiText = {
 	queueSave: 'Save queued message',
 	queueCancel: 'Cancel edit',
 	queueDelete: 'Delete queued message',
+	queueReorder: 'Reorder queued message',
+	queueMoveUp: 'Move up',
+	queueMoveDown: 'Move down',
+	queueReorderFailed: 'Could not reorder the queue. Try again.',
 	queueSteer: 'Send into current task',
 	queueSteerUnavailable: 'You can only send into a running task',
 	queueSelectionUnavailable: 'Selection questions were retired. Remove this item from the queue.',
@@ -941,8 +983,6 @@ const ZH_CN: UiText = {
 	editorTab: '编辑器标签页',
 	modelsTab: '模型',
 	advancedTab: '高级',
-	fullAccessApprovalSetting: '完全访问时逐项批准高权限操作',
-	fullAccessApprovalSettingDescription: '默认开启。关闭后，完全访问模式可以直接写入库外文件，并运行超出只读沙箱的命令，无需逐项批准。',
 	diagnostics: '诊断日志',
 	dataDirectory: '数据目录',
 	appData: '应用数据',
@@ -1113,17 +1153,17 @@ const ZH_CN: UiText = {
 	chatContextLabel: '已添加的资料',
 	chatAddContext: '添加参考资料',
 	chatExecutionMode: '执行模式',
+	chatFileBackups: '文件备份',
+	chatBackupFolderUnavailable: '无法打开备份所在的文件夹。',
 	chatModeAsk: '请求批准',
-	chatModeAskDescription: '在笔记库内工作，额外权限由你批准。',
+	chatModeAskDescription: '直接读取普通文件。文件写入和需要额外权限的命令由你批准。',
 	chatModeAutoReview: '帮我批准',
-	chatModeAutoReviewDescription: '需要额外权限时，将请求详情发给当前模型单独审核。',
+	chatModeAutoReviewDescription: '由当前模型审核文件写入、未共享的库外读取，以及需要额外权限的命令。',
 	chatModeFullAccess: '完全访问',
-	chatModeFullAccessDescription: '可直接读取库外文件和调用已配置的联网工具。库外写入和超出只读沙箱的命令是否需要批准，由高级设置决定。',
+	chatModeFullAccessDescription: '以当前电脑账户的权限访问文件，命令在沙箱外直接运行。',
 	chatModeFullAccessWarning: '完全访问警告',
 	chatModeFullAccessConfirm: '启用完全访问',
-	chatModeFullAccessDisclosure: 'Scribe Ai 可以直接读取你的电脑账户有权访问的文件，并调用已配置的联网工具。库外写入及超出只读沙箱的命令仍需你批准。当前聊天会保存此模式，新开的聊天和标签页会沿用它。',
-	chatModeFullAccessUnrestrictedDisclosure: 'Scribe Ai 可以直接读写你的电脑账户有权访问的文件，包括库外文件，并调用已配置的联网工具。超出只读沙箱的命令无需逐项批准，可能修改或删除文件，也可能联网。当前聊天会保存此模式，新开的聊天和标签页会沿用它。',
-	chatModeFullAccessPolicyChanged: '审批设置已更改。请重新选择完全访问，查看当前权限。',
+	chatModeFullAccessDisclosure: 'Scribe Ai 可以访问当前电脑账户有权访问的文件，包括 Obsidian 配置和插件私有数据。命令在沙箱外直接运行，可更改文件或联网。内置文件工具在修改或删除敏感文件前检查备份，命令不受此项检查。当前聊天会保存此模式，新聊天和标签页会沿用它。',
 	chatModeLocked: '当前任务和队列结束后可切换模式。',
 	chatPickVaultItem: '选择库内文件或文件夹',
 	chatSearchReferences: '搜索文件、文件夹或历史对话',
@@ -1287,6 +1327,18 @@ const ZH_CN: UiText = {
 	chatApprovalEdit: '修改文件',
 	chatApprovalAccess: '访问库外资料',
 	chatApprovalPathDisclosure: '允许后，只能在本次操作中访问这个位置。',
+	chatApprovalLabel: '需要权限',
+	chatApprovalAllow: '允许',
+	chatApprovalAllowDetail: '仅允许这一次',
+	chatApprovalAlways: '始终允许此命令',
+	chatApprovalAlwaysDetail: '项目范围内，后续相同命令不再询问',
+	chatApprovalAllowSwitch: '允许，并切换为',
+	chatApprovalSwitchDetail: '同一项目的新会话也会使用所选模式。',
+	chatApprovalDenyDetail: '这次先拒绝',
+	chatApprovalTellModel: '告诉模型接下来应该怎么做…',
+	chatApprovalTellPlaceholder: '输入你希望模型接下来做的事',
+	chatApprovalKeyboardHint: '使用 Tab / 上下键选择，回车确认',
+	chatApprovalConfirm: '确认',
 	chatWorkingFolder: '工作目录',
 	chatShellDisclosure: '确认后，命令可按你的电脑账户权限读取和写入库外文件，也可联网。工作目录只决定命令从哪里开始运行。',
 	chatBefore: '修改前',
@@ -1311,6 +1363,13 @@ const ZH_CN: UiText = {
 	chatForkFailed: '无法创建会话分支。',
 	sideChatOpen: '打开侧聊',
 	sideChatTitle: '侧聊',
+	chatConversationMessageFrom: '由 Scribe Ai 从另一个聊天发出',
+	chatLinkedDeleted: '聊天已删除',
+	chatLinkedArchived: '聊天已归档',
+	chatLinkedWaiting: '等待回复…',
+	chatLinkedSent: '已向聊天发送消息',
+	chatLinkedSending: '正在向聊天发送消息',
+	chatLinkedSendFailed: '消息未送达',
 	sideChatAskSelection: '在侧聊中提问',
 	sideChatClose: '关闭侧聊',
 	sideChatPlaceholder: '输入侧聊问题',
@@ -1324,6 +1383,10 @@ const ZH_CN: UiText = {
 	queueSave: '保存排队消息',
 	queueCancel: '取消编辑',
 	queueDelete: '删除排队消息',
+	queueReorder: '调整排队消息顺序',
+	queueMoveUp: '上移',
+	queueMoveDown: '下移',
+	queueReorderFailed: '调整排队顺序失败，请重试。',
 	queueSteer: '插话发送',
 	queueSteerUnavailable: '仅运行中可插话发送',
 	queueSelectionUnavailable: '选区问答已停用，请移出队列。',
@@ -1405,8 +1468,6 @@ const ZH_TW: UiText = {
 	editorTab: '編輯器分頁',
 	modelsTab: '模型',
 	advancedTab: '進階',
-	fullAccessApprovalSetting: '完全存取時逐項批准高權限操作',
-	fullAccessApprovalSettingDescription: '預設開啟。關閉後，完全存取模式可直接寫入庫外檔案，並執行超出唯讀沙箱的指令，無需逐項批准。',
 	diagnostics: '診斷日誌',
 	dataDirectory: '資料目錄',
 	appData: '應用資料',
@@ -1577,17 +1638,17 @@ const ZH_TW: UiText = {
 	chatContextLabel: '已加入的資料',
 	chatAddContext: '加入參考資料',
 	chatExecutionMode: '執行模式',
+	chatFileBackups: '檔案備份',
+	chatBackupFolderUnavailable: '無法開啟備份所在的資料夾。',
 	chatModeAsk: '請求批准',
-	chatModeAskDescription: '在筆記庫內工作，額外權限由你批准。',
+	chatModeAskDescription: '直接讀取一般檔案。檔案寫入和需要額外權限的指令由你批准。',
 	chatModeAutoReview: '幫我批准',
-	chatModeAutoReviewDescription: '需要額外權限時，將請求詳情傳給目前的模型單獨審核。',
+	chatModeAutoReviewDescription: '由目前的模型審核檔案寫入、未分享的庫外讀取，以及需要額外權限的指令。',
 	chatModeFullAccess: '完全存取',
-	chatModeFullAccessDescription: '可直接讀取庫外檔案和呼叫已設定的連網工具。庫外寫入及超出唯讀沙箱的指令是否需要批准，由進階設定決定。',
+	chatModeFullAccessDescription: '以目前電腦帳戶的權限存取檔案，指令在沙箱外直接執行。',
 	chatModeFullAccessWarning: '完全存取警告',
 	chatModeFullAccessConfirm: '啟用完全存取',
-	chatModeFullAccessDisclosure: 'Scribe Ai 可以直接讀取你的電腦帳戶有權存取的檔案，並呼叫已設定的連網工具。庫外寫入及超出唯讀沙箱的指令仍需你批准。目前對話會儲存此模式，新開的對話和分頁會沿用它。',
-	chatModeFullAccessUnrestrictedDisclosure: 'Scribe Ai 可以直接讀寫你的電腦帳戶有權存取的檔案，包括庫外檔案，並呼叫已設定的連網工具。超出唯讀沙箱的指令無需逐項批准，可能修改或刪除檔案，也可能連網。目前對話會儲存此模式，新開的對話和分頁會沿用它。',
-	chatModeFullAccessPolicyChanged: '審批設定已變更。請重新選擇完全存取，查看目前權限。',
+	chatModeFullAccessDisclosure: 'Scribe Ai 可以存取目前電腦帳戶有權存取的檔案，包括 Obsidian 設定和外掛私有資料。指令在沙箱外直接執行，可變更檔案或連網。內建檔案工具在變更或刪除敏感檔案前檢查備份，指令不受這項檢查。目前對話會儲存此模式，新對話和分頁會沿用它。',
 	chatModeLocked: '目前任務及佇列結束後可切換模式。',
 	chatPickVaultItem: '選擇庫內檔案或資料夾',
 	chatSearchReferences: '搜尋檔案、資料夾或歷史對話',
@@ -1751,6 +1812,18 @@ const ZH_TW: UiText = {
 	chatApprovalEdit: '修改檔案',
 	chatApprovalAccess: '存取庫外資料',
 	chatApprovalPathDisclosure: '允許後，只能在這次操作中存取這個位置。',
+	chatApprovalLabel: '需要權限',
+	chatApprovalAllow: '允許',
+	chatApprovalAllowDetail: '僅允許這一次',
+	chatApprovalAlways: '始終允許此命令',
+	chatApprovalAlwaysDetail: '專案範圍內，後續相同命令不再詢問',
+	chatApprovalAllowSwitch: '允許，並切換為',
+	chatApprovalSwitchDetail: '同一專案的新對話也會使用所選模式。',
+	chatApprovalDenyDetail: '這次先拒絕',
+	chatApprovalTellModel: '告訴模型接下來應該怎麼做…',
+	chatApprovalTellPlaceholder: '輸入你希望模型接下來做的事',
+	chatApprovalKeyboardHint: '使用 Tab / 上下鍵選擇，按 Enter 確認',
+	chatApprovalConfirm: '確認',
 	chatWorkingFolder: '工作目錄',
 	chatShellDisclosure: '確認後，命令可依你的電腦帳戶權限讀取和寫入庫外檔案，也可連網。工作目錄只決定命令從哪裡開始執行。',
 	chatBefore: '修改前',
@@ -1775,6 +1848,13 @@ const ZH_TW: UiText = {
 	chatForkFailed: '無法建立對話分支。',
 	sideChatOpen: '開啟側聊',
 	sideChatTitle: '側聊',
+	chatConversationMessageFrom: '由 Scribe Ai 從另一個聊天發出',
+	chatLinkedDeleted: '聊天已刪除',
+	chatLinkedArchived: '聊天已封存',
+	chatLinkedWaiting: '等待回覆…',
+	chatLinkedSent: '已向聊天傳送訊息',
+	chatLinkedSending: '正在向聊天傳送訊息',
+	chatLinkedSendFailed: '訊息未送達',
 	sideChatAskSelection: '在側聊中提問',
 	sideChatClose: '關閉側聊',
 	sideChatPlaceholder: '輸入側聊問題',
@@ -1788,6 +1868,10 @@ const ZH_TW: UiText = {
 	queueSave: '儲存排隊訊息',
 	queueCancel: '取消編輯',
 	queueDelete: '刪除排隊訊息',
+	queueReorder: '調整排隊訊息順序',
+	queueMoveUp: '上移',
+	queueMoveDown: '下移',
+	queueReorderFailed: '調整排隊順序失敗，請重試。',
 	queueSteer: '插話傳送',
 	queueSteerUnavailable: '僅執行中可插話傳送',
 	queueSelectionUnavailable: '選取文字問答已停用，請移出佇列。',

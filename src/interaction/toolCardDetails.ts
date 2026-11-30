@@ -1,3 +1,5 @@
+import { askUserQuestionName, parseUserQuestions } from '../tools/askUserQuestion';
+import { toolExecutionInput } from '../tools/support/toolInput';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { isAbsolute, resolve } from 'node:path';
 import type { ToolCall } from '../types';
@@ -78,6 +80,14 @@ function serializeInput(input: unknown): string {
 }
 
 export function formatToolInput({ name, input }: ToolCall): string {
+	if (name === askUserQuestionName) {
+		try {
+			return parseUserQuestions(toolExecutionInput(input)).map(({ header, question, options }, page) => [
+				`${page + 1}. [${header}] ${question}`,
+				...options.map(({ label, description }, index) => `   ${index + 1}. ${label} — ${description}`),
+			].join('\n')).join('\n\n');
+		} catch { return serializeInput(input); }
+	}
 	const command = toolKind(name) === 'terminal' ? field(input, 'command') : undefined;
 	if (typeof command !== 'string') return serializeInput(input);
 	const { command: _command, ...fields } = input as Record<string, unknown>;

@@ -1,3 +1,5 @@
+import { askUserQuestionName } from '../../tools/askUserQuestion';
+import { tr } from '../skills/dialog';
 import { Button } from '../../ui/Button';
 import { setTooltip } from '../../ui/host/tooltip';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
@@ -5,7 +7,7 @@ import { Keymap } from 'obsidian';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { memo, useId, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { TOOL_NOT_APPROVED } from '../../types';
+import { isToolNotApproved } from '../../tools/support/approvalDecision';
 import type { RunStatus, ShellOutputPreview, ToolCall, ToolResult } from '../../types';
 import { formatToolInput, formatToolOutput, toolHeadingTarget, toolKind, toolTarget, toolTextPreview } from '../toolCardDetails';
 import { uiText } from '../uiText';
@@ -44,6 +46,7 @@ export function ToolActivityGroup({
 }: { call: ToolCall; count: number; shellOutput?: ShellOutputPreview; expanded: boolean; onToggle: () => void; children: ReactNode }) {
 	const text = uiText();
 	const kind = toolKind(call.name);
+	const question = call.name === askUserQuestionName;
 	const label = {
 		read: text.chatToolGroupRead,
 		search: text.chatToolGroupSearch,
@@ -52,7 +55,7 @@ export function ToolActivityGroup({
 		notebook: text.chatToolGroupEdit,
 		terminal: text.chatToolGroupRun,
 		generic: text.chatToolGroupGeneric,
-	}[kind].replace('{count}', count.toLocaleString()).replace('{name}', () => call.label ?? call.name);
+	}[kind].replace('{count}', count.toLocaleString()).replace('{name}', () => question ? tr('向用户提问', 'Ask the user') : call.label ?? call.name);
 	return (
 		<ActivityDisclosure className="scribe-tool-group" label={label} expanded={expanded} onToggle={onToggle}
 			plain={count === 1} keepMounted preview={shellOutput && <ShellPreview output={shellOutput} />}>
@@ -69,22 +72,23 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 }) {
 	const text = uiText();
 	const kind = toolKind(call.name);
+	const question = call.name === askUserQuestionName;
 	const shellStatus = result?.shellStatus;
 	const approvalReview = result?.approvalReview;
 	const reviewLabel = approvalReview && text.chatShellReview[approvalReview];
 	const reviewPrevented = !shellStatus && (approvalReview === 'denied' || approvalReview === 'incomplete');
-	const notApproved = !shellStatus && result?.isError && result.content === TOOL_NOT_APPROVED;
+	const notApproved = !shellStatus && result?.isError && isToolNotApproved(result.content);
 	const executionLabel = shellStatus ? text.chatShellStatus[shellStatus]
 		: reviewPrevented ? text.chatShellNotRun : notApproved ? text.chatShellNotApproved : undefined;
 	const state = resolved ? 'resolved' : skipped || notApproved || reviewPrevented ? 'skipped' : shellStatus === 'stopped' ? 'stopped'
 		: result ? (result.isError ? 'error' : 'success')
-		: status === 'awaiting-approval' ? 'waiting' : status === 'running' ? 'running' : 'stopped';
+		: status === 'awaiting-approval' || question && status === 'running' ? 'waiting' : status === 'running' ? 'running' : 'stopped';
 	const label = executionLabel ? (resolved ? `${executionLabel} · ${text.chatResolved}` : executionLabel)
 		: resolved ? text.chatResolved : skipped ? text.chatToolSkipped
 		: result ? (result.isError ? text.phaseError : text.phaseDone) : statusLabel;
 	const outcome = reviewLabel ? `${reviewLabel} · ${label}` : label;
 	const target = toolHeadingTarget(call, (app.vault.adapter as FileSystemAdapter).getBasePath());
-	const name = call.label ?? call.name;
+	const name = question ? tr('向用户提问', 'Ask the user') : call.label ?? call.name;
 	const title = [name, target, outcome].filter(Boolean).join(' · ');
 	return (
 		<ActivityDisclosure className="scribe-tool-card" state={state} icon={toolIcons[kind]} label={name}
@@ -98,7 +102,7 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 			</span>}>
 			<div className="scribe-tool-body">
 				<ToolInput app={app} call={call} />
-				{result && <ToolOutput content={result.content} terminal={kind === 'terminal'} />}
+				{result && <ToolOutput content={question && !result.isError ? questionOutput(result.content) : result.content} terminal={kind === 'terminal'} />}
 			</div>
 		</ActivityDisclosure>
 	);
@@ -159,6 +163,18 @@ function ToolInput({ app, call }: { app: App; call: ToolCall }) {
 			{targetName && <span id={targetNameId} hidden children={targetName} />}
 		</section>
 	);
+}
+
+function questionOutput(content: string): string {
+	try {
+		const { status, answers } = JSON.parse(content) as { status?: unknown; answers?: { questionIndex: number; value: string }[] };
+		if (status === 'ignored') return tr('用户忽略本次提问。', 'The user ignored the questions.');
+		if (status === 'answered' && Array.isArray(answers)) {
+			return answers.map(({ questionIndex, value }) => `${questionIndex}. ${value}`).join('\n')
+				|| tr('用户跳过了所有问题。', 'The user skipped all questions.');
+		}
+	} catch { /* Show the original output if it cannot be read as an answer. */ }
+	return content;
 }
 
 function ToolOutput({ content, terminal }: { content: string; terminal: boolean }) {
