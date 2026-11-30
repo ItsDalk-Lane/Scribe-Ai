@@ -3,7 +3,7 @@ import { createRunPromptContext, type PromptCheckpoint } from '../context/prompt
 import assert from 'node:assert/strict';
 import { readdir, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import test from 'node:test';
 import type { App } from 'obsidian';
 import { createModelService } from '../../communication/providers';
@@ -492,7 +492,7 @@ void test('sources, vault snapshot and cross-day changes keep the stored model p
 	ctx.cwd = cwd;
 	let openPath = 'active.md';
 	const denied = new Set<string>();
-	ctx.permissions = { ...ctx.permissions, canRead: (path) => ![...denied].some((note) => path.endsWith(`/${note}`)) };
+	ctx.permissions = { ...ctx.permissions, canRead: (path) => ![...denied].some((note) => path.endsWith(`${sep}${note}`)) };
 	const configs: Record<string, unknown> = { attachmentFolderPath: './媒体', newLinkFormat: 'relative', useMarkdownLinks: true };
 	const daily = { enabled: true, instance: { options: { folder: '日记', format: 'YYYY-MM-DD-ddd' } } };
 	const templates = { enabled: true, instance: { options: { folder: '模板' } } };

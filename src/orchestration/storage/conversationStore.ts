@@ -191,7 +191,16 @@ async function appendRecords(path: string, payload: string): Promise<void> {
 			}
 			position = start;
 		}
-		if (position !== stat.size) await file.truncate(position);
+		if (position !== stat.size) {
+			// Windows 的追加句柄没有截断权限，改经同一文件的普通写句柄清掉残行。
+			const repair = await openRegularFile(path, constants.O_RDWR);
+			try {
+				if (repair.stat.ino !== stat.ino || repair.stat.dev !== stat.dev) throw new Error('对话记录的存储位置已变化。');
+				await repair.file.truncate(position);
+			} finally {
+				await repair.file.close();
+			}
+		}
 		await file.appendFile(payload, 'utf8');
 		await file.sync();
 	} finally {

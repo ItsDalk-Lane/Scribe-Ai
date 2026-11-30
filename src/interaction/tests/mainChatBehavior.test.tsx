@@ -59,6 +59,7 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 	const onActivity = t.mock.fn<ChatProps['onActivity']>(() => { lifecycle.push('activity'); });
 	const historyToggle = t.mock.fn<ChatProps['historyTrigger']['registerToggle']>();
 	const plugin = {
+		activeNote: { note: () => null },
 		subscribeSettings: () => subscribed('settings'),
 		services: {
 			app: { workspace: { getActiveFile: () => null } },

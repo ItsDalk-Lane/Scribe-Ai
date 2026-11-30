@@ -110,11 +110,12 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				.setName(text.confirmChatRemoval)
 				.setDesc(text.confirmChatRemovalDescription)
 				.addToggle((toggle) =>
-					toggle.setValue(settings.confirmChatRemoval).onChange(async (value) => {
-						settings.confirmChatRemoval = value;
-						await this.plugin.saveSettings();
-					}),
+						toggle.setValue(settings.confirmChatRemoval).onChange(async (value) => {
+							settings.confirmChatRemoval = value;
+							await this.plugin.saveSettings();
+						}),
 				);
+			renderMediaDirectorySettings(panels.general, this.plugin);
 		};
 
 		const renderModels = () => {
@@ -161,7 +162,6 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 
 			const data = panel.createDiv({ cls: 'scribe-settings-group' });
 			renderDataDirectorySettings(data, this.plugin);
-			renderMediaDirectorySettings(panel, this.plugin);
 			new Setting(data)
 				.setName(tr('当前插件版本', 'Current plugin version'))
 				.controlEl.createSpan({ text: this.plugin.manifest.version });

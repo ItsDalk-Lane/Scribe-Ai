@@ -10,16 +10,18 @@ export function createNodeFetchPlugin() {
 		name: 'scribe-node-fetch',
 		setup(build) {
 			build.onStart(() => { bedrockPatches = 0; });
-			build.onLoad({ filter: /node_modules\/@earendil-works\/pi-ai\/.*\.(?:js|mjs)$/ }, async (args) => {
+			build.onLoad({ filter: /node_modules[\\/]@earendil-works[\\/]pi-ai[\\/].*\.(?:js|mjs)$/ }, async (args) => {
 				const source = await readFile(args.path, 'utf8');
+				// esbuild hands plugins native separators, which are backslashes on Windows.
+				const file = args.path.replaceAll('\\', '/');
 				// The SDK also reads model URLs and keys directly during payload preparation.
-				if (args.path.endsWith('/@earendil-works/pi-ai/dist/utils/provider-env.js')) {
+				if (file.endsWith('/@earendil-works/pi-ai/dist/utils/provider-env.js')) {
 					const signature = 'export function getProviderEnvValue(name, env) {';
 					if (!source.includes(signature)) throw new Error('Review provider environment handling after upgrading pi-ai.');
 					return { contents: source.replace(signature,
 						signature + '\n    if (!/^(?:https?|all|no)_proxy$/i.test(name)) return env?.[name] || undefined;'), loader: 'js' };
 				}
-				if (args.path.endsWith('/@earendil-works/pi-ai/dist/api/bedrock-converse-stream.js')) {
+				if (file.endsWith('/@earendil-works/pi-ai/dist/api/bedrock-converse-stream.js')) {
 					const client = 'const client = new BedrockRuntimeClient(config);';
 					bedrockPatches += source.split(client).length - 1;
 					const middleware = `client.middlewareStack.add((next) => async (args) => {

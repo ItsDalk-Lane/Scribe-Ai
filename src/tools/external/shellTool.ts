@@ -65,7 +65,8 @@ function shellEnvironment(restricted = false): NodeJS.ProcessEnv {
 
 function shellArgs(name: ShellName, command: string): string[] {
 	if (name === 'Bash') return ['--noprofile', '--norc', '-c', command];
-	const script = '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false);\n' + command;
+	// 被重定向的 PowerShell 会把进度记录以 CLIXML 写进 stderr，输出被捕获时无需进度。
+	const script = '$ProgressPreference = \'SilentlyContinue\';\n[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false);\n' + command;
 	return ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
 }
 

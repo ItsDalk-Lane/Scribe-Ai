@@ -26,6 +26,7 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	const onDelete = t.mock.fn((_id: string) => pendingDelete);
 	const settings = { providerModels: {}, providerId: '', model: '', thinkingByModel: {}, confirmChatRemoval: true };
 	const plugin = {
+		activeNote: { note: () => null },
 		services: {
 			app, settings, orchestration: { sessions: {}, conversations: { chatTasks: { list: async () => [], subscribe: () => noop } } },
 			communication: { models: {}, modelCatalog: { subscribeProtocols: () => noop } },

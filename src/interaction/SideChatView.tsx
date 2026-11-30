@@ -173,7 +173,8 @@ function SideChatPanel({ plugin, chat, handoff, onClose, initialModel }: {
 				skills={skills} skillScope={draftScope} skillMentions={skillMentions}
 				vaultOnly placeholder={text.sideChatPlaceholder} modelGroups={modelOptions.groups} modelValue={value} thinking={thinking}
 				context={{
-					app: plugin.app, refs, quotes, conversationStore: plugin.services.orchestration.conversations,
+					app: plugin.app, refs, quotes, activeNote: plugin.activeNote.note,
+					conversationStore: plugin.services.orchestration.conversations,
 					onAdd: (ref) => {
 						if (running.current) return;
 						setRefs((previous) => previous.some(({ path }) => path === ref.path) ? previous : [...previous, ref]);

@@ -133,9 +133,12 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	assert.doesNotMatch(receipt, /资源内容/u);
 	await writeFile(join(shared, 'outline/example.md'), '已更新的资源');
 	assert.match((await builder.build(ctx, [initial, call, result], 100_000)).messages.find(({ toolCallId }) => toolCallId === 'read1')!.content, /重新读取/u);
-	await symlink(join(root, 'outside'), join(shared, 'outline/outside.md'));
-	await writeFile(join(root, 'outside'), '外部文件');
-	await assert.rejects(runtime.read(personal.id, 'outside.md', 0), /授权目录/);
+	// Windows 上创建文件符号链接需要开发者模式或管理员权限。
+	if (process.platform !== 'win32') {
+		await symlink(join(root, 'outside'), join(shared, 'outline/outside.md'));
+		await writeFile(join(root, 'outside'), '外部文件');
+		await assert.rejects(runtime.read(personal.id, 'outside.md', 0), /授权目录/);
+	}
 	await registry.library.install(await registry.library.previewLocal(join(vault, '小说', '.agents', 'skills', 'outline')));
 	const managed = (await registry.list()).find((skill) => skill.managed === 'outline')!;
 	assert.match(await registry.read(managed), /example：已连接/u);

@@ -107,8 +107,11 @@ void test('压缩包保留配套文件，同名不同来源不会覆盖；链接
 		assert.equal(other.status,'conflict');
 		await assert.rejects(lib.install(other));
 		await assert.rejects(lib.readFile('zipped','../future/SKILL.md'));
-		await symlink(archive, join(external,'other.zip'));
-		await assert.rejects(lib.previewLocal(external,'system'));
+		// Windows 上创建文件符号链接需要开发者模式或管理员权限。
+		if (process.platform !== 'win32') {
+			await symlink(archive, join(external,'other.zip'));
+			await assert.rejects(lib.previewLocal(external,'system'));
+		}
 		assert.ok(resolveSystemSkillRoots(root, { CODEX_HOME: 'custom' }).some((item) => item.path === join(root,'custom','skills')));
 		await assert.rejects(lib.previewGithub('https://example.org/one/two'));
 	} finally { await close(); }

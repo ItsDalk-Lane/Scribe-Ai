@@ -76,9 +76,13 @@ void test('生成媒体只可访问当前库中的普通附件或生成缓存', 
 	const { app, cwd, root } = await fixture(t);
 	await writeFile(join(root, 'outside.png'), 'outside');
 	await writeFile(join(cwd, 'inside.png'), 'inside');
-	await symlink(join(root, 'outside.png'), join(cwd, 'outside-link.png'));
-	await symlink(join(cwd, 'inside.png'), join(cwd, 'inside-link.png'));
-	await symlink(root, join(cwd, 'linked-parent'), 'dir');
+	// Windows 上创建文件符号链接需要开发者模式或管理员权限，目录链接改用 junction。
+	const windows = process.platform === 'win32';
+	if (!windows) {
+		await symlink(join(root, 'outside.png'), join(cwd, 'outside-link.png'));
+		await symlink(join(cwd, 'inside.png'), join(cwd, 'inside-link.png'));
+	}
+	await symlink(root, join(cwd, 'linked-parent'), windows ? 'junction' : 'dir');
 	const image = (path: string): GeneratedMediaRef => ({ kind: 'image', path });
 	const resolve = (path: string) => resolveGeneratedMediaPath(cwd, app.vault.configDir, image(path));
 	assert.equal(await resolve('inside.png'), join(await realpath(cwd), 'inside.png'));
@@ -88,7 +92,7 @@ void test('生成媒体只可访问当前库中的普通附件或生成缓存', 
 		const messages = [{ role: 'tool', toolCallId: 'returned', content: '', generatedMedia: [image(path)] }];
 		assert.throws(() => parseConversationEntry(JSON.stringify({ type: 'messages', taskId: 'task', messages }), 1), /无法读取对话记录/u);
 	}
-	for (const path of ['outside-link.png', 'inside-link.png', 'linked-parent/outside.png']) {
+	for (const path of [...(windows ? [] : ['outside-link.png', 'inside-link.png']), 'linked-parent/outside.png']) {
 		await assert.rejects(resolve(path), /媒体文件的位置已变化/u);
 	}
 	await assert.rejects(resolve(app.vault.configDir + '/inside.png'), /配置目录/u);
@@ -97,10 +101,12 @@ void test('生成媒体只可访问当前库中的普通附件或生成缓存', 
 		assert.equal(isGeneratedMediaRef(missingRate), false);
 		await assert.rejects(readGeneratedPcmAsWave(cwd, app.vault.configDir, missingRate), /媒体文件路径无效/u);
 	}
-	await writeFile(join(root, 'outside.pcm'), Buffer.alloc(2));
-	await symlink(join(root, 'outside.pcm'), join(cwd, 'outside-link.pcm'));
-	await assert.rejects(readGeneratedPcmAsWave(cwd, app.vault.configDir, { kind: 'audio', path: 'outside-link.pcm', sampleRate: 24_000 }),
-		/媒体文件的位置已变化/u);
+	if (!windows) {
+		await writeFile(join(root, 'outside.pcm'), Buffer.alloc(2));
+		await symlink(join(root, 'outside.pcm'), join(cwd, 'outside-link.pcm'));
+		await assert.rejects(readGeneratedPcmAsWave(cwd, app.vault.configDir, { kind: 'audio', path: 'outside-link.pcm', sampleRate: 24_000 }),
+			/媒体文件的位置已变化/u);
+	}
 });
 
 void test('生成缓存随聊天和后台视频的引用保留，删除最后一条引用后清理', async (t) => {

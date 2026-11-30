@@ -54,6 +54,7 @@ void test('reference suggestions keep the active editor and discard a read after
 	const attach = t.mock.fn<(ref: NoteRef) => void>();
 	const quote = t.mock.fn<(value: string) => void>();
 	const submit = t.mock.fn();
+	let activeNote: string | null = null;
 
 	function Fixture() {
 		const [host, setHost] = useState<HTMLDivElement | null>(null);
@@ -63,7 +64,10 @@ void test('reference suggestions keep the active editor and discard a read after
 		return <div ref={setHost}><PortalProvider root={host}>
 			<form className="scribe-app" onSubmit={event => { event.preventDefault(); submit(); }}>
 				<SkillTextArea inputRef={input} aria-label="Draft" registry={registry} refs={[]} draft={draft} onDraftChange={setDraft}
-					references={{ app, conversationStore, conversationId: 'self', onAdd: attach, onAddQuote: quote, disabled: false }}
+					references={{
+						app, conversationStore, conversationId: 'self', onAdd: attach, onAddQuote: quote, disabled: false,
+						activeNote: host => { assert.ok(host === input.current); return activeNote; },
+					}}
 					referenceLauncher={{ id: 'reference-fixture', open: manualOpen, close: () => setManualOpen(false) }}
 					onKeyDown={event => {
 						if (composerShortcut(event.nativeEvent) !== 'send') return;
@@ -98,6 +102,7 @@ void test('reference suggestions keep the active editor and discard a read after
 	assert.equal(search.getAttribute('aria-controls'), options.id);
 	assert.equal(active(search)?.textContent, 'Note or folder');
 	assert(options.contains(active(search)));
+	assert.equal(outer.queryByRole('option', { name: /^Add active note/u }), null);
 	key(search, 'Enter');
 	assert(doc.activeElement === search);
 	assert(outer.getByRole('listbox', { name: 'Select a vault file or folder' }) === options);
@@ -139,4 +144,18 @@ void test('reference suggestions keep the active editor and discard a read after
 	assert(doc.activeElement === outside);
 	assert.equal(quote.mock.callCount(), 0);
 	assert.equal(submit.mock.callCount(), 0);
+
+	activeNote = note.path;
+	dispatchInDom(() => fireEvent.click(launcher));
+	const activeNoteOption = await outer.findByRole('option', { name: /^Add active note/u });
+	const [vaultOption, quickOption, externalOption] = outer.getAllByRole('option');
+	assert.equal(vaultOption?.textContent, 'Note or folder');
+	assert.ok(quickOption === activeNoteOption);
+	assert.equal(externalOption?.textContent, 'Path outside the vault');
+	assert.ok(activeNoteOption.textContent?.includes(note.path));
+	dispatchInDom(() => fireEvent.click(activeNoteOption));
+	assert.deepEqual(attach.mock.calls.at(-1)?.arguments, [{ path: note.path, kind: 'file' }]);
+	assert.equal(attach.mock.callCount(), 3);
+	assert(!listbox() && doc.activeElement === draft);
+	assert.equal(draft.value, 'Prompt ');
 });

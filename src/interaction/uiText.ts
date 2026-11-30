@@ -378,6 +378,7 @@ export interface UiText {
 	chatDiffFullPreview: string;
 	chatCommand: string;
 	chatVaultReference: string;
+	chatAddActiveNote: string;
 	chatCopyMessage: string;
 	chatMessageCopied: string;
 	chatEditFromHere: string;
@@ -837,6 +838,7 @@ const EN: UiText = {
 	chatDiffFullPreview: 'Review the full before and after text for this change.',
 	chatCommand: 'Command',
 	chatVaultReference: 'Note or folder',
+	chatAddActiveNote: 'Add active note',
 	chatCopyMessage: 'Copy',
 	chatMessageCopied: 'Copied',
 	chatEditFromHere: 'Edit from here',
@@ -1300,6 +1302,7 @@ const ZH_CN: UiText = {
 	chatDiffFullPreview: '改动较大，请核对下方的完整原文和新内容。',
 	chatCommand: '执行命令',
 	chatVaultReference: '笔记/文件夹',
+	chatAddActiveNote: '添加活动笔记',
 	chatCopyMessage: '复制',
 	chatMessageCopied: '已复制',
 	chatEditFromHere: '从这条编辑',
@@ -1763,6 +1766,7 @@ const ZH_TW: UiText = {
 	chatDiffFullPreview: '變更較大，請核對下方完整的原文和新內容。',
 	chatCommand: '執行命令',
 	chatVaultReference: '筆記／資料夾',
+	chatAddActiveNote: '新增使用中的筆記',
 	chatCopyMessage: '複製',
 	chatMessageCopied: '已複製',
 	chatEditFromHere: '從這則編輯',

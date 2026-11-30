@@ -15,6 +15,8 @@ import type { SkillPageHandle } from '../skills/skillUi';
 import { mockModalHost } from './modalHost';
 
 const sections = ['general', 'personalization', 'models', 'services', 'skills', 'subagents', 'mcp', 'advanced'];
+const mediaFolders = [['Image output folder', 'imageDirectory'], ['Video output folder', 'videoDirectory'],
+	['Generated speech output folder', 'speechDirectory']] as const;
 const document = testWindow.document as unknown as Document;
 const event = (type: string) => new testWindow.Event(type, { bubbles: true }) as unknown as Event;
 const set = (control: HTMLInputElement | HTMLSelectElement, value: string | boolean) => {
@@ -51,7 +53,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 	const unload: Array<() => void> = [];
 	const host = document.body.createDiv();
 	t.after(() => host.remove());
-	const app = { settingsHost: host } as unknown as App;
+	const app = { settingsHost: host, vault: { configDir: 'plugin-config', getAllFolders: () => [] } } as unknown as App;
 	let probeSignal: AbortSignal | undefined;
 	let probe = deferred<[]>();
 	let warning = deferred<LibrarySkill[]>();
@@ -146,6 +148,15 @@ void test('both settings entries use the same Base UI navigation and native sett
 		const location = general.querySelector('select')!;
 		await set(location, native ? 'editor-tab' : 'left-sidebar');
 		assert.equal(settings.chatLocation, native ? 'editor-tab' : 'left-sidebar');
+		for (const [label, key] of mediaFolders) {
+			const input = rowFor(general, label)?.querySelector('input');
+			assert.ok(input, `${label} is rendered in General`);
+			assert.ok('suggest' in input, `${label} offers vault folders`);
+			assert.equal(input.value, settings.media?.[key]);
+			const updated = `${settings.media?.[key]}/New`;
+			await set(input, updated);
+			assert.equal(settings.media?.[key], updated);
+		}
 
 		button('general').focus();
 		await press('general', 'End');
@@ -213,14 +224,8 @@ void test('both settings entries use the same Base UI navigation and native sett
 		assert.equal(settings.confirmFullAccessExternalActions, native);
 		assert.equal(approval.checked, native);
 		assert.ok(rowFor(advanced, 'Current plugin version'));
-		for (const [label, key] of [['Image output folder', 'imageDirectory'], ['Video output folder', 'videoDirectory'],
-			['Generated speech output folder', 'speechDirectory']] as const) {
-			const input = rowFor(advanced, label)?.querySelector('input');
-			assert.ok(input);
-			assert.equal(input.value, settings.media?.[key]);
-			const updated = `${settings.media?.[key]}/New`;
-			await set(input, updated);
-			assert.equal(settings.media?.[key], updated);
+		for (const [label] of mediaFolders) {
+			assert.equal(rowFor(advanced, label), undefined, `${label} no longer renders in Advanced`);
 		}
 		if (native) {
 			rejectPermissionSave = true;

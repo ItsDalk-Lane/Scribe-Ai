@@ -94,6 +94,9 @@ export function mockModalHost(t: TestContext) {
 				exports.Component = class {};
 				exports.ItemView = class {};
 				exports.Platform = { isDesktopApp: true };
+				exports.AbstractInputSuggest = class {
+					constructor(_app, inputEl) { inputEl.suggest = this; }
+				};
 				exports.PluginSettingTab = class {
 					constructor(app) { this.app = app; this.containerEl = app.settingsHost; }
 					hide() {}
