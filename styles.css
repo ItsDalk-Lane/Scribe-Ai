@@ -1343,6 +1343,11 @@ body {
 	height: var(--scribe-icon-sm);
 }
 
+.scribe-chat-provider-icon img {
+	max-width: var(--scribe-icon-sm);
+	max-height: var(--scribe-icon-sm);
+}
+
 .scribe-chat-model-body {
 	min-height: 0;
 	overflow: auto;
