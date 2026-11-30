@@ -46,6 +46,7 @@ import { modelNodeFetch, nodeFetch } from './nodeFetch';
 import { isSecureServiceUrl } from './serviceAddress';
 import { captureReportedUsage, reportedCost } from './reportedUsage';
 import { estimatePromptTokens } from './inputUsage';
+import { contextComposition } from './contextComposition';
 import { ContextOverflowError, RetryableModelError } from '../types';
 import { knownMediaModelType, confirmedCatalogModelType } from '../orchestration/settings/mediaSettings';
 import { isTextModel } from '../orchestration/settings/modelAvailability';
@@ -712,6 +713,7 @@ export function createModelService(
 			const start = (images?: Map<number, ImageContent[]>) => {
 				controller.signal.throwIfAborted();
 				const context = toContext(input, features.tools, images);
+				request.onContextComposition?.(contextComposition(request, context, Boolean(video || pdf)));
 				if (model.api === 'bedrock-converse-stream') bindBedrockConfirmation(confirmation);
 				return models.streamSimple(model, context, options);
 			};

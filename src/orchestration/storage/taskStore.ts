@@ -1,4 +1,5 @@
 import { isPromptCheckpoint } from '../context/promptContext';
+import { isContextBreakdown } from '../../contextMetrics';
 import { Buffer } from 'node:buffer';
 import { MAX_REVIEW_MATERIAL_BYTES } from '../../constants';
 import type { ConversationEntry, ConversationSnapshot, MainConversationEntry, QueuedMessage, SavedRun, SavedSubagentEntry, TaskRequest } from '../../types';
@@ -31,7 +32,8 @@ function modelMetrics(value: unknown): boolean {
 	return record(value) && count(value.endedAt) && duration(value.modelMs)
 		&& (value.firstDeltaMs === undefined || duration(value.firstDeltaMs))
 		&& (value.decodeMs === undefined || duration(value.decodeMs))
-		&& (value.contextWindow === undefined || count(value.contextWindow));
+		&& (value.contextWindow === undefined || count(value.contextWindow))
+		&& (value.contextBreakdown === undefined || isContextBreakdown(value.contextBreakdown));
 }
 
 function call(value: unknown): boolean {

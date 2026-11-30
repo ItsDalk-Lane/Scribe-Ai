@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import type { RunState, SavedRun } from '../../types';
-import type { ConversationMetrics, ContextUsage, UsageMetric, UsageTotals } from '../chatMetrics';
+import type { ConversationMetrics, UsageMetric, UsageTotals } from '../chatMetrics';
 import { abbreviatedNumber, conversationMetrics } from '../chatMetrics';
 import { uiText } from '../uiText';
-import MetricPopover, { ContextRing, MetricRows } from './MetricPopover';
+import MetricPopover, { MetricRows } from './MetricPopover';
 
 export function chatDuration(ms: number | undefined, precision = 0) {
 	if (ms === undefined || ms < 0 || !Number.isFinite(ms)) return;
@@ -77,35 +77,6 @@ export function ActivityMetric({ metrics, busy }: { metrics: ConversationMetrics
 	const speed = speedValue(metrics.speed);
 	return <MetricPopover icon="gauge" label={speed === undefined ? activity : `${activity} · ${speed}`} heading={text.chatActivityStats} value={activity} hover>
 		<MetricRows rows={activityRows(metrics)} />
-		{busy && <p>{text.chatMetricsRunning}</p>}
-	</MetricPopover>;
-}
-
-export function ContextMetric({ context, compaction, busy }: {
-	context?: ContextUsage; compaction?: RunState['contextCompaction']; busy: boolean;
-}) {
-	const text = uiText();
-	const percent = context?.percent.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	const heading = percent === undefined ? text.chatContextCompaction : text.chatContextStats.replace('{n}', percent);
-	const label = [percent === undefined ? undefined : text.chatContextUsed.replace('{n}', percent),
-		compaction && text.chatContextCompacted].filter(Boolean).join(' · ');
-	return <MetricPopover icon={context ? <ContextRing percent={context.percent} /> : 'minimize-2'} label={label}
-		heading={heading} value={context && `${abbreviatedNumber(context.prompt)} / ${abbreviatedNumber(context.capacity)}`}>
-		{context && <>
-			<progress className="scribe-context-progress" aria-label={heading}
-				value={Math.min(context.prompt, context.capacity)} max={context.capacity} />
-			<MetricRows rows={[[text.chatPromptTokens, tokens(context.prompt)], [text.chatWindowCapacity, tokens(context.capacity)],
-				[text.chatRemainingCapacity, tokens(context.remaining)]]} />
-		</>}
-		{compaction && <MetricRows rows={[
-			[text.chatCompactionReason, text.chatCompactionReasons[compaction.reason]],
-			[text.chatCompactionDroppedHistory, compaction.droppedHistory.toLocaleString()],
-			[text.chatCompactionDroppedCurrent, compaction.droppedCurrent.toLocaleString()],
-			[text.chatCompactionShortenedTools, compaction.shortenedToolResults.toLocaleString()],
-			[text.chatCompactionSummary, text.chatCompactionSummaries[compaction.summary]],
-			[text.chatCompactionThrough, compaction.throughMessage === undefined ? undefined
-				: text.chatCompactionMessage.replace('{n}', compaction.throughMessage.toLocaleString())],
-		]} />}
 		{busy && <p>{text.chatMetricsRunning}</p>}
 	</MetricPopover>;
 }

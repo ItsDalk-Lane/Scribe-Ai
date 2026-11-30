@@ -13,7 +13,7 @@ import { chatTaskReadTools, chatTaskToolNames } from '../../tools/chatTaskTools'
 import { activeMode, chatSystemPrompt, childSystemPrompt } from './systemPrompt';
 import { withToolIntent } from '../../tools/support/toolInput';
 import { canReplayActiveNote, checkpointAnchor, contextDate, contextProgress, environmentSnapshot, isPromptVisible, localCalendar } from './promptContext';
-import { promptMessage, promptText } from './promptXml';
+import { matchedMemoryPrefix, promptMessage, promptText } from './promptXml';
 import type { PromptCheckpoint } from './promptContext';
 import { toolAbsolutePath } from '../../tools/support/pathUtils';
 import type { PromptSection } from './promptXml';
@@ -21,6 +21,7 @@ import { manualSummaryContext } from './conversationHistory';
 import { shrinkToolResults, toolResultPreview } from './toolResultBudget';
 import { videoAttachments } from './videoAttachments';
 import { createImageAttachments, userImageReferences } from './imageAttachments';
+import { WRITING_RULE_FILENAME } from './writingRules';
 import type { ContextBuilder, ContextCompaction, Message, ModelRequest, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
 
 export function taskMessage(request: TaskRequest): Message {
@@ -374,7 +375,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (review && reviewMaterial) tail.push({ tag: 'selected-material', text: '本次选中的笔记改动记录\n' + reviewMaterial });
 			const matches = memoryIndex ? await ctx.memory?.search(ctx.task.request.instruction) : undefined;
 			const additions: PromptSection[] = [];
-			if (matches?.length) additions.push({ tag: 'reference-material', text: '本轮匹配的记忆索引\n' + JSON.stringify(matches) });
+			if (matches?.length) additions.push({ tag: 'reference-material', text: matchedMemoryPrefix + JSON.stringify(matches) });
 			const videoAnalysis = await ctx.videoAnalysis?.read();
 			if (videoAnalysis) additions.push({ tag: 'reference-material', text: '视频模型的带时间戳解析\n' + videoAnalysis });
 			const pdfAnalysis = await ctx.pdfAnalysis?.();
@@ -445,6 +446,17 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					for (const { path, text } of changedDirectories) journal?.deliveredRules.set(path, text);
 				},
 			};
+			const rules = new Map<string, string>();
+			for (const { key, section } of [...recorded, ...values]) {
+				if (section.tag !== 'project-rules') continue;
+				if (key === 'rules') rules.set(section.text, WRITING_RULE_FILENAME);
+				if (key.startsWith('directory:')) rules.set(section.text, key.slice('directory:'.length));
+			}
+			const mcpLabels = new Map(mcpTools.flatMap(({ name }) => {
+				const label = ctx.mcpRun?.label(name);
+				return name.startsWith('mcp__') && label ? [[name, label] as const] : [];
+			}));
+			if (rules.size || mcpLabels.size) request.contextSources = { rules, mcpTools: mcpLabels };
 			const tailNote = tail.length ? promptMessage(...tail) : undefined;
 			const checkpoints = new Map<number, PromptSection[]>();
 			for (const { after: position, section } of currentUpdates) {

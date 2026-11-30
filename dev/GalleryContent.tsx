@@ -12,6 +12,7 @@ import { keepComposition } from '../src/ui/host/popupKeyboard';
 import { Menu, MenuItem, Submenu } from '../src/ui/Menu';
 import { Popover } from '../src/ui/Popover';
 import { Select, SelectOption } from '../src/ui/Select';
+import { SuggestionList, SuggestionPopover, SuggestionSearch } from '../src/ui/Suggestions';
 
 const previewImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABICAIAAACGBWc0AAAAoklEQVR4nO3QQQ2AQBAEwVOGLRQhCg28+WNiEzqXSkZAT637eUd2nNfIaj2rFlTrAQQIECBAgAABAhQJqvUAAgQIECBAgAABigTVegABAgToV6Bdj031AAIECBAgQIAAAYoE1XoAAQIECBAgQIAARYJqPYAAAQIEqAy067GpHkCAAAECBAgQIECRoFoPIECAAAECBAgQoEhQrQcQIECAAIWBPua+A7qxqPirAAAAAElFTkSuQmCC';
 
@@ -54,6 +55,44 @@ function CandidateSample() {
 	</fieldset>;
 }
 
+function SharedSuggestionSample() {
+	const id = useId();
+	const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+	const [open, setOpen] = useState(false);
+	const [query, setQuery] = useState('');
+	const [selected, setSelected] = useState('');
+	const candidate = '春天';
+	const match = candidate.includes(query.trim());
+	return <section aria-labelledby={id + '-heading'}>
+		<h3 id={id + '-heading'}>共享候选</h3>
+		<Button ref={setAnchor} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id + '-popup' : undefined}
+			onClick={() => setOpen(!open)}>打开搜索候选</Button>
+		{open && anchor && <SuggestionPopover id={id + '-popup'} labelId={id + '-heading'} dialog open anchor={anchor}
+			onOpenChange={setOpen} passEscape={() => true}
+			onKeyDown={event => {
+				if (event.key !== 'Escape' || event.repeat || isImeComposing(event.nativeEvent)) return;
+				event.preventDefault();
+				event.stopPropagation();
+				setOpen(false);
+				anchor.focus();
+			}}>
+			<SuggestionSearch autoFocus aria-label="筛选候选" optionsId={id + '-list'} activeId={match ? id + '-item' : undefined}
+				value={query} onChange={event => setQuery(event.currentTarget.value)}
+				onKeyDown={event => {
+					if (event.key === 'Enter' && match && !isImeComposing(event.nativeEvent)) {
+						event.preventDefault();
+						setSelected(candidate);
+					}
+				}}/>
+			<SuggestionList id={id + '-list'} labelId={id + '-list-label'} aria-label="搜索结果">
+				{match && <div id={id + '-item'} className="scribe-ui-popup-item" role="option" aria-selected="true"
+					onClick={() => setSelected(candidate)}>{candidate}</div>}
+			</SuggestionList>
+			<output aria-live="polite">{selected}</output>
+		</SuggestionPopover>}
+	</section>;
+}
+
 export function GalleryContent({ app, mountNative }: { app?: App; mountNative?: NativeSlotProps['mount'] } = {}) {
 	const id = useId();
 	const [narrow, setNarrow] = useState(false);
@@ -75,6 +114,7 @@ export function GalleryContent({ app, mountNative }: { app?: App; mountNative?: 
 				}}/></label></p>
 				<p><output aria-live="polite">提交次数 {submitted.count}，最近内容：{submitted.value || '无'}</output></p>
 				<CandidateSample/>
+				<SharedSuggestionSample/>
 				<p><label>错误状态（24 像素）<br/><Input size="sm" variant="error" defaultValue="示例格式错误"/></label></p>
 				<p><label>长文本<br/><Input defaultValue={longText}/></label></p>
 				<p><label>禁用输入框<br/><Input disabled defaultValue="无法输入"/></label></p>

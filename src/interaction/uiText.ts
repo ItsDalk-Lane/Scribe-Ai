@@ -3,6 +3,7 @@ import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { isBuiltInThinkingLevel } from '../orchestration/settings/thinking';
 import type { ConfiguredModelType, ContextCompaction, ModelConnectionIssue, ShellStatus, ToolReviewStatus } from '../types';
 import type { ModelCapabilityIcon } from './modelCapabilityIcons';
+import type { ContextRowKind } from './chatMetrics';
 
 export interface UiText {
 	openChatCommand: string;
@@ -434,6 +435,7 @@ export interface UiText {
 	chatUsageRequests: string;
 	chatContextUsed: string;
 	chatContextStats: string;
+	chatContextCategories: Record<ContextRowKind, string>;
 	chatContextCompaction: string;
 	chatContextCompacted: string;
 	chatCompactionReason: string;
@@ -892,6 +894,11 @@ const EN: UiText = {
 	chatUsageRequests: 'Model requests',
 	chatContextUsed: '{n}%',
 	chatContextStats: 'Context {n}% used',
+	chatContextCategories: {
+		mcpTools: 'MCP tools', systemTools: 'System tools', systemPrompt: 'System prompt', memoryFiles: 'Memory files',
+		skills: 'Skills', mcpInstructions: 'MCP server instructions', messages: 'Messages',
+		reserve: 'Autocompaction buffer', available: 'Free space',
+	},
 	chatContextCompaction: 'Context compression',
 	chatContextCompacted: 'Compressed',
 	chatCompactionReason: 'Latest compression reason',
@@ -1350,6 +1357,11 @@ const ZH_CN: UiText = {
 	chatUsageRequests: '模型请求次数',
 	chatContextUsed: '{n}%',
 	chatContextStats: '上下文已用 {n}%',
+	chatContextCategories: {
+		mcpTools: 'MCP工具', systemTools: '系统工具', systemPrompt: '系统提示', memoryFiles: '记忆文件',
+		skills: '技能', mcpInstructions: 'MCP 服务器说明', messages: '消息',
+		reserve: '自动压缩缓冲区', available: '可用空间',
+	},
 	chatContextCompaction: '上下文压缩',
 	chatContextCompacted: '已压缩',
 	chatCompactionReason: '最近一次压缩的原因',
@@ -1808,6 +1820,11 @@ const ZH_TW: UiText = {
 	chatUsageRequests: '模型請求次數',
 	chatContextUsed: '{n}%',
 	chatContextStats: '上下文已用 {n}%',
+	chatContextCategories: {
+		mcpTools: 'MCP工具', systemTools: '系統工具', systemPrompt: '系統提示', memoryFiles: '記憶檔案',
+		skills: '技能', mcpInstructions: 'MCP 伺服器說明', messages: '訊息',
+		reserve: '自動壓縮緩衝區', available: '可用空間',
+	},
 	chatContextCompaction: '上下文壓縮',
 	chatContextCompacted: '已壓縮',
 	chatCompactionReason: '最近一次壓縮的原因',

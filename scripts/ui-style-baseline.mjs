@@ -29,7 +29,24 @@ function parseBaseline(text, source) {
 		}
 	}
 	if (rules.some(rule => !Number.isSafeInteger(value.totals[rule]) || value.totals[rule] !== totals[rule])) invalid();
+	if (value.legacyStyles !== undefined && (!Array.isArray(value.legacyStyles)
+		|| value.legacyStyles.some(site => typeof site !== 'string' || !site))) invalid();
 	return value;
+}
+
+function legacyStyleKey({ file, rule, message, site }) {
+	return JSON.stringify([file, rule, message, site]);
+}
+
+function excessSites(allowed, proposed, key = value => value) {
+	const remaining = new Map();
+	for (const site of allowed) remaining.set(site, (remaining.get(site) ?? 0) + 1);
+	return proposed.filter(value => {
+		const site = key(value), count = remaining.get(site) ?? 0;
+		if (!count) return true;
+		remaining.set(site, count - 1);
+		return false;
+	});
 }
 
 function snapshot(findings) {
@@ -79,7 +96,7 @@ function recordedCeilings(root) {
 		const match = /^100(?:644|755) ([a-f\d]+) 0\t/u.exec(staged);
 		if (!match || staged.includes('\n')) throw new Error(baselinePath + ' 的暂存版本存在冲突或格式不正确');
 		const label = 'Git 暂存的基线';
-		ceilings.push({ label, totals: read(match[1], label).totals });
+		ceilings.push({ label, ...read(match[1], label) });
 	}
 	if (!git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], [0, 1])) return ceilings;
 
@@ -98,7 +115,8 @@ function recordedCeilings(root) {
 	const label = 'Git 已提交的基线';
 	let minima;
 	for (const object of objects) {
-		const { totals } = read(object, label);
+		const { totals, legacyStyles } = read(object, label);
+		if (legacyStyles) ceilings.push({ label, legacyStyles });
 		if (!minima) minima = { ...totals };
 		else for (const rule of rules) minima[rule] = Math.min(minima[rule], totals[rule]);
 	}
@@ -120,16 +138,28 @@ export async function evaluateStyleBaseline(root, findings, update = false) {
 	if (original === null && !update) throw new Error('缺少 ' + baselinePath + '，初次生成须显式使用 --update-baseline');
 	const previous = original === null ? null : parseBaseline(original, baselinePath);
 	const current = snapshot(findings);
+	const styles = findings.filter(item => item.zone === 'legacy' && item.rule.startsWith('S'));
+	current.legacyStyles = styles.map(legacyStyleKey).sort();
 	const strict = findings.filter(item => item.zone !== 'legacy' && item.rule !== 'C2');
 	const errors = strict.map(item => item.file + ':' + item.line + ' ' + item.rule + ' [' + item.zone + '] ' + item.message);
 	const delta = changes(previous?.totals ?? {}, current.totals);
 	if (previous) {
+		if (previous.legacyStyles) {
+			for (const item of excessSites(previous.legacyStyles, styles, legacyStyleKey)) {
+				errors.push(item.file + ':' + item.line + ' ' + item.rule + ' 新增遗留样式违例：' + item.message);
+			}
+		} else if (!update) errors.push('缺少逐处遗留样式基线，请先使用 --update-baseline 初始化');
 		for (const {rule, old, current: n} of delta.filter(raisesCeiling)) {
 			errors.push('规则总数上升 ' + rule + ' ' + old + ' → ' + n);
 		}
-		for (const {label, totals} of recorded) {
-			for (const {rule, old, current: n} of changes(totals, previous.totals).filter(raisesCeiling)) {
-				errors.push('工作区基线高于' + label + ' ' + rule + ' ' + old + ' → ' + n);
+		for (const {label, totals, legacyStyles} of recorded) {
+			if (totals) {
+				for (const {rule, old, current: n} of changes(totals, previous.totals).filter(raisesCeiling)) {
+					errors.push('工作区基线高于' + label + ' ' + rule + ' ' + old + ' → ' + n);
+				}
+			}
+			if (legacyStyles && (!previous.legacyStyles || excessSites(legacyStyles, previous.legacyStyles).length)) {
+				errors.push('工作区逐处遗留样式基线扩大了' + label + '的例外范围');
 			}
 		}
 	}
@@ -138,7 +168,7 @@ export async function evaluateStyleBaseline(root, findings, update = false) {
 		const differences = changes(previous?.files[file] ?? {}, current.files[file] ?? {});
 		return differences.length ? [{ file, differences }] : [];
 	});
-	return { root, original, current, fileChanges, errors };
+	return { root, original, current, fileChanges, errors: [...new Set(errors)] };
 }
 
 export async function writeStyleBaseline(evaluation) {

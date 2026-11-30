@@ -1,5 +1,7 @@
 import type { AuxiliaryUsage, Message, ReportedUsage, RunState } from '../types';
 import { reportedCost } from '../communication/reportedUsage';
+import { contextCategories, distributeContextTokens } from '../contextMetrics';
+import type { ContextBreakdown, ContextCategory } from '../contextMetrics';
 
 function nonNegative(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -56,6 +58,27 @@ export interface ContextUsage {
 	capacity: number;
 	remaining: number;
 	percent: number;
+	breakdown?: ContextBreakdown;
+}
+
+export type ContextRowKind = ContextCategory | 'reserve' | 'available';
+
+export function contextWindowRows({ prompt, capacity, breakdown }: ContextUsage) {
+	if (!breakdown) return [];
+	const occupied = contextCategories.filter(category => (breakdown.weights[category] ?? 0) > 0);
+	const rows: { kind: ContextRowKind; tokens: number; items: { name: string; tokens: number }[] }[] =
+		distributeContextTokens(occupied, prompt, category => breakdown.weights[category] ?? 0)
+		.map(({ item: kind, tokens }) => ({
+			kind, tokens,
+			items: kind === 'mcpTools' || kind === 'memoryFiles'
+				? distributeContextTokens(breakdown[kind] ?? [], tokens, entry => entry.weight)
+					.map(({ item, tokens }) => ({ name: item.name, tokens }))
+				: [],
+		}));
+	const available = Math.max(0, capacity - prompt - breakdown.reserved);
+	if (breakdown.reserved > 0) rows.push({ kind: 'reserve', tokens: breakdown.reserved, items: [] });
+	if (available > 0) rows.push({ kind: 'available', tokens: available, items: [] });
+	return rows;
 }
 
 export interface ConversationMetrics {
@@ -164,7 +187,8 @@ export function conversationMetrics(runs: readonly RunState[], subagentRuns: rea
 		speed: decodeMs > 0 ? outputTokens * 1000 / decodeMs : undefined,
 		usage,
 		context: prompt !== undefined && capacity && capacity > 0
-			? { prompt, capacity, remaining: Math.max(0, capacity - prompt), percent: Math.ceil(prompt * 10_000 / capacity) / 100 } : undefined,
+			? { prompt, capacity, remaining: Math.max(0, capacity - prompt), percent: Math.ceil(prompt * 10_000 / capacity) / 100,
+				...(latest?.metrics?.contextBreakdown && { breakdown: latest.metrics.contextBreakdown }) } : undefined,
 		contextCompaction: runs.reduce<RunState['contextCompaction']>((latest, run) => run.contextCompaction ?? latest, undefined),
 	};
 }

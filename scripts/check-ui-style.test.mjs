@@ -27,3 +27,20 @@ test('project scanner joins runtime geometry, source ownership, and the optional
 	await writeFile(path.join(root,'docs/ui/obsidian-vars.txt'), '--different\n');
 	assert.ok((await collectProject(root)).findings.some(f => f.rule === 'S7' && f.zone === 'tokens'));
 });
+
+test('shared controls need a rendered gallery example rather than an unused import or a detached sample', async t => {
+	const root = await mkdtemp(path.join(tmpdir(), 'scribe-gallery-coverage-'));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	await mkdir(path.join(root, 'src/ui'), { recursive: true });
+	await mkdir(path.join(root, 'dev'));
+	const put = (file, text) => writeFile(path.join(root, file), text);
+	await put('styles.css', ['/* @scribe-tokens:start */', '/* @scribe-tokens:end */',
+		'/* @scribe-ui:start */', '/* @scribe-ui:end */'].join('\n'));
+	await put('src/ui/Example.tsx', 'export const Example = () => <button/>;\nexport type Props = {};');
+	await put('dev/Samples.tsx', "import { Example as Probe } from '../src/ui/Example'; export const Sample = () => <Probe/>;");
+	const rootFile = 'dev/GalleryContent.tsx';
+	await put(rootFile, "import { Sample } from './Samples'; export const GalleryContent = () => <div/>;");
+	assert.match((await collectProject(root)).galleryErrors.join('\n'), /Example.*缺少/u);
+	await put(rootFile, "import { Sample } from './Samples'; export const GalleryContent = () => <Sample/>;");
+	assert.deepEqual((await collectProject(root)).galleryErrors, []);
+});

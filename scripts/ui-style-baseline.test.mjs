@@ -89,6 +89,32 @@ test('a decrease of one rule cannot pay for an increase in another rule', async 
 	assert.equal(await f.digest(),hash);
 });
 
+test('a new legacy style site fails even with the same total and remains retired after a baseline update', async t => {
+	const f = await fixture(t);
+	const legacy = (...selectors) => css().replace('/* @scribe-ui:start */',
+		selectors.map(selector => selector + ' { color: var(--text-normal); }').join('\n') + '\n/* @scribe-ui:start */');
+	await f.write('styles.css', legacy('.scribe-first', '.scribe-second'));
+	assert.equal((await f.run(true)).ok, true);
+	commitFixture(f, 'record existing style sites');
+	await f.write('styles.css', '\n' + legacy('.scribe-first', '.scribe-second').replaceAll('color: var', 'color:var'));
+	assert.equal((await f.run()).ok, true);
+	const hash = await f.digest();
+	await f.write('styles.css', legacy('.scribe-first', '.scribe-new'));
+	for (const update of [false, true]) {
+		const result = await f.run(update);
+		assert.equal(result.ok, false);
+		assert.match(result.text, /styles\.css:\d+ S2 新增遗留样式违例/u);
+		assert.equal(await f.digest(), hash);
+	}
+	await f.write('styles.css', legacy('.scribe-first'));
+	assert.equal((await f.run(true)).ok, true);
+	commitFixture(f, 'retire one style site');
+	await f.write('styles.css', legacy('.scribe-first', '.scribe-second'));
+	assert.equal((await f.run()).ok, false);
+	f.git('checkout', 'HEAD^', '--', baselinePath);
+	assert.match((await f.run()).text, /逐处遗留样式基线扩大/u);
+});
+
 test('native setting counts can rise and fall even after a lower count was committed', async t => {
 	const f = await fixture(t);
 	assert.equal((await f.run(true)).ok, true);

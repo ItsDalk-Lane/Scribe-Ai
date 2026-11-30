@@ -25,6 +25,7 @@ jobs:
             - run: npm ci
             - run: npm run lint
             - run: npm test
+            - run: npm run check:ui:states
             - run: npm run build:release
             - name: Check installer files and rebuild for comparison
               run: |

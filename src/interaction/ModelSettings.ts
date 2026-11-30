@@ -270,7 +270,7 @@ class AddProviderModal extends Modal {
 		const body = createHostDialogContainer(this.contentEl).createDiv({ cls: dialogClass('body') });
 		const groupName = `scribe-provider-category-${crypto.randomUUID()}`;
 		const hint = body.createDiv({ cls: 'scribe-dialog-muted', text: this.text.pickProvider, attr: { id: groupName + '-hint' } });
-		const search = createHostInput(body, { type: 'search' }, 'scribe-provider-search');
+		const search = createHostInput(body, { type: 'search' }, 'scribe-provider-search scribe-ui-input-host');
 		search.placeholder = this.text.searchProviders;
 		search.setAttribute('aria-label', this.text.searchProviders);
 		const categories = createHostSegmentedRadioGroup(body, groupName, hint.id);

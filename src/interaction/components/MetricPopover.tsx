@@ -15,8 +15,10 @@ export function MetricPopoverProvider({ children }: { children: ReactNode }) {
 	return <ActiveMetric.Provider value={useState<ActiveMetric>(null)}>{children}</ActiveMetric.Provider>;
 }
 
-export default function MetricPopover({ label, icon, heading, value, children, wrapValues = false, hover = false, showHeading = true }: {
+export default function MetricPopover({ label, icon, heading, value, children, wrapValues = false, hover = false, showHeading = true,
+	iconOnly = false, interactive = false, panelClassName }: {
 	label: ReactNode; icon: string | ReactNode; heading: string; value?: string; children: ReactNode; wrapValues?: boolean; hover?: boolean; showHeading?: boolean;
+	iconOnly?: boolean; interactive?: boolean; panelClassName?: string;
 }) {
 	const id = useId();
 	const labelId = useId();
@@ -109,11 +111,12 @@ export default function MetricPopover({ label, icon, heading, value, children, w
 	}, [pinned, panel]);
 
 	function updateTooltip(element: HTMLButtonElement) {
-		updateOverflowTitle(element, labelElement.current, setTooltip);
+		if (!iconOnly) updateOverflowTitle(element, labelElement.current, setTooltip);
 	}
 
 	return <div className="scribe-metric-anchor" onKeyDown={(event) => {
 		if (!open || event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
+		if (interactive && event.key === 'Tab' && pinned && panel?.contains(event.target as Node)) return;
 		if (event.key === 'Escape' || event.key === 'Tab') {
 			if (pinned || event.key === 'Escape') {
 				event.preventDefault();
@@ -123,14 +126,16 @@ export default function MetricPopover({ label, icon, heading, value, children, w
 		}
 	}}>
 		<Button variant="ghost" size="sm" ref={trigger} className="scribe-metric-label" aria-haspopup="dialog"
-			aria-labelledby={labelId} aria-expanded={open} aria-controls={open ? id : undefined}
+			aria-label={iconOnly ? (typeof label === 'string' ? label : heading) : undefined}
+			aria-labelledby={iconOnly ? undefined : labelId} aria-expanded={open} aria-controls={open ? id : undefined}
 			onFocus={(event) => updateTooltip(event.currentTarget)}
 			onPointerEnter={(event) => { updateTooltip(event.currentTarget); preview.enter(event); }} onPointerLeave={preview.cancel}
 			onClick={() => { if (pinned) close(true); else pin(true); }}>
 			{typeof icon === 'string' ? <Icon name={icon} /> : icon}
-			<span id={labelId} ref={labelElement}>{label}</span>
+			{!iconOnly && <span id={labelId} ref={labelElement}>{label}</span>}
 		</Button>
-		{open && <Popover raised id={id} anchor={anchor} open ref={setPanel} className="scribe-metric-panel" aria-label={heading} tabIndex={-1}
+		{open && <Popover raised id={id} anchor={anchor} open ref={setPanel}
+			className={panelClassName ? 'scribe-metric-panel ' + panelClassName : 'scribe-metric-panel'} aria-label={heading} tabIndex={-1}
 			dir={rtl ? 'rtl' : 'ltr'} side="top" align={align} sideOffset={4} collisionArea={collisionArea}
 			collisionPadding={{ top: 6, right: 6, bottom: 4, left: 6 }}
 			collisionAvoidance={{ side: inComposer ? 'none' : 'flip', align: 'shift', fallbackAxisSide: 'none' }}
@@ -141,7 +146,7 @@ export default function MetricPopover({ label, icon, heading, value, children, w
 				else detail.cancel();
 			}}
 			data-wrap-values={wrapValues || undefined} data-hide-heading={!showHeading || undefined}
-			onPointerDownCapture={() => { if (!pinned) pin(); }} onFocusCapture={() => { if (!pinned) pin(); }}>
+			onPointerDownCapture={() => { if (!interactive && !pinned) pin(); }} onFocusCapture={() => { if (!interactive && !pinned) pin(); }}>
 			{showHeading && <header><strong>{typeof icon === 'string' && <Icon name={icon} />}{heading}</strong>{value && <span>{value}</span>}</header>}
 			{children}
 		</Popover>}

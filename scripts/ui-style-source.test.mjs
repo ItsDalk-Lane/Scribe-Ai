@@ -101,3 +101,22 @@ test('role property writes distinguish plain domain records from elements', () =
 	`);
 	assert.deepEqual(result.findings.map(({rule, message}) => [rule, message]), [['C4','menu'], ['C4','combobox']]);
 });
+
+test('business views cannot import Base UI controls or render new third-party JSX controls directly', () => {
+	const source = [
+		"import { Menu as Item } from '@base-ui/react/menu';",
+		"export { Select } from '@base-ui/react/select';",
+		"const control = '@base-ui/react/checkbox'; import(control);",
+		"require('@base-ui/react');",
+		"import type { Popover } from '@base-ui/react/popover';",
+		"import * as UI from '@example/widgets'; import { Fragment } from 'react';",
+		'const view = <Fragment><UI.Menu/></Fragment>;',
+	].join('\n');
+	assert.deepEqual(scan(source).findings.map(({ rule, zone }) => [rule, zone]), Array(5).fill(['C5', 'boundary']));
+	assert.deepEqual(scan(source, 'src/ui/Menu.tsx').findings, []);
+	const direction = "import { DirectionProvider } from '@base-ui/react/direction-provider';";
+	const navigator = 'src/interaction/components/JumpNavigator.tsx';
+	assert.deepEqual(scan(direction, navigator).findings, []);
+	assert.match(scan(direction).findings[0].message, /direction-provider/u);
+	assert.equal(scan(direction.replace('DirectionProvider', 'Other'), navigator).findings[0].rule, 'C5');
+});

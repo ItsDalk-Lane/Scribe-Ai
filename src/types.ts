@@ -46,6 +46,7 @@ export interface ModelMetrics {
 	firstDeltaMs?: number;
 	decodeMs?: number;
 	contextWindow?: number;
+	contextBreakdown?: import('./contextMetrics').ContextBreakdown;
 }
 
 export interface ReportedUsage {
@@ -370,6 +371,9 @@ export interface ModelRequest {
 	beforeSend?: (address: string, destinationFingerprint?: string) => Promise<void>;
 	/** 地址及授权检查通过，即将向模型发出网络请求。 */
 	onTransmission?: (address: string) => Promise<void>;
+	/** Local-only names for source attribution. The provider payload contains neither map. */
+	contextSources?: { mcpTools?: ReadonlyMap<string, string>; rules?: ReadonlyMap<string, string> };
+	onContextComposition?: (value: import('./contextMetrics').ContextComposition) => void;
 	providerId: string;
 	model: string;
 	system?: string;

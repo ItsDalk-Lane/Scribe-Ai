@@ -4,7 +4,7 @@ import type { Message, RunState, RunStatus } from '../../types';
 import { parseConversationEntry, replayConversation } from '../../orchestration/storage/taskStore';
 import { createTask } from '../../orchestration/taskManager';
 import { latestIncompleteReply } from '../../runtime/continuationText';
-import { conversationMetrics, messageTime, runUsage } from '../chatMetrics';
+import { contextWindowRows, conversationMetrics, messageTime, runUsage } from '../chatMetrics';
 import { chatTurnContent, chatTurnPreview } from '../chatTurnContent';
 import { emptyExecution, restoreExecution, updateExecution } from '../context';
 import { collaborationRows } from '../subagentTimeline';
@@ -16,6 +16,32 @@ const queued = { id: 'not-started', name: 'Read', input: {} };
 function state(messages: Message[], status: RunStatus = 'done', turn = 1) {
 	return { taskId: 'task', turn, messages, pendingCalls: [], status };
 }
+
+void test('composer context rows reconcile to the existing headline and omit absent rows', () => {
+	const assistant: Message = {
+		role: 'assistant', content: 'Done',
+		reportedUsage: { prompt: 81 }, estimatedUsage: { prompt: 97, total: 97 },
+		metrics: { endedAt: 1000, modelMs: 1, contextWindow: 1000, contextBreakdown: {
+			weights: { mcpTools: 40, systemTools: 0, memoryFiles: 10, messages: 30 },
+			mcpTools: [{ name: 'server · list', weight: 27 }, { name: 'server · read', weight: 13 }, { name: 'empty', weight: 0 }],
+			memoryFiles: [{ name: 'AGENTS.md', weight: 7 }, { name: 'preferences.txt', weight: 3 }],
+			reserved: 183,
+		} },
+	};
+	const context = conversationMetrics([state([assistant])]).context!;
+	assert.deepEqual({ ...context, breakdown: undefined }, { prompt: 81, capacity: 1000, remaining: 919, percent: 8.1, breakdown: undefined });
+	const rows = contextWindowRows(context);
+	assert.deepEqual(rows.map(({ kind, tokens }) => [kind, tokens]), [
+		['mcpTools', 41], ['memoryFiles', 10], ['messages', 30], ['reserve', 183], ['available', 736],
+	]);
+	const [mcp, memory] = rows;
+	assert.ok(mcp && memory);
+	assert.deepEqual(mcp.items, [{ name: 'server · list', tokens: 28 }, { name: 'server · read', tokens: 13 }]);
+	assert.equal(memory.items.reduce((total, { tokens }) => total + tokens, 0), memory.tokens);
+	assert.deepEqual(contextWindowRows({ ...context, breakdown: undefined }), []);
+	assert.equal(conversationMetrics([state([{ ...assistant, usageStatus: 'provisional' }])]).context, undefined);
+});
+
 function saved(messages: Message[], status?: RunStatus) {
 	return {
 		request: { conversationId: 'conversation', instruction: '查看示例', refs: [] },

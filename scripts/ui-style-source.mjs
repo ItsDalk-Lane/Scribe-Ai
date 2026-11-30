@@ -59,13 +59,19 @@ export function scanSource(file, source, checker) {
 	let allowedMount = hostMounts.get(file);
 	const reported = new Set();
 
-	function report(rule, node, message) {
+	function report(rule, node, message, scope = zone) {
 		if (zone === 'ui' && rule.startsWith('C')) return;
 		const position = node.getStart(source);
 		const key = [rule, position, message].join('|');
 		if (reported.has(key)) return;
 		reported.add(key);
-		findings.push({ rule, zone, line: source.getLineAndCharacterOfPosition(position).line + 1, message });
+		let site;
+		if (rule === 'S8') {
+			let statement = node;
+			while (statement.parent && !ts.isStatement(statement)) statement = statement.parent;
+			site = statement.getText(source).replace(/\s+/gu, ' ');
+		}
+		findings.push({ rule, zone: scope, line: source.getLineAndCharacterOfPosition(position).line + 1, message, site });
 	}
 
 	// Resolve local initializers and spreads with the compiler's lexical bindings.
@@ -176,12 +182,43 @@ export function scanSource(file, source, checker) {
 		});
 	}
 
+	function checkUiImport(specifier, node) {
+		if (zone === 'ui' || !specifier || !ts.isStringLiteralLike(specifier)
+			|| !/^@base-ui\/react(?:\/|$)/u.test(specifier.text)) return;
+		const clause = ts.isImportDeclaration(node) ? node.importClause : undefined;
+		if (clause?.isTypeOnly || (ts.isExportDeclaration(node) && node.isTypeOnly)) return;
+		const bindings = clause?.namedBindings;
+		const named = bindings && ts.isNamedImports(bindings) && !clause.name ? bindings.elements : undefined;
+		if (named?.length && named.every(binding => binding.isTypeOnly)) return;
+		if (file === 'src/interaction/components/JumpNavigator.tsx' && specifier.text === '@base-ui/react/direction-provider'
+			&& named?.length === 1 && (named[0].propertyName ?? named[0].name).text === 'DirectionProvider') return;
+		report('C5', specifier, '业务代码须经共享层使用控件：' + specifier.text, 'boundary');
+	}
+
+	function checkRenderedImport(tag) {
+		if (zone === 'ui') return;
+		let binding = tag;
+		while (ts.isPropertyAccessExpression(binding)) binding = binding.expression;
+		const alias = checker.getSymbolAtLocation(binding);
+		let declaration = alias?.declarations?.[0];
+		while (declaration && !ts.isImportDeclaration(declaration)) declaration = declaration.parent;
+		const specifier = declaration?.moduleSpecifier;
+		if (!specifier || !ts.isStringLiteralLike(specifier)
+			|| /^(?:[./]|react(?:-dom)?(?:\/|$)|obsidian$|@base-ui\/react(?:\/|$))/u.test(specifier.text)) return;
+		report('C5', tag, '第三方 JSX 控件须通过共享层渲染：' + specifier.text, 'boundary');
+	}
+
 	function visit(node) {
-		if (ts.isNewExpression(node)) {
+		if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+			checkUiImport(node.moduleSpecifier, node);
+		} else if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference)) {
+			checkUiImport(node.moduleReference.expression, node);
+		} else if (ts.isNewExpression(node)) {
 			const name = importedName(node.expression, checker);
 			if (hostControls.has(name)) report('C2', node, name);
 		} else if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
 			if (controls.has(node.tagName.getText(source))) report('C1', node.tagName, node.tagName.text);
+			else checkRenderedImport(node.tagName);
 			for (const prop of node.attributes.properties) {
 				if (ts.isJsxSpreadAttribute(prop)) properties(prop.expression, attribute);
 				else attribute(nameOf(prop.name), prop.initializer, prop.name);
@@ -190,6 +227,9 @@ export function scanSource(file, source, checker) {
 			const method = importedName(node.expression, checker);
 			const [first, second] = node.arguments;
 			const receiver = node.expression.expression;
+			if (method === 'require' || node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+				values(first, specifier => checkUiImport(specifier, node));
+			}
 			if (method === 'createElement' || method === 'createEl') {
 				tag(first, node);
 				properties(second, (key, value, site) => {

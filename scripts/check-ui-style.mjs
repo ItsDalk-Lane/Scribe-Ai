@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { scanCss } from './ui-style-css.mjs';
 import { scanSource } from './ui-style-source.mjs';
+import { checkGalleryCoverage } from './ui-gallery-coverage.mjs';
 import { checkFrozenPaths } from './ui-frozen-paths.mjs';
 import { checkCopy } from './ui-copy.mjs';
 import { baselinePath, evaluateStyleBaseline, rules, writeStyleBaseline } from './ui-style-baseline.mjs';
@@ -24,7 +25,9 @@ export async function collectProject(root) {
 	const files = [];
 	for await (const file of glob('src/**/*.{ts,tsx}', { cwd: root })) files.push(file);
 	files.sort();
-	const program = ts.createProgram(files.map(file => path.join(root, file)), {
+	const gallery = [];
+	for await (const file of glob('dev/**/*.{ts,tsx}', { cwd: root })) gallery.push(file);
+	const program = ts.createProgram([...files, ...gallery].map(file => path.join(root, file)), {
 		noLib: true, noResolve: true, types: [], jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.Latest,
 	});
 	const checker = program.getTypeChecker();
@@ -42,11 +45,11 @@ export async function collectProject(root) {
 	const css = await readFile(path.join(root, 'styles.css'), 'utf8');
 	const result = scanCss(css, { runtimeVariables, hostVariables: await readHostVariables(root) });
 	for (const item of result.findings) findings.push({ file: 'styles.css', ...item });
-	return { findings, warnings: result.warnings };
+	return { findings, warnings: result.warnings, galleryErrors: checkGalleryCoverage(program, root) };
 }
 
 export async function runUiCheck(root, { updateBaseline = false, auditRefactor = false, output = console } = {}) {
-	const { findings, warnings } = await collectProject(root);
+	const { findings, warnings, galleryErrors } = await collectProject(root);
 	const pending = [...new Set(warnings.map(warning => warning.message))];
 	if (pending.length) output.warn(pending.join('\n'));
 	const evaluation = await evaluateStyleBaseline(root, findings, updateBaseline);
@@ -57,8 +60,8 @@ export async function runUiCheck(root, { updateBaseline = false, auditRefactor =
 			rule + ' ' + (delta > 0 ? '+' : '') + delta + ' (' + old + ' → ' + current + ')').join('  '));
 	}
 	const errors = auditRefactor
-		? [...evaluation.errors, ...await checkCopy(root), ...await checkFrozenPaths(root)]
-		: evaluation.errors;
+		? [...evaluation.errors, ...galleryErrors, ...await checkCopy(root), ...await checkFrozenPaths(root)]
+		: [...evaluation.errors, ...galleryErrors];
 	for (const error of errors) output.error(error);
 	if (errors.length) return false;
 	if (updateBaseline) {

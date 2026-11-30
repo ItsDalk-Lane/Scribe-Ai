@@ -167,7 +167,7 @@ export class ScribeModelConfigModal extends Modal {
 	onOpen(): void {
 		this.options.settingsSignal?.addEventListener('abort', this.closeForSettings, { once: true });
 		this.modalEl.addClass('scribe-model-config-modal');
-		this.contentEl.addClass('scribe-dialog-content');
+		this.contentEl.addClass('scribe-dialog-content', 'scribe-ui-host-fields');
 		this.render();
 	}
 

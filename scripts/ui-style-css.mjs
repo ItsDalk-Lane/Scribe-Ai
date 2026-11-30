@@ -189,43 +189,46 @@ export function scanCss(css, { hostVariables, runtimeVariables = new Set() } = {
 	}
 	const findings = [], warnings = [], references = [], definitions = new Set(runtimeVariables);
 	let zone = 'legacy';
-	const add = (rule, node, message) => findings.push({ rule, line: node.line, message, zone });
-	function declaration(nodes, selectors) {
+	const add = (rule, node, message, site) => findings.push({ rule, line: node.line, message, zone, site });
+	const text = nodes => css.slice(nodes[0].start, nodes.at(-1).end)
+		.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\s+/gu, value => /^\s/u.test(value) ? ' ' : value);
+	function declaration(nodes, selectors, ancestors) {
 		const colon = nodes.findIndex(({ value }) => value === ':');
 		if (colon !== 1 || !nodes[0].word) throw new Error('CSS 声明无效，行 ' + nodes[0].line);
 		const prop = nodes[0].value, property = prop.startsWith('--') ? prop : prop.toLowerCase();
 		if (pluginName(prop)) definitions.add(prop);
 		const parts = nodes.slice(colon + 1), values = [...valueNodes(parts)];
+		const site = [...ancestors, property + ': ' + (parts.length ? text(parts) : '')].join(' > ');
 		const bodyOnly = selectors.length > 0 && selectors.every((selector) => ownedSelector(selector, true));
 		for (const [i, node] of values.entries()) {
 			if (node.fn === 'var') {
 				const name = variableName(node);
 				if (!name?.startsWith('--')) continue;
-				if (pluginName(name)) references.push({ rule: 'S7', line: node.line, message: name, zone });
+				if (pluginName(name)) references.push({ rule: 'S7', line: node.line, message: name, zone, site });
 				else if (zone === 'tokens') {
-					if (hostVariables && !hostVariables.has(name)) add('S7', node, '宿主清单未定义 ' + name);
+					if (hostVariables && !hostVariables.has(name)) add('S7', node, '宿主清单未定义 ' + name, site);
 					if (!hostVariables) warnings.push({ rule: 'S7', line: node.line, message: '未提供宿主变量清单，待核实 ' + name, zone });
-				} else if (!bodyOnly) add('S2', node, '直接引用宿主变量 ' + name);
+				} else if (!bodyOnly) add('S2', node, '直接引用宿主变量 ' + name, site);
 			}
 			if (zone === 'tokens') continue;
 			const value = node.value.toLowerCase(), next = values[i+1];
 			const colorSlot = /^(?:--|color$|accent-color$|background|border|outline|(?:box|text)-shadow|fill|stroke|filter|mask|caret-|scrollbar-|column-rule|text-decoration|text-emphasis|flood-color|stop-color|lighting-color|.*-color$)/.test(property);
 			if (['rgb','rgba','hsl','hsla'].includes(node.fn) || (value === '#' && next?.start === node.end && /^(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(next.value))
-				|| (colorSlot && node.word && namedColors.has(value))) add('S1', node, '固定颜色 ' + (value === '#' ? '#' + next.value : node.fn ?? value));
-			if (node.fn && /^(?:-webkit-)?(?:repeating-)?(?:linear|radial|conic)-gradient$/.test(node.fn)) add('S5', node, node.fn);
+				|| (colorSlot && node.word && namedColors.has(value))) add('S1', node, '固定颜色 ' + (value === '#' ? '#' + next.value : node.fn ?? value), site);
+			if (node.fn && /^(?:-webkit-)?(?:repeating-)?(?:linear|radial|conic)-gradient$/.test(node.fn)) add('S5', node, node.fn, site);
 		}
 		if (zone === 'tokens') return;
-		if (/^(?:-webkit-)?backdrop-filter$|^text-shadow$/.test(property)) add('S5', nodes[0], property);
+		if (/^(?:-webkit-)?backdrop-filter$|^text-shadow$/.test(property)) add('S5', nodes[0], property, site);
 		const important = parts.at(-2)?.value === '!' && parts.at(-1)?.value.toLowerCase() === 'important';
-		if (important) add('S4', parts.at(-2), '!important');
+		if (important) add('S4', parts.at(-2), '!important', site);
 		const style = important ? parts.slice(0, -2) : parts;
-		if (unapprovedValue(property, style, [...valueNodes(style)])) add('S3', nodes[0], property + ' 含未通过 token 提供的值');
+		if (unapprovedValue(property, style, [...valueNodes(style)])) add('S3', nodes[0], property + ' 含未通过 token 提供的值', site);
 	}
-	function visit(list, parents = [], keyframes = false) {
+	function visit(list, parents = [], keyframes = false, ancestors = []) {
 		let pending = [];
 		function flush() {
 			const words = trim(pending);
-			if (words.length && words[0].value !== '@') declaration(words, parents);
+			if (words.length && words[0].value !== '@') declaration(words, parents, ancestors);
 			pending = [];
 		}
 		for (const node of list) {
@@ -236,8 +239,9 @@ export function scanCss(css, { hostVariables, runtimeVariables = new Set() } = {
 			else if (node.value === '{') {
 				const head = trim(pending);
 				if (!head.length) throw new Error('CSS 规则缺少选择器，行 ' + node.line);
-				if (head[0].value === '@') visit(node.children, parents, keyframes || /^(?:-webkit-)?keyframes$/i.test(head[1]?.value));
-				else if (keyframes) visit(node.children, []);
+				const location = [...ancestors, text(head)];
+				if (head[0].value === '@') visit(node.children, parents, keyframes || /^(?:-webkit-)?keyframes$/i.test(head[1]?.value), location);
+				else if (keyframes) visit(node.children, [], false, location);
 				else {
 					const branches = split(pending, ',');
 					const selectors = branches.flatMap((branch) => {
@@ -245,11 +249,11 @@ export function scanCss(css, { hostVariables, runtimeVariables = new Set() } = {
 						if (zone !== 'tokens' && expanded.some((selector) => !ownedSelector(selector))) {
 							const words = trim(branch);
 							const start = words[0] ?? node;
-							add('S6', start, '选择器缺少插件作用域：' + css.slice(start.start, words.at(-1)?.end ?? node.start));
+							add('S6', start, '选择器缺少插件作用域：' + css.slice(start.start, words.at(-1)?.end ?? node.start), location.join(' > '));
 						}
 						return expanded;
 					});
-					visit(node.children, selectors);
+					visit(node.children, selectors, false, location);
 				}
 				pending = [];
 			} else pending.push(node);

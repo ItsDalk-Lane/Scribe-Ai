@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { parse } from 'yaml';
 
 function releaseFixture(t, failUi) {
 	const root = mkdtempSync(join(tmpdir(), 'scribe-ui-release-test-'));
@@ -53,4 +54,13 @@ test('the release build emits a bundle after its metadata, UI and type checks pa
 	assert.equal(result.status, 0, result.stdout + result.stderr);
 	assert.equal(stages, 'metadata\nui\ntypecheck\nbundle\n');
 	assert.equal(readFileSync(bundle, 'utf8'), 'module.exports = "fixture";\n');
+});
+
+test('CI and release artifacts run the browser state gate before publication', () => {
+	const workflow = name => parse(readFileSync(new URL('../.github/workflows/' + name, import.meta.url), 'utf8'));
+	const state = 'npm run check:ui:states';
+	assert.ok(workflow('lint.yml').jobs.build.steps.some(({ run, if: condition }) => run === state && condition === undefined));
+	const releases = workflow('release-artifacts.yml').jobs['build-and-attest'].steps;
+	const stateIndex = releases.findIndex(({ run, if: condition }) => run === state && condition === undefined);
+	assert.ok(stateIndex >= 0 && stateIndex < releases.findIndex(({ run }) => run === 'npm run build:release'));
 });

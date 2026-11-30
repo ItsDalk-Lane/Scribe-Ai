@@ -17,7 +17,8 @@ export const errorText = (cause: unknown): string => cause instanceof Error ? ca
 export function IconButton({ name, label, disabled, onClick }: {
 	name: string; label: string; disabled?: boolean; onClick: () => void;
 }) {
-	return <SharedIconButton icon={name} variant="ghost" title={label} aria-label={label} disabled={disabled} onClick={onClick} />;
+	return <SharedIconButton icon={name} variant="ghost" className="scribe-ui-icon-button-compact"
+		title={label} aria-label={label} disabled={disabled} onClick={onClick} />;
 }
 
 export function openSkillDialog(app: App, title: string, render: (done: (result?: boolean) => void, signal: AbortSignal) => ReactNode, signal?: AbortSignal): Promise<boolean> {

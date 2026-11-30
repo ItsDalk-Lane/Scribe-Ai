@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>共享控件状态检查</title>
+<link rel="stylesheet" href="./styles.css">
+<style>
+  /* Supply only the host inputs needed by these assertions. */
+  body.theme-light {
+    color-scheme: light;
+    --interactive-accent: #8056e8;
+    --text-normal: #222;
+    --background-modifier-border-focus: #bdbdbd;
+  }
+  body.theme-dark {
+    color-scheme: dark;
+    --interactive-accent: #a079ff;
+    --text-normal: #ddd;
+    --background-modifier-border-focus: #555;
+  }
+  * { transition: none !important; }
+  /* Expose the winning CSS color even when the browser supplies a forced palette. */
+  .scribe-search-advanced { forced-color-adjust: none; }
+</style>
+<body class="theme-light">
+  <div class="scribe-ui">
+    <button id="ordinary" class="scribe-ui-button" data-focus>普通按钮</button>
+    <button id="disabled" class="scribe-ui-button" disabled>禁用按钮</button>
+    <div class="scribe-model-panel">
+      <div class="scribe-model-type-tabs scribe-ui-tab-list" role="tablist" aria-label="模型类型">
+        <button id="model" class="scribe-ui-button scribe-ui-tab" data-focus role="tab">文本</button>
+      </div>
+    </div>
+    <div class="scribe-composer-skill-field">
+      <textarea id="queue" class="scribe-ui-input scribe-ui-textarea scribe-queue-editor" data-focus aria-label="排队编辑"></textarea>
+    </div>
+    <div class="scribe-queue-actions">
+      <button id="queue-action" class="scribe-ui-button scribe-queue-action" aria-disabled="true">插话</button>
+    </div>
+    <div class="scribe-skill-review-destination">
+      <button id="destination" class="scribe-ui-button scribe-ui-select-trigger" disabled>保存位置</button>
+    </div>
+    <div class="scribe-skill-review-actions">
+      <button id="review-action" class="scribe-ui-button" disabled>正在保存</button>
+    </div>
+  </div>
+  <div class="scribe-search-advanced">
+    <label class="scribe-ui">
+      <input class="scribe-ui-radio" type="radio" data-focus checked>
+      <span id="web-search" class="scribe-ui-radio-text">截断</span>
+    </label>
+  </div>
+</body>
+</html>

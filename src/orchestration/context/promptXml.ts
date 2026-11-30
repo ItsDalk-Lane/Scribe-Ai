@@ -9,6 +9,7 @@ const tags = [
 ] as const;
 
 export type PromptSection = { tag: Exclude<(typeof tags)[number], 'system-prompt'>; text: string; scopePath?: string };
+export const matchedMemoryPrefix = '本轮匹配的记忆索引\n';
 const reserved = new RegExp(`<(?=\\/?(?:${tags.join('|')})(?:[\\s/>]|$))`, 'giu');
 
 export function xmlText(text: string): string {

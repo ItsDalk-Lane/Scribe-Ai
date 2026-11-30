@@ -19,7 +19,8 @@ import type { ChatGoal } from './chatGoal';
 import ChatComposerStatus from './components/ChatComposerStatus';
 import ChatConversationBody from './components/ChatConversationBody';
 import { chatStatusBarSpace } from './components/chatStatusBarSpace';
-import { ContextMetric, useChatMetrics } from './components/ChatMetrics';
+import { useChatMetrics } from './components/ChatMetrics';
+import { ContextMetric } from './components/ContextMetric';
 import ChatNavigation, { ConversationList } from './components/ChatNavigation';
 import type { HistoryTrigger } from './components/ChatNavigation';
 import { MetricPopoverProvider } from './components/MetricPopover';
@@ -1118,8 +1119,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					onRemove: (path) => { setSkillScope(undefined); setRefs((previous) => previous.filter((ref) => ref.path !== path)); },
 					onRemoveQuotes: (removed) => setQuotes((previous) => previous.filter((quote) => !removed.includes(quote))),
 				}}
-				contextMetric={!loading && (metrics.context || metrics.contextCompaction) &&
-					<ContextMetric context={metrics.context} compaction={metrics.contextCompaction} busy={busy} />}
+				contextMetric={!loading && metrics.context && <ContextMetric context={metrics.context} />}
 				executionMode={selected ? { value: active.current?.executionMode ?? mode, queuePending: Boolean(queue.rows.length) || hasActiveAgents,
 					onChange: changeExecutionMode } : undefined}
 				composerMode={composerMode ? { kind: composerMode, onClose: () => setComposerMode(undefined) } : undefined}

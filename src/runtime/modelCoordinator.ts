@@ -9,6 +9,7 @@ import type { ContextBuilder, ModelCoordinator, ModelRequest, ModelService } fro
 import { modelUsageAttempts } from './modelUsageAttempts';
 import { splitResponseIntent, thinkingHeadingIntent } from './responseIntent';
 import { assistantMessageId } from './runState';
+import type { ContextComposition } from '../contextMetrics';
 
 const reconnectDelays = [1_000, 3_000, 8_000];
 
@@ -25,6 +26,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 			const output = Math.min(Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : 8_000, window / 3);
 			// shortcut: 按字节保守估算输入量，服务商有可用的计数接口时改用精确计数。
 			const maxBytes = Math.floor((window * 0.85 - output) * 2);
+			const reserved = Math.ceil(window - (window * 0.85 - output));
 			let budget = maxBytes;
 			let shortened = false;
 			const build = async (first: boolean) => {
@@ -51,9 +53,11 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 				let firstDelta: number | undefined;
 				let firstDeltaMs: number | undefined;
 				let reviewMs = 0;
+				let composition: ContextComposition | undefined;
 				const usage = modelUsageAttempts(ctx.recordUnfinishedRequest);
 				const stream = service.stream({
 					...input,
+					onContextComposition: value => { composition = value; },
 					...(attempts === 0 ? {} : { maxRetries: 0 }),
 					beforeSend: async (address: string, destinationFingerprint?: string) => {
 						const waitingAt = performance.now();
@@ -168,6 +172,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						firstDeltaMs,
 						decodeMs: firstDelta === undefined ? undefined : ended - firstDelta,
 						contextWindow: Number.isSafeInteger(contextWindow) && contextWindow > 0 ? contextWindow : undefined,
+						...(composition && { contextBreakdown: { ...composition, reserved } }),
 					} };
 					if (!thinking.size) return response;
 					const content = response.raw.content.map((block, index) => {
