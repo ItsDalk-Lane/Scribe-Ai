@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import type { ToolContext } from '../../types';
-import { openToolFile, TEXT_LINE_BREAK } from './fileAccess';
+import { TEXT_LINE_BREAK } from './fileAccess';
+import { openToolFile } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
 import { MAX_SHELL_SPILL_BYTES } from './resultSpill';
 

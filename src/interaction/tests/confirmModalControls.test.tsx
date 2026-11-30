@@ -1,3 +1,4 @@
+import { createConversationActivity } from '../../orchestration/conversationActivity';
 import { dispatchInDom, renderInDom } from '../../ui/tests/renderInDom';
 import { testWindow } from '../../ui/tests/domWindow';
 import { Button } from '../../ui/Button';
@@ -27,7 +28,7 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	const settings = { providerModels: {}, providerId: '', model: '', thinkingByModel: {}, confirmChatRemoval: true };
 	const plugin = {
 		services: {
-			app, settings, orchestration: { sessions: {}, conversations: { chatTasks: { list: async () => [], subscribe: () => noop } } },
+			app, settings, orchestration: { sessions: { activity: createConversationActivity() }, conversations: { load: async () => ({ runs: [] }), chatTasks: { list: async () => [], subscribe: () => noop } } },
 			communication: { models: {}, modelCatalog: { subscribeProtocols: () => noop } },
 			localState: { restoreGoal: async () => ({}) }, tools: {},
 		},

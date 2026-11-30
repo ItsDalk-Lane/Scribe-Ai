@@ -1,3 +1,4 @@
+import { askUserQuestionName } from '../tools/askUserQuestion';
 import { realpath } from 'node:fs/promises';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { relative, resolve } from 'node:path';
@@ -8,12 +9,13 @@ import type { McpManager } from '../tools/external/mcp';
 import { createMcpRun } from '../tools/external/mcpTools';
 import { webSearchToolName } from '../tools/external/webTools';
 import { readOnlySkillTools } from '../tools/skillTools';
+import { backupToolName, deleteToolName } from '../tools/backupTools';
 import { chatTaskToolNames } from '../tools/chatTaskTools';
 import { planDraftToolNames } from '../tools/planTools';
 import { contactSubagentTool, manageSubagentsTool } from '../tools/subagentTools';
 import { isWithinPath, resolveToolPath, toolAbsolutePath } from '../tools/support/pathUtils';
 import { toolSignature } from '../tools/support/toolSignature';
-import type { AgentLoop, Message, ModelCoordinator, RunEvent, RunState, SubagentNote, ToolApproval, ToolCall, ToolCoordinator, ToolResult } from '../types';
+import type { AgentLoop, ApprovalResult, Message, ModelCoordinator, RunEvent, RunState, SubagentNote, ToolApproval, ToolCall, ToolCoordinator, ToolResult } from '../types';
 import { batchAdmission, hasNewInboxMessage, readSteering, waitForTurnInput } from './toolAdmission';
 import { latestIncompleteReply, mayHaveStoppedEarly, newContinuationText } from './continuationText';
 import { InitialContextBudgetError } from './modelCoordinator';
@@ -22,9 +24,9 @@ import { assistantMessageId } from './runState';
 import { nextTurnAction } from './turnDecision';
 
 const MAX_UNCHANGED_RESULTS = 3;
-const fileChangeTools = new Set(['Write', 'Edit', 'NotebookEdit']);
-const resumeTools = new Set(['Read', 'Glob', 'Grep', obsidianSearchToolName, webSearchToolName, ...readOnlySkillTools, ...fileChangeTools,
-	contactSubagentTool, manageSubagentsTool, 'wait_agent', 'review_subagent_result', 'read_subagent_result', ...chatTaskToolNames, ...planDraftToolNames]);
+const fileChangeTools = new Set(['Write', 'Edit', 'NotebookEdit', deleteToolName]);
+const resumeTools = new Set([askUserQuestionName, 'Read', 'Glob', 'Grep', obsidianSearchToolName, webSearchToolName, ...readOnlySkillTools, ...fileChangeTools,
+	contactSubagentTool, manageSubagentsTool, 'wait_agent', 'review_subagent_result', 'read_subagent_result', backupToolName, ...chatTaskToolNames, ...planDraftToolNames]);
 const repeatedToolsError = '工具多次返回相同结果，已停止重复操作。';
 const pendingResume = '退出前未执行。继续任务时请补做此步骤，修改文件仍需重新请求确认。';
 const legacyPendingResume = '退出前未执行。继续任务时需要重新请求确认。';
@@ -133,7 +135,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 				messages: [...state.messages, ...skippedResults(state.pendingCalls, error)],
 			});
 
-			const approve = async (approval: ToolApproval): Promise<boolean> => {
+			const approve = async (approval: ToolApproval): Promise<ApprovalResult> => {
 				signal.throwIfAborted();
 				const decide = ctx.permissions.executionMode === 'auto-review' && !approval.humanRequired ? ctx.reviewTool : observer.approve;
 				if (!decide) return false;

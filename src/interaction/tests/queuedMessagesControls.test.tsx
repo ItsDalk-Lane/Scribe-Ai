@@ -23,6 +23,30 @@ void test('queued attachments keep their names and the original actions keep foc
 				'exports.Modal = class {}; exports.Scope = class {}; exports.Component = class {}; exports.TFile = class {};',
 				'exports.setIcon = (node, icon) => { node.dataset.testIcon = icon; };',
 				'exports.setTooltip = (node, text) => { node.dataset.testTooltip = text; node.setAttribute("aria-label", text); };',
+				'exports.Menu = class {',
+				'	constructor() { this.items = []; }',
+				'	addItem(callback) {',
+				'		const item = { title: "", disabled: false,',
+				'			setTitle(value) { this.title = value; return this; },',
+				'			setIcon() { return this; },',
+				'			setDisabled(value) { this.disabled = value; return this; },',
+				'			onClick(handler) { this.click = handler; return this; } };',
+				'		callback(item); this.items.push(item); return this;',
+				'	}',
+				'	onHide(handler) { this.hideHandler = handler; }',
+				'	hide() { for (const node of document.querySelectorAll(".fixture-queue-menu")) node.remove(); }',
+				'	showAtPosition() {',
+				'		for (const node of document.querySelectorAll(".fixture-queue-menu")) node.remove();',
+				'		const menu = document.body.appendChild(document.createElement("div"));',
+				'		menu.className = "fixture-queue-menu";',
+				'		for (const item of this.items) {',
+				'			const button = menu.appendChild(document.createElement("button"));',
+				'			button.setAttribute("role", "menuitem"); button.textContent = item.title;',
+				'			if (item.disabled) button.disabled = true;',
+				'			button.addEventListener("click", () => item.click());',
+				'		}',
+				'	}',
+				'};',
 				'exports.Notice = class { constructor(message) {',
 				'	const node = document.body.appendChild(document.createElement("span"));',
 				'	node.className = "fixture-queue-notice"; node.textContent = message;',
@@ -70,6 +94,9 @@ void test('queued attachments keep their names and the original actions keep foc
 	});
 	const remove = t.mock.fn<Props['onDelete']>();
 	const steer = t.mock.fn<Props['onSteer']>();
+	const reorder = t.mock.fn<Props['onReorder']>(async (ids) => {
+		changeRows(rows => ids.flatMap(id => rows.filter(item => item.id === id)));
+	});
 	const skills = { scope: () => [] } as unknown as Props['skills'];
 
 	function Fixture() {
@@ -77,7 +104,7 @@ void test('queued attachments keep their names and the original actions keep foc
 		changeRows = setRows;
 		return <div className="scribe-app scribe-ui">
 			<Queue app={app} skills={skills} rows={rows} canSteer={false} inputRef={inputRef}
-				onEdit={edit} onDelete={remove} onSteer={steer} onSideChat={handoff} />
+				onEdit={edit} onDelete={remove} onReorder={reorder} onSteer={steer} onSideChat={handoff} />
 			<Textarea ref={inputRef} aria-label="Main draft" />
 			<Button>Outside the queue</Button>
 		</div>;
@@ -86,13 +113,9 @@ void test('queued attachments keep their names and the original actions keep foc
 	const button = (scope: RoleQueries, name: string) => scope.getByRole<HTMLButtonElement>('button', { name });
 	const click = (node: HTMLElement) => flushSync(() => node.click());
 	const escape = (node: HTMLElement) => dispatchInDom(() => fireEvent.keyDown(node, { key: 'Escape' }));
-	const count = button(view, '4 queued messages');
-	const list = doc.getElementById(count.getAttribute('aria-controls') ?? '');
-	assert(list?.tagName === 'UL' && list.parentElement?.hasAttribute('inert'));
-	assert.equal(count.getAttribute('aria-expanded'), 'false');
-	click(count);
-	assert(!list.parentElement?.hasAttribute('inert'));
-	assert.equal(count.getAttribute('aria-expanded'), 'true');
+	const list = view.getByRole('list', { name: '4 queued messages' });
+	assert(list.tagName === 'UL' && !list.hasAttribute('inert') && list.parentElement?.classList.contains('scribe-queued-messages'));
+	assert.equal(doc.querySelector('.scribe-queue-heading'), null);
 	const items = Array.from(list.children);
 	assert.ok(items.length === 4 && items.every(item => item.tagName === 'LI'));
 	const scopes = items.map(item => within(item as HTMLElement));
@@ -148,14 +171,15 @@ void test('queued attachments keep their names and the original actions keep foc
 	click(editPlain());
 	const nativeEditor = editor();
 	assert(nativeEditor.matches('textarea.scribe-queue-editor.scribe-ui-textarea') && nativeEditor.getAttribute('rows') === '2');
-	assert(doc.activeElement === nativeEditor && count.disabled);
+	assert(doc.activeElement === nativeEditor);
+	assert.equal(button(plain, 'Reorder queued message').getAttribute('aria-disabled'), 'true');
 	escape(editor());
 	assert(doc.activeElement === editPlain());
 	click(editPlain());
 	dispatchInDom(() => fireEvent.change(editor(), { target: { value: 'Revised queued draft' } }));
 	const save = () => button(plain, 'Save queued message');
 	click(save());
-	assert(editor().readOnly && count.disabled);
+	assert(editor().readOnly);
 	escape(editor());
 	click(button(plain, 'Cancel edit'));
 	click(save());
@@ -173,6 +197,35 @@ void test('queued attachments keep their names and the original actions keep foc
 	assert(doc.activeElement === editPlain());
 
 	flushSync(() => changeRows(rows => rows.map(item => ({ ...item, pending: false }))));
+	const order = () => Array.from(list.children).map(item => item.querySelector('.scribe-queue-preview')?.textContent);
+	const handle = (scope: RoleQueries) => button(scope, 'Reorder queued message');
+	assert.equal(handle(media).getAttribute('aria-disabled'), 'false');
+	assert.equal(handle(media).getAttribute('draggable'), 'true');
+	click(handle(plain));
+	const menuNode = doc.querySelector<HTMLElement>('.fixture-queue-menu');
+	assert.equal(menuNode?.className, 'fixture-queue-menu');
+	const firstMenu = within(menuNode);
+	const menuItem = (name: string) => firstMenu.getByRole<HTMLButtonElement>('menuitem', { name });
+	assert.equal(menuItem('Move up').disabled, true);
+	click(menuItem('Move down'));
+	await waitFor(() => assert.equal(reorder.mock.callCount(), 1));
+	assert.deepEqual(reorder.mock.calls[0]?.arguments[0], ['media', 'first', 'third', 'last']);
+	assert.deepEqual(order(), ['Draft with attachments', 'Revised queued draft', 'Another queued draft', 'Last queued draft']);
+
+	const target = Array.from(list.children)[1] as HTMLElement;
+	dispatchInDom(() => {
+		fireEvent.dragStart(handle(last));
+		fireEvent.dragOver(target);
+		fireEvent.drop(target);
+	});
+	await waitFor(() => assert.equal(reorder.mock.callCount(), 2));
+	assert.deepEqual(reorder.mock.calls[1]?.arguments[0], ['media', 'last', 'first', 'third']);
+	assert.deepEqual(order(), ['Draft with attachments', 'Last queued draft', 'Revised queued draft', 'Another queued draft']);
+	flushSync(() => changeRows(rows => {
+		const current = new Map(rows.map(item => [item.id, item]));
+		return ['first', 'media', 'third', 'last'].flatMap(id => current.has(id) ? [current.get(id)!] : []);
+	}));
+
 	const side = (scope: RoleQueries) => button(scope, 'Ask in side chat');
 	for (const [from, expected] of [[media, third], [last, third]] as const) {
 		const action = side(from);

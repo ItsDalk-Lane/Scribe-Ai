@@ -12,7 +12,14 @@ void test('message context and timeline retain their roles, names and tooltip de
 			? { url: 'test:message-chips-host', format: 'commonjs', shortCircuit: true } : next(id, context),
 		load: (url, context, next) => url === 'test:message-chips-host'
 			? { source: `exports.getLanguage = () => 'en'; exports.setIcon = () => {};
-				exports.setTooltip = (el, text) => el.setAttribute('aria-label', text);`, format: 'commonjs', shortCircuit: true }
+				exports.setTooltip = (el, text) => el.setAttribute('aria-label', text);
+				exports.Component = class { load() {} unload() {} registerDomEvent() {} };
+				window.HTMLElement.prototype.createDiv = function({ cls }) {
+					const el = this.appendChild(this.ownerDocument.createElement('div'));
+					el.className = cls;
+					return el;
+				};
+				exports.MarkdownRenderer = { render(_app, text, el) { el.textContent = text; } };`, format: 'commonjs', shortCircuit: true }
 			: next(url, context),
 	});
 	t.after(() => mock.deregister());
@@ -30,9 +37,19 @@ void test('message context and timeline retain their roles, names and tooltip de
 	assert.equal(attach.getAttribute('aria-label'), 'parent/Attachment.md');
 	assert.equal(attach.getAttribute('title'), null);
 	assert.equal(first.getByText('Quoted text').closest('details')?.open, false);
+	const bubble = first.container.querySelector('.scribe-user-bubble');
+	const actions = bubble?.nextElementSibling;
+	assert.ok(bubble?.contains(attach) && actions?.classList.contains('scribe-user-actions'));
+	for (const name of ['Copy', 'Edit from here']) {
+		const button = first.getByRole('button', { name });
+		assert.equal(button.parentElement, actions);
+		assert.ok(button.classList.contains('scribe-ui-icon-button'));
+		assert.equal(button.textContent, '');
+	}
 	dispatchInDom(() => fireEvent.click(first.getByRole('button', { name: 'Edit from here' })));
 	assert.equal(onEdit.mock.callCount(), 1);
 	const time = first.container.querySelector('time');
+	assert.equal(time?.parentElement, actions);
 	assert.ok(time);
 	assert.equal(time.getAttribute('aria-label'), timestamp.toLocaleString());
 	assert.equal(time.getAttribute('aria-description'), timestamp.toLocaleString());
@@ -72,4 +89,22 @@ void test('message context and timeline retain their roles, names and tooltip de
 	const alert = renderNotice(true).getByRole('alert', { name: lastStep });
 	assert.equal(alert.getAttribute('aria-description'), null);
 	assert.equal(alert.getAttribute('aria-labelledby'), null);
+
+	const delivery = { kind: 'conversation-delivery' as const, id: 'steer:delivery',
+		source: { conversationId: 'sender', title: 'Sender conversation' }, content: 'Input sent to the busy conversation' };
+	const finished = renderInDom(t, <ChatTurn app={app} skills={{} as SkillRegistry}
+		execution={{ turn: 1, state: { taskId: 'sent', turn: 1, status: 'done', messages: [], pendingCalls: [] },
+			items: [delivery, { kind: 'text', id: 'reply', messageId: 'reply', content: 'Received the input', final: true }] }}
+		expanded={new Set()} toggleExpanded={() => {}}/>);
+	assert.ok(finished.getByRole('button', { name: 'Sent by Scribe Ai from another chat' }));
+	assert.equal(finished.getByRole('group', { name: 'You' }).textContent?.includes(delivery.content), true);
+	assert.ok(finished.getByText('Received the input'));
+	const assistantActions = finished.container.querySelector('.scribe-assistant-actions');
+	assert.ok(assistantActions);
+	for (const name of ['Branch', 'Copy reply']) {
+		const button = finished.getByRole('button', { name });
+		assert.equal(button.parentElement, assistantActions);
+		assert.ok(button.classList.contains('scribe-ui-icon-button'));
+		assert.equal(button.textContent, '');
+	}
 });

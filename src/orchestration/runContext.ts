@@ -4,6 +4,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { MAX_REVIEW_MATERIAL_BYTES } from '../constants';
 import { readOnlySkillTools } from '../tools/skillTools';
 import { chatTaskToolNames } from '../tools/chatTaskTools';
+import { askUserQuestionName } from '../tools/askUserQuestion';
 import { planDraftToolNames } from '../tools/planTools';
 import { subagentToolNames } from '../tools/subagentTools';
 import { isWithinPath } from '../tools/support/pathUtils';
@@ -21,7 +22,8 @@ export async function createRunContext(
 	toolsEnabled: () => boolean = () => true,
 	sideChat = false,
 	executionMode?: ExecutionMode,
-	confirmFullAccessExternalActions?: () => boolean,
+	independentSide = false,
+	approvedCommand?: (cwd: string, command: string) => boolean,
 ): Promise<RunContext> {
 	const { cwd, signal } = options;
 	signal.throwIfAborted();
@@ -32,13 +34,15 @@ export async function createRunContext(
 	}
 	const readDelivery = createReadDelivery();
 	// 侧聊只把本次明确转交的库外单个文件加入读取范围。
-	const refs = sideChat ? task.request.refs.filter((ref) => isAbsolute(ref.path) && ref.kind === 'file' && ref.addedExternal)
+	const refs = sideChat ? task.request.refs.filter((ref) => (independentSide && !isAbsolute(ref.path)) || (isAbsolute(ref.path) && ref.kind === 'file' && ref.addedExternal))
 		: intent === 'review' ? [] : intent === 'plan'
 			? task.request.refs.filter(({ path }) => !isAbsolute(path) && isWithinPath(cwd, resolve(cwd, path))) : task.request.refs;
-	const permissions = await createPermissionPolicy(cwd, configDir, refs, toolsEnabled,
-		sideChat || intent ? undefined : executionMode, intent !== 'plan', confirmFullAccessExternalActions);
+	const basePolicy = await createPermissionPolicy(cwd, configDir, refs, toolsEnabled,
+		sideChat && !independentSide || intent ? undefined : executionMode, intent !== 'plan', approvedCommand);
+	const permissions = { ...basePolicy, canCallTool: (tool: Parameters<typeof basePolicy.canCallTool>[0]) =>
+		basePolicy.canCallTool(tool) && (tool.name !== askUserQuestionName || options.observer.askUser?.available() === true) };
 	signal.throwIfAborted();
-	if (sideChat) {
+	if (sideChat && !independentSide) {
 		return { ...options, task, sideChat, readFiles: new Map(), readDelivery, permissions: {
 			...permissions,
 			canWrite: () => false,
@@ -50,10 +54,10 @@ export async function createRunContext(
 			...permissions,
 			canRead: (path) => intent === 'plan' && permissions.canRead(path),
 			canWrite: () => false,
-			canCallTool: (tool) => intent === 'plan' && (planDraftToolNames.has(tool.name) || chatTaskToolNames.has(tool.name)
+			canCallTool: (tool) => intent === 'plan' && (tool.name === askUserQuestionName || planDraftToolNames.has(tool.name) || chatTaskToolNames.has(tool.name)
 				|| (tool.isReadOnly && (sideChatTools.has(tool.name) || subagentToolNames.has(tool.name))))
 				&& permissions.canCallTool(tool),
 		} };
 	}
-	return { ...options, task, permissions, readFiles: new Map(), readDelivery };
+	return { ...options, task, sideChat, permissions, readFiles: new Map(), readDelivery };
 }

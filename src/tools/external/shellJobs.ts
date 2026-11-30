@@ -73,6 +73,10 @@ export class ShellJobs {
 	private revision = 0;
 	private disposed = false;
 
+	private readonly temporary = new Set<string>();
+
+	markTemporary(id: string) { this.temporary.add(id); }
+
 	constructor(private readonly history?: ShellJobHistory, private readonly cacheDirectory?: string) {}
 
 	start(
@@ -188,13 +192,13 @@ export class ShellJobs {
 			...(subagentId !== undefined && { subagentId }),
 		};
 		try {
-			if (this.history) await this.history.save(job.owner, { ...saved, unread: true });
+			if (this.history && !this.temporary.has(job.owner)) await this.history.save(job.owner, { ...saved, unread: true });
 			job.view = saved;
 		} catch {
 			job.view = { ...saved, saveFailed: true };
 		}
 		if (this.disposed || this.jobs.get(id) !== job) return;
-		if (this.history && !job.view.saveFailed) {
+		if (this.history && !this.temporary.has(job.owner) && !job.view.saveFailed) {
 			const recent = this.recentResults.get(job.owner) ?? new Map<string, ShellStatus | undefined>();
 			recent.set(id, result.shellStatus);
 			if (recent.size > SAVED_SHELL_JOB_LIMIT) recent.delete(recent.keys().next().value!);
@@ -380,6 +384,7 @@ export class ShellJobs {
 	}
 
 	forgetConversation(conversationId: string) {
+		this.temporary.delete(conversationId);
 		for (const job of this.jobs.values()) {
 			if (job.owner !== conversationId) continue;
 			job.stopObserving();

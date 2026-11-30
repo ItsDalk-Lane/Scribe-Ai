@@ -60,6 +60,7 @@ export default function ChatComposerStatus({
 				await queue.edit(queuedMessage(id), { instruction: draft.instruction, skillMentions: mentions });
 			}}
 			onDelete={async (id) => queue.delete(queuedMessage(id))}
+			onReorder={async (ids) => queue.reorder(ids)}
 			onSteer={async (id) => {
 				const taskId = active.current?.taskId;
 				const message = queuedMessage(id);

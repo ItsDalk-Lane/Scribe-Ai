@@ -29,6 +29,7 @@ export function scribeDataPaths(vaultRoot: string) {
 		logs: join(root, 'logs'),
 		memory: join(root, 'memory'),
 		cache: join(root, 'cache'),
+		backups: join(root, 'backups'),
 		skills: join(vaultRoot, SKILL_LIBRARY),
 		migration: join(root, '.migration'),
 	};
@@ -36,6 +37,13 @@ export function scribeDataPaths(vaultRoot: string) {
 
 const safeId = /^(?!(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$)[A-Z0-9][A-Z0-9-]{0,95}$/i;
 const primaryScope = 'root';
+
+export function isFileBackupPath(path: string): boolean {
+	const [root, backups, task, file, ...extra] = path.split('/');
+	return root === SCRIBE_DATA_DIRECTORY && backups === 'backups' && !extra.length
+		&& !!task && /^[a-z0-9][a-z0-9-]{0,95}$/iu.test(task)
+		&& !!file && /^[a-f0-9]{64}\.bak$/u.test(file);
+}
 
 export function scribeCacheScope(cacheRoot: string, conversationId: string | undefined, subagentId?: string): string | undefined {
 	if (!conversationId || !safeId.test(conversationId)) return;

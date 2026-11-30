@@ -24,8 +24,11 @@ import ChatNavigation, { ConversationList } from './components/ChatNavigation';
 import type { HistoryTrigger } from './components/ChatNavigation';
 import { MetricPopoverProvider } from './components/MetricPopover';
 import type { ChatRequestContent, ParentPrompt } from './components/SubagentRequests';
+import SubagentRequests from './components/SubagentRequests';
 import { subagentIsActive } from './components/SubagentsPanel';
 import type { InspectSubagent } from './components/SubagentsPanel';
+import { QuestionCard } from './components/QuestionCard';
+import { useQuestionRequest } from './useQuestionRequest';
 import TaskInput from './components/TaskInput';
 import { prepareSkillMentions, sliceSkillMentions } from './components/skillMentionText';
 import type { SkillDraft } from './components/skillMentionText';
@@ -51,6 +54,10 @@ import { useChatGoal } from './useChatGoal';
 import type { ChatTabActivity } from './ChatTabs';
 import type ScribeAiPlugin from '../main';
 import { MissingConversationError } from '../types';
+import type { ApprovalResult } from '../types';
+import { approvalAllowed } from '../tools/support/approvalDecision';
+import { useConversationActivity } from './components/ConversationActivity';
+import { ConversationLinks } from './components/ConversationCards';
 import type { AutoReviewDenial, AuxiliaryUsage, ConversationSnapshot, ConversationSummary, ExecutionMode, NoteRef, QueuedMessage, RunObserver, SessionRunOptions,
 	RunEvent, RunState, SavedRun, SkillMention, SubagentSnapshot, TaskRequest, TaskTarget } from '../types';
 
@@ -123,6 +130,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const sessions = services.orchestration.sessions;
 	const conversationId = conversation.id;
 	const subagents = sessions.subagents;
+	const activity = sessions.activity;
+	useConversationActivity(activity);
+	const background = activity.activeRun(conversationId);
+	useEffect(() => open ? activity.present(conversationId) : undefined, [activity, conversationId, open]);
 	const subscribeSlashTargets = useCallback((listener: () => void) => services.tools.mcp?.subscribe(listener), [services]);
 	const chatModel = useChatModel(plugin, conversation.runs.at(-1)?.model, true);
 	const [refs, setRefs] = useState(() => vaultRefs(conversation.runs.at(-1)?.request.refs ?? []));
@@ -132,6 +143,16 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		? `${chatModel.groups.find(({ id }) => id === pdfModel.providerId)?.label ?? pdfModel.providerId} / ${pdfModel.model}` : undefined;
 	const [quotes, setQuotes] = useState<string[]>([]);
 	const [history, setHistory] = useState<DisplayedRun[]>(conversation.runs);
+	const [sideRecords, setSideRecords] = useState(conversation.sideRecords);
+	const activityIndex = activity.indexRevision();
+	useEffect(() => {
+		if (!activityIndex) return;
+		let live = true;
+		void services.orchestration.conversations.load(conversationId).then((snapshot) => {
+			if (live) setSideRecords(snapshot.sideRecords);
+		}).catch(() => {});
+		return () => { live = false; };
+	}, [activityIndex, conversationId, services]);
 	const [summaryPreview, setSummaryPreview] = useState<{ taskId: string; usage: AuxiliaryUsage }>();
 	const [instruction, setInstruction] = useState(initialDraft?.instruction ?? '');
 	const [skillMentions, setSkillMentions] = useState<SkillMention[]>(initialDraft?.skillMentions ?? []);
@@ -143,7 +164,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const [editing, setEditing] = useState<EditDraft>();
 	const [parentPrompt, setParentPrompt] = useState<ParentPrompt>();
 	const [error, setError] = useState(initialError);
-	const [busy, setBusy] = useState(false);
+	const [localBusy, setBusy] = useState(false);
+	const busy = localBusy || Boolean(background);
 	const [composerMode, setComposerMode] = useState<'plan' | 'goal'>();
 	const planned = composerMode === 'plan';
 	const planDraftRun = useRef<string>(undefined);
@@ -151,7 +173,19 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const [managingHistory, setManagingHistory] = useState(false);
 	const queue = useMessageQueue(services.orchestration.conversations, () => setError(text.queueSendFailed), conversation.queue);
 	const active = useRef<ActiveSubmission | null>(null);
+	const backgroundSeen = useRef(false);
+	useEffect(() => {
+		if (background) { backgroundSeen.current = true; return; }
+		if (!backgroundSeen.current) return;
+		backgroundSeen.current = false;
+		let live = true;
+		void services.orchestration.conversations.load(conversationId).then((snapshot) => {
+			if (live && !active.current) setHistory(snapshot.runs);
+		}).catch(() => {});
+		return () => { live = false; };
+	}, [Boolean(background), conversationId, services]);
 	const pending = useRef<ParentPrompt>(undefined);
+	const question = useQuestionRequest(open);
 	const nextPrompt = useRef(0);
 	const mounted = useRef(false);
 	const navigating = useRef(false);
@@ -174,14 +208,46 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const hasActiveAgents = agentSnapshot.agents.some(subagentIsActive);
 	const agentRuns = useMemo(() => agentSnapshot.agents.flatMap(({ runs }) => runs), [agentSnapshot.agents]);
 	const subagentNames = useMemo(() => new Map(agentSnapshot.agents.map(({ id, name }) => [id, name])), [agentSnapshot.agents]);
-	const metrics = useChatMetrics(metricHistory, shownExecution.state, agentRuns);
+	const sideMetrics = useMemo(() => (sideRecords ?? []).flatMap((record): DisplayedRun[] => record.type === 'side-usage' ? [{
+		request: { conversationId, instruction: '', refs: [] },
+		model: { providerId: '', model: '' },
+		state: { taskId: record.recordId, messages: record.messages, auxiliaryUsage: record.auxiliaryUsage, turn: 0, pendingCalls: [], status: 'done' },
+	}] : []), [conversationId, sideRecords]);
+	const metrics = useChatMetrics(metricHistory, background?.execution.state ?? shownExecution.state, [...agentRuns, ...sideMetrics]);
 	const childPrompt = agentSnapshot.requests.reduce<SubagentSnapshot['requests'][number] | undefined>((first, item) =>
 		!first || item.createdAt < first.createdAt ? item : first, undefined);
-	const displayedPrompt = childPrompt && (!parentPrompt || childPrompt.createdAt < parentPrompt.createdAt) ? {
+	const childPending = childPrompt && {
 		...childPrompt,
 		source: { id: childPrompt.agentId, name: agentSnapshot.agents.find(({ id }) => id === childPrompt.agentId)?.name ?? childPrompt.agentId },
-		respond: (accepted: boolean) => subagents?.respond(conversationId, childPrompt.id, accepted),
-	} : parentPrompt;
+		respond: (result: ApprovalResult) => {
+			void settleApproval(childPrompt, result).then(
+				(settled) => subagents?.respond(conversationId, childPrompt.id, settled),
+				() => subagents?.respond(conversationId, childPrompt.id, { allow: false }),
+			);
+		},
+	};
+	const backgroundPrompts = activity.visible(conversationId).flatMap((run) => {
+		const pending = run.approval;
+		if (!pending) return [];
+		return [{
+			kind: 'approval' as const,
+			approval: pending,
+			id: `background-${run.id}`,
+			createdAt: pending.createdAt,
+			label: <bdi>{run.title}</bdi>,
+			respond: (result: ApprovalResult) => {
+				void settleApproval({ kind: 'approval', approval: pending }, result).then(
+					(settled) => pending.decide(settled),
+					() => pending.decide({ allow: false }),
+				);
+			},
+		}];
+	});
+	const displayedPrompt = [parentPrompt, childPending, ...backgroundPrompts]
+		.flatMap((prompt) => prompt ? [prompt] : [])
+		.sort((a, b) => a.createdAt - b.createdAt)[0];
+	const displayedQuestion = question.pending && (!displayedPrompt || question.pending.createdAt < displayedPrompt.createdAt)
+		? question.pending : undefined;
 	const { visibleHistory, shownHistory, receivedSubmissions } = useVisibleChatHistory({
 		editIndex, liveTaskId, history, historyWithUsage, agentRuns, execution,
 	});
@@ -190,7 +256,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const expectedRefs = vaultRefs((liveTaskId ? liveRequest : lastRun?.request)?.refs ?? []);
 	const dirty = Boolean(instruction.trim() || target || quotes.length || referenceShape(refs) !== referenceShape(expectedRefs));
 
-	const tabStatus = displayedPrompt || execution.modelRetry === 'manual' ? 'attention'
+	const tabStatus = question.pending || displayedPrompt || execution.modelRetry === 'manual' ? 'attention'
 		: busy || hasActiveAgents ? 'running' : (execution.state ?? lastRun?.state)?.status === 'failed' ? 'error' : undefined;
 	const tabHasDraft = dirty || Boolean(composerMode) || Boolean(editing) || Boolean(queue.rows.length);
 	const goal = useChatGoal({
@@ -214,7 +280,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const planToConfirm = useRef(eligiblePlan);
 	useChatPaneLifecycle({
 		planToConfirm, eligiblePlan, onActivity, conversationId, tabStatus, tabTitle, tabHasDraft, visible, selected,
-		subagents, text, agentSnapshot, history, services, setHistory, setError, mounted, auxiliary, active, sessions, pending, open,
+		subagents, text, agentSnapshot, history, services, setHistory, setError, mounted, auxiliary, active, sessions, pending, open, question: question.current,
+		stopQuestion: () => { if (active.current?.goal) void goal.pause('closed'); else stop(); },
 	});
 
 	async function switchConversation(id: string) {
@@ -243,17 +310,13 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			onModeChange(next);
 			return;
 		}
-		const needsApproval = () => services.settings.confirmFullAccessExternalActions !== false;
-		const disclosedApproval = needsApproval();
 		confirmAction(services.app, {
 			title: text.chatModeFullAccessWarning,
-			message: disclosedApproval ? text.chatModeFullAccessDisclosure : text.chatModeFullAccessUnrestrictedDisclosure,
+			message: text.chatModeFullAccessDisclosure,
 			confirmText: text.chatModeFullAccessConfirm,
 			cancelText: text.cancel,
 			onConfirm: () => {
-				if (!available()) return;
-				if (needsApproval() !== disclosedApproval) new Notice(text.chatModeFullAccessPolicyChanged);
-				else onModeChange(next);
+				if (available()) onModeChange(next);
 			},
 			onClose: () => trigger.ownerDocument.defaultView?.requestAnimationFrame(() => {
 				if (available()) trigger.focus({ preventScroll: true });
@@ -426,13 +489,19 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			throw new SideChatHandoffError(text.sideChatExternalFolder);
 		}
 		openingSideChat.current = true;
-		const parentRuns: SavedRun[] = [...visibleHistory];
-		const state = execution.state;
-		if (state && liveRequest && liveModel) {
+		const parentRuns: SavedRun[] = [...history];
+		const displayed = background?.execution ?? execution;
+		const state = displayed.state;
+		const activeRequest = background?.request ?? liveRequest;
+		const activeModel = background?.model ?? liveModel;
+		if (state && activeRequest && activeModel) {
 			const inProgress = state.status === 'idle' || state.status === 'running' || state.status === 'awaiting-approval';
-			const partial = inProgress ? execution.items.flatMap((item) =>
+			const partial = inProgress ? displayed.items.flatMap((item) =>
 				item.kind === 'text' && item.draft && !item.abandoned ? [item.content] : []).join('') : undefined;
-			parentRuns.push({ request: liveRequest, model: liveModel, partial, state });
+			const current = { request: activeRequest, model: activeModel, partial, state };
+			const previous = parentRuns.findIndex((run) => run.state.taskId === state.taskId);
+			if (previous < 0) parentRuns.push(current);
+			else parentRuns[previous] = current;
 		}
 		try {
 			const start = prompt === request.instruction ? 0 : Math.max(0, request.instruction.trimEnd().length - prompt.length);
@@ -445,7 +514,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				skillMentions: sliceSkillMentions(request, start, start + prompt.length),
 				refs: request.refs,
 				quotes: request.chatQuotes ?? [],
-			}, chatModel.choice);
+			}, activeModel ?? chatModel.choice, active.current?.executionMode ?? mode);
 		} catch (cause) {
 			if (cause instanceof SideChatHandoffError) throw cause;
 			throw new SideChatHandoffError(text.sideChatOpenFailed);
@@ -485,17 +554,17 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		}
 	}
 
-	function requestParent(submission: ActiveSubmission, details: ChatRequestContent, signal: AbortSignal): Promise<boolean> {
-		if (signal.aborted || active.current !== submission || pending.current) return Promise.resolve(false);
+	function requestParent(submission: ActiveSubmission, details: ChatRequestContent, signal: AbortSignal): Promise<ApprovalResult> {
+		if (signal.aborted || active.current !== submission || pending.current) return Promise.resolve({ allow: false });
 		return new Promise((resolve) => {
-			const respond = (allow: boolean) => {
+			const respond = (result: ApprovalResult) => {
 				if (pending.current?.respond !== respond) return;
 				signal.removeEventListener('abort', onAbort);
 				pending.current = undefined;
 				if (active.current === submission) setParentPrompt(undefined);
-				resolve(allow && !signal.aborted);
+				void settleApproval(details, result).then(resolve);
 			};
-			const onAbort = () => respond(false);
+			const onAbort = () => respond({ allow: false });
 			const request = { ...details, respond, id: `main-${++nextPrompt.current}`, createdAt: Date.now() };
 			pending.current = request;
 			signal.addEventListener('abort', onAbort, { once: true });
@@ -503,11 +572,39 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		});
 	}
 
+	/** 记住命令、切换模式等副作用先落盘，再把决定交回执行层。 */
+	async function settleApproval(details: ChatRequestContent, result: ApprovalResult): Promise<ApprovalResult> {
+		const decision = typeof result === 'boolean' ? { allow: result } : result;
+		if (details.kind !== 'approval' || !decision.allow) return decision;
+		const { approval } = details;
+		if (decision.remember && (approval.kind === 'shell' || approval.kind === 'vault-shell') && approval.after) {
+			try { await services.localState.approveCommand(approval.target, approval.after); }
+			catch { /* 保存失败时仍保留这次允许，下次会再次询问。 */ }
+		}
+		if (decision.switchMode && !await switchModeFromApproval(decision.switchMode)) return { allow: false };
+		return decision;
+	}
+
+	function switchModeFromApproval(next: ExecutionMode): Promise<boolean> {
+		if (next !== 'full-access') {
+			onModeChange(next);
+			return Promise.resolve(true);
+		}
+		return new Promise((resolve) => confirmAction(services.app, {
+			title: text.chatModeFullAccessWarning,
+			message: text.chatModeFullAccessDisclosure,
+			confirmText: text.chatModeFullAccessConfirm,
+			cancelText: text.cancel,
+			onConfirm: () => { onModeChange(next); resolve(true); },
+			onClose: () => resolve(false),
+		}));
+	}
+
 	const openAgent = useCallback<InspectSubagent>((id) => plugin.openSubagent(conversationId, id), [plugin, conversationId]);
 
 	async function perform(draft?: ComposerDraft, resume?: DisplayedRun, queued?: QueuedMessage,
 		command?: { request: TaskRequest; goal?: ChatGoal }, confirmQueue = false): Promise<RunState | undefined> {
-		if (active.current || auxiliary.current || navigating.current || chatModel.isSaving()) return;
+		if (background || active.current || auxiliary.current || navigating.current || chatModel.isSaving()) return;
 		if (planned && ((resume && !resume.request.intent) || (queued && !queued.request.intent) || command?.goal)) return;
 		const choice = chatModel.choice;
 		if (!choice) {
@@ -542,6 +639,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		try {
 			const working = new Set<string>();
 			const observer: RunObserver = {
+				askUser: question.observer,
 				onEvent,
 				onWork: submission.goal ? (id, isWorking) => {
 					if (active.current !== submission || submission.stopped) return;
@@ -554,9 +652,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				},
 				approve: (approval, signal) => requestParent(submission, { kind: 'approval', approval }, signal),
 				retryConnection: async (signal) => {
-					if (!await requestParent(submission, { kind: 'retry' }, signal)) throw new Error(text.chatStopped);
+					if (!approvalAllowed(await requestParent(submission, { kind: 'retry' }, signal))) throw new Error(text.chatStopped);
 				},
-				confirmResume: (preview, signal) => requestParent(submission, { kind: 'send', preview }, signal),
+				confirmResume: async (preview, signal) => approvalAllowed(await requestParent(submission, { kind: 'send', preview }, signal)),
 			};
 			setExecution(displayed);
 			const edited = replaceFrom ? history.find(({ state }) => state.taskId === replaceFrom)?.request : undefined;
@@ -646,7 +744,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		} finally {
 			if (active.current === submission) {
 				if (submission.goal) goal.setWorkActive(false);
-				pending.current?.respond(false);
+				pending.current?.respond({ allow: false });
 				active.current = null;
 				setBusy(false);
 			}
@@ -657,7 +755,11 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	function stop() {
 		if (auxiliary.current) { auxiliary.current.abort(); return; }
 		const submission = active.current;
-		if (!submission) return;
+		if (!submission) {
+			const taskId = background?.execution.state?.taskId;
+			if (taskId) void sessions.cancel(taskId).catch(() => {});
+			return;
+		}
 		queue.pause();
 		submission.stopped = true;
 		if (submission.goal) goal.setWorkActive(false);
@@ -844,7 +946,12 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 
 	const app = services.app;
 	const currentTitle = conversations.find(({ id }) => id === conversationId)?.title || tabTitle || text.chatUntitled;
-	const noteChanges = () => slashNoteChanges([...visibleHistory, ...agentRuns], execution.state);
+	const noteChanges = () => [
+		...slashNoteChanges([...visibleHistory, ...agentRuns], background?.execution.state ?? execution.state),
+		...(sideRecords ?? []).flatMap((record) => record.type === 'side-file'
+			? [{ ...(record.receipt.change ?? { path: record.receipt.path, omitted: true as const }),
+				sideOperation: record.receipt.operation, backup: record.receipt.backup }] : []),
+	];
 	const reviewablePath = (path: string) => !path.startsWith(`${app.vault.configDir}/`) && !isAbsolute(path);
 
 	function reviewTargets(hasChanges: boolean) {
@@ -867,7 +974,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	function getSlashSubcommands(): SlashSubcommand[] {
 		const hasChanges = execution.state?.messages.some(({ noteChange }) => noteChange)
 			|| visibleHistory.some(({ state }) => state.messages.some(({ noteChange }) => noteChange))
-			|| agentRuns.some(({ state }) => state.messages.some(({ noteChange }) => noteChange));
+			|| agentRuns.some(({ state }) => state.messages.some(({ noteChange }) => noteChange))
+			|| (sideRecords ?? []).some(({ type }) => type === 'side-file');
 		const rows: SlashSubcommand[] = reviewTargets(hasChanges).map(({ id, label, searchLabel, keywords }) => ({
 			name: 'review', subcommand: id, label: searchLabel, keywords: [label, ...keywords],
 		}));
@@ -1089,24 +1197,31 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				|| event.target.closest('select, [role="dialog"], .scribe-subagents-panel')) return;
 			event.preventDefault();
 			event.stopPropagation();
-			stop();
+			if (displayedQuestion && active.current?.goal) void goal.pause('manual');
+			else stop();
 		}}>
+			<ConversationLinks.Provider value={{ activity, sourceId: conversationId, conversations,
+				open: (link) => { void plugin.openLinkedConversation(link); } }}>
 			<ChatConversationBody landing={landing} text={text} services={services} conversationId={conversationId}
-				shownExecution={shownExecution} liveRequest={liveRequest} liveModel={liveModel} shownHistory={shownHistory}
+				shownExecution={background?.execution ?? shownExecution} liveRequest={background?.request ?? liveRequest} liveModel={background?.model ?? liveModel}
+				shownHistory={background?.execution.state ? shownHistory.filter(({ state }) => state.taskId !== background.execution.state?.taskId) : shownHistory}
 				agentSnapshot={agentSnapshot} loading={loading} editing={editing}
 				automaticReview={!landing && active.current?.executionMode === 'auto-review'}
 				openAgent={openAgent} subagentNames={subagentNames} receivedSubmissions={receivedSubmissions}
 				managingHistory={managingHistory} addQuote={addQuote} askSideChatQuote={askSideChatQuote}
 				busy={busy} hasActiveAgents={hasActiveAgents} editTurn={editTurn} forkTurn={forkTurn}
-				displayedPrompt={displayedPrompt} selected={selected} open={open} subagents={subagents}
+				selected={selected} open={open} subagents={subagents} questionVisible={Boolean(displayedQuestion)}
 				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics} />
+			</ConversationLinks.Provider>
 			<ChatComposerStatus composerMode={composerMode} plan={plan} eligiblePlan={eligiblePlan} services={services}
 				planDraftRun={planDraftRun} setComposerMode={setComposerMode} setInstruction={setInstruction} input={input}
 				conversationId={conversationId} setHistory={setHistory} confirmPlan={confirmPlan} queue={queue} canSteer={canSteer}
 				queuedMessage={queuedMessage} active={active} liveRequest={liveRequest} text={text} sessions={sessions}
 				askSideChat={askSideChat} goal={goal} />
-			<TaskInput
-				inputRef={input}
+			{displayedPrompt && !displayedQuestion && <SubagentRequests app={services.app} prompt={displayedPrompt} selected={selected} onInspect={openAgent}
+				executionMode={active.current?.executionMode ?? mode} />}
+			{(!displayedPrompt || question.pending) && <TaskInput
+				inputRef={input} suspended={Boolean(question.pending)} visible={selected && open}
 				busy={busy}
 				disabled={loading || managingHistory}
 				conversationId={conversationId}
@@ -1149,7 +1264,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					&& (composerMode === undefined || planned && resumable.request.intent === 'plan')
 					? () => void perform(undefined, resumable) : undefined}
 				onStop={() => { if (active.current?.goal) void goal.pause('manual'); else stop(); }}
-			/>
+			/>}
+			{question.pending && <QuestionCard key={question.pending.id} questions={question.pending.questions}
+				respond={question.pending.respond} selected={selected} hidden={!displayedQuestion} />}
 			{landing && conversations.some(({ archived }) => !archived) && <section className="scribe-chat-recents" aria-label={text.chatRecentConversations}>
 				<h2>{text.chatRecentConversations}</h2>
 				<ConversationList conversations={conversations.filter(({ archived }) => !archived)} conversationId={conversationId} disabled={managingHistory}

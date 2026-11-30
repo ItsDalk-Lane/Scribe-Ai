@@ -138,6 +138,8 @@ function message(value: unknown): boolean {
 		&& (value.textIndex === undefined || (value.role === 'assistant' && count(value.textIndex)))
 		&& (value.thinkingBlocks === undefined || (value.role === 'assistant' && Array.isArray(value.thinkingBlocks)
 			&& value.thinkingBlocks.every((block: unknown) => record(block) && thinkingBlock(block) && count(block.contentIndex))))
+		&& validConversationSource(value.conversationSource)
+		&& (value.conversationSource === undefined || value.role === 'user')
 		&& (value.role !== 'tool' || text(value.toolCallId))
 		&& (value.toolName === undefined || text(value.toolName))
 		&& (value.isError === undefined || typeof value.isError === 'boolean')
@@ -169,6 +171,12 @@ function message(value: unknown): boolean {
 		&& (value.rawAssistant === undefined || (value.role === 'assistant' && rawAssistant(value.rawAssistant)));
 }
 
+function validConversationSource(value: unknown): boolean {
+	return value === undefined || (record(value) && identifier(value.conversationId)
+		&& text(value.title) && value.title.length <= 120 && (value.sideChat === undefined || value.sideChat === true)
+		&& (value.sideChatId === undefined || value.sideChat === true && identifier(value.sideChatId)));
+}
+
 function request(value: unknown): value is TaskRequest {
 	return record(value) && text(value.conversationId) && text(value.instruction) && Array.isArray(value.refs)
 		&& (value.imageSourcePath === undefined || text(value.imageSourcePath))
@@ -197,6 +205,7 @@ function request(value: unknown): value is TaskRequest {
 			&& (ref.addedExternal === undefined || ref.addedExternal === true)
 			&& (ref.pastedImage === undefined || (ref.pastedImage === true && isCachedImagePath(ref.path)))
 			&& (ref.lines === undefined || (Array.isArray(ref.lines) && ref.lines.length === 2 && ref.lines.every(count))))
+		&& validConversationSource(value.conversationSource)
 		&& (value.approvalSource === undefined || text(value.approvalSource))
 		&& (value.subagentCallerTaskId === undefined || identifier(value.subagentCallerTaskId))
 		&& (value.selection === undefined || validSelection(value.selection))
@@ -228,6 +237,19 @@ function queueDestination(value: unknown): boolean {
 export function isMainEntry(value: unknown): value is MainConversationEntry {
 	if (!record(value)) return false;
 	switch (value.type) {
+		case 'side-file': {
+			const receipt = value.receipt;
+			return identifier(value.recordId) && record(receipt) && text(receipt.path) && Boolean(receipt.path)
+				&& receipt.path.length <= 4096 && !receipt.path.includes('\0')
+				&& (receipt.operation === 'created' || receipt.operation === 'modified' || receipt.operation === 'deleted')
+				&& (receipt.change === undefined || validNoteChange(receipt.change))
+				&& (receipt.backup === undefined || (text(receipt.backup) && /^\.scribe-ai\/backups\/[a-z0-9-]+\/[a-f0-9]{64}\.bak$/iu.test(receipt.backup)));
+		}
+		case 'side-usage':
+			return identifier(value.recordId) && Array.isArray(value.messages) && value.messages.length <= 10000
+				&& value.messages.every((entry: unknown) => record(entry) && message(entry) && entry.role === 'assistant' && entry.content === '' && !entry.toolCalls && !entry.rawAssistant)
+				&& (value.auxiliaryUsage === undefined || (Array.isArray(value.auxiliaryUsage) && value.auxiliaryUsage.length <= 10000
+					&& value.auxiliaryUsage.every((usage: unknown) => isMainEntry({ type: 'auxiliary-usage', taskId: value.recordId, usage }))));
 		case 'queue-add':
 			return record(value.message) && text(value.message.id) && value.message.id.length > 0
 				&& queueDestination(value.message.destination)
@@ -237,6 +259,8 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 			return text(value.messageId) && text(value.instruction) && Boolean(value.instruction.trim()) && validSkillMentions(value.skillMentions);
 		case 'queue-delete':
 			return text(value.messageId);
+		case 'queue-reorder':
+			return Array.isArray(value.messageIds) && value.messageIds.length <= 10000 && value.messageIds.every(text);
 	}
 	const consumed = value.consumedQueueIds;
 	if (consumed !== undefined && (!Array.isArray(consumed) || !consumed.every(text)
@@ -251,6 +275,11 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& (value.step === undefined || step(value.step));
 		case 'step':
 			return step(value.step);
+		case 'subagent-result':
+			return record(value.result);
+		case 'destination':
+			return text(value.address) && value.address.length <= 4096 && queueDestination(value.route)
+				&& (value.fingerprint === undefined || (text(value.fingerprint) && /^[a-f0-9]{64}$/u.test(value.fingerprint)));
 		case 'plan-enter':
 			return true;
 		case 'history-summary':
@@ -335,7 +364,7 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 				&& (item.modelOrigin === undefined || identifier(item.modelOrigin)) && queueDestination(item.reportDestination);
 		}
 		case 'run':
-			return isMainEntry(item.entry) && !isQueueEntry(item.entry)
+			return isMainEntry(item.entry) && !isQueueEntry(item.entry) && item.entry.type !== 'side-file' && item.entry.type !== 'side-usage'
 				&& (!('consumedQueueIds' in item.entry) || item.entry.consumedQueueIds === undefined)
 				&& (item.entry.type !== 'messages' || !item.entry.messages.some(({ deliveryAgents }) => deliveryAgents !== undefined));
 		case 'visibility':
@@ -366,7 +395,9 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 export function parseConversationEntry(line: string, number: number): ConversationEntry {
 	try {
 		const value: unknown = JSON.parse(line);
-		if (!isMainEntry(value) && !isSubagentEntry(value) && !isSubagentReportEntry(value) && !isChatTaskEvent(value)) throw new Error('对话记录格式无效。');
+		if (isMainEntry(value)) {
+			if (value.type === 'subagent-result') throw new Error('结构校验记录必须属于子任务。');
+		} else if (!isSubagentEntry(value) && !isSubagentReportEntry(value) && !isChatTaskEvent(value)) throw new Error('对话记录格式无效。');
 		return value;
 	} catch (error) {
 		throw Object.assign(new ConversationRecordError(`无法读取对话记录的第 ${number} 行。`), { cause: error });
@@ -375,8 +406,8 @@ export function parseConversationEntry(line: string, number: number): Conversati
 
 export class ConversationRecordError extends Error {}
 
-export function isQueueEntry(item: ConversationEntry): item is Extract<ConversationEntry, { type: 'queue-add' | 'queue-edit' | 'queue-delete' }> {
-	return item.type === 'queue-add' || item.type === 'queue-edit' || item.type === 'queue-delete';
+export function isQueueEntry(item: ConversationEntry): item is Extract<ConversationEntry, { type: 'queue-add' | 'queue-edit' | 'queue-delete' | 'queue-reorder' }> {
+	return item.type === 'queue-add' || item.type === 'queue-edit' || item.type === 'queue-delete' || item.type === 'queue-reorder';
 }
 
 export function replayQueueEntry(id: string, queue: Map<string, QueuedMessage>, item: ConversationEntry): void {
@@ -397,6 +428,19 @@ export function replayQueueEntry(id: string, queue: Map<string, QueuedMessage>, 
 		case 'queue-delete':
 			if (!queue.delete(item.messageId)) throw new ConversationRecordError('找不到要删除的排队消息。');
 			break;
+		case 'queue-reorder': {
+			if (item.messageIds.length !== queue.size || new Set(item.messageIds).size !== item.messageIds.length) {
+				throw new ConversationRecordError('排队消息的顺序记录无效。');
+			}
+			const ordered = item.messageIds.map((messageId) => {
+				const message = queue.get(messageId);
+				if (!message) throw new ConversationRecordError('找不到要调整顺序的排队消息。');
+				return message;
+			});
+			queue.clear();
+			for (const message of ordered) queue.set(message.id, message);
+			break;
+		}
 		case 'start':
 		case 'messages':
 			for (const messageId of item.consumedQueueIds ?? []) {
@@ -411,9 +455,11 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 	const queue = new Map<string, QueuedMessage>();
 	const finished = new Set<string>();
 	const subagents: SavedSubagentEntry[] = [];
+	const sideRecords = new Map<string, import('../../types').SideRecord>();
 	const index = createSubagentRecordIndex(id);
 	for await (const item of entries) {
 		index.observe(item);
+		if (item.type === 'side-file' || item.type === 'side-usage') { sideRecords.set(item.recordId, item); continue; }
 		if (item.type === 'subagent') {
 			subagents.push({ agentId: item.agentId, record: item.record });
 			continue;
@@ -467,9 +513,15 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 				}
 				break;
 			}
+			case 'subagent-result':
+				// 旧版校验检查点只用于保证会话可读，正文和收件回执由各自的记录恢复。
+				break;
 			case 'step':
 				run.step = item.step;
 				state.turn = item.step.turn;
+				break;
+			case 'destination':
+				run.destination = { address: item.address, fingerprint: item.fingerprint, route: item.route };
 				break;
 			case 'plan-enter':
 				if (run.request.intent || run.request.approvedPlanTaskId || run.request.goalRound || run.request.target) {
@@ -543,5 +595,5 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 		}
 	}
 	return { id, runs: [...runs.values()], ...(queue.size ? { queue: [...queue.values()] } : {}),
-		...(subagents.length ? { subagents } : {}) };
+		...(subagents.length ? { subagents } : {}), ...(sideRecords.size ? { sideRecords: [...sideRecords.values()] } : {}) };
 }

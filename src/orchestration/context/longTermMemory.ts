@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readdir, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hasFileErrorCode } from '../../tools/support/pathUtils';
-import type { ConversationStore, Message } from '../../types';
+import type { Message } from '../../types';
 import { ensureStoredDirectory, openStoredFile, storageStat, writeStoredText } from '../storage/jsonFile';
 import type { LocalState } from '../storage/localState';
 import { scribeDataPaths } from '../storage/paths';
@@ -68,8 +68,7 @@ function readHeader(line: string, topic: string): MemoryIndexEntry {
 	return { topic, summary: value.summary, updatedAt: value.updatedAt };
 }
 
-export function createLongTermMemory(vaultRoot: string, localState: LocalState,
-	conversations?: Pick<ConversationStore, 'list' | 'load'>, conversationId?: string) {
+export function createLongTermMemory(vaultRoot: string, localState: LocalState) {
 	let slot = slots.get(localState);
 	if (!slot) {
 		slot = { revision: 0, queue: Promise.resolve() };
@@ -213,41 +212,6 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState,
 			await unlink(join(scope, topic + '.txt'));
 			shared.revision++;
 		}),
-		async searchHistory(query: string, scope: 'current' | 'vault' = 'current') {
-			ensureEnabled();
-			if (!conversations || !conversationId) return [];
-			const historyAllowed = () => enabled() && (scope === 'current' || localState.vaultHistoryEnabled());
-			if (!historyAllowed()) throw new Error('用户尚未在个性化设置中允许搜索此库的其他对话。');
-			const words = terms(query);
-			const current = [conversationId];
-			const ids = scope === 'current' ? current : [...new Set([...current, ...(await conversations.list()).map(({ id }) => id)])].slice(0, 25);
-			const found: { conversationId: string; date?: string; source: string; excerpt: string }[] = [];
-			for (const id of ids) {
-				const { runs } = await conversations.load(id);
-				for (const run of [...runs].reverse()) {
-					if (!historyAllowed()) throw new Error('聊天记录检索授权已变化。');
-					if (run.request.selection || run.request.intent === 'review' || !run.finalized) continue;
-					const materials = [{ source: '用户请求', text: run.request.instruction },
-						...run.state.messages.filter((m) => m.role === 'assistant' && !m.local && !m.incomplete && !m.toolCalls?.length)
-							.map(({ content }) => ({ source: '历史答复', text: content }))];
-					for (const { source, text } of materials) {
-						const lower = text.toLowerCase();
-						const at = words.reduce((first, word) => {
-							const next = lower.indexOf(word);
-							return next < 0 ? first : Math.min(first, next);
-						}, Infinity);
-						if (at === Infinity) continue;
-						const start = Math.max(0, at - 80);
-						const excerpt = text.slice(start, start + 360).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/gu, '');
-						const startedAt = new Date(run.state.createdAt ?? NaN);
-						const date = Number.isFinite(startedAt.valueOf()) ? startedAt.toISOString().slice(0, 10) : undefined;
-						found.push({ conversationId: id, date, source, excerpt });
-						if (found.length === 8) return found;
-					}
-				}
-			}
-			return found;
-		},
 		async project(messages: Message[]): Promise<Message[]> {
 			const calls = new Map(messages.flatMap((m) => m.role === 'assistant' ? m.toolCalls ?? [] : []).map((call) => [call.id, call]));
 			return Promise.all(messages.map(async (message) => {
@@ -256,7 +220,7 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState,
 				if (toolName !== 'MemoryRead' && toolName !== 'MemorySearch' && toolName !== 'HistorySearch') return message;
 				const digest = receiptMarker.exec(message.content)?.[1];
 				const call = calls.get(message.toolCallId);
-				const input = call?.input as { topic?: unknown; query?: unknown; scope?: unknown } | undefined;
+				const input = call?.input as { topic?: unknown; query?: unknown } | undefined;
 				let value: unknown;
 				if (enabled() && digest && call?.name === toolName && input) {
 					try {
@@ -264,8 +228,6 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState,
 							value = await run.read(input.topic) ?? { notice: '这个主题未保存。' };
 						} else if (toolName === 'MemorySearch' && typeof input.query === 'string') {
 							value = await run.search(input.query);
-						} else if (toolName === 'HistorySearch' && typeof input.query === 'string') {
-							value = await run.searchHistory(input.query, input.scope === 'vault' ? 'vault' : 'current');
 						}
 					} catch { /* A stale receipt never authorizes another copy of the material. */ }
 				}

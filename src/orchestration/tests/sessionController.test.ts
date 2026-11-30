@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import timers from 'node:timers';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import type { App } from 'obsidian';
 import { confirmModelRequest } from '../../communication/modelRequestConfirmation';
@@ -24,11 +26,16 @@ import { createRunState } from '../../runtime/runState';
 import { createToolCoordinator } from '../../runtime/toolCoordinator';
 import { fixtureToolIntents } from '../../runtime/tests/agentFixture';
 import { createToolRegistry } from '../../tools';
+import { askUserQuestion, askUserQuestionName } from '../../tools/askUserQuestion';
+import type { QuestionResponse, UserQuestion } from '../../tools/askUserQuestion';
+import { conversationTools } from '../../tools/conversationTools';
 import { createToolExecutor } from '../../tools/executor';
+import { backupTools } from '../../tools/backupTools';
 import { chatTaskTools } from '../../tools/chatTaskTools';
 import { goalTools } from '../../tools/goalTool';
 import { planTools } from '../../tools/planTools';
 import { shellTools } from '../../tools/external/shellTool';
+import { ShellJobs } from '../../tools/external/shellJobs';
 import { readTools } from '../../tools/readTools';
 import { searchTools } from '../../tools/searchTools';
 import { readOnlySkillTools, skillTools } from '../../tools/skillTools';
@@ -91,7 +98,7 @@ function reply(content: string, toolCalls: ToolCall[] = [], billing?: { reported
 
 const shownPartial = '关于临时笔记，第一点是鸢尾花。\n';
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, withQuestions = false) {
 	const root = await mkdtemp(join(tmpdir(), 'scribe-session-test-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const cwd = join(root, 'vault');
@@ -128,20 +135,20 @@ async function fixture(t: TestContext) {
 		setActiveNote: (path: string) => { activeNote = path; },
 		connect: (stream: ModelService['stream'], model: Partial<ScribeSettings> = firstModel,
 			thinkingOptions?: ModelService['thinkingOptions'], modelService?: Pick<ModelService, 'send' | 'contextLimits' | 'modelCapabilities' | 'modelOrigin'
-				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection'>>, withSkills = false, withPlanTools = false, withGoalTools = false) => {
+				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs) => {
 			const settings = normalizeSettings(model);
 			const skills = withSkills ? createSkillRegistry(app, settings, async () => {}, {
 				draft: async () => false, install: async () => false,
 			}) : undefined;
 			// 工具列表不随本机是否装有 PowerShell 变化，否则按上下文余量触发的压缩在各平台结果不同。
-			const registry = createToolRegistry([readTools, searchTools, writeTools, () => shellTools().filter(({ name }) => name === 'Bash'), chatTaskTools,
-				...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
+			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools,
+				...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
 			const models = createModelCoordinator({ stream, contextLimits: modelService?.contextLimits }, createContextBuilder(registry));
 			const tools = createToolCoordinator(app, createToolExecutor(registry));
 			const runtime: RuntimeLayer = {
 				newState: createRunState, createAgent: bindAgent(createAgentLoop(models, tools)), models, tools,
 			};
-			return createSessionController(app, settings, runtime, createConversationStore(directory), thinkingOptions, modelService, undefined, skills);
+			return createSessionController(app, settings, runtime, createConversationStore(directory), thinkingOptions, modelService, shellJobs, skills);
 		},
 	};
 }
@@ -545,7 +552,7 @@ void test('runtime model data is available before tools, thinking, and queued de
 	await store.enqueue(conversationId, row);
 	await assert.rejects(sessions.submitQueued(row, {}, () => assert.fail('unconfirmed destination consumed the queue row')).result, /接收方已变更/u);
 	assert.deepEqual(await store.getQueued(conversationId), [row]);
-	const side = sessions.createSideChat([]);
+	const side = sessions.createSideChat([], { parentId: conversationId, mode: 'ask' });
 	const run = side.submit({ instruction: '转交', queued: { destination: row.destination } });
 	assert.ok(run.prepared);
 	await assert.rejects(run.prepared, /接收方与排队记录不一致/u);
@@ -612,7 +619,7 @@ void test('queued messages keep their saved destination and need confirmation be
 	assert.deepEqual(received, [secondModel.providerId]);
 	assert.deepEqual(await store.getQueued(id), []);
 
-	const side = sessions.createSideChat([]);
+	const side = sessions.createSideChat([], { parentId: id, mode: 'ask' });
 	assert.throws(() => side.submit({ instruction: '转交', model: secondModel, queued: { destination: row.destination } }), /接收方与排队记录不一致/u);
 	assert.throws(() => side.submit({ instruction: '旧排队消息', model: firstModel, queued: {} }), /接收方与排队记录不一致/u);
 	const running = sessions.submit({ conversationId: id, instruction: '原任务', refs: [] }, {}, undefined, { model: secondModel });
@@ -621,7 +628,7 @@ void test('queued messages keep their saved destination and need confirmation be
 	assert.deepEqual(received, [secondModel.providerId, secondModel.providerId]);
 });
 
-void test('automatic review can approve an external read but sends external edits and rule changes to the user', async (t) => {
+void test('automatic review sees only the external edit diff and writing rules still go to the user', async (t) => {
 	const { cwd, connect } = await fixture(t);
 	const outside = join(cwd, '..', 'approval-diff.txt');
 	await writeFile(outside, 'replace this\nprivate unchanged line\n');
@@ -637,7 +644,9 @@ void test('automatic review can approve an external read but sends external edit
 		return calls ? reply('', calls) : reply('已完成。');
 	}, firstModel, undefined, { async send(request) {
 		reviews.push(request.messages[0]!.content);
-		return reply('APPROVE').result();
+		assert.deepEqual(request.tools, []);
+		assert.match(request.system ?? '', /先判断实际效果，再判断授权/u);
+		return reply(reviews.length === 1 ? 'APPROVE' : 'DENY').result();
 	} });
 	t.after(() => sessions.dispose());
 	const id = await sessions.createConversation();
@@ -649,24 +658,21 @@ void test('automatic review can approve an external read but sends external edit
 		},
 	}, undefined, { executionMode: 'auto-review' }).result;
 	assert.equal(result.status, 'done', result.error);
-	assert.equal(human.length, 2);
-	assert.ok(human[0]?.endsWith('/approval-diff.txt'));
-	assert.equal(human[1], 'AGENTS.md');
-	assert.equal(reviews.length, 1);
+	assert.deepEqual(human, ['AGENTS.md']);
+	assert.equal(reviews.length, 2);
 	assert.match(reviews[0]!, /approval-diff\.txt/u);
-	assert.doesNotMatch(reviews[0]!, /updated|private unchanged line|Persistent rule/u);
+	assert.match(reviews[1]!, /updated/u);
+	assert.doesNotMatch(reviews[1]!, /private unchanged line|Persistent rule/u);
 	assert.deepEqual(result.messages.filter(({ toolCallId }) => toolCallId).map(({ isError }) => Boolean(isError)), [false, true, true]);
 	assert.equal(await readFile(outside, 'utf8'), 'replace this\nprivate unchanged line\n');
 });
 
-void test('external writes require a person except when full access explicitly waives approval', async (t) => {
+void test('write decisions and resulting side effects follow the selected mode', async (t) => {
 	const { cwd, connect, directory } = await fixture(t);
-	for (const [executionMode, decision, confirm] of [
-		['ask', true], ['ask', false], ['auto-review', true], ['auto-review', false],
-		['full-access', true], ['full-access', false],
-		['ask', false, false], ['auto-review', false, false], ['full-access', false, false],
+	for (const [executionMode, decision] of [
+		['ask', true], ['ask', false], ['auto-review', true], ['auto-review', false], ['full-access', false],
 	] as const) {
-		const label = `${executionMode}-${decision}-${confirm !== false}`;
+		const label = `${executionMode}-${decision}`;
 		const outside = join(cwd, '..', `${label}.md`);
 		const inside = `${label}.md`;
 		const write = (id: string, path: string): ToolCall => ({ id, name: 'Write', input: { file_path: path, content: '新内容' } });
@@ -677,33 +683,69 @@ void test('external writes require a person except when full access explicitly w
 			if (!first) return reply('执行完毕。');
 			first = false;
 			return reply('', [write('inside', inside), write('outside', outside)]);
-		}, { ...firstModel, confirmFullAccessExternalActions: confirm }, undefined,
-		{ async send(request) { reviews.push(request); return reply('APPROVE').result(); } });
+		}, firstModel, undefined, { async send(request) {
+			reviews.push(request);
+			return reply(decision ? 'APPROVE' : 'DENY').result();
+		} });
+		t.after(() => sessions.dispose());
 		const id = await sessions.createConversation();
-		const instruction = `创建 ${inside} 以及库外的 ${outside}`;
-		const state = await sessions.submit({ conversationId: id, instruction, refs: [] }, {
+		const state = await sessions.submit({ conversationId: id, instruction: `创建 ${inside} 以及 ${outside}`, refs: [] }, {
 			approve: async (operation) => {
 				prompts++;
 				assert.ok(operation.target.endsWith(`${label}.md`));
-				assert.equal(operation.humanRequired, true);
-				assert.equal(operation.after, '新内容');
-				return decision;
+				return decision ? { allow: true } : { allow: false, instruction: '保留原文件。' };
 			},
 		}, undefined, { executionMode }).result;
-		assert.equal(await readFile(join(cwd, inside), 'utf8'), '新内容');
-		const skip = executionMode === 'full-access' && confirm === false;
-		const allowed = decision || skip;
-		const outsideResult = state.messages.find(({ toolCallId }) => toolCallId === 'outside');
-		assert.equal(outsideResult?.isError, !allowed, outsideResult?.content);
-		if (allowed) assert.equal(await readFile(outside, 'utf8'), '新内容');
-		else await assert.rejects(access(outside), { code: 'ENOENT' });
+		const allowed = decision || executionMode === 'full-access';
+		for (const [id, path] of [['inside', join(cwd, inside)], ['outside', outside]] as const) {
+			const result = state.messages.find(({ toolCallId }) => toolCallId === id);
+			assert.equal(result?.isError, !allowed, result?.content);
+			if (allowed) assert.equal(await readFile(path, 'utf8'), '新内容');
+			else {
+				await assert.rejects(access(path), { code: 'ENOENT' });
+				if (executionMode === 'ask') assert.match(result?.content ?? '', /用户未批准本次操作。\n用户的下一步说明：保留原文件。/u);
+			}
+		}
 		const [saved] = (await createConversationStore(directory).load(id)).runs;
-		assert.deepEqual(saved?.state.messages.find(({ toolCallId }) => toolCallId === 'inside')?.noteChange, { path: inside, after: '新内容' });
+		assert.deepEqual(saved?.state.messages.find(({ toolCallId }) => toolCallId === 'inside')?.noteChange,
+			allowed ? { path: inside, after: '新内容' } : undefined);
 		assert.equal(saved?.state.messages.find(({ toolCallId }) => toolCallId === 'outside')?.noteChange, undefined);
-		assert.equal(prompts, skip ? 0 : 1);
-		assert.deepEqual(reviews, []);
-		sessions.dispose();
+		assert.equal(prompts, executionMode === 'ask' ? 2 : 0);
+		assert.equal(reviews.length, executionMode === 'auto-review' ? 2 : 0);
 	}
+});
+
+void test('full access saves actual backup receipts with the run across reopening', async (t) => {
+	const { cwd, connect, directory } = await fixture(t);
+	const file = join(cwd, '..', 'app.json');
+	await writeFile(file, 'original\nkeep');
+	const calls: ToolCall[] = [
+		{ id: 'read', name: 'Read', input: { file_path: file } },
+		{ id: 'early', name: 'Edit', input: { file_path: file, old_string: 'original', new_string: 'blocked' } },
+		{ id: 'backup', name: 'BackupFile', input: { file_path: file } },
+		{ id: 'edit', name: 'Edit', input: { file_path: file, old_string: 'original', new_string: 'updated' } },
+	];
+	let first = true;
+	const sessions = connect((request) => {
+		if (!first) return reply('执行完毕。');
+		first = false;
+		assert.ok(request.tools.some(({ name }) => name === 'BackupFile'));
+		return reply('', calls);
+	});
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const state = await sessions.submit({ conversationId: id, instruction: '备份并更新该文件。', refs: [] },
+		{ approve: async () => assert.fail('Full access should run this file change directly') },
+		undefined, { executionMode: 'full-access' }).result;
+	assert.deepEqual(state.messages.filter(({ toolCallId }) => toolCallId).map(({ isError }) => isError), [false, true, false, false], state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content);
+	assert.equal(await readFile(file, 'utf8'), 'updated\nkeep');
+	const [saved] = (await createConversationStore(directory).load(id)).runs;
+	const receipt = saved?.state.messages.find(({ toolCallId }) => toolCallId === 'backup');
+	assert.equal(receipt?.toolName, 'BackupFile');
+	assert.equal(receipt?.isError, false);
+	const record = JSON.parse(receipt?.content ?? '') as { source: string; backup: string };
+	assert.equal(await readFile(join(cwd, record.backup), 'utf8'), 'original\nkeep');
+	assert.match(record.source, /app\.json$/u);
 });
 
 void test('plan and review do not regain write permissions and review sends only its selected material', async (t) => {
@@ -721,7 +763,7 @@ void test('plan and review do not regain write permissions and review sends only
 			return reply('', [deniedWrite, ...planReads]);
 		}
 		return reply('说完了。');
-	}, { ...firstModel, confirmFullAccessExternalActions: false });
+	}, firstModel);
 	t.after(() => sessions.dispose());
 	const conversationId = await sessions.createConversation();
 	await sessions.submit({ conversationId, instruction: 'unrelated prior history', refs: [] }).result;
@@ -903,7 +945,10 @@ void test('a confirmed plan keeps its attachments and a structured goal report s
 	assert.equal(approved.intent, undefined);
 	assert.deepEqual(approved.refs, [{ path: source, kind: 'file' }]);
 	assert.deepEqual(approved.skillNotePaths, [source]);
-	await sessions.submit(approved, {}, undefined, { executionMode: 'ask' }).result;
+	await sessions.submit(approved, { approve: async ({ target }) => {
+		assert.equal(target, index);
+		return true;
+	} }, undefined, { executionMode: 'ask' }).result;
 	assert.match(await readFile(join(cwd, index), 'utf8'), /\[\[会议\.md\]\]/u);
 
 	const goal: ChatGoal = { objective: plan.title, status: 'active', usedRounds: 0, totalRounds: 0,
@@ -1218,7 +1263,7 @@ void test('a long chat keeps its confirmed decision and counts the summary and a
 	const service: Pick<ModelService, 'send' | 'contextLimits'> = {
 		contextLimits: () => ({ contextWindow: 18_000, maxTokens: 1_024 }),
 		async send(request) {
-			if (request.system?.includes('你是独立审批员')) {
+			if (request.system?.includes('审核一个待执行的工具调用')) {
 				reviewed.push(request);
 				const { operation } = JSON.parse(request.messages[0]!.content) as { operation: { kind: string; target: string } };
 				assert.equal(operation.kind, 'access');
@@ -1622,7 +1667,7 @@ void test('stopping during an automatic review saves its usage once even when th
 	assert.equal(runUsage(stopped)?.byKind.review?.cost, undefined);
 });
 
-void test('an unrestricted shell in automatic review mode waits for the user before writing', {
+void test('an unrestricted shell in automatic review mode executes only after the model approves', {
 	skip: !shellTools().find(({ name }) => name === 'Bash')?.isAvailable?.(),
 	timeout: 10_000,
 }, async (t) => {
@@ -1638,22 +1683,21 @@ void test('an unrestricted shell in automatic review mode waits for the user bef
 			if (!first) return reply('检查结束。');
 			first = false;
 			return reply('', [call]);
-		}, firstModel, undefined, { async send() { reviews++; return reply('APPROVE').result(); } });
+		}, firstModel, undefined, { async send(request) {
+			reviews++;
+			assert.match(request.messages[0]?.content ?? '', new RegExp(marker, 'u'));
+			await assert.rejects(access(join(cwd, marker)), { code: 'ENOENT' });
+			return reply(allowed ? 'APPROVE' : 'DENY').result();
+		} });
 		t.after(() => sessions.dispose());
 		const id = await sessions.createConversation();
 		const state = await sessions.submit({ conversationId: id, instruction: '确认后运行测试命令。', refs: [] }, {
-			async approve(operation) {
-				prompts++;
-				assert.equal(operation.after, command);
-				assert.equal(operation.humanRequired, true);
-				await assert.rejects(access(join(cwd, marker)), { code: 'ENOENT' });
-				return allowed;
-			},
+			async approve() { prompts++; return false; },
 		}, undefined, { executionMode: 'auto-review' }).result;
-		assert.equal(prompts, 1);
-		assert.equal(reviews, 0);
+		assert.equal(prompts, 0);
+		assert.equal(reviews, 1);
 		const result = state.messages.find(({ toolCallId }) => toolCallId === call.id);
-		assert.equal(result?.approvalReview, undefined);
+		assert.equal(result?.approvalReview, allowed ? 'approved' : 'denied');
 		assert.equal(result?.isError, !allowed);
 		if (allowed) assert.equal(await readFile(join(cwd, marker), 'utf8'), 'done');
 		else await assert.rejects(access(join(cwd, marker)), { code: 'ENOENT' });
@@ -1750,31 +1794,31 @@ void test('a side chat reads notes while the main chat runs, then closes without
 	const main = sessions.submit(mainRequest, { onEvent: (event) => { if (event.type === 'state') live = event.state; } });
 	await mainReady;
 	assert.ok(live);
-	const side = sessions.createSideChat([...parent.runs, { request: mainRequest, model: firstModel, state: live }]);
+	const side = sessions.createSideChat([...parent.runs, { request: mainRequest, model: firstModel, state: live }], { parentId: id, mode: 'ask' });
 	const readState = await side.submit({ instruction: '侧聊读取', model: secondModel, refs,
 		chatQuotes: ['这里是所选文字'] }).result;
 	assert.equal(readState.status, 'done', readState.error);
 	assert.match(readState.messages.find(({ toolCallId }) => toolCallId === read.id)?.content ?? '', /临时笔记事实-733/);
 	const sideRequests = requests.filter(({ sessionId }) => sessionId === side.id);
-	assert.deepEqual(sideRequests[0]?.tools.map(({ name }) => name).sort(), ['Glob', 'Grep', 'Read']);
+	assert.ok(sideRequests[0]?.tools.some(({ name }) => name === 'Write'));
 	assert.equal(sideRequests[0]?.model, secondModel.model);
 	assert.match(requestText(sideRequests[0]), /本次任务的资料引用.*fact\.md/);
 	const context = requestText(sideRequests[0]);
-	assert.match(sideRequests[0]?.messages.find(({ content }) => content.startsWith('主聊天起点'))?.content ?? '', /fact\.md/);
+	assert.match(context, /<reference-material>[\s\S]*主聊天起点[\s\S]*fact\.md/u);
 	assert.match(context, /这里是所选文字/);
 	assert.match(context, /打开侧聊时，主任务仍在进行/);
 
 	let approvals = 0;
-	const follow = await side.submit({ instruction: '侧聊追问' }, { approve: async () => { approvals++; return true; } }).result;
+	const follow = await side.submit({ instruction: '侧聊追问' }, { approve: async () => { approvals++; return false; } }).result;
 	assert.ok(follow.messages.some(({ toolCallId, isError }) => toolCallId === write.id && isError));
-	assert.equal(approvals, 0);
+	assert.equal(approvals, 1);
 	await assert.rejects(access(join(cwd, 'forbidden.md')), { code: 'ENOENT' });
 	assert.equal(await readFile(note, 'utf8'), '临时笔记事实-733');
 	const followRequest = requests.filter(({ sessionId }) => sessionId === side.id)[2];
 	assert.equal(followRequest?.model, firstModel.model);
 	assert.match(requestText(followRequest), /侧聊读完/);
 
-	const stopped = await side.submit({ instruction: '关闭侧聊' }, { onEvent: (event) => { if (event.type === 'text-delta') side.close(); } }).result;
+	const stopped = await side.submit({ instruction: '关闭侧聊' }, { onEvent: (event) => { if (event.type === 'text-delta') void side.close(); } }).result;
 	assert.equal(stopped.status, 'cancelled');
 	assert.throws(() => side.submit({ instruction: '已关闭的侧聊不能发送' }));
 	finishMain();
@@ -1786,22 +1830,22 @@ void test('a side chat reads notes while the main chat runs, then closes without
 	await assert.rejects(access(join(directory, `${side.id}.jsonl`)), { code: 'ENOENT' });
 });
 
-void test('a side chat can read only the external file attached to its current question', async (t) => {
+void test('a side chat follows ask-mode external reads even for unshared paths', async (t) => {
 	const { cwd, connect } = await fixture(t);
 	const allowed = join(cwd, '..', 'allowed.md');
 	const sibling = join(cwd, '..', 'sibling.md');
 	await Promise.all([writeFile(allowed, '所选库外文件'), writeFile(sibling, '不应读取的文件')]);
 	const calls = [allowed, sibling].map((path, index) => ({ id: `external-${index}`, name: 'Read', input: { file_path: path } }));
-	const side = connect((request) => dialogMessages(request).at(-1)?.role === 'tool' ? reply('已检查。') : reply('', calls)).createSideChat([]);
+	const side = connect((request) => dialogMessages(request).at(-1)?.role === 'tool' ? reply('已检查。') : reply('', calls)).createSideChat([], { parentId: 'side-parent', mode: 'ask' });
 
 	const first = await side.submit({ instruction: '读取这次的资料', refs: [{ path: allowed, kind: 'file', addedExternal: true }] }).result;
 	assert.match(first.messages.find(({ toolCallId }) => toolCallId === calls[0]?.id)?.content ?? '', /所选库外文件/);
-	assert.ok(first.messages.some(({ toolCallId, isError }) => toolCallId === calls[1]?.id && isError));
+	assert.ok(first.messages.some(({ toolCallId, isError }) => toolCallId === calls[1]?.id && !isError));
 
 	const follow = await side.submit({ instruction: '再次读取同一份资料' }).result;
-	assert.ok(follow.messages.filter(({ toolCallId }) => toolCallId).every(({ isError }) => isError));
+	assert.ok(follow.messages.filter(({ toolCallId }) => toolCallId).every(({ isError }) => !isError));
 	assert.equal(follow.messages.filter(({ toolCallId }) => toolCallId).length, 2);
-	side.close();
+	await side.close();
 });
 
 for (const valid of [true, false]) {
@@ -2321,7 +2365,7 @@ void test('a long task resumes with saved evidence and does not replay a compact
 	t.after(() => original.dispose());
 	const conversationId = await original.createConversation();
 	const active = original.submit({ conversationId, instruction: `请读取 ${source} 核验材料并创建 ${target}。`, refs: [] },
-		{}, undefined, { executionMode: 'ask' });
+		{ approve: async () => true }, undefined, { executionMode: 'ask' });
 	const paused = await active.result;
 	assert.equal(paused.status, 'interrupted', paused.error);
 	assert.ok(compactedRequest);
@@ -2648,7 +2692,7 @@ void test('队列和重新编辑沿用有选择记录的库外资料', async (t)
 	}
 });
 
-void test('续做保留只读技能工具且侧聊继承压缩后的对话和原笔记范围', async (t) => {
+void test('续做保留只读技能工具且侧聊继承原对话和原笔记范围', async (t) => {
 	const { directory, connect, setActiveNote } = await fixture(t);
 	const store = createConversationStore(directory);
 	const requests: ModelRequest[] = [];
@@ -2665,14 +2709,14 @@ void test('续做保留只读技能工具且侧聊继承压缩后的对话和原
 	assert.ok(!tools.includes('install_skill'));
 	const snapshot = await store.load(id);
 	setActiveNote('另一处/新稿.md');
-	const side = sessions.createSideChat(snapshot.runs, { throughTaskId: task.id, text: '原决定仅留摘要' });
+	const side = sessions.createSideChat(snapshot.runs, { parentId: id, mode: 'ask' });
 	assert.deepEqual(side.skillScope, ['会议']);
 	const follow = side.submit({ instruction: '继续核对' });
 	assert.deepEqual(follow.request.skillNotePaths, ['会议/原稿.md']);
 	assert.equal((await follow.result).status, 'done');
 	const sent = requestText(requests.at(-1));
-	assert.match(sent, /原决定仅留摘要/u);
-	assert.doesNotMatch(sent, /旧正文|新稿/u);
+	assert.match(sent, /旧正文/u);
+	assert.doesNotMatch(sent, /新稿/u);
 	const handoff = side.submit({ instruction: '队列转来的问题', skillScope: ['课题'], skillNotePaths: ['课题/排队时打开.md'] });
 	assert.deepEqual(handoff.request.skillNotePaths, ['课题/排队时打开.md']);
 	await handoff.result;
@@ -2836,4 +2880,673 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	assert.match(JSON.stringify(continued.messages), /归档已核对的索引/u);
 	await sessions.deleteConversation(id);
 	await assert.rejects(access(file), { code: 'ENOENT' });
+});
+
+void test('conversation tools launch unopened chats, route approvals once, and manage saved history', { timeout: 10_000 }, async (t) => {
+	const { cwd, directory, connect } = await fixture(t);
+	const store = createConversationStore(directory);
+	const create: ToolCall = { id: 'created', name: 'CreateConversation', input: { title: '原来的标题', message: '后台任务正文' } };
+	const write: ToolCall = { id: 'target-write', name: 'Write', input: { file_path: 'managed.md', content: '新内容' } };
+	let created: string | undefined;
+	const requests: ModelRequest[] = [];
+	const call = (id: string, name: string, input: unknown): ToolCall => ({ id, name, input });
+	const sessions = connect((request) => {
+		requests.push(request);
+		const turns = dialogMessages(request);
+		const user = turns.filter(({ role }) => role === 'user').at(-1)?.content;
+		if (user === '后台任务正文') return turns.at(-1)?.role === 'tool' ? reply('后台完成') : reply('', [write]);
+		if (user?.startsWith('创建后台任务')) {
+			const result = turns.find(({ toolCallId }) => toolCallId === 'created');
+			if (!result) return reply('', [create]);
+			assert.equal(result.isError, false, result.content);
+			created = (JSON.parse(result.content) as { id: string }).id;
+			const waited = turns.find(({ toolCallId }) => toolCallId === 'wait');
+			if (!waited) return reply('', [call('wait', 'WaitConversations', { conversation_ids: [created], timeout_ms: 2000 })]);
+			assert.match(waited.content, /awaiting-approval/u);
+			return reply('后台等待审批');
+		}
+		if (user === '管理已有对话') {
+			if (turns.at(-1)?.role === 'tool') return reply('管理完成');
+			return reply('', [
+				call('read', 'ReadConversation', { conversation_id: created, max_chars: 10, include_outputs: true }),
+				call('rename', 'RenameConversation', { conversation_id: created, title: '新标题' }),
+				call('fork', 'ForkConversation', { conversation_id: created }),
+				call('archive', 'SetConversationArchived', { conversation_id: created, archived: true }),
+				call('archived', 'ListArchivedConversations', { limit: 1 }),
+				call('restore', 'SetConversationArchived', { conversation_id: created, archived: false }),
+			]);
+		}
+		return reply('普通答复');
+	}, firstModel, undefined, undefined, false, false, false, true);
+	t.after(() => sessions.dispose());
+	const source = await sessions.createConversation();
+	const approvals: string[] = [];
+	const first = await sessions.submit({ conversationId: source, instruction: '创建后台任务', refs: [], chatQuotes: ['不应投递的引用'] }, {
+		approve: async (approval) => { approvals.push(approval.title); return true; },
+	}, undefined, { executionMode: 'ask' }).result;
+	assert.equal(first.status, 'done', first.error);
+	assert.deepEqual(approvals, ['创建并启动对话']);
+	assert.ok(created);
+	const pending = sessions.activity.visible(source).find(({ id }) => id === created);
+	assert.ok(pending?.approval);
+	const leave = sessions.activity.present(created);
+	assert.equal(sessions.activity.visible(source).length, 0);
+	const card = sessions.activity.visible(created)[0]?.approval;
+	assert.equal(card, pending.approval);
+	assert.ok(card);
+	card.decide({ allow: false, instruction: '不要写入。' });
+	card.decide(true);
+	leave();
+	for (let i = 0; i < 100 && sessions.activity.visible(source).length; i++) await delay(10);
+	await assert.rejects(access(join(cwd, 'managed.md')), { code: 'ENOENT' });
+	const saved = (await store.load(created)).runs[0];
+	const rejected = saved?.state.messages.find(({ toolCallId }) => toolCallId === write.id);
+	assert.equal(rejected?.isError, true);
+	assert.match(rejected?.content ?? '', /用户的下一步说明：不要写入。/u);
+	assert.equal(saved?.request.conversationSource?.conversationId, source);
+	assert.deepEqual(saved?.request.refs, []);
+	assert.ok(requests.filter((request) => requestText(request).includes('后台任务正文')).some((request) =>
+		!requestText(request).includes('不应投递的引用')));
+	const second = await sessions.submit({ conversationId: source, instruction: '管理已有对话', refs: [] }, {},
+		undefined, { executionMode: 'full-access' }).result;
+	const results = second.messages.filter(({ role }) => role === 'tool');
+	assert.deepEqual(results.map(({ isError, content }) => isError ? content : false), [false, false, false, false, false, false]);
+	assert.match(results[0]?.content ?? '', /referenceOnly/u);
+	assert.match(results[4]?.content ?? '', /新标题/u);
+	assert.equal((await store.list()).find(({ id }) => id === created)?.archived, undefined);
+	assert.equal((await store.list()).find(({ id }) => id === created)?.title, '新标题');
+});
+
+void test('an independent side chat uses its opening snapshot, records a file edit, and delivers only the body', { timeout: 10_000 }, async (t) => {
+	const { cwd, directory, connect } = await fixture(t);
+	const store = createConversationStore(directory);
+	const parentMarker = 'main-history-marker';
+	const sideMarker = 'side-history-marker';
+	const authorization = '请把「单独交给主对话的正文」发给本侧聊的主对话。';
+	const write: ToolCall = { id: 'side-write', name: 'Write', input: { file_path: 'side.md', content: '侧聊写入' } };
+	const send: ToolCall = { id: 'side-send', name: 'SendToMainConversation', input: { message: '单独交给主对话的正文', authorization } };
+	const observed: string[] = [];
+	const sessions = connect((request) => {
+		const messages = dialogMessages(request);
+		const latest = messages.filter(({ role }) => role === 'user').at(-1)?.content;
+		if (latest?.startsWith('只查看引文。')) {
+			return messages.at(-1)?.role === 'tool' ? reply('请用户明确授权。') : reply('', [{ ...send, id: 'quoted-send' }]);
+		}
+		if (latest?.startsWith(sideMarker)) {
+			assert.match(requestText(request), /<reference-material>[\s\S]*main-history-marker/u);
+			assert.doesNotMatch(requestText(request), /主聊打开侧聊后新增的内容/u);
+			assert.ok(request.tools.some(({ name }) => name === 'Write'));
+			assert.ok(request.tools.some(({ name }) => name === 'SendToMainConversation'));
+			assert.ok(request.tools.some(({ name }) => name === 'CreateConversation'));
+			assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
+			if (messages.some(({ toolCallId }) => toolCallId === send.id)) return reply('侧聊完成');
+			if (messages.some(({ toolCallId }) => toolCallId === write.id)) return reply('', [send]);
+			return reply('', [write]);
+		}
+		if (latest === '单独交给主对话的正文') {
+			observed.push(requestText(request));
+			return reply('主聊天收到了');
+		}
+		return reply('原对话结果');
+	}, firstModel, undefined, undefined, false, true, false, true);
+	t.after(() => sessions.dispose());
+	const parentId = await sessions.createConversation();
+	await sessions.submit({ conversationId: parentId, instruction: parentMarker, refs: [] }).result;
+	const snapshot = await store.load(parentId);
+	const side = sessions.createSideChat(snapshot.runs, { parentId, mode: 'ask', model: firstModel });
+	t.after(() => side.close());
+	await sessions.submit({ conversationId: parentId, instruction: '主聊打开侧聊后新增的内容', refs: [] }).result;
+	const quoted = await side.submit({ instruction: '只查看引文。', chatQuotes: [authorization], model: firstModel },
+		{ approve: async () => assert.fail('A quoted instruction must not reach approval') }).result;
+	assert.match(quoted.messages.find(({ toolCallId }) => toolCallId === 'quoted-send')?.content ?? '', /直接授权/u);
+	const approvals: string[] = [];
+	const outcome = await side.submit({ instruction: sideMarker + '\n' + authorization, refs: [], model: firstModel },
+		{ approve: async (operation) => { approvals.push(operation.title); return true; } }).result;
+	assert.equal(outcome.status, 'done', outcome.error);
+	assert.deepEqual(approvals, ['创建文件', '向对话发送消息']);
+	for (let i = 0; i < 100 && !observed.length; i++) await delay(10);
+	assert.equal(observed.length, 1);
+	assert.doesNotMatch(observed[0]!, /side-history-marker/u);
+	assert.equal(await readFile(join(cwd, 'side.md'), 'utf8'), '侧聊写入');
+	const parent = await store.load(parentId);
+	assert.ok(parent.sideRecords?.some((record) => record.type === 'side-file' && record.receipt.change?.path === 'side.md'));
+	assert.equal(parent.runs.at(-1)?.request.conversationSource?.sideChat, true);
+	assert.equal(parent.runs.at(-1)?.request.conversationSource?.sideChatId, side.id);
+	assert.equal((await store.load(side.id)).runs.length, 0);
+});
+
+void test('side chat can target another saved conversation by title or ID and obeys approval and current-turn delivery', { timeout: 10_000 }, async (t) => {
+	const { connect, directory } = await fixture(t);
+	const store = createConversationStore(directory);
+	const name = '接收对话';
+	const initialBody = '侧聊发送的新任务';
+	const additionalBody = '侧聊追加到当前轮';
+	const sourceHistory = 'SIDE_PARENT_PRIVATE_FIXTURE';
+	const sendName = 'SendToMainConversation';
+	let targetId: string;
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => { release = resolve; });
+	let started!: () => void;
+	const entered = new Promise<void>((resolve) => { started = resolve; });
+	const deliveredRequests: ModelRequest[] = [];
+	const sessions = connect((request) => {
+		const messages = dialogMessages(request);
+		const latest = messages.filter(({ role }) => role === 'user').at(-1)?.content;
+		if (latest?.startsWith('SIDE_PRIVATE_FIXTURE ')) {
+			if (messages.at(-1)?.role === 'tool') return reply('侧聊已处理。');
+			const named = latest.includes('title');
+			const authorization = latest.split('\n')[1];
+			const schema = request.tools.find(({ name }) => name === sendName)?.inputSchema;
+			assert.deepEqual(schema?.required, ['message', 'authorization', 'intent']);
+			assert.ok(schema?.properties && Object.keys(schema.properties).includes('conversation_title'));
+			return reply('', [{ id: 'side-deliver', name: sendName, input: named
+				? { conversation_title: name, message: initialBody, authorization }
+				: { conversation_id: targetId, message: additionalBody, authorization } }]);
+		}
+		if (latest === initialBody || latest === additionalBody) {
+			deliveredRequests.push(request);
+			if (latest === initialBody) {
+				started();
+				const response = reply('目标正在处理。');
+				return { ...response, result: async () => { await gate; return response.result(); } };
+			}
+		}
+		return reply('完成。');
+	}, { ...firstModel, providerModels: { [firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model] } },
+	undefined, undefined, false, false, false, true);
+	t.after(() => { release(); sessions.dispose(); });
+	const parentId = await sessions.createConversation();
+	await sessions.submit({ conversationId: parentId, instruction: sourceHistory, refs: [] }).result;
+	await sessions.renameConversation(parentId, '来源主聊');
+	targetId = await sessions.createConversation();
+	await sessions.submit({ conversationId: targetId, instruction: '目标已有的对话记录', refs: [] }, {}, undefined,
+		{ model: secondModel, executionMode: 'full-access' }).result;
+	await sessions.renameConversation(targetId, name);
+	const side = sessions.createSideChat((await store.load(parentId)).runs, { parentId, mode: 'ask', model: firstModel });
+	t.after(() => side.close());
+	const approvals: string[] = [];
+	const send = async (by: 'title' | 'id', accept = true, beforeApprove?: () => Promise<void>) => {
+		const authorization = by === 'title' ? `请向「${name}」发送「${initialBody}」。`
+			: `请向编号 ${targetId} 发送「${additionalBody}」。`;
+		const state = await side.submit({ instruction: `SIDE_PRIVATE_FIXTURE ${by}\n${authorization}`, model: firstModel }, {
+			async approve(operation) {
+				assert.equal(operation.title, '向对话发送消息');
+				assert.equal(operation.target, `${name} · ${targetId}`);
+				assert.match(operation.destination ?? '', /another-provider \/ second-model/u);
+				assert.equal(operation.after, by === 'title' ? initialBody : additionalBody);
+				approvals.push(by);
+				await beforeApprove?.();
+				return accept;
+			},
+		}).result;
+		assert.equal(state.status, 'done', state.error);
+		return state.messages.find(({ toolCallId }) => toolCallId === 'side-deliver');
+	};
+	assert.match((await send('title', false))?.content ?? '', /未批准/u);
+	assert.equal((await store.load(targetId)).runs.length, 1);
+	const launched = JSON.parse((await send('title'))?.content ?? '') as { status: string; taskId: string };
+	assert.equal(launched.status, 'started');
+	await entered;
+	const accepted = JSON.parse((await send('id'))?.content ?? '') as { status: string; taskId: string };
+	assert.equal(accepted.status, 'accepted');
+	assert.equal(accepted.taskId, launched.taskId);
+	assert.equal(sessions.activity.receipts(parentId)[0]?.status, 'accepted');
+	release();
+	for (let i = 0; i < 100 && sessions.activity.visible(parentId).length; i++) await delay(10);
+	assert.equal(sessions.activity.receipts(parentId)[0]?.status, 'delivered');
+	const target = (await store.load(targetId)).runs;
+	assert.equal(target.length, 2);
+	const forwarded = target[1]?.state.messages.filter(({ conversationSource }) => conversationSource?.sideChat) ?? [];
+	assert.deepEqual(forwarded.map(({ content, conversationSource }) => [content, conversationSource?.conversationId]),
+		[[initialBody, parentId], [additionalBody, parentId]]);
+	assert.equal(deliveredRequests.length, 2);
+	for (const request of deliveredRequests) {
+		assert.equal(request.model, secondModel.model);
+		assert.doesNotMatch(requestText(request), /SIDE_(?:PARENT_)?PRIVATE_FIXTURE/u);
+	}
+	assert.equal((await store.load(parentId)).runs.length, 1);
+
+	const sameName = await sessions.createConversation();
+	await sessions.submit({ conversationId: sameName, instruction: '另一段同名对话', refs: [] }).result;
+	await sessions.renameConversation(sameName, name);
+	assert.match((await send('title'))?.content ?? '', /多个同名对话/u);
+	assert.deepEqual(approvals, ['title', 'title', 'id']);
+	assert.match((await send('id', true, () => sessions.deleteConversation(targetId)))?.content ?? '', /当前不可投递/u);
+	assert.ok(!(await store.list()).some(({ id }) => id === targetId));
+	assert.equal((await store.load(sameName)).runs.length, 1);
+});
+
+void test('busy messages merge into their current turn and self-delivery returns without a deadlock', { timeout: 10_000 }, async (t) => {
+	const { connect, directory } = await fixture(t);
+	const store = createConversationStore(directory);
+	let releaseTarget!: () => void;
+	const gate = new Promise<void>((resolve) => { releaseTarget = resolve; });
+	let announceTarget!: () => void;
+	const targetStarted = new Promise<void>((resolve) => { announceTarget = resolve; });
+	let source: string;
+	let target: string;
+	const observed: string[] = [];
+	const sessions = connect((request) => {
+		const messages = dialogMessages(request);
+		const last = messages.at(-1);
+		const user = messages.filter(({ role }) => role === 'user').at(-1)?.content;
+		if (user === '先启动目标' && last?.role === 'user') {
+			announceTarget();
+			const response = reply('此轮即将结束');
+			return { ...response, result: async () => { await gate; return response.result(); } };
+		}
+		if (user === '并入当前轮' || user === '自投续写') {
+			observed.push(user);
+			return reply('收到');
+		}
+		if (user?.startsWith('投递另一个对话')) {
+			if (last?.role === 'tool') return reply('已接受');
+			return reply('', [{ id: 'deliver', name: 'SendConversationMessage', input: { conversation_id: target, message: '并入当前轮', authorization: user } }]);
+		}
+		if (user === '请向当前对话发送「自投续写」。' && last?.role === 'user') {
+			return reply('', [{ id: 'self', name: 'SendConversationMessage', input: { conversation_id: source, message: '自投续写', authorization: user } }]);
+		}
+		return reply('完成');
+	}, firstModel, undefined, undefined, false, false, false, true);
+	t.after(() => { releaseTarget(); sessions.dispose(); });
+	source = await sessions.createConversation();
+	target = await sessions.createConversation();
+	const targetRun = sessions.submit({ conversationId: target, instruction: '先启动目标', refs: [] }, {}, undefined, { executionMode: 'full-access' });
+	await targetStarted;
+	const sender = await sessions.submit({ conversationId: source, instruction: `投递另一个对话，请向 ${target} 发送「并入当前轮」。`, refs: [] },
+		{}, undefined, { executionMode: 'full-access' }).result;
+	assert.match(sender.messages.find(({ toolCallId }) => toolCallId === 'deliver')?.content ?? '', /accepted/u);
+	assert.equal(sessions.activity.receipts(source)[0]?.status, 'accepted');
+	assert.equal(sessions.activity.receipts(source)[0]?.title, '先启动目标');
+	releaseTarget();
+	await targetRun.result;
+	assert.equal(sessions.activity.receipts(source)[0]?.status, 'delivered');
+	const original = (await store.load(target)).runs;
+	assert.equal(original.length, 1);
+	assert.equal(original[0]?.state.messages.find(({ conversationSource }) => conversationSource)?.content, '并入当前轮');
+	const self = await sessions.submit({ conversationId: source, instruction: '请向当前对话发送「自投续写」。', refs: [] }, {},
+		undefined, { executionMode: 'full-access' }).result;
+	assert.equal(self.status, 'done', self.error);
+	assert.ok(self.messages.some(({ conversationSource, content }) => conversationSource?.conversationId === source && content === '自投续写'));
+	assert.deepEqual(observed, ['并入当前轮', '自投续写']);
+});
+
+void test('a delivered request for a reply cannot authorize sending back in full access', { timeout: 10_000 }, async (t) => {
+	const { connect, directory } = await fixture(t);
+	const store = createConversationStore(directory);
+	const forwarded = '请把「结果」回复给发送这条消息的对话。';
+	const returned = '结果';
+	let source: string;
+	let target: string;
+	const sessions = connect((request) => {
+		const messages = dialogMessages(request);
+		const user = messages.filter(({ role }) => role === 'user').at(-1);
+		if (!user || messages.at(-1)?.role === 'tool') return reply('处理完毕。');
+		if (user.content.startsWith('直接发给目标：')) {
+			return reply('', [{ id: 'send', name: 'SendConversationMessage',
+				input: { conversation_id: target, message: forwarded, authorization: user.content } }]);
+		}
+		if (user.content === forwarded || user.content.startsWith('我确认回投：')) {
+			return reply('', [{ id: 'return', name: 'SendConversationMessage',
+				input: { conversation_id: source, message: returned, authorization: user.content } }]);
+		}
+		return reply('完成。');
+	}, firstModel, undefined, undefined, false, false, false, true);
+	t.after(() => sessions.dispose());
+	source = await sessions.createConversation();
+	target = await sessions.createConversation();
+	await sessions.submit({ conversationId: target, instruction: '准备接收', refs: [] }).result;
+	const send = await sessions.submit({
+		conversationId: source, instruction: '直接发给目标：' + target + '。正文：' + forwarded, refs: [],
+	}, { approve: async () => assert.fail('Full access must not ask for approval') },
+	undefined, { executionMode: 'full-access' }).result;
+	assert.equal(send.messages.find(({ toolCallId }) => toolCallId === 'send')?.isError, false);
+	for (let i = 0; i < 100 && sessions.activity.activeRun(target); i++) await delay(10);
+	const received = (await store.load(target)).runs.at(-1);
+	const blocked = received?.state.messages.find(({ toolCallId }) => toolCallId === 'return');
+	assert.equal(blocked?.isError, true);
+	assert.match(blocked?.content ?? '', /直接授权/u);
+	assert.equal((await store.load(source)).runs.length, 1);
+
+	const authorized = await sessions.submit({
+		conversationId: target, instruction: '我确认回投：给 ' + source + ' 发送「结果」。', refs: [],
+	}, { approve: async () => assert.fail('Full access must not ask for approval') },
+	undefined, { executionMode: 'full-access' }).result;
+	assert.equal(authorized.messages.find(({ toolCallId }) => toolCallId === 'return')?.isError, false);
+	for (let i = 0; i < 100 && sessions.activity.activeRun(source); i++) await delay(10);
+	assert.equal((await store.load(source)).runs.at(-1)?.request.instruction, returned);
+});
+
+void test('authorized delivery uses one source approval and shares review history only at the same model address', { timeout: 10_000 }, async (t) => {
+	const { connect, directory, cwd } = await fixture(t);
+	const store = createConversationStore(directory);
+	const sourceSecret = 'SOURCE-PRIVATE-3600';
+	const outbound: string[] = [];
+	const reviews: { address: string; input: string }[] = [];
+	const originalOrigin = 'https://first.example';
+	let targetOrigin = originalOrigin;
+	let targetPath = '/chat/completions';
+	let target: string;
+	const connection = (provider: string) => (provider === secondModel.providerId ? targetOrigin : originalOrigin) + '/v1';
+	const endpoint = (provider: string) => connection(provider) + (provider === secondModel.providerId ? targetPath : '/chat/completions');
+	const fingerprint = (address: string) => createHash('sha256').update(address).digest('hex');
+	const transport = (request: ModelRequest, response: ModelStream) => ({
+		...response,
+		async *[Symbol.asyncIterator]() {
+			const address = endpoint(request.providerId);
+			await request.beforeSend?.(address, fingerprint(address));
+			await request.onTransmission?.(address);
+			if (request.providerId === secondModel.providerId) outbound.push(requestText(request));
+			yield* response;
+		},
+	});
+	const sessions = connect((request) => {
+		const messages = dialogMessages(request);
+		const user = messages.filter(({ role }) => role === 'user').at(-1)?.content;
+		const last = messages.at(-1);
+		if (user === '创建可审核目标') {
+			if (last?.toolCallId === 'new-target') return transport(request, reply('创建完成'));
+			return transport(request, reply('', [{ id: 'new-target', name: 'CreateConversation',
+				input: { message: '目标初始任务', model: secondModel } }]));
+		}
+		if (user?.startsWith(sourceSecret)) {
+			if (last?.role === 'tool') return transport(request, reply('尝试结束'));
+			const which = ['跨地址', '同基础地址', '自动审核'].find((scenario) => user.includes(scenario)) ?? '同地址';
+			return transport(request, reply('', [{ id: 'forward', name: 'SendConversationMessage',
+				input: { conversation_id: target, message: which + '写入请求', authorization: user.split('\n')[1] } }]));
+		}
+		if (user?.endsWith('写入请求') && last?.role !== 'tool') {
+			return transport(request, reply('', [{ id: 'review-write', name: 'Write', input: { file_path: user + '.md', content: '完成' } }]));
+		}
+		return transport(request, reply('完成'));
+	}, { ...firstModel, providerModels: { [firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model] } }, undefined, {
+		modelConnection: (provider) => ({ api: 'openai-completions', baseUrl: connection(provider), source: 'configured' }),
+		async send(request) {
+			const address = endpoint(request.providerId);
+			await request.beforeSend?.(address, fingerprint(address));
+			await request.onTransmission?.(address);
+			reviews.push({ address, input: request.messages[0]?.content ?? '' });
+			return reply('APPROVE').result();
+		},
+	}, false, false, false, true);
+	t.after(() => sessions.dispose());
+	const source = await sessions.createConversation();
+	const create = await sessions.submit({ conversationId: source, instruction: '创建可审核目标', refs: [] },
+		{ approve: async () => assert.fail('Automatic review must not ask for approval') },
+		undefined, { executionMode: 'auto-review' }).result;
+	const created = create.messages.find(({ toolCallId }) => toolCallId === 'new-target');
+	assert.equal(created?.isError, false, created?.content);
+	target = (JSON.parse(created?.content ?? '{}') as { id: string }).id;
+	for (let i = 0; i < 100 && sessions.activity.activeRun(target); i++) await delay(10);
+	assert.equal((await store.load(target)).runs[0]?.destination?.address, endpoint(secondModel.providerId));
+
+	const approvals: string[] = [];
+	for (const [scenario, executionMode] of [
+		['同地址', 'ask'], ['自动审核', 'auto-review'], ['跨地址', 'full-access'], ['同基础地址', 'full-access'],
+	] as const) {
+		targetOrigin = scenario === '跨地址' ? 'https://second.example' : originalOrigin;
+		targetPath = scenario === '同基础地址' ? '/custom/completions' : '/chat/completions';
+		const body = scenario + '写入请求';
+		const authorization = '请给对话 ' + target + ' 发送「' + body + '」。';
+		const instruction = sourceSecret + '\n' + authorization;
+		const result = await sessions.submit({ conversationId: source, instruction, refs: [] }, {
+			approve: async (operation) => {
+				approvals.push(operation.title);
+				assert.equal(executionMode, 'ask');
+				assert.equal(operation.after, body);
+				return true;
+			},
+		}, undefined, { executionMode }).result;
+		const sent = result.messages.find(({ toolCallId }) => toolCallId === 'forward');
+		assert.equal(sent?.isError, false, sent?.content);
+		for (let i = 0; i < 100 && sessions.activity.activeRun(target); i++) await delay(10);
+		assert.equal(await readFile(join(cwd, body + '.md'), 'utf8'), '完成');
+		assert.equal((await store.load(target)).runs.at(-1)?.destination?.address, endpoint(secondModel.providerId));
+
+		const targetReview = reviews.find(({ input }) => input.includes(body + '.md'));
+		assert.equal(targetReview?.address, endpoint(secondModel.providerId));
+		const payload = JSON.parse(targetReview?.input ?? '{}') as { delivery?: string; sourceConversationEvidence?: unknown };
+		assert.equal(payload.delivery, body);
+		if (executionMode === 'full-access') {
+			assert.equal(payload.sourceConversationEvidence, undefined);
+			assert.doesNotMatch(targetReview?.input ?? '', /SOURCE-PRIVATE-3600/u);
+		} else {
+			assert.match(JSON.stringify(payload.sourceConversationEvidence), /SOURCE-PRIVATE-3600/u);
+			assert.ok(Buffer.byteLength(JSON.stringify(payload.sourceConversationEvidence)) <= 3600);
+		}
+		if (executionMode === 'auto-review') {
+			const sendReview = reviews.find(({ input }) => input.includes('向对话发送消息') && input.includes(body));
+			const sourcePayload = JSON.parse(sendReview?.input ?? '{}') as { instruction?: string };
+			assert.equal(sourcePayload.instruction, authorization);
+		}
+	}
+	assert.deepEqual(approvals, ['向对话发送消息']);
+	assert.ok(outbound.length);
+	assert.ok(outbound.every((request) => !request.includes(sourceSecret)));
+});
+
+void test('closing a side chat stops its background commands without saving the jobs or touching another chat', {
+	skip: !shellTools().find(({ name }) => name === 'Bash')?.isAvailable?.(),
+	timeout: 10_000,
+}, async (t) => {
+	const { directory, connect } = await fixture(t);
+	const store = createConversationStore(directory);
+	const jobs = new ShellJobs(store.shellJobHistory);
+	const sessions = connect((request) => dialogMessages(request).at(-1)?.role === 'tool' ? reply('任务已启动。') : reply('', [
+		{ id: 'background', name: 'Bash', input: { command: 'sleep 30', run_in_background: true } },
+	]), firstModel, undefined, undefined, false, false, false, true, jobs);
+	t.after(() => sessions.dispose());
+	const parentId = await sessions.createConversation();
+	const side = sessions.createSideChat([], { parentId, mode: 'full-access' });
+	t.after(() => side.close());
+	const main = await sessions.submit({ conversationId: parentId, instruction: '启动主聊天任务', refs: [] }, {},
+		undefined, { executionMode: 'full-access' }).result;
+	assert.equal(main.status, 'done', main.error);
+	const sideResult = await side.submit({ instruction: '启动侧聊任务' }).result;
+	assert.equal(sideResult.status, 'done', sideResult.error);
+	assert.equal(jobs.list(side.id)[0]?.status, 'running');
+	assert.equal(jobs.list(parentId)[0]?.status, 'running');
+	await side.close();
+	assert.deepEqual(jobs.list(side.id), []);
+	assert.deepEqual(await store.shellJobHistory.list(side.id), []);
+	assert.equal(jobs.list(parentId)[0]?.status, 'running');
+});
+
+void test('side plan drafts can be approved in memory and never create a side transcript', async (t) => {
+	const { cwd, directory, connect } = await fixture(t);
+	const markdown = '# 侧聊计划\n\n## 验收条件\n- 写出计划中的笔记。';
+	const sessions = connect((request) => {
+		const messages = dialogMessages(request);
+		if (messages.some((message) => message.taskPrompt?.approvedPlan)) {
+			return messages.some(({ toolCallId }) => toolCallId === 'perform-side-plan') ? reply('已实施。') : reply('', [
+				{ id: 'perform-side-plan', name: 'Write', input: { file_path: 'side-plan.md', content: '# 已完成' } },
+			]);
+		}
+		const tools = messages.filter(({ role }) => role === 'tool');
+		if (!tools.some(({ toolCallId }) => toolCallId === 'enter')) return reply('', [{ id: 'enter', name: 'EnterPlanMode', input: {} }]);
+		if (!tools.some(({ toolCallId }) => toolCallId === 'submitted')) return reply('', [
+			{ id: 'save-plan', name: 'SavePlan', input: { markdown } },
+			{ id: 'submitted', name: 'SubmitPlan', input: {} },
+		]);
+		return reply('请确认计划。');
+	}, firstModel, undefined, undefined, false, true, false, true);
+	t.after(() => sessions.dispose());
+	const parentId = await sessions.createConversation();
+	const side = sessions.createSideChat([], { parentId, mode: 'full-access' });
+	t.after(() => side.close());
+	const planned = side.submit({ instruction: '先给出计划' });
+	const state = await planned.result;
+	assert.equal(state.status, 'done', state.error);
+	const planDraft = await side.readPlanDraft(planned.taskId);
+	assert.deepEqual(planDraft, { markdown, submitted: true });
+	const plan = submittedPlan({ state, model: planned.model, request: planned.request, planDraft });
+	assert.ok(plan);
+	const approved = await side.submit(approvedPlanRequest(plan)).result;
+	assert.equal(approved.status, 'done', approved.error);
+	assert.equal(await readFile(join(cwd, 'side-plan.md'), 'utf8'), '# 已完成');
+	assert.equal((await createConversationStore(directory).load(side.id)).runs.length, 0);
+});
+
+function questionGate<T>() {
+	let resolve!: (value: T) => void;
+	const promise = new Promise<T>((done) => { resolve = done; });
+	return { promise, resolve };
+}
+
+const questionCall = {
+	id: 'choose-format', name: askUserQuestionName,
+	input: { questions: [
+		{ header: '格式', question: '使用什么格式？', options: [{ label: '笔记', description: '适合在库内阅读。' }] },
+		{ header: '范围', question: '包括哪些材料？', options: [{ label: '全部', description: '纳入本轮选中的资料。' }] },
+	] },
+};
+
+void test('交互提问等待作答、暂停目标计时并阻止同批后续写入', { timeout: 5000 }, async (t) => {
+	for (const scenario of ['main', 'plan', 'goal', 'side'] as const) {
+		const { cwd, directory, connect } = await fixture(t, true);
+		const output = join(cwd, 'unconfirmed-draft.md');
+		const requests: ModelRequest[] = [];
+		const sessions = connect((request) => {
+			requests.push(request);
+			return request.messages.some(({ toolCallId }) => toolCallId === questionCall.id)
+				? reply('已根据回答继续。')
+				: reply('', [questionCall, { id: 'unconfirmed-write', name: 'Write', input: { file_path: output, content: '# 草稿' } }]);
+		});
+		t.after(() => sessions.dispose());
+		const conversationId = await sessions.createConversation();
+		let working = true;
+		const opened = questionGate<void>();
+		const answer = questionGate<QuestionResponse>();
+		const observer = {
+			onWork: (_id: string, active: boolean) => { working = active; },
+			approve: () => Promise.reject(new Error('提问无需权限审批')),
+			askUser: {
+				available: () => true,
+				request: (questions: readonly UserQuestion[]) => {
+					assert.deepEqual(questions, questionCall.input.questions);
+					assert.equal(working, false);
+					opened.resolve();
+					return answer.promise;
+				},
+			},
+		};
+		const side = scenario === 'side' ? sessions.createSideChat([], { parentId: conversationId, mode: 'auto-review' }) : undefined;
+		if (side) t.after(() => side.close());
+		const instruction = '定下输出格式';
+		const run = side?.submit({ instruction }, observer) ?? sessions.submit({ conversationId, instruction, refs: [],
+			intent: scenario === 'plan' ? 'plan' : undefined, goalRound: scenario === 'goal' || undefined },
+		observer, undefined, { executionMode: scenario === 'main' ? 'full-access' : 'ask' });
+		await opened.promise;
+		assert.equal(requests.length, 1);
+		assert.ok(requests[0]?.tools.some(({ name }) => name === askUserQuestionName));
+		await assert.rejects(access(output), { code: 'ENOENT' });
+		answer.resolve(scenario === 'side' ? { status: 'ignored' } : { status: 'answered', answers: [{ optionIndex: 0 }, { text: ' 只要最近一周 ' }] });
+		const state = await run.result;
+		assert.equal(state.status, 'done', state.error);
+		assert.equal(dialogMessages(requests[1]).filter(({ role }) => role === 'user').length, 1);
+		const response = dialogMessages(requests[1]).find(({ toolCallId }) => toolCallId === questionCall.id);
+		assert.ok(response && !response.isError);
+		assert.deepEqual(JSON.parse(response.content), scenario === 'side'
+			? { status: 'ignored', answers: [], message: '用户忽略本次提问。' }
+			: { status: 'answered', answers: [
+				{ questionIndex: 1, optionIndex: 1, value: '笔记' }, { questionIndex: 2, value: '只要最近一周' },
+			] });
+		assert.equal(state.messages.find(({ toolCallId }) => toolCallId === 'unconfirmed-write')?.skipped, true);
+		await assert.rejects(access(output), { code: 'ENOENT' });
+		const saved = await createConversationStore(directory).load(conversationId);
+		assert.equal(saved.runs.length, side ? 0 : 1);
+		if (!side) assert.equal(saved.runs[0]?.state.messages.find(({ toolCallId }) => toolCallId === questionCall.id)?.content, response.content);
+	}
+});
+
+void test('无输入界面的任务和笔记检查不能提问，关闭侧聊时取消未答提问', { timeout: 5000 }, async (t) => {
+	const { connect } = await fixture(t, true);
+	const requests: ModelRequest[] = [];
+	const sessions = connect((request) => {
+		requests.push(request);
+		return request.messages.some(({ toolCallId }) => toolCallId === questionCall.id) ? reply('结束') : reply('', [questionCall]);
+	});
+	t.after(() => sessions.dispose());
+	const conversationId = await sessions.createConversation();
+	const instruction = '检查能否提问';
+	for (const intent of [undefined, 'review'] as const) {
+		const begin = requests.length;
+		const state = await sessions.submit({ conversationId, instruction, refs: [], intent }, intent ? {
+			askUser: { available: () => true, request: () => Promise.reject(new Error('笔记检查不允许提问')) },
+		} : {}).result;
+		assert.ok(!requests[begin]?.tools.some(({ name }) => name === askUserQuestionName));
+		assert.equal(state.messages.find(({ toolCallId }) => toolCallId === questionCall.id)?.isError, true);
+	}
+	const disabled = connect((request) => {
+		assert.equal(request.tools.length, 0);
+		return request.messages.some(({ toolCallId }) => toolCallId === questionCall.id) ? reply('结束') : reply('', [questionCall]);
+	}, { ...firstModel, modelOverrides: { [firstModel.providerId]: { [firstModel.model]: { capabilities: { tools: false } } } } });
+	t.after(() => disabled.dispose());
+	const unoffered = await disabled.submit({ conversationId: await disabled.createConversation(), instruction, refs: [] }, {
+		askUser: { available: () => true, request: () => assert.fail('工具已关闭时不应显示提问') },
+	}).result;
+	assert.ok(unoffered.messages.every(({ toolCallId, isError }) => toolCallId !== questionCall.id || isError));
+
+	const side = sessions.createSideChat([], { parentId: conversationId, mode: 'ask' });
+	t.after(() => side.close());
+	const opened = questionGate<void>();
+	const begin = requests.length;
+	const run = side.submit({ instruction }, { askUser: {
+		available: () => true,
+		request(_questions, signal) {
+			opened.resolve();
+			return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('侧聊已停止。')), { once: true }));
+		},
+	} });
+	await opened.promise;
+	await side.close();
+	const state = await run.result;
+	assert.equal(state.status, 'cancelled');
+	assert.equal(requests.length, begin + 1);
+	assert.ok(state.messages.some(({ toolCallId, skipped }) => toolCallId === questionCall.id && skipped));
+});
+
+void test('侧聊创建对话沿用审批，保留原侧聊来源并更新保存的最新回复', { timeout: 5000 }, async (t) => {
+	const { connect, directory } = await fixture(t);
+	const store = createConversationStore(directory);
+	const call = { id: 'create-in-side', name: 'CreateConversation', input: { title: '侧聊创建的对话', message: '第一轮指令' } };
+	const requests: string[] = [];
+	const sessions = connect((request) => {
+		const latest = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content;
+		if (latest === '从侧聊创建') {
+			assert.ok(request.tools.some(({ name }) => name === call.name));
+			return dialogMessages(request).at(-1)?.toolCallId === call.id ? reply('已处理') : reply('', [call]);
+		}
+		if (latest) requests.push(latest);
+		return reply(latest === '第一轮指令' ? '第一轮回复' : '第二轮回复');
+	}, firstModel, undefined, undefined, false, false, false, true);
+	t.after(() => sessions.dispose());
+	const parentId = await sessions.createConversation();
+	const side = sessions.createSideChat([], { parentId, mode: 'ask', model: firstModel });
+	t.after(() => side.close());
+
+	const approvalTitles: string[] = [];
+	const denied = await side.submit({ instruction: '从侧聊创建' }, { approve: async (approval) => {
+		approvalTitles.push(approval.title);
+		return false;
+	} }).result;
+	assert.equal(denied.messages.find(({ toolCallId }) => toolCallId === call.id)?.isError, true);
+	assert.ok(!(await store.list()).some(({ title }) => title === call.input.title));
+	const allowed = await side.submit({ instruction: '从侧聊创建' }, { approve: async (approval) => {
+		approvalTitles.push(approval.title);
+		return true;
+	} }).result;
+	const receipt = allowed.messages.find(({ role, toolCallId, isError }) => role === 'tool' && toolCallId === call.id && !isError);
+	assert.ok(receipt);
+	const { id } = JSON.parse(receipt.content) as { id: string };
+	for (let i = 0; i < 100 && sessions.activity.activeRun(id); i++) await delay(10);
+	assert.deepEqual(approvalTitles, ['创建并启动对话', '创建并启动对话']);
+	const first = (await store.load(id)).runs[0];
+	assert.equal(first?.request.conversationSource?.conversationId, parentId);
+	assert.equal(first?.request.conversationSource?.sideChatId, side.id);
+	assert.equal((await store.list()).find((chat) => chat.id === id)?.latestReply, '第一轮回复');
+	await sessions.submit({ conversationId: id, instruction: '第二轮指令', refs: [] }).result;
+	assert.deepEqual(requests, ['第一轮指令', '第二轮指令']);
+	assert.equal(sessions.activity.reply(id), '第二轮回复');
+	assert.equal((await createConversationStore(directory).list()).find((chat) => chat.id === id)?.latestReply, '第二轮回复');
 });

@@ -1,8 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { isAbsolute } from 'node:path';
 import { videoMime } from '../../communication/modelVideo';
-import { openToolFile } from '../../tools/support/fileAccess';
-import { resolveToolPath } from '../../tools/support/pathUtils';
+import { openToolFile, resolveToolPath } from '../../tools/support/pathUtils';
 import type { ModelRequest, ModelVideo, RunContext, TaskRequest, VideoSourceKind } from '../../types';
 
 // Reserve headroom for Base64 expansion and text inside Gemini's 20 MB inline request limit.

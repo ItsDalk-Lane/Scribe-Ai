@@ -1,0 +1,383 @@
+import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
+import { clearTimeout, setTimeout } from 'node:timers';
+import { approvedPlanContent } from '../interaction/chatPlan';
+import { fileToolInput, requiredText } from '../tools/support/fileAccess';
+import type { ConversationToolAccess, ConversationToolName } from '../tools/conversationTools';
+import type { ConversationActivity } from './conversationActivity';
+import type { ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, Message, PreparedTool,
+	QueuedModelDestination, RunContext, RunState, SavedRun, TaskRequest, ToolApproval } from '../types';
+
+type Model = RunContext['model'];
+type Destination = NonNullable<SavedRun['destination']>;
+type EvidenceItem = { role: 'user' | 'assistant'; content: string };
+export type ReviewEvidence = { body: string; history?: EvidenceItem[]; route?: QueuedModelDestination; historyDestination?: Destination };
+export type ManagedRun = {
+	taskId: string; model?: Model; state?: RunState; mode?: ExecutionMode; accepts: boolean;
+	route?: QueuedModelDestination; destination?: Destination;
+};
+export interface Delivery {
+	request: TaskRequest;
+	model: Model;
+	mode: ExecutionMode;
+	source: string;
+	title: string;
+	targetTaskId?: string;
+	expectedTurnId?: string;
+	route?: QueuedModelDestination;
+	activeDestination?: Destination;
+	creation?: true;
+	evidence?: ReviewEvidence;
+}
+
+interface Host {
+	store: ConversationStore;
+	activity: ConversationActivity;
+	active(id: string): ManagedRun | undefined;
+	mode(id: string): ExecutionMode;
+	saveMode(id: string, mode: ExecutionMode): Promise<void>;
+	archive(id: string, archived: boolean): Promise<void>;
+	selection(model: Model, signal: AbortSignal): Promise<Model>;
+	route(model: Model): QueuedModelDestination | undefined;
+	routed: boolean;
+	deliver(delivery: Delivery, signal: AbortSignal): Promise<{ taskId: string; status: 'started' | 'accepted'; deliveryId?: string }>;
+}
+
+const reference = (data: object) => JSON.stringify({ referenceOnly: true, ...data });
+const invalidCursor = '分页游标无效，请从第一页重新读取。';
+const idPattern = /^[a-z0-9][a-z0-9-]{0,127}$/iu;
+const short = (value: string, max: number) => value.length <= max ? value : value.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/u, '') + '…';
+
+function id(value: string): string {
+	if (!idPattern.test(value)) throw new Error('对话或轮次编号无效。');
+	return value;
+}
+
+function cursor(value: unknown, scope: string): number {
+	if (value === undefined) return 0;
+	if (typeof value !== 'string' || value.length > 1000) throw new Error(invalidCursor);
+	const decoded = Buffer.from(value, 'base64url').toString('utf8');
+	const offset = Number(decoded.slice(scope.length + 1));
+	if (!decoded.startsWith(scope + '/') || !Number.isSafeInteger(offset) || offset < 0
+		|| value !== nextCursor(scope, offset)) throw new Error(invalidCursor);
+	return offset;
+}
+
+function nextCursor(scope: string, offset: number): string {
+	return Buffer.from(scope + '/' + offset).toString('base64url');
+}
+
+function count(value: unknown, min: number, max: number, fallback: number): number {
+	if (value === undefined) return fallback;
+	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new Error('数量或时限超出范围。');
+	return value;
+}
+
+function title(value: string): string {
+	const result = value.trim();
+	if (!result || result.length > 120) throw new Error('请输入 1 至 120 个字符的对话名称。');
+	return result;
+}
+
+function requestedModel(value: unknown): Model | undefined {
+	if (value === undefined) return;
+	const input = fileToolInput(value, ['providerId', 'model']);
+	return { providerId: requiredText(input, 'providerId'), model: requiredText(input, 'model') };
+}
+
+export function addressWithin(address: string, base: string): boolean {
+	const url = URL.parse(address);
+	const root = URL.parse(base);
+	return Boolean(url && root && url.origin === root.origin
+		&& (url.pathname === root.pathname || url.pathname.startsWith(root.pathname.replace(/\/+$/u, '') + '/')));
+}
+
+function sameRecipient(left?: QueuedModelDestination, right?: QueuedModelDestination) {
+	return Boolean(left && right && left.baseUrl === right.baseUrl && left.api === right.api && left.fingerprint === right.fingerprint);
+}
+
+function directAuthorization(ctx: RunContext, state: RunState | undefined, input: Record<string, unknown>): string {
+	const { request } = ctx.task;
+	const authorization = typeof input.authorization === 'string' ? input.authorization.trim() : '';
+	const direct = !ctx.subagentId && !request.conversationSource && !request.goalRound
+		? approvedPlanContent(request)?.instruction ?? request.instruction : '';
+	const steering = state?.messages.some((message) => message.role === 'user' && !message.local && !message.conversationSource
+		&& message.id?.startsWith('steer:') && message.taskPrompt && message.content.slice(0, message.taskPrompt.instruction).includes(authorization));
+	const userNote = ctx.inbox?.().some((note) => note.from === 'user' && note.text.includes(authorization));
+	if (!authorization || !(direct.includes(authorization) || steering || userNote)) {
+		throw new Error('此投递需要用户在本轮聊天中直接授权目标和要发送的内容。请先询问用户，等用户确认后引用其授权原文。');
+	}
+	return authorization;
+}
+
+function reviewHistory(messages: readonly Message[]): EvidenceItem[] {
+	const items: EvidenceItem[] = [];
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const m = messages[i]!;
+		if ((m.role !== 'user' && m.role !== 'assistant') || m.local || m.incomplete || m.conversationSource) continue;
+		const source = m.role === 'user' && m.taskPrompt ? m.content.slice(0, m.taskPrompt.instruction) : m.content;
+		if (!source.trim()) continue;
+		const content = Buffer.from(source).subarray(0, 3600).toString('utf8').replace(/\uFFFD$/u, '');
+		items.unshift({ role: m.role, content });
+		if (Buffer.byteLength(JSON.stringify(items)) <= 3600) continue;
+		let text = content;
+		while (text.length && Buffer.byteLength(JSON.stringify(items)) > 3600) {
+			text = text.slice(0, -1).replace(/[\uD800-\uDBFF]$/u, '');
+			items[0]!.content = text;
+		}
+		if (!text) items.shift();
+		break;
+	}
+	return items;
+}
+
+function readItems(run: SavedRun, outputs: boolean, max: number) {
+	return run.state.messages.flatMap((message): object[] => {
+		if (message.role === 'system' || message.local || (!outputs && message.role === 'tool')) return [];
+		const source = message.conversationSource;
+		const text = message.content || message.role !== 'assistant' ? [{
+			role: message.role, content: short(message.content, max),
+			source: source && { conversationId: source.conversationId, title: source.title, sideChat: source.sideChat },
+			...(message.role === 'tool' && { callId: message.toolCallId, tool: message.toolName, isError: message.isError }),
+			...(message.incomplete && { incomplete: true }),
+		}] : [];
+		return [...text, ...(message.toolCalls ?? []).map(({ id, name, input }) => ({
+			role: 'tool-call', id, name, input: short(JSON.stringify(input) ?? '', max),
+		}))];
+	});
+}
+
+export function createConversationManagement(host: Host) {
+	const { store, activity } = host;
+	const rowStatus = (run: ManagedRun | undefined, saved?: ConversationSnapshot) =>
+		run?.state?.status ?? (run ? 'running' : saved?.runs.at(-1)?.state.status ?? 'idle');
+
+	async function target(id: string, source?: string, rows?: ConversationSummary[]) {
+		const [summary, snapshot] = await Promise.all([
+			rows ? rows.find((row) => row.id === id) : store.list().then((items) => items.find((row) => row.id === id)), store.load(id),
+		]);
+		const active = host.active(id);
+		if (!summary && !active && !snapshot.emptySaved && id !== source) throw new Error('目标对话不存在。');
+		return { summary, snapshot, active, title: summary?.title ?? '未命名对话' };
+	}
+
+	const routeLabel = (model: Model, route?: QueuedModelDestination) =>
+		route ? `${model.providerId} / ${model.model} · ${route.baseUrl}` : `${model.providerId} / ${model.model}`;
+
+	return (ctx: RunContext, current: () => RunState | undefined, options: {
+		sideParent?: string; parentModel?: Model; resume?: boolean; readOnly?: boolean; actualDestination(): Destination | undefined;
+		sideHistory?(): readonly Message[];
+	}): ConversationToolAccess => {
+		const source = options.sideParent ?? ctx.task.request.conversationId;
+		const allowed = (name: string) => !ctx.task.request.intent && !options.resume && !options.readOnly
+			&& (options.sideParent ? name === 'SendToMainConversation' || name === 'CreateConversation' : name !== 'SendToMainConversation');
+		const independent = (run: PreparedTool['run']): PreparedTool => ({ independent: true, run });
+		function delegate(approval: ToolApproval, run: PreparedTool['run']): PreparedTool {
+			return { ...(ctx.permissions.executionMode === 'full-access' ? { independent: true } : { approval }), run };
+		}
+		function check(name: string) {
+			ctx.signal.throwIfAborted();
+			if (!allowed(name)) throw new Error('当前任务无法调用对话工具。');
+		}
+		return {
+			allows: allowed,
+			async prepare(name: ConversationToolName, input: unknown): Promise<PreparedTool> {
+				check(name);
+				if (name === 'ListConversations' || name === 'ListArchivedConversations') {
+					const args = fileToolInput(input, ['limit', 'cursor']);
+					const limit = count(args.limit, 1, 50, 10);
+					const archived = name === 'ListArchivedConversations';
+					const offset = cursor(args.cursor, name);
+					return independent(async () => {
+						const rows = (await store.list()).filter((row) => Boolean(row.archived) === archived);
+						const items = rows.slice(offset, offset + limit).map((row) => ({
+							id: row.id, title: row.title, updatedAt: row.updatedAt,
+							status: host.active(row.id)?.state?.status ?? (host.active(row.id) ? 'running' : row.status ?? 'idle'),
+						}));
+						return reference({ conversations: items, nextCursor: offset + items.length < rows.length ? nextCursor(name, offset + items.length) : undefined });
+					});
+				}
+				if (name === 'ReadConversation') {
+					const args = fileToolInput(input, ['conversation_id', 'cursor', 'item_cursor', 'turn_limit', 'item_limit', 'max_chars', 'include_outputs']);
+					const targetId = id(requiredText(args, 'conversation_id'));
+					const scope = name + '/' + targetId;
+					const turnLimit = count(args.turn_limit, 1, 10, 1);
+					const itemLimit = count(args.item_limit, 1, 100, 32);
+					const max = count(args.max_chars, 1, 20000, 2000);
+					if (args.cursor !== undefined && args.item_cursor !== undefined) throw new Error('请选择一种分页游标。');
+					if (args.include_outputs !== undefined && typeof args.include_outputs !== 'boolean') throw new Error('工具输出开关必须为布尔值。');
+					const offset = cursor(args.cursor, scope);
+					return independent(async () => {
+						const found = await target(targetId, source);
+						const runs = [...found.snapshot.runs];
+						const live = found.active?.state;
+						if (live) {
+							const index = runs.findIndex((run) => run.state.taskId === live.taskId);
+							if (index >= 0) runs[index] = { ...runs[index]!, state: live };
+						}
+						let ordered = runs.reverse();
+						let itemOffset = 0;
+						if (args.item_cursor !== undefined) {
+							const value = requiredText(args, 'item_cursor');
+							if (value.length > 1000) throw new Error(invalidCursor);
+							const turnId = Buffer.from(value, 'base64url').toString('utf8').split('/').at(-2);
+							const selected = ordered.find((run) => run.state.taskId === turnId);
+							if (!selected) throw new Error(invalidCursor);
+							itemOffset = cursor(value, scope + '/' + selected.state.taskId);
+							ordered = [selected];
+						}
+						const turns = [];
+						let remaining = 40_000;
+						for (const run of ordered.slice(offset, offset + turnLimit)) {
+							const items = readItems(run, args.include_outputs === true, max);
+							const end = Math.max(0, items.length - itemOffset);
+							const page: object[] = [];
+							for (let index = end - 1; index >= 0 && page.length < itemLimit; index--) {
+								const item = items[index]!;
+								const size = JSON.stringify(item).length;
+								if (size > remaining && page.length) break;
+								if (size > remaining && turns.length) break;
+								page.unshift(size > remaining ? { preview: short(JSON.stringify(item), remaining - 200) } : item);
+								remaining -= Math.min(size, remaining);
+							}
+							if (!page.length && end && turns.length) break;
+							turns.push({ id: run.state.taskId, status: run.state.status, messages: page,
+								nextItemCursor: end > page.length ? nextCursor(scope + '/' + run.state.taskId, itemOffset + page.length) : undefined });
+							if (remaining < 1000) break;
+						}
+						return reference({ id: targetId, title: found.title, status: rowStatus(found.active, found.snapshot), turns,
+							nextCursor: args.item_cursor === undefined && offset + turns.length < ordered.length ? nextCursor(scope, offset + turns.length) : undefined });
+					});
+				}
+				if (name === 'WaitConversations') {
+					const args = fileToolInput(input, ['conversation_ids', 'timeout_ms']);
+					const ids = args.conversation_ids;
+					if (!Array.isArray(ids) || !ids.length || ids.length > 8 || !ids.every((value): value is string => typeof value === 'string')
+						|| new Set(ids.map((key) => key.toLowerCase())).size !== ids.length) throw new Error('请指定 1 至 8 个不重复的对话编号。');
+					if (ids.some((key) => key.toLowerCase() === source.toLowerCase())) throw new Error('无法等待当前对话。');
+					const timeout = count(args.timeout_ms, 0, 120_000, 120_000);
+					return independent(async () => {
+						const initial = await Promise.all(ids.map(async (key) => {
+							try {
+								const found = await target(id(key));
+								return { id: key, title: found.title, taskId: found.active?.taskId, status: rowStatus(found.active, found.snapshot) };
+							} catch (error) { return { id: key, error: error instanceof Error ? error.message : String(error) }; }
+						}));
+						const ready = () => initial.some((row) => {
+							const running = host.active(row.id);
+							return !row.taskId || running?.taskId !== row.taskId || running.state?.status === 'awaiting-approval';
+						});
+						let timedOut = false;
+						if (timeout && !ready()) await new Promise<void>((resolve, reject) => {
+							const cleanup = () => { clearTimeout(timer); unlisten(); ctx.signal.removeEventListener('abort', cancel); };
+							const done = () => { cleanup(); resolve(); };
+							const cancel = () => { cleanup(); reject(ctx.signal.reason instanceof Error ? ctx.signal.reason : new Error('已停止等待对话。')); };
+							const unlisten = activity.subscribe(() => { if (ready()) done(); });
+							const timer = setTimeout(() => { timedOut = true; done(); }, timeout);
+							ctx.signal.addEventListener('abort', cancel, { once: true });
+							if (ctx.signal.aborted) cancel();
+						});
+						return reference({ timedOut, conversations: await Promise.all(initial.map(async (row) => {
+							if (row.error) return row;
+							try {
+								const current = await target(row.id);
+								return { id: row.id, title: current.title, status: rowStatus(current.active, current.snapshot), taskId: current.active?.taskId };
+							} catch { return { id: row.id, error: '对话已不可用。' }; }
+						})) });
+					});
+				}
+				if (name === 'RenameConversation' || name === 'SetConversationArchived' || name === 'ForkConversation') {
+					const args = fileToolInput(input, ['conversation_id', name === 'RenameConversation' ? 'title'
+						: name === 'ForkConversation' ? 'through_turn_id' : 'archived']);
+					const targetId = args.conversation_id === undefined ? source : id(requiredText(args, 'conversation_id'));
+					if (name === 'RenameConversation') {
+						const name = title(requiredText(args, 'title'));
+						return independent(async () => {
+							await store.rename(targetId, name);
+							activity.indexChanged();
+							return reference({ id: targetId, title: name });
+						});
+					}
+					if (name === 'SetConversationArchived') {
+						const archive = args.archived;
+						if (typeof archive !== 'boolean') throw new Error('归档状态必须为布尔值。');
+						if (archive && targetId.toLowerCase() === source.toLowerCase()) throw new Error('无法归档当前对话。');
+						return independent(async () => {
+							await host.archive(targetId, archive);
+							return reference({ id: targetId, archived: archive });
+						});
+					}
+					const found = await target(targetId, source);
+					const saved = found.snapshot.runs.filter((run) => run.finalized && run.state.taskId !== found.active?.taskId);
+					const explicit = args.through_turn_id === undefined ? undefined : id(requiredText(args, 'through_turn_id'));
+					const boundary = explicit ? saved.find((run) => run.state.taskId === explicit) : saved.at(-1);
+					if (explicit && !boundary) throw new Error('指定分叉轮次尚未结束或不存在。');
+					return delegate({ title: '分叉对话', target: `${found.title} · ${targetId}`, destination: '当前笔记库',
+						after: boundary ? `复制截至轮次 ${boundary.state.taskId} 的记录` : '创建空白分叉' }, async () => {
+						check(name);
+						const fork = await store.fork(targetId, boundary?.state.taskId);
+						await host.saveMode(fork.id, host.mode(targetId));
+						activity.indexChanged();
+						return reference({ id: fork.id, source: targetId, status: 'idle', throughTurnId: boundary?.state.taskId });
+					});
+				}
+
+				const creation = name === 'CreateConversation';
+				const side = name === 'SendToMainConversation';
+				const args = fileToolInput(input, side ? ['message', 'conversation_id', 'conversation_title', 'authorization']
+					: creation ? ['message', 'model', 'title'] : ['message', 'model', 'conversation_id', 'authorization']);
+				const body = requiredText(args, 'message');
+				if (Buffer.byteLength(body) > 4000) throw new Error('正文超过 4000 UTF-8 字节。');
+				const userAuthorization = creation ? undefined : directAuthorization(ctx, current(), args);
+				let targetId = creation ? randomUUID() : side && args.conversation_id === undefined ? source : id(requiredText(args, 'conversation_id'));
+				let rows: ConversationSummary[] | undefined;
+				if (side && args.conversation_title !== undefined) {
+					if (args.conversation_id !== undefined) throw new Error('目标对话编号和标题请只填一项。');
+					const name = requiredText(args, 'conversation_title').trim();
+					rows = await store.list();
+					const matches = rows.filter((row) => row.title === name);
+					if (matches.length > 1) throw new Error('有多个同名对话，请使用对话编号。');
+					if (!matches.length) throw new Error('当前笔记库中未找到这个标题的对话。');
+					targetId = matches[0]!.id;
+				}
+				const found = creation ? undefined : await target(targetId, source, rows);
+				if (found?.summary?.archived) throw new Error('请先恢复目标对话。');
+				const active = found?.active;
+				if (active && (!active.accepts || !active.model)) throw new Error('目标对话当前无法接收插话。');
+				const override = requestedModel(args.model);
+				const candidate = active?.model ?? override ?? (creation ? ctx.model : found?.snapshot.runs.at(-1)?.model
+					?? (side && targetId === source ? options.parentModel ?? ctx.model : undefined));
+				if (!candidate) throw new Error(side ? '目标对话尚未使用模型，请先打开目标对话并发送一轮。'
+					: '目标对话没有上次使用的模型，请指定一个可用模型。');
+				if (active && override && (override.model !== candidate.model || override.providerId !== candidate.providerId)) {
+					throw new Error('目标正在运行，不能更换当前轮的模型。');
+				}
+				const model = await host.selection(candidate, ctx.signal);
+				const route = host.route(model);
+				if (host.routed && !route) throw new Error('无法核对模型接收方。');
+				const label = creation ? args.title === undefined ? title(body.replace(/\s+/gu, ' ').slice(0, 80)) : title(requiredText(args, 'title'))
+					: found?.title ?? '未命名对话';
+				const mode = active?.mode ?? (creation ? ctx.permissions.executionMode ?? 'ask' : host.mode(targetId));
+				const origin = await target(source, source, rows);
+				const conversationSource = { conversationId: source, title: origin.title,
+					...(options.sideParent && { sideChat: true as const, sideChatId: ctx.task.request.conversationId }) };
+				const sourceDestination = options.actualDestination();
+				const history = mode === 'auto-review' && sourceDestination && sameRecipient(sourceDestination.route, route)
+					? reviewHistory(options.sideHistory?.() ?? [...(ctx.history ?? []), ...(current()?.messages ?? [])]) : [];
+				const evidence = mode === 'auto-review' ? { body, route,
+					...(history.length && { history, historyDestination: sourceDestination }),
+				} : undefined;
+				const destination = routeLabel(model, route);
+				const approval = { title: creation ? '创建并启动对话' : '向对话发送消息', target: `${label} · ${targetId}`,
+					destination, after: body, ...(userAuthorization && { userAuthorization }) };
+				return delegate(approval, async () => {
+					check(name);
+					const result = await host.deliver({ request: { conversationId: targetId, instruction: body, refs: [], conversationSource },
+						model, mode, source, title: label, targetTaskId: active?.taskId, expectedTurnId: found?.snapshot.runs.at(-1)?.state.taskId, route, activeDestination: active?.destination,
+						evidence, ...(creation && { creation: true }) }, ctx.signal);
+					return reference({ id: targetId, ...result });
+				});
+			},
+		};
+	};
+}

@@ -20,6 +20,7 @@ import { chatDuration } from './ChatMetrics';
 import ChatTurn, { UserMessage } from './ChatTurn';
 import AnswerContent from './AnswerContent';
 import CollaborationActivity from './CollaborationActivity';
+import FileBackupsCapsule from './FileBackupsCapsule';
 import { usePopoverHover } from './usePopoverHover';
 
 const tabbableControls = 'button:not(:disabled), textarea:not(:disabled)';
@@ -28,7 +29,7 @@ export function subagentIsActive({ status }: SubagentView) {
 	return status === 'running' || status === 'awaiting-approval';
 }
 
-function statusLabel(agent: Pick<SubagentView, 'status' | 'closed'>) {
+export function statusLabel(agent: Pick<SubagentView, 'status' | 'closed'>) {
 	const text = subagentUiText();
 	const chat = uiText();
 	if (agent.closed) return text.closed;
@@ -116,6 +117,7 @@ export function SubagentDetail({ agent, app, skills, submissions, inspectSubagen
 						? questionBody('', note.text, text.questionPrefix) : note.text} />)}
 			</div>
 		</div>
+		<div className="scribe-composer-capsules"><FileBackupsCapsule app={app} history={agent.runs} /></div>
 	</section>;
 }
 

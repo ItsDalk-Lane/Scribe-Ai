@@ -196,7 +196,7 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 			const binary = process.platform === 'win32' && name === 'PowerShell' ? executable(name) : undefined;
 			// Windows 只在 PowerShell 7 安装目录和系统自带的 5.1 目录中查找。
 			const interpreter = binary ? (basename(binary) === 'pwsh.exe' ? 'PowerShell 7' : 'Windows PowerShell 5.1') : name;
-			return `使用真实的 ${interpreter} 执行无需交互输入的本地命令。受限命令默认在笔记库内只读离线运行。命令写入、访问库外或联网需要额外权限。笔记编辑优先使用专用文件工具。`;
+			return `使用真实的 ${interpreter} 执行无需交互输入的本地命令。前两档可在笔记库内只读离线运行，写入、访问库外或联网按模式审批。完全访问下不使用沙箱。编辑或删除敏感文件时使用专用文件工具。`;
 		},
 		isReadOnly: false,
 		isAvailable: () => executable(name) !== undefined,
@@ -206,8 +206,8 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 			properties: {
 				command: { type: 'string', description: '要执行的完整命令。' },
 				cwd: { type: 'string', description: '工作目录。省略或留空时使用当前笔记库。' },
-				vault_write: { type: 'boolean', description: '需要在离线沙箱内用命令写入普通笔记库文件时设为 true，默认由用户确认。' },
-				elevated: { type: 'boolean', description: '仅在命令需要访问库外文件或联网时设为 true，默认由用户确认。' },
+				vault_write: { type: 'boolean', description: '需要在离线沙箱内写入普通笔记库文件时设为 true。完全访问下忽略此参数。' },
+				elevated: { type: 'boolean', description: '仅在命令需要访问库外文件或联网时设为 true。完全访问下忽略此参数。' },
 				timeout: {
 					type: 'integer', minimum: 1, maximum: MAX_TIMEOUT,
 					description: `前台等待上限毫秒数，默认 ${DEFAULT_TIMEOUT}，最长 ${MAX_TIMEOUT}。显式后台运行不使用这个时限。`,
@@ -253,18 +253,18 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 			const cwd = await resolveToolPath(cwdContext, requestedCwd, 'read');
 			if (!cwd.stat?.isDirectory()) throw new Error('命令工作目录必须是文件夹。');
 			const inVault = cwd.vaultPath !== undefined && permissions.canRead(cwd.requestedPath) && permissions.canRead(cwd.absolutePath);
-			const restricted = Boolean(mode) && inVault && !args.elevated && name === 'Bash' && hasMacShellSandbox();
-			const vaultWrite = args.vault_write === true;
+			const restricted = limited && inVault && !args.elevated && name === 'Bash' && hasMacShellSandbox();
+			const vaultWrite = mode !== 'full-access' && args.vault_write === true;
 			if (vaultWrite && !restricted) throw new Error('当前命令无法限制在笔记库内。请使用文件编辑工具，或另行申请解除限制。');
 			const reason = restricted && vaultWrite ? '此命令可修改或删除库内笔记。执行范围限于当前笔记库，网络仍关闭。'
 				: (!inVault || args.elevated
 					? '此命令申请访问库外资料或联网。'
 					: '此系统或命令环境无法限制在笔记库内，运行前需要确认。');
 			const beyondReadOnly = !restricted || vaultWrite;
-			const permission: Pick<PreparedTool, 'approval' | 'independent'> = !beyondReadOnly || permissions.canSkipFullAccessApproval?.()
+			const permission: Pick<PreparedTool, 'approval' | 'independent'> = mode === 'full-access' || !beyondReadOnly
 				? { independent: true }
 				: { approval: { title: name, target: cwd.absolutePath, after: command, kind: restricted ? 'vault-shell' : 'shell',
-					humanRequired: true, ...(background && { background: true }), reason,
+					...(mode !== 'auto-review' && { humanRequired: true }), ...(background && { background: true }), reason,
 				} };
 			return {
 				...permission,
@@ -277,9 +277,6 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 					}
 					const sandboxArgs = restricted ? await macShellSandboxArgs(ctx, vaultWrite) : undefined;
 					ctx.signal.throwIfAborted();
-					if (beyondReadOnly && permission.independent && !permissions.canSkipFullAccessApproval?.()) {
-						throw new Error('完全访问的审批设置已变化，请重新请求执行命令。');
-					}
 					const output = captureShellOutput(background ? undefined : ctx.onShellOutput);
 					const run = (signal: AbortSignal, deadline?: number) =>
 						runShell(name, binary, command, signal, current.absolutePath, deadline, output, sandboxArgs);

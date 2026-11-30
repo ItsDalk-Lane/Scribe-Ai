@@ -33,7 +33,7 @@ function turnAtScroll(column: HTMLDivElement | null, top: number) {
 export default function ExecutionView({
 	app, localState, skills, execution, history, reports, loading, conversationId, liveRequest, liveModel, editingId, onEdit, onFork,
 	onQuoteSelection, onSideChatSelection, temporary = false, automaticReview = false, renderActivity,
-	submissions, inspectSubagent, subagentNames, trailingActivity,
+	submissions, inspectSubagent, subagentNames, trailingActivity, questionVisible = false,
 }: {
 	app: App; skills: SkillRegistry; execution: ChatExecution; history: DisplayedRun[]; loading: boolean; conversationId: string | null;
 	localState?: LocalState;
@@ -44,11 +44,14 @@ export default function ExecutionView({
 	automaticReview?: boolean; renderActivity?: (taskId: string) => ReactNode;
 	submissions?: SubagentSnapshot['submissions']; inspectSubagent?: InspectSubagent; subagentNames?: ReadonlyMap<string, string>;
 	trailingActivity?: ReactNode;
+	questionVisible?: boolean;
 }) {
 	const text = uiText();
 	const scroll = useRef<HTMLDivElement>(null);
 	const content = useRef<HTMLDivElement>(null);
 	const follow = useRef(true);
+	const question = useRef(false);
+	const keepPosition = useRef(false);
 	const jumpedTop = useRef<number | undefined>(undefined);
 	const [away, setAway] = useState(false);
 	const [current, setCurrent] = useState<string>();
@@ -82,10 +85,13 @@ export default function ExecutionView({
 		setAway(false);
 	}, [conversationId]);
 	useLayoutEffect(() => {
-		if (!follow.current || !scroll.current?.clientHeight) return;
+		const changed = question.current !== questionVisible;
+		question.current = questionVisible;
+		if (changed) keepPosition.current = true;
+		if (changed || questionVisible || !follow.current || !scroll.current?.clientHeight) return;
 		scroll.current.scrollTop = scroll.current.scrollHeight;
 		setCurrent(last);
-	}, [execution, restored, reports, loading, conversationId, last]);
+	}, [execution, restored, reports, loading, conversationId, last, questionVisible]);
 	useLayoutEffect(() => {
 		const element = scroll.current;
 		const inner = content.current;
@@ -93,7 +99,9 @@ export default function ExecutionView({
 		const ownerWindow = element.ownerDocument.defaultView;
 		if (!ownerWindow) return;
 		const resize = new ownerWindow.ResizeObserver(() => {
-			if (follow.current && element.clientHeight) element.scrollTop = element.scrollHeight;
+			const hold = question.current || keepPosition.current;
+			keepPosition.current = false;
+			if (!hold && follow.current && element.clientHeight) element.scrollTop = element.scrollHeight;
 		});
 		resize.observe(element);
 		resize.observe(inner);

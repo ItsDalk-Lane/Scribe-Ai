@@ -22,11 +22,11 @@ export function runsAfterManualCompaction(snapshot: ConversationSnapshot): Saved
 	return snapshot.runs.slice(compactionIndex(snapshot) + 1);
 }
 
-export function historicalMessages(messages: Message[], preservePositions = false): Message[] {
+export function historicalMessages(messages: Message[], preservePositions = false, preserveMaterials = false): Message[] {
 	let omittedCalls = new Set<string>();
 	return messages.filter(({ subagentActivity }) => preservePositions || !subagentActivity)
 		.map((m) => {
-			if (m.subagentActivity) return m;
+			if (m.subagentActivity || preserveMaterials) return m;
 			// 已签名的助手批次不能只改一个调用。回放时保留普通正文和其他结果的参考记录。
 			if (m.role === 'assistant') {
 				const raw = m.rawAssistant?.content.filter((block) => block.type === 'toolCall') ?? [];
@@ -68,12 +68,12 @@ function unavailableResult(run: SavedRun, call: ToolCall, inProgress: boolean): 
 }
 
 /** 恢复对话上下文，并从用户原始指令保留明确约定。 */
-export function conversationHistory(snapshot: ConversationSnapshot): Pick<RunContext, 'history' | 'agreements' | 'manualSummary'> {
+export function conversationHistory(snapshot: ConversationSnapshot, preserveMaterials = false): Pick<RunContext, 'history' | 'agreements' | 'manualSummary'> {
 	const agreements: string[] = [];
-	const cutoff = compactionIndex(snapshot);
+	const cutoff = preserveMaterials ? -1 : compactionIndex(snapshot);
 	const history = snapshot.runs.flatMap((run, index) => {
 		// 旧选区问答仅供本地查看，后续常规任务无需发送整段旧选区。
-		if (run.request.selection) return [];
+		if (run.request.selection && !preserveMaterials) return [];
 		// shortcut: 只保留开头明确表示长期约定的短句，需要支持隐含约定时再引入语义摘要。
 		const line = run.request.instruction.trim().split(/\r?\n/u, 1)[0] ?? '';
 		if (agreementStart.test(line) && Buffer.byteLength(line) <= 768) agreements.push(line);
@@ -100,8 +100,8 @@ export function conversationHistory(snapshot: ConversationSnapshot): Pick<RunCon
 			messages.push(promptMessage({ tag: 'reference-material', text: inProgress ? '打开侧聊时，主任务仍在进行。以上只包含当时已知的进度。'
 					: '上次任务已中断。尊重用户这次的新指令，基于已记录的结果继续。' }));
 		}
-		return insertPromptCheckpoints(historicalMessages(messages, true), run.promptCheckpoints ?? [], ({ after }) => after > 0)
-			.filter(({ subagentActivity }) => !subagentActivity);
+		return insertPromptCheckpoints(historicalMessages(messages, true, preserveMaterials), run.promptCheckpoints ?? [], ({ after }) => after > 0)
+			.filter(({ subagentActivity }) => preserveMaterials || !subagentActivity);
 	});
 	return { history, agreements, manualSummary: cutoff >= 0 ? snapshot.manualCompaction?.text : undefined };
 }

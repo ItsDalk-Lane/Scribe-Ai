@@ -4,10 +4,9 @@ import { fileToolInput, requiredText } from './support/fileAccess';
 
 const text = { type: 'string' };
 const topic = { ...text, description: '1–48 个小写英文字母、数字或连字符。' };
-const scope = { type: 'string', enum: ['current', 'vault'], description: '默认仅当前对话。搜索本库其他对话须由用户在个性化设置中开启。' };
 const schema = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
 
-export const memoryToolReads = new Set(['MemorySearch', 'MemoryRead', 'HistorySearch']);
+export const memoryToolReads = new Set(['MemorySearch', 'MemoryRead']);
 export const memoryToolNames = new Set([...memoryToolReads, 'MemorySave', 'MemoryRemove']);
 
 function access(ctx: ToolContext) {
@@ -32,18 +31,6 @@ export const memoryTools: ToolModule = () => [{
 		const name = requiredText(fileToolInput(raw, ['topic']), 'topic');
 		const memory = access(ctx);
 		return { run: async () => memoryReceipt('已核对长期记忆主题。', await memory.read(name) ?? { notice: '这个主题未保存。' }) };
-	},
-}, {
-	name: 'HistorySearch', isReadOnly: true,
-	description: '按关键词从获准的历史对话中查找短摘录。当前对话不需要指定范围。匹配结果只供核对。',
-	inputSchema: schema({ query: text, scope }, ['query']),
-	prepare(raw, ctx) {
-		const args = fileToolInput(raw, ['query', 'scope']);
-		const query = requiredText(args, 'query');
-		if (args.scope !== undefined && args.scope !== 'current' && args.scope !== 'vault') throw new Error('历史检索范围无效。');
-		const selected = args.scope === 'vault' ? 'vault' : 'current';
-		const memory = access(ctx);
-		return { run: async () => memoryReceipt('已检索获准的聊天记录。', await memory.searchHistory(query, selected)) };
 	},
 }, {
 	name: 'MemorySave', isReadOnly: false,

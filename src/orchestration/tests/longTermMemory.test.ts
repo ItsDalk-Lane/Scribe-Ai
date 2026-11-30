@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { ConversationStore, Message, SavedRun } from '../../types';
+import type { Message } from '../../types';
 import { historicalMessages } from '../context/conversationHistory';
 import { createLongTermMemory, memoryReceipt } from '../context/longTermMemory';
 import { promptText } from '../context/promptXml';
@@ -31,7 +31,7 @@ void test('升级后重置授权，手动合并旧记忆并保留新版同名主
 	const memory = createLongTermMemory(root, state);
 	assert.equal(state.loadExecutionMode('example'), 'ask');
 	assert.equal(state.directoryRulesTrusted(), false);
-	assert.equal(state.vaultHistoryEnabled(), false);
+	assert.equal('vaultHistoryEnabled' in state, false);
 	assert.equal(await memory.hasLegacy(), true);
 	assert.deepEqual(await memory.list(), []);
 	await memory.save('editor', '新摘要', '新偏好', null, true);
@@ -117,34 +117,18 @@ void test('history omits saved memory proposals while retaining results of unrel
 	assert.match(JSON.stringify(messages), /记忆专用正文/u);
 });
 
-void test('对话检索默认仅本会话，扩大范围须经过设置，返回短摘录', async (t) => {
-	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-history-search-')));
+void test('a retired keyword history receipt does not reconstruct any excerpts', async (t) => {
+	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-memory-')));
 	t.after(() => rm(root, { recursive: true, force: true }));
-	const paths = scribeDataPaths(root);
-	await mkdir(paths.root);
-	const state = await initializeLocalState(paths.state, app, []);
+	await mkdir(scribeDataPaths(root).root);
+	const state = await initializeLocalState(scribeDataPaths(root).state, app, []);
 	await state.saveMemoryEnabled(true);
-	const makeRun = (id: string, instruction: string): SavedRun => ({
-		request: { conversationId: id, instruction, refs: [] },
-		model: { providerId: 'test', model: 'test' }, finalized: true,
-		state: { taskId: id, status: 'done', turn: 1, pendingCalls: [], createdAt: Date.UTC(2026, 4, 1),
-			messages: [{ role: 'tool', content: '关键字 工具结果不得回传', toolCallId: 'read' }] },
-	});
-	const runs = {
-		current: [makeRun('current', '关键字 第一段历史。' + '额'.repeat(900))],
-		other: [makeRun('other', '关键字 另一段历史。')],
-	};
-	const conversations: Pick<ConversationStore, 'list' | 'load'> = {
-		list: async () => [{ id: 'other', title: '另一个聊天', updatedAt: 1 }],
-		load: async (id) => ({ id, runs: runs[id as keyof typeof runs] ?? [] }),
-	};
-	const memory = createLongTermMemory(root, state, conversations, 'current');
-	const matches = await memory.searchHistory('关键字');
-	assert.deepEqual(matches.map(({ conversationId, date }) => [conversationId, date]), [['current', '2026-05-01']]);
-	assert.ok(matches[0]!.excerpt.length <= 360);
-	await assert.rejects(memory.searchHistory('关键字', 'vault'), /尚未/u);
-	await state.saveVaultHistoryEnabled(true);
-	assert.deepEqual((await memory.searchHistory('关键字', 'vault')).map(({ conversationId }) => conversationId), ['current', 'other']);
-	await state.saveVaultHistoryEnabled(false);
-	await assert.rejects(memory.searchHistory('关键字', 'vault'), /尚未/u);
+	const memory = createLongTermMemory(root, state);
+	const messages: Message[] = [
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'old', name: 'HistorySearch', input: { query: '旧关键词' } }] },
+		{ role: 'tool', content: memoryReceipt('历史检索', ['private legacy excerpt']), toolName: 'HistorySearch', toolCallId: 'old' },
+	];
+	const restored = await memory.project(messages);
+	assert.match(restored[1]?.content ?? '', /资料已变化/u);
+	assert.doesNotMatch(restored[1]?.content ?? '', /private legacy excerpt/u);
 });

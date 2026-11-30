@@ -149,3 +149,28 @@ void test('权限写入失败后，排队的界面更新不会重新保存失败
 	assert.equal(reopened.loadExecutionMode('test-chat'), 'ask');
 	assert.deepEqual([...reopened.timelineExpanded()], ['tool:1']);
 });
+
+void test('已允许的命令只在本机同一工作目录按完整命令放行', async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), 'scribe-state-test-'));
+	t.after(() => rm(directory, { force: true, recursive: true }));
+	const path = join(directory, 'state.json');
+	const app = { secretStorage: testSecretStorage(), loadLocalStorage: () => undefined, saveLocalStorage: () => {} };
+	const state = await initializeLocalState(path, app, []);
+	assert.equal(state.isCommandApproved('/work/project', 'npm test'), false);
+	await state.approveCommand('/work/project', 'npm test');
+	await state.approveCommand('/work/project', 'npm run build');
+	assert.equal(state.isCommandApproved('/work/project', 'npm test'), true);
+	assert.equal(state.isCommandApproved('/work/project', 'npm test -- --watch'), false);
+	assert.equal(state.isCommandApproved('/other', 'npm test'), false);
+	const reopened = await initializeLocalState(path, app, []);
+	assert.equal(reopened.isCommandApproved('/work/project', 'npm test'), true);
+	assert.deepEqual(reopened.approvedCommands(), [
+		{ cwd: '/work/project', command: 'npm test' },
+		{ cwd: '/work/project', command: 'npm run build' },
+	]);
+	await reopened.removeApprovedCommand('/work/project', 'npm test');
+	assert.equal(reopened.isCommandApproved('/work/project', 'npm test'), false);
+	await reopened.clearApprovedCommands();
+	assert.deepEqual(reopened.approvedCommands(), []);
+	assert.equal((await initializeLocalState(path, app, [])).approvedCommands().length, 0);
+});

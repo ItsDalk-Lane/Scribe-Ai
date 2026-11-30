@@ -1,3 +1,4 @@
+import { deleteToolName } from '../../tools/backupTools';
 import { Buffer } from 'node:buffer';
 import { platform } from 'node:os';
 import type { App } from 'obsidian';
@@ -177,7 +178,7 @@ export function contextProgress(ctx: RunContext): string {
 export async function directoryWriteGuard(ctx: RunContext, call: ToolCall): Promise<string | undefined> {
 	if (!ctx.promptContext || !ctx.directoryRules?.trusted()) return;
 	const key = call.name === 'NotebookEdit' ? 'notebook_path'
-		: call.name === 'Edit' || call.name === 'Write' ? 'file_path' : undefined;
+		: call.name === 'Edit' || call.name === 'Write' || call.name === deleteToolName ? 'file_path' : undefined;
 	if (!key) return;
 	const input = (call.input as Record<string, unknown> | null)?.[key];
 	if (typeof input !== 'string') return;

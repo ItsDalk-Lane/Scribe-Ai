@@ -1,3 +1,4 @@
+import { conversationPreview, latestConversationReply } from '../conversationReply';
 import { runProgressFilename } from './paths';
 import { randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
@@ -264,17 +265,28 @@ async function conversationSummary(path: string, id: string): Promise<Conversati
 	const { file, stat } = opened;
 	try {
 		const queue = new Map<string, QueuedMessage>();
-		const summary = (instruction: string) => ({ id, title: instruction.trim().replace(/\s+/g, ' ').slice(0, 80), updatedAt: stat.mtimeMs });
+		let latestReply: string | undefined;
+		const summary = (instruction: string, status: ConversationSummary['status'] = 'idle') =>
+			({ id, title: instruction.trim().replace(/\s+/g, ' ').slice(0, 80), updatedAt: stat.mtimeMs, status, ...(latestReply && { latestReply }) });
+		let firstTitle: string | undefined;
+		let hasSideRecords = false;
+		let lastStatus: ConversationSummary['status'] = 'idle';
 		for await (const entry of readRecords(file, stat.size)) {
 			replayQueueEntry(id, queue, entry);
 			if (isQueueEntry(entry)) continue;
-			if (entry.type !== 'start') {
-				throw new ConversationRecordError('对话记录缺少起始任务。');
+			if (entry.type === 'start') {
+				firstTitle ??= entry.task.request.instruction;
+				lastStatus = 'interrupted';
+			} else if (entry.type === 'messages') latestReply = latestConversationReply(entry.messages) ?? latestReply;
+			else if (entry.type === 'finish') {
+				lastStatus = entry.status;
+				if (entry.partial?.trim()) latestReply = conversationPreview(entry.partial);
 			}
-			return summary(entry.task.request.instruction);
+			else if (entry.type === 'side-file' || entry.type === 'side-usage') hasSideRecords = true;
 		}
 		const first = queue.values().next().value;
-		return first ? summary(first.request.instruction) : undefined;
+		return firstTitle !== undefined ? summary(firstTitle, lastStatus) : first ? summary(first.request.instruction)
+			: stat.size === 0 || hasSideRecords ? summary('未命名对话') : undefined;
 	} catch (error) {
 		if (!(error instanceof ConversationRecordError)) throw error;
 		return { id, title: '无法读取对话标题', updatedAt: stat.mtimeMs };
@@ -644,6 +656,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 			if (opened) {
 				try {
 					snapshot = await replayConversation(id, readRecords(opened.file, opened.stat.size));
+					if (!opened.stat.size || (!snapshot.runs.length && snapshot.sideRecords?.length)) snapshot.emptySaved = true;
 					const latest = snapshot.runs.at(-1);
 					if (latest?.request.intent === 'plan' && idPattern.test(latest.state.taskId)) {
 						const draft = await readPlan(id, latest.state.taskId);
@@ -682,6 +695,9 @@ export function createConversationStore(directory: string, recordMigrationChange
 		async enqueue(id, message) {
 			if (message.request.selection) throw new Error('选区问答已停用，请新建普通提问。');
 			return write(id, async (path) => {
+				if (await openIfExists(archivePath(id)).then(async (opened) => { await opened?.file.close(); return Boolean(opened); })) {
+					throw new Error('请先恢复目标对话。');
+				}
 				const entry = parseConversationEntry(JSON.stringify({ type: 'queue-add', message }), 1);
 				const queue = await readQueued(path, id);
 				const previous = queue.get(message.id);
@@ -704,11 +720,24 @@ export function createConversationStore(directory: string, recordMigrationChange
 				return [{ type: 'queue-delete', messageId }];
 			});
 		},
+		async reorderQueued(id, messageIds) {
+			return write(id, async (path) => {
+				const queue = await readQueued(path, id);
+				if (messageIds.length !== queue.size || new Set(messageIds).size !== messageIds.length
+					|| messageIds.some((messageId) => !queue.has(messageId))) {
+					throw new Error('排队消息顺序无效。');
+				}
+				const current = [...queue.keys()];
+				if (messageIds.every((messageId, index) => messageId === current[index])) return [];
+				return [{ type: 'queue-reorder', messageIds }];
+			});
+		},
 		async fork(id, taskId) {
 			const path = logPath(id);
 			const branchId = randomUUID();
 			return enqueue(path, async () => {
-				const entries = await readThroughTask(path, id, taskId, true);
+				if (!taskId) await requireConversation(id, path);
+				const entries = taskId ? await readThroughTask(path, id, taskId, true) : [];
 				for (const entry of entries) {
 					const run = entry.type === 'subagent' && entry.record.kind === 'run' ? entry.record.entry : entry;
 					if (run.type === 'start') run.task.request.conversationId = branchId;
@@ -767,6 +796,15 @@ export function createConversationStore(directory: string, recordMigrationChange
 			});
 			changedTasks(path);
 		},
+		async createEmpty(id, title) {
+			const path = logPath(id);
+			await enqueue(path, async () => {
+				await mkdir(root, { recursive: true, mode: 0o700 });
+				const file = await open(path, 'wx', 0o600);
+				await file.close();
+				if (title) await writeAtomically(titlePath(id), title);
+			});
+		},
 		async rename(id, title) {
 			const path = logPath(id);
 			const value = title.trim();
@@ -780,7 +818,10 @@ export function createConversationStore(directory: string, recordMigrationChange
 			const path = logPath(id);
 			await enqueue(path, async () => {
 				await requireConversation(id, path);
-				if (archived) await writeAtomically(archivePath(id), '1\n');
+				if (archived) {
+					if ((await readQueued(path, id)).size) throw new Error('有排队消息的对话不能归档。');
+					await writeAtomically(archivePath(id), '1\n');
+				}
 				else await unlinkIfExists(archivePath(id));
 			});
 		},

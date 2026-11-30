@@ -1,3 +1,6 @@
+import { ConversationLinks, ConversationSourceLabel, CreatedConversationCard, SentConversationActivity } from '../src/interaction/components/ConversationCards';
+import { createConversationActivity } from '../src/orchestration/conversationActivity';
+import { QuestionCard } from '../src/interaction/components/QuestionCard';
 import type { App } from 'obsidian';
 import PastedImageThumbnail from '../src/interaction/components/PastedImageThumbnail';
 import type { NativeSlotProps } from '../src/ui/NativeSlot';
@@ -52,6 +55,53 @@ function CandidateSample() {
 		<p>先按向下键高亮候选，再用拼音输入法输入 chun。按一次回车结束组字，再按一次回车选择候选。</p>
 		<output aria-live="polite">选中次数 {chosen.count}，最近选中：{chosen.value || '无'}</output>
 	</fieldset>;
+}
+
+function QuestionSample({ report }: { report: (message: string) => void }) {
+	const [open, setOpen] = useState(false);
+	return <section><h3>对话提问</h3>
+		{open ? <QuestionCard questions={[
+			{ header: '格式', question: '这次想用什么格式？', options: [
+				{ label: '库内笔记', description: '适合继续编辑。' },
+				{ label: '聊天回复', description: longText },
+			] },
+			{ header: '范围', question: '要纳入哪些资料？', options: [
+				{ label: '近期笔记', description: '使用最近一周的材料。' },
+			] },
+		]} respond={(response) => {
+			setOpen(false);
+			report(response.status === 'ignored' ? '已忽略提问' : '已提交提问 ' + JSON.stringify(response.answers));
+		}} /> : <Button onClick={() => setOpen(true)}>显示提问卡片</Button>}
+	</section>;
+}
+
+function ConversationSamples({ report }: { report: (message: string) => void }) {
+	const [shown, setShown] = useState(false);
+	const [status, setStatus] = useState<'available' | 'archived' | 'deleted'>('available');
+	const [expanded, setExpanded] = useState(false);
+	const [activity] = useState(createConversationActivity);
+	const id = 'gallery-conversation';
+	return <section><h3>跨对话投递</h3>
+		<Button aria-expanded={shown} onClick={() => setShown(!shown)}>显示样例</Button>
+		{shown && <ConversationLinks.Provider value={{ activity, sourceId: id,
+			conversations: status === 'deleted' ? [] : [{ id, title: '整理会议纪要', updatedAt: 1,
+				latestReply: longText, archived: status === 'archived' ? true : undefined }],
+			open: () => report(status === 'available' ? '打开会话' : status === 'archived' ? '聊天已归档' : '聊天已删除'),
+		}}>
+			<p><Button onClick={() => setStatus(status === 'available' ? 'archived' : status === 'archived' ? 'deleted' : 'available')}>
+				切换目标状态
+			</Button></p>
+			<CreatedConversationCard id={id} />
+			<SentConversationActivity row={{ kind: 'tool', id: 'sent', call: {
+				id: 'sent', name: 'SendConversationMessage', input: { message: '请整理今天讨论的三个行动项。' },
+			}, result: { callId: 'sent', content: JSON.stringify({ referenceOnly: true, id, status: 'started' }), isError: false } }}
+			expanded={expanded} onToggle={() => setExpanded(!expanded)} running={false} />
+			<div className="scribe-chat-message is-user">
+				<ConversationSourceLabel source={{ conversationId: id, title: '整理会议纪要' }} />
+				<span className="scribe-user-bubble">请整理今天讨论的三个行动项。</span>
+			</div>
+		</ConversationLinks.Provider>}
+	</section>;
 }
 
 export function GalleryContent({ app, mountNative }: { app?: App; mountNative?: NativeSlotProps['mount'] } = {}) {
@@ -115,6 +165,8 @@ export function GalleryContent({ app, mountNative }: { app?: App; mountNative?: 
 				</Menu>{' '}
 				<Menu disabled trigger={<Button>禁用菜单</Button>}><MenuItem>示例操作</MenuItem></Menu>
 			</section>
+			<QuestionSample report={report}/>
+			<ConversationSamples report={report}/>
 			<PrimitiveSamples report={report} mountNative={mountNative}/>
 			{app && <section><h4>聊天图片缩略图</h4>
 				<div className="scribe-context-chip">

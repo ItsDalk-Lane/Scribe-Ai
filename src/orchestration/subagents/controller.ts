@@ -13,8 +13,9 @@ import { replayConversation } from '../storage/taskStore';
 import { canResumeRun, pauseRun, wasSharedRef } from '../runResume';
 import { createTask } from '../taskManager';
 import { isSteeringMessage, latestIncompleteReply } from '../../runtime/continuationText';
+import { approvalAllowed } from '../../tools/support/approvalDecision';
 import type {
-	AuxiliaryUsage, ConversationSnapshot, ConversationStore, ExecutionMode, Message, ModelRequest, ModelService, RunContext, RunEvent, RunObserver,
+	AuxiliaryUsage, ApprovalResult, ConversationSnapshot, ConversationStore, ExecutionMode, Message, ModelRequest, ModelService, RunContext, RunEvent, RunObserver,
 	RunState, SavedRun, SavedSubagentEntry, ScribeSettings, SkillMention, SubagentController, SubagentIdentity, SubagentNote,
 	SubagentRecord, SubagentReport, SubagentRequest, SubagentSnapshot, SubagentView, Task,
 } from '../../types';
@@ -60,7 +61,7 @@ interface Group {
 	deliveries: Map<string, PendingDelivery>;
 	reports: Readonly<Record<string, SubagentReport>>;
 	reportUsage?: Record<string, AuxiliaryUsage>;
-	requests: Map<string, { request: SubagentRequest; resolve(allowed: boolean): void }>;
+	requests: Map<string, { request: SubagentRequest; resolve(result: ApprovalResult): void }>;
 	listeners: Set<() => void>;
 	snapshot: SubagentSnapshot;
 	loading?: Promise<void>;
@@ -324,15 +325,15 @@ export function createSubagentController(
 	}
 	function ask(group: Group, agentId: string, details: RequestDetails, signal: AbortSignal) {
 		signal.throwIfAborted();
-		return new Promise<boolean>((resolve) => {
+		return new Promise<ApprovalResult>((resolve) => {
 			const id = randomUUID();
-			const finish = (allowed: boolean) => {
+			const finish = (result: ApprovalResult) => {
 				signal.removeEventListener('abort', abort);
 				group.requests.delete(id);
 				publish(group);
-				resolve(allowed && !signal.aborted);
+				resolve(signal.aborted ? { allow: false } : result);
 			};
-			const abort = () => finish(false);
+			const abort = () => finish({ allow: false });
 			const request: SubagentRequest = { ...details, id, agentId, createdAt: Date.now() };
 			group.requests.set(id, { request, resolve: finish });
 			signal.addEventListener('abort', abort, { once: true });
@@ -510,11 +511,11 @@ export function createSubagentController(
 			const state = await runChild(task, selected, signal, {
 				onEvent: update,
 				onWork,
-				approve: (approval, pending) => ask(group, agentId, { kind: 'approval', approval }, pending),
-				confirmResume: restored ? (preview, pending) => ask(group, agentId, { kind: 'send', preview }, pending) : undefined,
-				retryConnection: async (pending) => {
-					if (!await ask(group, agentId, { kind: 'retry' }, pending)) throw new Error('已取消重连。');
-				},
+			approve: (approval, pending) => ask(group, agentId, { kind: 'approval', approval }, pending),
+			confirmResume: restored ? async (preview, pending) => approvalAllowed(await ask(group, agentId, { kind: 'send', preview }, pending)) : undefined,
+			retryConnection: async (pending) => {
+				if (!approvalAllowed(await ask(group, agentId, { kind: 'retry' }, pending))) throw new Error('已取消重连。');
+			},
 			}, mode, options);
 			if (restored && state === restored.state) {
 				viewOf(agent, { runs: previous, status: restored.state.status });

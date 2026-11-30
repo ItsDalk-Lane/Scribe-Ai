@@ -53,7 +53,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				tr('服务', 'Services'), tr('视频解析', 'Video analysis'), tr('PDF 解析', 'PDF analysis'), tr('网页搜索', 'Web search'), tr('上下文压缩', 'Context compression'),
 				tr('媒体生成与语音', 'Media generation and speech'), tr('媒体文件保存位置', 'Media output folders'),
 				tr('技能', 'Skills'), subagents.tab, subagents.roles, 'MCP',
-				text.advancedTab, text.proxyUrl, text.fullAccessApprovalSetting, text.dataDirectory, text.clearCache,
+				text.advancedTab, text.proxyUrl, text.dataDirectory, text.clearCache,
 				tr('当前插件版本', 'Current plugin version'),
 			],
 			render: ({ settingEl, controlEl }) => {
@@ -149,15 +149,36 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				.addButton((button) => button.setButtonText(tr('解除代理认证关联', 'Unlink proxy credentials')).onClick(() => saveProxy(true)));
 
 			const permissions = panel.createDiv({ cls: 'scribe-settings-group' });
-			new Setting(permissions)
-				.setName(text.fullAccessApprovalSetting)
-				.setDesc(text.fullAccessApprovalSettingDescription)
-				.addToggle((toggle) => toggle.setValue(settings.confirmFullAccessExternalActions !== false).onChange(async (value) => {
-					toggle.setDisabled(true);
-					try { await this.plugin.saveFullAccessExternalActions(value); }
-					catch { new Notice(text.saveFailed); }
-					finally { toggle.setValue(settings.confirmFullAccessExternalActions !== false).setDisabled(false); }
-				}));
+			permissions.createDiv({ cls: 'scribe-settings-group-title', text: tr('命令授权', 'Command permissions') });
+			const approvedRows = permissions.createDiv();
+			const localState = this.plugin.services.localState;
+			const renderApprovedCommands = () => {
+				approvedRows.empty();
+				const approved = localState?.approvedCommands?.() ?? [];
+				if (!approved.length) {
+					new Setting(approvedRows)
+						.setName(tr('没有已允许的命令', 'No allowed commands'))
+						.setDesc(tr('在审批卡片中选择“始终允许此命令”后，完整命令会出现在这里。', 'Choose “Always allow this command” on an approval card to list the full command here.'));
+					return;
+				}
+				new Setting(approvedRows)
+					.setName(tr('已允许的命令', 'Allowed commands'))
+					.setDesc(tr('这些完整命令只在记录时的工作目录中自动放行。', 'These full commands are auto-approved only in the working folder recorded with them.'))
+					.addButton((button) => button.setButtonText(tr('清除全部', 'Clear all')).onClick(async () => {
+						await localState?.clearApprovedCommands();
+						renderApprovedCommands();
+					}));
+				for (const entry of approved) {
+					new Setting(approvedRows)
+						.setName(entry.command)
+						.setDesc(entry.cwd)
+						.addButton((button) => button.setButtonText(tr('移除', 'Remove')).onClick(async () => {
+							await localState?.removeApprovedCommand(entry.cwd, entry.command);
+							renderApprovedCommands();
+						}));
+				}
+			};
+			renderApprovedCommands();
 
 			const data = panel.createDiv({ cls: 'scribe-settings-group' });
 			renderDataDirectorySettings(data, this.plugin);

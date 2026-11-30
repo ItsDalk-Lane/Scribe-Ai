@@ -21,23 +21,25 @@ import { manualSummaryContext } from './conversationHistory';
 import { shrinkToolResults, toolResultPreview } from './toolResultBudget';
 import { videoAttachments } from './videoAttachments';
 import { createImageAttachments, userImageReferences } from './imageAttachments';
+import { conversationToolNames } from '../../tools/conversationTools';
 import type { ContextBuilder, ContextCompaction, Message, ModelRequest, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
 
 export function taskMessage(request: TaskRequest): Message {
 	const { instruction, refs, chatQuotes, skillMentions, skillScope, skillNotePaths, intent, goalContext } = request;
 	if (intent === 'review') return { role: 'user', content: instruction, taskPrompt: { instruction: instruction.length, references: 0, quotes: 0 } };
 	const plan = approvedPlanContent(request);
-	const imageRefs = userImageReferences(request);
+	const imageRefs = request.conversationSource ? [] : userImageReferences(request);
 	const visibleRefs = request.subagentCallerTaskId ? refs : refs.filter(({ pastedImage }) => !pastedImage);
 	const references = visibleRefs.length ? `\n\n本次任务的资料引用：${JSON.stringify(visibleRefs)}` : '';
 	const quotes = chatQuotes?.length ? `\n\n聊天中选中的引文（仅供参考）\n${JSON.stringify(chatQuotes)}` : '';
 	return {
 		role: 'user',
+		...(request.conversationSource && { conversationSource: request.conversationSource }),
 		...(imageRefs.length && { imageRefs }),
 		...(skillMentions?.length && { skillMentions }),
 		...(skillScope && { skillScope }),
 		...(skillNotePaths && { skillNotePaths }),
-		...(instruction.includes('$') && { skillInputLength: instruction.length }),
+		...(!request.conversationSource && instruction.includes('$') && { skillInputLength: instruction.length }),
 		taskPrompt: { instruction: instruction.length, references: references.length, quotes: quotes.length,
 			...(request.subagentCallerTaskId && { assignment: true }),
 			...(plan?.markdown && { approvedPlan: [plan.instruction.length, instruction.length - plan.markdown.length] }) },
@@ -252,6 +254,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				.filter((tool) => !planToolNames.has(tool.name) || ctx.plan)
 				.filter(({ name }) => name !== reportGoalToolName || ctx.goalReport)
 				.filter((tool) => !memoryToolNames.has(tool.name) || ctx.memory?.enabled())
+				.filter(({ name }) => !conversationToolNames.has(name) || ctx.conversationTools?.allows(name))
 				.filter((tool) => describe(tool) && subagentToolVisible(tool.name, ctx.subagents))
 				.filter(({ name }) => !answering || canUseToolWhileAnswering(name));
 			const tools = visibleTools.filter((tool) => !tool.mcp)
@@ -268,14 +271,14 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const mode = activeMode(intent, modeAtAssembly, ctx.sideChat, ctx.task.request.goalRound,
 				{ plan: planAvailable, goalReport: tools.some(({ name }) => name === 'ReportGoal') })
 				+ (intent === 'plan' && planAvailable && ctx.plan?.path ? ` 计划文件：${ctx.plan.path}。` : '');
-			const detached = !journal || review || ctx.sideChat;
+			const detached = !journal || review || (ctx.sideChat && ctx.sideReferenceCount === undefined);
 			const prior = journal?.past ?? [];
 			const saved = journal?.committed ?? [];
 			const recorded = [...prior, ...saved];
 			const latestRecorded = new Map(recorded.map((checkpoint) => [checkpoint.key, checkpoint]));
 			const session = recorded.find(({ key }) => key === 'session');
 			const initial = !session;
-			const mainVault = !detached && !ctx.subagentId && !ctx.isolatedAgent && ctx.task.request.target?.kind !== 'agent';
+			const mainVault = !detached && !ctx.sideChat && !ctx.delegatedRun && !ctx.subagentId && !ctx.isolatedAgent && ctx.task.request.target?.kind !== 'agent';
 			const openedNote = mainVault ? app?.workspace?.getActiveFile?.()?.path : undefined;
 			const activeNote = openedNote && await canReplayActiveNote(ctx, openedNote) ? openedNote : undefined;
 			const activePaths = new Set<string>();
@@ -358,7 +361,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					text: key === 'session' ? [section.text.replace(/需要当前 Git 状态时按任务权限查询。$/u, ''), openedAtStart].filter(Boolean).join('\n') : section.text,
 				}]);
 			const memoryVersion = ctx.memory?.version();
-			const memoryIndex = !review && !ctx.sideChat ? await ctx.memory?.index() : undefined;
+			const memoryIndex = !review && (!ctx.sideChat || ctx.sideReferenceCount !== undefined) ? await ctx.memory?.index() : undefined;
 			if (memoryIndex) start.push({ tag: 'memory-index', text: memoryIndex });
 			const prefix = start.length ? [promptMessage(...start)] : [];
 			const currentUpdates = [...saved, ...updates].filter((item) => item.after > 0 && allowCheckpoint(item));
@@ -398,7 +401,30 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			});
 			const directed = notes.filter(({ from }) => from === 'user').map(({ text }): Message => ({ role: 'user', content: text,
 				taskPrompt: { instruction: text.length, references: 0, quotes: 0 } }));
-			const replayHistory = ctx.history?.flatMap((message): Message[] => {
+			const historyOriginal = ctx.history ?? [];
+			const sideSkills = new Map<Message, string>();
+			const historyInput = ctx.sideReferenceCount === undefined ? historyOriginal : await Promise.all(
+				(await ctx.memory?.project(historyOriginal) ?? historyOriginal).map(async (message) => {
+					const recovered = await ctx.replaySideSkill?.(message);
+					if (recovered === undefined) return message;
+					sideSkills.set(message, recovered);
+					return { ...message, content: recovered };
+				}));
+			const historySources = new Map<Message, Message>();
+			const replayHistory = historyInput.flatMap((message, index): Message[] => {
+				if (index < (ctx.sideReferenceCount ?? 0)) {
+					const safeSections = message.promptSections?.filter((section) => !section.scopePath || activePaths.has(section.scopePath));
+					const calls = message.toolCalls?.map(({ name, id, input }) => ctx.memory?.enabled() || !name.startsWith('Memory')
+						? { name, id, input } : { name, id });
+					const data = JSON.stringify({ role: message.role, content: promptText({ ...message, promptSections: safeSections }),
+						...(calls?.length && { calls }),
+						...(message.toolCallId && { toolCallId: message.toolCallId, toolName: message.toolName, isError: message.isError }),
+						...(message.imageRefs?.length && { imageRefs: message.imageRefs }), ...(message.generatedMedia?.length && { generatedMedia: message.generatedMedia }),
+						...(message.generatedVideoJobId && { generatedVideoJobId: message.generatedVideoJobId }) });
+					const wrapped: Message = { ...promptMessage({ tag: 'reference-material', text: data }), content: '打开侧聊前的主聊记录' };
+					historySources.set(wrapped, historyOriginal[index]!);
+					return [wrapped];
+				}
 				if (message.role === 'system') return [promptMessage({ tag: 'reference-material', text: message.content })];
 				if (message.promptSections?.length && !message.content) {
 					const sections = message.promptSections.filter((section) => {
@@ -408,7 +434,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					});
 					return sections.length ? [promptMessage(...sections)] : [];
 				}
-				if (message.role === 'tool' && (['MemoryRead', 'MemorySearch', 'HistorySearch'].includes(message.toolName ?? '')
+				if (message.role === 'tool' && ((ctx.sideReferenceCount === undefined && ['MemoryRead', 'MemorySearch', 'HistorySearch'].includes(message.toolName ?? ''))
 					|| message.toolName === 'search_mcp_tools' && !ctx.mcpRun?.canReplay(message.content, (tool) => ctx.permissions.canCallTool(tool)))) {
 					return [{ ...message, content: '历史资料需要按当前授权重新查询。' }];
 				}
@@ -428,6 +454,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					}
 					if (autoAllowed && read && !ctx.permissions.canCallTool(read)) throw new SkillAccessChangedError('发送前技能工具已停用。');
 					await skills?.beforeSend?.();
+					for (const [message, original] of sideSkills) {
+						if (await ctx.replaySideSkill?.(message) !== original) throw new SkillAccessChangedError('发送前历史技能授权已变化。');
+					}
 					ctx.mcpRun?.beforeSend();
 					if (writingRules && ctx.writingRulesCurrent && !await ctx.writingRulesCurrent()) {
 						throw new SkillAccessChangedError('发送前写作规则已变化。');
@@ -464,7 +493,10 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				- (tailNote ? messageBytes(tailNote) : 0) - recoveryBytes;
 			if (reviewMaterial && available < messageBytes(outgoing[0] ?? promptMessage())) throw new ContextBudgetError('选中的笔记改动超出模型容量，请减少检查内容或更换模型。');
 			if (skills?.instructionsByMessage?.size && available < messageBytes(outgoing[0] ?? promptMessage())) throw new ContextBudgetError('选中的技能说明超出模型容量，请减少同时选用的技能或更换模型。');
-			const fitted = await fitMessages({ ...ctx, history: replayHistory }, [...outgoing, ...directed], available, maxBytes, reason, current);
+			const summarizedHistory = ctx.summarizeHistory;
+			const fitted = await fitMessages({ ...ctx, history: replayHistory,
+				summarizeHistory: summarizedHistory && ((dropped, room, budget) =>
+					summarizedHistory(new Set([...dropped].map((entry) => historySources.get(entry) ?? entry)), room, budget)) }, [...outgoing, ...directed], available, maxBytes, reason, current);
 			// A checkpoint after a tool result goes after the entire result batch, without changing the recorded tool message.
 			const placed = fitted.messages.flatMap((message, index, messages) => {
 				const checkpoint = checkpointMessages.get(message) ?? (message.toolCallId

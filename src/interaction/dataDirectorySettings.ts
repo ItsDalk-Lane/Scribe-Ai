@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:
 import { basename, dirname, join } from 'node:path';
 import { Notice, Setting } from 'obsidian';
 import type ScribeAiPlugin from '../main';
-import { nodeRequire } from '../communication/nodeRequire';
+import { openSystemDirectory } from './openSystemDirectory';
 import { clearSpillFiles, sweepSpillFiles } from '../tools/support/spillCleanup';
 import { retainedImagePaths } from '../orchestration/storage/retainedImages';
 import { uiText } from './uiText';
@@ -46,15 +46,7 @@ function openDirectory(data: string, selected: string): void {
 		new Notice('数据目录位置不可用，请检查笔记库。');
 		return;
 	}
-	try {
-		const { shell } = nodeRequire('electron') as { shell?: { openPath(path: string): Promise<string> } };
-		if (shell) { void shell.openPath(path); return; }
-	} catch { /* 回落到系统命令。 */ }
-	try {
-		const { spawn } = nodeRequire('node:child_process') as typeof import('node:child_process');
-		const opener = process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-		spawn(opener, [path], { detached: true, stdio: 'ignore' }).unref();
-	} catch { /* 打不开目录时界面仍然可用。 */ }
+	void openSystemDirectory(path).catch(() => {});
 }
 
 /** 高级设置中的「数据目录」：位置、保留期与缓存清理 */

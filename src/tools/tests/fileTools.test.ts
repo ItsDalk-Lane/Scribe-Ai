@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import fs, { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import fs, { link, mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,6 +10,7 @@ import type { Message, ToolApproval, ToolContext } from '../../types';
 import { createPermissionPolicy } from '../../orchestration/policies/permissions';
 import { scribeDataPaths } from '../../orchestration/storage/paths';
 import { createReadDelivery } from '../../runtime/readDelivery';
+import { backupTools } from '../backupTools';
 import { createToolExecutor } from '../executor';
 import { JobOutputRing } from '../external/jobOutput';
 import { createToolRegistry } from '../index';
@@ -52,7 +53,7 @@ async function fileToolsFixture(testContext: TestContext) {
 		task: { id: 'test', request: { conversationId: 'test', instruction: '', refs: [] }, status: 'running', createdAt: 0, updatedAt: 0 },
 		permissions: { canRead: permitted, canWrite: permitted, canCallTool: () => true, canSendOutbound: () => true },
 	};
-	const tools = new Map([...readTools(), ...writeTools()].map((tool) => [tool.name, tool]));
+	const tools = new Map([...readTools(), ...writeTools(), ...backupTools()].map((tool) => [tool.name, tool]));
 	const prepare = async (name: string, input: unknown) => {
 		const tool = tools.get(name);
 		assert.ok(tool);
@@ -71,80 +72,109 @@ async function fileToolsFixture(testContext: TestContext) {
 	return { directory, cwd, outside, usedVaultApi, context, prepare, run };
 }
 
-void test('execution modes approve only out-of-vault file operations in restricted chats', async (testContext) => {
-	const { cwd, outside, context } = await fileToolsFixture(testContext);
+void test('ask mode reads explicit external paths directly and approves every ordinary write', async (t) => {
+	const { cwd, outside, context } = await fileToolsFixture(t);
 	const file = join(outside, 'draft.txt');
 	await writeFile(file, 'private opening\nprivate closing\n');
-	const executor = createToolExecutor(createToolRegistry([readTools, searchTools, writeTools]));
+	const executor = createToolExecutor(createToolRegistry([readTools, searchTools, writeTools, backupTools]));
 	const execute = (name: string, input: Record<string, string>) => executor.execute({ id: name, name, input }, context);
 	const asked: ToolApproval[] = [];
 	let allowed = false;
 	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'ask');
 	context.approve = (request) => { asked.push(request); return Promise.resolve(allowed); };
 
-	assert.equal((await execute('Write', { file_path: 'new.md', content: 'local' })).isError, false);
-	assert.equal(await readFile(join(cwd, 'new.md'), 'utf8'), 'local');
+	assert.match((await execute('Read', { file_path: file })).content, /private opening/u);
+	assert.match((await execute('Grep', { path: outside, pattern: 'private' })).content, /draft\.txt/u);
 	assert.equal(asked.length, 0);
-	assert.equal((await execute('Read', { file_path: file })).isError, true);
-	assert.equal(asked.at(-1)?.target, file);
-	assert.equal(context.readFiles.has(file), false);
-	assert.equal((await execute('Grep', { path: outside, pattern: 'private' })).isError, true);
-	assert.equal(asked.at(-1)?.target, outside);
-
-	allowed = true;
-	assert.match((await execute('Read', { file_path: file })).content, /private opening/);
-	assert.match((await execute('Glob', { path: outside, pattern: '*.txt' })).content, /draft\.txt/);
-	assert.match((await execute('Grep', { path: outside, pattern: 'private' })).content, /draft\.txt/);
+	assert.equal((await execute('Write', { file_path: 'new.md', content: 'local' })).isError, true);
+	await assert.rejects(readFile(join(cwd, 'new.md')), { code: 'ENOENT' });
+	assert.equal(asked.at(-1)?.target, 'new.md');
 	const edit = (replacement: string) => execute('Edit', { file_path: file, old_string: 'private opening', new_string: replacement });
-	allowed = false;
 	assert.equal((await edit('denied')).isError, true);
-	assert.match(await readFile(file, 'utf8'), /^private opening/);
-	assert.equal(asked.at(-1)?.after, 'denied\nprivate closing\n');
+	assert.equal(asked.at(-1)?.target, file);
+	assert.match(await readFile(file, 'utf8'), /^private opening/u);
+	assert.equal((await execute('BackupFile', { file_path: file })).isError, true);
 	allowed = true;
 	assert.equal((await edit('approved')).isError, false);
-
-	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'full-access');
-	allowed = false;
-	assert.equal((await execute('Edit', { file_path: file, old_string: 'approved', new_string: 'blocked' })).isError, true);
-	assert.match(await readFile(file, 'utf8'), /^approved/);
-	assert.equal(asked.at(-1)?.humanRequired, true);
-	allowed = true;
-	assert.equal((await execute('Edit', { file_path: file, old_string: 'approved', new_string: 'confirmed' })).isError, false);
-	assert.match(await readFile(file, 'utf8'), /^confirmed/);
+	assert.match(await readFile(file, 'utf8'), /^approved/u);
 });
 
-void test('re-enabling full-access approval blocks an already prepared external write and writing rules still need approval', async (t) => {
+void test('file tools block a link across the vault boundary and recheck a permitted link before using it', async (t) => {
+	if (process.platform === 'win32') return t.skip();
 	const { cwd, outside, context, prepare } = await fileToolsFixture(t);
-	let confirm = false;
-	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], undefined, 'full-access', true, () => confirm);
-	const target = join(outside, 'draft.md');
-	const pending = await prepare('Write', { file_path: target, content: 'private' });
-	assert.equal(pending.approval, undefined);
-	assert.equal((await prepare('Write', { file_path: 'AGENTS.md', content: 'new rule' })).approval?.humanRequired, true);
-	confirm = true;
-	await assert.rejects(async () => pending.run(), /审批设置已变化/u);
-	await assert.rejects(readFile(target), { code: 'ENOENT' });
-});
-
-void test('read approval stays bound to the resolved file if a link is retargeted', async (testContext) => {
-	if (process.platform === 'win32') return testContext.skip();
-	const { cwd, outside, context } = await fileToolsFixture(testContext);
 	const file = join(outside, 'first.txt');
 	const other = join(outside, 'other.txt');
-	const link = join(cwd, 'link.txt');
+	const alias = join(cwd, 'link.txt');
 	await Promise.all([writeFile(file, 'first'), writeFile(other, 'other')]);
-	await symlink(file, link);
-	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'ask');
-	context.approve = async (request) => {
-		assert.equal(request.target, file);
-		await rm(link);
-		await symlink(other, link);
-		return true;
-	};
-	const executor = createToolExecutor(createToolRegistry([readTools]));
-	const result = await executor.execute({ name: 'Read', id: 'read', input: { file_path: link } }, context);
-	assert.equal(result.isError, true);
+	await symlink(file, alias);
+	for (const mode of ['ask', 'auto-review'] as const) {
+		context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, mode);
+		await assert.rejects(prepare('Read', { file_path: alias }), /链接不能跨越/u);
+		await assert.rejects(prepare('Write', { file_path: alias, content: 'bad' }), /链接不能跨越/u);
+	}
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'full-access');
+	const read = await prepare('Read', { file_path: alias });
+	await rm(alias);
+	await symlink(other, alias);
+	await assert.rejects(async () => read.run(), /位置或状态已变化/u);
 	assert.equal(context.readFiles.has(other), false);
+});
+
+void test('full access requires a current backup for private and external changes and deletion', async (t) => {
+	const { cwd, outside, context, prepare, run } = await fileToolsFixture(t);
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'full-access');
+	const privateFile = join(cwd, '.scribe-ai', 'state.json');
+	const configFile = join(cwd, context.app.vault.configDir, 'plugin.json');
+	const external = join(outside, 'app.db');
+	await Promise.all([mkdir(dirname(privateFile)), mkdir(dirname(configFile))]);
+	await Promise.all([writeFile(privateFile, 'before\nkeep\n'), writeFile(configFile, 'config before'), writeFile(external, Buffer.alloc(180_000, 255))]);
+	assert.equal((await prepare('Write', { file_path: 'AGENTS.md', content: 'new rule' })).approval?.humanRequired, true);
+	assert.equal((await prepare('Write', { file_path: join(outside, 'new.txt'), content: 'new' })).approval, undefined);
+	for (const file_path of [privateFile, configFile]) {
+		const edit = () => prepare('Edit', { file_path, old_string: 'before', new_string: 'after' });
+		await assert.rejects(edit(), /使用 Read/u);
+		assert.match(await run('Read', { file_path }), /before/u);
+		await assert.rejects(edit(), /BackupFile/u);
+		const record = JSON.parse(await run('BackupFile', { file_path })) as { source: string; backup: string };
+		assert.match(record.backup, /^\.scribe-ai\/backups\/test\//u);
+		assert.equal(await readFile(join(cwd, record.backup), 'utf8'), await readFile(file_path, 'utf8'));
+		const prepared = await edit();
+		assert.equal(prepared.approval, undefined);
+		await writeFile(join(cwd, record.backup), 'x'.repeat((await readFile(file_path)).length));
+		await assert.rejects(async () => prepared.run(), /BackupFile/u);
+		await run('BackupFile', { file_path });
+		await run('Edit', { file_path, old_string: 'before', new_string: 'after' });
+		assert.match(await readFile(file_path, 'utf8'), /after/u);
+		await assert.rejects(run('DeleteFile', { file_path }), /BackupFile/u);
+		await run('BackupFile', { file_path });
+		await run('DeleteFile', { file_path });
+		await assert.rejects(readFile(file_path), { code: 'ENOENT' });
+	}
+	await assert.rejects(run('DeleteFile', { file_path: external }), /BackupFile/u);
+	const bytes = await readFile(external);
+	const record = JSON.parse(await run('BackupFile', { file_path: external })) as { backup: string };
+	assert.deepEqual(await readFile(join(cwd, record.backup)), bytes);
+	if (process.platform !== 'win32') {
+		const hardlink = join(outside, 'app-copy.db');
+		await link(external, hardlink);
+		await assert.rejects(run('DeleteFile', { file_path: external }), /多个硬链接/u);
+		await rm(hardlink);
+	}
+	await writeFile(external, Buffer.alloc(bytes.length, 254));
+	await assert.rejects(run('DeleteFile', { file_path: external }), /BackupFile/u);
+	await run('BackupFile', { file_path: external });
+	await run('DeleteFile', { file_path: external });
+	await assert.rejects(readFile(external), { code: 'ENOENT' });
+
+	if (process.platform !== 'win32') {
+		const backups = scribeDataPaths(cwd).backups;
+		await rename(backups, backups + '-saved');
+		await symlink(outside, backups);
+		await writeFile(external, bytes);
+		await assert.rejects(run('BackupFile', { file_path: external }), /数据目录无效/u);
+		await assert.rejects(run('DeleteFile', { file_path: external }), /BackupFile/u);
+		assert.deepEqual(await readFile(external), bytes);
+	}
 });
 
 void test('normal tools hide plugin data and only open explicit cached outputs for the current chat', async (testContext) => {

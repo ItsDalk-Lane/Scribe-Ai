@@ -1,3 +1,4 @@
+import { backupToolName, deleteToolName } from '../../tools/backupTools';
 import { skillWriteProtected } from '../../skills/library/writeProtection';
 import { realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -26,7 +27,8 @@ async function canonicalPath(path: string): Promise<string> {
 
 export async function createPermissionPolicy(
 	cwd: string, configDir: string, refs: NoteRef[], toolsEnabled: () => boolean = () => true,
-	executionMode?: ExecutionMode, allowConfigReferences = true, confirmFullAccessExternalActions: () => boolean = () => true,
+	executionMode?: ExecutionMode, allowConfigReferences = true,
+	approvedCommand?: (cwd: string, command: string) => boolean,
 ): Promise<PermissionPolicy> {
 	const vaultRoot = await realpath(cwd);
 	const roots = [cwd, vaultRoot];
@@ -58,7 +60,7 @@ export async function createPermissionPolicy(
 	});
 
 	function access(path: string, forWrite: boolean): boolean {
-		if (isScribePrivate(path, forWrite)) return false;
+		if (executionMode !== 'full-access' && isScribePrivate(path, forWrite)) return false;
 		if (!allowConfigReferences && isProtected(path)) return false;
 		if (forWrite && executionMode !== 'full-access' && roots.some((root) =>
 			includesPath(root, path) && skillWriteProtected(vaultRoot, resolve(vaultRoot, relative(root, path))))) return false;
@@ -69,14 +71,13 @@ export async function createPermissionPolicy(
 		if (matches.some(({ ref }) => ref.lines)) {
 			return !forWrite && matches.some(({ paths }) => executionMode === 'full-access' || !isProtected(path) || paths.some(isProtected));
 		}
-		return executionMode === 'full-access' || (!isProtected(path) && inVault(path));
+		return executionMode === 'full-access' || (!isProtected(path) && (inVault(path) || (executionMode === 'ask' && !forWrite)));
 	}
 
 	return {
 		executionMode,
-		canSkipFullAccessApproval: () => executionMode === 'full-access' && !confirmFullAccessExternalActions(),
 		canRequestPath: executionMode && executionMode !== 'full-access'
-			? (path, operation) => !inVault(path) && !isProtected(path) && !isScribePrivate(path, operation === 'write')
+			? (path, operation) => (operation === 'write' || executionMode === 'auto-review') && !inVault(path) && !isProtected(path) && !isScribePrivate(path, operation === 'write')
 				&& !matchingReferences(path).some(({ ref }) => ref.lines)
 			: undefined,
 		canRead: (path) => access(path, false),
@@ -85,7 +86,10 @@ export async function createPermissionPolicy(
 			return matches.some(({ ref }) => !ref.lines) ? undefined : matches[0]?.ref.lines;
 		},
 		canWrite: (path) => access(path, true),
-		canCallTool: () => toolsEnabled(),
+		canCallTool: ({ name }) => toolsEnabled()
+			&& (executionMode === 'full-access' || (name !== backupToolName && name !== deleteToolName)),
 		canSendOutbound: () => true,
+		isPreApproved: (approval) => (approval.kind === 'shell' || approval.kind === 'vault-shell')
+			&& approval.after !== undefined && approvedCommand?.(approval.target, approval.after) === true,
 	};
 }

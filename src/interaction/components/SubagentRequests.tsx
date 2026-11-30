@@ -1,7 +1,8 @@
 import { Button } from '../../ui/Button';
 import { useEffect, useEffectEvent, useRef } from 'react';
+import type { ReactNode } from 'react';
 import type { App } from 'obsidian';
-import type { SubagentRequest } from '../../types';
+import type { ApprovalResult, ExecutionMode, SubagentRequest } from '../../types';
 import { confirmResume } from '../ResumeConfirmModal';
 import { subagentUiText } from '../subagentUiText';
 import { uiText } from '../uiText';
@@ -16,13 +17,13 @@ export type ChatRequestContent = RequestContent;
 export type ParentPrompt = ChatRequestContent & {
 	id: string;
 	createdAt: number;
-	respond(this: void, accepted: boolean): void;
+	respond(this: void, result: ApprovalResult): void;
 };
 
-type ChatPrompt = ParentPrompt & { source?: { id: string; name: string } };
+type ChatPrompt = ParentPrompt & { source?: { id: string; name: string }; label?: ReactNode };
 
-export default function SubagentRequests({ app, prompt, selected, onInspect }: {
-	app: App; prompt?: ChatPrompt; selected: boolean; onInspect: InspectSubagent;
+export default function SubagentRequests({ app, prompt, selected, onInspect, executionMode }: {
+	app: App; prompt?: ChatPrompt; selected: boolean; onInspect: InspectSubagent; executionMode?: ExecutionMode;
 }) {
 	const text = subagentUiText();
 	const chat = uiText();
@@ -60,14 +61,15 @@ export default function SubagentRequests({ app, prompt, selected, onInspect }: {
 		<Icon name="workflow" /><span><bdi>{text.request.replace('{agent}', () => source.name)}</bdi></span>
 	</Button>;
 	if (prompt.kind === 'approval') {
-		return <ApprovalView key={prompt.id} approval={{ ...prompt.approval, decide: prompt.respond }} source={sourceButton} />;
+		return <ApprovalView key={prompt.id} approval={{ ...prompt.approval, decide: prompt.respond }}
+			source={sourceButton ?? prompt.label} executionMode={executionMode} />;
 	}
 	const retry = prompt.kind === 'retry';
 	return <section className="scribe-approval-view" aria-label={retry ? chat.chatTimelineWaitingConnection : text.reviewSend}>
 		<div className="scribe-approval-warning">
 			<Icon name={retry ? 'rotate-cw' : 'shield-question'} />
 			<span>{retry ? chat.chatTimelineWaitingConnection : text.reviewSend}</span>
-			{sourceButton}
+			{sourceButton ?? prompt.label}
 		</div>
 		{prompt.kind === 'send' && <div className="scribe-approval-body"><bdi>{prompt.preview.address}</bdi></div>}
 		<div className="scribe-chat-actions scribe-approval-actions">

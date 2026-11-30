@@ -9,14 +9,26 @@ import { SIDE_CHAT_ICON, SIDE_CHAT_VIEW_TYPE } from '../constants';
 import type ScribeAiPlugin from '../main';
 import { isModelAvailable } from '../orchestration/settings/modelAvailability';
 import { chatModelKey, chatReasoningForRequest } from '../orchestration/settings/thinking';
-import type { NoteRef, QueuedMessage, RunContext, SavedRun, SideChat, SkillMention } from '../types';
+import type { ApprovalResult, ExecutionMode, NoteRef, QueuedMessage, RunContext, SavedRun, SideChat, SkillMention, ToolApproval } from '../types';
+import { confirmAction } from './ConfirmModal';
 import { composerShortcut } from './composerKeyboard';
 import { exportSlash, showSlashMcp, showSlashWarnings } from './slashActions';
 import { tr } from './skills/dialog';
 import ExecutionView from './components/ExecutionView';
+import FileBackupsCapsule from './components/FileBackupsCapsule';
 import { chatStatusBarSpace } from './components/chatStatusBarSpace';
 import { MetricPopoverProvider } from './components/MetricPopover';
+import { ConversationLinksForPane } from './components/ConversationCards';
+import { QuestionCard } from './components/QuestionCard';
+import { useQuestionRequest } from './useQuestionRequest';
 import TaskInput from './components/TaskInput';
+import ApprovalView from './components/ApprovalView';
+import ChatMarkdown from './components/ChatMarkdown';
+import BackgroundShellJobs from './components/BackgroundShellJobs';
+import { GeneratedVideoJobsProvider } from './components/GeneratedVideoJobs';
+import { confirmResume } from './ResumeConfirmModal';
+import { approvedPlanRequest, submittedPlan } from './chatPlan';
+import { Button } from '../ui/Button';
 import { emptyExecution, updateExecution } from './context';
 import type { DisplayedRun } from './context';
 import { uiText } from './uiText';
@@ -44,8 +56,8 @@ interface SideChatHandle {
 
 export class SideChatHandoffError extends Error {}
 
-function SideChatPanel({ plugin, chat, handoff, onClose, initialModel }: {
-	plugin: ScribeAiPlugin; chat: SideChat; handoff: RefObject<SideChatHandle | null>; onClose: () => void;
+function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel }: {
+	plugin: ScribeAiPlugin; chat: SideChat; parentId: string; handoff: RefObject<SideChatHandle | null>; onClose: () => void;
 	initialModel?: RunContext['model'];
 }) {
 	const text = uiText();
@@ -71,6 +83,9 @@ function SideChatPanel({ plugin, chat, handoff, onClose, initialModel }: {
 	const [history, setHistory] = useState<DisplayedRun[]>([]);
 	const [execution, setExecution] = useState(emptyExecution);
 	const [live, setLive] = useState<Pick<DisplayedRun, 'request' | 'model'>>();
+	const questionRequest = useQuestionRequest(true);
+	const [approval, setApproval] = useState<(ToolApproval & { decide(result: ApprovalResult): void })>();
+	const plan = submittedPlan(history.at(-1));
 	const store = plugin.services.orchestration.conversations;
 	useLayoutEffect(() => retainDraftImages(store, chat.id, [
 		...history.flatMap(({ request }) => request.refs), ...(live?.request.refs ?? []),
@@ -84,26 +99,73 @@ function SideChatPanel({ plugin, chat, handoff, onClose, initialModel }: {
 		}
 		return model;
 	}
+	async function settleSideApproval(approval: ToolApproval, result: ApprovalResult): Promise<ApprovalResult> {
+		const decision = typeof result === 'boolean' ? { allow: result } : result;
+		if (!decision.allow) return decision;
+		if (decision.remember && (approval.kind === 'shell' || approval.kind === 'vault-shell') && approval.after) {
+			try { await plugin.services.localState.approveCommand(approval.target, approval.after); }
+			catch { /* 保存失败时仍保留这次允许，下次会再次询问。 */ }
+		}
+		if (decision.switchMode) {
+			if (decision.switchMode === 'full-access') {
+				const confirmed = await new Promise<boolean>((resolve) => confirmAction(plugin.app, {
+					title: text.chatModeFullAccessWarning,
+					message: text.chatModeFullAccessDisclosure,
+					confirmText: text.chatModeFullAccessConfirm,
+					cancelText: text.cancel,
+					onConfirm: () => resolve(true),
+					onClose: () => resolve(false),
+				}));
+				if (!confirmed) return { allow: false };
+			}
+			chat.setExecutionMode(decision.switchMode);
+		}
+		return decision;
+	}
 	function submit(question: string, references: NoteRef[], excerpts: string[], mentions: SkillMention[], scope?: string[], skillNotePaths?: string[], imageSourcePath?: string,
-		queued?: SideChatOpening['queued']) {
+		queued?: SideChatOpening['queued'], approved?: ReturnType<typeof approvedPlanRequest>) {
 		if (running.current) throw new SideChatHandoffError(text.sideChatBusy);
 		const selectedModel = requireModel();
 		let displayed = emptyExecution;
 		const run = chat.submit({ instruction: question, refs: references, chatQuotes: excerpts,
 			imageSourcePath: imageLinkSource(plugin.app, question, imageSourcePath),
 			skillMentions: mentions, skillScope: scope, skillNotePaths,
-			model: { ...selectedModel, reasoning: chatReasoningForRequest(thinking, preferredEffort) }, queued }, { onEvent: (event) => {
-			if (!mounted.current) return;
-			displayed = updateExecution(displayed, event);
-			setExecution(displayed);
-		} });
+			model: { ...selectedModel, reasoning: chatReasoningForRequest(thinking, preferredEffort) }, queued,
+			imageLinkEnd: approved?.imageLinkEnd, approvedPlanTaskId: approved?.approvedPlanTaskId, approvedPlanRevision: approved?.approvedPlanRevision, approvedPlanMode: approved?.approvedPlanMode,
+		}, {
+			askUser: questionRequest.observer,
+			confirmResume: (preview, signal) => confirmResume(plugin.app, preview, signal, {
+				title: tr('确认发送侧聊上下文', 'Confirm side chat context'),
+				disclosure: tr('此接收地址将获得侧聊的请求和继承的主聊资料。', 'This destination will receive the side chat request and inherited main chat context.'),
+			}),
+			approve: (review, signal) => new Promise((resolve) => {
+				if (signal.aborted || !mounted.current) { resolve({ allow: false }); return; }
+				const stop = () => decide({ allow: false });
+				const decide = (result: ApprovalResult) => {
+					signal.removeEventListener('abort', stop);
+					if (mounted.current) setApproval((current) => current?.decide === decide ? undefined : current);
+					void settleSideApproval(review, result).then(
+						(settled) => resolve(signal.aborted ? { allow: false } : settled),
+						() => resolve({ allow: false }),
+					);
+				};
+				signal.addEventListener('abort', stop, { once: true });
+				setApproval({ ...review, decide });
+			}),
+			onEvent: (event) => {
+				if (!mounted.current) return;
+				displayed = updateExecution(displayed, event);
+				setExecution(displayed);
+			},
+		});
 		running.current = true;
 		setError('');
 		setLive({ request: run.request, model: run.model });
-		void run.result.then((state) => {
+		void run.result.then(async (state) => {
+			const planDraft = await chat.readPlanDraft(run.taskId);
 			if (!mounted.current) return;
 			const saved = updateExecution(displayed, { type: 'state', state });
-			setHistory((previous) => [...previous, { request: run.request, model: run.model, state, displayed: saved }]);
+			setHistory((previous) => [...previous, { request: run.request, model: run.model, state, displayed: saved, planDraft }]);
 		}).catch((cause: unknown) => {
 			if (mounted.current) setError(cause instanceof Error ? cause.message : text.chatFailed);
 		}).finally(() => {
@@ -155,9 +217,32 @@ function SideChatPanel({ plugin, chat, handoff, onClose, initialModel }: {
 			event.stopPropagation();
 			chat.stop();
 		}}>
+			<ConversationLinksForPane plugin={plugin} sourceId={parentId}>
+			<GeneratedVideoJobsProvider service={plugin.services.mediaVideos} conversationId={chat.id}>
 			<ExecutionView app={plugin.app} skills={skills} conversationId={chat.id} loading={false} history={history}
-				execution={execution} liveRequest={live?.request} liveModel={live?.model} temporary />
-			<TaskInput inputRef={input} busy={Boolean(live)} disabled={false} conversationId={chat.id}
+				execution={execution} liveRequest={live?.request} liveModel={live?.model} temporary questionVisible={Boolean(questionRequest.pending)} />
+			</GeneratedVideoJobsProvider>
+			</ConversationLinksForPane>
+			<BackgroundShellJobs jobs={plugin.services.tools.shellJobs} conversationId={chat.id} />
+			{plan && !live && <div>
+				<details className="scribe-slash-file-diff" open>
+					<summary>{plan.title}</summary>
+					<ChatMarkdown app={plugin.app} content={plan.markdown} />
+				</details>
+				<Button onClick={() => {
+					const approved = approvedPlanRequest(plan);
+					try { void submit(approved.instruction, approved.refs, approved.chatQuotes ?? [], approved.skillMentions ?? [],
+						approved.skillScope, approved.skillNotePaths, approved.imageSourcePath, undefined, approved)?.catch((cause: unknown) => {
+							if (mounted.current) setError(cause instanceof Error ? cause.message : text.chatFailed);
+						}); }
+					catch (cause) { setError(cause instanceof Error ? cause.message : text.chatFailed); }
+				}}>{tr('批准并执行侧聊计划', 'Approve and run side chat plan')}</Button>
+			</div>}
+			<div className="scribe-composer-capsules">
+				<FileBackupsCapsule app={plugin.app} history={history} current={execution.state} />
+			</div>
+			{approval ? <ApprovalView key={`${approval.title}:${approval.target}`} approval={approval}
+				executionMode={chat.executionMode()} /> : <><TaskInput inputRef={input} suspended={Boolean(questionRequest.pending)} busy={Boolean(live)} disabled={false} conversationId={chat.id}
 				slashCommands={{ surface: 'side', unavailable: (name) => running.current && ['export', 'skills'].includes(name)
 					? tr('侧聊回答结束后可用。', 'Available after the side conversation finishes.') : undefined,
 					run: async ({ name, args }, controls) => {
@@ -209,7 +294,7 @@ function SideChatPanel({ plugin, chat, handoff, onClose, initialModel }: {
 					}
 				}}
 				onStop={() => chat.stop()} onClose={onClose}
-			/>
+			/>{questionRequest.pending && <QuestionCard key={questionRequest.pending.id} questions={questionRequest.pending.questions} respond={questionRequest.pending.respond} />}</>}
 		</div>
 	</MetricPopoverProvider>;
 }
@@ -227,13 +312,15 @@ export class SideChatView extends ItemView {
 	override getDisplayText() { return uiText().sideChatTitle; }
 	override getIcon() { return SIDE_CHAT_ICON; }
 
-	showChat(chat: SideChat, initialModel?: RunContext['model']) {
+	get activeSideChatId() { return this.chat?.id; }
+
+	showChat(chat: SideChat, parentId: string, initialModel?: RunContext['model']) {
 		this.chat = chat;
 		this.contentEl.classList.add('scribe-ui');
 		this.root = createRoot(this.contentEl);
 		flushSync(() => this.root?.render(
 			<PortalProvider root={this.contentEl} keyboard={{ keymap: this.app.keymap, parentScope: this.scope ?? this.app.scope }}>
-				<SideChatPanel plugin={this.plugin} chat={chat} handoff={this.handoff}
+				<SideChatPanel plugin={this.plugin} chat={chat} parentId={parentId} handoff={this.handoff}
 					initialModel={initialModel} onClose={() => this.leaf.detach()} />
 			</PortalProvider>
 		));
@@ -251,17 +338,18 @@ export class SideChatView extends ItemView {
 		const store = this.plugin.services.orchestration.conversations;
 		const id = this.chat?.id;
 		const images = id && draftImagePaths(store, id);
-		this.chat?.close();
+		const closed = this.chat?.close();
 		this.chat = undefined;
 		this.plugin.conversationViews.sideChatParents.delete(this.leaf);
 		this.root?.unmount();
 		this.contentEl.classList.remove('scribe-ui');
 		this.root = undefined;
-		if (id && images) await removeConversationSpills(this.plugin.services.paths.cache, id, images, () => retainedImagePaths(store, id));
+		await closed;
+		if (id) await removeConversationSpills(this.plugin.services.paths.cache, id, images || new Set(), () => retainedImagePaths(store, id));
 	}
 }
 
-export async function openSideChat(plugin: ScribeAiPlugin, parentId: string, parentRuns: SavedRun[], opening: SideChatOpening, model?: RunContext['model']) {
+export async function openSideChat(plugin: ScribeAiPlugin, parentId: string, parentRuns: SavedRun[], opening: SideChatOpening, model?: RunContext['model'], mode: ExecutionMode = 'ask') {
 	const workspace = plugin.app.workspace;
 	const { sideChatParents } = plugin.conversationViews;
 	const existing = [...sideChatParents].find(([, id]) => id === parentId)?.[0];
@@ -272,18 +360,18 @@ export async function openSideChat(plugin: ScribeAiPlugin, parentId: string, par
 	}
 	const leaf = workspace.getRightLeaf(false);
 	if (!leaf) throw new Error(uiText().sideChatOpenFailed);
+	const chat = plugin.services.orchestration.sessions.createSideChat(parentRuns, { parentId, mode, model });
 	sideChatParents.set(leaf, parentId);
 	try {
 		await leaf.setViewState({ type: SIDE_CHAT_VIEW_TYPE, active: true });
 		await leaf.loadIfDeferred();
 		if (!(leaf.view instanceof SideChatView)) throw new Error(uiText().sideChatOpenFailed);
-		const { sessions, conversations } = plugin.services.orchestration;
-		const { manualCompaction } = await conversations.load(parentId);
 		if (!sideChatParents.has(leaf)) throw new Error(uiText().sideChatOpenFailed);
-		leaf.view.showChat(sessions.createSideChat(parentRuns, manualCompaction), model);
+		leaf.view.showChat(chat, parentId, model);
 		await leaf.view.receiveDraft(opening);
 	} catch (error) {
 		if (sideChatParents.delete(leaf)) leaf.detach();
+		await chat.close();
 		throw error;
 	}
 }

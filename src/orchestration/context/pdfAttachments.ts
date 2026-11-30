@@ -1,8 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { basename, isAbsolute } from 'node:path';
 import { MAX_PDF_BYTES } from '../../communication/modelPdf';
-import { openToolFile } from '../../tools/support/fileAccess';
-import { resolveToolPath } from '../../tools/support/pathUtils';
+import { openToolFile, resolveToolPath } from '../../tools/support/pathUtils';
 import type { NoteRef, RunContext, TaskRequest } from '../../types';
 
 export function pdfAttachmentPath({ path, kind, lines, addedExternal }: NoteRef): boolean {

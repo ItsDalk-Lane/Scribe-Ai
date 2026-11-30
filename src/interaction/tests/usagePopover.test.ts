@@ -22,8 +22,11 @@ void test('turn and conversation usage display totals and available rows without
 	for (const turn of [true, false]) {
 		const props = { usage, turn, busy: true };
 		const widget: ReactElement<ComponentProps<typeof MetricPopover>> = UsagePopover(props);
-		assert.equal(widget.props.label, turn ? '12 个 token' : '12 个 token · 缓存命中 25%');
+		const label = turn ? '12 个 token' : '12 个 token · 缓存命中 25%';
 		assert.equal(widget.props.value, '12 个 token');
+		const trigger = renderToStaticMarkup(widget);
+		assert.ok(trigger.includes(`>${label}</span>`));
+		assert.doesNotMatch(trigger, /\shidden=/u);
 		const rows = renderToStaticMarkup(widget.props.children).replace(/<[^>]+>/gu, '');
 		assert.equal(rows, '模型请求次数2缓存命中25%输出0 个 token');
 		const empty: ReactElement<ComponentProps<typeof MetricPopover>> = UsagePopover({ ...props, usage: { count: 1 } });

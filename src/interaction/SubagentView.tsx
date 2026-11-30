@@ -5,6 +5,7 @@ import { PortalProvider } from '../ui/host/PortalProvider';
 import { SUBAGENT_VIEW_TYPE } from '../constants';
 import type ScribeAiPlugin from '../main';
 import { MetricPopoverProvider } from './components/MetricPopover';
+import { ConversationLinksForPane } from './components/ConversationCards';
 import { GeneratedVideoJobsProvider } from './components/GeneratedVideoJobs';
 import { chatStatusBarSpace } from './components/chatStatusBarSpace';
 import { SubagentDetail } from './components/SubagentsPanel';
@@ -71,11 +72,13 @@ export class SubagentView extends ItemView {
 			root.render(<PortalProvider root={this.contentEl} keyboard={{ keymap: this.app.keymap, parentScope: this.scope ?? this.app.scope }}>
 				<MetricPopoverProvider>
 					<div ref={chatStatusBarSpace} className="scribe-app scribe-subagent-sidebar" data-layout="conversation">
+						<ConversationLinksForPane plugin={this.plugin} sourceId={conversationId}>
 						<GeneratedVideoJobsProvider service={this.plugin.services.mediaVideos} conversationId={conversationId}>
 							<SubagentDetail key={agent.id} agent={agent} app={this.app} skills={skills} submissions={snapshot.submissions}
 								subagentNames={names} inspectSubagent={(id) => this.plugin.openSubagent(conversationId, id)}
 								onCloseTab={() => this.leaf.detach()} />
 						</GeneratedVideoJobsProvider>
+						</ConversationLinksForPane>
 					</div>
 				</MetricPopoverProvider>
 			</PortalProvider>);

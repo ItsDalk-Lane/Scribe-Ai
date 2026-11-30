@@ -18,7 +18,8 @@ import { createServices } from './services';
 import { sweepRetainedFiles } from './interaction/dataDirectorySettings';
 import type { McpSettings } from './tools/external/mcpConfig';
 import { normalizeWebSearchSettings, type WebSearchSettings } from './tools/external/webSearchSettings';
-import type { ScribeServices, ScribeSettings, VideoSourceKind } from './types';
+import { MissingConversationError } from './types';
+import type { ConversationMessageSource, ScribeServices, ScribeSettings, VideoSourceKind } from './types';
 
 declare const __SCRIBE_UI_GALLERY__: boolean;
 
@@ -119,6 +120,24 @@ export default class ScribeAiPlugin extends Plugin {
 			sourceLabel: item.sourceLabel, start, end: start + token.length }] : [] });
 	}
 
+	async openLinkedConversation({ conversationId, sideChatId }: Pick<ConversationMessageSource, 'conversationId' | 'sideChatId'>) {
+		const text = uiText();
+		try {
+			const row = (await this.services.orchestration.sessions.listConversations()).find(({ id }) => id === conversationId);
+			if (row?.archived) { new Notice(text.chatLinkedArchived); return; }
+			const side = sideChatId && Array.from(this.conversationViews.sideChatParents).find(([leaf, parent]) =>
+				parent === conversationId && leaf.view instanceof SideChatView && leaf.view.activeSideChatId === sideChatId)?.[0];
+			if (side) { await this.app.workspace.revealLeaf(side); return; }
+			if (!row) { new Notice(text.chatLinkedDeleted); return; }
+			await this.activateChatView();
+			const view = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0]?.view;
+			if (!(view instanceof ChatView)) throw new Error(text.chatHistoryError);
+			await view.openSavedConversation(conversationId);
+		} catch (error) {
+			new Notice(error instanceof MissingConversationError ? text.chatLinkedDeleted : text.chatHistoryError);
+		}
+	}
+
 	async activateChatView() {
 		const existing = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0];
 		if (existing) {
@@ -175,14 +194,6 @@ export default class ScribeAiPlugin extends Plugin {
 			await this.writeSettings(next);
 			settings.disabledProviderIds = next.disabledProviderIds;
 			reconcileDefaultModel(settings, communication.models.modelType);
-		});
-	}
-
-	async saveFullAccessExternalActions(confirm: boolean): Promise<void> {
-		await this.enqueueSettingsSave(async () => {
-			const { settings } = this.services;
-			await this.writeSettings({ ...settings, confirmFullAccessExternalActions: confirm });
-			settings.confirmFullAccessExternalActions = confirm;
 		});
 	}
 
