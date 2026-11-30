@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createToolLayer } from '../../tools';
+import { createToolLayer, createToolRegistry } from '../../tools';
+import { createToolExecutor } from '../../tools/executor';
 import { readTools } from '../../tools/readTools';
 import { writeTools } from '../../tools/writeTools';
 import { createConversationStore } from '../../orchestration/storage/conversationStore';
@@ -215,7 +216,8 @@ void test('steering after a read starts leaves later reads unstarted and the nex
 
 void test('six-note session benchmark records batch and response latency for sequential and bounded reads', async (t) => {
 	const { app, cwd, files } = await notes(t, 6, () => delay(30));
-	const layer = createToolLayer();
+	const registry = createToolRegistry([readTools]);
+	const layer = { ...createToolLayer(), registry, executor: createToolExecutor(registry) };
 	const serial = { ...layer, executor: { execute: layer.executor.execute.bind(layer.executor) } };
 	const text = 'abcd'.repeat(1023) + '\n';
 	await Promise.all(files.map((path) => writeFile(join(cwd, path), text)));
@@ -225,6 +227,7 @@ void test('six-note session benchmark records batch and response latency for seq
 		for (let sample = 0; sample <= 5; sample++) {
 			for (const index of sample % 2 ? [1, 0] : [0, 1]) {
 				const sessions = sessionsFor(app, { stream(request) {
+					assert.deepEqual(request.tools.map(({ name }) => name), ['Read']);
 					return fakeStream(request.messages.some(({ role }) => role === 'tool') ? emptyModelResponse('完成') : emptyModelResponse('', files.map((path) => read(path))));
 				} }, index === 0 ? serial : layer);
 				let batchStart = 0, batchEnd = 0;
