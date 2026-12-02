@@ -8,8 +8,10 @@ import { isDirectMcpToolName, toolExecutionInput } from './support/toolInput';
 import { conversationToolNames } from './conversationTools';
 import { isChatTaskMutation } from './chatTaskTools';
 import { isPlanMutation } from './planTools';
-import { approvalAllowed, deniedToolContent } from './support/approvalDecision';
-import type { ImageReference, PreparedTool, ToolCall, ToolContext, ToolExecutor, ToolRegistry, ToolResult } from '../types';
+import { approvalAllowed, approvalEffects, approvalOutcome, deniedToolContent } from './support/approvalDecision';
+import { randomUUID } from 'node:crypto';
+import { ToolReviewDeniedError } from '../types';
+import type { ApprovalResult, ImageReference, PreparedTool, ToolCall, ToolContext, ToolExecutor, ToolRegistry, ToolResult } from '../types';
 import { readTool } from './readTools';
 import { isWithinPath, toolAbsolutePath } from './support/pathUtils';
 
@@ -18,7 +20,8 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 	const executor = {
 		async execute(call: ToolCall, ctx: ToolContext, ready?: PreparedTool): Promise<ToolResult> {
 			const { signal, approve, permissions, retryApproval } = ctx;
-			const failure = (content: string) => ({ callId: call.id, content, isError: true });
+			let approvalId: string | undefined;
+			const failure = (content: string) => ({ callId: call.id, content, isError: true, ...(approvalId && { approvalId }) });
 			try {
 				signal.throwIfAborted();
 				const tool = registry.find(call.name);
@@ -26,7 +29,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`);
 				if (tool.mcp && !ctx.mcpRun?.canInvoke(tool)) return failure('MCP 工具尚未加载或定义已变化。');
 				const prepared = ready ?? await tool.prepare(isDirectMcpToolName(call.name) ? call.input : toolExecutionInput(call.input),
-					{ ...ctx, toolCallId: call.id });
+					{ ...ctx, toolCallId: call.id, toolName: tool.name });
 				signal.throwIfAborted();
 				if (retryApproval && (!prepared.approval || prepared.approvalIdentity !== retryApproval.identity
 					|| JSON.stringify(prepared.approval) !== JSON.stringify(retryApproval.approval))) {
@@ -36,9 +39,38 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				if (needsPreview && !prepared.approval) {
 					return failure('工具未提供操作预览，无法批准。');
 				}
-				if (prepared.approval && !permissions.isPreApproved?.(prepared.approval)) {
-					const result = approve ? await approve(prepared.approval, prepared.approvalIdentity) : false;
-					if (!approvalAllowed(result)) return failure(deniedToolContent(result, signal.aborted));
+				if (prepared.approval) {
+					// 请求与决定成对留证；预批准短路也要记，否则「谁放行的」无从查起。
+					const preview = prepared.approval;
+					approvalId = randomUUID();
+					const auto = permissions.executionMode === 'auto-review' && !preview.humanRequired;
+					const base = {
+						approvalId, callId: call.id, toolName: tool.name, at: Date.now(), target: preview.target,
+						...(preview.kind && { kind: preview.kind }), ...(approvalEffects(preview) && { effects: approvalEffects(preview) }),
+						...(preview.reason && { reason: preview.reason }),
+						...(preview.intent && { intent: preview.intent }), ...(preview.background && { background: true }),
+						...(preview.humanRequired && { humanRequired: true }), input: call.input,
+					};
+					await ctx.recordApproval?.({ ...base, phase: 'request' });
+					const requestedAt = Date.now();
+					if (permissions.isPreApproved?.(preview)) {
+						await ctx.recordApproval?.({ ...base, phase: 'decision', at: Date.now(), durationMs: 0, outcome: 'pre-approved', decidedBy: 'rule',
+							...((preview.kind === 'shell' || preview.kind === 'vault-shell') && { rule: { cwd: preview.target, command: preview.after ?? '' } }) });
+					} else {
+						let result: ApprovalResult = false;
+						let thrown: Error | undefined;
+						try { result = approve ? await approve(preview, prepared.approvalIdentity) : false; }
+						catch (error) { thrown = error instanceof Error ? error : new Error(String(error)); }
+						const decision = thrown
+							? { outcome: auto ? (thrown instanceof ToolReviewDeniedError ? 'auto-denied' as const
+								: thrown instanceof Error && thrown.name === 'TimeoutError' ? 'auto-timeout' as const : 'auto-incomplete' as const) : 'aborted' as const,
+								decidedBy: auto ? 'auto-review' as const : 'user' as const,
+								...(thrown instanceof Error && { instruction: thrown.message }) }
+							: approvalOutcome(result, auto, signal.aborted, preview);
+						await ctx.recordApproval?.({ ...base, phase: 'decision', at: Date.now(), durationMs: Date.now() - requestedAt, ...decision }).catch(() => {});
+						if (thrown) throw thrown;
+						if (!approvalAllowed(result)) return failure(deniedToolContent(result, signal.aborted));
+					}
 				}
 				signal.throwIfAborted();
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`);
@@ -62,11 +94,20 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					}
 					if (imageRefs.length !== output.images.length) text += '\n部分图片过大、格式无效或无法保存，未能作为图片交付。';
 				}
-				const content = boundToolResult(text, tool.name, cacheDirectory ? {
+				const bounded = boundToolResult(text, tool.name, cacheDirectory ? {
 					cacheDirectory, conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId,
 				} : undefined, tool.maxResultSizeChars ?? 300_000);
+				const content = bounded.content;
+				// 截断与外置从散文改成结构化事实；模型看到的正文不变。
+				const spill = {
+					readOnly: tool.isReadOnly, ...(tool.destructive && { destructive: true }), ...(content !== text && { truncated: true }),
+					...(bounded.spill && { spillPath: bounded.spill.path, spillBytes: bounded.spill.totalBytes }),
+					...(bounded.spillFailed && { spillFailed: true }),
+				};
 				if (typeof output !== 'string' && 'shellStatus' in output) {
-					return { callId: call.id, content, isError: output.shellStatus !== 'success', shellStatus: output.shellStatus };
+					return { callId: call.id, content, isError: output.shellStatus !== 'success', shellStatus: output.shellStatus,
+						execution: { ...output.execution, ...spill, truncated: output.execution?.truncated === true || spill.truncated === true },
+						...(approvalId && { approvalId }) };
 				}
 				const isError = typeof output !== 'string' && 'isError' in output && output.isError === true;
 				const generatedMedia = !isError && typeof output !== 'string' && 'generatedMedia' in output ? output.generatedMedia : undefined;
@@ -83,6 +124,8 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				const jobId = typeof output !== 'string' && 'generatedVideoJobId' in output ? output.generatedVideoJobId : undefined;
 				return {
 					callId: call.id, content, isError,
+					execution: { ...(typeof output !== 'string' && 'execution' in output && output.execution), ...spill },
+					...(approvalId && { approvalId }),
 					fileRead: typeof output !== 'string' && 'fileRead' in output && content === text ? output.fileRead : undefined,
 					...(typeof output !== 'string' && 'noteChange' in output && { noteChange: output.noteChange }),
 					...(imageRefs.length && { imageRefs }),

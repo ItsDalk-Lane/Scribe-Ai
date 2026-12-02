@@ -82,7 +82,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 				const operation = subagentOperation(call);
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
 				work?.(task.id, true);
-				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange,
+				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
 					memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
 					askUser: input && (async (questions) => {

@@ -200,6 +200,8 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 			return `使用真实的 ${interpreter} 执行无需交互输入的本地命令。前两档可在笔记库内只读离线运行，写入、访问库外或联网按模式审批。完全访问下不使用沙箱。编辑或删除敏感文件时使用专用文件工具。`;
 		},
 		isReadOnly: false,
+		// 任意命令可能删除文件或改动库外内容，按不可逆对待。
+		destructive: true,
 		isAvailable: () => executable(name) !== undefined,
 		maxResultSizeChars: 30_000,
 		inputSchema: {
@@ -265,6 +267,8 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 			const permission: Pick<PreparedTool, 'approval' | 'independent'> = mode === 'full-access' || !beyondReadOnly
 				? { independent: true }
 				: { approval: { title: name, target: cwd.absolutePath, after: command, kind: restricted ? 'vault-shell' : 'shell',
+					effects: restricted ? (vaultWrite ? ['subprocess', 'vault-write'] as const : ['subprocess'] as const)
+						: ['subprocess', 'outside-vault', 'network'] as const,
 					...(mode !== 'auto-review' && { humanRequired: true }), ...(background && { background: true }), reason,
 				} };
 			return {
@@ -286,7 +290,14 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 						: jobs && timeout > FOREGROUND_WAIT_MS
 							? await jobs.waitInForeground(owner, name, output, ctx.signal, run, command, timeout, ctx.subagentId)
 							: await run(ctx.signal, timeout).result;
-					if (typeof result !== 'string') return result;
+					if (typeof result !== 'string') {
+						// 执行事实结构化留证：真实工作目录、沙箱档位、退出码与输出字节数。
+						const { exitCode, ...rest } = result;
+						return { ...rest, execution: {
+							...(exitCode !== undefined && { exitCode }), ...output.facts(), cwd: current.absolutePath,
+							sandbox: restricted ? (vaultWrite ? 'vault-write' : 'read-only') : mode === 'full-access' ? 'none' : 'unsandboxed',
+						} };
+					}
 					return `后台任务编号：${result}。后台任务没有运行时限。用 ShellJobOutput 查看已有及新增输出或最终结果，用 ShellJobStop 停止。`;
 				},
 			};
