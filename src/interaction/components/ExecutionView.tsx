@@ -6,6 +6,7 @@ import type { LocalState } from '../../orchestration/storage/localState';
 import type { SavedRun, SkillRegistry, SubagentSnapshot, TaskRequest } from '../../types';
 import { chatTurnPreview } from '../chatTurnContent';
 import { toggleTimelineExpansion } from '../chatTimeline';
+import type { SteerRow } from '../chatTimeline';
 import { restoreExecution } from '../context';
 import type { ChatExecution, DisplayedRun } from '../context';
 import { uiText } from '../uiText';
@@ -33,13 +34,14 @@ function turnAtScroll(column: HTMLDivElement | null, top: number) {
 export default function ExecutionView({
 	app, localState, skills, execution, history, reports, loading, conversationId, liveRequest, liveModel, editingId, onEdit, onFork,
 	onQuoteSelection, onSideChatSelection, temporary = false, automaticReview = false, renderActivity,
-	submissions, inspectSubagent, subagentNames, trailingActivity, questionVisible = false,
+	submissions, inspectSubagent, subagentNames, trailingActivity, questionVisible = false, editingSteerId, onSteerEdit,
 }: {
 	app: App; skills: SkillRegistry; execution: ChatExecution; history: DisplayedRun[]; loading: boolean; conversationId: string | null;
 	localState?: LocalState;
 	liveRequest?: TaskRequest; liveModel?: SavedRun['model']; editingId?: string;
 	reports?: SubagentSnapshot['reports'];
 	onEdit?: (taskId: string) => void; onFork?: (taskId: string) => void;
+	editingSteerId?: string; onSteerEdit?: (taskId: string, row: SteerRow) => void;
 	onQuoteSelection?: (quote: string) => void; onSideChatSelection?: (quote: string) => void; temporary?: boolean;
 	automaticReview?: boolean; renderActivity?: (taskId: string) => ReactNode;
 	submissions?: SubagentSnapshot['submissions']; inspectSubagent?: InspectSubagent; subagentNames?: ReadonlyMap<string, string>;
@@ -113,7 +115,8 @@ export default function ExecutionView({
 			completedActivity={renderActivity?.(id)}
 			subagentReport={reports?.[id] ?? subagentReport}
 			submissions={submissions} inspectSubagent={inspectSubagent} subagentNames={subagentNames}
-			onEdit={onEdit && (() => onEdit(id))} onFork={onFork && (() => onFork(id))} readOnly={temporary} {...run} />);
+			onEdit={onEdit && (() => onEdit(id))} onFork={onFork && (() => onFork(id))} readOnly={temporary}
+			editingSteerId={editingSteerId} onSteerEdit={onSteerEdit && ((row) => onSteerEdit(id, row))} {...run} />);
 	if (liveId) turns.push(<ChatTurn key={liveId} app={app} skills={skills} execution={execution}
 		completedActivity={renderActivity?.(liveId)} subagentReport={liveReport}
 		submissions={submissions} inspectSubagent={inspectSubagent} subagentNames={subagentNames}

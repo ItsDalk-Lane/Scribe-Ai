@@ -16,6 +16,7 @@ import { logScope } from '../communication/diagnostics';
 import { approvedPlanRequest, submittedPlan } from './chatPlan';
 import { goalRoundInstruction, validGoalRef } from './chatGoal';
 import type { ChatGoal } from './chatGoal';
+import type { SteerRow } from './chatTimeline';
 import ChatComposerStatus from './components/ChatComposerStatus';
 import ChatConversationBody from './components/ChatConversationBody';
 import { chatStatusBarSpace } from './components/chatStatusBarSpace';
@@ -73,6 +74,8 @@ interface ActiveSubmission {
 
 interface EditDraft {
 	taskId: string;
+	/** 编辑的是本轮中间的插话时记录它的消息编号，所在轮次保留。 */
+	steerId?: string;
 	original: ComposerDraft;
 }
 
@@ -202,7 +205,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const lastRun = history.at(-1);
 	const resumable = canResumeRun(lastRun) ? lastRun : undefined;
 	const liveTaskId = execution.state?.taskId;
-	const editIndex = editing ? history.findIndex(({ state }) => state.taskId === editing.taskId) : -1;
+	// 编辑插话时所在轮次保留在历史里，用量汇总不截断。
+	const editIndex = editing && !editing.steerId ? history.findIndex(({ state }) => state.taskId === editing.taskId) : -1;
 	const { getAgents, agentSnapshot, historyWithUsage, metricHistory, shownExecution } = useChatHistoryUsage({
 		subagents, conversationId, summaryPreview, history, editIndex, execution,
 	});
@@ -423,9 +427,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		});
 	}
 
-	function editTurn(taskId: string) {
+	function editTurn(taskId: string, steer?: SteerRow) {
 		if (active.current || navigating.current || getAgents().agents.some(subagentIsActive)) return;
-		if (editing?.taskId === taskId) {
+		if (editing?.taskId === taskId && editing.steerId === steer?.id) {
 			setInstruction(editing.original.instruction);
 			setSkillMentions(editing.original.skillMentions ?? []);
 			setSkillScope(editing.original.skillScope);
@@ -435,14 +439,24 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			setEditing(undefined);
 		} else {
 			const request = history.find(({ state }) => state.taskId === taskId)?.request;
-			if (!request || request.selection || request.intent === 'review') return;
-			setEditing({ taskId, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target } });
-			setInstruction(request.instruction);
-			setSkillMentions(request.skillMentions ?? []);
-			setSkillScope(request.skillScope);
-			setTarget(request.target);
-			setRefs(request.refs.filter(({ path }) => !isAbsolute(path)));
-			setQuotes(request.chatQuotes ?? []);
+			if (steer) {
+				setEditing({ taskId, steerId: steer.id, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target } });
+				setInstruction(steer.instruction);
+				setSkillMentions(steer.skillMentions ?? []);
+				setSkillScope(steer.skillScope ?? []);
+				setTarget(undefined);
+				setRefs(steer.refs.filter(({ path }) => !isAbsolute(path)));
+				setQuotes(steer.quotes);
+			} else {
+				if (!request || request.selection || request.intent === 'review') return;
+				setEditing({ taskId, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target } });
+				setInstruction(request.instruction);
+				setSkillMentions(request.skillMentions ?? []);
+				setSkillScope(request.skillScope);
+				setTarget(request.target);
+				setRefs(request.refs.filter(({ path }) => !isAbsolute(path)));
+				setQuotes(request.chatQuotes ?? []);
+			}
 			setExecution(emptyExecution);
 			setLiveRequest(undefined);
 		}
@@ -626,6 +640,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		setError('');
 		if (!queued && !queue.rows.length && queue.paused) queue.resume(Promise.resolve(conversationId));
 		const replaceFrom = draft ? editing?.taskId : undefined;
+		const replaceSteerId = draft ? editing?.steerId : undefined;
 		let acceptedDraft = false;
 		let displayed = resume ? restoreExecution(resume) : emptyExecution;
 		const onEvent = (event: RunEvent) => {
@@ -664,7 +679,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					replaceFrom ? edited?.revisesPlanTaskId : planDraftRun.current));
 			if (!request) return;
 			if (draft) request.skillNotePaths ??= services.orchestration.skills.notePaths(draft.refs);
-			const options: SessionRunOptions = { model: choice, rememberConversation: false, executionMode: submission.executionMode, goal: command?.goal };
+			const options: SessionRunOptions = { model: choice, rememberConversation: false, executionMode: submission.executionMode, goal: command?.goal,
+				...(replaceSteerId && { replaceFromMessageId: replaceSteerId }) };
 			if (queued && confirmQueue) options.confirmQueuedDestination = (previous, current, signal) => new Promise((resolve) => {
 				signal.throwIfAborted();
 				let accepted = false;
@@ -697,7 +713,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			onEvent({ type: 'state', state: result });
 			if (active.current !== submission) return;
 			if (replaceFrom) {
-				setHistory((previous) => previous.slice(0, editIndex));
+				// 改写插话时所在轮次保留，截断后的记录从存储重新读取。
+				setHistory((previous) => replaceSteerId ? previous.filter(({ state }) => state.taskId !== replaceFrom) : previous.slice(0, editIndex));
 				setEditing(undefined);
 			}
 			const [index, current] = await Promise.allSettled([onRefresh(), services.orchestration.conversations.load(conversationId)]);
@@ -1138,7 +1155,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 						setSummaryPreview((current) => current?.usage.id === usage.id ? undefined : current);
 					}, checkModel, (taskId, usage) => {
 						if (mounted.current && !signal.aborted) setSummaryPreview({ taskId, usage });
-					});
+					}, (taskId, snapshot) => store.append(conversationId, [{ type: 'request', taskId, snapshot }]));
 					signal.throwIfAborted();
 					const boundary = snapshot.runs.filter(({ request }) => !request.selection).at(-1);
 					if (name === 'compact' && boundary) await store.saveManualCompaction(conversationId, {

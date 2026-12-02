@@ -1,7 +1,7 @@
 import { isConversationTransfer } from './conversationPresentation';
 import type { ApprovalResult, AuxiliaryUsage, Message, RunEvent, RunState, RunStep, SavedRun, ToolApproval } from '../types';
 import { toolSignature } from '../tools/support/toolSignature';
-import { recordedTimeline, skippedNotice, toolRowId } from './chatTurnContent';
+import { recordedTimeline, skippedNotice, steerRow, toolRowId } from './chatTurnContent';
 import { applyTimelineChange, attemptGroup, blockId, retryNotice } from './chatTimeline';
 import type { NoticeRow, TimelineItem, ToolRow } from './chatTimeline';
 
@@ -69,6 +69,8 @@ function acceptState(previous: ChatExecution, state: RunState, step?: RunStep, r
 	const savedIds = new Set(state.messages.flatMap((message) => message.id ? [message.id] : []));
 	const answeredAttempts = new Set([...finished].map(attemptGroup));
 	const successful = state.status === 'done' || state.status === 'file-changes-done';
+	// 运行收尾时仍未写入记录的插话已被拒绝，撤回它的临时气泡。
+	const settled = Boolean(terminalNotice(state));
 	const existing = previous.state?.taskId === state.taskId ? previous.items : [];
 	const items = existing.flatMap((row): TimelineItem[] => {
 		const recorded = confirmed.get(row.id);
@@ -76,6 +78,7 @@ function acceptState(previous: ChatExecution, state: RunState, step?: RunStep, r
 			confirmed.delete(row.id);
 			return [recorded];
 		}
+		if (row.kind === 'steer' && row.live && settled) return [];
 		if ((row.kind === 'text' || row.kind === 'thinking') && row.draft && savedIds.has(row.messageId)) return [];
 		if (state.status !== 'running' && row.kind === 'tool' && row.shellOutput) return [{ ...row, shellOutput: undefined }];
 		return [row];
@@ -164,6 +167,12 @@ export function updateExecution(previous: ChatExecution, event: RunEvent): ChatE
 				...previous,
 				items: event.type === 'tool-start' ? items : resolveTools(item.skipped && !isConversationTransfer(item.call.name) ? put(items, skippedNotice(item)) : items),
 			};
+		}
+		case 'steer': {
+			const row = steerRow(event.message);
+			if (!row) return previous;
+			const items = event.dropped ? previous.items.filter((item) => item.id !== row.id) : put(previous.items, { ...row, live: true });
+			return { ...previous, items };
 		}
 		case 'state':
 			return event.state === previous.state ? previous : acceptState(previous, event.state);

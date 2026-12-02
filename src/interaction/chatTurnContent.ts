@@ -1,10 +1,11 @@
 import { isConversationTransfer } from './conversationPresentation';
 import { isFileBackupPath } from '../orchestration/storage/paths';
+import { userPromptParts } from '../orchestration/context/contextBuilder';
 import { backupToolName } from '../tools/backupTools';
 import type { Message, RunState, RunStep, SavedRetry, SavedRun, SubagentView, ToolCall } from '../types';
 import { isSteeringMessage } from '../runtime/continuationText';
 import { blockId, retryNotice, timelineRows } from './chatTimeline';
-import type { NoticeRow, TextRow, TimelineItem, ToolRow } from './chatTimeline';
+import type { NoticeRow, SteerRow, TextRow, TimelineItem, ToolRow } from './chatTimeline';
 import type { ChatExecution } from './context';
 
 export function toolRowId(messageId: string, callId: string): string {
@@ -13,6 +14,17 @@ export function toolRowId(messageId: string, callId: string): string {
 
 export function skippedNotice(item: ToolRow): NoticeRow {
 	return { kind: 'notice', id: `skip:${item.id}`, code: 'skipped', tone: 'info', detail: item.result?.content };
+}
+
+/** 用户在本轮插入的消息；跨对话投递另有来源标签，不在此列。 */
+export function steerRow(message: Message): SteerRow | undefined {
+	if (message.role !== 'user' || !message.id?.startsWith('steer:') || message.conversationSource) return undefined;
+	const { instruction, refs, quotes } = userPromptParts(message);
+	// 旧记录只记了技能输入的长度。
+	const legacy = !message.taskPrompt && message.skillInputLength !== undefined;
+	return { kind: 'steer', id: message.id, instruction: legacy ? message.content.slice(0, message.skillInputLength) : instruction, quotes,
+		refs: [...refs, ...(message.imageRefs ?? []).flatMap((image) => image.kind === 'pasted' ? [{ path: image.path, pastedImage: true as const }] : [])],
+		skillMentions: message.skillMentions, skillScope: message.skillScope };
 }
 
 function finalAnswerStart(state: RunState): number | undefined {
@@ -148,15 +160,16 @@ export function recordedTimeline(state: RunState, step?: RunStep, retries?: Save
 			flush();
 			putRetries(index);
 		}
+		const steer = steerRow(message);
 		if (message.subagentActivity) {
 			flush();
 			items.push({ kind: 'subagent', id: `subagent:${message.subagentActivity.id}`, activity: message.subagentActivity, content: message.content });
 		} else if (message.role === 'user' && message.id?.startsWith('steer:') && message.conversationSource) {
 			flush();
 			items.push({ kind: 'conversation-delivery', id: message.id, source: message.conversationSource, content: message.content });
-		} else if (message.role === 'user' && message.id?.startsWith('steer:') && message.skillMentions?.length) {
+		} else if (steer) {
 			flush();
-			items.push({ kind: 'skill-steering', id: message.id, content: message.content.slice(0, message.skillInputLength), mentions: message.skillMentions });
+			items.push(steer);
 		} else if (message.role === 'assistant') {
 			flush();
 			assistant = message;
@@ -246,8 +259,8 @@ export function conversationFileBackups(history: readonly Pick<SavedRun, 'state'
 
 export function chatTurnContent(execution: ChatExecution) {
 	const messages = execution.state?.messages ?? [];
-	const userMessages = messages.filter(({ role, subagentActivity, conversationSource, id }) => role === 'user' && !subagentActivity
-		&& !(conversationSource && id?.startsWith('steer:')));
+	// 插话各有自己的气泡，不再并入本轮开头的用户消息。
+	const userMessages = messages.filter(({ role, subagentActivity, id }) => role === 'user' && !subagentActivity && !id?.startsWith('steer:'));
 	const user = userMessages.map(({ content }) => content).join('\n\n');
 	const userSource = userMessages[0]?.conversationSource;
 	const rows = timelineRows(execution.items.filter((item) => item.kind !== 'text' || !item.final))

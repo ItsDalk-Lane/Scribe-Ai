@@ -4,6 +4,7 @@ import type { Message, RunState, RunStatus, SubagentView } from '../../types';
 import { parseConversationEntry, replayConversation } from '../../orchestration/storage/taskStore';
 import { createTask } from '../../orchestration/taskManager';
 import { latestIncompleteReply } from '../../runtime/continuationText';
+import { taskMessage } from '../../orchestration/context/contextBuilder';
 import { contextWindowRows, conversationMetrics, messageTime, runUsage } from '../chatMetrics';
 import { chatTurnContent, chatTurnPreview, conversationFileBackups } from '../chatTurnContent';
 import { emptyExecution, restoreExecution, updateExecution } from '../context';
@@ -548,15 +549,65 @@ void test('a steering instruction within a continued reply preserves the origina
 	assert.deepEqual(chatTurnPreview(reopened, run.request.instruction), { prompt: '查看示例', reply: '第一段。第二段。' });
 });
 
-void test('reopening a chat shows the explicit skill source for a queued interruption', () => {
+void test('reopening a chat shows a queued interruption as a user bubble with its skill source', () => {
 	const mentions = [{ name: 'review', id: 'copy', sourceLabel: '本人', start: 0, end: 7 }];
+	const skill = { ...taskMessage({ conversationId: 'conversation', instruction: '$review 帮我检查\n\n引用上下文', refs: [], skillMentions: mentions }),
+		id: 'steer:queued' };
 	const turn = saved([
 		{ role: 'user', content: '先看笔记' },
-		{ role: 'user', id: 'steer:queued', content: '$review 帮我检查\n\n引用上下文', skillInputLength: 12, skillMentions: mentions },
+		skill,
 		{ role: 'assistant', content: '检查完毕' },
 	]);
-	const rows = chatTurnContent(restoreExecution(turn)).rows;
-	assert.deepEqual(rows, [{ kind: 'skill-steering', id: 'steer:queued', content: '$review 帮我检查', mentions }]);
+	const [row] = chatTurnContent(restoreExecution(turn)).rows;
+	assert.ok(row?.kind === 'steer');
+	assert.equal(row.instruction, '$review 帮我检查\n\n引用上下文');
+	assert.deepEqual(row.skillMentions, mentions);
+	assert.deepEqual(row.refs, []);
+	// 旧记录只记了技能输入的长度，仍按原样截取。
+	const legacy = restoreExecution(saved([
+		{ role: 'user', id: 'steer:old', content: '$review 帮我检查\n\n引用上下文', skillInputLength: 12, skillMentions: mentions },
+		{ role: 'assistant', content: '检查完毕' },
+	]));
+	const [old] = chatTurnContent(legacy).rows;
+	assert.ok(old?.kind === 'steer');
+	assert.equal(old.instruction, '$review 帮我检查');
+});
+
+void test('a plain interruption keeps its instruction, references and quotes out of the opening prompt', () => {
+	const refs = [{ path: '笔记/计划.md' }, { path: '图片/封面.png', pastedImage: true as const }];
+	const steer = { ...taskMessage({ conversationId: 'conversation', instruction: '再补一句', refs, chatQuotes: ['引用原文'] }),
+		id: 'steer:plain', imageRefs: [{ kind: 'pasted' as const, path: '.scribe-ai/cache/封面.png' }] };
+	const execution = restoreExecution(saved([
+		{ role: 'user', content: '查看示例' },
+		{ role: 'assistant', content: '第一段', id: 'assistant:task:1' },
+		steer,
+		{ role: 'assistant', content: '第二段', id: 'assistant:task:2' },
+	]));
+	const { rows, user } = chatTurnContent(execution);
+	assert.deepEqual(rows.map(({ kind }) => kind), ['text', 'steer']);
+	assert.deepEqual(rows[1], { kind: 'steer', id: 'steer:plain', instruction: '再补一句', quotes: ['引用原文'], skillMentions: undefined, skillScope: undefined,
+		refs: [{ path: '笔记/计划.md' }, { path: '.scribe-ai/cache/封面.png', pastedImage: true }] });
+	assert.equal(user, '查看示例');
+});
+
+void test('a live interruption precedes the new output, turns recorded in place, and is withdrawn when rejected', () => {
+	const steer = { ...taskMessage({ conversationId: 'conversation', instruction: '改用表格', refs: [] }), id: 'steer:live' };
+	let execution = updateExecution(emptyExecution, { type: 'state', state: state([{ role: 'user', content: '查看示例' }], 'running') });
+	execution = updateExecution(execution, { type: 'steer', message: steer });
+	assert.deepEqual(execution.items.map(({ kind }) => kind), ['steer']);
+	execution = updateExecution(execution, { type: 'text-delta', messageId: 'assistant:task:2', contentIndex: 0, text: '好的' });
+	assert.deepEqual(execution.items.map(({ kind }) => kind), ['steer', 'text']);
+	// 模型请求成功后插话才写入记录：同一条行原位替换为正式记录。
+	execution = updateExecution(execution, { type: 'state', state: state([{ role: 'user', content: '查看示例' }, steer], 'running') });
+	assert.deepEqual(execution.items.map((row) => [row.kind, row.kind === 'steer' ? row.live : undefined]), [['steer', undefined], ['text', undefined]]);
+
+	const withdrawn = updateExecution(updateExecution(execution, { type: 'steer', message: { ...steer, id: 'steer:dropped' } }),
+		{ type: 'steer', message: { ...steer, id: 'steer:dropped' }, dropped: true });
+	assert.equal(withdrawn.items.length, 2);
+	// 运行收尾时仍未写入记录的插话已被拒绝，临时气泡随之撤回。
+	const ended = updateExecution(updateExecution(execution, { type: 'steer', message: { ...steer, id: 'steer:late' } }),
+		{ type: 'state', state: state([{ role: 'user', content: '查看示例' }, steer], 'failed') });
+	assert.deepEqual(ended.items.filter(({ kind }) => kind === 'steer').map(({ id }) => id), ['steer:live']);
 });
 
 void test('restores retries at their original position and keeps a notice-only failure flat', () => {

@@ -319,7 +319,8 @@ export default function QueuedMessages({
 								onClick={() => void perform(id, text.queueDeleteFailed, () => onDelete(id))} />
 							<Action icon="send" label={text.queueSteer} disabled={locked}
 								reason={status ?? selectionUnavailable ?? targetUnavailable ?? (!canSteer ? text.queueSteerUnavailable : undefined)}
-								onClick={() => void perform(id, text.queueSteerFailed, () => onSteer(id))} />
+								onClick={() => void perform(id, (cause) => cause instanceof Error && cause.message !== text.queueSteerFailed
+									? cause.message : text.queueSteerFailed, () => onSteer(id))} />
 						</>}
 						{(!edit || locked) && <Action icon={SIDE_CHAT_ICON} label={text.queueSideChat} sideChat
 							reason={status ?? selectionUnavailable ?? targetUnavailable ?? (locked ? text.queueActionPending : undefined)}

@@ -1,4 +1,4 @@
-import type { Message, RunEvent, ShellOutputPreview, ToolCall, ToolResult } from '../types';
+import type { Message, NoteRef, RunEvent, ShellOutputPreview, SkillMention, ToolCall, ToolResult } from '../types';
 import { isSubagentTool } from '../tools/subagentTools';
 import { isConversationSend } from './conversationPresentation';
 import { toolKind } from './toolCardDetails';
@@ -16,9 +16,11 @@ export type NoticeRow = {
 	tone: 'info' | 'warning' | 'error'; detail?: string; resolved?: boolean; messageId?: string;
 };
 export type SubagentRow = { kind: 'subagent'; id: string; activity: NonNullable<Message['subagentActivity']>; content: string };
-type SkillSteeringRow = { kind: 'skill-steering'; id: string; content: string; mentions: NonNullable<Message['skillMentions']> };
+/** 用户插话按正常用户气泡显示；live 表示模型刚读到、尚未写入记录。 */
+export type SteerRow = { kind: 'steer'; id: string; instruction: string; refs: NoteRef[]; quotes: string[];
+	skillMentions?: SkillMention[]; skillScope?: string[]; live?: boolean };
 type ConversationDeliveryRow = { kind: 'conversation-delivery'; id: string; source: NonNullable<Message['conversationSource']>; content: string };
-export type TimelineItem = ConversationDeliveryRow | TextRow | ThinkingRow | ToolRow | NoticeRow | SubagentRow | SkillSteeringRow;
+export type TimelineItem = ConversationDeliveryRow | TextRow | ThinkingRow | ToolRow | NoticeRow | SubagentRow | SteerRow;
 export type TimelineRow = TimelineItem | { kind: 'tool-group'; id: string; members: [ToolRow, ...ToolRow[]] };
 
 export type TimelineChange =

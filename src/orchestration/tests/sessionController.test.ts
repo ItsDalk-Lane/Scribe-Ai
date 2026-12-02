@@ -1419,7 +1419,8 @@ void test('reconnecting without a usage receipt keeps the known per-run and whol
 	assert.equal(first.status, 'done');
 	assert.equal(retried.status, 'done', retried.error);
 	assert.equal(requests, 3);
-	assert.deepEqual(retried.auxiliaryUsage, [{ kind: 'main-attempt' }]);
+	assert.deepEqual(retried.auxiliaryUsage?.map(({ id: _id, ...rest }) => rest), [{ kind: 'main-attempt' }]);
+	assert.ok(retried.auxiliaryUsage?.every((entry) => typeof entry.id === 'string'));
 	assert.deepEqual(retried.messages.at(-1)?.reportedUsage, recovered.reportedUsage);
 	sessions.dispose();
 	const reopened = connect(() => assert.fail('重开聊天不应调用模型'));
@@ -1894,6 +1895,16 @@ for (const valid of [true, false]) {
 		assert.deepEqual(requests.at(-1)?.messages.filter((m) => m.role === 'tool').map((m) => m.toolCallId), ['A', 'B', 'C']);
 		assert.equal(requests.at(-1)?.messages.some((m) => m.id === 'steer:correction'), valid);
 		assert.deepEqual(saved.queue, valid ? [queued] : [row, queued]);
+		// 超范围插话被拒时，原因要落盘，而不是只剩一个没有下文的失败。
+		const body = await readFile(join(directory, `${conversationId}.jsonl`), 'utf8');
+		const rejections = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+			.filter((record) => record.type === 'queue-reject');
+		assert.equal(rejections.length, valid ? 0 : 1);
+		if (!valid) {
+			assert.equal(rejections[0]!.messageId, 'correction');
+			assert.equal(typeof rejections[0]!.reason, 'string');
+			assert.ok(String(rejections[0]!.reason).length > 0);
+		}
 	});
 }
 
@@ -2638,7 +2649,9 @@ void test('resume reviews the request before sending and leaves the saved task i
 	assert.equal(completed.status, 'done', completed.error);
 	assert.equal(approvals, 1);
 	assert.equal(sent.length, 1);
-	assert.deepEqual(completed.auxiliaryUsage?.at(-1), {
+	const lastUsage = completed.auxiliaryUsage?.at(-1);
+	assert.equal(typeof lastUsage?.id, 'string');
+	assert.deepEqual(lastUsage && (({ id: _id, ...rest }) => rest)(lastUsage), {
 		kind: 'main-attempt', reportedUsage: { input: 5 }, usageStatus: 'provisional',
 	});
 	assert.deepEqual(completed.messages.at(-1)?.reportedUsage, { output: 10 });
@@ -2776,6 +2789,40 @@ void test('旧队列插话沿用原记录完成出队，并把补齐的技能范
 	assert.equal(result.status, 'done', result.error);
 	assert.deepEqual(result.messages.find(({ id }) => id === 'steer:old-queue')?.skillNotePaths, ['附件.md']);
 	assert.deepEqual(await store.getQueued(id), []);
+});
+
+void test('编辑一轮中间的插话：这一轮保留到插话之前，编辑后的插话作为新一轮发送', async (t) => {
+	const { connect, directory } = await fixture(t);
+	const sent: ModelRequest[] = [];
+	let steering: Promise<void> | undefined;
+	let run!: { taskId: string; result: Promise<{ taskId: string; status: string; error?: string; messages: { role: string }[] }> };
+	const sessions = connect((request) => {
+		sent.push(request);
+		// 第一段回答生成时才登记插话，它会写在第一段回答之后。
+		if (sent.length === 1) steering = sessions.steer(run.taskId, message);
+		return reply(`回答 ${sent.length}`);
+	}, firstModel, undefined, undefined, true);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const store = createConversationStore(directory);
+	const message = { id: 'mid', request: { conversationId: id, instruction: '中途插话', refs: [] } };
+	await store.enqueue(id, message);
+	run = sessions.submit({ conversationId: id, instruction: '原始问题', refs: [] });
+	const [first] = await Promise.all([run.result, steering!]);
+	assert.equal(first.status, 'done', first.error);
+	assert.deepEqual((await sessions.openConversation(id))?.runs[0]?.state.messages.map(({ role }) => role), ['user', 'assistant', 'user', 'assistant']);
+	assert.equal((await sessions.submit({ conversationId: id, instruction: '之后的问题', refs: [] }).result).status, 'done');
+
+	const edited = sessions.submit({ conversationId: id, instruction: '改用列表', refs: [] }, {}, first.taskId, { replaceFromMessageId: 'steer:mid' });
+	assert.equal((await edited.result).status, 'done');
+	assert.deepEqual((await sessions.openConversation(id))?.runs.map(({ state }) => [state.taskId, state.status, state.messages.length]),
+		[[first.taskId, 'interrupted', 2], [edited.taskId, 'done', 2]]);
+	// 新一轮只看到截断后的历史：旧插话和之后的问题都不在其中。
+	assert.deepEqual(dialogMessages(sent.at(-1)).map(({ content }) => content), ['原始问题', '回答 1', '改用列表']);
+	// 找不到这条消息时整次提交在开始前拒绝，记录保持原样。
+	const missing = sessions.submit({ conversationId: id, instruction: '找不到', refs: [] }, {}, first.taskId, { replaceFromMessageId: 'steer:missing' });
+	await assert.rejects(missing.result, /找不到要改写的消息/u);
+	assert.equal((await sessions.openConversation(id))?.runs.length, 2);
 });
 
 void test('模型提交的计划只读、可编辑，确认时核对版本和执行上下文', async (t) => {

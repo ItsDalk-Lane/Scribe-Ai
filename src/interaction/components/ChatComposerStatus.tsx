@@ -65,8 +65,15 @@ export default function ChatComposerStatus({
 				const taskId = active.current?.taskId;
 				const message = queuedMessage(id);
 				if (!taskId || liveRequest?.intent || message.request.intent || message.request.target || queue.sentToSide(id)) throw new Error(text.queueSteerFailed);
-				await sessions.steer(taskId, message);
+				// 点击即隐藏；运行中的任务拒绝接收时再放回原位置。
+				const index = queue.rows.findIndex(({ id: row }) => row === id);
 				queue.remove(id);
+				try {
+					await sessions.steer(taskId, message);
+				} catch (error) {
+					queue.restore(message, index);
+					throw error;
+				}
 			}}
 			onSideChat={async (id, beforeRemove) => {
 				const message = queuedMessage(id);

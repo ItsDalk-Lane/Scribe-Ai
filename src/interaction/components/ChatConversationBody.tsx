@@ -1,5 +1,6 @@
 import type { ExecutionMode, SavedRun, ScribeServices, SessionController, SubagentSnapshot, TaskRequest } from '../../types';
 import type { ChatExecution, DisplayedRun } from '../context';
+import type { SteerRow } from '../chatTimeline';
 import type { UiText } from '../uiText';
 import BackgroundShellJobs from './BackgroundShellJobs';
 import { ActivityMetric, UsagePopover } from './ChatMetrics';
@@ -22,7 +23,7 @@ interface ChatConversationBodyProps {
 	shownHistory: DisplayedRun[];
 	agentSnapshot: SubagentSnapshot;
 	loading: boolean;
-	editing?: { taskId: string };
+	editing?: { taskId: string; steerId?: string };
 	automaticReview: boolean;
 	openAgent: InspectSubagent;
 	subagentNames: Map<string, string>;
@@ -32,7 +33,7 @@ interface ChatConversationBodyProps {
 	askSideChatQuote: (quote: string) => Promise<void>;
 	busy: boolean;
 	hasActiveAgents: boolean;
-	editTurn: (taskId: string) => void;
+	editTurn: (taskId: string, steer?: SteerRow) => void;
 	forkTurn: (taskId: string) => Promise<boolean>;
 	selected: boolean;
 	open: boolean;
@@ -56,7 +57,8 @@ export default function ChatConversationBody({
 		</h1> : <GeneratedVideoJobsProvider service={services.mediaVideos} conversationId={conversationId}>
 			<ExecutionView key={conversationId} app={services.app} localState={services.localState} skills={services.orchestration.skills}
 			execution={shownExecution} liveRequest={liveRequest} liveModel={liveModel}
-			history={shownHistory} reports={agentSnapshot.reports} loading={loading} conversationId={conversationId} editingId={editing?.taskId}
+			history={shownHistory} reports={agentSnapshot.reports} loading={loading} conversationId={conversationId} editingId={editing?.steerId ? undefined : editing?.taskId}
+			editingSteerId={editing?.steerId}
 			automaticReview={automaticReview} questionVisible={questionVisible}
 				submissions={agentSnapshot.submissions} inspectSubagent={openAgent} subagentNames={subagentNames}
 			renderActivity={(taskId) => renderSubagentsActivity({ taskId, agents: agentSnapshot.agents, onSelect: openAgent, received: receivedSubmissions })}
@@ -65,7 +67,8 @@ export default function ChatConversationBody({
 			trailingActivity={<UnlinkedGeneratedVideoJobs app={services.app} linkedJobIds={new Set([
 				...shownHistory.flatMap(({ state }) => state.messages), ...(shownExecution.state?.messages ?? []),
 			].flatMap(({ generatedVideoJobId }) => generatedVideoJobId ? [generatedVideoJobId] : []))} />}
-			onEdit={busy || loading || hasActiveAgents ? undefined : editTurn} onFork={busy || loading ? undefined : (id) => void forkTurn(id)} />
+			onEdit={busy || loading || hasActiveAgents ? undefined : editTurn} onFork={busy || loading ? undefined : (id) => void forkTurn(id)}
+			onSteerEdit={busy || loading || hasActiveAgents ? undefined : editTurn} />
 		</GeneratedVideoJobsProvider>}
 		<div className="scribe-composer-capsules" key={`${conversationId}:capsules`}>
 			{selected && open && <ChatTaskProgress store={services.orchestration.conversations.chatTasks} conversationId={conversationId} />}

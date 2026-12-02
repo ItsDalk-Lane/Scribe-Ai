@@ -5,6 +5,7 @@ import test from 'node:test';
 import type { App } from 'obsidian';
 import type { SkillRegistry } from '../../types';
 import type { ChatExecution } from '../context';
+import type { SteerRow } from '../chatTimeline';
 
 void test('message context and timeline retain their roles, names and tooltip descriptions', async t => {
 	const mock = registerHooks({
@@ -107,4 +108,23 @@ void test('message context and timeline retain their roles, names and tooltip de
 		assert.ok(button.classList.contains('scribe-ui-icon-button'));
 		assert.equal(button.textContent, '');
 	}
+
+	const steer: SteerRow = { kind: 'steer', id: 'steer:one', instruction: '改用表格', refs: [{ path: 'parent/Plan.md' }], quotes: [],
+		skillMentions: [{ name: 'review', id: 'copy', sourceLabel: 'Me', start: 0, end: 7 }] };
+	const onSteerEdit = t.mock.fn();
+	const renderSteer = (row: typeof steer) => renderInDom(t, <ChatTurn app={app} skills={{} as SkillRegistry}
+		execution={{ turn: 1, state: { taskId: 'steered', turn: 1, status: 'done', messages: [], pendingCalls: [] },
+			items: [row, { kind: 'text', id: 'reply', messageId: 'reply', content: '表格如下', final: true }] }}
+		expanded={new Set()} toggleExpanded={() => {}} onSteerEdit={onSteerEdit} />);
+	// 插话按正常用户气泡显示在回复上方，带资料与技能徽标，轮次结束后过程区也不折叠。
+	const steered = renderSteer(steer);
+	const steerBubble = steered.getByText('改用表格').closest('.scribe-user-bubble');
+	assert.equal(steerBubble?.querySelectorAll('.scribe-message-chip').length, 2);
+	assert.ok(steered.getByText('表格如下'));
+	assert.equal(steered.container.querySelector('.scribe-process-summary'), null);
+	dispatchInDom(() => fireEvent.click(steered.getByRole('button', { name: 'Edit from here' })));
+	assert.deepEqual(onSteerEdit.mock.calls[0]?.arguments, [steer]);
+	// 模型刚读到、尚未写入记录的临时气泡没有编辑入口。
+	assert.ok(steerBubble);
+	assert.equal(renderSteer({ ...steer, live: true }).queryByRole('button', { name: 'Edit from here' }), null);
 });

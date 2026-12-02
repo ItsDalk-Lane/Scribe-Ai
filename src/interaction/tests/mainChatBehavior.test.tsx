@@ -8,7 +8,7 @@ import { configure, getConfig, waitFor } from '@testing-library/react/pure';
 import { useState, type ComponentProps } from 'react';
 import type MainChat from '../App';
 import type { QuestionResponse } from '../../tools/askUserQuestion';
-import type { ConversationSnapshot, ConversationSummary, RunState, SavedRun, SessionController, SubagentSnapshot } from '../../types';
+import type { ConversationSnapshot, ConversationSummary, QueuedMessage, RunState, SavedRun, SessionController, SubagentSnapshot } from '../../types';
 import { mockModalHost } from './modalHost';
 
 type ChatProps = ComponentProps<typeof MainChat>;
@@ -28,7 +28,7 @@ function mockChatHost(t: TestContext) {
 	};
 }
 
-async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?: string; conversations?: ConversationSummary[] } = {}) {
+async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?: string; conversations?: ConversationSummary[]; canSteer?: boolean } = {}) {
 	mockChatHost(t);
 	const { default: App } = await import('../App');
 	const { DEFAULT_SETTINGS } = await import('../../orchestration/settings/defaults');
@@ -56,6 +56,9 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 	});
 	const cancel = t.mock.fn<SessionController['cancel']>(async () => {});
 	const pause = t.mock.fn<SessionController['pause']>();
+	const steer = t.mock.fn<SessionController['steer']>(async () => {});
+	// 排队消息的内存替身：入队后立即可读，顺序与写入一致。
+	const queued: QueuedMessage[] = [];
 	const load = t.mock.fn(async (_id: string) => saved);
 	const onOpen = t.mock.fn<ChatProps['onOpen']>(async () => {});
 	const openLinked = t.mock.fn<ChatProps['plugin']['openLinkedConversation']>(async () => {});
@@ -70,7 +73,10 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 			app: { workspace: { getActiveFile: () => null }, vault: { adapter: { getBasePath: () => '/fixture-vault' } } },
 			settings: { ...DEFAULT_SETTINGS, ...model, providerModels: { [model.providerId]: [model.model] } },
 			communication: {
-				models: { providers: () => [{ id: model.providerId, label: 'Fixture provider' }], thinkingOptions: () => ({ levels: [] }) },
+				models: {
+					providers: () => [{ id: model.providerId, label: 'Fixture provider' }], thinkingOptions: () => ({ levels: [] }),
+					modelConnection: () => ({ baseUrl: 'https://fixture.invalid/v1/chat/completions', api: 'openai-chat' }),
+				},
 				modelCatalog: { subscribeProtocols: () => subscribed('protocols') },
 			},
 			mediaVideos: {
@@ -91,7 +97,7 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 			orchestration: {
 				sessions: {
 					activity,
-					submit, cancel, pause, canSteer: () => false,
+					submit, cancel, pause, steer, canSteer: () => Boolean(options.canSteer),
 					subagents: {
 						subscribe: () => subscribed('subagents'),
 						snapshot: () => agents,
@@ -100,6 +106,13 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 				},
 				conversations: {
 					load,
+					enqueue: async (_id: string, message: QueuedMessage) => { queued.push(message); },
+					getQueued: async () => [...queued],
+					deleteQueued: async (_id: string, messageId: string) => {
+						const at = queued.findIndex(({ id }) => id === messageId);
+						if (at >= 0) queued.splice(at, 1);
+					},
+					editQueued: async () => {}, reorderQueued: async () => {},
 					chatTasks: { list: async () => [], subscribe: () => subscribed('task list') },
 				},
 				skills: { scope: () => ['fixture-scope'], notePaths: () => [] },
@@ -149,7 +162,7 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 		return { ...entry, onEvent: entry.observer.onEvent };
 	};
 	return {
-		view, draft, setDraft, start, click, button, lifecycle, conversation, model, onOpen, onActivity, submit,
+		view, draft, setDraft, start, click, button, lifecycle, conversation, model, onOpen, onActivity, submit, steer,
 		onRefresh, load, cancel, pause, historyToggle, activity, openLinked,
 		setConversations: (rows: ConversationSummary[]) => dispatchInDom(() => setConversations(rows)),
 		setOpen: (open: boolean) => dispatchInDom(() => setOpen(open)),
@@ -368,15 +381,14 @@ void test('提问卡片保留逐题草稿、避开输入法组字，并恢复原
 	assert.equal(document.activeElement, plain);
 	dispatchInDom(() => fireEvent.keyDown(plain, { key: 'ArrowDown' }));
 	assert.equal(document.activeElement, custom());
-	click(markdown);
-	assert.equal(markdown.getAttribute('aria-pressed'), 'true');
-	assert.ok(view.getByText('1 / 3'));
 	dispatchInDom(() => fireEvent.change(custom(), { target: { value: 'Custom format' } }));
 	assert.equal(markdown.getAttribute('aria-pressed'), 'false');
 	click(plain);
+	assert.ok(view.getByText('2 / 3'));
+	click(button('Previous question'));
 	assert.equal(custom().value, '');
 	click(markdown);
-	click(button('Continue'));
+	assert.ok(view.getByText('2 / 3'));
 	dispatchInDom(() => fireEvent.change(custom(), { target: { value: '  Specific folder  ' } }));
 	setSelected(false);
 	assert.ok(ask.available());
@@ -389,10 +401,8 @@ void test('提问卡片保留逐题草稿、避开输入法组字，并恢复原
 	click(button('Continue'));
 	assert.ok(button('Next question').disabled);
 	assert.ok(view.getByText('3 / 3'));
-	const continueButton = button('Continue');
-	click(continueButton);
-	click(continueButton);
-	assert.deepEqual(await reply, { status: 'answered', answers: [{ optionIndex: 0 }, { text: '  Specific folder  ' }] });
+	click(button('Yes Include summary'));
+	assert.deepEqual(await reply, { status: 'answered', answers: [{ optionIndex: 0 }, { text: '  Specific folder  ' }, { optionIndex: 0 }] });
 	assert.equal(view.getByRole('textbox'), draft);
 	assert.equal(button('Remove research.md'), attachment);
 	assert.equal(draft.value, 'Draft for after the question');
@@ -413,7 +423,6 @@ void test('关闭或停止主聊时取消提问，重新打开时保留输入框
 		const reply: Promise<QuestionResponse> = ask.request(questions, controller.signal);
 		const result: Promise<QuestionResponse | undefined> = action === 'ignore' ? reply : assert.rejects(reply, { name: 'AbortError' }).then(() => undefined);
 		const choice = await chat.view.findByRole('button', { name: 'Markdown Local note' });
-		chat.click(choice);
 		if (action === 'ignore') chat.click(chat.button('Ignore'));
 		else if (action === 'stop') dispatchInDom(() => fireEvent.keyDown(choice, { key: 'Escape' }));
 		else chat.setOpen(false);
@@ -462,6 +471,9 @@ void test('创建卡片跟随目标回复，投递只显示原文卡片及气泡
 
 	const process = view.container.querySelector<HTMLElement>('.scribe-assistant-turn .scribe-process-summary');
 	assert.ok(process);
+	// 折叠标题的文字在左侧对齐正文，图标跟在文字后面。
+	assert.ok(process.firstElementChild?.matches('.scribe-process-summary-text'));
+	assert.ok(process.lastElementChild?.matches('.scribe-ui-icon'));
 	click(process);
 	await waitFor(() => assert.ok(view.getByRole('button', { name: 'Sent a message to a chat' })));
 	click(chat.button('Sent a message to a chat'));
@@ -529,4 +541,36 @@ void test('投递链接打开原侧聊或所属主聊，并提示目标已归档
 	assert.equal(document.querySelector('.notice:last-of-type')?.textContent, 'Chat deleted');
 	assert.equal(openSavedConversation.mock.callCount(), 1);
 	assert.equal(revealLeaf.mock.callCount(), 1);
+});
+
+void test('点击插话发送后这一行立即隐藏，被运行中的任务拒绝时放回原位置并提示原因', async t => {
+	const chat = await openMainChat(t, { canSteer: true, draft: '原始任务' });
+	await chat.start();
+	let reject!: (error: Error) => void;
+	chat.steer.mock.mockImplementation(() => new Promise<void>((_resolve, fail) => { reject = fail; }));
+	// 共享图标按钮以悬停提示作为可达名称；可用时提示就是操作名。
+	const steerButtons = () => chat.view.queryAllByRole<HTMLButtonElement>('button', { name: /Send into current task|running task/u });
+	const previews = () => Array.from(chat.view.container.querySelectorAll('.scribe-queue-preview'), ({ textContent }) => textContent);
+	// 任务运行时主按钮变成停止，排队消息通过表单提交（回车）进入队列。
+	const enqueue = () => dispatchInDom(() => chat.draft.form?.requestSubmit());
+	chat.setDraft('第一条排队');
+	enqueue();
+	await waitFor(() => assert.deepEqual(previews(), ['第一条排队']));
+	chat.setDraft('第二条排队');
+	enqueue();
+	await waitFor(() => assert.deepEqual(previews(), ['第一条排队', '第二条排队']));
+	const titles: string[] = [];
+	steerButtons().forEach(({ title }) => titles.push(title));
+	assert.equal(steerButtons().length, 2, titles.join(' | '));
+
+	chat.click(steerButtons()[0]!);
+	// 任务尚未答复，这一行就已经隐藏，插话请求同时发出。
+	await waitFor(() => assert.deepEqual(previews(), ['第二条排队']));
+	assert.equal(chat.steer.mock.callCount(), 1);
+	assert.equal(chat.steer.mock.calls[0]?.arguments[1].request.instruction, '第一条排队');
+
+	reject(new Error('当前任务无法接受这条插话。'));
+	await waitFor(() => assert.deepEqual(previews(), ['第一条排队', '第二条排队']));
+	assert.equal(document.querySelector('.notice:last-of-type')?.textContent, '当前任务无法接受这条插话。');
+	assert.equal(steerButtons().length, 2);
 });

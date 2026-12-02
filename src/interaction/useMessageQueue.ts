@@ -74,6 +74,12 @@ export function useMessageQueue(store: ConversationStore, onSaveError: () => voi
 			const owner = view.current;
 			update(owner, owner.rows.filter(({ id }) => id !== messageId));
 		},
+		/** 插话被拒绝时放回原位置；存储里的顺序从未改变。 */
+		restore(message: QueuedMessage, index: number) {
+			const owner = view.current;
+			if (owner.rows.some(({ id }) => id === message.id)) return;
+			update(owner, [...owner.rows.slice(0, index), message, ...owner.rows.slice(index)]);
+		},
 		async reorder(messageIds: string[]) {
 			const owner = view.current;
 			if (messageIds.length !== owner.rows.length || new Set(messageIds).size !== messageIds.length || messageIds.length < 2) {

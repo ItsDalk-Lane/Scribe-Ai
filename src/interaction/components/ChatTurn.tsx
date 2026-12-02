@@ -14,7 +14,7 @@ import { abbreviatedNumber, completedMessages, messageTime, runUsage } from '../
 import { chatTurnContent } from '../chatTurnContent';
 import { conversationReceipt, createConversationTool, isConversationSend } from '../conversationPresentation';
 import { ConversationSourceLabel, CreatedConversationCard, SentConversationActivity } from './ConversationCards';
-import type { NoticeRow, TimelineItem } from '../chatTimeline';
+import type { NoticeRow, SteerRow, TimelineItem } from '../chatTimeline';
 import type { ChatExecution } from '../context';
 import { updateOverflowTitle } from '../overflowTitle';
 import { collaborationRows } from '../subagentTimeline';
@@ -170,8 +170,8 @@ function TurnProcess({ summary, initiallyOpen, render }: { summary: string; init
 	return <div className="scribe-turn-process">
 		<Button variant="ghost" size="sm" className="scribe-process-summary" aria-labelledby={summaryId} aria-expanded={open} aria-controls={open ? id : undefined}
 			onClick={() => setOpen(!open)}
-			onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('span:last-child'), setTooltip)}>
-			<Icon name={open ? 'chevron-down' : 'chevron-right'} /><span id={summaryId}>{summary}</span>
+			onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('.scribe-process-summary-text'), setTooltip)}>
+			<span id={summaryId} className="scribe-process-summary-text">{summary}</span><Icon name={open ? 'chevron-down' : 'chevron-right'} />
 		</Button>
 		{open && <div id={id}>{render()}</div>}
 	</div>;
@@ -225,6 +225,7 @@ function lastStepLabel(step: RunStep, items: readonly TimelineItem[]): string {
 export default memo(function ChatTurn({
 	app, skills, execution, live, request, step, model, editing, onEdit, onFork, expanded, toggleExpanded, readOnly, automaticReview,
 	completedActivity, subagentReport, submissions, inspectSubagent, subagentNames, childChat = false, parentAgentId = 'root',
+	editingSteerId, onSteerEdit,
 }: {
 	app: App; skills: SkillRegistry; execution: ChatExecution; live?: boolean; request?: SubmittedPrompt; step?: RunStep;
 	model?: SavedRun['model']; editing?: boolean; onEdit?: () => void; onFork?: () => void; readOnly?: boolean; automaticReview?: boolean;
@@ -233,6 +234,7 @@ export default memo(function ChatTurn({
 	subagentReport?: SavedRun['subagentReport'];
 	submissions?: SubagentSnapshot['submissions']; inspectSubagent?: InspectSubagent;
 	subagentNames?: ReadonlyMap<string, string>;
+	editingSteerId?: string; onSteerEdit?: (row: SteerRow) => void;
 }) {
 	const text = uiText();
 	const { state, modelRetry } = execution;
@@ -268,8 +270,9 @@ export default memo(function ChatTurn({
 	const lateActivity = !running && completedActivity;
 	const hasProcess = rows.length > 0 || Boolean(lateActivity);
 	const hasReply = Boolean(answer.trim());
-	// 对话间的用户消息和协作消息应随回复直接显示。
-	const hasConversationMessages = rows.some(({ kind }) => kind === 'conversation-delivery' || kind === 'subagent' || kind === 'to-parent');
+	// 对话间的用户消息、协作消息和用户插话应随回复直接显示。
+	const hasConversationMessages = rows.some(({ kind }) => kind === 'conversation-delivery' || kind === 'subagent'
+		|| kind === 'to-parent' || kind === 'steer');
 	const foldProcess = !hasConversationMessages && (hasReply && !running || rows.some((row) => row.kind === 'collaboration') || Boolean(lateActivity));
 	const showActivity = state && running && live;
 	const statusLabel = status === 'awaiting-approval' ? (automaticReview ? text.chatTimelineAutoReview : text.chatTimelineApproval)
@@ -310,9 +313,11 @@ export default memo(function ChatTurn({
 					return <UserMessage key={row.id} app={app} content={row.content} readOnly />;
 				case 'conversation-delivery':
 					return <UserMessage key={row.id} app={app} content={row.content} source={row.source} readOnly />;
-				case 'skill-steering':
-					return <UserMessage key={row.id} app={app} content={row.content} readOnly
-						request={{ instruction: row.content, refs: [], skillMentions: row.mentions }} />;
+				case 'steer':
+					return <UserMessage key={row.id} app={app} content={row.instruction}
+						request={{ instruction: row.instruction, refs: row.refs, chatQuotes: row.quotes, skillMentions: row.skillMentions }}
+						editing={editingSteerId === row.id} readOnly={row.live || !onSteerEdit}
+						onEdit={onSteerEdit && (() => onSteerEdit(row))} />;
 				case 'thinking': {
 					const open = expanded.has(row.id);
 					const seconds = row.durationMs === undefined ? undefined : Math.round(row.durationMs / 1000);
