@@ -1,3 +1,4 @@
+import { approvalAllowed, approvalInstruction } from '../../tools/support/approvalDecision';
 import { systemXml } from '../context/promptXml';
 import { meteredService } from '../meteredService';
 import { isModelAvailable } from '../settings/modelAvailability';
@@ -13,7 +14,6 @@ import { replayConversation } from '../storage/taskStore';
 import { canResumeRun, pauseRun, wasSharedRef } from '../runResume';
 import { createTask } from '../taskManager';
 import { isSteeringMessage, latestIncompleteReply } from '../../runtime/continuationText';
-import { approvalAllowed } from '../../tools/support/approvalDecision';
 import type {
 	AuxiliaryUsage, ApprovalResult, ConversationSnapshot, ConversationStore, ExecutionMode, Message, ModelRequest, ModelService, RunContext, RunEvent, RunObserver,
 	RunState, SavedRun, SavedSubagentEntry, ScribeSettings, SkillMention, SubagentController, SubagentIdentity, SubagentNote,
@@ -62,6 +62,7 @@ interface Group {
 	reports: Readonly<Record<string, SubagentReport>>;
 	reportUsage?: Record<string, AuxiliaryUsage>;
 	requests: Map<string, { request: SubagentRequest; resolve(result: ApprovalResult): void }>;
+	pending?: Promise<void>;
 	listeners: Set<() => void>;
 	snapshot: SubagentSnapshot;
 	loading?: Promise<void>;
@@ -129,7 +130,11 @@ export function createSubagentController(
 		for (const listener of group.listeners) listener();
 	}
 	async function save(group: Group, entries: SavedSubagentEntry[]) {
-		await store.append(group.id, entries.map((entry) => ({ type: 'subagent', ...entry })));
+		// 按组串行：任何被 await 的写入都会等前面的记录先落盘，避免即发即忘的写入活过运行。
+		const next = (group.pending ?? Promise.resolve()).catch(() => {})
+			.then(() => store.append(group.id, entries.map((entry) => ({ type: 'subagent', ...entry }))));
+		group.pending = next.catch(() => {});
+		await next;
 	}
 	function viewOf(agent: Agent, patch: Partial<SubagentView>) {
 		agent.view = { ...agent.view, ...patch };
@@ -159,11 +164,18 @@ export function createSubagentController(
 		applyReview(group, record);
 		publish(group);
 	}
-	function saveReportView(group: Group, taskId: string, report: SubagentReport, delivery: PendingDelivery) {
+	async function saveReportView(group: Group, taskId: string, report: SubagentReport, delivery: PendingDelivery) {
 		group.reports = { ...group.reports, [taskId]: report };
 		for (const agentId of delivery.agentIds) {
-			const run = group.agents.get(agentId)?.view.runs[0];
-			if (run) group.delivered.add(run.state.taskId);
+			const run = group.agents.get(agentId)?.view.runs.at(-1);
+			if (!run) continue;
+			group.delivered.add(run.state.taskId);
+			// 已回传的结果就此交付，不再要求主聊天核对。
+			const item = group.notes.get(run.state.taskId);
+			if (item?.note.review) {
+				// 回传即交付也是一次验收决定，必须写记录，不能只改内存视图。
+				await writeReview(group, agentId, { kind: 'review', noteId: run.state.taskId, disposition: 'use' });
+			}
 		}
 		group.deliveries.delete(taskId);
 	}
@@ -207,7 +219,7 @@ export function createSubagentController(
 		const summaries = meteredService(models, 'summary', async (usage) => {
 			await store.append(group.id, [{ type: 'auxiliary-usage', taskId, usage: { ...usage, id } }]);
 			updateUsage(usage);
-		}, (_key, usage) => updateUsage(usage));
+		}, (_key, usage) => updateUsage(usage), { taskId, record: (snapshot) => store.append(group.id, [{ type: 'request', taskId, snapshot }]) });
 		const response = await summaries.send(request);
 		return response.stopReason === 'end' && !response.toolCalls.length ? response.content.trim() : undefined;
 	}
@@ -219,7 +231,8 @@ export function createSubagentController(
 		const sections: string[] = [];
 		for (const id of delivery.agentIds) {
 			const agent = group.agents.get(id);
-			const run = agent?.view.runs[0];
+			// 返工过的子 Agent 以最新一稿为准。
+			const run = agent?.view.runs.at(-1);
 			if (!agent || !run?.finalized) return;
 			sections.push(reportSection(agent.view.name, run));
 		}
@@ -231,7 +244,7 @@ export function createSubagentController(
 			if (controller.signal.aborted) return;
 			const report = { content: content || sections.join('\n\n---\n\n'), sentAt: Date.now() };
 			await store.append(group.id, [{ type: 'subagent-report', taskId, report }]);
-			saveReportView(group, taskId, report, delivery);
+			await saveReportView(group, taskId, report, delivery);
 			publish(group);
 		}).catch((error: unknown) => {
 			publish(group, `无法保存汇总结果：${reason(error)}`);
@@ -310,7 +323,7 @@ export function createSubagentController(
 			if (!finalized || state.status !== 'done' || !agentIds) continue;
 			const delivery = { agentIds, request, model };
 			const report = subagentReport ?? group.reports[state.taskId];
-			if (report) saveReportView(group, state.taskId, report, delivery);
+			if (report) await saveReportView(group, state.taskId, report, delivery);
 			else if (!group.deliveries.has(state.taskId)) group.deliveries.set(state.taskId, delivery);
 		}
 		publish(group);
@@ -330,12 +343,19 @@ export function createSubagentController(
 			const finish = (result: ApprovalResult) => {
 				signal.removeEventListener('abort', abort);
 				group.requests.delete(id);
+				// 子助手向父级发起的请求与父级的答复都要留证，不能只活在内存里。
 				publish(group);
-				resolve(signal.aborted ? { allow: false } : result);
+				const value = signal.aborted ? { allow: false } : result;
+				// 先落盘再兑现，调用方的 await 就能覆盖这次写入。
+				void save(group, [{ agentId, record: { kind: 'request-answer', requestId: id, at: Date.now(),
+					allowed: approvalAllowed(result), ...(signal.aborted && { aborted: true }),
+					...(approvalInstruction(result) && { instruction: approvalInstruction(result) }) } }])
+					.catch(() => {}).then(() => resolve(value));
 			};
 			const abort = () => finish({ allow: false });
 			const request: SubagentRequest = { ...details, id, agentId, createdAt: Date.now() };
 			group.requests.set(id, { request, resolve: finish });
+			void save(group, [{ agentId, record: { kind: 'request', request } }]).catch(() => {});
 			signal.addEventListener('abort', abort, { once: true });
 			publish(group);
 		});
@@ -397,7 +417,7 @@ export function createSubagentController(
 	function awaitingReport(group: Group, { kind, from, id, to }: SubagentNote) {
 		if (kind !== 'result' || to !== root) return false;
 		const view = group.agents.get(from)?.view;
-		return view?.runs[0]?.state.taskId === id && group.deliveries.get(view.rootTaskId)?.agentIds.includes(from);
+		return view?.runs.at(-1)?.state.taskId === id && group.deliveries.get(view.rootTaskId)?.agentIds.includes(from);
 	}
 	async function markDelivered(group: Group, ids: string[]) {
 		const byOwner = new Map<string, string[]>();
@@ -720,17 +740,22 @@ export function createSubagentController(
 		const canSpawn = ancestry() < options.maxDepth;
 		const userSelectedAgent = !agentId && caller.task.request.target?.kind === 'agent';
 		const canModelSpawn = canSpawn && !userSelectedAgent;
-		const activeChildren = () => Array.from(group.agents.values()).some((agent) =>
+		const runningChildren = () => Array.from(group.agents.values()).filter((agent) =>
 			Boolean(agent.active) && agent.view.parentId === agentId && callerOf(agent) === caller.task.id);
+		// 普通主聊天收尾时只等后台分工，就直接结束并回传；计划、目标和侧聊仍等结果齐全再收尾。
+		const canHandoff = !agentId && !planning() && !caller.task.request.goalRound && !ctx.sideChat;
 		const pending = () => {
 			const messages = scopedInbox();
 			const questions = messages.some((note) => note.kind === 'question');
 			const reviews = messages.some((note) => note.review?.status === 'pending');
 			const resultReady = messages.some((note) => note.inline || note.from === 'user');
-			return { blocking: activeChildren() || questions || reviews, questions, actionable: questions || reviews || resultReady };
+			const running = runningChildren().map(({ view }) => view.id);
+			return { blocking: running.length > 0 || questions || reviews, questions, actionable: questions || reviews || resultReady,
+				...(canHandoff && running.length && { running }) };
 		};
 		ctx.collaboration = {
 			pending,
+			...(canHandoff && { handoff: (ids: string[]) => returnResults(caller.task, caller.model, ids) }),
 			waitForProgress: async (signal) => {
 				await waitUntil(group, () => {
 					const progress = pending();
@@ -862,6 +887,13 @@ export function createSubagentController(
 		};
 	}
 
+	function returnResults({ id, request }: Task, model: Model, agentIds: string[]) {
+		const group = groupFor(request.conversationId);
+		if (group.reports[id] || group.deliveries.has(id)) return;
+		group.deliveries.set(id, { agentIds, model, request });
+		void tryReturnReport(group, id);
+	}
+
 	const controls: SubagentController = {
 		snapshot: (id) => groups.get(id.toLowerCase())?.snapshot ?? emptySnapshot,
 		subscribe(id, listener) {
@@ -914,12 +946,6 @@ export function createSubagentController(
 			const direct = agents.filter((agent) => !agent.view.parentId && callerOf(agent) === taskId);
 			await stopTargets(group, agents.filter((agent) => direct.some(({ view }) => agent.view.id === view.id
 				|| descendant(group, agent, view.id))));
-		},
-		returnResults({ id, request }: Task, model: Model, agentIds: string[]) {
-			const group = groupFor(request.conversationId);
-			if (group.reports[id] || group.deliveries.has(id)) return;
-			group.deliveries.set(id, { agentIds, model, request });
-			void tryReturnReport(group, id);
 		},
 		async reload(id: string) {
 			const group = groupFor(id);

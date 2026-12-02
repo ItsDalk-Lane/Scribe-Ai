@@ -21,7 +21,7 @@ import { latestIncompleteReply, mayHaveStoppedEarly, newContinuationText } from 
 import { InitialContextBudgetError } from './modelCoordinator';
 import { explicitNoteTargets } from './noteTargets';
 import { assistantMessageId } from './runState';
-import { nextTurnAction } from './turnDecision';
+import { heldReply, nextTurnAction } from './turnDecision';
 
 const MAX_UNCHANGED_RESULTS = 3;
 const fileChangeTools = new Set(['Write', 'Edit', 'NotebookEdit', deleteToolName]);
@@ -42,6 +42,8 @@ const earlyEndReminder: Message = {
 function skippedResults(calls: ToolCall[], content: string): Message[] {
 	return calls.map((call) => ({ role: 'tool', toolCallId: call.id, toolName: call.name, isError: true, skipped: true, content }));
 }
+
+const deliveryReceipt = '后台分工仍在进行，完成后会在此汇总结果。';
 
 function collaborationMessages(notes: readonly SubagentNote[], existing: readonly Message[], child?: string): Message[] {
 	const seen = new Set(existing.flatMap(({ subagentActivity }) => subagentActivity ? [subagentActivity.id] : []));
@@ -113,6 +115,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 			const ctx = mcp ? { ...context, mcpRun: createMcpRun(mcp, target?.kind === 'mcp' ? target.id : undefined) } : context;
 			let state = initialState;
 			const { signal, observer, task, collaboration } = ctx;
+			const canHandoff = collaboration?.handoff !== undefined;
 			const resuming = initialState.status === 'interrupted';
 			let outputSoFar: string | undefined;
 			let progressVersion = 0;
@@ -291,29 +294,33 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							? [requestContext.subagentPrompt, '上一次答复结束时还有未完成的分工。先处理提问或核对结果，确认依赖解除后再给正式答复。'].filter(Boolean).join('\n')
 							: requestContext.subagentPrompt,
 					} : requestContext;
-					const modelContext = collaboration?.pending().blocking ? {
-						...turnContext,
-							// 有待处理的分工时，先核对本次模型响应的用途，再显示正文。
-						observer: { ...observer, onEvent: (event: RunEvent) => {
-							if (event.type !== 'text-delta') observer.onEvent?.(event);
-						} },
-					} : turnContext;
-					let response: Awaited<ReturnType<ModelCoordinator['nextTurn']>>;
+		const modelContext = heldReply(collaboration?.pending(), canHandoff) ? {
+			...turnContext,
+			// 有待处理的分工时，先核对本次模型响应的用途，再显示正文。
+			observer: { ...observer, onEvent: (event: RunEvent) => {
+				if (event.type !== 'text-delta') observer.onEvent?.(event);
+			} },
+		} : turnContext;
+		// 插话在模型请求成功后才写入记录；先让界面把它排在本次新输出之前。
+		for (const message of steering) observer.onEvent?.({ type: 'steer', message });
+		let response: Awaited<ReturnType<ModelCoordinator['nextTurn']>>;
 					ctx.skillRun?.rememberCommitted(state.messages);
 					for (;;) {
 						const requestState = steering.length ? { ...baseRequest, messages: [...baseRequest.messages, ...steering] } : baseRequest;
 						try { response = await models.nextTurn(requestState, { ...modelContext, promptMessageCount: state.messages.length, promptResuming: restoring }); break; } catch (error) {
 							// 只在模型请求尚未发出时移除插话并继续原任务。
-							if (error instanceof SkillSteeringError) {
-								const index = steering.findIndex((message) => message.id === error.messageId);
-								if (index < 0) throw error;
-								steering.splice(index, 1);
-								ctx.rejectSteering?.([error.messageId.slice('steer:'.length)], error.message);
-								if (steering.length) continue;
-							} else if (error instanceof InitialContextBudgetError && (steering.length || finishing)) {
-								ctx.rejectSteering?.(steering.map(({ id }) => id.slice('steer:'.length)));
-								steering.length = 0;
-							} else { throw error; }
+				if (error instanceof SkillSteeringError) {
+					const index = steering.findIndex((message) => message.id === error.messageId);
+					if (index < 0) throw error;
+					const [dropped] = steering.splice(index, 1);
+					ctx.rejectSteering?.([error.messageId.slice('steer:'.length)], error.message);
+					if (dropped) observer.onEvent?.({ type: 'steer', message: dropped, dropped: true });
+					if (steering.length) continue;
+				} else if (error instanceof InitialContextBudgetError && (steering.length || finishing)) {
+					ctx.rejectSteering?.(steering.map(({ id }) => id.slice('steer:'.length)));
+					for (const message of steering) observer.onEvent?.({ type: 'steer', message, dropped: true });
+					steering.length = 0;
+				} else { throw error; }
 							if (finishing && !collaboration?.pending().blocking) {
 								await update({ status: 'done' });
 								break turns;
@@ -341,7 +348,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						if (pending.length) lateSteering = pending;
 					}
 					const progress = finished ? collaboration?.pending() : undefined;
-					const held = progress?.blocking === true;
+					const held = heldReply(progress, canHandoff);
 					awaitingCollaboration = held;
 					const content = held ? '' : outputSoFar === undefined ? response.content : newContinuationText(outputSoFar, response.content);
 					// 工具请求保留原始签名，修正后的纯文字用已拼接的正文回放。
@@ -352,14 +359,19 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					const next = nextTurnAction(response, content, {
 						newInput: finished && (Boolean(lateSteering) || hasNewInboxMessage(ctx, inbox)),
 						collaboration: progress,
+						canHandoff,
 						checkEmptyReply: finished && !held && !earlyEndCheck && outputSoFar === undefined
 							&& !response.content.trim() && mayHaveStoppedEarly(state.messages),
 					});
+					// 回执先落盘再登记回传，重开时从这条回执恢复尚未完成的汇总。
+					const delivery = next === 'finish' ? progress?.running ?? [] : [];
 					await update({
-						messages: [...state.messages, ...userNotes, assistantReply(state, response, content, keepRaw, calls)],
+						messages: [...state.messages, ...userNotes, assistantReply(state, response, content, keepRaw, calls),
+							...(delivery.length ? [{ role: 'assistant', content: deliveryReceipt, local: true, deliveryAgents: delivery } satisfies Message] : [])],
 						pendingCalls: calls,
 						status: next === 'finish' ? 'done' : state.status,
 					});
+					if (delivery.length) collaboration?.handoff?.(delivery);
 					if (inbox?.length) await ctx.acceptInbox?.(inbox.map(({ id }) => id));
 					if (steering.length || userNotes.length) progressVersion++;
 
@@ -398,6 +410,8 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							role: 'tool', content: result.content, toolCallId: call.id,
 							toolName: call.name, isError: result.isError, skipped: skipped || undefined,
 							toolDurationMs: result.durationMs,
+							...(result.approvalId && { approvalId: result.approvalId }),
+							...(result.execution && { execution: result.execution }),
 							...(result.shellStatus && { shellStatus: result.shellStatus }),
 							...(result.approvalReview && { approvalReview: result.approvalReview }),
 							...(result.noteChange && !skipped && !result.isError && { noteChange: result.noteChange }),

@@ -4,20 +4,37 @@ const reservedParticipants = new Set(['root', 'user']);
 
 /** 核对每条记录所引用的主任务、子任务和消息是否属于当前对话。 */
 export function createSubagentRecordIndex(conversationId: string) {
-	const roots = new Map<string, { deliveryAgents?: string[]; finished?: boolean; reported?: boolean }>();
-	const agents = new Map<string, { rootTaskId: string; parentId?: string; firstRunId?: string }>();
-	const runs = new Map<string, { agentId: string; finished?: boolean }>();
-	const notes = new Map<string, { agentId: string; note: SubagentNote }>();
-	const reviewed = new Set<string>();
-	const answered = new Set<string>();
+	// 编辑只追加截断记录；按记录位置丢弃被改写部分，迟到的写入仍按当前归属核对。
+	let position = 0;
+	const roots = new Map<string, { at: number; deliveryAgents?: string[]; finished?: boolean; reported?: boolean }>();
+	const agents = new Map<string, { at: number; rootTaskId: string; parentId?: string; started?: boolean; unfinished: number }>();
+	const runs = new Map<string, { at: number; agentId: string; finished?: boolean }>();
+	const notes = new Map<string, { at: number; agentId: string; note: SubagentNote }>();
+	const reviewed = new Map<string, number>();
+	const answered = new Map<string, number>();
 	const participant = (id: string) => agents.has(id) || reservedParticipants.has(id);
 
 	return {
 		observe(item: ConversationEntry) {
+			const at = position++;
+			if (item.type === 'truncate-from') {
+				const cut = roots.get(item.taskId)?.at;
+				if (cut === undefined) throw new Error('找不到要改写的任务。');
+				// 从一轮中间改写时保留所在任务，只移除它之后开始的根任务及其记录。
+				const from = item.messageId === undefined ? cut
+					: Math.min(...[...roots.values()].filter((root) => root.at > cut).map((root) => root.at), Infinity);
+				for (const [id, value] of roots) if (value.at >= from) roots.delete(id);
+				for (const [id, value] of agents) if (value.at >= from) agents.delete(id);
+				for (const [id, value] of runs) if (value.at >= from) runs.delete(id);
+				for (const [id, value] of notes) if (value.at >= from) notes.delete(id);
+				for (const [id, pos] of reviewed) if (pos >= from) reviewed.delete(id);
+				for (const [id, pos] of answered) if (pos >= from) answered.delete(id);
+				return;
+			}
 			if (item.type === 'start') {
 				if (item.task.request.conversationId !== conversationId) throw new Error('任务不属于此对话。');
 				if (runs.has(item.task.id)) throw new Error('主任务与子任务的编号重复。');
-				roots.set(item.task.id, {});
+				roots.set(item.task.id, { at });
 				return;
 			}
 			if (item.type === 'auxiliary-usage' && !roots.has(item.taskId)) throw new Error('用量记录所属的任务已变更。');
@@ -41,8 +58,8 @@ export function createSubagentRecordIndex(conversationId: string) {
 			if (item.type === 'subagent-report') {
 				const root = roots.get(item.taskId);
 				if (!root?.finished || !root.deliveryAgents || root.reported || root.deliveryAgents.some((id) => {
-					const runId = agents.get(id)?.firstRunId;
-					return !runId || runs.get(runId)?.finished !== true;
+					const agent = agents.get(id);
+					return !agent?.started || agent.unfinished !== 0;
 				})) throw new Error('后台结果回传的任务或记录顺序无效。');
 				root.reported = true;
 				return;
@@ -55,7 +72,7 @@ export function createSubagentRecordIndex(conversationId: string) {
 					|| (parentTaskId !== undefined && (parentId ? runs.get(parentTaskId)?.agentId !== parentId : parentTaskId !== rootTaskId))) {
 					throw new Error('子 Agent 的编号或所属任务无效。');
 				}
-				agents.set(agentId, { rootTaskId, parentId });
+				agents.set(agentId, { at, rootTaskId, parentId, unfinished: 0 });
 				return;
 			}
 			const agent = agents.get(agentId);
@@ -70,13 +87,14 @@ export function createSubagentRecordIndex(conversationId: string) {
 							|| (caller && (agent.parentId ? runs.get(caller)?.agentId !== agent.parentId : !roots.has(caller)))) {
 							throw new Error('子任务不属于此对话或编号重复。');
 						}
-						runs.set(id, { agentId });
-						agent.firstRunId ??= id;
+						runs.set(id, { at, agentId });
+						agent.started = true;
+						agent.unfinished++;
 						break;
 					}
 					const run = runs.get(entry.taskId);
 					if (run?.agentId !== agentId || run.finished) throw new Error('子任务记录顺序无效。');
-					if (entry.type === 'finish') run.finished = true;
+					if (entry.type === 'finish') { run.finished = true; agent.unfinished--; }
 					break;
 				}
 				case 'note': {
@@ -98,9 +116,9 @@ export function createSubagentRecordIndex(conversationId: string) {
 						if (!questionId || question?.kind !== 'question' || question.from !== to || question.to !== from || answered.has(questionId)) {
 							throw new Error('此答复找不到唯一对应的提问。');
 						}
-						answered.add(questionId);
+						answered.set(questionId, at);
 					}
-					notes.set(id, { agentId, note });
+					notes.set(id, { at, agentId, note });
 					break;
 				}
 				case 'review': {
@@ -108,7 +126,7 @@ export function createSubagentRecordIndex(conversationId: string) {
 					if (item?.agentId !== agentId || item.note.kind !== 'result' || !item.note.path || reviewed.has(record.noteId)) {
 						throw new Error('验收记录未关联到属于当前子 Agent 的交稿。');
 					}
-					reviewed.add(record.noteId);
+					reviewed.set(record.noteId, at);
 					break;
 				}
 				case 'delivered':

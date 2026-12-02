@@ -111,6 +111,13 @@ async function delegate(t: TestContext, scenario: Scenario) {
 	const toolCoordinator = createToolCoordinator(app, createToolExecutor(registry));
 	const parentRequests: ModelRequest[] = [], childRequests: ModelRequest[] = [];
 	let id: string;
+	let waits = 0;
+	// 主聊天可以不等后台分工直接收尾；这里先等结果再核对，保留核对路径的覆盖。
+	const waitOrReview = (request: ModelRequest): ToolCall[] => {
+		const reviews = reviewResults(request);
+		const running = sessions.subagents?.snapshot(id).agents.some(({ status }) => status === 'idle' || status === 'running' || status === 'awaiting-approval');
+		return reviews.length || !running ? reviews : [{ id: `wait-${++waits}`, name: 'wait_agent', input: {} }];
+	};
 	const skillId = join(dir,'SKILL.md');
 	const models = createModelCoordinator({contextLimits: () => ({contextWindow: 200000, maxTokens: 8000}), stream(request) {
 		if (request.sessionId === id) {
@@ -118,11 +125,11 @@ async function delegate(t: TestContext, scenario: Scenario) {
 				assert.equal(sessions.subagents?.snapshot(id).agents[0]?.role, role);
 				assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
 				parentRequests.push(request);
-				return respond(reviewResults(request));
+				return respond(waitOrReview(request));
 			}
 			parentRequests.push(request);
 			return respond(parentRequests.length === 1 ? [{id:'spawn',name:'spawn_agent',input:{message:scenario.child,
-				agent_type:role,fork_turns:scenario.forkCompacted ? 'all' : 'none'}}] : reviewResults(request),
+				agent_type:role,fork_turns:scenario.forkCompacted ? 'all' : 'none'}}] : waitOrReview(request),
 			parentRequests.length === 1 && scenario.afterParentReceives ? () => scenario.afterParentReceives!(dir) : undefined);
 		}
 		childRequests.push(request);
