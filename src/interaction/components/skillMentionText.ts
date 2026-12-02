@@ -67,7 +67,7 @@ export function deleteSkillAtCaret({ instruction, skillMentions }: SkillDraft, c
 }
 
 export function insertSkill(draft: SkillDraft, start: number, end: number, skill: { id: string; name: string; sourceLabel?: string }) {
-	const token = `$${skill.name}`;
+	const token = skill.name;
 	const suffix = draft.instruction.slice(end);
 	const before = draft.instruction.slice(0, start);
 	const spaceBefore = /[\p{L}\p{N}_$]$/u.test(before) ? ' ' : '';
@@ -78,11 +78,6 @@ export function insertSkill(draft: SkillDraft, start: number, end: number, skill
 	const kept = afterEdit(draft.skillMentions ?? [], instruction, start, end, instruction.length - draft.instruction.length);
 	const skillMentions = [...kept, { id: skill.id, name: skill.name, sourceLabel: skill.sourceLabel, start: nameStart, end: nameEnd }].sort((a, b) => a.start - b.start);
 	return { instruction, skillMentions, cursor: nameEnd + (spaceAfter || /^\s/u.test(suffix) ? 1 : 0) };
-}
-
-export function sliceSkillMentions(draft: SkillDraft, start: number, end: number): SkillMention[] {
-	return (draft.skillMentions ?? []).filter((mention) => mention.start >= start && mention.end <= end)
-		.map((mention) => ({ ...mention, start: mention.start - start, end: mention.end - start }));
 }
 
 export type SkillMentionPart = string | { text: string; mention: true };
@@ -97,4 +92,9 @@ export function skillMentionParts(text: string, mentions: readonly SkillMention[
 	}
 	if (at < text.length || !parts.length) parts.push(text.slice(at));
 	return parts;
+}
+
+export function sliceSkillMentions(draft: SkillDraft, start: number, end: number): SkillMention[] {
+	return (draft.skillMentions ?? []).filter((mention) => mention.start >= start && mention.end <= end)
+		.map((mention) => ({ ...mention, start: mention.start - start, end: mention.end - start }));
 }

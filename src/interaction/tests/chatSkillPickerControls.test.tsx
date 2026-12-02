@@ -143,9 +143,9 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	key(draft, 'ArrowDown');
 	assert.equal(draft.getAttribute('aria-activedescendant'), choice.id);
 	key(draft, 'Tab');
-	assert.equal(draft.value, 'Use $fixture-alpha ');
-	const marker = draft.previousElementSibling?.querySelector('.scribe-skill-mention-chip.scribe-ui-badge');
-	assert.equal(marker?.textContent, '$fixture-alpha');
+	assert.equal(draft.value, 'Use fixture-alpha ');
+	const marker = draft.previousElementSibling?.querySelector('.scribe-mention-text');
+	assert.equal(marker?.textContent, 'fixture-alpha');
 	assert.equal(marker?.parentElement?.getAttribute('aria-hidden'), 'true');
 	assert(doc.activeElement === draft);
 	assert.deepEqual(commit.mock.calls.at(-1)?.arguments[0].skillScope, ['fixture-scope']);
@@ -221,7 +221,7 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	await waitFor(() => assert.match(skills.getByRole('alert').textContent ?? '', /Synthetic registry rejection/u));
 	assert.deepEqual(setEnabled.mock.calls.map(call => call.arguments), [['fixture/beta', true], ['fixture/beta', false]]);
 	click(betaButton());
-	await waitFor(() => assert.equal(draft.value, '$fixture-beta '));
+	await waitFor(() => assert.equal(draft.value, 'fixture-beta '));
 	assert(!outer.queryByRole('dialog', { name: 'Skills' }));
 	assert.equal(skillsHost.childElementCount, 0);
 	assert(doc.activeElement === draft);
@@ -340,13 +340,12 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	const targeted = renderInDom(t, <Fixture initialTarget={{ kind: 'mcp', id: 'fixture-server', label: 'Fixture service' }} />);
 	const targetDraft = targeted.getByRole<HTMLTextAreaElement>('textbox', { name: 'Skill draft' });
 	const targetLayer = targetDraft.previousElementSibling;
-	assert.equal(targetLayer?.querySelector('.scribe-target-mention-chip.scribe-ui-badge')?.textContent, 'Fixture service');
-	assert.equal(targetLayer?.querySelector('.scribe-target-mention-icon > .scribe-ui-icon')?.getAttribute('data-test-icon'), 'plug');
+	assert.equal(targetLayer?.querySelector('.scribe-mention-text')?.textContent, 'Fixture service');
+	assert(!targetLayer?.querySelector('.scribe-target-mention-icon'));
 	assert.equal(targetDraft.value, 'Fixture service  ');
 	targetDraft.focus();
 	targetDraft.setSelectionRange(targetDraft.value.length, targetDraft.value.length);
 	key(targetDraft, 'Backspace');
-	await waitFor(() => assert.deepEqual([targetDraft.value, targetDraft.selectionStart, targetDraft.selectionEnd], ['', 0, 0]));
+	assert.deepEqual([targetDraft.value, targetDraft.selectionStart, targetDraft.selectionEnd], ['', 0, 0]);
 	assert(doc.activeElement === targetDraft);
-	assert(!targeted.container.querySelector('.scribe-target-mention-chip'));
 });

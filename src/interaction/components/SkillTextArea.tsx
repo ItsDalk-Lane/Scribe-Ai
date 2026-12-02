@@ -172,7 +172,6 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 	const query = commands.id ? undefined : mentionQuery;
 	const visible = !readOnly && Boolean(manage || query);
 	const parts = chipped ? skillMentionParts(draft.instruction, draft.skillMentions) : [];
-	const hasChips = chipped && (Boolean(target) || parts.some((part) => typeof part !== 'string'));
 	const term = (manage ? search : query?.query ?? '').toLowerCase();
 	const matches = items?.filter((item) => (manage || (item.enabled && item.manual))
 		&& [item.name, item.displayName, item.description, item.sourceLabel].some((part) => part?.toLowerCase().includes(term))) ?? [];
@@ -341,7 +340,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 
 	const popupTabIndex = focusWithinPopup || field?.contains(field.ownerDocument.activeElement) ? undefined : -1;
 	const direction = visible && field?.ownerDocument.defaultView?.getComputedStyle(field).direction === 'rtl' ? 'rtl' : 'ltr';
-	return <div ref={setField} className="scribe-composer-skill-field" data-target={target?.kind} data-has-chips={hasChips || undefined} onBlur={(event) => {
+	return <div ref={setField} className="scribe-composer-skill-field" onBlur={(event) => {
 		if (event.target === continuingFrom.current) return;
 		if (!event.currentTarget.contains(event.relatedTarget) && !context.contains(event.relatedTarget)
 			&& !commands.contains(event.relatedTarget) && !popup?.contains(event.relatedTarget) && !context.keepOnBlur()) close(false);
@@ -359,11 +358,9 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 		} else close(true);
 	}}>
 		{chipped && <div ref={layer} className="scribe-skill-mention-layer" aria-hidden="true">
-			{target && <><Badge className="scribe-skill-mention-chip scribe-target-mention-chip">{target.label}</Badge>
-				<span className="scribe-target-mention-icon"><Icon name={target.kind === 'mcp' ? 'plug' : 'bot'} /></span>
-				{prefix.slice(target.label.length)}</>}
+			{target && <><span className="scribe-mention-text">{target.label}</span>{prefix.slice(target.label.length)}</>}
 			{parts.map((part, index) => typeof part === 'string' ? part
-				: <Badge key={index} className="scribe-skill-mention-chip">{part.text}</Badge>)}{'\u200b'}
+				: <span key={index} className="scribe-mention-text">{part.text}</span>)}{'\u200b'}
 		</div>}
 		<Textarea {...input} ref={inputRef} value={prefix + draft.instruction} readOnly={readOnly} spellCheck={false}
 			aria-autocomplete="list" aria-controls={context.optionsId ?? commands.id ?? (visible ? id : undefined)}

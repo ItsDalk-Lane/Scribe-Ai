@@ -12,9 +12,10 @@ export function skillNameTokens(text: string) {
 }
 
 export function isSkillMentionAt(text: string, mention: SkillMention): boolean {
+	const bare = mention.end === mention.start + mention.name.length && text.slice(mention.start, mention.end) === mention.name;
+	const legacy = mention.end === mention.start + mention.name.length + 1 && text.slice(mention.start, mention.end) === '$' + mention.name;
 	return Number.isSafeInteger(mention.start) && Number.isSafeInteger(mention.end)
-		&& mention.start >= 0 && mention.end === mention.start + mention.name.length + 1
-		&& text.slice(mention.start, mention.end) === '$' + mention.name
+		&& mention.start >= 0 && (bare || legacy)
 		&& !/[\p{L}\p{N}_$]$/u.test(text.slice(0, mention.start))
 		&& !/^(?:[\p{L}\p{N}_:-]|\.[\p{L}\p{N}_:-])/u.test(text.slice(mention.end));
 }

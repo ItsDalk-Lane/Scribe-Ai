@@ -56,8 +56,8 @@ void test('selecting a skill replaces only the token at the cursor and records i
 	const query = skillQuery(draft.instruction, 7)!;
 	assert.deepEqual(query, { start: 4, end: 8, query: 'edi' });
 	const result = insertSkill(draft, query.start, query.end, { name: 'editor', id: 'folder-a', sourceLabel: '笔记库' });
-	assert.equal(result.instruction, '📔 ($editor) $later');
-	assert.deepEqual(result.skillMentions, [{ name: 'editor', id: 'folder-a', sourceLabel: '笔记库', start: 4, end: 11 }]);
+	assert.equal(result.instruction, '📔 (editor) $later');
+	assert.deepEqual(result.skillMentions, [{ name: 'editor', id: 'folder-a', sourceLabel: '笔记库', start: 4, end: 10 }]);
 	assert.equal(skillQuery('address$foo', 11), undefined);
 });
 
@@ -75,6 +75,13 @@ void test('editing duplicate skill mentions preserves the unchanged occurrence a
 		{ name: 'draw', id: 'first', start: 0, end: 5 },
 		{ name: 'draw', id: 'second', start: 6, end: 11 },
 	]);
+});
+
+void test('selected skill names stay bound without the visible sigil', () => {
+	const item = { name: 'draw', id: '个人', sourceLabel: '个人', enabled: true, manual: true, implicit: true, description: '' };
+	const mention = { name: 'draw', id: '个人', sourceLabel: '个人', start: 2, end: 6 };
+	assert.deepEqual(bindSkillMentions('用 draw 整理', [mention], [item]), [mention]);
+	assert.deepEqual(bindSkillMentions('用 draw 整理', [], [item]), []);
 });
 
 void test('typed skills bind to a unique enabled source and an existing binding cannot silently change source', () => {

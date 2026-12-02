@@ -165,11 +165,11 @@ void test('a slash skill search accepts either name and replaces only the slash 
 	const mention = { id: 'format-from-vault', name: 'format', start: 9, end: 16 };
 	const query = slashCommandQuery(instruction, 5)!;
 	const next = insertSkill({ instruction, skillMentions: [mention] }, 0, query.tokenEnd, skill);
-	assert.equal(next.instruction, '$meeting-notes 整理 $format');
-	assert.equal(next.cursor, 15);
+	assert.equal(next.instruction, 'meeting-notes 整理 $format');
+	assert.equal(next.cursor, 14);
 	assert.deepEqual(next.skillMentions, [
-		{ id: skill.id, name: skill.name, sourceLabel: skill.sourceLabel, start: 0, end: 14 },
-		{ ...mention, start: 18, end: 25 },
+		{ id: skill.id, name: skill.name, sourceLabel: skill.sourceLabel, start: 0, end: 13 },
+		{ ...mention, start: 17, end: 24 },
 	]);
 });
 

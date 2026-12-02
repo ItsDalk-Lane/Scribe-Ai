@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { composerBodyEdit, composerTargetPrefix, deleteSkillAtCaret, editSkillText, insertSkill, skillMentionParts } from '../components/skillMentionText';
 
-void test('skill mention parts split chips and ignore invalid or overlapping ranges', () => {
+void test('skill mention parts split highlighted spans and ignore invalid or overlapping ranges', () => {
 	const parts = skillMentionParts('$alpha $beta', [
 		{ id: 'a', name: 'alpha', start: 0, end: 6 },
 		{ id: 'b', name: 'beta', start: 7, end: 12 },
@@ -28,7 +28,7 @@ void test('composer target labels stay outside editable task text and skill offs
 void test('Backspace removes the selected skill at the caret, including its insertion space', () => {
 	const draft = insertSkill({ instruction: '' }, 0, 0, { id: 'a', name: 'alpha' });
 	assert.deepEqual(deleteSkillAtCaret(draft, draft.cursor), { instruction: '', cursor: 0 });
-	assert.deepEqual(deleteSkillAtCaret(draft, 6), { instruction: ' ', cursor: 0 });
+	assert.deepEqual(deleteSkillAtCaret(draft, 5), { instruction: ' ', cursor: 0 });
 	assert.deepEqual(deleteSkillAtCaret(draft, 3), { instruction: ' ', cursor: 0 });
 	assert.equal(deleteSkillAtCaret({ instruction: '$alpha ' }, 7), undefined);
 	assert.equal(deleteSkillAtCaret(draft, 0), undefined);
