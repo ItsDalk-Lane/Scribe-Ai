@@ -4,11 +4,13 @@ import type { ToolContext, ToolModule } from '../types';
 import { fileToolInput, readToolFile, requiredText, withFileCommit } from './support/fileAccess';
 import { isSensitiveFile, requireFileBackup, saveFileBackup, sourceFingerprint } from './support/fileBackups';
 import { authorizedLineRange, recheckToolPath, resolveToolPath } from './support/pathUtils';
+import { readBackup, restoreBackup } from './support/fileRestore';
 import { WRITING_RULE_FILENAME } from '../orchestration/context/writingRules';
 import { posix } from 'node:path';
 
 export const backupToolName = 'BackupFile';
 export const deleteToolName = 'DeleteFile';
+export const restoreToolName = 'RestoreFile';
 
 const inputSchema = {
 	type: 'object',
@@ -25,6 +27,13 @@ async function prepareTarget(input: unknown, ctx: ToolContext) {
 	return path;
 }
 
+const restoreSchema = {
+	type: 'object',
+	properties: { file_path: { type: 'string' }, backup_path: { type: 'string' } },
+	required: ['file_path', 'backup_path'],
+	additionalProperties: false,
+};
+
 export const backupTools: ToolModule = () => [{
 	name: backupToolName,
 	description: 'Full access only. Back up the exact current bytes of one existing file in the vault’s private backups directory. Before editing or deleting an existing external, Obsidian configuration or .scribe-ai file, call this tool. The backup must match the version to be changed. For editing, Read is also required.',
@@ -36,6 +45,7 @@ export const backupTools: ToolModule = () => [{
 	},
 }, {
 	name: deleteToolName,
+	destructive: true,
 	description: 'Full access only. Permanently delete one existing file. Use Read first for ordinary vault files. For external, Obsidian configuration or .scribe-ai files, a current BackupFile copy is required, including for binary files. Directories are not supported.',
 	inputSchema,
 	isReadOnly: false,
@@ -61,10 +71,49 @@ export const backupTools: ToolModule = () => [{
 					? captureNoteChange(latest.vaultPath, await readToolFile(ctx, latest), '') : undefined;
 				ctx.signal.throwIfAborted();
 				await unlink(latest.absolutePath);
-				await ctx.recordFileChange?.({ path: latest.displayPath, operation: 'deleted', change, backup });
+				await ctx.recordFileChange?.({ path: latest.displayPath, operation: 'deleted', change, backup, ...(ctx.toolName && { tool: ctx.toolName }) });
 				ctx.readFiles.delete(latest.absolutePath);
 				return `已删除 ${path.displayPath}。`;
 			}),
+		};
+	},
+}, {
+	name: restoreToolName,
+	destructive: true,
+	description: 'Full access only. Restore one file from a BackupFile copy. The backup must belong to that exact path. Current bytes are backed up first so the restore can itself be undone. Identical content is left untouched.',
+	inputSchema: restoreSchema,
+	isReadOnly: false,
+	async prepare(input, ctx) {
+		if (ctx.permissions.executionMode !== 'full-access') throw new Error('此工具只在完全访问模式下可用。');
+		const fields = fileToolInput(input, ['file_path', 'backup_path']);
+		const backupPath = requiredText(fields, 'backup_path');
+		// 目标可能已被删除，恢复时要能重新建出来。
+		const path = await resolveToolPath(ctx, requiredText(fields, 'file_path'), 'write', { allowMissing: true });
+		if (path.stat && !path.stat.isFile()) throw new Error('请选择一个普通文件。');
+		if (authorizedLineRange(ctx, path)) throw new Error('本次仅授权了部分行，请选择整个文件。');
+		const backup = await readBackup(ctx, backupPath, path);
+		return {
+			approval: { title: '恢复文件', target: path.displayPath, humanRequired: true,
+				reason: `将用备份覆盖当前内容（${backup.bytes.length} 字节）。覆盖前会先备份当前版本。` },
+			async run() {
+				const at = Date.now();
+				try {
+					const outcome = await restoreBackup(ctx, path, backup);
+					await ctx.recordRollback?.({ checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath,
+						result: outcome.result, at, bytes: outcome.bytes, ...(outcome.undo && { undo: outcome.undo }) });
+					if (outcome.result === 'unchanged') return `${path.displayPath} 与该备份内容相同，未改动文件。`;
+					await ctx.recordFileChange?.({ path: path.displayPath, operation: 'modified', backup: backupPath,
+						bytes: { after: outcome.bytes }, omittedReason: '回退按字节恢复，前后全文见备份。',
+						...(ctx.toolName && { tool: ctx.toolName }) });
+					return `已把 ${path.displayPath} 恢复为备份 ${backupPath} 的内容（${outcome.bytes} 字节）。`
+						+ (outcome.undo ? `\n恢复前的版本已备份到 ${outcome.undo}。` : '');
+				} catch (error) {
+					const message = error instanceof Error ? error.message : String(error);
+					await ctx.recordRollback?.({ checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath,
+						result: 'failed', at, error: message }).catch(() => {});
+					throw error;
+				}
+			},
 		};
 	},
 }];
