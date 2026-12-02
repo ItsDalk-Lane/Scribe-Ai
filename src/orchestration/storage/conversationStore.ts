@@ -3,9 +3,10 @@ import { runProgressFilename } from './paths';
 import { randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { constants } from 'node:fs';
-import { mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import type { FileHandle } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { parseChatGoal } from '../../interaction/chatGoal';
 import { matchesApprovedPlan, parsePlanMarkdown, planRevision, submittedPlan } from '../../interaction/chatPlan';
@@ -13,11 +14,11 @@ import type { PlanDraft } from '../../interaction/chatPlan';
 import { SAVED_SHELL_JOB_LIMIT } from '../../tools/external/shellJobs';
 import type { SavedShellJob } from '../../tools/external/shellJobs';
 import { MissingConversationError } from '../../types';
-import type { ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, HistorySummary, QueuedMessage } from '../../types';
+import type { ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, HistorySummary, QueuedMessage, SessionHeader } from '../../types';
 import {
-	ConversationRecordError, isMainEntry, isQueueEntry, isSavedShellJob, isSubagentEntry, isSubagentReportEntry,
-	parseConversationEntry, parseSavedShellJobs,
-	replayConversation, replayQueueEntry, SAVED_SHELL_JOBS_FILE_LIMIT,
+	ConversationRecordError, isMainEntry, isQueueEntry, isSavedShellJob, isSkippableRecord, isSkippableType, isSubagentEntry, isSubagentReportEntry,
+	parseConversationEntry, parseSavedShellJobs, RECORD_VERSION,
+	replayConversation, replayQueueEntry, SAVED_SHELL_JOBS_FILE_LIMIT, visibilityOf,
 } from './taskStore';
 import { draftImagePaths, savedImagePaths, retainedImagePaths } from './retainedImages';
 import { removeConversationSpills } from '../../tools/support/spillCleanup';
@@ -42,6 +43,39 @@ const deletedLogs = new Set<string>();
 const taskSubscribers = new Map<string, Set<() => void>>();
 const subagentIndexes = new Map<string, ReturnType<typeof createSubagentRecordIndex>>();
 const noFollow = constants.O_NOFOLLOW ?? 0;
+/** 单段上限；超过就滚到下一段，读取跨段合并。 */
+const SEGMENT_LIMIT = 32 * 1024 * 1024;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const segmentPattern = /^(.+?)(?:\.seg(\d+))?\.jsonl(\.gz)?$/u;
+
+/** 第一段沿用原名，后续段加 .segN；归档段再加 .gz。 */
+function segmentName(id: string, index: number): string {
+	return index <= 1 ? `${id}.jsonl` : `${id}.seg${index}.jsonl`;
+}
+
+/** 只有第一段代表一段对话；后续段和归档段不能当成独立会话。 */
+function primaryId(name: string): string | undefined {
+	const match = segmentPattern.exec(name);
+	return match && !match[2] ? match[1] : undefined;
+}
+
+function fileExists(path: string): Promise<boolean> {
+	return lstat(path).then(() => true, () => false);
+}
+
+/** 按序找出这段对话已有的分段（明文或归档）。缺号即到此为止。 */
+async function segmentsFor(path: string): Promise<string[]> {
+	const directory = dirname(path);
+	const id = basename(path).slice(0, -6);
+	const paths: string[] = [];
+	for (let index = 1; index <= 100_000; index++) {
+		const base = join(directory, segmentName(id, index));
+		if (await fileExists(base)) paths.push(base);
+		else if (await fileExists(`${base}.gz`)) paths.push(`${base}.gz`);
+		else break;
+	}
+	return paths;
+}
 
 function checkId(id: string): void {
 	if (!idPattern.test(id)) throw new Error('对话编号无效。');
@@ -123,18 +157,71 @@ async function writeAtomically(path: string, value: string): Promise<void> {
 }
 
 /** 只回放以换行结尾的记录，未写完的末行留待下次追加时清理。 */
-async function* readRecords(file: FileHandle, size: number, position = 0, lineNumber = 0) {
-	const buffer = Buffer.allocUnsafe(8192);
+async function* readRecords(file: FileHandle, size: number, position = 0, counter = { n: 0 }) {
+	const buffer = Buffer.allocUnsafe(65_536);
 	const decoder = new StringDecoder('utf8');
-	let tail = '';
+	// 超长行分片存放，遇到换行才拼接；逐块字符串累加会退化成平方级拷贝。
+	let parts: string[] = [];
 	while (position < size) {
 		const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, size - position), position);
 		if (!bytesRead) return;
 		position += bytesRead;
-		const lines = (tail + decoder.write(buffer.subarray(0, bytesRead))).split('\n');
-		tail = lines.pop() ?? '';
-		for (const line of lines) yield parseConversationEntry(line, ++lineNumber);
+		const text = decoder.write(buffer.subarray(0, bytesRead));
+		let from = 0;
+		for (;;) {
+			const newline = text.indexOf('\n', from);
+			if (newline === -1) {
+				if (from < text.length) parts.push(text.slice(from));
+				break;
+			}
+			parts.push(text.slice(from, newline));
+			const line = parts.length === 1 ? parts[0]! : parts.join('');
+			parts = [];
+			from = newline + 1;
+			const number = ++counter.n;
+			// 本版本不认识且声明可安全跳过的记录不影响其余内容恢复。
+			if (!isSkippableRecord(line)) yield parseConversationEntry(line, number);
+		}
 	}
+}
+
+/** 跨段按序产出记录。归档段解压后同样逐条校验，末行未写完的同样不回放。 */
+async function* conversationRecords(paths: string[], counter = { n: 0 }): AsyncGenerator<ConversationEntry> {
+	for (const path of paths) {
+		if (path.endsWith('.gz')) {
+			const { file } = await openRegularFile(path);
+			try {
+				// shortcut: 归档段整段解压，单段上限 32 MiB；将来段更大时改流式解压。
+				const lines = gunzipSync(await file.readFile()).toString('utf8').split('\n');
+				lines.pop();
+				for (const line of lines) {
+					const number = ++counter.n;
+					if (!isSkippableRecord(line)) yield parseConversationEntry(line, number);
+				}
+			} finally { await file.close(); }
+			continue;
+		}
+		const opened = await openIfExists(path);
+		if (!opened) continue;
+		try { yield* readRecords(opened.file, opened.stat.size, 0, counter); } finally { await opened.file.close(); }
+	}
+}
+
+/** 上一段末尾的序号与体积，决定新段从哪里接上、以及要不要换段。 */
+async function segmentTail(path: string): Promise<{ seq: number; size: number }> {
+	if (path.endsWith('.gz')) {
+		const { file, stat } = await openRegularFile(path);
+		try {
+			const lines = gunzipSync(await file.readFile()).toString('utf8').trimEnd().split('\n');
+			const match = /^\{"seq":(\d+)/u.exec(lines.at(-1) ?? '');
+			return { seq: match ? Number(match[1]) : lines.length, size: stat.size };
+		} finally { await file.close(); }
+	}
+	const opened = await openIfExists(path);
+	if (!opened) return { seq: 0, size: 0 };
+	try {
+		return { seq: await nextSeq(opened.file, opened.stat.size) - 1, size: opened.stat.size };
+	} finally { await opened.file.close(); }
 }
 
 export async function verifyConversationBody(path: string, id: string): Promise<void> {
@@ -148,89 +235,180 @@ export async function verifyConversationBody(path: string, id: string): Promise<
 	} finally { await file.close(); }
 }
 
-async function readThroughTask(path: string, id: string, taskId: string, inclusive: boolean): Promise<ConversationEntry[]> {
-	const opened = await openIfExists(path);
-	if (!opened) throw new Error('对话不存在。');
-	const { file, stat } = opened;
+async function readAllRecords(paths: string[]): Promise<ConversationEntry[]> {
 	const entries: ConversationEntry[] = [];
-	let found = false;
-	try {
-		for await (const entry of readRecords(file, stat.size)) {
-			if (isQueueEntry(entry)) continue;
-			if (entry.type === 'start') {
-				if (found) break;
-				if (entry.task.request.conversationId !== id) throw new Error('任务不属于此对话。');
-				found = entry.task.id === taskId;
-				if (found && !inclusive) break;
-			}
-			if (entry.type === 'start' || entry.type === 'messages') delete entry.consumedQueueIds;
-			entries.push(entry);
-		}
-	} finally {
-		await file.close();
-	}
-	if (!found) throw new Error('对话中找不到这条消息。');
+	for await (const entry of conversationRecords(paths)) entries.push(entry);
 	return entries;
 }
 
-function serialize(entries: ConversationEntry[]): string {
-	return entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n';
-}
-
-async function appendRecords(path: string, payload: string): Promise<void> {
-	const { file, stat } = await openRegularFile(path, constants.O_RDWR | constants.O_CREAT | constants.O_APPEND);
-	try {
-		const buffer = Buffer.allocUnsafe(8192);
-		let position = stat.size;
-		while (position > 0) {
-			const start = Math.max(0, position - buffer.length);
-			const { bytesRead } = await file.read(buffer, 0, position - start, start);
-			const newline = buffer.subarray(0, bytesRead).lastIndexOf(10);
-			if (newline >= 0) {
-				position = start + newline + 1;
-				break;
-			}
-			position = start;
-		}
-		if (position !== stat.size) {
-			// Windows 的追加句柄没有截断权限，改经同一文件的普通写句柄清掉残行。
-			const repair = await openRegularFile(path, constants.O_RDWR);
-			try {
-				if (repair.stat.ino !== stat.ino || repair.stat.dev !== stat.dev) throw new Error('对话记录的存储位置已变化。');
-				await repair.file.truncate(position);
-			} finally {
-				await repair.file.close();
-			}
-		}
-		await file.appendFile(payload, 'utf8');
-		await file.sync();
-	} finally {
-		await file.close();
+async function readThroughTask(paths: string[], id: string, taskId: string, inclusive: boolean): Promise<ConversationEntry[]> {
+	const entries = await readAllRecords(paths);
+	let found = -1;
+	entries.forEach((entry, index) => {
+		if (entry.type !== 'start') return;
+		if (entry.task.request.conversationId !== id) throw new Error('任务不属于此对话。');
+		// 改写只追加截断，同一任务可能留下已被丢弃的旧起点；以最后一次为准。
+		if (entry.task.id === taskId) found = index;
+	});
+	if (found === -1) throw new Error('对话中找不到这条消息。');
+	// inclusive 要带上该任务的正文，直到下一个主任务开始为止。
+	let end = found;
+	if (inclusive) {
+		end = entries.length;
+		for (let index = found + 1; index < entries.length; index++) if (entries[index]!.type === 'start') { end = index; break; }
 	}
+	return entries.slice(0, end).flatMap((entry) => {
+		if (isQueueEntry(entry)) return [];
+		if (entry.type === 'start' || entry.type === 'messages') {
+			delete entry.consumedQueueIds;
+			delete entry.consumedAt;
+			delete entry.consumedVia;
+		}
+		return [entry];
+	});
 }
 
-async function readQueued(path: string, id: string): Promise<Map<string, QueuedMessage>> {
+const envelopeKeys = ['seq', 'at', 'rv', 'vis', 'sk'] as const;
+
+/** 信封写在行首，续写时只读一小段就能接上序号。 */
+function serialize(entries: ConversationEntry[], firstSeq = 1): string {
+	const at = Date.now();
+	return entries.map((entry, index) => {
+		const payload: Record<string, unknown> = { ...entry };
+		for (const key of envelopeKeys) delete payload[key];
+		return JSON.stringify({
+			seq: firstSeq + index, at, rv: RECORD_VERSION, vis: visibilityOf(entry.type), sk: isSkippableType(entry.type), ...payload,
+		});
+	}).join('\n') + '\n';
+}
+
+async function countLines(file: FileHandle, size: number): Promise<number> {
+	const buffer = Buffer.allocUnsafe(65_536);
+	let total = 0;
+	for (let position = 0; position < size;) {
+		const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, size - position), position);
+		if (!bytesRead) break;
+		position += bytesRead;
+		total += buffer.subarray(0, bytesRead).toString('latin1').split('\n').length - 1;
+	}
+	return total;
+}
+
+/** 接上最后一条完整记录的序号；旧记录没有序号时按行号续接。 */
+async function nextSeq(file: FileHandle, end: number): Promise<number> {
+	if (end <= 0) return 1;
+	const buffer = Buffer.allocUnsafe(65_536);
+	let position = end - 1;
+	let start = 0;
+	while (position > 0) {
+		const from = Math.max(0, position - buffer.length);
+		const { bytesRead } = await file.read(buffer, 0, position - from, from);
+		const newline = buffer.subarray(0, bytesRead).lastIndexOf(10);
+		if (newline >= 0) { start = from + newline + 1; break; }
+		position = from;
+	}
+	const head = Buffer.allocUnsafe(64);
+	const { bytesRead } = await file.read(head, 0, head.length, start);
+	const match = /^\{"seq":(\d+)/u.exec(head.subarray(0, bytesRead).toString('utf8'));
+	// shortcut: 旧对话首次追加时全扫一次行号，之后记录自带序号就不再扫。
+	return match ? Number(match[1]) + 1 : await countLines(file, end) + 1;
+}
+
+const appendFlags = constants.O_RDWR | constants.O_CREAT | constants.O_APPEND;
+
+/** 清掉未写完的末行，返回最后一条完整记录的结束位置。 */
+async function repairedEnd(file: FileHandle, stat: { size: number; ino: number; dev: number }, path: string): Promise<number> {
+	const buffer = Buffer.allocUnsafe(65_536);
+	let position = stat.size;
+	while (position > 0) {
+		const start = Math.max(0, position - buffer.length);
+		const { bytesRead } = await file.read(buffer, 0, position - start, start);
+		const newline = buffer.subarray(0, bytesRead).lastIndexOf(10);
+		if (newline >= 0) { position = start + newline + 1; break; }
+		position = start;
+	}
+	if (position !== stat.size) {
+		// Windows 的追加句柄没有截断权限，改经同一文件的普通写句柄清掉残行。
+		const repair = await openRegularFile(path, constants.O_RDWR);
+		try {
+			if (repair.stat.ino !== stat.ino || repair.stat.dev !== stat.dev) throw new Error('对话记录的存储位置已变化。');
+			await repair.file.truncate(position);
+		} finally {
+			await repair.file.close();
+		}
+	}
+	return position;
+}
+
+async function appendRecords(path: string, entries: ConversationEntry[], header: SessionHeader | undefined, segments: string[]): Promise<void> {
+	const last = segments.at(-1);
+	// 归档段不续写；能续写的段先修尾行，再判断加上这批会不会超上限。
+	if (last && !last.endsWith('.gz')) {
+		const opened = await openRegularFile(last, appendFlags);
+		try {
+			const position = await repairedEnd(opened.file, opened.stat, last);
+			const firstSeq = await nextSeq(opened.file, position);
+			const payload = serialize(entries, firstSeq);
+			if (!entries.length || position === 0 || position + Buffer.byteLength(payload) <= SEGMENT_LIMIT) {
+				const lead: ConversationEntry[] = position === 0 && segments.length > 1
+					? [{ type: 'segment', segment: segments.length, firstSeq }] : [];
+				const body = lead.length ? serialize([...lead, ...entries], firstSeq) : payload;
+				if (body.trim()) { await opened.file.appendFile(body, 'utf8'); await opened.file.sync(); }
+				return;
+			}
+		} finally { await opened.file.close(); }
+	}
+	const previous = last ? await segmentTail(last) : { seq: 0, size: 0 };
+	const index = segments.length + 1;
+	const target = join(dirname(path), segmentName(basename(path).slice(0, -6), index));
+	const opened = await openRegularFile(target, appendFlags);
+	try {
+		const firstSeq = previous.seq + 1;
+		// 第一段以会话头开头，后续段以段记录开头，读取时按序拼回同一条流水。
+		const lead: ConversationEntry[] = segments.length
+			? [{ type: 'segment', segment: index, firstSeq }] : header ? [header] : [];
+		const batch = [...lead, ...entries];
+		if (!batch.length) return;
+		await opened.file.appendFile(serialize(batch, firstSeq), 'utf8');
+		await opened.file.sync();
+	} finally { await opened.file.close(); }
+}
+
+/** 压缩归档一段。先核对解压结果与原文逐字节一致，再删明文。 */
+async function archiveSegment(path: string): Promise<void> {
+	const source = await openRegularFile(path);
+	let raw: Buffer;
+	try { raw = await source.file.readFile(); } finally { await source.file.close(); }
+	const target = `${path}.gz`;
+	const temporary = `${target}-${randomUUID()}.tmp`;
+	const packed = await open(temporary, 'wx', 0o600);
+	try {
+		try { await packed.writeFile(gzipSync(raw)); await packed.sync(); } finally { await packed.close(); }
+		await rename(temporary, target);
+	} catch (error) {
+		await unlinkIfExists(temporary);
+		throw error;
+	}
+	const check = await openRegularFile(target);
+	try {
+		if (!gunzipSync(await check.file.readFile()).equals(raw)) throw new Error('归档后的对话记录与原文不一致。');
+	} catch (error) {
+		await unlinkIfExists(target);
+		throw error;
+	} finally { await check.file.close(); }
+	await unlink(path);
+}
+
+async function readQueued(paths: string[], id: string): Promise<Map<string, QueuedMessage>> {
 	const queue = new Map<string, QueuedMessage>();
-	const opened = await openIfExists(path);
-	if (!opened) return queue;
-	try {
-		for await (const entry of readRecords(opened.file, opened.stat.size)) replayQueueEntry(id, queue, entry);
-		return queue;
-	} finally {
-		await opened.file.close();
-	}
+	for await (const entry of conversationRecords(paths)) replayQueueEntry(id, queue, entry);
+	return queue;
 }
 
-async function readSubagentIndex(path: string, id: string) {
+async function readSubagentIndex(paths: string[], id: string) {
 	const index = createSubagentRecordIndex(id);
-	const opened = await openIfExists(path);
-	if (!opened) return index;
-	try {
-		for await (const entry of readRecords(opened.file, opened.stat.size)) index.observe(entry);
-		return index;
-	} finally {
-		await opened.file.close();
-	}
+	for await (const entry of conversationRecords(paths)) index.observe(entry);
+	return index;
 }
 
 function findQueued(queue: Map<string, QueuedMessage>, messageId: string): QueuedMessage {
@@ -265,13 +443,16 @@ function consumeQueued(entries: ConversationEntry[], queue: Map<string, QueuedMe
 		}
 	}
 	// 与开始任务或插话正文写在同一行，重开时不会只恢复其中一半。
-	return [{ ...first, consumedQueueIds: ids }, ...remaining];
+	return [{ ...first, consumedQueueIds: ids, consumedAt: Date.now(), consumedVia: first.type === 'start' ? 'task' as const : 'steer' as const }, ...remaining];
 }
 
-async function conversationSummary(path: string, id: string): Promise<ConversationSummary | undefined> {
-	const opened = await openIfExists(path);
-	if (!opened) return undefined;
-	const { file, stat } = opened;
+async function conversationSummary(paths: string[], id: string): Promise<ConversationSummary | undefined> {
+	const last = paths.at(-1);
+	if (!last) return undefined;
+	const stat = await lstat(last).catch(() => undefined);
+	if (!stat) return undefined;
+	// 标题在首段，最新状态与回复在末段；中间段不必解压。
+	const read = paths.length > 1 ? [paths[0]!, last] : paths;
 	try {
 		const queue = new Map<string, QueuedMessage>();
 		let latestReply: string | undefined;
@@ -279,8 +460,10 @@ async function conversationSummary(path: string, id: string): Promise<Conversati
 			({ id, title: instruction.trim().replace(/\s+/g, ' ').slice(0, 80), updatedAt: stat.mtimeMs, status, ...(latestReply && { latestReply }) });
 		let firstTitle: string | undefined;
 		let hasSideRecords = false;
+		let hasRecords = false;
 		let lastStatus: ConversationSummary['status'] = 'idle';
-		for await (const entry of readRecords(file, stat.size)) {
+		for await (const entry of conversationRecords(read)) {
+			if (entry.type !== 'session' && entry.type !== 'segment') hasRecords = true;
 			replayQueueEntry(id, queue, entry);
 			if (isQueueEntry(entry)) continue;
 			if (entry.type === 'start') {
@@ -295,19 +478,21 @@ async function conversationSummary(path: string, id: string): Promise<Conversati
 		}
 		const first = queue.values().next().value;
 		return firstTitle !== undefined ? summary(firstTitle, lastStatus) : first ? summary(first.request.instruction)
-			: stat.size === 0 || hasSideRecords ? summary('未命名对话') : undefined;
+			: !hasRecords || hasSideRecords ? summary('未命名对话') : undefined;
 	} catch (error) {
 		if (!(error instanceof ConversationRecordError)) throw error;
 		return { id, title: '无法读取对话标题', updatedAt: stat.mtimeMs };
-	} finally {
-		await file.close();
 	}
 }
 
+/** 会话头里除身份与时间之外的环境信息，由宿主注入；拿不到时按「未启用/未知」解释。 */
+export type SessionEnvironment = Omit<SessionHeader, 'type' | 'conversationId' | 'createdAt'>;
+
 /** 每个会话在当前笔记库的插件目录拥有独立的本地记录。 */
-export function createConversationStore(directory: string, recordMigrationChange?: (id: string, body: string | null) => Promise<void>, cacheDirectory?: string): ConversationStore {
+export function createConversationStore(directory: string, recordMigrationChange?: (id: string, body: string | null) => Promise<void>, cacheDirectory?: string, environment?: () => SessionEnvironment): ConversationStore {
 	const root = resolve(directory);
 	const pointer = join(root, 'last-opened');
+	const sessionHeader = (id: string): SessionHeader => ({ type: 'session', conversationId: id, createdAt: Date.now(), ...environment?.() });
 	const logPath = (id: string) => {
 		checkId(id);
 		return join(root, `${id}.jsonl`);
@@ -343,13 +528,11 @@ export function createConversationStore(directory: string, recordMigrationChange
 		return writeAtomically(planPath(id, taskId), (draft.submitted ? planSubmittedMarker : planDraftMarker) + draft.markdown + '\n');
 	}
 	async function latestRun(id: string, path: string) {
-		const opened = await openIfExists(path);
-		if (!opened) return;
-		try {
-			const run = (await replayConversation(id, readRecords(opened.file, opened.stat.size))).runs.at(-1);
-			if (run?.request.intent === 'plan' && idPattern.test(run.state.taskId)) run.planDraft = await readPlan(id, run.state.taskId);
-			return run;
-		} finally { await opened.file.close(); }
+		const segments = await segmentsFor(path);
+		if (!segments.length) return;
+		const run = (await replayConversation(id, conversationRecords(segments))).runs.at(-1);
+		if (run?.request.intent === 'plan' && idPattern.test(run.state.taskId)) run.planDraft = await readPlan(id, run.state.taskId);
+		return run;
 	}
 	async function readGoal(id: string) {
 		const opened = await openIfExists(goalPath(id));
@@ -366,9 +549,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 		}
 	}
 	async function requireConversation(id: string, path: string) {
-		const opened = await openIfExists(path);
-		if (opened) await opened.file.close();
-		else if (!(await readGoal(id))?.goal) throw new MissingConversationError('对话不存在。');
+		if (!(await segmentsFor(path)).length && !(await readGoal(id))?.goal) throw new MissingConversationError('对话不存在。');
 	}
 	async function readCompaction(id: string): Promise<HistorySummary | undefined> {
 		try {
@@ -424,7 +605,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 			try {
 				if (!index && entries.some((entry) => entry.type === 'subagent' || entry.type === 'subagent-report' || entry.type === 'auxiliary-usage'
 					|| (entry.type === 'messages' && entry.messages.some(({ deliveryAgents, subagentActivity }) => deliveryAgents || subagentActivity)))) {
-					index = await readSubagentIndex(path, id);
+					index = await readSubagentIndex(await segmentsFor(path), id);
 				}
 				if (index) {
 					for (const entry of entries) {
@@ -440,7 +621,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 					}
 				}
 				await mkdir(root, { recursive: true, mode: 0o700 });
-				await appendRecords(path, serialize(entries));
+				await appendRecords(path, entries, sessionHeader(id), await segmentsFor(path));
 				if (index) subagentIndexes.set(path, index);
 			} catch (error) {
 				// 批次校验或写入失败后，下次以实际落盘的内容重建索引。
@@ -450,30 +631,36 @@ export function createConversationStore(directory: string, recordMigrationChange
 		});
 	}
 
-	// 只保留最近使用的清单；普通追加只解析新记录，改写或替换会使索引失效。
-	const boards = new Map<string, { board: ChatTaskBoard; ino: number; size: number; mtime: number; lines: number }>();
+	// 只保留最近使用的清单；普通追加只解析新记录，改写或换段会使索引失效。
+	const boards = new Map<string, { board: ChatTaskBoard; segment: string; ino: number; size: number; mtime: number; lines: number }>();
 	async function readBoard(id: string, path: string) {
-		const opened = await openIfExists(path);
-		if (!opened) { boards.delete(path); return new ChatTaskBoard(id); }
-		const { file, stat } = opened;
+		const segments = await segmentsFor(path);
+		const last = segments.at(-1);
+		const opened = last && !last.endsWith('.gz') ? await openIfExists(last) : undefined;
 		const cached = boards.get(path);
-		const prefix = cached && stat.ino === cached.ino && (stat.size > cached.size || (stat.size === cached.size && stat.mtimeMs === cached.mtime))
+		// 末段仍是同一个明文文件且只增长时，才沿用上次的增量前缀。
+		const prefix = opened && cached && cached.segment === last && opened.stat.ino === cached.ino
+			&& (opened.stat.size > cached.size || (opened.stat.size === cached.size && opened.stat.mtimeMs === cached.mtime))
 			? cached : undefined;
 		const board = prefix?.board ?? new ChatTaskBoard(id);
-		let lines = prefix?.lines ?? 0;
+		const counter = { n: prefix?.lines ?? 0 };
 		boards.delete(path);
 		try {
-			for await (const entry of readRecords(file, stat.size, prefix?.size, lines)) {
-				board.observe(entry);
-				lines++;
+			if (prefix && opened) {
+				for await (const entry of readRecords(opened.file, opened.stat.size, prefix.size, counter)) board.observe(entry);
+			} else {
+				for await (const entry of conversationRecords(segments, counter)) board.observe(entry);
 			}
-			const lastByte = Buffer.alloc(1);
-			if (!stat.size || (await file.read(lastByte, 0, 1, stat.size - 1)).bytesRead === 1 && lastByte[0] === 10) {
-				if (boards.size >= 8) boards.delete(boards.keys().next().value!);
-				boards.set(path, { board, ino: stat.ino, size: stat.size, mtime: stat.mtimeMs, lines });
+			if (opened && last) {
+				const { stat } = opened;
+				const lastByte = Buffer.alloc(1);
+				if (!stat.size || (await opened.file.read(lastByte, 0, 1, stat.size - 1)).bytesRead === 1 && lastByte[0] === 10) {
+					if (boards.size >= 8) boards.delete(boards.keys().next().value!);
+					boards.set(path, { board, segment: last, ino: stat.ino, size: stat.size, mtime: stat.mtimeMs, lines: counter.n });
+				}
 			}
 			return board.copy();
-		} finally { await file.close(); }
+		} finally { await opened?.file.close(); }
 	}
 
 	function changedTasks(path: string) {
@@ -595,17 +782,13 @@ export function createConversationStore(directory: string, recordMigrationChange
 				if (!isSavedShellJob(job)) throw new Error('后台任务结果格式无效。');
 				await enqueue(path, async () => {
 					if (deletedLogs.has(path.toLowerCase())) throw new MissingConversationError('对话已删除。');
-					const opened = await openIfExists(path);
-					if (!opened) throw new MissingConversationError('对话不存在。');
+					const segments = await segmentsFor(path);
+					if (!segments.length) throw new MissingConversationError('对话不存在。');
 					let owner: string | undefined;
-					try {
-						for await (const entry of readRecords(opened.file, opened.stat.size)) {
-							if (entry.type !== 'start') continue;
-							owner = entry.task.request.conversationId;
-							break;
-						}
-					} finally {
-						await opened.file.close();
+					for await (const entry of conversationRecords(segments)) {
+						if (entry.type !== 'start') continue;
+						owner = entry.task.request.conversationId;
+						break;
 					}
 					if (owner !== id) throw new Error('任务不属于此对话。');
 					const jobs = (await readShellJobs(id)).filter((saved) => saved.id !== job.id);
@@ -618,9 +801,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 				const key = jobId.toLowerCase();
 				await enqueue(path, async () => {
 					if (deletedLogs.has(path.toLowerCase())) return;
-					const opened = await openIfExists(path);
-					if (!opened) return;
-					await opened.file.close();
+					if (!(await segmentsFor(path)).length) return;
 					const jobs = await readShellJobs(id);
 					const job = jobs.find((item) => item.id === key);
 					if (!job?.unread) return;
@@ -636,11 +817,14 @@ export function createConversationStore(directory: string, recordMigrationChange
 			});
 			const chats: ConversationSummary[] = [];
 			const names = new Set(files.filter((file) => file.isFile()).map(({ name }) => name));
-			const ids = new Set([...names].flatMap((name) => name.endsWith('.jsonl') ? [name.slice(0, -6)]
-				: name.endsWith(goalSuffix) ? [name.slice(0, -goalSuffix.length)] : []));
+			// 后续段与归档段不代表独立会话，只认第一段。
+			const ids = new Set([...names].flatMap((name) => {
+				const primary = primaryId(name);
+				return primary ? [primary] : name.endsWith(goalSuffix) ? [name.slice(0, -goalSuffix.length)] : [];
+			}));
 			for (const id of ids) {
 				if (!idPattern.test(id)) continue;
-				let summary = names.has(`${id}.jsonl`) ? await conversationSummary(logPath(id), id) : undefined;
+				let summary = await conversationSummary(await segmentsFor(logPath(id)), id);
 				if (!summary && names.has(`${id}${goalSuffix}`)) {
 					const saved = await readGoal(id).catch(() => undefined);
 					if (saved?.goal) summary = { id, title: saved.goal.objective.trim().replace(/\s+/g, ' ').slice(0, 80), updatedAt: saved.updatedAt };
@@ -660,12 +844,12 @@ export function createConversationStore(directory: string, recordMigrationChange
 		async load(id) {
 			const path = logPath(id);
 			await writeQueue.get(path.toLowerCase())?.catch(() => {});
-			const opened = await openIfExists(path);
+			const segments = await segmentsFor(path);
 			let snapshot: ConversationSnapshot = { id, runs: [] };
-			if (opened) {
-				try {
-					snapshot = await replayConversation(id, readRecords(opened.file, opened.stat.size));
-					if (!opened.stat.size || (!snapshot.runs.length && snapshot.sideRecords?.length)) snapshot.emptySaved = true;
+			if (segments.length) {
+				{
+					snapshot = await replayConversation(id, conversationRecords(segments));
+					if (!snapshot.runs.length && !snapshot.queue?.length && !snapshot.subagents?.length) snapshot.emptySaved = true;
 					const latest = snapshot.runs.at(-1);
 					if (latest?.request.intent === 'plan' && idPattern.test(latest.state.taskId)) {
 						const draft = await readPlan(id, latest.state.taskId);
@@ -673,8 +857,6 @@ export function createConversationStore(directory: string, recordMigrationChange
 					}
 					const compact = await readCompaction(id);
 					if (compact && snapshot.runs.some(({ state }) => state.taskId === compact.throughTaskId)) snapshot.manualCompaction = compact;
-				} finally {
-					await opened.file.close();
 				}
 			}
 			if (!snapshot.runs.length && !snapshot.queue?.length && (await readGoal(id).catch(() => undefined))?.goal) snapshot.hasGoal = true;
@@ -699,7 +881,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 		async getQueued(id) {
 			const path = logPath(id);
 			await writeQueue.get(path.toLowerCase())?.catch(() => {});
-			return [...(await readQueued(path, id)).values()];
+			return [...(await readQueued(await segmentsFor(path), id)).values()];
 		},
 		async enqueue(id, message) {
 			if (message.request.selection) throw new Error('选区问答已停用，请新建普通提问。');
@@ -708,7 +890,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 					throw new Error('请先恢复目标对话。');
 				}
 				const entry = parseConversationEntry(JSON.stringify({ type: 'queue-add', message }), 1);
-				const queue = await readQueued(path, id);
+				const queue = await readQueued(await segmentsFor(path), id);
 				const previous = queue.get(message.id);
 				if (previous && JSON.stringify(previous) === JSON.stringify(message)) return [];
 				replayQueueEntry(id, queue, entry);
@@ -717,7 +899,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 		},
 		async editQueued(id, messageId, instruction, skillMentions) {
 			return write(id, async (path) => {
-				const { request } = findQueued(await readQueued(path, id), messageId);
+				const { request } = findQueued(await readQueued(await segmentsFor(path), id), messageId);
 				if (request.refs.length || request.selection) throw new Error('包含非文本内容，暂不支持编辑。');
 				if (!instruction.trim()) throw new Error('请输入任务。');
 				return [{ type: 'queue-edit', messageId, instruction, ...(skillMentions && { skillMentions }) }];
@@ -725,13 +907,13 @@ export function createConversationStore(directory: string, recordMigrationChange
 		},
 		async deleteQueued(id, messageId) {
 			return write(id, async (path) => {
-				findQueued(await readQueued(path, id), messageId);
+				findQueued(await readQueued(await segmentsFor(path), id), messageId);
 				return [{ type: 'queue-delete', messageId }];
 			});
 		},
 		async reorderQueued(id, messageIds) {
 			return write(id, async (path) => {
-				const queue = await readQueued(path, id);
+				const queue = await readQueued(await segmentsFor(path), id);
 				if (messageIds.length !== queue.size || new Set(messageIds).size !== messageIds.length
 					|| messageIds.some((messageId) => !queue.has(messageId))) {
 					throw new Error('排队消息顺序无效。');
@@ -746,11 +928,14 @@ export function createConversationStore(directory: string, recordMigrationChange
 			const branchId = randomUUID();
 			return enqueue(path, async () => {
 				if (!taskId) await requireConversation(id, path);
-				const entries = taskId ? await readThroughTask(path, id, taskId, true) : [];
+				const entries = taskId ? await readThroughTask(await segmentsFor(path), id, taskId, true) : [];
 				for (const entry of entries) {
+					if (entry.type === 'session') { entry.conversationId = branchId; continue; }
 					const run = entry.type === 'subagent' && entry.record.kind === 'run' ? entry.record.entry : entry;
 					if (run.type === 'start') run.task.request.conversationId = branchId;
 				}
+				// 新文件必须自带会话头；旧对话分叉时就地补一条。
+				if (entries[0]?.type !== 'session') entries.unshift(sessionHeader(branchId));
 				const branch = await replayConversation(branchId, entries);
 				const copiedDrafts: string[] = [];
 				const compact = await readCompaction(id);
@@ -785,20 +970,17 @@ export function createConversationStore(directory: string, recordMigrationChange
 				return branch;
 			});
 		},
-		async replaceFrom(id, taskId, entries) {
+		async replaceFrom(id, taskId, entries, messageId) {
 			const path = logPath(id);
 			if (entries[0]?.type !== 'start') throw new Error('改写对话缺少新的起始任务。');
 			await enqueue(path, async () => {
-				const kept = await readThroughTask(path, id, taskId, false);
-				const pending = [...(await readQueued(path, id)).values()].map((message): ConversationEntry => ({ type: 'queue-add', message }));
-				const replacement = [...kept, ...entries, ...pending];
-				await replayConversation(id, replacement);
-				const body = serialize(replacement);
-				await recordMigrationChange?.(id, body);
-				await writeAtomically(path, body);
+				const marker: ConversationEntry = { type: 'truncate-from', taskId, ...(messageId && { messageId }) };
+				// 先在内存里核对截断后的结果，通过了才追加。文件只追加，旧记录留在原处。
+				const snapshot = await replayConversation(id, [...await readAllRecords(await segmentsFor(path)), marker, ...entries]);
+				await appendRecords(path, [marker, ...entries], undefined, await segmentsFor(path));
 				subagentIndexes.delete(path);
-				const retained = new Set(kept.flatMap((entry) => entry.type === 'start'
-					? [runProgressFilename(id, entry.task.id), conversationPlanFilename(id, entry.task.id)] : []));
+				const retained = new Set(snapshot.runs.flatMap(({ state }) =>
+					[runProgressFilename(id, state.taskId), conversationPlanFilename(id, state.taskId)]));
 				for (const name of await readdir(root)) if ((isProgressFile(id, name) || isPlanFile(id, name)) && !retained.has(name)) {
 					await unlinkIfExists(join(root, name)).catch(() => {});
 				}
@@ -811,6 +993,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 				await mkdir(root, { recursive: true, mode: 0o700 });
 				const file = await open(path, 'wx', 0o600);
 				await file.close();
+				await appendRecords(path, [], sessionHeader(id), []);
 				if (title) await writeAtomically(titlePath(id), title);
 			});
 		},
@@ -828,7 +1011,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 			await enqueue(path, async () => {
 				await requireConversation(id, path);
 				if (archived) {
-					if ((await readQueued(path, id)).size) throw new Error('有排队消息的对话不能归档。');
+					if ((await readQueued(await segmentsFor(path), id)).size) throw new Error('有排队消息的对话不能归档。');
 					await writeAtomically(archivePath(id), '1\n');
 				}
 				else await unlinkIfExists(archivePath(id));
@@ -838,7 +1021,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 			const path = logPath(id);
 			if (!summary.text.trim() || Buffer.byteLength(summary.text) > 4_096) throw new Error('整理后的摘要格式无效。');
 			await enqueue(path, async () => {
-				const entries = await readThroughTask(path, id, summary.throughTaskId, true);
+				const entries = await readThroughTask(await segmentsFor(path), id, summary.throughTaskId, true);
 				const snapshot = await replayConversation(id, entries);
 				if (!snapshot.runs.some(({ state }) => state.taskId === summary.throughTaskId)) {
 					throw new Error('对话已变化，请重新整理。');
@@ -864,7 +1047,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 					throw error;
 				});
 				for (const file of files.filter((name) => isProgressFile(id, name) || isPlanFile(id, name))) await unlinkIfExists(join(root, file));
-				await unlinkIfExists(path);
+				for (const segment of await segmentsFor(path)) await unlinkIfExists(segment);
 				// 阻止已经排队的旧写入在删除后重新建立记录。
 				deletedLogs.add(path.toLowerCase());
 				boards.delete(path);
@@ -873,6 +1056,30 @@ export function createConversationStore(directory: string, recordMigrationChange
 			}));
 			changedTasks(path);
 			if (cacheDirectory) await removeConversationSpills(cacheDirectory, id, referenced, () => retainedImagePaths(store, id));
+		},
+		async archiveInactive(retentionDays, now = Date.now()) {
+			if (!(retentionDays > 0)) return;
+			const names = await readdir(root).catch((error: unknown) => {
+				if (isMissing(error)) return [] as string[];
+				throw error;
+			});
+			const ids = new Set(names.flatMap((name) => {
+				const primary = primaryId(name);
+				return primary && idPattern.test(primary) ? [primary] : [];
+			}));
+			for (const id of ids) {
+				const path = logPath(id);
+				await enqueue(path, async () => {
+					if (deletedLogs.has(path.toLowerCase())) return;
+					const segments = await segmentsFor(path);
+					const last = segments.at(-1);
+					if (!last) return;
+					const stat = await lstat(last).catch(() => undefined);
+					if (!stat || now - stat.mtimeMs < retentionDays * MS_PER_DAY) return;
+					// 只压缩，不删除对话记录；再次追加时会开新的明文段。
+					for (const segment of segments) if (!segment.endsWith('.gz')) await archiveSegment(segment);
+				});
+			}
 		},
 		async lastOpened() {
 			await writeQueue.get(pointer.toLowerCase())?.catch(() => {});
@@ -902,7 +1109,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 						throw new Error('计划已变化，请重新核对并确认。');
 					}
 				}
-				return consumption?.messages.length ? consumeQueued(entries, await readQueued(path, id), consumption) : entries;
+				return consumption?.messages.length ? consumeQueued(entries, await readQueued(await segmentsFor(path), id), consumption) : entries;
 			});
 		},
 	};

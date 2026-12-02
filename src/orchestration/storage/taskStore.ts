@@ -2,7 +2,7 @@ import { isPromptCheckpoint } from '../context/promptContext';
 import { isContextBreakdown } from '../../contextMetrics';
 import { Buffer } from 'node:buffer';
 import { MAX_REVIEW_MATERIAL_BYTES } from '../../constants';
-import type { ConversationEntry, ConversationSnapshot, MainConversationEntry, QueuedMessage, SavedRun, SavedSubagentEntry, TaskRequest } from '../../types';
+import type { ConversationEntry, ConversationSnapshot, MainConversationEntry, Message, ModelRequestSnapshot, QueuedMessage, RecordVisibility, SavedRun, SavedSubagentEntry, SessionHeader, TaskRequest } from '../../types';
 import { SAVED_SHELL_JOB_LIMIT } from '../../tools/external/shellJobs';
 import type { SavedShellJob } from '../../tools/external/shellJobs';
 import { assistantMessageId } from '../../runtime/runState';
@@ -162,6 +162,8 @@ function message(value: unknown): boolean {
 		&& (value.estimatedUsage === undefined || (value.role === 'assistant' && estimatedUsage(value.estimatedUsage)))
 		&& (value.usageStatus === undefined || (value.role === 'assistant' && (value.usageStatus === 'provisional' || value.usageStatus === 'final')))
 		&& (value.toolDurationMs === undefined || (value.role === 'tool' && duration(value.toolDurationMs)))
+		&& (value.approvalId === undefined || (value.role === 'tool' && identifier(value.approvalId)))
+		&& (value.execution === undefined || (value.role === 'tool' && executionFacts(value.execution)))
 		&& (value.shellStatus === undefined || (value.role === 'tool' && shellStatuses.has(value.shellStatus)))
 		&& (value.approvalReview === undefined || (value.role === 'tool' && approvalReviewStatuses.has(value.approvalReview)))
 		&& (value.noteChange === undefined || (value.role === 'tool' && value.isError === false && value.skipped === undefined
@@ -236,6 +238,41 @@ function queueDestination(value: unknown): boolean {
 		&& text(value.api) && Boolean(value.api) && text(value.fingerprint) && /^[a-f0-9]{64}$/u.test(value.fingerprint));
 }
 
+function range(value: unknown): boolean {
+	return record(value) && count(value.from) && count(value.to) && value.from <= value.to;
+}
+
+function executionFacts(value: unknown): boolean {
+	return record(value)
+		&& (value.exitCode === undefined || value.exitCode === null || count(value.exitCode))
+		&& (value.stdoutBytes === undefined || count(value.stdoutBytes))
+		&& (value.stderrBytes === undefined || count(value.stderrBytes))
+		&& (value.truncated === undefined || typeof value.truncated === 'boolean')
+		&& (value.spillPath === undefined || text(value.spillPath))
+		&& (value.spillBytes === undefined || count(value.spillBytes))
+		&& (value.spillFailed === undefined || typeof value.spillFailed === 'boolean')
+		&& (value.cwd === undefined || text(value.cwd))
+		&& (value.sandbox === undefined || text(value.sandbox))
+		&& (value.readOnly === undefined || typeof value.readOnly === 'boolean')
+		&& (value.destructive === undefined || typeof value.destructive === 'boolean')
+		&& (value.lostOutput === undefined || (Array.isArray(value.lostOutput) && value.lostOutput.every((item: unknown) =>
+			record(item) && text(item.channel) && count(item.bytes))));
+}
+
+function requestSnapshot(value: unknown): value is ModelRequestSnapshot {
+	return record(value) && identifier(value.taskId) && identifier(value.requestId)
+		&& count(value.attempt) && count(value.send) && count(value.at)
+		&& text(value.providerId) && text(value.model) && text(value.api) && text(value.baseUrl)
+		&& text(value.address) && value.address.length <= 4096 && text(value.method)
+		&& (value.source === 'wire' || value.source === 'payload')
+		&& record(value.headers) && Object.values(value.headers).every(text) && count(value.bodyBytes)
+		&& (value.bodyText === undefined || text(value.bodyText))
+		&& (value.status === undefined || count(value.status))
+		&& (value.providerRequestId === undefined || text(value.providerRequestId))
+		&& (value.stopReason === undefined || text(value.stopReason))
+		&& (value.endedAt === undefined || count(value.endedAt));
+}
+
 export function isMainEntry(value: unknown): value is MainConversationEntry {
 	if (!record(value)) return false;
 	switch (value.type) {
@@ -252,6 +289,84 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& value.messages.every((entry: unknown) => record(entry) && message(entry) && entry.role === 'assistant' && entry.content === '' && !entry.toolCalls && !entry.rawAssistant)
 				&& (value.auxiliaryUsage === undefined || (Array.isArray(value.auxiliaryUsage) && value.auxiliaryUsage.length <= 10000
 					&& value.auxiliaryUsage.every((usage: unknown) => isMainEntry({ type: 'auxiliary-usage', taskId: value.recordId, usage }))));
+		case 'segment':
+			return count(value.segment) && value.segment > 1 && count(value.firstSeq);
+		case 'request':
+			return requestSnapshot(value.snapshot) && value.snapshot.taskId === value.taskId;
+		case 'file-summary': {
+			const item = value.summary;
+			return record(item) && count(item.files) && count(item.addedLines) && count(item.removedLines) && count(item.uncounted)
+				&& (item.restoredFiles === undefined || count(item.restoredFiles))
+				&& Array.isArray(item.tools) && item.tools.every(text);
+		}
+		case 'rollback': {
+			const item = value.rollback;
+			return record(item) && identifier(item.checkpoint) && text(item.path) && text(item.target) && count(item.at)
+				&& (item.result === 'restored' || item.result === 'unchanged' || item.result === 'failed')
+				&& (item.bytes === undefined || count(item.bytes))
+				&& (item.undo === undefined || text(item.undo))
+				&& (item.error === undefined || text(item.error));
+		}
+		case 'file-change': {
+			const receipt = value.receipt;
+			return record(receipt) && text(receipt.path) && Boolean(receipt.path) && receipt.path.length <= 4096
+				&& (receipt.operation === 'created' || receipt.operation === 'modified' || receipt.operation === 'deleted')
+				&& (receipt.change === undefined || validNoteChange(receipt.change))
+				&& (receipt.omittedReason === undefined || text(receipt.omittedReason))
+				&& (receipt.tool === undefined || text(receipt.tool))
+				&& (receipt.bytes === undefined || (record(receipt.bytes)
+					&& (receipt.bytes.before === undefined || count(receipt.bytes.before))
+					&& (receipt.bytes.after === undefined || count(receipt.bytes.after))));
+		}
+		case 'approval': {
+			const item = value.approval;
+			const outcomes = ['allow-once', 'always-allow', 'allow-switch-mode', 'deny', 'aborted',
+				'pre-approved', 'auto-approved', 'auto-denied', 'auto-timeout', 'auto-incomplete'];
+			return record(item) && identifier(item.approvalId) && identifier(item.callId) && identifier(item.toolName)
+				&& (item.phase === 'request' || item.phase === 'decision') && count(item.at)
+				&& (item.target === undefined || text(item.target)) && (item.reason === undefined || text(item.reason))
+				&& (item.effects === undefined || (Array.isArray(item.effects) && item.effects.every((effect: unknown) =>
+					effect === 'network' || effect === 'outside-vault' || effect === 'subprocess' || effect === 'vault-write')))
+				&& (item.intent === undefined || text(item.intent))
+				&& (item.outcome === undefined || (typeof item.outcome === 'string' && outcomes.includes(item.outcome)))
+				&& (item.decidedBy === undefined || item.decidedBy === 'user' || item.decidedBy === 'auto-review' || item.decidedBy === 'rule')
+				&& (item.instruction === undefined || text(item.instruction))
+				&& (item.durationMs === undefined || duration(item.durationMs))
+				&& (item.rule === undefined || (record(item.rule) && text(item.rule.cwd) && text(item.rule.command)));
+		}
+		case 'boundary': {
+			const item = value.boundary;
+			return record(item) && count(item.turn) && count(item.at)
+				&& (item.kind === 'turn-start' || item.kind === 'turn-end' || item.kind === 'step-start' || item.kind === 'step-end')
+				&& (item.step === undefined || count(item.step))
+				&& (item.phase === undefined || step({ phase: item.phase, turn: item.turn }))
+				&& (item.call === undefined || call(item.call))
+				&& (item.outcome === undefined || item.outcome === 'ok' || item.outcome === 'error'
+					|| item.outcome === 'skipped' || item.outcome === 'interrupted');
+		}
+		case 'stream': {
+			const batch = value.batch;
+			return record(batch) && identifier(batch.requestId) && count(batch.attempt) && count(batch.at)
+				&& Array.isArray(batch.deltas) && batch.deltas.length <= 100_000
+				&& batch.deltas.every((item: unknown) => record(item) && text(item.text) && count(item.dt) && count(item.contentIndex)
+					&& (item.kind === 'text' || item.kind === 'thinking' || item.kind === 'tool-input'))
+				&& (batch.end === undefined || (record(batch.end) && count(batch.end.at)
+					&& (batch.end.outcome === 'ok' || batch.end.outcome === 'error' || batch.end.outcome === 'aborted')
+					&& (batch.end.stopReason === undefined || text(batch.end.stopReason))
+					&& (batch.end.rawStopReason === undefined || text(batch.end.rawStopReason))
+					&& (batch.end.firstDeltaMs === undefined || duration(batch.end.firstDeltaMs))));
+		}
+		case 'failure': {
+			const item = value.failure;
+			return record(item) && identifier(item.requestId) && count(item.attempt) && count(item.at)
+				&& (item.phase === 'model' || item.phase === 'context' || item.phase === 'skill-access')
+				&& text(item.message) && typeof item.retryable === 'boolean'
+				&& (item.code === undefined || text(item.code))
+				&& (item.httpStatus === undefined || count(item.httpStatus))
+				&& (item.providerRequestId === undefined || text(item.providerRequestId))
+				&& (item.retryDelayMs === undefined || duration(item.retryDelayMs))
+				&& (item.retryLimit === undefined || count(item.retryLimit));
+		}
 		case 'queue-add':
 			return record(value.message) && text(value.message.id) && value.message.id.length > 0
 				&& queueDestination(value.message.destination)
@@ -263,12 +378,22 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 			return text(value.messageId);
 		case 'queue-reorder':
 			return Array.isArray(value.messageIds) && value.messageIds.length <= 10000 && value.messageIds.every(text);
+		case 'queue-reject':
+			return text(value.messageId) && Boolean(value.messageId) && text(value.reason);
+		case 'delivery':
+			return text(value.source) && text(value.target) && text(value.targetTaskId) && text(value.deliveryId)
+				&& (value.status === 'accepted' || value.status === 'started');
 	}
 	const consumed = value.consumedQueueIds;
 	if (consumed !== undefined && (!Array.isArray(consumed) || !consumed.every(text)
 		|| (value.type !== 'start' && value.type !== 'messages'))) return false;
+	if ((value.consumedAt !== undefined || value.consumedVia !== undefined) && consumed === undefined) return false;
+	if (value.consumedAt !== undefined && !count(value.consumedAt)) return false;
+	if (value.consumedVia !== undefined && value.consumedVia !== 'task' && value.consumedVia !== 'steer') return false;
 	if (value.type === 'start') {
-		return record(value.task) && text(value.task.id) && request(value.task.request) && model(value.model);
+		return record(value.task) && text(value.task.id) && request(value.task.request) && model(value.model)
+			&& (value.resumed === undefined || typeof value.resumed === 'boolean')
+			&& (value.resumeFrom === undefined || count(value.resumeFrom));
 	}
 	if (!text(value.taskId)) return false;
 	switch (value.type) {
@@ -277,6 +402,8 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& (value.step === undefined || step(value.step));
 		case 'step':
 			return step(value.step);
+		case 'truncate-from':
+			return value.messageId === undefined || text(value.messageId);
 		case 'subagent-result':
 			return record(value.result);
 		case 'destination':
@@ -305,7 +432,11 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 			return record(item) && (item.reason === 'budget' || item.reason === 'overflow')
 				&& (item.summary === 'none' || item.summary === 'saved' || item.summary === 'reused' || item.summary === 'failed')
 				&& count(item.droppedHistory) && count(item.droppedCurrent) && count(item.shortenedToolResults)
-				&& (item.throughMessage === undefined || (count(item.throughMessage) && item.throughMessage > 1));
+				&& (item.throughMessage === undefined || (count(item.throughMessage) && item.throughMessage > 1))
+				&& (item.beforeTokens === undefined || count(item.beforeTokens))
+				&& (item.afterTokens === undefined || count(item.afterTokens))
+				&& (item.droppedHistoryRange === undefined || range(item.droppedHistoryRange))
+				&& (item.droppedCurrentRange === undefined || range(item.droppedCurrentRange));
 		}
 		case 'auxiliary-usage':
 			return record(value.usage) && (value.usage.kind === 'review' || value.usage.kind === 'goal-review' || value.usage.kind === 'summary'
@@ -371,6 +502,16 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 				&& (item.entry.type !== 'messages' || !item.entry.messages.some(({ deliveryAgents }) => deliveryAgents !== undefined));
 		case 'visibility':
 			return typeof item.closed === 'boolean';
+		case 'request': {
+			const request = item.request;
+			return record(request) && identifier(request.id) && request.agentId === value.agentId && count(request.createdAt)
+				&& (request.kind === 'approval' || request.kind === 'retry' || request.kind === 'send')
+				&& (request.kind !== 'approval' || (record(request.approval) && text(request.approval.title) && text(request.approval.target)));
+		}
+		case 'request-answer':
+			return identifier(item.requestId) && count(item.at) && typeof item.allowed === 'boolean'
+				&& (item.aborted === undefined || typeof item.aborted === 'boolean')
+				&& (item.instruction === undefined || text(item.instruction));
 		case 'note': {
 			const note = item.note;
 			return record(note) && identifier(note.id) && identifier(note.from) && identifier(note.to) && text(note.text)
@@ -394,12 +535,79 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 	}
 }
 
+/** 记录结构版本。与插件 data.json 里的存储布局版本（STORAGE_VERSION）无关。 */
+export const RECORD_VERSION = 1;
+
+/** 本版本认识的记录类型。不在其中的类型才允许按 sk 标记跳过。 */
+const knownRecordTypes = new Set([
+	'session', 'side-file', 'side-usage', 'queue-add', 'queue-edit', 'queue-delete', 'queue-reorder',
+	'start', 'messages', 'step', 'plan-enter', 'destination', 'retry', 'history-summary', 'run-summary',
+	'prompt-context', 'video-item', 'pdf-item', 'video-analysis', 'context-compaction', 'auxiliary-usage',
+	'subagent-result', 'finish', 'chat-tasks', 'subagent', 'subagent-report', 'truncate-from', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'file-summary', 'rollback', 'rollback', 'delivery', 'file-summary', 'rollback', 'queue-reject', 'delivery', 'queue-reject', 'file-change', 'approval',
+]);
+
+export function isSessionHeader(value: unknown): value is SessionHeader {
+	if (!record(value) || value.type !== 'session') return false;
+	const list = (item: unknown) => Array.isArray(item) && item.length <= 10_000 && item.every(text);
+	return identifier(value.conversationId) && value.conversationId.length <= 96 && count(value.createdAt)
+		&& (value.vaultId === undefined || text(value.vaultId))
+		&& (value.vaultRoot === undefined || text(value.vaultRoot))
+		&& (value.pluginVersion === undefined || text(value.pluginVersion))
+		&& (value.appVersion === undefined || text(value.appVersion))
+		&& (value.platform === undefined || text(value.platform))
+		&& (value.timeZone === undefined || text(value.timeZone))
+		&& (value.executionMode === undefined || text(value.executionMode))
+		&& (value.permissionMode === undefined || text(value.permissionMode))
+		&& (value.tools === undefined || list(value.tools))
+		&& (value.skills === undefined || list(value.skills))
+		&& (value.mcpServers === undefined || list(value.mcpServers))
+		&& (value.model === undefined || model(value.model));
+}
+
+/**
+ * 本版本不认识、且写入方声明可安全跳过的记录。
+ * 已知类型结构损坏不在此列，仍由严格校验报错——数据损坏不能被跳过掩盖。
+ */
+export function isSkippableRecord(line: string): boolean {
+	// 信封与 type 都在行首，先匹配一次排除已知类型，避免对超长行重复整体解析。
+	const declared = /"type":"([a-z0-9_-]+)"/u.exec(line);
+	if (declared && knownRecordTypes.has(declared[1]!)) return false;
+	try {
+		const value: unknown = JSON.parse(line);
+		return record(value) && !knownRecordTypes.has(String(value.type)) && value.sk === true;
+	} catch { return false; }
+}
+
+/**
+ * 写入方声明的可见性：model=载荷会进入模型上下文，ui=只驱动界面与恢复，audit=内部记账。
+ * 注意不要用 Message.local 推导——它只表示不计用量，local 消息照样进提示词。
+ */
+const modelVisible = new Set([
+	'start', 'messages', 'prompt-context', 'history-summary', 'run-summary',
+	'video-item', 'pdf-item', 'video-analysis', 'plan-enter', 'subagent', 'subagent-result', 'request', 'failure', 'stream', 'boundary',
+]);
+const uiVisible = new Set([
+	'step', 'finish', 'retry', 'queue-add', 'queue-edit', 'queue-delete', 'queue-reorder',
+	'chat-tasks', 'side-file', 'side-usage', 'subagent-report', 'truncate-from',
+]);
+
+export function visibilityOf(type: string): RecordVisibility {
+	return modelVisible.has(type) ? 'model' : uiVisible.has(type) ? 'ui' : 'audit';
+}
+
+/** 丢失后不影响对话本身重建的记录，才允许未知版本安全跳过。 */
+const skippable = new Set(['session', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'destination', 'auxiliary-usage', 'context-compaction']);
+
+export function isSkippableType(type: string): boolean {
+	return skippable.has(type);
+}
+
 export function parseConversationEntry(line: string, number: number): ConversationEntry {
 	try {
 		const value: unknown = JSON.parse(line);
 		if (isMainEntry(value)) {
 			if (value.type === 'subagent-result') throw new Error('结构校验记录必须属于子任务。');
-		} else if (!isSubagentEntry(value) && !isSubagentReportEntry(value) && !isChatTaskEvent(value)) throw new Error('对话记录格式无效。');
+		} else if (!isSessionHeader(value) && !isSubagentEntry(value) && !isSubagentReportEntry(value) && !isChatTaskEvent(value)) throw new Error('对话记录格式无效。');
 		return value;
 	} catch (error) {
 		throw Object.assign(new ConversationRecordError(`无法读取对话记录的第 ${number} 行。`), { cause: error });
@@ -408,8 +616,8 @@ export function parseConversationEntry(line: string, number: number): Conversati
 
 export class ConversationRecordError extends Error {}
 
-export function isQueueEntry(item: ConversationEntry): item is Extract<ConversationEntry, { type: 'queue-add' | 'queue-edit' | 'queue-delete' | 'queue-reorder' }> {
-	return item.type === 'queue-add' || item.type === 'queue-edit' || item.type === 'queue-delete' || item.type === 'queue-reorder';
+export function isQueueEntry(item: ConversationEntry): item is Extract<ConversationEntry, { type: 'queue-add' | 'queue-edit' | 'queue-delete' | 'queue-reorder' | 'queue-reject' }> {
+	return item.type === 'queue-add' || item.type === 'queue-edit' || item.type === 'queue-delete' || item.type === 'queue-reorder' || item.type === 'queue-reject';
 }
 
 export function replayQueueEntry(id: string, queue: Map<string, QueuedMessage>, item: ConversationEntry): void {
@@ -451,6 +659,37 @@ export function replayQueueEntry(id: string, queue: Map<string, QueuedMessage>, 
 	}
 }
 
+/** 从一轮中间改写：这一轮保留到该消息之前，并按中断收尾，后面的内容不再属于它。 */
+function cutRunMessages(run: SavedRun, messageId: string) {
+	const { state } = run;
+	const at = state.messages.findIndex(({ id }) => id === messageId);
+	if (at < 0) throw new ConversationRecordError('找不到要改写的消息。');
+	state.messages.length = at;
+	// 未完成的工具请求以截断后最后一条完整回复为准。
+	let last: Message | undefined;
+	for (const message of state.messages) if (message.role === 'assistant' && !message.incomplete && !message.local) last = message;
+	const resolved = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.toolCallId] : []));
+	state.pendingCalls = (last?.toolCalls ?? []).filter(({ id }) => !resolved.has(id));
+	if (run.retries) run.retries = run.retries.filter(({ beforeMessage }) => beforeMessage <= at);
+	if (run.promptCheckpoints) run.promptCheckpoints = run.promptCheckpoints.filter(({ after }) => after <= at);
+	if (run.runSummary && run.runSummary.throughMessage > at) run.runSummary = undefined;
+	if (state.contextCompaction?.throughMessage !== undefined && state.contextCompaction.throughMessage > at) state.contextCompaction = undefined;
+	state.status = 'interrupted';
+	state.error = '已从这里改写。';
+	run.partial = undefined;
+	run.finalized = true;
+}
+
+/** 发起改写后的新一轮前，按截断标记同样的规则算出模型看到的历史。 */
+export function cutSnapshotFromMessage(snapshot: ConversationSnapshot, taskId: string, messageId: string): ConversationSnapshot {
+	const at = snapshot.runs.findIndex((run) => run.state.taskId === taskId);
+	const run = at < 0 ? undefined : snapshot.runs[at];
+	if (!run) throw new Error('对话中找不到这条消息。');
+	const cut: SavedRun = { ...run, state: { ...run.state, messages: [...run.state.messages] } };
+	cutRunMessages(cut, messageId);
+	return { ...snapshot, runs: [...snapshot.runs.slice(0, at), cut] };
+}
+
 /** 恢复历史和停留位置。未写入结束状态的任务显示为中断。 */
 export async function replayConversation(id: string, entries: AsyncIterable<ConversationEntry> | Iterable<ConversationEntry>): Promise<ConversationSnapshot> {
 	const runs = new Map<string, SavedRun>();
@@ -459,18 +698,61 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 	const subagents: SavedSubagentEntry[] = [];
 	const sideRecords = new Map<string, import('../../types').SideRecord>();
 	const index = createSubagentRecordIndex(id);
+	// 编辑改为追加截断，物理记录不删；这里按记录位置算出逻辑上保留的部分。
+	const startIndex = new Map<string, number>();
+	const sideIndex = new Map<string, number>();
+	const subagentPositions: number[] = [];
+	let position = 0;
+	let header = false;
 	for await (const item of entries) {
+		const at = position++;
 		index.observe(item);
-		if (item.type === 'side-file' || item.type === 'side-usage') { sideRecords.set(item.recordId, item); continue; }
+		if (item.type === 'truncate-from') {
+			const cut = startIndex.get(item.taskId);
+			if (cut === undefined) throw new ConversationRecordError('找不到要改写的任务。');
+			if (item.messageId !== undefined) {
+				cutRunMessages(runs.get(item.taskId)!, item.messageId);
+				finished.add(item.taskId);
+			}
+			// 从一轮中间改写时保留所在轮次，它之后的记录照常移除。
+			const later = item.messageId === undefined ? cut : Math.min(...[...startIndex.values()].filter((start) => start > cut), Infinity);
+			for (const [taskId, start] of startIndex) if (start >= later) {
+				runs.delete(taskId);
+				finished.delete(taskId);
+				startIndex.delete(taskId);
+			}
+			for (const [recordId, pos] of sideIndex) if (pos >= later) { sideRecords.delete(recordId); sideIndex.delete(recordId); }
+			for (let i = subagents.length - 1; i >= 0; i--) if (subagentPositions[i]! >= later) {
+				subagents.splice(i, 1);
+				subagentPositions.splice(i, 1);
+			}
+			// 队列属于整段对话，消费不因改写而撤销：与改写前保持一致。
+			continue;
+		}
+		if (item.type === 'session') {
+			if (header || item.conversationId !== id || runs.size || queue.size || subagents.length || sideRecords.size) {
+				throw new ConversationRecordError('会话头必须是首条记录，且只有一条。');
+			}
+			header = true;
+			continue;
+		}
+		if (item.type === 'segment') continue;
+		if (item.type === 'side-file' || item.type === 'side-usage') {
+			sideRecords.set(item.recordId, item);
+			sideIndex.set(item.recordId, at);
+			continue;
+		}
 		if (item.type === 'subagent') {
 			subagents.push({ agentId: item.agentId, record: item.record });
+			subagentPositions.push(at);
 			continue;
 		}
 		replayQueueEntry(id, queue, item);
-		if (isQueueEntry(item) || item.type === 'chat-tasks') continue;
+		if (isQueueEntry(item) || item.type === 'chat-tasks' || item.type === 'delivery') continue;
 		if (item.type === 'start') {
 			const { task, model } = item;
 			if (runs.has(task.id)) throw new Error('对话中的任务编号无效或重复。');
+			startIndex.set(task.id, at);
 			runs.set(task.id, {
 				request: task.request,
 				model,
@@ -517,6 +799,16 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 			}
 			case 'subagent-result':
 				// 旧版校验检查点只用于保证会话可读，正文和收件回执由各自的记录恢复。
+				break;
+			case 'request':
+			case 'failure':
+			case 'stream':
+			case 'boundary':
+			case 'approval':
+			case 'file-change':
+			case 'file-summary':
+			case 'rollback':
+				// 请求快照与失败事实只作审计，不改变恢复出来的对话状态。
 				break;
 			case 'step':
 				run.step = item.step;
@@ -594,6 +886,9 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 				if (plan?.request.intent === 'plan' && (item.status === 'done' || item.status === 'file-changes-done')) plan.planArchived = true;
 				break;
 			}
+			// fork 与 replaceFrom 直接喂内存数组，绕过磁盘校验；这里保持与磁盘一致的拒绝行为。
+			default:
+				throw new ConversationRecordError('对话记录格式无效。');
 		}
 	}
 	return { id, runs: [...runs.values()], ...(queue.size ? { queue: [...queue.values()] } : {}),

@@ -74,6 +74,10 @@ export class ChatTaskBoard {
 	private readonly readers = new Set<string>();
 	private latestRoot?: string;
 	private highestId = 0;
+	// 编辑只追加截断记录，物理条目不删；按位置留下重建所需的最小日志。
+	private position = 0;
+	private readonly startPositions = new Map<string, number>();
+	private readonly log: Array<{ at: number; entry: ConversationEntry }> = [];
 
 	constructor(private readonly conversationId: string) { this.writer = `${instance}/${conversationId.toLowerCase()}`; }
 
@@ -84,10 +88,39 @@ export class ChatTaskBoard {
 		for (const reader of this.readers) board.readers.add(reader);
 		board.latestRoot = this.latestRoot;
 		board.highestId = this.highestId;
+		board.position = this.position;
+		for (const [id, at] of this.startPositions) board.startPositions.set(id, at);
+		board.log.push(...this.log);
 		return board;
 	}
 
+	/** 丢弃从该任务起的清单与执行者，再按保留的条目重建。 */
+	private truncate(taskId: string) {
+		const cut = this.startPositions.get(taskId);
+		if (cut === undefined) throw new Error('找不到要改写的任务。');
+		const kept = this.log.filter(({ at }) => at < cut);
+		const position = this.position;
+		this.batches.length = 0;
+		this.runs.clear();
+		this.readers.clear();
+		this.startPositions.clear();
+		this.log.length = 0;
+		this.latestRoot = undefined;
+		this.highestId = 0;
+		for (const item of kept) {
+			this.position = item.at;
+			this.observe(item.entry);
+		}
+		this.position = position;
+	}
+
 	observe(entry: ConversationEntry) {
+		const at = this.position++;
+		if (entry.type === 'truncate-from') { this.truncate(entry.taskId); return; }
+		if (entry.type === 'chat-tasks' || entry.type === 'subagent'
+			|| entry.type === 'start' || entry.type === 'plan-enter' || entry.type === 'finish') {
+			this.log.push({ at, entry });
+		}
 		if (entry.type === 'chat-tasks') {
 			let batch = this.batches.find(({ id }) => id === entry.batchId);
 			if (!batch) { batch = { id: entry.batchId, tasks: [] }; this.batches.push(batch); }
@@ -118,6 +151,7 @@ export class ChatTaskBoard {
 				throw new Error('执行确认必须关联上一轮计划。');
 			}
 			if (owner === 'root') this.latestRoot = run.task.id;
+			if (entry.type === 'start') this.startPositions.set(run.task.id, at);
 			this.runs.set(run.task.id, { owner, request, finished: false, readOnly: this.readers.has(owner) });
 		}
 		if (run.type === 'plan-enter') {

@@ -58,6 +58,37 @@ void test('服务商启停单独保存，旧设置与新设置重开都保留配
 	assert.equal(reopened.settings.model, 'two');
 });
 
+void test('新建对话的会话头记录当时的运行环境', async (t) => {
+	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-session-header-')));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const plugin = {
+		app: {
+			secretStorage: testSecretStorage(),
+			vault: { configDir: 'vault-config', getName: () => '测试库', adapter: { getBasePath: () => root } },
+			loadLocalStorage: () => null,
+			saveLocalStorage: () => {},
+		},
+		manifest: { id: 'scribe-ai', version: '1.0.5' },
+		loadData: () => Promise.resolve({ storageVersion: STORAGE_VERSION }),
+		saveData: () => Promise.resolve(),
+	} as unknown as Plugin;
+	const storage = await initializePluginStorage(plugin, '1.11.4');
+	await storage.conversations.createEmpty('header-env', '新对话');
+	const body = await readFile(join(root, '.scribe-ai', 'conversations', 'header-env.jsonl'), 'utf8');
+	const [header] = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+	assert.equal(header!.type, 'session');
+	assert.equal(header!.conversationId, 'header-env');
+	assert.equal(header!.vaultId, '测试库');
+	assert.equal(header!.vaultRoot, root);
+	assert.equal(header!.pluginVersion, '1.0.5');
+	assert.equal(header!.appVersion, '1.11.4');
+	assert.equal(header!.executionMode, 'ask');
+	assert.deepEqual(header!.model, { providerId: storage.settings.providerId, model: storage.settings.model });
+	assert.equal(typeof header!.platform, 'string');
+	assert.equal(typeof header!.timeZone, 'string');
+	assert.equal(typeof header!.createdAt, 'number');
+});
+
 void test('仅有旧本机设置时，重开确认后才清理，中断后继续清理并保留新修改', async (t) => {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-vault-storage-')));
 	t.after(() => rm(root, { recursive: true, force: true }));

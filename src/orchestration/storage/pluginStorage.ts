@@ -1,4 +1,5 @@
 import { realpath } from 'node:fs/promises';
+import { platform } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { FileSystemAdapter, Plugin, Vault } from 'obsidian';
 import { clearLegacyPresets, readLegacyPresets } from '../../interaction/slashPresets';
@@ -23,7 +24,7 @@ async function prepareSettings(raw: Partial<ScribeSettings>, vault: Vault): Prom
 	return migrated;
 }
 
-export async function initializePluginStorage(plugin: Plugin) {
+export async function initializePluginStorage(plugin: Plugin, appVersion?: string) {
 	const { app, manifest } = plugin;
 	const root = await realpath((app.vault.adapter as FileSystemAdapter).getBasePath());
 	const previous = resolve(root, manifest.dir ?? join(app.vault.configDir, 'plugins', manifest.id), 'conversations');
@@ -56,7 +57,18 @@ export async function initializePluginStorage(plugin: Plugin) {
 		}
 	}
 
-	const conversations = createConversationStore(storage.paths.conversations, storage.recordConversationChange, storage.paths.cache);
+	// 会话头只在创建时写一次；工具与技能的实际交付按任务记录，不在这里猜。
+	const conversations = createConversationStore(storage.paths.conversations, storage.recordConversationChange, storage.paths.cache, () => ({
+		vaultId: app.vault.getName?.(),
+		vaultRoot: root,
+		pluginVersion: manifest.version,
+		appVersion,
+		platform: platform(),
+		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+		executionMode: localState.loadExecutionMode(),
+		mcpServers: settings.mcp?.servers.filter(({ enabled }) => enabled).map(({ name }) => name),
+		model: { providerId: settings.providerId, model: settings.model },
+	}));
 	const legacyIds = new Set<string>();
 	if (storage.needsLegacyMigration) {
 		for (const { id } of await conversations.list()) legacyIds.add(id);

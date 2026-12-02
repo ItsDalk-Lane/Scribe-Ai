@@ -162,9 +162,10 @@ void test('an automatic report is saved once after its receipt and all its child
 		/收件确认的格式无效/);
 	await assert.rejects(store.append(id, [receipt(['missing'])]), /关联的后台任务无效/);
 	await store.append(id, [receipt(agents)]);
-	const finish = (agentId: string) => subagent(agentId, { kind: 'run',
-		entry: { type: 'finish', taskId: `work-${agentId}`, status: 'done', turn: 1 } });
-	await store.append(id, [finish(agents[0]!)]);
+	const finish = (agentId: string, runId = `work-${agentId}`) => subagent(agentId, { kind: 'run',
+		entry: { type: 'finish', taskId: runId, status: 'done', turn: 1 } });
+	// 第一份分工开始返工，第二次运行结束前不能按第一稿汇总。
+	await store.append(id, [finish(agents[0]!), subagent(agents[0]!, { kind: 'run', entry: start(id, 'rework-one', '返工') })]);
 	await assert.rejects(store.append(id, [sendReport]), /任务或记录顺序无效/);
 	await store.append(id, [{ type: 'finish', taskId: main.task.id, status: 'done', turn: 0, finishedAt: 4 }]);
 	await assert.rejects(store.append(id, [sendReport]), /任务或记录顺序无效/);
@@ -172,6 +173,8 @@ void test('an automatic report is saved once after its receipt and all its child
 	// 下一轮已经开始时，报告仍回到最初给出收件确认的任务。
 	const later = start(id, 'later', '另一个问题');
 	await store.append(id, [later, finish(agents[1]!)]);
+	await assert.rejects(store.append(id, [sendReport]), /任务或记录顺序无效/);
+	await store.append(id, [finish(agents[0]!, 'rework-one')]);
 	await assert.rejects(store.append(id, [{ ...sendReport, report: { content: ' ', sentAt: 10 } }]), /回传的格式无效/);
 	await assert.rejects(store.append('other-chat', [sendReport]), /任务或记录顺序无效/);
 	await assert.rejects(store.append(id, [subagent(agents[0]!, { kind: 'run', entry: sendReport } as unknown as SubagentRecord)]),
@@ -517,7 +520,9 @@ void test('history summaries follow the saved conversation prefix when reopening
 	const branch = await reopened.fork(id, 'summarized');
 	assert.deepEqual((await reopened.load(branch.id)).runs[1]?.historySummary, summary);
 	await reopened.replaceFrom(id, 'earlier', [start(id, 'revised', '改为周一发布')]);
-	assert.doesNotMatch(await readFile(join(directory, `${id}.jsonl`), 'utf8'), /周五发布/u);
+	// 改写只追加截断：旧正文留在文件里，但不再进入恢复结果。
+	assert.match(await readFile(join(directory, `${id}.jsonl`), 'utf8'), /周五发布/u);
+	assert.doesNotMatch(JSON.stringify(await reopened.load(id)), /周五发布/u);
 	assert.equal((await reopened.load(id)).runs[0]?.historySummary, undefined);
 });
 
@@ -567,7 +572,7 @@ void test('history summaries reject oversized text and references to a later tas
 		start('oversized-summary', 'second', '后面的提问'),
 		{ type: 'history-summary', taskId: 'second', summary: { throughTaskId: 'first', text: large } },
 	]);
-	await assert.rejects(store.load('oversized-summary'), /第 3 行/u);
+	await assert.rejects(store.load('oversized-summary'), /第 4 行/u);
 });
 
 void test('completed shell jobs survive reopening in their original conversation', async (t) => {
@@ -702,7 +707,7 @@ void test('committed malformed records and unsafe conversation IDs are rejected'
 	await store.append('bad-log', [start('bad-log', 'task', 'Check history')]);
 	await appendFile(join(directory, 'bad-log.jsonl'), 'invalid record\n');
 	await store.append('bad-log', [{ type: 'finish', taskId: 'task', status: 'done', turn: 1 }]);
-	await assert.rejects(store.load('bad-log'), /第 2 行/);
+	await assert.rejects(store.load('bad-log'), /第 3 行/);
 });
 
 void test('a committed result advances a tool checkpoint even when the next record was torn', async (t) => {

@@ -110,6 +110,7 @@ export async function sweepRetainedFiles(plugin: ScribeAiPlugin): Promise<void> 
 	const { settings, logs, paths } = plugin.services;
 	try {
 		logs.sweep(settings.logRetentionDays);
+		await plugin.services.orchestration.conversations.archiveInactive(settings.logRetentionDays);
 		await sweepSpillFiles({ cacheDirectory: paths.cache, cleanupPeriodDays: settings.spillCleanupDays },
 			() => retainedImagePaths(plugin.services.orchestration.conversations));
 	} catch { /* 清理失败时留待下次。 */ }

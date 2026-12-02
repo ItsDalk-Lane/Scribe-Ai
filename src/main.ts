@@ -1,4 +1,4 @@
-import { Notice, Plugin } from 'obsidian';
+import { apiVersion, Notice, Plugin } from 'obsidian';
 import { diagnostics } from './communication/diagnostics';
 import { CHAT_VIEW_ICON, CHAT_VIEW_TYPE, SIDE_CHAT_VIEW_TYPE, SUBAGENT_VIEW_TYPE } from './constants';
 import { openGithubSkillReview, openSkillDraftReview } from './interaction/skills/skillUi';
@@ -33,7 +33,7 @@ export default class ScribeAiPlugin extends Plugin {
 	private writeSettings!: (settings: ScribeSettings) => Promise<void>;
 
 	async onload() {
-		const storage = await initializePluginStorage(this).catch((error: unknown) => {
+		const storage = await initializePluginStorage(this, apiVersion).catch((error: unknown) => {
 			new Notice('新存储位置打不开，已保留旧数据。');
 			throw error;
 		});
