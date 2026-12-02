@@ -41,7 +41,7 @@ void test('the composer warns immediately about attached PDFs and enables sendin
 	assert.match(submitButton(unconfigured), disabled);
 
 	const configured = render({ pdfAnalysisModelLabel: 'PDF provider / pdf-model' });
-	assert.match(configured, /The PDF and your question will be sent to PDF provider \/ pdf-model\./u);
+	assert.doesNotMatch(configured, /will be sent/u);
 	assert.doesNotMatch(configured, /role="alert"/u);
 	assert.doesNotMatch(submitButton(configured), disabled);
 
@@ -52,4 +52,7 @@ void test('the composer warns immediately about attached PDFs and enables sendin
 	const removed = render({ instruction: '普通对话', context: { ...props.context, refs: [] } });
 	assert.doesNotMatch(removed, /role="alert"/u);
 	assert.doesNotMatch(submitButton(removed), disabled);
+
+	const goal = render({ composerMode: { kind: 'goal', onClose: ignore } });
+	assert.doesNotMatch(goal, /metered request/u);
 });

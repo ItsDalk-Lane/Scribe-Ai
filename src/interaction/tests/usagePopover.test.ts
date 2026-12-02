@@ -22,17 +22,17 @@ void test('turn and conversation usage display totals and available rows without
 	for (const turn of [true, false]) {
 		const props = { usage, turn, busy: true };
 		const widget: ReactElement<ComponentProps<typeof MetricPopover>> = UsagePopover(props);
-		const label = turn ? '12 个 token' : '12 个 token · 缓存命中 25%';
-		assert.equal(widget.props.value, '12 个 token');
+		const label = turn ? '12 tok' : '12 tok · 25%';
+		assert.equal(widget.props.value, '12 tok');
 		const trigger = renderToStaticMarkup(widget);
 		assert.ok(trigger.includes(`>${label}</span>`));
 		assert.doesNotMatch(trigger, /\shidden=/u);
 		const rows = renderToStaticMarkup(widget.props.children).replace(/<[^>]+>/gu, '');
-		assert.equal(rows, '模型请求次数2缓存命中25%输出0 个 token');
+		assert.equal(rows, '模型请求次数2缓存命中25%输出0 tok');
 		const empty: ReactElement<ComponentProps<typeof MetricPopover>> = UsagePopover({ ...props, usage: { count: 1 } });
 		assert.equal(renderToStaticMarkup(empty.props.children).replace(/<[^>]+>/gu, ''), '模型请求次数1');
 		const promptOnly: UsageTotals = { count: 1, partial: { prompt: { value: 48, reported: 1, provisional: 1 } } };
 		const sending: ReactElement<ComponentProps<typeof MetricPopover>> = UsagePopover({ ...props, usage: promptOnly });
-		assert.equal(renderToStaticMarkup(sending.props.children).replace(/<[^>]+>/gu, ''), '模型请求次数1提示词 token 总数48 个 token');
+		assert.equal(renderToStaticMarkup(sending.props.children).replace(/<[^>]+>/gu, ''), '模型请求次数1提示词 tok 总数48 tok');
 	}
 });

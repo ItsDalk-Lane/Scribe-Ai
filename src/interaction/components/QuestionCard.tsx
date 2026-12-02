@@ -65,6 +65,18 @@ export function QuestionCard({
 		respond(response);
 	}
 
+	function choose(index: number) {
+		if (composing.current) return;
+		const answers = drafts.slice();
+		answers[page] = { optionIndex: index };
+		if (last) {
+			finish({ status: 'answered', answers });
+			return;
+		}
+		setDrafts(answers);
+		move(page + 1);
+	}
+
 	function move(destination: number) {
 		if (composing.current) return;
 		focusPage.current = true;
@@ -110,7 +122,7 @@ export function QuestionCard({
 			<div className="scribe-question-choices" ref={choices} role="group" aria-labelledby={titleId}>
 				{question.options.map(({ label, description }, index) => <Button key={index} variant="ghost"
 					className="scribe-question-choice" aria-pressed={Boolean(answer && 'optionIndex' in answer && answer.optionIndex === index)}
-					onClick={() => { if (!composing.current) setAnswer({ optionIndex: index }); }}>
+					onClick={() => choose(index)}>
 					<span aria-hidden="true" className="scribe-question-number">{index + 1}.</span>
 					<span><strong>{label}</strong> <span className="scribe-question-description">{description}</span></span>
 				</Button>)}

@@ -81,6 +81,11 @@ void test('the composer toolbar sends and stops through the same native control 
 	assert.ok([add, slash, closePlan, resume, continueQueue].every(action => action.type === 'button'));
 	assert.equal(send.type, 'submit');
 	assert(draft.form && draft.form === send.form && draft.matches('textarea.scribe-input.scribe-ui-textarea'));
+	// 模型标签和发送按钮同处一个不换行的动作组，模型名变长时只截断标签。
+	const actions = view.container.querySelector('.scribe-compose-submit > .scribe-compose-actions');
+	assert.ok(actions);
+	const modelTrigger = view.container.querySelector('.scribe-compose-model');
+	assert.ok(modelTrigger && actions.contains(modelTrigger) && actions.contains(send));
 	update({ modelSaving: true });
 	assert.ok(resume.disabled && continueQueue.disabled && send.disabled);
 	[resume, continueQueue, send].forEach(click);

@@ -39,9 +39,10 @@ export function UsagePopover({ usage, model, turn = false, title }: {
 		[text.chatCacheWrite, figure('cacheWrite')], [text.chatOutputTokens, figure('output')],
 	] as const;
 	const hit = figure('hit', true);
-	const label = [figure('total', true) ?? heading,
-		!turn && hit ? `${text.chatCacheHit} ${hit}` : undefined].filter(Boolean).join(' · ');
 	const total = figure('total');
+	// 没有总量时只显示标题，避免悬空的百分比没有说明。
+	const label = [figure('total', true) ?? heading,
+		!turn && total !== undefined && hit ? hit : undefined].filter(Boolean).join(' · ');
 	return <MetricPopover icon="database" label={label} heading={heading} value={total} wrapValues hover={!turn}>
 		<MetricRows rows={[[text.chatProviderModel, model && `${model.providerId} / ${model.model}`],
 			[text.chatUsageRequests, usage.count.toLocaleString()], ...rows]} />

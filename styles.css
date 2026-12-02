@@ -23,15 +23,6 @@ body {
   --scribe-surface: var(--background-primary); /* 浮起元素的底：弹层、菜单、卡片 */
   --scribe-surface-subtle: var(--background-secondary); /* 次级面板、分区底、代码块 */
   --scribe-surface-raised: var(--background-primary-alt, var(--background-secondary));
-  --scribe-mention-fill: linear-gradient(
-    color-mix(in srgb, var(--scribe-accent) 34%, var(--scribe-surface-raised)),
-    color-mix(in srgb, var(--scribe-accent) 19%, var(--scribe-surface-raised))
-  );
-  --scribe-mention-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--scribe-accent) 78%, var(--scribe-text)),
-    inset 0 2px 2px rgb(255 255 255 / 18%),
-    0 1px 1px rgb(0 0 0 / 22%),
-    0 3px 5px rgb(0 0 0 / 34%);
   --scribe-field: var(--background-modifier-form-field); /* 输入框、文本域的底，与宿主输入框一致 */
   --scribe-host-field-hover: var(--background-modifier-form-field-hover, var(--scribe-field));
   --scribe-control: var(--interactive-normal); /* default 按钮的底，与宿主按钮一致 */
@@ -1377,6 +1368,14 @@ body {
 	margin-inline-start: auto;
 }
 
+.scribe-compose-actions {
+	display: flex;
+	align-items: center;
+	flex: 0 1 auto;
+	gap: var(--scribe-space-1);
+	min-inline-size: 0;
+}
+
 .scribe-chat-model-picker {
 	flex: 1 1 12ch;
 	position: relative;
@@ -2334,14 +2333,14 @@ body {
 	block-size: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
 }
 
-.scribe-app button.scribe-process-summary > span:last-child,
+.scribe-app button.scribe-process-summary > .scribe-process-summary-text,
 .scribe-ui .scribe-metric-label > span:last-child {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.scribe-app button.scribe-process-summary > span:last-child {
+.scribe-app button.scribe-process-summary > .scribe-process-summary-text {
 	white-space: nowrap;
 }
 
@@ -2350,10 +2349,25 @@ body {
 	width: 100%;
 }
 
+.scribe-ui .scribe-ui-button[data-size="sm"].scribe-process-summary {
+	font: var(--scribe-type-body) var(--scribe-font);
+	font-variant-numeric: tabular-nums;
+	padding-inline-start: 0;
+}
+
 .scribe-ui .scribe-ui-button.scribe-process-summary[aria-expanded="true"] {
-	--scribe-button-fill: var(--scribe-surface-hover);
+	--scribe-button-fill: transparent;
 	--scribe-button-ink: var(--scribe-text);
-	--scribe-button-pressed: var(--scribe-surface-hover);
+	--scribe-button-pressed: transparent;
+}
+
+.scribe-ui .scribe-ui-button.scribe-process-summary:hover {
+	--scribe-button-hover: transparent;
+}
+
+.scribe-turn-process {
+	padding-block-end: var(--scribe-timeline-detail-gap);
+	border-block-end: 1px solid var(--scribe-border);
 }
 
 .scribe-turn-process > div {
@@ -3593,6 +3607,12 @@ video.scribe-chat-player {
 	font-weight: var(--font-semibold);
 }
 
+/* 设置分组内的标题分隔线贴齐卡片边框，标题文字仍保持原缩进。 */
+.scribe-settings-group .scribe-settings-group-title {
+	margin-inline: -12px;
+	padding-inline: 12px;
+}
+
 .scribe-settings-panel .scribe-settings-group .setting-item {
 	display: flex;
 	align-items: center;
@@ -3600,9 +3620,8 @@ video.scribe-chat-player {
 	min-block-size: var(--scribe-settings-row-height);
 	gap: 8px;
 	margin: 0;
-	padding: 2px 0;
+	padding: 8px 0;
 	border: 0;
-	border-bottom: 1px solid var(--background-modifier-border);
 	border-radius: 0;
 	background: transparent;
 	box-shadow: none;
@@ -3617,11 +3636,6 @@ video.scribe-chat-player {
 .scribe-settings-panel .scribe-settings-group .setting-item-description,
 .scribe-settings-panel .scribe-settings-description:empty {
 	display: none;
-}
-
-.scribe-settings-group > .setting-item:last-child,
-.scribe-settings-group > div:last-child > .setting-item:last-child {
-	border-bottom: 0;
 }
 
 .scribe-settings-panel .scribe-settings-group .setting-item-control :is(button, select, input[type="text"], input[type="number"]):where(:not(.scribe-ui-input, .scribe-ui-button)) {
@@ -5771,72 +5785,33 @@ video.scribe-chat-player {
 	color: var(--scribe-text-faint);
 }
 
-.scribe-composer-skill-field[data-has-chips] {
-	--scribe-compose-line-height: 24px;
-}
-
-/* 背景层绘制标签和图标，文字仍由输入框绘制。 */
-.scribe-composer-skill-field[data-target] {
-	--scribe-target-icon-width: var(--scribe-space-3);
-	--scribe-target-icon-gap: var(--scribe-space-1);
-}
-
-.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-input,
-.scribe-skill-mention-layer {
+.scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-input {
 	padding: 0 var(--scribe-space-2);
 	border-radius: var(--scribe-radius-card);
-	font: 14px / var(--scribe-compose-line-height) var(--scribe-font);
+	font: var(--scribe-font-size-skill-control) / var(--scribe-compose-line-height) var(--scribe-font);
+	color: transparent;
+	caret-color: var(--scribe-text);
 }
 
+/* 背景层绘制正文和提及文字，输入框只保留光标与选区。 */
 .scribe-skill-mention-layer {
 	position: absolute;
 	inset: 0;
+	z-index: var(--scribe-layer-raised);
 	box-sizing: border-box;
 	overflow: hidden;
-	color: transparent;
+	padding: 0 var(--scribe-space-2);
+	border-radius: var(--scribe-radius-card);
+	font: var(--scribe-font-size-skill-control) / var(--scribe-compose-line-height) var(--scribe-font);
+	color: var(--scribe-text);
 	pointer-events: none;
 	user-select: none;
 	white-space: pre-wrap;
 	overflow-wrap: break-word;
 }
 
-.scribe-ui .scribe-ui-badge.scribe-skill-mention-chip {
-	/* 左右留白与外边距相抵，标签和原文字的换行位置保持一致。 */
-	display: inline;
-	padding: .15em .23em;
-	margin-inline: -.23em;
-	border-radius: var(--scribe-radius-full);
-	-webkit-box-decoration-break: clone;
-	box-decoration-break: clone;
-	font: inherit;
-	vertical-align: baseline;
-	white-space: inherit;
-	overflow-wrap: inherit;
-	color: inherit;
-	background: var(--scribe-mention-fill);
-	box-shadow: var(--scribe-mention-shadow);
-}
-
-.scribe-ui .scribe-composer-skill-field[data-target] > .scribe-ui-textarea.scribe-input,
-.scribe-composer-skill-field[data-target] > .scribe-skill-mention-layer {
-	padding-inline-start: calc(var(--scribe-space-2) + var(--scribe-target-icon-width) + var(--scribe-target-icon-gap));
-}
-
-.scribe-ui .scribe-ui-badge.scribe-target-mention-chip {
-	padding-inline-start: calc(.23em + var(--scribe-target-icon-width) + var(--scribe-target-icon-gap));
-	margin-inline-start: calc(-.23em - var(--scribe-target-icon-width) - var(--scribe-target-icon-gap));
-}
-
-.scribe-target-mention-icon {
-	position: absolute;
-	inset-block-start: calc((var(--scribe-compose-line-height) - var(--scribe-target-icon-width)) / 2);
-	inset-inline-start: var(--scribe-space-2);
-	color: var(--scribe-text);
-}
-
-.scribe-ui .scribe-target-mention-icon > .scribe-ui-icon {
-	width: var(--scribe-target-icon-width);
-	height: var(--scribe-target-icon-width);
+.scribe-mention-text {
+	color: color-mix(in srgb, var(--scribe-accent-hover) 70%, var(--scribe-text));
 }
 
 .scribe-queue-row > .scribe-composer-skill-field {
