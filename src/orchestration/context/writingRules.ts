@@ -46,12 +46,12 @@ export function createDirectoryRules(vault: Vault, trusted: () => boolean) {
 			const path = normalizeVaultRelativePath(vaultRelativePath);
 			if (!path) return [];
 			const folders = (isDirectory ? path : posix.dirname(path)).split('/');
-			const results: { path: string; text: string }[] = [];
+			const results: { path: string; text: string; mtimeMs?: number }[] = [];
 			for (const [index, folder] of folders.entries()) {
 				if (folder === '.') continue;
 				const rulePath = posix.join(...folders.slice(0, index + 1), WRITING_RULE_FILENAME);
 				const text = (await readWritingRule(vault, rulePath))?.trim();
-				if (text) results.push({ path: rulePath, text });
+				if (text) results.push({ path: rulePath, text, ...(vault.getFileByPath(rulePath)?.stat?.mtime !== undefined && { mtimeMs: vault.getFileByPath(rulePath)!.stat.mtime }) });
 			}
 			return trusted() ? results : [];
 		},

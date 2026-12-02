@@ -8,7 +8,24 @@ const tags = [
 	'subagent-assignment', 'subagent-state', 'collaboration-update',
 ] as const;
 
-export type PromptSection = { tag: Exclude<(typeof tags)[number], 'system-prompt'>; text: string; scopePath?: string };
+/** 注入段落的来源：哪个文件的哪个版本。指纹按正文算，可据此判断是否同一版。 */
+/** kind 说明 path identify 的是什么：真实文件，还是记忆库／MCP 服务器／技能库这类非单文件来源。 */
+export interface PromptSource {
+	kind?: 'file' | 'memory' | 'mcp' | 'skill';
+	path: string;
+	fingerprint: string;
+	mtimeMs?: number;
+	version?: string;
+}
+
+/** 一段正文可能由多个来源拼成（如同时选用多个技能）；sources 逐条列出，正文本身不变。 */
+export type PromptSection = {
+	tag: Exclude<(typeof tags)[number], 'system-prompt'>;
+	text: string;
+	scopePath?: string;
+	source?: PromptSource;
+	sources?: PromptSource[];
+};
 export const matchedMemoryPrefix = '本轮匹配的记忆索引\n';
 const reserved = new RegExp(`<(?=\\/?(?:${tags.join('|')})(?:[\\s/>]|$))`, 'giu');
 

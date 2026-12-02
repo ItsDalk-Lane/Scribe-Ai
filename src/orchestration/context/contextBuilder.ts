@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { approvedPlanContent } from '../../interaction/chatPlan';
 import { reportGoalToolName } from '../../interaction/chatGoal';
 import { Buffer } from 'node:buffer';
@@ -22,8 +23,12 @@ import { shrinkToolResults, toolResultPreview } from './toolResultBudget';
 import { videoAttachments } from './videoAttachments';
 import { createImageAttachments, userImageReferences } from './imageAttachments';
 import { WRITING_RULE_FILENAME } from './writingRules';
+import { SCRIBE_DATA_DIRECTORY, SKILL_LIBRARY } from '../storage/paths';
 import { conversationToolNames } from '../../tools/conversationTools';
-import type { ContextBuilder, ContextCompaction, Message, ModelRequest, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
+import type { ContextBuilder, ContextCompaction, Message, ModelRequest, NoteRef, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
+
+const referencePrefix = '\n\n本次任务的资料引用：';
+const quotePrefix = '\n\n聊天中选中的引文（仅供参考）\n';
 
 export function taskMessage(request: TaskRequest): Message {
 	const { instruction, refs, chatQuotes, skillMentions, skillScope, skillNotePaths, intent, goalContext } = request;
@@ -31,8 +36,8 @@ export function taskMessage(request: TaskRequest): Message {
 	const plan = approvedPlanContent(request);
 	const imageRefs = request.conversationSource ? [] : userImageReferences(request);
 	const visibleRefs = request.subagentCallerTaskId ? refs : refs.filter(({ pastedImage }) => !pastedImage);
-	const references = visibleRefs.length ? `\n\n本次任务的资料引用：${JSON.stringify(visibleRefs)}` : '';
-	const quotes = chatQuotes?.length ? `\n\n聊天中选中的引文（仅供参考）\n${JSON.stringify(chatQuotes)}` : '';
+	const references = visibleRefs.length ? `${referencePrefix}${JSON.stringify(visibleRefs)}` : '';
+	const quotes = chatQuotes?.length ? `${quotePrefix}${JSON.stringify(chatQuotes)}` : '';
 	return {
 		role: 'user',
 		...(request.conversationSource && { conversationSource: request.conversationSource }),
@@ -45,6 +50,26 @@ export function taskMessage(request: TaskRequest): Message {
 			...(request.subagentCallerTaskId && { assignment: true }),
 			...(plan?.markdown && { approvedPlan: [plan.instruction.length, instruction.length - plan.markdown.length] }) },
 		content: instruction + references + quotes + (goalContext ? `\n\n${goalContext}` : ''),
+	};
+}
+
+/** 界面据此还原用户消息的原文、资料和引文，各段长度由写入时的 taskPrompt 记录。 */
+export function userPromptParts(message: Message): { instruction: string; refs: NoteRef[]; quotes: string[] } {
+	const prompt = message.taskPrompt;
+	if (!prompt) return { instruction: message.content, refs: [], quotes: [] };
+	const parse = (text: string): unknown[] => {
+		try {
+			const value: unknown = JSON.parse(text);
+			return Array.isArray(value) ? value : [];
+		} catch {
+			return [];
+		}
+	};
+	const at = prompt.instruction;
+	return {
+		instruction: message.content.slice(0, at),
+		refs: parse(message.content.slice(at + referencePrefix.length, at + prompt.references)) as NoteRef[],
+		quotes: parse(message.content.slice(at + prompt.references + quotePrefix.length, at + prompt.references + prompt.quotes)) as string[],
 	};
 }
 
@@ -223,6 +248,12 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 		droppedCurrent: latest - first.length - fitted.recent.length,
 		shortenedToolResults: messages.filter((message) => editedTools.has(message)).length,
 		...(throughMessage !== undefined && { throughMessage }),
+		// 压缩只改模型可见上下文，原文仍在记录里；这里留下前后规模与被丢弃的区间。
+		beforeTokens: Math.ceil((historyBytes(originalHistory) + historyBytes(originalCurrent)) / 4),
+		afterTokens: Math.ceil(historyBytes(messages) / 4),
+		...(history.length > keptHistory.length && { droppedHistoryRange: { from: 0, to: history.length - keptHistory.length } }),
+		...(latest - first.length > fitted.recent.length && {
+			droppedCurrentRange: { from: first.length, to: first.length + (latest - first.length - fitted.recent.length) } }),
 	};
 	if (reason === 'overflow' || compaction.droppedHistory || compaction.droppedCurrent || compaction.shortenedToolResults) {
 		await ctx.record?.({ type: 'context-compaction', compaction });
@@ -287,16 +318,23 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (mainVault) for (const path of new Set(recorded.flatMap(({ section: { scopePath } }) => scopePath ? [scopePath] : []))) {
 				if (path !== activeNote && await canReplayActiveNote(ctx, path)) activePaths.add(path);
 			}
+			const mcpInstructions = ctx.mcpRun?.instructions?.();
+			const sourceOf = (kind: 'file' | 'skill' | 'mcp', path: string, text: string) =>
+				({ kind, path, fingerprint: createHash('sha256').update(text).digest('hex') });
 			const projects = [
-				{ key: 'rules', tag: 'project-rules', text: writingRules },
-				{ key: 'skills', tag: 'available-skills', text: skills?.guidance },
-				{ key: 'agents', tag: 'available-subagents', text: ctx.subagentCatalog },
-				{ key: 'mcp', tag: 'mcp-context', text: ctx.mcpRun?.instructions?.().map(({ server, instructions }) =>
-					`MCP 服务器 ${server} 的参考说明：\n${instructions}`).join('\n\n') },
+				{ key: 'rules', tag: 'project-rules', text: writingRules,
+					source: writingRules ? sourceOf('file', WRITING_RULE_FILENAME, writingRules) : undefined },
+				{ key: 'skills', tag: 'available-skills', text: skills?.guidance,
+					source: skills?.guidance ? sourceOf('skill', SKILL_LIBRARY, skills.guidance) : undefined },
+				{ key: 'agents', tag: 'available-subagents', text: ctx.subagentCatalog, source: undefined },
+				{ key: 'mcp', tag: 'mcp-context', text: mcpInstructions?.map(({ server, instructions }) =>
+					`MCP 服务器 ${server} 的参考说明：\n${instructions}`).join('\n\n'),
+					source: mcpInstructions?.length ? sourceOf('mcp', mcpInstructions.map(({ server }) => server).join(', '),
+						mcpInstructions.map(({ instructions }) => instructions).join('\n\n')) : undefined },
 			] as const;
 			const values: PromptCheckpoint[] = [];
-			for (const { key, tag, text } of projects) {
-				if (text) values.push({ key, after: initial ? 0 : after, section: { tag, text } });
+			for (const { key, tag, text, source } of projects) {
+				if (text) values.push({ key, after: initial ? 0 : after, section: { tag, text, ...(source && { source }) } });
 				else if (recorded.some((item) => item.key === key)) values.push({ key, after, section: {
 					tag: 'system-reminder', text: `先前交付的${key === 'rules' ? '项目规则' : key === 'skills' ? '技能目录' : key === 'agents' ? '子助手目录' : 'MCP 说明'}已撤销。`,
 				} });
@@ -324,16 +362,18 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (mcpTarget) values.push({ key: 'mcp-target', after, section: { tag: 'system-reminder',
 				text: `用户本次点选的 MCP 服务器是 ${JSON.stringify(mcpTarget)}。MCP 操作限于这台服务器可用的工具。` } });
 			if (mcpChanges.length) values.push({ key: 'mcp-activity', after, section: { tag: 'system-reminder', text: mcpChanges.join('\n') } });
-			const changedDirectories: Array<{ path: string; text: string }> = [];
+			const changedDirectories: Array<{ path: string; text: string; mtimeMs?: number }> = [];
 			if (journal && ctx.directoryRules?.trusted()) {
-				const checked = new Map<string, string>();
+				const checked = new Map<string, { path: string; text: string; mtimeMs?: number }>();
 				for (const path of [...journal.directories, ...journal.known]) {
 					if (!ctx.permissions.canRead(toolAbsolutePath(ctx.cwd, path))) continue;
-					for (const rule of await ctx.directoryRules.forPath(path)) checked.set(rule.path, rule.text);
+					for (const rule of await ctx.directoryRules.forPath(path)) checked.set(rule.path, rule);
 				}
-				for (const [path, text] of checked) {
-					changedDirectories.push({ path, text });
-					values.push({ key: `directory:${path}`, after, section: { tag: 'project-rules', text: `${path}\n${text}` } });
+				for (const [path, rule] of checked) {
+					changedDirectories.push(rule);
+					// 注入的规则要能追回到具体文件的具体版本。
+					values.push({ key: `directory:${path}`, after, section: { tag: 'project-rules', text: `${path}\n${rule.text}`,
+						source: { path, fingerprint: createHash('sha256').update(rule.text).digest('hex'), ...(rule.mtimeMs !== undefined && { mtimeMs: rule.mtimeMs }) } } });
 				}
 			}
 			const allowCheckpoint = ({ key, section }: PromptCheckpoint): boolean => {
@@ -363,7 +403,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				}]);
 			const memoryVersion = ctx.memory?.version();
 			const memoryIndex = !review && (!ctx.sideChat || ctx.sideReferenceCount !== undefined) ? await ctx.memory?.index() : undefined;
-			if (memoryIndex) start.push({ tag: 'memory-index', text: memoryIndex });
+			if (memoryIndex) start.push({ tag: 'memory-index', text: memoryIndex, source: {
+				kind: 'memory', path: `${SCRIBE_DATA_DIRECTORY}/memory`, fingerprint: createHash('sha256').update(memoryIndex).digest('hex'),
+				...(memoryVersion !== undefined && { version: String(memoryVersion) }) } });
 			const prefix = start.length ? [promptMessage(...start)] : [];
 			const currentUpdates = [...saved, ...updates].filter((item) => item.after > 0 && allowCheckpoint(item));
 			const tail: PromptSection[] = [];
@@ -390,7 +432,12 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const outgoing = supplied.map((message, index) => {
 				const explicit = skills?.instructionsByMessage?.get(index === 0 ? '' : message.id ?? '-');
 				const sections: PromptSection[] = [...message.promptSections ?? []];
-				if (explicit) sections.push({ tag: 'skill-instructions', text: explicit });
+				if (explicit?.length) {
+					// 拼接顺序与分隔符保持不变，只额外带上逐条来源。
+					const sources = explicit.flatMap((item) => item.source ? [item.source] : []);
+					sections.push({ tag: 'skill-instructions', text: explicit.map((item) => item.text).join('\n\n'),
+						...(sources.length && { sources }) });
+				}
 				if (index === 0 && message.role === 'user') sections.push(...additions);
 				if (message.role === 'tool' && message.toolName === 'search_mcp_tools' && !ctx.mcpRun?.canReplay(message.content, (tool) => ctx.permissions.canCallTool(tool))) {
 					return { ...message, content: 'MCP 工具定义已变化或不再获准，请重新搜索。' };

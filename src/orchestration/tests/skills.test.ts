@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { promptText } from '../context/promptXml';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, realpath, rm, writeFile, symlink, readFile } from 'node:fs/promises';
@@ -208,7 +209,19 @@ void test('扫描缺项时仍能按当前笔记推荐和读取技能，手动选
 	const folder = { ...request, refs: [{ path: '会议', kind: 'folder' as const }] };
 	assert.match((await createSkillRun(registry, folder, 32_000, signal).project([], true)).guidance, /"meeting"/u);
 	const manual = { ...request, instruction: '$weekly 帮我整理' };
-	assert.match((await createSkillRun(registry, manual, 32_000, signal).project([], true)).instructionsByMessage.get('') ?? '', /请按要求完成/u);
+	const delivered = (await createSkillRun(registry, manual, 32_000, signal).project([], true)).instructionsByMessage.get('') ?? [];
+	assert.match(delivered.map((item) => item.text).join('\n\n'), /请按要求完成/u);
+	// 每条技能正文都要能追回到具体文件与那一版内容。
+	assert.ok(delivered.length > 0);
+	assert.ok(delivered.every((item) => item.source?.kind === 'skill' && /^[a-f0-9]{64}$/u.test(item.source.fingerprint)));
+	// 同时选用多个技能：逐条来源各自独立，拼接正文仍与原来一字不差。
+	const both = { ...request, instruction: '$weekly $meeting 一起整理' };
+	const pair = (await createSkillRun(registry, both, 32_000, signal).project([], true)).instructionsByMessage.get('') ?? [];
+	assert.equal(pair.length, 2);
+	assert.equal(new Set(pair.map((item) => item.source!.path)).size, 2);
+	assert.ok(pair.every((item) => item.source!.fingerprint === createHash('sha256').update(item.text.split('\n').slice(1).join('\n')).digest('hex')));
+	assert.match(pair.map((item) => item.text).join('\n\n'), /weekly/u);
+	assert.match(pair.map((item) => item.text).join('\n\n'), /meeting/u);
 	await writeSkill('weekly', '会议/另一天.md');
 	await assert.rejects(preview.beforeSend!(), /技能权限或目录已变化/u);
 	await assert.rejects(current.read(weekly, 'SKILL.md', 0), /不在本轮/u);

@@ -1,3 +1,4 @@
+import type { PromptSource } from './promptXml';
 import { approvedPlanContent } from '../../interaction/chatPlan';
 import { bindSkillMentions, isSkillMentionAt, SkillAccessChangedError, SkillSteeringError } from '../../skills/mentions';
 import { createHash, randomUUID } from 'node:crypto';
@@ -6,6 +7,7 @@ import { isAbsolute, win32 } from 'node:path';
 import { listSkillFiles, skillDirectory } from '../../skills/discovery';
 import type { DiscoveredSkill } from '../../skills/discovery';
 import { parseSkillReadReceipt, skillReadDigest as fingerprint } from '../../skills/readReceipt';
+import { SKILL_LIBRARY } from '../storage/paths';
 import type { Message, SkillMention, SkillSettings, TaskRequest } from '../../types';
 import type { SkillRegistry } from './skills';
 import { compilePathGlob } from '../../tools/support/pathGlob';
@@ -187,7 +189,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			}
 			creatorId = items.find((s) => registry.isCreator(s))?.id;
 			const automatic = autoAllowed ? items.filter((skill) => skill.enabled && canAutoUse(skill)) : [];
-			const notes = new Map<string, string>();
+			const notes = new Map<string, { text: string; source?: PromptSource }[]>();
 			const contents = new Map<string, { id: string; file: string; hash: string }>();
 			const track = (id: string, file: string, value: string) => {
 				contents.set(id + '\0' + file, { id, file, hash: fingerprint(value) });
@@ -205,9 +207,11 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 					continue;
 				}
 				track(s.id, 'SKILL.md', content);
-				const source = selectedAt.get(s.id) ?? '';
-				const previous = notes.get(source);
-				notes.set(source, [previous, `技能 ${s.name}（标识 ${reference(s)}）\n${content}`].filter(Boolean).join('\n\n'));
+				const key = selectedAt.get(s.id) ?? '';
+				// 逐条留存来源，拼接只在发送时进行，正文与原来完全一致。
+				const origin: PromptSource = { kind: 'skill', fingerprint: fingerprint(content),
+					path: s.managed ? `${SKILL_LIBRARY}/${s.managed}/SKILL.md` : `${s.sourceLabel}/SKILL.md` };
+				notes.set(key, [...(notes.get(key) ?? []), { text: `技能 ${s.name}（标识 ${reference(s)}）\n${content}`, source: origin }]);
 				if (s.managed) pending.set('manual:' + s.id, s.managed);
 			}
 			explicit = new Map([...chosen].map(([id, skill]) => [id, skill.name]));
@@ -254,7 +258,10 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 						+ (end < raw.length ? `\n下一页 offset=${end}，digest=${receipt.digest}` : '');
 					if (s.managed && receipt.offset === 0 && receipt.file === 'SKILL.md' && !explicit.has(s.id)) pending.set('auto:' + m.toolCallId, s.managed);
 				} catch (error) { content = error instanceof Error ? error.message : '技能文件无法读取。'; }
-				outgoing.push(deliveredInstruction ? { ...m, content: '', promptSections: [{ tag: 'skill-instructions', text: content }] } : { ...m, content });
+				// 技能正文要能追回到具体文件与那一版内容；digest 就是读取时核对过的指纹。
+				const origin = deliveredInstruction && s ? { kind: 'skill' as const, fingerprint: receipt.digest,
+					path: s.managed ? `${SKILL_LIBRARY}/${s.managed}/${receipt.file}` : `${s.sourceLabel}/${receipt.file}` } : undefined;
+				outgoing.push(deliveredInstruction ? { ...m, content: '', promptSections: [{ tag: 'skill-instructions', text: content, ...(origin && { source: origin }) }] } : { ...m, content });
 			}
 			const projectedScope = scope;
 			const projectedPaths = notePaths;

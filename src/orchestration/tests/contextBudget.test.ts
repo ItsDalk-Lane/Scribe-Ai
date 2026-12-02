@@ -1,5 +1,6 @@
 import { promptText } from '../context/promptXml';
-import { createRunPromptContext, type PromptCheckpoint } from '../context/promptContext';
+import { createRunPromptContext, isPromptCheckpoint, type PromptCheckpoint } from '../context/promptContext';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readdir, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -414,6 +415,10 @@ void test('trimming aggregate tool output avoids a summary when the whole task t
 		assert.equal(event.compaction.droppedCurrent, 0);
 		assert.equal(event.compaction.shortenedToolResults, 1);
 		assert.equal(event.compaction.summary, 'none');
+		// 压缩前后规模必须留证，且压缩后确实变小。
+		assert.equal(typeof event.compaction.beforeTokens, 'number');
+		assert.equal(typeof event.compaction.afterTokens, 'number');
+		assert.ok(event.compaction.beforeTokens! > event.compaction.afterTokens!);
 	};
 	ctx.record = compactions;
 	const budget = dialogBudget(5_000);
@@ -564,4 +569,20 @@ void test('a newly available skill is appended while a revoked skill disappears 
 	const revoked = await context.build(next, [nextUser], dialogBudget(8_000));
 	assert.doesNotMatch(revoked.messages.map(promptText).join('\n'), /整理：归档资料/u);
 	assert.match(promptText(revoked.messages.at(-1)!), /校稿：核对事实/u);
+});
+
+void test('注入段落的来源可追溯到文件与内容指纹，坏指纹被拒绝', () => {
+	const text = '笔记规则。';
+	const fingerprint = createHash('sha256').update(text).digest('hex');
+	const checkpoint = { after: 0, key: 'directory:notes', section: {
+		tag: 'project-rules' as const, text: `notes\n${text}`, source: { path: 'notes/AGENTS.md', fingerprint, mtimeMs: 1_700_000_000_000 },
+	} };
+	assert.equal(isPromptCheckpoint(checkpoint), true);
+	assert.equal(checkpoint.section.source.path, 'notes/AGENTS.md');
+	assert.equal(checkpoint.section.source.fingerprint, fingerprint);
+	// 指纹必须是内容摘要，不能随便填。
+	assert.equal(isPromptCheckpoint({ ...checkpoint, section: { ...checkpoint.section, source: { path: 'notes/AGENTS.md', fingerprint: '不是指纹' } } }), false);
+	assert.equal(isPromptCheckpoint({ ...checkpoint, section: { ...checkpoint.section, source: { path: 'notes/AGENTS.md', fingerprint, mtimeMs: -1 } } }), false);
+	// 技能正文现在也纳入可追溯的注入记录。
+	assert.equal(isPromptCheckpoint({ after: 0, key: 'skill', section: { tag: 'skill-instructions' as const, text: '技能正文' } }), true);
 });

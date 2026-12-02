@@ -16,14 +16,27 @@ export interface PromptCheckpoint {
 
 const projectTags = new Set(['project-context', 'project-rules', 'available-skills', 'available-subagents', 'mcp-context']);
 const sessionTags = new Set(['session-context', 'session-snapshot', 'memory-index']);
-const journalTags = new Set([...projectTags, ...sessionTags, 'system-reminder', 'subagent-state', 'subagent-assignment', 'collaboration-update']);
+const journalTags = new Set([...projectTags, ...sessionTags, 'system-reminder', 'skill-instructions', 'subagent-state', 'subagent-assignment', 'collaboration-update']);
 const maxBytes = 64 * 1024;
+
+function validSource(value: unknown): boolean {
+	if (!value || typeof value !== 'object') return false;
+	const item = value as Record<string, unknown>;
+	return typeof item.path === 'string' && item.path.length <= 4_096
+		&& (item.kind === undefined || (typeof item.kind === 'string' && ['file', 'memory', 'mcp', 'skill'].includes(item.kind)))
+		&& (item.version === undefined || (typeof item.version === 'string' && item.version.length <= 240))
+		&& typeof item.fingerprint === 'string' && /^[a-f0-9]{64}$/u.test(item.fingerprint)
+		&& (item.mtimeMs === undefined || (Number.isFinite(item.mtimeMs) && Number(item.mtimeMs) >= 0));
+}
 
 export function isPromptCheckpoint(value: unknown): value is PromptCheckpoint {
 	if (!value || typeof value !== 'object') return false;
 	const { after, key, section } = value as PromptCheckpoint;
 	return Number.isSafeInteger(after) && after >= 0 && typeof key === 'string' && key.length <= 240
 		&& typeof section?.text === 'string' && Buffer.byteLength(section.text) <= maxBytes && journalTags.has(section.tag)
+		&& (section.source === undefined || validSource(section.source))
+		&& (section.sources === undefined || (Array.isArray(section.sources) && section.sources.length <= 64
+			&& section.sources.every(validSource)))
 		&& (section.scopePath === undefined || (key === 'active-note' && typeof section.scopePath === 'string'
 			&& section.scopePath.length <= 4_096 && relativeVaultPath(section.scopePath)));
 }
