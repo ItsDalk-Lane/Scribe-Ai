@@ -48,7 +48,7 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 		return { source, kind, choice, origin, check };
 	});
 	const kinds = [...new Set(sources.map(({ kind }) => kind))];
-	const videoModels = meteredService(models, 'video', record, preview);
+	const videoModels = meteredService(models, 'video', record, preview, ctx.recordRequest && { taskId: ctx.task.id, record: ctx.recordRequest });
 	const approved = new Set<string>();
 	const completed = new Map(items.previous?.map((item) => [item.key, item.content]));
 	const saved = new Set(items.alreadySaved ? completed.keys() : []);

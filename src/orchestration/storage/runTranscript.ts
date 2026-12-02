@@ -3,7 +3,7 @@ import { updateTaskState } from '../taskManager';
 import { approvalAllowed } from '../../tools/support/approvalDecision';
 import { latestIncompleteReply, newContinuationText } from '../../runtime/continuationText';
 import type {
-	AuxiliaryUsage, ConversationEntry, ConversationStore, Message, ModelUsageReceipt, RunCheckpoint, RunObserver, RunState, RunStep, SavedRun, Task, TerminalRunStatus,
+	AuxiliaryUsage, ConversationEntry, ConversationStore, Message, ModelUsageReceipt, RunBoundary, RunCheckpoint, RunObserver, RunState, RunStep, SavedRun, Task, TerminalRunStatus,
 } from '../../types';
 
 function finalStatus(state: RunState): TerminalRunStatus {
@@ -36,17 +36,36 @@ export function trackRun(store: Pick<ConversationStore, 'append'> | undefined, t
 	let draft: { id: string; blocks: Map<string, DraftBlock> } | undefined;
 	let checkpoints = Promise.resolve();
 	let failure: Error | undefined;
+	// 轮次与步骤边界只作审计，不参与恢复点推进；工具按调用编号配对，并行读取不会错配。
+	let stepNo = 0;
+	let openTurn: number | undefined;
+	let openModel: { no: number; turn: number } | undefined;
+	const openTools = new Map<string, { no: number; turn: number; name: string }>();
+
+	const pendingBoundaries: ConversationEntry[] = [];
 
 	async function append(entries: ConversationEntry[]) {
 		if (failure) throw failure;
-		if (!entries.length) return;
+		// 边界搭下一批写入的车，不额外拉长检查点链；放在末尾，保持批次首条仍是起始或正文。
+		const all = pendingBoundaries.length ? [...entries, ...pendingBoundaries] : entries;
+		pendingBoundaries.length = 0;
+		if (!all.length) return;
 		try {
-			await store?.append(conversationId, entries);
+			await store?.append(conversationId, all);
 		} catch (error) {
 			failure = Object.assign(new Error('无法保存对话或操作进度。'), { cause: error });
 			throw failure;
 		}
 	}
+
+	const writeBoundary = (boundary: RunBoundary) => {
+		pendingBoundaries.push({ type: 'boundary', taskId, boundary });
+	};
+	const closeModel = (outcome: RunBoundary['outcome'], at = Date.now()) => {
+		if (!openModel) return;
+		writeBoundary({ kind: 'step-end', turn: openModel.turn, at, step: openModel.no, phase: 'model', outcome });
+		openModel = undefined;
+	};
 
 	function withDetails(state: RunState, usage = auxiliaryUsage): RunState {
 		const usageChanged = usage.length > 0 && state.auxiliaryUsage !== usage;
@@ -115,6 +134,32 @@ export function trackRun(store: Pick<ConversationStore, 'append'> | undefined, t
 		onAutoReviewDenied: observer.onAutoReviewDenied,
 		retryConnection: observer.retryConnection,
 		onEvent(event) {
+			if (event.type === 'turn-start') {
+				const at = Date.now();
+				closeModel('ok', at);
+				if (openTurn !== undefined) writeBoundary({ kind: 'turn-end', turn: openTurn, at });
+				openTurn = event.turn;
+				writeBoundary({ kind: 'turn-start', turn: event.turn, at });
+				openModel = { no: ++stepNo, turn: event.turn };
+				writeBoundary({ kind: 'step-start', turn: event.turn, at, step: openModel.no, phase: 'model' });
+			}
+			if (event.type === 'tool-start') {
+				// 模型已经产出调用，本步骤到此结束，工具步骤另起编号。
+				closeModel('ok');
+				const turn = openTurn ?? 0;
+				const info = { no: ++stepNo, turn, name: event.call.name };
+				openTools.set(event.call.id, info);
+				writeBoundary({ kind: 'step-start', turn, at: Date.now(), step: info.no, phase: 'tool', call: { id: event.call.id, name: event.call.name } });
+			}
+			if (event.type === 'tool-end') {
+				const info = openTools.get(event.call.id);
+				if (info) {
+					openTools.delete(event.call.id);
+					writeBoundary({ kind: 'step-end', turn: info.turn, at: Date.now(), step: info.no, phase: 'tool',
+						call: { id: event.call.id, name: info.name },
+						outcome: event.skipped ? 'skipped' : event.result.isError ? 'error' : 'ok' });
+				}
+			}
 			if (event.type === 'model-retry') {
 				if (canCheckpointThinking) {
 					const blocks = draft?.id === event.messageId ? Array.from(draft.blocks.values(), (block) =>
@@ -182,7 +227,7 @@ export function trackRun(store: Pick<ConversationStore, 'append'> | undefined, t
 		},
 		async start(model: Extract<ConversationEntry, { type: 'start' }>['model']) {
 			await append([
-				{ type: 'start', task, model },
+				{ type: 'start', task, model, ...(restored && { resumed: true, resumeFrom: restored.state.messages.length }) },
 				{ type: 'messages', taskId, messages: [taskMessage(task.request)] },
 			]);
 			savedMessages = 1;
@@ -196,6 +241,23 @@ export function trackRun(store: Pick<ConversationStore, 'append'> | undefined, t
 			const remaining = previous ? newContinuationText(previous, partial) : partial;
 			const thinkingBlocks = visibleThinking(draft?.blocks.values() ?? []);
 			const entries: ConversationEntry[] = [];
+			// 中断时未闭合的步骤与轮次也要补记收尾，不能留成悬空边界。
+			const outcome: RunBoundary['outcome'] = state.status === 'interrupted' ? 'interrupted'
+				: state.status === 'failed' || state.status === 'cancelled' ? 'error' : 'ok';
+			for (const [id, info] of openTools) {
+				entries.push({ type: 'boundary', taskId, boundary: { kind: 'step-end', turn: info.turn, at: finishedAt,
+					step: info.no, phase: 'tool', call: { id, name: info.name }, outcome } });
+			}
+			openTools.clear();
+			if (openModel) {
+				entries.push({ type: 'boundary', taskId, boundary: { kind: 'step-end', turn: openModel.turn, at: finishedAt,
+					step: openModel.no, phase: 'model', outcome } });
+				openModel = undefined;
+			}
+			if (openTurn !== undefined) {
+				entries.push({ type: 'boundary', taskId, boundary: { kind: 'turn-end', turn: openTurn, at: finishedAt } });
+				openTurn = undefined;
+			}
 			// 模型已返回但任务在保存回复前停止时，仍保留这次请求的用量。
 			const pendingUsage = activeUsage.get(mainUsage);
 			if (pendingUsage) entries.push({ type: 'auxiliary-usage', taskId, usage: pendingUsage });

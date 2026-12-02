@@ -1,10 +1,26 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { CommunicationLogEntry, ConnectionPhase } from '../types';
+import type { CommunicationLogEntry, ConnectionPhase, ModelRequestSnapshot } from '../types';
 
 const MAX_ENTRIES = 100;
 
 /** 当前任务所属对话，日志据此归档到对应文件。 */
 export const logScope = new AsyncLocalStorage<string>();
+
+/** 本次模型请求的归属与落盘入口；发送层据此把完整请求体交回会话记录。 */
+export interface RequestCapture {
+	taskId: string;
+	requestId: string;
+	attempt: number;
+	record: (snapshot: ModelRequestSnapshot) => Promise<void>;
+	/** 发送层收到响应头时回填，供失败记录引用真实状态与服务商请求号。 */
+	response?: { status?: number; providerRequestId?: string };
+	/** 本次归属内已发生的实际发送次数，重定向也计入。 */
+	sends?: number;
+	/** 最近一次发送的模型身份，供传输层续记重定向。 */
+	last?: { providerId: string; model: string; api: string; baseUrl: string };
+}
+
+export const requestCapture = new AsyncLocalStorage<RequestCapture>();
 
 export type LogSink = (scope: string | undefined, entry: CommunicationLogEntry) => void;
 

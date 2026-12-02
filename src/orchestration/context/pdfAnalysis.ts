@@ -47,7 +47,7 @@ export async function createPdfAnalysis(ctx: RunContext, settings: ScribeSetting
 		if (queued) checkQueuedPdfDestination(queued, choice, models.modelConnection);
 	};
 	check();
-	const service = meteredService(models, 'pdf', record, preview);
+	const service = meteredService(models, 'pdf', record, preview, ctx.recordRequest && { taskId: ctx.task.id, record: ctx.recordRequest });
 	const completed = new Map(items.previous?.map(({ key, content }) => [key, content]));
 	const question = task.request.instruction.slice(0, task.request.imageLinkEnd);
 	const approved = new Set<string>();

@@ -16,6 +16,7 @@ export async function manualConversationSummary(
 	recordUsage: (taskId: string, usage: AuxiliaryUsage) => Promise<void>,
 	checkModel: () => void,
 	previewUsage?: (taskId: string, usage: AuxiliaryUsage) => void,
+	recordRequest?: (taskId: string, snapshot: import('../../types').ModelRequestSnapshot) => Promise<void>,
 ): Promise<string> {
 	const current = mode === 'compact' ? historyAfterFreshPlan(snapshot) : snapshot;
 	const runs = (mode === 'compact' ? runsAfterManualCompaction(current) : current.runs).filter(({ request }) => !request.selection);
@@ -25,7 +26,8 @@ export async function manualConversationSummary(
 	const summaryModels = meteredService(models, 'summary', async (usage) => {
 		await recordUsage(taskId, { ...usage, id: attemptId });
 		attemptId = randomUUID();
-	}, (_key, usage) => previewUsage?.(taskId, { ...usage, id: attemptId }));
+	}, (_key, usage) => previewUsage?.(taskId, { ...usage, id: attemptId }),
+		recordRequest && { taskId, record: (snapshot) => recordRequest(taskId, snapshot) });
 	const context = models.contextLimits?.(model)?.contextWindow ?? 8_192;
 	const batchBytes = Math.max(1_024, Math.min(24_000, context * 2 - 4_096));
 	let summary = mode === 'compact' ? current.manualCompaction?.text ?? '' : '';

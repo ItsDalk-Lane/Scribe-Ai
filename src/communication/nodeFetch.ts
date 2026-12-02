@@ -3,6 +3,7 @@ import type { LookupFunction } from 'node:net';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { diagnostics } from './diagnostics';
 import { toLogEntry } from './events';
+import { captureRedirect } from './requestSnapshot';
 import type { NodeFetchObserver } from './events';
 import { confirmModelRequest } from './modelRequestConfirmation';
 import type { ModelRequestConfirmation } from './modelRequestConfirmation';
@@ -164,7 +165,10 @@ export function createNodeFetch(
 							delete nextHeaders['content-length'];
 							delete nextHeaders['content-type'];
 						}
-						void send(nextUrl, nextMethod, nextHeaders, nextMethod === 'GET' ? undefined : requestBody, redirects + 1).then(resolve, reject);
+					const nextBody = nextMethod === 'GET' ? undefined : requestBody;
+					// 重定向后的这一次发送同样留证，地址是真正接收的那个。
+					void captureRedirect({ address: nextUrl.toString(), method: nextMethod, headers: nextHeaders, body: nextBody })
+						.catch(() => {}).then(() => send(nextUrl, nextMethod, nextHeaders, nextBody, redirects + 1)).then(resolve, reject);
 						return;
 					}
 					if (status === 101) {

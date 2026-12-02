@@ -1,12 +1,17 @@
 import { reportedCost } from '../communication/reportedUsage';
 import { modelUsageAttempts } from '../runtime/modelUsageAttempts';
-import type { AuxiliaryUsage, ModelService } from '../types';
+import { requestCapture } from '../communication/diagnostics';
+import type { AuxiliaryUsage, ModelRequestSnapshot, ModelService } from '../types';
 
 export type UsageRecord = (usage: AuxiliaryUsage, key: symbol) => Promise<void>;
 export type UsagePreview = (key: symbol, usage: AuxiliaryUsage) => void;
 
+/** 旁路请求的归属与落盘入口；不传则只计用量、不留请求快照。 */
+export interface AuxiliaryCapture { taskId: string; record: (snapshot: ModelRequestSnapshot) => Promise<void> }
+
 export function meteredService(service: Pick<ModelService, 'send' | 'contextLimits'>, kind: AuxiliaryUsage['kind'],
-	record: UsageRecord, preview?: UsagePreview): Pick<ModelService, 'send' | 'contextLimits'> {
+	record: UsageRecord, preview?: UsagePreview, capture?: AuxiliaryCapture): Pick<ModelService, 'send' | 'contextLimits'> {
+	let sends = 0;
 	return {
 		contextLimits: (model) => service.contextLimits?.(model),
 		async send(request) {
@@ -18,7 +23,7 @@ export function meteredService(service: Pick<ModelService, 'send' | 'contextLimi
 			request.signal?.addEventListener('abort', onAbort, { once: true });
 			let completed = false;
 			try {
-				const response = await service.send({ ...request, onTransmission: async (address) => {
+				const send = () => service.send({ ...request, onTransmission: async (address) => {
 					await request.onTransmission?.(address);
 					request.signal?.throwIfAborted();
 					await attempts.transmitted(address, request.signal);
@@ -27,6 +32,9 @@ export function meteredService(service: Pick<ModelService, 'send' | 'contextLimi
 					attempts.update(receipt);
 					preview?.(key, { kind, ...receipt });
 				});
+				// 旁路请求同样留下完整请求快照，标识与主请求区分开。
+				const scope = capture && { taskId: capture.taskId, requestId: `aux:${kind}:${capture.taskId}:${++sends}`, attempt: 0, record: capture.record };
+				const response = await (scope ? requestCapture.run(scope, () => send()) : send());
 				const receipt = attempts.receipt;
 				const reportedUsage = response.reportedUsage ?? receipt.reportedUsage;
 				const cost = reportedCost(response.usage) ?? reportedCost(response.raw.usage) ?? receipt.cost;

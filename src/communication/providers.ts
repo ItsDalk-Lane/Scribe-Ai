@@ -43,6 +43,7 @@ import { applyModelVideo, catalogVideoInput, nativeVideoFormat, videoTakesOnlyUr
 import { bindBedrockConfirmation, confirmModelRequest } from './modelRequestConfirmation';
 import type { ModelRequestConfirmation } from './modelRequestConfirmation';
 import { modelNodeFetch, nodeFetch } from './nodeFetch';
+import { captureRequest, noteResponse, outgoingOf } from './requestSnapshot';
 import { isSecureServiceUrl } from './serviceAddress';
 import { captureReportedUsage, reportedCost } from './reportedUsage';
 import { estimatePromptTokens } from './inputUsage';
@@ -673,6 +674,13 @@ export function createModelService(
 			if (model.api === 'anthropic-messages' && url.pathname.endsWith('/v1/oauth/token') && isSecureServiceUrl(url)) {
 				return transport.fetch(input, init);
 			}
+			// 这里是 SDK 序列化之后、真正出站之前的最后一站，记下的就是线上那份正文。
+			const outgoing = await outgoingOf(input, init);
+			await captureRequest({
+				providerId: request.providerId, model: model.id, api: model.api, baseUrl: connection.baseUrl,
+				address: url.toString(), method: outgoing.method, headers: outgoing.headers, body: outgoing.body,
+				source: 'wire',
+			});
 			if (transport.fetch === nodeFetch) return modelNodeFetch(input, init, confirmation);
 			await confirmModelRequest(url, confirmation);
 			controller.signal.throwIfAborted();
@@ -686,11 +694,21 @@ export function createModelService(
 				: request.maxTokens,
 			temperature: request.temperature,
 			reasoning,
-			onPayload: onUsage ? async (payload, activeModel) => {
+			onPayload: async (payload, activeModel) => {
 				const outgoing = await onPayload?.(payload, activeModel);
-				promptEstimate = estimatePromptTokens(activeModel.api, outgoing ?? payload);
+				const final = outgoing ?? payload;
+				if (onUsage) promptEstimate = estimatePromptTokens(activeModel.api, final);
+				// Bedrock 走 AWS SDK，完全不经 fetch，只能在这里记下交给 SDK 的载荷。
+				if (activeModel.api === 'bedrock-converse-stream') {
+					await captureRequest({
+						providerId: request.providerId, model: activeModel.id, api: activeModel.api, baseUrl: connection.baseUrl,
+						address: connection.baseUrl, method: 'POST', headers: {}, body: JSON.stringify(final),
+						source: 'payload',
+					});
+				}
 				return outgoing;
-			} : onPayload,
+			},
+			onResponse: (response) => noteResponse(response.status, response.headers),
 			sessionId: request.sessionId,
 			maxRetries: request.maxRetries ?? 2,
 			maxRetryDelayMs: 60_000,

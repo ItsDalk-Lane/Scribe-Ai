@@ -15,6 +15,7 @@ export interface NodeFetchEvent {
 export type NodeFetchObserver = (event: NodeFetchEvent) => void;
 
 export function toLogEntry(event: NodeFetchEvent): CommunicationLogEntry {
-	const { error, path: _path, ...entry } = event;
-	return { ...entry, ...(error !== undefined && { error: 'Network request failed' }) };
+	// 保留真实失败原因与路径，否则记录里只剩一句无信息的固定文案。
+	const { path: _path, ...entry } = event;
+	return entry;
 }

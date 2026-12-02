@@ -123,7 +123,8 @@ export async function reviewGoalCompletion(ctx: RunContext, app: App, result: Ru
 	const budget = Math.min(32_000, models.contextLimits?.(ctx.model)?.contextWindow || 32_000);
 	if (Buffer.byteLength(material) + Buffer.byteLength(instructions) > budget) return 'needs-evidence';
 	let sent = false;
-	const service = meteredService(models, 'goal-review', (usage, key) => sent ? record(usage, key) : Promise.resolve(), preview);
+	const service = meteredService(models, 'goal-review', (usage, key) => sent ? record(usage, key) : Promise.resolve(), preview,
+		ctx.recordRequest && { taskId: ctx.task.id, record: ctx.recordRequest });
 	const request: ModelRequest = { ...ctx.model, reasoning: null, tools: [], system: systemXml({ task: instructions }),
 		messages: [{ role: 'user', content: material }], maxTokens: 2_048, maxRetries: 0, signal,
 		beforeSend: async (address, fingerprint) => {
