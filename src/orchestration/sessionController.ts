@@ -41,6 +41,7 @@ import { createRunContext } from './runContext';
 import { canResumeRun, createResumeReview, pauseRun, ResumeThinkingUnavailable, wasSharedRef } from './runResume';
 import { chatModelKey } from './settings/thinking';
 import { trackRun } from './storage/runTranscript';
+import { cutSnapshotFromMessage } from './storage/taskStore';
 import { createTask } from './taskManager';
 import { createSubagentController } from './subagents/controller';
 import type { ChildRunOptions } from './subagents/controller';
@@ -48,6 +49,8 @@ import { subagentToolNames } from '../tools/subagentTools';
 import { structuredOutputToolName } from '../tools/structuredOutputTool';
 import type { ShellJobs } from '../tools/external/shellJobs';
 import { MissingConversationError } from '../types';
+import type { ModelRequestSnapshot } from '../types';
+import { createFileTally } from './context/fileTally';
 import type {
 	ConversationSnapshot, ConversationStore, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
 } from '../types';
@@ -70,11 +73,16 @@ interface Steering {
 		evidence?: ReviewEvidence; targetDestination?: SavedRun['destination']; forwarded?: true }>;
 	evidence?: ReviewEvidence;
 	receivedDelivery?: true;
+	recordRejection?: (messageId: string, reason: string) => Promise<void>;
 }
 
 function rejectSteering(steering: Steering, ids: Iterable<string>, reason = '当前任务无法接受这条插话。') {
 	for (const id of ids) {
-		steering.pending.get(id)?.reject(new Error(reason));
+		const pending = steering.pending.get(id);
+		if (!pending) continue;
+		// 拒绝插话的原因也要留证，否则只剩一个没有下文的失败。
+		void steering.recordRejection?.(id, reason).catch(() => {});
+		pending.reject(new Error(reason));
 		steering.pending.delete(id);
 	}
 }
@@ -110,8 +118,8 @@ async function runTask(
 	selection: RunContext['model'],
 	signal: AbortSignal,
 	observer: RunObserver,
-	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState }: {
-		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; sideSnapshot?: ConversationSnapshot;
+	{ restored, replaceFromTaskId, replaceFromMessageId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState }: {
+		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; replaceFromMessageId?: string; sideSnapshot?: ConversationSnapshot;
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
 		executionMode?: ExecutionMode; models?: RunModels; subagents?: ReturnType<typeof createSubagentController>; child?: ChildRunOptions; skills?: SkillRegistry; goal?: ChatGoal; localState?: LocalState;
@@ -150,11 +158,11 @@ async function runTask(
 	};
 	const transcript = trackRun(child ? {
 		append: (_id, entries) => child.append(entries.flatMap((entry) =>
-			entry.type === 'side-file' || entry.type === 'side-usage' || entry.type === 'subagent' || entry.type === 'subagent-report' || entry.type === 'chat-tasks' || entry.type === 'queue-add' || entry.type === 'queue-edit' || entry.type === 'queue-delete' || entry.type === 'queue-reorder' ? [] : [entry])),
+			entry.type === 'session' || entry.type === 'segment' || entry.type === 'truncate-from' || entry.type === 'side-file' || entry.type === 'side-usage' || entry.type === 'subagent' || entry.type === 'subagent-report' || entry.type === 'chat-tasks' || entry.type === 'queue-add' || entry.type === 'queue-edit' || entry.type === 'queue-delete' || entry.type === 'queue-reorder' || entry.type === 'queue-reject' || entry.type === 'delivery' ? [] : [entry])),
 	} : sideSnapshot ? undefined : {
 		async append(id, entries) {
 			if (entries[0]?.type === 'start') {
-				if (replaceFromTaskId !== undefined) return conversations.replaceFrom(id, replaceFromTaskId, entries);
+				if (replaceFromTaskId !== undefined) return conversations.replaceFrom(id, replaceFromTaskId, entries, replaceFromMessageId);
 				if (queued) {
 					await conversations.append(id, entries, { messages: [queued.message], fifo: true });
 					queued.onStarted();
@@ -185,8 +193,13 @@ async function runTask(
 			},
 		}, receipt)) as ModelService['send'],
 	} : models;
+	const fileTally = createFileTally();
+	const recordRequestEntry = (snapshot: ModelRequestSnapshot) => side ? Promise.resolve() : child
+		? child.append([{ type: 'request', taskId: task.id, snapshot }])
+		: conversations.append(task.request.conversationId, [{ type: 'request', taskId: task.id, snapshot }]);
 	const reviewModels = executionMode === 'auto-review' && sendingModels
-		? meteredService(sendingModels, 'review', transcript.recordUsage, transcript.previewUsage) : undefined;
+		? meteredService(sendingModels, 'review', transcript.recordUsage, transcript.previewUsage,
+			side ? undefined : { taskId: task.id, record: recordRequestEntry }) : undefined;
 	const review = restored && observer.confirmResume
 		? createResumeReview(task.request, observer.confirmResume, signal, checkModel, transcript.record)
 		: undefined;
@@ -197,12 +210,14 @@ async function runTask(
 	try {
 		if (delivery && !sameQueuedDestination(delivery.route, route)) throw new Error('目标接收方已变化，请重新发起。');
 		const conversationId = task.request.conversationId;
-		const snapshot = sideSnapshot ?? restored?.conversation ?? child?.snapshot ?? await conversations.load(conversationId);
-		const replaceAt = replaceFromTaskId === undefined ? undefined
-			: snapshot.runs.findIndex((run) => run.state.taskId === replaceFromTaskId);
-		if (replaceAt === -1) throw new Error('对话中找不到这条消息。');
-		const saved = restored || replaceAt !== undefined
-			? { ...snapshot, runs: snapshot.runs.slice(0, restored ? -1 : replaceAt) } : snapshot;
+			const loaded = sideSnapshot ?? restored?.conversation ?? child?.snapshot ?? await conversations.load(conversationId);
+			// 从一轮中间改写时，所在轮次保留在历史里，只移除被改写消息之后的部分。
+			const replaceAt = replaceFromTaskId === undefined || replaceFromMessageId !== undefined ? undefined
+				: loaded.runs.findIndex((run) => run.state.taskId === replaceFromTaskId);
+			if (replaceAt === -1) throw new Error('对话中找不到这条消息。');
+			const snapshot = replaceFromMessageId === undefined ? loaded : cutSnapshotFromMessage(loaded, replaceFromTaskId!, replaceFromMessageId);
+			const saved = restored || replaceAt !== undefined
+				? { ...snapshot, runs: snapshot.runs.slice(0, restored ? -1 : replaceAt) } : snapshot;
 		const { approvedPlanTaskId, approvedPlanMode, revisesPlanTaskId } = task.request;
 		if (approvedPlanTaskId && !restored) {
 			const planRun = saved.runs.at(-1);
@@ -325,6 +340,27 @@ async function runTask(
 			}
 			ctx.previewModelUsage = transcript.previewModelUsage;
 			ctx.recordUnfinishedRequest = (receipt) => transcript.recordUsage({ kind: 'main-attempt', ...receipt });
+			ctx.recordRequest = side ? undefined : recordRequestEntry;
+			ctx.recordFailure = side ? undefined : child
+				? (failure) => child.append([{ type: 'failure', taskId: task.id, failure }])
+				: (failure) => conversations.append(conversationId, [{ type: 'failure', taskId: task.id, failure }]);
+			ctx.recordStream = side ? undefined : child
+				? (batch) => child.append([{ type: 'stream', taskId: task.id, batch }])
+				: (batch) => conversations.append(conversationId, [{ type: 'stream', taskId: task.id, batch }]);
+			ctx.recordApproval = side ? undefined : child
+				? (approval) => child.append([{ type: 'approval', taskId: task.id, approval }])
+				: (approval) => conversations.append(conversationId, [{ type: 'approval', taskId: task.id, approval }]);
+			ctx.recordRollback = side ? undefined : async (rollback) => {
+				if (rollback.result === 'restored') fileTally.restored();
+				await (child ? child.append([{ type: 'rollback', taskId: task.id, rollback }])
+					: conversations.append(task.request.conversationId, [{ type: 'rollback', taskId: task.id, rollback }]));
+			};
+			// 主聊天与子助手也要留下文件变更；侧聊沿用原有的旁记录入口。
+			if (!side) ctx.recordFileChange = async (receipt) => {
+				fileTally.add(receipt);
+				await (child ? child.append([{ type: 'file-change', taskId: task.id, receipt }])
+					: conversations.append(conversationId, [{ type: 'file-change', taskId: task.id, receipt }]));
+			};
 			const existingCheck = ctx.destinationCheck;
 			if (steering) ctx.destinationCheck = async (request, address, fingerprint) => {
 				await existingCheck?.(request, address, fingerprint);
@@ -384,7 +420,8 @@ async function runTask(
 							rejectSteering(steering, steering.pending.keys());
 						}, saved.runs.at(-1), Boolean(side));
 				}
-				const summaryModels = sendingModels ? meteredService(sendingModels, 'summary', transcript.recordUsage, transcript.previewUsage) : undefined;
+				const summaryModels = sendingModels ? meteredService(sendingModels, 'summary', transcript.recordUsage, transcript.previewUsage,
+					side ? undefined : { taskId: task.id, record: recordRequestEntry }) : undefined;
 				const save = (entries: Parameters<ChildRunOptions['append']>[0]) => side ? Promise.resolve() : child
 					? child.append(entries) : conversations.append(conversationId, entries);
 				// 续做再次整理当前任务前，先完成已有的内容和发送地址确认。
@@ -424,7 +461,8 @@ async function runTask(
 			await subagents.connect(ctx, () => current, child?.agentId, child?.readOnly, directAgent && { role: directAgent.id, skills: directSkills });
 			if (child?.instructions) ctx.subagentInstructions = child.instructions;
 		}
-		const prior = restored?.run ?? (replaceAt !== undefined ? snapshot.runs[replaceAt] : saved.runs.at(-1));
+			const prior = restored?.run ?? (replaceAt !== undefined ? snapshot.runs[replaceAt]
+				: replaceFromMessageId === undefined ? saved.runs.at(-1) : undefined);
 		const retryAttachments = prior && ['interrupted', 'failed', 'cancelled'].includes(prior.state.status) ? prior : undefined;
 		if (ctx && !child) {
 			if (!sideSnapshot && !intent) {
@@ -479,6 +517,11 @@ async function runTask(
 				if (plan && !await conversations.readPlanDraft(task.request.conversationId, task.id)) {
 					await conversations.savePlanDraft(task.request.conversationId, task.id, { markdown: plan.markdown, submitted: true });
 				}
+			}
+			// 本轮改了哪些文件、增删多少行、涉及哪些工具，收尾前汇总一次。
+			if (!side && (fileTally.size || fileTally.summary().restoredFiles)) {
+				const entry = { type: 'file-summary' as const, taskId: task.id, summary: fileTally.summary() };
+				await (child ? child.append([entry]) : conversations.append(task.request.conversationId, [entry]));
 			}
 			state = await transcript.finish(state);
 			if (side && state.status !== 'running' && state.status !== 'idle' && state.status !== 'awaiting-approval') {
@@ -557,7 +600,8 @@ export function createSessionController(
 		if (active.has(taskId) || conversationIsBusy(key)) throw new Error('已有任务正在运行。');
 		if (deleting.has(key) || archiving.has(key)) throw new Error('对话正在删除或归档。');
 		const controller = new AbortController();
-		const steering: Steering = { accepting: true, pending: new Map(), changed: new AbortController() };
+		const steering: Steering = { accepting: true, pending: new Map(), changed: new AbortController(),
+			recordRejection: (messageId, reason) => conversations.append(key, [{ type: 'queue-reject', messageId, reason }]) };
 		const managed = { taskId, conversationId: key, controller, steering, accepts: false };
 		active.set(taskId, managed);
 		activity.changed();
@@ -636,6 +680,8 @@ export function createSessionController(
 				const message = { id: randomUUID(), request, destination: route };
 				const delivered = acceptSteering(running.steering, message, true, evidence, delivery.activeDestination);
 				activity.delivery(source, message.id, title, delivered);
+				// 跨对话投递的结果也要留证，否则只有一条 UI 动态。
+				await conversations.append(source, [{ type: 'delivery', source, target, targetTaskId, status: 'accepted', deliveryId: message.id }]);
 				return { taskId: targetTaskId, status: 'accepted', deliveryId: message.id };
 			}
 			if (running) throw new Error('目标已开始另一轮，请重新发起。');
@@ -656,6 +702,7 @@ export function createSessionController(
 					(state) => eventBridge.finish(state),
 					() => eventBridge.finish(),
 				);
+				await conversations.append(source, [{ type: 'delivery', source, target, targetTaskId: task.id, status: 'started', deliveryId: request.instruction }]);
 				return { taskId: task.id, status: 'started' };
 			} catch (error) {
 				eventBridge.finish();
@@ -865,13 +912,13 @@ export function createSessionController(
 				close,
 			};
 		},
-		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal } = {}) {
+		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, replaceFromMessageId } = {}) {
 			const selection = initialSelection(model);
 			const task = mainTask(request, replaceFromTaskId !== undefined);
 			if (replaceFromTaskId && subagents.busy(request.conversationId)) throw new Error('请先停止这段对话的子任务。');
 			return launch(request.conversationId, task.id, async (signal, steering, managed) => {
 				const resolved = models?.prepareModel ? await prepareSelection(selection, signal) : selection;
-				return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), { replaceFromTaskId, steering, managed, management, rememberConversation, executionMode, models, subagents, skills, goal, localState });
+				return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), { replaceFromTaskId, replaceFromMessageId, steering, managed, management, rememberConversation, executionMode, models, subagents, skills, goal, localState });
 			});
 		},
 		submitQueued(message, observer, onStarted, { model, rememberConversation, executionMode, confirmQueuedDestination } = {}) {

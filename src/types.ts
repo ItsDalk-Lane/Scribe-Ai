@@ -60,6 +60,8 @@ export interface ReportedUsage {
 }
 
 export interface ModelUsageReceipt {
+	/** 同一次实际请求的标识，与请求快照的 requestId 一致。 */
+	id?: string;
 	reportedUsage?: ReportedUsage;
 	estimatedUsage?: Pick<ReportedUsage, 'prompt' | 'output' | 'total'>;
 	cost?: number;
@@ -69,8 +71,6 @@ export interface ModelUsageReceipt {
 
 export interface AuxiliaryUsage extends ModelUsageReceipt {
 	kind: 'review' | 'goal-review' | 'summary' | 'video' | 'pdf' | 'main-attempt';
-	/** 实时预览与保存回执共用同一次实际请求的标识。 */
-	id?: string;
 }
 
 export interface ConversationMessageSource { conversationId: string; title: string; sideChat?: true; sideChatId?: string }
@@ -120,6 +120,9 @@ export interface Message {
 	estimatedUsage?: ModelUsageReceipt['estimatedUsage'];
 	usageStatus?: ModelUsageReceipt['usageStatus'];
 	toolDurationMs?: number;
+	/** 关联的审批号，可回到成对的审批请求与决定。 */
+	approvalId?: string;
+	execution?: ToolExecutionFacts;
 	shellStatus?: ShellStatus;
 	approvalReview?: ToolReviewStatus;
 	noteChange?: NoteChange;
@@ -264,6 +267,8 @@ export type NoteChange = { path: string; sideOperation?: FileChangeReceipt['oper
 
 export interface ToolResult {
 	callId: string;
+	approvalId?: string;
+	execution?: ToolExecutionFacts;
 	content: string;
 	isError: boolean;
 	durationMs?: number;
@@ -317,11 +322,18 @@ export interface FileChangeReceipt {
 	operation: 'created' | 'modified' | 'deleted';
 	change?: NoteChange;
 	backup?: string;
+	/** 变更前后的字节数；敏感文件只留这些元数据。 */
+	bytes?: { before?: number; after?: number };
+	/** 没有记前后全文时，必须说明原因。 */
+	omittedReason?: string;
+	tool?: string;
 }
 
 export interface ToolContext {
 	askUser?: (questions: readonly import('./tools/askUserQuestion').UserQuestion[]) => Promise<import('./tools/askUserQuestion').QuestionResponse>;
 	recordFileChange?: (receipt: FileChangeReceipt) => Promise<void>;
+	recordApproval?: (record: ApprovalRecord) => Promise<void>;
+	recordRollback?: (record: RollbackRecord) => Promise<void>;
 	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
 	memory?: RunContext['memory'];
 	goalReport?: RunContext['goalReport'];
@@ -332,6 +344,7 @@ export interface ToolContext {
 	subagents?: SubagentToolAccess;
 	subagentId?: string;
 	toolCallId?: string;
+	toolName?: string;
 	task: Task;
 	app: App;
 	signal: AbortSignal;
@@ -344,7 +357,11 @@ export interface ToolContext {
 	onShellOutput?: (output: ShellOutputPreview) => void;
 }
 
+/** 操作的副作用范围。命令处按实际沙箱状态精确给出，其余按审批类别给出。 */
+export type ToolEffect = 'network' | 'outside-vault' | 'subprocess' | 'vault-write';
+
 export interface ToolApproval {
+	effects?: ToolEffect[];
 	title: string;
 	target: string;
 	intent?: string;
@@ -384,12 +401,14 @@ export interface PreparedTool {
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
-	run(): Promise<string | { content: string; fileRead: FileReadPage } | { content: string; shellStatus: ShellStatus } | { content: string; noteChange: NoteChange } | ImageToolOutput> | string;
+	run(): Promise<string | { content: string; fileRead: FileReadPage } | { content: string; shellStatus: ShellStatus; execution?: ToolExecutionFacts } | { content: string; execution: ToolExecutionFacts } | { content: string; noteChange: NoteChange } | ImageToolOutput> | string;
 }
 
 export interface ToolDefinition extends ToolSpec {
 	mcp?: { kind: 'tool' | 'resource' | 'search' | 'invoke'; binding: string; label: string };
 	isReadOnly: boolean;
+	/** 可能造成不可逆后果（删除、任意命令）。只读工具一律为假。 */
+	destructive?: boolean;
 	maxResultSizeChars?: number;
 	isAvailable?(): boolean;
 	prepare(input: unknown, ctx: ToolContext): Promise<PreparedTool> | PreparedTool;
@@ -427,6 +446,143 @@ export interface ModelRequest {
 		references: ReadonlyMap<number, readonly ImageReference[]>;
 		load: (signal: AbortSignal) => Promise<Map<number, ImageContent[]>>;
 	};
+}
+
+/**
+ * 一次实际发送的完整快照。wire 是真正出站的字节；
+ * payload 用于不经 fetch 的协议（Bedrock），取交给 SDK 前的载荷，口径显式标明。
+ */
+export interface ModelRequestSnapshot {
+	taskId: string;
+	/** 与本轮助手消息标识一致，便于把请求和回复对上。 */
+	requestId: string;
+	/** 插件层第几次重试。 */
+	attempt: number;
+	/** 同一次重试内第几次实际发送（含 SDK 内部重试）。 */
+	send: number;
+	at: number;
+	providerId: string;
+	model: string;
+	api: string;
+	baseUrl: string;
+	address: string;
+	method: string;
+	source: 'wire' | 'payload';
+	/** 只保留诊断必需头，凭据一律不落盘。 */
+	headers: Record<string, string>;
+	body?: unknown;
+	bodyText?: string;
+	bodyBytes: number;
+	status?: number;
+	providerRequestId?: string;
+	stopReason?: string;
+	endedAt?: number;
+}
+
+/** 一次文件级回退的事实。undo 指向恢复前内容的备份，使回退本身可再撤销。 */
+export interface RollbackRecord {
+	checkpoint: string;
+	path: string;
+	target: string;
+	result: 'restored' | 'unchanged' | 'failed';
+	at: number;
+	bytes?: number;
+	undo?: string;
+	error?: string;
+}
+
+/** 一次工具执行的事实。命令类必须有退出码与输出字节数；外置必须给出路径。 */
+export interface ToolExecutionFacts {
+	exitCode?: number | null;
+	stdoutBytes?: number;
+	stderrBytes?: number;
+	truncated?: boolean;
+	spillPath?: string;
+	spillBytes?: number;
+	/** 输出过大但外置保存失败，全文已丢失。 */
+	spillFailed?: boolean;
+	cwd?: string;
+	sandbox?: string;
+	readOnly?: boolean;
+	destructive?: boolean;
+	/** 外置文件被丢弃时，记下哪个流丢了多少字节。 */
+	lostOutput?: { channel: string; bytes: number }[];
+}
+
+/** 审批的请求侧与决定侧，按 approvalId 成对。拒绝与预批准短路同样留证。 */
+export interface ApprovalRecord {
+	approvalId: string;
+	callId: string;
+	toolName: string;
+	phase: 'request' | 'decision';
+	at: number;
+	kind?: ToolApproval['kind'];
+	effects?: ToolEffect[];
+	target?: string;
+	reason?: string;
+	intent?: string;
+	background?: boolean;
+	humanRequired?: boolean;
+	/** 模型提交的实际参数。 */
+	input?: unknown;
+	outcome?: 'allow-once' | 'always-allow' | 'allow-switch-mode' | 'deny' | 'aborted'
+		| 'pre-approved' | 'auto-approved' | 'auto-denied' | 'auto-timeout' | 'auto-incomplete';
+	decidedBy?: 'user' | 'auto-review' | 'rule';
+	instruction?: string;
+	switchMode?: ExecutionMode;
+	/** 命中或写入的「始终允许」规则。 */
+	rule?: { cwd: string; command: string };
+	durationMs?: number;
+}
+
+/** 轮次与步骤的一等边界记录。纯审计，不参与恢复点推进。 */
+export interface RunBoundary {
+	kind: 'turn-start' | 'turn-end' | 'step-start' | 'step-end';
+	turn: number;
+	at: number;
+	step?: number;
+	phase?: RunStep['phase'];
+	call?: Pick<ToolCall, 'id' | 'name'>;
+	outcome?: 'ok' | 'error' | 'skipped' | 'interrupted';
+}
+
+/** 一段流式增量。dt 是相对本批起点的毫秒偏移。 */
+export interface StreamDelta {
+	kind: 'text' | 'thinking' | 'tool-input';
+	contentIndex: number;
+	dt: number;
+	text: string;
+}
+
+/** 一批增量；end 只出现在该次尝试的最后一批，失败与中断同样留下已产出的部分。 */
+export interface StreamBatch {
+	requestId: string;
+	attempt: number;
+	at: number;
+	deltas: StreamDelta[];
+	end?: {
+		at: number;
+		outcome: 'ok' | 'error' | 'aborted';
+		stopReason?: string;
+		rawStopReason?: string;
+		firstDeltaMs?: number;
+	};
+}
+
+/** 一次失败的结构化事实。自由文本只作补充，判定依据都在字段里。 */
+export interface RunFailure {
+	requestId: string;
+	attempt: number;
+	at: number;
+	phase: 'model' | 'context' | 'skill-access';
+	message: string;
+	retryable: boolean;
+	code?: string;
+	httpStatus?: number;
+	providerRequestId?: string;
+	/** 随后安排的重试等待；不再重试时缺省。 */
+	retryDelayMs?: number;
+	retryLimit?: number;
 }
 
 export type ImageReference =
@@ -478,6 +634,12 @@ export interface ContextCompaction {
 	droppedCurrent: number;
 	shortenedToolResults: number;
 	throughMessage?: number;
+	/** 压缩前后的估算 token，按字节保守折算。 */
+	beforeTokens?: number;
+	afterTokens?: number;
+	/** 被丢弃的区间，按压缩前各自序列的下标，左闭右开。 */
+	droppedHistoryRange?: { from: number; to: number };
+	droppedCurrentRange?: { from: number; to: number };
 }
 
 export interface RunState {
@@ -508,10 +670,11 @@ export type RunEvent =
 	| { type: 'thinking-end'; messageId: string; contentIndex: number; durationMs: number }
 	| { type: 'tool-start'; call: ToolCall }
 	| { type: 'tool-output'; callId: string; output: ShellOutputPreview }
-	| { type: 'tool-end'; call: ToolCall; result: ToolResult; skipped?: boolean };
+	| { type: 'tool-end'; call: ToolCall; result: ToolResult; skipped?: boolean }
+	| { type: 'steer'; message: Message & { id: string }; dropped?: true };
 
 export type RunCheckpoint = Exclude<RunEvent, {
-	type: 'text-delta' | 'thinking-delta' | 'thinking-end' | 'model-retry' | 'model-intent' | 'tool-output' | 'auxiliary-usage';
+	type: 'text-delta' | 'thinking-delta' | 'thinking-end' | 'model-retry' | 'model-intent' | 'tool-output' | 'auxiliary-usage' | 'steer';
 }>;
 
 export interface SavedRetry {
@@ -654,6 +817,13 @@ export interface ModelCatalogDetails {
 	evidence?: Partial<Record<ModelCatalogField, ModelCatalogEvidence>>;
 }
 
+export interface ProviderModelDetails {
+	/** 确认资料时服务商的地址和协议 */
+	connection: string;
+	source: ModelCatalogResult['source'];
+	models: Record<string, ModelCatalogDetails>;
+}
+
 export type ModelCatalogField = Exclude<keyof ModelCatalogDetails, 'evidence'>;
 export interface ModelCatalogEvidence {
 	source: 'provider' | 'docs' | 'models.dev' | 'pi' | 'bundled';
@@ -785,6 +955,8 @@ export interface ConversationStore {
 	setArchived(id: string, archived: boolean): Promise<void>;
 	saveManualCompaction(id: string, summary: HistorySummary): Promise<void>;
 	delete(id: string): Promise<void>;
+	/** 超过保留期没有新写入的对话压缩归档；0 表示永久保留明文。 */
+	archiveInactive(retentionDays: number, now?: number): Promise<void>;
 	lastOpened(): Promise<string | undefined>;
 	setLastOpened(id: string): Promise<void>;
 	append(id: string, entries: ConversationEntry[], consumption?: { messages: QueuedMessage[]; fifo?: boolean }): Promise<void>;
@@ -794,7 +966,7 @@ export interface ConversationStore {
 	deleteQueued(id: string, messageId: string): Promise<void>;
 	reorderQueued(id: string, messageIds: string[]): Promise<void>;
 	fork(id: string, taskId?: string): Promise<ConversationSnapshot>;
-	replaceFrom(id: string, taskId: string, entries: ConversationEntry[]): Promise<void>;
+	replaceFrom(id: string, taskId: string, entries: ConversationEntry[], messageId?: string): Promise<void>;
 }
 
 export interface RunStep {
@@ -803,10 +975,45 @@ export interface RunStep {
 	call?: Pick<ToolCall, 'id' | 'name'>;
 }
 
-export type ConversationEntry = MainConversationEntry
+/** 记录可见性由写入方声明。注意 Message.local 只表示不计用量，不表示不进模型上下文。 */
+export type RecordVisibility = 'model' | 'ui' | 'audit';
+
+/** 每条记录的自描述信封。旧记录缺这些字段时按缺省语义解释，不回头改写。 */
+export interface RecordEnvelope {
+	/** 会话内单调递增，跨追加与重开连续。 */
+	seq?: number;
+	at?: number;
+	/** 记录结构版本，与插件 data.json 里的存储布局版本无关。 */
+	rv?: number;
+	vis?: RecordVisibility;
+	/** 读取方不认识该类型时，是否允许安全跳过。已知类型结构损坏不受此标记影响。 */
+	sk?: boolean;
+}
+
+/** 会话头描述文件自身，首行且仅一条。缺项按「未启用/未知」解释。 */
+export interface SessionHeader {
+	type: 'session';
+	conversationId: string;
+	createdAt: number;
+	vaultId?: string;
+	vaultRoot?: string;
+	pluginVersion?: string;
+	appVersion?: string;
+	platform?: string;
+	timeZone?: string;
+	executionMode?: string;
+	permissionMode?: string;
+	tools?: string[];
+	skills?: string[];
+	mcpServers?: string[];
+	model?: RunContext['model'];
+}
+
+export type ConversationEntry = (MainConversationEntry
 	| ChatTaskEvent
 	| ({ type: 'subagent' } & SavedSubagentEntry)
-	| { type: 'subagent-report'; taskId: string; report: SubagentReport };
+	| { type: 'subagent-report'; taskId: string; report: SubagentReport }
+	| SessionHeader) & RecordEnvelope;
 
 export type SideRecord =
 	| { type: 'side-file'; recordId: string; receipt: FileChangeReceipt }
@@ -818,9 +1025,21 @@ export type MainConversationEntry =
 	| { type: 'queue-edit'; messageId: string; instruction: string; skillMentions?: SkillMention[] }
 	| { type: 'queue-delete'; messageId: string }
 	| { type: 'queue-reorder'; messageIds: string[] }
-	| { type: 'start'; task: Task; model: RunContext['model']; consumedQueueIds?: string[] }
-	| { type: 'messages'; taskId: string; messages: Message[]; step?: RunStep; consumedQueueIds?: string[] }
+	| { type: 'queue-reject'; messageId: string; reason: string }
+	| { type: 'delivery'; source: string; target: string; targetTaskId: string; status: 'accepted' | 'started'; deliveryId: string }
+	| { type: 'start'; task: Task; model: RunContext['model']; consumedQueueIds?: string[]; consumedAt?: number; consumedVia?: 'task' | 'steer'; resumed?: boolean; resumeFrom?: number }
+	| { type: 'messages'; taskId: string; messages: Message[]; step?: RunStep; consumedQueueIds?: string[]; consumedAt?: number; consumedVia?: 'task' | 'steer' }
 	| { type: 'step'; taskId: string; step: RunStep }
+	| { type: 'truncate-from'; taskId: string; messageId?: string }
+	| { type: 'segment'; segment: number; firstSeq: number }
+	| { type: 'request'; taskId: string; snapshot: ModelRequestSnapshot }
+	| { type: 'failure'; taskId: string; failure: RunFailure }
+	| { type: 'stream'; taskId: string; batch: StreamBatch }
+	| { type: 'boundary'; taskId: string; boundary: RunBoundary }
+	| { type: 'approval'; taskId: string; approval: ApprovalRecord }
+	| { type: 'file-change'; taskId: string; receipt: FileChangeReceipt }
+	| { type: 'file-summary'; taskId: string; summary: { files: number; addedLines: number; removedLines: number; tools: string[]; uncounted: number; restoredFiles: number } }
+	| { type: 'rollback'; taskId: string; rollback: RollbackRecord }
 	| { type: 'plan-enter'; taskId: string }
 	| { type: 'destination'; taskId: string; address: string; fingerprint?: string; route?: QueuedModelDestination }
 	| { type: 'retry'; taskId: string; retry: SavedRetry }
@@ -911,11 +1130,13 @@ export interface SubagentNote {
 
 export type SubagentRecord =
 	| { kind: 'create'; agent: SubagentIdentity; history?: Message[]; instructions?: string; readOnly?: boolean; planning?: true; allowProvider?: boolean; modelOrigin?: string; reportDestination?: QueuedModelDestination }
-	| { kind: 'run'; entry: Exclude<MainConversationEntry, SideRecord | { type: 'queue-add' | 'queue-edit' | 'queue-delete' | 'queue-reorder' }> }
+	| { kind: 'run'; entry: Exclude<MainConversationEntry, SideRecord | { type: 'segment' } | { type: 'truncate-from' } | { type: 'queue-add' | 'queue-edit' | 'queue-delete' | 'queue-reorder' | 'queue-reject' | 'delivery' }> }
 	| { kind: 'visibility'; closed: boolean }
 	| { kind: 'note'; note: SubagentNote }
 	| { kind: 'review'; noteId: string; disposition: 'use' | 'defer' | 'revise' | 'blocked'; reason?: string; errorKey?: string }
-	| { kind: 'delivered'; ids: string[] };
+	| { kind: 'delivered'; ids: string[] }
+	| { kind: 'request'; request: SubagentRequest }
+	| { kind: 'request-answer'; requestId: string; at: number; allowed: boolean; aborted?: boolean; instruction?: string };
 
 export interface SavedSubagentEntry {
 	agentId: string;
@@ -994,6 +1215,8 @@ export interface SessionRunOptions {
 	model?: RunContext['model'];
 	rememberConversation?: boolean;
 	executionMode?: ExecutionMode;
+	/** 只截断该轮里从这条消息开始的部分，所在轮次保留在历史中。 */
+	replaceFromMessageId?: string;
 	confirmQueuedDestination?: (previous: QueuedModelDestination | undefined, current: QueuedModelDestination, signal: AbortSignal) => Promise<boolean>;
 }
 
@@ -1067,6 +1290,7 @@ export interface PermissionPolicy {
 
 export interface RunContext {
 	recordFileChange?: ToolContext['recordFileChange'];
+	recordRollback?: ToolContext['recordRollback'];
 	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
 	chatTasks?: RunChatTasks;
 	goalReport?: { criterionCount: number; recorded(): boolean };
@@ -1087,7 +1311,10 @@ export interface RunContext {
 	inbox?: () => readonly SubagentNote[];
 	acceptInbox?: (ids: string[]) => Promise<void>;
 	collaboration?: {
-		pending(): { blocking: boolean; questions: boolean; actionable: boolean };
+		/** running 仅主聊天提供：仍在运行的直接下级，收尾时登记回传。 */
+		pending(): { blocking: boolean; questions: boolean; actionable: boolean; running?: string[] };
+		/** 登记后台回传：这些分工全部结束后汇总到当前回合。 */
+		handoff?(ids: string[]): void;
 		waitForProgress(signal: AbortSignal): Promise<void>;
 	};
 	task: Task;
@@ -1129,6 +1356,14 @@ export interface RunContext {
 	record?: (event: RunCheckpoint) => Promise<void>;
 	previewModelUsage?: (receipt: ModelUsageReceipt) => void;
 	recordUnfinishedRequest?: (receipt: ModelUsageReceipt) => Promise<void>;
+	/** 把一次实际发送的完整请求体落盘；侧聊不记录。 */
+	recordRequest?: (snapshot: ModelRequestSnapshot) => Promise<void>;
+	/** 结构化失败与随后的重试安排。 */
+	recordFailure?: (failure: RunFailure) => Promise<void>;
+	/** 流式增量按时间窗批量落盘。 */
+	recordStream?: (batch: StreamBatch) => Promise<void>;
+	/** 审批请求与决定成对落盘。 */
+	recordApproval?: (record: ApprovalRecord) => Promise<void>;
 }
 
 export interface ContextBuilder {
@@ -1215,6 +1450,8 @@ export interface ScribeSettings {
 	model: string;
 	/** 每个已添加服务商的模型列表，键是内部服务商 ID */
 	providerModels: Record<string, string[]>;
+	/** 保存服务商时在线目录为已添加模型确认的资料，键是服务商 ID；只在记录的地址和协议上沿用 */
+	providerModelDetails?: Record<string, ProviderModelDetails>;
 	disabledProviderIds: string[];
 	chatLocation: ChatLocation;
 	/** 删除、归档对话前是否弹出确认框；缺省视为开启。 */
