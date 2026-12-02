@@ -69,7 +69,8 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 		catch { return undefined; }
 		const fields = mediaFields(adapter, model);
 		const source = sourceField(adapter);
-		const requiresSource = source && (adapter.requiresSource ?? (operation.endsWith('-edit') || operation.startsWith('speech-')));
+		const requiredSource = (adapter.requiresSource ?? (operation.endsWith('-edit') || operation.startsWith('speech-')))
+			? source : undefined;
 		const prompt = operation === 'speech-recognition' ? undefined : operation === 'speech-synthesis' ? 'text' : 'prompt';
 		const properties = {
 			...(prompt && { [prompt]: promptSchema }),
@@ -81,7 +82,7 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 		const tool: ToolDefinition = {
 			name: toolNames[operation], description: `${descriptions[operation]} 当前模型 ${model}。`,
 			inputSchema: { type: 'object', additionalProperties: false, properties,
-				required: [...(prompt ? [prompt] : []), ...(requiresSource ? [requiresSource] : [])] },
+				required: [...(prompt ? [prompt] : []), ...(requiredSource ? [requiredSource] : [])] },
 			isReadOnly: false,
 			async prepare(input, ctx) {
 				const args = fileToolInput(input, ['action', ...Object.keys(properties)]);
@@ -96,7 +97,7 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 				const options = mediaOptions(fields, info, args.parameters);
 				const promptText = prompt ? requiredText(args, prompt).trim() : '';
 				const path = source && args[source] !== undefined ? requiredText(args, source) : undefined;
-				if (requiresSource && !path) throw new Error('请附加要处理的原始素材。');
+				if (requiredSource && !path) throw new Error('请附加要处理的原始素材。');
 				if (promptText.length > 8_000 || promptText.includes('\0') || JSON.stringify([promptText, path, options]).includes(connection.key)) {
 					throw new Error('媒体参数无效或包含服务密钥。');
 				}

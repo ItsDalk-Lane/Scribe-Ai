@@ -135,7 +135,11 @@ void test('the linked Agent Plan key enables explicitly added media models and p
 			...resolveSpeechRecognitionOptions() });
 		return false;
 	}, [{ path: audioPath, kind: 'file' }]);
-	assert.deepEqual(denied, { callId: 'fixture-call', isError: true, content: TOOL_NOT_APPROVED });
+	// 拒绝的结果也要带上审批关联号，便于回到成对的审批记录。
+	assert.equal(denied.callId, 'fixture-call');
+	assert.equal(denied.isError, true);
+	assert.equal(denied.content, TOOL_NOT_APPROVED);
+	assert.equal(typeof denied.approvalId, 'string');
 	credentials.delete(credentialId);
 	assert.deepEqual((await request()).tools, []);
 	assert.match((await execute('Speech', { action: 'recognize' })).content, /工具不可用/u);
@@ -143,7 +147,7 @@ void test('the linked Agent Plan key enables explicitly added media models and p
 });
 
 void test('media selection binds the provider, operation-specific defaults, and attachment approval to the dispatched request', async (t) => {
-	const { cwd, settings, credentials, transport, execute } = await fixture(t);
+	const { cwd, settings, credentials, transport, registry, createRun, execute } = await fixture(t);
 	const model = 'doubao-seedream-5-5-261028';
 	const providerId = 'volcengine-doubao';
 	settings.providerModels[providerId] = [model];
@@ -153,6 +157,14 @@ void test('media selection binds the provider, operation-specific defaults, and 
 	settings.modelOverrides[providerId] = { [model]: {
 		mediaOptions: { image: { size: '1K' }, 'image-edit': { size: '2K', output_format: 'png' } },
 	} };
+	const request = await createContextBuilder(registry).build(await createRun(), [], 100_000);
+	const edit = request.tools.find(({ name }) => name === 'EditImage');
+	const generate = request.tools.find(({ name }) => name === 'GenerateImage');
+	assert.deepEqual(edit?.inputSchema.required, ['prompt', 'sourcePath', 'intent']);
+	assert.deepEqual(generate?.inputSchema.required, ['prompt', 'intent']);
+	const missing = await execute('EditImage', { prompt: '把背景改为白色' }, () => assert.fail('unexpected approval'));
+	assert.equal(missing.isError, true);
+	assert.match(missing.content, /请附加要处理的原始素材/u);
 	const path = 'edit-source.png';
 	await writeFile(join(cwd, path), png);
 	const refs: NoteRef[] = [{ path, kind: 'file' }];
@@ -173,9 +185,9 @@ void test('media selection binds the provider, operation-specific defaults, and 
 		return true;
 	}, refs);
 	assert.equal(performed.isError, false);
-	const request = transport.requests[0];
-	assert.equal(request?.headers.get('authorization'), 'Bearer fixture-paid-secret');
-	assert.deepEqual(await request?.json(), { model, prompt: input.prompt, response_format: 'b64_json', size: '1.5K', output_format: 'png',
+	const submitted = transport.requests[0];
+	assert.equal(submitted?.headers.get('authorization'), 'Bearer fixture-paid-secret');
+	assert.deepEqual(await submitted?.json(), { model, prompt: input.prompt, response_format: 'b64_json', size: '1.5K', output_format: 'png',
 		image: `data:image/png;base64,${png.toString('base64')}` });
 	assert.deepEqual(await readFile(join(cwd, performed.generatedMedia![0]!.path)), png);
 });
@@ -194,7 +206,11 @@ void test('image tool verifies approval and the latest settings and sends the ap
 		assert.doesNotMatch(JSON.stringify(approval), /base64|fixture-media-plan-key/u);
 		return false;
 	}, refs);
-	assert.deepEqual(denied, { callId: 'fixture-call', isError: true, content: TOOL_NOT_APPROVED });
+	// 拒绝的结果也要带上审批关联号，便于回到成对的审批记录。
+	assert.equal(denied.callId, 'fixture-call');
+	assert.equal(denied.isError, true);
+	assert.equal(denied.content, TOOL_NOT_APPROVED);
+	assert.equal(typeof denied.approvalId, 'string');
 	assert.equal(transport.requests.length, 0);
 
 	const changed = await execute('GenerateImage', input, async () => {
