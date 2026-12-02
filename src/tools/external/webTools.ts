@@ -1,3 +1,4 @@
+import { observeOutbound } from '../../communication/outboundLog';
 import { parseCredential } from '../../communication/credentials';
 import { createNodeFetch } from '../../communication/nodeFetch';
 import type { ScribeSettings, ToolDefinition } from '../../types';
@@ -61,7 +62,7 @@ function resultRows(value: unknown, label: string, maxResults: number, summaryLi
 
 export function createWebSearchService(
 	settings: ScribeSettings, storage: { getSecret(id: string): string | null }, cwd: string,
-	clientInfo: { name: string; version: string }, fetchSearch: typeof fetch = createNodeFetch(),
+	clientInfo: { name: string; version: string }, fetchSearch: typeof fetch = createNodeFetch(undefined, { observer: observeOutbound }),
 	connect = createMcpConnection,
 ) {
 	const credentialId = (provider: WebSearchProvider) => {

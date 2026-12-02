@@ -1,3 +1,4 @@
+import { observeOutbound } from '../../communication/outboundLog';
 import { Buffer } from 'node:buffer';
 import { lookup } from 'node:dns';
 import { lookup as lookupAddresses } from 'node:dns/promises';
@@ -69,7 +70,7 @@ export async function imageDownloadProxy(
 	return addresses.length && addresses.every(({ address, family }) => family === 4 && syntheticV4.check(address))
 		? selection : undefined;
 }
-const fetchMedia = createNodeFetch(imageDownloadProxy, { lookup: publicLookup });
+const fetchMedia = createNodeFetch(imageDownloadProxy, { lookup: publicLookup, observer: observeOutbound });
 
 export async function openRemoteMedia(url: URL, signal: AbortSignal, media: 'image' | 'video' | 'audio', sameOriginOnly = false, fetcher: typeof fetch = fetchMedia) {
 	const label = media === 'image' ? '图片' : media === 'video' ? '视频' : '音频';

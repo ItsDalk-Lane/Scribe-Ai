@@ -1,3 +1,4 @@
+import { observeOutbound } from '../../communication/outboundLog';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Buffer } from 'node:buffer';
 import { delimiter, resolve } from 'node:path';
@@ -73,7 +74,7 @@ interface ConnectionOptions {
 
 type RequestScope = { signal: AbortSignal; timeout: number };
 
-const networkFetch: typeof fetch = createNodeFetch(undefined, { timeouts: { firstByteMs: 0, streamIdleMs: 0 } });
+const networkFetch: typeof fetch = createNodeFetch(undefined, { timeouts: { firstByteMs: 0, streamIdleMs: 0 }, observer: observeOutbound });
 const credentialName = /credential|token|secret|password|passphrase|cookie|authorization|api[-_]?key|access[-_]?key|private[-_]?key/i;
 
 function localMcpEnvironment(inherited: readonly (readonly [string, string | undefined])[], configured?: Record<string, string>): Record<string, string> {

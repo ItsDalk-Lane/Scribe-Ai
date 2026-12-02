@@ -1,3 +1,4 @@
+import { observeOutbound } from './communication/outboundLog';
 import type { App, FileSystemAdapter, PluginManifest } from 'obsidian';
 import { nodeRequire } from './communication/nodeRequire';
 import { diagnostics } from './communication/diagnostics';
@@ -64,7 +65,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		},
 	});
 	const webSearch = createWebSearchService(settings, app.secretStorage, cwd, { name: manifest.id, version: manifest.version });
-	const mediaFetch = createNodeFetch(undefined, { timeouts: { firstByteMs: 150_000 } });
+	const mediaFetch = createNodeFetch(undefined, { timeouts: { firstByteMs: 150_000 }, observer: observeOutbound });
 	const mediaVideos = conversations.mediaVideoHistory && createMediaVideoJobs({
 		history: conversations.mediaVideoHistory, fetcher: mediaFetch, cwd, configDir: app.vault.configDir,
 		connection: () => arkPlanConnection(settings, app.secretStorage),
