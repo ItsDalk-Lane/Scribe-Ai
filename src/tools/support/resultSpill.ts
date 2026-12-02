@@ -86,16 +86,24 @@ function saveResult(text: string, location: SpillLocation | undefined): string |
  * text keeps ordered head and tail previews and stores the full result in a
  * private file whose path the model can read.
  */
-export function boundToolResult(text: string, toolName: string, location?: SpillLocation, maxChars = Infinity): string {
-	if (toolName.toLowerCase() === 'read') return truncate(text, maxChars);
-	if (text.length <= maxChars && estimateResultTokens(text) <= MAX_INLINE_TOKENS) return text;
+export interface BoundedResult {
+	content: string;
+	/** 外置全文的位置与原始字节数。 */
+	spill?: { path: string; totalBytes: number };
+	/** 输出过大但外置保存失败，全文已丢失。 */
+	spillFailed?: boolean;
+}
+
+export function boundToolResult(text: string, toolName: string, location?: SpillLocation, maxChars = Infinity): BoundedResult {
+	if (toolName.toLowerCase() === 'read') return { content: truncate(text, maxChars) };
+	if (text.length <= maxChars && estimateResultTokens(text) <= MAX_INLINE_TOKENS) return { content: text };
 	const path = saveResult(text, location);
 	if (path === undefined) {
-		if (!Number.isFinite(maxChars)) return text;
+		if (!Number.isFinite(maxChars)) return { content: text, spillFailed: true };
 		const notice = '\n（完整输出未能保存。请缩小查询范围后重试。）';
 		const limit = Math.min(maxChars, (MAX_INLINE_TOKENS - BLOCK_OVERHEAD) * CHARS_PER_TOKEN);
-		if (limit <= notice.length + 48) return safeHead(notice, limit);
-		return truncate(text, limit - notice.length - 48) + notice;
+		if (limit <= notice.length + 48) return { content: safeHead(notice, limit), spillFailed: true };
+		return { content: truncate(text, limit - notice.length - 48) + notice, spillFailed: true };
 	}
 	const totalBytes = Buffer.byteLength(text, 'utf8');
 	const worstNotice = `\n\n（已省略 ${totalBytes} 字节。完整结果：${path}。${RETRIEVAL}）`;
@@ -107,8 +115,8 @@ export function boundToolResult(text: string, toolName: string, location?: Spill
 		const omitted = totalBytes - Buffer.byteLength(head, 'utf8') - Buffer.byteLength(tail, 'utf8');
 		const notice = `\n\n（已省略 ${omitted} 字节。完整结果：${path}。${RETRIEVAL}）`;
 		const result = `${head}${GAP}${tail}${notice}`;
-		if (result.length <= maxChars && estimateResultTokens(result) <= MAX_INLINE_TOKENS) return result;
+		if (result.length <= maxChars && estimateResultTokens(result) <= MAX_INLINE_TOKENS) return { content: result, spill: { path, totalBytes } };
 		contentChars = Math.floor(contentChars * 0.9);
 	}
-	return safeHead(worstNotice, maxChars);
+	return { content: safeHead(worstNotice, maxChars), spill: { path, totalBytes } };
 }

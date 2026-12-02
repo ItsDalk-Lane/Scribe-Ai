@@ -127,6 +127,7 @@ interface SpillFile {
 	pending: Buffer[];
 	pendingBytes: number;
 	written: number;
+	lostBytes: number;
 	broken: boolean;
 }
 
@@ -134,8 +135,8 @@ interface SpillFile {
 class JobSpill {
 	private directory: string | undefined;
 	private readonly files: Record<Channel, SpillFile> = {
-		stdout: { path: undefined, fd: undefined, pending: [], pendingBytes: 0, written: 0, broken: false },
-		stderr: { path: undefined, fd: undefined, pending: [], pendingBytes: 0, written: 0, broken: false },
+		stdout: { path: undefined, fd: undefined, pending: [], pendingBytes: 0, written: 0, broken: false, lostBytes: 0 },
+		stderr: { path: undefined, fd: undefined, pending: [], pendingBytes: 0, written: 0, broken: false, lostBytes: 0 },
 	};
 	constructor(private readonly location?: SpillLocation) {}
 
@@ -190,6 +191,13 @@ class JobSpill {
 		return [this.files.stdout.path, this.files.stderr.path].filter((path): path is string => path !== undefined);
 	}
 
+	losses(): { channel: string; bytes: number }[] {
+		return (['stdout', 'stderr'] as const).flatMap((channel) => {
+			const file = this.files[channel];
+			return file.broken ? [{ channel, bytes: file.lostBytes }] : [];
+		});
+	}
+
 	private breakFile(channel: Channel): void {
 		const file = this.files[channel];
 		if (file.fd !== undefined) {
@@ -200,6 +208,8 @@ class JobSpill {
 			try { unlinkSync(file.path); } catch { /* The file is already gone. */ }
 			file.path = undefined;
 		}
+		// 全文被丢弃是不可逆的事实，记下丢了多少，不能只留一个状态位。
+		file.lostBytes = file.written + file.pendingBytes;
 		file.written = 0;
 		file.pending = [];
 		file.pendingBytes = 0;
@@ -240,6 +250,10 @@ export class JobOutputRing {
 
 	paths(): string[] {
 		return this.spill.paths();
+	}
+
+	losses(): { channel: string; bytes: number }[] {
+		return this.spill.losses();
 	}
 
 	readFrom(cursor: ShellOutputCursor): { stdout: RingRead; stderr: RingRead } {

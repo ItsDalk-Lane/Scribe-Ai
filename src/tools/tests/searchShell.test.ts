@@ -183,7 +183,7 @@ void test('Bash uses the vault by default and runs the exact approved command in
 	assert.equal((await execute(ctx, 'Bash', { command, cwd: outside })).isError, false);
 	assert.equal(await readFile(join(outside, 'marker.txt'), 'utf8'), 'scribe verified');
 	assert.deepEqual(approvals[2], { title: 'Bash', kind: 'shell', target: outside, after: command, humanRequired: true,
-		reason: '此命令申请访问库外资料或联网。' });
+		effects: ['subprocess', 'outside-vault', 'network'], reason: '此命令申请访问库外资料或联网。' });
 	assert.equal((await execute(ctx, 'Bash', { command, cwd: denied })).isError, true);
 	assert.equal((await execute(ctx, 'Bash', { command: 'echo text\u202E' })).isError, true);
 	assert.equal(approvals.length, 3);
@@ -367,7 +367,12 @@ void test('model tool results keep a 12,500-token preview and a full copy under 
 	const location = { cacheDirectory, conversationId: 'test', subagentId: 'worker-one' };
 	const text = `开头\n${'界'.repeat(60_000)}\n末尾`;
 	assert.ok(estimateResultTokens(text) > MAX_INLINE_TOKENS);
-	const result = boundToolResult(text, 'Bash', location);
+	const bounded = boundToolResult(text, 'Bash', location);
+	const result = bounded.content;
+	// 外置位置与原始字节数现在是结构化事实，不再只藏在提示文字里。
+	assert.equal(bounded.spill?.totalBytes, Buffer.byteLength(text, 'utf8'));
+	assert.ok(bounded.spill?.path);
+	assert.equal(bounded.spill?.path, /完整结果：([^。]+)/.exec(result)?.[1]);
 	assert.match(result, /开头/);
 	assert.match(result, /末尾/);
 	assert.match(result, /完整结果/);
@@ -377,9 +382,9 @@ void test('model tool results keep a 12,500-token preview and a full copy under 
 	assert.ok(path.startsWith(join(cacheDirectory, 'test', 'worker-one', 'scribe-ai-tools-')));
 	assert.equal(basename(path), 'result.txt');
 	assert.equal(fs.readFileSync(path, 'utf8'), text);
-	assert.equal(boundToolResult('short', 'Bash'), 'short');
-	assert.equal(boundToolResult(text, 'read', location), text);
-	assert.equal(boundToolResult(text, 'Bash', { ...location, conversationId: '../outside' }), text);
+	assert.equal(boundToolResult('short', 'Bash').content, 'short');
+	assert.equal(boundToolResult(text, 'read', location).content, text);
+	assert.equal(boundToolResult(text, 'Bash', { ...location, conversationId: '../outside' }).content, text);
 });
 
 void test('the executor saves the complete tool result even when a tool has a shorter preview limit', async (t) => {
@@ -427,7 +432,7 @@ void test('startup removes expired cache outputs for this vault and leaves fresh
 	const cacheDirectory = scribeDataPaths(ctx.cwd).cache;
 	const text = '完整工具返回内容'.repeat(10_000);
 	const save = (directory: string, conversationId: string) => {
-		const path = /完整结果：([^。]+)/.exec(boundToolResult(text, 'Grep', { cacheDirectory: directory, conversationId }))?.[1];
+		const path = /完整结果：([^。]+)/.exec(boundToolResult(text, 'Grep', { cacheDirectory: directory, conversationId }).content)?.[1];
 		assert.ok(path);
 		return path;
 	};
@@ -835,4 +840,17 @@ void test('Bash distinguishes a timeout from a failed launch', { skip: !availabl
 		mock.mock.restore();
 		syncBuiltinESMExports();
 	}
+});
+
+void test('外置保存失败时明确记下全文丢失，而不是只写成功', () => {
+	const text = '界'.repeat(60_000);
+	// 没有可用的外置位置：全文留不住，必须显式标出来。
+	const unbounded = boundToolResult(text, 'Bash', undefined);
+	assert.equal(unbounded.spillFailed, true);
+	assert.equal(unbounded.spill, undefined);
+	assert.equal(unbounded.content, text);
+	const bounded = boundToolResult(text, 'Bash', undefined, 2_000);
+	assert.equal(bounded.spillFailed, true);
+	assert.ok(bounded.content.length < text.length);
+	assert.match(bounded.content, /完整输出未能保存/u);
 });

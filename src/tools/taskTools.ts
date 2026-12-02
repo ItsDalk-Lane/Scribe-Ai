@@ -42,11 +42,15 @@ export function taskTools(jobs: ShellJobs): ToolDefinition[] {
 					}
 					const paths = jobs.outputPaths(owner, id, subagentId);
 					const complete = paths.length ? `\n完整输出：${paths.join('；')}` : '';
-					if (args.final === true) return `${jobStatus(job)}\n${job.content ?? '任务结束后可查看最终结果。'}${complete}`;
+					const lost = jobs.outputLosses(owner, id, subagentId);
+					// 全文被丢弃时，结构化记下丢了多少，而不是让调用方以为输出完整。
+					const facts = lost.length ? { execution: { lostOutput: lost, truncated: true } } : undefined;
+					const wrap = (content: string) => facts ? { content, ...facts } : content;
+					if (args.final === true) return wrap(`${jobStatus(job)}\n${job.content ?? '任务结束后可查看最终结果。'}${complete}`);
 					const output = jobs.read(owner, id, 'model', subagentId);
 					if (!output) throw new Error(unavailable);
 					const added = [output.stdout, output.stderr && `错误输出\n${output.stderr}`].filter(Boolean).join('\n');
-					return `${jobStatus(job)}\n${added || '暂无新增输出。'}${complete}`;
+					return wrap(`${jobStatus(job)}\n${added || '暂无新增输出。'}${complete}`);
 				},
 			};
 		},

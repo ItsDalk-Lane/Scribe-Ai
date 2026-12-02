@@ -41,6 +41,8 @@ function captureStream() {
 			}
 			size += chunk.length;
 		},
+		bytes: () => size,
+		truncated: () => size > STREAM_LIMIT,
 		text() {
 			if (size <= STREAM_LIMIT) return Buffer.concat([head.subarray(0, Math.min(size, half)), tail]).toString('utf8');
 			// 跳过被截断的半个 UTF-8 字符，避免在保留的文字里插入乱码。
@@ -110,6 +112,7 @@ export function captureShellOutput(report?: (preview: ShellOutputPreview) => voi
 			return () => { observers.delete(observer); };
 		},
 		text: () => ({ stdout: stdout.text(), stderr: stderr.text() }),
+		facts: () => ({ stdoutBytes: stdout.bytes(), stderrBytes: stderr.bytes(), truncated: stdout.truncated() || stderr.truncated() }),
 		readSince(cursor: ShellOutputCursor, finished: boolean): ShellOutputPreview {
 			const normal = stdout.readSince(cursor.stdout, finished);
 			const errors = stderr.readSince(cursor.stderr, finished);

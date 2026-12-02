@@ -233,6 +233,11 @@ export class ShellJobs {
 		return this.owned(conversationId, id, subagentId)?.ring.paths() ?? [];
 	}
 
+	/** 外置全文被丢弃的流与字节数。 */
+	outputLosses(conversationId: string, id: string, subagentId?: string): { channel: string; bytes: number }[] {
+		return this.owned(conversationId, id, subagentId)?.ring.losses() ?? [];
+	}
+
 	async getSaved(conversationId: string, id: string, subagentId?: string) {
 		return (await this.listSaved(conversationId)).find((job) => job.id === id.toLowerCase()
 			&& (subagentId === undefined || job.subagentId === subagentId));
