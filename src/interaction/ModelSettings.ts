@@ -19,14 +19,14 @@ import { paintProviderIcon } from './paintProviderIcon';
 import type ScribeAiPlugin from '../main';
 import type { ModelProviderInfo } from '../types';
 import { confirmAction } from './ConfirmModal';
-import { modelCatalogAddress, modelDetailsForConnection, renderModelCapabilityIcons } from './modelCapabilityIcons';
+import { modelCatalogAddress, modelDetailsForConnection, modelTypeForConnection, renderModelCapabilityIcons } from './modelCapabilityIcons';
 import { createHelpIcon } from './settingsHelp';
 import { ScribeModelConfigModal } from './ModelConfigModal';
 import { ConfigureProviderModal } from './ProviderConfigModal';
 import { updateOverflowTitle } from './overflowTitle';
 import { removeProviderSettings } from './providerSettings';
 import { isProviderEnabled, isTextModel, reconcileDefaultModel } from '../orchestration/settings/modelAvailability';
-import { AGENT_PLAN_PROVIDER_ID } from '../orchestration/settings/mediaSettings';
+import { AGENT_PLAN_PROVIDER_ID, isModelOffered } from '../orchestration/settings/mediaSettings';
 import type { UiText } from './uiText';
 
 /** 显示名可改，索引始终是 provider.id */
@@ -97,7 +97,9 @@ export function renderModelSettings(
 		});
 	};
 
-	const renderCard = (provider: ModelProviderInfo, models: string[]) => {
+	const renderCard = (provider: ModelProviderInfo, saved: string[]) => {
+		// 未接通的专用模型不能用于任何功能，不出现在服务商的模型列表里。
+		const models = saved.filter((model) => isModelOffered(provider.id, model, modelService.modelType?.(provider.id, model)));
 		const hasChatModels = models.some((model) => isTextModel(settings, { providerId: provider.id, model }, modelService.modelType));
 		const label = providerLabel(plugin, provider.id, provider.label);
 		const card = list.createEl('li', { cls: 'scribe-provider-card' });
@@ -219,6 +221,8 @@ export function renderModelSettings(
 					baseUrl, protocol, catalogAddress, catalog, overrides: settings.modelOverrides[provider.id],
 				});
 				renderModelCapabilityIcons(summary, details, text.modelCapabilityLabels, drawIcon, setTooltip);
+				const type = modelTypeForConnection(provider.id, model, details);
+				if (type && type !== 'text') createHostBadge(summary, 'neutral', 'scribe-model-context').setText(text.modelTypeLabels[type]);
 			}
 		};
 		if (isOpen) void refreshCapabilities();

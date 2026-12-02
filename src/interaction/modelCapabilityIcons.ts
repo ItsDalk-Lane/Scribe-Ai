@@ -1,7 +1,8 @@
 import { createHostBadge, createHostIcon } from '../ui/host/nativeControls';
 import { documentedRouteDetails, mergeModelCatalogDetails } from '../communication/modelCatalog';
 import { catalogVideoInput } from '../communication/modelVideo';
-import type { ModelCatalogDetails, ModelCatalogResult, ModelOverride, ModelProviderInfo, ProviderModelInfo } from '../types';
+import { confirmedCatalogModelType, knownMediaModelType } from '../orchestration/settings/mediaSettings';
+import type { ConfiguredModelType, ModelCatalogDetails, ModelCatalogResult, ModelOverride, ModelProviderInfo, ProviderModelInfo } from '../types';
 
 function normalizeAddress(address: string): string {
 	const trimmed = address.trim();
@@ -33,6 +34,12 @@ export function modelDetailsForConnection(provider: ModelProviderInfo, model: st
 		|| (catalogProtocol && protocol && catalogProtocol !== protocol)) return { override, details: route };
 	return { override, bundled, details: route
 		? mergeModelCatalogDetails(new Map([[model, route]]), details && new Map([[model, details]])).get(model) : details };
+}
+
+/** 模型类型：内置媒体模型、目录确认、人工选择依次让位。 */
+export function modelTypeForConnection(providerId: string, model: string,
+	evidence: ReturnType<typeof modelDetailsForConnection>): ConfiguredModelType | undefined {
+	return knownMediaModelType(providerId, model) ?? confirmedCatalogModelType(evidence.details, evidence.bundled) ?? evidence.override?.type;
 }
 
 export function modelCapabilityIcons(details?: ModelCatalogDetails, bundled?: Pick<ProviderModelInfo, 'input' | 'reasoning'>) {

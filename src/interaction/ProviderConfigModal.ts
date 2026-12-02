@@ -14,14 +14,15 @@ import { createCredentialStore, credentialIdForProvider } from '../communication
 import { isVolcengineSubscriptionProvider } from '../communication/extraProviders';
 import { createModelService } from '../communication/providers';
 import type ScribeAiPlugin from '../main';
-import { AGENT_PLAN_PROVIDER_ID, knownMediaModelType, CONFIGURED_MODEL_TYPES, confirmedCatalogModelType, MEDIA_MODELS } from '../orchestration/settings/mediaSettings';
+import { AGENT_PLAN_PROVIDER_ID, knownMediaModelType, CONFIGURED_MODEL_TYPES, confirmedCatalogModelType, isModelOffered,
+	MEDIA_MODELS } from '../orchestration/settings/mediaSettings';
 import { mediaAdapters } from '../communication/mediaRegistry';
 import { reconcileDefaultModel } from '../orchestration/settings/modelAvailability';
-import type { ModelCatalogStore } from '../orchestration/storage/modelCatalogStore';
+import { rememberModelDetails, type ModelCatalogStore } from '../orchestration/storage/modelCatalogStore';
 import type { ConfiguredModelType, ModelCatalogResult, ModelOverride, ModelProviderInfo } from '../types';
 import { confirmAction } from './ConfirmModal';
 import { renderCredentialLink } from './credentialLink';
-import { modelCatalogAddress, modelDetailsForConnection, renderModelCapabilityIcons } from './modelCapabilityIcons';
+import { modelCatalogAddress, modelDetailsForConnection, modelTypeForConnection, renderModelCapabilityIcons } from './modelCapabilityIcons';
 import { applyModelDraft } from './modelDraft';
 import { createOAuthInteraction } from './oauthInteraction';
 import { ScribeModelConfigModal } from './ModelConfigModal';
@@ -235,6 +236,11 @@ export class ConfigureProviderModal extends Modal {
 		return knownMediaModelType(this.provider.id, modelId) ?? confirmedCatalogModelType(evidence.details, evidence.bundled);
 	}
 
+	/** 未接通的专用模型不能用于任何功能，已选列表和保存都只认这里列出的模型。 */
+	private offeredModels(): string[] {
+		return this.draftModels.filter((model) => isModelOffered(this.provider.id, model, this.confirmedModelType(model)));
+	}
+
 	private isCustomProvider(): boolean {
 		return Boolean(this.options.custom) || Boolean(this.plugin.services.settings.customProviders[this.provider.id]);
 	}
@@ -255,7 +261,7 @@ export class ConfigureProviderModal extends Modal {
 	}
 
 	private refreshSaveState(): void {
-		const disabled = this.options.mode === 'new' && this.draftModels.length === 0;
+		const disabled = this.options.mode === 'new' && this.offeredModels().length === 0;
 		for (const button of this.saveButtons) button.setDisabled(disabled);
 	}
 
@@ -533,6 +539,7 @@ export class ConfigureProviderModal extends Modal {
 			this.modelCatalog = found;
 			if (manual) this.fetchedCatalog = { connection, result: found };
 			this.renderAddedList();
+			this.refreshSaveState();
 			ready = true;
 		} catch {
 			if (!isCurrent()) return;
@@ -570,11 +577,12 @@ export class ConfigureProviderModal extends Modal {
 		const focusedIndex = previous.findIndex((button) => button === active);
 		const focusedModel = previous[focusedIndex]?.dataset.model;
 		const removeButtons: HTMLButtonElement[] = [];
+		const offered = this.offeredModels();
 		list.empty();
 		const title = list.createDiv({ cls: 'scribe-model-added-title', text: this.text.selectedModels });
-		if (this.draftModels.length) createHostBadge(title, 'neutral').setText(String(this.draftModels.length));
+		if (offered.length) createHostBadge(title, 'neutral').setText(String(offered.length));
 		const rows = list.createDiv({ cls: 'scribe-model-added-rows', attr: { role: 'list' } });
-		for (const model of this.draftModels) {
+		for (const model of offered) {
 			const row = rows.createDiv({ cls: listItemClass('scribe-model-added-row'), attr: { role: 'listitem' } });
 			const summary = row.createDiv({ cls: 'scribe-model-panel-summary' });
 			const name = summary.createSpan({ cls: 'scribe-model-panel-name', text: model });
@@ -583,7 +591,7 @@ export class ConfigureProviderModal extends Modal {
 			const evidence = this.modelDetails(model);
 			renderModelCapabilityIcons(summary, evidence, this.text.modelCapabilityLabels, drawIcon, setTooltip);
 			const context = evidence.override?.contextWindow ?? evidence.details?.contextWindow ?? evidence.bundled?.contextWindow ?? 0;
-			const type = this.confirmedModelType(model, evidence) ?? evidence.override?.type;
+			const type = modelTypeForConnection(this.provider.id, model, evidence);
 			createHostBadge(summary, 'neutral', 'scribe-model-context')
 				.setText(type && type !== 'text' ? this.text.modelTypeLabels[type] : formatContext(context));
 			const meta = row.createSpan({ cls: 'scribe-model-added-actions' });
@@ -632,7 +640,7 @@ export class ConfigureProviderModal extends Modal {
 			});
 			removeButtons.push(remove);
 		}
-		if (!this.draftModels.length) rows.createDiv({ cls: emptyStateClass('scribe-models-empty'), text: this.text.noModelsAdded });
+		if (!offered.length) rows.createDiv({ cls: emptyStateClass('scribe-models-empty'), text: this.text.noModelsAdded });
 		if (focusedIndex < 0) return;
 		const next = removeButtons.find((button) => button.dataset.model === focusedModel)
 			?? removeButtons[Math.min(focusedIndex, removeButtons.length - 1)];
@@ -740,10 +748,12 @@ export class ConfigureProviderModal extends Modal {
 		const ids = [...new Set([
 			...this.draftModels, ...(catalog?.models ?? []), ...specialized, ...arkModels, ...mediaModels, ...(catalog ? this.customIds : []),
 		])];
-		const items = ids.map((model) => {
+		const items = ids.flatMap((model) => {
 			const evidence = this.modelDetails(model);
-			const type = this.confirmedModelType(model, evidence) ?? evidence.override?.type ?? 'text';
-			return { model, evidence, type };
+			const type = modelTypeForConnection(this.provider.id, model, evidence);
+			// 未接通的专用模型不进入候选，对应的类型标签页也随之消失。
+			return isModelOffered(this.provider.id, model, this.confirmedModelType(model, evidence))
+				? [{ model, evidence, type: type ?? 'text' }] : [];
 		});
 		const typesWithModels = new Set(items.map(({ type }) => type));
 		const types = CONFIGURED_MODEL_TYPES.filter((type) => typesWithModels.has(type));
@@ -792,7 +802,7 @@ export class ConfigureProviderModal extends Modal {
 	}
 
 	private async save(): Promise<void> {
-		if (this.options.mode === 'new' && !this.draftModels.length) return;
+		if (this.options.mode === 'new' && this.offeredModels().length === 0) return;
 		const name = clampName(this.draftName.trim());
 		const baseUrl = this.draftBaseUrl.trim();
 		const protocol = this.draftProtocol.trim();
@@ -806,11 +816,11 @@ export class ConfigureProviderModal extends Modal {
 			const provider = this.provider;
 			const providerId = provider.id;
 			const fetched = this.fetchedCatalog;
-			settings.providerModels[providerId] = [...this.draftModels];
+			const offered = this.offeredModels();
+			settings.providerModels[providerId] = offered;
 			if (Object.keys(this.draftOverrides).length) settings.modelOverrides[providerId] = { ...this.draftOverrides };
 			else delete settings.modelOverrides[providerId];
-			if (settings.providerId === providerId && !this.draftModels.includes(settings.model)
-				&& this.draftModels.includes(this.draftActiveModel)) {
+			if (settings.providerId === providerId && !offered.includes(settings.model) && offered.includes(this.draftActiveModel)) {
 				settings.model = this.draftActiveModel;
 			}
 			if (custom) {
@@ -833,6 +843,10 @@ export class ConfigureProviderModal extends Modal {
 			} else {
 				delete settings.communication.credentialIds[this.provider.id];
 			}
+			// 在线目录确认的资料随本次保存的地址和协议记住，离开设置后仍按保存时的类型和能力显示。
+			const catalog = this.modelCatalog?.source === 'bundled' ? undefined : this.modelCatalog;
+			rememberModelDetails(settings, provider, offered, catalog?.source,
+				catalog ? new Map(offered.map((model) => [model, this.modelDetails(model).details])) : undefined);
 			const { modelType } = this.plugin.services.communication.models;
 			reconcileDefaultModel(settings, (id, model) => (id === providerId ? this.confirmedModelType(model) : undefined) ?? modelType?.(id, model));
 			await this.plugin.saveSettings();

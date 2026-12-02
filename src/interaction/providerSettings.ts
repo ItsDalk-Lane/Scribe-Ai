@@ -3,6 +3,7 @@ import { reconcileDefaultModel } from '../orchestration/settings/modelAvailabili
 
 export function removeProviderSettings(settings: ScribeSettings, providerId: string, modelType?: ModelService['modelType']): void {
 	delete settings.providerModels[providerId];
+	delete settings.providerModelDetails?.[providerId];
 	delete settings.modelOverrides[providerId];
 	delete settings.customProviders[providerId];
 	delete settings.communication.credentialIds[providerId];

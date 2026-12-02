@@ -7,7 +7,7 @@ import { setImmediate } from 'node:timers/promises';
 import type { App } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { DEFAULT_SETTINGS } from '../../orchestration/settings/defaults';
-import { AGENT_PLAN_PROVIDER_ID, confirmedCatalogModelType, IMAGE_MODELS } from '../../orchestration/settings/mediaSettings';
+import { AGENT_PLAN_PROVIDER_ID, confirmedCatalogModelType, IMAGE_MODELS, VIDEO_MODELS } from '../../orchestration/settings/mediaSettings';
 import type { ModelCatalogStore } from '../../orchestration/storage/modelCatalogStore';
 import type { ModelCatalogResult, ModelProviderInfo, Transport } from '../../types';
 import { mockModalHost } from './modalHost';
@@ -150,26 +150,11 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	const manualRow = panel.querySelector('.scribe-manual-model-row');
 	const tabList = within(panel).getByRole('tablist', { name: text.modelType });
 	assert.ok(manualRow && (manualRow.compareDocumentPosition(tabList) & Node.DOCUMENT_POSITION_FOLLOWING));
-	assert.deepEqual(within(tabList).getAllByRole('tab').map(tab => tab.textContent),
-		[text.modelTypeLabels.text, text.modelTypeLabels.video, text.modelTypeLabels.embedding]);
+	// Types without an integration on this provider never become candidates, so their tabs do not exist.
+	assert.deepEqual(within(tabList).getAllByRole('tab').map(tab => tab.textContent), [text.modelTypeLabels.text]);
 	assert.deepEqual(rows(panel), ['verified-chat', 'untyped-chat']);
 	assert.ok(within(panel).getByRole('checkbox', { name: 'verified-chat' }).classList.contains('scribe-ui-checkbox'));
 	assert.ok(within(panel).getAllByRole('listitem').every(row => row.classList.contains('scribe-ui-list-item')));
-	const tab = typeTab(panel, 'text');
-	tab.focus();
-	keyDown(tab, 'ArrowRight');
-	await waitFor(() => assert.equal(typeTab(panel, 'video').getAttribute('aria-selected'), 'true'));
-	const videoTab = typeTab(panel, 'video');
-	assert.ok(doc.activeElement === videoTab);
-	const videoPanel = within(panel).getByRole('tabpanel', { name: text.modelTypeLabels.video });
-	assert.equal(videoTab.getAttribute('aria-controls'), videoPanel.id);
-	assert.equal(videoPanel.tabIndex, -1);
-	assert.deepEqual(rows(panel), ['verified-video']);
-	click(within(panel).getByRole('checkbox', { name: 'verified-video' }));
-	assert.ok(within(panel).getByRole<HTMLInputElement>('checkbox', { name: 'verified-video' }).checked);
-	assert.equal(editor.querySelector('.scribe-model-added-rows [role="listitem"] .scribe-model-panel-name')?.textContent, 'verified-video');
-	click(typeTab(panel, 'embedding'));
-	await waitFor(() => assert.deepEqual(rows(panel), ['verified-embedding']));
 	const getSearch = () => within(panel).getByRole<HTMLInputElement>('searchbox', { name: text.searchAvailableModels });
 	const getManual = () => within(panel).getByPlaceholderText<HTMLInputElement>(text.enterModelId);
 	const search = getSearch();
@@ -177,10 +162,10 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	assert.ok(search.classList.contains('scribe-ui-input') && manual.classList.contains('scribe-ui-input'));
 	input(search, 'missing');
 	assert.ok(within(panel).getByText(text.noModelsMatch).classList.contains('scribe-ui-empty-state'));
-	input(manual, 'verified-embedding');
+	input(manual, 'manual-fixture-model');
 	manual.focus();
 	keyDown(manual, 'Enter', true);
-	assert.equal(manual.value, 'verified-embedding');
+	assert.equal(manual.value, 'manual-fixture-model');
 	const escape = new testWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }) as unknown as KeyboardEvent;
 	const top = [...scopes].at(-1);
 	assert.equal(top?.handle?.(escape), false);
@@ -188,15 +173,15 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	assert.ok(doc.activeElement === trigger(editor));
 	panel = await openPicker(editor);
 	assert.equal(getSearch().value, 'missing');
-	assert.equal(getManual().value, 'verified-embedding');
-	assert.equal(typeTab(panel, 'embedding').getAttribute('aria-selected'), 'true');
+	assert.equal(getManual().value, 'manual-fixture-model');
+	assert.equal(typeTab(panel, 'text').getAttribute('aria-selected'), 'true');
 	const add = within(panel).getByRole<HTMLButtonElement>('button', { name: text.add });
 	assert.ok(!add.classList.contains('scribe-ui-button') && !add.disabled);
 	click(add);
 	await save(editor);
-	assert.deepEqual(settings.providerModels[provider.id], ['verified-video', 'verified-embedding']);
+	assert.deepEqual(settings.providerModels[provider.id], ['manual-fixture-model']);
 	assert.equal(settings.modelOverrides[provider.id], undefined);
-	assert.equal(settings.model, '');
+	assert.equal(settings.model, 'manual-fixture-model');
 
 	const ark = new ConfigureProviderModal(app, plugin, { ...provider, id: AGENT_PLAN_PROVIDER_ID, label: 'Ark' }, text, {
 		mode: 'new', onSaved() {},
@@ -204,12 +189,25 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	ark.open();
 	t.after(() => ark.close());
 	panel = await openPicker(ark.contentEl);
+	// Integrated types stay selectable: tabs, panels and keyboard navigation follow the shared tabs.
+	assert.deepEqual(within(within(panel).getByRole('tablist', { name: text.modelType })).getAllByRole('tab').map(tab => tab.textContent),
+		[text.modelTypeLabels.image, text.modelTypeLabels.video, text.modelTypeLabels['speech-synthesis'], text.modelTypeLabels['speech-recognition']]);
+	const arkImageTab = typeTab(panel, 'image');
+	arkImageTab.focus();
+	keyDown(arkImageTab, 'ArrowRight');
+	await waitFor(() => assert.equal(typeTab(panel, 'video').getAttribute('aria-selected'), 'true'));
+	const arkVideoTab = typeTab(panel, 'video');
+	assert.ok(doc.activeElement === arkVideoTab);
+	const arkVideoPanel = within(panel).getByRole('tabpanel', { name: text.modelTypeLabels.video });
+	assert.equal(arkVideoTab.getAttribute('aria-controls'), arkVideoPanel.id);
+	assert.equal(arkVideoPanel.tabIndex, -1);
+	await waitFor(() => assert.deepEqual(rows(panel), [...VIDEO_MODELS]));
 	click(typeTab(panel, 'image'));
 	await waitFor(() => assert.deepEqual(rows(panel), [...IMAGE_MODELS]));
 	click(within(panel).getByRole('checkbox', { name: IMAGE_MODELS[0] }));
 	await save(ark.contentEl);
 	assert.deepEqual(settings.providerModels[AGENT_PLAN_PROVIDER_ID], [IMAGE_MODELS[0]]);
-	assert.equal(settings.model, '');
+	assert.equal(settings.model, 'manual-fixture-model', 'Adding a specialised model leaves the default chat model alone');
 
 	const modal = openDraft('new');
 	const draft = modal.contentEl;
@@ -255,12 +253,14 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	panel = await openPicker(draft);
 	assert.ok(within(panel).getByRole('status').textContent?.includes(text.modelsFromProvider));
 	assert.ok(within(panel).getByRole('status').textContent?.includes(text.modelCatalogFetchFailed));
-	click(typeTab(panel, 'image'));
-	await waitFor(() => assert.deepEqual(rows(panel), ['fresh-image']));
-	click(within(panel).getByRole('checkbox', { name: 'fresh-image' }));
+	// A custom endpoint has no media integration either, so its image model is not a candidate.
+	assert.ok(!within(panel).queryByRole('tab', { name: text.modelTypeLabels.image }));
+	click(typeTab(panel, 'text'));
+	await waitFor(() => assert.deepEqual(rows(panel), ['fresh-chat']));
+	click(within(panel).getByRole('checkbox', { name: 'fresh-chat' }));
 	await save(draft);
-	assert.deepEqual(settings.providerModels[custom.id], ['fresh-image']);
-	assert.equal(settings.model, '');
+	assert.deepEqual(settings.providerModels[custom.id], ['fresh-chat']);
+	assert.equal(settings.model, 'manual-fixture-model');
 	assert.equal(settings.customProviders[custom.id]?.baseUrl, 'https://after.test/v1');
 	assert.equal(remembered.length, 1);
 	assert.equal(remembered[0]?.[1].baseUrl, 'https://after.test');
@@ -268,9 +268,9 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 
 	const reopened = openDraft('edit').contentEl;
 	panel = await openPicker(reopened);
-	click(typeTab(panel, 'image'));
-	await waitFor(() => assert.deepEqual(rows(panel), ['fresh-image']));
-	assert.ok(within(panel).getByRole<HTMLInputElement>('checkbox', { name: 'fresh-image' }).checked);
+	click(typeTab(panel, 'text'));
+	await waitFor(() => assert.deepEqual(rows(panel), ['fresh-chat']));
+	assert.ok(within(panel).getByRole<HTMLInputElement>('checkbox', { name: 'fresh-chat' }).checked);
 	click(within(reopened).getByRole('button', { name: text.fetchModels }));
 	assert.equal(manualSignals.length, 4);
 	// A second configuration in the same window owns a separate trigger, popup and request.
@@ -376,18 +376,18 @@ void test('the added model list keeps native configuration, draft order and remo
 	};
 	const first = 'fixture-first';
 	const long = 'model/"label"/' + 'very-long-id-'.repeat(14);
-	const video = 'fixture-video';
+	const third = 'fixture-third';
 	const renamed = 'renamed-first-model';
-	const original = [first, long, video];
+	const original = [first, long, third];
 	settings.customProviders[provider.id] = { label: provider.label, baseUrl: provider.baseUrl, protocol: provider.protocol };
 	settings.providerModels[provider.id] = [...original];
 	settings.modelOverrides[provider.id] = { [long]: { contextWindow: 200_000 } };
 	const catalog: ModelCatalogResult = {
-		source: 'provider', models: [first, long, video],
+		source: 'provider', models: [first, long, third],
 		details: new Map([
 			[first, { type: 'text' as const }],
 			[long, { type: 'text' as const, contextWindow: 128_000, inputModalities: ['text', 'image'] }],
-			[video, { type: 'video' as const }],
+			[third, { type: 'text' as const }],
 		]),
 	};
 	const saveSettings = t.mock.fn(async () => { assert.fail('Only the model draft is saved in this fixture'); });
@@ -434,7 +434,6 @@ void test('the added model list keeps native configuration, draft order and remo
 	assert.equal(list.querySelector('.scribe-model-added-title .scribe-ui-badge')?.textContent, '3');
 	assert.equal(rowFor(long).querySelector('.scribe-ui-badge.scribe-model-context')?.textContent, '200K');
 	assert.ok(within(rowFor(long)).getByRole('img', { name: text.modelCapabilityLabels.eye }));
-	assert.equal(rowFor(video).querySelector('.scribe-model-context')?.textContent, text.modelTypeLabels.video);
 	for (const action of [longRemove, configure(long)]) {
 		const description = doc.getElementById(action.getAttribute('aria-describedby') ?? '');
 		assert.ok(description === nameOf(rowFor(long)) && description?.textContent === long);
@@ -467,24 +466,24 @@ void test('the added model list keeps native configuration, draft order and remo
 		assert.ok(!child.isConnected && nameOf(rows()[0]!)?.textContent === renamed,
 			doc.querySelector('.notice')?.textContent ?? 'The child saved its draft and refreshed the first model');
 	}, { onTimeout: error => error });
-	assert.deepEqual(names(), [renamed, long, video]);
+	assert.deepEqual(names(), [renamed, long, third]);
 	assert.deepEqual(settings.providerModels[provider.id], original);
-	const cancelled = await openModel(video);
+	const cancelled = await openModel(third);
 	const cancelledId = within(cancelled).getByRole<HTMLInputElement>('textbox', { name: text.modelId });
 	dispatchInDom(() => fireEvent.input(cancelledId, { target: { value: 'discarded-model-id' } }));
 	within(cancelled).getByRole('button', { name: text.cancel }).click();
 	assert.ok(!cancelled.isConnected);
-	assert.deepEqual(names(), [renamed, long, video]);
+	assert.deepEqual(names(), [renamed, long, third]);
 
 	const old = remove(long);
 	old.focus();
 	old.click();
-	assert.deepEqual(names(), [renamed, video]);
-	assert.ok(doc.activeElement === remove(video), 'Removing the middle row focuses the next model');
+	assert.deepEqual(names(), [renamed, third]);
+	assert.ok(doc.activeElement === remove(third), 'Removing the middle row focuses the next model');
 	dispatchInDom(() => fireEvent.click(old));
-	assert.deepEqual(names(), [renamed, video], 'A detached action cannot add its old model back');
-	dispatchInDom(() => assert.equal(fireEvent.keyDown(remove(video), { key: 'Enter', repeat: true }), false));
-	remove(video).click();
+	assert.deepEqual(names(), [renamed, third], 'A detached action cannot add its old model back');
+	dispatchInDom(() => assert.equal(fireEvent.keyDown(remove(third), { key: 'Enter', repeat: true }), false));
+	remove(third).click();
 	assert.deepEqual(names(), [renamed]);
 	assert.ok(doc.activeElement === remove(renamed), 'Removing the last of several rows focuses the previous model');
 	remove(renamed).click();

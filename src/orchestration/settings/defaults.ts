@@ -1,4 +1,5 @@
-import type { CustomProviderSettings, LegacyWritingRules, ModelOverride, ScribeSettings, SkillSettings } from '../../types';
+import type { ConfiguredModelType, CustomProviderSettings, LegacyWritingRules, ModelOverride,
+	ProviderModelDetails, ScribeSettings, SkillSettings } from '../../types';
 import { normalizeMcpSettings } from '../../tools/external/mcpConfig';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
 import { normalizeVaultRelativePath } from '../../tools/support/pathUtils';
@@ -41,6 +42,18 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 	webSearch: normalizeWebSearchSettings(),
 	videoLinkModel: null,
 	communication: { credentialIds: {}, proxyUrl: '', providerNames: {}, baseUrls: {}, protocols: {} },
+};
+
+const isLimit = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+const isFlag = (value: unknown) => typeof value === 'boolean';
+const isStringList = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+/** 设置文件里保存的模型资料只回读结构完整的字段。 */
+const SAVED_MODEL_DETAILS: Record<string, (value: unknown) => boolean> = {
+	type: (value) => CONFIGURED_MODEL_TYPES.includes(value as ConfiguredModelType),
+	connectionProtocol: (value) => typeof value === 'string' && Boolean(value),
+	contextWindow: isLimit, maxTokens: isLimit,
+	reasoning: isFlag, tools: isFlag, structuredOutput: isFlag, jsonOutput: isFlag, videoInput: isFlag,
+	thinkingLevels: isStringList, reportedThinkingLevels: isStringList, inputModalities: isStringList, outputModalities: isStringList,
 };
 
 /** 配置校验与迁移：磁盘上的旧配置补齐缺省值，字段类型不符时回落到默认值 */
@@ -159,10 +172,29 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 			if (Object.keys(models).length) modelOverrides[providerId] = models;
 		}
 	}
+	// 保存时记下的模型资料：只保留仍已添加的模型和结构完整的字段。
+	const providerModelDetails: ScribeSettings['providerModelDetails'] = {};
+	const rawDetails = stored.providerModelDetails as unknown;
+	if (rawDetails && typeof rawDetails === 'object' && !Array.isArray(rawDetails)) {
+		for (const [id, models] of Object.entries(providerModels)) {
+			const entry = (rawDetails as Record<string, ProviderModelDetails | undefined>)[id];
+			if (!entry || typeof entry !== 'object' || typeof entry.connection !== 'string' || typeof entry.source !== 'string') continue;
+			const saved = Object.fromEntries(models.flatMap((model) => {
+				const facts = entry.models?.[model];
+				const fields = facts && typeof facts === 'object' && !Array.isArray(facts)
+					? Object.entries(facts).filter(([field, value]) => SAVED_MODEL_DETAILS[field]?.(value)) : [];
+				return fields.length ? [[model, Object.fromEntries(fields)]] : [];
+			}));
+			if (Object.keys(saved).length) {
+				providerModelDetails[id] = { connection: entry.connection, source: entry.source, models: saved };
+			}
+		}
+	}
 	const settings: ScribeSettings = {
 		providerId,
 		model,
 		providerModels,
+		...(Object.keys(providerModelDetails).length && { providerModelDetails }),
 		disabledProviderIds: Array.isArray(stored.disabledProviderIds)
 			? [...new Set(stored.disabledProviderIds.filter((id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(providerModels, id)))]
 			: [],

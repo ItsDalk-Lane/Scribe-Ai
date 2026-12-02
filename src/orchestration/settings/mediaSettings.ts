@@ -61,6 +61,15 @@ export function confirmedCatalogModelType(details?: ModelCatalogDetails, bundled
 	return details?.type ?? (bundled ? 'text' : undefined);
 }
 
+/**
+ * 服务商的模型列表只列出文字模型和已接通的专用模型。类型须由内置资料或目录确认；
+ * 类型未知或由用户手动指定的模型照常列出。
+ */
+export function isModelOffered(providerId: string, model: string, confirmedType: ConfiguredModelType | undefined): boolean {
+	return confirmedType === undefined || confirmedType === 'text'
+		|| arkMediaModelType(providerId, model) !== undefined || modelMediaAdapters(providerId, model).length > 0;
+}
+
 export function configuredModelType(settings: Pick<ScribeSettings, 'modelOverrides'>, providerId: string, model: string): ConfiguredModelType {
 	return knownMediaModelType(providerId, model) ?? settings.modelOverrides[providerId]?.[model]?.type ?? 'text';
 }
