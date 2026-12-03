@@ -41,7 +41,6 @@ import { createRunContext } from './runContext';
 import { canResumeRun, createResumeReview, pauseRun, ResumeThinkingUnavailable, wasSharedRef } from './runResume';
 import { chatModelKey } from './settings/thinking';
 import { trackRun } from './storage/runTranscript';
-import { cutSnapshotFromMessage } from './storage/taskStore';
 import { createTask } from './taskManager';
 import { createSubagentController } from './subagents/controller';
 import type { ChildRunOptions } from './subagents/controller';
@@ -61,7 +60,8 @@ type SideRuntime = ReturnType<typeof createSideRuntime> & {
 	ownMessages(): RunState['messages'];
 	confirmDestination: NonNullable<RunContext['destinationCheck']>;
 };
-type RunModels = Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' | 'modelCapabilities' | 'modelType' | 'prepareModel' | 'withPreparedModels'>
+type SaveApprovalMode = (id: string, taskId: string, mode: ExecutionMode) => Promise<void>;
+type RunModels = Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' | 'modelCapabilities' | 'modelType' | 'prepareModel' | 'withPreparedModels' | 'tracksDispatch'>
 	& Partial<Pick<ModelService, 'modelConnection'>>;
 const readOnlyTools = new Set([...readOnlySkillTools, ...chatTaskReadTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName, ...subagentToolNames]);
 
@@ -80,10 +80,9 @@ function rejectSteering(steering: Steering, ids: Iterable<string>, reason = '当
 	for (const id of ids) {
 		const pending = steering.pending.get(id);
 		if (!pending) continue;
-		// 拒绝插话的原因也要留证，否则只剩一个没有下文的失败。
-		void steering.recordRejection?.(id, reason).catch(() => {});
-		pending.reject(new Error(reason));
 		steering.pending.delete(id);
+		if (pending.forwarded) void steering.recordRejection?.(id, reason).catch(() => {});
+		pending.reject(new Error(reason));
 	}
 }
 
@@ -118,11 +117,12 @@ async function runTask(
 	selection: RunContext['model'],
 	signal: AbortSignal,
 	observer: RunObserver,
-	{ restored, replaceFromTaskId, replaceFromMessageId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState }: {
-		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; replaceFromMessageId?: string; sideSnapshot?: ConversationSnapshot;
+	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode }: {
+		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; sideSnapshot?: ConversationSnapshot;
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
 		executionMode?: ExecutionMode; models?: RunModels; subagents?: ReturnType<typeof createSubagentController>; child?: ChildRunOptions; skills?: SkillRegistry; goal?: ChatGoal; localState?: LocalState;
+		saveApprovalMode?: SaveApprovalMode;
 	} = {},
 ): Promise<RunState> {
 	const { providerId, model } = selection;
@@ -130,6 +130,7 @@ async function runTask(
 		?? models?.modelCapabilities?.(providerId, model).tools) !== false;
 	const toolsEnabledAtStart = toolsEnabled();
 	const { intent } = task.request;
+	let runMode = executionMode;
 	const target = task.request.target;
 	const directAgent = !restored && !child && !sideSnapshot && !intent && target?.kind === 'agent' ? target : undefined;
 	if (skills && intent !== 'review') {
@@ -162,7 +163,7 @@ async function runTask(
 	} : sideSnapshot ? undefined : {
 		async append(id, entries) {
 			if (entries[0]?.type === 'start') {
-				if (replaceFromTaskId !== undefined) return conversations.replaceFrom(id, replaceFromTaskId, entries, replaceFromMessageId);
+				if (replaceFromTaskId !== undefined) return conversations.replaceFrom(id, replaceFromTaskId, entries);
 				if (queued) {
 					await conversations.append(id, entries, { messages: [queued.message], fifo: true });
 					queued.onStarted();
@@ -184,8 +185,8 @@ async function runTask(
 		},
 	}, task, trackingObserver, restored?.run);
 	const sendingModels = (child || side) && models ? {
-		contextLimits: models.contextLimits,
-		send: ((request, receipt) => models.send({ ...request,
+		contextLimits: models.contextLimits, tracksDispatch: models.tracksDispatch,
+		send: ((request, receipt) => models.send({ ...request, diagnosticOwner: side?.parent ?? task.request.conversationId,
 			beforeSend: async (address, fingerprint) => {
 				await child?.confirmDestination(request, address);
 				await side?.confirmDestination(request, address, fingerprint);
@@ -194,12 +195,16 @@ async function runTask(
 		}, receipt)) as ModelService['send'],
 	} : models;
 	const fileTally = createFileTally();
+	const recordAudit: import('../types').ToolContext['recordAudit'] = (audit) => side ? Promise.resolve() : child
+		? child.append([{ type: 'audit', taskId: task.id, audit }])
+		: conversations.append(task.request.conversationId, [{ type: 'audit', taskId: task.id, audit }]);
+	let transcriptFinished = false;
 	const recordRequestEntry = (snapshot: ModelRequestSnapshot) => side ? Promise.resolve() : child
 		? child.append([{ type: 'request', taskId: task.id, snapshot }])
 		: conversations.append(task.request.conversationId, [{ type: 'request', taskId: task.id, snapshot }]);
-	const reviewModels = executionMode === 'auto-review' && sendingModels
+	const reviewModels = sendingModels
 		? meteredService(sendingModels, 'review', transcript.recordUsage, transcript.previewUsage,
-			side ? undefined : { taskId: task.id, record: recordRequestEntry }) : undefined;
+			side ? undefined : { taskId: task.id, conversationId: task.request.conversationId, record: recordRequestEntry, audit: recordAudit, runId: transcript.runId }) : undefined;
 	const review = restored && observer.confirmResume
 		? createResumeReview(task.request, observer.confirmResume, signal, checkModel, transcript.record)
 		: undefined;
@@ -211,13 +216,11 @@ async function runTask(
 		if (delivery && !sameQueuedDestination(delivery.route, route)) throw new Error('目标接收方已变化，请重新发起。');
 		const conversationId = task.request.conversationId;
 			const loaded = sideSnapshot ?? restored?.conversation ?? child?.snapshot ?? await conversations.load(conversationId);
-			// 从一轮中间改写时，所在轮次保留在历史里，只移除被改写消息之后的部分。
-			const replaceAt = replaceFromTaskId === undefined || replaceFromMessageId !== undefined ? undefined
+			const replaceAt = replaceFromTaskId === undefined ? undefined
 				: loaded.runs.findIndex((run) => run.state.taskId === replaceFromTaskId);
 			if (replaceAt === -1) throw new Error('对话中找不到这条消息。');
-			const snapshot = replaceFromMessageId === undefined ? loaded : cutSnapshotFromMessage(loaded, replaceFromTaskId!, replaceFromMessageId);
 			const saved = restored || replaceAt !== undefined
-				? { ...snapshot, runs: snapshot.runs.slice(0, restored ? -1 : replaceAt) } : snapshot;
+				? { ...loaded, runs: loaded.runs.slice(0, restored ? -1 : replaceAt) } : loaded;
 		const { approvedPlanTaskId, approvedPlanMode, revisesPlanTaskId } = task.request;
 		if (approvedPlanTaskId && !restored) {
 			const planRun = saved.runs.at(-1);
@@ -247,7 +250,7 @@ async function runTask(
 			const writingRules = await writingRulesCurrent?.();
 			ctx = await createRunContext(task, {
 				cwd, model: selection, signal: runSignal, checkModel, observer: transcript.observed, writingRules,
-				reviewTool: reviewModels ? async (operation) => {
+				reviewTool: reviewModels ? async (operation, _signal, approvalId) => {
 					checkModel();
 					const received = steering?.evidence ?? (steering?.receivedDelivery ? undefined : delivery?.evidence);
 					const historyDestination = received?.historyDestination;
@@ -258,7 +261,7 @@ async function runTask(
 						evidence && models?.modelConnection ? async (address, fingerprint) => {
 							if (!actualDestination || address !== actualDestination.address || fingerprint !== actualDestination.fingerprint
 								|| !sameQueuedDestination(evidence.route, route)) throw new Error('自动审核接收方已变化。');
-						} : undefined);
+						} : undefined, approvalId);
 					checkModel();
 					return allowed;
 				} : undefined,
@@ -269,8 +272,15 @@ async function runTask(
 					rejectSteering: (ids: string[], reason?: string) => rejectSteering(steering, ids, reason),
 				} : {}),
 				...(intent !== 'review' && conversationHistory(modelHistory, Boolean(side))),
-			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), executionMode, Boolean(side),
+			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), () => runMode, Boolean(side),
 			localState && ((commandCwd, command) => localState.isCommandApproved(commandCwd, command)));
+			if (saveApprovalMode) ctx.commitApprovalMode = async (mode) => {
+				await saveApprovalMode(side?.parent ?? conversationId, task.id, mode);
+				return () => {
+					runMode = mode;
+					if (managed) managed.mode = mode;
+				};
+			};
 			ctx.conversationTools = management?.(ctx, () => current, {
 				sideParent: side?.parent, parentModel: side?.parentModel, resume: Boolean(restored), readOnly: child?.readOnly,
 				actualDestination: () => actualDestination,
@@ -306,6 +316,7 @@ async function runTask(
 				};
 			}
 			ctx.delegatedRun = Boolean(delivery);
+			ctx.diagnosticOwner = side?.parent ?? conversationId;
 			if (side) ctx.agreements = [];
 			if (task.request.goalRound && goal) {
 				if (goal.status === 'active' && !child && !sideSnapshot && !intent) {
@@ -341,15 +352,18 @@ async function runTask(
 			ctx.previewModelUsage = transcript.previewModelUsage;
 			ctx.recordUnfinishedRequest = (receipt) => transcript.recordUsage({ kind: 'main-attempt', ...receipt });
 			ctx.recordRequest = side ? undefined : recordRequestEntry;
+			ctx.recordAudit = side ? undefined : recordAudit;
+			ctx.recordParallelStart = transcript.recordParallelStart;
 			ctx.recordFailure = side ? undefined : child
 				? (failure) => child.append([{ type: 'failure', taskId: task.id, failure }])
 				: (failure) => conversations.append(conversationId, [{ type: 'failure', taskId: task.id, failure }]);
 			ctx.recordStream = side ? undefined : child
 				? (batch) => child.append([{ type: 'stream', taskId: task.id, batch }])
 				: (batch) => conversations.append(conversationId, [{ type: 'stream', taskId: task.id, batch }]);
-			ctx.recordApproval = side ? undefined : child
-				? (approval) => child.append([{ type: 'approval', taskId: task.id, approval }])
-				: (approval) => conversations.append(conversationId, [{ type: 'approval', taskId: task.id, approval }]);
+			ctx.recordApproval = child ? (approval) => child.append([{ type: 'approval', taskId: task.id, approval }])
+				: (approval) => conversations.append(side?.parent ?? conversationId, [
+					{ type: 'approval', taskId: task.id, approval, ...(side && { sideChatId: conversationId }) },
+				]);
 			ctx.recordRollback = side ? undefined : async (rollback) => {
 				if (rollback.result === 'restored') fileTally.restored();
 				await (child ? child.append([{ type: 'rollback', taskId: task.id, rollback }])
@@ -358,8 +372,11 @@ async function runTask(
 			// 主聊天与子助手也要留下文件变更；侧聊沿用原有的旁记录入口。
 			if (!side) ctx.recordFileChange = async (receipt) => {
 				fileTally.add(receipt);
-				await (child ? child.append([{ type: 'file-change', taskId: task.id, receipt }])
-					: conversations.append(conversationId, [{ type: 'file-change', taskId: task.id, receipt }]));
+				const entries: Extract<import('../types').MainConversationEntry, { type: 'file-change' | 'file-summary' }>[] = [
+					{ type: 'file-change', taskId: task.id, receipt },
+				];
+				if (transcriptFinished) entries.push({ type: 'file-summary', taskId: task.id, summary: fileTally.summary() });
+				await (child ? child.append(entries) : conversations.append(conversationId, entries));
 			};
 			const existingCheck = ctx.destinationCheck;
 			if (steering) ctx.destinationCheck = async (request, address, fingerprint) => {
@@ -382,8 +399,9 @@ async function runTask(
 			const canDescribe = ctx.canDescribeTool ?? ((tool) => runPermissions.canCallTool(tool));
 			ctx.canDescribeTool = (tool) => canDescribe(tool)
 				&& (tool.name !== structuredOutputToolName || models?.modelCapabilities?.(providerId, model).structuredOutput === true);
-			ctx.permissions = { ...runPermissions, canCallTool: (tool) => runPermissions.canCallTool(tool)
-				&& (tool.name !== structuredOutputToolName || models?.modelCapabilities?.(providerId, model).structuredOutput === true) };
+			ctx.permissions = { ...runPermissions, get executionMode() { return runPermissions.executionMode; },
+				canCallTool: (tool) => runPermissions.canCallTool(tool)
+					&& (tool.name !== structuredOutputToolName || models?.modelCapabilities?.(providerId, model).structuredOutput === true) };
 			if (skills && intent !== 'review') ctx.skillRun = createSkillRun(skills, task.request,
 				models?.contextLimits?.(selection)?.contextWindow, runSignal, task.id, observer.onWork && ((active) => observer.onWork?.(task.id, active)), child?.agentId ?? conversationId);
 			if (child) {
@@ -394,7 +412,7 @@ async function runTask(
 				if (child.readOnly) {
 					delete ctx.canDescribeTool;
 					const policy = ctx.permissions;
-					ctx.permissions = { ...policy, canWrite: () => false,
+					ctx.permissions = { ...policy, get executionMode() { return policy.executionMode; }, canWrite: () => false,
 						canRequestPath: (path, operation) => operation === 'read' && policy.canRequestPath?.(path, operation) === true,
 						canCallTool: (tool) => policy.canCallTool(tool) && readOnlyTools.has(tool.name) };
 				}
@@ -421,7 +439,7 @@ async function runTask(
 						}, saved.runs.at(-1), Boolean(side));
 				}
 				const summaryModels = sendingModels ? meteredService(sendingModels, 'summary', transcript.recordUsage, transcript.previewUsage,
-					side ? undefined : { taskId: task.id, record: recordRequestEntry }) : undefined;
+					side ? undefined : { taskId: task.id, conversationId: task.request.conversationId, record: recordRequestEntry, audit: recordAudit, runId: transcript.runId }) : undefined;
 				const save = (entries: Parameters<ChildRunOptions['append']>[0]) => side ? Promise.resolve() : child
 					? child.append(entries) : conversations.append(conversationId, entries);
 				// 续做再次整理当前任务前，先完成已有的内容和发送地址确认。
@@ -445,6 +463,7 @@ async function runTask(
 				started = true;
 			}
 		}
+		if (restored) await transcript.start(selection);
 		started = true;
 		side?.observe({ type: 'start', task, model: selection });
 		if (approvedPlanTaskId) {
@@ -461,8 +480,7 @@ async function runTask(
 			await subagents.connect(ctx, () => current, child?.agentId, child?.readOnly, directAgent && { role: directAgent.id, skills: directSkills });
 			if (child?.instructions) ctx.subagentInstructions = child.instructions;
 		}
-			const prior = restored?.run ?? (replaceAt !== undefined ? snapshot.runs[replaceAt]
-				: replaceFromMessageId === undefined ? saved.runs.at(-1) : undefined);
+			const prior = restored?.run ?? (replaceAt !== undefined ? loaded.runs[replaceAt] : saved.runs.at(-1));
 		const retryAttachments = prior && ['interrupted', 'failed', 'cancelled'].includes(prior.state.status) ? prior : undefined;
 		if (ctx && !child) {
 			if (!sideSnapshot && !intent) {
@@ -496,6 +514,8 @@ async function runTask(
 	} catch (error) {
 		if ((restored || replaceFromTaskId !== undefined || queued) && !started) throw error;
 		state = failedRun(task, runSignal, error);
+		if (started) await recordAudit({ kind: 'error', at: Date.now(), phase: 'run', id: task.id,
+			code: error instanceof Error ? error.name : 'UnknownError', message: String(error), retryable: false });
 	} finally {
 		if (steering) {
 			steering.accepting = false;
@@ -503,6 +523,7 @@ async function runTask(
 		}
 	}
 	if (restored && review && !review.approved) {
+		if (started) await transcript.end(runSignal.aborted ? 'interrupted' : 'failed', state.error);
 		if (runSignal.aborted) return restored.run.state;
 		throw new Error(state.error ?? '无法确认续做请求的发送地址。');
 	}
@@ -524,6 +545,7 @@ async function runTask(
 				await (child ? child.append([entry]) : conversations.append(task.request.conversationId, [entry]));
 			}
 			state = await transcript.finish(state);
+			transcriptFinished = true;
 			if (side && state.status !== 'running' && state.status !== 'idle' && state.status !== 'awaiting-approval') {
 				side.observe({ type: 'finish', taskId: task.id, status: state.status, turn: state.turn });
 			}
@@ -554,6 +576,7 @@ export function createSessionController(
 	const active = new Map<string, ManagedRun & { conversationId: string; controller: AbortController; steering: Steering }>();
 	const archiving = new Set<string>();
 	const deleting = new Set<string>();
+	const waking = new Set<string>();
 	const closeSideChats = new Set<() => Promise<void>>();
 	let disposed = false;
 	function conversationIsBusy(key: string) {
@@ -614,18 +637,53 @@ export function createSessionController(
 			else activity.indexChanged();
 		}) };
 	}
-	const subagents = createSubagentController(settings, conversations,
-		(task, model, signal, observer, executionMode, child) => logScope.run(task.request.conversationId.toLowerCase(),
-				() => runTask(task, app, settings, runtime, conversations, model, signal, observer, {
-					executionMode, child, models, subagents, skills, management, localState,
-					restored: child.restored && { run: child.restored, conversation: child.snapshot },
-				})), (model, restored) => restored ? restoredModel(modelChoice(model)) : selectedModel(model), models,
-		shellJobs && ((id, agents) => shellJobs.stopSubagents(id, agents)));
 	const savedModes = new Map<string, ExecutionMode>();
-	const modeFor = (id: string) => savedModes.get(id) ?? localState?.loadExecutionMode(id) ?? 'ask';
+	const savedMode = (id: string) => localState?.savedExecutionMode(id) ?? savedModes.get(id);
+	const modeFor = (id: string) => savedMode(id) ?? 'ask';
 	async function saveMode(id: string, mode: ExecutionMode) {
 		if (localState) await localState.saveExecutionMode(mode, id, false);
 		else savedModes.set(id, mode);
+	}
+	const saveApprovalMode: SaveApprovalMode = async (id, taskId, mode) => {
+		await saveMode(id, mode);
+		activity.modeChanged(id, taskId, mode);
+	};
+	const subagents = createSubagentController(settings, conversations,
+		(task, model, signal, observer, executionMode, child) => logScope.run(task.request.conversationId.toLowerCase(),
+				() => runTask(task, app, settings, runtime, conversations, model, signal, observer, {
+					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, saveApprovalMode,
+					restored: child.restored && { run: child.restored, conversation: child.snapshot },
+				})), (model, restored) => restored ? restoredModel(modelChoice(model)) : selectedModel(model), models,
+		shellJobs && ((id, agents) => shellJobs.stopSubagents(id, agents)),
+		{ root: (request) => wakeConversation(request) });
+	/** 父对话空闲时用一条来稿新起一轮；忙碌时交给现有的一轮，不打断。 */
+	async function wakeConversation(request: TaskRequest): Promise<'started' | 'busy' | 'unavailable'> {
+		const key = request.conversationId.toLowerCase();
+		if (disposed || deleting.has(key) || archiving.has(key) || waking.has(key)) return 'unavailable';
+		if (activeFor(request.conversationId)) return 'busy';
+		waking.add(key);
+		try {
+			const [rows, snapshot] = await Promise.all([conversations.list(), conversations.load(request.conversationId)]);
+			const summary = rows.find(({ id }) => id === request.conversationId);
+			if (!summary || summary.archived || activeFor(request.conversationId)) return 'unavailable';
+			let selection: RunContext['model'];
+			try { selection = initialSelection(snapshot.runs.at(-1)?.model); } catch { return 'unavailable'; }
+			const mode = modeFor(request.conversationId);
+			const task = mainTask(request);
+			const bridge = activity.start(request.conversationId, request.conversationId, '子助手来稿', request, selection);
+			try {
+				const run = launch(request.conversationId, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime,
+					conversations, selection, signal, activityObserver(bridge.observer, request.conversationId),
+					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, saveApprovalMode }));
+				void run.result.then((state) => bridge.finish(state), () => bridge.finish());
+				return 'started';
+			} catch {
+				bridge.finish();
+				return 'unavailable';
+			}
+		} finally {
+			waking.delete(key);
+		}
 	}
 	const activeFor = (id: string) => {
 		const item = [...active.values()].find(({ conversationId }) => conversationId === id.toLowerCase());
@@ -652,8 +710,29 @@ export function createSessionController(
 			activity.indexChanged();
 		} finally { archiving.delete(key); }
 	}
+	async function removeConversation(id: string) {
+		if (disposed) throw new Error('插件已关闭。');
+		const key = id.toLowerCase();
+		if (conversationIsBusy(key) || subagents.busy(id)) throw new Error('请先停止这段对话中的任务。');
+		if (deleting.has(key)) throw new Error('对话正在删除。');
+		deleting.add(key);
+		try {
+			await shellJobs?.stopConversation(id);
+			mediaVideos?.forget(id);
+			try { await conversations.delete(id); }
+			catch (error) { mediaVideos?.restore(id); throw error; }
+			activity.forgetReply(id);
+			activity.indexChanged();
+			subagents.forget(id);
+			shellJobs?.forgetConversation(id);
+			await onConversationDeleted?.(id);
+		} finally {
+			deleting.delete(key);
+		}
+	}
 	const modelRoute = (model: RunContext['model']) => queuedModelDestination(model, models?.modelConnection);
 	const management = createConversationManagement({ store: conversations, activity, active: activeFor, mode: modeFor, saveMode, archive,
+		delete: removeConversation,
 		selection: async (model, signal) => withPreparedModels(models, () => prepareSelection(initialSelection(model), signal)),
 		route: modelRoute, routed: Boolean(models?.modelConnection),
 		async deliver(delivery, sourceSignal) {
@@ -697,7 +776,7 @@ export function createSessionController(
 			try {
 				const run = launch(target, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime, conversations, model,
 					signal, activityObserver(eventBridge.observer, target), { steering, managed, management, delivery, rememberConversation: false,
-						executionMode: mode, models, subagents, skills, localState }));
+						executionMode: mode, models, subagents, skills, localState, saveApprovalMode }));
 				void run.result.then(
 					(state) => eventBridge.finish(state),
 					() => eventBridge.finish(),
@@ -754,26 +833,7 @@ export function createSessionController(
 			await conversations.rename(id, title);
 			activity.indexChanged();
 		},
-		async deleteConversation(id) {
-			if (disposed) throw new Error('插件已关闭。');
-			const key = id.toLowerCase();
-			if (conversationIsBusy(key) || subagents.busy(id)) throw new Error('请先停止这段对话中的任务。');
-			if (deleting.has(key)) throw new Error('对话正在删除。');
-			deleting.add(key);
-			try {
-				await shellJobs?.stopConversation(id);
-				mediaVideos?.forget(id);
-				try { await conversations.delete(id); }
-				catch (error) { mediaVideos?.restore(id); throw error; }
-				activity.forgetReply(id);
-				activity.indexChanged();
-				subagents.forget(id);
-				shellJobs?.forgetConversation(id);
-				await onConversationDeleted?.(id);
-			} finally {
-				deleting.delete(key);
-			}
-		},
+		deleteConversation: removeConversation,
 		createSideChat(parentRuns, options) {
 			if (disposed) throw new Error('插件已关闭。');
 			const id = randomUUID();
@@ -816,10 +876,6 @@ export function createSessionController(
 				id,
 				skillScope: parentScope,
 				executionMode: () => mode,
-				setExecutionMode(next) {
-					mode = next;
-					if (localState) void localState.saveExecutionMode(next, options.parentId).catch(() => {});
-				},
 				readPlanDraft: (taskId) => scoped.store.readPlanDraft(id, taskId),
 				submit(draft, observer = {}) {
 					const { instruction, refs = [], chatQuotes, skillScope, skillNotePaths, skillMentions, imageSourcePath, model: choice } = draft;
@@ -847,9 +903,22 @@ export function createSessionController(
 					running = controller;
 					// 侧聊不单独存档，它的请求记录归到所属对话。
 					const logOwner = scoped.parent.toLowerCase();
+					const queueId = draft.queued?.id;
+					const recordQueue = (phase: 'accepted' | 'consumed') => !queueId ? Promise.resolve() : conversations.append(scoped.parent, [{
+						type: 'audit', taskId: task.id, audit: { kind: 'side-queue', at: Date.now(), messageId: queueId, sideId: id, phase },
+					}]);
+					let consumed = false;
+					async function consume() {
+						if (!consumed && queueId) {
+							if (conversations.consumeSideQueue) await conversations.consumeSideQueue(scoped.parent, queueId, task.id, id);
+							else await recordQueue('consumed');
+							consumed = true;
+						}
+						confirmPrepared?.();
+					}
 					let confirmPrepared: (() => void) | undefined;
 					let rejectPreparation: ((error: unknown) => void) | undefined;
-					const prepared = models?.prepareModel || (draft.queued && models?.modelConnection) ? new Promise<void>((resolve, reject) => {
+					const prepared = models?.prepareModel || queueId || (draft.queued && models?.modelConnection) ? new Promise<void>((resolve, reject) => {
 						confirmPrepared = resolve;
 						rejectPreparation = reject;
 					}) : undefined;
@@ -860,6 +929,7 @@ export function createSessionController(
 							checkDestination();
 							if (!draft.queued) confirmPrepared?.();
 						}
+						await recordQueue('accepted');
 						const side: SideRuntime = {
 							...scoped, referenceCount,
 							async recordFileChange(receipt) {
@@ -869,7 +939,7 @@ export function createSessionController(
 							ownMessages: () => runs.slice(frozen.length).flatMap(({ state }) => state.messages),
 							async confirmDestination(outgoing, address, fingerprint) {
 								if (!models?.modelConnection || (approvedConnections.has(address) && approvedConnections.get(address) === fingerprint)) {
-									confirmPrepared?.();
+									await consume();
 									return;
 								}
 								if (!await observer.confirmResume?.({ address, request: outgoing, source: request }, controller.signal)) {
@@ -877,16 +947,20 @@ export function createSessionController(
 								}
 								controller.signal.throwIfAborted();
 								approvedConnections.set(address, fingerprint);
-								confirmPrepared?.();
+								await consume();
 							},
 						};
 						return runTask(task, app, settings, runtime, conversations, model, controller.signal,
 							observer,
-							{ sideSnapshot, side, skills, models, localState, executionMode: mode, management });
+							{ sideSnapshot, side, skills, models, localState, executionMode: mode, management,
+								async saveApprovalMode(id, taskId, next) {
+									await saveApprovalMode(id, taskId, next);
+									mode = next;
+								} });
 					})).then(async (state) => {
 						if (draft.queued) {
 							if (state.status === 'failed' || state.status === 'cancelled') rejectPreparation?.(new Error(state.error ?? '侧聊未接受排队消息。'));
-							else confirmPrepared?.();
+							else await consume();
 						}
 						const messages = state.messages.flatMap(({ role, usage, reportedUsage, metrics, estimatedUsage, usageStatus, local }) =>
 							role === 'assistant' && !local && (usage || reportedUsage || metrics || estimatedUsage)
@@ -912,13 +986,16 @@ export function createSessionController(
 				close,
 			};
 		},
-		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, replaceFromMessageId } = {}) {
+		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal } = {}) {
 			const selection = initialSelection(model);
 			const task = mainTask(request, replaceFromTaskId !== undefined);
 			if (replaceFromTaskId && subagents.busy(request.conversationId)) throw new Error('请先停止这段对话的子任务。');
 			return launch(request.conversationId, task.id, async (signal, steering, managed) => {
 				const resolved = models?.prepareModel ? await prepareSelection(selection, signal) : selection;
-				return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), { replaceFromTaskId, replaceFromMessageId, steering, managed, management, rememberConversation, executionMode, models, subagents, skills, goal, localState });
+			return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), {
+				replaceFromTaskId, steering, managed, management, rememberConversation, executionMode: executionMode ?? savedMode(task.request.conversationId),
+				models, subagents, skills, goal, localState, saveApprovalMode,
+			});
 			});
 		},
 		submitQueued(message, observer, onStarted, { model, rememberConversation, executionMode, confirmQueuedDestination } = {}) {
@@ -950,7 +1027,8 @@ export function createSessionController(
 					checkQueuedPdfDestination(message, settings.pdfModel, models?.modelConnection);
 				}
 				return runTask(task, app, settings, runtime, conversations, selection, signal, activityObserver(observer, task.request.conversationId), {
-					managed, management, queued: { message, address, onStarted }, steering, rememberConversation, executionMode, models, subagents, skills, localState,
+					managed, management, queued: { message, address, onStarted }, steering, rememberConversation,
+					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, saveApprovalMode,
 				});
 			});
 		},
@@ -959,22 +1037,30 @@ export function createSessionController(
 			return running?.conversationId === conversationId.toLowerCase()
 				&& running.steering.accepting && !running.controller.signal.aborted;
 		},
-		steer(taskId, message) {
-			if (message.request.selection) return Promise.reject(new Error('选区问答已停用，请新建普通提问。'));
-			if (message.request.target) return Promise.reject(new Error('指定了工具或子 Agent 的消息需要单独发送。'));
-			if (pdfSources(message.request).length) return Promise.reject(new Error('含 PDF 的消息需作为独立任务发送，请等待队列自动发送。'));
-			if (videoSources(message.request, transcodableVideo).some((source) => videoModelFor(settings, videoSourceKind(source)))) {
-				return Promise.reject(new Error('含视频的消息需作为独立任务发送，请等待队列自动发送。'));
-			}
+	async steer(taskId, message) {
+		const { conversationId } = message.request;
 			const running = active.get(taskId);
-			if (!running || running.conversationId !== message.request.conversationId.toLowerCase()
-				|| !running.steering.accepting || running.controller.signal.aborted || running.steering.pending.has(message.id)) {
-				return Promise.reject(new Error('当前任务无法接受这条插话。'));
+		if (running && running.conversationId !== conversationId.toLowerCase() || running?.steering.pending.has(message.id)) {
+			throw new Error('当前任务无法接受这条插话。');
+		}
+		try {
+			if (message.request.selection) throw new Error('选区问答已停用，请新建普通提问。');
+			if (message.request.target || message.request.intent) throw new Error('这条消息需要单独发送。');
+			if (pdfSources(message.request).length) throw new Error('含 PDF 的消息需作为独立任务重新发送。');
+			if (videoSources(message.request, transcodableVideo).some((source) => videoModelFor(settings, videoSourceKind(source)))) {
+				throw new Error('含视频的消息需作为独立任务重新发送。');
 			}
+			if (!running || !running.steering.accepting || running.controller.signal.aborted) throw new Error('当前任务无法接受这条插话。');
 			if (models?.modelConnection && (!message.destination || !sameQueuedDestination(message.destination, running.steering.destination))) {
-				return Promise.reject(new Error('当前任务的接收方与排队记录不一致。请从队列确认后独立发送。'));
+				throw new Error('当前任务的接收方与排队记录不一致。请重新发送。');
 			}
-			return acceptSteering(running.steering, message);
+			await acceptSteering(running.steering, message);
+		} catch (error) {
+			const reason = error instanceof Error ? error.message : String(error);
+			try { await conversations.rejectQueued(conversationId, message.id, reason); }
+			catch { throw new Error(reason + ' 无法保存队列变更。'); }
+			throw error;
+			}
 		},
 		resume(conversationId, taskId, observer = {}, { model, rememberConversation, executionMode } = {}) {
 			return launch(conversationId, taskId, async (signal, steering, managed) => {
@@ -992,14 +1078,16 @@ export function createSessionController(
 				}
 				const refs = run.request.refs.filter(wasSharedRef);
 				const task = { ...createTask({ ...run.request, refs }), id: taskId };
-				return runTask(task, app, settings, runtime, conversations, restoredModel(run.model), signal, activityObserver(observer, task.request.conversationId), { managed, restored: { run, conversation }, steering, rememberConversation, executionMode, models, subagents, skills, localState });
+				return runTask(task, app, settings, runtime, conversations, restoredModel(run.model), signal, activityObserver(observer, task.request.conversationId), {
+					managed, restored: { run, conversation }, steering, rememberConversation,
+					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, saveApprovalMode,
+				});
 			});
 		},
-		async cancel(taskId) {
+		cancel(taskId) {
 			const running = active.get(taskId);
-			if (!running) return;
-			running.controller.abort();
-			await subagents.stopTask(running.conversationId, taskId);
+			running?.controller.abort();
+			return Promise.resolve();
 		},
 		pause(taskId) {
 			active.get(taskId)?.controller.abort(pauseRun);

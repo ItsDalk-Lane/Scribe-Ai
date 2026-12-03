@@ -12,7 +12,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 	return {
 		async *runCalls(state, ctx, approve, skip) {
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
-			const toolContext = { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools,
+			const commitApprovalMode = ctx.commitApprovalMode;
+			const toolContext = { app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools,
 				memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks };
 			const busy = () => ctx.collaboration?.pending().blocking;
 			let reads: Array<() => Promise<ToolResult>> | undefined;
@@ -40,6 +41,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 						if (await skip?.(call) || busy()) break;
 						signal.throwIfAborted();
 						// 模型请求已入盘，纯读取只在结果按序交付时推进恢复点。
+						ctx.recordParallelStart?.(call);
 						observer.onEvent?.({ type: 'tool-start', call });
 						if (++active === 1) observer.onWork?.(task.id, true);
 						const start = performance.now();
@@ -78,13 +80,16 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 				const started = performance.now();
 				let waiting = 0;
 				let approvalReview: ToolReviewStatus | undefined;
+				let applyMode: (() => void) | undefined;
 				let denied: ToolContext['retryApproval'];
 				const operation = subagentOperation(call);
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
 				work?.(task.id, true);
-				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
+				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
 					memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
+					diagnosticOwner: ctx.diagnosticOwner,
 					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
+					saveApprovalMode: commitApprovalMode && (async (mode) => { applyMode = await commitApprovalMode(mode); }),
 					askUser: input && (async (questions) => {
 						signal.throwIfAborted();
 						if (!input.available()) throw new Error('当前对话没有可接收提问的输入区。');
@@ -103,24 +108,28 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 					onShellOutput: observer.onEvent && ((output) => {
 						if (!signal.aborted) observer.onEvent?.({ type: 'tool-output', callId: call.id, output });
 					}),
-					approve: approve && (async (approval, identity) => {
+					approve: approve && (async (approval, identity, approvalId) => {
 						const requested = performance.now();
 						const trackReview = permissions.executionMode === 'auto-review' && !approval.humanRequired;
 						const intent = !trackReview && !isDirectMcpToolName(call.name)
 							? normalizeModelIntent((call.input as { intent?: unknown } | null)?.intent) : undefined;
 						try {
-							const result = await approve(intent ? { ...approval, intent } : approval);
+							const result = await approve(intent ? { ...approval, intent } : approval, identity, approvalId);
 							if (trackReview) approvalReview = approvalAllowed(result) ? 'approved' : 'incomplete';
 							return result;
 						} catch (error) {
 							if (trackReview) approvalReview = error instanceof ToolReviewDeniedError ? 'denied' : 'incomplete';
-							if (approval.kind === 'shell' && approvalReview === 'denied' && identity) denied = { approval: { ...approval }, identity };
+							if (approval.kind === 'shell' && approvalReview === 'denied' && identity) denied = { approval, identity };
 							throw error;
 						} finally {
 							waiting += performance.now() - requested;
 						}
 					}),
-				}).finally(() => work?.(task.id, false));
+				}).finally(() => {
+					// 这项工具继续执行已获批的预览，后续调用才读取新模式。
+					applyMode?.();
+					work?.(task.id, false);
+				});
 				if (askedUser) signal.throwIfAborted();
 				if (denied && observer.onAutoReviewDenied && !ctx.subagentId && !signal.aborted) {
 					const retryApproval = denied;
@@ -135,7 +144,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 							spent = true;
 							ctx.checkModel?.();
 							return executor.execute(retryCall, { app, task, signal: retrySignal, cwd, permissions, retryApproval,
-								readFiles: new Map(), readDelivery, approve: async () => true });
+								readFiles: new Map(), readDelivery, approve: async () => true, recordAudit: ctx.recordAudit,
+								recordApproval: ctx.recordApproval, recordFileChange: ctx.recordFileChange, recordRollback: ctx.recordRollback });
 						},
 					});
 				}

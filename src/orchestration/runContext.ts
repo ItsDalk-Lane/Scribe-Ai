@@ -21,7 +21,7 @@ export async function createRunContext(
 	configDir: string,
 	toolsEnabled: () => boolean = () => true,
 	sideChat = false,
-	executionMode?: ExecutionMode,
+	executionMode?: ExecutionMode | (() => ExecutionMode | undefined),
 	independentSide = false,
 	approvedCommand?: (cwd: string, command: string) => boolean,
 ): Promise<RunContext> {
@@ -37,10 +37,10 @@ export async function createRunContext(
 	const refs = sideChat ? task.request.refs.filter((ref) => (independentSide && !isAbsolute(ref.path)) || (isAbsolute(ref.path) && ref.kind === 'file' && ref.addedExternal))
 		: intent === 'review' ? [] : intent === 'plan'
 			? task.request.refs.filter(({ path }) => !isAbsolute(path) && isWithinPath(cwd, resolve(cwd, path))) : task.request.refs;
-	const basePolicy = await createPermissionPolicy(cwd, configDir, refs, toolsEnabled,
+	const permissions = await createPermissionPolicy(cwd, configDir, refs, toolsEnabled,
 		sideChat && !independentSide || intent ? undefined : executionMode, intent !== 'plan', approvedCommand);
-	const permissions = { ...basePolicy, canCallTool: (tool: Parameters<typeof basePolicy.canCallTool>[0]) =>
-		basePolicy.canCallTool(tool) && (tool.name !== askUserQuestionName || options.observer.askUser?.available() === true) };
+	const callAllowed = permissions.canCallTool.bind(permissions);
+	permissions.canCallTool = (tool) => callAllowed(tool) && (tool.name !== askUserQuestionName || options.observer.askUser?.available() === true);
 	signal.throwIfAborted();
 	if (sideChat && !independentSide) {
 		return { ...options, task, sideChat, readFiles: new Map(), readDelivery, permissions: {

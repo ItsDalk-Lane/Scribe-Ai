@@ -1,9 +1,10 @@
 import { conversationPreview, conversationPreviewLimit, latestConversationReply } from './conversationReply';
-import type { ApprovalResult, RunEvent, RunObserver, RunState, SavedRun, TaskRequest, ToolApproval } from '../types';
+import type { ApprovalResult, ExecutionMode, RunEvent, RunObserver, RunState, SavedRun, TaskRequest, ToolApproval } from '../types';
 import { emptyExecution, updateExecution } from '../interaction/context';
 import type { ChatExecution } from '../interaction/context';
 
 type Listener = () => void;
+type ModeListener = (conversationId: string, taskId: string, mode: ExecutionMode) => void;
 export interface BackgroundConversation {
 	id: string;
 	source: string;
@@ -18,6 +19,7 @@ type Receipt = { id: string; title: string; status: 'accepted' | 'delivered' | '
 export function createConversationActivity() {
 	const listeners = new Set<Listener>();
 	const replyListeners = new Set<Listener>();
+	const modeListeners = new Set<ModeListener>();
 	const viewers = new Map<string, number>();
 	const background = new Map<string, BackgroundConversation>();
 	const receipts = new Map<string, Receipt[]>();
@@ -33,6 +35,13 @@ export function createConversationActivity() {
 	}
 	return {
 		changed,
+		modeChanged(id: string, taskId: string, mode: ExecutionMode) {
+			for (const listener of modeListeners) listener(id, taskId, mode);
+		},
+		subscribeModes(listener: ModeListener) {
+			modeListeners.add(listener);
+			return () => { modeListeners.delete(listener); };
+		},
 		indexChanged() { indexVersion++; changed(); },
 		indexRevision: () => indexVersion,
 		reply: (id: string) => {

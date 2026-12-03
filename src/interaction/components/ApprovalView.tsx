@@ -133,7 +133,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 				<div className="scribe-chat-path" dir="auto">{approval.target}</div>
 				{approval.destination && <p className="scribe-chat-path" dir="auto">{approval.destination}</p>}
 				{approval.reason && <p className="scribe-chat-disclosure">{approval.reason}</p>}
-				{shell && <p className="scribe-chat-disclosure">{text.chatShellDisclosure}</p>}
+				{approval.kind === 'shell' && <p className="scribe-chat-disclosure">{text.chatShellDisclosure}</p>}
 				{shell && approval.background && <p className="scribe-chat-disclosure">{text.chatBackgroundApproval}</p>}
 				{access && <p className="scribe-chat-disclosure">{text.chatApprovalPathDisclosure}</p>}
 				{approval.after !== undefined && (shell || mcp || webSearch || media

@@ -21,23 +21,34 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 		async execute(call: ToolCall, ctx: ToolContext, ready?: PreparedTool): Promise<ToolResult> {
 			const { signal, approve, permissions, retryApproval } = ctx;
 			let approvalId: string | undefined;
-			const failure = (content: string) => ({ callId: call.id, content, isError: true, ...(approvalId && { approvalId }) });
+			let execution: { readOnly: boolean; destructive: boolean } | undefined;
+			const finishExecution = async (ok: boolean, code?: string) => {
+				const protection = execution;
+				execution = undefined;
+				if (protection) await ctx.recordAudit?.({ kind: 'tool', phase: 'end', at: Date.now(), callId: call.id,
+					tool: call.name, approvalId, ok, code, ...protection });
+			};
+			const failure = async (content: string, code: string, message = content) => {
+				await finishExecution(false, code);
+				await ctx.recordAudit?.({ kind: 'error', at: Date.now(), phase: 'tool', id: call.id, code, message, retryable: false });
+				return { callId: call.id, content, isError: true, ...(approvalId && { approvalId }) };
+			};
 			try {
 				signal.throwIfAborted();
 				const tool = registry.find(call.name);
-				if (!tool || (ready && tool !== readTool)) return failure(`工具不可用：${call.name}`);
-				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`);
-				if (tool.mcp && !ctx.mcpRun?.canInvoke(tool)) return failure('MCP 工具尚未加载或定义已变化。');
-				const prepared = ready ?? await tool.prepare(isDirectMcpToolName(call.name) ? call.input : toolExecutionInput(call.input),
-					{ ...ctx, toolCallId: call.id, toolName: tool.name });
+				if (!tool || (ready && tool !== readTool)) return failure(`工具不可用：${call.name}`, 'tool-unavailable');
+				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
+				if (tool.mcp && !ctx.mcpRun?.canInvoke(tool)) return failure('MCP 工具尚未加载或定义已变化。', 'mcp-definition-changed');
+				const input = isDirectMcpToolName(call.name) ? call.input : toolExecutionInput(call.input);
+				const prepared = ready ?? await tool.prepare(input, { ...ctx, toolCallId: call.id, toolName: tool.name });
 				signal.throwIfAborted();
 				if (retryApproval && (!prepared.approval || prepared.approvalIdentity !== retryApproval.identity
 					|| JSON.stringify(prepared.approval) !== JSON.stringify(retryApproval.approval))) {
-					return failure('操作预览或工作目录已变化，请重新提交任务。');
+					return failure('操作预览或工作目录已变化，请重新提交任务。', 'approval-target-changed');
 				}
 				const needsPreview = !tool.isReadOnly && !(prepared.independent && (permissions.executionMode || isChatTaskMutation(tool) || isPlanMutation(tool) || conversationToolNames.has(tool.name)));
 				if (needsPreview && !prepared.approval) {
-					return failure('工具未提供操作预览，无法批准。');
+					return failure('工具未提供操作预览，无法批准。', 'approval-preview-missing');
 				}
 				if (prepared.approval) {
 					// 请求与决定成对留证；预批准短路也要记，否则「谁放行的」无从查起。
@@ -59,7 +70,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					} else {
 						let result: ApprovalResult = false;
 						let thrown: Error | undefined;
-						try { result = approve ? await approve(preview, prepared.approvalIdentity) : false; }
+						try { result = approve ? await approve(preview, prepared.approvalIdentity, approvalId) : false; }
 						catch (error) { thrown = error instanceof Error ? error : new Error(String(error)); }
 						const decision = thrown
 							? { outcome: auto ? (thrown instanceof ToolReviewDeniedError ? 'auto-denied' as const
@@ -67,19 +78,27 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 								decidedBy: auto ? 'auto-review' as const : 'user' as const,
 								...(thrown instanceof Error && { instruction: thrown.message }) }
 							: approvalOutcome(result, auto, signal.aborted, preview);
-						await ctx.recordApproval?.({ ...base, phase: 'decision', at: Date.now(), durationMs: Date.now() - requestedAt, ...decision }).catch(() => {});
+						await ctx.recordApproval?.({ ...base, phase: 'decision', at: Date.now(), durationMs: Date.now() - requestedAt, ...decision });
 						if (thrown) throw thrown;
-						if (!approvalAllowed(result)) return failure(deniedToolContent(result, signal.aborted));
+						if (!approvalAllowed(result)) return failure(deniedToolContent(result, signal.aborted), signal.aborted ? 'aborted' : 'approval-denied');
+						signal.throwIfAborted();
+						if (decision.switchMode) await ctx.saveApprovalMode?.(decision.switchMode);
 					}
 				}
 				signal.throwIfAborted();
-				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`);
+				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
+				const protection = { readOnly: tool.isReadOnly, destructive: Boolean(tool.destructive) };
+				await ctx.recordAudit?.({ kind: 'tool', phase: 'start', at: Date.now(), callId: call.id,
+					tool: call.name, input, approvalId, ...protection });
+				execution = protection;
+				signal.throwIfAborted();
+				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
 				const output = await prepared.run();
 				let text = typeof output === 'string' ? output : output.content;
 				const imageRefs: ImageReference[] = [];
 				if (typeof output !== 'string' && 'images' in output && output.images?.length && !output.isError) {
 					signal.throwIfAborted();
-					const location = { cacheDirectory: cacheDirectory ?? scribeDataPaths(ctx.cwd).cache,
+					const location = { cacheDirectory: cacheDirectory ?? scribeDataPaths(ctx.cwd).conversations,
 						conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId };
 					let available = MAX_REQUEST_IMAGE_BYTES;
 					for (const image of output.images.slice(0, MAX_IMAGES)) {
@@ -105,8 +124,10 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					...(bounded.spillFailed && { spillFailed: true }),
 				};
 				if (typeof output !== 'string' && 'shellStatus' in output) {
+					await finishExecution(output.shellStatus === 'success', output.shellStatus);
 					return { callId: call.id, content, isError: output.shellStatus !== 'success', shellStatus: output.shellStatus,
-						execution: { ...output.execution, ...spill, truncated: output.execution?.truncated === true || spill.truncated === true },
+						execution: { ...spill, ...output.execution, truncated: output.execution?.truncated === true || spill.truncated === true },
+						...(output.changedPaths?.length && { changedPaths: output.changedPaths }),
 						...(approvalId && { approvalId }) };
 				}
 				const isError = typeof output !== 'string' && 'isError' in output && output.isError === true;
@@ -122,6 +143,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					signal.throwIfAborted();
 				}
 				const jobId = typeof output !== 'string' && 'generatedVideoJobId' in output ? output.generatedVideoJobId : undefined;
+				await finishExecution(!isError, isError ? 'tool-result-error' : undefined);
 				return {
 					callId: call.id, content, isError,
 					execution: { ...(typeof output !== 'string' && 'execution' in output && output.execution), ...spill },
@@ -133,7 +155,10 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					...(isGeneratedVideoJobId(jobId) && { generatedVideoJobId: jobId }),
 				};
 			} catch (error) {
-				return failure(signal.aborted ? '任务已停止。' : truncate(error instanceof Error ? error.message : String(error), 2_000));
+				const message = error instanceof Error ? error.message : String(error);
+				const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code
+					: error instanceof Error ? error.name : 'UnknownError';
+				return failure(signal.aborted ? '任务已停止。' : truncate(message, 2_000), code, message);
 			}
 		},
 		async prepareParallelReads(calls, ctx) {

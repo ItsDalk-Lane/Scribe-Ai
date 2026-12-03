@@ -85,3 +85,22 @@ void test('用户拒绝时记下说明，中断时记为中断而不是拒绝', 
 	await createToolExecutor(registry).execute({ id: 'call', name: 'Demo', input: {} }, { ...ctx, signal: controller.signal });
 	assert.equal(aborted.find((record) => record.phase === 'decision')?.outcome, 'aborted');
 });
+void test('批准决定写入失败时工具不会开始执行', async () => {
+	const journal: ApprovalRecord[] = [];
+	let executed = false;
+	const testTool = { ...tool, async prepare() {
+		return { approval: { title: 'Demo', target: '/vault', kind: 'shell' as const },
+			run: () => { executed = true; return '完成'; } };
+	} };
+	const executor = createToolExecutor({ all: () => [testTool], find: () => testTool });
+	const result = await executor.execute({ id: 'call', name: 'Demo', input: {} }, {
+		...context({ executionMode: 'ask' }, journal, async () => true),
+		recordApproval: async (record) => {
+			if (record.phase === 'decision') throw new Error('写盘失败');
+			journal.push(record);
+		},
+	});
+	assert.equal(result.isError, true);
+	assert.equal(executed, false);
+	assert.deepEqual(journal.map(({ phase }) => phase), ['request']);
+});

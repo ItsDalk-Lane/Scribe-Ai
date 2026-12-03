@@ -47,6 +47,7 @@ void test('permission cards group the command in their own bordered area and lis
 	const content = view.container.querySelector('.scribe-approval-content');
 	assert.ok(content);
 	assert.ok(content.textContent?.includes('npm test'));
+	assert.ok(view.container.textContent?.includes(text.chatShellDisclosure));
 	assert.match(content.querySelector('.scribe-chat-pre')?.getAttribute('dir') ?? '', /^auto/);
 	assert.equal(view.getAllByRole('radio').length, 5);
 	assert.equal(view.container.querySelector('.scribe-approval-label')?.textContent, text.chatApprovalLabel);
@@ -58,6 +59,21 @@ void test('permission cards group the command in their own bordered area and lis
 	}} executionMode="ask" /></div>);
 	assert.equal(access.getAllByRole('radio').length, 4);
 	assert.equal(access.container.querySelector('.scribe-approval-content'), null);
+});
+
+void test('vault-shell permission shows the vault sandbox scope without the unconfined warning', async t => {
+	const mock = hostMock();
+	t.after(() => mock.deregister());
+	const { default: ApprovalView } = await import('../components/ApprovalView');
+	const { uiText } = await import('../uiText');
+	const reason = 'Writes are limited to the vault and network access is disabled.';
+	const view = renderInDom(t, <div className="scribe-ui"><ApprovalView approval={{
+		kind: 'vault-shell', title: 'Bash', target: '/work/project', after: 'printf marker > evidence.md',
+		reason, decide: () => {},
+	}} executionMode="ask" /></div>);
+	assert.ok(view.getByText(reason));
+	assert.ok(!view.container.textContent?.includes(uiText().chatShellDisclosure));
+	assert.equal(view.getAllByRole('radio').length, 5);
 });
 
 void test('choosing a row immediately returns the matching decision', async t => {

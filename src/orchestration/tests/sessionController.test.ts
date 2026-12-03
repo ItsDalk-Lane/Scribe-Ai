@@ -3,7 +3,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -50,6 +51,8 @@ import { normalizeSettings } from '../settings/defaults';
 import { queuedModelDestination } from '../settings/modelConnection';
 import { chatModelKey } from '../settings/thinking';
 import { createConversationStore } from '../storage/conversationStore';
+import { initializeLocalState } from '../storage/localState';
+import type { LocalState } from '../storage/localState';
 
 const firstModel = { providerId: 'test-provider', model: 'first-model' };
 const secondModel = { providerId: 'another-provider', model: 'second-model' };
@@ -98,9 +101,10 @@ function reply(content: string, toolCalls: ToolCall[] = [], billing?: { reported
 
 const shownPartial = '关于临时笔记，第一点是鸢尾花。\n';
 
-async function fixture(t: TestContext, withQuestions = false) {
-	const root = await mkdtemp(join(tmpdir(), 'scribe-session-test-'));
-	t.after(() => rm(root, { recursive: true, force: true }));
+async function fixture(t: TestContext, withQuestions = false, perConversation = false) {
+	const temporary = await mkdtemp(join(tmpdir(), 'scribe-session-test-'));
+	const root = perConversation ? await realpath(temporary) : temporary;
+	t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
 	const cwd = join(root, 'vault');
 	const directory = join(root, 'conversations');
 	await mkdir(cwd);
@@ -135,7 +139,7 @@ async function fixture(t: TestContext, withQuestions = false) {
 		setActiveNote: (path: string) => { activeNote = path; },
 		connect: (stream: ModelService['stream'], model: Partial<ScribeSettings> = firstModel,
 			thinkingOptions?: ModelService['thinkingOptions'], modelService?: Pick<ModelService, 'send' | 'contextLimits' | 'modelCapabilities' | 'modelOrigin'
-				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs) => {
+				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs, localState?: LocalState) => {
 			const settings = normalizeSettings(model);
 			const skills = withSkills ? createSkillRegistry(app, settings, async () => {}, {
 				draft: async () => false, install: async () => false,
@@ -148,7 +152,8 @@ async function fixture(t: TestContext, withQuestions = false) {
 			const runtime: RuntimeLayer = {
 				newState: createRunState, createAgent: bindAgent(createAgentLoop(models, tools)), models, tools,
 			};
-			return createSessionController(app, settings, runtime, createConversationStore(directory), thinkingOptions, modelService, shellJobs, skills);
+			return createSessionController(app, settings, runtime, createConversationStore(directory, undefined, undefined, undefined, perConversation),
+				thinkingOptions, modelService, shellJobs, skills, undefined, localState);
 		},
 	};
 }
@@ -629,7 +634,7 @@ void test('queued messages keep their saved destination and need confirmation be
 });
 
 void test('automatic review sees only the external edit diff and writing rules still go to the user', async (t) => {
-	const { cwd, connect } = await fixture(t);
+	const { cwd, connect, directory } = await fixture(t);
 	const outside = join(cwd, '..', 'approval-diff.txt');
 	await writeFile(outside, 'replace this\nprivate unchanged line\n');
 	const turns: ToolCall[][] = [
@@ -638,12 +643,17 @@ void test('automatic review sees only the external edit diff and writing rules s
 		[{ id: 'root-rule', name: 'Write', input: { file_path: 'AGENTS.md', content: 'Persistent rule' } }],
 	];
 	const reviews: string[] = [];
+	const reviewIds: string[] = [];
 	const human: string[] = [];
 	const sessions = connect(() => {
 		const calls = turns.shift();
 		return calls ? reply('', calls) : reply('已完成。');
 	}, firstModel, undefined, { async send(request) {
 		reviews.push(request.messages[0]!.content);
+		const snapshot = request.requestCapture;
+		assert.ok(request.auditApprovalId);
+		assert.equal(snapshot?.approvalId, request.auditApprovalId);
+		reviewIds.push(request.auditApprovalId);
 		assert.deepEqual(request.tools, []);
 		assert.match(request.system ?? '', /先判断实际效果，再判断授权/u);
 		return reply(reviews.length === 1 ? 'APPROVE' : 'DENY').result();
@@ -660,12 +670,128 @@ void test('automatic review sees only the external edit diff and writing rules s
 	assert.equal(result.status, 'done', result.error);
 	assert.deepEqual(human, ['AGENTS.md']);
 	assert.equal(reviews.length, 2);
+	const journal = (await readFile(join(directory, id + '.jsonl'), 'utf8')).trimEnd().split('\n')
+		.map((line) => JSON.parse(line) as import('../../types').ConversationEntry);
+	const decisions = journal.flatMap((entry) => entry.type === 'approval' && entry.approval.decidedBy === 'auto-review'
+		? [entry.approval.approvalId] : []);
+	assert.deepEqual(decisions, reviewIds);
 	assert.match(reviews[0]!, /approval-diff\.txt/u);
 	assert.doesNotMatch(reviews[0]!, /updated|private unchanged line|Persistent rule/u);
 	assert.match(reviews[1]!, /updated/u);
 	assert.doesNotMatch(reviews[1]!, /private unchanged line|Persistent rule/u);
 	assert.deepEqual(result.messages.filter(({ toolCallId }) => toolCallId).map(({ isError }) => Boolean(isError)), [false, true, true]);
 	assert.equal(await readFile(outside, 'utf8'), 'replace this\nprivate unchanged line\n');
+});
+
+void test('allow and switch applies to the next tool in the same batch and future turns', async (t) => {
+	const { cwd, connect, directory } = await fixture(t, false, true);
+	await mkdir(directory);
+	const stateFile = join(directory, '..', 'state.json');
+	const localHost = {
+		secretStorage: { getSecret: () => 'fixture-profile', setSecret: () => {} },
+		loadLocalStorage: () => null,
+		saveLocalStorage: () => {},
+	} as unknown as Parameters<typeof initializeLocalState>[1];
+	const localState = await initializeLocalState(stateFile, localHost, [], directory);
+	const human: string[] = [];
+	const reviewed: string[] = [];
+	const write = (id: string): ToolCall => ({ id, name: 'Write', input: { file_path: id + '.md', content: id } });
+	const sessions = connect((request) => {
+		const last = dialogMessages(request).at(-1);
+		if (last?.role !== 'user') return reply('已处理。');
+		const files = last.content === '切换模式' ? ['first', 'second'] : ['future'];
+		return reply('', files.map(write));
+	}, firstModel, undefined, { async send(request) {
+		const data = JSON.parse(request.messages[0]!.content) as { operation: { target: string } };
+		reviewed.push(data.operation.target);
+		return reply(data.operation.target === 'second.md' ? 'DENY' : 'APPROVE').result();
+	} }, false, false, false, false, undefined, localState);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const submit = (instruction: string, executionMode?: 'ask') => sessions.submit({ conversationId: id, instruction, refs: [] }, {
+		approve: async (approval) => {
+			human.push(approval.target);
+			return { allow: true, switchMode: 'auto-review' };
+		},
+	}, undefined, { executionMode }).result;
+	const first = await submit('切换模式', 'ask');
+	assert.equal(first.status, 'done', first.error);
+	assert.deepEqual(human, ['first.md']);
+	assert.deepEqual(reviewed, ['second.md']);
+	assert.equal(await readFile(join(cwd, 'first.md'), 'utf8'), 'first');
+	await assert.rejects(access(join(cwd, 'second.md')), { code: 'ENOENT' });
+	assert.equal((await submit('继续使用新模式')).status, 'done');
+	assert.deepEqual(human, ['first.md']);
+	assert.deepEqual(reviewed, ['second.md', 'future.md']);
+	assert.equal(await readFile(join(cwd, 'future.md'), 'utf8'), 'future');
+	const journal = await readFile(join(directory, id, id + '.jsonl'), 'utf8');
+	assert.match(journal, /"outcome":"allow-switch-mode","decidedBy":"user","switchMode":"auto-review"/u);
+	const reopened = await initializeLocalState(stateFile, localHost, [id], directory);
+	assert.equal(reopened.loadExecutionMode(id), 'auto-review');
+});
+
+void test('approval in a worker changes its own running turn and other assistants only on their next turn', { timeout: 8_000 }, async (t) => {
+	const { cwd, connect, directory } = await fixture(t);
+	const counters = new Map<string, number>();
+	const write = (id: string): ToolCall => ({ id, name: 'Write', input: { file_path: id + '.md', content: id } });
+	const sessions = connect((request) => {
+		const messages = dialogMessages(request);
+		if (messages.at(-1)?.role !== 'user') return reply('已处理。');
+		const actor = request.sessionId ?? '';
+		const count = (counters.get(actor) ?? 0) + 1;
+		counters.set(actor, count);
+		const prefix = actor.startsWith('child-') ? actor : 'root';
+		return reply('', count === 1 ? [write(prefix + '-1'), write(prefix + '-2')] : [write(prefix + '-next')]);
+	});
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const store = createConversationStore(directory);
+	const origin = { id: 'approval-seed', status: 'pending' as const, createdAt: Date.now(), updatedAt: Date.now(), request: { conversationId: id, instruction: '准备两名助手', refs: [] } };
+	const children = ['child-alpha', 'child-beta'];
+	await store.append(id, [
+		{ type: 'start', task: origin, model: firstModel },
+		{ type: 'finish', taskId: origin.id, status: 'done', turn: 0 },
+		...children.map((agentId) => ({
+			type: 'subagent' as const, agentId,
+			record: { kind: 'create' as const, readOnly: false, agent: { id: agentId, name: agentId, role: 'worker', rootTaskId: origin.id, model: firstModel } },
+		})),
+	]);
+	const controls = sessions.subagents!;
+	const allowRoot: Array<() => void> = [];
+	const human: string[] = [];
+	const root = sessions.submit({ conversationId: id, instruction: '主助手正在处理', refs: [] }, {
+		approve: (approval) => {
+			human.push(approval.target);
+			return new Promise<boolean>((resolve) => allowRoot.push(() => resolve(true)));
+		},
+	}, undefined, { executionMode: 'ask' });
+	await controls.addInstruction(id, children[0]!, '第一位助手的任务', 'ask');
+	await controls.addInstruction(id, children[1]!, '第二位助手的任务', 'ask');
+	const until = async (ready: () => boolean) => {
+		for (let i = 0; i < 200 && !ready(); i++) await delay(10);
+		assert.ok(ready());
+	};
+	const card = (target: string) => controls.snapshot(id).requests.find((item) => item.kind === 'approval' && item.approval.target === target);
+	await until(() => allowRoot.length === 1 && Boolean(card('child-alpha-1.md')) && Boolean(card('child-beta-1.md')));
+	controls.respond(id, card('child-alpha-1.md')!.id, { allow: true, switchMode: 'full-access' });
+	const child = (idOfChild: string) => controls.snapshot(id).agents.find(({ id }) => id === idOfChild);
+	await until(() => child(children[0]!)?.status === 'done');
+	assert.equal(await readFile(join(cwd, 'child-alpha-2.md'), 'utf8'), 'child-alpha-2');
+	controls.respond(id, card('child-beta-1.md')!.id, true);
+	allowRoot.shift()!();
+	await until(() => allowRoot.length === 1 && Boolean(card('child-beta-2.md')));
+	assert.deepEqual(human, ['root-1.md', 'root-2.md']);
+	await assert.rejects(access(join(cwd, 'child-beta-2.md')), { code: 'ENOENT' });
+	controls.respond(id, card('child-beta-2.md')!.id, true);
+	allowRoot.shift()!();
+	assert.equal((await root.result).status, 'done');
+	await until(() => child(children[1]!)?.status === 'done');
+	await controls.addInstruction(id, children[1]!, '第二位助手的下一轮', 'ask');
+	await until(() => child(children[1]!)?.runs.length === 2 && child(children[1]!)?.status === 'done');
+	assert.equal(await readFile(join(cwd, 'child-beta-next.md'), 'utf8'), 'child-beta-next');
+	const next = await sessions.submit({ conversationId: id, instruction: '主助手的下一轮', refs: [] }).result;
+	assert.equal(next.status, 'done', next.error);
+	assert.equal(await readFile(join(cwd, 'root-next.md'), 'utf8'), 'root-next');
 });
 
 void test('write decisions and resulting side effects follow the selected mode', async (t) => {
@@ -1036,7 +1162,8 @@ for (const scenario of ['approved', 'unsupported', 'rejected', 'failed', 'stoppe
 		const result = await run.result;
 		if (scenario === 'stopped') {
 			const beforeReply = (await createConversationStore(directory).load(id)).runs.at(-1)?.state.auxiliaryUsage;
-			assert.deepEqual(beforeReply, [{kind: 'goal-review', reportedUsage: {input: 5}}]);
+			assert.deepEqual(beforeReply?.map(({ kind, reportedUsage, reportStatus }) => ({ kind, reportedUsage, reportStatus })),
+				[{ kind: 'goal-review', reportedUsage: { input: 5 }, reportStatus: 'reported' }]);
 			finish();
 		}
 		assert.equal(sent, scenario === 'redirected' || scenario === 'query-changed' ? 0 : 1);
@@ -1336,7 +1463,7 @@ void test('a long chat keeps its confirmed decision and counts the summary and a
 	assert.doesNotMatch(intents.join('\n'), /正在整理较早对话里的决定和待办/u);
 	assert.equal(summarized.length, 1);
 	assert.equal(reviewed.length, 1);
-	assert.deepEqual(recalled.auxiliaryUsage, [
+	assert.deepEqual(recalled.auxiliaryUsage?.map(({ kind, reportedUsage, cost }) => ({ kind, reportedUsage, cost })), [
 		{ kind: 'summary', reportedUsage: summaryUsage.reportedUsage, cost: summaryUsage.total },
 		{ kind: 'review', reportedUsage: approvedUsage.reportedUsage, cost: approvedUsage.total },
 	]);
@@ -1419,7 +1546,7 @@ void test('reconnecting without a usage receipt keeps the known per-run and whol
 	assert.equal(first.status, 'done');
 	assert.equal(retried.status, 'done', retried.error);
 	assert.equal(requests, 3);
-	assert.deepEqual(retried.auxiliaryUsage?.map(({ id: _id, ...rest }) => rest), [{ kind: 'main-attempt' }]);
+	assert.deepEqual(retried.auxiliaryUsage?.map(({ kind, reportStatus }) => [kind, reportStatus]), [['main-attempt', 'not-reported']]);
 	assert.ok(retried.auxiliaryUsage?.every((entry) => typeof entry.id === 'string'));
 	assert.deepEqual(retried.messages.at(-1)?.reportedUsage, recovered.reportedUsage);
 	sessions.dispose();
@@ -1456,6 +1583,8 @@ void test('streamed usage estimates input at transmission and keeps per-attempt 
 	const beforeUpdate = '这段正文已计入下一次累计回执。';
 	let markSent = () => {};
 	let returnResponse = () => {};
+	let showEstimate = () => {};
+	const estimateShown = new Promise<void>((resolve) => { showEstimate = resolve; });
 	const requestSent = new Promise<void>((resolve) => { markSent = resolve; });
 	const responseAllowed = new Promise<void>((resolve) => { returnResponse = resolve; });
 	let releaseBody = () => {};
@@ -1529,6 +1658,7 @@ void test('streamed usage estimates input at transmission and keeps per-attempt 
 				if (instruction === '最终重新确认零' && displayedOutput !== undefined) confirmedZeroUpdates.push(displayedOutput);
 				if (instruction === '从零开始的快照' && usage?.count === 2 && displayedPrompt !== undefined) retryInputs.push(displayedPrompt);
 				if (instruction === '多次累计快照' && usage?.count === 2 && inputWithoutReceipt === undefined) inputWithoutReceipt = displayedPrompt;
+				if (instruction === '从零开始的快照' && usage?.count === 1 && displayedPrompt !== undefined && !shown) showEstimate();
 				if (displayedPrompt === 40 && displayedOutput === 0 && !shown) received();
 				if (event.type === 'model-retry') retries.push({ shown, usage });
 			},
@@ -1536,7 +1666,7 @@ void test('streamed usage estimates input at transmission and keeps per-attempt 
 		if (instruction === '从零开始的快照') {
 			const timeout = timers.setTimeout(releaseBody, 5000);
 			try {
-				await Promise.race([requestSent, pending.result.then(() => assert.fail('请求应当已发出'))]);
+				await Promise.race([Promise.all([requestSent, estimateShown]), pending.result.then(() => assert.fail('请求应当已发出'))]);
 				assert.ok(displayed.state);
 				const sent = runUsage(displayed.state);
 				const estimate = prompt(sent);
@@ -1661,11 +1791,11 @@ void test('stopping during an automatic review saves its usage once even when th
 	await sessions.cancel(handle.taskId);
 	const stopped = await handle.result;
 	assert.equal(stopped.status, 'cancelled');
-	assert.deepEqual(stopped.auxiliaryUsage, [{ kind: 'review' }]);
+	assert.deepEqual(stopped.auxiliaryUsage?.map(({ kind, reportStatus }) => [kind, reportStatus]), [['review', 'not-reported']]);
 	release();
 	await new Promise<void>((resolve) => setImmediate(resolve));
 	const saved = await createConversationStore(directory).load(id);
-	assert.deepEqual(saved.runs[0]?.state.auxiliaryUsage, [{ kind: 'review' }]);
+	assert.deepEqual(saved.runs[0]?.state.auxiliaryUsage?.map(({ kind, reportStatus }) => [kind, reportStatus]), [['review', 'not-reported']]);
 	assert.equal(runUsage(stopped)?.byKind.review?.cost, undefined);
 });
 
@@ -1852,7 +1982,7 @@ void test('a side chat follows ask-mode external reads even for unshared paths',
 
 for (const valid of [true, false]) {
 	void test(valid ? 'explicit steering skips unstarted writes and persists each paired result'
-		: 'out-of-scope steering leaves its queue entry and allows the original writes', async (t) => {
+		: 'out-of-scope steering discards its queue entry and allows the original writes', async (t) => {
 		const { cwd, directory, connect } = await fixture(t);
 		const store = createConversationStore(directory);
 		const calls = ['A', 'B', 'C'].map((id) => ({ id, name: 'Write', input: { file_path: id + '.md', content: id } }));
@@ -1894,7 +2024,7 @@ for (const valid of [true, false]) {
 		assert.equal(messages.filter((m) => m.id === 'steer:correction').length, Number(valid));
 		assert.deepEqual(requests.at(-1)?.messages.filter((m) => m.role === 'tool').map((m) => m.toolCallId), ['A', 'B', 'C']);
 		assert.equal(requests.at(-1)?.messages.some((m) => m.id === 'steer:correction'), valid);
-		assert.deepEqual(saved.queue, valid ? [queued] : [row, queued]);
+		assert.deepEqual(saved.queue, [queued]);
 		// 超范围插话被拒时，原因要落盘，而不是只剩一个没有下文的失败。
 		const body = await readFile(join(directory, `${conversationId}.jsonl`), 'utf8');
 		const rejections = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
@@ -1902,6 +2032,7 @@ for (const valid of [true, false]) {
 		assert.equal(rejections.length, valid ? 0 : 1);
 		if (!valid) {
 			assert.equal(rejections[0]!.messageId, 'correction');
+			assert.equal(rejections[0]!.discarded, true);
 			assert.equal(typeof rejections[0]!.reason, 'string');
 			assert.ok(String(rejections[0]!.reason).length > 0);
 		}
@@ -2085,6 +2216,52 @@ void test('deleting a saved conversation rejects an active run and prevents stal
 	assert.deepEqual(await sessions.listConversations(), []);
 	const next = await sessions.createConversation();
 	assert.deepEqual(await connect(() => reply('')).openConversation(), { id: next, runs: [] });
+});
+
+void test('conversation deletion removes archived and unarchived targets but refuses the current chat', { timeout: 10_000 }, async (t) => {
+	const { directory, connect } = await fixture(t);
+	const store = createConversationStore(directory);
+	const call = (id: string, conversation_id: string): ToolCall => ({ id, name: 'DeleteConversation', input: { conversation_id } });
+	let unarchived = '';
+	let archived = '';
+	let keeper = '';
+	const sessions = connect((request) => {
+		const user = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content;
+		if (user === '删除指定对话') {
+			const tool = dialogMessages(request).at(-1)?.role === 'tool';
+			if (tool) return reply('删除完成。');
+			return reply('', [call('remove-unarchived', unarchived), call('remove-archived', archived), call('remove-current', request.sessionId!)]);
+		}
+		return reply('已保存。');
+	}, firstModel, undefined, undefined, false, false, false, true);
+	t.after(() => sessions.dispose());
+	unarchived = await sessions.createConversation();
+	archived = await sessions.createConversation();
+	keeper = await sessions.createConversation();
+	assert.equal((await sessions.submit({ conversationId: unarchived, instruction: '普通对话', refs: [] }).result).status, 'done');
+	assert.equal((await sessions.submit({ conversationId: archived, instruction: '准备归档的对话', refs: [] }).result).status, 'done');
+	assert.equal((await sessions.submit({ conversationId: keeper, instruction: '保留的对话', refs: [] }).result).status, 'done');
+	await sessions.setConversationArchived(archived, true);
+	const approvals: { title: string; humanRequired?: true }[] = [];
+	const source = await sessions.createConversation();
+	const deleted = await sessions.submit({ conversationId: source, instruction: '删除指定对话', refs: [] }, {
+		approve: async (approval) => { approvals.push(approval); return true; },
+	}, undefined, { executionMode: 'ask' }).result;
+	assert.equal(deleted.status, 'done', deleted.error);
+	assert.deepEqual(approvals.map(({ title, humanRequired }) => [title, humanRequired]),
+		[['删除对话', true], ['删除对话', true]]);
+	const results = new Map(deleted.messages.filter(({ role }) => role === 'tool').map(({ toolCallId, isError, content }) => [toolCallId, { isError, content }]));
+	assert.equal(results.get('remove-unarchived')?.isError, false);
+	assert.equal(results.get('remove-archived')?.isError, false);
+	assert.equal(results.get('remove-current')?.isError, true);
+	assert.match(results.get('remove-current')?.content ?? '', /无法删除当前对话/u);
+	assert.equal((await store.load(unarchived)).runs.length, 0);
+	assert.equal((await store.load(archived)).runs.length, 0);
+	await assert.rejects(sessions.openConversation(unarchived), MissingConversationError);
+	await assert.rejects(sessions.openConversation(archived), MissingConversationError);
+	assert.equal((await store.load(keeper)).runs.length, 1);
+	assert.equal((await store.load(source)).runs.length, 1);
+	assert.deepEqual((await store.list()).map(({ id }) => id).sort(), [keeper, source].sort());
 });
 
 void test('opening a stale history entry removed outside the session preserves the last opened chat', async (t) => {
@@ -2651,9 +2828,10 @@ void test('resume reviews the request before sending and leaves the saved task i
 	assert.equal(sent.length, 1);
 	const lastUsage = completed.auxiliaryUsage?.at(-1);
 	assert.equal(typeof lastUsage?.id, 'string');
-	assert.deepEqual(lastUsage && (({ id: _id, ...rest }) => rest)(lastUsage), {
-		kind: 'main-attempt', reportedUsage: { input: 5 }, usageStatus: 'provisional',
-	});
+	assert.equal(lastUsage?.kind, 'main-attempt');
+	assert.equal(lastUsage?.usageStatus, 'provisional');
+	assert.equal(lastUsage?.reportStatus, 'reported');
+	assert.deepEqual(lastUsage?.reportedUsage, { input: 5 });
 	assert.deepEqual(completed.messages.at(-1)?.reportedUsage, { output: 10 });
 });
 
@@ -2791,7 +2969,7 @@ void test('旧队列插话沿用原记录完成出队，并把补齐的技能范
 	assert.deepEqual(await store.getQueued(id), []);
 });
 
-void test('编辑一轮中间的插话：这一轮保留到插话之前，编辑后的插话作为新一轮发送', async (t) => {
+void test('编辑插话：所在轮次和之后的轮次一并裁掉，编辑后的内容作为新一轮发送', async (t) => {
 	const { connect, directory } = await fixture(t);
 	const sent: ModelRequest[] = [];
 	let steering: Promise<void> | undefined;
@@ -2810,19 +2988,17 @@ void test('编辑一轮中间的插话：这一轮保留到插话之前，编辑
 	run = sessions.submit({ conversationId: id, instruction: '原始问题', refs: [] });
 	const [first] = await Promise.all([run.result, steering!]);
 	assert.equal(first.status, 'done', first.error);
-	assert.deepEqual((await sessions.openConversation(id))?.runs[0]?.state.messages.map(({ role }) => role), ['user', 'assistant', 'user', 'assistant']);
+	const stored = (await sessions.openConversation(id))?.runs[0]?.state;
+	assert.deepEqual(stored?.messages.map(({ role }) => role), ['user', 'assistant', 'user', 'assistant']);
+	assert.ok(stored?.messages.find(({ id }) => id === 'steer:mid')?.steerAt, '插话记录保存写入时间');
 	assert.equal((await sessions.submit({ conversationId: id, instruction: '之后的问题', refs: [] }).result).status, 'done');
 
-	const edited = sessions.submit({ conversationId: id, instruction: '改用列表', refs: [] }, {}, first.taskId, { replaceFromMessageId: 'steer:mid' });
+	const edited = sessions.submit({ conversationId: id, instruction: '改用列表', refs: [] }, {}, first.taskId);
 	assert.equal((await edited.result).status, 'done');
-	assert.deepEqual((await sessions.openConversation(id))?.runs.map(({ state }) => [state.taskId, state.status, state.messages.length]),
-		[[first.taskId, 'interrupted', 2], [edited.taskId, 'done', 2]]);
-	// 新一轮只看到截断后的历史：旧插话和之后的问题都不在其中。
-	assert.deepEqual(dialogMessages(sent.at(-1)).map(({ content }) => content), ['原始问题', '回答 1', '改用列表']);
-	// 找不到这条消息时整次提交在开始前拒绝，记录保持原样。
-	const missing = sessions.submit({ conversationId: id, instruction: '找不到', refs: [] }, {}, first.taskId, { replaceFromMessageId: 'steer:missing' });
-	await assert.rejects(missing.result, /找不到要改写的消息/u);
-	assert.equal((await sessions.openConversation(id))?.runs.length, 2);
+	assert.deepEqual((await sessions.openConversation(id))?.runs.map(({ state }) => [state.taskId, state.status]),
+		[[edited.taskId, 'done']]);
+	// 新一轮只看到编辑后的内容：原轮次、旧插话和之后的问题都不在其中。
+	assert.deepEqual(dialogMessages(sent.at(-1)).map(({ content }) => content), ['改用列表']);
 });
 
 void test('模型提交的计划只读、可编辑，确认时核对版本和执行上下文', async (t) => {
@@ -3003,6 +3179,67 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 	assert.match(results[4]?.content ?? '', /新标题/u);
 	assert.equal((await store.list()).find(({ id }) => id === created)?.archived, undefined);
 	assert.equal((await store.list()).find(({ id }) => id === created)?.title, '新标题');
+});
+
+void test('conversation read keeps the preview and retrieves a message or a directory entry on demand', async (t) => {
+	const { directory, connect } = await fixture(t, false, true);
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	const target = 'read-detail-target';
+	const other = 'read-detail-other';
+	const answer = '这一条回复有完整内容。';
+	await store.createEmpty(target);
+	await store.createEmpty(other);
+	const nested = join(directory, target, 'logs');
+	await mkdir(nested);
+	await writeFile(join(nested, 'trace.gz'), gzipSync('第一段证据🙂第二段证据'));
+	await writeFile(join(nested, 'binary.dat'), Buffer.from([0, 128, 255]));
+	await writeFile(join(directory, other, 'private.txt'), '属于另一段对话');
+	await symlink(join(directory, other, 'private.txt'), join(nested, 'link.txt'));
+
+	type Entry = { name: string; detailId: string };
+	type Detail = { detail: { content: string }; content: string; nextOffset: number; encoding: string; entries: Entry[] };
+	type Preview = { detailsId: string; turns: { messages: { role: string; content: string; detailId: string }[] }[] };
+	const read = (id: string, input: Record<string, unknown>, conversation_id = target): ToolCall =>
+		({ id, name: 'ReadConversation', input: { conversation_id, ...input } });
+	const sessions = connect((request) => {
+		if (request.sessionId === target) return reply(answer);
+		const messages = dialogMessages(request);
+		const result = (id: string) => messages.find(({ toolCallId }) => toolCallId === id);
+		const parse = <T,>(id: string) => JSON.parse(result(id)!.content) as T;
+		if (!result('preview')) return reply('', [read('preview', { max_chars: 6 })]);
+		const preview = parse<Preview>('preview');
+		const shown = preview.turns[0]!.messages.find(({ role }) => role === 'assistant')!;
+		assert.equal(shown.content, '这一条回复…');
+		if (!result('directory')) return reply('', [
+			read('message', { detail_id: shown.detailId }), read('directory', { detail_id: preview.detailsId }),
+			read('wrong-conversation', { detail_id: preview.detailsId }, other),
+			read('traversal', { detail_id: Buffer.from(Buffer.from(preview.detailsId, 'base64url').toString() + '../' + other + '/private.txt').toString('base64url') }),
+		]);
+		assert.equal(parse<Detail>('message').detail.content, answer);
+		assert.ok(result('wrong-conversation')?.isError);
+		assert.ok(result('traversal')?.isError);
+		const logs = parse<Detail>('directory').entries.find(({ name }) => name === 'logs')!;
+		if (!result('logs')) return reply('', [read('logs', { detail_id: logs.detailId })]);
+		const entries = parse<Detail>('logs').entries;
+		assert.deepEqual(entries.map(({ name }) => name), ['binary.dat', 'trace.gz']);
+		const trace = entries[1]!.detailId;
+		if (!result('trace')) return reply('', [
+			read('trace', { detail_id: trace, max_chars: 17 }),
+			read('binary', { detail_id: entries[0]!.detailId }),
+		]);
+		const first = parse<Detail>('trace');
+		if (!result('rest')) return reply('', [read('rest', { detail_id: trace, offset: first.nextOffset })]);
+		const binary = parse<Detail>('binary');
+		assert.equal(binary.encoding, 'base64');
+		assert.deepEqual(Buffer.from(binary.content, 'base64'), Buffer.from([0, 128, 255]));
+		assert.equal(first.content + parse<Detail>('rest').content, '第一段证据🙂第二段证据');
+		return reply('已按需读取。');
+	}, firstModel, undefined, undefined, false, false, false, true);
+	t.after(() => sessions.dispose());
+	assert.equal((await sessions.submit({ conversationId: target, instruction: '保存一条消息', refs: [] }).result).status, 'done');
+	const result = await sessions.submit({ conversationId: await sessions.createConversation(), instruction: '核对对话详情', refs: [] }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(result.messages.at(-1)?.content, '已按需读取。');
 });
 
 void test('an independent side chat uses its opening snapshot, records a file edit, and delivers only the body', { timeout: 10_000 }, async (t) => {
@@ -3550,9 +3787,100 @@ void test('无输入界面的任务和笔记检查不能提问，关闭侧聊时
 	await side.close();
 	const state = await run.result;
 	assert.equal(state.status, 'cancelled');
-	assert.equal(requests.length, begin + 1);
-	assert.ok(state.messages.some(({ toolCallId, skipped }) => toolCallId === questionCall.id && skipped));
-});
+		assert.equal(requests.length, begin + 1);
+		assert.ok(state.messages.some(({ toolCallId, skipped }) => toolCallId === questionCall.id && skipped));
+	});
+
+	void test('交互提问支持多选题回传多项选项与补充回答，并拒绝非法的 multiSelect 参数', { timeout: 5000 }, async (t) => {
+		const { directory, connect } = await fixture(t, true);
+		const invalidCall = {
+			id: 'invalid-multi',
+			name: askUserQuestionName,
+			input: { questions: [{ header: '范围', question: '纳入哪些材料？', multiSelect: 'true', options: [{ label: '笔记', description: '全部笔记' }] }] },
+		};
+		const multiCall = {
+			id: 'choose-multi',
+			name: askUserQuestionName,
+			input: {
+				questions: [
+					{
+						header: '范围',
+						question: '纳入哪些材料？',
+						multiSelect: true,
+						options: [
+							{ label: '近期笔记', description: '最近一周' },
+							{ label: '摘要卡片', description: '已整理卡片' },
+							{ label: '归档', description: '历史记录' },
+						],
+					},
+					{
+						header: '额外过滤',
+						question: '还要加哪些过滤？',
+						multiSelect: true,
+						options: [{ label: '仅置顶', description: '只看置顶条目' }],
+					},
+					{
+						header: '输出',
+						question: '输出成什么形式？',
+						multiSelect: false,
+						options: [{ label: '清单', description: '待办列表' }],
+					},
+				],
+			},
+		};
+		const requests: ModelRequest[] = [];
+		const sessions = connect((request) => {
+			requests.push(request);
+			const messages = dialogMessages(request);
+			if (messages.some(({ toolCallId }) => toolCallId === multiCall.id)) return reply('已按多选结果处理。');
+			if (messages.some(({ toolCallId }) => toolCallId === invalidCall.id)) return reply('', [multiCall]);
+			return reply('', [invalidCall]);
+		});
+		t.after(() => sessions.dispose());
+		const conversationId = await sessions.createConversation();
+		const receivedQuestions: UserQuestion[][] = [];
+		const state = await sessions.submit({ conversationId, instruction: '确认多选范围', refs: [] }, {
+			askUser: {
+				available: () => true,
+				request: async (questions) => {
+					receivedQuestions.push([...questions]);
+					return {
+						status: 'answered',
+						answers: [
+							{ optionIndices: [2, 0, 2, 99], text: '  日记目录  ' },
+							{ optionIndices: [], text: '   ' },
+							{ optionIndex: 0 },
+						],
+					};
+				},
+			},
+		}).result;
+		assert.equal(state.status, 'done', state.error);
+		// 非法 multiSelect 参数直接报错，不会打开提问卡片。
+		const invalidResult = state.messages.find(({ toolCallId }) => toolCallId === invalidCall.id);
+		assert.equal(invalidResult?.isError, true);
+		assert.match(invalidResult?.content ?? '', /multiSelect/u);
+		assert.equal(receivedQuestions.length, 1);
+		assert.equal(receivedQuestions[0]?.[0]?.multiSelect, true);
+		assert.equal(receivedQuestions[0]?.[2]?.multiSelect, undefined);
+
+		const multiResult = dialogMessages(requests.at(-1)).find(({ toolCallId }) => toolCallId === multiCall.id);
+		assert.ok(multiResult && !multiResult.isError);
+		assert.deepEqual(JSON.parse(multiResult.content), {
+			status: 'answered',
+			answers: [
+				{
+					questionIndex: 1,
+					optionIndices: [1, 3],
+					values: ['近期笔记', '归档', '日记目录'],
+					value: '近期笔记, 归档, 日记目录',
+				},
+				{ questionIndex: 3, optionIndex: 1, value: '清单' },
+			],
+		});
+		const saved = await createConversationStore(directory).load(conversationId);
+		assert.equal(saved.runs[0]?.state.messages.find(({ toolCallId }) => toolCallId === multiCall.id)?.content, multiResult.content);
+	});
 
 void test('侧聊创建对话沿用审批，保留原侧聊来源并更新保存的最新回复', { timeout: 5000 }, async (t) => {
 	const { connect, directory } = await fixture(t);
