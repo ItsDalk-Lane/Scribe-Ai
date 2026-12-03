@@ -9,6 +9,8 @@ import type { ToolContext, ToolCoordinator, ToolExecutor, ToolCall, ToolResult, 
 
 const MAX_PARALLEL_READS = 3;
 
+type Yielded = { call: ToolCall; result: ToolResult; skipped?: boolean; group?: number };
+
 export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoordinator {
 	return {
 		async *runCalls(state, ctx, approve, skip) {
@@ -17,55 +19,11 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 			const toolContext = { app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools,
 				memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks };
 			const busy = () => ctx.collaboration?.pending().blocking;
-			let reads: Array<() => Promise<ToolResult>> | undefined;
-			if (executor.prepareParallelReads && state.pendingCalls.length > 1 && state.pendingCalls.every((call) => call.name === 'Read')
-				&& !state.resumed && !ctx.resumeReview && !busy()) {
-				observer.onWork?.(task.id, true);
-				try {
-					let allowed = true;
-					for (const call of state.pendingCalls) {
-						if (await skip?.(call)) { allowed = false; break; }
-					}
-					if (allowed) reads = await executor.prepareParallelReads(state.pendingCalls, toolContext);
-				}
-				finally { observer.onWork?.(task.id, false); }
-			}
-			let next = 0;
-			while (reads && next < reads.length) {
-				const end = Math.min(next + MAX_PARALLEL_READS, reads.length);
-				const started: Promise<{ call: ToolCall; result: ToolResult }>[] = [];
-				let active = 0;
-				try {
-					while (next < end) {
-						const call = state.pendingCalls[next]!;
-						signal.throwIfAborted();
-						if (await skip?.(call) || busy()) break;
-						signal.throwIfAborted();
-						// 模型请求已入盘，纯读取只在结果按序交付时推进恢复点。
-						ctx.recordParallelStart?.(call);
-						observer.onEvent?.({ type: 'tool-start', call });
-						if (++active === 1) observer.onWork?.(task.id, true);
-						const start = performance.now();
-						const read = reads[next++]!;
-						started.push(read().then((result) => ({
-							call, result: { ...result, durationMs: performance.now() - start },
-						})).finally(() => {
-							if (--active === 0) observer.onWork?.(task.id, false);
-						}));
-					}
-					for (const reading of started) {
-						const entry = await reading;
-						signal.throwIfAborted();
-						yield entry;
-					}
-				} finally {
-					await Promise.allSettled(started);
-				}
-				if (next < end) break;
-			}
 			let askedUser = false;
 			const input = ctx.subagentId ? undefined : observer.askUser;
-			for (const call of state.pendingCalls.slice(next)) {
+
+			// 独占屏障：审批、模式切换、自动审核重试、提问、计时扣除全部沿用原有串行路径。
+			const barrier = async function* (call: ToolCall): AsyncGenerator<Yielded> {
 				signal.throwIfAborted();
 				const start = { type: 'tool-start' as const, call };
 				const reason = askedUser ? '本批次已等待用户作答。请根据提问结果决定是否重新调用此工具。' : await skip?.(call);
@@ -73,7 +31,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 				if (reason) {
 					ctx.observer.onEvent?.(start);
 					yield { call, result: { callId: call.id, isError: true, content: reason }, skipped: true };
-					continue;
+					return;
 				}
 				await ctx.record?.(start);
 				signal.throwIfAborted();
@@ -154,6 +112,77 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 					...result, ...(approvalReview && { approvalReview }),
 					durationMs: Math.max(0, performance.now() - started - waiting),
 				} };
+			};
+
+			// 续做与协作阻塞时全部退串行，保持既有恢复语义。
+			const groupable = !state.resumed && !ctx.resumeReview && typeof executor.prepareConcurrentGroup === 'function';
+			let index = 0;
+			let groupId = 0;
+			while (index < state.pendingCalls.length) {
+				const run: ToolCall[] = [];
+				if (groupable && !askedUser && !busy()) {
+					// 按原始顺序扫描，遇到第一个不合格调用即切组，不跨过屏障重排。
+					while (index + run.length < state.pendingCalls.length
+						&& executor.concurrentCall?.(state.pendingCalls[index + run.length]!, toolContext) === true) {
+						run.push(state.pendingCalls[index + run.length]!);
+					}
+				}
+				let reads: Array<() => Promise<ToolResult>> | undefined;
+				if (run.length > 1) {
+					observer.onWork?.(task.id, true);
+					try {
+						let allowed = true;
+						for (const call of run) {
+							if (await skip?.(call)) { allowed = false; break; }
+						}
+						if (allowed && !busy()) reads = await executor.prepareConcurrentGroup!(run, toolContext);
+					}
+					finally { observer.onWork?.(task.id, false); }
+				}
+				if (!reads) {
+					// 整组退串行，不再对剩余项重新分组。
+					const span = Math.max(1, run.length);
+					for (let i = 0; i < span; i++) yield* barrier(state.pendingCalls[index + i]!);
+					index += span;
+					continue;
+				}
+				const group = ++groupId;
+				let next = 0;
+				while (next < reads.length) {
+					const end = Math.min(next + MAX_PARALLEL_READS, reads.length);
+					const started: Promise<Yielded>[] = [];
+					let active = 0;
+					try {
+						while (next < end) {
+							const call = run[next]!;
+							signal.throwIfAborted();
+							if (await skip?.(call) || busy()) break;
+							signal.throwIfAborted();
+							// 模型请求已入盘，并发组只写审计边界，不推进恢复步骤。
+							ctx.recordParallelStart?.(call);
+							observer.onEvent?.({ type: 'tool-start', call });
+							if (++active === 1) observer.onWork?.(task.id, true);
+							const start = performance.now();
+							const read = reads[next++]!;
+							started.push(read().then((result) => ({
+								call, group, result: { ...result, durationMs: performance.now() - start },
+							})).finally(() => {
+								if (--active === 0) observer.onWork?.(task.id, false);
+							}));
+						}
+						for (const reading of started) {
+							const entry = await reading;
+							signal.throwIfAborted();
+							yield entry;
+						}
+					} finally {
+						await Promise.allSettled(started);
+					}
+					if (next < end) break;
+				}
+				// 组内未启动的调用逐个按屏障配对，同样不重新分组。
+				for (let i = next; i < run.length; i++) yield* barrier(run[i]!);
+				index += run.length;
 			}
 		},
 	};

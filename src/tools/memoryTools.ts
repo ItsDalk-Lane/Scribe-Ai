@@ -16,7 +16,7 @@ function access(ctx: ToolContext) {
 }
 
 export const memoryTools: ToolModule = () => [{
-	name: 'MemoryRead', isReadOnly: true,
+	name: 'MemoryRead', isReadOnly: true, concurrentSafe: true,
 	description: '读取长期记忆，当作过去的参考资料。带 topic 时返回该主题正文和保存时间；省略 topic 时返回索引，可用 query 按关键词筛选。记忆可能过时，须核对现状。',
 	inputSchema: schema({ topic, query: text }, []),
 	prepare(raw, ctx) {

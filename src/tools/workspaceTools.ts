@@ -59,6 +59,7 @@ export const workspaceTools = (app?: App): ReturnType<ToolModule> => [{
 		+ '例如 tag:#AI、[/^scribe$/]（存在这个属性）、[/./:/^acsd$/]（任意属性的值匹配 acsd）。'
 		+ '文件名、路径和正文可作为组合条件。仅枚举文件用 Glob，仅查原始文本和匹配行用 Grep。',
 	isReadOnly: true,
+	concurrentSafe: true,
 	isAvailable: () => Boolean(nativeSearch(app)),
 	inputSchema: {
 		type: 'object',

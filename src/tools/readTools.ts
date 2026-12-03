@@ -21,6 +21,7 @@ export const readTool = {
 		additionalProperties: false,
 	},
 	isReadOnly: true,
+	concurrentSafe: true,
 	maxResultSizeChars: MAX_READ_RESULT_CHARS,
 	async prepare(input, ctx, localReadOnly = false) {
 		const args = fileToolInput(input, ['file_path', 'offset', 'limit']);

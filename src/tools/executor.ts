@@ -36,7 +36,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 			try {
 				signal.throwIfAborted();
 				const tool = registry.find(call.name);
-				if (!tool || (ready && tool !== readTool)) return failure(`工具不可用：${call.name}`, 'tool-unavailable');
+				if (!tool || (ready && !tool.concurrentSafe)) return failure(`工具不可用：${call.name}`, 'tool-unavailable');
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
 				if (tool.mcp && !ctx.mcpRun?.canInvoke(tool)) return failure('MCP 工具尚未加载或定义已变化。', 'mcp-definition-changed');
 				const input = isDirectMcpToolName(call.name) ? call.input : toolExecutionInput(call.input);
@@ -163,28 +163,33 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				return failure(signal.aborted ? '任务已停止。' : truncate(message, 2_000), code, message);
 			}
 		},
-		async prepareParallelReads(calls, ctx) {
-			if (calls.length < 2 || registry.find(readTool.name) !== readTool || !ctx.permissions.canCallTool(readTool)) return;
+		concurrentCall(call, ctx) {
+			const tool = registry.find(call.name);
+			// 失败封闭：只有内置、显式 opting-in 的只读工具才可能并发。
+			return Boolean(tool && tool.concurrentSafe && tool.isReadOnly && !tool.destructive && !tool.mcp
+				&& ctx.permissions.canCallTool(tool));
+		},
+		async prepareConcurrentGroup(calls, ctx) {
+			if (calls.length < 2) return;
+			const seen = new Set<string>();
+			const runs: Array<() => Promise<ToolResult>> = [];
 			for (const call of calls) {
-				const file = (call.input as { file_path?: unknown } | null)?.file_path;
-				if (call.name !== readTool.name || typeof file !== 'string' || !file.toLowerCase().endsWith('.md')
-					|| /^https?:\/\//iu.test(file)) return;
-				try {
-					const path = toolAbsolutePath(ctx.cwd, file);
-					if (!isWithinPath(ctx.cwd, path) || !ctx.permissions.canRead(path)) return;
-				} catch { return; }
-			}
-			const files = new Set<string>();
-			const reads: Array<() => Promise<ToolResult>> = [];
-			for (const call of calls) {
-				const prepared = await readTool.prepare(toolExecutionInput(call.input), ctx, true).catch(() => undefined);
+				if (!executor.concurrentCall(call, ctx)) return;
+				const tool = registry.find(call.name)!;
+				const input = toolExecutionInput(call.input);
+				// 读取沿用不请求审批、不走缓存的探测；其余工具按同一契约准备。
+				const prepared = await Promise.resolve(tool === readTool ? readTool.prepare(input, ctx, true) : tool.prepare(input, ctx))
+					.catch(() => undefined);
 				ctx.signal.throwIfAborted();
-				const key = prepared?.parallelReadKey;
-				if (!key || files.has(key)) return;
-				files.add(key);
-				reads.push(() => executor.execute(call, ctx, prepared));
+				if (!prepared || prepared.approval) return;
+				if (tool === readTool) {
+					const key = prepared.parallelReadKey;
+					if (!key || seen.has(key)) return;
+					seen.add(key);
+				}
+				runs.push(() => executor.execute(call, ctx, prepared));
 			}
-			return reads;
+			return runs;
 		},
 	} satisfies ToolExecutor;
 	return executor;

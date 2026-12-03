@@ -471,17 +471,17 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						break;
 					}
 
-						const parallelReadBatch = calls.length > 1 && calls.every((call) => call.name === 'Read') && !state.resumed && !ctx.resumeReview;
-						let parallelReadMaxMs = 0;
+						// 并发组按组内最慢一项贡献墙钟，屏障按各自耗时求和。
+						const groupMs = new Map<number, number>();
 						mailboxWaitDuringCall = 0;
 						autoReviewMsDuringCall = 0;
-						for await (const { call, result, skipped } of tools.runCalls(state, requestContext, approve, admission.skip)) {
+						for await (const { call, result, skipped, group } of tools.runCalls(state, requestContext, approve, admission.skip)) {
 							if (result.isError && signal.reason === pauseRun) signal.throwIfAborted();
 							const activeToolMs = Math.max(0, (result.durationMs ?? 0) - mailboxWaitDuringCall) + autoReviewMsDuringCall;
 							mailboxWaitDuringCall = 0;
 							autoReviewMsDuringCall = 0;
-							if (parallelReadBatch) parallelReadMaxMs = Math.max(parallelReadMaxMs, activeToolMs);
-							else activeMsSinceText += activeToolMs;
+							if (group === undefined) activeMsSinceText += activeToolMs;
+							else groupMs.set(group, Math.max(groupMs.get(group) ?? 0, activeToolMs));
 							if (!skipped || !await admission.userHasSteered()) remember(call, result);
 						if (resuming && !skipped && !result.isError) await rememberResumeChange(call, 'current');
 						const message: Message = {
@@ -518,7 +518,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 								break;
 							}
 						}
-						if (parallelReadBatch) activeMsSinceText += parallelReadMaxMs;
+						for (const ms of groupMs.values()) activeMsSinceText += ms;
 						if (state.status === 'limit') break;
 				}
 			} catch (error) {

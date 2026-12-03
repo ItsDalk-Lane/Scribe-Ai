@@ -34,6 +34,7 @@ export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule 
 		inputSchema: { type: 'object', properties: { query: { type: 'string' }, offset: { type: 'integer', minimum: 0 } },
 			required: ['query'], additionalProperties: false },
 		isReadOnly: true,
+		concurrentSafe: true,
 		prepare(input, ctx) {
 			const args = objectArgs(input);
 			const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';

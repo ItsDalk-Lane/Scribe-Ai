@@ -471,6 +471,8 @@ export interface ImageToolOutput {
 export interface PreparedTool {
 	/** 经延迟通道调用时，风险标记与审计按这个真实工具计。 */
 	resolvedTool?: ToolDefinition;
+	/** 文件读取的并发去重键（设备号/inode）；非文件工具没有。 */
+	parallelReadKey?: string;
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
@@ -482,6 +484,8 @@ export interface ToolDefinition extends ToolSpec {
 	isReadOnly: boolean;
 	/** 可能造成不可逆后果（删除、任意命令）。只读工具一律为假。 */
 	destructive?: boolean;
+	/** 内部标记：可与同批独立调用并发。缺省即不并发，不进模型可见 schema。 */
+	concurrentSafe?: true;
 	maxResultSizeChars?: number;
 	isAvailable?(): boolean;
 	/** 按本次运行判断是否值得展示，例如尚无后台命令或尚无下级分工。 */
@@ -1035,7 +1039,10 @@ export interface ToolRegistry {
 }
 
 export interface ToolExecutor {
-	prepareParallelReads?(calls: ToolCall[], ctx: ToolContext): Promise<Array<() => Promise<ToolResult>> | undefined>;
+	/** 静态资格：内置、显式 opting-in、只读、非破坏性且当前许可放行。 */
+	concurrentCall?(call: ToolCall, ctx: ToolContext): boolean;
+	/** 逐个无审批探测；任一不合格整组返回 undefined，退回屏障。 */
+	prepareConcurrentGroup?(calls: ToolCall[], ctx: ToolContext): Promise<Array<() => Promise<ToolResult>> | undefined>;
 	execute(call: ToolCall, ctx: ToolContext): Promise<ToolResult>;
 }
 
@@ -1557,7 +1564,7 @@ export interface ToolCoordinator {
 		ctx: RunContext,
 		approve: ToolContext['approve'],
 		skip?: (call: ToolCall) => string | undefined | Promise<string | undefined>,
-	): AsyncIterable<{ call: ToolCall; result: ToolResult; skipped?: boolean }>;
+	): AsyncIterable<{ call: ToolCall; result: ToolResult; skipped?: boolean; group?: number }>;
 }
 
 export interface AgentLoop {
