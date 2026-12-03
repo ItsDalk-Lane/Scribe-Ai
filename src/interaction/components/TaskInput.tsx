@@ -6,6 +6,7 @@ import { userImageReferences } from '../../orchestration/context/imageAttachment
 import { pdfAttachmentPath } from '../../orchestration/context/pdfAttachments';
 import type { ExecutionMode, SkillInfo, SkillMention, SkillRegistry, TaskTarget } from '../../types';
 import { clipboardImages, saveClipboardImage } from '../composerImages';
+import { hasDroppableReferences, resolveDroppedReferences } from '../droppedReferences';
 import { isImageFile, MAX_IMAGES } from '../../tools/support/imageData';
 import { composerShortcut, sideChatCommand } from '../composerKeyboard';
 import { parseSlashCommand, readSlashDraft, slashCommandAcceptsArgs, slashCommandAllowed, slashTargetCommand, slashTargetMatches } from '../slashCommands';
@@ -78,6 +79,7 @@ interface TaskInputProps {
 	slashCommands?: {
 		surface: SlashCommandSurface;
 		goalActions?: boolean;
+		hiddenCommands?: readonly SlashCommandName[];
 		getPresets?: () => readonly (Preset | undefined)[];
 		getSubcommands?: () => readonly SlashSubcommand[];
 		getTargets?: () => readonly SlashTargetChoice[];
@@ -106,19 +108,21 @@ export default function TaskInput({
 		? text.chatSubmitDisclosure.replace('{provider}', () => provider)
 		: text.chatModelMissing;
 	const locked = busy || disabled || suspended;
-	const [checking, setChecking] = useState(false);
-	const [pasting, setPasting] = useState(false);
-	const [commandRunning, setCommandRunning] = useState(false);
-	const [slashMenuOpen, setSlashMenuOpen] = useState(false);
-	const [referenceMenuOpen, setReferenceMenuOpen] = useState(false);
-	const referenceMenuId = useId();
-	const slashMenuId = useId();
-	const [skillError, setSkillError] = useState('');
-	const pending = useRef(false);
-	const runningCommand = useRef(false);
-	const draftRevision = useRef(0);
-	const mounted = useRef(false);
-	const pastePending = useRef(false);
+		const [checking, setChecking] = useState(false);
+		const [pasting, setPasting] = useState(false);
+		const [dragging, setDragging] = useState(false);
+		const [commandRunning, setCommandRunning] = useState(false);
+		const [slashMenuOpen, setSlashMenuOpen] = useState(false);
+		const [referenceMenuOpen, setReferenceMenuOpen] = useState(false);
+		const referenceMenuId = useId();
+		const slashMenuId = useId();
+		const [skillError, setSkillError] = useState('');
+		const pending = useRef(false);
+		const runningCommand = useRef(false);
+		const draftRevision = useRef(0);
+		const mounted = useRef(false);
+		const pastePending = useRef(false);
+		const dropPending = useRef(false);
 	useLayoutEffect(() => retainDraftImages(context.conversationStore, conversationId, context.refs), [context.conversationStore, conversationId, context.refs]);
 	const pasteConversation = useRef(conversationId);
 	useLayoutEffect(() => { pasteConversation.current = conversationId; }, [conversationId]);
@@ -127,8 +131,14 @@ export default function TaskInput({
 	const busyWithoutQueue = busy && !queueDuringRun;
 	const draftLocked = suspended || checking || disabled || (busyWithoutQueue && !slashCommands);
 	const contextLocked = draftLocked || busyWithoutQueue;
-	const referencesDisabled = contextLocked || commandRunning;
-	useEffect(() => { if (referencesDisabled) setReferenceMenuOpen(false); }, [referencesDisabled]);
+		const referencesDisabled = contextLocked || commandRunning;
+		const restrictToVault = Boolean(vaultOnly || modeKind === 'goal');
+		useEffect(() => {
+			if (referencesDisabled) {
+				setReferenceMenuOpen(false);
+				setDragging(false);
+			}
+		}, [referencesDisabled]);
 	const slashDraft = slashCommands ? readSlashDraft(instruction) : undefined;
 	const subscribeTargets = slashCommands?.subscribeTargets;
 	const searchingTargets = Boolean(slashDraft);
@@ -166,7 +176,9 @@ export default function TaskInput({
 		: !pdfAnalysisModelLabel ? tr('请先在「服务 → PDF 解析」中选择可用的 PDF 解析模型。',
 			'Select an available PDF analysis model in Services → PDF analysis first.') : undefined;
 	const missingPrompt = !instruction.trim() && (modeKind === 'goal' || (!attachedImages.length && !hasPdf));
-	const blocked = disabled || commandRunning || pasting
+	// 命令自身不可用时（例如空白聊天里的侧聊）发送按钮置灰并说明原因。
+	const sideIssue = isSideCommand ? commandUnavailable({ name: 'side', args: '', argsStart: 0 }) : undefined;
+	const blocked = disabled || commandRunning || pasting || Boolean(sideIssue)
 		|| (slashDraft ? draftLocked : Boolean(pdfIssue && !isSkillMenu)
 			|| (!isSideCommand && (contextLocked || (!isSkillMenu && (modelSaving || !modelValue || missingPrompt)))));
 	const actionLabel = busy ? text.chatStop : isSkillMenu ? skillMenuText().title : isSideCommand ? text.sideChatOpen : slashDraft ? slashText.run : text.submit;
@@ -278,8 +290,48 @@ export default function TaskInput({
 		}
 	}
 
-	return (
-		<div className="scribe-task-input" hidden={suspended} inert={suspended || undefined}>
+		return (
+			<div
+				className="scribe-task-input"
+				data-dragging={dragging || undefined}
+				hidden={suspended}
+				inert={suspended || undefined}
+				onDragOver={(event) => {
+					if (referencesDisabled || !hasDroppableReferences(context.app, event.dataTransfer)) return;
+					event.preventDefault();
+					event.dataTransfer.dropEffect = 'copy';
+					if (!dragging) setDragging(true);
+				}}
+				onDragLeave={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+				}}
+				onDrop={(event) => {
+					setDragging(false);
+					if (!hasDroppableReferences(context.app, event.dataTransfer)) return;
+					event.preventDefault();
+					event.stopPropagation();
+					if (referencesDisabled || pending.current) {
+						setSkillError(tr('当前状态下无法添加参考资料。', 'References cannot be added right now.'));
+						return;
+					}
+					if (dropPending.current) return;
+					const targetConversation = conversationId;
+					dropPending.current = true;
+					void resolveDroppedReferences(context.app, event.dataTransfer, event.currentTarget.ownerDocument, { vaultOnly: restrictToVault })
+						.then(({ refs, error: dropError }) => {
+							if (!mounted.current || pasteConversation.current !== targetConversation) return;
+							for (const ref of refs) context.onAdd(ref);
+							if (dropError || refs.length) setSkillError(dropError ?? '');
+							if (refs.length) focusInput();
+						})
+						.catch((cause: unknown) => {
+							if (mounted.current && pasteConversation.current === targetConversation) {
+								setSkillError(cause instanceof Error ? cause.message : text.chatFailed);
+							}
+						})
+						.finally(() => { dropPending.current = false; });
+				}}
+			>
 			<form className="scribe-compose-form" onSubmit={(event) => {
 				event.preventDefault();
 				void submit();
@@ -293,11 +345,11 @@ export default function TaskInput({
 					references={{ ...context, conversationId, disabled: referencesDisabled, vaultOnly }}
 					referenceLauncher={{ id: referenceMenuId, open: referenceMenuOpen, close: () => setReferenceMenuOpen(false) }}
 					slashLauncher={slashCommands?.surface === 'main' ? {
-						id: slashMenuId, open: slashMenuOpen, close: () => setSlashMenuOpen(false),
+						id: slashMenuId, open: slashMenuOpen, close: () => setSlashMenuOpen(false), reopen: () => setSlashMenuOpen(true),
 					} : undefined}
 					slash={slashCommands && !commandRunning && !suspended ? {
 						surface: slashCommands.surface, run: (value, ui, preserveDraft) => void runSlash(value, ui, preserveDraft),
-						unavailable: commandUnavailable,
+						unavailable: commandUnavailable, hiddenCommands: slashCommands.hiddenCommands,
 						getPresets: slashCommands.getPresets, goalActions: slashCommands.goalActions,
 						getSubcommands: slashCommands.getSubcommands,
 						getTargets: slashCommands.getTargets, selectTarget: selectSlashTarget,
@@ -349,7 +401,7 @@ export default function TaskInput({
 						}
 					}}
 				/>
-				{(pdfIssue || skillError || error) && <div className="scribe-chat-error" role="alert">{pdfIssue || skillError || error}</div>}
+				{(pdfIssue || sideIssue || skillError || error) && <div className="scribe-chat-error" role="alert">{pdfIssue || sideIssue || skillError || error}</div>}
 				<div className="scribe-compose-toolbar">
 					<IconButton icon="plus" variant="ghost" size="sm" className="scribe-compose-tool scribe-compose-reference" disabled={referencesDisabled}
 						aria-label={text.chatAddContext} title={text.chatAddContext} aria-expanded={referenceMenuOpen}

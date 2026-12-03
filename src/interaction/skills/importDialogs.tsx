@@ -33,7 +33,7 @@ export function openPackageReview(app: App, preview: ImportPreview, install: (ta
 
 type Props = { app: App; library: ManagedSkillLibrary; signal: AbortSignal; changed: () => Promise<void> };
 
-function droppedPath(file: File, doc: Document): string | undefined {
+export function droppedPath(file: File, doc: Document): string | undefined {
 	type Desktop = Window & { electron?: { webUtils?: { getPathForFile(file: File): string } }; require?: (id: 'electron') => { webUtils?: { getPathForFile(file: File): string } } };
 	const win = doc.defaultView as Desktop | null;
 	return win?.electron?.webUtils?.getPathForFile(file) || win?.require?.('electron').webUtils?.getPathForFile(file) || (file as File & { path?: string }).path;

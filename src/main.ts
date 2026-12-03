@@ -1,4 +1,5 @@
 import { apiVersion, Notice, Plugin } from 'obsidian';
+import type { Menu, TAbstractFile } from 'obsidian';
 import { diagnostics } from './communication/diagnostics';
 import { CHAT_VIEW_ICON, CHAT_VIEW_TYPE, SIDE_CHAT_VIEW_TYPE, SUBAGENT_VIEW_TYPE } from './constants';
 import { openGithubSkillReview, openSkillDraftReview } from './interaction/skills/skillUi';
@@ -8,6 +9,8 @@ import { ChatView } from './interaction/ChatView';
 import { SideChatView } from './interaction/SideChatView';
 import { SubagentView } from './interaction/SubagentView';
 import { ConversationViews } from './interaction/conversationViews';
+import { vaultItemsToReferences } from './interaction/droppedReferences';
+import { tr } from './interaction/skills/dialog';
 import { ScribeAiSettingTab } from './interaction/SettingsTab';
 import { uiText } from './interaction/uiText';
 import { isModelAvailable, isPdfAnalysisModelAvailable, reconcileDefaultModel, setProviderEnabled } from './orchestration/settings/modelAvailability';
@@ -20,7 +23,7 @@ import { sweepRetainedFiles } from './interaction/dataDirectorySettings';
 import type { McpSettings } from './tools/external/mcpConfig';
 import { normalizeWebSearchSettings, type WebSearchSettings } from './tools/external/webSearchSettings';
 import { MissingConversationError } from './types';
-import type { ConversationMessageSource, ScribeServices, ScribeSettings, VideoSourceKind } from './types';
+import type { ConversationMessageSource, NoteRef, ScribeServices, ScribeSettings, VideoSourceKind } from './types';
 
 declare const __SCRIBE_UI_GALLERY__: boolean;
 
@@ -57,6 +60,14 @@ export default class ScribeAiPlugin extends Plugin {
 				new Notice(uiText().saveFailed);
 			}
 		});
+		storage.setSessionCapabilities(async () => {
+			const enabled = settings.modelOverrides[settings.providerId]?.[settings.model]?.capabilities?.tools
+				?? this.services.communication.models.modelCapabilities?.(settings.providerId, settings.model).tools;
+			return {
+				tools: enabled === false ? [] : this.services.tools.registry.all().map(({ name }) => name),
+				skills: enabled === false ? [] : (await this.services.orchestration.skills.list([], '')).filter(({ enabled }) => enabled).map(({ id }) => id),
+			};
+		});
 		this.app.workspace.onLayoutReady(() => {
 			const mcp = this.services?.tools.mcp;
 			void mcp?.migrateLegacyArguments().then(() => mcp.reconcile(), () => {
@@ -68,8 +79,18 @@ export default class ScribeAiPlugin extends Plugin {
 		const { workspace } = this.app;
 		workspace.onLayoutReady(() => {
 			this.activeNote.seed();
-			this.registerEvent(workspace.on('active-leaf-change', this.activeNote.track));
+			this.conversationViews.seedActiveChat();
+			this.registerEvent(workspace.on('active-leaf-change', (leaf) => {
+				this.activeNote.track(leaf);
+				this.conversationViews.trackActiveLeaf(leaf);
+			}));
 		});
+		this.registerEvent(workspace.on('file-menu', (menu, file, source) => {
+			this.registerFileExplorerChatMenu(menu, [file], source);
+		}));
+		this.registerEvent(workspace.on('files-menu', (menu, files, source) => {
+			this.registerFileExplorerChatMenu(menu, files, source);
+		}));
 		this.register(() => catalog.dispose());
 		queueMicrotask(() => { void sweepRetainedFiles(this); });
 
@@ -143,6 +164,43 @@ export default class ScribeAiPlugin extends Plugin {
 		} catch (error) {
 			new Notice(error instanceof MissingConversationError ? text.chatLinkedDeleted : text.chatHistoryError);
 		}
+	}
+
+	private registerFileExplorerChatMenu(menu: Menu, items: readonly TAbstractFile[], source: string) {
+		if (source !== 'file-explorer-context-menu') return;
+		const { refs, error } = vaultItemsToReferences(this.app, items);
+		if (!refs.length) return;
+		menu.addItem((item) => item
+			.setTitle(tr('添加到聊天', 'Add to chat'))
+			.setIcon(CHAT_VIEW_ICON)
+			.onClick(() => { void this.addVaultItemsToChat(refs, error); }));
+	}
+
+	async addVaultItemsToChat(refs: NoteRef[], warning?: string): Promise<void> {
+		if (!refs.length) return;
+		try {
+			const existing = this.conversationViews.resolveActiveChatLeaf();
+			await existing?.loadIfDeferred?.();
+			if (existing?.view instanceof SideChatView) {
+				await existing.view.addReferences(refs);
+			} else if (existing?.view instanceof ChatView) {
+				await this.app.workspace.revealLeaf(existing);
+				await existing.view.addReferencesToActiveTab(refs);
+			} else {
+				await this.openBlankChatWithReferences(refs);
+			}
+			if (warning) new Notice(warning);
+		} catch (cause) {
+			new Notice(cause instanceof Error ? cause.message : uiText().chatFailed);
+		}
+	}
+
+	private async openBlankChatWithReferences(refs: NoteRef[]): Promise<void> {
+		await this.activateChatView();
+		const opened = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0];
+		await opened?.loadIfDeferred?.();
+		if (!(opened?.view instanceof ChatView)) throw new Error('聊天窗口无法打开。');
+		await opened.view.openBlankWithReferences(refs);
 	}
 
 	async activateChatView() {

@@ -4,7 +4,7 @@ import { isAbsolute, resolve } from 'node:path';
 import { Notice } from 'obsidian';
 import type { FileSystemAdapter, TFile } from 'obsidian';
 import { MAX_REVIEW_MATERIAL_BYTES } from '../constants';
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canResumeRun, ResumeThinkingUnavailable } from '../orchestration/runResume';
 import { composerShortcut } from './composerKeyboard';
 import { vaultSuggestions } from './vaultSuggestions';
@@ -53,7 +53,7 @@ import type { SlashUi } from './slashUi';
 import { readPresets, showSlashPresets } from './slashPresets';
 import { tr } from './skills/dialog';
 import { useChatGoal } from './useChatGoal';
-import type { ChatTabActivity } from './ChatTabs';
+import type { ChatInitialDraft, ChatReferenceAddResult, ChatTabActivity } from './ChatTabs';
 import type ScribeAiPlugin from '../main';
 import { MissingConversationError } from '../types';
 import type { ApprovalResult } from '../types';
@@ -116,7 +116,8 @@ interface ChatPaneProps {
 	open: boolean;
 	conversations: ConversationSummary[];
 	initialError: string;
-	initialDraft?: SkillDraft;
+	initialDraft?: ChatInitialDraft;
+	registerReferenceAdder?: (id: string, add?: (refs: readonly NoteRef[]) => ChatReferenceAddResult) => void;
 	onNew: (title?: string) => void;
 	onArchive: (id: string, archived: boolean) => Promise<void>;
 	onOpen: (id: string) => Promise<void>;
@@ -128,7 +129,7 @@ interface ChatPaneProps {
 }
 
 export default function App({ plugin, historyTrigger, conversation, mode, onModeChange, selected, open, conversations, initialError, initialDraft,
-	onNew, onArchive, onOpen, onRename, onDelete, onRefresh, onFork, onActivity }: ChatPaneProps) {
+	registerReferenceAdder, onNew, onArchive, onOpen, onRename, onDelete, onRefresh, onFork, onActivity }: ChatPaneProps) {
 	const text = uiText();
 	const services = plugin.services;
 	const sessions = services.orchestration.sessions;
@@ -140,7 +141,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	useEffect(() => open ? activity.present(conversationId) : undefined, [activity, conversationId, open]);
 	const subscribeSlashTargets = useCallback((listener: () => void) => services.tools.mcp?.subscribe(listener), [services]);
 	const chatModel = useChatModel(plugin, conversation.runs.at(-1)?.model, true);
-	const [refs, setRefs] = useState(() => vaultRefs(conversation.runs.at(-1)?.request.refs ?? []));
+	const [refs, setRefs] = useState<NoteRef[]>(() => initialDraft?.refs?.length
+		? [...initialDraft.refs]
+		: vaultRefs(conversation.runs.at(-1)?.request.refs ?? []));
 	const pdfModel = services.settings.pdfModel;
 	const pdfAnalysisModelLabel = pdfModel && refs.some(pdfAttachmentPath)
 		&& isPdfAnalysisModelAvailable(services.settings, pdfModel, services.communication.models)
@@ -177,6 +180,13 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const [managingHistory, setManagingHistory] = useState(false);
 	const queue = useMessageQueue(services.orchestration.conversations, () => setError(text.queueSendFailed), conversation.queue);
 	const active = useRef<ActiveSubmission | null>(null);
+	const receiveApprovalMode = useEffectEvent((id: string, taskId: string, next: ExecutionMode) => {
+		if (id !== conversationId) return;
+		const submission = active.current;
+		if (submission?.taskId === taskId) submission.executionMode = next;
+		onModeChange(next);
+	});
+	useEffect(() => activity.subscribeModes(receiveApprovalMode), [activity]);
 	const backgroundSeen = useRef(false);
 	useEffect(() => {
 		if (background) { backgroundSeen.current = true; return; }
@@ -205,8 +215,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const lastRun = history.at(-1);
 	const resumable = canResumeRun(lastRun) ? lastRun : undefined;
 	const liveTaskId = execution.state?.taskId;
-	// 编辑插话时所在轮次保留在历史里，用量汇总不截断。
-	const editIndex = editing && !editing.steerId ? history.findIndex(({ state }) => state.taskId === editing.taskId) : -1;
+	const editIndex = editing ? history.findIndex(({ state }) => state.taskId === editing.taskId) : -1;
 	const { getAgents, agentSnapshot, historyWithUsage, metricHistory, shownExecution } = useChatHistoryUsage({
 		subagents, conversationId, summaryPreview, history, editIndex, execution,
 	});
@@ -253,10 +262,31 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		.sort((a, b) => a.createdAt - b.createdAt)[0];
 	const displayedQuestion = question.pending && (!displayedPrompt || question.pending.createdAt < displayedPrompt.createdAt)
 		? question.pending : undefined;
+	const receiveIncomingRefs = useEffectEvent((incoming: readonly NoteRef[]): ChatReferenceAddResult => {
+		if (navigating.current || loading || managingHistory) return 'busy';
+		if (incoming.length) {
+			setSkillScope(undefined);
+			setRefs((previous) => {
+				const merged = new Map(previous.map((ref) => [ref.path, ref]));
+				for (const ref of incoming) merged.set(ref.path, ref);
+				return [...merged.values()];
+			});
+		}
+		if (displayedPrompt || question.pending) return 'deferred';
+		input.current?.focus({ preventScroll: true });
+		return 'focused';
+	});
+	useLayoutEffect(() => {
+		registerReferenceAdder?.(conversationId, receiveIncomingRefs);
+		return () => registerReferenceAdder?.(conversationId);
+	}, [conversationId, registerReferenceAdder]);
 	const { visibleHistory, shownHistory, receivedSubmissions } = useVisibleChatHistory({
 		editIndex, liveTaskId, history, historyWithUsage, agentRuns, execution,
 	});
 	const landing = !loading && !history.length && !execution.state && !queue.rows.length;
+	// 侧聊要求当前聊天已有消息气泡，空白聊天不提供入口。
+	const sideChatReady = history.length > 0 || Boolean((background?.execution ?? execution).state);
+	const sideChatEmpty = tr('先发送一条消息，再打开侧聊。', 'Send a message before opening a side chat.');
 	const referenceShape = (refs: NoteRef[]) => JSON.stringify(refs.map(({ path, kind, lines }) => [path, kind, lines]));
 	const expectedRefs = vaultRefs((liveTaskId ? liveRequest : lastRun?.request)?.refs ?? []);
 	const dirty = Boolean(instruction.trim() || target || quotes.length || referenceShape(refs) !== referenceShape(expectedRefs));
@@ -494,7 +524,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		setQuotes((previous) => previous === draft.quotes ? [] : previous);
 	}
 
-	async function askSideChat(request: TaskRequest, prompt = request.instruction, queued?: Pick<QueuedMessage, 'destination'>) {
+	async function askSideChat(request: TaskRequest, prompt = request.instruction, queued?: Pick<QueuedMessage, 'destination'> & { id?: string }) {
+		if (!sideChatReady) throw new SideChatHandoffError(sideChatEmpty);
 		if (request.selection) throw new SideChatHandoffError(text.queueSelectionUnavailable);
 		if (request.refs.some(pdfAttachmentPath)) throw new SideChatHandoffError(tr('请在普通聊天中发送 PDF。', 'Send PDFs in a regular chat.'));
 		if (request.target) throw new SideChatHandoffError(tr('这条任务已指定服务或子 Agent，请在主聊天中发送。', 'Send this targeted task in the main chat.'));
@@ -587,7 +618,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		});
 	}
 
-	/** 记住命令、切换模式等副作用先落盘，再把决定交回执行层。 */
+	/** 模式切换由发起审批的任务在决定入盘后处理。 */
 	async function settleApproval(details: ChatRequestContent, result: ApprovalResult): Promise<ApprovalResult> {
 		const decision = typeof result === 'boolean' ? { allow: result } : result;
 		if (details.kind !== 'approval' || !decision.allow) return decision;
@@ -596,21 +627,17 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			try { await services.localState.approveCommand(approval.target, approval.after); }
 			catch { /* 保存失败时仍保留这次允许，下次会再次询问。 */ }
 		}
-		if (decision.switchMode && !await switchModeFromApproval(decision.switchMode)) return { allow: false };
+		if (decision.switchMode === 'full-access' && !await confirmFullAccessFromApproval()) return { allow: false };
 		return decision;
 	}
 
-	function switchModeFromApproval(next: ExecutionMode): Promise<boolean> {
-		if (next !== 'full-access') {
-			onModeChange(next);
-			return Promise.resolve(true);
-		}
+	function confirmFullAccessFromApproval(): Promise<boolean> {
 		return new Promise((resolve) => confirmAction(services.app, {
 			title: text.chatModeFullAccessWarning,
 			message: text.chatModeFullAccessDisclosure,
 			confirmText: text.chatModeFullAccessConfirm,
 			cancelText: text.cancel,
-			onConfirm: () => { onModeChange(next); resolve(true); },
+			onConfirm: () => resolve(true),
 			onClose: () => resolve(false),
 		}));
 	}
@@ -640,7 +667,6 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		setError('');
 		if (!queued && !queue.rows.length && queue.paused) queue.resume(Promise.resolve(conversationId));
 		const replaceFrom = draft ? editing?.taskId : undefined;
-		const replaceSteerId = draft ? editing?.steerId : undefined;
 		let acceptedDraft = false;
 		let displayed = resume ? restoreExecution(resume) : emptyExecution;
 		const onEvent = (event: RunEvent) => {
@@ -679,8 +705,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					replaceFrom ? edited?.revisesPlanTaskId : planDraftRun.current));
 			if (!request) return;
 			if (draft) request.skillNotePaths ??= services.orchestration.skills.notePaths(draft.refs);
-			const options: SessionRunOptions = { model: choice, rememberConversation: false, executionMode: submission.executionMode, goal: command?.goal,
-				...(replaceSteerId && { replaceFromMessageId: replaceSteerId }) };
+			const options: SessionRunOptions = { model: choice, rememberConversation: false, executionMode: submission.executionMode, goal: command?.goal };
 			if (queued && confirmQueue) options.confirmQueuedDestination = (previous, current, signal) => new Promise((resolve) => {
 				signal.throwIfAborted();
 				let accepted = false;
@@ -713,8 +738,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			onEvent({ type: 'state', state: result });
 			if (active.current !== submission) return;
 			if (replaceFrom) {
-				// 改写插话时所在轮次保留，截断后的记录从存储重新读取。
-				setHistory((previous) => replaceSteerId ? previous.filter(({ state }) => state.taskId !== replaceFrom) : previous.slice(0, editIndex));
+				setHistory((previous) => previous.slice(0, editIndex));
 				setEditing(undefined);
 			}
 			const [index, current] = await Promise.allSettled([onRefresh(), services.orchestration.conversations.load(conversationId)]);
@@ -893,6 +917,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 
 	function slashUnavailable(name: SlashCommandName, args: string): string | undefined {
 		if (!selected || navigating.current) return text.chatLoadingHistory;
+		if (name === 'side' && !sideChatReady) return sideChatEmpty;
 		if (name === 'plan' && args && refs.some(pdfAttachmentPath)) return tr('请在普通聊天中发送 PDF。', 'Send PDFs in a regular chat.');
 		const goalAction = name === 'goal' && slashGoalActions.some((action) => action === args.toLowerCase());
 		const switchingDuringWork = (name === 'plan' || (name === 'goal' && !goalAction)) && busy && !active.current?.goal;
@@ -1155,12 +1180,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 						setSummaryPreview((current) => current?.usage.id === usage.id ? undefined : current);
 					}, checkModel, (taskId, usage) => {
 						if (mounted.current && !signal.aborted) setSummaryPreview({ taskId, usage });
-					}, (taskId, snapshot) => store.append(conversationId, [{ type: 'request', taskId, snapshot }]));
+					}, (taskId, snapshot) => store.append(conversationId, [{ type: 'request', taskId, snapshot }]),
+					(taskId, audit) => store.append(conversationId, [{ type: 'audit', taskId, audit }]),
+					(compaction) => store.saveManualCompaction(conversationId, compaction));
 					signal.throwIfAborted();
-					const boundary = snapshot.runs.filter(({ request }) => !request.selection).at(-1);
-					if (name === 'compact' && boundary) await store.saveManualCompaction(conversationId, {
-						throughTaskId: boundary.state.taskId, text: output,
-					});
 					return output;
 				});
 				return showSlashSummary(app, controls.ui,
@@ -1202,7 +1225,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		&& !loading && !managingHistory && busy && Boolean(activeTaskId
 		&& !liveRequest?.intent && sessions.canSteer(conversationId, activeTaskId));
 
-	const historyNavigation = selected && <ChatNavigation trigger={historyTrigger} conversations={conversations} conversationId={conversationId}
+	const historyNavigation = selected && <ChatNavigation app={plugin.app} trigger={historyTrigger} conversations={conversations} conversationId={conversationId}
 		disabled={loading || managingHistory}
 		onRename={manageConversation}
 		onArchive={confirmArchiveConversation} onDelete={confirmDeleteConversation}
@@ -1234,7 +1257,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			<ChatComposerStatus composerMode={composerMode} plan={plan} eligiblePlan={eligiblePlan} services={services}
 				planDraftRun={planDraftRun} setComposerMode={setComposerMode} setInstruction={setInstruction} input={input}
 				conversationId={conversationId} setHistory={setHistory} confirmPlan={confirmPlan} queue={queue} canSteer={canSteer}
-				queuedMessage={queuedMessage} active={active} liveRequest={liveRequest} text={text} sessions={sessions}
+				queuedMessage={queuedMessage} active={active} text={text} sessions={sessions}
 				askSideChat={askSideChat} goal={goal} />
 			{displayedPrompt && !displayedQuestion && <SubagentRequests app={services.app} prompt={displayedPrompt} selected={selected} onInspect={openAgent}
 				executionMode={active.current?.executionMode ?? mode} />}
@@ -1267,6 +1290,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				error={error}
 				instruction={instruction}
 				slashCommands={{ surface: 'main', goalActions: Boolean(goal.value), getSubcommands: getSlashSubcommands,
+					hiddenCommands: sideChatReady ? undefined : ['side'],
 					getPresets: () => readPresets(services.settings.slashPresets),
 					getTargets: () => getSlashTargets(plugin), subscribeTargets: subscribeSlashTargets, selectTarget: setTarget, unavailable: slashUnavailable, run: runSlash }}
 				onChange={(value, mentions, scope) => {
@@ -1286,7 +1310,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				respond={question.pending.respond} selected={selected} hidden={!displayedQuestion} />}
 			{landing && conversations.some(({ archived }) => !archived) && <section className="scribe-chat-recents" aria-label={text.chatRecentConversations}>
 				<h2>{text.chatRecentConversations}</h2>
-				<ConversationList conversations={conversations.filter(({ archived }) => !archived)} conversationId={conversationId} disabled={managingHistory}
+				<ConversationList app={plugin.app} conversations={conversations.filter(({ archived }) => !archived)} conversationId={conversationId} disabled={managingHistory}
 					onSelect={(id) => void switchConversation(id)} onRename={manageConversation}
 					onArchive={confirmArchiveConversation} onDelete={confirmDeleteConversation} />
 			</section>}

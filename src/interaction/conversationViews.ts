@@ -1,5 +1,5 @@
 import type { Workspace, WorkspaceLeaf } from 'obsidian';
-import { SUBAGENT_VIEW_TYPE } from '../constants';
+import { CHAT_VIEW_TYPE, SIDE_CHAT_VIEW_TYPE, SUBAGENT_VIEW_TYPE } from '../constants';
 
 export type SubagentTabState = { conversationId: string; agentId: string; name: string };
 
@@ -14,8 +14,28 @@ export function readSubagentTabState(state: unknown): SubagentTabState | undefin
 export class ConversationViews {
 	readonly sideChatParents = new Map<WorkspaceLeaf, string>();
 	private opening = new Map<string, Promise<void>>();
+	private activeChatLeaf: WorkspaceLeaf | null = null;
 
 	constructor(private workspace: Workspace) {}
+
+	/** 记录最近激活的主聊或侧聊窗口，右键文件列表时可投放到该窗口。 */
+	trackActiveLeaf = (leaf: WorkspaceLeaf | null) => {
+		const type = leaf?.getViewState().type;
+		if (type === CHAT_VIEW_TYPE || type === SIDE_CHAT_VIEW_TYPE) this.activeChatLeaf = leaf;
+	};
+
+	seedActiveChat = () => {
+		this.trackActiveLeaf(this.workspace.getMostRecentLeaf());
+	};
+
+	resolveActiveChatLeaf(): WorkspaceLeaf | null {
+		const open = [
+			...this.workspace.getLeavesOfType(CHAT_VIEW_TYPE),
+			...this.workspace.getLeavesOfType(SIDE_CHAT_VIEW_TYPE),
+		];
+		if (this.activeChatLeaf && open.includes(this.activeChatLeaf)) return this.activeChatLeaf;
+		return open[0] ?? null;
+	}
 
 	openSubagent(target: SubagentTabState, unavailable: string): Promise<void> {
 		const key = JSON.stringify([target.conversationId, target.agentId]);

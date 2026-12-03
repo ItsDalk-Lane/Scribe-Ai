@@ -3,14 +3,21 @@ import { Notice } from 'obsidian';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type ScribeAiPlugin from '../main';
 import { MissingConversationError } from '../types';
-import type { ConversationSnapshot, ConversationSummary, ExecutionMode } from '../types';
+import type { ConversationSnapshot, ConversationSummary, ExecutionMode, NoteRef } from '../types';
 import { TabPanel, Tabs } from '../ui/Tabs';
 import App from './App';
 import { replaceActiveTabPane } from './chatTabWorkspace';
 import type { HistoryTrigger } from './components/ChatNavigation';
 import ChatTabBar from './components/ChatTabBar';
+import { tr } from './skills/dialog';
 import { uiText } from './uiText';
 import type { SkillDraft } from './components/skillMentionText';
+
+export interface ChatInitialDraft extends SkillDraft {
+	refs?: NoteRef[];
+}
+
+export type ChatReferenceAddResult = 'focused' | 'deferred' | 'busy';
 
 export interface ChatTabActivity {
 	status?: 'running' | 'attention' | 'error';
@@ -25,7 +32,7 @@ interface Pane extends ChatTabActivity {
 	unread?: boolean;
 	customTitle?: string;
 	initialError?: string;
-	initialDraft?: SkillDraft;
+	initialDraft?: ChatInitialDraft;
 	openedAt: number;
 }
 
@@ -38,7 +45,7 @@ function newPane(executionMode: ExecutionMode, conversation: ConversationSnapsho
 	return { conversation, executionMode, open: true, hasDraft: false, openedAt: Date.now() };
 }
 
-export type ChatTabRequest = SkillDraft | { conversationId: string };
+export type ChatTabRequest = SkillDraft | { conversationId: string } | { refs: NoteRef[]; blank?: boolean };
 export type OpenChatTab = (request?: ChatTabRequest) => void | Promise<void>;
 
 export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: {
@@ -57,6 +64,11 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 	const selection = useRef(0);
 	const refreshVersion = useRef(0);
 	const pendingTitles = useRef(new Map<string, string>());
+	const referenceAdders = useRef(new Map<string, (refs: readonly NoteRef[]) => ChatReferenceAddResult>());
+	const registerReferenceAdder = useCallback((id: string, add?: (refs: readonly NoteRef[]) => ChatReferenceAddResult) => {
+		if (add) referenceAdders.current.set(id, add);
+		else referenceAdders.current.delete(id);
+	}, []);
 
 
 	useEffect(() => {
@@ -85,6 +97,25 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 		if (!activeMode) return;
 		registerTabOpener((draft) => {
 			if (draft && 'conversationId' in draft) return openHistory(draft.conversationId);
+			if (draft && 'refs' in draft) {
+				if (draft.blank) {
+					const pane = newPane(activeMode);
+					pane.initialDraft = { instruction: '', refs: draft.refs };
+					pane.hasDraft = true;
+					unopenedPane.current = pane.conversation.id;
+					selection.current++;
+					setWorkspace((current) => current && replaceActiveTabPane(current, pane, pendingTitles.current));
+					return undefined;
+				}
+				const currentActiveId = latestWorkspace.current?.activeId;
+				const result = currentActiveId ? referenceAdders.current.get(currentActiveId)?.(draft.refs) : undefined;
+				if (result === 'deferred') {
+					new Notice(tr('已添加到当前聊天草稿，完成当前确认后可见。', 'Added to the current chat draft. It will appear after you finish the current prompt.'));
+				} else if (!result || result === 'busy') {
+					new Notice(tr('当前聊天暂时无法添加资料，请稍后再试。', 'Cannot add references to this chat right now.'));
+				}
+				return undefined;
+			}
 			const pane = newPane(activeMode);
 			if (draft) {
 				pane.initialDraft = draft;
@@ -275,6 +306,7 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 				aria-labelledby={`scribe-tab-${conversation.id}`} hidden={!selected} tabIndex={undefined}>
 				<App plugin={plugin} historyTrigger={historyTrigger} conversation={conversation} mode={executionMode} selected={selected}
 					open={open} conversations={all} initialError={initialError ?? ''} initialDraft={initialDraft}
+					registerReferenceAdder={registerReferenceAdder}
 					onModeChange={(mode) => setWorkspace((current) => current && { ...current, panes: current.panes.map((pane) =>
 						pane.conversation.id === conversation.id ? { ...pane, executionMode: mode } : pane) })}
 					onNew={newConversationInActiveTab} onArchive={setArchived}

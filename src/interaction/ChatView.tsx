@@ -8,6 +8,7 @@ import { CHAT_VIEW_DISPLAY, CHAT_VIEW_ICON, CHAT_VIEW_TYPE } from '../constants'
 import type ScribeAiPlugin from '../main';
 import type { HistoryTrigger } from './components/ChatNavigation';
 import type { SkillDraft } from './components/skillMentionText';
+import type { NoteRef } from '../types';
 import { uiText } from './uiText';
 
 /** Obsidian 聊天视图的宿主接入：视图生命周期归宿主，界面内容归 App */
@@ -21,6 +22,10 @@ export class ChatView extends ItemView {
 	openSkillDraft(draft: SkillDraft): Promise<void> { return this.openChatTab(draft); }
 
 	openSavedConversation(conversationId: string): Promise<void> { return this.openChatTab({ conversationId }); }
+
+	addReferencesToActiveTab(refs: NoteRef[]): Promise<void> { return this.openChatTab({ refs }); }
+
+	openBlankWithReferences(refs: NoteRef[]): Promise<void> { return this.openChatTab({ refs, blank: true }); }
 
 	private async openChatTab(request: ChatTabRequest): Promise<void> {
 		if (this.openTab) await this.openTab(request);
