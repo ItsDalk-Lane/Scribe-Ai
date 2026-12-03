@@ -9,13 +9,11 @@ import { truncate } from './truncate';
 export const MAX_INLINE_TOKENS = 12_500;
 const CHARS_PER_TOKEN = 4;
 const BLOCK_OVERHEAD = 4;
-const MAX_TOOL_SPILL_BYTES = 64 * 1024 * 1024;
 const GAP = '\n…（输出中间已省略）…\n';
 const RETRIEVAL = '用 Read 工具按 offset/limit 读取，或用 Grep 搜索。';
 
 export const TOOL_SPILL_PREFIX = 'scribe-ai-tools-';
 export const SHELL_SPILL_PREFIX = 'scribe-ai-shell-';
-export const MAX_SHELL_SPILL_BYTES = 64 * 1024 * 1024;
 
 export interface SpillLocation {
 	cacheDirectory: string;
@@ -69,7 +67,7 @@ function safeTail(text: string, chars: number): string {
 }
 
 function saveResult(text: string, location: SpillLocation | undefined): string | undefined {
-	if (!location || Buffer.byteLength(text, 'utf8') > MAX_TOOL_SPILL_BYTES) return;
+	if (!location) return;
 	try {
 		const directory = createSpillDirectory(location, TOOL_SPILL_PREFIX);
 		if (!directory) return;

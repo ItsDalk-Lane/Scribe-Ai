@@ -500,7 +500,7 @@ void test('background reads preserve split UTF-8, skip consumed bytes and mark g
 	assert.equal(output.readSince(cursor, true).stdout, '');
 });
 
-void test('job output keeps a 256 KiB live window, 16 KiB settled tail and a bounded spill file', async (t) => {
+void test('job output keeps a 256 KiB live window, 16 KiB settled tail and the full spill file', async (t) => {
 	const { ctx } = await fixture(t);
 	const cacheDirectory = scribeDataPaths(ctx.cwd).cache;
 	const ring = new JobOutputRing({ cacheDirectory, conversationId: 'job-fixture' });
@@ -529,6 +529,20 @@ void test('job output keeps a 256 KiB live window, 16 KiB settled tail and a bou
 	ring.dispose();
 	assert.equal(fs.existsSync(spill), true);
 });
+
+void test('external output preserves every byte beyond the previous 64 MiB threshold', async (t) => {
+	const { ctx } = await fixture(t);
+	const ring = new JobOutputRing({ cacheDirectory: scribeDataPaths(ctx.cwd).conversations, conversationId: 'big-output' });
+	t.after(() => ring.dispose());
+	const block = Buffer.alloc(1024 * 1024, 'x');
+	for (let index = 0; index < 65; index++) ring.appendBytes('stdout', block);
+	ring.end();
+	const file = ring.paths()[0];
+	assert.ok(file);
+	assert.equal(fs.statSync(file).size, 65 * block.length);
+	assert.deepEqual(ring.losses(), []);
+});
+
 
 void test('background commands ignore the call timeout and keep running until stopped', { skip: !available('Bash') }, async (t) => {
 	const { ctx, controller } = await fixture(t);

@@ -1,0 +1,130 @@
+import { createHash } from 'node:crypto';
+import { closeSync, fsyncSync, openSync, writeSync } from 'node:fs';
+import { lstat, readdir, realpath } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
+import { TextDecoder } from 'node:util';
+import { SCRIBE_DATA_DIRECTORY, scribeDataPaths } from '../../orchestration/storage/paths';
+import { openStoredFile } from '../../orchestration/storage/jsonFile';
+import type { FileChangeReceipt, ShellOutputPreview, ToolContext } from '../../types';
+import { captureNoteChange } from '../support/noteChange';
+import { createSpillDirectory, SHELL_SPILL_PREFIX } from '../support/resultSpill';
+import type { ShellOutputCapture } from './shellOutput';
+
+interface FileState { bytes: number; hash: string; text?: string }
+interface VaultState { files: Map<string, FileState | undefined>; incomplete: boolean; unreadableFolders: string[] }
+
+async function inspectFile(path: string, keepText: boolean): Promise<FileState> {
+	if (await realpath(path) !== path) throw new Error('文件位置在核对时变化。');
+	const { file, stat } = await openStoredFile(path, true);
+	try {
+		const hash = createHash('sha256');
+		const chunks: Buffer[] = [];
+		let bytes = 0;
+		const readText = keepText && stat.size <= 65_536;
+		for await (const part of file.createReadStream({ autoClose: false })) {
+			const chunk = part as Buffer;
+			bytes += chunk.length;
+			hash.update(chunk);
+			if (readText && bytes <= 65_536) chunks.push(chunk);
+		}
+		const after = await file.stat();
+		if (bytes !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw new Error('文件在核对期间变化。');
+		let text: string | undefined;
+		if (readText) {
+			try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks)); }
+			catch { /* Binary data still has a byte count and fingerprint. */ }
+		}
+		return { bytes, hash: hash.digest('hex'), text };
+	} finally { await file.close(); }
+}
+
+export async function snapshotShellVault(ctx: ToolContext, root = ctx.cwd, maxFiles = Number.POSITIVE_INFINITY): Promise<VaultState> {
+	const base = await realpath(root);
+	const files: VaultState['files'] = new Map();
+	const unreadableFolders: string[] = [];
+	let incomplete = false;
+	let stopped = false;
+	async function walk(folder: string) {
+		if (stopped) return;
+		try {
+			if (await realpath(folder) !== folder) throw new Error('目录位置在核对时变化。');
+			for (const entry of await readdir(folder, { withFileTypes: true })) {
+				// 库外目录可能极大；超预算就整体记为不确定，宁可不计也不误报删除。
+				if (files.size > maxFiles) { incomplete = true; stopped = true; unreadableFolders.push(''); return; }
+				if (folder === base && entry.name.toLowerCase() === SCRIBE_DATA_DIRECTORY) continue;
+				const path = join(folder, entry.name);
+				const name = relative(base, path).split(sep).join('/');
+				if (entry.isDirectory()) { await walk(path); if (stopped) return; continue; }
+				if (entry.isSymbolicLink()) { incomplete = true; files.set(name, undefined); continue; }
+				if (!entry.isFile()) continue;
+				files.set(name, undefined);
+				try {
+					if (!ctx.permissions.canRead(path) && !ctx.permissions.canRequestPath?.(path, 'read')) {
+						incomplete = true;
+						continue;
+					}
+					const stat = await lstat(path);
+					if (!stat.isFile() || stat.nlink !== 1) { incomplete = true; continue; }
+					const config = ctx.app.vault.configDir.toLowerCase();
+					const keepText = name.toLowerCase().endsWith('.md') && !name.toLowerCase().startsWith(config + '/');
+					files.set(name, await inspectFile(path, keepText));
+				} catch { incomplete = true; }
+			}
+		} catch {
+			incomplete = true;
+			unreadableFolders.push(relative(base, folder).split(sep).join('/'));
+		}
+	}
+	await walk(base);
+	return { files, incomplete, unreadableFolders };
+}
+
+export function shellVaultChanges(before: VaultState, after: VaultState, tool: string, callId?: string, absoluteBase?: string): FileChangeReceipt[] {
+	const changes: FileChangeReceipt[] = [];
+	const uncertain = (state: VaultState, path: string) => state.files.has(path)
+		|| state.unreadableFolders.some((folder) => !folder || path.startsWith(folder + '/'));
+	for (const name of new Set([...before.files.keys(), ...after.files.keys()])) {
+		const first = before.files.get(name);
+		const last = after.files.get(name);
+		if (first?.hash === last?.hash) continue;
+		if ((!first && uncertain(before, name)) || (!last && uncertain(after, name))) continue;
+		// 库外改动用绝对路径，和文件工具的库外回执口径一致；库内仍用相对路径。
+		const path = absoluteBase ? join(absoluteBase, name) : name;
+		const operation = !first ? 'created' : !last ? 'deleted' : 'modified';
+		const change = (!first || first.text !== undefined) && (!last || last.text !== undefined)
+			? captureNoteChange(path, first?.text, last?.text ?? '') : undefined;
+		changes.push({ path, operation, tool, callId, change,
+			bytes: { before: first?.bytes, after: last?.bytes }, beforeHash: first?.hash, afterHash: last?.hash,
+			...(!change || 'omitted' in change ? { omittedReason: '此文件不符合保存前后正文的范围、格式或大小条件。' } : {}),
+		});
+	}
+	return changes;
+}
+
+export function saveShellStreams(ctx: ToolContext, output: ShellOutputCapture) {
+	type Channel = keyof ShellOutputPreview;
+	const cacheDirectory = scribeDataPaths(ctx.cwd).conversations;
+	const descriptors: Partial<Record<Channel, number>> = {};
+	const paths: Partial<Record<Channel, string>> = {};
+	let directory: string | undefined;
+	let failed = false;
+	const stop = output.observe((channel, chunk) => {
+		if (failed) return;
+		try {
+			directory ??= createSpillDirectory({ cacheDirectory, conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId }, SHELL_SPILL_PREFIX);
+			if (!directory) throw new Error('无法外置命令输出。');
+			const file = join(directory, channel + '.log');
+			const handle = descriptors[channel] ??= openSync(file, 'wx', 0o600);
+			paths[channel] = file;
+			for (let offset = 0; offset < chunk.length;) offset += writeSync(handle, chunk, offset, chunk.length - offset);
+		} catch { failed = true; }
+	});
+	return () => {
+		stop();
+		for (const descriptor of Object.values(descriptors)) {
+			try { fsyncSync(descriptor); } catch { failed = true; }
+			finally { closeSync(descriptor); }
+		}
+		return { outputPaths: paths, spillFailed: failed };
+	};
+}

@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
 import { accessSync, constants } from 'node:fs';
+import { realpath } from 'node:fs/promises';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { clearTimeout, setTimeout } from 'node:timers';
@@ -9,6 +10,7 @@ import type { PreparedTool, ShellStatus, ToolDefinition } from '../../types';
 import { fileToolInput, requiredText } from '../support/fileAccess';
 import { resolveToolPath } from '../support/pathUtils';
 import { hasMacShellSandbox, macSandboxExecutable, macShellSandboxArgs } from './macosShellSandbox';
+import { saveShellStreams, shellVaultChanges, snapshotShellVault } from './shellAudit';
 import { captureShellOutput } from './shellOutput';
 import { FOREGROUND_WAIT_MS } from './shellJobs';
 import type { ShellExecution, ShellJobs } from './shellJobs';
@@ -18,6 +20,8 @@ type ShellName = 'Bash' | 'PowerShell';
 
 const DEFAULT_TIMEOUT = 120_000;
 const MAX_TIMEOUT = 600_000;
+// 库外工作目录可能极大（如依赖目录），超出就记为观测不完整，避免拖垮界面。
+const EXTERNAL_FILE_LIMIT = 20_000;
 const windows = process.platform === 'win32';
 
 function executable(name: ShellName): string | undefined {
@@ -283,20 +287,50 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 					const sandboxArgs = restricted ? await macShellSandboxArgs(ctx, vaultWrite) : undefined;
 					ctx.signal.throwIfAborted();
 					const output = captureShellOutput(background ? undefined : ctx.onShellOutput);
-					const run = (signal: AbortSignal, deadline?: number) =>
-						runShell(name, binary, command, signal, current.absolutePath, deadline, output, sandboxArgs);
+					const readOnly = restricted && !vaultWrite;
+					const observe = !readOnly && Boolean(ctx.recordFileChange);
+					// 命令在库外目录运行时，也对该目录做前后比对，库外改动用绝对路径计入。
+					const externalBase = observe && current.vaultPath === undefined ? await realpath(current.absolutePath) : undefined;
+					const before = observe ? await snapshotShellVault(ctx) : undefined;
+					const beforeExt = externalBase ? await snapshotShellVault(ctx, externalBase, EXTERNAL_FILE_LIMIT) : undefined;
+					ctx.signal.throwIfAborted();
+					const run = (signal: AbortSignal, deadline?: number) => {
+						const startedAt = Date.now();
+						const finishOutput = ctx.recordAudit ? saveShellStreams(ctx, output) : undefined;
+						const execution = runShell(name, binary, command, signal, current.absolutePath, deadline, output, sandboxArgs);
+						return { ...execution, result: execution.result.then(async (result) => {
+							const external = finishOutput?.();
+							const facts = { exitCode: result.exitCode ?? null, ...output.facts(), ...external, cwd: current.absolutePath,
+								readOnly, destructive: !readOnly,
+								sandbox: restricted ? (vaultWrite ? 'vault-write' : 'read-only') : mode === 'full-access' ? 'none' : 'unsandboxed' };
+							const after = before && await snapshotShellVault(ctx);
+							const afterExt = beforeExt && externalBase !== undefined
+								? await snapshotShellVault(ctx, externalBase, EXTERNAL_FILE_LIMIT) : undefined;
+							const changes = [
+								...(before && after ? shellVaultChanges(before, after, name, ctx.toolCallId) : []),
+								...(beforeExt && afterExt && externalBase ? shellVaultChanges(beforeExt, afterExt, name, ctx.toolCallId, externalBase) : []),
+							];
+							if (ctx.toolCallId) await ctx.recordAudit?.({
+								kind: 'command', callId: ctx.toolCallId, tool: name, command, startedAt, at: Date.now(),
+								status: result.shellStatus, facts, changedPaths: changes.map(({ path }) => path),
+								observation: readOnly ? 'read-only'
+									: before && after && !before.incomplete && !after.incomplete && !beforeExt?.incomplete && !afterExt?.incomplete
+										? 'compared' : 'incomplete',
+							});
+							for (const change of changes) await ctx.recordFileChange?.(change);
+							return { ...result, execution: facts, ...(changes.length && { changedPaths: changes.map(({ path }) => path) }) };
+						}) };
+					};
 					const owner = ctx.task.request.conversationId;
 					const result = background ? background.start(owner, name, output, (signal) => run(signal).result, command, ctx.subagentId)
 						: jobs && timeout > FOREGROUND_WAIT_MS
 							? await jobs.waitInForeground(owner, name, output, ctx.signal, run, command, timeout, ctx.subagentId)
 							: await run(ctx.signal, timeout).result;
 					if (typeof result !== 'string') {
-						// 执行事实结构化留证：真实工作目录、沙箱档位、退出码与输出字节数。
 						const { exitCode, ...rest } = result;
-						return { ...rest, execution: {
-							...(exitCode !== undefined && { exitCode }), ...output.facts(), cwd: current.absolutePath,
+						return { ...rest, execution: { exitCode: exitCode ?? null, ...output.facts(), cwd: current.absolutePath,
 							sandbox: restricted ? (vaultWrite ? 'vault-write' : 'read-only') : mode === 'full-access' ? 'none' : 'unsandboxed',
-						} };
+							...result.execution } };
 					}
 					return `后台任务编号：${result}。后台任务没有运行时限。用 ShellJobOutput 查看已有及新增输出或最终结果，用 ShellJobStop 停止。`;
 				},

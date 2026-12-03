@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { closeSync, openSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { createSpillDirectory, MAX_SHELL_SPILL_BYTES, SHELL_SPILL_PREFIX } from '../support/resultSpill';
+import { createSpillDirectory, SHELL_SPILL_PREFIX } from '../support/resultSpill';
 import type { SpillLocation } from '../support/resultSpill';
 import type { ShellOutputCursor } from './shellOutput';
 
@@ -131,7 +131,7 @@ interface SpillFile {
 	broken: boolean;
 }
 
-/** Private per-job files holding the complete stream until the DSH 64 MiB cap. */
+/** Private per-job files holding output beyond the in-memory preview. */
 class JobSpill {
 	private directory: string | undefined;
 	private readonly files: Record<Channel, SpillFile> = {
@@ -143,10 +143,6 @@ class JobSpill {
 	write(channel: Channel, buffer: Buffer): void {
 		const file = this.files[channel];
 		if (!this.location || file.broken || buffer.length === 0) return;
-		if (file.written + file.pendingBytes + buffer.length > MAX_SHELL_SPILL_BYTES) {
-			this.breakFile(channel);
-			return;
-		}
 		if (file.fd === undefined) {
 			file.pending.push(buffer);
 			file.pendingBytes += buffer.length;

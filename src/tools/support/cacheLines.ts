@@ -3,14 +3,12 @@ import type { ToolContext } from '../../types';
 import { TEXT_LINE_BREAK } from './fileAccess';
 import { openToolFile } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
-import { MAX_SHELL_SPILL_BYTES } from './resultSpill';
 
 /** 按打开时的长度读取，命令继续输出不会拖住当前请求；超长单行只保留调用方所需的前缀。 */
 export async function* cacheLineBatches(ctx: ToolContext, path: ResolvedToolPath, maxLineChars: number): AsyncGenerator<string[]> {
 	if (!path.cacheOutput) throw new Error('请选择当前聊天的输出文件。');
 	const { file, size } = await openToolFile(path);
 	try {
-		if (size > MAX_SHELL_SPILL_BYTES) throw new Error('输出文件超过缓存大小限制。');
 		const buffer = Buffer.alloc(64 * 1024);
 		const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 		let pending = '';
