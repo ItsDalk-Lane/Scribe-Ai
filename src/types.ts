@@ -62,9 +62,14 @@ export interface ReportedUsage {
 export interface ModelUsageReceipt {
 	/** 同一次实际请求的标识，与请求快照的 requestId 一致。 */
 	id?: string;
+	requestId?: string;
 	reportedUsage?: ReportedUsage;
 	estimatedUsage?: Pick<ReportedUsage, 'prompt' | 'output' | 'total'>;
 	cost?: number;
+	attempt?: number;
+	send?: number;
+	messageId?: string;
+	reportStatus?: 'reported' | 'not-reported';
 	/** 最新累计用量是否已由服务端的收尾回执确认。 */
 	usageStatus?: 'provisional' | 'final';
 }
@@ -73,14 +78,31 @@ export interface AuxiliaryUsage extends ModelUsageReceipt {
 	kind: 'review' | 'goal-review' | 'summary' | 'video' | 'pdf' | 'main-attempt';
 }
 
+/** 模型请求在用量账本里的类别。 */
+export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf';
+
+/** 一次实际发出的模型请求结算后交给用量账本的数据。 */
+export interface ModelUsageEvent {
+	/** 结算时的本地时间戳（毫秒）。 */
+	at: number;
+	providerId: string;
+	model: string;
+	kind: ModelUsageKind;
+	receipt: ModelUsageReceipt;
+}
+
 export interface ConversationMessageSource { conversationId: string; title: string; sideChat?: true; sideChatId?: string }
 
 export interface Message {
+	requestAttempt?: number;
+	requestSend?: number;
+	usageReportStatus?: 'reported' | 'not-reported';
 	conversationSource?: ConversationMessageSource;
 	/** 只由发送层生成，原始消息记录不使用此字段。 */
 	promptSections?: import('./orchestration/context/promptXml').PromptSection[];
+	auditPromptSections?: import('./orchestration/context/promptXml').PromptSection[];
 	/** 原始内容各段的长度，用于在发送时区分指令、所选资料与聊天引文。 */
-	taskPrompt?: { instruction: number; references: number; quotes: number; assignment?: true; approvedPlan?: [number, number] };
+	taskPrompt?: { instruction: number; references: number; quotes: number; assignment?: true; notice?: true; approvedPlan?: [number, number] };
 	imageRefs?: ImageReference[];
 	generatedMedia?: GeneratedMediaRef[];
 	generatedVideoJobId?: string;
@@ -100,9 +122,12 @@ export interface Message {
 		agentId: string;
 		agentName: string;
 		kind: 'result' | 'instruction' | 'question';
+		review?: 'pending';
 	};
 	/** 用于将流式更新与保存后的同一回复关联起来。 */
 	id?: string;
+	/** 插话被模型读到的时间，只用于气泡时间戳。 */
+	steerAt?: number;
 	/** 原始响应无法保留时，记录时间线上已显示的思考和正文位置。 */
 	thinkingBlocks?: (ThinkingBlock & { contentIndex: number })[];
 	textIndex?: number;
@@ -126,10 +151,16 @@ export interface Message {
 	shellStatus?: ShellStatus;
 	approvalReview?: ToolReviewStatus;
 	noteChange?: NoteChange;
+	/** 命令前后比对观测到的改动文件，相对工作目录；命令失败也可能有改动。 */
+	changedPaths?: string[];
 	/** assistant 消息中由模型发起的工具调用 */
 	toolCalls?: ToolCall[];
 	/** 本次请求向模型提供了结构化目标报告工具。 */
 	goalReportRequired?: true;
+	/** 超过两分钟无正文时受临时提醒触发的阶段性说明，仅用于界面展示，后续不送回模型上下文。 */
+	progressUpdate?: true;
+	/** 模型随本段正文附带的上一阶段操作总结（不超过 20 字），用作前序内层折叠块的标题。 */
+	segmentSummary?: string;
 	/** 保留同一模型继续当前任务时所需的原始内容和签名 */
 	rawAssistant?: AssistantRecord;
 }
@@ -204,6 +235,18 @@ export interface TaskRequest {
 	approvalSource?: string;
 	/** 本次分派或返工所属的上级任务。 */
 	subagentCallerTaskId?: string;
+	/** 运行环境替子助手发起的一轮：正文就是来稿原文，聊天里按来稿行展示而不是用户消息。 */
+	subagentNotice?: {
+		id: string;
+		agentId: string;
+		name?: string;
+		kind: 'result' | 'question' | 'exception' | 'message' | 'answer';
+		review?: 'pending';
+		/** 结果原文的读取路径；模型核对大稿时用。 */
+		path?: string;
+		/** 产生这条来稿的那次运行结局。 */
+		status?: RunStatus;
+	};
 }
 
 export interface QueuedMessage {
@@ -276,6 +319,7 @@ export interface ToolResult {
 	shellStatus?: ShellStatus;
 	approvalReview?: ToolReviewStatus;
 	noteChange?: NoteChange;
+	changedPaths?: string[];
 	imageRefs?: ImageReference[];
 	generatedMedia?: GeneratedMediaRef[];
 	generatedVideoJobId?: string;
@@ -319,6 +363,9 @@ export interface RunChatTasks {
 
 export interface FileChangeReceipt {
 	path: string;
+	callId?: string;
+	beforeHash?: string;
+	afterHash?: string;
 	operation: 'created' | 'modified' | 'deleted';
 	change?: NoteChange;
 	backup?: string;
@@ -329,10 +376,34 @@ export interface FileChangeReceipt {
 	tool?: string;
 }
 
+export type ConversationAudit =
+	| { kind: 'manual-compaction'; at: number; phase?: 'prepared'; tokenMethod?: 'utf8-bytes-divided-by-four'; throughTaskId: string; taskIds: string[]; summary: string; beforeTokens: number; afterTokens: number; requestIds: string[] }
+	| { kind: 'manual-compaction-applied'; at: number; throughTaskId: string; summary: string; requestId?: string }
+	| { kind: 'run'; id: string; at: number; phase: 'start' | 'end'; resumed?: boolean; resumeFrom?: number; status?: TerminalRunStatus; reason?: string }
+	| { kind: 'transmission'; requestId: string; attempt: number; send: number; at: number; phase: 'dispatched' | 'response' | 'model-output' | 'ended' | 'error' | 'cancelled'; status?: number; providerRequestId?: string; message?: string; code?: string }
+	| { kind: 'sdk-retry-scheduled'; at: number; requestId: string; attempt: number; previousSend?: number; retryIndex: number;
+		limit: number; plannedMs: number; reason: 'http-error' | 'transport-error' | 'provider-response'; status?: number; code?: string; message?: string }
+	| { kind: 'sdk-retry'; at: number; requestId: string; attempt: number; previousSend: number; send: number; elapsedMs: number; limit?: number; plannedMs?: number; policy: 'provider-sdk' | 'bedrock-sdk'; reason: 'http-error' | 'transport-error' | 'provider-response'; status?: number; code?: string; message?: string; providerRequestId?: string }
+	| { kind: 'retry'; previousRequestId: string; requestId: string; attempt: number; at: number; policy: 'reconnect' | 'context' | 'skill-access' | 'confirmed'; waitMs: number }
+	| { kind: 'error'; at: number; phase: 'tool' | 'auxiliary' | 'run'; id: string; code: string; message: string; retryable: boolean }
+	| { kind: 'auxiliary-stream'; at: number; batch: StreamBatch }
+	| { kind: 'auxiliary-output'; at: number; requestId: string; raw: unknown }
+	| { kind: 'model-usage-checkpoint'; at: number; requestId: string; send: number; attempt: number; receipt: ModelUsageReceipt }
+	| { kind: 'media-usage'; at: number; requestId: string; send: number; receipt: ModelUsageReceipt; rawUsage?: unknown }
+	| { kind: 'prompt-sources'; at: number; requestId: string; send?: number; sections: import('./orchestration/context/promptXml').PromptSection[] }
+	| { kind: 'command'; at: number; callId: string; tool: string; command: string; startedAt: number; status: string; facts: ToolExecutionFacts; changedPaths: string[]; observation: 'compared' | 'incomplete' | 'read-only' }
+	| { kind: 'side-queue'; at: number; messageId: string; sideId?: string; phase: 'transferred' | 'accepted' | 'consumed' | 'failed'; reason?: string }
+	| { kind: 'tool'; at: number; callId: string; tool: string; phase: 'start' | 'end'; input?: unknown; approvalId?: string; ok?: boolean; outcome?: 'interrupted'; code?: string; readOnly: boolean; destructive: boolean }
+	| { kind: 'checkpoint'; at: number; id: string; path: string; backup: string };
+
 export interface ToolContext {
+	recordRequest?: RunContext['recordRequest'];
+	recordAudit?: (audit: ConversationAudit) => Promise<void>;
+	diagnosticOwner?: string;
 	askUser?: (questions: readonly import('./tools/askUserQuestion').UserQuestion[]) => Promise<import('./tools/askUserQuestion').QuestionResponse>;
 	recordFileChange?: (receipt: FileChangeReceipt) => Promise<void>;
 	recordApproval?: (record: ApprovalRecord) => Promise<void>;
+	saveApprovalMode?: (mode: ExecutionMode) => Promise<void>;
 	recordRollback?: (record: RollbackRecord) => Promise<void>;
 	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
 	memory?: RunContext['memory'];
@@ -352,7 +423,7 @@ export interface ToolContext {
 	readFiles: Map<string, string>;
 	readDelivery: ReadDelivery;
 	cwd: string;
-	approve?: (approval: ToolApproval, identity?: string) => Promise<ApprovalResult>;
+	approve?: (approval: ToolApproval, identity?: string, approvalId?: string) => Promise<ApprovalResult>;
 	retryApproval?: { approval: ToolApproval; identity: string };
 	onShellOutput?: (output: ShellOutputPreview) => void;
 }
@@ -401,7 +472,7 @@ export interface PreparedTool {
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
-	run(): Promise<string | { content: string; fileRead: FileReadPage } | { content: string; shellStatus: ShellStatus; execution?: ToolExecutionFacts } | { content: string; execution: ToolExecutionFacts } | { content: string; noteChange: NoteChange } | ImageToolOutput> | string;
+	run(): Promise<string | { content: string; fileRead: FileReadPage } | { content: string; shellStatus: ShellStatus; execution?: ToolExecutionFacts; changedPaths?: string[] } | { content: string; execution: ToolExecutionFacts } | { content: string; noteChange: NoteChange } | ImageToolOutput> | string;
 }
 
 export interface ToolDefinition extends ToolSpec {
@@ -417,6 +488,11 @@ export interface ToolDefinition extends ToolSpec {
 /* ───────────── 模型 ───────────── */
 
 export interface ModelRequest {
+	/** Local bookkeeping carried through SDK callbacks in the Electron renderer. */
+	diagnosticOwner?: string;
+	requestCapture?: import('./communication/diagnostics').RequestCapture;
+	onDispatch?: (address: string, send: number) => Promise<void>;
+	auditApprovalId?: string;
 	beforeSend?: (address: string, destinationFingerprint?: string) => Promise<void>;
 	/** 地址及授权检查通过，即将向模型发出网络请求。 */
 	onTransmission?: (address: string) => Promise<void>;
@@ -444,13 +520,24 @@ export interface ModelRequest {
 	images?: {
 		required: boolean;
 		references: ReadonlyMap<number, readonly ImageReference[]>;
-		load: (signal: AbortSignal) => Promise<Map<number, ImageContent[]>>;
+		load: (signal: AbortSignal, onAsset?: (messageIndex: number, path: string, data: string) => void) => Promise<Map<number, ImageContent[]>>;
 	};
+	contextCompactionId?: string;
+	auditInputs?: RequestInputSource[];
+	/** 用量账本归类；缺省为主聊天请求。 */
+	usageKind?: ModelUsageKind;
+}
+
+export interface RequestInputSource {
+	kind: 'image' | 'video' | 'pdf' | 'audio';
+	messageIndex?: number;
+	path: string;
+	fingerprint?: string;
 }
 
 /**
- * 一次实际发送的完整快照。wire 是真正出站的字节；
- * payload 用于不经 fetch 的协议（Bedrock），取交给 SDK 前的载荷，口径显式标明。
+ * 一次准备发送的完整快照。wire 来自最终序列化边界，是否派发以关联的传输记录为准。
+ * payload 保留用于识别旧版记录的较早捕获口径。
  */
 export interface ModelRequestSnapshot {
 	taskId: string;
@@ -468,6 +555,12 @@ export interface ModelRequestSnapshot {
 	address: string;
 	method: string;
 	source: 'wire' | 'payload';
+	delivery?: 'prepared';
+	approvalId?: string;
+	contextCompactionId?: string;
+	bodyBase64?: string;
+	media?: { toolCallId?: string; jobId?: string; frame?: number };
+	inputs?: RequestInputSource[];
 	/** 只保留诊断必需头，凭据一律不落盘。 */
 	headers: Record<string, string>;
 	body?: unknown;
@@ -499,6 +592,7 @@ export interface ToolExecutionFacts {
 	truncated?: boolean;
 	spillPath?: string;
 	spillBytes?: number;
+	outputPaths?: { stdout?: string; stderr?: string };
 	/** 输出过大但外置保存失败，全文已丢失。 */
 	spillFailed?: boolean;
 	cwd?: string;
@@ -527,7 +621,7 @@ export interface ApprovalRecord {
 	input?: unknown;
 	outcome?: 'allow-once' | 'always-allow' | 'allow-switch-mode' | 'deny' | 'aborted'
 		| 'pre-approved' | 'auto-approved' | 'auto-denied' | 'auto-timeout' | 'auto-incomplete';
-	decidedBy?: 'user' | 'auto-review' | 'rule';
+	decidedBy?: 'user' | 'auto-review' | 'rule' | 'runtime';
 	instruction?: string;
 	switchMode?: ExecutionMode;
 	/** 命中或写入的「始终允许」规则。 */
@@ -537,6 +631,7 @@ export interface ApprovalRecord {
 
 /** 轮次与步骤的一等边界记录。纯审计，不参与恢复点推进。 */
 export interface RunBoundary {
+	runId?: string;
 	kind: 'turn-start' | 'turn-end' | 'step-start' | 'step-end';
 	turn: number;
 	at: number;
@@ -556,6 +651,8 @@ export interface StreamDelta {
 
 /** 一批增量；end 只出现在该次尝试的最后一批，失败与中断同样留下已产出的部分。 */
 export interface StreamBatch {
+	channel?: 'auxiliary';
+	send?: number;
 	requestId: string;
 	attempt: number;
 	at: number;
@@ -598,6 +695,8 @@ export type StopReason = 'end' | 'tool-calls' | 'limit';
 
 export interface ModelResponse {
 	id?: string;
+	attempt?: number;
+	send?: number;
 	structuredOutput?: true;
 	content: string;
 	thinking?: string;
@@ -608,6 +707,8 @@ export interface ModelResponse {
 	estimatedUsage?: ModelUsageReceipt['estimatedUsage'];
 	usageStatus?: ModelUsageReceipt['usageStatus'];
 	metrics?: ModelMetrics;
+	/** 模型随正文开头附带的上一阶段操作总结（不超过 20 字）。 */
+	segmentSummary?: string;
 	/** pi-ai 已归一化的完整响应，供需要思考、用量与服务商元数据的调用方使用 */
 	raw: AssistantRecord;
 }
@@ -627,7 +728,16 @@ export interface ModelStream extends AsyncIterable<ModelStreamEvent> {
 export type TerminalRunStatus = 'done' | 'file-changes-done' | 'partial' | 'failed' | 'cancelled' | 'limit' | 'interrupted';
 export type RunStatus = 'idle' | 'running' | 'awaiting-approval' | TerminalRunStatus;
 
+export type CompactionSource = { taskId: string; messageIndex?: number; derivedIndex?: number };
+type CompactionMessage = { index: number; role: Message['role']; id?: string; source?: CompactionSource };
 export interface ContextCompaction {
+	id?: string;
+	tokenMethod?: 'utf8-bytes-divided-by-four';
+	summaryRequestIds?: string[];
+	removed?: { history: CompactionMessage[]; current: CompactionMessage[] };
+	retained?: { history: CompactionMessage[]; current: CompactionMessage[] };
+	summaryText?: string[];
+	summaryRequestId?: string;
 	reason: 'budget' | 'overflow';
 	summary: 'none' | 'saved' | 'reused' | 'failed';
 	droppedHistory: number;
@@ -643,6 +753,9 @@ export interface ContextCompaction {
 }
 
 export interface RunState {
+	waitingForMailbox?: boolean;
+	mailboxWaitStartedAt?: number;
+	mailboxWaitMs?: number;
 	/** 本轮结束时的语义验收结论，由目标状态保存。 */
 	goalReview?: 'passed' | 'needs-evidence';
 	taskId: string;
@@ -665,7 +778,7 @@ export type RunEvent =
 	| { type: 'context-compaction'; compaction: ContextCompaction }
 	| { type: 'model-retry'; messageId: string; waiting: boolean; reason?: 'context' }
 	| { type: 'model-intent'; intent: string }
-	| { type: 'text-delta'; messageId: string; contentIndex: number; text: string }
+	| { type: 'text-delta'; messageId: string; contentIndex: number; text: string; segmentSummary?: string }
 	| { type: 'thinking-delta'; messageId: string; contentIndex: number; text: string }
 	| { type: 'thinking-end'; messageId: string; contentIndex: number; durationMs: number }
 	| { type: 'tool-start'; call: ToolCall }
@@ -852,6 +965,7 @@ export interface ModelConnection {
 }
 
 export interface ModelService {
+	readonly tracksDispatch?: true;
 	providers(): ModelProviderInfo[];
 	withPreparedModels?<T>(work: () => Promise<T>): Promise<T>;
 	prepareModel?(this: void, model: Pick<RunContext['model'], 'providerId' | 'model'>, signal?: AbortSignal): Promise<void>;
@@ -940,6 +1054,10 @@ export interface ToolLayer {
 export class MissingConversationError extends Error {}
 
 export interface ConversationStore {
+	subagentThreads: {
+		read(rootId: string, agentId: string, legacy?: SavedSubagentEntry[]): Promise<SavedSubagentEntry[]>;
+		append(rootId: string, agentId: string, records: SavedSubagentEntry[]): Promise<void>;
+	};
 	mediaVideoHistory?: import('./orchestration/storage/mediaVideoRecords').VideoJobHistory;
 	saveRunProgress(id: string, taskId: string, summary: RunSummary): Promise<void>;
 	chatTasks: ChatTaskStore;
@@ -949,6 +1067,8 @@ export interface ConversationStore {
 	list(): Promise<ConversationSummary[]>;
 	createEmpty(id: string, title?: string): Promise<void>;
 	load(id: string): Promise<ConversationSnapshot>;
+	readDetail?: (id: string, path: string, offset: number, limits: { entries: number; bytes: number }, signal: AbortSignal) =>
+		ReturnType<typeof import('./orchestration/storage/conversationDetails').readConversationDetail>;
 	loadGoal(id: string): Promise<ChatGoal | null | undefined>;
 	saveGoal(id: string, goal: ChatGoal | null): Promise<void>;
 	rename(id: string, title: string): Promise<void>;
@@ -961,16 +1081,19 @@ export interface ConversationStore {
 	setLastOpened(id: string): Promise<void>;
 	append(id: string, entries: ConversationEntry[], consumption?: { messages: QueuedMessage[]; fifo?: boolean }): Promise<void>;
 	getQueued(id: string): Promise<QueuedMessage[]>;
+	assetReferences?(id: string): Promise<Set<string>>;
 	enqueue(id: string, message: QueuedMessage): Promise<void>;
 	editQueued(id: string, messageId: string, instruction: string, skillMentions?: SkillMention[]): Promise<void>;
 	deleteQueued(id: string, messageId: string): Promise<void>;
+	rejectQueued(id: string, messageId: string, reason: string): Promise<void>;
+	consumeSideQueue?(id: string, messageId: string, taskId: string, sideId: string): Promise<void>;
 	reorderQueued(id: string, messageIds: string[]): Promise<void>;
 	fork(id: string, taskId?: string): Promise<ConversationSnapshot>;
 	replaceFrom(id: string, taskId: string, entries: ConversationEntry[], messageId?: string): Promise<void>;
 }
 
 export interface RunStep {
-	phase: 'starting' | 'model' | 'tool' | 'approval' | 'tool-result';
+	phase: 'starting' | 'model' | 'tool' | 'approval' | 'tool-result' | 'mailbox';
 	turn: number;
 	call?: Pick<ToolCall, 'id' | 'name'>;
 }
@@ -1020,12 +1143,13 @@ export type SideRecord =
 	| { type: 'side-usage'; recordId: string; messages: Message[]; auxiliaryUsage?: AuxiliaryUsage[] };
 
 export type MainConversationEntry =
+	| { type: 'audit'; taskId: string; audit: ConversationAudit }
 	| SideRecord
 	| { type: 'queue-add'; message: QueuedMessage }
 	| { type: 'queue-edit'; messageId: string; instruction: string; skillMentions?: SkillMention[] }
 	| { type: 'queue-delete'; messageId: string }
 	| { type: 'queue-reorder'; messageIds: string[] }
-	| { type: 'queue-reject'; messageId: string; reason: string }
+	| { type: 'queue-reject'; messageId: string; reason: string; discarded?: true }
 	| { type: 'delivery'; source: string; target: string; targetTaskId: string; status: 'accepted' | 'started'; deliveryId: string }
 	| { type: 'start'; task: Task; model: RunContext['model']; consumedQueueIds?: string[]; consumedAt?: number; consumedVia?: 'task' | 'steer'; resumed?: boolean; resumeFrom?: number }
 	| { type: 'messages'; taskId: string; messages: Message[]; step?: RunStep; consumedQueueIds?: string[]; consumedAt?: number; consumedVia?: 'task' | 'steer' }
@@ -1036,7 +1160,7 @@ export type MainConversationEntry =
 	| { type: 'failure'; taskId: string; failure: RunFailure }
 	| { type: 'stream'; taskId: string; batch: StreamBatch }
 	| { type: 'boundary'; taskId: string; boundary: RunBoundary }
-	| { type: 'approval'; taskId: string; approval: ApprovalRecord }
+	| { type: 'approval'; taskId: string; approval: ApprovalRecord; sideChatId?: string }
 	| { type: 'file-change'; taskId: string; receipt: FileChangeReceipt }
 	| { type: 'file-summary'; taskId: string; summary: { files: number; addedLines: number; removedLines: number; tools: string[]; uncounted: number; restoredFiles: number } }
 	| { type: 'rollback'; taskId: string; rollback: RollbackRecord }
@@ -1054,11 +1178,13 @@ export type MainConversationEntry =
 	| { type: 'finish'; taskId: string; status: TerminalRunStatus; turn: number; error?: string; partial?: string; resumed?: boolean; finishedAt?: number };
 
 export interface HistorySummary {
+	requestId?: string;
 	throughTaskId: string;
 	text: string;
 }
 
 export interface RunSummary {
+	requestId?: string;
 	throughMessage: number;
 	text: string;
 }
@@ -1069,6 +1195,8 @@ export interface SavedMediaAnalysisItem {
 }
 
 export interface SavedRun {
+	recoveredReply?: Message;
+	openAudit?: import('./orchestration/storage/interruptedAudit').OpenAuditRun;
 	destination?: { address: string; fingerprint?: string; route?: QueuedModelDestination };
 	request: TaskRequest;
 	planDraft?: import('./interaction/chatPlan').PlanDraft;
@@ -1106,6 +1234,7 @@ export interface SubagentSettings {
 
 export interface SubagentIdentity {
 	id: string;
+	agentPath?: string;
 	parentId?: string;
 	parentTaskId?: string;
 	rootTaskId: string;
@@ -1119,7 +1248,7 @@ export interface SubagentNote {
 	from: string;
 	to: string;
 	text: string;
-	kind: 'message' | 'result' | 'question' | 'answer';
+	kind: 'message' | 'result' | 'question' | 'answer' | 'exception';
 	status?: RunStatus;
 	agentName?: string;
 	questionId?: string;
@@ -1128,22 +1257,38 @@ export interface SubagentNote {
 	review?: { status: 'pending' | 'returned' | 'passed' | 'blocked'; reason?: string };
 }
 
+export interface SubagentReview {
+	kind: 'review';
+	noteId: string;
+	disposition: 'use' | 'defer' | 'revise' | 'blocked';
+	reason?: string;
+	errorKey?: string;
+}
+
 export type SubagentRecord =
-	| { kind: 'create'; agent: SubagentIdentity; history?: Message[]; instructions?: string; readOnly?: boolean; planning?: true; allowProvider?: boolean; modelOrigin?: string; reportDestination?: QueuedModelDestination }
+	| { kind: 'create'; agent: SubagentIdentity; history?: Message[]; instructions?: string; readOnly?: boolean; planning?: true; allowProvider?: boolean; modelOrigin?: string; reportDestination?: QueuedModelDestination; thread?: true }
+	| { kind: 'manual-compaction-applied'; at: number; throughTaskId: string; summary: string; requestId?: string }
 	| { kind: 'run'; entry: Exclude<MainConversationEntry, SideRecord | { type: 'segment' } | { type: 'truncate-from' } | { type: 'queue-add' | 'queue-edit' | 'queue-delete' | 'queue-reorder' | 'queue-reject' | 'delivery' }> }
-	| { kind: 'visibility'; closed: boolean }
+	| { kind: 'visibility'; closed: boolean; notification?: SubagentNote }
+	| { kind: 'schedule'; task: Task; mode?: ExecutionMode; restored?: true; review?: SubagentReview }
+	| { kind: 'unschedule'; taskId: string }
+	| { kind: 'run-link'; taskId: string; planning?: true; finished?: true }
+	| { kind: 'submission'; taskId: string; text: string }
 	| { kind: 'note'; note: SubagentNote }
-	| { kind: 'review'; noteId: string; disposition: 'use' | 'defer' | 'revise' | 'blocked'; reason?: string; errorKey?: string }
+	| SubagentReview
 	| { kind: 'delivered'; ids: string[] }
 	| { kind: 'request'; request: SubagentRequest }
 	| { kind: 'request-answer'; requestId: string; at: number; allowed: boolean; aborted?: boolean; instruction?: string };
 
 export interface SavedSubagentEntry {
 	agentId: string;
+	threadAfter?: number;
 	record: SubagentRecord;
 }
 
 export interface SubagentView extends SubagentIdentity {
+	queued?: boolean;
+	awaitingReport?: boolean;
 	closed?: boolean;
 	runs: SavedRun[];
 	notes?: SubagentNote[];
@@ -1174,6 +1319,8 @@ export interface SubagentController {
 	subscribe(conversationId: string, listener: () => void): () => void;
 	snapshot(conversationId: string): SubagentSnapshot;
 	load(conversationId: string): Promise<void>;
+	inspect?(conversationId: string, agentId: string, listener: () => void): () => void;
+	settingsChanged?(): void;
 	addInstruction(conversationId: string, agentId: string, text: string, executionMode?: ExecutionMode): Promise<void>;
 	stop(conversationId: string, agentId?: string): Promise<void>;
 	close(conversationId: string, agentId: string): Promise<void>;
@@ -1215,8 +1362,6 @@ export interface SessionRunOptions {
 	model?: RunContext['model'];
 	rememberConversation?: boolean;
 	executionMode?: ExecutionMode;
-	/** 只截断该轮里从这条消息开始的部分，所在轮次保留在历史中。 */
-	replaceFromMessageId?: string;
 	confirmQueuedDestination?: (previous: QueuedModelDestination | undefined, current: QueuedModelDestination, signal: AbortSignal) => Promise<boolean>;
 }
 
@@ -1248,7 +1393,7 @@ export interface SideChat {
 	readPlanDraft(taskId: string): Promise<SavedRun['planDraft']>;
 	skillScope?: string[];
 	submit(draft: Pick<TaskRequest, 'instruction' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'skillNotePaths' | 'imageSourcePath' | 'imageLinkEnd' | 'approvedPlanTaskId' | 'approvedPlanRevision' | 'approvedPlanMode'> & {
-		refs?: NoteRef[]; model?: RunContext['model']; queued?: { destination?: QueuedModelDestination };
+		refs?: NoteRef[]; model?: RunContext['model']; queued?: { id?: string; destination?: QueuedModelDestination };
 	}, observer?: RunObserver): {
 		taskId: string; request: TaskRequest; model: SavedRun['model']; prepared?: Promise<void>; result: Promise<RunState>;
 	};
@@ -1256,7 +1401,6 @@ export interface SideChat {
 	close(): Promise<void>;
 	/** 侧聊当前使用的执行模式；切换后用于后续追问。 */
 	executionMode(): ExecutionMode;
-	setExecutionMode(mode: ExecutionMode): void;
 }
 
 export interface SkillInfo {
@@ -1289,6 +1433,7 @@ export interface PermissionPolicy {
 }
 
 export interface RunContext {
+	diagnosticOwner?: string;
 	recordFileChange?: ToolContext['recordFileChange'];
 	recordRollback?: ToolContext['recordRollback'];
 	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
@@ -1311,11 +1456,15 @@ export interface RunContext {
 	inbox?: () => readonly SubagentNote[];
 	acceptInbox?: (ids: string[]) => Promise<void>;
 	collaboration?: {
-		/** running 仅主聊天提供：仍在运行的直接下级，收尾时登记回传。 */
-		pending(): { blocking: boolean; questions: boolean; actionable: boolean; running?: string[] };
-		/** 登记后台回传：这些分工全部结束后汇总到当前回合。 */
-		handoff?(ids: string[]): void;
+		pending(): { blocking: boolean; questions: boolean; actionable: boolean };
 		waitForProgress(signal: AbortSignal): Promise<void>;
+	};
+	waitInMailbox?: <T>(wait: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
+	submission?: {
+		/** A tool-capable worker submits through its collaboration tool. */
+		textOnly: boolean;
+		staged(): boolean;
+		save(text: string): Promise<void>;
 	};
 	task: Task;
 	sideChat?: boolean;
@@ -1326,7 +1475,8 @@ export interface RunContext {
 	cwd: string;
 	model: Pick<ModelRequest, 'providerId' | 'model' | 'reasoning'>;
 	checkModel?: () => void;
-	reviewTool?: (approval: ToolApproval) => Promise<boolean>;
+	reviewTool?: (approval: ToolApproval, signal: AbortSignal, approvalId?: string) => Promise<boolean>;
+	commitApprovalMode?: (mode: ExecutionMode) => Promise<() => void>;
 	resumeReview?: ResumeReview;
 	takeSteering?: () => readonly QueuedMessage[];
 	nextSteeringSignal?: () => AbortSignal;
@@ -1336,9 +1486,11 @@ export interface RunContext {
 	readFiles: Map<string, string>;
 	readDelivery: ReadDelivery;
 	history?: Message[];
+	historySources?: ReadonlyMap<Message, { source: CompactionSource; original?: Message }>;
 	agreements?: string[];
 	summarizeHistory?: (dropped: ReadonlySet<Message>, room: number, maxBytes: number) => Promise<{
 		text?: string;
+		requestId?: string;
 		status: ContextCompaction['summary'];
 	}>;
 	runCompaction?: {
@@ -1353,15 +1505,19 @@ export interface RunContext {
 	promptContext?: import('./orchestration/context/promptContext').RunPromptContext;
 	promptMessageCount?: number;
 	promptResuming?: boolean;
+	/** 超过两分钟未输出正文时，在本次请求末尾临时附加阶段性说明提醒，不持久化。 */
+	promptProgressUpdate?: boolean;
 	record?: (event: RunCheckpoint) => Promise<void>;
 	previewModelUsage?: (receipt: ModelUsageReceipt) => void;
 	recordUnfinishedRequest?: (receipt: ModelUsageReceipt) => Promise<void>;
 	/** 把一次实际发送的完整请求体落盘；侧聊不记录。 */
 	recordRequest?: (snapshot: ModelRequestSnapshot) => Promise<void>;
+	recordAudit?: ToolContext['recordAudit'];
 	/** 结构化失败与随后的重试安排。 */
 	recordFailure?: (failure: RunFailure) => Promise<void>;
 	/** 流式增量按时间窗批量落盘。 */
 	recordStream?: (batch: StreamBatch) => Promise<void>;
+	recordParallelStart?: (call: ToolCall) => void;
 	/** 审批请求与决定成对落盘。 */
 	recordApproval?: (record: ApprovalRecord) => Promise<void>;
 }
@@ -1480,6 +1636,8 @@ export interface ScribeServices {
 	/** 插件自己的数据目录，供设置界面展示与清理。 */
 	paths: { data: string; logs: string; cache: string };
 	logs: import('./orchestration/storage/conversationLog').ConversationLogStore;
+	/** 独立维护的模型用量账本，保存在数据目录的 usage/ 下，不随对话删除。 */
+	usageLedger: import('./orchestration/storage/usageLedger').UsageLedger;
 	localState: import('./orchestration/storage/localState').LocalState;
 	communication: CommunicationLayer;
 	tools: ToolLayer;
