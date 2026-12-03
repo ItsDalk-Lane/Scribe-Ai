@@ -75,7 +75,9 @@ export function sessionsFor(app: App, service: Pick<ModelService, 'stream' | 'co
 	settings.providerId = 'test-model-service';
 	settings.model = 'test-model';
 	const registry = Array.isArray(modules) ? createToolRegistry(modules) : modules.registry;
-	const models = createModelCoordinator(service, createContextBuilder(registry));
+	// 未声明窗口的模型按 128k 计：全部工具的定义已贴近默认窗口的额度，装有 PowerShell 的宿主上会超出。
+	const models = createModelCoordinator({ ...service,
+		contextLimits: service.contextLimits ?? (() => ({ contextWindow: 128_000, maxTokens: 8192 })) }, createContextBuilder(registry));
 	const tools = createToolCoordinator(app, Array.isArray(modules) ? createToolExecutor(registry) : modules.executor);
 	const runtime: RuntimeLayer = { newState: createRunState, createAgent: bindAgent(createAgentLoop(models, tools)), models, tools };
 	const adapter = app.vault.adapter as import('obsidian').FileSystemAdapter;
