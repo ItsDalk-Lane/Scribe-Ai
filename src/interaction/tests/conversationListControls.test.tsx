@@ -2,6 +2,7 @@ import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDo
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
+import type { App } from 'obsidian';
 import type { ConversationSummary } from '../../types';
 
 void test('history and recent rows keep the current marker, independent actions and overflow-only labels', async t => {
@@ -19,7 +20,8 @@ void test('history and recent rows keep the current marker, independent actions 
 	const archived: ConversationSummary = { id: 'older', title: '', updatedAt: 0, archived: true };
 	const onSelect = t.mock.fn((id: string) => id);
 	const onArchive = t.mock.fn((entry: ConversationSummary, trigger: HTMLElement) => [entry, trigger]);
-	const props = { conversations: [note, archived], conversationId: note.id, disabled: false, onSelect, onArchive,
+	const props = { app: { vault: { adapter: { getBasePath: () => '/vault' } } } as unknown as App,
+		conversations: [note, archived], conversationId: note.id, disabled: false, onSelect, onArchive,
 		onRename: async () => true, onDelete: () => {} };
 	const view = renderInDom(t, <ConversationList {...props} />);
 	assert.equal(view.getAllByRole('listitem').length, 2);

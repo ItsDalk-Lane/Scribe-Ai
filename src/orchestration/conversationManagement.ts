@@ -37,6 +37,7 @@ interface Host {
 	mode(id: string): ExecutionMode;
 	saveMode(id: string, mode: ExecutionMode): Promise<void>;
 	archive(id: string, archived: boolean): Promise<void>;
+	delete(id: string): Promise<void>;
 	selection(model: Model, signal: AbortSignal): Promise<Model>;
 	route(model: Model): QueuedModelDestination | undefined;
 	routed: boolean;
@@ -131,20 +132,64 @@ function reviewHistory(messages: readonly Message[]): EvidenceItem[] {
 	return items;
 }
 
-function readItems(run: SavedRun, outputs: boolean, max: number) {
-	return run.state.messages.flatMap((message): object[] => {
+const invalidDetail = '详情编号无效、已失效或不属于目标对话。';
+
+function detailPrefix(conversationId: string) {
+	return 'ReadConversation/' + conversationId + '/detail/';
+}
+
+function detailId(prefix: string, key: string) {
+	return Buffer.from(prefix + key).toString('base64url');
+}
+
+function detailKey(prefix: string, value: string) {
+	if (value.length > 8192) throw new Error(invalidDetail);
+	const decoded = Buffer.from(value, 'base64url').toString('utf8');
+	if (!decoded.startsWith(prefix) || Buffer.from(decoded).toString('base64url') !== value) throw new Error(invalidDetail);
+	return decoded.slice(prefix.length);
+}
+
+function readItems(run: SavedRun, outputs: boolean, max: number, prefix: string) {
+	return run.state.messages.flatMap((message, index): { detailId: string }[] => {
 		if (message.role === 'system' || message.local || (!outputs && message.role === 'tool')) return [];
+		const key = 'message/' + run.state.taskId + '/' + index;
 		const source = message.conversationSource;
 		const text = message.content || message.role !== 'assistant' ? [{
-			role: message.role, content: short(message.content, max),
+			role: message.role, content: short(message.content, max), detailId: detailId(prefix, key),
 			source: source && { conversationId: source.conversationId, title: source.title, sideChat: source.sideChat },
 			...(message.role === 'tool' && { callId: message.toolCallId, tool: message.toolName, isError: message.isError }),
 			...(message.incomplete && { incomplete: true }),
 		}] : [];
-		return [...text, ...(message.toolCalls ?? []).map(({ id, name, input }) => ({
-			role: 'tool-call', id, name, input: short(JSON.stringify(input) ?? '', max),
+		return [...text, ...(message.toolCalls ?? []).map(({ id, name, input }, call) => ({
+			role: 'tool-call', id, name, input: short(JSON.stringify(input) ?? '', max), detailId: detailId(prefix, key + '/' + call),
 		}))];
 	});
+}
+
+function readMessageDetail(runs: SavedRun[], key: string, offset: number, max: number) {
+	const match = /^message\/([^/]+)\/(\d+)(?:\/(\d+))?$/u.exec(key);
+	if (!match) throw new Error(invalidDetail);
+	const [, turnId, index, callIndex] = match;
+	const messages = runs.find(({ state }) => state.taskId === turnId)?.state.messages;
+	const message = messages?.[Number(index)];
+	if (!message || message.role === 'system' || message.local) throw new Error(invalidDetail);
+	const call = callIndex === undefined ? undefined : message.toolCalls?.[Number(callIndex)];
+	if (callIndex !== undefined && !call) throw new Error(invalidDetail);
+	const value = call ? { call, result: messages?.find(({ toolCallId }) => toolCallId === call.id) } : message;
+	const serialized = JSON.stringify(value);
+	if (!offset && serialized.length <= max) return { kind: call ? 'tool-call' : 'message', detail: value };
+	let content = serialized.slice(offset, offset + max);
+	if (offset + max < serialized.length && /[\uD800-\uDBFF]$/u.test(content)) {
+		content = content.length > 1 ? content.slice(0, -1) : serialized.slice(offset, offset + 2);
+	}
+	const end = offset + content.length;
+	return { kind: call ? 'tool-call' : 'message', encoding: 'json', content, offset, nextOffset: end < serialized.length ? end : undefined };
+}
+
+function withLiveRun(runs: SavedRun[], live?: RunState) {
+	const index = runs.findIndex((run) => run.state.taskId === live?.taskId);
+	if (live && index >= 0) runs[index] = { ...runs[index]!, state: live };
+	return runs;
 }
 
 export function createConversationManagement(host: Host) {
@@ -198,23 +243,43 @@ export function createConversationManagement(host: Host) {
 					});
 				}
 				if (name === 'ReadConversation') {
-					const args = fileToolInput(input, ['conversation_id', 'cursor', 'item_cursor', 'turn_limit', 'item_limit', 'max_chars', 'include_outputs']);
+					const args = fileToolInput(input, ['conversation_id', 'cursor', 'item_cursor', 'turn_limit', 'item_limit', 'max_chars', 'include_outputs', 'detail_id', 'offset']);
 					const targetId = id(requiredText(args, 'conversation_id'));
 					const scope = name + '/' + targetId;
+					const prefix = detailPrefix(targetId);
 					const turnLimit = count(args.turn_limit, 1, 10, 1);
 					const itemLimit = count(args.item_limit, 1, 100, 32);
 					const max = count(args.max_chars, 1, 20000, 2000);
+					if (args.detail_id !== undefined) {
+						if (args.cursor !== undefined || args.item_cursor !== undefined) throw new Error('读取详情请使用 offset 续读。');
+						const locator = requiredText(args, 'detail_id');
+						const key = detailKey(prefix, locator);
+						const start = count(args.offset, 0, Number.MAX_SAFE_INTEGER, 0);
+						return independent(async () => {
+							check(name);
+							if (key.startsWith('path/')) {
+								if (!store.readDetail) throw new Error('当前存储没有独立的对话目录。');
+								const path = key.slice('path/'.length);
+								const result = await store.readDetail(targetId, path, start, { entries: itemLimit, bytes: max }, ctx.signal);
+								if (result.kind === 'directory') {
+									return reference({ id: targetId, detailId: locator, path, ...result, entries: result.entries.map((entry) => ({
+										...entry, detailId: detailId(prefix, 'path/' + (path ? path + '/' : '') + entry.name),
+									})) });
+								}
+								return reference({ id: targetId, detailId: locator, path, ...result });
+							}
+							const found = await target(targetId, source);
+							const runs = withLiveRun([...found.snapshot.runs], found.active?.state);
+							return reference({ id: targetId, detailId: locator, ...readMessageDetail(runs, key, start, max) });
+						});
+					}
+					if (args.offset !== undefined) throw new Error('offset 需要与详情编号一起使用。');
 					if (args.cursor !== undefined && args.item_cursor !== undefined) throw new Error('请选择一种分页游标。');
 					if (args.include_outputs !== undefined && typeof args.include_outputs !== 'boolean') throw new Error('工具输出开关必须为布尔值。');
 					const offset = cursor(args.cursor, scope);
 					return independent(async () => {
 						const found = await target(targetId, source);
-						const runs = [...found.snapshot.runs];
-						const live = found.active?.state;
-						if (live) {
-							const index = runs.findIndex((run) => run.state.taskId === live.taskId);
-							if (index >= 0) runs[index] = { ...runs[index]!, state: live };
-						}
+						const runs = withLiveRun([...found.snapshot.runs], found.active?.state);
 						let ordered = runs.reverse();
 						let itemOffset = 0;
 						if (args.item_cursor !== undefined) {
@@ -229,15 +294,16 @@ export function createConversationManagement(host: Host) {
 						const turns = [];
 						let remaining = 40_000;
 						for (const run of ordered.slice(offset, offset + turnLimit)) {
-							const items = readItems(run, args.include_outputs === true, max);
+							const items = readItems(run, args.include_outputs === true, max, prefix);
 							const end = Math.max(0, items.length - itemOffset);
 							const page: object[] = [];
 							for (let index = end - 1; index >= 0 && page.length < itemLimit; index--) {
 								const item = items[index]!;
-								const size = JSON.stringify(item).length;
+								const { detailId: locator, ...preview } = item;
+								const size = JSON.stringify(preview).length;
 								if (size > remaining && page.length) break;
 								if (size > remaining && turns.length) break;
-								page.unshift(size > remaining ? { preview: short(JSON.stringify(item), remaining - 200) } : item);
+								page.unshift(size > remaining ? { preview: short(JSON.stringify(preview), remaining - 200), detailId: locator } : item);
 								remaining -= Math.min(size, remaining);
 							}
 							if (!page.length && end && turns.length) break;
@@ -246,6 +312,7 @@ export function createConversationManagement(host: Host) {
 							if (remaining < 1000) break;
 						}
 						return reference({ id: targetId, title: found.title, status: rowStatus(found.active, found.snapshot), turns,
+							detailsId: store.readDetail && detailId(prefix, 'path/'),
 							nextCursor: args.item_cursor === undefined && offset + turns.length < ordered.length ? nextCursor(scope, offset + turns.length) : undefined });
 					});
 				}
@@ -285,6 +352,22 @@ export function createConversationManagement(host: Host) {
 							} catch { return { id: row.id, error: '对话已不可用。' }; }
 						})) });
 					});
+				}
+				if (name === 'DeleteConversation') {
+					const args = fileToolInput(input, ['conversation_id']);
+					const targetId = id(requiredText(args, 'conversation_id'));
+					if (ctx.subagentId) throw new Error('子助手不能删除对话。');
+					if (targetId.toLowerCase() === source.toLowerCase()) throw new Error('无法删除当前对话。');
+					const found = await target(targetId, source);
+					return {
+						approval: { title: '删除对话', target: `${found.title} · ${targetId}`, humanRequired: true,
+							reason: '将永久删除这段对话的全部消息、分支、子助手、计划和备份，无法撤销。' },
+						run: async () => {
+							check(name);
+							await host.delete(targetId);
+							return reference({ id: targetId, deleted: true });
+						},
+					};
 				}
 				if (name === 'RenameConversation' || name === 'SetConversationArchived' || name === 'ForkConversation') {
 					const args = fileToolInput(input, ['conversation_id', name === 'RenameConversation' ? 'title'

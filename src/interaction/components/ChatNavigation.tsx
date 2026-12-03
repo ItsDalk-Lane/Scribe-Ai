@@ -1,4 +1,8 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useState } from 'react';
+import { lstat, realpath } from 'node:fs/promises';
+import { relative } from 'node:path';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Menu, Notice, type App, type FileSystemAdapter } from 'obsidian';
+import { conversationDirectory, scribeDataPaths } from '../../orchestration/storage/paths';
 import type { ConversationSummary } from '../../types';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
@@ -8,6 +12,7 @@ import { Popover } from '../../ui/Popover';
 import { useOverlayHost } from '../../ui/host/PortalProvider';
 import { setTooltip } from '../../ui/host/tooltip';
 import { isImeComposing } from '../composerKeyboard';
+import { openSystemDirectory } from '../openSystemDirectory';
 import { updateOverflowTitle } from '../overflowTitle';
 import { uiText } from '../uiText';
 import EditableConversation from './EditableConversation';
@@ -19,18 +24,66 @@ export interface HistoryTrigger {
 }
 
 interface ConversationListProps extends Omit<EditableConversationProps, 'conversation'> {
+	app: App;
 	conversations: ConversationSummary[];
 	conversationId: string;
 	onSelect: (id: string) => void;
 }
 
-export function ConversationList({ conversations, conversationId, disabled, onSelect, onRename, onArchive, onDelete }: ConversationListProps) {
+export function ConversationList({ app, conversations, conversationId, disabled, onSelect, onRename, onArchive, onDelete }: ConversationListProps) {
 	const text = uiText();
+	const menu = useRef<Menu | null>(null);
+	const vaultRoot = () => (app.vault.adapter as FileSystemAdapter).getBasePath();
+	const folderFor = (id: string, root: string) => conversationDirectory(scribeDataPaths(root).conversations, id);
+
+	async function openFolder(id: string) {
+		try {
+			const folder = folderFor(id, await realpath(vaultRoot()));
+			if (!(await lstat(folder)).isDirectory() || relative(folder, await realpath(folder)) !== '') throw new Error();
+			await openSystemDirectory(folder);
+		} catch {
+			new Notice(text.chatConversationFolderUnavailable);
+		}
+	}
+
+	function copy(value: string, doc: Document) {
+		void doc.defaultView?.navigator.clipboard.writeText(value).then(() => new Notice(text.chatMessageCopied), () => {});
+	}
+
+	function showMenu(conversation: ConversationSummary, anchor: HTMLElement, point?: { x: number; y: number }) {
+		const doc = anchor.ownerDocument;
+		const bounds = anchor.getBoundingClientRect();
+		menu.current?.hide();
+		const next = new Menu();
+		menu.current = next;
+		next.onHide(() => {
+			if (menu.current !== next) return;
+			menu.current = null;
+			if (doc.activeElement === doc.body) anchor.focus({ preventScroll: true });
+		});
+		next.addItem((item) => item.setTitle(text.chatCopyConversationId).setIcon('copy')
+				.onClick(() => copy(conversation.id, doc)))
+			.addItem((item) => item.setTitle(text.chatCopyConversationPath).setIcon('clipboard')
+				.onClick(() => copy(folderFor(conversation.id, vaultRoot()), doc)))
+			.addItem((item) => item.setTitle(text.chatOpenConversationFolder).setIcon('folder-open')
+				.onClick(() => { void openFolder(conversation.id); }))
+			.showAtPosition(point ?? { x: bounds.left, y: bounds.bottom, width: bounds.width, overlap: true }, doc);
+	}
+
 	return <ul className="scribe-conversation-list">
 		{conversations.map((conversation) => <ListItem key={conversation.id}>
 			<EditableConversation conversation={conversation} disabled={disabled} onRename={onRename} onArchive={onArchive} onDelete={onDelete}>
 				<Button variant="ghost" className="scribe-conversation-row" disabled={disabled}
-					aria-current={conversation.id === conversationId || undefined} onClick={() => onSelect(conversation.id)}>
+					aria-current={conversation.id === conversationId || undefined} onClick={() => onSelect(conversation.id)}
+					onContextMenu={(event) => {
+						event.preventDefault();
+						showMenu(conversation, event.currentTarget, { x: event.clientX, y: event.clientY });
+					}}
+					onKeyDown={(event) => {
+						if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+						event.preventDefault();
+						showMenu(conversation, event.currentTarget);
+					}}>
 					<Icon name="message-circle" className="scribe-conversation-icon" />
 					<span key={conversation.title} className="scribe-conversation-title"
 						onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>
@@ -48,7 +101,7 @@ interface HistoryProps extends ConversationListProps {
 	onRefresh: () => Promise<void>;
 }
 
-export default function ChatNavigation({ trigger, conversations, conversationId, disabled,
+export default function ChatNavigation({ app, trigger, conversations, conversationId, disabled,
 	onSelect, onRename, onArchive, onDelete, onRefresh }: HistoryProps) {
 	const text = uiText();
 	const panelId = useId();
@@ -150,7 +203,7 @@ export default function ChatNavigation({ trigger, conversations, conversationId,
 		</Button>}
 		{refreshing || !entries.length ? <p className="scribe-chat-loading" role="status">
 			{refreshing ? text.chatLoadingHistory : showArchived ? text.chatNoArchivedConversations : text.chatNoSavedConversations}
-		</p> : <ConversationList conversations={entries} conversationId={conversationId} disabled={disabled}
+		</p> : <ConversationList app={app} conversations={entries} conversationId={conversationId} disabled={disabled}
 			onRename={onRename} onArchive={onArchive} onDelete={onDelete} onSelect={(id) => {
 				close();
 				onSelect(id);

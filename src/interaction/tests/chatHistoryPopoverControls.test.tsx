@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { waitFor } from '@testing-library/react/pure';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import type { Keymap, Scope } from 'obsidian';
+import type { App, Keymap, Scope } from 'obsidian';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { Textarea } from '../../ui/Textarea';
@@ -73,7 +73,7 @@ void test('the history title action owns one popover with separate page and edit
 				<MetricPopoverProvider><div className="scribe-app">
 					<MetricPopover label="Usage" heading="Usage detail" icon="database" hover>Count</MetricPopover>
 				</div></MetricPopoverProvider>
-				{trigger && <ChatNavigation trigger={trigger} conversations={[
+				{trigger && <ChatNavigation app={{ vault: { adapter: { getBasePath: () => '/vault' } } } as unknown as App} trigger={trigger} conversations={[
 					{ id: 'saved', title: 'Saved chat', updatedAt: 1 },
 					{ id: 'archived', title: 'Archived chat', updatedAt: 0, archived: true },
 				]} conversationId="saved" disabled={false} onRefresh={onRefresh} onSelect={onSelect}
