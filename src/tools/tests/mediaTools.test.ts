@@ -118,7 +118,7 @@ void test('the linked Agent Plan key enables explicitly added media models and p
 	assert.deepEqual((await request()).tools.map(({ name }) => name), ['Speech']);
 	assert.match((await execute('Speech', { action: 'recognize', audioPath: 'test.mp3' })).content, /对应的语音模型/u);
 	settings.providerModels[AGENT_PLAN_PROVIDER_ID] = added;
-	assert.deepEqual((await request()).tools.map(({ name }) => name), ['GenerateImage', 'GenerateVideo', 'EditImage', 'EditVideo', 'Speech']);
+	assert.deepEqual((await request()).tools.map(({ name }) => name), ['GenerateImage', 'GenerateVideo', 'Speech']);
 	assert.deepEqual((await request(false)).tools, []);
 	const speech = (await request()).tools.find(({ name }) => name === 'Speech');
 	assert.ok(speech);
@@ -158,28 +158,33 @@ void test('media selection binds the provider, operation-specific defaults, and 
 		mediaOptions: { image: { size: '1K' }, 'image-edit': { size: '2K', output_format: 'png' } },
 	} };
 	const request = await createContextBuilder(registry).build(await createRun(), [], 100_000);
-	const edit = request.tools.find(({ name }) => name === 'EditImage');
-	const generate = request.tools.find(({ name }) => name === 'GenerateImage');
-	assert.deepEqual(edit?.inputSchema.required, ['prompt', 'sourcePath', 'intent']);
-	assert.deepEqual(generate?.inputSchema.required, ['prompt', 'intent']);
-	const missing = await execute('EditImage', { prompt: '把背景改为白色' }, () => assert.fail('unexpected approval'));
-	assert.equal(missing.isError, true);
-	assert.match(missing.content, /请附加要处理的原始素材/u);
+	// 只配了编辑模型时，合并后的工具仍叫 GenerateImage，源素材参数统一为 source。
+	const edit = request.tools.find(({ name }) => name === 'GenerateImage');
+	assert.deepEqual(edit?.inputSchema.required, ['prompt', 'intent']);
+	assert.ok(edit && 'source' in (edit.inputSchema.properties as Record<string, unknown>));
+	// 合并后省略 source 就是纯生成，不再报错；拒绝时不得外发。
+	const noSource = await execute('GenerateImage', { prompt: '把背景改为白色' }, async (approval) => {
+		assert.equal(approval.title, '批准根据提示词生成图片');
+		assert.equal((JSON.parse(approval.after!) as { source?: string }).source, undefined);
+		return false;
+	});
+	assert.equal(noSource.isError, true);
+	assert.equal(transport.requests.length, 0);
 	const path = 'edit-source.png';
 	await writeFile(join(cwd, path), png);
 	const refs: NoteRef[] = [{ path, kind: 'file' }];
-	const input = { prompt: '把背景改为白色', sourcePath: path };
-	const wrong = await execute('EditImage', { ...input, parameters: { generate_audio: true } }, undefined, refs);
+	const input = { prompt: '把背景改为白色', source: path };
+	const wrong = await execute('GenerateImage', { ...input, parameters: { generate_audio: true } }, undefined, refs);
 	assert.equal(wrong.isError, true);
 	assert.match(wrong.content, /不支持参数/u);
 	assert.equal(transport.requests.length, 0);
-	const revoked = await execute('EditImage', input, async () => {
+	const revoked = await execute('GenerateImage', input, async () => {
 		settings.modelOverrides[providerId]![model]!.mediaOptions!['image-edit']!.size = '1.5K';
 		return true;
 	}, refs);
 	assert.equal(revoked.isError, true);
 	assert.equal(transport.requests.length, 0);
-	const performed = await execute('EditImage', input, async (approval) => {
+	const performed = await execute('GenerateImage', input, async (approval) => {
 		assert.equal(approval.target, ARK_IMAGE_URL.replace('/plan/', '/'));
 		assert.doesNotMatch(approval.after!, /fixture-paid-secret|base64/u);
 		return true;
@@ -253,6 +258,21 @@ void test('image tool verifies approval and the latest settings and sends the ap
 	const [output] = result.generatedMedia ?? [];
 	assert.ok(output?.kind === 'image' && isGeneratedMediaCachePath(output.path, conversationId));
 	assert.deepEqual(await readFile(join(cwd, output.path)), png);
+});
+
+void test('合并后的视频工具按素材类型分流，图片作首帧仍走生成且拒绝时不外发', async (t) => {
+	const { cwd, transport, execute } = await fixture(t);
+	const path = 'first-frame.png';
+	await writeFile(join(cwd, path), png);
+	const input = { prompt: '云缓慢掠过山脊', source: path };
+	const preview = await execute('GenerateVideo', input, async (approval) => {
+		assert.equal(approval.kind, 'media');
+		assert.equal(approval.target, ARK_VIDEO_URL);
+		assert.equal((JSON.parse(approval.after!) as { referenceImage?: string }).referenceImage, path);
+		return false;
+	}, [{ path, kind: 'file' }]);
+	assert.equal(preview.isError, true);
+	assert.equal(transport.requests.length, 0);
 });
 
 void test('video approval uses the selected model defaults and keeps the approved request bound to that model', async (t) => {

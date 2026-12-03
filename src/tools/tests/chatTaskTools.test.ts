@@ -34,13 +34,13 @@ void test('chat checklist tools expose the latest batch, use the bound chat, and
 	const { create, execute, builder, history } = fixture();
 	const run = await create();
 	const request = await builder.build(run, [], 100_000);
-	assert.deepEqual(request.tools.map(({ name }) => name).sort(), ['TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate']);
+	assert.deepEqual(request.tools.map(({ name }) => name).sort(), ['TaskCreate', 'TaskList', 'TaskUpdate']);
 	assert.match(request.system ?? '', /简单问答/u);
 	const list = JSON.parse((await execute(run, 'TaskList', {})).content) as { batch: number; tasks: { id: string; description?: string }[] };
 	assert.equal(list.batch, 2);
 	assert.deepEqual(list.tasks.map(({ id }) => id), ['8']);
 	assert.ok(!list.tasks[0]!.description);
-	assert.match((await execute(run, 'TaskGet', { taskId: '8' })).content, /核对每个引用/u);
+	assert.match((await execute(run, 'TaskList', { taskId: '8' })).content, /核对每个引用/u);
 	const item = { subject: '核对引用', description: '逐条核对', blockedBy: ['3'] };
 	assert.equal((await execute(run, 'TaskCreate', { ...item, i: '整理步骤' })).isError, false);
 	assert.equal((await execute(run, 'TaskUpdate', { taskId: '8', status: 'in_progress' })).isError, false);
@@ -51,7 +51,7 @@ void test('chat checklist tools expose the latest batch, use the bound chat, and
 		assert.equal((await execute(run, 'TaskUpdate', input)).isError, true);
 	}
 	assert.equal((await execute(run, 'TaskCreate', { ...item, conversationId: 'elsewhere' })).isError, true);
-	assert.equal((await execute(run, 'TaskGet', { taskId: 8 })).isError, true);
+	assert.equal((await execute(run, 'TaskList', { taskId: 8 })).isError, true);
 	assert.equal(history.length, 4);
 });
 

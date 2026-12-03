@@ -211,12 +211,12 @@ void test('a dispatched worker completes the parent checklist item while an expl
 		}
 		const readsOnly = request.messages.some(({ role, content }) => role === 'user' && content === 'explorer');
 		const permitted = request.tools.map(({ name }) => name);
-		assert.ok(permitted.includes('TaskGet'));
+		assert.ok(permitted.includes('TaskList'));
 		assert.equal(permitted.includes('TaskUpdate'), !readsOnly);
 		if (request.messages.some(({ toolCallId }) => toolCallId === 'inspect')) return report(request, '已汇报。');
 		const update = (id: string, input: Record<string, string>) => ({ id, name: 'TaskUpdate', input: { taskId: '1', ...input } });
 		return reply('', [
-			{ id: 'inspect', name: 'TaskGet', input: { taskId: '1' } },
+			{ id: 'inspect', name: 'TaskList', input: { taskId: '1' } },
 			...(readsOnly ? [update('forbidden', { subject: '越权改名' })] : [update('claim', { status: 'in_progress' }), update('finish', { status: 'completed' })]),
 		]);
 	} }, createContextBuilder(registry));

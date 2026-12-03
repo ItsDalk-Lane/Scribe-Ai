@@ -3,6 +3,7 @@ import type { ToolCall, ToolResult } from '../types';
 export const createConversationTool = 'CreateConversation';
 
 export function isConversationSend(name: string) {
+	// 旧名保留，历史记录里的投递仍要显示成送达卡片。
 	return name === 'SendConversationMessage' || name === 'SendToMainConversation';
 }
 

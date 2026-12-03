@@ -393,6 +393,12 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			for (const peer of peers) values.push({ key: `collaboration:${peer.id}`, after,
 				section: { tag: 'collaboration-update', text: '协作资料\n' + JSON.stringify([peer]) } });
 			values.push({ key: 'mode', after, section: { tag: 'system-reminder', text: mode } });
+			// 草案与上一版由运行时按当前位置交付，模型不再单独读取。
+			if (intent === 'plan' && ctx.plan) {
+				const draft = await ctx.plan.read();
+				if (draft) values.push({ key: 'plan-draft', after, section: { tag: 'system-reminder',
+					text: `本轮已有的计划草案，修订时在此基础上给出完整新版：\n${draft}` } });
+			}
 			if (mcpTarget) values.push({ key: 'mcp-target', after, section: { tag: 'system-reminder',
 				text: `用户本次点选的 MCP 服务器是 ${JSON.stringify(mcpTarget)}。MCP 操作限于这台服务器可用的工具。` } });
 			if (mcpChanges.length) values.push({ key: 'mcp-activity', after, section: { tag: 'system-reminder', text: mcpChanges.join('\n') } });

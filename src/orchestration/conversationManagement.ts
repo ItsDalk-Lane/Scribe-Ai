@@ -215,7 +215,7 @@ export function createConversationManagement(host: Host) {
 	}): ConversationToolAccess => {
 		const source = options.sideParent ?? ctx.task.request.conversationId;
 		const allowed = (name: string) => !ctx.task.request.intent && !options.resume && !options.readOnly
-			&& (options.sideParent ? name === 'SendToMainConversation' || name === 'CreateConversation' : name !== 'SendToMainConversation');
+			&& (!options.sideParent || name === 'SendConversationMessage' || name === 'CreateConversation');
 		const independent = (run: PreparedTool['run']): PreparedTool => ({ independent: true, run });
 		function delegate(approval: ToolApproval, run: PreparedTool['run']): PreparedTool {
 			return { ...(ctx.permissions.executionMode === 'full-access' ? { independent: true } : { approval }), run };
@@ -228,18 +228,21 @@ export function createConversationManagement(host: Host) {
 			allows: allowed,
 			async prepare(name: ConversationToolName, input: unknown): Promise<PreparedTool> {
 				check(name);
-				if (name === 'ListConversations' || name === 'ListArchivedConversations') {
-					const args = fileToolInput(input, ['limit', 'cursor']);
+				if (name === 'ListConversations') {
+					const args = fileToolInput(input, ['limit', 'cursor', 'archived']);
 					const limit = count(args.limit, 1, 50, 10);
-					const archived = name === 'ListArchivedConversations';
-					const offset = cursor(args.cursor, name);
+					if (args.archived !== undefined && typeof args.archived !== 'boolean') throw new Error('归档筛选必须为布尔值。');
+					const archived = args.archived === true;
+					// 游标带上归档筛选，避免把一份清单的页码用到另一份上。
+					const scope = name + '/' + archived;
+					const offset = cursor(args.cursor, scope);
 					return independent(async () => {
 						const rows = (await store.list()).filter((row) => Boolean(row.archived) === archived);
 						const items = rows.slice(offset, offset + limit).map((row) => ({
 							id: row.id, title: row.title, updatedAt: row.updatedAt,
 							status: host.active(row.id)?.state?.status ?? (host.active(row.id) ? 'running' : row.status ?? 'idle'),
 						}));
-						return reference({ conversations: items, nextCursor: offset + items.length < rows.length ? nextCursor(name, offset + items.length) : undefined });
+						return reference({ conversations: items, nextCursor: offset + items.length < rows.length ? nextCursor(scope, offset + items.length) : undefined });
 					});
 				}
 				if (name === 'ReadConversation') {
@@ -369,27 +372,28 @@ export function createConversationManagement(host: Host) {
 						},
 					};
 				}
-				if (name === 'RenameConversation' || name === 'SetConversationArchived' || name === 'ForkConversation') {
-					const args = fileToolInput(input, ['conversation_id', name === 'RenameConversation' ? 'title'
-						: name === 'ForkConversation' ? 'through_turn_id' : 'archived']);
+				if (name === 'UpdateConversation') {
+					const args = fileToolInput(input, ['conversation_id', 'title', 'archived']);
 					const targetId = args.conversation_id === undefined ? source : id(requiredText(args, 'conversation_id'));
-					if (name === 'RenameConversation') {
-						const name = title(requiredText(args, 'title'));
-						return independent(async () => {
-							await store.rename(targetId, name);
+					if (args.title === undefined && args.archived === undefined) throw new Error('请指定要更改的对话字段。');
+					const nextTitle = args.title === undefined ? undefined : title(requiredText(args, 'title'));
+					const archive = args.archived;
+					if (archive !== undefined && typeof archive !== 'boolean') throw new Error('归档状态必须为布尔值。');
+					if (archive === true && targetId.toLowerCase() === source.toLowerCase()) throw new Error('无法归档当前对话。');
+					return independent(async () => {
+						// 归档会因目标忙碌失败，先做它，避免改名已生效却归档失败。
+						if (archive !== undefined) await host.archive(targetId, archive);
+						if (nextTitle !== undefined) {
+							await store.rename(targetId, nextTitle);
 							activity.indexChanged();
-							return reference({ id: targetId, title: name });
-						});
-					}
-					if (name === 'SetConversationArchived') {
-						const archive = args.archived;
-						if (typeof archive !== 'boolean') throw new Error('归档状态必须为布尔值。');
-						if (archive && targetId.toLowerCase() === source.toLowerCase()) throw new Error('无法归档当前对话。');
-						return independent(async () => {
-							await host.archive(targetId, archive);
-							return reference({ id: targetId, archived: archive });
-						});
-					}
+						}
+						return reference({ id: targetId, ...(nextTitle !== undefined && { title: nextTitle }),
+							...(archive !== undefined && { archived: archive }) });
+					});
+				}
+				if (name === 'ForkConversation') {
+					const args = fileToolInput(input, ['conversation_id', 'through_turn_id']);
+					const targetId = args.conversation_id === undefined ? source : id(requiredText(args, 'conversation_id'));
 					const found = await target(targetId, source);
 					const saved = found.snapshot.runs.filter((run) => run.finalized && run.state.taskId !== found.active?.taskId);
 					const explicit = args.through_turn_id === undefined ? undefined : id(requiredText(args, 'through_turn_id'));
@@ -406,23 +410,26 @@ export function createConversationManagement(host: Host) {
 				}
 
 				const creation = name === 'CreateConversation';
-				const side = name === 'SendToMainConversation';
-				const args = fileToolInput(input, side ? ['message', 'conversation_id', 'conversation_title', 'authorization']
-					: creation ? ['message', 'model', 'title'] : ['message', 'model', 'conversation_id', 'authorization']);
+				const side = Boolean(options.sideParent);
+				const args = fileToolInput(input, creation ? ['message', 'model', 'title']
+					: ['message', 'model', 'conversation_id', 'conversation_title', 'authorization']);
 				const body = requiredText(args, 'message');
 				if (Buffer.byteLength(body) > 4000) throw new Error('正文超过 4000 UTF-8 字节。');
 				const userAuthorization = creation ? undefined : directAuthorization(ctx, current(), args);
-				let targetId = creation ? randomUUID() : side && args.conversation_id === undefined ? source : id(requiredText(args, 'conversation_id'));
 				let rows: ConversationSummary[] | undefined;
-				if (side && args.conversation_title !== undefined) {
+				let targetId: string;
+				if (creation) targetId = randomUUID();
+				else if (args.conversation_title !== undefined) {
 					if (args.conversation_id !== undefined) throw new Error('目标对话编号和标题请只填一项。');
-					const name = requiredText(args, 'conversation_title').trim();
+					const wanted = requiredText(args, 'conversation_title').trim();
 					rows = await store.list();
-					const matches = rows.filter((row) => row.title === name);
+					const matches = rows.filter((row) => row.title === wanted);
 					if (matches.length > 1) throw new Error('有多个同名对话，请使用对话编号。');
 					if (!matches.length) throw new Error('当前笔记库中未找到这个标题的对话。');
 					targetId = matches[0]!.id;
-				}
+				} else if (args.conversation_id !== undefined) targetId = id(requiredText(args, 'conversation_id'));
+				else if (side) targetId = source;
+				else throw new Error('请指定目标对话编号或完整标题。');
 				const found = creation ? undefined : await target(targetId, source, rows);
 				if (found?.summary?.archived) throw new Error('请先恢复目标对话。');
 				const active = found?.active;

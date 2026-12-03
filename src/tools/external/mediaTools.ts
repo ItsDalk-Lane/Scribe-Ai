@@ -15,6 +15,7 @@ import { AGENT_PLAN_PROVIDER_ID, DEFAULT_MEDIA_VOICE, hasPngAlpha, imageBackgrou
 import { createConfiguredMediaTools } from './configuredMediaTools';
 import type { MediaVideoJobs } from '../../orchestration/mediaVideoJobs';
 import { isCachedImagePath, isGeneratedMediaCachePath, isGeneratedMediaRef } from '../../orchestration/storage/paths';
+import { videoMime } from '../../communication/modelVideo';
 import type { ConversationStore, PreparedTool, ScribeSettings, ToolApproval, ToolContext, ToolDefinition } from '../../types';
 import { authorizedLineRange, openToolFile, resolveToolPath, recheckToolPath } from '../support/pathUtils';
 import { fileToolInput, requiredText } from '../support/fileAccess';
@@ -107,6 +108,42 @@ async function loadMediaInput(ctx: ToolContext, path: string, limit: number, gen
 		await check();
 		return { data: data.subarray(0, size), check };
 	} finally { await file.close(); }
+}
+
+const sourceKeys = ['referenceImage', 'sourcePath', 'sourceUrl'] as const;
+const propertiesOf = (tool: ToolDefinition) => tool.inputSchema.properties as Record<string, unknown>;
+const sourceKeyOf = (tool: ToolDefinition) => sourceKeys.find((key) => key in propertiesOf(tool));
+
+/** 生成与编辑合成一个工具：按有没有源素材、素材是图片还是视频，选原来那套实现执行。 */
+function combinedMedia(name: string, description: string, generate?: ToolDefinition, edit?: ToolDefinition): ToolDefinition | undefined {
+	const branches = [generate, edit].filter((tool): tool is ToolDefinition => Boolean(tool));
+	if (!branches.length) return;
+	const properties: Record<string, unknown> = {};
+	for (const tool of branches) for (const [key, value] of Object.entries(propertiesOf(tool))) {
+		if (!sourceKeys.includes(key as typeof sourceKeys[number])) properties[key] = value;
+	}
+	const hasSource = branches.some((tool) => sourceKeyOf(tool) !== undefined);
+	if (hasSource) properties.source = { type: 'string',
+		description: '本轮明确附加的素材完整路径，或用户本轮明确提供的公开 HTTPS 链接。省略则纯生成。' };
+	const base = generate ?? branches[0]!;
+	return {
+		name, description, isReadOnly: false,
+		inputSchema: { type: 'object', additionalProperties: false, properties,
+			required: ((base.inputSchema.required as string[] | undefined) ?? []).filter((key) => !sourceKeys.includes(key as typeof sourceKeys[number])) },
+		prepare(input, ctx) {
+			const args = input && typeof input === 'object' && !Array.isArray(input) ? input as Record<string, unknown> : {};
+			const source = args.source;
+			// 图片素材走生成（视频用作首帧），视频素材走编辑；没有源素材就是纯生成。
+			const wantsEdit = typeof source === 'string' && (name === imageName || videoMime(source) !== undefined);
+			const picked = (wantsEdit && edit) || generate || edit!;
+			const allowed = propertiesOf(picked);
+			const unknown = Object.keys(args).filter((key) => key !== 'source' && !(key in allowed));
+			if (unknown.length) throw new Error(`当前所选模型不支持参数：${unknown.join('、')}。`);
+			const key = sourceKeyOf(picked);
+			const rest = Object.fromEntries(Object.entries(args).filter(([field]) => field !== 'source'));
+			return picked.prepare(key && source !== undefined ? { ...rest, [key]: source } : rest, ctx);
+		},
+	};
 }
 
 export function createMediaTools(options: {
@@ -311,8 +348,10 @@ export function createMediaTools(options: {
 			...(synthesize || ark && legacy('speech-synthesis') ? ['synthesize'] : []),
 			...(transcribe || ark && legacy('speech-recognition') ? ['recognize'] : []),
 		];
-		return [image ? imageTool(image.model) : configured('image'),
-			video && videos ? videoTool(video.model) : configured('video'), configured('image-edit'), configured('video-edit'),
-			actions.length ? speechTool(actions, synthesize, transcribe) : undefined].filter((tool): tool is ToolDefinition => tool !== undefined);
+		return [combinedMedia(imageName, '生成图片；提供 source 时改为按提示词编辑这张图片并返回新图。参数省略时沿用已保存默认值。',
+			image ? imageTool(image.model) : configured('image'), configured('image-edit')),
+		combinedMedia(videoName, '生成视频；提供视频素材时改为按提示词修改它，提供图片时作为首帧。规格用独立参数填写，提示词只写内容。插件在原聊天更新进度及成品，请勿重复提交来查询进度。',
+			video && videos ? videoTool(video.model) : configured('video'), configured('video-edit')),
+		actions.length ? speechTool(actions, synthesize, transcribe) : undefined].filter((tool): tool is ToolDefinition => tool !== undefined);
 	};
 }

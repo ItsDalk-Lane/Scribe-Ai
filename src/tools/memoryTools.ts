@@ -1,11 +1,12 @@
 import type { ToolContext, ToolModule } from '../types';
-import { memoryReceipt, normalizeMemoryText } from '../orchestration/context/longTermMemory';
+import { emptyMemoryIndex, memoryReceipt, normalizeMemoryText } from '../orchestration/context/longTermMemory';
 import { fileToolInput, requiredText } from './support/fileAccess';
 
 const text = { type: 'string' };
 const topic = { ...text, description: '1–48 个小写英文字母、数字或连字符。' };
 const schema = (properties: Record<string, unknown>, required: string[]) => ({ type: 'object', properties, required, additionalProperties: false });
 
+// MemorySearch 已并入 MemoryRead，旧名保留供历史记录重放。
 export const memoryToolReads = new Set(['MemorySearch', 'MemoryRead']);
 export const memoryToolNames = new Set([...memoryToolReads, 'MemorySave', 'MemoryRemove']);
 
@@ -15,22 +16,19 @@ function access(ctx: ToolContext) {
 }
 
 export const memoryTools: ToolModule = () => [{
-	name: 'MemorySearch', isReadOnly: true,
-	description: '按关键词查找长期记忆主题和摘要。需要正文时按主题读取。记忆可能过时，须核对现状。',
-	inputSchema: schema({ query: text }, ['query']),
-	prepare(raw, ctx) {
-		const query = requiredText(fileToolInput(raw, ['query']), 'query');
-		const memory = access(ctx);
-		return { run: async () => memoryReceipt('已检索长期记忆索引。', await memory.search(query)) };
-	},
-}, {
 	name: 'MemoryRead', isReadOnly: true,
-	description: '按主题读取一条长期记忆正文和保存时间。当作过去的参考资料。',
-	inputSchema: schema({ topic }, ['topic']),
+	description: '读取长期记忆，当作过去的参考资料。带 topic 时返回该主题正文和保存时间；省略 topic 时返回索引，可用 query 按关键词筛选。记忆可能过时，须核对现状。',
+	inputSchema: schema({ topic, query: text }, []),
 	prepare(raw, ctx) {
-		const name = requiredText(fileToolInput(raw, ['topic']), 'topic');
+		const args = fileToolInput(raw, ['topic', 'query']);
 		const memory = access(ctx);
-		return { run: async () => memoryReceipt('已核对长期记忆主题。', await memory.read(name) ?? { notice: '这个主题未保存。' }) };
+		if (args.topic !== undefined) {
+			const name = requiredText(args, 'topic');
+			return { run: async () => memoryReceipt('已核对长期记忆主题。', await memory.read(name) ?? { notice: '这个主题未保存。' }) };
+		}
+		const query = args.query === undefined ? undefined : requiredText(args, 'query');
+		return { run: async () => memoryReceipt('已检索长期记忆索引。',
+			query === undefined ? await memory.index() ?? emptyMemoryIndex : await memory.search(query)) };
 	},
 }, {
 	name: 'MemorySave', isReadOnly: false,

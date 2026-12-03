@@ -5,9 +5,9 @@ export interface RunPlanTools {
 	path: string;
 	canEnter(): boolean;
 	enter(): Promise<string>;
-	read(): Promise<string>;
-	save(markdown: string): Promise<string>;
-	submit(): Promise<string>;
+	/** 供运行时把草案交给模型，不再是模型可调用的工具。 */
+	read(): Promise<string | undefined>;
+	submit(markdown: string): Promise<string>;
 }
 
 const noArguments = { type: 'object', properties: {}, additionalProperties: false };
@@ -20,29 +20,13 @@ const definitions: ToolDefinition[] = [{
 		return { independent: true, run: () => plan.enter() };
 	},
 }, {
-	name: 'ReadPlan', description: '读取本轮计划草案或用户要求修订的上一版。开始修订或恢复整理后使用。',
-	isReadOnly: true, inputSchema: noArguments,
-	prepare(input, { task, plan }) {
-		fileToolInput(input, []);
-		if (task.request.intent !== 'plan' || !plan) throw new Error('只能在计划模式下读取草案。');
-		return { run: () => plan.read() };
-	},
-}, {
-	name: 'SavePlan', description: '把完整 Markdown 保存为本轮的私有计划草案。修订时传入完整新版。正文包含一级标题和可核对的验收条件。',
+	name: 'SubmitPlan', description: '把完整的 Markdown 计划保存并交给用户确认，一步完成。正文包含一级标题和可核对的验收条件；修订时传入完整新版。提交后简短说明需要用户决定的事项，由用户选择继续执行或要求修改。',
 	isReadOnly: false,
 	inputSchema: { type: 'object', properties: { markdown: { type: 'string' } }, required: ['markdown'], additionalProperties: false },
 	prepare(input, { task, plan }) {
 		const markdown = requiredText(fileToolInput(input, ['markdown']), 'markdown');
-		if (task.request.intent !== 'plan' || !plan) throw new Error('只能在计划模式下保存草案。');
-		return { independent: true, run: () => plan.save(markdown) };
-	},
-}, {
-	name: 'SubmitPlan', description: '将已保存的计划交给用户确认。提交后简短说明需要用户决定的事项，由用户选择继续执行或要求修改。',
-	isReadOnly: false, inputSchema: noArguments,
-	prepare(input, { task, plan }) {
-		fileToolInput(input, []);
-		if (task.request.intent !== 'plan' || !plan) throw new Error('只能在计划模式下提交草案。');
-		return { independent: true, run: () => plan.submit() };
+		if (task.request.intent !== 'plan' || !plan) throw new Error('只能在计划模式下提交计划。');
+		return { independent: true, run: () => plan.submit(markdown) };
 	},
 }];
 

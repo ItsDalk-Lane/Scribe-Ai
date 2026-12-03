@@ -26,6 +26,7 @@ const indexLimit = 12_000;
 const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' });
 const slots = new WeakMap<LocalState, { revision: number; queue: Promise<unknown> }>();
 const receiptMarker = /\n<!-- scribe-memory-receipt:([a-f0-9]{64}) -->$/u;
+export const emptyMemoryIndex = '当前没有已保存的长期记忆。';
 
 function contentsDigest(value: unknown) {
 	return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -226,8 +227,10 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState) 
 					try {
 						if (toolName === 'MemoryRead' && typeof input.topic === 'string') {
 							value = await run.read(input.topic) ?? { notice: '这个主题未保存。' };
-						} else if (toolName === 'MemorySearch' && typeof input.query === 'string') {
+						} else if (typeof input.query === 'string') {
 							value = await run.search(input.query);
+						} else if (toolName === 'MemoryRead') {
+							value = await run.index() ?? emptyMemoryIndex;
 						}
 					} catch { /* A stale receipt never authorizes another copy of the material. */ }
 				}

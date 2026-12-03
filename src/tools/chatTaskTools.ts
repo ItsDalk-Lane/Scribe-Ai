@@ -2,6 +2,7 @@ import type { ChatTask, ChatTaskUpdate } from '../orchestration/storage/chatTask
 import type { ToolContext, ToolDefinition, ToolModule } from '../types';
 import { fileToolInput, requiredText } from './support/fileAccess';
 
+// TaskGet 已并入 TaskList，旧名保留供历史记录恢复。
 export const chatTaskReadTools = new Set(['TaskList', 'TaskGet']);
 export const chatTaskToolNames = new Set([...chatTaskReadTools, 'TaskCreate', 'TaskUpdate']);
 
@@ -43,23 +44,19 @@ function taskInfo(task: ChatTask, full: boolean) {
 }
 
 const definitions: ToolDefinition[] = [{
-	name: 'TaskList', description: '查看本聊天当前一批任务的状态、负责人和依赖。', isReadOnly: true,
-	inputSchema: schema({}, []),
+	name: 'TaskList', description: '查看本聊天当前一批任务的状态、负责人和依赖。带 taskId 时改为返回该任务的完整要求。', isReadOnly: true,
+	inputSchema: schema({ taskId }, []),
 	prepare(input, ctx) {
-		fileToolInput(input, []);
+		const args = fileToolInput(input, ['taskId']);
 		const store = access(ctx);
+		if (args.taskId !== undefined) {
+			const id = requiredText(args, 'taskId');
+			return { run: async () => JSON.stringify(taskInfo(await store.get(id), true)) };
+		}
 		return { run: async () => {
 			const batch = (await store.list()).at(-1);
 			return JSON.stringify({ batch: batch?.id, tasks: batch?.tasks.map((task) => taskInfo(task, false)) ?? [] });
 		} };
-	},
-}, {
-	name: 'TaskGet', description: '按编号查看本聊天任务的完整要求、状态和依赖。', isReadOnly: true,
-	inputSchema: schema({ taskId }, ['taskId']),
-	prepare(input, ctx) {
-		const id = requiredText(fileToolInput(input, ['taskId']), 'taskId');
-		const store = access(ctx);
-		return { run: async () => JSON.stringify(taskInfo(await store.get(id), true)) };
 	},
 }, {
 	name: 'TaskCreate', description: '在本聊天清单中新增待办。可用已有编号设置先后依赖。', isReadOnly: false,

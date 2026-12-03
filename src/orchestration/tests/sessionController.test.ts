@@ -3014,8 +3014,7 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 		{ id: 'illegal-write', name: 'Write', input: { file_path: 'illegal.md', content: 'unexpected write' } },
 		{ id: 'illegal-read', name: 'Read', input: { file_path: outside } },
 		{ id: 'empty-submit', name: 'SubmitPlan', input: {} },
-		{ id: 'save-plan', name: 'SavePlan', input: { markdown: original } },
-		{ id: 'submit-plan', name: 'SubmitPlan', input: {} },
+		{ id: 'submit-plan', name: 'SubmitPlan', input: { markdown: original } },
 	];
 	let turns = 0;
 	const executions: ModelRequest[] = [];
@@ -3023,16 +3022,10 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	const sessions = connect((request) => {
 		turns++;
 		if (request.messages.some(({ content }) => content === '请补充归档规则。')) {
-			const previous = request.messages.find(({ toolCallId }) => toolCallId === 'read-prior-plan');
-			if (previous) {
-				assert.match(previous.content, /归档已核对的索引/u);
-				return reply('已提交修订，请核对。');
-			}
-			return reply('', [
-				{ id: 'read-prior-plan', name: 'ReadPlan', input: {} },
-				{ id: 'save-revised-plan', name: 'SavePlan', input: { markdown: revisedDraft } },
-				{ id: 'submit-revised-plan', name: 'SubmitPlan', input: {} },
-			]);
+			if (request.messages.some(({ toolCallId }) => toolCallId === 'submit-revised-plan')) return reply('已提交修订，请核对。');
+			// 上一版由运行时在运行提醒里交付，模型不再单独读取。
+			assert.match(requestText(request), /归档已核对的索引/u);
+			return reply('', [{ id: 'submit-revised-plan', name: 'SubmitPlan', input: { markdown: revisedDraft } }]);
 		}
 		if (request.messages.some(({ content }) => content === '执行后的新请求。')) {
 			continued = request;
@@ -3051,7 +3044,7 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	await sessions.submit({ conversationId: id, instruction: earlier, refs: [] }).result;
 	const run = await sessions.submit({ conversationId: id, instruction: '规划索引更新。', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
 	assert.equal(run.status, 'done', run.error);
-	for (const callId of ['enter-plan', 'save-plan', 'submit-plan']) {
+	for (const callId of ['enter-plan', 'submit-plan']) {
 		const result = run.messages.find(({ toolCallId }) => toolCallId === callId);
 		assert.equal(result?.isError, false, result?.content ?? callId);
 	}
@@ -3133,11 +3126,14 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 			if (turns.at(-1)?.role === 'tool') return reply('管理完成');
 			return reply('', [
 				call('read', 'ReadConversation', { conversation_id: created, max_chars: 10, include_outputs: true }),
-				call('rename', 'RenameConversation', { conversation_id: created, title: '新标题' }),
+				call('rename', 'UpdateConversation', { conversation_id: created, title: '新标题' }),
 				call('fork', 'ForkConversation', { conversation_id: created }),
-				call('archive', 'SetConversationArchived', { conversation_id: created, archived: true }),
-				call('archived', 'ListArchivedConversations', { limit: 1 }),
-				call('restore', 'SetConversationArchived', { conversation_id: created, archived: false }),
+				call('archive', 'UpdateConversation', { conversation_id: created, archived: true }),
+				call('archived', 'ListConversations', { limit: 1, archived: true }),
+				call('restore', 'UpdateConversation', { conversation_id: created, archived: false }),
+				call('noop', 'UpdateConversation', { conversation_id: created }),
+				call('both', 'UpdateConversation', { conversation_id: created, title: '新标题', archived: true }),
+				call('unarchive', 'UpdateConversation', { conversation_id: created, archived: false }),
 			]);
 		}
 		return reply('普通答复');
@@ -3174,7 +3170,8 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 	const second = await sessions.submit({ conversationId: source, instruction: '管理已有对话', refs: [] }, {},
 		undefined, { executionMode: 'full-access' }).result;
 	const results = second.messages.filter(({ role }) => role === 'tool');
-	assert.deepEqual(results.map(({ isError, content }) => isError ? content : false), [false, false, false, false, false, false]);
+	assert.deepEqual(results.map(({ isError, content }) => isError ? content : false),
+		[false, false, false, false, false, false, '请指定要更改的对话字段。', false, false]);
 	assert.match(results[0]?.content ?? '', /referenceOnly/u);
 	assert.match(results[4]?.content ?? '', /新标题/u);
 	assert.equal((await store.list()).find(({ id }) => id === created)?.archived, undefined);
@@ -3249,7 +3246,7 @@ void test('an independent side chat uses its opening snapshot, records a file ed
 	const sideMarker = 'side-history-marker';
 	const authorization = '请把「单独交给主对话的正文」发给本侧聊的主对话。';
 	const write: ToolCall = { id: 'side-write', name: 'Write', input: { file_path: 'side.md', content: '侧聊写入' } };
-	const send: ToolCall = { id: 'side-send', name: 'SendToMainConversation', input: { message: '单独交给主对话的正文', authorization } };
+	const send: ToolCall = { id: 'side-send', name: 'SendConversationMessage', input: { message: '单独交给主对话的正文', authorization } };
 	const observed: string[] = [];
 	const sessions = connect((request) => {
 		const messages = dialogMessages(request);
@@ -3261,7 +3258,7 @@ void test('an independent side chat uses its opening snapshot, records a file ed
 			assert.match(requestText(request), /<reference-material>[\s\S]*main-history-marker/u);
 			assert.doesNotMatch(requestText(request), /主聊打开侧聊后新增的内容/u);
 			assert.ok(request.tools.some(({ name }) => name === 'Write'));
-			assert.ok(request.tools.some(({ name }) => name === 'SendToMainConversation'));
+			assert.ok(request.tools.some(({ name }) => name === 'SendConversationMessage'));
 			assert.ok(request.tools.some(({ name }) => name === 'CreateConversation'));
 			assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
 			if (messages.some(({ toolCallId }) => toolCallId === send.id)) return reply('侧聊完成');
@@ -3307,7 +3304,7 @@ void test('side chat can target another saved conversation by title or ID and ob
 	const initialBody = '侧聊发送的新任务';
 	const additionalBody = '侧聊追加到当前轮';
 	const sourceHistory = 'SIDE_PARENT_PRIVATE_FIXTURE';
-	const sendName = 'SendToMainConversation';
+	const sendName = 'SendConversationMessage';
 	let targetId: string;
 	let release!: () => void;
 	const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -3650,8 +3647,7 @@ void test('side plan drafts can be approved in memory and never create a side tr
 		const tools = messages.filter(({ role }) => role === 'tool');
 		if (!tools.some(({ toolCallId }) => toolCallId === 'enter')) return reply('', [{ id: 'enter', name: 'EnterPlanMode', input: {} }]);
 		if (!tools.some(({ toolCallId }) => toolCallId === 'submitted')) return reply('', [
-			{ id: 'save-plan', name: 'SavePlan', input: { markdown } },
-			{ id: 'submitted', name: 'SubmitPlan', input: {} },
+			{ id: 'submitted', name: 'SubmitPlan', input: { markdown } },
 		]);
 		return reply('请确认计划。');
 	}, firstModel, undefined, undefined, false, true, false, true);
