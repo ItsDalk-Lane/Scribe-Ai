@@ -460,7 +460,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						if (next === 'check-empty-reply') earlyEndCheck = 'pending';
 						continue;
 					}
-					const admission = batchAdmission(ctx, inbox, answering === true, resuming ? skipContinuation : undefined, response.requiredToolIntents);
+					const admission = batchAdmission(ctx, inbox, answering === true, resuming ? skipContinuation : undefined);
 					const signatures = new Map(calls.map((call) => [call.id, toolSignature(call)]));
 					const allStalled = (pending: ToolCall[]) => pending.length > 0 && pending.every((call) => {
 						const outcome = toolOutcomes.get(signatures.get(call.id)!);

@@ -10,7 +10,7 @@ export function withToolIntent({ name, description, inputSchema }: ToolSpec): To
 		...inputSchema,
 		properties: {
 			...(inputSchema.properties as Record<string, unknown> | undefined),
-			intent: { type: 'string', minLength: 1, maxLength: 48, description: '显示给用户的简体中文短句，说明这次调用具体要核对或完成什么。' },
+			intent: { type: 'string', description: '本次操作说明' },
 		},
 		required: [...(Array.isArray(inputSchema.required) ? inputSchema.required as string[] : []), 'intent'],
 	} };

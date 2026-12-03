@@ -11,6 +11,15 @@ export function normalizeModelIntent(value: unknown): string | undefined {
 	return intent.length <= 48 && /\p{Script=Han}/u.test(intent) && !/[\r\n<>]/u.test(intent) ? intent : undefined;
 }
 
+/** 意图只用于展示；模型没给或给得不合规时按参数兜底，不因此拒绝调用。 */
+export function fallbackToolIntent(call: { name: string; input?: unknown }): string {
+	const args = call.input as Record<string, unknown> | null | undefined;
+	const target = ['file_path', 'notebook_path', 'command', 'pattern', 'query', 'job_id']
+		.map((key) => args?.[key]).find((value) => typeof value === 'string' && value.trim());
+	const text = `执行 ${call.name}${typeof target === 'string' ? '：' + target : ''}`.replace(/[\r\n<>]/gu, ' ');
+	return Array.from(text).slice(0, 48).join('');
+}
+
 export function normalizeSegmentSummary(value: unknown): string | undefined {
 	if (typeof value !== 'string') return undefined;
 	const cleaned = value.trim().replace(/\s+/gu, ' ').replace(/[.。．;；:：]+$/u, '').trimEnd();

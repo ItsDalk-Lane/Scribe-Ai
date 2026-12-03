@@ -1,7 +1,8 @@
 import type { App } from 'obsidian';
 import { subagentOperation } from '../tools/subagentTools';
 import { isDirectMcpToolName } from '../tools/support/toolInput';
-import { normalizeModelIntent } from './responseIntent';
+import { fallbackToolIntent, normalizeModelIntent } from './responseIntent';
+import { unwrapToolCall } from '../tools/deferredTools';
 import { approvalAllowed } from '../tools/support/approvalDecision';
 import { ToolReviewDeniedError } from '../types';
 import type { ToolContext, ToolCoordinator, ToolExecutor, ToolCall, ToolResult, ToolReviewStatus } from '../types';
@@ -112,7 +113,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 						const requested = performance.now();
 						const trackReview = permissions.executionMode === 'auto-review' && !approval.humanRequired;
 						const intent = !trackReview && !isDirectMcpToolName(call.name)
-							? normalizeModelIntent((call.input as { intent?: unknown } | null)?.intent) : undefined;
+							? normalizeModelIntent((call.input as { intent?: unknown } | null)?.intent) ?? fallbackToolIntent(unwrapToolCall(call)) : undefined;
 						try {
 							const result = await approve(intent ? { ...approval, intent } : approval, identity, approvalId);
 							if (trackReview) approvalReview = approvalAllowed(result) ? 'approved' : 'incomplete';

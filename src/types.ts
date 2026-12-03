@@ -1547,7 +1547,7 @@ export interface OrchestrationLayer {
 /* ───────────── 第三层：核心循环层接口 ───────────── */
 
 export interface ModelCoordinator {
-	nextTurn(state: RunState, ctx: RunContext): Promise<ModelResponse & { requiredToolIntents?: ReadonlySet<string>; goalReportRequired?: true }>;
+	nextTurn(state: RunState, ctx: RunContext): Promise<ModelResponse & { goalReportRequired?: true }>;
 }
 
 export interface ToolCoordinator {

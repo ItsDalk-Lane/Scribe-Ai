@@ -4,8 +4,6 @@ import { canUseToolWhileAnswering, taskMessage } from '../orchestration/context/
 import { isCachedImagePath } from '../orchestration/storage/paths';
 import { toolAbsolutePath } from '../tools/support/pathUtils';
 import type { Message, NoteRef, RunContext, SubagentNote, ToolCall } from '../types';
-import { isDirectMcpToolName } from '../tools/support/toolInput';
-import { normalizeModelIntent } from './responseIntent';
 
 async function canSteerWithRefs(ctx: RunContext, refs: NoteRef[]): Promise<boolean> {
 	const { cwd, permissions } = ctx;
@@ -55,7 +53,7 @@ export async function waitForTurnInput<T>(ctx: RunContext, wait: (signal: AbortS
 
 /** Check at admission time so that an instruction received during A can stop B from starting. */
 export function batchAdmission(ctx: RunContext, inbox: readonly SubagentNote[] | undefined, answering: boolean,
-	resumeCheck?: (call: ToolCall) => Promise<string | undefined>, requiredToolIntents?: ReadonlySet<string>) {
+	resumeCheck?: (call: ToolCall) => Promise<string | undefined>) {
 	let preempted = false;
 	const userHasSteered = async () => {
 		if (!preempted) preempted = hasNewInboxMessage(ctx, inbox, true) || (await readSteering(ctx)).length > 0;
@@ -67,10 +65,6 @@ export function batchAdmission(ctx: RunContext, inbox: readonly SubagentNote[] |
 			if (await userHasSteered()) return '用户发来新的插话，此项调用尚未执行。请按新指令决定下一步。';
 			if ((answering || ctx.collaboration?.pending().questions) && (!answering || !canUseToolWhileAnswering(call))) {
 				return '本轮优先答复子 Agent。已保留此前完成的操作，请在后续轮次继续。';
-			}
-			if (!isDirectMcpToolName(call.name) && requiredToolIntents?.has(call.name)
-				&& !normalizeModelIntent((call.input as { intent?: unknown } | null)?.intent)) {
-				return '工具未执行。请提供 intent，写一条不超过 48 字的简体中文操作说明。';
 			}
 			return await resumeCheck?.(call) ?? await directoryWriteGuard(ctx, call);
 		},
