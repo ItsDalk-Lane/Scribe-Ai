@@ -22,7 +22,6 @@ export async function createRunContext(
 	toolsEnabled: () => boolean = () => true,
 	sideChat = false,
 	executionMode?: ExecutionMode | (() => ExecutionMode | undefined),
-	independentSide = false,
 	approvedCommand?: (cwd: string, command: string) => boolean,
 ): Promise<RunContext> {
 	const { cwd, signal } = options;
@@ -34,21 +33,14 @@ export async function createRunContext(
 	}
 	const readDelivery = createReadDelivery();
 	// 侧聊只把本次明确转交的库外单个文件加入读取范围。
-	const refs = sideChat ? task.request.refs.filter((ref) => (independentSide && !isAbsolute(ref.path)) || (isAbsolute(ref.path) && ref.kind === 'file' && ref.addedExternal))
+	const refs = sideChat ? task.request.refs.filter((ref) => !isAbsolute(ref.path) || (ref.kind === 'file' && ref.addedExternal))
 		: intent === 'review' ? [] : intent === 'plan'
 			? task.request.refs.filter(({ path }) => !isAbsolute(path) && isWithinPath(cwd, resolve(cwd, path))) : task.request.refs;
 	const permissions = await createPermissionPolicy(cwd, configDir, refs, toolsEnabled,
-		sideChat && !independentSide || intent ? undefined : executionMode, intent !== 'plan', approvedCommand);
+		intent ? undefined : executionMode, intent !== 'plan', approvedCommand);
 	const callAllowed = permissions.canCallTool.bind(permissions);
 	permissions.canCallTool = (tool) => callAllowed(tool) && (tool.name !== askUserQuestionName || options.observer.askUser?.available() === true);
 	signal.throwIfAborted();
-	if (sideChat && !independentSide) {
-		return { ...options, task, sideChat, readFiles: new Map(), readDelivery, permissions: {
-			...permissions,
-			canWrite: () => false,
-			canCallTool: (tool) => tool.isReadOnly && sideChatTools.has(tool.name) && permissions.canCallTool(tool),
-		} };
-	}
 	if (intent) {
 		return { ...options, task, readFiles: new Map(), readDelivery, permissions: {
 			...permissions,

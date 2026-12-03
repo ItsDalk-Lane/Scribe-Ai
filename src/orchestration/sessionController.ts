@@ -272,7 +272,7 @@ async function runTask(
 					rejectSteering: (ids: string[], reason?: string) => rejectSteering(steering, ids, reason),
 				} : {}),
 				...(intent !== 'review' && conversationHistory(modelHistory, Boolean(side))),
-			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), () => runMode, Boolean(side),
+			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), () => runMode,
 			localState && ((commandCwd, command) => localState.isCommandApproved(commandCwd, command)));
 			if (saveApprovalMode) ctx.commitApprovalMode = async (mode) => {
 				await saveApprovalMode(side?.parent ?? conversationId, task.id, mode);

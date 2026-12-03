@@ -89,9 +89,11 @@ void test('普通 Agent 获得独立网页搜索工具，审批拒绝或切换�
 	select('zhipu-coding');
 	assert.ok((await visible()).includes('web_search'));
 	assert.ok((await visible()).includes('Read'));
-	for (const options of [{ tools: false }, { sideChat: true }, { intent: 'plan' }] as const) {
+	for (const options of [{ tools: false }, { intent: 'plan' }] as const) {
 		assert.equal((await visible(await runContext('ask', options))).includes('web_search'), false);
 	}
+	// 侧聊按自身执行模式判定，和主聊一样能用网页搜索。
+	assert.ok((await visible(await runContext('ask', { sideChat: true }))).includes('web_search'));
 	const invoke = (approve: (approval: ToolApproval) => Promise<boolean>, run = ask, text = query) =>
 		layer.executor.execute({ id: 'search', name: 'web_search', input: { query: text, i: '查找开发文档' } },
 			{ ...run, app: {} as App, approve });

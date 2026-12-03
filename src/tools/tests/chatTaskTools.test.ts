@@ -55,7 +55,7 @@ void test('chat checklist tools expose the latest batch, use the bound chat, and
 	assert.equal(history.length, 4);
 });
 
-void test('plan uses the same checklist definitions while enforcing drafting-only access and side chat, review and disabled tools cannot access the checklist', async () => {
+void test('plan uses the same checklist definitions while enforcing drafting-only access, and review or disabled tools cannot access the checklist', async () => {
 	const { create, execute, builder, history } = fixture();
 	const plan = await create('plan');
 	const planned = await builder.build(plan, [], 100_000);
@@ -66,11 +66,15 @@ void test('plan uses the same checklist definitions while enforcing drafting-onl
 	}
 	assert.equal((await execute(plan, 'TaskCreate', { subject: '写草案', description: '确定验收条件' })).isError, false);
 	assert.equal((await execute(plan, 'TaskUpdate', { taskId: '8', addBlockedBy: ['3'] })).isError, false);
-	for (const run of [await create('review'), await create(undefined, true), await create(undefined, false, false)]) {
+	for (const run of [await create('review'), await create(undefined, false, false)]) {
 		assert.deepEqual((await builder.build(run, [], 100_000)).tools, []);
 		assert.equal((await execute(run, 'TaskList', {})).isError, true);
 		assert.equal((await execute(run, 'TaskUpdate', { taskId: '8', status: 'completed' })).isError, true);
 	}
+	// 侧聊有自己的清单板，权限按自身执行模式判定，不走只读白名单。
+	const side = await create(undefined, true);
+	assert.deepEqual((await builder.build(side, [], 100_000)).tools, regular.tools);
+	assert.equal((await execute(side, 'TaskList', {})).isError, false);
 	assert.equal(history.length, 2);
 	assert.deepEqual((await builder.build({ ...plan, chatTasks: undefined }, [], 100_000)).tools, []);
 });
