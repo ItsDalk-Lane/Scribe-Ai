@@ -11,7 +11,11 @@ import { createRunContext } from '../../orchestration/runContext';
 import { createTask } from '../../orchestration/taskManager';
 import { createRunState } from '../runState';
 import { createToolCoordinator } from '../toolCoordinator';
-import type { ToolCall, ToolContext } from '../../types';
+import type { RunEvent, ToolCall, ToolContext } from '../../types';
+import { emptyExecution, updateExecution } from '../../interaction/context';
+import { timelineRows } from '../../interaction/chatTimeline';
+import { collaborationRows } from '../../interaction/subagentTimeline';
+import { processTimelineSegments } from '../../interaction/processSegments';
 import { emptyModelResponse, fakeStream, fixture, sessionsFor } from './agentFixture';
 
 const read = (path: string, id = path): ToolCall => ({ id, name: 'Read', input: { file_path: path } });
@@ -159,4 +163,46 @@ void test('上限越界钳制并且不受非数值影响', async () => {
 	assert.equal(normalizeSettings({ toolConcurrency: 3 }).toolConcurrency, 3);
 	assert.equal(normalizeSettings({ toolConcurrency: 'many' as unknown as number }).toolConcurrency, 4);
 	assert.equal(normalizeSettings({}).toolConcurrency, 4);
+});
+
+/** 用真实协调器跑同一批调用，把运行事件按界面方式归约，比较并发与串行的折叠结果。 */
+async function foldedRun(t: import('node:test').TestContext, limit: number) {
+	const { app, files, activity } = await notes(t, 3);
+	const registry = createToolRegistry([readTools, searchTools]);
+	const run = await runContext(t, app);
+	let execution = emptyExecution;
+	const feed = (event: RunEvent) => { execution = updateExecution(execution, event); };
+	const ctx = { ...run, observer: { onEvent: feed } };
+	const coordinator = createToolCoordinator(app, createToolExecutor(registry), () => limit);
+	const batches = [
+		[read(files[0]!), glob, read(files[1]!)],
+		[read(files[2]!), { id: 'grep', name: 'Grep', input: { pattern: '第二行' } } as ToolCall],
+	];
+	for (const [index, pendingCalls] of batches.entries()) {
+		feed({ type: 'text-delta', messageId: 'm' + index, contentIndex: 0, text: '第' + index + '段' });
+		for await (const _ of coordinator.runCalls({ ...createRunState(run), pendingCalls }, ctx, async () => true)) { void _; }
+	}
+	const rows = collaborationRows(timelineRows(execution.items));
+	const running = processTimelineSegments(rows, { hasFinalReply: false, running: true });
+	feed({ type: 'text-delta', messageId: 'final', contentIndex: 0, text: '结论' });
+	const sealed = processTimelineSegments(collaborationRows(timelineRows(execution.items)), { hasFinalReply: true, running: false });
+	const shape = (entries: readonly unknown[]) => JSON.stringify(entries, (key: string, value: unknown) =>
+		key === 'durationMs' || key === 'result' || key === 'shellOutput' ? undefined : value);
+	return { peak: activity.peak, order: rows.map((row) => row.kind === 'tool-group' ? row.members.map((m) => m.call.id) : row.kind === 'tool' ? row.call.id : row.kind),
+		running: shape(running), sealed: shape(sealed) };
+}
+
+void test('并发与串行的过程流折叠一致：顺序、计数与封口都不受启动交错影响', { timeout: 8000 }, async (t) => {
+	const concurrent = await foldedRun(t, 4);
+	const serial = await foldedRun(t, 1);
+	// 先确认两侧确实一个并发一个串行，否则对照没有意义。
+	assert.ok(concurrent.peak >= 2, '并发侧峰值 ' + concurrent.peak);
+	assert.equal(serial.peak, 1);
+	assert.deepEqual(concurrent.order, serial.order);
+	assert.equal(concurrent.running, serial.running);
+	assert.equal(concurrent.sealed, serial.sealed);
+	// 运行中最后一段保持展开，出现最终正文后才封口。
+	assert.ok(concurrent.running.includes('"kind":"tool"'));
+	assert.ok(concurrent.sealed.includes('"kind":"segment"'));
+	assert.match(concurrent.sealed, /读取 \d+ 个文件/u);
 });

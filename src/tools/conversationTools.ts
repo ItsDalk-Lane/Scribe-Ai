@@ -38,6 +38,8 @@ export interface ConversationToolAccess {
 
 export const conversationTools: ToolModule = () => specs.map(([name, description, properties, required, isReadOnly]) => ({
 	name, description, isReadOnly, ...(name === 'DeleteConversation' && { destructive: true }),
+	// 读取只读共享表、每次构造新快照；等待类仍保持屏障。
+	...((name === 'ListConversations' || name === 'ReadConversation') && { concurrentSafe: true as const }),
 	inputSchema: { type: 'object', properties, required: [...required], additionalProperties: false },
 	prepare(input, ctx) {
 		if (!ctx.conversationTools?.allows(name)) throw new Error('当前任务无法调用对话工具。');

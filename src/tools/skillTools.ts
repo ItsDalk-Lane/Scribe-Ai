@@ -57,6 +57,8 @@ export function isSkillReadResult(name?: string) {
 export function skillTools(): ToolDefinition[] {
 	return definitions.map((def) => ({
 		name: def.name, description: def.description, isReadOnly: !def.write,
+		// 目录缓存整体替换、调用方展开成新对象，技能库读写走串行队列。
+		...(def.name === 'read_skill' && { concurrentSafe: true as const }),
 		inputSchema: { type: 'object', properties: def.fields, required: def.required ?? [], additionalProperties: false },
 		prepare(raw, ctx) {
 			const skills = ctx.skillRun;
