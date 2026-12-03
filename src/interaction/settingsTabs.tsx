@@ -6,8 +6,9 @@ import { setTooltip } from '../ui/host/tooltip';
 import { tr } from './skills/dialog';
 import { subagentSettingsText } from './subagentSettingsText';
 import { uiText } from './uiText';
+import { usageSettingsText } from './usage/usageSettingsText';
 
-const SECTIONS = ['general', 'personalization', 'models', 'services', 'skills', 'subagents', 'mcp', 'advanced'] as const;
+const SECTIONS = ['general', 'personalization', 'models', 'services', 'skills', 'subagents', 'mcp', 'usage', 'advanced'] as const;
 export type SettingsSection = typeof SECTIONS[number];
 const skillWarningLabelId = 'scribe-ai-settings-skills-warning-label';
 const navigationKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
@@ -31,6 +32,7 @@ export function mountSettingsTabs(host: HTMLElement, initial: SettingsSection, n
 	const skillsTab = tr('技能', 'Skills');
 	const servicesTab = tr('服务', 'Services');
 	const subagentsTab = subagentSettingsText().tab;
+	const usageTab = usageSettingsText().tab;
 	let selected = initial;
 	let navigationKey: KeyboardEvent | undefined;
 	const render = () => root.render(<Tabs value={selected} onValueChange={(value: SettingsSection, details) => {
@@ -43,7 +45,7 @@ export function mountSettingsTabs(host: HTMLElement, initial: SettingsSection, n
 	}}>
 		<div className="scribe-ui">
 			<TabList className="scribe-settings-tabs" activateOnFocus
-				aria-label={`${text.generalTab} / ${text.personalizationTab} / ${text.modelsTab} / ${servicesTab} / ${skillsTab} / ${subagentsTab} / MCP / ${text.advancedTab}`}
+				aria-label={`${text.generalTab} / ${text.personalizationTab} / ${text.modelsTab} / ${servicesTab} / ${skillsTab} / ${subagentsTab} / MCP / ${usageTab} / ${text.advancedTab}`}
 				onKeyDownCapture={event => {
 					navigationKey = navigationKeys.includes(event.key) ? event.nativeEvent : undefined;
 				}}
@@ -56,6 +58,7 @@ export function mountSettingsTabs(host: HTMLElement, initial: SettingsSection, n
 				<SettingsTabButton value="skills" selected={selected}>{skillsTab}<span id={skillWarningLabelId} role="img" hidden /></SettingsTabButton>
 				<SettingsTabButton value="subagents" selected={selected}>{subagentsTab}</SettingsTabButton>
 				<SettingsTabButton value="mcp" selected={selected}>MCP</SettingsTabButton>
+				<SettingsTabButton value="usage" selected={selected}>{usageTab}</SettingsTabButton>
 				<SettingsTabButton value="advanced" selected={selected}>{text.advancedTab}</SettingsTabButton>
 			</TabList>
 		</div>

@@ -1,6 +1,7 @@
 import { Switch } from '../src/ui/Switch';
 import { SegmentedRadio, SegmentedRadioGroup } from '../src/ui/SegmentedRadio';
 import { useId, useState } from 'react';
+import { Calendar } from '../src/ui/Calendar';
 import { DiscreteSlider } from '../src/ui/DiscreteSlider';
 import { Checkbox } from '../src/ui/Checkbox';
 
@@ -14,6 +15,8 @@ export function ControlSamples({ report }: { report: (message: string) => void }
 	const id = useId();
 	const [level, setLevel] = useState(2);
 	const [enabled, setEnabled] = useState(false);
+	const [month, setMonth] = useState({ year: 2026, month: 10 });
+	const [range, setRange] = useState<{ start?: string; end?: string }>({});
 	return <>
 		<h4>复选框</h4>
 		{(['square', 'round'] as const).map(shape => <div key={shape}>
@@ -38,7 +41,13 @@ export function ControlSamples({ report }: { report: (message: string) => void }
 			<Switch aria-labelledby={id + '-switch'} checked={enabled} onCheckedChange={setEnabled}/>{' '}
 			<output>{enabled ? '已开启' : '已关闭'}</output></p>
 		<p><span id={id + '-switch-on'}>默认开启</span>{' '}<Switch aria-labelledby={id + '-switch-on'} defaultChecked/></p>
-		<p><span id={id + '-switch-offline'}>禁用</span>{' '}<Switch aria-labelledby={id + '-switch-offline'} disabled/>{' '}
-			<Switch aria-labelledby={id + '-switch-offline'} disabled defaultChecked/></p>
+			<p><span id={id + '-switch-offline'}>禁用</span>{' '}<Switch aria-labelledby={id + '-switch-offline'} disabled/>{' '}
+				<Switch aria-labelledby={id + '-switch-offline'} disabled defaultChecked/></p>
+		<h4 id={id + '-calendar'}>月历</h4>
+		<Calendar {...month} aria-labelledby={id + '-calendar'} label={`${month.year}年${month.month + 1}月`}
+			weekdays={['日', '一', '二', '三', '四', '五', '六']} previousLabel="上一个月" nextLabel="下一个月" dayLabel={day => '日期 ' + day}
+			value={range} max="2026-11-30" onMonthChange={(year, month) => setMonth({ year, month })}
+			onSelect={(day) => setRange((current) => current.start !== undefined && current.end === current.start ? { start: current.start, end: day } : { start: day, end: day })}/>
+		<output aria-live="polite">已选范围：{range.start ?? '无'} 至 {range.end ?? '无'}</output>
 	</>;
 }

@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { recordAuxiliaryStream } from './auxiliaryStreamAudit';
+import type { OutgoingRequest, TransmissionObserver } from './requestSnapshot';
 import { randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
 import type {
@@ -40,9 +43,9 @@ import { applyResponseSchema, supportsResponseSchema } from './modelFeatures';
 import { bufferedGroqSchemaFetch, needsBufferedGroqSchema } from './groqSchema';
 import { applyModelPdf, redactPdfError, supportsPdfInput } from './modelPdf';
 import { applyModelVideo, catalogVideoInput, nativeVideoFormat, videoTakesOnlyUrls } from './modelVideo';
-import { bindBedrockConfirmation, confirmModelRequest } from './modelRequestConfirmation';
+import { bindRequestConfirmation, confirmModelRequest } from './modelRequestConfirmation';
 import type { ModelRequestConfirmation } from './modelRequestConfirmation';
-import { modelNodeFetch, nodeFetch } from './nodeFetch';
+import { diagnosticFetch, modelNodeFetch, nodeFetch } from './nodeFetch';
 import { captureRequest, noteResponse, outgoingOf } from './requestSnapshot';
 import { isSecureServiceUrl } from './serviceAddress';
 import { captureReportedUsage, reportedCost } from './reportedUsage';
@@ -226,7 +229,7 @@ class PiModelStream implements ModelStream {
 		private confirmation: ModelRequestConfirmation | undefined,
 		private structuredOutput: boolean,
 		private pdfInput: boolean,
-		private onUsage?: Parameters<ModelService['send']>[1],
+		private publishUsage: (receipt: import('../types').ModelUsageReceipt) => Promise<void>,
 	) {}
 
 	[Symbol.asyncIterator](): AsyncIterator<ModelStreamEvent> {
@@ -248,7 +251,7 @@ class PiModelStream implements ModelStream {
 			const estimatedUsage = this.usage.estimate();
 			const usageStatus = Object.keys(reportedUsage).length || estimatedUsage ? this.usage.status()
 				: response.stopReason === 'error' || response.stopReason === 'aborted' ? 'provisional' : 'final';
-			this.onUsage?.({ reportedUsage, ...(estimatedUsage && { estimatedUsage }), cost: reportedCost(response.usage), usageStatus });
+			await this.publishUsage({ reportedUsage, ...(estimatedUsage && { estimatedUsage }), cost: reportedCost(response.usage), usageStatus });
 			const result = toResponse(response, reportedUsage, this.pdfInput);
 			if (estimatedUsage) result.estimatedUsage = estimatedUsage;
 			if (usageStatus === 'provisional') result.usageStatus = usageStatus;
@@ -267,6 +270,8 @@ class PiModelStream implements ModelStream {
 			? reason
 			: new Error(reason === undefined ? 'Cancelled' : JSON.stringify(reason));
 		this.controller.abort(error);
+		// 取消后调用方可能不再读取结果，已发出的请求按已知的最后用量结算。
+		this.cleanup();
 	}
 }
 
@@ -351,6 +356,7 @@ const CONNECTION_ERRORS: Record<ModelConnectionIssue, string> = {
 	'invalid-address': '远程模型服务需要 HTTPS 地址；本机回环地址可以使用 HTTP。',
 	'incompatible-address': 'Base URL 与所选 API 协议或 OpenCode 套餐不匹配，请更正地址或清空以自动选择。',
 };
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
 interface ModelServiceOptions {
 	additionalProviders?: Provider[];
@@ -364,6 +370,8 @@ interface ModelServiceOptions {
 	customProviders?: () => CustomProviderDef[];
 	catalogProtocol?: (providerId: string, model: string) => string | undefined;
 	catalogDetails?: (providerId: string, model: string, baseUrl?: string) => ModelCatalogDetails | undefined;
+	/** 每次实际发出的请求结算后调用；不传则不记用量账本。 */
+	recordUsage?: (usage: import('../types').ModelUsageEvent) => Promise<void>;
 }
 
 /** pi-ai 负责全部内置 Provider 的协议与能力差异，本层只转换插件契约并注入连接条件。 */
@@ -647,44 +655,116 @@ export function createModelService(
 					: fields;
 			};
 		}
-		const controller = new AbortController();
-		const onAbort = () => controller.abort(request.signal?.reason);
-		if (request.signal?.aborted) onAbort();
-		request.signal?.addEventListener('abort', onAbort, { once: true });
-		const cleanup = () => request.signal?.removeEventListener('abort', onAbort);
+	const controller = new AbortController();
+	const onAbort = () => controller.abort(request.signal?.reason);
+	if (request.signal?.aborted) onAbort();
+	request.signal?.addEventListener('abort', onAbort, { once: true });
+	// 用量账本：每次实际发送记一条，在下一次发送或请求收尾时结算上一次。
+	const recordUsage = serviceOptions.recordUsage;
+	let usageSend: { status?: number; receipt: import('../types').ModelUsageReceipt } | undefined;
+	const settleUsage = () => {
+		const settled = usageSend;
+		usageSend = undefined;
+		if (!settled || !recordUsage) return;
+		void recordUsage({ at: Date.now(), providerId: request.providerId, model: request.model, kind: request.usageKind ?? 'main', receipt: settled.receipt })
+			.catch(() => {});
+	};
+	const cleanup = () => {
+		request.signal?.removeEventListener('abort', onAbort);
+		settleUsage();
+	};
 		const configuredAddress = override?.baseUrl?.trim() || serviceOptions.baseUrls?.()[request.providerId]?.trim() || registered.has(request.providerId);
 		const expectedBase = (pdf || configuredAddress) && connection.baseUrl ? new URL(connection.baseUrl) : undefined;
 		const reportedUsage = captureReportedUsage(model.api);
+		const capture = request.requestCapture;
+		const audit = capture?.audit;
 		let promptEstimate: number | undefined;
-		const publishUsage = () => {
-			const estimatedUsage = reportedUsage.estimate();
-			onUsage?.({ reportedUsage: reportedUsage.read(), ...(estimatedUsage && { estimatedUsage }), usageStatus: reportedUsage.status() });
+		let usageWrites = Promise.resolve();
+		let previousUsage = '';
+		const publishUsage = (receipt: import('../types').ModelUsageReceipt) => {
+			if (usageSend) usageSend.receipt = receipt;
+			onUsage?.(receipt);
+			const send = capture?.lastDispatch?.send;
+			if (capture && audit && send !== undefined) {
+				const reportStatus = Object.keys(receipt.reportedUsage ?? {}).length ? 'reported' as const : 'not-reported' as const;
+				const value = JSON.stringify([send, receipt]);
+				if (value !== previousUsage) {
+					previousUsage = value;
+					const at = Date.now();
+					usageWrites = usageWrites.then(() => audit({ kind: 'model-usage-checkpoint', at, requestId: capture.requestId,
+						send, attempt: capture.attempt, receipt: { ...receipt, reportStatus } }));
+					void usageWrites.catch((error: unknown) => controller.abort(error));
+				}
+			}
+			return usageWrites;
 		};
-		const confirmation = { beforeSend: request.beforeSend, expectedBase, controller, onSend: async (address: string) => {
+		const publishCurrentUsage = () => {
+			const estimatedUsage = reportedUsage.estimate();
+			return publishUsage({ reportedUsage: reportedUsage.read(), ...(estimatedUsage && { estimatedUsage }), usageStatus: reportedUsage.status() });
+		};
+		const confirmation: import('./modelRequestConfirmation').ModelRequestConfirmation = { beforeSend: request.beforeSend, expectedBase, controller, onSend: async (address: string) => {
 			checkModelType();
 			await request.onTransmission?.(address);
 			controller.signal.throwIfAborted();
 			checkModelType();
-			reportedUsage.reset(promptEstimate);
-			if (promptEstimate !== undefined) publishUsage();
 		} };
+		const scopedFetch = diagnosticFetch(transport.fetch, request.diagnosticOwner);
+		confirmation.capture = capture;
+		if (capture) {
+			capture.maxRetries = request.maxRetries ?? 2;
+			if (request.auditInputs?.length) capture.inputs = [...request.auditInputs];
+		}
+		let unrecordedSend = 0;
+		const recordWire = async (outgoing: Pick<OutgoingRequest, 'address' | 'method' | 'headers' | 'body'>): Promise<TransmissionObserver> => {
+			const send = capture?.sends ?? unrecordedSend++;
+			const observe = await captureRequest(capture, { providerId: request.providerId, model: model.id, api: model.api,
+				baseUrl: connection.baseUrl, ...outgoing, source: 'wire', ...(model.api === 'bedrock-converse-stream' && { policy: 'bedrock-sdk' }) });
+			return async (event) => {
+				await observe?.(event);
+				if (event.status !== undefined && usageSend) usageSend.status = event.status;
+				if (event.phase === 'dispatched') {
+					// 同源重定向会紧接着为跳转后的地址再发一次，跳转本身不算一次模型请求。
+					const redirected = usageSend?.status !== undefined && redirectStatuses.has(usageSend.status);
+					if (!redirected) {
+						settleUsage();
+						usageSend = { receipt: {} };
+					}
+					await request.onDispatch?.(outgoing.address, send);
+					reportedUsage.reset(promptEstimate);
+					if (promptEstimate !== undefined || audit) await publishCurrentUsage();
+				}
+			};
+		};
+		if (model.api === 'bedrock-converse-stream') confirmation.observeBedrock = recordWire;
 		const confirmedFetch: typeof fetch = async (input, init) => {
 			const url = new URL(input instanceof Request ? input.url : input);
 			// Anthropic 的凭据交换也用同一个 fetch，聊天请求固定走 messages。
 			if (model.api === 'anthropic-messages' && url.pathname.endsWith('/v1/oauth/token') && isSecureServiceUrl(url)) {
-				return transport.fetch(input, init);
+				return scopedFetch(input, init);
 			}
-			// 这里是 SDK 序列化之后、真正出站之前的最后一站，记下的就是线上那份正文。
-			const outgoing = await outgoingOf(input, init);
-			await captureRequest({
-				providerId: request.providerId, model: model.id, api: model.api, baseUrl: connection.baseUrl,
-				address: url.toString(), method: outgoing.method, headers: outgoing.headers, body: outgoing.body,
-				source: 'wire',
-			});
-			if (transport.fetch === nodeFetch) return modelNodeFetch(input, init, confirmation);
+			if (transport.fetch === nodeFetch) {
+				return modelNodeFetch(input, { ...init, diagnosticOwner: request.diagnosticOwner }, confirmation, recordWire);
+			}
 			await confirmModelRequest(url, confirmation);
+			const observe = await recordWire(capture
+				? { address: url.toString(), ...await outgoingOf(input, init) }
+				: { address: url.toString(), method: 'POST', headers: {} });
+			if (controller.signal.aborted) await observe?.({ phase: 'cancelled' });
 			controller.signal.throwIfAborted();
-			return transport.fetch(input, init);
+			const sending = scopedFetch(input, init);
+			void sending.catch(() => {});
+			await observe({ phase: 'dispatched' });
+			let response: Response;
+			try { response = await sending; }
+			catch (error) {
+				await observe?.({ phase: controller.signal.aborted ? 'cancelled' : 'error', message: String(error) });
+				throw error;
+			}
+			const headers: Record<string, string> = {};
+			response.headers.forEach((value, key) => { headers[key] = value; });
+			noteResponse(capture, response.status, headers);
+			await observe?.({ phase: 'response', status: response.status, providerRequestId: capture?.response?.providerRequestId });
+			return response;
 		};
 		const fetchModel = confirmedFetch;
 		const options: SimpleStreamOptions = {
@@ -697,18 +777,11 @@ export function createModelService(
 			onPayload: async (payload, activeModel) => {
 				const outgoing = await onPayload?.(payload, activeModel);
 				const final = outgoing ?? payload;
-				if (onUsage) promptEstimate = estimatePromptTokens(activeModel.api, final);
-				// Bedrock 走 AWS SDK，完全不经 fetch，只能在这里记下交给 SDK 的载荷。
-				if (activeModel.api === 'bedrock-converse-stream') {
-					await captureRequest({
-						providerId: request.providerId, model: activeModel.id, api: activeModel.api, baseUrl: connection.baseUrl,
-						address: connection.baseUrl, method: 'POST', headers: {}, body: JSON.stringify(final),
-						source: 'payload',
-					});
-				}
+				if (onUsage || audit || recordUsage) promptEstimate = estimatePromptTokens(activeModel.api, final);
+
 				return outgoing;
 			},
-			onResponse: (response) => noteResponse(response.status, response.headers),
+			onResponse: (response) => noteResponse(capture, response.status, response.headers),
 			sessionId: request.sessionId,
 			maxRetries: request.maxRetries ?? 2,
 			maxRetryDelayMs: 60_000,
@@ -716,7 +789,7 @@ export function createModelService(
 			timeoutMs: 2_147_483_647,
 			transport: 'sse',
 			onProviderStreamEvent: (event) => {
-				if (reportedUsage.observe(event)) publishUsage();
+				if (reportedUsage.observe(event)) void publishCurrentUsage();
 			},
 			fetch: schema && needsBufferedGroqSchema(connection) ? bufferedGroqSchemaFetch(fetchModel) : fetchModel,
 		};
@@ -732,11 +805,14 @@ export function createModelService(
 				controller.signal.throwIfAborted();
 				const context = toContext(input, features.tools, images);
 				request.onContextComposition?.(contextComposition(request, context, Boolean(video || pdf)));
-				if (model.api === 'bedrock-converse-stream') bindBedrockConfirmation(confirmation);
+				bindRequestConfirmation(confirmation);
 				return models.streamSimple(model, context, options);
 			};
-			const source = vision && request.images ? request.images.load(controller.signal).then(start) : start();
-			return new PiModelStream(source, controller, cleanup, reportedUsage, confirmation, Boolean(schema), Boolean(pdf), onUsage);
+			const onImage = capture && ((messageIndex: number, path: string, data: string) => {
+				(capture.inputs ??= []).push({ kind: 'image', messageIndex, path, fingerprint: createHash('sha256').update(data, 'base64').digest('hex') });
+			});
+			const source = vision && request.images ? request.images.load(controller.signal, onImage).then(start) : start();
+			return new PiModelStream(source, controller, cleanup, reportedUsage, confirmation, Boolean(schema), Boolean(pdf), publishUsage);
 		} catch (error) {
 			cleanup();
 			throw error;
@@ -924,7 +1000,16 @@ export function createModelService(
 				...(pdfFormat && { pdfAnalysis: true }) };
 		},
 		stream,
-		send: (request, onUsage) => stream(request, onUsage).result(),
+		tracksDispatch: true,
+		send(request, onUsage) {
+			const streaming = stream(request, onUsage);
+			const capture = request.requestCapture;
+			if (!capture?.stream) return streaming.result();
+			return recordAuxiliaryStream(streaming, capture, Date.now(), request.signal).then(() => streaming.result(), (error: unknown) => {
+				streaming.cancel(error);
+				throw error;
+			});
+		},
 	};
 
 }

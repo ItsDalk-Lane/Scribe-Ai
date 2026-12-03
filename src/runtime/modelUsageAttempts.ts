@@ -4,25 +4,34 @@ export function modelUsageAttempts(record?: (receipt: ModelUsageReceipt) => Prom
 	const destinations = new Set<string>();
 	let receipt: ModelUsageReceipt = {};
 	let saved: Promise<void> | undefined;
-	const save = () => saved ??= record?.(receipt) ?? Promise.resolve();
+	let lastSend: number | undefined;
+	const save = () => saved ??= record?.(lastSend === undefined ? receipt : { ...receipt, send: lastSend }) ?? Promise.resolve();
 	return {
-		get receipt() { return receipt; },
+		get receipt() { return lastSend === undefined ? receipt : { ...receipt, send: lastSend }; },
 		get started() {
 			return destinations.size > 0 || receipt.cost !== undefined || receipt.estimatedUsage !== undefined
 				|| Object.keys(receipt.reportedUsage ?? {}).length > 0;
 		},
 		update(this: void, latest: ModelUsageReceipt) { receipt = latest; },
-		async transmitted(address: string, signal?: AbortSignal) {
-			// 重定向可以有多个地址；再次向同一地址发送时才开始下一次尝试。
-			if (destinations.has(address)) {
+		async transmitted(address: string, signal?: AbortSignal, send?: number) {
+			// 生产发送按传输序号归集。未提供序号的兼容入口继续按地址识别重试。
+			if (send === undefined ? destinations.has(address) : lastSend !== undefined && send !== lastSend) {
 				await save();
-				signal?.throwIfAborted();
+				if (send === undefined) signal?.throwIfAborted();
 				destinations.clear();
 				receipt = {};
 				saved = undefined;
 			}
 			destinations.add(address);
+			lastSend = send;
 		},
 		save,
+	};
+}
+
+export function auditUsage(receipt: ModelUsageReceipt) {
+	return { ...receipt,
+		reportStatus: Object.keys(receipt.reportedUsage ?? {}).length ? 'reported' as const : 'not-reported' as const,
+		usageStatus: receipt.usageStatus ?? 'provisional' as const,
 	};
 }

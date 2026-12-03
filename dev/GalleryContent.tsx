@@ -104,9 +104,10 @@ function QuestionSample({ report }: { report: (message: string) => void }) {
 				{ label: '库内笔记', description: '适合继续编辑。' },
 				{ label: '聊天回复', description: longText },
 			] },
-			{ header: '范围', question: '要纳入哪些资料？', options: [
-				{ label: '近期笔记', description: '使用最近一周的材料。' },
-			] },
+				{ header: '范围', question: '要纳入哪些资料？', multiSelect: true, options: [
+					{ label: '近期笔记', description: '使用最近一周的材料。' },
+					{ label: '关键摘要', description: '补充已整理好的摘要卡片。' },
+				] },
 		]} respond={(response) => {
 			setOpen(false);
 			report(response.status === 'ignored' ? '已忽略提问' : '已提交提问 ' + JSON.stringify(response.answers));

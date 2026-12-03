@@ -18,6 +18,7 @@ import { createMediaVideoJobs } from './orchestration/mediaVideoJobs';
 import { mediaConnection } from './orchestration/settings/mediaConnection';
 import type { LocalState } from './orchestration/storage/localState';
 import { createModelCatalogStore } from './orchestration/storage/modelCatalogStore';
+import { openUsageLedger, usageRecord } from './orchestration/storage/usageLedger';
 import { createAgentLoop } from './runtime/agentLoop';
 import { bindAgent } from './runtime/createAgent';
 import { createModelCoordinator } from './runtime/modelCoordinator';
@@ -47,7 +48,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	const cwd = (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const paths = scribeDataPaths(cwd);
 	// 诊断日志写入当前笔记库的数据目录，按对话分文件保存。
-	const logs = createConversationLogStore(paths.logs);
+	const logs = createConversationLogStore(paths.logs, paths.conversations);
 	diagnostics.useSink((scope, entry) => logs.append(scope, entry));
 	// 第四层：工具层（模型通信之外的执行能力）
 	const mcp = createMcpManager({
@@ -70,6 +71,9 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		history: conversations.mediaVideoHistory, fetcher: mediaFetch, cwd, configDir: app.vault.configDir,
 		connection: () => arkPlanConnection(settings, app.secretStorage),
 		externalConnection: (route) => mediaConnection(settings, app.secretStorage, route),
+		recordAudit: (conversationId, taskId, record) => conversations.append(conversationId, [
+			'kind' in record ? { type: 'audit', taskId, audit: record } : { type: 'request', taskId, snapshot: record },
+		]),
 	});
 	const media = createMediaTools({ settings, secrets: app.secretStorage, fetcher: mediaFetch, videos: mediaVideos, conversations,
 		refreshRadiusLogin: (signal) => baseModels.refreshRadiusMediaLogin(signal) });
@@ -79,6 +83,8 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	const credentials = createCredentialStore(app, settings.communication);
 	const transport = createTransport(settings.communication, app.secretStorage);
 	const runtimeCatalog = createRuntimeModelCatalog(settings, () => modelService);
+	// 用量账本独立于对话保存；连接测试等服务实例之外创建的模型服务不经过这里，不计入。
+	const usageLedger = openUsageLedger(paths.usage);
 	const baseModels = createModelService(credentials, transport, {
 		baseUrls: () => settings.communication.baseUrls,
 		protocols: () => settings.communication.protocols,
@@ -94,6 +100,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 			protocol: entry.protocol,
 			models: settings.providerModels[id] ?? [],
 		})),
+		recordUsage: (event) => usageLedger.record(usageRecord(event)),
 	});
 	const modelCatalog = createModelCatalogStore(settings, baseModels);
 	const modelService: ModelService = {
@@ -138,6 +145,6 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		conversations,
 	};
 
-	return { app, settings, paths: { data: paths.root, logs: paths.logs, cache: paths.cache }, logs,
-		localState, communication, tools, webSearch, mediaVideos, orchestration, runtime };
+	return { app, settings, paths: { data: paths.root, logs: paths.logs, cache: paths.conversations }, logs,
+		localState, communication, tools, webSearch, mediaVideos, orchestration, runtime, usageLedger };
 }
