@@ -150,6 +150,8 @@ body {
   --scribe-host-search-radius: var(--search-input-radius, var(--scribe-radius-full));
   --scribe-host-search-inset: calc(var(--search-icon-size, var(--scribe-icon-sm)) * 2 - 2px);
   --scribe-thinking-fill: linear-gradient(to right, #008c61, #0588ef);
+  --scribe-thinking-thumb: white;
+  --scribe-thinking-tick-passed: white;
   --scribe-image-chip-ink: white;
   --scribe-image-chip-border: rgb(255 255 255 / 25%);
   --scribe-image-chip-fill: rgb(0 0 0 / 70%);
@@ -177,6 +179,21 @@ body {
   --scribe-layer-raised: 1; /* 组件内部的局部层叠：吸顶的表头、悬浮在内容上的小按钮 */
   --scribe-layer-popover: var(--layer-menu, 65); /* 对齐 Obsidian 的菜单层，在它的弹窗层之上 */
   --scribe-layer-tooltip: var(--layer-tooltip, 70); /* 默认用宿主提示；仅当人工批准自绘提示时使用 */
+
+  /* ---------- 用量页：图表色阶与指标字号 ---------- */
+  --scribe-usage-chart: #0891b2; /* 柱状图与热力图主色 */
+  --scribe-usage-highlight: #f97316; /* 日期筛选的选中格与单日峰值描边 */
+  --scribe-usage-level-0: var(--background-secondary); /* 当日没有用量的格子 */
+  --scribe-usage-level-1: color-mix(in srgb, var(--scribe-usage-chart) 26%, var(--scribe-surface));
+  --scribe-usage-level-2: color-mix(in srgb, var(--scribe-usage-chart) 52%, var(--scribe-surface));
+  --scribe-usage-level-3: color-mix(in srgb, var(--scribe-usage-chart) 78%, var(--scribe-surface));
+  --scribe-usage-level-4: var(--scribe-usage-chart);
+  --scribe-font-size-metric: 25px; /* 用量页指标卡的大数字 */
+  --scribe-font-size-metric-narrow: 21px; /* 窄栏下的指标数字 */
+  --scribe-font-size-usage-title: 14px; /* 用量页热力图标题 */
+  --scribe-usage-radius-card: 12px; /* 指标与图表卡片、日期弹窗 */
+  --scribe-usage-radius-panel: 10px; /* 起止时间框、月历底板、悬浮提示 */
+  --scribe-usage-radius-control: 8px; /* 筛选按钮、快捷范围、取消与确定 */
 
   /* ---------- 光标：跟随宿主习惯 ---------- */
   --scribe-cursor: var(--cursor, default);
@@ -1194,6 +1211,12 @@ body {
 	box-shadow: var(--shadow-s);
 }
 
+.scribe-task-input[data-dragging="true"] {
+	border-color: var(--scribe-accent);
+	outline: 1px solid var(--scribe-accent);
+	background: var(--scribe-surface-hover);
+}
+
 .scribe-task-input.scribe-question-card:not([hidden]) {
 	display: flex;
 	flex-direction: column;
@@ -1275,13 +1298,37 @@ body {
 	overflow-wrap: anywhere;
 }
 
-.scribe-question-card .scribe-ui-button.scribe-question-choice[aria-pressed="true"] {
+.scribe-question-card .scribe-ui-button.scribe-question-choice[aria-pressed="true"],
+.scribe-question-card .scribe-ui-button.scribe-question-choice[aria-checked="true"] {
 	--scribe-button-fill: var(--scribe-surface-selected);
 	--scribe-button-hover: var(--scribe-surface-selected);
 }
 
 .scribe-question-card .scribe-ui-button.scribe-question-choice:focus-visible {
 	box-shadow: var(--scribe-focus-ring-inset);
+}
+
+.scribe-question-check {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--scribe-icon-sm);
+	block-size: var(--scribe-icon-sm);
+	margin-block-start: var(--scribe-space-half);
+	border: 1px solid var(--scribe-checkbox-border);
+	border-radius: var(--scribe-radius-sm);
+	background: transparent;
+	color: var(--scribe-text-on-accent);
+}
+
+.scribe-question-check[data-checked="true"] {
+	border-color: var(--scribe-accent);
+	background: var(--scribe-accent);
+}
+
+.scribe-question-check .svg-icon {
+	inline-size: var(--scribe-font-size-xs);
+	block-size: var(--scribe-font-size-xs);
 }
 
 .scribe-question-description,
@@ -1292,6 +1339,10 @@ body {
 
 .scribe-question-custom:hover {
 	background: var(--scribe-surface-hover);
+}
+
+.scribe-question-custom[data-selected="true"] {
+	background: var(--scribe-surface-selected);
 }
 
 .scribe-question-card .scribe-question-custom .scribe-ui-textarea {
@@ -2829,7 +2880,8 @@ video.scribe-chat-player {
 	overflow: hidden;
 }
 
-.scribe-tool-group-rows {
+.scribe-tool-group-rows,
+.scribe-process-segment-rows {
 	display: grid;
 	gap: var(--scribe-timeline-row-gap);
 	padding-block-start: var(--scribe-timeline-row-gap);
@@ -4875,8 +4927,11 @@ video.scribe-chat-player {
 	line-height: inherit;
 }
 
-.scribe-model-config-header .scribe-connection-status {
-	flex: 0 0 100%;
+.scribe-model-config-header .scribe-dialog-title {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	column-gap: 8px;
 	min-width: 0;
 }
 
@@ -8736,7 +8791,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 .scribe-ui .scribe-thinking-card-slider .scribe-ui-slider-ticks > [data-state="filled"] {
-	background: color-mix(in srgb, var(--scribe-text-on-accent) 65%, transparent);
+	background: var(--scribe-thinking-tick-passed);
 }
 
 .scribe-ui .scribe-thinking-card-slider .scribe-ui-slider-ticks > [data-state="current"] {
@@ -8751,7 +8806,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	block-size: var(--scribe-thinking-thumb-size);
 	transform: translate(-50%, -50%);
 	border-radius: var(--scribe-radius-full);
-	background: var(--scribe-text-on-accent);
+	background: var(--scribe-thinking-thumb);
 	box-shadow: var(--scribe-shadow-popover);
 	pointer-events: none;
 	content: "";
@@ -8926,6 +8981,712 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-ui .scribe-ui-slider[type="range"]:focus-visible,
 .scribe-ui .scribe-ui-radio:focus-visible + .scribe-ui-radio-text {
 	box-shadow: var(--scribe-focus-ring-inset);
+}
+
+/* Calendar */
+.scribe-ui .scribe-ui-calendar {
+	--scribe-calendar-selected: var(--scribe-accent);
+	--scribe-calendar-selected-hover: var(--scribe-accent-hover);
+	--scribe-calendar-selected-ink: var(--scribe-text-on-accent);
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+	min-width: 0;
+}
+
+.scribe-ui .scribe-ui-calendar-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-ui-calendar-label {
+	min-width: 0;
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-semibold);
+	color: var(--scribe-text);
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
+.scribe-ui .scribe-ui-calendar-weekdays,
+.scribe-ui .scribe-ui-calendar-grid {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	column-gap: var(--scribe-space-half);
+	text-align: center;
+}
+
+.scribe-ui .scribe-ui-calendar-weekdays {
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-ui-calendar-day {
+	--scribe-button-fill: transparent;
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-pressed: var(--scribe-surface-pressed);
+	width: 100%;
+	padding: 0;
+	border-radius: var(--scribe-radius-md);
+	font-variant-numeric: tabular-nums;
+}
+
+.scribe-ui .scribe-ui-calendar-day[data-outside] {
+	--scribe-button-ink: var(--scribe-text-faint);
+}
+
+/* 范围中间的日期连成一条底色，两端的日期单独着色。 */
+.scribe-ui .scribe-ui-calendar-day[data-inside] {
+	--scribe-button-fill: var(--scribe-surface-selected);
+	border-radius: 0;
+}
+
+.scribe-ui .scribe-ui-calendar-day[aria-pressed="true"] {
+	--scribe-button-fill: var(--scribe-calendar-selected);
+	--scribe-button-hover: var(--scribe-calendar-selected-hover);
+	--scribe-button-pressed: var(--scribe-calendar-selected-hover);
+	--scribe-button-ink: var(--scribe-calendar-selected-ink);
+	border-radius: var(--scribe-radius-md);
+	font-weight: var(--scribe-weight-semibold);
+}
+
+/* 用量页 */
+.scribe-ui .scribe-usage {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	min-width: 0;
+	container-type: inline-size;
+	padding: 4px 2px 12px;
+	color: var(--scribe-text);
+	font-size: var(--scribe-font-size-sm);
+	line-height: var(--scribe-leading-normal);
+}
+.scribe-ui .scribe-usage-loading {
+	display: flex;
+	justify-content: center;
+	padding: var(--scribe-space-6);
+}
+
+/* 第一行：筛选栏 */
+.scribe-ui .scribe-usage-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+.scribe-ui .scribe-ui-button.scribe-usage-filter {
+	height: 34px;
+	max-width: 340px;
+	padding: 0 12px;
+	gap: 7px;
+	border-radius: var(--scribe-usage-radius-control);
+	font-weight: var(--scribe-weight-medium);
+	--scribe-button-fill: var(--scribe-surface);
+	--scribe-button-hover: var(--scribe-surface-hover);
+}
+.scribe-ui .scribe-ui-button.scribe-usage-filter:is(:hover, [aria-expanded="true"]) {
+	--scribe-button-edge: var(--scribe-border-strong);
+}
+.scribe-ui .scribe-usage-filter > .scribe-ui-icon {
+	color: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-filter-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.scribe-ui .scribe-usage-chevron {
+	transition: transform var(--scribe-duration-base) var(--scribe-ease);
+}
+.scribe-ui .scribe-ui-button[aria-expanded="true"] > .scribe-usage-chevron {
+	transform: rotate(180deg);
+}
+
+/* 日期弹窗 */
+.scribe-ui-popover.scribe-usage-date-popover {
+	width: min(560px, calc(100vw - 48px));
+	padding: 14px;
+	border-radius: var(--scribe-usage-radius-card);
+}
+.scribe-ui .scribe-usage-presets {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding-bottom: 12px;
+	margin-bottom: 12px;
+	border-bottom: 1px solid var(--scribe-border);
+}
+.scribe-ui .scribe-ui-button.scribe-usage-preset {
+	height: 30px;
+	padding: 0 12px;
+	border-radius: var(--scribe-usage-radius-control);
+	font-weight: var(--scribe-weight-medium);
+	--scribe-button-fill: var(--scribe-surface);
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-ui-button.scribe-usage-preset:hover {
+	--scribe-button-ink: var(--scribe-text);
+}
+.scribe-ui .scribe-ui-button.scribe-usage-preset[aria-pressed="true"] {
+	--scribe-button-fill: var(--scribe-surface-selected);
+	--scribe-button-hover: var(--scribe-surface-selected);
+	--scribe-button-edge: var(--scribe-text);
+	--scribe-button-ink: var(--scribe-text);
+}
+.scribe-ui .scribe-usage-date-body {
+	display: grid;
+	grid-template-columns: minmax(204px, 226px) minmax(248px, 1fr);
+	gap: 14px;
+	align-items: stretch;
+}
+.scribe-ui .scribe-usage-date-side {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.scribe-ui .scribe-usage-date-hint {
+	padding-left: 2px;
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-datetime {
+	padding: 9px 12px;
+	border: 1.5px solid var(--scribe-border);
+	border-radius: var(--scribe-usage-radius-panel);
+	background: var(--scribe-surface);
+	transition: border-color var(--scribe-duration-fast) var(--scribe-ease);
+}
+.scribe-ui .scribe-usage-datetime[data-active] {
+	border-color: var(--scribe-usage-highlight);
+}
+.scribe-ui .scribe-usage-datetime[data-disabled] {
+	opacity: 0.62;
+	background: var(--scribe-surface-subtle);
+}
+.scribe-ui .scribe-usage-datetime-title {
+	margin-bottom: 4px;
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-datetime-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.scribe-ui .scribe-ui-button.scribe-usage-datetime-day {
+	height: auto;
+	min-height: 0;
+	padding: 0;
+	font-weight: var(--scribe-weight-medium);
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-ui-input.scribe-usage-time {
+	width: 68px;
+	height: auto;
+	margin-left: auto;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-ui-icon.scribe-usage-clock {
+	flex: none;
+	color: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-time-error {
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-danger);
+}
+.scribe-ui .scribe-usage-follow {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	margin-top: 2px;
+	font-size: var(--scribe-font-size-sm);
+	color: var(--scribe-text-muted);
+	user-select: none;
+	cursor: var(--scribe-cursor);
+}
+.scribe-ui .scribe-usage-follow .scribe-ui-checkbox {
+	--scribe-accent: var(--scribe-usage-highlight);
+}
+.scribe-ui .scribe-usage-date-actions {
+	display: grid;
+	grid-template-columns: 1fr 1.45fr;
+	gap: 8px;
+	margin-top: auto;
+	padding-top: 6px;
+}
+.scribe-ui .scribe-usage-date-actions > .scribe-ui-button {
+	height: 34px;
+	border-radius: var(--scribe-usage-radius-control);
+	font-weight: var(--scribe-weight-medium);
+}
+.scribe-ui .scribe-ui-button.scribe-usage-confirm {
+	--scribe-button-fill: var(--scribe-usage-highlight);
+	--scribe-button-hover: color-mix(in srgb, var(--scribe-usage-highlight) 86%, var(--scribe-text));
+	--scribe-button-pressed: color-mix(in srgb, var(--scribe-usage-highlight) 86%, var(--scribe-text));
+	--scribe-button-edge: var(--scribe-usage-highlight);
+	--scribe-button-ink: var(--scribe-text-on-accent);
+}
+.scribe-ui .scribe-usage-calendar {
+	min-width: 0;
+	padding: 12px 12px 10px;
+	border-radius: var(--scribe-usage-radius-panel);
+	background: var(--scribe-surface-subtle);
+}
+.scribe-ui .scribe-usage-calendar .scribe-ui-calendar {
+	--scribe-calendar-selected: var(--scribe-usage-highlight);
+	--scribe-calendar-selected-hover: color-mix(in srgb, var(--scribe-usage-highlight) 86%, var(--scribe-text));
+}
+
+/* 供应商与模型菜单：与原型同宽，名称较长时按内容加宽，超过上限才省略 */
+.scribe-ui .scribe-ui-menu-popup.scribe-usage-menu {
+	width: max-content;
+	min-width: 248px;
+	max-width: min(360px, 100vw);
+	padding: 6px;
+}
+.scribe-ui .scribe-ui-menu-popup.scribe-usage-submenu {
+	width: max-content;
+	min-width: 220px;
+	max-width: min(320px, 100vw);
+	padding: 6px;
+}
+.scribe-ui .scribe-ui-popup-item.scribe-usage-menu-item {
+	display: grid;
+	grid-template-columns: 16px minmax(0, 1fr) auto 14px;
+	align-items: center;
+	gap: 6px;
+	padding: 7px 9px;
+	border-radius: var(--scribe-usage-radius-control);
+	text-align: start;
+}
+.scribe-ui .scribe-usage-menu-check,
+.scribe-ui .scribe-usage-menu-arrow {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--scribe-text);
+}
+.scribe-ui .scribe-usage-menu-arrow {
+	color: var(--scribe-text-faint);
+}
+.scribe-ui .scribe-usage-menu-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.scribe-ui .scribe-usage-menu-count {
+	padding-left: 6px;
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+/* 第二行与第三行：一体化卡片 */
+.scribe-ui .scribe-usage-card {
+	min-width: 0;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-usage-radius-card);
+	background: var(--scribe-surface);
+}
+.scribe-ui .scribe-ui-tab-list.scribe-usage-metrics {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 0;
+	overflow: visible;
+}
+.scribe-ui .scribe-usage-metric {
+	position: relative;
+	min-width: 0;
+	border-bottom: 2px solid transparent;
+	transition: background-color var(--scribe-duration-fast) var(--scribe-ease), border-color var(--scribe-duration-base) var(--scribe-ease);
+}
+.scribe-ui .scribe-usage-metric:first-child {
+	border-top-left-radius: var(--scribe-radius-lg);
+}
+.scribe-ui .scribe-usage-metric:last-child {
+	border-top-right-radius: var(--scribe-radius-lg);
+}
+.scribe-ui .scribe-usage-metric:hover {
+	background: var(--scribe-surface-hover);
+}
+.scribe-ui .scribe-usage-metric[data-selected] {
+	border-bottom-color: var(--scribe-text);
+}
+.scribe-ui .scribe-ui-button.scribe-usage-metric-tab {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 6px;
+	width: 100%;
+	height: 100%;
+	padding: 16px 20px 18px;
+	text-align: start;
+	white-space: normal;
+	overflow: visible;
+	--scribe-button-fill: transparent;
+	--scribe-button-hover: transparent;
+	--scribe-button-pressed: transparent;
+}
+.scribe-ui .scribe-usage-metric-title {
+	overflow: hidden;
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-medium);
+	color: var(--scribe-text-muted);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.scribe-ui .scribe-usage-metric-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
+}
+.scribe-ui .scribe-usage-metric-value {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-metric);
+	font-weight: 700;
+	line-height: 1.18;
+	letter-spacing: -0.02em;
+	font-variant-numeric: tabular-nums;
+	transition: color var(--scribe-duration-fast) var(--scribe-ease);
+}
+.scribe-ui .scribe-usage-metric[data-selected] .scribe-usage-metric-value {
+	color: var(--scribe-text);
+}
+.scribe-ui .scribe-usage-metric-sub {
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-ui-icon-button.scribe-usage-metric-help {
+	position: absolute;
+	top: 15px;
+	right: 12px;
+	border-radius: var(--scribe-radius-full);
+	--scribe-button-ink: var(--scribe-text-faint);
+}
+.scribe-ui .scribe-ui-icon-button.scribe-usage-metric-help:hover {
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-divider {
+	position: relative;
+	height: 1px;
+	background: var(--scribe-border);
+}
+.scribe-ui .scribe-ui-icon-button.scribe-usage-collapse {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	width: 28px;
+	height: 28px;
+	transform: translate(-50%, -50%);
+	border-radius: var(--scribe-radius-full);
+	z-index: var(--scribe-layer-raised);
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-collapse > .scribe-ui-icon {
+	transition: transform var(--scribe-duration-base) var(--scribe-ease);
+}
+.scribe-ui .scribe-usage-collapse[aria-expanded="false"] > .scribe-ui-icon {
+	transform: rotate(-90deg);
+}
+
+/* 柱状图 */
+.scribe-ui .scribe-usage-bars,
+.scribe-ui .scribe-usage-heat {
+	min-width: 0;
+	padding: 20px 20px 18px;
+}
+.scribe-ui .scribe-usage-bars-top {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+.scribe-ui .scribe-usage-bars-title {
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-medium);
+	color: var(--scribe-text);
+}
+.scribe-ui .scribe-usage-bars-meta {
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+	font-variant-numeric: tabular-nums;
+}
+/* 图表宽度由数据量决定：容器横向滚动，不缩小图内文字。 */
+.scribe-ui .scribe-usage-canvas {
+	position: relative;
+	width: 100%;
+	min-width: 0;
+	overflow-x: auto;
+}
+.scribe-ui .scribe-usage-bars .scribe-usage-canvas {
+	min-height: 204px;
+}
+.scribe-ui .scribe-usage-svg {
+	display: block;
+	max-width: none;
+	overflow: visible;
+}
+.scribe-ui .scribe-usage-axis {
+	fill: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-usage-grid {
+	stroke: var(--scribe-border);
+}
+.scribe-ui .scribe-usage-peak-line {
+	stroke: var(--scribe-usage-highlight);
+	stroke-dasharray: 4 4;
+	opacity: 0.75;
+}
+.scribe-ui .scribe-usage-slot-bg {
+	fill: transparent;
+	transition: fill var(--scribe-duration-fast) var(--scribe-ease);
+}
+.scribe-ui .scribe-usage-slot[data-hovered] .scribe-usage-slot-bg {
+	fill: var(--scribe-surface-hover);
+}
+.scribe-ui .scribe-usage-bar {
+	fill: var(--scribe-usage-chart);
+	transition: opacity var(--scribe-duration-fast) var(--scribe-ease);
+}
+.scribe-ui .scribe-usage-slot[data-peak] .scribe-usage-bar {
+	fill: var(--scribe-usage-highlight);
+}
+.scribe-ui .scribe-usage-svg[data-metric="peak"] .scribe-usage-slot:not([data-peak]) .scribe-usage-bar {
+	opacity: 0.42;
+}
+
+/* 热力图 */
+.scribe-ui .scribe-usage-heat-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 8px 16px;
+	margin-bottom: 10px;
+}
+.scribe-ui .scribe-usage-heat-title {
+	margin-bottom: 2px;
+	font-size: var(--scribe-font-size-usage-title);
+	font-weight: var(--scribe-weight-semibold);
+	color: var(--scribe-text);
+}
+.scribe-ui .scribe-usage-heat-subtitle,
+.scribe-ui .scribe-usage-hint {
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-selection {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.scribe-ui .scribe-usage-selection-badge {
+	padding: 3px 8px;
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-subtle);
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-ui-button.scribe-usage-selection-button {
+	padding: 0 9px;
+	border-radius: var(--scribe-radius-md);
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-medium);
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-ui-button.scribe-usage-selection-button:hover {
+	--scribe-button-ink: var(--scribe-text);
+}
+.scribe-ui .scribe-ui-button.scribe-usage-selection-button[data-primary] {
+	--scribe-button-edge: var(--scribe-usage-chart);
+	--scribe-button-ink: var(--scribe-usage-chart);
+}
+.scribe-ui .scribe-usage-summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 6px 12px;
+	margin-bottom: 12px;
+}
+.scribe-ui .scribe-usage-range {
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-semibold);
+	color: var(--scribe-text);
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-usage-stats {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 6px;
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-usage-stat {
+	border-bottom: 1px dotted var(--scribe-border-strong);
+	cursor: var(--scribe-cursor);
+}
+.scribe-ui .scribe-usage-heat-cell {
+	stroke: transparent;
+	cursor: var(--scribe-cursor);
+	transition: opacity var(--scribe-duration-fast) var(--scribe-ease), stroke-width var(--scribe-duration-fast) var(--scribe-ease);
+}
+.scribe-ui .scribe-usage-heat-cell[data-level="0"],
+.scribe-ui .scribe-usage-swatch[data-level="0"] {
+	fill: var(--scribe-usage-level-0);
+	background: var(--scribe-usage-level-0);
+}
+.scribe-ui .scribe-usage-heat-cell[data-level="1"],
+.scribe-ui .scribe-usage-swatch[data-level="1"] {
+	fill: var(--scribe-usage-level-1);
+	background: var(--scribe-usage-level-1);
+}
+.scribe-ui .scribe-usage-heat-cell[data-level="2"],
+.scribe-ui .scribe-usage-swatch[data-level="2"] {
+	fill: var(--scribe-usage-level-2);
+	background: var(--scribe-usage-level-2);
+}
+.scribe-ui .scribe-usage-heat-cell[data-level="3"],
+.scribe-ui .scribe-usage-swatch[data-level="3"] {
+	fill: var(--scribe-usage-level-3);
+	background: var(--scribe-usage-level-3);
+}
+.scribe-ui .scribe-usage-heat-cell[data-level="4"],
+.scribe-ui .scribe-usage-swatch[data-level="4"] {
+	fill: var(--scribe-usage-level-4);
+	background: var(--scribe-usage-level-4);
+}
+.scribe-ui .scribe-usage-heat-cell[data-dimmed] {
+	opacity: 0.25;
+}
+.scribe-ui .scribe-usage-heat-cell[data-selected] {
+	stroke: var(--scribe-text);
+	stroke-width: 1.4px;
+}
+.scribe-ui .scribe-usage-heat-cell[data-peak] {
+	stroke: var(--scribe-usage-highlight);
+	stroke-width: 1.8px;
+}
+.scribe-ui .scribe-usage-legend {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+	gap: 4px;
+	margin-top: 8px;
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-swatch {
+	width: 11px;
+	height: 11px;
+	border-radius: var(--scribe-radius-sm);
+}
+
+/* 悬浮提示 */
+.scribe-ui-popover.scribe-usage-tip {
+	min-width: 152px;
+	max-width: 280px;
+	padding: 9px 12px;
+	border-radius: var(--scribe-usage-radius-panel);
+	font-size: var(--scribe-font-size-xs);
+	pointer-events: none;
+}
+.scribe-ui .scribe-usage-tip-title {
+	margin-bottom: 5px;
+	font-weight: var(--scribe-weight-semibold);
+	color: var(--scribe-text);
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-usage-tip-rows {
+	margin: 0;
+}
+.scribe-ui .scribe-usage-tip-rows > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 14px;
+	font-variant-numeric: tabular-nums;
+}
+.scribe-ui .scribe-usage-tip-rows > div + div {
+	margin-top: 3px;
+}
+.scribe-ui .scribe-usage-tip-rows dt {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin: 0;
+	font-weight: var(--scribe-weight-regular);
+	color: var(--scribe-text-muted);
+}
+.scribe-ui .scribe-usage-tip-rows dd {
+	margin: 0;
+	font-weight: var(--scribe-weight-semibold);
+	color: var(--scribe-text);
+}
+.scribe-ui .scribe-usage-tip-dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: var(--scribe-radius-sm);
+	background: var(--scribe-usage-chart);
+}
+.scribe-ui .scribe-usage-tip-dot[data-peak] {
+	background: var(--scribe-usage-highlight);
+}
+.scribe-ui .scribe-usage-tip-text {
+	margin: 0;
+	color: var(--scribe-text-muted);
+}
+
+/* 图表颜色承载数据，强制色彩模式下保持原样。 */
+@media (forced-colors: active) {
+	.scribe-ui .scribe-usage-bar,
+	.scribe-ui .scribe-usage-heat-cell,
+	.scribe-ui .scribe-usage-swatch {
+		forced-color-adjust: none;
+	}
+}
+
+/* 页内各块按用量页自身宽度换行；日期弹层挂在统一弹层容器里，仍按窗口宽度。 */
+@container (max-width: 640px) {
+	.scribe-ui .scribe-ui-tab-list.scribe-usage-metrics {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.scribe-ui .scribe-usage-metric:nth-child(-n + 2) {
+		border-bottom-width: 1px;
+		border-bottom-color: var(--scribe-border);
+	}
+	.scribe-ui .scribe-usage-metric:nth-child(-n + 2)[data-selected] {
+		border-bottom-width: 2px;
+		border-bottom-color: var(--scribe-text);
+	}
+	.scribe-ui .scribe-usage-metric-value {
+		font-size: var(--scribe-font-size-metric-narrow);
+	}
+}
+
+@media (max-width: 640px) {
+	.scribe-ui-popover.scribe-usage-date-popover {
+		max-width: calc(100vw - 72px);
+	}
+	.scribe-ui .scribe-usage-date-body {
+		grid-template-columns: 1fr;
+	}
 }
 
 /* @scribe-ui:end */
