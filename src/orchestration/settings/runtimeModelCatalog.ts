@@ -55,8 +55,10 @@ export function createRuntimeModelCatalog(settings: ScribeSettings, models: () =
 		const load = async () => {
 			const override = settings.modelOverrides[providerId]?.[model];
 			const known = provider.models.some(({ id }) => id === model) || provider.nonChatModelTypes?.has(model);
-			// 已随插件提供的默认模型可以按本地资料解析。自建或未知条目在使用时核对目录。
-			if (known && !isOpenCodeProvider(providerId) && !connection.baseUrl && !connection.protocol) {
+			// 本地已有资料（内置模型或用户已配置）就直接发送，不在每次发送前联网核对，避免拖慢首条消息显示；
+			// 只有本地没有资料、或本地定不了接口协议（OpenCode 未知模型）时才联网核对。
+			const mustVerify = isOpenCodeProvider(providerId) && !known && !override?.protocol?.trim() && !connection.protocol;
+			if (!mustVerify && (known || override)) {
 				current.prepared.set(taskKey, { provider, connection: binding });
 				return;
 			}

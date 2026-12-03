@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createModelService } from '../../communication/providers';
-import type { CredentialStore, ModelCatalogResult, ModelProviderInfo, Transport } from '../../types';
+import type { CredentialStore, ModelCatalogResult, ModelProviderInfo, ModelService, ProviderModelInfo, Transport } from '../../types';
 import { normalizeSettings } from '../settings/defaults';
 import { createRuntimeModelCatalog } from '../settings/runtimeModelCatalog';
 import { createModelCatalogStore } from '../storage/modelCatalogStore';
@@ -152,4 +152,42 @@ void test('a cold OpenCode model resolves its official protocol and limits only 
 		assert.equal(service.modelConnection(selected.providerId, selected.model).api, 'openai-responses');
 		assert.equal(service.contextLimits?.(selected)?.contextWindow, 20_000);
 	});
+});
+
+void test('a locally configured model is prepared without an online check; an unconfigured one still checks', async () => {
+	const settings = normalizeSettings(null);
+	const model = 'user-added-model';
+	const selection = { providerId: 'fixture-local', model };
+	let providerQueries = 0;
+	let customQueries = 0;
+	const makeService = (providers: ModelProviderInfo[]) => ({
+		providers: () => providers,
+		listProviderModels: async () => {
+			providerQueries++;
+			return { source: 'provider', models: [model], details: new Map([[model, { type: 'text', contextWindow: 50_000 }]]) };
+		},
+		listCustomModels: async () => {
+			customQueries++;
+			return { models: [model] };
+		},
+	} as unknown as ModelService);
+	const local: ModelProviderInfo = { id: 'fixture-local', label: 'Fixture local', models: [], baseUrl: '', protocol: '', protocols: ['openai-completions'] };
+	const runtime = createRuntimeModelCatalog(settings, () => makeService([local]));
+	// 用户已配置：直接用本地资料发送，不联网核对。
+	settings.modelOverrides[local.id] = { [model]: { contextWindow: 100_000, input: ['text', 'image'] } };
+	await runtime.withPreparedModels(() => runtime.prepareModel(selection));
+	assert.equal(providerQueries, 0);
+	assert.equal(customQueries, 0);
+	// 未配置且非内置：仍联网核对，保留能力自动识别。
+	delete settings.modelOverrides[local.id];
+	await runtime.withPreparedModels(() => runtime.prepareModel(selection));
+	assert.equal(providerQueries, 1);
+	assert.equal(customQueries, 0);
+	// 内置模型：同样直发，不联网核对。
+	const bundledModel: ProviderModelInfo = { id: model, contextWindow: 8_000, maxTokens: 1_000, input: ['text'], reasoning: false, baseUrl: '', api: 'openai-completions', thinkingLevels: [] };
+	const bundled: ModelProviderInfo = { ...local, models: [bundledModel] };
+	const bundledRuntime = createRuntimeModelCatalog(settings, () => makeService([bundled]));
+	await bundledRuntime.withPreparedModels(() => bundledRuntime.prepareModel(selection));
+	assert.equal(providerQueries, 1);
+	assert.equal(customQueries, 0);
 });

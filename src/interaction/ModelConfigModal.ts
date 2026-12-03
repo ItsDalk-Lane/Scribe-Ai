@@ -232,10 +232,11 @@ export class ScribeModelConfigModal extends Modal {
 		const layout = createHostDialogContainer(this.contentEl);
 		const header = layout.createDiv({ cls: 'scribe-model-config-header' });
 		const heading = header.createDiv({ cls: 'scribe-dialog-heading' });
-		heading.createEl('h2', { cls: dialogClass('heading'), text: `${this.text.modelConfiguration} · ${this.draftModel}` });
+		const title = heading.createDiv({ cls: 'scribe-dialog-title' });
+		title.createEl('h2', { cls: dialogClass('heading'), text: `${this.text.modelConfiguration} · ${this.draftModel}` });
+		const status = title.createSpan({ cls: 'scribe-connection-status' });
 		const label = this.plugin.services.settings.communication.providerNames[this.provider.id] ?? this.provider.label;
 		heading.createDiv({ cls: 'scribe-dialog-muted', text: label });
-		const status = header.createSpan({ cls: 'scribe-connection-status' });
 		const testButton = new ButtonComponent(header).setButtonText(this.text.testConnection);
 		testButton.onClick(() => {
 			refreshConnection();
