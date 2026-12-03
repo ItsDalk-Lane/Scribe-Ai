@@ -1,6 +1,6 @@
 import { observeOutbound } from '../../communication/outboundLog';
 import { parseCredential } from '../../communication/credentials';
-import { createNodeFetch } from '../../communication/nodeFetch';
+import { createNodeFetch, diagnosticFetch } from '../../communication/nodeFetch';
 import type { ScribeSettings, ToolDefinition } from '../../types';
 import { createMcpConnection } from './mcpConnection';
 import { normalizeWebSearchSettings, WEB_SEARCH_PROVIDERS, type WebSearchProvider } from './webSearchSettings';
@@ -85,7 +85,7 @@ export function createWebSearchService(
 	const isConfigured = (provider: WebSearchProvider) => provider === 'exa' || Boolean(keyFor(provider));
 	const currentLimits = (): Limits => normalizeWebSearchSettings(settings.webSearch);
 
-	async function search(provider: WebSearchProvider, query: string, signal: AbortSignal, limits: Limits, confirm: () => void = () => {}) {
+	async function search(provider: WebSearchProvider, query: string, signal: AbortSignal, limits: Limits, confirm: () => void = () => {}, diagnosticOwner?: string) {
 		const { label, endpoint } = WEB_SEARCH_PROVIDERS[provider];
 		const { maxResults, summaryLimit } = limits;
 		const key = provider === 'exa' ? undefined : keyFor(provider);
@@ -96,7 +96,7 @@ export function createWebSearchService(
 			let rows: unknown;
 			if (provider === 'zhipu-coding' || provider === 'exa') {
 				const connection = connect({
-					cwd, clientInfo, signal,
+					cwd, clientInfo, signal, diagnosticOwner,
 					server: { id: provider, name: label, type: 'http', enabled: true, url: endpoint,
 						...(key && { secrets: { bearerToken: key } }) },
 					oauth: { read: () => undefined, write: () => {} }, openBrowser: () => {}, onClose: () => {}, onToolsChanged: () => {},
@@ -119,7 +119,7 @@ export function createWebSearchService(
 			} else {
 				const args = provider === 'deepseek' ? { query, count: maxResults, need_content: false }
 					: { query, search_depth: 'basic', max_results: maxResults, auto_parameters: false };
-				const response = await fetchSearch(endpoint, {
+				const response = await diagnosticFetch(fetchSearch, diagnosticOwner)(endpoint, {
 					method: 'POST', redirect: 'error', signal, body: JSON.stringify(args),
 					headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
 				});
@@ -146,7 +146,7 @@ export function createWebSearchService(
 			required: ['query'], additionalProperties: false,
 		},
 		isReadOnly: false,
-		prepare(input, { signal, permissions }) {
+		prepare(input, { signal, permissions, task, diagnosticOwner }) {
 			const config = settings.webSearch;
 			if (!config?.enabled || !permissions.canSendOutbound()) throw new Error('本次聊天未启用网页搜索。');
 			const { provider } = config;
@@ -162,7 +162,7 @@ export function createWebSearchService(
 					|| ref !== credentialId(provider) || key !== keyFor(provider) || !permissions.canSendOutbound()
 					|| !permissions.canCallTool(tool)) throw new Error('搜索配置或聊天权限已变化，请重试。');
 			};
-			const run = async () => JSON.stringify({ source: label, results: await search(provider, text, signal, currentLimits(), confirm) });
+			const run = async () => JSON.stringify({ source: label, results: await search(provider, text, signal, currentLimits(), confirm, diagnosticOwner ?? task.request.conversationId) });
 			if (permissions.executionMode === 'full-access') return { independent: true, run };
 			return { approval: {
 				title: '批准网页搜索', kind: 'web-search', target: label, after: text,

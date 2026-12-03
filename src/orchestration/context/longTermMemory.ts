@@ -231,8 +231,16 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState) 
 						}
 					} catch { /* A stale receipt never authorizes another copy of the material. */ }
 				}
-				return { ...message, content: enabled() && value !== undefined && contentsDigest(value) === digest
-					? JSON.stringify(value) : '此项资料已变化或授权已撤回。需要时按当前权限重新查询。' };
+				if (!enabled() || value === undefined || !digest || contentsDigest(value) !== digest) {
+					return { ...message, content: '此项资料已变化或授权已撤回。需要时按当前权限重新查询。' };
+				}
+				const content = JSON.stringify(value);
+				const memory = value as Partial<MemoryEntry>;
+				return { ...message, content, auditPromptSections: [{
+					tag: 'memory-index', text: content, source: { kind: 'memory',
+						path: memory.topic ? `.scribe-ai/memory/${localState.memoryScope}/${memory.topic}.txt` : '.scribe-ai/memory',
+						fingerprint: digest, version: memory.updatedAt ?? digest },
+				}] };
 			}));
 		},
 	};

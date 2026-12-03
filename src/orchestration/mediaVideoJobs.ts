@@ -1,5 +1,8 @@
+import { diagnosticFetch } from '../communication/nodeFetch';
 import { setTimeout as wait } from 'node:timers/promises';
-import { ArkHttpError, authorizedArkFetch, boundedMedia, createArkVideo, downloadArkMedia, queryArkVideo } from '../communication/arkVisual';
+import { ARK_VIDEO_URL, ArkHttpError, authorizedArkFetch, boundedMedia, createArkVideo, downloadArkMedia, queryArkVideo } from '../communication/arkVisual';
+import { auditedMediaFetch, type MediaAuditWriter } from '../communication/mediaRequestAudit';
+import { AGENT_PLAN_PROVIDER_ID } from './settings/mediaSettings';
 import type { ArkFetch } from '../communication/arkVisual';
 import { MediaHttpError } from '../communication/mediaApi';
 import type { MediaCall } from '../communication/mediaApi';
@@ -26,6 +29,7 @@ export function createMediaVideoJobs(options: {
 	configDir: string;
 	intervalMs?: number;
 	download?: typeof downloadArkMedia;
+	recordAudit?: MediaAuditWriter;
 }) {
 	const { history, fetcher, cwd, configDir } = options;
 	const lifetime = new AbortController();
@@ -49,6 +53,19 @@ export function createMediaVideoJobs(options: {
 
 	function currentConnection(job: SavedVideoJob) {
 		return job.route ? options.externalConnection?.(job.route) : options.connection();
+	}
+
+	function jobFetch(conversationId: string, id: string, taskId: string | undefined,
+		route: { providerId: string; model: string; api: string; baseUrl: string }): ArkFetch {
+		const diagnostic = diagnosticFetch(fetcher, conversationId);
+		const write = options.recordAudit;
+		if (!write || temporary.has(conversationId)) return diagnostic;
+		const owner = taskId ?? `media-job:${id}`;
+		return auditedMediaFetch(diagnostic, route, {
+			taskId: owner, media: { jobId: id },
+			record: (record) => write(conversationId, owner, record),
+			audit: (record) => write(conversationId, owner, record),
+		});
 	}
 
 	function track(conversationId: string, saved: SavedVideoJob) {
@@ -96,7 +113,9 @@ export function createMediaVideoJobs(options: {
 						if (!active.adapter.poll) throw new Error('当前连接无法继续查询原视频任务。');
 						const poll: MediaCall = { ...active, model: job.route.model, prompt: '', options: {},
 							signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
-							fetch: guardedMediaFetch(fetcher, active.endpoint, confirm) };
+							fetch: guardedMediaFetch(jobFetch(conversationId, job.id, job.auditTaskId, {
+								providerId: job.route.providerId, model: job.route.model, api: 'video-poll', baseUrl: active.endpoint,
+							}), active.endpoint, confirm) };
 						const reply = await active.adapter.poll(poll, remoteId);
 						confirm();
 						if (reply.status === 'succeeded') {
@@ -118,7 +137,9 @@ export function createMediaVideoJobs(options: {
 						await wait(options.intervalMs ?? pollMs, undefined, { signal });
 						continue;
 					}
-					const guardedFetch = authorizedArkFetch(fetcher, confirm);
+					const guardedFetch = authorizedArkFetch(jobFetch(conversationId, job.id, job.auditTaskId, {
+						providerId: AGENT_PLAN_PROVIDER_ID, model: job.auditModel ?? 'unknown', api: 'video-poll', baseUrl: ARK_VIDEO_URL,
+					}), confirm);
 					const reply = await queryArkVideo(guardedFetch, connection.key, remoteId, AbortSignal.any([signal, AbortSignal.timeout(25_000)]));
 					signal.throwIfAborted();
 					if (options.connection()?.identity !== connection.identity) {
@@ -132,7 +153,7 @@ export function createMediaVideoJobs(options: {
 							reply.tokens !== undefined ? `${reply.tokens} 生成 token` : ''].filter(Boolean).join(' · ');
 						job = await update(conversationId, job, { state: 'downloading', detail, error: undefined });
 						const downloadSignal = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
-						const { body, limit } = await (options.download ?? downloadArkMedia)(reply.url, 'video', downloadSignal);
+						const { body, limit } = await (options.download ?? downloadArkMedia)(reply.url, 'video', downloadSignal, conversationId);
 						const media = await saveGeneratedMedia({ cwd, configDir, conversationId, directory: job.directory }, 'video', 'mp4',
 							boundedMedia(body, limit, downloadSignal), downloadSignal, async (pendingMedia) => {
 								job = await update(conversationId, job, { pendingMedia });
@@ -177,7 +198,7 @@ export function createMediaVideoJobs(options: {
 	}
 
 	async function submitVideo(destination: MediaDestination, id: string, connection: VideoConnection, requested: string,
-		confirm: () => void, send: () => Promise<string>, requestKey?: string, route?: MediaJobRoute, wasSent?: () => boolean) {
+		confirm: () => void, send: () => Promise<string>, requestKey?: string, route?: MediaJobRoute, wasSent?: () => boolean, auditTaskId?: string, auditModel?: string) {
 		const { conversationId, directory } = destination;
 		const key = conversationId + id;
 		if (submitting.has(key)) throw new Error('这个视频任务正在提交。');
@@ -187,7 +208,7 @@ export function createMediaVideoJobs(options: {
 			const found = jobs.find((job) => job.id === id) ?? jobs.find((job) => requestKey && job.requestKey === requestKey && job.state === 'unknown');
 			if (found) return found;
 			confirm();
-			let job = await update(conversationId, { id, state: 'submitting', credential: connection.identity, directory, requested, requestKey, route });
+			let job = await update(conversationId, { id, state: 'submitting', credential: connection.identity, directory, requested, requestKey, route, auditTaskId, auditModel });
 			try { confirm(); }
 			catch { return await update(conversationId, job, { state: 'failed', error: '设置或权限已变化，本次没有发送。' }); }
 			try {
@@ -225,15 +246,17 @@ export function createMediaVideoJobs(options: {
 			}
 		},
 		async submit(destination: MediaDestination, id: string, connection: VideoConnection, model: string, prompt: string,
-			parameters: VideoOptions, reference: string | undefined, requested: string, signal: AbortSignal, confirm: () => void, requestKey?: string) {
+			parameters: VideoOptions, reference: string | undefined, requested: string, signal: AbortSignal, confirm: () => void, requestKey?: string, auditTaskId?: string) {
 			return submitVideo(destination, id, connection, requested, confirm, () =>
-				createArkVideo(authorizedArkFetch(fetcher, confirm), connection.key, model, prompt, parameters, reference,
-					AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(45_000)])), requestKey);
+				createArkVideo(authorizedArkFetch(jobFetch(destination.conversationId, id, auditTaskId, {
+					providerId: AGENT_PLAN_PROVIDER_ID, model, api: 'video', baseUrl: ARK_VIDEO_URL,
+				}), confirm), connection.key, model, prompt, parameters, reference,
+					AbortSignal.any([signal, lifetime.signal, AbortSignal.timeout(45_000)])), requestKey, undefined, undefined, auditTaskId, model);
 		},
 		submitExternal(destination: MediaDestination, id: string, connection: VideoConnection, route: MediaJobRoute,
-			signal: AbortSignal, confirm: () => void, requestKey: string, send: () => Promise<string>, wasSent?: () => boolean) {
+			signal: AbortSignal, confirm: () => void, requestKey: string, send: () => Promise<string>, wasSent?: () => boolean, auditTaskId?: string) {
 			const check = () => { signal.throwIfAborted(); lifetime.signal.throwIfAborted(); confirm(); };
-			return submitVideo(destination, id, connection, route.model, check, send, requestKey, route, wasSent);
+			return submitVideo(destination, id, connection, route.model, check, send, requestKey, route, wasSent, auditTaskId);
 		},
 		forget(conversationId: string) {
 			removed.add(conversationId);

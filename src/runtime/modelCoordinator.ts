@@ -1,4 +1,5 @@
-import { diagnostics, requestCapture } from '../communication/diagnostics';
+import { requestProvenance } from '../communication/requestProvenance';
+import { diagnostics } from '../communication/diagnostics';
 import type { RequestCapture } from '../communication/diagnostics';
 import { reportGoalToolName } from '../interaction/chatGoal';
 import { contextUsage } from '../orchestration/context/promptContext';
@@ -7,7 +8,7 @@ import { ContextBudgetError, inputBytes } from '../orchestration/context/context
 import { SkillAccessChangedError, SkillSteeringError } from '../skills/mentions';
 import { ContextOverflowError, RetryableModelError } from '../types';
 import type { ContextBuilder, ModelCoordinator, ModelRequest, ModelService, StreamBatch, StreamDelta } from '../types';
-import { modelUsageAttempts } from './modelUsageAttempts';
+import { auditUsage, modelUsageAttempts } from './modelUsageAttempts';
 import { splitResponseIntent, thinkingHeadingIntent } from './responseIntent';
 import { assistantMessageId } from './runState';
 import type { ContextComposition } from '../contextMetrics';
@@ -16,7 +17,7 @@ const reconnectDelays = [1_000, 3_000, 8_000];
 
 export class InitialContextBudgetError extends ContextBudgetError {}
 
-export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'contextLimits'>, context: ContextBuilder): ModelCoordinator {
+export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'contextLimits' | 'tracksDispatch'>, context: ContextBuilder): ModelCoordinator {
 	return {
 		nextTurn: async (state, ctx) => {
 			ctx.signal.throwIfAborted();
@@ -45,6 +46,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 			let transmitted = false;
 			let accessRetries = 0;
 			let capture: RequestCapture | undefined;
+			let retry: Pick<Extract<import('../types').ConversationAudit, { kind: 'retry' }>, 'previousRequestId' | 'policy' | 'waitMs'> | undefined;
 			const work = (active: boolean) => ctx.observer.onWork?.(ctx.task.id, active);
 			const query = async (input: ModelRequest, messageId: string) => {
 				ctx.signal.throwIfAborted();
@@ -58,14 +60,29 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 				let composition: ContextComposition | undefined;
 				const recordUnfinished = ctx.recordUnfinishedRequest;
 				// 用量与请求快照共用同一标识，才能把「这次请求花了多少」对上。
-				const usage = modelUsageAttempts(recordUnfinished && ((receipt) => recordUnfinished({ ...receipt, id: messageId })));
+				let usageSend = 0;
+				const usage = modelUsageAttempts(recordUnfinished && ((receipt) => recordUnfinished({
+					...auditUsage(receipt), id: (receipt.send ?? usageSend) === 0 ? messageId : `${messageId}:${receipt.send ?? usageSend}`,
+					requestId: messageId, messageId, attempt: requested - 1, send: receipt.send ?? usageSend++,
+				})));
 				let actualFingerprint: string | undefined;
-				const openStream = () => service.stream({
-					...input,
+				// Carry local recording callbacks explicitly across the renderer's native Promise boundary.
+				const recordRequest = ctx.recordRequest;
+				capture = recordRequest ? { taskId: ctx.task.id, requestId: messageId, attempt: requested - 1,
+					audit: ctx.recordAudit, record: recordRequest, sources: requestProvenance(input), contextCompactionId: input.contextCompactionId,
+				} : undefined;
+				const diagnosticOwner = ctx.diagnosticOwner ?? ctx.task.request.conversationId;
+				const stream = service.stream({
+					...input, diagnosticOwner, requestCapture: capture,
 					onContextComposition: value => { composition = value; },
 					onTransmission: async (address) => {
 						await ctx.recordDestination?.(address, actualFingerprint);
 						await input.onTransmission?.(address);
+					},
+					onDispatch: async (address, send) => {
+						await usage.transmitted(address, ctx.signal, send);
+						transmitted = true;
+						await input.onDispatch?.(address, send);
 					},
 					...(attempts === 0 ? {} : { maxRetries: 0 }),
 					beforeSend: async (address: string, destinationFingerprint?: string) => {
@@ -83,8 +100,10 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 							} else if (ctx.promptContext) delete ctx.promptContext.modelInput.last;
 							ctx.checkModel?.();
 							ctx.signal.throwIfAborted();
-							await usage.transmitted(address, ctx.signal);
-							transmitted = true;
+							if (!service.tracksDispatch) {
+								await usage.transmitted(address, ctx.signal);
+								transmitted = true;
+							}
 						} finally {
 							reviewMs += performance.now() - waitingAt;
 							if (mayWaitForUser && !ctx.signal.aborted) work(true);
@@ -92,33 +111,34 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					},
 				}, (receipt) => {
 					usage.update(receipt);
-					ctx.previewModelUsage?.({ ...receipt, id: messageId });
+					ctx.previewModelUsage?.({ ...receipt, id: messageId, requestId: messageId, messageId, attempt: requested - 1 });
 				});
-				// 发送层在这次请求的归属上下文里取到落盘入口，把完整请求体交回会话记录。
-				capture = ctx.recordRequest ? { taskId: ctx.task.id, requestId: messageId, attempt: attempts, record: ctx.recordRequest } : undefined;
-				const stream = capture ? requestCapture.run(capture, openStream) : openStream();
 				let modelIntent: string | undefined;
 				const publishIntent = (intent: string | undefined) => {
 					if (!intent || intent === modelIntent) return;
 					modelIntent = intent;
 					ctx.observer.onEvent?.({ type: 'model-intent', intent });
 				};
-				let firstTextIndex: number | undefined;
-				let textLead: string | undefined = '';
-				const showText = (contentIndex: number, delta: string, complete = false) => {
-					firstTextIndex ??= contentIndex;
-					if (contentIndex === firstTextIndex && textLead !== undefined) {
-						textLead += delta;
-						const parsed = splitResponseIntent(textLead, complete);
-						if (!parsed) return;
-						textLead = undefined;
-						publishIntent(parsed.intent);
-						delta = parsed.content;
-					}
-					if (!delta) return;
-					visibleText = true;
-					ctx.observer.onEvent?.({ type: 'text-delta', messageId, contentIndex, text: delta });
-				};
+					let firstTextIndex: number | undefined;
+					let textLead: string | undefined = '';
+					let pendingSegmentSummary: string | undefined;
+					const showText = (contentIndex: number, delta: string, complete = false) => {
+						firstTextIndex ??= contentIndex;
+						if (contentIndex === firstTextIndex && textLead !== undefined) {
+							textLead += delta;
+							const parsed = splitResponseIntent(textLead, complete);
+							if (!parsed) return;
+							textLead = undefined;
+							publishIntent(parsed.intent);
+							if (parsed.segmentSummary) pendingSegmentSummary = parsed.segmentSummary;
+							delta = parsed.content;
+						}
+						if (!delta) return;
+						visibleText = true;
+						const segmentSummary = pendingSegmentSummary;
+						pendingSegmentSummary = undefined;
+						ctx.observer.onEvent?.({ type: 'text-delta', messageId, contentIndex, text: delta, ...(segmentSummary && { segmentSummary }) });
+					};
 				const thinking = new Map<number, { start: number; shown?: boolean; durationMs?: number; hasIntent?: boolean }>();
 				const blockAt = (index: number) => {
 					let block = thinking.get(index);
@@ -136,23 +156,27 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					block.durationMs = Math.round(performance.now() - block.start);
 					ctx.observer.onEvent?.({ type: 'thinking-end', messageId, contentIndex, durationMs: block.durationMs });
 				};
-				// 增量按约 250ms 一批落盘，段内保留块索引与相对时间戳，可确定性回放。
+				// 每个增量在通知界面前落盘，保留块索引与相对时间戳。
 				const seen = new Set<string>();
 				let deltas: StreamDelta[] = [];
 				let batchAt = Date.now();
-				let lastFlush = batchAt;
+				const modelProof = new Set<number>();
 				const flush = async (end?: StreamBatch['end']) => {
 					if (!deltas.length && !end) return;
-					const batch: StreamBatch = { requestId: messageId, attempt: attempts, at: batchAt, deltas, ...(end && { end }) };
+					const send = capture?.lastDispatch?.send;
+					const batch: StreamBatch = { requestId: messageId, attempt: requested - 1, send, at: batchAt, deltas, ...(end && { end }) };
 					deltas = [];
 					batchAt = Date.now();
-					lastFlush = batchAt;
 					await ctx.recordStream?.(batch);
+					if (send !== undefined && !modelProof.has(send) && (batch.deltas.length || end?.outcome === 'ok')) {
+						modelProof.add(send);
+						await capture?.lastDispatch?.observe({ phase: 'model-output' });
+					}
 				};
 				const note = (kind: StreamDelta['kind'], contentIndex: number, text: string) => {
 					if (!text) return;
 					seen.add(`${kind}:${contentIndex}`);
-					deltas.push({ kind, contentIndex, dt: Date.now() - batchAt, text });
+					deltas.push({ kind, contentIndex, dt: Math.max(0, Date.now() - batchAt), text });
 				};
 				const redacted = (index: number, partial: { content: readonly unknown[] }) => {
 					const block = partial.content[index] as { type?: string; redacted?: boolean } | undefined;
@@ -163,17 +187,20 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						ctx.signal.throwIfAborted();
 						if (event.type === 'text_delta') note('text', event.contentIndex, event.delta);
 						if (event.type === 'toolcall_delta') note('tool-input', event.contentIndex, event.delta);
+						if (event.type === 'toolcall_end' && !seen.has(`tool-input:${event.contentIndex}`)) {
+							note('tool-input', event.contentIndex, JSON.stringify(event.toolCall.arguments));
+						}
 						if (event.type === 'thinking_delta' && !redacted(event.contentIndex, event.partial)) note('thinking', event.contentIndex, event.delta);
 						// 有的协议整段一次给出，没有增量；结束时补记，避免审计里缺内容。
 						if (event.type === 'text_end' && !seen.has(`text:${event.contentIndex}`)) note('text', event.contentIndex, event.content);
 						if (event.type === 'thinking_end' && !seen.has(`thinking:${event.contentIndex}`) && !redacted(event.contentIndex, event.partial)) {
 							note('thinking', event.contentIndex, event.content);
 						}
-						if (Date.now() - lastFlush >= 250) await flush();
-						if (firstDelta === undefined && (event.type === 'text_delta' || event.type === 'thinking_delta') && event.delta) {
+						if (firstDelta === undefined && deltas.length) {
 							firstDelta = performance.now();
-							firstDeltaMs = firstDelta - started - reviewMs;
+							firstDeltaMs = Math.max(0, firstDelta - started - reviewMs);
 						}
+						await flush();
 						if (!input.responseSchema && event.type === 'text_delta' && event.delta) showText(event.contentIndex, event.delta);
 						if (event.type === 'text_end' && event.contentIndex === firstTextIndex && textLead !== undefined) {
 							showText(event.contentIndex, '', true);
@@ -211,8 +238,9 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					}
 					const ended = performance.now();
 					if (usage.started) diagnostics.record({ requestId: messageId, at: Date.now(), phase: 'done',
-						contextUsage: contextUsage(input, result.reportedUsage) });
-					const response = { ...result, content: parsed?.content ?? result.content, metrics: {
+						contextUsage: contextUsage(input, result.reportedUsage) }, diagnosticOwner);
+						const response = { ...result, content: parsed?.content ?? result.content,
+							...(parsed?.segmentSummary && { segmentSummary: parsed.segmentSummary }), metrics: {
 						endedAt: Date.now(),
 						modelMs: ended - started - reviewMs,
 						firstDeltaMs,
@@ -231,8 +259,9 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 				} catch (error) {
 					stream.cancel(error);
 					// 失败或中断前已产出的增量必须留下，重试不会覆盖它。
-					await flush({ at: Date.now(), outcome: ctx.signal.aborted ? 'aborted' : 'error' }).catch(() => {});
-					if (usage.started || visibleText || visibleThinking || error instanceof RetryableModelError || error instanceof ContextOverflowError) {
+					await flush({ at: Date.now(), outcome: ctx.signal.aborted ? 'aborted' : 'error', firstDeltaMs });
+					if (usage.started || (!service.tracksDispatch
+						&& (visibleText || visibleThinking || error instanceof RetryableModelError || error instanceof ContextOverflowError))) {
 						await usage.save();
 					}
 					throw error;
@@ -240,6 +269,10 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 			};
 			while (true) {
 				const messageId = assistantMessageId(state, requested++);
+				if (retry) {
+					await ctx.recordAudit?.({ kind: 'retry', ...retry, requestId: messageId, attempt: requested - 1, at: Date.now() });
+					retry = undefined;
+				}
 				visibleText = false;
 				visibleThinking = false;
 				try {
@@ -250,26 +283,30 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					await ctx.skillRun?.accept(request.messages);
 					const requiredToolIntents = new Set(request.tools.filter(({ inputSchema }) =>
 						Array.isArray(inputSchema.required) && inputSchema.required.includes('intent')).map(({ name }) => name));
-					return { ...response, id: messageId, requiredToolIntents,
+					return { ...response, id: messageId, attempt: requested - 1, send: capture?.lastDispatch?.send ?? Math.max(0, (capture?.sends ?? 1) - 1), requiredToolIntents,
 						goalReportRequired: request.tools.some(({ name }) => name === reportGoalToolName) ? true : undefined };
 				} catch (error) {
-					ctx.signal.throwIfAborted();
-					const retryable = error instanceof RetryableModelError;
-					const waitMs = retryable ? reconnectDelays[attempts] : undefined;
+					const retryable = !ctx.signal.aborted && (error instanceof RetryableModelError
+						|| (error instanceof ContextOverflowError && !visibleText && !shortened)
+						|| (error instanceof SkillAccessChangedError && !visibleText && !visibleThinking && accessRetries < 3));
+					const waitMs = error instanceof RetryableModelError ? reconnectDelays[attempts] : undefined;
 					// 失败先结构化落盘，再决定重试；错误码、状态与等待时长都留证。
+					const rawCode = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
 					await ctx.recordFailure?.({
-						requestId: messageId, attempt: attempts, at: Date.now(), retryable,
+						requestId: messageId, attempt: requested - 1, at: Date.now(), retryable,
 						phase: error instanceof ContextOverflowError ? 'context' : error instanceof SkillAccessChangedError ? 'skill-access' : 'model',
 						message: error instanceof Error ? error.message : String(error),
-						...(error instanceof Error && { code: error.constructor.name }),
+						...(error instanceof Error && { code: typeof rawCode === 'string' ? rawCode : error.constructor.name }),
 						...(capture?.response?.status !== undefined && { httpStatus: capture.response.status }),
 						...(capture?.response?.providerRequestId && { providerRequestId: capture.response.providerRequestId }),
 						...(waitMs !== undefined && { retryDelayMs: waitMs }),
 						retryLimit: reconnectDelays.length,
 					});
+					ctx.signal.throwIfAborted();
 					if (error instanceof SkillAccessChangedError && !visibleText && !visibleThinking && accessRetries++ < 3) {
 						if (transmitted) ctx.skillRun?.rememberTransmission();
 						request = await build(!transmitted);
+						retry = { previousRequestId: messageId, policy: 'skill-access', waitMs: 0 };
 						continue;
 					}
 					if (error instanceof ContextOverflowError && !visibleText && !shortened) {
@@ -282,6 +319,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						const smaller = await build(false);
 						if (inputBytes(smaller) >= size) throw error;
 						request = smaller;
+						retry = { previousRequestId: messageId, policy: 'context', waitMs: 0 };
 						if (visibleThinking) ctx.observer.onEvent?.({ type: 'model-retry', messageId, waiting: false, reason: 'context' });
 						continue;
 					}
@@ -291,11 +329,15 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					const pause = reconnectDelays[attempts++];
 					if (pause !== undefined) {
 						ctx.observer.onEvent?.({ type: 'model-retry', messageId, waiting: false });
+						const waitingAt = performance.now();
 						await delay(pause, undefined, { signal: ctx.signal });
+						retry = { previousRequestId: messageId, policy: 'reconnect', waitMs: Math.round(performance.now() - waitingAt) };
 					} else {
 						if (!ctx.observer.retryConnection) throw new Error('模型服务多次重连未成功。已保留本次任务的进度。');
 						ctx.observer.onEvent?.({ type: 'model-retry', messageId, waiting: true });
+						const waitingAt = performance.now();
 						await ctx.observer.retryConnection(ctx.signal);
+						retry = { previousRequestId: messageId, policy: 'confirmed', waitMs: Math.round(performance.now() - waitingAt) };
 						ctx.observer.onEvent?.({ type: 'model-retry', messageId, waiting: false });
 						attempts = 0;
 					}

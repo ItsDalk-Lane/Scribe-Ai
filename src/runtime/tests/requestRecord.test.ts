@@ -9,7 +9,7 @@ import { writeTools } from '../../tools/writeTools';
 import { shellTools } from '../../tools/external/shellTool';
 import { RetryableModelError } from '../../types';
 import type { ToolExecutionFacts } from '../../types';
-import type { ApprovalRecord, ApprovalResult, ModelRequest, ModelRequestSnapshot, ModelStream, RunBoundary, RunFailure, StreamBatch, StreamDelta } from '../../types';
+import type { ConversationEntry, ApprovalRecord, ApprovalResult, ModelRequest, ModelRequestSnapshot, ModelStream, RunBoundary, RunFailure, StreamBatch, StreamDelta } from '../../types';
 import { emptyModelResponse, fakeStream, fixture, sessionsFor } from './agentFixture';
 
 void test('主聊天每次请求的完整请求体落进会话记录，且不含凭据', async (t) => {
@@ -19,7 +19,7 @@ void test('主聊天每次请求的完整请求体落进会话记录，且不含
 		stream(request) {
 			sent.push(request);
 			// 替身站在真实发送层的位置：把即将出站的完整内容交回会话记录。
-			void captureRequest({
+			void captureRequest(request.requestCapture, {
 				providerId: request.providerId, model: request.model, api: 'anthropic-messages',
 				baseUrl: 'https://example.test', address: 'https://example.test/v1/messages', method: 'POST',
 				headers: { 'content-type': 'application/json', authorization: 'Bearer sk-must-not-be-saved' },
@@ -43,7 +43,8 @@ void test('主聊天每次请求的完整请求体落进会话记录，且不含
 	assert.equal(snapshot.attempt, 0);
 	assert.equal(snapshot.send, 0);
 	assert.equal(snapshot.source, 'wire');
-	assert.equal(saved[0]!.vis, 'model');
+	assert.equal(saved[0]!.vis, 'audit');
+	assert.equal(snapshot.delivery, 'prepared');
 	// 未知版本可安全跳过请求快照，不影响其余对话恢复。
 	assert.equal(saved[0]!.sk, true);
 	// 系统提示词与工具定义全文都在，可直接对照本次实际发送的内容。
@@ -64,7 +65,7 @@ void test('失败与重试链结构化落盘：错误码、可重试性、等待
 	const sessions = sessionsFor(app, {
 		stream(request) {
 			calls++;
-			void captureRequest({
+			void captureRequest(request.requestCapture, {
 				providerId: request.providerId, model: request.model, api: 'anthropic-messages',
 				baseUrl: 'https://example.test', address: 'https://example.test/v1/messages', method: 'POST',
 				headers: {}, body: JSON.stringify({ messages: request.messages }), source: 'wire',
@@ -302,21 +303,36 @@ void test('命令类调用留下退出码、输出字节数、工作目录与沙
 	assert.equal(typeof tool.approvalId, 'string');
 });
 
-void test('命令输出被截断时，仍记下完整字节数与截断事实', async (t) => {
+void test('前台命令暂停后正式续做保留运行链、文件改动和完整字节', async (t) => {
 	const { app, cwd } = await fixture(t);
-	const call = { id: 'shell-2', name: 'Bash', input: { command: 'yes x | head -c 40000' } };
-	let turns = 0;
-	const sessions = sessionsFor(app, {
-		stream: () => fakeStream(++turns === 1 ? emptyModelResponse('', [call]) : emptyModelResponse('输出很长')),
-	}, [shellTools]);
-	await sessions.submit({ conversationId: 'shell-spill', instruction: '产出很长的输出。', refs: [] },
-		{ approve: async () => true }).result;
+	const conversationId = 'shell-spill';
+	const call = { id: 'shell-2', name: 'Bash', input: { command: 'yes x | head -c 40000; printf 核对 > note.md', timeout: 1500 } };
+	const first = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('', [call])) }, [shellTools]);
+	t.after(() => first.dispose());
+	const run = first.submit({ conversationId, instruction: '在测试库写一份笔记并输出测试文字。', refs: [] }, {
+		approve: async () => true,
+		onEvent(event) { if (event.type === 'tool-end') first.pause(run.taskId); },
+	});
+	assert.equal((await run.result).status, 'interrupted');
+	const second = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('已完成。')) }, [shellTools]);
+	t.after(() => second.dispose());
+	assert.equal((await second.resume(conversationId, run.taskId).result).status, 'done');
 
-	const tool = await firstToolMessage(cwd, 'shell-spill');
-	// 采集环会截断正文，但真实产出的字节数与「已截断」必须结构化留证。
+	const tool = await firstToolMessage(cwd, conversationId);
 	assert.equal(tool.execution?.truncated, true);
 	assert.equal(tool.execution?.stdoutBytes, 40_000);
 	assert.equal(tool.execution?.exitCode, 0);
+	const stdout = tool.execution?.outputPaths?.stdout;
+	assert.ok(stdout);
+	assert.equal((await readFile(stdout)).length, 40_000);
+	const body = await readFile(join(cwd, 'transcripts', conversationId + '.jsonl'), 'utf8');
+	const rows = body.trimEnd().split('\n').map((row) => JSON.parse(row) as ConversationEntry);
+	const runs = rows.flatMap((row) => row.type === 'audit' && row.audit.kind === 'run' ? [row.audit] : []);
+	assert.deepEqual(runs.map((row) => [row.phase, row.status]), [['start', undefined], ['end', 'interrupted'], ['start', undefined], ['end', 'done']]);
+	assert.equal(runs[2]?.resumed, true);
+	assert.ok((runs[2]?.resumeFrom ?? 0) > 0);
+	assert.ok(rows.some((row) => row.type === 'file-change' && row.receipt.path === 'note.md' && row.receipt.change && 'after' in row.receipt.change && row.receipt.change.after === '核对'));
+	assert.ok(rows.some((row) => row.type === 'file-summary' && row.summary.files === 1));
 });
 
 void test('主聊天的文件变更留下路径、操作、字节数与前后全文', async (t) => {
@@ -356,7 +372,7 @@ void test('旁路请求同样留下完整请求快照，标识与主请求区分
 	const snapshots: ModelRequestSnapshot[] = [];
 	const inner = {
 		async send(request: ModelRequest) {
-			await captureRequest({
+			await captureRequest(request.requestCapture, {
 				providerId: request.providerId, model: request.model, api: 'anthropic-messages',
 				baseUrl: 'https://example.test', address: 'https://example.test/v1/messages', method: 'POST',
 				headers: {}, body: JSON.stringify({ system: request.system, messages: request.messages }),

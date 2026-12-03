@@ -1,3 +1,5 @@
+import { auditedMediaFetch, mediaCapture, toolMediaScope } from '../../communication/mediaRequestAudit';
+import { diagnosticFetch } from '../../communication/nodeFetch';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
@@ -138,7 +140,7 @@ export function createMediaTools(options: {
 	const imageConfig = () => legacy('image');
 	const videoConfig = () => legacy('video');
 
-	function guard(ctx: ToolContext, tool: ToolDefinition, config: () => unknown) {
+	function guard(ctx: ToolContext, tool: ToolDefinition, config: () => unknown, model: string, api: string, endpoint: string) {
 		const connection = arkPlanConnection(settings, secrets);
 		const selected = JSON.stringify(config());
 		const check = () => {
@@ -150,7 +152,9 @@ export function createMediaTools(options: {
 		};
 		if (!connection) throw new Error('请先在模型设置的火山 Agent Plan 服务商中关联专属 API 密钥。');
 		check();
-		return { check, connection, fetch: authorizedArkFetch(fetcher, check) };
+		const outgoing = auditedMediaFetch(diagnosticFetch(fetcher, ctx.diagnosticOwner ?? ctx.task.request.conversationId),
+			{ providerId: AGENT_PLAN_PROVIDER_ID, model, api, baseUrl: endpoint }, toolMediaScope(ctx));
+		return { check, connection, fetch: authorizedArkFetch(outgoing, check) };
 	}
 
 	function imageTool(model: string): ToolDefinition {
@@ -167,7 +171,7 @@ export function createMediaTools(options: {
 			async prepare(input, ctx) {
 				const config = imageConfig();
 				if (!config) throw new Error('请先添加一款支持的图片生成模型。');
-				const guarded = guard(ctx, tool, () => [imageConfig(), settings.media?.imageDirectory]);
+				const guarded = guard(ctx, tool, () => [imageConfig(), settings.media?.imageDirectory], config.model, 'image', ARK_IMAGE_URL);
 				const args = fileToolInput(input, ['prompt', 'referenceImage', ...imageFields]);
 				const description = prompt(args, 'prompt', maxPrompt);
 				if (description.includes(guarded.connection.key)) throw new Error('提示词不能包含服务密钥。');
@@ -181,7 +185,8 @@ export function createMediaTools(options: {
 					await checkMediaDirectory(output);
 					guarded.check();
 					const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(180_000)]);
-					const { bytes, extension, tokens } = await generateArkImage(guarded.fetch, guarded.connection.key, config.model, description, parameters, asset?.uri, signal);
+				const { bytes, extension, tokens } = await generateArkImage(guarded.fetch, guarded.connection.key, config.model,
+					description, parameters, asset?.uri, signal, ctx.diagnosticOwner ?? ctx.task.request.conversationId);
 					guarded.check();
 					const media = await saveGeneratedMedia(output, 'image', extension, bytes, signal);
 					return { content: `已生成图片并在聊天中展示。文件：${media.path}${tokens === undefined ? '' : `。生成用量：${tokens} token`}。`, generatedMedia: [media] };
@@ -206,7 +211,7 @@ export function createMediaTools(options: {
 				const config = videoConfig();
 				if (!videos || !ctx.toolCallId) throw new Error('无法建立视频生成任务。');
 				if (!config) throw new Error('请先添加一款支持的视频生成模型。');
-				const guarded = guard(ctx, tool, () => [videoConfig(), settings.media?.videoDirectory]);
+				const guarded = guard(ctx, tool, () => [videoConfig(), settings.media?.videoDirectory], config.model, 'video', ARK_VIDEO_URL);
 				const args = fileToolInput(input, ['prompt', 'referenceImage', ...videoFields]);
 				const description = prompt(args, 'prompt', maxPrompt);
 				if (description.includes(guarded.connection.key)) throw new Error('提示词不能包含服务密钥。');
@@ -221,7 +226,7 @@ export function createMediaTools(options: {
 					referenceImage: asset?.path, directory: output.directory ?? '聊天媒体缓存' }, guarded.connection.identity, async () => {
 					await asset?.check();
 					await checkMediaDirectory(output);
-					const job = await videos.submit(output, id, guarded.connection, config.model, description, parameters, asset?.uri, requested, ctx.signal, guarded.check, requestKey);
+					const job = await videos.submit(output, id, guarded.connection, config.model, description, parameters, asset?.uri, requested, ctx.signal, guarded.check, requestKey, ctx.recordRequest ? ctx.task.id : undefined);
 					return { content: job.error ?? (job.state === 'ready' ? '视频已在原聊天中展示。' : '已提交视频生成，进度和成品会在本条消息中自动显示。'),
 						...(job.id === id && { generatedVideoJobId: job.id }), isError: job.state === 'failed' };
 				});
@@ -254,7 +259,7 @@ export function createMediaTools(options: {
 				const kind = operation === 'synthesize' ? 'speech-synthesis' : 'speech-recognition';
 				const config = legacy(kind);
 				if (!config) throw new Error('请先添加对应的语音模型。');
-				const guarded = guard(ctx, tool, () => [mediaModelConfig(settings, kind), settings.media?.speechDirectory]);
+				const guarded = guard(ctx, tool, () => [mediaModelConfig(settings, kind), settings.media?.speechDirectory], config.model, 'speech-synthesis', ARK_TTS_URL);
 				if (operation === 'synthesize') {
 					const text = prompt(args, 'text', ARK_MAX_SPEECH_TEXT_BYTES);
 					if (args.audioPath !== undefined || text.includes(guarded.connection.key)) throw new Error('语音合成只接受要朗读的文本。');
@@ -282,7 +287,9 @@ export function createMediaTools(options: {
 					...recognition }, guarded.connection.identity, async () => {
 					await check();
 					guarded.check();
-					const { text, utterances } = await recognize(guarded.connection.key, { data, format, ...recognition }, ctx.signal, { beforeSend: guarded.check });
+					const { text, utterances } = await recognize(guarded.connection.key, { data, format, ...recognition }, ctx.signal, { beforeSend: guarded.check, audit: mediaCapture(toolMediaScope(ctx, undefined, [{ kind: 'audio', path,
+							fingerprint: createHash('sha256').update(data).digest('hex') }])),
+							auditModel: { providerId: AGENT_PLAN_PROVIDER_ID, model: config.model } });
 					const segments = recognition.showUtterances ? utterances?.map(({ text, startMs, endMs }) => {
 						const time = [startMs, endMs].filter((value) => value !== undefined).map(transcriptTime).join(' – ');
 						return time ? `[${time}] ${text}` : text;

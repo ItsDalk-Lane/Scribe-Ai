@@ -37,7 +37,7 @@ function summaryMaterial(run: SavedRun, previous?: SavedRun): string | undefined
 	if (run.request.selection) return;
 	const users = run.state.messages.filter(({ role, subagentActivity }) => role === 'user' && !subagentActivity).map(({ content }, index) =>
 		index === 0 ? run.request.instruction : content);
-	const replies = run.state.messages.filter(({ role, incomplete, subagentActivity }) => role === 'assistant' && !incomplete && !subagentActivity);
+	const replies = run.state.messages.filter(({ role, incomplete, subagentActivity, progressUpdate }) => role === 'assistant' && !incomplete && !subagentActivity && !progressUpdate);
 	const sources = noteSources(run);
 	const stated = users.some((text) => lasting.test(text));
 	// shortcut: 先按决策和待办措辞筛选，再让模型核实是否值得保留；需要覆盖隐含决定时再扩充筛选依据。
@@ -76,7 +76,7 @@ export function createHistorySummarizer(runs: SavedRun[], ctx: RunContext, servi
 	return async (dropped, room, maxBytes) => {
 		const end = lastDroppedRun(runs, dropped);
 		const existing = summary?.text;
-		const reuse = existing && dropped.size ? { status: 'reused' as const, text: existing } : { status: 'none' as const };
+		const reuse = existing && dropped.size ? { status: 'reused' as const, text: existing, requestId: summary?.requestId } : { status: 'none' as const };
 		if (end < 0 || end <= covered || !service) return reuse;
 		if (attempted) return attempted === 'failed' ? { ...reuse, status: 'failed' } : reuse;
 		const known = existing ? `已有摘要（较旧）\n${existing}\n\n` : '';
@@ -113,12 +113,12 @@ export function createHistorySummarizer(runs: SavedRun[], ctx: RunContext, servi
 		const text = validatedSummary(response, message.content, room);
 		const failed = { ...reuse, status: 'failed' as const };
 		if (text === undefined) return failed;
-		const next = { throughTaskId: runs[through]!.state.taskId, text: /^无[。.]?$/u.test(text) ? '' : text };
+		const next = { requestId: response?.id, throughTaskId: runs[through]!.state.taskId, text: /^无[。.]?$/u.test(text) ? '' : text };
 		if (!await save(next).then(() => true, () => false)) return failed;
 		ctx.signal.throwIfAborted();
 		attempted = 'saved';
 		summary = next;
 		covered = through;
-		return { status: 'saved', text: next.text };
+		return { status: 'saved', text: next.text, requestId: next.requestId };
 	};
 }

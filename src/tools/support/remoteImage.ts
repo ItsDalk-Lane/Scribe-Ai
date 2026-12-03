@@ -4,7 +4,7 @@ import { lookup } from 'node:dns';
 import { lookup as lookupAddresses } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import type { LookupFunction } from 'node:net';
-import { createNodeFetch } from '../../communication/nodeFetch';
+import { createNodeFetch, diagnosticFetch } from '../../communication/nodeFetch';
 import { getProxyAgentWithStatus } from '../../communication/proxy';
 import { imageContent, MAX_IMAGE_BYTES } from './imageData';
 
@@ -72,13 +72,13 @@ export async function imageDownloadProxy(
 }
 const fetchMedia = createNodeFetch(imageDownloadProxy, { lookup: publicLookup, observer: observeOutbound });
 
-export async function openRemoteMedia(url: URL, signal: AbortSignal, media: 'image' | 'video' | 'audio', sameOriginOnly = false, fetcher: typeof fetch = fetchMedia) {
+export async function openRemoteMedia(url: URL, signal: AbortSignal, media: 'image' | 'video' | 'audio', sameOriginOnly = false, fetcher: typeof fetch = fetchMedia, diagnosticOwner?: string) {
 	const label = media === 'image' ? '图片' : media === 'video' ? '视频' : '音频';
 	const origin = url.origin;
 	for (let redirects = 0; redirects <= 5; redirects++) {
 		url = publicMediaUrl(url.href, label);
 		if (sameOriginOnly && url.origin !== origin) throw new Error(`${label}链接跳转到其他网站，请直接读取最终${label}地址。`);
-		const response = await fetcher(url, { signal, redirect: 'manual', headers: { Accept: `${media}/*` } });
+		const response = await diagnosticFetch(fetcher, diagnosticOwner)(url, { signal, redirect: 'manual', headers: { Accept: `${media}/*` } });
 		const location = response.headers.get('location');
 		if (location && [301, 302, 303, 307, 308].includes(response.status)) {
 			await response.body?.cancel();
@@ -95,9 +95,9 @@ export async function openRemoteMedia(url: URL, signal: AbortSignal, media: 'ima
 	throw new Error(`${label}链接跳转次数过多。`);
 }
 
-export async function readRemoteImage(url: URL, signal: AbortSignal, sameOriginOnly = false, fetcher: typeof fetch = fetchMedia) {
+export async function readRemoteImage(url: URL, signal: AbortSignal, sameOriginOnly = false, fetcher: typeof fetch = fetchMedia, diagnosticOwner?: string) {
 	signal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
-	const { body, length } = await openRemoteMedia(url, signal, 'image', sameOriginOnly, fetcher);
+	const { body, length } = await openRemoteMedia(url, signal, 'image', sameOriginOnly, fetcher, diagnosticOwner);
 	if (length > MAX_IMAGE_BYTES) {
 		await body.cancel();
 		throw new Error('单张图片不能超过 5 MiB。');

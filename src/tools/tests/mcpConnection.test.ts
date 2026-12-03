@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { diagnostics } from '../../communication/diagnostics';
 import { nodeFetch } from '../../communication/nodeFetch';
 import { createMcpConnection, McpAuthRequiredError } from '../external/mcpConnection';
 import type { McpServerDraft } from '../external/mcpConfig';
@@ -104,6 +105,42 @@ void test('MCP keeps valid image and image resource blocks alongside text and UR
 	assert.deepEqual(result.images, [image, image]);
 	assert.match(result.content, /https:\/\/images\.example\.com\/image\.png/u);
 	assert.deepEqual((await connection.readResource(resource.uri, signal)).images, [image]);
+});
+
+void test('MCP attributes overlapping requests on a reused connection to their own conversations', { timeout: 5_000 }, async (t) => {
+	const sent: string[] = [];
+	const url = await listen(t, async (request, response) => {
+		if (request.method === 'GET') { response.writeHead(405).end(); return; }
+		const { id, method, params } = JSON.parse(await readBody(request)) as RPC;
+		if (id === undefined) { response.writeHead(202).end(); return; }
+		if (method === 'initialize') { json(response, reply(id, initialize)); return; }
+		if (method === 'tools/list') { json(response, reply(id, { tools })); return; }
+		const text = (params?.arguments as { value: string }).value;
+		sent.push(text);
+		json(response, reply(id, { content: [{ type: 'text', text }] }));
+	});
+	const { connection } = connect(t, { type: 'http', url });
+	await connection.start();
+	const records = new Map<string, Set<string | undefined>>();
+	diagnostics.useSink((owner, entry) => {
+		const owners = records.get(entry.requestId) ?? new Set();
+		owners.add(owner);
+		records.set(entry.requestId, owners);
+	});
+	t.after(() => diagnostics.useSink(undefined));
+	const cancelled = new AbortController();
+	const abandoned = connection.callTool('echo', { value: 'cancelled' }, cancelled.signal, 'chat-cancelled');
+	cancelled.abort();
+	await assert.rejects(abandoned);
+	const signal = new AbortController().signal;
+	const results = await Promise.all([
+		connection.callTool('echo', { value: 'first' }, signal, 'chat-one'),
+		connection.callTool('echo', { value: 'second' }, signal, 'chat-two'),
+	]);
+	assert.deepEqual(results.map(result => result.content), ['first', 'second']);
+	assert.deepEqual(sent.sort(), ['first', 'second']);
+	assert.deepEqual([...records.values()].filter(owners => !owners.has(undefined)).flatMap(owners => [...owners]).sort(), ['chat-one', 'chat-two']);
+	assert.ok([...records.values()].every(owners => owners.size === 1));
 });
 
 void test('MCP captures redacted server instructions and expands prompts only on explicit requests', { timeout: 5_000 }, async (t) => {

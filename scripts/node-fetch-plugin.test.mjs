@@ -10,6 +10,12 @@ const cases = [
 	['@earendil-works\\pi-ai\\dist\\api\\bedrock-converse-stream.js', 'const client = new BedrockRuntimeClient(config);\n', 'await __scribeConfirmBedrock(args.request, options.signal);'],
 	['@earendil-works\\pi-ai\\dist\\utils\\provider-env.js', 'export function getProviderEnvValue(name, env) {\n}\n', 'if (!/^(?:https?|all|no)_proxy$/i.test(name)) return env?.[name] || undefined;'],
 	['@earendil-works\\pi-ai\\dist\\api\\openai-completions.js', 'return fetch(url);\n', 'return __scribeNodeFetch(url);'],
+	['@earendil-works\\pi-ai\\dist\\utils\\provider-retry.js',
+		'await abortableSleep(getRetryDelayMs(error, retryIndex, options.maxRetryDelayMs), options.signal);',
+		'await __scribeRetry(options.signal, retryIndex, maxRetries, delayMs, error);'],
+	['@earendil-works\\pi-ai\\dist\\api\\openai-codex-responses.js',
+		'await sleep(delayMs, options?.signal);\nconst delayMs = BASE_DELAY_MS * 2 ** attempt;\n                        await sleep(delayMs, options?.signal);',
+		'await __scribeRetry(options?.signal, attempt, maxRetries, delayMs, lastError);'],
 ];
 
 function setup() {

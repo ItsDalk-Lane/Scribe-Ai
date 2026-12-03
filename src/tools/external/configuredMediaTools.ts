@@ -1,3 +1,5 @@
+import { auditedMediaFetch, toolMediaScope } from '../../communication/mediaRequestAudit';
+import { diagnosticFetch } from '../../communication/nodeFetch';
 import { createHash } from 'node:crypto';
 import type { Buffer } from 'node:buffer';
 import { basename, extname } from 'node:path';
@@ -142,18 +144,27 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 					confirm();
 					const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(adapter.poll ? 60_000 : 180_000)]);
 					let transmitted = false;
+					const jobId = adapter.poll && ctx.toolCallId
+						? createHash('sha256').update(JSON.stringify([ctx.task.id, ctx.toolCallId])).digest('hex').slice(0, 32) : undefined;
+					const inputPath = path ?? sourceUrl;
+					const inputKind = operation === 'speech-recognition' ? 'audio' : adapter.input?.startsWith('video') ? 'video' : 'image';
+					const scope = toolMediaScope(ctx, jobId, inputPath ? [{ path: inputPath, kind: inputKind,
+						fingerprint: asset && createHash('sha256').update(asset.bytes).digest('hex') }] : undefined);
+					const markSent = () => { transmitted = true; };
+					const outgoing = auditedMediaFetch(diagnosticFetch(fetcher, ctx.diagnosticOwner ?? ctx.task.request.conversationId),
+						{ providerId, model, api: operation, baseUrl: connection.baseUrl ?? connection.endpoint }, scope, markSent);
 					const call: MediaCall = { ...connection, model, prompt: promptText, source: asset, sourceUrl,
-						fetch: guardedMediaFetch(fetcher, connection.endpoint, confirm, () => { transmitted = true; }), signal, options };
+						fetch: guardedMediaFetch(outgoing, connection.endpoint, confirm, scope ? undefined : markSent), signal, options };
 					if (adapter.poll && videos) {
-						if (!ctx.toolCallId) throw new Error('无法建立视频任务。');
-						const id = createHash('sha256').update(JSON.stringify([ctx.task.id, ctx.toolCallId])).digest('hex').slice(0, 32);
+						if (!jobId) throw new Error('无法建立视频任务。');
+						const id = jobId;
 						const requestKey = createHash('sha256').update(JSON.stringify([ctx.task.id, route, promptText, options, path]))
 							.update(asset?.bytes ?? '').digest('hex');
 						const job = await videos.submitExternal(destination, id, connection, route, ctx.signal, confirm, requestKey, async () => {
 							const result = await adapter.run(call);
 							if (!('id' in result)) throw new Error('服务商没有返回视频任务编号。');
 							return result.id;
-						}, () => transmitted);
+						}, () => transmitted, ctx.recordRequest ? ctx.task.id : undefined);
 						return { content: job.error ?? '视频任务已提交，进度和产物将在原聊天中显示。',
 							generatedVideoJobId: job.id, isError: job.state === 'failed' };
 					}

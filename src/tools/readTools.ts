@@ -43,7 +43,7 @@ export const readTool = {
 				}),
 				async run() {
 					if (!permissions.canSendOutbound()) throw new Error('当前任务不允许下载网络图片。');
-					return { content: `已读取网络图片：${url.origin}`, images: [await readRemoteImage(url, signal, true)] };
+					return { content: `已读取网络图片：${url.origin}`, images: [await readRemoteImage(url, signal, true, undefined, ctx.diagnosticOwner ?? ctx.task.request.conversationId)] };
 				},
 			};
 		}

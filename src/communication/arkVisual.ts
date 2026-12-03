@@ -1,10 +1,11 @@
 import { Buffer } from 'node:buffer';
 import type { ImageOptions, VideoOptions } from '../orchestration/settings/mediaSettings';
+import type { ObserveWire } from './nodeFetch';
 import { openRemoteMedia } from '../tools/support/remoteImage';
 
 export const ARK_IMAGE_URL = 'https://ark.cn-beijing.volces.com/api/plan/v3/images/generations';
 export const ARK_VIDEO_URL = 'https://ark.cn-beijing.volces.com/api/plan/v3/contents/generations/tasks';
-export type ArkFetch = (input: Parameters<typeof fetch>[0], init?: RequestInit, confirm?: (target: URL) => Promise<void>) => Promise<Response>;
+export type ArkFetch = (input: Parameters<typeof fetch>[0], init?: RequestInit, confirm?: (target: URL) => Promise<void>, onWire?: ObserveWire) => Promise<Response>;
 const imageLimit = 24 * 1024 * 1024;
 const videoLimit = 200 * 1024 * 1024;
 
@@ -89,10 +90,10 @@ function usage(value: unknown) {
 	return typeof number === 'number' && Number.isSafeInteger(number) && number >= 0 ? number : undefined;
 }
 
-export async function downloadArkMedia(value: unknown, kind: 'image' | 'video', signal: AbortSignal) {
+export async function downloadArkMedia(value: unknown, kind: 'image' | 'video', signal: AbortSignal, diagnosticOwner?: string) {
 	const url = typeof value === 'string' ? URL.parse(value) : null;
 	if (!url || url.protocol !== 'https:') throw new Error('火山方舟未返回有效的下载地址。');
-	const { body, length } = await openRemoteMedia(url, signal, kind, true);
+	const { body, length } = await openRemoteMedia(url, signal, kind, true, undefined, diagnosticOwner);
 	const limit = kind === 'image' ? imageLimit : videoLimit;
 	if (length > limit) {
 		await body.cancel();
@@ -102,7 +103,7 @@ export async function downloadArkMedia(value: unknown, kind: 'image' | 'video', 
 }
 
 export async function generateArkImage(fetcher: typeof fetch, key: string, model: string, prompt: string, options: ImageOptions,
-	reference: string | undefined, signal: AbortSignal): Promise<{ bytes: Buffer; extension: 'png' | 'jpg'; tokens?: number }> {
+	reference: string | undefined, signal: AbortSignal, diagnosticOwner?: string): Promise<{ bytes: Buffer; extension: 'png' | 'jpg'; tokens?: number }> {
 	const { size, background, format } = options;
 	const reply = await readJson(fetcher, ARK_IMAGE_URL, key, signal, '方舟生图请求失败', {
 		model, prompt, response_format: 'b64_json', size, background, output_format: format, image: reference,
@@ -112,7 +113,7 @@ export async function generateArkImage(fetcher: typeof fetch, key: string, model
 	if (typeof image.b64_json === 'string' && /^[A-Za-z0-9+/]+={0,2}$/u.test(image.b64_json)) {
 		bytes = Buffer.from(image.b64_json, 'base64');
 	} else {
-		const { body, limit } = await downloadArkMedia(image.url, 'image', signal);
+		const { body, limit } = await downloadArkMedia(image.url, 'image', signal, diagnosticOwner);
 		bytes = await collect(body, limit, signal);
 	}
 	if (bytes.byteLength > imageLimit) throw new Error('生成的图片超过本地保存大小限制。');

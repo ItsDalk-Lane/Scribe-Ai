@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import type { RequestCapture } from './diagnostics';
+import type { TransmissionObserver } from './requestSnapshot';
 import { isSecureServiceUrl } from './serviceAddress';
 
 type BeforeSend = (address: string, destinationFingerprint?: string) => Promise<void>;
@@ -9,9 +11,11 @@ export interface ModelRequestConfirmation {
 	expectedBase?: URL;
 	controller: AbortController;
 	failure?: Error;
+	capture?: RequestCapture;
+	observeBedrock?: (request: { address: string; method: string; headers: Record<string, string>; body: unknown }) => Promise<TransmissionObserver | undefined>;
 }
 
-const bedrockConfirmations = new WeakMap<AbortSignal, ModelRequestConfirmation>();
+const requestConfirmations = new WeakMap<AbortSignal, ModelRequestConfirmation>();
 const approvedAddresses = new WeakMap<BeforeSend, Map<string, string>>();
 
 export async function confirmModelRequest(url: URL, confirmation: ModelRequestConfirmation): Promise<void> {
@@ -52,16 +56,38 @@ interface BedrockRequest {
 	port?: number;
 	path: string;
 	query?: Record<string, string | string[] | null>;
+	method?: string;
+	headers?: Record<string, string>;
+	body?: unknown;
 }
 
-/** Bedrock 的 SDK 通过 AbortSignal 把请求身份传到 AWS 中间件。 */
-export function bindBedrockConfirmation(confirmation: ModelRequestConfirmation): void {
-	bedrockConfirmations.set(confirmation.controller.signal, confirmation);
+/** SDK 的序列化和重试阶段通过同一个 AbortSignal 继承请求归属。 */
+export function bindRequestConfirmation(confirmation: ModelRequestConfirmation): void {
+	requestConfirmations.set(confirmation.controller.signal, confirmation);
+}
+
+/** 留下 SDK 选择的延迟和重试依据，即使在等待中取消。 */
+export async function recordSdkRetry(signal: AbortSignal | undefined, retryIndex: number, limit: number, plannedMs: number,
+	error: unknown, httpStatus?: number) {
+	const capture = signal && requestConfirmations.get(signal)?.capture;
+	if (!capture?.audit) return;
+	const details = error && typeof error === 'object' ? error as { status?: unknown; code?: unknown; name?: unknown; message?: unknown } : undefined;
+	const status = httpStatus ?? (typeof details?.status === 'number' && Number.isSafeInteger(details.status) ? details.status : undefined);
+	const last = capture.lastOutcome;
+	const receipt: NonNullable<RequestCapture['retryScheduled']> = {
+		kind: 'sdk-retry-scheduled', at: Date.now(), requestId: capture.requestId, attempt: capture.attempt,
+		previousSend: last?.send ?? capture.lastDispatch?.send, retryIndex, limit, plannedMs,
+		reason: status !== undefined ? 'http-error' : last?.failed ? 'transport-error' : 'provider-response',
+		status, code: typeof details?.code === 'string' ? details.code : typeof details?.name === 'string' ? details.name : undefined,
+		message: typeof error === 'string' ? error : typeof details?.message === 'string' ? details.message : undefined,
+	};
+	capture.retryScheduled = receipt;
+	await capture.audit(receipt);
 }
 
 /** AWS 客户端已经完成地址解析，读取即将提交给它的请求。 */
-export async function confirmBedrockRequest(request: BedrockRequest, signal: AbortSignal | undefined): Promise<void> {
-	const confirmation = signal && bedrockConfirmations.get(signal);
+export async function confirmBedrockRequest(request: BedrockRequest, signal: AbortSignal | undefined) {
+	const confirmation = signal && requestConfirmations.get(signal);
 	if (!confirmation) throw new Error('无法核对 Bedrock 请求的接收地址，请重试。');
 	const { protocol, hostname, port, path, query } = request;
 	const url = new URL(`${protocol}//${hostname}${port === undefined ? '' : `:${port}`}${path}`);
@@ -70,4 +96,9 @@ export async function confirmBedrockRequest(request: BedrockRequest, signal: Abo
 		for (const value of Array.isArray(values) ? values : [values ?? '']) url.searchParams.append(key, value);
 	}
 	await confirmModelRequest(url, confirmation);
+	const observe = await confirmation.observeBedrock?.({ address: url.toString(), method: request.method ?? 'POST',
+		headers: request.headers ?? {}, body: request.body });
+	if (confirmation.controller.signal.aborted) await observe?.({ phase: 'cancelled' });
+	confirmation.controller.signal.throwIfAborted();
+	return observe;
 }

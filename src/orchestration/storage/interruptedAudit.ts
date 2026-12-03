@@ -1,0 +1,123 @@
+import { splitResponseIntent } from '../../runtime/responseIntent';
+import { latestIncompleteReply, newContinuationText } from '../../runtime/continuationText';
+import type { ApprovalRecord, ConversationAudit, ConversationEntry, RunBoundary, Message, SavedRun, StreamBatch, StreamDelta } from '../../types';
+
+type RunEvent = Extract<ConversationAudit, { kind: 'run' }>;
+type ToolEvent = Extract<ConversationAudit, { kind: 'tool' }>;
+export interface OpenAuditRun {
+	run: RunEvent;
+	boundaries: RunBoundary[];
+	streams: StreamBatch[];
+	approvals: ApprovalRecord[];
+	tools: ToolEvent[];
+	draft?: { id: string; blocks: Map<string, StreamDelta & { at: number; lastAt: number }> };
+}
+
+export function rememberAudit(run: SavedRun, entry: ConversationEntry): void {
+	if (entry.type === 'audit' && entry.audit.kind === 'run') {
+		if (entry.audit.phase === 'start') run.openAudit = { run: entry.audit, boundaries: [], streams: [], approvals: [], tools: [] };
+		else if (run.openAudit?.run.id === entry.audit.id) delete run.openAudit;
+		return;
+	}
+	const open = run.openAudit;
+	if (!open) return;
+	switch (entry.type) {
+		case 'boundary': {
+			const { kind, step, turn } = entry.boundary;
+			if (kind === 'step-start' || kind === 'turn-start') open.boundaries.push(entry.boundary);
+			else open.boundaries = open.boundaries.filter((item) => item.turn !== turn
+				|| item.kind !== (kind === 'step-end' ? 'step-start' : 'turn-start') || item.step !== step);
+			break;
+		}
+		case 'messages':
+			if (entry.messages.some((message) => message.role === 'assistant' && (message.id === open.draft?.id
+				|| message.id !== open.draft?.id && !message.incomplete && !message.local))) delete open.draft;
+			break;
+		case 'retry':
+			if (open.draft?.id === entry.retry.event.messageId) delete open.draft;
+			break;
+		case 'audit':
+			if (entry.audit.kind === 'auxiliary-stream') recallStream(open, entry.audit.batch);
+			if (entry.audit.kind === 'tool') {
+				const tool = entry.audit;
+				open.tools = open.tools.filter(({ callId }) => callId !== tool.callId);
+				if (tool.phase === 'start') open.tools.push(tool);
+			}
+			break;
+		case 'stream': {
+			const { requestId } = entry.batch;
+			recallStream(open, entry.batch);
+			if (entry.batch.channel === 'auxiliary') break;
+			const draft = open.draft?.id === requestId ? open.draft : { id: requestId, blocks: new Map<string, StreamDelta & { at: number; lastAt: number }>() };
+			for (const delta of entry.batch.deltas) {
+				if (delta.kind === 'tool-input') continue;
+				const key = `${delta.kind}:${delta.contentIndex}`;
+				const at = entry.batch.at + delta.dt;
+				const previous = draft.blocks.get(key);
+				if (previous) { previous.text += delta.text; previous.lastAt = at; }
+				else draft.blocks.set(key, { ...delta, at, lastAt: at });
+			}
+			if (draft.blocks.size) open.draft = draft;
+			break;
+		}
+		case 'approval':
+			if (entry.approval.phase === 'request') open.approvals.push(entry.approval);
+			else open.approvals = open.approvals.filter((item) => item.approvalId !== entry.approval.approvalId);
+			break;
+	}
+}
+
+function recallStream(open: OpenAuditRun, batch: StreamBatch): void {
+	const { requestId, attempt, end } = batch;
+	open.streams = open.streams.filter((item) => item.requestId !== requestId || item.attempt !== attempt);
+	if (!end) open.streams.push({ ...batch, deltas: [] });
+}
+
+export function restoreInterruptedDraft(run: SavedRun): void {
+	const draft = run.openAudit?.draft;
+	if (!draft || run.finalized || run.state.status !== 'interrupted') return;
+	const blocks = [...draft.blocks.values()];
+	const texts = blocks.filter(({ kind }) => kind === 'text');
+	const original = texts.map(({ text }) => text).join('');
+	const content = splitResponseIntent(original, true)?.content ?? original;
+	const thinkingBlocks = blocks.flatMap((block) => block.kind === 'thinking' && block.text.trim()
+		? [{ type: 'thinking' as const, thinking: block.text, contentIndex: block.contentIndex, durationMs: Math.max(0, block.lastAt - block.at) }] : []);
+	const messages = run.state.messages;
+	const last = messages.at(-1);
+	const previous = last?.id === draft.id ? latestIncompleteReply(messages.slice(0, -1)) : latestIncompleteReply(messages);
+	const remaining = previous ? newContinuationText(previous, content) : content;
+	if (!remaining && !thinkingBlocks.length) return;
+	const message: Message = { id: draft.id, role: 'assistant', incomplete: true, content: remaining,
+		...(texts[0]?.contentIndex && { textIndex: texts[0].contentIndex }),
+		...(thinkingBlocks.length && { thinkingBlocks }) };
+	if (last?.id === draft.id && last.incomplete) messages[messages.length - 1] = message;
+	else messages.push(message);
+	run.recoveredReply = message;
+}
+
+export function interruptedAudit(taskId: string, restored: SavedRun, at: number): ConversationEntry[] {
+	const open = restored.openAudit;
+	if (!open) return [];
+	return [
+		...(restored.recoveredReply ? [{ type: 'messages' as const, taskId, messages: [restored.recoveredReply] }] : []),
+		...open.approvals.map((approval): ConversationEntry => ({ type: 'approval', taskId, approval: {
+			...approval, at, phase: 'decision', outcome: 'aborted', decidedBy: 'runtime',
+			instruction: '运行意外中断，未找到已保存的审批决定。',
+		} })),
+		...open.tools.map(({ callId, tool, approvalId, readOnly, destructive }): ConversationEntry => ({
+			type: 'audit', taskId, audit: { kind: 'tool', phase: 'end', at, callId, tool, approvalId,
+				readOnly, destructive, outcome: 'interrupted', code: 'result-unknown-after-crash' },
+		})),
+		...open.streams.map((batch): ConversationEntry => {
+			const closed: StreamBatch = { ...batch, end: { at, outcome: 'aborted' } };
+			return closed.channel === 'auxiliary'
+				? { type: 'audit', taskId, audit: { kind: 'auxiliary-stream', at, batch: closed } }
+				: { type: 'stream', taskId, batch: closed };
+		}),
+		...[...open.boundaries].reverse().map((boundary): ConversationEntry => ({ type: 'boundary', taskId, boundary: {
+			...boundary, kind: boundary.kind === 'turn-start' ? 'turn-end' : 'step-end', outcome: 'interrupted', at,
+		} })),
+		{ type: 'audit', taskId, audit: { kind: 'run', id: open.run.id, phase: 'end', at, status: 'interrupted',
+			reason: '从磁盘恢复时发现前一次运行没有收尾记录。' } },
+	];
+}

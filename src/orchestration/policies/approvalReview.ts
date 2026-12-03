@@ -1,3 +1,4 @@
+import { provenanceSection } from '../../communication/requestProvenance';
 import { systemXml } from '../context/promptXml';
 import { Buffer } from 'node:buffer';
 import { approvalDiff } from '../../interaction/approvalDiff';
@@ -23,6 +24,7 @@ export async function reviewToolApproval(
 	signal: AbortSignal,
 	evidence?: ReviewEvidence,
 	beforeSend?: (address: string, fingerprint?: string) => Promise<void>,
+	auditApprovalId?: string,
 ): Promise<boolean> {
 	signal.throwIfAborted();
 	const { userAuthorization, ...action } = operation;
@@ -33,7 +35,8 @@ export async function reviewToolApproval(
 		if (!changes) throw new Error('无法生成完整的局部改动供自动审核，请使用人工审批。');
 		preview = { ...details, changes };
 	}
-	const content = JSON.stringify({ instruction: userAuthorization ?? approvalSource ?? (conversationSource ? undefined : instruction),
+	const authorization = userAuthorization ?? approvalSource ?? (conversationSource ? undefined : instruction);
+	const content = JSON.stringify({ instruction: authorization,
 		...(!userAuthorization && (approvalSource || conversationSource) && { delegatedTask: instruction }), operation: preview,
 		...(evidence && { delivery: evidence.body, sourceConversationEvidence: evidence.history }) });
 	const contextWindow = models.contextLimits?.(model)?.contextWindow || 32_000;
@@ -43,16 +46,22 @@ export async function reviewToolApproval(
 	const reviewSignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
 	const response = await models.send({
 		...model,
+		auditApprovalId,
 		reasoning: null,
 		system: systemXml({ task: reviewInstructions }),
-		messages: [{ role: 'user', content }],
+		messages: [{ role: 'user', content, auditPromptSections: [
+			...(authorization ? [provenanceSection('user-request', authorization, 'approval:authorization')] : []),
+			provenanceSection('reference-material', JSON.stringify(preview), 'approval:' + (auditApprovalId ?? operation.target)),
+			...(evidence ? [provenanceSection('reference-material', JSON.stringify({ delivery: evidence.body, history: evidence.history }),
+				'approval:delivery-evidence')] : []),
+		] }],
 		tools: [],
 		maxTokens: 1024,
 		maxRetries: 0,
 		signal: reviewSignal,
 		beforeSend,
 	}).catch(() => {
-		signal.throwIfAborted();
+		reviewSignal.throwIfAborted();
 		throw new Error('AI 审核未完成，此操作已停止。');
 	});
 	reviewSignal.throwIfAborted();

@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import WebSocket, { type ClientOptions } from 'ws';
+import type { RequestCapture } from './diagnostics';
+import { mediaUsage } from './mediaRequestAudit';
+import { captureRequest } from './requestSnapshot';
 import { getProxyAgent } from './proxy';
 import { DEFAULT_MEDIA_VOICE, resolveSpeechRecognitionOptions, resolveSpeechSynthesisOptions,
 	type SpeechRecognitionOptions, type SpeechSynthesisOptions } from '../orchestration/settings/mediaSettings';
@@ -253,11 +256,16 @@ function speechResponse(frame: Buffer, trace: string, showUtterances: boolean): 
 	} catch { throw invalid(); }
 }
 
-type RecognitionOptions = { beforeSend?: BeforeSend; connect?: (url: string, options: ClientOptions) => WebSocket };
+type RecognitionOptions = {
+	beforeSend?: BeforeSend;
+	connect?: (url: string, options: ClientOptions) => WebSocket;
+	audit?: RequestCapture;
+	auditModel?: { providerId: string; model: string };
+};
 
 export async function recognizeSpeech(key: string, { data, format, ...parameters }: {
 	data: Uint8Array; format: ArkSpeechAudioFormat;
-} & Partial<SpeechRecognitionOptions>, signal: AbortSignal, { beforeSend, connect }: RecognitionOptions = {}): Promise<SpeechRecognitionResult> {
+} & Partial<SpeechRecognitionOptions>, signal: AbortSignal, { beforeSend, connect, audit, auditModel }: RecognitionOptions = {}): Promise<SpeechRecognitionResult> {
 	if (!data.byteLength || data.byteLength > ARK_MAX_ASR_BYTES) throw new Error('待转写的音频不能为空或超过 8 MiB。');
 	const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
 	const audio = audioParameters(bytes, format);
@@ -272,6 +280,14 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 	active.throwIfAborted();
 	await beforeSend?.();
 	active.throwIfAborted();
+	const prepare = (frame?: Buffer) => {
+		if (!audit || !auditModel) return;
+		if (audit.media) audit.media = { ...audit.media, frame: frame?.readInt32BE(4) };
+		return captureRequest(audit, { ...auditModel, api: 'speech-recognition', baseUrl: ARK_ASR_URL, address: ARK_ASR_URL,
+			method: frame ? 'websocket-frame' : 'GET', headers: frame ? {} : headers, body: frame, source: 'wire' });
+	};
+	const handshake = await prepare();
+	active.throwIfAborted();
 	const options = { agent, headers, followRedirects: false, handshakeTimeout: 15_000, maxPayload: MAX_ASR_FRAME_BYTES, perMessageDeflate: false };
 	const socket = connect ? connect(ARK_ASR_URL, options) : new WebSocket(ARK_ASR_URL, options);
 	const upload = new AbortController();
@@ -282,6 +298,10 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 		let lastSent = false;
 		let settled = false;
 		let text = '';
+		let handshakeSeen = false;
+		let receivedOutput = false;
+		let journal = Promise.resolve();
+		const record = (write: () => unknown) => { journal = journal.then(() => write()).then(() => undefined); };
 		let utterances: SpeechUtterance[] | undefined;
 		const finish = (error?: unknown) => {
 			if (settled) return;
@@ -290,19 +310,29 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 			upload.abort();
 			if (error !== undefined) {
 				socket.terminate();
-				reject(error instanceof Error ? error : new Error('方舟语音识别已中断。'));
+				const failure = error instanceof Error ? error : new Error('方舟语音识别已中断。');
+				record(() => (audit?.lastDispatch?.observe ?? handshake)?.({ phase: 'error', message: failure.message, code: failure.name }));
+				record(() => handshakeSeen ? mediaUsage(audit, 0) : undefined);
+				void journal.then(() => reject(failure), reject);
 			} else {
 				socket.close();
-				resolve({ text, ...(utterances?.length && { utterances }) });
+				record(() => mediaUsage(audit, 0));
+				void journal.then(() => resolve({ text, ...(utterances?.length && { utterances }) }), reject);
 			}
 		};
 		const stop = () => finish(active.reason);
-		const send = (frame: Buffer) => new Promise<void>((ok, fail) => socket.send(frame, (error) => {
-			if (error) fail(new Error(`无法发送方舟语音识别数据${trace}。`));
-			else ok();
-		}));
-		const sendConfiguration = async () => {
+		const send = async (frame: Buffer) => {
 			await beforeSend?.();
+			const observe = await prepare(frame);
+			uploadSignal.throwIfAborted();
+			await new Promise<void>((ok, fail) => socket.send(frame, (error) => {
+				if (error) fail(new Error(`无法发送方舟语音识别数据${trace}。`));
+				else ok();
+			}));
+			record(() => observe?.({ phase: 'dispatched' }));
+			await journal;
+		};
+		const sendConfiguration = async () => {
 			uploadSignal.throwIfAborted();
 			await send(requestFrame(1, 1, Buffer.from(JSON.stringify({ audio, request: {
 				model_name: 'bigmodel', enable_itn: normalizeText, enable_punc: enablePunctuation, result_type: 'full',
@@ -312,27 +342,43 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 		const sendAudio = async () => {
 			const segment = 6400 * (format === 'wav' ? audio.channel : 1);
 			for (let offset = 0, sequence = 2; offset < bytes.length; offset += segment, sequence++) {
-				await beforeSend?.();
 				uploadSignal.throwIfAborted();
 				lastSent = offset + segment >= bytes.length;
 				await send(requestFrame(2, lastSent ? -sequence : sequence, bytes.subarray(offset, offset + segment)));
 				if (!lastSent) await delay(100, undefined, { signal: uploadSignal });
 			}
 		};
-		socket.on('upgrade', (result) => { trace = diagnosticId(result.headers['x-tt-logid'], key); });
+		const handshakeResponse = (status: number | undefined, providerRequestId: string | string[] | undefined) => {
+			handshakeSeen = true;
+			record(() => handshake?.({ phase: 'dispatched' }));
+			record(() => handshake?.({ phase: 'response', status,
+				providerRequestId: typeof providerRequestId === 'string' && !providerRequestId.includes(key) ? providerRequestId : undefined }));
+		};
+		socket.on('upgrade', (result) => {
+			trace = diagnosticId(result.headers['x-tt-logid'], key);
+			handshakeResponse(result.statusCode, result.headers['x-tt-logid']);
+		});
 		socket.on('unexpected-response', (_request, result) => {
 			const id = diagnosticId(result.headers['x-tt-logid'], key);
+			handshakeResponse(result.statusCode, result.headers['x-tt-logid']);
 			result.destroy();
 			finish(new Error(`方舟语音识别连接失败（HTTP ${result.statusCode ?? 0}）${id}。`));
 		});
 		socket.on('error', () => finish(new Error(`方舟语音识别连接失败${trace}。`)));
 		socket.on('close', () => finish(new Error(`方舟语音识别连接提前关闭${trace}。`)));
-		socket.on('open', () => { void sendConfiguration().catch(finish); });
+		socket.on('open', () => {
+			if (!handshakeSeen) handshakeResponse(101, undefined);
+			void journal.then(sendConfiguration).catch(finish);
+		});
 		socket.on('message', (value, binary) => {
 			if (settled) return;
 			try {
 				if (!binary || !Buffer.isBuffer(value)) throw new Error(`方舟语音识别返回了无效消息${trace}。`);
 				const result = speechResponse(value, trace, showUtterances);
+				if (!receivedOutput && (result.text !== undefined || result.utterances?.length)) {
+					receivedOutput = true;
+					record(() => handshake?.({ phase: 'model-output' }));
+				}
 				if (result.text !== undefined) text = result.text.trim();
 				if (result.utterances?.length) utterances = result.utterances;
 				if (result.final) {

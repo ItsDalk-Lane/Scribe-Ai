@@ -48,7 +48,7 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 		return { source, kind, choice, origin, check };
 	});
 	const kinds = [...new Set(sources.map(({ kind }) => kind))];
-	const videoModels = meteredService(models, 'video', record, preview, ctx.recordRequest && { taskId: ctx.task.id, record: ctx.recordRequest });
+	const videoModels = meteredService(models, 'video', record, preview, ctx.recordRequest && { taskId: ctx.task.id, conversationId: ctx.diagnosticOwner ?? ctx.task.request.conversationId, record: ctx.recordRequest, audit: ctx.recordAudit });
 	const approved = new Set<string>();
 	const completed = new Map(items.previous?.map((item) => [item.key, item.content]));
 	const saved = new Set(items.alreadySaved ? completed.keys() : []);
@@ -90,6 +90,8 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 					...choice,
 					system: systemXml({ task: '你负责分析一个视频。按照用户问题提取有用的事实。每行以 [MM:SS] 或 [HH:MM:SS] 开头，描述对应时刻的画面、文字或声音。不要添加无时间戳的标题；无法确认的细节应明确标注。' }),
 					messages: [{ role: 'user', content: question || '概述这段视频的主要内容。' }],
+					auditInputs: [{ kind: 'video', messageIndex: 0, path: source.path ?? source.url,
+						fingerprint: video.data ? createHash('sha256').update(video.data, 'base64').digest('hex') : undefined }],
 					tools: [], signal, maxTokens: 2_000, reasoning: null,
 					video: { messageIndex: 0, hasFiles: video.data !== undefined, load: (active) => {
 						active.throwIfAborted();

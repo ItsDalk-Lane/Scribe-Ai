@@ -1,9 +1,10 @@
+import { providerRequestId } from './requestSnapshot';
+import type { TransmissionEvent, TransmissionObserver } from './requestSnapshot';
 import type { Agent, ClientRequest, IncomingMessage } from 'node:http';
 import type { LookupFunction } from 'node:net';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { diagnostics } from './diagnostics';
 import { toLogEntry } from './events';
-import { captureRedirect } from './requestSnapshot';
 import type { NodeFetchObserver } from './events';
 import { confirmModelRequest } from './modelRequestConfirmation';
 import type { ModelRequestConfirmation } from './modelRequestConfirmation';
@@ -14,6 +15,15 @@ import type { ProxyAgentResolver, ProxySource } from './proxy';
 import { DEFAULT_TIMEOUTS, timeoutError } from './timeouts';
 import type { NetworkTimeouts } from './timeouts';
 
+export interface DiagnosticRequestInit extends RequestInit {
+	diagnosticOwner?: string;
+}
+export interface WireRequest {
+	address: string;
+	method: string;
+	headers: Record<string, string>;
+	body?: Buffer;
+}
 interface NodeFetchOptions {
 	timeouts?: Partial<NetworkTimeouts>;
 	observer?: NodeFetchObserver;
@@ -24,6 +34,8 @@ function abortReason(signal: AbortSignal): Error {
 	return signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? 'Aborted'));
 }
 
+export type ObserveWire = (request: WireRequest) => Promise<TransmissionObserver | void>;
+
 export function createNodeFetch(
 	getAgent: ProxyAgentResolver = getProxyAgentWithStatus,
 	options: NodeFetchOptions = {},
@@ -31,7 +43,7 @@ export function createNodeFetch(
 	const timeouts = { ...DEFAULT_TIMEOUTS, ...options.timeouts };
 	let nextRequestId = 0;
 
-	return async (input: Parameters<typeof fetch>[0], init?: RequestInit, confirm?: (url: URL) => Promise<void>) => {
+	return async (input: Parameters<typeof fetch>[0], init?: DiagnosticRequestInit, confirm?: (url: URL) => Promise<void>, onWire?: ObserveWire) => {
 		const request = new Request(input, init);
 		request.signal.throwIfAborted();
 		const initialUrl = new URL(request.url);
@@ -42,7 +54,7 @@ export function createNodeFetch(
 		const initialHeaders: Record<string, string> = {};
 		request.headers.forEach((value, key) => { initialHeaders[key] = value; });
 		const requestId = `scribe-${Date.now()}-${++nextRequestId}`;
-		const emit = options.observer ?? (() => {});
+		const emit = (event: Parameters<NodeFetchObserver>[0]) => options.observer?.(event, init?.diagnosticOwner);
 		const origin = initialUrl.origin;
 		const path = initialUrl.pathname;
 
@@ -71,6 +83,11 @@ export function createNodeFetch(
 			const https = nodeRequire('node:https') as typeof import('node:https');
 			const requestHeaders: Record<string, string> = { ...headers, 'accept-encoding': 'gzip, deflate, br' };
 			if (requestBody) requestHeaders['content-length'] = String(requestBody.byteLength);
+			const observe = await onWire?.({ address: url.toString(), method, headers: requestHeaders, body: requestBody });
+			if (request.signal.aborted) {
+				await observe?.({ phase: 'cancelled', message: abortReason(request.signal).message });
+				request.signal.throwIfAborted();
+			}
 
 			return new Promise<Response>((resolve, reject) => {
 				emit({ requestId, method, origin, path, phase: 'connecting', proxy: proxySource, at: Date.now() });
@@ -83,6 +100,12 @@ export function createNodeFetch(
 				let timer: ReturnType<typeof setTimeout> | undefined;
 				let activeResponse: IncomingMessage | undefined;
 				let responded = false;
+				let audit = Promise.resolve();
+				const note = (event: TransmissionEvent) => {
+					audit = audit.then(() => observe?.(event));
+					void audit.catch((error: unknown) => req.destroy(error instanceof Error ? error : new Error(String(error))));
+					return audit;
+				};
 				const clearTimer = () => {
 					if (timer) clearTimeout(timer);
 					timer = undefined;
@@ -101,8 +124,14 @@ export function createNodeFetch(
 					clearTimer();
 					request.signal.removeEventListener('abort', onAbort);
 				};
+				let failed = false;
 				const fail = (error: unknown) => {
+					if (failed) return;
+					failed = true;
 					cleanup();
+					const message = error instanceof Error ? error.message : String(error);
+					const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
+					const written = note({ phase: request.signal.aborted ? 'cancelled' : 'error', message, code });
 					emit({
 						requestId, method, origin, path, phase: 'error', proxy: proxySource, at: Date.now(),
 						error: error instanceof Error ? error.message : String(error),
@@ -111,11 +140,12 @@ export function createNodeFetch(
 						const reason = request.signal.aborted
 							? abortReason(request.signal)
 							: error instanceof Error ? error : new Error(String(error));
-						reject(reason);
+						void written.then(() => reject(reason), reject);
 					}
 				};
 
 				request.signal.addEventListener('abort', onAbort, { once: true });
+				req.once('finish', () => { void note({ phase: 'dispatched' }); });
 				arm('connect', timeouts.connectMs);
 				req.on('socket', (socket) => {
 					if (!socket.connecting) {
@@ -132,6 +162,9 @@ export function createNodeFetch(
 				req.on('response', (response) => {
 					activeResponse = response;
 					const status = response.statusCode ?? 500;
+					const headers = Object.fromEntries(Object.entries(response.headers).flatMap(([key, value]) =>
+						value === undefined ? [] : [[key, Array.isArray(value) ? value.join(', ') : value]]));
+					const received = note({ phase: 'response', status, providerRequestId: providerRequestId(headers) });
 					const location = response.headers.location;
 					const redirect = [301, 302, 303, 307, 308].includes(status) && location;
 					if (redirect && request.redirect !== 'manual') {
@@ -160,15 +193,13 @@ export function createNodeFetch(
 						const nextMethod = status === 303 || ((status === 301 || status === 302) && method === 'POST')
 							? 'GET'
 							: method;
-						const nextHeaders = { ...headers };
+						const nextHeaders = { ...requestHeaders };
 						if (nextMethod === 'GET') {
 							delete nextHeaders['content-length'];
 							delete nextHeaders['content-type'];
 						}
-					const nextBody = nextMethod === 'GET' ? undefined : requestBody;
-					// 重定向后的这一次发送同样留证，地址是真正接收的那个。
-					void captureRedirect({ address: nextUrl.toString(), method: nextMethod, headers: nextHeaders, body: nextBody })
-						.catch(() => {}).then(() => send(nextUrl, nextMethod, nextHeaders, nextBody, redirects + 1)).then(resolve, reject);
+						const nextBody = nextMethod === 'GET' ? undefined : requestBody;
+						void note({ phase: 'ended', status }).then(() => send(nextUrl, nextMethod, nextHeaders, nextBody, redirects + 1)).then(resolve, reject);
 						return;
 					}
 					if (status === 101) {
@@ -185,10 +216,13 @@ export function createNodeFetch(
 						signal: request.signal,
 						cleanup,
 						onData: () => arm('stream-idle', timeouts.streamIdleMs),
-						onDone: () => emit({ requestId, method, origin, path, phase: 'done', proxy: proxySource, at: Date.now(), status }),
+						onDone: () => {
+							void note({ phase: 'ended', status });
+							emit({ requestId, method, origin, path, phase: 'done', proxy: proxySource, at: Date.now(), status });
+						},
 						onError: fail,
 					});
-					resolve(result);
+					void received.then(() => resolve(result), reject);
 				});
 				req.end(requestBody);
 			});
@@ -199,9 +233,22 @@ export function createNodeFetch(
 }
 
 const fetchWithOptionalConfirmation = createNodeFetch(getProxyAgentWithStatus, {
-	observer: (event) => diagnostics.record(toLogEntry(event)),
+	observer: (event, owner) => diagnostics.record(toLogEntry(event), owner),
 });
 
 export const nodeFetch: typeof fetch = fetchWithOptionalConfirmation;
-export const modelNodeFetch = (input: Parameters<typeof fetch>[0], init: RequestInit | undefined, confirmation: ModelRequestConfirmation) =>
-	fetchWithOptionalConfirmation(input, init, (url) => confirmModelRequest(url, confirmation));
+export const modelNodeFetch = (input: Parameters<typeof fetch>[0], init: DiagnosticRequestInit, confirmation: ModelRequestConfirmation,
+	onWire?: ObserveWire) =>
+	fetchWithOptionalConfirmation(input, init, (url) => confirmModelRequest(url, confirmation), onWire);
+
+/** Carries the owner across native fetch, timers and SDK promise callbacks. */
+export function diagnosticFetch<Extra extends unknown[]>(
+	fetcher: (input: Parameters<typeof fetch>[0], init?: RequestInit, ...extra: Extra) => Promise<Response>,
+	owner: string | undefined,
+): (input: Parameters<typeof fetch>[0], init?: RequestInit, ...extra: Extra) => Promise<Response> {
+	if (!owner) return fetcher;
+	return (input, init, ...extra) => {
+		const scoped: DiagnosticRequestInit = { ...init, diagnosticOwner: owner };
+		return fetcher(input, scoped, ...extra);
+	};
+}

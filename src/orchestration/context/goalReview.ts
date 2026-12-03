@@ -1,3 +1,4 @@
+import { provenanceSection } from '../../communication/requestProvenance';
 import { systemXml } from './promptXml';
 import { Buffer } from 'node:buffer';
 import type { App } from 'obsidian';
@@ -71,7 +72,7 @@ function commandReceipts(checks: GoalCheck[], result: RunState, delivered: Messa
 
 export async function reviewGoalCompletion(ctx: RunContext, app: App, result: RunState, goal: ChatGoal,
 	lastRequest: { address: string; fingerprint: string; messages: ModelRequest['messages'] } | undefined,
-	models: Pick<ModelService, 'send' | 'contextLimits'> | undefined,
+	models: Pick<ModelService, 'send' | 'contextLimits' | 'tracksDispatch'> | undefined,
 	record: UsageRecord, preview?: UsagePreview): Promise<RunState['goalReview']> {
 	const evidence = goalCompletionEvidence(goal, result);
 	if (!evidence) return;
@@ -124,9 +125,14 @@ export async function reviewGoalCompletion(ctx: RunContext, app: App, result: Ru
 	if (Buffer.byteLength(material) + Buffer.byteLength(instructions) > budget) return 'needs-evidence';
 	let sent = false;
 	const service = meteredService(models, 'goal-review', (usage, key) => sent ? record(usage, key) : Promise.resolve(), preview,
-		ctx.recordRequest && { taskId: ctx.task.id, record: ctx.recordRequest });
+		ctx.recordRequest && { taskId: ctx.task.id, conversationId: ctx.diagnosticOwner ?? ctx.task.request.conversationId, record: ctx.recordRequest, audit: ctx.recordAudit });
 	const request: ModelRequest = { ...ctx.model, reasoning: null, tools: [], system: systemXml({ task: instructions }),
-		messages: [{ role: 'user', content: material }], maxTokens: 2_048, maxRetries: 0, signal,
+		messages: [{ role: 'user', content: material, auditPromptSections: [
+			provenanceSection('goal-context', JSON.stringify(checks.map(({ criterion, notePaths }) => ({ criterion, notePaths }))), 'task:' + result.taskId + ':goal-criteria'),
+			...[...notes].flatMap(([path, excerpts]) => excerpts.map(({ text }) => provenanceSection('reference-material', text, path, 'file'))),
+			...(commands.length ? [provenanceSection('reference-material', JSON.stringify(commands), 'task:' + result.taskId + ':commands')] : []),
+			...(answer ? [provenanceSection('reference-material', answer, 'task:' + result.taskId + ':answer')] : []),
+		] }], maxTokens: 2_048, maxRetries: 0, signal,
 		beforeSend: async (address, fingerprint) => {
 			if (address !== lastRequest.address || fingerprint !== lastRequest.fingerprint) throw new Error('验收请求的实际接收方已更改。');
 			await checkEvidence();

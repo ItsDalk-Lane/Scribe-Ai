@@ -12,7 +12,7 @@ const instructions = [
 ].join('\n');
 
 function materialLine(message: Message, limit: number): string {
-	if (isSkillReadResult(message.toolName) || ['MemoryRead', 'MemorySearch', 'HistorySearch', 'search_mcp_tools'].includes(message.toolName ?? '') || message.subagentActivity || message.incomplete || !message.content.trim() || message.role === 'system') return '';
+	if (isSkillReadResult(message.toolName) || ['MemoryRead', 'MemorySearch', 'HistorySearch', 'search_mcp_tools'].includes(message.toolName ?? '') || message.subagentActivity || message.incomplete || message.progressUpdate || !message.content.trim() || message.role === 'system') return '';
 	const label = message.role === 'tool' ? `${message.toolName ?? '工具'}${message.isError || message.skipped ? '未成功' : '结果'}`
 		: message.role === 'user' ? '用户' : '助手';
 	// 保留工具输出开头的来源和结尾的诊断，以便交接后重新核对。
@@ -54,6 +54,7 @@ export function createRunSummarizer(ctx: RunContext, service: Pick<ModelService,
 			ctx.checkModel?.();
 			const previousInput = ctx.promptContext?.modelInput.last;
 			let text: string | undefined;
+			let requestId: string | undefined;
 			if (previousInput && ctx.permissions.canSendOutbound()) {
 				const { request: prefix, address, fingerprint } = previousInput;
 				const reuse: ModelRequest = {
@@ -72,16 +73,18 @@ export function createRunSummarizer(ctx: RunContext, service: Pick<ModelService,
 				if (inputBytes(reuse) <= maxBytes) {
 					const response = await Promise.resolve().then(() => service.send(reuse)).catch(() => undefined);
 					ctx.signal.throwIfAborted();
+					requestId = response?.id;
 					text = validatedSummary(response, reuse.messages.map(promptText).join('\n'), room);
 				}
 			}
 			if (!text) {
 				const response = await Promise.resolve().then(() => service.send(request)).catch(() => undefined);
-				text = validatedSummary(response, material.content, room);
+				requestId = response?.id;
+					text = validatedSummary(response, material.content, room);
 			}
 			ctx.signal.throwIfAborted();
 			ctx.checkModel?.();
-			const next = { throughMessage, text: text ?? '' };
+			const next = { requestId, throughMessage, text: text ?? '' };
 			if (!text || !await save(next).then(() => true, () => false)) {
 				failed = true;
 				return 'failed';

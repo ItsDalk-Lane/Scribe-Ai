@@ -62,7 +62,7 @@ const discoveryJson = (value: unknown) => JSON.stringify(value).replaceAll('<', 
 
 function remoteTool(
 	live: McpLiveServer, kind: 'tool' | 'resource', name: string, definition: Omit<ToolSpec, 'name'>,
-	invoke: (args: Record<string, unknown>, signal: AbortSignal) => Promise<McpOutput>, signature?: string,
+	invoke: (args: Record<string, unknown>, signal: AbortSignal, diagnosticOwner: string) => Promise<McpOutput>, signature?: string,
 ): McpTool {
 	const label = live.server.name + ' / ' + name;
 	const binding = mcpDigest([live.generation, kind, name, signature]);
@@ -71,14 +71,14 @@ function remoteTool(
 		isReadOnly: false,
 		mcp: { kind, binding, label, serverId: live.server.id, connectionKey: live.connectionKey, ...(kind === 'tool' && { remoteName: name }) },
 		maxResultSizeChars: 100_000,
-		prepare(input, { signal, permissions }) {
+		prepare(input, { signal, permissions, task, diagnosticOwner }) {
 			const args = objectArgs(input ?? {});
 			const combined = AbortSignal.any([signal, live.signal]);
 			const run = async () => {
 				combined.throwIfAborted();
 				if (!permissions.canCallTool(tool)) throw new Error('MCP 工具的权限已变更。');
 				live.verify(signature, signature ? name : undefined);
-				return invoke(args, combined);
+				return invoke(args, combined, diagnosticOwner ?? task.request.conversationId);
 			};
 			if (permissions.executionMode === 'full-access') return { independent: true, run };
 			const details = live.connection.redact(JSON.stringify(args, null, 2));
@@ -137,19 +137,19 @@ export function createMcpTools(manager: McpManager, serverId?: string): McpTool[
 		const tools = entry.tools.map(({ tool, signature }) => remoteTool(entry, 'tool', tool.name, {
 			description: `[${server.name} / ${tool.name}]` + (tool.description ? ' ' + tool.description : ''),
 			inputSchema: tool.inputSchema,
-		}, (args, signal) => connection.callTool(tool.name, args, signal), signature));
+		}, (args, signal, owner) => connection.callTool(tool.name, args, signal, owner), signature));
 		if (!entry.resources) return tools;
 		return [...tools,
 			remoteTool(entry, 'resource', 'list_resources', {
 				description: `列出 ${server.name} 提供的 MCP 资料和资料模板。`,
 				inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-			}, (_, signal) => connection.listResources(signal)),
+			}, (_, signal, owner) => connection.listResources(signal, owner)),
 			remoteTool(entry, 'resource', 'read_resource', {
 				description: `读取 ${server.name} 提供的 MCP 资料。使用服务列出的地址，或按资料模板填入参数。`,
 				inputSchema: { type: 'object', properties: { uri: { type: 'string' } }, required: ['uri'], additionalProperties: false },
-			}, (args, signal) => {
+			}, (args, signal, owner) => {
 				if (typeof args.uri !== 'string' || !args.uri.trim()) throw new Error('请提供要读取的资料地址。');
-				return connection.readResource(args.uri, signal);
+				return connection.readResource(args.uri, signal, owner);
 			}),
 		];
 	}).sort((a, b) => compare(a.name, b.name));

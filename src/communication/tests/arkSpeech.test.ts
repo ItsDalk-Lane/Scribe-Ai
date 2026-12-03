@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import WebSocket, { WebSocketServer } from 'ws';
+import type { ConversationAudit, ModelRequestSnapshot } from '../../types';
 import { ARK_ASR_URL, ARK_DEFAULT_VOICE, ARK_TTS_URL, recognizeSpeech, synthesizeSpeech } from '../arkSpeech';
 
 const mp3 = Buffer.from([0xff, 0xfb, 0x90, 0xc4, 0x11, 0x22, 0x33, 0x44]);
@@ -143,6 +144,9 @@ void test('Agent Plan ASR uses authenticated binary frames, waits for configurat
 	const { ws, local } = await server(t);
 	const data = Buffer.concat([mp3, Buffer.alloc(6400, 1)]);
 	const parts: Buffer[] = [];
+	const receivedFrames: Buffer[] = [];
+	const snapshots: ModelRequestSnapshot[] = [];
+	const audit: ConversationAudit[] = [];
 	const settings: unknown[] = [];
 	ws.on('connection', (peer, request) => {
 		assert.equal(request.headers['x-api-key'], 'fixture-key');
@@ -152,6 +156,7 @@ void test('Agent Plan ASR uses authenticated binary frames, waits for configurat
 		assert.match(String(request.headers['x-api-connect-id']), /^[\da-f-]{36}$/u);
 		peer.on('message', (frame, binary) => {
 			assert.ok(binary && Buffer.isBuffer(frame));
+			receivedFrames.push(frame);
 			assert.equal(frame.readUInt32BE(8), frame.length - 12);
 			const payload = gunzipSync(frame.subarray(12));
 			if (frame[1] === 0x11) {
@@ -174,6 +179,9 @@ void test('Agent Plan ASR uses authenticated binary frames, waits for configurat
 	let checks = 0;
 	const result = await recognizeSpeech('fixture-key', { format: 'mp3', data }, signal, {
 		beforeSend: () => { checks++; },
+		audit: { taskId: 'task', requestId: 'speech-request', attempt: 0, media: { toolCallId: 'speech-call' },
+			record: async (entry) => { snapshots.push(entry); }, audit: async (entry) => { audit.push(entry); } },
+		auditModel: { providerId: 'volcengine-agent-plan', model: 'speech-recognition' },
 		connect: (url, options) => {
 			assert.equal(url, ARK_ASR_URL);
 			assert.equal(options.followRedirects, false);
@@ -182,6 +190,11 @@ void test('Agent Plan ASR uses authenticated binary frames, waits for configurat
 		},
 	});
 	assert.equal(checks, 4);
+	assert.deepEqual(snapshots.map(({ media }) => media?.frame), [undefined, 1, 2, -3]);
+	assert.deepEqual(snapshots.slice(1).map(({ bodyBase64 }) => Buffer.from(bodyBase64!, 'base64')), receivedFrames);
+	assert.doesNotMatch(JSON.stringify(snapshots), /fixture-key/u);
+	assert.ok(audit.some((entry) => entry.kind === 'transmission' && entry.phase === 'model-output'));
+	assert.equal(audit.find((entry) => entry.kind === 'media-usage')?.receipt.reportStatus, 'not-reported');
 	assert.deepEqual(result, { text: '完整转写。' });
 	assert.deepEqual(Buffer.concat(parts), data);
 	assert.deepEqual(settings, [{ audio: { format: 'mp3', codec: 'raw', rate: 16_000, bits: 16, channel: 1 },

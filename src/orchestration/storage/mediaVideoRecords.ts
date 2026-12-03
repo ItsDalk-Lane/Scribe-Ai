@@ -21,6 +21,8 @@ export interface SavedVideoJob {
 	error?: string;
 	detail?: string;
 	route?: MediaJobRoute;
+	auditTaskId?: string;
+	auditModel?: string;
 }
 
 export interface VideoJobHistory {
@@ -49,7 +51,7 @@ export function isSavedVideoJob(value: unknown): value is SavedVideoJob {
 	catch { return false; }
 	return isGeneratedVideoJobId(job.id) && job.state !== undefined && states.includes(job.state)
 		&& digest(job.credential) && digest(job.requestKey)
-		&& route(job.route) && (job.remoteId === undefined || (validRemoteVideoId(job.remoteId, Boolean(job.route)) && job.credential !== undefined)) && safeDirectory
+		&& text(job.auditTaskId, 512) && text(job.auditModel, 256) && route(job.route) && (job.remoteId === undefined || (validRemoteVideoId(job.remoteId, Boolean(job.route)) && job.credential !== undefined)) && safeDirectory
 		&& text(job.requested, 200) && text(job.error, 400) && text(job.detail, 400)
 		&& (job.state === 'ready' ? video(job.media) : job.media === undefined)
 		&& (job.pendingMedia === undefined || (video(job.pendingMedia) && job.remoteId !== undefined));

@@ -76,12 +76,12 @@ export function createImageAttachments(app?: App, fetchRemote = readRemoteImage)
 		return {
 			required: user.length > 0,
 			references: new Map(selected.map(({ index, imageRefs }) => [index, imageRefs])),
-			async load(signal) {
+			async load(signal, onAsset) {
 				if (user.reduce((sum, { imageRefs }) => sum + imageRefs.length, 0) > MAX_IMAGES) {
 					throw new Error('一次模型请求最多发送 12 张图片。');
 				}
 				const output = new Map<number, ImageContent[]>();
-				const loaded = new Map<string, ImageContent>();
+				const loaded = new Map<string, { image: ImageContent; path: string }>();
 				let available = MAX_REQUEST_IMAGE_BYTES;
 				let count = 0;
 				for (const { role, imageRefs, index } of [...user, ...tool]) {
@@ -91,14 +91,16 @@ export function createImageAttachments(app?: App, fetchRemote = readRemoteImage)
 						if (role === 'tool' && (ref.kind !== 'tool' || count >= MAX_IMAGES || available <= 0)) continue;
 						try {
 							const key = JSON.stringify(ref);
-							const image = loaded.get(key) ?? await loadImage(ctx, ref, signal);
+							const input = loaded.get(key) ?? await loadImage(ctx, ref, signal);
+							const { image, path } = input;
 							const size = Buffer.byteLength(image.data, 'base64');
 							if (size > available || count >= MAX_IMAGES) {
 								if (role === 'tool') continue;
 								throw new Error('一次模型请求的图片合计不能超过 12 MiB。');
 							}
-							loaded.set(key, image);
+							loaded.set(key, input);
 							images.push(image);
+							onAsset?.(index, path, image.data);
 							available -= size;
 							count++;
 						} catch (error) {
@@ -113,19 +115,20 @@ export function createImageAttachments(app?: App, fetchRemote = readRemoteImage)
 		};
 	};
 
-	async function loadImage(ctx: RunContext, ref: ImageReference, signal: AbortSignal): Promise<ImageContent> {
-		if (ref.kind === 'pasted') return readCachedImage(ctx.cwd, ref.path, signal);
-		if (ref.kind === 'tool') return readCachedImage(ctx.cwd, ref.path, signal, ctx.task.request.conversationId, ctx.subagentId);
+	async function loadImage(ctx: RunContext, ref: ImageReference, signal: AbortSignal): Promise<{ image: ImageContent; path: string }> {
+		if (ref.kind === 'pasted') return { path: ref.path, image: await readCachedImage(ctx.cwd, ref.path, signal) };
+		if (ref.kind === 'tool') return { path: ref.path,
+			image: await readCachedImage(ctx.cwd, ref.path, signal, ctx.task.request.conversationId, ctx.subagentId) };
 		if (ref.kind === 'url') {
 			const url = publicImageUrl(ref.path);
 			let cache = remoteCache.get(ctx.task);
 			if (!cache) remoteCache.set(ctx.task, cache = new Map<string, ImageContent>());
 			const existing = cache.get(url.href);
-			if (existing) return existing;
-			const image = await fetchRemote(url, signal);
+			if (existing) return { image: existing, path: url.href };
+			const image = await fetchRemote(url, signal, false, undefined, ctx.diagnosticOwner ?? ctx.task.request.conversationId);
 			if (cache.size < MAX_IMAGES && [...cache.values()].reduce((sum, item) => sum + item.data.length, image.data.length)
 				<= MAX_REQUEST_IMAGE_BYTES * 4 / 3 + MAX_IMAGES * 4) cache.set(url.href, image);
-			return image;
+			return { image, path: url.href };
 		}
 		const source = ref.kind === 'vault-link'
 			? ref.sourcePath ?? ctx.task.request.skillNotePaths?.[0] ?? app?.workspace?.getActiveFile()?.path ?? '' : '';
@@ -135,6 +138,6 @@ export function createImageAttachments(app?: App, fetchRemote = readRemoteImage)
 		const configDir = app?.vault.configDir;
 		if ((ref.kind === 'vault-link' && (!resolved.vaultPath || (configDir && resolved.vaultPath.startsWith(configDir + '/'))))
 			|| ctx.permissions.readLines?.(resolved.absolutePath)) throw new Error('本次任务未授权读取整张图片。');
-		return readImageFile(resolved, signal);
+		return { image: await readImageFile(resolved, signal), path: resolved.vaultPath ?? resolved.absolutePath };
 	}
 }

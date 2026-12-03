@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { approvedPlanContent } from '../../interaction/chatPlan';
 import { reportGoalToolName } from '../../interaction/chatGoal';
 import { Buffer } from 'node:buffer';
+import { randomUUID } from 'node:crypto';
 import { planToolNames } from '../../tools/planTools';
 import { memoryToolNames } from '../../tools/memoryTools';
 import { obsidianSearchToolName } from '../../tools/workspaceTools';
@@ -13,7 +14,7 @@ import { nextResponseSchema } from '../../tools/structuredOutputTool';
 import { chatTaskReadTools, chatTaskToolNames } from '../../tools/chatTaskTools';
 import { activeMode, chatSystemPrompt, childSystemPrompt } from './systemPrompt';
 import { withToolIntent } from '../../tools/support/toolInput';
-import { canReplayActiveNote, checkpointAnchor, contextDate, contextProgress, environmentSnapshot, isPromptVisible, localCalendar } from './promptContext';
+import { canReplayActiveNote, checkpointAnchor, contextDate, contextProgress, environmentSnapshot, isPromptVisible, localCalendar, omitProgressUpdate } from './promptContext';
 import { matchedMemoryPrefix, promptMessage, promptText } from './promptXml';
 import type { PromptCheckpoint } from './promptContext';
 import { toolAbsolutePath } from '../../tools/support/pathUtils';
@@ -38,6 +39,7 @@ export function taskMessage(request: TaskRequest): Message {
 	const visibleRefs = request.subagentCallerTaskId ? refs : refs.filter(({ pastedImage }) => !pastedImage);
 	const references = visibleRefs.length ? `${referencePrefix}${JSON.stringify(visibleRefs)}` : '';
 	const quotes = chatQuotes?.length ? `${quotePrefix}${JSON.stringify(chatQuotes)}` : '';
+	const notice = request.subagentNotice;
 	return {
 		role: 'user',
 		...(request.conversationSource && { conversationSource: request.conversationSource }),
@@ -48,7 +50,19 @@ export function taskMessage(request: TaskRequest): Message {
 		...(!request.conversationSource && instruction.includes('$') && { skillInputLength: instruction.length }),
 		taskPrompt: { instruction: instruction.length, references: references.length, quotes: quotes.length,
 			...(request.subagentCallerTaskId && { assignment: true }),
+			...(notice && { notice: true }),
 			...(plan?.markdown && { approvedPlan: [plan.instruction.length, instruction.length - plan.markdown.length] }) },
+		// 来稿的编号和读取路径要随本轮一起交给模型，否则它无法核对或读取完整原文。
+		...(notice && { promptSections: [{
+			tag: 'collaboration-update' as const,
+			text: '协作资料\n' + JSON.stringify([{
+				id: notice.id, from: notice.agentId, kind: notice.kind,
+				...(notice.name && { agentName: notice.name }),
+				...(notice.path && { path: notice.path }),
+				...(notice.status && { status: notice.status }),
+				...(notice.review && { review: { status: 'pending' } }),
+			}]),
+		}] }),
 		content: instruction + references + quotes + (goalContext ? `\n\n${goalContext}` : ''),
 	};
 }
@@ -140,7 +154,7 @@ function runSummaryMessage(summary: RunSummary): Message {
 }
 
 async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: number, maxBytes: number,
-	reason: ContextCompaction['reason'], canonical: Message[]): Promise<{ messages: Message[]; compacted: boolean }> {
+	reason: ContextCompaction['reason'], canonical: Message[]): Promise<{ messages: Message[]; compacted: boolean; compactionId?: string }> {
 	const originalHistory = omitEmptyReplies(ctx.history ?? []);
 	const originalCurrent = omitEmptyReplies(rawCurrent);
 	const first = originalCurrent.slice(0, 1);
@@ -241,8 +255,30 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 		...(historyNote ? [historyNote] : []), ...(retained ? [retained] : []), ...keptHistory,
 		...first, ...(runNote ? [runNote] : []), ...fitted.recent, ...tail,
 	];
+	const historyCut = history.length - keptHistory.length;
+	const currentCut = latest - fitted.recent.length;
+	const references = (messages: Message[], from: number, to: number) => messages.slice(from, to)
+		.map((message, index) => {
+			const history = messages === originalHistory;
+			const known = history ? ctx.historySources?.get(message) : undefined;
+			const position = history ? ctx.history?.indexOf(message) ?? -1 : rawCurrent.indexOf(message);
+			const source = known?.source ?? { taskId: ctx.task.id, ...(history || position >= canonical.length
+				? { derivedIndex: position } : { messageIndex: position }) };
+			return { index: from + index, role: message.role, source,
+				id: known?.original?.id ?? message.id ?? message.toolCallId ?? undefined };
+		});
+	const runRequestId = runNote ? ctx.runCompaction?.summary?.requestId : undefined;
+	const summaryRequestIds = [...new Set([historical?.requestId, runRequestId].filter((id): id is string => Boolean(id)))];
+	const compacted = Boolean(historyCut || currentCut > first.length || messages.some((message) => editedTools.has(message)) || reason === 'overflow');
+	const id = compacted ? randomUUID() : undefined;
 	const compaction: ContextCompaction = {
-		reason,
+		id, reason, tokenMethod: 'utf8-bytes-divided-by-four', summaryRequestIds,
+		removed: { history: references(originalHistory, 0, historyCut),
+			current: references(originalCurrent, first.length, currentCut) },
+		retained: { history: references(originalHistory, historyCut, history.length),
+			current: [...references(originalCurrent, 0, first.length), ...references(originalCurrent, currentCut, originalCurrent.length)] },
+		summaryText: [historyNote?.promptSections?.[0]?.text, runNote?.promptSections?.[0]?.text].filter((text): text is string => Boolean(text)),
+		summaryRequestId: runRequestId,
 		summary: runStatus === 'none' ? historical?.status ?? 'none' : runStatus,
 		droppedHistory: history.length - keptHistory.length,
 		droppedCurrent: latest - first.length - fitted.recent.length,
@@ -255,10 +291,8 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 		...(latest - first.length > fitted.recent.length && {
 			droppedCurrentRange: { from: first.length, to: first.length + (latest - first.length - fitted.recent.length) } }),
 	};
-	if (reason === 'overflow' || compaction.droppedHistory || compaction.droppedCurrent || compaction.shortenedToolResults) {
-		await ctx.record?.({ type: 'context-compaction', compaction });
-	}
-	return { messages, compacted: Boolean(compaction.droppedHistory || compaction.droppedCurrent || compaction.shortenedToolResults || reason === 'overflow') };
+	if (compacted) await ctx.record?.({ type: 'context-compaction', compaction });
+	return { messages, compacted, compactionId: id };
 }
 
 export function createContextBuilder(registry: ToolRegistry, app?: App): ContextBuilder {
@@ -321,7 +355,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const mcpInstructions = ctx.mcpRun?.instructions?.();
 			const sourceOf = (kind: 'file' | 'skill' | 'mcp', path: string, text: string) =>
 				({ kind, path, fingerprint: createHash('sha256').update(text).digest('hex') });
-			const projects = [
+			const projects: (Omit<PromptSection, 'text'> & { key: string; text?: string })[] = [
 				{ key: 'rules', tag: 'project-rules', text: writingRules,
 					source: writingRules ? sourceOf('file', WRITING_RULE_FILENAME, writingRules) : undefined },
 				{ key: 'skills', tag: 'available-skills', text: skills?.guidance,
@@ -329,12 +363,12 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				{ key: 'agents', tag: 'available-subagents', text: ctx.subagentCatalog, source: undefined },
 				{ key: 'mcp', tag: 'mcp-context', text: mcpInstructions?.map(({ server, instructions }) =>
 					`MCP 服务器 ${server} 的参考说明：\n${instructions}`).join('\n\n'),
-					source: mcpInstructions?.length ? sourceOf('mcp', mcpInstructions.map(({ server }) => server).join(', '),
-						mcpInstructions.map(({ instructions }) => instructions).join('\n\n')) : undefined },
-			] as const;
+					sources: mcpInstructions?.map(({ server, instructions }) => sourceOf('mcp', server, instructions)) },
+			];
 			const values: PromptCheckpoint[] = [];
-			for (const { key, tag, text, source } of projects) {
-				if (text) values.push({ key, after: initial ? 0 : after, section: { tag, text, ...(source && { source }) } });
+			for (const project of projects) {
+				const { key, text, ...metadata } = project;
+				if (text) values.push({ key, after: initial ? 0 : after, section: { ...metadata, text } });
 				else if (recorded.some((item) => item.key === key)) values.push({ key, after, section: {
 					tag: 'system-reminder', text: `先前交付的${key === 'rules' ? '项目规则' : key === 'skills' ? '技能目录' : key === 'agents' ? '子助手目录' : 'MCP 说明'}已撤销。`,
 				} });
@@ -373,7 +407,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					changedDirectories.push(rule);
 					// 注入的规则要能追回到具体文件的具体版本。
 					values.push({ key: `directory:${path}`, after, section: { tag: 'project-rules', text: `${path}\n${rule.text}`,
-						source: { path, fingerprint: createHash('sha256').update(rule.text).digest('hex'), ...(rule.mtimeMs !== undefined && { mtimeMs: rule.mtimeMs }) } } });
+						source: { kind: 'file', path, fingerprint: createHash('sha256').update(rule.text).digest('hex'), ...(rule.mtimeMs !== undefined && { mtimeMs: rule.mtimeMs }) } } });
 				}
 			}
 			const allowCheckpoint = ({ key, section }: PromptCheckpoint): boolean => {
@@ -396,7 +430,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const baseline = [...prior, ...saved, ...updates].filter((item) => item.after === 0 && allowCheckpoint(item));
 			const openedAtStart = baseline.find(({ key }) => key === 'active-note')?.section.text;
 			const start: PromptSection[] = detached
-				? projects.flatMap(({ tag, text }) => !review && text ? [{ tag, text }] : [])
+				? values.filter(({ key }) => !review && projects.some((project) => project.key === key)).map(({ section }) => section)
 				: baseline.flatMap(({ key, section }) => key === 'active-note' ? [] : [{ ...section,
 					tag: key === 'session' ? 'session-snapshot' : section.tag,
 					text: key === 'session' ? [section.text.replace(/需要当前 Git 状态时按任务权限查询。$/u, ''), openedAtStart].filter(Boolean).join('\n') : section.text,
@@ -415,9 +449,13 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (detached) tail.push(...values.filter(({ key }) => key === 'mcp-target' || key === 'mcp-activity'
 				|| key === 'subagent-state' || key === 'subagent-instructions' || key.startsWith('collaboration:')).map(({ section }) => section));
 			if (ctx.promptResuming) tail.push({ tag: 'system-reminder', text: '已从本地记录恢复。' + mode });
-			if (answering) tail.push({ tag: 'system-reminder',
-				text: '先回答子 Agent 等待中的提问。可读取回答所需资料，用 contact_subagent 的 answer 操作提交，然后继续原任务。' });
-			if (review && reviewMaterial) tail.push({ tag: 'selected-material', text: '本次选中的笔记改动记录\n' + reviewMaterial });
+				if (answering) tail.push({ tag: 'system-reminder',
+					text: '先回答子 Agent 等待中的提问。可读取回答所需资料，用 contact_subagent 的 answer 操作提交，然后继续原任务。' });
+				if (ctx.promptProgressUpdate && !responseSchema && !review && !answering && (tools.length > 0 || mcpTools.length > 0)) {
+					tail.push({ tag: 'system-reminder',
+						text: '距离上次向用户说明进展已超过 2 分钟。请先在本次回复中输出一段简短的中文正文，向用户说明接下来准备做什么。若任务尚未完成，写完后请在同一轮直接发起下一步工具调用，不要停止；若任务已完成，请直接给出最终答复。本提醒和中途进展说明不会保留在后续上下文中。' });
+				}
+				if (review && reviewMaterial) tail.push({ tag: 'selected-material', text: '本次选中的笔记改动记录\n' + reviewMaterial });
 			const matches = memoryIndex ? await ctx.memory?.search(ctx.task.request.instruction) : undefined;
 			const additions: PromptSection[] = [];
 			if (matches?.length) additions.push({ tag: 'reference-material', text: matchedMemoryPrefix + JSON.stringify(matches) });
@@ -429,24 +467,25 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (plan) additions.push({ tag: 'approved-plan', text: plan.markdown });
 			const skilled = skills?.messages ?? current;
 			const supplied = await ctx.memory?.project(skilled) ?? skilled;
-			const outgoing = supplied.map((message, index) => {
-				const explicit = skills?.instructionsByMessage?.get(index === 0 ? '' : message.id ?? '-');
-				const sections: PromptSection[] = [...message.promptSections ?? []];
-				if (explicit?.length) {
-					// 拼接顺序与分隔符保持不变，只额外带上逐条来源。
-					const sources = explicit.flatMap((item) => item.source ? [item.source] : []);
-					sections.push({ tag: 'skill-instructions', text: explicit.map((item) => item.text).join('\n\n'),
-						...(sources.length && { sources }) });
-				}
-				if (index === 0 && message.role === 'user') sections.push(...additions);
-				if (message.role === 'tool' && message.toolName === 'search_mcp_tools' && !ctx.mcpRun?.canReplay(message.content, (tool) => ctx.permissions.canCallTool(tool))) {
-					return { ...message, content: 'MCP 工具定义已变化或不再获准，请重新搜索。' };
-				}
-				if (!sections.length) return message;
-				const content = index === 0 && plan && message.content.startsWith(ctx.task.request.instruction)
-					? plan.instruction + message.content.slice(ctx.task.request.instruction.length) : message.content;
-				return { ...message, content, promptSections: sections };
-			});
+				const outgoing = supplied.map((rawMessage, index) => {
+					const message = omitProgressUpdate(rawMessage);
+					const explicit = skills?.instructionsByMessage?.get(index === 0 ? '' : message.id ?? '-');
+					const sections: PromptSection[] = [...message.promptSections ?? []];
+					if (explicit?.length) {
+						// 拼接顺序与分隔符保持不变，只额外带上逐条来源。
+						const sources = explicit.flatMap((item) => item.source ? [item.source] : []);
+						sections.push({ tag: 'skill-instructions', text: explicit.map((item) => item.text).join('\n\n'),
+							...(sources.length && { sources }) });
+					}
+					if (index === 0 && message.role === 'user') sections.push(...additions);
+					if (message.role === 'tool' && message.toolName === 'search_mcp_tools' && !ctx.mcpRun?.canReplay(message.content, (tool) => ctx.permissions.canCallTool(tool))) {
+						return { ...message, content: 'MCP 工具定义已变化或不再获准，请重新搜索。' };
+					}
+					if (!sections.length) return message;
+					const content = index === 0 && plan && message.content.startsWith(ctx.task.request.instruction)
+						? plan.instruction + message.content.slice(ctx.task.request.instruction.length) : message.content;
+					return { ...message, content, promptSections: sections };
+				});
 			const directed = notes.filter(({ from }) => from === 'user').map(({ text }): Message => ({ role: 'user', content: text,
 				taskPrompt: { instruction: text.length, references: 0, quotes: 0 } }));
 			const historyOriginal = ctx.history ?? [];
@@ -459,8 +498,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					return { ...message, content: recovered };
 				}));
 			const historySources = new Map<Message, Message>();
-			const replayHistory = historyInput.flatMap((message, index): Message[] => {
-				if (index < (ctx.sideReferenceCount ?? 0)) {
+				const projectHistory = (rawMessage: Message, index: number): Message[] => {
+					const message = omitProgressUpdate(rawMessage);
+					if (index < (ctx.sideReferenceCount ?? 0)) {
 					const safeSections = message.promptSections?.filter((section) => !section.scopePath || activePaths.has(section.scopePath));
 					const calls = message.toolCalls?.map(({ name, id, input }) => ctx.memory?.enabled() || !name.startsWith('Memory')
 						? { name, id, input } : { name, id });
@@ -470,7 +510,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 						...(message.imageRefs?.length && { imageRefs: message.imageRefs }), ...(message.generatedMedia?.length && { generatedMedia: message.generatedMedia }),
 						...(message.generatedVideoJobId && { generatedVideoJobId: message.generatedVideoJobId }) });
 					const wrapped: Message = { ...promptMessage({ tag: 'reference-material', text: data }), content: '打开侧聊前的主聊记录' };
-					historySources.set(wrapped, historyOriginal[index]!);
 					return [wrapped];
 				}
 				if (message.role === 'system') return [promptMessage({ tag: 'reference-material', text: message.content })];
@@ -487,7 +526,11 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					return [{ ...message, content: '历史资料需要按当前授权重新查询。' }];
 				}
 				return [message];
-			});
+			};
+			const replayHistory = historyInput.flatMap((message, index) => projectHistory(message, index).map((projected) => {
+				historySources.set(projected, historyOriginal[index]!);
+				return projected;
+			}));
 			const request: ModelRequest = {
 				...ctx.model,
 				system: ctx.isolatedAgent || ctx.subagentId ? childSystemPrompt : chatSystemPrompt,
@@ -554,8 +597,16 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (skills?.instructionsByMessage?.size && available < messageBytes(outgoing[0] ?? promptMessage())) throw new ContextBudgetError('选中的技能说明超出模型容量，请减少同时选用的技能或更换模型。');
 			const summarizedHistory = ctx.summarizeHistory;
 			const fitted = await fitMessages({ ...ctx, history: replayHistory,
+				historySources: new Map([...historySources].flatMap(([projected, entry]) => {
+					const source = ctx.historySources?.get(entry);
+					return source ? [[projected, source] as const] : [];
+				})),
 				summarizeHistory: summarizedHistory && ((dropped, room, budget) =>
-					summarizedHistory(new Set([...dropped].map((entry) => historySources.get(entry) ?? entry)), room, budget)) }, [...outgoing, ...directed], available, maxBytes, reason, current);
+					summarizedHistory(new Set([...dropped].map((entry) => {
+						const stored = historySources.get(entry) ?? entry;
+						return ctx.historySources?.get(stored)?.original ?? stored;
+					})), room, budget)) }, [...outgoing, ...directed], available, maxBytes, reason, current);
+			request.contextCompactionId = fitted.compactionId;
 			// A checkpoint after a tool result goes after the entire result batch, without changing the recorded tool message.
 			const placed = fitted.messages.flatMap((message, index, messages) => {
 				const checkpoint = checkpointMessages.get(message) ?? (message.toolCallId
@@ -572,8 +623,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 						const latest = latestStates.get(state);
 						return latest && allowCheckpoint(latest) ? [latest.section] : [];
 					}),
-					...projects.flatMap(({ tag, text }) => text ? [{ tag, text }] : []),
-					...changedDirectories.map(({ path, text }) => ({ tag: 'project-rules' as const, text: `${path}\n${text}` })),
+					...projects.flatMap(({ key: _key, text, ...metadata }) => text ? [{ ...metadata, text }] : []),
+					...values.filter(({ key }) => key.startsWith('directory:')).map(({ section }) => section),
 					...supplied.filter((message) => message.toolCallId && !placed.some(({ toolCallId }) => toolCallId === message.toolCallId))
 						.flatMap((message) => message.promptSections?.filter(({ tag }) => tag === 'skill-instructions') ?? []),
 				];

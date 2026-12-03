@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { clearTimeout, setTimeout } from 'node:timers';
+import type { ToolExecutionFacts } from '../../types';
 import type { ShellStatus } from '../../types';
 import { JobOutputRing, renderRingRead } from './jobOutput';
 import type { ShellOutputCapture, ShellOutputCursor } from './shellOutput';
 
-type ShellJobResult = { content: string; shellStatus: ShellStatus; exitCode?: number | null };
+type ShellJobResult = { content: string; shellStatus: ShellStatus; exitCode?: number | null; execution?: ToolExecutionFacts };
 type Reader = 'chat' | 'model';
 type CursorOwner = Reader | 'subagent';
 
@@ -25,6 +26,7 @@ export interface SavedShellJob {
 	startedAt?: number;
 	finishedAt?: number;
 	exitCode?: number | null;
+	execution?: ToolExecutionFacts;
 }
 
 export interface ShellJobHistory {
@@ -188,7 +190,7 @@ export class ShellJobs {
 		job.ring.trimSettled(job.cursors[subagentId === undefined ? 'model' : 'subagent']);
 		const saved: SavedShellJob = {
 			id, name: job.view.name, command: job.view.command, status: result.shellStatus, content: result.content,
-			startedAt: job.view.startedAt, finishedAt: Date.now(), exitCode: result.exitCode,
+			startedAt: job.view.startedAt, finishedAt: Date.now(), exitCode: result.exitCode, execution: result.execution,
 			...(subagentId !== undefined && { subagentId }),
 		};
 		try {
