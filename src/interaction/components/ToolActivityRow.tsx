@@ -126,7 +126,8 @@ function ShellPreview({ output }: { output: ShellOutputPreview }) {
 function ToolInput({ app, call }: { app: App; call: ToolCall }) {
 	const text = uiText();
 	const targetNameId = useId();
-	const value = useMemo(() => formatToolInput(call), [call]);
+	const multiSelectLabel = tr('多选', 'Multi-select');
+	const value = useMemo(() => formatToolInput(call, multiSelectLabel), [call, multiSelectLabel]);
 	const command = toolKind(call.name) === 'terminal';
 	const target = command ? undefined : toolTarget(call);
 	let body: ReactNode = value;
@@ -167,10 +168,20 @@ function ToolInput({ app, call }: { app: App; call: ToolCall }) {
 
 function questionOutput(content: string): string {
 	try {
-		const { status, answers } = JSON.parse(content) as { status?: unknown; answers?: { questionIndex: number; value: string }[] };
+		const { status, answers } = JSON.parse(content) as {
+			status?: unknown;
+			answers?: { questionIndex: number; value?: string; values?: unknown }[];
+		};
 		if (status === 'ignored') return tr('用户忽略本次提问。', 'The user ignored the questions.');
 		if (status === 'answered' && Array.isArray(answers)) {
-			return answers.map(({ questionIndex, value }) => `${questionIndex}. ${value}`).join('\n')
+			const separator = tr('、', ', ');
+			return answers.flatMap(({ questionIndex, value, values }) => {
+				const list = Array.isArray(values)
+					? values.filter((item): item is string => typeof item === 'string' && item.length > 0)
+					: [];
+				const display = list.length ? list.join(separator) : typeof value === 'string' ? value : '';
+				return display ? [`${questionIndex}. ${display}`] : [];
+			}).join('\n')
 				|| tr('用户跳过了所有问题。', 'The user skipped all questions.');
 		}
 	} catch { /* Show the original output if it cannot be read as an answer. */ }

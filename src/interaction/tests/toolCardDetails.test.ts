@@ -95,3 +95,34 @@ void test('preview respects the character limit without splitting an emoji or CR
 	assert.equal(toolTextPreview(prefix + '\r\nb'), prefix);
 	assert.equal(toolTextPreview('short\n'.repeat(8) + prefix), 'short\n'.repeat(7) + 'short');
 });
+
+void test('question arguments label multi-select questions and preserve single-select format', () => {
+	const formatted = formatToolInput({
+		id: 'q1',
+		name: 'AskUserQuestion',
+		input: {
+			questions: [
+				{ header: '格式', question: '选择格式？', options: [{ label: '笔记', description: '本地编辑' }] },
+				{
+					header: '范围',
+					question: '选择资料？',
+					multiSelect: true,
+					options: [
+						{ label: '近期笔记', description: '最近一周' },
+						{ label: '关键摘要', description: '已有卡片' },
+					],
+				},
+			],
+		},
+	}, 'Multi-select');
+	assert.equal(formatted, [
+		'1. [格式] 选择格式？',
+		'   1. 笔记 — 本地编辑',
+		'',
+		'2. [范围 · Multi-select] 选择资料？',
+		'   1. 近期笔记 — 最近一周',
+		'   2. 关键摘要 — 已有卡片',
+	].join('\n'));
+	const invalid = { questions: [{ header: '范围', question: '选择资料？', multiSelect: 'yes', options: [{ label: 'A', description: 'B' }] }] };
+	assert.equal(formatToolInput({ id: 'q2', name: 'AskUserQuestion', input: invalid }), JSON.stringify(invalid, null, 2));
+});

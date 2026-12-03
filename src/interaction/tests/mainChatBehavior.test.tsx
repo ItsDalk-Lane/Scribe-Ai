@@ -1,10 +1,11 @@
 import { createConversationActivity } from '../../orchestration/conversationActivity';
 import { createHostButton } from '../../ui/host/nativeControls';
+import { PortalProvider } from '../../ui/host/PortalProvider';
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test, { type TestContext } from 'node:test';
-import { configure, getConfig, waitFor } from '@testing-library/react/pure';
+import { configure, getConfig, waitFor, within } from '@testing-library/react/pure';
 import { useState, type ComponentProps } from 'react';
 import type MainChat from '../App';
 import type { QuestionResponse } from '../../tools/askUserQuestion';
@@ -57,8 +58,9 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 	const cancel = t.mock.fn<SessionController['cancel']>(async () => {});
 	const pause = t.mock.fn<SessionController['pause']>();
 	const steer = t.mock.fn<SessionController['steer']>(async () => {});
-	// 排队消息的内存替身：入队后立即可读，顺序与写入一致。
-	const queued: QueuedMessage[] = [];
+		// 排队消息的内存替身：入队后立即可读，顺序与写入一致。
+		const queued: QueuedMessage[] = [];
+		let expanded = new Set<string>();
 	const load = t.mock.fn(async (_id: string) => saved);
 	const onOpen = t.mock.fn<ChatProps['onOpen']>(async () => {});
 	const openLinked = t.mock.fn<ChatProps['plugin']['openLinkedConversation']>(async () => {});
@@ -87,9 +89,10 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 			tools: {
 				shellJobs: { list: () => [], listSaved: async () => [], subscribe: () => subscribed('shell jobs') },
 			},
-			localState: {
-				timelineExpanded: () => new Set(),
-				restoreGoal: async () => {
+				localState: {
+					timelineExpanded: () => new Set(expanded),
+					saveTimelineExpanded: async (next: ReadonlySet<string>) => { expanded = new Set(next); },
+					restoreGoal: async () => {
 					lifecycle.push('restore goal');
 					return { goal: undefined, migrated: false };
 				},
@@ -115,7 +118,8 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 					editQueued: async () => {}, reorderQueued: async () => {},
 					chatTasks: { list: async () => [], subscribe: () => subscribed('task list') },
 				},
-				skills: { scope: () => ['fixture-scope'], notePaths: () => [] },
+				skills: { scope: () => ['fixture-scope'], notePaths: () => [],
+					inspect: async () => ({ items: [], issues: [] }), subscribe: () => () => {} },
 			},
 		},
 	};
@@ -132,6 +136,7 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 	function Fixture() {
 		const [open, updateOpen] = useState(true);
 		const [selected, updateSelected] = useState(true);
+		const [host, setHost] = useState<HTMLDivElement | null>(null);
 		setOpen = updateOpen;
 		setSelected = updateSelected;
 		const [conversations, updateConversations] = useState<ConversationSummary[]>(options.conversations ?? [
@@ -139,14 +144,15 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 			{ id: 'archived-fixture', title: 'Archived fixture conversation', updatedAt: 1, archived: true },
 		]);
 		setConversations = updateConversations;
-		return <App plugin={plugin as unknown as ChatProps['plugin']}
+		// 与真实聊天视图一致：弹层挂在视图根元素提供的容器上。
+		return <div ref={setHost}><PortalProvider root={host}><App plugin={plugin as unknown as ChatProps['plugin']}
 			historyTrigger={{ button: historyButton, registerToggle: historyToggle }}
 			conversation={conversation} mode="ask" selected={selected && open} open={open} initialError=""
 			initialDraft={options.draft ? { instruction: options.draft } : undefined}
 			conversations={conversations}
 			onNew={() => {}} onArchive={async () => {}} onOpen={onOpen} onRename={async () => true}
 			onDelete={async () => {}} onRefresh={onRefresh} onFork={() => {}} onModeChange={() => {}} onActivity={onActivity}
-		/>;
+		/></PortalProvider></div>;
 	}
 	const view = renderInDom(t, <Fixture />);
 	const draft = view.getByRole<HTMLTextAreaElement>('textbox');
@@ -163,7 +169,7 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 	};
 	return {
 		view, draft, setDraft, start, click, button, lifecycle, conversation, model, onOpen, onActivity, submit, steer,
-		onRefresh, load, cancel, pause, historyToggle, activity, openLinked,
+		onRefresh, load, cancel, pause, historyToggle, activity, openLinked, queued,
 		setConversations: (rows: ConversationSummary[]) => dispatchInDom(() => setConversations(rows)),
 		setOpen: (open: boolean) => dispatchInDom(() => setOpen(open)),
 		setSelected: (selected: boolean) => dispatchInDom(() => setSelected(selected)),
@@ -409,6 +415,151 @@ void test('提问卡片保留逐题草稿、避开输入法组字，并恢复原
 	assert.deepEqual([draft.selectionStart, draft.selectionEnd, draft.selectionDirection], [2, 7, 'backward']);
 });
 
+void test('提问卡片支持多选题勾选多项、与自定义输入共存，并在翻页和切标签后保留', async t => {
+	const { view, draft, start, button, setSelected } = await openMainChat(t, { draft: 'Ask multi-select' });
+	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
+	const active = await start();
+	dispatchInDom(() => active.onEvent({ type: 'state', state: runState(active.taskId, 'running', 'Ask multi-select') }));
+	const ask = active.observer?.askUser;
+	assert.ok(ask);
+	const questions = [
+		{
+			header: 'Scope',
+			question: 'Which sources to include?',
+			multiSelect: true,
+			options: [
+				{ label: 'Recent notes', description: 'Last week' },
+				{ label: 'Summaries', description: 'Existing cards' },
+				{ label: 'Archive', description: 'Older records' },
+			],
+		},
+		{
+			header: 'Optional',
+			question: 'Any extra filters?',
+			multiSelect: true,
+			options: [{ label: 'Pinned', description: 'Only pinned notes' }],
+		},
+		{
+			header: 'Outputs',
+			question: 'Which outputs do you want?',
+			multiSelect: true,
+			options: [
+				{ label: 'Checklist', description: 'Action items' },
+				{ label: 'Summary', description: 'Brief overview' },
+			],
+		},
+	];
+	const reply = ask.request(questions, new AbortController().signal);
+	await view.findByText('1 / 3');
+	assert.ok(view.getByText('Multi-select'));
+	const checkbox = (name: string) => view.getByRole('checkbox', { name });
+	const custom = () => view.getByRole<HTMLTextAreaElement>('textbox', { name: 'Enter your answer...' });
+	const recent = checkbox('Recent notes Last week');
+	const summaries = checkbox('Summaries Existing cards');
+	const archive = checkbox('Archive Older records');
+	assert.equal(recent.getAttribute('aria-checked'), 'false');
+	// 多选题点击选项仅切换勾选，不自动翻页。
+	click(archive);
+	click(recent);
+	assert.ok(view.getByText('1 / 3'));
+	assert.equal(recent.getAttribute('aria-checked'), 'true');
+	assert.equal(summaries.getAttribute('aria-checked'), 'false');
+	assert.equal(archive.getAttribute('aria-checked'), 'true');
+	// 多选题输入自定义文本保留已勾选的预设项。
+	dispatchInDom(() => fireEvent.change(custom(), { target: { value: 'Also daily notes' } }));
+	assert.equal(recent.getAttribute('aria-checked'), 'true');
+	assert.equal(archive.getAttribute('aria-checked'), 'true');
+	// 再次点击可取消勾选。
+	click(archive);
+	assert.equal(archive.getAttribute('aria-checked'), 'false');
+	assert.equal(custom().value, 'Also daily notes');
+	// 切标签后再返回，多选草稿与自定义内容完整保留。
+	setSelected(false);
+	setSelected(true);
+	assert.equal(recent.getAttribute('aria-checked'), 'true');
+	assert.equal(custom().value, 'Also daily notes');
+
+	click(button('Continue'));
+	assert.ok(view.getByText('2 / 3'));
+	// 第 2 题先勾再取消，留空点继续即跳过。
+	const pinned = checkbox('Pinned Only pinned notes');
+	click(pinned);
+	click(pinned);
+	assert.equal(pinned.getAttribute('aria-checked'), 'false');
+	click(button('Continue'));
+	assert.ok(view.getByText('3 / 3'));
+	// 末页多选题点击选项不会直接提交，点继续才提交。
+	click(checkbox('Checklist Action items'));
+	click(checkbox('Summary Brief overview'));
+	assert.ok(view.getByText('3 / 3'));
+	click(button('Previous question'));
+	click(button('Previous question'));
+	assert.equal(checkbox('Recent notes Last week').getAttribute('aria-checked'), 'true');
+	assert.equal(custom().value, 'Also daily notes');
+	click(button('Next question'));
+	click(button('Next question'));
+	assert.equal(checkbox('Checklist Action items').getAttribute('aria-checked'), 'true');
+	assert.equal(checkbox('Summary Brief overview').getAttribute('aria-checked'), 'true');
+	click(button('Continue'));
+
+	assert.deepEqual(await reply, {
+		status: 'answered',
+		answers: [
+			{ optionIndices: [0], text: 'Also daily notes' },
+			undefined,
+			{ optionIndices: [0, 1] },
+		],
+	});
+	assert.equal(view.getByRole('textbox'), draft);
+});
+
+void test('历史记录中的多选提问工具卡片正确展示多选标记与多项回答', async t => {
+	const state = runState('question-history-turn', 'done', 'Ask user', 'Done');
+	state.messages.splice(1, 0,
+		{
+			role: 'assistant',
+			content: '',
+			toolCalls: [{
+				id: 'ask-multi',
+				name: 'AskUserQuestion',
+				input: {
+					questions: [{
+						header: 'Scope',
+						question: 'Which sources?',
+						multiSelect: true,
+						options: [
+							{ label: 'Recent notes', description: 'Last week' },
+							{ label: 'Summaries', description: 'Existing cards' },
+						],
+					}],
+				},
+			}],
+		},
+		{
+			role: 'tool',
+			toolCallId: 'ask-multi',
+			toolName: 'AskUserQuestion',
+			content: JSON.stringify({
+				status: 'answered',
+				answers: [{ questionIndex: 1, optionIndices: [1, 2], values: ['Recent notes', 'Summaries', 'Daily log'], value: 'Recent notes, Summaries, Daily log' }],
+			}),
+		},
+	);
+	const chat = await openMainChat(t, { runs: [{
+		request: { conversationId: 'main-chat-fixture', instruction: 'Ask user', refs: [] },
+		model: { providerId: 'fixture-provider', model: 'fixture-model' },
+		state,
+	}] });
+	const process = chat.view.container.querySelector<HTMLElement>('.scribe-assistant-turn .scribe-process-summary');
+	assert.ok(process);
+	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
+	click(process);
+	const row = await chat.view.findByRole('button', { name: /Ask the user/u });
+	click(row);
+	assert.ok(chat.view.getByText(/\[Scope · Multi-select\] Which sources\?/u));
+	assert.ok(chat.view.getByText('1. Recent notes, Summaries, Daily log'));
+});
+
 void test('关闭或停止主聊时取消提问，重新打开时保留输入框', async t => {
 	const prompt = 'Start question run';
 	const chat = await openMainChat(t, { draft: prompt });
@@ -543,7 +694,7 @@ void test('投递链接打开原侧聊或所属主聊，并提示目标已归档
 	assert.equal(revealLeaf.mock.callCount(), 1);
 });
 
-void test('点击插话发送后这一行立即隐藏，被运行中的任务拒绝时放回原位置并提示原因', async t => {
+void test('点击插话发送后这一行立即隐藏，被运行中的任务拒绝后删除并提示原因', async t => {
 	const chat = await openMainChat(t, { canSteer: true, draft: '原始任务' });
 	await chat.start();
 	let reject!: (error: Error) => void;
@@ -569,8 +720,39 @@ void test('点击插话发送后这一行立即隐藏，被运行中的任务拒
 	assert.equal(chat.steer.mock.callCount(), 1);
 	assert.equal(chat.steer.mock.calls[0]?.arguments[1].request.instruction, '第一条排队');
 
+	chat.queued.shift(); // 模拟执行层在回传拒绝原因前完成持久化删除。
 	reject(new Error('当前任务无法接受这条插话。'));
-	await waitFor(() => assert.deepEqual(previews(), ['第一条排队', '第二条排队']));
-	assert.equal(document.querySelector('.notice:last-of-type')?.textContent, '当前任务无法接受这条插话。');
-	assert.equal(steerButtons().length, 2);
+	await waitFor(() => assert.equal(document.querySelector('.notice:last-of-type')?.textContent, '当前任务无法接受这条插话。'));
+	assert.deepEqual(previews(), ['第二条排队']);
+	assert.equal(steerButtons().length, 1);
+});
+
+void test('空白聊天不列出侧聊命令，手打 /side 时发送置灰并说明原因，发出第一条消息后恢复', async t => {
+	const chat = await openMainChat(t);
+	const outer = within(document.body);
+	const type = (value: string) => dispatchInDom(() => fireEvent.change(chat.draft, {
+		target: { value, selectionStart: value.length, selectionEnd: value.length },
+	}));
+	type('/');
+	const menu = await outer.findByRole('listbox', { name: 'Slash commands' });
+	assert(!within(menu).queryByRole('option', { name: /^Side/u }));
+	type('/side');
+	await waitFor(() => assert(chat.button('Open side chat').disabled));
+	assert.equal(document.querySelector('.scribe-chat-error')?.textContent, 'Send a message before opening a side chat.');
+	assert.equal(chat.submit.mock.callCount(), 0);
+
+	type('第一条消息');
+	const active = await chat.start();
+	const [request] = chat.submit.mock.calls[0]?.arguments ?? [];
+	assert.ok(request);
+	const complete = runState(active.taskId, 'done', '第一条消息', '已回复');
+	chat.save([{ request, model: chat.model, state: complete }]);
+	active.finish(complete);
+	await waitFor(() => assert(chat.view.getByText('已回复')));
+	type('/');
+	const restored = await outer.findByRole('listbox', { name: 'Slash commands' });
+	assert(within(restored).getByRole('option', { name: /^Side/u }));
+	type('/side');
+	await waitFor(() => assert(!chat.button('Open side chat').disabled));
+	assert.equal(document.querySelector('.scribe-chat-error'), null);
 });

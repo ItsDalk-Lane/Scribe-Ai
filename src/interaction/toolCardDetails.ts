@@ -79,11 +79,11 @@ function serializeInput(input: unknown): string {
 	}
 }
 
-export function formatToolInput({ name, input }: ToolCall): string {
+export function formatToolInput({ name, input }: ToolCall, multiSelectLabel = '多选'): string {
 	if (name === askUserQuestionName) {
 		try {
-			return parseUserQuestions(toolExecutionInput(input)).map(({ header, question, options }, page) => [
-				`${page + 1}. [${header}] ${question}`,
+			return parseUserQuestions(toolExecutionInput(input)).map(({ header, question, options, multiSelect }, page) => [
+				`${page + 1}. [${multiSelect ? `${header} · ${multiSelectLabel}` : header}] ${question}`,
 				...options.map(({ label, description }, index) => `   ${index + 1}. ${label} — ${description}`),
 			].join('\n')).join('\n\n');
 		} catch { return serializeInput(input); }
