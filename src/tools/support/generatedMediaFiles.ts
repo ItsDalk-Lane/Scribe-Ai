@@ -75,7 +75,7 @@ export async function saveGeneratedMedia(destination: MediaDestination, kind: Ge
 	const root = await realpath(destination.cwd);
 	const custom = await checkMediaDirectory(destination, true);
 	const stage = custom ? await mkdtemp(join(custom, '.scribe-media-')) : createSpillDirectory({
-		cacheDirectory: scribeDataPaths(destination.cwd).cache,
+		cacheDirectory: scribeDataPaths(destination.cwd).conversations,
 		conversationId: destination.conversationId, subagentId: destination.subagentId,
 	}, GENERATED_MEDIA_CACHE_PREFIX);
 	if (!stage) throw new Error('无法建立生成媒体的缓存目录。');

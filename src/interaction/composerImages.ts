@@ -23,7 +23,7 @@ export async function saveClipboardImage(app: App, conversationId: string, file:
 	const cwd = (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const bytes = Buffer.from(await file.arrayBuffer());
 	if (!current()) throw new Error('聊天窗口已关闭。');
-	const path = await saveCachedImage(cwd, { cacheDirectory: scribeDataPaths(cwd).cache, conversationId }, bytes, 'screenshot');
+	const path = await saveCachedImage(cwd, { cacheDirectory: scribeDataPaths(cwd).conversations, conversationId }, bytes, 'screenshot');
 	if (!current()) {
 		await discardUnattachedScreenshot(cwd, path);
 		throw new Error('聊天窗口已关闭。');

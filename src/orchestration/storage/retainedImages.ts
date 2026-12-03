@@ -28,7 +28,7 @@ function addMessages(found: Set<string>, messages: Message[], keepTool: boolean)
 	}
 }
 
-export async function savedImagePaths(store: Pick<ConversationStore, 'load' | 'loadGoal' | 'mediaVideoHistory'>, id: string): Promise<Set<string>> {
+export async function savedImagePaths(store: Pick<ConversationStore, 'load' | 'loadGoal' | 'mediaVideoHistory' | 'subagentThreads' | 'assetReferences'>, id: string): Promise<Set<string>> {
 	const found = new Set<string>();
 	const [saved, goal, videoJobs] = await Promise.all([store.load(id), store.loadGoal(id), store.mediaVideoHistory?.list(id)]);
 	for (const { media, pendingMedia } of videoJobs ?? []) {
@@ -41,7 +41,12 @@ export async function savedImagePaths(store: Pick<ConversationStore, 'load' | 'l
 		addRefs(found, run.request.refs);
 		addMessages(found, run.state.messages, !run.finalized);
 	}
-	for (const { record } of saved.subagents ?? []) {
+	const records = [...saved.subagents ?? []];
+	for (const { agentId, record } of saved.subagents ?? []) if (record.kind === 'create') {
+		records.push(...await store.subagentThreads.read(id, agentId));
+	}
+	for (const { record } of records) {
+		if (record.kind === 'schedule') addRefs(found, record.task.request.refs);
 		if (record.kind === 'create') addMessages(found, record.history ?? [], true);
 		if (record.kind !== 'run') continue;
 		const entry = record.entry;
@@ -51,11 +56,12 @@ export async function savedImagePaths(store: Pick<ConversationStore, 'load' | 'l
 	return found;
 }
 
-export async function retainedImagePaths(store: Pick<ConversationStore, 'list' | 'load' | 'loadGoal' | 'mediaVideoHistory'>, deleting?: string) {
+export async function retainedImagePaths(store: Pick<ConversationStore, 'list' | 'load' | 'loadGoal' | 'mediaVideoHistory' | 'subagentThreads' | 'assetReferences'>, deleting?: string) {
 	const found = new Set<string>();
 	for (const { id } of await store.list()) {
 		if (id.toLowerCase() === deleting?.toLowerCase()) continue;
 		for (const path of await savedImagePaths(store, id)) found.add(path);
+		for (const path of await store.assetReferences?.(id) ?? []) found.add(path);
 	}
 	for (const draft of draftImages) if (draft.store === store && draft.owner.toLowerCase() !== deleting?.toLowerCase()) addRefs(found, draft.refs);
 	return found;

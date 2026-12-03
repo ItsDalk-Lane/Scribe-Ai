@@ -6,6 +6,8 @@ import { clearLegacyPresets, readLegacyPresets } from '../../interaction/slashPr
 import type { ScribeSettings } from '../../types';
 import { migrateWritingRules } from '../context/writingRules';
 import { normalizeSettings } from '../settings/defaults';
+import { migrateConversationDirectories } from './conversationMigration';
+import type { SessionEnvironment } from './conversationStore';
 import { createConversationStore } from './conversationStore';
 import { readStoredJson, writeStoredJson } from './jsonFile';
 import { initializeLocalState } from './localState';
@@ -57,30 +59,34 @@ export async function initializePluginStorage(plugin: Plugin, appVersion?: strin
 		}
 	}
 
-	// 会话头只在创建时写一次；工具与技能的实际交付按任务记录，不在这里猜。
-	const conversations = createConversationStore(storage.paths.conversations, storage.recordConversationChange, storage.paths.cache, () => ({
+	// The service registry is attached after storage and settings are initialized.
+	let sessionCapabilities: (() => Promise<Pick<SessionEnvironment, 'tools' | 'skills'>>) | undefined;
+	const conversations = createConversationStore(storage.paths.conversations, storage.recordConversationChange, storage.paths.conversations, async (id) => ({
 		vaultId: app.vault.getName?.(),
 		vaultRoot: root,
 		pluginVersion: manifest.version,
 		appVersion,
 		platform: platform(),
 		timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-		executionMode: localState.loadExecutionMode(),
+		executionMode: localState.loadExecutionMode(id),
+		permissionMode: localState.loadExecutionMode(id),
+		...await sessionCapabilities?.(),
 		mcpServers: settings.mcp?.servers.filter(({ enabled }) => enabled).map(({ name }) => name),
 		model: { providerId: settings.providerId, model: settings.model },
-	}));
+	}), true);
+	await migrateConversationDirectories(root, conversations);
 	const legacyIds = new Set<string>();
 	if (storage.needsLegacyMigration) {
 		for (const { id } of await conversations.list()) legacyIds.add(id);
 		const last = await conversations.lastOpened();
 		if (last) legacyIds.add(last);
 	}
-	const localState = await initializeLocalState(storage.paths.state, app, [...legacyIds]);
+	const localState = await initializeLocalState(storage.paths.state, app, [...legacyIds], storage.paths.conversations);
 	if (storage.needsLegacyMigration) await localState.migrateLegacyGoals(conversations);
 	const staged = await storage.stageMigration(() => localState.hasLegacy() || readLegacyPresets(app).some(Boolean));
 
 	return {
-		settings, conversations, localState, writeSettings, cache: storage.paths.cache,
+		settings, conversations, localState, writeSettings, setSessionCapabilities: (loader: typeof sessionCapabilities) => { sessionCapabilities = loader; }, cache: storage.paths.conversations,
 		complete: () => staged ? Promise.resolve() : storage.complete(
 			() => plugin.saveData({ storageVersion: STORAGE_VERSION }),
 			async () => {

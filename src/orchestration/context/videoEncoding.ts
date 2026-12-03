@@ -72,7 +72,7 @@ async function* boundedSource(input: AsyncIterable<Buffer>, signal: AbortSignal)
 
 export async function prepareVideo(ctx: RunContext, source: VideoSource, signal: AbortSignal): Promise<ModelVideo> {
 	const directory = createSpillDirectory({
-		cacheDirectory: scribeDataPaths(ctx.cwd).cache, conversationId: ctx.task.request.conversationId,
+		cacheDirectory: scribeDataPaths(ctx.cwd).conversations, conversationId: ctx.task.request.conversationId,
 	}, VIDEO_CACHE_PREFIX);
 	if (!directory) throw new Error('无法创建视频处理所需的库内缓存目录。');
 	const input = join(directory, 'source');

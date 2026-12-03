@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, copyFile, mkdtemp, readdir, realpath, rename, rm, rmdir, unlink, utimes } from 'node:fs/promises';
+import { createGunzip } from 'node:zlib';
 import { join, relative } from 'node:path';
 import { hasFileErrorCode, isWithinPath } from '../../tools/support/pathUtils';
 import { ensureStoredDirectory, openStoredFile, readStoredJson, storageStat, writeStoredJson } from './jsonFile';
 import { scribeDataPaths } from './paths';
+import { legacyConversationId } from './conversationMigration';
 import { verifyConversationBody } from './conversationStore';
 
-export const STORAGE_VERSION = 1;
+export const STORAGE_VERSION = 2;
 
 interface MigrationReceipt {
 	legacyDirectory: string;
@@ -53,14 +55,42 @@ function conversationHash(files: ConversationFile[] | undefined): string | null 
 	return files ? hashJson(files.map(({ name, hash }) => [name, hash])) : null;
 }
 
+async function migratedPath(directory: string, file: string): Promise<string | undefined> {
+	const id = legacyConversationId(file);
+	const original = join(directory, file);
+	if (await storageStat(original)) return original;
+	if (!id) return;
+	const moved = join(directory, id, file);
+	if (await storageStat(moved)) return moved;
+	if (file.endsWith('.jsonl') && await storageStat(moved + '.gz')) return moved + '.gz';
+	return undefined;
+}
+
 async function verifyCopies(directory: string, source: ConversationFile[]): Promise<void> {
-	const copies = new Map((await listFiles(directory))?.map(({ name, hash }) => [name, hash]));
-	if (source.some(({ name, hash }) => copies.get(name) !== hash)) throw new Error('旧聊天与新位置的副本不一致。');
+	for (const { name, size, hash } of source) {
+		const path = await migratedPath(directory, name);
+		if (!path || !(await matchesBody(path, size, hash))) throw new Error('旧聊天与新位置的副本不一致。');
+	}
 }
 
 async function matchesBody(path: string, size: number, digest: string): Promise<boolean> {
 	const { file, stat } = await openStoredFile(path);
 	try {
+		if (path.endsWith('.jsonl.gz')) {
+			const hash = createHash('sha256');
+			let remaining = size;
+			const raw = file.createReadStream({ autoClose: false });
+			const gzip = raw.pipe(createGunzip());
+			try {
+				for await (const data of gzip) {
+					const chunk = data as Buffer;
+					const bytes = Math.min(chunk.length, remaining);
+					hash.update(chunk.subarray(0, bytes));
+					remaining -= bytes;
+				}
+			} finally { raw.destroy(); }
+			return remaining === 0 && hash.digest('hex') === digest;
+		}
 		if (stat.size < size) return false;
 		const hash = createHash('sha256');
 		if (size) for await (const chunk of file.createReadStream({ end: size - 1, autoClose: false })) hash.update(chunk as Buffer);
@@ -73,9 +103,9 @@ async function verifyMigratedBodies(directory: string, edits: string, files: Con
 	if (editDir && !editDir.isDirectory()) throw new Error('聊天迁移回执目录无效。');
 	for (const source of files.filter(({ name }) => name.endsWith('.jsonl'))) {
 		const id = source.name.slice(0, -6);
-		const path = join(directory, source.name);
+		const path = await migratedPath(directory, source.name);
 		const receipt = editDir ? await readStoredJson(join(edits, source.name + '.json')) : undefined;
-		if (!await storageStat(path)) {
+		if (!path) {
 			if (receipt === null) continue;
 			throw new Error('迁移后的聊天记录缺失，已保留旧副本。');
 		}
@@ -123,8 +153,9 @@ export async function openVaultStorage(root: string, legacyDirectory: string, le
 	const legacy: unknown = legacyData ?? {};
 	if (!record(legacy)) throw new Error('旧 Scribe Ai 配置格式无效。');
 	const version = legacy.storageVersion;
-	if (version !== undefined && version !== STORAGE_VERSION) throw new Error('此版本无法读取 Scribe Ai 的存储格式。');
-	const versionOnly = version === STORAGE_VERSION && Object.keys(legacy).length === 1;
+	if (version !== undefined && version !== 1 && version !== STORAGE_VERSION) throw new Error('此版本无法读取 Scribe Ai 的存储格式。');
+	const versionOnly = version !== undefined && Object.keys(legacy).length === 1;
+	const currentVersionOnly = version === STORAGE_VERSION && versionOnly;
 	await ensureStoredDirectory(paths.root);
 	const journal = join(paths.migration, 'pending.json');
 	const retired = join(paths.migration, 'old-conversations');
@@ -183,7 +214,7 @@ export async function openVaultStorage(root: string, legacyDirectory: string, le
 					throw new Error('旧数据在迁移期间发生变化，已保留供检查。');
 				}
 				await verifyMigratedBodies(paths.conversations, edits, oldFiles ?? retiredFiles ?? []);
-				if (!versionOnly) await writeVersion();
+				if (!currentVersionOnly) await writeVersion();
 				if (oldFiles) await rename(legacyDirectory, retired);
 				await clearLegacy();
 				await rm(retired, { recursive: true, force: true });
@@ -195,7 +226,7 @@ export async function openVaultStorage(root: string, legacyDirectory: string, le
 				});
 				return;
 			}
-			if (!versionOnly) await writeVersion();
+			if (!currentVersionOnly) await writeVersion();
 		},
 	};
 }

@@ -27,11 +27,12 @@ function scopeName(scope: string | undefined): string | undefined {
 	return name && scopePattern.test(name) ? name : undefined;
 }
 
-export function createConversationLogStore(directory: string): ConversationLogStore {
+export function createConversationLogStore(directory: string, conversations?: string): ConversationLogStore {
 	const parent = dirname(directory);
 	const vault = realpathSync(dirname(parent));
 	const base = join(vault, basename(parent));
 	const logs = join(base, basename(directory));
+	const conversationRoot = conversations && join(base, basename(conversations));
 	const removed = new Set<string>();
 	function checkedDirectory(create = false): boolean {
 		try {
@@ -51,32 +52,47 @@ export function createConversationLogStore(directory: string): ConversationLogSt
 	function files(): string[] {
 		return checkedDirectory() ? readdirSync(logs).filter((name) => name.endsWith('.jsonl') && scopeName(name.slice(0, -6))) : [];
 	}
-	function inspect(name: string) {
-		if (!checkedDirectory()) return;
-		const path = join(logs, name);
+	function inspect(name: string, directory = logs) {
+		if (directory === logs ? !checkedDirectory() : !ownedPrivateDirectory(directory) || realpathSync(directory) !== directory) return;
+		const path = join(directory, name);
 		const stat = lstatSync(path, { throwIfNoEntry: false });
 		if (!stat) return;
-		if (!stat.isFile() || stat.nlink !== 1) throw new Error('诊断日志文件位置已变化。');
+		if (!stat.isFile() || stat.nlink !== 1 || (process.getuid && stat.uid !== process.getuid())) throw new Error('诊断日志文件位置已变化。');
 		return { path, stat };
 	}
-	function remove(name: string, cutoff = Infinity) {
-		const info = inspect(name);
+	function scopedDirectory(owner: string): string | undefined {
+		if (!conversationRoot || !ownedPrivateDirectory(base) || !ownedPrivateDirectory(conversationRoot)) return;
+		const directory = join(conversationRoot, owner);
+		return ownedPrivateDirectory(directory) && realpathSync(directory) === directory ? directory : undefined;
+	}
+	function scopedDirectories() {
+		if (!conversationRoot || !ownedPrivateDirectory(conversationRoot)) return [];
+		return readdirSync(conversationRoot).flatMap((id) => {
+			const owner = scopeName(id);
+			const directory = owner && scopedDirectory(owner);
+			return directory ? [directory] : [];
+		});
+	}
+	function remove(name: string, cutoff = Infinity, directory = logs) {
+		const info = inspect(name, directory);
 		if (info && info.stat.mtimeMs < cutoff) unlinkSync(info.path);
 	}
 	return {
 			append(scope, entry) {
 				const owner = scopeName(scope) ?? fallbackScope;
 				if (removed.has(owner)) return;
-				const name = owner + '.jsonl';
-				const path = join(logs, name);
+				const folder = scope && scopeName(scope) && conversations ? scopedDirectory(scope) : logs;
+				if (!folder) return;
+				const name = folder === logs ? owner + '.jsonl' : 'diagnostics.jsonl';
+				const path = join(folder, name);
 				const flags = constants.O_RDWR | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 				try {
-					checkedDirectory(true);
-					const previous = inspect(name);
+					if (folder === logs) checkedDirectory(true);
+					const previous = inspect(name, folder);
 					const fd = openSync(path, flags | constants.O_APPEND | (previous ? 0 : constants.O_CREAT | constants.O_EXCL), 0o600);
 					try {
 						const current = fstatSync(fd);
-						const actual = inspect(name)?.stat;
+						const actual = inspect(name, folder)?.stat;
 						if (!actual || !current.isFile() || current.nlink !== 1 || current.ino !== actual.ino || current.dev !== actual.dev
 							|| (previous && (current.ino !== previous.stat.ino || current.dev !== previous.stat.dev))) return;
 						if (current.size > MAX_FILE_BYTES) {
@@ -98,20 +114,26 @@ export function createConversationLogStore(directory: string): ConversationLogSt
 		},
 		sweep(retentionDays, now = Date.now()) {
 			if (!(retentionDays > 0)) return;
-			for (const name of files()) remove(name, now - retentionDays * MS_PER_DAY);
+			const cutoff = now - retentionDays * MS_PER_DAY;
+			for (const name of files()) remove(name, cutoff);
+			for (const directory of scopedDirectories()) remove('diagnostics.jsonl', cutoff, directory);
 		},
 		remove(scope) {
 			const name = scopeName(scope);
 			if (name) {
 				removed.add(name);
+				const scoped = scopedDirectory(scope);
+				if (scoped) remove('diagnostics.jsonl', Infinity, scoped);
 				remove(name + '.jsonl');
 			}
 		},
 		clear() {
 			for (const name of files()) remove(name);
+			for (const directory of scopedDirectories()) remove('diagnostics.jsonl', Infinity, directory);
 		},
 		size() {
-			try { return files().reduce((total, name) => total + (inspect(name)?.stat.size ?? 0), 0); }
+			try { return files().reduce((total, name) => total + (inspect(name)?.stat.size ?? 0), 0)
+				+ scopedDirectories().reduce((total, directory) => total + (inspect('diagnostics.jsonl', directory)?.stat.size ?? 0), 0); }
 			catch { return 0; }
 		},
 	};

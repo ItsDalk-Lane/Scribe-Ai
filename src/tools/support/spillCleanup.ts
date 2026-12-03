@@ -1,7 +1,7 @@
 import { lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
-import { GENERATED_MEDIA_CACHE_PREFIX, IMAGE_CACHE_PREFIX, VIDEO_CACHE_PREFIX, isCachedImagePath, isGeneratedMediaCachePath, scribeCacheScope } from '../../orchestration/storage/paths';
+import { conversationCacheDirectory, GENERATED_MEDIA_CACHE_PREFIX, IMAGE_CACHE_PREFIX, VIDEO_CACHE_PREFIX, isCachedImagePath, isGeneratedMediaCachePath, scribeCacheScope } from '../../orchestration/storage/paths';
 import { ownedPrivateDirectory, SHELL_SPILL_PREFIX, TOOL_SPILL_PREFIX } from './resultSpill';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -90,7 +90,9 @@ async function cleanCache(cache: string, cutoff: number, retained?: RetainedImag
 	for (const chat of chats) {
 		const id = basename(chat);
 		if (!scribeCacheScope(cache, id)) continue;
-		for (const owner of cacheChildren(chat)) {
+		const cacheForChat = conversationCacheDirectory(cache, id);
+		if (!ownedPrivateDirectory(cacheForChat)) continue;
+		for (const owner of cacheChildren(cacheForChat)) {
 			for (const dir of cacheChildren(owner)) {
 				const prefix = basename(dir);
 				if (![...ROOT_PREFIXES, IMAGE_CACHE_PREFIX, VIDEO_CACHE_PREFIX, GENERATED_MEDIA_CACHE_PREFIX]
@@ -103,19 +105,20 @@ async function cleanCache(cache: string, cutoff: number, retained?: RetainedImag
 					const mtime = removableFile(file);
 					if (mtime === undefined || mtime >= cutoff) continue;
 					if (!deletion && prefix.startsWith(GENERATED_MEDIA_CACHE_PREFIX) && mtime >= generatedBefore) continue;
-					if (isCachedImagePath(path) || isGeneratedMediaCachePath(path)) media.set(path, file);
+					if (retained || isCachedImagePath(path) || isGeneratedMediaCachePath(path)) media.set(path, file);
 					else unlinkSync(file);
 				}
 				directories.push(dir);
 			}
 			directories.push(owner);
 		}
-		directories.push(chat);
+		directories.push(cacheForChat);
+		if (cacheForChat !== chat) directories.push(chat);
 	}
 	if (media.size && retained) {
 		const keep = await retained();
 		for (const [path, file] of media) {
-			if (keep.has(path)) continue;
+			if (keep.has(path) || keep.has(file)) continue;
 			if (!checkedCacheDirectory(cache, dirname(file))) throw new Error('缓存目录位置已变化。');
 			if (removableFile(file) !== undefined) unlinkSync(file);
 		}

@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { GeneratedMediaRef } from '../../types';
 
 export const SCRIBE_DATA_DIRECTORY = '.scribe-ai';
@@ -28,6 +28,8 @@ export function scribeDataPaths(vaultRoot: string) {
 		conversations: join(root, 'conversations'),
 		logs: join(root, 'logs'),
 		memory: join(root, 'memory'),
+		// 独立维护的模型用量账本，按月追加；不随对话删除。
+		usage: join(root, 'usage'),
 		cache: join(root, 'cache'),
 		backups: join(root, 'backups'),
 		skills: join(vaultRoot, SKILL_LIBRARY),
@@ -35,26 +37,49 @@ export function scribeDataPaths(vaultRoot: string) {
 	};
 }
 
-const safeId = /^(?!(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$)[A-Z0-9][A-Z0-9-]{0,95}$/i;
+export const conversationIdPattern = /^(?!(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$)[A-Z0-9][A-Z0-9-]{0,95}$/i;
 const primaryScope = 'root';
 
+export function conversationDirectory(root: string, id: string): string {
+	if (!conversationIdPattern.test(id)) throw new Error('对话编号无效。');
+	return join(root, id);
+}
+
+export function conversationCacheDirectory(root: string, id: string): string {
+	return basename(root) === 'conversations' ? join(conversationDirectory(root, id), 'cache') : conversationDirectory(root, id);
+}
+
+function cacheParts(path: string): string[] {
+	const parts = path.split('/');
+	return parts[1] === 'conversations' && parts[3] === 'cache'
+		? [parts[0]!, 'cache', parts[2]!, ...parts.slice(4)] : parts;
+}
+
+export function fileBackupParts(path: string) {
+	const parts = path.split('/');
+	const nested = parts[1] === 'conversations' && parts[3] === 'backups';
+	const [root, backups, task, file, ...extra] = nested ? [parts[0], ...parts.slice(3)] : parts;
+	if (root !== SCRIBE_DATA_DIRECTORY || backups !== 'backups' || extra.length
+		|| !task || !conversationIdPattern.test(task) || !file || !/^[a-f0-9]{64}\.bak$/u.test(file)) return;
+	const conversation = nested ? parts[2] : undefined;
+	if (nested && (!conversation || !conversationIdPattern.test(conversation))) return;
+	return { task, file, conversation };
+}
+
 export function isFileBackupPath(path: string): boolean {
-	const [root, backups, task, file, ...extra] = path.split('/');
-	return root === SCRIBE_DATA_DIRECTORY && backups === 'backups' && !extra.length
-		&& !!task && /^[a-z0-9][a-z0-9-]{0,95}$/iu.test(task)
-		&& !!file && /^[a-f0-9]{64}\.bak$/u.test(file);
+	return fileBackupParts(path) !== undefined;
 }
 
 export function scribeCacheScope(cacheRoot: string, conversationId: string | undefined, subagentId?: string): string | undefined {
-	if (!conversationId || !safeId.test(conversationId)) return;
-	if (subagentId !== undefined && (!safeId.test(subagentId) || subagentId.toLowerCase() === primaryScope)) return;
-	return join(cacheRoot, conversationId, subagentId ?? primaryScope);
+	if (!conversationId || !conversationIdPattern.test(conversationId)) return;
+	if (subagentId !== undefined && (!conversationIdPattern.test(subagentId) || subagentId.toLowerCase() === primaryScope)) return;
+	return join(conversationCacheDirectory(cacheRoot, conversationId), subagentId ?? primaryScope);
 }
 
 export function isCachedImagePath(path: string, conversationId?: string, subagentId?: string): boolean {
-	const [root, cache, conversation, owner, directory, file, ...extra] = path.split('/');
+	const [root, cache, conversation, owner, directory, file, ...extra] = cacheParts(path);
 	return root === SCRIBE_DATA_DIRECTORY && cache === 'cache' && !extra.length
-		&& !!conversation && safeId.test(conversation) && !!owner && safeId.test(owner)
+		&& !!conversation && conversationIdPattern.test(conversation) && !!owner && conversationIdPattern.test(owner)
 		&& (conversationId === undefined || (conversation === conversationId && owner === (subagentId ?? primaryScope)))
 		&& /^scribe-ai-image-[A-Za-z0-9]{6}$/u.test(directory ?? '')
 		&& /^(?:image|screenshot)\.(?:png|jpg|gif|webp)$/u.test(file ?? '');
@@ -67,9 +92,9 @@ const generatedMediaExtensions = {
 };
 
 export function isGeneratedMediaCachePath(path: string, conversationId?: string, subagentId?: string): boolean {
-	const [root, cache, conversation, owner, directory, file, ...extra] = path.split('/');
+	const [root, cache, conversation, owner, directory, file, ...extra] = cacheParts(path);
 	return root === SCRIBE_DATA_DIRECTORY && cache === 'cache' && !extra.length
-		&& !!conversation && safeId.test(conversation) && !!owner && safeId.test(owner)
+		&& !!conversation && conversationIdPattern.test(conversation) && !!owner && conversationIdPattern.test(owner)
 		&& (conversationId === undefined || (conversation === conversationId && owner === (subagentId ?? primaryScope)))
 		&& /^scribe-ai-generated-[A-Za-z0-9]{6}$/u.test(directory ?? '')
 		&& !!file && /^[A-Za-z0-9_-]{1,96}\.[A-Za-z0-9]{2,5}$/u.test(file)
@@ -101,7 +126,7 @@ export function isScribeCacheOutput(cacheRoot: string, path: string, conversatio
 	const child = relative(dirname(scope), path);
 	if (isAbsolute(child)) return false;
 	const [owner, outputDir, file, ...rest] = child.split(sep);
-	if (rest.length || !owner || !safeId.test(owner) || !outputDir || !file || (subagentId !== undefined && owner !== subagentId)) return false;
+	if (rest.length || !owner || !conversationIdPattern.test(owner) || !outputDir || !file || (subagentId !== undefined && owner !== subagentId)) return false;
 	return (/^scribe-ai-tools-[A-Za-z0-9]{6}$/u.test(outputDir) && file === 'result.txt')
 		|| (/^scribe-ai-shell-[A-Za-z0-9]{6}$/u.test(outputDir) && (file === 'stdout.log' || file === 'stderr.log'));
 }

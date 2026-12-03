@@ -54,8 +54,8 @@ export async function resolveToolPath(
 	const canonicalVault = await realpath(ctx.cwd);
 	const cacheVault = operation === 'read' && options?.readCache && !ctx.task.request.intent
 		&& ctx.permissions.executionMode !== 'full-access'
-		? [ctx.cwd, canonicalVault].find((root) => isScribeCacheOutput(scribeDataPaths(root).cache,
-			requestedPath, ctx.task.request.conversationId, ctx.subagentId))
+		? [ctx.cwd, canonicalVault].find((root) => [scribeDataPaths(root).conversations, scribeDataPaths(root).cache].some((cache) =>
+			isScribeCacheOutput(cache, requestedPath, ctx.task.request.conversationId, ctx.subagentId)))
 		: undefined;
 	// 缓存只按当前对话显示的完整文件路径读取，不授予整个目录的访问权限。
 	const cachePath = cacheVault && resolve(canonicalVault, relative(cacheVault, requestedPath));

@@ -1,9 +1,12 @@
 import { conversationPreview, latestConversationReply } from '../conversationReply';
-import { runProgressFilename } from './paths';
+import { conversationDirectory, conversationIdPattern as idPattern, runProgressFilename } from './paths';
+import { assetPaths, copyConversationAssets, loadAssetPaths, projectAssetPaths, saveAssetPaths } from './conversationAssets';
+import { ensurePrivateStoredDirectory, storageStat } from './jsonFile';
+import { readConversationDetail } from './conversationDetails';
 import { randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
-import { constants } from 'node:fs';
-import { lstat, mkdir, open, readdir, rename, unlink } from 'node:fs/promises';
+import { constants, lstatSync, realpathSync } from 'node:fs';
+import { lstat, mkdir, open, readdir, rename, rm, unlink } from 'node:fs/promises';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -14,7 +17,7 @@ import type { PlanDraft } from '../../interaction/chatPlan';
 import { SAVED_SHELL_JOB_LIMIT } from '../../tools/external/shellJobs';
 import type { SavedShellJob } from '../../tools/external/shellJobs';
 import { MissingConversationError } from '../../types';
-import type { ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, HistorySummary, QueuedMessage, SessionHeader } from '../../types';
+import type { ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, HistorySummary, QueuedMessage, SavedSubagentEntry, SessionHeader } from '../../types';
 import {
 	ConversationRecordError, isMainEntry, isQueueEntry, isSavedShellJob, isSkippableRecord, isSkippableType, isSubagentEntry, isSubagentReportEntry,
 	parseConversationEntry, parseSavedShellJobs, RECORD_VERSION,
@@ -30,7 +33,6 @@ import { conversationPlanFilename, conversationPlanPrefix } from './paths';
 import { isSavedVideoJob, parseVideoJobs, VIDEO_JOBS_LIMIT, VIDEO_JOBS_SUFFIX } from './mediaVideoRecords';
 import type { SavedVideoJob } from './mediaVideoRecords';
 
-const idPattern = /^(?!(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$)[A-Z0-9][A-Z0-9-]{0,95}$/i;
 const titleLimit = 120;
 const goalSuffix = '.goal.json';
 const goalSizeLimit = 1024 * 1024;
@@ -67,12 +69,23 @@ function fileExists(path: string): Promise<boolean> {
 async function segmentsFor(path: string): Promise<string[]> {
 	const directory = dirname(path);
 	const id = basename(path).slice(0, -6);
-	const paths: string[] = [];
-	for (let index = 1; index <= 100_000; index++) {
-		const base = join(directory, segmentName(id, index));
-		if (await fileExists(base)) paths.push(base);
-		else if (await fileExists(`${base}.gz`)) paths.push(`${base}.gz`);
-		else break;
+	const files = await readdir(directory).catch((error: unknown) => {
+		if (isMissing(error)) return [];
+		throw error;
+	});
+	const indexed = new Map<number, string>();
+	for (const file of files) {
+		const match = segmentPattern.exec(file);
+		if (!match || match[1] !== id) continue;
+		const index = match[2] ? Number(match[2]) : 1;
+		if (!Number.isSafeInteger(index) || index < 1 || (index === 1 && match[2])) throw new ConversationRecordError('对话分段编号无效。');
+		if (!indexed.has(index) || !file.endsWith('.gz')) indexed.set(index, file);
+	}
+	const paths = [];
+	for (let index = 1; index <= indexed.size; index++) {
+		const file = indexed.get(index);
+		if (!file) throw new ConversationRecordError('对话记录缺少分段。');
+		paths.push(join(directory, file));
 	}
 	return paths;
 }
@@ -101,7 +114,7 @@ async function openRegularFile(path: string, flags = constants.O_RDONLY) {
 	const file = await open(path, flags | noFollow | (constants.O_NONBLOCK ?? 0), 0o600);
 	try {
 		const stat = await file.stat();
-		if (!stat.isFile() || stat.nlink !== 1) throw new Error('对话记录的存储位置无效。');
+		if (!stat.isFile() || stat.nlink !== 1 || (process.getuid && stat.uid !== process.getuid())) throw new Error('对话记录的存储位置无效。');
 		return { file, stat };
 	} catch (error) {
 		await file.close();
@@ -187,23 +200,29 @@ async function* readRecords(file: FileHandle, size: number, position = 0, counte
 
 /** 跨段按序产出记录。归档段解压后同样逐条校验，末行未写完的同样不回放。 */
 async function* conversationRecords(paths: string[], counter = { n: 0 }): AsyncGenerator<ConversationEntry> {
+	if (!paths.length) return;
+	const directory = dirname(paths[0]!);
+	const privateDirectory = basename(directory) === 'subagents' ? dirname(directory) : directory;
+	const aliases = await loadAssetPaths(privateDirectory);
 	for (const path of paths) {
 		if (path.endsWith('.gz')) {
 			const { file } = await openRegularFile(path);
 			try {
-				// shortcut: 归档段整段解压，单段上限 32 MiB；将来段更大时改流式解压。
+				// shortcut: 归档段整段解压，常规换段阈值是 32 MiB，单条大记录可能占用更大的段。
 				const lines = gunzipSync(await file.readFile()).toString('utf8').split('\n');
 				lines.pop();
 				for (const line of lines) {
 					const number = ++counter.n;
-					if (!isSkippableRecord(line)) yield parseConversationEntry(line, number);
+					if (!isSkippableRecord(line)) yield projectAssetPaths(parseConversationEntry(line, number), aliases);
 				}
 			} finally { await file.close(); }
 			continue;
 		}
 		const opened = await openIfExists(path);
 		if (!opened) continue;
-		try { yield* readRecords(opened.file, opened.stat.size, 0, counter); } finally { await opened.file.close(); }
+		try {
+			for await (const entry of readRecords(opened.file, opened.stat.size, 0, counter)) yield projectAssetPaths(entry, aliases);
+		} finally { await opened.file.close(); }
 	}
 }
 
@@ -225,6 +244,10 @@ async function segmentTail(path: string): Promise<{ seq: number; size: number }>
 }
 
 export async function verifyConversationBody(path: string, id: string): Promise<void> {
+	if (path.endsWith('.gz')) {
+		await replayConversation(id, conversationRecords([path]));
+		return;
+	}
 	const { file, stat } = await openRegularFile(path);
 	try {
 		if (stat.size) {
@@ -257,7 +280,15 @@ async function readThroughTask(paths: string[], id: string, taskId: string, incl
 		end = entries.length;
 		for (let index = found + 1; index < entries.length; index++) if (entries[index]!.type === 'start') { end = index; break; }
 	}
-	return entries.slice(0, end).flatMap((entry) => {
+	const live = await replayConversation(id, entries);
+	if (!live.runs.some(({ state }) => state.taskId === taskId)) throw new Error('对话中找不到这条消息。');
+	const prefix = entries.slice(0, end);
+	if (inclusive) {
+		for (const entry of entries.slice(end)) {
+			if (entry.type === 'truncate-from' && entry.taskId === taskId && entry.messageId !== undefined) prefix.push(entry);
+		}
+	}
+	return prefix.flatMap((entry) => {
 		if (isQueueEntry(entry)) return [];
 		if (entry.type === 'start' || entry.type === 'messages') {
 			delete entry.consumedQueueIds;
@@ -277,7 +308,7 @@ function serialize(entries: ConversationEntry[], firstSeq = 1): string {
 		const payload: Record<string, unknown> = { ...entry };
 		for (const key of envelopeKeys) delete payload[key];
 		return JSON.stringify({
-			seq: firstSeq + index, at, rv: RECORD_VERSION, vis: visibilityOf(entry.type), sk: isSkippableType(entry.type), ...payload,
+			seq: firstSeq + index, at: entry.at ?? at, rv: RECORD_VERSION, vis: visibilityOf(entry.type), sk: isSkippableType(entry.type), ...payload,
 		});
 	}).join('\n') + '\n';
 }
@@ -340,7 +371,7 @@ async function repairedEnd(file: FileHandle, stat: { size: number; ino: number; 
 	return position;
 }
 
-async function appendRecords(path: string, entries: ConversationEntry[], header: SessionHeader | undefined, segments: string[]): Promise<void> {
+async function appendRecords(path: string, entries: ConversationEntry[], header: (() => Promise<SessionHeader>) | undefined, segments: string[]): Promise<void> {
 	const last = segments.at(-1);
 	// 归档段不续写；能续写的段先修尾行，再判断加上这批会不会超上限。
 	if (last && !last.endsWith('.gz')) {
@@ -350,8 +381,8 @@ async function appendRecords(path: string, entries: ConversationEntry[], header:
 			const firstSeq = await nextSeq(opened.file, position);
 			const payload = serialize(entries, firstSeq);
 			if (!entries.length || position === 0 || position + Buffer.byteLength(payload) <= SEGMENT_LIMIT) {
-				const lead: ConversationEntry[] = position === 0 && segments.length > 1
-					? [{ type: 'segment', segment: segments.length, firstSeq }] : [];
+				const lead: ConversationEntry[] = position ? [] : segments.length > 1
+					? [{ type: 'segment', segment: segments.length, firstSeq }] : header ? [await header()] : [];
 				const body = lead.length ? serialize([...lead, ...entries], firstSeq) : payload;
 				if (body.trim()) { await opened.file.appendFile(body, 'utf8'); await opened.file.sync(); }
 				return;
@@ -366,7 +397,7 @@ async function appendRecords(path: string, entries: ConversationEntry[], header:
 		const firstSeq = previous.seq + 1;
 		// 第一段以会话头开头，后续段以段记录开头，读取时按序拼回同一条流水。
 		const lead: ConversationEntry[] = segments.length
-			? [{ type: 'segment', segment: index, firstSeq }] : header ? [header] : [];
+			? [{ type: 'segment', segment: index, firstSeq }] : header ? [await header()] : [];
 		const batch = [...lead, ...entries];
 		if (!batch.length) return;
 		await opened.file.appendFile(serialize(batch, firstSeq), 'utf8');
@@ -489,28 +520,85 @@ async function conversationSummary(paths: string[], id: string): Promise<Convers
 export type SessionEnvironment = Omit<SessionHeader, 'type' | 'conversationId' | 'createdAt'>;
 
 /** 每个会话在当前笔记库的插件目录拥有独立的本地记录。 */
-export function createConversationStore(directory: string, recordMigrationChange?: (id: string, body: string | null) => Promise<void>, cacheDirectory?: string, environment?: () => SessionEnvironment): ConversationStore {
+export function createConversationStore(directory: string, recordMigrationChange?: (id: string, body: string | null) => Promise<void>, cacheDirectory?: string, environment?: (id: string) => SessionEnvironment | Promise<SessionEnvironment>, perConversation = false): ConversationStore {
 	const root = resolve(directory);
 	const pointer = join(root, 'last-opened');
-	const sessionHeader = (id: string): SessionHeader => ({ type: 'session', conversationId: id, createdAt: Date.now(), ...environment?.() });
+	const directoryFor = (id: string) => {
+		if (!perConversation) return root;
+		const directory = conversationDirectory(root, id);
+		for (const candidate of [dirname(root), root, directory]) {
+			const stat = lstatSync(candidate, { throwIfNoEntry: false });
+			if (!stat) continue;
+			const uid = process.getuid?.();
+			if (!stat.isDirectory() || realpathSync(candidate) !== candidate
+				|| (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o022) !== 0))) {
+				throw new Error('对话记录的私有目录已变化。');
+			}
+		}
+		return directory;
+	};
+	const listDirectory = (directory: string) => readdir(directory, { withFileTypes: true }).catch((error: unknown) => {
+		if (isMissing(error)) return [];
+		throw error;
+	});
+	const identifiers = async () => {
+		const files = await listDirectory(root);
+		return new Set(files.flatMap((entry) => {
+			if (perConversation) return entry.isDirectory() && idPattern.test(entry.name) ? [entry.name] : [];
+			const name = entry.name;
+			const id = primaryId(name) ?? (name.endsWith(goalSuffix) ? name.slice(0, -goalSuffix.length) : undefined);
+			return entry.isFile() && id && idPattern.test(id) ? [id] : [];
+		}));
+	};
+	async function ensureDirectory(id: string) {
+		await mkdir(root, { recursive: true, mode: 0o700 });
+		if (!perConversation) return;
+		await ensurePrivateStoredDirectory(root);
+		await ensurePrivateStoredDirectory(directoryFor(id));
+	}
+	const sessionHeader = async (id: string): Promise<SessionHeader> => ({
+		type: 'session', conversationId: id, createdAt: Date.now(), ...await environment?.(id),
+	});
 	const logPath = (id: string) => {
 		checkId(id);
-		return join(root, `${id}.jsonl`);
+		return join(directoryFor(id), `${id}.jsonl`);
 	};
-	const titlePath = (id: string) => join(root, `${id}.title`);
-	const goalPath = (id: string) => join(root, `${id}${goalSuffix}`);
+	const threadDirectory = (id: string) => {
+		checkId(id);
+		const path = perConversation ? join(directoryFor(id), 'subagents') : join(root, 'subagents', id.toLowerCase());
+		const stat = lstatSync(path, { throwIfNoEntry: false });
+		if (perConversation && stat && (!stat.isDirectory() || realpathSync(path) !== path)) throw new Error('子助手记录的存储位置已变化。');
+		return path;
+	};
+	const threadPath = (id: string, agentId: string) => {
+		checkId(agentId);
+		return join(threadDirectory(id), `${agentId.toLowerCase()}.jsonl`);
+	};
+	const threadEntries = (records: SavedSubagentEntry[]) =>
+		records.map((record): Extract<ConversationEntry, { type: 'subagent' }> => ({ type: 'subagent', ...record }));
+
+	async function readThread(path: string, agentId: string) {
+		return (await readAllRecords(await segmentsFor(path))).flatMap((entry) => {
+			if (entry.type === 'segment') return [];
+			if (entry.type !== 'subagent' || entry.agentId !== agentId) throw new ConversationRecordError('子线程记录不属于该线程。');
+			return [{ agentId, record: entry.record, threadAfter: entry.threadAfter }];
+		});
+	}
+
+	const titlePath = (id: string) => join(directoryFor(id), `${id}.title`);
+	const goalPath = (id: string) => join(directoryFor(id), `${id}${goalSuffix}`);
 	const archiveName = (id: string) => `${id}.archived`;
-	const archivePath = (id: string) => join(root, archiveName(id));
-	const compactionPath = (id: string) => join(root, `${id}.compaction.json`);
+	const archivePath = (id: string) => join(directoryFor(id), archiveName(id));
+	const compactionPath = (id: string) => join(directoryFor(id), `${id}.compaction.json`);
 	const planPath = (id: string, taskId: string) => {
 		checkId(taskId);
-		return join(root, conversationPlanFilename(id, taskId));
+		return join(directoryFor(id), conversationPlanFilename(id, taskId));
 	};
 	const isPlanFile = (id: string, name: string) => name.startsWith(conversationPlanPrefix(id)) && name.endsWith('.md');
 	const progressPath = (id: string, taskId: string) => {
 		checkId(id);
 		checkId(taskId);
-		return join(root, runProgressFilename(id, taskId));
+		return join(directoryFor(id), runProgressFilename(id, taskId));
 	};
 	const isProgressFile = (id: string, name: string) => name.startsWith(`${id}.`) && name.endsWith('.progress.json');
 	async function readPlan(id: string, taskId: string): Promise<PlanDraft | undefined> {
@@ -555,7 +643,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 		try {
 			const raw = await readSmallText(compactionPath(id), 30_000);
 			if (!raw) return;
-			const value = JSON.parse(raw) as Partial<HistorySummary> | null;
+			const value = projectAssetPaths(JSON.parse(raw) as Partial<HistorySummary> | null, await loadAssetPaths(directoryFor(id)));
 			if (value && typeof value.throughTaskId === 'string' && typeof value.text === 'string'
 				&& value.throughTaskId && value.text.trim() && Buffer.byteLength(value.text) <= 4_096) {
 				return { throughTaskId: value.throughTaskId, text: value.text };
@@ -566,13 +654,13 @@ export function createConversationStore(directory: string, recordMigrationChange
 		return undefined;
 	}
 	const shellJobsName = (id: string) => `${id}.shell-jobs.json`;
-	const shellJobsPath = (id: string) => join(root, shellJobsName(id));
+	const shellJobsPath = (id: string) => join(directoryFor(id), shellJobsName(id));
 	async function readShellJobs(id: string) {
 		const opened = await openIfExists(shellJobsPath(id));
 		if (!opened) return [];
 		try {
 			if (opened.stat.size > SAVED_SHELL_JOBS_FILE_LIMIT) throw new Error('后台任务记录过大。');
-			return parseSavedShellJobs(await opened.file.readFile('utf8'), id);
+			return projectAssetPaths(parseSavedShellJobs(await opened.file.readFile('utf8'), id), await loadAssetPaths(directoryFor(id)));
 		} finally {
 			await opened.file.close();
 		}
@@ -580,13 +668,13 @@ export function createConversationStore(directory: string, recordMigrationChange
 	function writeShellJobs(id: string, jobs: SavedShellJob[]) {
 		return writeAtomically(shellJobsPath(id), JSON.stringify({ conversationId: id, jobs }));
 	}
-	const videoJobsPath = (id: string) => join(root, `${id}${VIDEO_JOBS_SUFFIX}`);
+	const videoJobsPath = (id: string) => join(directoryFor(id), `${id}${VIDEO_JOBS_SUFFIX}`);
 	async function readVideoJobs(id: string) {
 		const opened = await openIfExists(videoJobsPath(id));
 		if (!opened) return [];
 		try {
 			if (opened.stat.size > VIDEO_JOBS_LIMIT) throw new Error('本对话的视频任务记录超出容量限制。');
-			return parseVideoJobs(await opened.file.readFile('utf8'), id);
+			return projectAssetPaths(parseVideoJobs(await opened.file.readFile('utf8'), id), await loadAssetPaths(directoryFor(id)));
 		} finally { await opened.file.close(); }
 	}
 	function writeVideoJobs(id: string, jobs: SavedVideoJob[]) {
@@ -620,8 +708,8 @@ export function createConversationStore(directory: string, recordMigrationChange
 						index.observe(entry);
 					}
 				}
-				await mkdir(root, { recursive: true, mode: 0o700 });
-				await appendRecords(path, entries, sessionHeader(id), await segmentsFor(path));
+				await ensureDirectory(id);
+				await appendRecords(path, entries, () => sessionHeader(id), await segmentsFor(path));
 				if (index) subagentIndexes.set(path, index);
 			} catch (error) {
 				// 批次校验或写入失败后，下次以实际落盘的内容重建索引。
@@ -681,6 +769,37 @@ export function createConversationStore(directory: string, recordMigrationChange
 	}
 
 	const store: ConversationStore = {
+		subagentThreads: {
+			async read(id, agentId, legacy = []) {
+				const path = threadPath(id, agentId);
+				const read = () => enqueue(path, async () => {
+					const records = await readThread(path, agentId);
+					if (records.length || !legacy.length || deletedLogs.has(logPath(id).toLowerCase())) return records;
+					// 原日志作为兼容来源。用原子替换完成整份迁移后才读取新文件。
+					await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+					await writeAtomically(path, serialize(threadEntries(legacy)));
+					return readThread(path, agentId);
+				});
+				return legacy.length ? enqueue(logPath(id), read) : read();
+			},
+			async append(id, agentId, records) {
+				if (!records.length) return;
+				const parent = logPath(id);
+				const path = threadPath(id, agentId);
+				await enqueue(parent, () => enqueue(path, async () => {
+					const parentSegments = await segmentsFor(parent);
+					const last = parentSegments.at(-1);
+					if (deletedLogs.has(parent.toLowerCase()) || !last) throw new MissingConversationError('父对话已删除。');
+					const { seq } = await segmentTail(last);
+					const entries = threadEntries(records.map((entry) => ({ ...entry, threadAfter: seq })));
+					if (entries.some((entry) => entry.agentId !== agentId || !isSubagentEntry(entry))) {
+						throw new ConversationRecordError('子线程记录格式无效。');
+					}
+					await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+					await appendRecords(path, entries, undefined, await segmentsFor(path));
+				}));
+			},
+		},
 		async readPlanDraft(id, taskId) {
 			const path = logPath(id);
 			return enqueue(path, () => readPlan(id, taskId));
@@ -762,12 +881,9 @@ export function createConversationStore(directory: string, recordMigrationChange
 				});
 			},
 			async conversationIds() {
-				const files = await readdir(root, { withFileTypes: true }).catch((error: unknown) => {
-					if (isMissing(error)) return [];
-					throw error;
-				});
-				return files.filter((file) => file.isFile() && file.name.endsWith(VIDEO_JOBS_SUFFIX))
-					.map(({ name }) => name.slice(0, -VIDEO_JOBS_SUFFIX.length)).filter((id) => idPattern.test(id));
+				const ids = [];
+				for (const id of await identifiers()) if (await fileExists(videoJobsPath(id))) ids.push(id);
+				return ids;
 			},
 		},
 		shellJobHistory: {
@@ -811,19 +927,9 @@ export function createConversationStore(directory: string, recordMigrationChange
 			},
 		},
 		async list() {
-			const files = await readdir(root, { withFileTypes: true }).catch((error: unknown) => {
-				if (isMissing(error)) return [];
-				throw error;
-			});
 			const chats: ConversationSummary[] = [];
-			const names = new Set(files.filter((file) => file.isFile()).map(({ name }) => name));
-			// 后续段与归档段不代表独立会话，只认第一段。
-			const ids = new Set([...names].flatMap((name) => {
-				const primary = primaryId(name);
-				return primary ? [primary] : name.endsWith(goalSuffix) ? [name.slice(0, -goalSuffix.length)] : [];
-			}));
-			for (const id of ids) {
-				if (!idPattern.test(id)) continue;
+			for (const id of await identifiers()) {
+				const names = new Set((await listDirectory(directoryFor(id))).filter((file) => file.isFile()).map(({ name }) => name));
 				let summary = await conversationSummary(await segmentsFor(logPath(id)), id);
 				if (!summary && names.has(`${id}${goalSuffix}`)) {
 					const saved = await readGoal(id).catch(() => undefined);
@@ -856,12 +962,16 @@ export function createConversationStore(directory: string, recordMigrationChange
 						if (draft) latest.planDraft = draft;
 					}
 					const compact = await readCompaction(id);
-					if (compact && snapshot.runs.some(({ state }) => state.taskId === compact.throughTaskId)) snapshot.manualCompaction = compact;
+					if (!snapshot.manualCompaction && compact && snapshot.runs.some(({ state }) => state.taskId === compact.throughTaskId)) snapshot.manualCompaction = compact;
 				}
 			}
 			if (!snapshot.runs.length && !snapshot.queue?.length && (await readGoal(id).catch(() => undefined))?.goal) snapshot.hasGoal = true;
 			return snapshot;
 		},
+		...(perConversation && {
+			readDetail: (id: string, path: string, offset: number, limits: { entries: number; bytes: number }, signal: AbortSignal) =>
+				readConversationDetail(directoryFor(id), path, offset, limits, signal),
+		}),
 		async loadGoal(id) {
 			const path = logPath(id);
 			return enqueue(path, async () => deletedLogs.has(path.toLowerCase()) ? null : (await readGoal(id))?.goal);
@@ -874,9 +984,24 @@ export function createConversationStore(directory: string, recordMigrationChange
 			if (Buffer.byteLength(data) > goalSizeLimit) throw new Error('目标记录过大。');
 			await enqueue(path, async () => {
 				if (deletedLogs.has(path.toLowerCase())) throw new MissingConversationError('对话已删除。');
-				await mkdir(root, { recursive: true, mode: 0o700 });
+				await ensureDirectory(id);
 				await writeAtomically(goalPath(id), data);
 			});
+		},
+		async assetReferences(id) {
+			const found = new Set<string>();
+			const collect = async (path: string) => {
+				for await (const record of conversationRecords(await segmentsFor(path))) {
+					for (const file of assetPaths(JSON.stringify(record).replaceAll('\\\\', '\\'))) found.add(file);
+				}
+			};
+			await collect(logPath(id));
+			for (const { name } of await listDirectory(threadDirectory(id))) {
+				const agent = primaryId(name);
+				if (agent && idPattern.test(agent)) await collect(threadPath(id, agent));
+			}
+			for (const file of (await loadAssetPaths(directoryFor(id))).values()) found.add(file);
+			return found;
 		},
 		async getQueued(id) {
 			const path = logPath(id);
@@ -911,6 +1036,17 @@ export function createConversationStore(directory: string, recordMigrationChange
 				return [{ type: 'queue-delete', messageId }];
 			});
 		},
+		async rejectQueued(id, messageId, reason) {
+			return write(id, async (path) => (await readQueued(await segmentsFor(path), id)).has(messageId)
+				? [{ type: 'queue-reject', messageId, reason, discarded: true }] : []);
+		},
+		async consumeSideQueue(id, messageId, taskId, sideId) {
+			return write(id, async (path) => {
+				findQueued(await readQueued(await segmentsFor(path), id), messageId);
+				return [{ type: 'audit', taskId,
+					audit: { kind: 'side-queue', phase: 'consumed', messageId, sideId, at: Date.now() } }];
+			});
+		},
 		async reorderQueued(id, messageIds) {
 			return write(id, async (path) => {
 				const queue = await readQueued(await segmentsFor(path), id);
@@ -929,20 +1065,49 @@ export function createConversationStore(directory: string, recordMigrationChange
 			return enqueue(path, async () => {
 				if (!taskId) await requireConversation(id, path);
 				const entries = taskId ? await readThroughTask(await segmentsFor(path), id, taskId, true) : [];
+				// A fork keeps the same addresses inside its own root but receives fresh thread identities.
+				const ids = new Map(entries.flatMap((entry) => entry.type === 'subagent' && entry.record.kind === 'create' && entry.record.thread
+					? [[entry.agentId, randomUUID()] as const] : []));
+				const remap = (agentId: string) => ids.get(agentId) ?? agentId;
+				const remapRun = (entry: ConversationEntry) => {
+					if (entry.type === 'start') entry.task.request.conversationId = branchId;
+					if (entry.type === 'messages') for (const message of entry.messages) {
+						if (message.subagentActivity) message.subagentActivity.agentId = remap(message.subagentActivity.agentId);
+						if (message.deliveryAgents) message.deliveryAgents = message.deliveryAgents.map(remap);
+					}
+				};
+				const remapThread = (entry: SavedSubagentEntry) => {
+					entry.agentId = remap(entry.agentId);
+					const { record } = entry;
+					if (record.kind === 'create') {
+						record.agent.id = entry.agentId;
+						if (record.agent.parentId) record.agent.parentId = remap(record.agent.parentId);
+					} else if (record.kind === 'run') remapRun(record.entry);
+					else if (record.kind === 'note' || record.kind === 'visibility') {
+						const note = record.kind === 'note' ? record.note : record.notification;
+						if (note) { note.from = remap(note.from); note.to = remap(note.to); }
+					} else if (record.kind === 'request') record.request.agentId = entry.agentId;
+					else if (record.kind === 'schedule') record.task.request.conversationId = branchId;
+				};
 				for (const entry of entries) {
-					if (entry.type === 'session') { entry.conversationId = branchId; continue; }
-					const run = entry.type === 'subagent' && entry.record.kind === 'run' ? entry.record.entry : entry;
-					if (run.type === 'start') run.task.request.conversationId = branchId;
+					if (entry.type === 'session') entry.conversationId = branchId;
+					else if (entry.type === 'subagent') remapThread(entry);
+					else remapRun(entry);
 				}
 				// 新文件必须自带会话头；旧对话分叉时就地补一条。
-				if (entries[0]?.type !== 'session') entries.unshift(sessionHeader(branchId));
-				const branch = await replayConversation(branchId, entries);
+				if (entries[0]?.type !== 'session') entries.unshift(await sessionHeader(branchId));
+				let branch = await replayConversation(branchId, entries);
+				await ensureDirectory(branchId);
 				const copiedDrafts: string[] = [];
-				const compact = await readCompaction(id);
-				if (compact && branch.runs.some(({ state }) => state.taskId === compact.throughTaskId)) {
-					await writeAtomically(compactionPath(branchId), JSON.stringify(compact));
-					branch.manualCompaction = compact;
-				}
+				const referenced = new Set(assetPaths(JSON.stringify(entries).replaceAll('\\\\', '\\')));
+				const inherited = perConversation ? await loadAssetPaths(directoryFor(id)) : new Map<string, string>();
+				// 整理摘要记在流水末尾，落在分叉边界之后：只带原对话仍生效的那一条，旧版文件仅供兼容读取。
+				const compact = branch.runs.length
+					? (await replayConversation(id, await readAllRecords(await segmentsFor(path)))).manualCompaction ?? await readCompaction(id)
+					: undefined;
+				const carriedCompact = compact && !branch.manualCompaction && branch.runs.some(({ state }) => state.taskId === compact.throughTaskId)
+					? compact : undefined;
+				if (carriedCompact) for (const file of assetPaths(JSON.stringify(carriedCompact))) referenced.add(file);
 				try {
 					for (const run of branch.runs) if (run.request.intent === 'plan' && idPattern.test(run.state.taskId)) {
 						const draft = await readPlan(id, run.state.taskId);
@@ -955,16 +1120,51 @@ export function createConversationStore(directory: string, recordMigrationChange
 					if (videoIds.size) {
 						const jobs: SavedVideoJob[] = (await readVideoJobs(id)).filter((job) => videoIds.has(job.id)).map((job) =>
 							job.state === 'ready' || job.state === 'failed' ? job : { id: job.id, state: 'paused', error: '请在原聊天查看生成进度。' });
-						if (jobs.length) await writeVideoJobs(branchId, jobs);
+						if (jobs.length) {
+							for (const file of assetPaths(JSON.stringify(jobs))) referenced.add(file);
+							await writeVideoJobs(branchId, jobs);
+						}
+					}
+					const sequenceMap = entries.map(({ seq }) => seq ?? 0);
+					const cutoff = [...entries].reverse().find((entry) => entry.type !== 'truncate-from')?.seq ?? 0;
+					const originalIds = new Map<string, string>([...ids].map(([source, target]) => [target, source]));
+					const copyThread = async (agentId: string) => {
+						const source = originalIds.get(agentId) ?? agentId;
+						const original = await readThread(threadPath(id, source), source);
+						const prefix = original.filter(({ threadAfter }) => (threadAfter ?? 0) <= cutoff);
+						for (const item of prefix) {
+							const position = sequenceMap.findLastIndex((seq) => seq <= (item.threadAfter ?? 0));
+							item.threadAfter = position + 1;
+							remapThread(item);
+						}
+						if (!prefix.length) return;
+						for (const file of assetPaths(JSON.stringify(prefix).replaceAll('\\\\', '\\'))) referenced.add(file);
+						await mkdir(threadDirectory(branchId), { recursive: true, mode: 0o700 });
+						await writeAtomically(threadPath(branchId, agentId), serialize(threadEntries(prefix)));
+					};
+					for (const { agentId, record } of branch.subagents ?? []) if (record.kind === 'create') await copyThread(agentId);
+					await copyThread('root');
+					if (perConversation) {
+						const owned = [...referenced].filter((file) => file.startsWith(`.scribe-ai/conversations/${id}/`) || inherited.has(file));
+						const aliases = await copyConversationAssets(dirname(dirname(root)), branchId, owned, inherited);
+						await saveAssetPaths(directoryFor(branchId), aliases);
+					}
+					// 序号按写入位置重排，摘要必须在线程截断点算完之后再追加。
+					if (carriedCompact) {
+						entries.push({ type: 'audit', taskId: carriedCompact.throughTaskId, audit: { kind: 'manual-compaction-applied',
+							at: Date.now(), throughTaskId: carriedCompact.throughTaskId, summary: carriedCompact.text, requestId: carriedCompact.requestId } });
+						branch.manualCompaction = carriedCompact;
 					}
 					await writeAtomically(logPath(branchId), serialize(entries));
+					if (perConversation) branch = await replayConversation(branchId, conversationRecords(await segmentsFor(logPath(branchId))));
 					for (const { state, runSummary } of branch.runs) if (runSummary && idPattern.test(state.taskId)) {
 						await writeAtomically(progressPath(branchId, state.taskId), JSON.stringify(runSummary, null, 2) + '\n').catch(() => {});
 					}
 				} catch (error) {
+					if (perConversation) await rm(directoryFor(branchId), { recursive: true, force: true }).catch(() => {});
+					await rm(threadDirectory(branchId), { recursive: true, force: true }).catch(() => {});
 					await unlinkIfExists(videoJobsPath(branchId)).catch(() => {});
 					for (const taskId of copiedDrafts) await unlinkIfExists(planPath(branchId, taskId)).catch(() => {});
-					if (branch.manualCompaction) await unlinkIfExists(compactionPath(branchId)).catch(() => {});
 					throw error;
 				}
 				return branch;
@@ -979,10 +1179,14 @@ export function createConversationStore(directory: string, recordMigrationChange
 				const snapshot = await replayConversation(id, [...await readAllRecords(await segmentsFor(path)), marker, ...entries]);
 				await appendRecords(path, [marker, ...entries], undefined, await segmentsFor(path));
 				subagentIndexes.delete(path);
+				// 旧版摘要文件不参与流水重放，改写时按同一规则失效，免得重开后又被采用。
+				const legacy = await readCompaction(id);
+				if (legacy && ((messageId !== undefined && legacy.throughTaskId === taskId)
+					|| !snapshot.runs.some(({ state }) => state.taskId === legacy.throughTaskId))) await unlinkIfExists(compactionPath(id));
 				const retained = new Set(snapshot.runs.flatMap(({ state }) =>
 					[runProgressFilename(id, state.taskId), conversationPlanFilename(id, state.taskId)]));
-				for (const name of await readdir(root)) if ((isProgressFile(id, name) || isPlanFile(id, name)) && !retained.has(name)) {
-					await unlinkIfExists(join(root, name)).catch(() => {});
+				for (const name of await readdir(directoryFor(id))) if ((isProgressFile(id, name) || isPlanFile(id, name)) && !retained.has(name)) {
+					await unlinkIfExists(join(directoryFor(id), name)).catch(() => {});
 				}
 			});
 			changedTasks(path);
@@ -990,10 +1194,10 @@ export function createConversationStore(directory: string, recordMigrationChange
 		async createEmpty(id, title) {
 			const path = logPath(id);
 			await enqueue(path, async () => {
-				await mkdir(root, { recursive: true, mode: 0o700 });
+				await ensureDirectory(id);
 				const file = await open(path, 'wx', 0o600);
 				await file.close();
-				await appendRecords(path, [], sessionHeader(id), []);
+				await appendRecords(path, [], () => sessionHeader(id), []);
 				if (title) await writeAtomically(titlePath(id), title);
 			});
 		},
@@ -1026,48 +1230,48 @@ export function createConversationStore(directory: string, recordMigrationChange
 				if (!snapshot.runs.some(({ state }) => state.taskId === summary.throughTaskId)) {
 					throw new Error('对话已变化，请重新整理。');
 				}
-				await writeAtomically(compactionPath(id), JSON.stringify(summary));
+				await appendRecords(path, [{ type: 'audit', taskId: summary.throughTaskId, audit: { kind: 'manual-compaction-applied',
+					at: Date.now(), throughTaskId: summary.throughTaskId, summary: summary.text, requestId: summary.requestId } }], undefined, await segmentsFor(path));
 			});
 		},
 		async delete(id) {
 			const path = logPath(id);
-			const referenced = cacheDirectory ? await savedImagePaths(store, id).catch(() => new Set<string>()) : new Set<string>();
-			for (const image of draftImagePaths(store, id)) referenced.add(image);
+			const referenced = !perConversation && cacheDirectory ? await savedImagePaths(store, id).catch(() => new Set<string>()) : new Set<string>();
+			if (!perConversation) for (const image of draftImagePaths(store, id)) referenced.add(image);
 			await enqueue(path, () => enqueue(pointer, async () => {
 				const selected = await readPointer(pointer);
 				await recordMigrationChange?.(id, null);
-				await unlinkIfExists(shellJobsPath(id));
-				await unlinkIfExists(videoJobsPath(id));
-				await unlinkIfExists(goalPath(id));
-				await unlinkIfExists(titlePath(id));
-				await unlinkIfExists(archivePath(id));
-				await unlinkIfExists(compactionPath(id));
-				const files = await readdir(root).catch((error: unknown) => {
-					if (isMissing(error)) return [];
-					throw error;
-				});
-				for (const file of files.filter((name) => isProgressFile(id, name) || isPlanFile(id, name))) await unlinkIfExists(join(root, file));
-				for (const segment of await segmentsFor(path)) await unlinkIfExists(segment);
-				// 阻止已经排队的旧写入在删除后重新建立记录。
-				deletedLogs.add(path.toLowerCase());
+				if (perConversation) {
+					if (await storageStat(directoryFor(id))) await ensurePrivateStoredDirectory(directoryFor(id));
+					await rm(directoryFor(id), { recursive: true, force: true });
+					deletedLogs.add(path.toLowerCase());
+				} else {
+					await unlinkIfExists(shellJobsPath(id));
+					await unlinkIfExists(videoJobsPath(id));
+					await unlinkIfExists(goalPath(id));
+					await unlinkIfExists(titlePath(id));
+					await unlinkIfExists(archivePath(id));
+					await unlinkIfExists(compactionPath(id));
+					const files = await readdir(root).catch((error: unknown) => {
+						if (isMissing(error)) return [];
+						throw error;
+					});
+					for (const file of files.filter((name) => isProgressFile(id, name) || isPlanFile(id, name))) await unlinkIfExists(join(root, file));
+					for (const segment of await segmentsFor(path)) await unlinkIfExists(segment);
+					// 阻止已经排队的旧写入在删除后重新建立记录。
+					deletedLogs.add(path.toLowerCase());
+					await rm(threadDirectory(id), { recursive: true, force: true });
+				}
 				boards.delete(path);
 				subagentIndexes.delete(path);
 				if (selected?.toLowerCase() === id.toLowerCase()) await unlinkIfExists(pointer);
 			}));
 			changedTasks(path);
-			if (cacheDirectory) await removeConversationSpills(cacheDirectory, id, referenced, () => retainedImagePaths(store, id));
+			if (!perConversation && cacheDirectory) await removeConversationSpills(cacheDirectory, id, referenced, () => retainedImagePaths(store, id));
 		},
 		async archiveInactive(retentionDays, now = Date.now()) {
 			if (!(retentionDays > 0)) return;
-			const names = await readdir(root).catch((error: unknown) => {
-				if (isMissing(error)) return [] as string[];
-				throw error;
-			});
-			const ids = new Set(names.flatMap((name) => {
-				const primary = primaryId(name);
-				return primary && idPattern.test(primary) ? [primary] : [];
-			}));
-			for (const id of ids) {
+			for (const id of await identifiers()) {
 				const path = logPath(id);
 				await enqueue(path, async () => {
 					if (deletedLogs.has(path.toLowerCase())) return;

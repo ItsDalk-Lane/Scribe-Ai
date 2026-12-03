@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { ConversationEntry, Message } from '../../types';
 import { createConversationStore } from '../storage/conversationStore';
-import { cutSnapshotFromMessage } from '../storage/taskStore';
 import { trackRun } from '../storage/runTranscript';
 import type { SavedRun, Task } from '../../types';
 
@@ -159,7 +158,7 @@ void test('连续两次编辑与分叉都按截断后的逻辑状态重建', asy
 	assert.deepEqual((await store.load(branch.id)).runs.map(({ state }) => state.taskId), ['a', 'b3']);
 });
 
-void test('编辑一轮中间的插话：这一轮保留到插话之前并按中断收尾，之后的轮次移除', async (t) => {
+void test('读取旧版一轮中间改写记录：这一轮保留到插话之前并按中断收尾，之后的轮次移除', async (t) => {
 	const { directory, store } = await fixture(t);
 	const id = 'edit-steer';
 	const reply = (messageId: string, content: string): Message => ({ role: 'assistant', id: messageId, content });
@@ -170,13 +169,7 @@ void test('编辑一轮中间的插话：这一轮保留到插话之前并按中
 		finish('first'),
 		start(id, 'later', '之后的问题'), finish('later'),
 	]);
-	// 发起新一轮前，模型看到的历史先按同样的规则截断，原快照不被改动。
-	const before = await store.load(id);
-	const cut = cutSnapshotFromMessage(before, 'first', 'steer:q1');
-	assert.deepEqual(cut.runs.map(({ state }) => [state.taskId, ...state.messages.map(({ content }) => content)]), [['first', '原始问题', '第一段']]);
-	assert.equal(before.runs[0]?.state.messages.length, 4);
-	assert.equal(before.runs[0]?.state.status, 'done');
-
+	// 旧版记录把截断点写在轮次中间，重开后仍按同一规则恢复。
 	await store.replaceFrom(id, 'first', [start(id, 'revised', '改用列表')], 'steer:q1');
 	const snapshot = await store.load(id);
 	assert.deepEqual(snapshot.runs.map(({ state }) => state.taskId), ['first', 'revised']);
@@ -258,12 +251,95 @@ void test('续做的运行开始记录是否恢复与恢复点', async () => {
 	} } satisfies SavedRun;
 
 	await trackRun(store, task, {}, restored).start(model);
-	const resumed = appended.find((entry) => entry.type === 'start');
-	assert.equal(resumed?.type === 'start' && resumed.resumed, true);
-	assert.equal(resumed?.type === 'start' && resumed.resumeFrom, 1);
+	const resumed = appended.find((entry) => entry.type === 'audit' && entry.audit.kind === 'run');
+	assert.ok(resumed?.type === 'audit' && resumed.audit.kind === 'run');
+	assert.equal(resumed.audit.resumed, true);
+	assert.equal(resumed.audit.resumeFrom, 1);
+	assert.equal(appended.some((entry) => entry.type === 'start' || entry.type === 'messages'), false);
 
 	appended.length = 0;
 	await trackRun(store, task, {}).start(model);
-	const fresh = appended.find((entry) => entry.type === 'start');
-	assert.equal(fresh?.type === 'start' && fresh.resumed, undefined);
+	const fresh = appended.find((entry) => entry.type === 'audit' && entry.audit.kind === 'run');
+	assert.ok(fresh?.type === 'audit' && fresh.audit.kind === 'run');
+	assert.equal(fresh.audit.resumed, false);
+});
+
+void test('从改写过的早期轮次分叉时，已撤回的插话和回复不会复活', async (t) => {
+	const { store } = await fixture(t);
+	const id = 'edit-and-fork';
+	const first = 'first';
+	const steer: Message = { role: 'user', id: 'steer:q', content: '已撤回的插话' };
+	await store.append(id, [
+		start(id, first, '原始问题'),
+		{ type: 'messages', taskId: first, messages: [{ role: 'user', content: '原始问题' }, steer, { role: 'assistant', content: '已撤回的回复' }] },
+		finish(first), start(id, 'next', '后续问题'), finish('next'),
+	]);
+	await store.replaceFrom(id, first, [start(id, 'replacement', '新插话')], steer.id);
+	const branch = await store.fork(id, first);
+	const saved = (await store.load(branch.id)).runs[0]!;
+	assert.equal(saved.state.status, 'interrupted');
+	assert.deepEqual(saved.state.messages.map(({ content }) => content), ['原始问题']);
+});
+
+void test('会话头是残缺的唯一一行时，首次追加补写会话头', async (t) => {
+	const { directory, store } = await fixture(t);
+	const id = 'torn-header';
+	await store.createEmpty(id);
+	const file = join(directory, id + '.jsonl');
+	await writeFile(file, '{"seq":1,"ty');
+	await store.append(id, [start(id, 'task', '继续')]);
+	assert.deepEqual((await lines(file)).map(({ type, seq }) => [type, seq]), [['session', 1], ['start', 2]]);
+});
+
+void test('侧聊消费凭据是队列移除的同一条记录，重开后不会再发送', async (t) => {
+	const { directory, store } = await fixture(t);
+	const id = 'side-queue';
+	await store.enqueue(id, { id: 'side-message', request: { conversationId: id, instruction: '问一下', refs: [] } });
+	await store.append(id, [{ type: 'audit', taskId: 'side-task',
+		audit: { kind: 'side-queue', phase: 'accepted', at: 1, messageId: 'side-message', sideId: 'side-one' } }]);
+	assert.equal((await store.getQueued(id)).length, 1);
+	await store.consumeSideQueue!(id, 'side-message', 'side-task', 'side-one');
+	const reopened = createConversationStore(directory);
+	assert.deepEqual(await reopened.getQueued(id), []);
+	assert.equal((await reopened.load(id)).queue, undefined);
+	assert.match(await readFile(join(directory, id + '.jsonl'), 'utf8'), /"phase":"consumed"/u);
+});
+
+void test('崩溃重开恢复已写下的助手草稿，续做关闭两类流且再次重开不会重复', async (t) => {
+	const { directory, store } = await fixture(t);
+	const id = 'crashed-stream';
+	const initial = start(id, 'task', '写两段');
+	const taskId = initial.task.id;
+	const fragments = [{ kind: 'text' as const, contentIndex: 0, text: '第一段', dt: 2 }];
+	await store.append(id, [
+		initial,
+		{ type: 'messages', taskId, messages: [{ role: 'user', content: '写两段' }] },
+		{ type: 'audit', taskId, audit: { kind: 'run', phase: 'start', id: 'before-crash', at: 100 } },
+		{ type: 'audit', taskId, audit: { kind: 'auxiliary-stream', at: 105, batch: {
+			requestId: 'aux-summary', attempt: 0, channel: 'auxiliary', at: 105, deltas: fragments,
+		} } },
+		{ type: 'audit', taskId, audit: { kind: 'tool', phase: 'start', at: 110, callId: 'interrupted-call',
+			tool: 'Read', readOnly: true, destructive: false } },
+		{ type: 'stream', taskId, batch: { requestId: 'assistant:task:2', attempt: 0, send: 0, at: 113, deltas: fragments } },
+		{ type: 'stream', taskId, batch: { requestId: 'assistant:task:2', attempt: 0, send: 0, at: 125, deltas: [
+			{ kind: 'thinking', contentIndex: 1, text: '尚待第二段', dt: 0 },
+			{ kind: 'text', contentIndex: 0, text: '已到达', dt: 2 },
+		] } },
+	]);
+	const reopened = createConversationStore(directory);
+	const restored = (await reopened.load(id)).runs[0]!;
+	assert.equal(restored.state.status, 'interrupted');
+	assert.equal(restored.state.messages.at(-1)?.content, '第一段已到达');
+	assert.equal(restored.state.messages.at(-1)?.thinkingBlocks?.[0]?.thinking, '尚待第二段');
+	assert.equal(restored.state.messages.at(-1)?.incomplete, true);
+	await trackRun(reopened, initial.task, {}, restored).start(initial.model);
+	const log = await lines(join(directory, id + '.jsonl'));
+	assert.ok(log.some((entry) => entry.type === 'stream' && (entry.batch as { end?: { outcome?: string } }).end?.outcome === 'aborted'));
+	assert.ok(log.some((entry) => entry.type === 'audit' && (entry.audit as { kind: string; batch?: { end?: { outcome?: string } } }).batch?.end?.outcome === 'aborted'));
+	assert.ok(log.some((entry) => entry.type === 'audit'
+		&& (entry.audit as { phase?: string; outcome?: string; callId?: string }).callId === 'interrupted-call'
+		&& (entry.audit as { outcome?: string }).outcome === 'interrupted'));
+	const once = (await createConversationStore(directory).load(id)).runs[0]!;
+	assert.deepEqual(once.state.messages.map(({ content }) => content), ['写两段', '第一段已到达']);
+	assert.equal(once.recoveredReply, undefined);
 });

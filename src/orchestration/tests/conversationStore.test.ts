@@ -9,13 +9,13 @@ import type { AuxiliaryUsage, ConversationEntry, Message, ModelService, QueuedMe
 import { createConversationStore } from '../storage/conversationStore';
 import { replayConversation } from '../storage/taskStore';
 import { conversationHistory } from '../context/conversationHistory';
-
-import { guardModelConnection, queuedModelDestination } from '../settings/modelConnection';
+import { guardModelConnection } from '../settings/modelConnection';
 import { manualConversationSummary } from '../context/manualConversationSummary';
-import { createSubagentController } from '../subagents/controller';
-import { normalizeSettings } from '../settings/defaults';
 import { conversationMetrics, runUsage } from '../../interaction/chatMetrics';
 import { restoreExecution, withSummaryUsage } from '../../interaction/context';
+
+import { createSubagentController } from '../subagents/controller';
+import { normalizeSettings } from '../settings/defaults';
 
 async function fixture(context: TestContext) {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-conversation-'));
@@ -142,164 +142,98 @@ void test('a rejected subagent record leaves the whole append batch unwritten', 
 	assert.equal((await store.load('primary')).subagents?.length, 5);
 });
 
-void test('an automatic report is saved once after its receipt and all its child runs finish', async (t) => {
-	const { directory, store } = await fixture(t);
-	const id = 'automatic-report';
-	const main = start(id, 'main', '分别整理两个主题');
-	const agents = ['agent-one', 'agent-two'];
-	await store.append(id, [main, ...agents.flatMap((agentId) => [
-		subagent(agentId, { kind: 'create', agent: {
-			id: agentId, rootTaskId: main.task.id, name: agentId, role: 'default', model: main.model,
-		} }),
-		subagent(agentId, { kind: 'run', entry: start(id, `work-${agentId}`, '整理主题') }),
-	])]);
-	const sendReport: ConversationEntry = { type: 'subagent-report', taskId: main.task.id,
-		report: { content: '## 主题一\n\n第一份结果\n\n## 主题二\n\n第二份结果', sentAt: 10 } };
-	const receipt = (deliveryAgents: string[]) =>
-		messages(main.task.id, { role: 'assistant', content: '已收到。', local: true, deliveryAgents });
-	await assert.rejects(store.append(id, [receipt([agents[0]!, agents[0]!])]), /收件确认的格式无效/);
-	await assert.rejects(store.append(id, [messages(main.task.id, { role: 'assistant', content: '未授权', deliveryAgents: agents })]),
-		/收件确认的格式无效/);
-	await assert.rejects(store.append(id, [receipt(['missing'])]), /关联的后台任务无效/);
-	await store.append(id, [receipt(agents)]);
-	const finish = (agentId: string, runId = `work-${agentId}`) => subagent(agentId, { kind: 'run',
-		entry: { type: 'finish', taskId: runId, status: 'done', turn: 1 } });
-	// 第一份分工开始返工，第二次运行结束前不能按第一稿汇总。
-	await store.append(id, [finish(agents[0]!), subagent(agents[0]!, { kind: 'run', entry: start(id, 'rework-one', '返工') })]);
-	await assert.rejects(store.append(id, [sendReport]), /任务或记录顺序无效/);
-	await store.append(id, [{ type: 'finish', taskId: main.task.id, status: 'done', turn: 0, finishedAt: 4 }]);
-	await assert.rejects(store.append(id, [sendReport]), /任务或记录顺序无效/);
-
-	// 下一轮已经开始时，报告仍回到最初给出收件确认的任务。
-	const later = start(id, 'later', '另一个问题');
-	await store.append(id, [later, finish(agents[1]!)]);
-	await assert.rejects(store.append(id, [sendReport]), /任务或记录顺序无效/);
-	await store.append(id, [finish(agents[0]!, 'rework-one')]);
-	await assert.rejects(store.append(id, [{ ...sendReport, report: { content: ' ', sentAt: 10 } }]), /回传的格式无效/);
-	await assert.rejects(store.append('other-chat', [sendReport]), /任务或记录顺序无效/);
-	await assert.rejects(store.append(id, [subagent(agents[0]!, { kind: 'run', entry: sendReport } as unknown as SubagentRecord)]),
-		/子 Agent 记录格式无效/);
-	const results = await Promise.allSettled([store.append(id, [sendReport]), store.append(id, [sendReport])]);
-	assert.deepEqual(results.map(({ status }) => status), ['fulfilled', 'rejected']);
-
-	const reopened = createConversationStore(directory);
-	const [first, second] = (await reopened.load(id)).runs;
-	assert.equal(first?.state.status, 'done');
-	assert.equal(first?.state.finishedAt, 4);
-	assert.deepEqual(first?.state.messages[0]?.deliveryAgents, agents);
-	assert.deepEqual(first?.subagentReport, sendReport.report);
-	assert.equal(second?.subagentReport, undefined);
-
-	const prefix = await reopened.fork(id, main.task.id);
-	assert.equal(prefix.runs[0]?.subagentReport, undefined);
-	const branch = await reopened.fork(id, later.task.id);
-	assert.deepEqual(branch.runs[0]?.subagentReport, sendReport.report);
-	await reopened.replaceFrom(id, main.task.id, [start(id, 'replacement', '更换原任务')]);
-	await assert.rejects(store.append(id, [sendReport]), /任务或记录顺序无效/);
-	assert.equal((await reopened.load(id)).runs[0]?.subagentReport, undefined);
-	assert.deepEqual((await reopened.load(branch.id)).runs[0]?.subagentReport, sendReport.report);
+void test('independent journals fork at the recorded parent boundary and are removed with their parent', async (t) => {
+	const { store } = await fixture(t);
+	const id = 'journal-chat';
+	const agentId = 'worker';
+	const worker = start(id, 'child', '只检查分配的资料');
+	const create: SubagentRecord = { kind: 'create', thread: true,
+		agent: { id: agentId, rootTaskId: 'main', parentTaskId: 'main', agentPath: '/root/worker', name: '核对', role: 'worker', model: worker.model } };
+	await store.append(id, [start(id, 'main', '请分工核对。'), subagent(agentId, create)]);
+	await store.subagentThreads.append(id, agentId, [{ agentId, record: { kind: 'run', entry: worker } }]);
+	await store.append(id, [{ type: 'finish', taskId: 'main', status: 'done', turn: 1 }, start(id, 'next', '另一个问题')]);
+	await store.subagentThreads.append(id, agentId, [{
+		agentId, record: { kind: 'submission', taskId: worker.task.id, text: '第二轮才完成的工作' },
+	}]);
+	assert.deepEqual((await store.load(id)).subagents?.map(({ record }) => record.kind), ['create']);
+	assert.deepEqual((await store.list()).map((item) => item.id), [id]);
+	const branch = await store.fork(id, 'main');
+	const branchedId = branch.subagents?.find(({ record }) => record.kind === 'create')?.agentId;
+	assert.ok(branchedId && branchedId !== agentId);
+	const branched = await store.subagentThreads.read(branch.id, branchedId);
+	assert.deepEqual(branched.map(({ record }) => record.kind), ['run']);
+	await store.delete(id);
+	assert.deepEqual(await store.subagentThreads.read(id, agentId), []);
+	assert.deepEqual(await store.subagentThreads.read(branch.id, branchedId), branched);
 });
 
-function pendingReport(id: string) {
+void test('a staged submission and a finished independent turn recover one pending result', async (t) => {
+	const { store } = await fixture(t);
+	const id = 'pending-report-recovery';
+	const worker = start(id, 'child', '核对资料');
+	const agent: SubagentRecord = { kind: 'create', thread: true,
+		agent: { id: 'worker', rootTaskId: 'main', parentTaskId: 'main', name: '核对', role: 'worker', model: worker.model } };
+	await store.append(id, [start(id, 'main', '请核对。'), subagent('worker', agent)]);
+	const saved: SubagentRecord[] = [agent, { kind: 'run', entry: worker },
+		{ kind: 'submission', taskId: 'child', text: '审批后交付的原稿' },
+		{ kind: 'run', entry: { type: 'finish', taskId: 'child', status: 'done', turn: 1 } },
+	];
+	await store.subagentThreads.append(id, 'worker', saved.map((record) => ({ agentId: 'worker', record })));
+	for (const _restart of [1, 2]) {
+		const controller = createSubagentController(normalizeSettings(worker.model), store, () => assert.fail('model restarted'), (value) => value);
+		try {
+			await controller.controls.load(id);
+			const result = controller.controls.snapshot(id).submissions?.child;
+			assert.equal(result?.text, '审批后交付的原稿');
+			assert.equal(result.review?.status, 'pending');
+		} finally {
+			controller.dispose();
+		}
+	}
+	const records = await store.subagentThreads.read(id, 'worker');
+	assert.equal(records.filter(({ record }) => record.kind === 'note').length, 1);
+});
+
+void test('reopening old receipts preserves delivered history without sending a new automatic summary', async (t) => {
+	const { store } = await fixture(t);
+	const id = 'legacy-receipt';
+	const worker = start(id, 'child', '核对资料');
+	await store.append(id, [
+		start(id, 'main', '请核对。'),
+		subagent('worker', { kind: 'create', agent: { id: 'worker', rootTaskId: 'main', name: '核对', role: 'worker', model: worker.model } }),
+		subagent('worker', { kind: 'run', entry: worker }),
+		subagent('worker', { kind: 'run', entry: { type: 'finish', taskId: 'child', status: 'done', turn: 1 } }),
+		messages('main', { role: 'assistant', content: '回执', local: true, deliveryAgents: ['worker'] }),
+		{ type: 'finish', taskId: 'main', status: 'done', turn: 1 },
+		{ type: 'subagent-report', taskId: 'main', report: { content: '已经交付的报告', sentAt: 1 } },
+	]);
+	const controller = createSubagentController(normalizeSettings(worker.model), store, () => assert.fail('opened a completed thread'), (value) => value, {
+		send: () => assert.fail('automatic summary request'),
+	});
+	t.after(() => controller.dispose());
+	await controller.controls.load(id);
+	assert.equal((await store.load(id)).runs[0]?.subagentReport?.content, '已经交付的报告');
+	assert.equal(controller.controls.snapshot(id).submissions?.child, undefined);
+});
+
+void test('manual summaries preserve historical report usage and account for each request once', { timeout: 5_000 }, async (t) => {
+	const { store, directory } = await fixture(t);
+	const id = 'summary-chat';
 	const parent = start(id, 'main', '主题'.repeat(230));
-	const model = parent.model;
+	const { model } = parent;
 	const origin = 'https://example.test';
-	const modelConnection: ModelService['modelConnection'] = () => ({ baseUrl: origin, api: 'openai-completions', source: 'configured' });
-	const reportDestination = queuedModelDestination(model, modelConnection);
-	const entries: ConversationEntry[] = [parent,
-		subagent('worker', { kind: 'create', modelOrigin: origin, reportDestination, agent: { id: 'worker', rootTaskId: 'main', name: '资料', role: 'worker', model } }),
+	await store.append(id, [
+		parent,
+		subagent('worker', { kind: 'create', agent: { id: 'worker', rootTaskId: 'main', name: '资料', role: 'worker', model } }),
 		subagent('worker', { kind: 'run', entry: start(id, 'child', '查资料') }),
-		subagent('worker', { kind: 'run', entry: messages('child', { role: 'assistant', content: '已核对' }) }),
 		subagent('worker', { kind: 'run', entry: { type: 'finish', taskId: 'child', status: 'done', turn: 1 } }),
 		messages('main', { role: 'assistant', content: '收件回执', local: true, deliveryAgents: ['worker'] }),
 		{ type: 'finish', taskId: 'main', status: 'done', turn: 1 },
-	];
-	return { model, origin, modelConnection, reportDestination, entries };
-}
-
-for (const replace of [false, true]) {
-	void test(replace ? '编辑移除主任务时取消它正在等待的汇总，不向新任务添加回执'
-		: '关闭插件后后台汇总只保存已发出的一次用量，迟到回执不会覆盖估算', { timeout: 5000 }, async (t) => {
-		const { store, directory } = await fixture(t);
-		const id = 'stopped-report';
-		const { model, origin, modelConnection, entries } = pendingReport(id);
-		await store.append(id, entries);
-		const settings = normalizeSettings({ ...model, providerModels: { [model.providerId]: [model.model] } });
-		let started = () => {};
-		const pending = new Promise<void>((resolve) => { started = resolve; });
-		let sends = 0;
-		let reportSignal: AbortSignal | undefined;
-		const service: Pick<ModelService, 'send' | 'modelOrigin' | 'modelConnection'> = {
-			modelOrigin: () => origin, modelConnection,
-			async send(request, onUsage) {
-				reportSignal = request.signal;
-				await request.beforeSend?.(origin + '/chat');
-				await request.onTransmission?.(origin + '/chat');
-				sends++;
-				onUsage?.({ estimatedUsage: { prompt: 17 }, usageStatus: 'provisional' });
-				started();
-				await new Promise<void>((resolve) => request.signal!.addEventListener('abort', () => resolve(), { once: true }));
-				onUsage?.({ reportedUsage: { prompt: 99 }, usageStatus: 'final' });
-				throw request.signal!.reason;
-			},
-		};
-		const controller = createSubagentController(settings, store, () => assert.fail('子任务已完成'), (value) => value, service);
-		t.after(() => controller.dispose());
-		await controller.controls.load(id);
-		await pending;
-		const preview = controller.controls.snapshot(id).reportUsage?.main;
-		assert.ok(preview?.id);
-		assert.equal(preview.estimatedUsage?.prompt, 17);
-		const before = (await store.load(id)).runs[0]!.state;
-		const visible = withSummaryUsage(before, preview);
-		assert.equal(runUsage(visible)?.count, 1);
-		assert.equal(conversationMetrics([visible]).usage?.partial?.prompt?.value, 17);
-		await controller.reload(id);
-		assert.equal(sends, 1);
-		assert.deepEqual(controller.controls.snapshot(id).reportUsage?.main, preview);
-		if (replace) {
-			await store.replaceFrom(id, 'main', [start(id, 'replacement', '新任务')]);
-			await controller.reload(id);
-			assert.equal(reportSignal?.aborted, true);
-			assert.equal(sends, 1);
-			assert.equal(controller.controls.snapshot(id).reportUsage?.main, undefined);
-			assert.equal((await store.load(id)).runs[0]!.state.auxiliaryUsage, undefined);
-			return;
-		}
-		const stored = new Promise<void>((resolve) => {
-			const unsubscribe = controller.controls.subscribe(id, () => { unsubscribe(); resolve(); });
-		});
-		controller.dispose();
-		await stored;
-		const state = (await createConversationStore(directory).load(id)).runs[0]!.state;
-		assert.deepEqual(state.auxiliaryUsage, [preview]);
-		assert.equal(runUsage(state)?.count, 1);
-		assert.equal(withSummaryUsage(state, preview), state);
-		const reopened = createSubagentController({ ...settings, disabledProviderIds: [model.providerId] }, store,
-			() => assert.fail('不应重启子任务'), (value) => value, service);
-		t.after(() => reopened.dispose());
-		const ready = new Promise<void>((resolve) => {
-			const unsubscribe = reopened.controls.subscribe(id, () => {
-				if (reopened.controls.snapshot(id).reports?.main) { unsubscribe(); resolve(); }
-			});
-		});
-		await reopened.controls.load(id);
-		await ready;
-		assert.equal(sends, 1);
-		assert.equal(reopened.controls.snapshot(id).reportUsage?.main, undefined);
-		assert.deepEqual((await store.load(id)).runs[0]!.state.auxiliaryUsage, [preview]);
-	});
-}
-
-void test('后台汇总、进展小结和分批整理共享同一用量记录，重开与复用不额外计数', { timeout: 5000 }, async (t) => {
-	const { store, directory } = await fixture(t);
-	const id = 'summary-chat';
-	const { model, origin, modelConnection, reportDestination, entries } = pendingReport(id);
-	await store.append(id, entries);
-	const sent: string[] = [];
-	const service: Pick<ModelService, 'send' | 'modelOrigin' | 'modelConnection' | 'contextLimits'> = {
-		modelConnection, modelOrigin: () => origin,
-		contextLimits: () => ({ contextWindow: 4096, maxTokens: 512 }),
+		{ type: 'subagent-report', taskId: 'main', report: { content: '正式的汇总结论', sentAt: 1 } },
+		{ type: 'auxiliary-usage', taskId: 'main', usage: { id: 'legacy-summary', kind: 'summary', reportedUsage: { total: 10 } } },
+	]);
+	const sent: string[] = ['已保存的历史汇总请求'];
+	const service: Pick<ModelService, 'send'> = {
 		async send(request, onUsage) {
 			await request.beforeSend?.(origin + '/chat');
 			await request.onTransmission?.(origin + '/chat');
@@ -312,55 +246,8 @@ void test('后台汇总、进展小结和分批整理共享同一用量记录，
 	};
 	const settings = normalizeSettings({ ...model, providerModels: { [model.providerId]: ['another', model.model] } });
 	const checkModel = guardModelConnection(settings, model);
-	for (const changes of ['disabled', 'changed', 'legacy'] as const) {
-		const copy = changes + '-summary';
-		const records: ConversationEntry[] = [
-			start(copy, 'main', '原问题'),
-			subagent('worker', { kind: 'create', modelOrigin: origin, reportDestination: changes === 'legacy' ? undefined : reportDestination,
-				agent: { id: 'worker', rootTaskId: 'main', name: '资料', role: 'worker', model } }),
-			subagent('worker', { kind: 'run', entry: start(copy, 'child', '查资料') }),
-			subagent('worker', { kind: 'run', entry: messages('child', { role: 'assistant', content: '本地完成的原稿' }) }),
-			subagent('worker', { kind: 'run', entry: { type: 'finish', taskId: 'child', status: 'done', turn: 1 } }),
-			messages('main', { role: 'assistant', content: '已收到', local: true, deliveryAgents: ['worker'] }),
-			{ type: 'finish', taskId: 'main', status: 'done', turn: 1 },
-		];
-		await store.append(copy, records);
-		const restored = createSubagentController({ ...settings, disabledProviderIds: changes === 'disabled' ? [model.providerId] : [] },
-			store, () => assert.fail('不应重启已完成的子任务'), (value) => value, {
-				...service, modelConnection: changes === 'changed' ? () => ({ ...modelConnection(model.providerId, model.model), baseUrl: origin + '/other' }) : modelConnection,
-			});
-		const ready = new Promise<void>((resolve) => {
-			const unsubscribe = restored.controls.subscribe(copy, () => {
-				if (restored.controls.snapshot(copy).reports?.main) { unsubscribe(); resolve(); }
-			});
-		});
-		await restored.controls.load(copy);
-		await ready;
-		assert.equal(restored.controls.snapshot(copy).reportUsage?.main, undefined);
-		restored.dispose();
-		assert.match((await store.load(copy)).runs[0]?.subagentReport?.content ?? '', /本地完成的原稿/u);
-		assert.equal(sent.length, 0);
-	}
-	const controller = createSubagentController(settings, store, () => assert.fail('不应重启已完成的子任务'), (value) => value, service);
-	t.after(() => controller.dispose());
-	let preview: AuxiliaryUsage | undefined;
-	const ready = new Promise<void>((resolve) => {
-		const unsubscribe = controller.controls.subscribe(id, () => {
-			const snapshot = controller.controls.snapshot(id);
-			if (snapshot.reportUsage?.main?.estimatedUsage?.prompt === 21) preview = snapshot.reportUsage.main;
-			if (snapshot.reports?.main) { unsubscribe(); resolve(); }
-		});
-	});
-	await controller.controls.load(id);
-	await ready;
 	const record = (taskId: string, usage: AuxiliaryUsage) => store.append(id, [{ type: 'auxiliary-usage', taskId, usage }]);
 	const snapshot = await store.load(id);
-	assert.equal(sent.length, 1);
-	assert.ok(preview?.id);
-	const settled = controller.controls.snapshot(id).reportUsage?.main;
-	assert.equal(settled?.id, preview.id);
-	assert.equal(settled.reportedUsage?.total, 10);
-	assert.deepEqual(snapshot.runs[0]?.state.auxiliaryUsage, [settled]);
 	const smallModel: Pick<ModelService, 'send' | 'contextLimits'> = {
 		contextLimits: () => ({ contextWindow: 2300, maxTokens: 250 }),
 		send: (request, onUsage) => service.send(request, () => {
@@ -370,6 +257,7 @@ void test('后台汇总、进展小结和分批整理共享同一用量记录，
 	};
 	const ids = new Set<string>();
 	const base = snapshot.runs[0];
+	assert.ok(base);
 	const displayed = restoreExecution(base);
 	for (const mode of ['recap', 'compact'] as const) {
 		const before = sent.length;
@@ -405,8 +293,6 @@ void test('后台汇总、进展小结和分批整理共享同一用量记录，
 	const reopened = (await createConversationStore(directory).load(id)).runs[0]!;
 	assert.equal(runUsage(reopened.state)?.byKind.summary?.count, sent.length);
 	assert.equal(runUsage(reopened.state)?.total, 10 * sent.length);
-	await controller.reload(id);
-	assert.equal(controller.controls.snapshot(id).reportUsage?.main, undefined);
 	assert.equal(sent.length, reopened.state.auxiliaryUsage?.length);
 	settings.providerModels[model.providerId] = ['another'];
 	await assert.rejects(manualConversationSummary(snapshot, smallModel, model, 'compact', new AbortController().signal, record, checkModel), /连接设置已变更/u);
@@ -555,6 +441,27 @@ void test('archive can be reversed and manual compaction follows the saved fork 
 	assert.equal((await reopened.list()).find((row) => row.id === id)?.archived, undefined);
 	await reopened.replaceFrom(id, 'middle', [start(id, 'revised', '改为周一发布')]);
 	assert.equal((await reopened.load(id)).manualCompaction, undefined);
+});
+
+void test('a legacy compaction file is dropped when an edit cuts the summarized turn', async (t) => {
+	const { directory, store } = await fixture(t);
+	const id = 'legacy-compaction';
+	await store.append(id, [
+		start(id, 'old', '过时记录'), messages('old', { role: 'user', content: '过时记录' }),
+		{ type: 'finish', taskId: 'old', status: 'done', turn: 1 },
+		start(id, 'middle', '周五发布'), messages('middle', { role: 'user', content: '周五发布' },
+			{ id: 'steer:cut-point', role: 'user', content: '后半段' }),
+		{ type: 'finish', taskId: 'middle', status: 'done', turn: 1 },
+		start(id, 'new', '新内容'), messages('new', { role: 'user', content: '新内容' }),
+	]);
+	// 升级前的摘要只存在单独文件里，不参与流水重放。
+	const summary = { throughTaskId: 'middle', text: '已确定周五发布。' };
+	await writeFile(join(directory, `${id}.compaction.json`), JSON.stringify(summary));
+	const reopened = createConversationStore(directory);
+	assert.deepEqual((await reopened.load(id)).manualCompaction, summary);
+	await reopened.replaceFrom(id, 'middle', [start(id, 'revised', '改为周一发布')], 'steer:cut-point');
+	assert.equal((await reopened.load(id)).manualCompaction, undefined);
+	assert.equal((await createConversationStore(directory).load(id)).manualCompaction, undefined);
 });
 
 void test('history summaries reject oversized text and references to a later task', async (t) => {

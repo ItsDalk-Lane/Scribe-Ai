@@ -121,9 +121,9 @@ void test('attached, pasted, linked and tool images reach the vision API after r
 		stillOpen = false;
 		return current;
 	}), /聊天窗口已关闭/);
-	assert.deepEqual(await readdir(join(cwd, '.scribe-ai', 'cache', 'closed-during-paste', 'root')), []);
+	assert.deepEqual(await readdir(join(cwd, '.scribe-ai', 'conversations', 'closed-during-paste', 'cache', 'root')), []);
 	const pasted = await saveClipboardImage(app, conversationId, file);
-	assert.match(pasted.path, /^\.scribe-ai\/cache\/context-test\/root\/scribe-ai-image-/u);
+	assert.match(pasted.path, /^\.scribe-ai\/conversations\/context-test\/cache\/root\/scribe-ai-image-/u);
 	assert.deepEqual(await readFile(join(cwd, pasted.path)), bytes);
 	Object.assign(ctx.task.request, {
 		instruction: '看图 ![[linked.png|400]]', imageSourcePath: 'pages/source.md',
@@ -180,7 +180,10 @@ void test('attached, pasted, linked and tool images reach the vision API after r
 	assert.equal(models.modelCapabilities?.('fixture', 'text').imageInput, false);
 	assert.throws(() => models.send({ ...request, model: 'text' }), /未启用图片输入/u);
 	assert.equal(bodies.length, 0);
-	assert.equal((await models.send(request)).content, 'seen');
+	const inputPaths: string[] = [];
+	assert.equal((await models.send({ ...request, requestCapture: { taskId: ctx.task.id, attempt: 0, requestId: 'images-audit',
+		record: async (entry) => { inputPaths.push(...entry.inputs?.map(({ path }) => path) ?? []); } } })).content, 'seen');
+	assert.deepEqual(new Set(inputPaths), new Set(['attached.png', 'pages/linked.png', pasted.path, result.imageRefs?.[0]?.path]));
 	assert.equal(bodies[0]?.split('data:image/png;base64,' + data).length, 5);
 	assert.match(bodies[0] ?? '', /"role":"user","content":"historical"/u);
 	assert.match(bodies[0] ?? '', /"role":"tool"[^}]+image-result/u);
@@ -410,8 +413,13 @@ void test('trimming aggregate tool output avoids a summary when the whole task t
 	];
 	const ctx = runContext();
 	ctx.runCompaction = { summarize: async () => assert.fail('压短工具输出后应保留完整批次，无需另发摘要请求') };
+	let compactionId: string | undefined;
 	const compactions: RunContext['record'] = async (event) => {
 		if (event.type !== 'context-compaction') return;
+		compactionId = event.compaction.id;
+		assert.equal(event.compaction.tokenMethod, 'utf8-bytes-divided-by-four');
+		const old = event.compaction.retained?.current.find(({ id }) => id === 'old');
+		assert.deepEqual(old?.source, { taskId: ctx.task.id, messageIndex: 2 });
 		assert.equal(event.compaction.droppedCurrent, 0);
 		assert.equal(event.compaction.shortenedToolResults, 1);
 		assert.equal(event.compaction.summary, 'none');
@@ -423,6 +431,8 @@ void test('trimming aggregate tool output avoids a summary when the whole task t
 	ctx.record = compactions;
 	const budget = dialogBudget(5_000);
 	const request = await context.build(ctx, [current[0]!, ...older, ...current.slice(1)], budget);
+	assert.ok(compactionId);
+	assert.equal(request.contextCompactionId, compactionId);
 	assert.ok(inputBytes(request) <= budget);
 	assert.deepEqual(request.messages.map(({ role }) => role), ['user', 'assistant', 'tool', 'assistant', 'tool']);
 	assert.match(request.messages[2]!.content, /^old\.md（第 1–20 行）[\s\S]*重新读取/u);

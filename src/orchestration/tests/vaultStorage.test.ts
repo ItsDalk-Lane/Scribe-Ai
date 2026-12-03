@@ -74,7 +74,7 @@ void test('新建对话的会话头记录当时的运行环境', async (t) => {
 	} as unknown as Plugin;
 	const storage = await initializePluginStorage(plugin, '1.11.4');
 	await storage.conversations.createEmpty('header-env', '新对话');
-	const body = await readFile(join(root, '.scribe-ai', 'conversations', 'header-env.jsonl'), 'utf8');
+	const body = await readFile(join(root, '.scribe-ai', 'conversations', 'header-env', 'header-env.jsonl'), 'utf8');
 	const [header] = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
 	assert.equal(header!.type, 'session');
 	assert.equal(header!.conversationId, 'header-env');

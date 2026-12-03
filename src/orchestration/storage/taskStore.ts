@@ -1,3 +1,4 @@
+import { rememberAudit, restoreInterruptedDraft } from './interruptedAudit';
 import { isPromptCheckpoint } from '../context/promptContext';
 import { isContextBreakdown } from '../../contextMetrics';
 import { Buffer } from 'node:buffer';
@@ -9,7 +10,7 @@ import { assistantMessageId } from '../../runtime/runState';
 import { isThinkingLevel } from '../settings/thinking';
 import { createSubagentRecordIndex } from './subagentRecords';
 import { validNoteChange } from '../../tools/support/noteChange';
-import { isCachedImagePath, isGeneratedMediaRef, isGeneratedVideoJobId } from './paths';
+import { isCachedImagePath, isFileBackupPath, isGeneratedMediaRef, isGeneratedVideoJobId } from './paths';
 import { isChatTaskEvent } from './chatTasks';
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -84,7 +85,8 @@ export function isSavedShellJob(value: unknown): value is SavedShellJob {
 		&& (value.startedAt === undefined || count(value.startedAt))
 		&& (value.finishedAt === undefined || count(value.finishedAt))
 		&& (value.exitCode === undefined || value.exitCode === null
-			|| (typeof value.exitCode === 'number' && Number.isSafeInteger(value.exitCode)));
+			|| (typeof value.exitCode === 'number' && Number.isSafeInteger(value.exitCode)))
+		&& (value.execution === undefined || executionFacts(value.execution));
 }
 
 export function parseSavedShellJobs(content: string, conversationId: string): SavedShellJob[] {
@@ -100,11 +102,12 @@ export function parseSavedShellJobs(content: string, conversationId: string): Sa
 }
 const terminalStates = new Set<unknown>(['done', 'file-changes-done', 'partial', 'failed', 'cancelled', 'limit', 'interrupted']);
 const runStates = new Set<unknown>([...terminalStates, 'idle', 'running', 'awaiting-approval']);
-const phases = new Set<unknown>(['starting', 'model', 'tool', 'approval', 'tool-result']);
+const phases = new Set<unknown>(['starting', 'model', 'tool', 'approval', 'tool-result', 'mailbox']);
 
 function subagentActivity(value: unknown): boolean {
 	return record(value) && identifier(value.id) && identifier(value.agentId) && identifier(value.agentName)
-		&& (value.kind === 'result' || value.kind === 'instruction' || value.kind === 'question');
+		&& (value.kind === 'result' || value.kind === 'instruction' || value.kind === 'question')
+		&& (value.review === undefined || value.review === 'pending');
 }
 
 function validSkillMentions(value: unknown): boolean {
@@ -125,7 +128,8 @@ function message(value: unknown): boolean {
 			&& (value.taskPrompt.approvedPlan === undefined || (Array.isArray(value.taskPrompt.approvedPlan) && value.taskPrompt.approvedPlan.length === 2
 				&& value.taskPrompt.approvedPlan.every(count) && Number(value.taskPrompt.approvedPlan[0]) < Number(value.taskPrompt.approvedPlan[1])
 				&& Number(value.taskPrompt.approvedPlan[1]) < Number(value.taskPrompt.instruction)))
-			&& (value.taskPrompt.assignment === undefined || value.taskPrompt.assignment === true)))
+			&& (value.taskPrompt.assignment === undefined || value.taskPrompt.assignment === true)
+			&& (value.taskPrompt.notice === undefined || value.taskPrompt.notice === true)))
 		&& (value.skillInputLength === undefined || (count(value.skillInputLength) && Number(value.skillInputLength) <= value.content.length))
 		&& (value.subagentActivity === undefined || (value.local === true && (value.role === 'assistant' || value.role === 'user')
 			&& subagentActivity(value.subagentActivity)))
@@ -138,6 +142,7 @@ function message(value: unknown): boolean {
 		&& (value.id === undefined || (text(value.id) && (value.role === 'assistant'
 			|| (value.role === 'user' && (value.id.startsWith('steer:') || value.subagentActivity !== undefined)))))
 		&& (value.textIndex === undefined || (value.role === 'assistant' && count(value.textIndex)))
+		&& (value.steerAt === undefined || (count(value.steerAt) && value.role === 'user' && text(value.id) && value.id.startsWith('steer:')))
 		&& (value.thinkingBlocks === undefined || (value.role === 'assistant' && Array.isArray(value.thinkingBlocks)
 			&& value.thinkingBlocks.every((block: unknown) => record(block) && thinkingBlock(block) && count(block.contentIndex))))
 		&& validConversationSource(value.conversationSource)
@@ -168,10 +173,16 @@ function message(value: unknown): boolean {
 		&& (value.approvalReview === undefined || (value.role === 'tool' && approvalReviewStatuses.has(value.approvalReview)))
 		&& (value.noteChange === undefined || (value.role === 'tool' && value.isError === false && value.skipped === undefined
 			&& (value.toolName === 'Write' || value.toolName === 'Edit') && validNoteChange(value.noteChange)))
+		&& (value.changedPaths === undefined || (value.role === 'tool' && value.skipped === undefined
+			&& (value.toolName === 'Bash' || value.toolName === 'PowerShell')
+			&& Array.isArray(value.changedPaths) && value.changedPaths.every(text)))
 		&& (value.incomplete === undefined || (value.role === 'assistant' && value.incomplete === true
 			&& value.toolCalls === undefined && value.rawAssistant === undefined))
 		&& (value.toolCalls === undefined || (Array.isArray(value.toolCalls) && value.toolCalls.every(call)))
 		&& (value.goalReportRequired === undefined || (value.role === 'assistant' && value.goalReportRequired === true && !value.local && !value.incomplete))
+		&& (value.progressUpdate === undefined || (value.role === 'assistant' && value.progressUpdate === true && !value.local && !value.incomplete))
+		&& (value.segmentSummary === undefined || (value.role === 'assistant' && text(value.segmentSummary) && Boolean(value.segmentSummary.trim())
+			&& Array.from(value.segmentSummary).length <= 20 && !/[<>]/u.test(value.segmentSummary) && !value.local && !value.incomplete))
 		&& (value.rawAssistant === undefined || (value.role === 'assistant' && rawAssistant(value.rawAssistant)));
 }
 
@@ -199,6 +210,12 @@ function request(value: unknown): value is TaskRequest {
 			&& text(value.target.id) && Boolean(value.target.id.trim()) && text(value.target.label) && Boolean(value.target.label.trim())))
 		&& (value.goalRound === undefined || (value.goalRound === true && value.intent === undefined))
 		&& (value.goalContext === undefined || (value.goalRound === true && text(value.goalContext) && value.goalContext.length <= 128_000))
+		&& (value.subagentNotice === undefined || (record(value.subagentNotice) && identifier(value.subagentNotice.id)
+			&& text(value.subagentNotice.agentId) && (value.subagentNotice.name === undefined || text(value.subagentNotice.name))
+			&& ['result', 'question', 'exception', 'message', 'answer'].includes(String(value.subagentNotice.kind))
+			&& (value.subagentNotice.review === undefined || value.subagentNotice.review === 'pending')
+			&& (value.subagentNotice.path === undefined || text(value.subagentNotice.path))
+			&& (value.subagentNotice.status === undefined || runStates.has(value.subagentNotice.status))))
 		&& (value.reviewMaterial === undefined || (value.intent === 'review' && text(value.reviewMaterial)
 			&& Buffer.byteLength(value.reviewMaterial) <= MAX_REVIEW_MATERIAL_BYTES))
 		&& validSkillMentions(value.skillMentions) && validSkillScope(value.skillScope) && validSkillScope(value.skillNotePaths) && validSkillScope(value.inheritedSkillIds)
@@ -250,6 +267,7 @@ function executionFacts(value: unknown): boolean {
 		&& (value.truncated === undefined || typeof value.truncated === 'boolean')
 		&& (value.spillPath === undefined || text(value.spillPath))
 		&& (value.spillBytes === undefined || count(value.spillBytes))
+		&& (value.outputPaths === undefined || (record(value.outputPaths) && Object.values(value.outputPaths).every(text)))
 		&& (value.spillFailed === undefined || typeof value.spillFailed === 'boolean')
 		&& (value.cwd === undefined || text(value.cwd))
 		&& (value.sandbox === undefined || text(value.sandbox))
@@ -265,24 +283,101 @@ function requestSnapshot(value: unknown): value is ModelRequestSnapshot {
 		&& text(value.providerId) && text(value.model) && text(value.api) && text(value.baseUrl)
 		&& text(value.address) && value.address.length <= 4096 && text(value.method)
 		&& (value.source === 'wire' || value.source === 'payload')
+		&& (value.delivery === undefined || value.delivery === 'prepared')
 		&& record(value.headers) && Object.values(value.headers).every(text) && count(value.bodyBytes)
 		&& (value.bodyText === undefined || text(value.bodyText))
+		&& (value.bodyBase64 === undefined || text(value.bodyBase64))
+		&& (value.approvalId === undefined || identifier(value.approvalId))
+		&& (value.contextCompactionId === undefined || identifier(value.contextCompactionId))
+		&& (value.media === undefined || (record(value.media)
+			&& (value.media.toolCallId === undefined || identifier(value.media.toolCallId))
+			&& (value.media.jobId === undefined || identifier(value.media.jobId))
+			&& (value.media.frame === undefined || Number.isSafeInteger(value.media.frame))))
+		&& (value.inputs === undefined || (Array.isArray(value.inputs) && value.inputs.every((source: unknown) =>
+			record(source) && ['image', 'video', 'pdf', 'audio'].some((kind) => kind === source.kind) && text(source.path)
+			&& (source.messageIndex === undefined || count(source.messageIndex))
+			&& (source.fingerprint === undefined || (text(source.fingerprint) && /^[0-9a-f]{64}$/u.test(source.fingerprint))))))
 		&& (value.status === undefined || count(value.status))
 		&& (value.providerRequestId === undefined || text(value.providerRequestId))
 		&& (value.stopReason === undefined || text(value.stopReason))
 		&& (value.endedAt === undefined || count(value.endedAt));
 }
 
+function auditEntry(value: unknown): boolean {
+	if (!record(value) || !count(value.at)) return false;
+	switch (value.kind) {
+		case 'manual-compaction':
+			return identifier(value.throughTaskId) && Array.isArray(value.taskIds) && value.taskIds.every(identifier)
+				&& text(value.summary) && count(value.beforeTokens) && count(value.afterTokens)
+				&& Array.isArray(value.requestIds) && value.requestIds.every(identifier);
+		case 'manual-compaction-applied':
+			return identifier(value.throughTaskId) && text(value.summary) && (value.requestId === undefined || identifier(value.requestId));
+		case 'run':
+			return identifier(value.id) && (value.phase === 'start' || value.phase === 'end')
+				&& (value.resumeFrom === undefined || count(value.resumeFrom)) && (value.status === undefined || terminalStates.has(value.status));
+		case 'transmission':
+			return identifier(value.requestId) && count(value.attempt) && count(value.send)
+				&& ['dispatched', 'response', 'model-output', 'ended', 'error', 'cancelled'].some((phase) => phase === value.phase);
+		case 'sdk-retry-scheduled':
+			return identifier(value.requestId) && count(value.attempt) && count(value.retryIndex) && count(value.limit)
+				&& duration(value.plannedMs) && text(value.reason) && (value.previousSend === undefined || count(value.previousSend));
+		case 'sdk-retry':
+			return identifier(value.requestId) && count(value.attempt) && count(value.previousSend) && count(value.send)
+				&& value.send > value.previousSend && duration(value.elapsedMs) && text(value.reason)
+				&& (value.policy === 'provider-sdk' || value.policy === 'bedrock-sdk');
+		case 'retry':
+			return identifier(value.previousRequestId) && identifier(value.requestId) && count(value.attempt) && duration(value.waitMs)
+				&& ['reconnect', 'context', 'skill-access', 'confirmed'].some((policy) => policy === value.policy);
+		case 'error':
+			return identifier(value.id) && text(value.phase) && text(value.code) && text(value.message) && typeof value.retryable === 'boolean';
+		case 'auxiliary-stream':
+			return isMainEntry({ type: 'stream', taskId: 'audit', batch: value.batch });
+		case 'model-usage-checkpoint':
+			return identifier(value.requestId) && count(value.send) && count(value.attempt) && record(value.receipt)
+				&& (value.receipt.usageStatus === 'provisional' || value.receipt.usageStatus === 'final')
+				&& (value.receipt.reportStatus === 'reported' || value.receipt.reportStatus === 'not-reported')
+				&& (value.receipt.reportedUsage === undefined || reportedUsage(value.receipt.reportedUsage))
+				&& (value.receipt.estimatedUsage === undefined || estimatedUsage(value.receipt.estimatedUsage))
+				&& (value.receipt.cost === undefined || duration(value.receipt.cost));
+		case 'media-usage':
+			return identifier(value.requestId) && count(value.send) && record(value.receipt)
+				&& (value.receipt.reportStatus === 'reported' || value.receipt.reportStatus === 'not-reported')
+				&& (value.receipt.reportedUsage === undefined || reportedUsage(value.receipt.reportedUsage));
+		case 'auxiliary-output':
+			return identifier(value.requestId) && 'raw' in value;
+		case 'prompt-sources':
+			return identifier(value.requestId) && Array.isArray(value.sections)
+				&& value.sections.every((item: unknown) => record(item) && text(item.tag) && text(item.text));
+		case 'command':
+			return identifier(value.callId) && text(value.tool) && text(value.command) && count(value.startedAt) && text(value.status)
+				&& executionFacts(value.facts) && Array.isArray(value.changedPaths) && value.changedPaths.every(text)
+				&& ['compared', 'incomplete', 'read-only'].some((status) => status === value.observation);
+		case 'side-queue':
+			return identifier(value.messageId) && (value.sideId === undefined || identifier(value.sideId))
+				&& ['transferred', 'accepted', 'consumed', 'failed'].some((phase) => phase === value.phase);
+		case 'tool':
+			return identifier(value.callId) && identifier(value.tool) && typeof value.readOnly === 'boolean'
+				&& typeof value.destructive === 'boolean' && (value.approvalId === undefined || identifier(value.approvalId))
+				&& (value.phase === 'start' || (value.phase === 'end' && (typeof value.ok === 'boolean' || value.outcome === 'interrupted')));
+		case 'checkpoint':
+			return identifier(value.id) && text(value.path) && text(value.backup) && isFileBackupPath(value.backup);
+		default:
+			return false;
+	}
+}
+
 export function isMainEntry(value: unknown): value is MainConversationEntry {
 	if (!record(value)) return false;
 	switch (value.type) {
+		case 'audit':
+			return identifier(value.taskId) && auditEntry(value.audit);
 		case 'side-file': {
 			const receipt = value.receipt;
 			return identifier(value.recordId) && record(receipt) && text(receipt.path) && Boolean(receipt.path)
 				&& receipt.path.length <= 4096 && !receipt.path.includes('\0')
 				&& (receipt.operation === 'created' || receipt.operation === 'modified' || receipt.operation === 'deleted')
 				&& (receipt.change === undefined || validNoteChange(receipt.change))
-				&& (receipt.backup === undefined || (text(receipt.backup) && /^\.scribe-ai\/backups\/[a-z0-9-]+\/[a-f0-9]{64}\.bak$/iu.test(receipt.backup)));
+				&& (receipt.backup === undefined || (text(receipt.backup) && isFileBackupPath(receipt.backup)));
 		}
 		case 'side-usage':
 			return identifier(value.recordId) && Array.isArray(value.messages) && value.messages.length <= 10000
@@ -322,14 +417,15 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 			const item = value.approval;
 			const outcomes = ['allow-once', 'always-allow', 'allow-switch-mode', 'deny', 'aborted',
 				'pre-approved', 'auto-approved', 'auto-denied', 'auto-timeout', 'auto-incomplete'];
-			return record(item) && identifier(item.approvalId) && identifier(item.callId) && identifier(item.toolName)
+			return (value.sideChatId === undefined || identifier(value.sideChatId))
+				&& record(item) && identifier(item.approvalId) && identifier(item.callId) && identifier(item.toolName)
 				&& (item.phase === 'request' || item.phase === 'decision') && count(item.at)
 				&& (item.target === undefined || text(item.target)) && (item.reason === undefined || text(item.reason))
 				&& (item.effects === undefined || (Array.isArray(item.effects) && item.effects.every((effect: unknown) =>
 					effect === 'network' || effect === 'outside-vault' || effect === 'subprocess' || effect === 'vault-write')))
 				&& (item.intent === undefined || text(item.intent))
 				&& (item.outcome === undefined || (typeof item.outcome === 'string' && outcomes.includes(item.outcome)))
-				&& (item.decidedBy === undefined || item.decidedBy === 'user' || item.decidedBy === 'auto-review' || item.decidedBy === 'rule')
+				&& (item.decidedBy === undefined || item.decidedBy === 'user' || item.decidedBy === 'auto-review' || item.decidedBy === 'rule' || item.decidedBy === 'runtime')
 				&& (item.instruction === undefined || text(item.instruction))
 				&& (item.durationMs === undefined || duration(item.durationMs))
 				&& (item.rule === undefined || (record(item.rule) && text(item.rule.cwd) && text(item.rule.command)));
@@ -346,7 +442,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 		}
 		case 'stream': {
 			const batch = value.batch;
-			return record(batch) && identifier(batch.requestId) && count(batch.attempt) && count(batch.at)
+			return record(batch) && (batch.channel === undefined || batch.channel === 'auxiliary') && identifier(batch.requestId) && count(batch.attempt) && count(batch.at) && (batch.send === undefined || count(batch.send))
 				&& Array.isArray(batch.deltas) && batch.deltas.length <= 100_000
 				&& batch.deltas.every((item: unknown) => record(item) && text(item.text) && count(item.dt) && count(item.contentIndex)
 					&& (item.kind === 'text' || item.kind === 'thinking' || item.kind === 'tool-input'))
@@ -379,7 +475,8 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 		case 'queue-reorder':
 			return Array.isArray(value.messageIds) && value.messageIds.length <= 10000 && value.messageIds.every(text);
 		case 'queue-reject':
-			return text(value.messageId) && Boolean(value.messageId) && text(value.reason);
+			return text(value.messageId) && Boolean(value.messageId) && text(value.reason)
+				&& (value.discarded === undefined || value.discarded === true);
 		case 'delivery':
 			return text(value.source) && text(value.target) && text(value.targetTaskId) && text(value.deliveryId)
 				&& (value.status === 'accepted' || value.status === 'started');
@@ -433,6 +530,9 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& (item.summary === 'none' || item.summary === 'saved' || item.summary === 'reused' || item.summary === 'failed')
 				&& count(item.droppedHistory) && count(item.droppedCurrent) && count(item.shortenedToolResults)
 				&& (item.throughMessage === undefined || (count(item.throughMessage) && item.throughMessage > 1))
+				&& (item.id === undefined || identifier(item.id))
+				&& (item.tokenMethod === undefined || item.tokenMethod === 'utf8-bytes-divided-by-four')
+				&& (item.summaryRequestIds === undefined || (Array.isArray(item.summaryRequestIds) && item.summaryRequestIds.every(identifier)))
 				&& (item.beforeTokens === undefined || count(item.beforeTokens))
 				&& (item.afterTokens === undefined || count(item.afterTokens))
 				&& (item.droppedHistoryRange === undefined || range(item.droppedHistoryRange))
@@ -481,13 +581,16 @@ export function isSubagentReportEntry(value: unknown): value is Extract<Conversa
 }
 
 export function isSubagentEntry(value: unknown): value is Extract<ConversationEntry, { type: 'subagent' }> {
-	if (!record(value) || value.type !== 'subagent' || !identifier(value.agentId) || !record(value.record)) return false;
+	if (!record(value) || value.type !== 'subagent' || !identifier(value.agentId) || !record(value.record)
+		|| (value.threadAfter !== undefined && !count(value.threadAfter))) return false;
 	const item = value.record;
 	switch (item.kind) {
 		case 'create': {
 			const agent = item.agent;
 			return record(agent) && agent.id === value.agentId && identifier(agent.rootTaskId)
 				&& (agent.parentId === undefined || identifier(agent.parentId)) && text(agent.name) && text(agent.role) && model(agent.model)
+				&& (agent.agentPath === undefined || (text(agent.agentPath) && /^\/root(?:\/[a-z0-9_]+)+$/u.test(agent.agentPath)))
+				&& (item.thread === undefined || item.thread === true)
 				&& (agent.parentTaskId === undefined || identifier(agent.parentTaskId))
 				&& (item.history === undefined || (Array.isArray(item.history) && item.history.every(message)))
 				&& (item.instructions === undefined || text(item.instructions))
@@ -501,7 +604,22 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 				&& (!('consumedQueueIds' in item.entry) || item.entry.consumedQueueIds === undefined)
 				&& (item.entry.type !== 'messages' || !item.entry.messages.some(({ deliveryAgents }) => deliveryAgents !== undefined));
 		case 'visibility':
-			return typeof item.closed === 'boolean';
+			return typeof item.closed === 'boolean' && (item.notification === undefined || (item.closed === true
+				&& record(item.notification) && item.notification.kind === 'exception'
+				&& isSubagentEntry({ ...value, record: { kind: 'note', note: item.notification } })));
+		case 'schedule':
+			return record(item.task) && identifier(item.task.id) && request(item.task.request) && count(item.task.createdAt)
+				&& (item.mode === undefined || item.mode === 'ask' || item.mode === 'auto-review' || item.mode === 'full-access')
+				&& (item.restored === undefined || item.restored === true)
+				&& (item.review === undefined || (record(item.review) && item.review.kind === 'review'
+					&& item.review.disposition === 'revise' && isSubagentEntry({ ...value, record: item.review })));
+		case 'run-link':
+			return identifier(item.taskId) && (item.planning === undefined || item.planning === true)
+				&& (item.finished === undefined || item.finished === true);
+		case 'unschedule':
+			return identifier(item.taskId);
+		case 'submission':
+			return identifier(item.taskId) && text(item.text) && Boolean(item.text.trim());
 		case 'request': {
 			const request = item.request;
 			return record(request) && identifier(request.id) && request.agentId === value.agentId && count(request.createdAt)
@@ -515,7 +633,7 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 		case 'note': {
 			const note = item.note;
 			return record(note) && identifier(note.id) && identifier(note.from) && identifier(note.to) && text(note.text)
-				&& (note.kind === 'message' || note.kind === 'result' || note.kind === 'question' || note.kind === 'answer')
+				&& (note.kind === 'message' || note.kind === 'result' || note.kind === 'question' || note.kind === 'answer' || note.kind === 'exception')
 				&& (note.status === undefined || runStates.has(note.status))
 				&& (note.agentName === undefined || identifier(note.agentName))
 				&& (note.questionId === undefined || identifier(note.questionId))
@@ -540,10 +658,10 @@ export const RECORD_VERSION = 1;
 
 /** 本版本认识的记录类型。不在其中的类型才允许按 sk 标记跳过。 */
 const knownRecordTypes = new Set([
-	'session', 'side-file', 'side-usage', 'queue-add', 'queue-edit', 'queue-delete', 'queue-reorder',
+	'session', 'audit', 'side-file', 'side-usage', 'queue-add', 'queue-edit', 'queue-delete', 'queue-reorder',
 	'start', 'messages', 'step', 'plan-enter', 'destination', 'retry', 'history-summary', 'run-summary',
 	'prompt-context', 'video-item', 'pdf-item', 'video-analysis', 'context-compaction', 'auxiliary-usage',
-	'subagent-result', 'finish', 'chat-tasks', 'subagent', 'subagent-report', 'truncate-from', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'file-summary', 'rollback', 'rollback', 'delivery', 'file-summary', 'rollback', 'queue-reject', 'delivery', 'queue-reject', 'file-change', 'approval',
+	'subagent-result', 'finish', 'chat-tasks', 'subagent', 'subagent-report', 'truncate-from', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'file-summary', 'rollback', 'delivery', 'queue-reject',
 ]);
 
 export function isSessionHeader(value: unknown): value is SessionHeader {
@@ -582,21 +700,17 @@ export function isSkippableRecord(line: string): boolean {
  * 写入方声明的可见性：model=载荷会进入模型上下文，ui=只驱动界面与恢复，audit=内部记账。
  * 注意不要用 Message.local 推导——它只表示不计用量，local 消息照样进提示词。
  */
-const modelVisible = new Set([
-	'start', 'messages', 'prompt-context', 'history-summary', 'run-summary',
-	'video-item', 'pdf-item', 'video-analysis', 'plan-enter', 'subagent', 'subagent-result', 'request', 'failure', 'stream', 'boundary',
-]);
 const uiVisible = new Set([
-	'step', 'finish', 'retry', 'queue-add', 'queue-edit', 'queue-delete', 'queue-reorder',
+	'start', 'messages', 'step', 'finish', 'retry', 'queue-add', 'queue-edit', 'queue-delete', 'queue-reorder',
 	'chat-tasks', 'side-file', 'side-usage', 'subagent-report', 'truncate-from',
 ]);
 
 export function visibilityOf(type: string): RecordVisibility {
-	return modelVisible.has(type) ? 'model' : uiVisible.has(type) ? 'ui' : 'audit';
+	return uiVisible.has(type) ? 'ui' : 'audit';
 }
 
 /** 丢失后不影响对话本身重建的记录，才允许未知版本安全跳过。 */
-const skippable = new Set(['session', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'destination', 'auxiliary-usage', 'context-compaction']);
+const skippable = new Set(['session', 'audit', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'destination', 'auxiliary-usage', 'context-compaction']);
 
 export function isSkippableType(type: string): boolean {
 	return skippable.has(type);
@@ -623,6 +737,9 @@ export function isQueueEntry(item: ConversationEntry): item is Extract<Conversat
 export function replayQueueEntry(id: string, queue: Map<string, QueuedMessage>, item: ConversationEntry): void {
 	if (item.type === 'start' && item.task.request.conversationId !== id) throw new ConversationRecordError('任务不属于此对话。');
 	switch (item.type) {
+		case 'audit':
+			if (item.audit.kind === 'side-queue' && item.audit.phase === 'consumed') queue.delete(item.audit.messageId);
+			break;
 		case 'queue-add':
 			if (item.message.request.conversationId !== id || queue.has(item.message.id)) {
 				throw new ConversationRecordError('排队消息不属于此对话或编号重复。');
@@ -637,6 +754,9 @@ export function replayQueueEntry(id: string, queue: Map<string, QueuedMessage>, 
 		}
 		case 'queue-delete':
 			if (!queue.delete(item.messageId)) throw new ConversationRecordError('找不到要删除的排队消息。');
+			break;
+		case 'queue-reject':
+			if (item.discarded) queue.delete(item.messageId);
 			break;
 		case 'queue-reorder': {
 			if (item.messageIds.length !== queue.size || new Set(item.messageIds).size !== item.messageIds.length) {
@@ -680,16 +800,6 @@ function cutRunMessages(run: SavedRun, messageId: string) {
 	run.finalized = true;
 }
 
-/** 发起改写后的新一轮前，按截断标记同样的规则算出模型看到的历史。 */
-export function cutSnapshotFromMessage(snapshot: ConversationSnapshot, taskId: string, messageId: string): ConversationSnapshot {
-	const at = snapshot.runs.findIndex((run) => run.state.taskId === taskId);
-	const run = at < 0 ? undefined : snapshot.runs[at];
-	if (!run) throw new Error('对话中找不到这条消息。');
-	const cut: SavedRun = { ...run, state: { ...run.state, messages: [...run.state.messages] } };
-	cutRunMessages(cut, messageId);
-	return { ...snapshot, runs: [...snapshot.runs.slice(0, at), cut] };
-}
-
 /** 恢复历史和停留位置。未写入结束状态的任务显示为中断。 */
 export async function replayConversation(id: string, entries: AsyncIterable<ConversationEntry> | Iterable<ConversationEntry>): Promise<ConversationSnapshot> {
 	const runs = new Map<string, SavedRun>();
@@ -697,6 +807,7 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 	const finished = new Set<string>();
 	const subagents: SavedSubagentEntry[] = [];
 	const sideRecords = new Map<string, import('../../types').SideRecord>();
+	let manualCompaction: ConversationSnapshot['manualCompaction'];
 	const index = createSubagentRecordIndex(id);
 	// 编辑改为追加截断，物理记录不删；这里按记录位置算出逻辑上保留的部分。
 	const startIndex = new Map<string, number>();
@@ -726,6 +837,8 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 				subagents.splice(i, 1);
 				subagentPositions.splice(i, 1);
 			}
+			if (manualCompaction && (!runs.has(manualCompaction.throughTaskId)
+				|| (item.messageId !== undefined && item.taskId === manualCompaction.throughTaskId))) manualCompaction = undefined;
 			// 队列属于整段对话，消费不因改写而撤销：与改写前保持一致。
 			continue;
 		}
@@ -743,12 +856,25 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 			continue;
 		}
 		if (item.type === 'subagent') {
-			subagents.push({ agentId: item.agentId, record: item.record });
+			subagents.push({ agentId: item.agentId, record: item.record, threadAfter: item.threadAfter ?? item.seq });
 			subagentPositions.push(at);
 			continue;
 		}
 		replayQueueEntry(id, queue, item);
+		if (item.type === 'audit') {
+			const run = runs.get(item.taskId);
+			if (run) rememberAudit(run, item);
+			const audit = item.audit;
+			if (audit.kind === 'manual-compaction-applied' && runs.has(audit.throughTaskId)) {
+				manualCompaction = { throughTaskId: audit.throughTaskId, text: audit.summary, ...(audit.requestId && { requestId: audit.requestId }) };
+			}
+			continue;
+		}
 		if (isQueueEntry(item) || item.type === 'chat-tasks' || item.type === 'delivery') continue;
+		if (item.type === 'approval' && item.sideChatId) continue;
+		if (item.type === 'request' && item.snapshot.media) continue;
+		if ((item.type === 'request' || item.type === 'file-change' || item.type === 'file-summary' || item.type === 'rollback')
+			&& finished.has(item.taskId)) continue;
 		if (item.type === 'start') {
 			const { task, model } = item;
 			if (runs.has(task.id)) throw new Error('对话中的任务编号无效或重复。');
@@ -764,6 +890,7 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 		}
 		const run = runs.get(item.taskId);
 		if (!run) throw new Error('对话中的任务记录顺序无效。');
+		rememberAudit(run, item);
 		if (item.type === 'subagent-report') {
 			run.subagentReport = item.report;
 			continue;
@@ -891,6 +1018,7 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 				throw new ConversationRecordError('对话记录格式无效。');
 		}
 	}
-	return { id, runs: [...runs.values()], ...(queue.size ? { queue: [...queue.values()] } : {}),
+	for (const run of runs.values()) restoreInterruptedDraft(run);
+	return { id, runs: [...runs.values()], ...(manualCompaction && { manualCompaction }), ...(queue.size ? { queue: [...queue.values()] } : {}),
 		...(subagents.length ? { subagents } : {}), ...(sideRecords.size ? { sideRecords: [...sideRecords.values()] } : {}) };
 }

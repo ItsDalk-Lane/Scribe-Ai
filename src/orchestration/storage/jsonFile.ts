@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { hasFileErrorCode } from '../../tools/support/pathUtils';
 
@@ -17,11 +17,20 @@ export async function ensureStoredDirectory(path: string): Promise<void> {
 	if (!(await lstat(path)).isDirectory()) throw new Error('Scribe Ai 的数据目录无效。');
 }
 
-export async function openStoredFile(path: string) {
+export async function ensurePrivateStoredDirectory(path: string): Promise<void> {
+	await ensureStoredDirectory(path);
+	const stat = await lstat(path);
+	const uid = process.getuid?.();
+	if (await realpath(path) !== path || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o022) !== 0))) {
+		throw new Error('Scribe Ai 的私有数据目录无效。');
+	}
+}
+
+export async function openStoredFile(path: string, checkOwner = false) {
 	const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 	try {
 		const stat = await file.stat();
-		if (!stat.isFile() || stat.nlink !== 1) throw new Error('Scribe Ai 的数据文件无效。');
+		if (!stat.isFile() || stat.nlink !== 1 || (checkOwner && process.getuid && stat.uid !== process.getuid())) throw new Error('Scribe Ai 的数据文件无效。');
 		return { file, stat };
 	} catch (error) {
 		await file.close();

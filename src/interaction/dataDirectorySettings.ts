@@ -5,12 +5,13 @@ import type ScribeAiPlugin from '../main';
 import { openSystemDirectory } from './openSystemDirectory';
 import { clearSpillFiles, sweepSpillFiles } from '../tools/support/spillCleanup';
 import { retainedImagePaths } from '../orchestration/storage/retainedImages';
+import { conversationIdPattern } from '../orchestration/storage/paths';
 import { uiText } from './uiText';
 
 const RETENTION_DAYS = [7, 30, 90, 180, 0] as const;
 
 /** 缓存清理统计会话及工具输出子目录。 */
-function directoryBytes(path: string, directoriesOnly = false): number {
+function directoryBytes(path: string): number {
 	let entries;
 	try { entries = readdirSync(path, { withFileTypes: true }); }
 	catch { return 0; }
@@ -19,10 +20,17 @@ function directoryBytes(path: string, directoriesOnly = false): number {
 		const child = join(path, entry.name);
 		try {
 			if (entry.isDirectory()) total += directoryBytes(child);
-			else if (!directoriesOnly && entry.isFile()) total += statSync(child).size;
+			else if (entry.isFile()) total += statSync(child).size;
 		} catch { /* 统计期间文件消失，忽略。 */ }
 	}
 	return total;
+}
+
+function conversationCacheBytes(root: string): number {
+	try {
+		return readdirSync(root, { withFileTypes: true }).reduce((total, entry) => entry.isDirectory() && conversationIdPattern.test(entry.name)
+			? total + directoryBytes(join(root, entry.name, 'cache')) : total, 0);
+	} catch { return 0; }
 }
 
 function formatBytes(bytes: number): string {
@@ -85,7 +93,7 @@ export function renderDataDirectorySettings(panel: HTMLElement, plugin: ScribeAi
 
 	const cache = new Setting(panel).setDesc(text.clearCacheDescription);
 	const updateCache = () => {
-		const size = logs.size() + directoryBytes(paths.cache, true);
+		const size = logs.size() + conversationCacheBytes(paths.cache);
 		cache.setName(size ? `${text.clearCache} (${formatBytes(size)})` : text.clearCache);
 	};
 	updateCache();
