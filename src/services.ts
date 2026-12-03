@@ -77,7 +77,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	});
 	const media = createMediaTools({ settings, secrets: app.secretStorage, fetcher: mediaFetch, videos: mediaVideos, conversations,
 		refreshRadiusLogin: (signal) => baseModels.refreshRadiusMediaLogin(signal) });
-	const tools = createToolLayer(conversations.shellJobHistory, mcp, cacheDirectory, webSearch.tools, app, media);
+	const tools = createToolLayer(conversations.shellJobHistory, mcp, cacheDirectory, webSearch.tools, app, media, settings.shellPreference);
 
 	// 第五层：通信层（仅负责模型服务接入）
 	const credentials = createCredentialStore(app, settings.communication);

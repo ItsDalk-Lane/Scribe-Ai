@@ -109,6 +109,24 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 						}),
 				);
 
+			if (process.platform === 'win32') {
+				new Setting(generalGroup)
+					.setName(text.shellPreference)
+					.setDesc(text.shellPreferenceDescription)
+					.addDropdown((dropdown) =>
+						dropdown
+							.addOption('', text.shellAuto)
+							.addOption('powershell', 'PowerShell')
+							.addOption('bash', 'Bash')
+							.setValue(settings.shellPreference ?? '')
+							.onChange(async (value) => {
+								if (value === 'bash' || value === 'powershell') settings.shellPreference = value;
+								else delete settings.shellPreference;
+								await this.plugin.saveSettings();
+							}),
+					);
+			}
+
 			new Setting(generalGroup)
 				.setName(text.confirmChatRemoval)
 				.setDesc(text.confirmChatRemovalDescription)

@@ -19,7 +19,7 @@ import { publicImageUrl } from '../support/remoteImage';
 
 const toolNames: Record<MediaOperation, string> = {
 	image: 'GenerateImage', 'image-edit': 'EditImage', video: 'GenerateVideo', 'video-edit': 'EditVideo',
-	'speech-synthesis': 'Speech', 'speech-recognition': 'Speech',
+	'speech-synthesis': 'SynthesizeSpeech', 'speech-recognition': 'TranscribeSpeech',
 };
 const descriptions: Record<MediaOperation, string> = {
 	image: '根据提示词生成图片。',

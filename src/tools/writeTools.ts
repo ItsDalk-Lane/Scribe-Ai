@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
-import type { ToolModule } from '../types';
+import type { App } from 'obsidian';
+import type { ToolDefinition } from '../types';
 import { fileToolInput, prepareFileChange, requiredText } from './support/fileAccess';
 
 const stringProperty = { type: 'string' };
 export const editTextNotFound = '文件中没有找到要替换的文本。';
 
-export const writeTools: ToolModule = () => [{
+export const writeTools = (app?: App): ToolDefinition[] => [{
 	name: 'Write',
 	description: 'Create or overwrite a UTF-8 text file in an existing folder. Before overwriting, read all lines of the current file with Read. Use smaller pages if output was truncated. For local changes use Edit. The selected execution mode determines whether approval is needed.',
 	inputSchema: {
@@ -51,6 +52,8 @@ export const writeTools: ToolModule = () => [{
 	},
 }, {
 	name: 'NotebookEdit',
+	// 库内没有笔记本时不注册，避免为用不上的能力占一个工具定义。
+	isAvailable: () => Boolean(app?.vault.getFiles?.().some((file) => file.extension === 'ipynb')),
 	description: 'Replace, insert, or delete a Jupyter notebook cell. Read the notebook first. Use its cell ID or cell-N for legacy cells without IDs, where N is a zero-based position. Insertion without an ID goes at the beginning. The selected execution mode determines whether approval is needed.',
 	inputSchema: {
 		type: 'object',

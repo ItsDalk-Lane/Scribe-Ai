@@ -339,6 +339,10 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 	};
 }
 
-export function shellTools(jobs?: ShellJobs): ToolDefinition[] {
-	return [shellTool('Bash', jobs), shellTool('PowerShell', jobs)];
+export function shellTools(jobs?: ShellJobs, preference?: 'bash' | 'powershell'): ToolDefinition[] {
+	// 每个会话只注册一个命令行工具：非 Windows 用 Bash，Windows 按用户指定，否则按可用性挑。
+	const order: ShellName[] = process.platform === 'win32' && preference !== 'bash'
+		? ['PowerShell', 'Bash'] : ['Bash', 'PowerShell'];
+	const chosen = order.find((name) => executable(name) !== undefined) ?? order[0]!;
+	return [shellTool(chosen, jobs)];
 }

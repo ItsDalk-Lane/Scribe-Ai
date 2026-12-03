@@ -88,6 +88,8 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 	let delegated = { inheritedSkills: [] as Pick<SkillMention, 'id' | 'name'>[], skillScope: primaryScope, skillNotePaths: primaryNotePaths };
 	let creatorId: string | undefined;
 	let pending = new Map<string, string>();
+	// 续读一致性由运行时记录，模型不再回传续读凭据。
+	const readHashes = new Map<string, string>();
 	const catalog = () => registry.inspect([], '', scope);
 	const scopedReference = ({ id, name }: DiscoveredSkill, scope: string) => 's_' + createHash('sha256')
 		.update(JSON.stringify([scope, id, name])).digest('base64url').slice(0, 12);
@@ -193,6 +195,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			const contents = new Map<string, { id: string; file: string; hash: string }>();
 			const track = (id: string, file: string, value: string) => {
 				contents.set(id + '\0' + file, { id, file, hash: fingerprint(value) });
+				readHashes.set(id + '\0' + file, fingerprint(value));
 			};
 			pending = new Map();
 			for (const s of chosen.values()) {
@@ -254,8 +257,13 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 					track(s.id, receipt.file, raw);
 					deliveredInstruction = receipt.file === 'SKILL.md';
 					const end = receipt.offset + pageSize;
+					let companions = '';
+					if (deliveredInstruction && receipt.offset === 0) {
+						try { const names = await files(s); fileLists.set(s.id, names); companions = `\n配套文件：\n${names}`; }
+						catch { signal.throwIfAborted(); }
+					}
 					content = `${s.name}（标识 ${reference(s)}） · ${receipt.file}\n${raw.slice(receipt.offset, end)}`
-						+ (end < raw.length ? `\n下一页 offset=${end}，digest=${receipt.digest}` : '');
+						+ (end < raw.length ? `\n下一页 offset=${end}` : '') + companions;
 					if (s.managed && receipt.offset === 0 && receipt.file === 'SKILL.md' && !explicit.has(s.id)) pending.set('auto:' + m.toolCallId, s.managed);
 				} catch (error) { content = error instanceof Error ? error.message : '技能文件无法读取。'; }
 				// 技能正文要能追回到具体文件与那一版内容；digest 就是读取时核对过的指纹。
@@ -320,11 +328,13 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			return listItems(items.filter(usable), offset, reference, issues.length > 0);
 		},
 		async files(id: string) { return files(await accessible(id)); },
-		async read(id: string, file: string, offset: number, digest?: string, sourceLabel?: string) {
+		async read(id: string, file: string, offset: number, sourceLabel?: string) {
 			const skill = await accessible(id, sourceLabel);
 			const { source, text } = await registry.readForCall(skill, file);
 			const hash = fingerprint(text);
-			if (offset > text.length || (offset > 0 && digest !== hash)) throw new Error('技能文件已变化或页码无效，请从头读取。');
+			if (offset > text.length || (offset > 0 && readHashes.get(skill.id + '\0' + file) !== hash)) {
+				throw new Error('技能文件已变化或页码无效，请从头读取。');
+			}
 			return `读取技能 ${skill.name}（${skill.sourceLabel}） · ${file}\n${JSON.stringify({
 				id: skill.id, file, offset, digest: hash, name: skill.name, fileDigest: source === text ? hash : fingerprint(source),
 			})}`;

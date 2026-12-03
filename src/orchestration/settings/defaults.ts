@@ -206,6 +206,8 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 			|| stored.chatLocation === 'editor-tab'
 			? stored.chatLocation
 			: DEFAULT_SETTINGS.chatLocation,
+		...(stored.shellPreference === 'bash' || stored.shellPreference === 'powershell'
+			? { shellPreference: stored.shellPreference } : {}),
 		confirmChatRemoval: typeof stored.confirmChatRemoval === 'boolean'
 			? stored.confirmChatRemoval
 			: DEFAULT_SETTINGS.confirmChatRemoval,

@@ -5,7 +5,7 @@ import { dirname, join, posix } from 'node:path';
 import type { PreparedTool, ToolContext } from '../../types';
 import { authorizedLineRange, openToolFile, recheckToolPath, resolveToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
-import { isSensitiveFile, requireFileBackup } from './fileBackups';
+import { isSensitiveFile, saveFileBackup } from './fileBackups';
 import { captureNoteChange } from './noteChange';
 import { WRITING_RULE_FILENAME } from '../../orchestration/context/writingRules';
 
@@ -93,7 +93,6 @@ export async function prepareFileChange(
 	const reason = writingRule ? '可信的写作规则会影响此目录后续的聊天任务。'
 		: external ? '此操作将写入当前笔记库以外的文件。' : undefined;
 	const sensitive = mode === 'full-access' && isSensitiveFile(ctx, path);
-	if (sensitive && fingerprint !== undefined) await requireFileBackup(ctx, path, fingerprint);
 	return {
 		...(direct ? { independent: true } : {
 			approval: { title: before === undefined ? '创建文件' : '修改文件', target: path.displayPath, before, after,
@@ -121,10 +120,11 @@ export async function prepareFileChange(
 					return after;
 				});
 			} else {
-				backup = await replaceDiskFile(ctx, current, before, after, sensitive ? fingerprint : undefined);
+				backup = await replaceDiskFile(ctx, current, before, after, sensitive);
 			}
 			ctx.readFiles.set(current.absolutePath, fileFingerprint(after));
-			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`;
+			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`
+				+ (backup ? `\n改动前的版本已备份到 ${backup}。` : '');
 			const guarded = isSensitiveFile(ctx, current);
 			const noteChange = vaultPath && !guarded ? captureNoteChange(vaultPath, before, after) : undefined;
 			// 没记全文就要说明原因；敏感文件按约定只留元数据。
@@ -146,14 +146,15 @@ async function replaceDiskFile(
 	path: ResolvedToolPath,
 	before: string | undefined,
 	after: string,
-	requiredBackupFingerprint: string | undefined,
+	sensitive: boolean,
 ): Promise<string | undefined> {
 	const staging = await mkdtemp(join(dirname(path.absolutePath), '.scribe-ai-'));
 	try {
 		const temp = join(staging, 'content');
 		await writeFile(temp, after, { mode: 0o600 });
 		await chmod(temp, (path.stat?.mode ?? 0o600) & 0o777);
-		const backup = requiredBackupFingerprint === undefined ? undefined : await requireFileBackup(ctx, path, requiredBackupFingerprint);
+		// 受保护位置在提交前自动留存当前字节，模型不必先单独备份。
+		const backup = sensitive ? (await saveFileBackup(ctx, path)).backup : undefined;
 		const current = await recheckToolPath(ctx, path, 'write');
 		if (await readToolFile(ctx, current) !== before) throw new Error('文件已变化，请重新读取和确认。');
 		ctx.signal.throwIfAborted();

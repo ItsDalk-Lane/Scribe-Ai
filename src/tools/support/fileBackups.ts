@@ -4,13 +4,13 @@ import type { Stats } from 'node:fs';
 import { open, realpath, rename, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, posix, relative, sep } from 'node:path';
-import { ensureStoredDirectory, openStoredFile, storageStat } from '../../orchestration/storage/jsonFile';
+import { ensureStoredDirectory, storageStat } from '../../orchestration/storage/jsonFile';
 import { conversationDirectory, SCRIBE_DATA_DIRECTORY, scribeDataPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
 import { hasFileErrorCode, openToolFile, recheckToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
 
-const missingBackup = '请先用 BackupFile 备份当前版本。文件或备份变化后必须重新备份。';
+const missingBackup = '备份目录在保存期间发生变化，请重试。';
 
 export function isSensitiveFile(ctx: ToolContext, path: ResolvedToolPath): boolean {
 	const roots = [SCRIBE_DATA_DIRECTORY, ctx.app.vault.configDir.toLowerCase()];
@@ -91,22 +91,5 @@ export async function saveFileBackup(ctx: ToolContext, path: ResolvedToolPath) {
 		await unlink(temporary).catch((error: unknown) => {
 			if (!hasFileErrorCode(error, 'ENOENT')) throw error;
 		});
-	}
-}
-
-export async function requireFileBackup(ctx: ToolContext, path: ResolvedToolPath, fingerprint: string): Promise<string> {
-	try {
-		const { vault, directory } = await backupDirectory(ctx);
-		const backup = join(directory, backupFilename(path, fingerprint));
-		const { file, stat } = await openStoredFile(backup);
-		try {
-			if (stat.size !== path.stat?.size || await hashFile(file, stat, ctx.signal) !== fingerprint) throw new Error(missingBackup);
-		} finally {
-			await file.close();
-		}
-		return relative(vault, backup).split(sep).join('/');
-	} catch {
-		ctx.signal.throwIfAborted();
-		throw new Error(missingBackup);
 	}
 }

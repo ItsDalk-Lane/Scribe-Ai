@@ -1,4 +1,4 @@
-import { backupToolName, deleteToolName } from '../../tools/backupTools';
+import { backupToolName, deleteToolName, restoreToolName } from '../../tools/backupTools';
 import { skillWriteProtected } from '../../skills/library/writeProtection';
 import { realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
@@ -91,7 +91,7 @@ export async function createPermissionPolicy(
 		},
 		canWrite: (path) => access(path, true),
 		canCallTool: ({ name }) => toolsEnabled()
-			&& (currentMode() === 'full-access' || (name !== backupToolName && name !== deleteToolName)),
+			&& (currentMode() === 'full-access' || (name !== backupToolName && name !== deleteToolName && name !== restoreToolName)),
 		canSendOutbound: () => true,
 		isPreApproved: (approval) => (approval.kind === 'shell' || approval.kind === 'vault-shell')
 			&& approval.after !== undefined && approvedCommand?.(approval.target, approval.after) === true,

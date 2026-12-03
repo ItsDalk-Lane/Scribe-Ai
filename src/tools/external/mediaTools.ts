@@ -25,7 +25,8 @@ import type { MediaDestination } from '../support/generatedMediaFiles';
 
 const imageName = 'GenerateImage';
 const videoName = 'GenerateVideo';
-const speechName = 'Speech';
+const synthesizeName = 'SynthesizeSpeech';
+const transcribeName = 'TranscribeSpeech';
 const maxPrompt = 8_000;
 const imageFields = ['size', 'format', 'background'];
 const videoFields = ['resolution', 'ratio', 'duration', 'generateAudio'];
@@ -272,52 +273,50 @@ export function createMediaTools(options: {
 		return tool;
 	}
 
-	function speechTool(actions: string[], synthesize?: ToolDefinition, transcribe?: ToolDefinition): ToolDefinition {
-		const properties = {
-			...(synthesize?.inputSchema.properties as Record<string, unknown> | undefined),
-			...(transcribe?.inputSchema.properties as Record<string, unknown> | undefined),
-			// The selected operation validates its own parameter schema.
-			...(Boolean(synthesize || transcribe) && { parameters: { type: 'object' } }),
-		};
+	function legacySynthesis(): ToolDefinition {
 		const tool: ToolDefinition = {
-			name: speechName,
-			description: '使用所选语音模型。synthesize 将 text 合成为语音；recognize 转写本轮明确附加的音频。',
-			inputSchema: { type: 'object', required: ['action'], additionalProperties: false, properties: {
-				text: { type: 'string' }, audioPath: { type: 'string' }, ...properties, action: { type: 'string', enum: actions },
-			} },
+			name: synthesizeName,
+			description: '把 text 中的文字合成为可播放的音频。',
+			inputSchema: { type: 'object', required: ['text'], additionalProperties: false, properties: { text: { type: 'string' } } },
 			isReadOnly: false,
 			async prepare(input, ctx) {
-				const action = input && typeof input === 'object' && 'action' in input ? input.action : undefined;
-				const adapter = action === 'synthesize' ? synthesize : action === 'recognize' ? transcribe : undefined;
-				if (adapter) return adapter.prepare(input, ctx);
-				const args = fileToolInput(input, ['action', 'text', 'audioPath']);
-				const operation = args.action;
-				if (operation !== 'synthesize' && operation !== 'recognize') throw new Error('请选择语音合成或语音识别。');
-				const kind = operation === 'synthesize' ? 'speech-synthesis' : 'speech-recognition';
-				const config = legacy(kind);
+				const config = legacy('speech-synthesis');
 				if (!config) throw new Error('请先添加对应的语音模型。');
-				const guarded = guard(ctx, tool, () => [mediaModelConfig(settings, kind), settings.media?.speechDirectory], config.model, 'speech-synthesis', ARK_TTS_URL);
-				if (operation === 'synthesize') {
-					const text = prompt(args, 'text', ARK_MAX_SPEECH_TEXT_BYTES);
-					if (args.audioPath !== undefined || text.includes(guarded.connection.key)) throw new Error('语音合成只接受要朗读的文本。');
-					const voice = config.voice ?? DEFAULT_MEDIA_VOICE;
-					const synthesis = resolveSpeechSynthesisOptions(config.speechSynthesis);
-					const output = destination(ctx, settings.media?.speechDirectory);
-					await checkMediaDirectory(output);
-					return approved(ctx, '批准语音合成', ARK_TTS_URL, { model: config.model, text, voice, ...synthesis, directory: output.directory ?? '聊天媒体缓存' },
-						guarded.connection.identity, async () => {
-							await checkMediaDirectory(output);
-							const bytes = await synthesizeSpeech(guarded.fetch, guarded.connection.key, { text, voice, ...synthesis }, ctx.signal, guarded.check);
-							guarded.check();
-							const { format, sampleRate } = synthesis;
-							const outputFormat = format === 'pcm' ? { extension: 'pcm' as const, sampleRate } : format === 'ogg_opus' ? 'ogg' : format;
-							const media = await saveGeneratedMedia(output, 'audio', outputFormat, bytes, ctx.signal);
-							return { content: `已合成语音并在聊天中提供播放器。文件：${media.path}。`, generatedMedia: [media] };
-						});
-				}
-				const path = requiredText(args, 'audioPath');
+				const guarded = guard(ctx, tool, () => [mediaModelConfig(settings, 'speech-synthesis'), settings.media?.speechDirectory], config.model, 'speech-synthesis', ARK_TTS_URL);
+				const text = prompt(fileToolInput(input, ['text']), 'text', ARK_MAX_SPEECH_TEXT_BYTES);
+				if (text.includes(guarded.connection.key)) throw new Error('语音合成只接受要朗读的文本。');
+				const voice = config.voice ?? DEFAULT_MEDIA_VOICE;
+				const synthesis = resolveSpeechSynthesisOptions(config.speechSynthesis);
+				const output = destination(ctx, settings.media?.speechDirectory);
+				await checkMediaDirectory(output);
+				return approved(ctx, '批准语音合成', ARK_TTS_URL, { model: config.model, text, voice, ...synthesis, directory: output.directory ?? '聊天媒体缓存' },
+					guarded.connection.identity, async () => {
+						await checkMediaDirectory(output);
+						const bytes = await synthesizeSpeech(guarded.fetch, guarded.connection.key, { text, voice, ...synthesis }, ctx.signal, guarded.check);
+						guarded.check();
+						const { format, sampleRate } = synthesis;
+						const outputFormat = format === 'pcm' ? { extension: 'pcm' as const, sampleRate } : format === 'ogg_opus' ? 'ogg' : format;
+						const media = await saveGeneratedMedia(output, 'audio', outputFormat, bytes, ctx.signal);
+						return { content: `已合成语音并在聊天中提供播放器。文件：${media.path}。`, generatedMedia: [media] };
+					});
+			},
+		};
+		return tool;
+	}
+
+	function legacyRecognition(): ToolDefinition {
+		const tool: ToolDefinition = {
+			name: transcribeName,
+			description: '转写本轮明确附加的音频文件。',
+			inputSchema: { type: 'object', required: ['audioPath'], additionalProperties: false, properties: { audioPath: { type: 'string' } } },
+			isReadOnly: false,
+			async prepare(input, ctx) {
+				const config = legacy('speech-recognition');
+				if (!config) throw new Error('请先添加对应的语音模型。');
+				const guarded = guard(ctx, tool, () => [mediaModelConfig(settings, 'speech-recognition'), settings.media?.speechDirectory], config.model, 'speech-synthesis', ARK_TTS_URL);
+				const path = requiredText(fileToolInput(input, ['audioPath']), 'audioPath');
 				const format = extname(path).slice(1).toLowerCase() as ArkSpeechAudioFormat;
-				if (args.text !== undefined || !['mp3', 'wav', 'ogg'].includes(format)) throw new Error('语音识别只接受本轮附加的 MP3、WAV 或 OGG 文件。');
+				if (!['mp3', 'wav', 'ogg'].includes(format)) throw new Error('语音识别只接受本轮附加的 MP3、WAV 或 OGG 文件。');
 				const { data, check } = await loadMediaInput(ctx, path, ARK_MAX_ASR_BYTES);
 				const recognition = resolveSpeechRecognitionOptions(config.speechRecognition);
 				return approved(ctx, '批准语音识别', ARK_ASR_URL, { model: config.model, audioPath: path, format, bytes: data.length,
@@ -344,14 +343,12 @@ export function createMediaTools(options: {
 		const video = ark && videoConfig();
 		const synthesize = configured('speech-synthesis');
 		const transcribe = configured('speech-recognition');
-		const actions = [
-			...(synthesize || ark && legacy('speech-synthesis') ? ['synthesize'] : []),
-			...(transcribe || ark && legacy('speech-recognition') ? ['recognize'] : []),
-		];
 		return [combinedMedia(imageName, '生成图片；提供 source 时改为按提示词编辑这张图片并返回新图。参数省略时沿用已保存默认值。',
 			image ? imageTool(image.model) : configured('image'), configured('image-edit')),
 		combinedMedia(videoName, '生成视频；提供视频素材时改为按提示词修改它，提供图片时作为首帧。规格用独立参数填写，提示词只写内容。插件在原聊天更新进度及成品，请勿重复提交来查询进度。',
 			video && videos ? videoTool(video.model) : configured('video'), configured('video-edit')),
-		actions.length ? speechTool(actions, synthesize, transcribe) : undefined].filter((tool): tool is ToolDefinition => tool !== undefined);
+		synthesize ?? (ark && legacy('speech-synthesis') ? legacySynthesis() : undefined),
+		transcribe ?? (ark && legacy('speech-recognition') ? legacyRecognition() : undefined)]
+			.filter((tool): tool is ToolDefinition => tool !== undefined);
 	};
 }

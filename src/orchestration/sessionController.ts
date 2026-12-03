@@ -3,7 +3,7 @@ import { createSideRuntime } from './sideRuntime';
 import { createConversationActivity } from './conversationActivity';
 import { addressWithin, createConversationManagement } from './conversationManagement';
 import type { Delivery, ManagedRun, ReviewEvidence } from './conversationManagement';
-import { backupToolName, deleteToolName } from '../tools/backupTools';
+import { backupToolName, deleteToolName, restoreToolName } from '../tools/backupTools';
 import { createRunPromptContext } from './context/promptContext';
 import { createLongTermMemory } from './context/longTermMemory';
 import { createDirectoryRules } from './context/writingRules';
@@ -394,7 +394,7 @@ async function runTask(
 			};
 			const runPermissions = ctx.permissions;
 			if (intent === 'plan' && !child) ctx.canDescribeTool = (tool) => toolsEnabledAtStart && toolsEnabled()
-				&& tool.name !== backupToolName && tool.name !== deleteToolName
+				&& tool.name !== backupToolName && tool.name !== deleteToolName && tool.name !== restoreToolName
 				&& (tool.name !== askUserQuestionName || runPermissions.canCallTool(tool));
 			const canDescribe = ctx.canDescribeTool ?? ((tool) => runPermissions.canCallTool(tool));
 			ctx.canDescribeTool = (tool) => canDescribe(tool)

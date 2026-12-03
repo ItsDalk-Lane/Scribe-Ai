@@ -848,7 +848,6 @@ void test('full access saves actual backup receipts with the run across reopenin
 	await writeFile(file, 'original\nkeep');
 	const calls: ToolCall[] = [
 		{ id: 'read', name: 'Read', input: { file_path: file } },
-		{ id: 'early', name: 'Edit', input: { file_path: file, old_string: 'original', new_string: 'blocked' } },
 		{ id: 'backup', name: 'BackupFile', input: { file_path: file } },
 		{ id: 'edit', name: 'Edit', input: { file_path: file, old_string: 'original', new_string: 'updated' } },
 	];
@@ -864,7 +863,9 @@ void test('full access saves actual backup receipts with the run across reopenin
 	const state = await sessions.submit({ conversationId: id, instruction: '备份并更新该文件。', refs: [] },
 		{ approve: async () => assert.fail('Full access should run this file change directly') },
 		undefined, { executionMode: 'full-access' }).result;
-	assert.deepEqual(state.messages.filter(({ toolCallId }) => toolCallId).map(({ isError }) => isError), [false, true, false, false], state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content);
+	assert.deepEqual(state.messages.filter(({ toolCallId }) => toolCallId).map(({ isError }) => isError), [false, false, false], state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content);
+	// 受保护位置的改动在同一次操作里自动留下备份路径。
+	assert.match(state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content ?? '', /备份到/u);
 	assert.equal(await readFile(file, 'utf8'), 'updated\nkeep');
 	const [saved] = (await createConversationStore(directory).load(id)).runs;
 	const receipt = saved?.state.messages.find(({ toolCallId }) => toolCallId === 'backup');
