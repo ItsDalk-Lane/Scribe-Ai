@@ -290,22 +290,49 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	assert.equal(draft.getAttribute('aria-activedescendant'), null);
 	await waitFor(() => assert(doc.activeElement === warning));
 	key(warning, 'Escape');
-	await waitFor(() => assert.deepEqual(noticeResults, [false]));
-	const restoredCommands = await outer.findByRole('listbox', { name: 'Slash commands' });
-	assert.equal(restoredCommands.id, commands.id);
-	assert.equal(draft.getAttribute('aria-activedescendant'), activeCommandId);
-	assert(restoredCommands.contains(doc.getElementById(activeCommandId)));
-	assert(doc.activeElement === draft);
-	key(draft, 'Escape');
+	// Esc 和关闭按钮一样整个收起，不再退回命令菜单。
+	await waitFor(() => assert.deepEqual(noticeResults, [true]));
 	await waitFor(() => assert(!outer.queryByRole('listbox', { name: 'Slash commands' })));
+	assert(doc.activeElement === draft);
 	assert.equal(draft.value, '/warnings');
+
+	// 从命令菜单按钮进入子界面：返回按钮回到命令菜单，焦点移到别处不收起。
+	const launcher = view.getByRole<HTMLButtonElement>('button', { name: 'Slash commands' });
+	const openPanel = async () => {
+		if (!outer.queryByRole('listbox', { name: 'Slash commands' })) click(launcher);
+		const menu = await outer.findByRole('listbox', { name: 'Slash commands' });
+		click(within(menu).getByRole('option', { name: /^Warnings/u }));
+		const opened = await outer.findByRole('dialog', { name: 'Offline notice' });
+		assert(!outer.queryByRole('listbox', { name: 'Slash commands' }));
+		return opened;
+	};
+	const opened = await openPanel();
+	// 点击弹层之外的空白处，焦点落到文档正文，子界面不收起。
+	dispatchInDom(() => fireEvent.focusOut(draft, { relatedTarget: doc.body }));
+	assert(outer.getByRole('dialog', { name: 'Offline notice' }) === opened);
+	click(within(opened).getByRole('button', { name: 'Back to commands' }));
+	await waitFor(() => assert(!outer.queryByRole('dialog', { name: 'Offline notice' })));
+	await outer.findByRole('listbox', { name: 'Slash commands' });
+	assert.equal(noticeResults.at(-1), false);
+
+	const closable = await openPanel();
+	click(within(closable).getByRole('button', { name: 'Close' }));
+	await waitFor(() => assert(!outer.queryByRole('dialog', { name: 'Offline notice' })));
+	assert(!outer.queryByRole('listbox', { name: 'Slash commands' }));
+	assert.equal(noticeResults.at(-1), true);
+
+	const escapable = await openPanel();
+	key(escapable, 'Escape');
+	await waitFor(() => assert(!outer.queryByRole('dialog', { name: 'Offline notice' })));
+	assert(!outer.queryByRole('listbox', { name: 'Slash commands' }));
+	assert.equal(noticeResults.at(-1), true);
 
 	change(draft, '/warning');
 	change(draft, '/warnings');
 	key(draft, 'Enter');
 	await outer.findByRole('dialog', { name: 'Offline notice' });
 	view.unmount();
-	await waitFor(() => assert.deepEqual(noticeResults, [false, false]));
+	await waitFor(() => assert.equal(noticeResults.at(-1), false));
 	assert(!outer.queryByRole('dialog', { name: 'Offline notice' }));
 
 	const manager = renderInDom(t, <Fixture useCommandRunner={false} />);

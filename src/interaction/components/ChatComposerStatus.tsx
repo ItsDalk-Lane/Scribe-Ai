@@ -27,16 +27,15 @@ interface ChatComposerStatusProps {
 	canSteer: boolean;
 	queuedMessage: (id: string) => QueuedMessage;
 	active: RefObject<{ taskId?: string } | null>;
-	liveRequest?: TaskRequest;
 	text: UiText;
 	sessions: SessionController;
-	askSideChat: (request: TaskRequest, prompt: string, queued: Pick<QueuedMessage, 'destination'>) => Promise<void>;
+	askSideChat: (request: TaskRequest, prompt: string, queued: Pick<QueuedMessage, 'destination' | 'id'>) => Promise<void>;
 	goal: ReturnType<typeof useChatGoal>;
 }
 
 export default function ChatComposerStatus({
 	composerMode, plan, eligiblePlan, services, planDraftRun, setComposerMode, setInstruction, input, conversationId, setHistory, confirmPlan,
-	queue, canSteer, queuedMessage, active, liveRequest, text, sessions, askSideChat, goal,
+	queue, canSteer, queuedMessage, active, text, sessions, askSideChat, goal,
 }: ChatComposerStatusProps) {
 	return <>
 		{composerMode !== 'goal' && plan && <ChatPlanCard key={plan.taskId} app={services.app} plan={plan} disabled={!eligiblePlan}
@@ -64,20 +63,12 @@ export default function ChatComposerStatus({
 			onSteer={async (id) => {
 				const taskId = active.current?.taskId;
 				const message = queuedMessage(id);
-				if (!taskId || liveRequest?.intent || message.request.intent || message.request.target || queue.sentToSide(id)) throw new Error(text.queueSteerFailed);
-				// 点击即隐藏；运行中的任务拒绝接收时再放回原位置。
-				const index = queue.rows.findIndex(({ id: row }) => row === id);
-				queue.remove(id);
-				try {
-					await sessions.steer(taskId, message);
-				} catch (error) {
-					queue.restore(message, index);
-					throw error;
-				}
+				if (queue.sentToSide(id)) throw new Error(text.queueSteerFailed);
+				await queue.steer(message, () => sessions.steer(taskId ?? '', message));
 			}}
 			onSideChat={async (id, beforeRemove) => {
 				const message = queuedMessage(id);
-				await queue.delete(message, { ask: () => askSideChat(message.request, message.request.instruction, { destination: message.destination }), beforeRemove });
+				await queue.delete(message, { ask: () => askSideChat(message.request, message.request.instruction, { destination: message.destination, id: message.id }), beforeRemove });
 			}}
 		/>
 		<ChatGoalStatus goal={goal} hide={Boolean(composerMode)} />

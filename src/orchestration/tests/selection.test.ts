@@ -122,6 +122,7 @@ void test('retired selection questions remain visible in saved history and canno
 
 	assert.throws(() => sessions.submit(legacyTask.request), /选区问答已停用/u);
 	assert.throws(() => sessions.submitQueued(queued, {}, () => assert.fail('旧选区不能从队列发送')), /选区问答已停用/u);
+	assert.deepEqual(await store.getQueued(id), [queued]);
 	await assert.rejects(sessions.resume(id, legacyTask.id).result, /无法从此处继续任务/u);
 	assert.equal(sent.length, 1);
 
@@ -139,5 +140,5 @@ void test('retired selection questions remain visible in saved history and canno
 	assert.match(payload, /normal-note\.md/u);
 	assert.match(payload, /这是附上的聊天引文/u);
 	assert.doesNotMatch(payload, /LEGACY-SELECTION|legacy-selected\.md|旧选区笔记/u);
-	assert.deepEqual(await store.getQueued(id), [queued]);
+	assert.deepEqual(await store.getQueued(id), []);
 });

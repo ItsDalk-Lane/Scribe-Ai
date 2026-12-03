@@ -343,7 +343,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 	return <div ref={setField} className="scribe-composer-skill-field" onBlur={(event) => {
 		if (event.target === continuingFrom.current) return;
 		if (!event.currentTarget.contains(event.relatedTarget) && !context.contains(event.relatedTarget)
-			&& !commands.contains(event.relatedTarget) && !popup?.contains(event.relatedTarget) && !context.keepOnBlur()) close(false);
+			&& !commands.contains(event.relatedTarget) && !popup?.contains(event.relatedTarget) && !context.keepOnBlur() && !commands.keepOnBlur()) close(false);
 	}} onKeyDown={(event) => {
 		if (context.onKeyDown(event)) return;
 		context.prepareTab(event);

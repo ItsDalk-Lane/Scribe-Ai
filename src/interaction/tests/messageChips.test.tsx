@@ -25,7 +25,7 @@ void test('message context and timeline retain their roles, names and tooltip de
 	});
 	t.after(() => mock.deregister());
 	const { default: ChatTurn, UserMessage } = await import('../components/ChatTurn');
-	const app = { workspace: { getActiveFile: () => null } } as unknown as App;
+	const app = { workspace: { getActiveFile: () => null }, vault: { adapter: { getBasePath: () => '/vault' } } } as unknown as App;
 	const onEdit = t.mock.fn();
 	const timestamp = new Date('2024-01-30T12:45:31Z');
 	const first = renderInDom(t, <UserMessage app={app} content="" onEdit={onEdit} timestamp={timestamp.getTime()} request={{
@@ -110,7 +110,7 @@ void test('message context and timeline retain their roles, names and tooltip de
 	}
 
 	const steer: SteerRow = { kind: 'steer', id: 'steer:one', instruction: '改用表格', refs: [{ path: 'parent/Plan.md' }], quotes: [],
-		skillMentions: [{ name: 'review', id: 'copy', sourceLabel: 'Me', start: 0, end: 7 }] };
+		skillMentions: [{ name: 'review', id: 'copy', sourceLabel: 'Me', start: 0, end: 7 }], timestamp: Date.UTC(2026, 0, 2, 3, 4) };
 	const onSteerEdit = t.mock.fn();
 	const renderSteer = (row: typeof steer) => renderInDom(t, <ChatTurn app={app} skills={{} as SkillRegistry}
 		execution={{ turn: 1, state: { taskId: 'steered', turn: 1, status: 'done', messages: [], pendingCalls: [] },
@@ -120,6 +120,9 @@ void test('message context and timeline retain their roles, names and tooltip de
 	const steered = renderSteer(steer);
 	const steerBubble = steered.getByText('改用表格').closest('.scribe-user-bubble');
 	assert.equal(steerBubble?.querySelectorAll('.scribe-message-chip').length, 2);
+	// 插话气泡和普通用户气泡一样，在操作条里显示时间。
+	assert.equal(steerBubble?.parentElement?.querySelector('.scribe-user-actions time')?.getAttribute('datetime'),
+		new Date(steer.timestamp!).toISOString());
 	assert.ok(steered.getByText('表格如下'));
 	assert.equal(steered.container.querySelector('.scribe-process-summary'), null);
 	dispatchInDom(() => fireEvent.click(steered.getByRole('button', { name: 'Edit from here' })));

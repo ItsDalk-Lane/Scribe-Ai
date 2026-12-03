@@ -1,4 +1,4 @@
-import { ItemView } from 'obsidian';
+import { ItemView, Notice } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -40,7 +40,7 @@ import { isImageFile } from '../tools/support/imageData';
 
 export interface SideChatOpening {
 	prompt?: string;
-	queued?: Pick<QueuedMessage, 'destination'>;
+	queued?: Pick<QueuedMessage, 'destination'> & { id?: string };
 	imageSourcePath?: string;
 	refs?: NoteRef[];
 	quotes?: string[];
@@ -52,6 +52,7 @@ export interface SideChatOpening {
 interface SideChatHandle {
 	check(opening: SideChatOpening): void;
 	receive(opening: SideChatOpening): Promise<void>;
+	addRefs(refs: readonly NoteRef[]): 'focused' | 'deferred' | 'busy';
 }
 
 export class SideChatHandoffError extends Error {}
@@ -106,19 +107,16 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 			try { await plugin.services.localState.approveCommand(approval.target, approval.after); }
 			catch { /* 保存失败时仍保留这次允许，下次会再次询问。 */ }
 		}
-		if (decision.switchMode) {
-			if (decision.switchMode === 'full-access') {
-				const confirmed = await new Promise<boolean>((resolve) => confirmAction(plugin.app, {
+		if (decision.switchMode === 'full-access') {
+			const confirmed = await new Promise<boolean>((resolve) => confirmAction(plugin.app, {
 					title: text.chatModeFullAccessWarning,
 					message: text.chatModeFullAccessDisclosure,
 					confirmText: text.chatModeFullAccessConfirm,
 					cancelText: text.cancel,
 					onConfirm: () => resolve(true),
 					onClose: () => resolve(false),
-				}));
-				if (!confirmed) return { allow: false };
-			}
-			chat.setExecutionMode(decision.switchMode);
+			}));
+			if (!confirmed) return { allow: false };
 		}
 		return decision;
 	}
@@ -197,13 +195,21 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 					throw cause;
 				}
 			} else {
-				if (incomingRefs.length) setRefs((previous) => Array.from(
-					new Map([...previous, ...incomingRefs].map((ref) => [ref.path, ref])).values()));
-				if (incomingQuotes.length) setQuotes((previous) => Array.from(new Set([...previous, ...incomingQuotes])));
-			}
-			input.current?.focus({ preventScroll: true });
-		},
-	}));
+					if (incomingRefs.length) setRefs((previous) => Array.from(
+						new Map([...previous, ...incomingRefs].map((ref) => [ref.path, ref])).values()));
+					if (incomingQuotes.length) setQuotes((previous) => Array.from(new Set([...previous, ...incomingQuotes])));
+				}
+				input.current?.focus({ preventScroll: true });
+			},
+			addRefs(incoming) {
+				if (running.current) return 'busy';
+				if (incoming.length) setRefs((previous) => Array.from(
+					new Map([...previous, ...incoming].map((ref) => [ref.path, ref])).values()));
+				if (approval || questionRequest.pending) return 'deferred';
+				input.current?.focus({ preventScroll: true });
+				return 'focused';
+			},
+		}));
 
 	useEffect(() => {
 		mounted.current = true;
@@ -327,13 +333,21 @@ export class SideChatView extends ItemView {
 		));
 	}
 
-	async receiveDraft(opening: SideChatOpening) {
-		this.handoff.current?.check(opening);
-		await this.app.workspace.revealLeaf(this.leaf);
-		const handoff = this.handoff.current;
-		if (!handoff) throw new Error(uiText().sideChatOpenFailed);
-		await handoff.receive(opening);
-	}
+		async receiveDraft(opening: SideChatOpening) {
+			this.handoff.current?.check(opening);
+			await this.app.workspace.revealLeaf(this.leaf);
+			const handoff = this.handoff.current;
+			if (!handoff) throw new Error(uiText().sideChatOpenFailed);
+			await handoff.receive(opening);
+		}
+
+		async addReferences(refs: readonly NoteRef[]) {
+			await this.app.workspace.revealLeaf(this.leaf);
+			const result = this.handoff.current?.addRefs(refs);
+			if (result === 'busy') new Notice(tr('侧聊正在回答中，请稍后再添加资料。', 'Side chat is busy. Add references after it finishes.'));
+			else if (result === 'deferred') new Notice(tr('已添加到侧聊草稿，完成当前确认后可见。', 'Added to the side chat draft. It will appear after you finish the current prompt.'));
+			else if (!result) new Notice(uiText().sideChatOpenFailed);
+		}
 
 	override async onClose() {
 		const store = this.plugin.services.orchestration.conversations;

@@ -74,11 +74,26 @@ export function useMessageQueue(store: ConversationStore, onSaveError: () => voi
 			const owner = view.current;
 			update(owner, owner.rows.filter(({ id }) => id !== messageId));
 		},
-		/** 插话被拒绝时放回原位置；存储里的顺序从未改变。 */
-		restore(message: QueuedMessage, index: number) {
+		async steer(message: QueuedMessage, deliver: () => Promise<void>) {
 			const owner = view.current;
-			if (owner.rows.some(({ id }) => id === message.id)) return;
-			update(owner, [...owner.rows.slice(0, index), message, ...owner.rows.slice(index)]);
+			const original = owner.rows;
+			beginUpdate();
+			update(owner, original.filter(({ id }) => id !== message.id));
+			try {
+				await deliver();
+			} catch (error) {
+				// 只有出队未写入时，才让界面重新显示这条仍在磁盘上的消息。
+				const saved = await store.getQueued(message.request.conversationId).catch(() => undefined);
+				const retained = saved?.find(({ id }) => id === message.id);
+				if (retained || !saved) {
+					const index = original.findIndex(({ id }) => id === message.id);
+					update(owner, [...owner.rows.slice(0, index), retained ?? message, ...owner.rows.slice(index)]);
+					if (view.current === owner) setPaused(true);
+				}
+				throw error;
+			} finally {
+				endUpdate();
+			}
 		},
 		async reorder(messageIds: string[]) {
 			const owner = view.current;
@@ -121,14 +136,21 @@ export function useMessageQueue(store: ConversationStore, onSaveError: () => voi
 			try {
 				let accepted = acceptedSideQuestions.get(store);
 				if (transfer && !accepted?.has(message.id)) {
-					await transfer.ask();
+					const conversationId = message.request.conversationId;
+					await store.append(conversationId, [{ type: 'audit', taskId: message.id,
+						audit: { kind: 'side-queue', phase: 'transferred', messageId: message.id, at: Date.now() } }]);
+					try { await transfer.ask(); } catch (error) {
+						await store.append(conversationId, [{ type: 'audit', taskId: message.id,
+							audit: { kind: 'side-queue', phase: 'failed', messageId: message.id, at: Date.now(), reason: String(error) } }]);
+						throw error;
+					}
 					// 侧聊已接收时，保存队列失败后的重试只移除原消息。
 					accepted = acceptedSideQuestions.get(store) ?? new Set();
 					accepted.add(message.id);
 					acceptedSideQuestions.set(store, accepted);
 				}
 				try {
-					await store.deleteQueued(message.request.conversationId, message.id);
+					if (!transfer || !store.consumeSideQueue) await store.deleteQueued(message.request.conversationId, message.id);
 				} catch (cause) {
 					if (transfer) throw new Error(uiText().saveFailed);
 					throw cause;

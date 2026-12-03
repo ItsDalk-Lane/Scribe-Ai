@@ -19,7 +19,7 @@ import {
 	completeSlashCommand, getSlashCommand, parseSlashCommand, readSlashDraft, slashCommandAllowed, slashCommandArguments,
 	slashCommandMatches, slashCommandQuery, slashGoalActions, slashSearchMatch, slashTargetCommand, slashTargetMatches,
 } from '../slashCommands';
-import type { SlashCommand, SlashCommandSurface, SlashSubcommand, SlashTargetChoice } from '../slashCommands';
+import type { SlashCommand, SlashCommandName, SlashCommandSurface, SlashSubcommand, SlashTargetChoice } from '../slashCommands';
 import { presetLabel } from '../slashPresets';
 import type { Preset } from '../slashPresets';
 import type { SlashUi } from '../slashUi';
@@ -31,6 +31,8 @@ export interface SlashSuggestionOptions {
 	surface: SlashCommandSurface;
 	run: (command: SlashCommand, ui: SlashUi, preserveDraft: boolean) => void;
 	unavailable: (command: SlashCommand) => string | undefined;
+	/** 当前聊天用不上的命令不进候选列表。 */
+	hiddenCommands?: readonly SlashCommandName[];
 	focusInput?: () => void;
 	getPresets?: () => readonly (Preset | undefined)[];
 	getSubcommands?: () => readonly SlashSubcommand[];
@@ -43,6 +45,8 @@ export interface SlashLauncher {
 	id: string;
 	open: boolean;
 	close: () => void;
+	/** 子界面返回时重新展开命令菜单。 */
+	reopen?: () => void;
 }
 
 interface Choice {
@@ -61,6 +65,8 @@ interface PanelBase {
 	resolve: (value: unknown) => void;
 	backValue: unknown;
 	closeValue: unknown;
+	/** 从命令菜单按钮打开：返回时重新展开命令菜单，而不是只剩输入框。 */
+	fromLauncher?: boolean;
 }
 
 type Panel =
@@ -209,7 +215,9 @@ function suggestions(instruction: string, caret: number, options: SlashSuggestio
 		const { prefix, tokenEnd } = query;
 		const args = slashCommandArguments(instruction, tokenEnd);
 		const exactCommand = getSlashCommand(prefix);
-		const choices: (Choice & { rank: number })[] = slashCommandMatches(prefix, options.surface).map(({ name, token }) => {
+		const choices: (Choice & { rank: number })[] = slashCommandMatches(prefix, options.surface)
+			.filter(({ name }) => !options.hiddenCommands?.includes(name))
+			.map(({ name, token }) => {
 			const command = { name, ...args };
 			const label = text.commandLabel(name);
 			return {
@@ -408,6 +416,9 @@ export function useSlashSuggestions({
 	const mounted = useRef(false);
 	const focusInputRef = useRef(options?.focusInput);
 	if (options?.focusInput) focusInputRef.current = options.focusInput;
+	const launcherRef = useRef(launcher);
+	launcherRef.current = launcher;
+	const launcherOrigin = useRef(false);
 	const instructionRef = useRef(instruction);
 	instructionRef.current = instruction;
 	const manual = launcher?.open === true;
@@ -429,7 +440,11 @@ export function useSlashSuggestions({
 		if (panelRef.current !== currentPanel) return;
 		panelRef.current = null;
 		setPanel(null);
-		if (close) setClosedInput(instructionRef.current);
+		launcherOrigin.current = false;
+		if (close) {
+			setClosedInput(instructionRef.current);
+			launcherRef.current?.close();
+		} else if (currentPanel.fromLauncher) launcherRef.current?.reopen?.();
 		if (focus) focusInputRef.current?.();
 		currentPanel.resolve(value);
 	}, []);
@@ -453,8 +468,9 @@ export function useSlashSuggestions({
 		}
 		const previous = panelRef.current;
 		if (previous) settlePanel(previous, previous.backValue, false);
-		panelRef.current = next;
-		setPanel(next);
+		const pushed = { ...next, fromLauncher: launcherOrigin.current };
+		panelRef.current = pushed;
+		setPanel(pushed);
 	}
 
 	const ui: SlashUi = {
@@ -514,17 +530,11 @@ export function useSlashSuggestions({
 	const placement = useComposerPopoverPosition(anchor, visible);
 
 	function dismiss(anchorHidden = false) {
-		launcher?.close();
 		const currentPanel = panelRef.current;
 		if (currentPanel) settlePanel(currentPanel, anchorHidden ? currentPanel.backValue : currentPanel.closeValue, true, !anchorHidden);
+		launcher?.close();
 		setSelection({ key, index: -1, dismissed: true });
 		setClosedInput(instruction);
-	}
-
-	function backOrDismiss() {
-		const currentPanel = panelRef.current;
-		if (currentPanel) settlePanel(currentPanel, currentPanel.backValue, false);
-		else dismiss();
 	}
 
 	function choose(choice: Choice, complete: boolean) {
@@ -534,6 +544,7 @@ export function useSlashSuggestions({
 			return;
 		}
 		if (choice.command && (!complete || choice.command.name === 'skills')) {
+			launcherOrigin.current = manual;
 			if (manual) dismiss();
 			options?.run(choice.command, ui, manual);
 			return;
@@ -551,7 +562,7 @@ export function useSlashSuggestions({
 			if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event.nativeEvent)) return false;
 			event.preventDefault();
 			event.stopPropagation();
-			settlePanel(panel, panel.backValue, false);
+			dismiss();
 			return true;
 		}
 		if (!visible || event.defaultPrevented || isImeComposing(event.nativeEvent) || event.shiftKey || event.altKey || event.metaKey) return false;
@@ -603,6 +614,8 @@ export function useSlashSuggestions({
 	return {
 		activeId, id: visible ? id : undefined, dismiss, onKeyDown, ui,
 		prepareTab,
+		/** 子界面只由返回、关闭按钮和 Esc 收起，点击别处不关。 */
+		keepOnBlur: () => panelRef.current !== null,
 		contains: (target: Node | null) => list.current?.contains(target) ?? false,
 		menu: visible && anchor && <>
 			{panel && popup && <span className="scribe-slash-tab-position" ref={tabPosition} tabIndex={0} aria-hidden="true"
@@ -626,14 +639,14 @@ export function useSlashSuggestions({
 							detail.event.preventDefault();
 							detail.event.stopPropagation();
 						}
-						backOrDismiss();
+						dismiss();
 					} else detail.cancel();
 				}}
 				onKeyDown={event => {
 					if (!panel || event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
 					event.preventDefault();
 					event.stopPropagation();
-					backOrDismiss();
+					dismiss();
 				}}>
 				{panel ? <SlashPanelView panel={panel} anchor={anchor} focusPanel={focusPanel} labelId={labelId} settle={settlePanel} text={text} /> : <>
 					<span id={labelId} hidden aria-label={panel ? undefined : text.label} />
