@@ -12,6 +12,7 @@ import type { Message, SkillMention, SkillSettings, TaskRequest } from '../../ty
 import type { SkillRegistry } from './skills';
 import { compilePathGlob } from '../../tools/support/pathGlob';
 import { isSkillListing } from '../../tools/skillTools';
+import { deferredInvokeName, unwrapToolCall } from '../../tools/deferredTools';
 
 const installer = 'scribe:skill-installer';
 const pageSize = 20_000;
@@ -224,14 +225,15 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			const state = renderSkillCatalog(automatic, registry.options(), window, authorized);
 			registry.reportBudget({ listed: state.listed, omitted: state.omitted, shortened: state.shortened });
 			const listingCalls = new Map(messages.flatMap((m) => m.role === 'assistant' ? m.toolCalls ?? [] : [])
-				.filter((call) => isSkillListing(call.name)).map((call) => [call.id, call]));
+				.map(unwrapToolCall).filter((call) => isSkillListing(call.name)).map((call) => [call.id, call]));
 			const fileLists = new Map<string, string>();
 			for (const m of messages) {
-				if (m.role === 'tool' && !m.isError && isSkillListing(m.toolName)) {
-					const call = m.toolCallId ? listingCalls.get(m.toolCallId) : undefined;
+				const listed = m.role === 'tool' && m.toolCallId ? listingCalls.get(m.toolCallId) : undefined;
+				if (m.role === 'tool' && !m.isError && (isSkillListing(m.toolName) || listed)) {
+					const call = listed;
 					const args = call?.input as { id?: string; offset?: number } | undefined;
 					let content = '此技能目录已失效，请按当前权限重新查询。';
-					if (autoAllowed && args && m.toolName === call?.name) {
+					if (autoAllowed && args && call && (m.toolName === call.name || m.toolName === deferredInvokeName)) {
 						if (call.name === 'list_skills' && args.id === undefined) content = listItems(authorized, args.offset ?? 0, reference, issues.length > 0);
 						else {
 							const s = byReference(authorized, args.id);

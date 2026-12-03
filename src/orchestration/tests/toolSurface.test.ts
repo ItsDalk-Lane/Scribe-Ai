@@ -163,11 +163,11 @@ function guard(t: TestContext, label: string, request: ModelRequest, baseline: {
 }
 
 void test('工具面基线：主对话（ask）', async (t) => {
-	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 32, maxChars: 19_600 });
+	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 25, maxChars: 15_600 });
 });
 
 void test('工具面基线：主对话（完全访问）', async (t) => {
-	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 35, maxChars: 21_400 });
+	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 28, maxChars: 17_400 });
 });
 
 void test('工具面基线：侧聊', async (t) => {
@@ -182,7 +182,7 @@ void test('工具面基线：侧聊', async (t) => {
 	assert.equal(state.status, 'done', state.error);
 	await side.close();
 	assert.equal(requests.length, 2, '主聊与侧聊各一次请求');
-	guard(t, '侧聊', requests[1]!, { count: 20, maxChars: 12_700 });
+	guard(t, '侧聊', requests[1]!, { count: 19, maxChars: 11_600 });
 });
 
 void test('工具面基线：计划模式', async (t) => {
@@ -193,7 +193,7 @@ void test('工具面基线：计划模式', async (t) => {
 	const state = await sessions.submit({ conversationId, instruction: '整理一份计划。', refs: [], intent: 'plan' }, asking).result;
 	assert.equal(state.status, 'done', state.error);
 	assert.equal(requests.length, 1);
-	guard(t, '计划模式', requests[0]!, { count: 24, maxChars: 15_200 });
+	guard(t, '计划模式', requests[0]!, { count: 25, maxChars: 15_600 });
 });
 
 void test('工具面基线：子助手（只读探索与可写分工）', async (t) => {
@@ -217,10 +217,10 @@ void test('工具面基线：子助手（只读探索与可写分工）', async 
 		const agent = agents.find((item) => item.role === role)!;
 		const request = requests.find((item) => item.sessionId === agent.id);
 		assert.ok(request, `没有捕获到 ${role} 子助手的请求`);
-		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 13, maxChars: 7_900 } : { count: 29, maxChars: 17_600 });
+		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 12, maxChars: 7_500 } : { count: 22, maxChars: 13_600 });
 	}
 });
 
 void test('工具面基线：主对话（已开搜索与长期记忆）', async (t) => {
-	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 36, maxChars: 21_300 });
+	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 29, maxChars: 17_300 });
 });

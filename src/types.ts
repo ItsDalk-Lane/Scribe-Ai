@@ -411,6 +411,8 @@ export interface ToolContext {
 	chatTasks?: RunChatTasks;
 	plan?: import('./tools/planTools').RunPlanTools;
 	mcpRun?: McpRun;
+	/** 本次请求场景允许的按需工具，供延迟通道搜索与调用。 */
+	deferredTools?: readonly ToolDefinition[];
 	skillRun?: SkillRun;
 	subagents?: SubagentToolAccess;
 	subagentId?: string;
@@ -469,6 +471,8 @@ export interface ImageToolOutput {
 }
 
 export interface PreparedTool {
+	/** 经延迟通道调用时，风险标记与审计按这个真实工具计。 */
+	resolvedTool?: ToolDefinition;
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
@@ -1441,6 +1445,8 @@ export interface RunContext {
 	goalReport?: { criterionCount: number; recorded(): boolean };
 	plan?: import('./tools/planTools').RunPlanTools;
 	mcpRun?: McpRun;
+	/** 本次请求场景允许的按需工具，供延迟通道搜索与调用。 */
+	deferredTools?: readonly ToolDefinition[];
 	videoAnalysis?: { sources: readonly VideoSourceKind[]; read(): Promise<string> };
 	pdfAnalysis?: () => Promise<string>;
 	manualSummary?: string;

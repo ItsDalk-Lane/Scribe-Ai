@@ -15,6 +15,7 @@ import { taskTools } from './taskTools';
 import { structuredOutputTool } from './structuredOutputTool';
 import type { McpManager } from './external/mcp';
 import { createMcpTools } from './external/mcpTools';
+import { deferredTools } from './deferredTools';
 import { ShellJobs } from './external/shellJobs';
 import type { ShellJobHistory } from './external/shellJobs';
 import { shellTools } from './external/shellTool';
@@ -55,6 +56,7 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 		media,
 		external.shell,
 		external.mcp,
+		deferredTools(),
 	]);
 	return { registry, executor: createToolExecutor(registry, cacheDirectory), external, shellJobs, mcp };
 }

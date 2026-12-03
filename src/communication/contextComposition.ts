@@ -77,7 +77,7 @@ export function contextComposition(request: ModelRequest, outgoing: Context, wit
 		if (original?.role === 'tool' && !original.isError) {
 			if (original.toolName === 'MemoryRead' || original.toolName === 'MemorySearch') {
 				attributed += items('memoryFiles', memoryFiles(parse(original.content)));
-			} else if (original.toolName === 'search_mcp_tools') {
+			} else if ((original.toolName === 'search_tools' || original.toolName === 'search_mcp_tools')) {
 				const result = parse(original.content);
 				if (isObject(result) && Array.isArray(result.tools)) attributed += items('mcpTools', result.tools.flatMap((entry: unknown) =>
 					isObject(entry) && typeof entry.tool === 'string' && entry.tool.trim()

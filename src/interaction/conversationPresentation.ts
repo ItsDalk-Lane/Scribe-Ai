@@ -1,4 +1,5 @@
 import type { ToolCall, ToolResult } from '../types';
+import { unwrapToolCall } from '../tools/deferredTools';
 
 export const createConversationTool = 'CreateConversation';
 
@@ -11,7 +12,8 @@ export function isConversationTransfer(name: string) {
 	return name === createConversationTool || isConversationSend(name);
 }
 
-export function conversationReceipt(call: ToolCall, result?: ToolResult) {
+export function conversationReceipt(raw: ToolCall, result?: ToolResult) {
+	const call = unwrapToolCall(raw);
 	if (!result || result.isError || !isConversationTransfer(call.name)) return;
 	try {
 		const value = JSON.parse(result.content) as { referenceOnly?: unknown; id?: unknown; status?: unknown; deliveryId?: unknown };

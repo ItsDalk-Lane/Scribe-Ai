@@ -30,6 +30,7 @@ import { createToolRegistry } from '../../tools';
 import { askUserQuestion, askUserQuestionName } from '../../tools/askUserQuestion';
 import type { QuestionResponse, UserQuestion } from '../../tools/askUserQuestion';
 import { conversationTools } from '../../tools/conversationTools';
+import { deferredTools } from '../../tools/deferredTools';
 import { createToolExecutor } from '../../tools/executor';
 import { backupTools } from '../../tools/backupTools';
 import { chatTaskTools } from '../../tools/chatTaskTools';
@@ -145,7 +146,7 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 				draft: async () => false, install: async () => false,
 			}) : undefined;
 			// 工具列表不随本机是否装有 PowerShell 变化，否则按上下文余量触发的压缩在各平台结果不同。
-			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools,
+			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools, deferredTools(),
 				...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
 			const models = createModelCoordinator({ stream, contextLimits: modelService?.contextLimits }, createContextBuilder(registry));
 			const tools = createToolCoordinator(app, createToolExecutor(registry));
@@ -2898,7 +2899,8 @@ void test('续做保留只读技能工具且侧聊继承原对话和原笔记范
 		{ type: 'messages', taskId: task.id, messages: [{ role: 'user', content: request.instruction }] }]);
 	assert.equal((await sessions.resume(id, task.id).result).status, 'done');
 	const tools = requests[0]!.tools.map(({ name }) => name);
-	assert.ok(readOnlySkillTools.every((name) => tools.includes(name)));
+	// 技能清单已移出常驻集合，只读技能里仅 read_skill 仍直接可见。
+	assert.ok(tools.includes('read_skill'));
 	assert.ok(!tools.includes('install_skill'));
 	const snapshot = await store.load(id);
 	setActiveNote('另一处/新稿.md');
@@ -3259,8 +3261,8 @@ void test('an independent side chat uses its opening snapshot, records a file ed
 			assert.match(requestText(request), /<reference-material>[\s\S]*main-history-marker/u);
 			assert.doesNotMatch(requestText(request), /主聊打开侧聊后新增的内容/u);
 			assert.ok(request.tools.some(({ name }) => name === 'Write'));
-			assert.ok(request.tools.some(({ name }) => name === 'SendConversationMessage'));
-			assert.ok(request.tools.some(({ name }) => name === 'CreateConversation'));
+			// 对话工具经延迟通道提供，侧聊仍只能触达投递与新建。
+			assert.ok(request.tools.some(({ name }) => name === 'call_tool'));
 			assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
 			if (messages.some(({ toolCallId }) => toolCallId === send.id)) return reply('侧聊完成');
 			if (messages.some(({ toolCallId }) => toolCallId === write.id)) return reply('', [send]);
@@ -3319,9 +3321,8 @@ void test('side chat can target another saved conversation by title or ID and ob
 			if (messages.at(-1)?.role === 'tool') return reply('侧聊已处理。');
 			const named = latest.includes('title');
 			const authorization = latest.split('\n')[1];
-			const schema = request.tools.find(({ name }) => name === sendName)?.inputSchema;
-			assert.deepEqual(schema?.required, ['message', 'authorization', 'intent']);
-			assert.ok(schema?.properties && Object.keys(schema.properties).includes('conversation_title'));
+			// 投递工具经延迟通道提供，常驻集合里只有通道本身。
+			assert.ok(request.tools.some(({ name }) => name === 'call_tool'));
 			return reply('', [{ id: 'side-deliver', name: sendName, input: named
 				? { conversation_title: name, message: initialBody, authorization }
 				: { conversation_id: targetId, message: additionalBody, authorization } }]);
@@ -3887,7 +3888,7 @@ void test('侧聊创建对话沿用审批，保留原侧聊来源并更新保存
 	const sessions = connect((request) => {
 		const latest = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content;
 		if (latest === '从侧聊创建') {
-			assert.ok(request.tools.some(({ name }) => name === call.name));
+			assert.ok(request.tools.some(({ name }) => name === 'call_tool'));
 			return dialogMessages(request).at(-1)?.toolCallId === call.id ? reply('已处理') : reply('', [call]);
 		}
 		if (latest) requests.push(latest);

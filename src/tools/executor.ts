@@ -41,12 +41,14 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				if (tool.mcp && !ctx.mcpRun?.canInvoke(tool)) return failure('MCP 工具尚未加载或定义已变化。', 'mcp-definition-changed');
 				const input = isDirectMcpToolName(call.name) ? call.input : toolExecutionInput(call.input);
 				const prepared = ready ?? await tool.prepare(input, { ...ctx, toolCallId: call.id, toolName: tool.name });
+			// 经通道调用时，风险标记、审批与审计都按被调用的真实工具计。
+			const effective = prepared.resolvedTool ?? tool;
 				signal.throwIfAborted();
 				if (retryApproval && (!prepared.approval || prepared.approvalIdentity !== retryApproval.identity
 					|| JSON.stringify(prepared.approval) !== JSON.stringify(retryApproval.approval))) {
 					return failure('操作预览或工作目录已变化，请重新提交任务。', 'approval-target-changed');
 				}
-				const needsPreview = !tool.isReadOnly && !(prepared.independent && (permissions.executionMode || isChatTaskMutation(tool) || isPlanMutation(tool) || conversationToolNames.has(tool.name)));
+				const needsPreview = !effective.isReadOnly && !(prepared.independent && (permissions.executionMode || isChatTaskMutation(effective) || isPlanMutation(effective) || conversationToolNames.has(effective.name)));
 				if (needsPreview && !prepared.approval) {
 					return failure('工具未提供操作预览，无法批准。', 'approval-preview-missing');
 				}
@@ -56,7 +58,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					approvalId = randomUUID();
 					const auto = permissions.executionMode === 'auto-review' && !preview.humanRequired;
 					const base = {
-						approvalId, callId: call.id, toolName: tool.name, at: Date.now(), target: preview.target,
+						approvalId, callId: call.id, toolName: effective.name, at: Date.now(), target: preview.target,
 						...(preview.kind && { kind: preview.kind }), ...(approvalEffects(preview) && { effects: approvalEffects(preview) }),
 						...(preview.reason && { reason: preview.reason }),
 						...(preview.intent && { intent: preview.intent }), ...(preview.background && { background: true }),
@@ -87,9 +89,9 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				}
 				signal.throwIfAborted();
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
-				const protection = { readOnly: tool.isReadOnly, destructive: Boolean(tool.destructive) };
+				const protection = { readOnly: effective.isReadOnly, destructive: Boolean(effective.destructive) };
 				await ctx.recordAudit?.({ kind: 'tool', phase: 'start', at: Date.now(), callId: call.id,
-					tool: call.name, input, approvalId, ...protection });
+					tool: effective.name, input, approvalId, ...protection });
 				execution = protection;
 				signal.throwIfAborted();
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
@@ -113,13 +115,13 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					}
 					if (imageRefs.length !== output.images.length) text += '\n部分图片过大、格式无效或无法保存，未能作为图片交付。';
 				}
-				const bounded = boundToolResult(text, tool.name, cacheDirectory ? {
+				const bounded = boundToolResult(text, effective.name, cacheDirectory ? {
 					cacheDirectory, conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId,
 				} : undefined, tool.maxResultSizeChars ?? 300_000);
 				const content = bounded.content;
 				// 截断与外置从散文改成结构化事实；模型看到的正文不变。
 				const spill = {
-					readOnly: tool.isReadOnly, ...(tool.destructive && { destructive: true }), ...(content !== text && { truncated: true }),
+					readOnly: effective.isReadOnly, ...(effective.destructive && { destructive: true }), ...(content !== text && { truncated: true }),
 					...(bounded.spill && { spillPath: bounded.spill.path, spillBytes: bounded.spill.totalBytes }),
 					...(bounded.spillFailed && { spillFailed: true }),
 				};

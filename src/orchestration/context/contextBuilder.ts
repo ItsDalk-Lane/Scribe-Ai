@@ -26,6 +26,7 @@ import { createImageAttachments, userImageReferences } from './imageAttachments'
 import { WRITING_RULE_FILENAME } from './writingRules';
 import { SCRIBE_DATA_DIRECTORY, SKILL_LIBRARY } from '../storage/paths';
 import { conversationToolNames } from '../../tools/conversationTools';
+import { isDeferredTool } from '../../tools/deferredTools';
 import type { ContextBuilder, ContextCompaction, Message, ModelRequest, NoteRef, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
 
 const referencePrefix = '\n\n本次任务的资料引用：';
@@ -323,7 +324,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				.filter(({ name }) => !conversationToolNames.has(name) || ctx.conversationTools?.allows(name))
 				.filter((tool) => describe(tool) && subagentToolVisible(tool.name, ctx.subagents))
 				.filter(({ name }) => !answering || canUseToolWhileAnswering(name));
-			const tools = visibleTools.filter((tool) => !tool.mcp)
+			// 低频工具移出常驻集合，但候选仍按同一套场景过滤，搜不到也调不了。
+			ctx.deferredTools = visibleTools.filter((tool) => isDeferredTool(tool.name));
+			const tools = visibleTools.filter((tool) => !tool.mcp && !isDeferredTool(tool.name))
 				.map((tool) => subagentRequestTool(tool, ctx.subagents, answering))
 				.map(withToolIntent);
 			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, !responseSchema && !answering && ctx.mcpRun.canProject(describe)) ?? [];
@@ -484,7 +487,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 							...(sources.length && { sources }) });
 					}
 					if (index === 0 && message.role === 'user') sections.push(...additions);
-					if (message.role === 'tool' && message.toolName === 'search_mcp_tools' && !ctx.mcpRun?.canReplay(message.content, (tool) => ctx.permissions.canCallTool(tool))) {
+					if (message.role === 'tool' && (message.toolName === 'search_tools' || message.toolName === 'search_mcp_tools') && !ctx.mcpRun?.canReplay(message.content, (tool) => ctx.permissions.canCallTool(tool))) {
 						return { ...message, content: 'MCP 工具定义已变化或不再获准，请重新搜索。' };
 					}
 					if (!sections.length) return message;
@@ -528,7 +531,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					return sections.length ? [promptMessage(...sections)] : [];
 				}
 				if (message.role === 'tool' && ((ctx.sideReferenceCount === undefined && ['MemoryRead', 'MemorySearch', 'HistorySearch'].includes(message.toolName ?? ''))
-					|| message.toolName === 'search_mcp_tools' && !ctx.mcpRun?.canReplay(message.content, (tool) => ctx.permissions.canCallTool(tool)))) {
+					|| (message.toolName === 'search_tools' || message.toolName === 'search_mcp_tools') && !ctx.mcpRun?.canReplay(message.content, (tool) => ctx.permissions.canCallTool(tool)))) {
 					return [{ ...message, content: '历史资料需要按当前授权重新查询。' }];
 				}
 				return [message];

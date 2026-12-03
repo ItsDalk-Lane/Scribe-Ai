@@ -12,7 +12,7 @@ const instructions = [
 ].join('\n');
 
 function materialLine(message: Message, limit: number): string {
-	if (isSkillReadResult(message.toolName) || ['MemoryRead', 'MemorySearch', 'HistorySearch', 'search_mcp_tools'].includes(message.toolName ?? '') || message.subagentActivity || message.incomplete || message.progressUpdate || !message.content.trim() || message.role === 'system') return '';
+	if (isSkillReadResult(message.toolName) || ['MemoryRead', 'MemorySearch', 'HistorySearch', 'search_tools', 'search_mcp_tools'].includes(message.toolName ?? '') || message.subagentActivity || message.incomplete || message.progressUpdate || !message.content.trim() || message.role === 'system') return '';
 	const label = message.role === 'tool' ? `${message.toolName ?? '工具'}${message.isError || message.skipped ? '未成功' : '结果'}`
 		: message.role === 'user' ? '用户' : '助手';
 	// 保留工具输出开头的来源和结尾的诊断，以便交接后重新核对。
