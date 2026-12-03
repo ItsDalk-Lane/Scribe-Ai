@@ -5,6 +5,7 @@ const target = { type: 'string', description: '子助手线程 ID 或线程路�
 const message = { type: 'string', description: '具体任务、补充信息或需要返回的结果。' };
 const questionId = { type: 'string', description: '收件信息中的问题编号。' };
 export const contactSubagentTool = 'contact_subagent';
+export const reportToParentTool = 'report_to_parent';
 export const manageSubagentsTool = 'manage_subagents';
 
 type Action = {
@@ -18,17 +19,13 @@ type Action = {
 };
 
 const groups = new Map<string, { description: string; actions: Action[] }>([
-	[contactSubagentTool, { description: '向子 Agent 或派发方传递协作信息。', actions: [
-		{ value: 'send', operation: 'send_message', fields: ['target', 'message'],
-			description: '补充信息。运行中会接收，空闲时保留消息。' },
-		{ value: 'follow_up', operation: 'followup_task', fields: ['target', 'message'], freshOnly: true,
-			description: '交给现有子 Agent 后续任务，使用其历史启动新一轮。' },
+	[reportToParentTool, { description: '向直接派发方交付结果、提问或补充信息。只有子助手可用。', actions: [
 		{ value: 'report', operation: 'report_result', fields: ['message'], childOnly: true,
 			description: '登记要交给直接派发者验收的完整最终稿。登记后结束当前轮。' },
-		{ value: 'ask_parent', operation: 'ask_parent', fields: ['message'], childOnly: true,
+		{ value: 'ask', operation: 'ask_parent', fields: ['message'], childOnly: true,
 			description: '缺少关键事实时向派发方提出具体问题，等待答复。' },
-		{ value: 'answer', operation: 'answer_subagent', fields: ['question_id', 'message'], answering: true,
-			description: '按问题编号答复。无法确认时说明能确认的范围。' },
+		{ value: 'send', operation: 'send_message', fields: ['target', 'message'], childOnly: true,
+			description: '补充信息，不启动新一轮。target 填派发方编号或 root。' },
 	] }],
 	[manageSubagentsTool, { description: '查看子 Agent 状态并管理已有分工。', actions: [
 		{ value: 'list', operation: 'list_agents', fields: [], answering: true, description: '列出本聊天的子 Agent、身份和状态。' },
@@ -64,6 +61,11 @@ function actionAllowed(action: Action, access: SubagentToolAccess) {
 }
 
 const specs: { name: string; description: string; properties: Record<string, unknown>; required: string[] }[] = [{
+	name: contactSubagentTool,
+	description: '向自己派出的子助手传递信息。运行中并入当前轮，空闲时开启新一轮，等待答复时作为答复（须带 question_id）。参数形状不随子助手状态变化。',
+	properties: { target, message, question_id: questionId },
+	required: ['target', 'message'],
+}, {
 	name: 'spawn_agent',
 	description: '在后台启动子助手并返回用于协作的编号。明确各自负责的工作，避免多个助手重复操作同一批文件或段落。',
 	properties: {
@@ -110,11 +112,20 @@ export function isSubagentTool(name: string) {
 }
 
 export function subagentOperation(call: Pick<ToolCall, 'name' | 'input'>) {
+	// 父对子由运行时按状态路由；界面只需区分答复与留言，这一项从参数就能判断。
+	if (call.name === contactSubagentTool) {
+		const input = call.input as { question_id?: unknown } | null;
+		return input && typeof input.question_id === 'string' ? 'answer_subagent' : 'send_message';
+	}
 	return groups.has(call.name) ? groupedAction(call)?.operation : call.name;
 }
 
 export function subagentToolVisible(name: string, access: SubagentToolAccess | undefined): boolean {
-	return !subagentToolNames.has(name) || Boolean(access && (name !== 'spawn_agent' || access.canSpawn));
+	if (!subagentToolNames.has(name)) return true;
+	if (!access) return false;
+	if (name === 'spawn_agent') return Boolean(access.canSpawn);
+	// 向派发方交付只属于子助手。
+	return name !== reportToParentTool || Boolean(access.canAskParent);
 }
 
 export function subagentRequestTool(tool: ToolSpec, access: SubagentToolAccess | undefined, answering: boolean): ToolSpec {
@@ -124,6 +135,8 @@ export function subagentRequestTool(tool: ToolSpec, access: SubagentToolAccess |
 }
 
 export function subagentActionWhileAnswering(tool: string | ToolCall): boolean {
+	// 答复子助手提问就走这个工具，答复期间必须保留。
+	if ((typeof tool === 'string' ? tool : tool.name) === contactSubagentTool) return true;
 	return typeof tool === 'string'
 		? groups.get(tool)?.actions.some(({ answering }) => answering) === true
 		: groupedAction(tool)?.answering === true;
@@ -147,6 +160,7 @@ function parseSubagentToolInput(name: string, input: unknown): Record<string, un
 			requiredText(args, field);
 		}
 	}
+	if (name === contactSubagentTool && args.question_id !== undefined) requiredText(args, 'question_id');
 	if (name === 'spawn_agent' && args.agent_type && args.system_instructions) {
 		throw new Error('请选择已有角色或填写临时系统提示词。');
 	}
@@ -169,7 +183,9 @@ export const subagentTools: ToolModule = () => [...specs.map(({ name, descriptio
 	prepare(input, { subagents, signal }) {
 		if (!subagents || !subagentToolVisible(name, subagents)) throw new Error('当前任务无法使用此子 Agent 操作。');
 		const args = parseSubagentToolInput(name, input);
-		return { run: () => subagents.execute(name, args, signal) };
+		// 恢复中的标记由运行时带上，模型参数里没有这一项。
+		const payload = name === contactSubagentTool ? { ...args, resuming: subagents.resuming === true } : args;
+		return { run: () => subagents.execute(name, payload, signal) };
 	},
 })), ...Array.from(groups, ([name, { description, actions }]): ToolDefinition => ({
 	name,

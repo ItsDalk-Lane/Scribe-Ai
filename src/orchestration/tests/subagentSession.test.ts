@@ -16,7 +16,7 @@ import { chatTaskTools } from '../../tools/chatTaskTools';
 import { createToolExecutor } from '../../tools/executor';
 import { readTools } from '../../tools/readTools';
 import { writeTools } from '../../tools/writeTools';
-import { contactSubagentTool, manageSubagentsTool, subagentTools } from '../../tools/subagentTools';
+import { contactSubagentTool, manageSubagentsTool, reportToParentTool, subagentTools } from '../../tools/subagentTools';
 import type { ModelRequest, ModelService, ModelStream, ScribeSettings, SubagentController, SubagentNote, ToolCall } from '../../types';
 import { createContextBuilder } from '../context/contextBuilder';
 import { promptText } from '../context/promptXml';
@@ -63,7 +63,7 @@ function report(request: ModelRequest, content: string, gate?: Promise<void>): M
 		?? request.messages.find(({ role }) => role === 'user')?.content ?? '';
 	const id = 'report-' + Buffer.from(assignment).toString('base64url').slice(-48);
 	if (request.messages.some(({ toolCallId }) => toolCallId === id)) return reply('已交稿。');
-	return reply('', [{ id, name: contactSubagentTool, input: { action: 'report', message: content } }], gate, request.signal);
+	return reply('', [{ id, name: reportToParentTool, input: { action: 'report', message: content } }], gate, request.signal);
 }
 
 function incoming(request: ModelRequest): SubagentNote[] {
@@ -71,7 +71,7 @@ function incoming(request: ModelRequest): SubagentNote[] {
 	const handled = new Set(request.messages.flatMap(({ toolCalls }) => toolCalls ?? []).flatMap(({ id, name, input }) => {
 		if (!successfulCalls.has(id)) return [];
 		const { result_id, action, question_id } = input as { result_id?: string; action?: string; question_id?: string };
-		return name === 'review_subagent_result' ? [result_id] : name === contactSubagentTool && action === 'answer' ? [question_id] : [];
+		return name === 'review_subagent_result' ? [result_id] : name === contactSubagentTool ? [question_id] : [];
 	}));
 	const notes = new Map<string, SubagentNote>();
 	for (const { tag, text } of request.messages.flatMap(({ promptSections }) => promptSections ?? [])) {
@@ -396,7 +396,7 @@ void test('one slot runs a nested worker and the delegator is woken by its resul
 	assert.ok(events.some(({ record }) => record.kind === 'run'));
 });
 
-void test('stopping the root leaves its child alive and an evicted thread accepts mail without starting a turn', { timeout: 8_000 }, async (t) => {
+void test('stopping the root leaves its child alive and a letter to an idle thread starts its next turn', { timeout: 8_000 }, async (t) => {
 	let conversationId: string;
 	let release = () => {};
 	const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -414,7 +414,7 @@ void test('stopping the root leaves its child alive and an evicted thread accept
 			return reply('', [{ id: 'spawn-' + nickname, name: 'spawn_agent', input: { nickname, message: nickname } }]);
 		}
 		if (last?.role === 'user' && last.content === '留一封信') {
-			return reply('', [{ id: 'mail', name: contactSubagentTool, input: { action: 'send', target: '/root/first', message: '下轮注意来源' } }]);
+			return reply('', [{ id: 'mail', name: contactSubagentTool, input: { target: '/root/first', message: '下轮注意来源' } }]);
 		}
 		const reviews = acceptPending(request);
 		return reply(reviews.length ? '' : '收尾', reviews);
@@ -438,13 +438,13 @@ void test('stopping the root leaves its child alive and an evicted thread accept
 	await controls.load(conversationId);
 	clock.mock.restore();
 	assert.ok(controls.snapshot(conversationId).agents.every(({ runs }) => runs[0]?.state.messages.every(({ content }) => content === '')));
-	const before = workerCalls.get(first.id);
+	const before = workerCalls.get(first.id) ?? 0;
 	assert.equal((await sessions.submit({ conversationId, instruction: '留一封信', refs: [] }).result).status, 'done');
-	assert.equal(workerCalls.get(first.id), before);
-	const journal = await store.subagentThreads.read(conversationId, first.id);
-	assert.ok(journal.some(({ record }) => record.kind === 'note' && record.note.text === '下轮注意来源'));
-	assert.ok(!journal.some(({ record }) => record.kind === 'delivered' && record.ids.some((id) =>
-		journal.some(({ record: entry }) => entry.kind === 'note' && entry.note.id === id && entry.note.text === '下轮注意来源'))));
+	// 行为变更：验收已通过的空闲子助手收到留言即开启新一轮。
+	await untilSnapshot(controls, conversationId, () => (workerCalls.get(first.id) ?? 0) > before);
+	// 留言成为新一轮的任务简报，而不只是信箱里的一封信。
+	const woken = controls.snapshot(conversationId).agents.find(({ id }) => id === first.id);
+	assert.match(woken?.runs.at(-1)?.request.instruction ?? '', /下轮注意来源/u);
 });
 
 void test('a tool-disabled worker can explicitly submit a full text draft', { timeout: 5_000 }, async (t) => {
@@ -578,7 +578,8 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 			const notes = incoming(request);
 			const sections = messages.flatMap(({ promptSections }) => promptSections ?? []);
 			if (request.sessionId !== conversationId) {
-				assert.deepEqual(actionOptions(request, contactSubagentTool), ['send', 'follow_up', 'report', 'ask_parent', 'answer']);
+				assert.deepEqual(actionOptions(request, reportToParentTool), ['report', 'ask', 'send']);
+				assert.ok(request.tools.some(({ name }) => name === reportToParentTool));
 				assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
 				assert.ok(sections.some(({ tag, text }) => tag === 'subagent-assignment' && text === '用原始刷卡记录核算出勤。'));
 				assert.ok(sections.some(({ tag, text }) => tag === 'subagent-state' && text.includes('当前子助手编号')));
@@ -593,8 +594,8 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 					return report(request, draft);
 				}
 				startChild();
-				return reply('', [{ id: 'question', name: contactSubagentTool,
-					input: { action: 'ask_parent', message: '统计窗口是哪段时间？' } }], independentDone, request.signal);
+				return reply('', [{ id: 'question', name: reportToParentTool,
+					input: { action: 'ask', message: '统计窗口是哪段时间？' } }], independentDone, request.signal);
 			}
 			if (last?.role === 'user' && last.content === 'What is 2 plus 2?') return reply('4');
 			if (last?.role === 'user') {
@@ -603,7 +604,8 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 				assert.ok(sections.every(({ text }) => !text.includes('以下 JSON 是同一对话内的协作消息和结果')));
 				assert.deepEqual(request.tools.map(({ name }) => name).filter((name) => name !== 'fixture_budget').sort(),
 					[contactSubagentTool, manageSubagentsTool, 'read_subagent_result', 'review_subagent_result', 'spawn_agent', 'wait_agent'].sort());
-				assert.deepEqual(actionOptions(request, contactSubagentTool), ['send', 'follow_up', 'answer']);
+				// 父对子的参数形状固定，不随子助手状态收窄。
+				assert.deepEqual(request.tools.find(({ name }) => name === contactSubagentTool)?.inputSchema.required, ['target', 'message', 'intent']);
 				assert.deepEqual(actionOptions(request, manageSubagentsTool), ['list', 'interrupt', 'close', 'reopen']);
 				return tool('spawn', 'spawn_agent', {
 					nickname: '出勤审核', system_instructions: '用原始刷卡记录核算出勤。', message: '核对出勤。仅有原台账 170 分钟。',
@@ -613,12 +615,12 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 			const question = notes.find(({ kind }) => kind === 'question');
 			if (question) {
 				actions.push('answer');
-				assert.deepEqual(actionOptions(request, contactSubagentTool), ['answer']);
+				assert.deepEqual(request.tools.find(({ name }) => name === contactSubagentTool)?.inputSchema.required, ['target', 'message', 'intent']);
 				assert.deepEqual(actionOptions(request, manageSubagentsTool), ['list']);
 				return reply('', [
 					{ id: 'listed', name: manageSubagentsTool, input: { action: 'list' } },
 					{ id: 'answer', name: contactSubagentTool,
-						input: { action: 'answer', question_id: question.id, message: '正确窗口为 09:00–12:00。' } },
+						input: { target: question.from, question_id: question.id, message: '正确窗口为 09:00–12:00。' } },
 					{ id: 'blocked-close', name: manageSubagentsTool, input: { action: 'close', target: question.from } },
 				]);
 			}

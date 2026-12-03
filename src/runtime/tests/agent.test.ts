@@ -237,7 +237,7 @@ void test('collaboration answers questions between tools and ends the turn while
 	};
 	const first = { id: 'first', name: 'Write', input: {} };
 	const second = { id: 'second', name: 'Write', input: {} };
-	const answer = { id: 'answer', name: 'contact_subagent', input: { action: 'answer' } };
+	const answer = { id: 'answer', name: 'contact_subagent', input: { target: 'worker', message: '答复', question_id: 'q1' } };
 	const executed: string[] = [];
 	const loop = createAgentLoop({
 		async nextTurn(state, current) {
@@ -636,7 +636,7 @@ void test('resuming a saved task keeps the collaboration operations scoped and s
 	assert.equal((await submitted.result).status, 'interrupted');
 	assert.deepEqual((await first.openConversation(conversationId))?.runs[0]?.state.pendingCalls, [legacy]);
 
-	const followUp = { id: 'follow-up', name: contactSubagentTool, input: { action: 'follow_up', target: 'worker', message: '继续' } };
+	const followUp = { id: 'follow-up', name: contactSubagentTool, input: { target: 'worker', message: '继续' } };
 	const reopen = { id: 'reopen', name: manageSubagentsTool, input: { action: 'reopen', target: 'worker' } };
 	let resumed = false;
 	const second = sessionsFor(app, { stream(request) {
@@ -644,7 +644,7 @@ void test('resuming a saved task keeps the collaboration operations scoped and s
 		resumed = true;
 		const options = (name: string) => (request.tools.find((tool) => tool.name === name)?.inputSchema.properties as
 			{ action?: { enum: string[] } } | undefined)?.action?.enum;
-		assert.deepEqual(options(contactSubagentTool), ['send', 'answer']);
+		assert.deepEqual(request.tools.find((tool) => tool.name === contactSubagentTool)?.inputSchema.required, ['target', 'message', 'intent']);
 		assert.deepEqual(options(manageSubagentsTool), ['list', 'interrupt', 'close']);
 		assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent' || name === legacy.name));
 		return fakeStream(emptyModelResponse('', [followUp, reopen, { ...list, id: 'list-again' }]));
@@ -653,9 +653,9 @@ void test('resuming a saved task keeps the collaboration operations scoped and s
 	const finished = await second.resume(conversationId, submitted.taskId).result;
 	assert.equal(finished.status, 'done', finished.error);
 	assert.equal(finished.messages.find(({ toolCallId }) => toolCallId === legacy.id)?.skipped, true);
-	for (const { id } of [followUp, reopen]) {
-		assert.match(finished.messages.find(({ toolCallId }) => toolCallId === id)?.content ?? '', /无法使用/u);
-	}
+	assert.match(finished.messages.find(({ toolCallId }) => toolCallId === reopen.id)?.content ?? '', /无法使用/u);
+	// 恢复中不启动新子任务；此处目标不存在，按找不到处理。
+	assert.equal(finished.messages.find(({ toolCallId }) => toolCallId === followUp.id)?.isError, true);
 	assert.equal(finished.messages.find(({ toolCallId }) => toolCallId === 'list-again')?.content, '[]');
 });
 

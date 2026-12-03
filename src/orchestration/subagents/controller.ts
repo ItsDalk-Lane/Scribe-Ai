@@ -721,6 +721,8 @@ export function createSubagentController(
 		target?: string; targets?: string[]; message?: string; agent_type?: string; system_instructions?: string; nickname?: string;
 		model?: string; reasoning_effort?: string; fork_turns?: 'all' | 'none'; timeout_ms?: number;
 		question_id?: string; result_id?: string; decision?: ReviewRecord['disposition']; reason?: string; error_key?: string; path?: string;
+		/** 运行时传入：恢复中的任务不启动新子任务。 */
+		resuming?: boolean;
 	};
 	async function chooseModel(base: Model, input: Input, signal: AbortSignal, preset?: Model): Promise<Model> {
 		const qualified = input.model && Object.entries(settings.providerModels).find(([providerId, ids]) =>
@@ -991,6 +993,23 @@ export function createSubagentController(
 				signal.throwIfAborted();
 				const input = raw as Input;
 				if (disposed) throw new Error('插件已关闭。');
+				// 父对子只有一个固定形状的工具，按子助手状态路由到既有操作。
+				if (name === 'contact_subagent') {
+					if (input.question_id !== undefined) name = 'answer_subagent';
+					else {
+						const routed = resolveTarget(group, actor, input.target!);
+						const waiting = Array.from(group.notes.values(), ({ note }) => note).find((note) =>
+							note.kind === 'question' && note.from === routed && note.to === actor && group.questions.has(note.id));
+						if (waiting) throw new Error(`该子助手正在等待答复，请带 question_id=${waiting.id} 回复。问题原文：${waiting.text}`);
+						const agent = find(group, routed);
+						const latest = agent.view.runs.at(-1);
+						const review = latest && group.notes.get(latest.state.taskId)?.note.review;
+						// 结果尚未通过时不得追加任务，沿用留言；恢复中同样不启动新一轮。
+						const held = review && (review.status === 'pending' || review.status === 'returned' || review.status === 'blocked');
+						const busy = agent.view.status === 'running' || agent.view.status === 'awaiting-approval';
+						name = busy || held || input.resuming ? 'send_message' : 'followup_task';
+					}
+				}
 				if (name === 'report_result' && ctx.submission && !ctx.submission.textOnly) {
 					await ctx.submission.save(input.message!);
 					return '已登记最终稿。本轮成功结束后会送交直接派发者验收。';
