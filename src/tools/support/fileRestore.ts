@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import { open, rename, unlink } from 'node:fs/promises';
+import { open, realpath, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { openStoredFile } from '../../orchestration/storage/jsonFile';
-import { isFileBackupPath } from '../../orchestration/storage/paths';
+import { fileBackupParts, scribeDataPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
 import { hasFileErrorCode, recheckToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
@@ -22,9 +22,15 @@ export interface BackupContent {
 
 /** 读取并校验一份备份：路径形状、归属文件、内容完整性都要对得上。 */
 export async function readBackup(ctx: ToolContext, backupPath: string, target: ResolvedToolPath): Promise<BackupContent> {
-	if (!isFileBackupPath(backupPath)) throw new Error('备份路径无效，请使用 BackupFile 生成的路径。');
-	const [, , checkpoint] = backupPath.split('/');
-	const { file, stat } = await openStoredFile(join(ctx.cwd, backupPath));
+	const parts = fileBackupParts(backupPath);
+	const owner = ctx.diagnosticOwner ?? ctx.task.request.conversationId;
+	if (!parts || (parts.conversation && parts.conversation !== owner)) throw new Error('备份路径无效，请使用 BackupFile 生成的路径。');
+	const checkpoint = parts.task;
+	const root = await realpath(ctx.cwd);
+	const actual = parts.conversation ? join(root, backupPath)
+		: join(scribeDataPaths(root).conversations, owner, 'backups', parts.task, parts.file);
+	if (await realpath(actual) !== actual) throw new Error('备份路径已变化。');
+	const { file, stat } = await openStoredFile(actual, true);
 	let bytes: Buffer;
 	try {
 		bytes = await file.readFile();
@@ -37,12 +43,14 @@ export async function readBackup(ctx: ToolContext, backupPath: string, target: R
 	if (expectedName(target.absolutePath, fingerprint) !== basename(backupPath)) {
 		throw new Error('这份备份不属于该文件，或内容已变化。请重新核对备份列表。');
 	}
-	return { checkpoint: checkpoint!, bytes, fingerprint };
+	return { checkpoint, bytes, fingerprint };
 }
 
 export interface RestoreOutcome {
 	result: 'restored' | 'unchanged';
 	bytes: number;
+	previousBytes?: number;
+	previousHash?: string;
 	/** 恢复前内容的备份，使这次回退本身也可以再撤销。 */
 	undo?: string;
 }
@@ -74,5 +82,6 @@ export async function restoreBackup(ctx: ToolContext, target: ResolvedToolPath, 
 		throw error;
 	}
 	ctx.readFiles.delete(latest.absolutePath);
-	return { result: 'restored', bytes: backup.bytes.length, ...(undo && { undo }) };
+	return { result: 'restored', bytes: backup.bytes.length, previousBytes: current.stat?.size,
+		previousHash: existing, ...(undo && { undo }) };
 }

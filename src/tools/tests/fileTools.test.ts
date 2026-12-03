@@ -136,7 +136,7 @@ void test('full access requires a current backup for private and external change
 		assert.match(await run('Read', { file_path }), /before/u);
 		await assert.rejects(edit(), /BackupFile/u);
 		const record = JSON.parse(await run('BackupFile', { file_path })) as { source: string; backup: string };
-		assert.match(record.backup, /^\.scribe-ai\/backups\/test\//u);
+		assert.match(record.backup, /^\.scribe-ai\/conversations\/test\/backups\/test\//u);
 		assert.equal(await readFile(join(cwd, record.backup), 'utf8'), await readFile(file_path, 'utf8'));
 		const prepared = await edit();
 		assert.equal(prepared.approval, undefined);
@@ -167,7 +167,7 @@ void test('full access requires a current backup for private and external change
 	await assert.rejects(readFile(external), { code: 'ENOENT' });
 
 	if (process.platform !== 'win32') {
-		const backups = scribeDataPaths(cwd).backups;
+		const backups = join(scribeDataPaths(cwd).conversations, context.task.request.conversationId, 'backups');
 		await rename(backups, backups + '-saved');
 		await symlink(outside, backups);
 		await writeFile(external, bytes);
@@ -357,4 +357,20 @@ void test('NotebookEdit updates cells while retaining notebook metadata', async 
 	await run('NotebookEdit', { notebook_path: path, cell_id: 'old', edit_mode: 'delete' });
 	result = JSON.parse(await readFile(path, 'utf8')) as typeof notebook;
 	assert.deepEqual(result.cells, [added]);
+});
+
+void test('恢复已写入但随后变更日志失败时，回退记录保留实际完成结果', async (t) => {
+	const { cwd, context, prepare, run } = await fileToolsFixture(t);
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'full-access');
+	const target = join(cwd, 'recover.txt');
+	await writeFile(target, '备份时的内容');
+	const { backup } = JSON.parse(await run('BackupFile', { file_path: target })) as { backup: string };
+	await writeFile(target, '准备恢复时的内容');
+	const outcomes: string[] = [];
+	context.recordRollback = async ({ result }) => { outcomes.push(result); };
+	context.recordFileChange = async () => { throw new Error('审计写入故障'); };
+	const prepared = await prepare('RestoreFile', { file_path: target, backup_path: backup });
+	await assert.rejects(async () => prepared.run(), /审计写入故障/u);
+	assert.equal(await readFile(target, 'utf8'), '备份时的内容');
+	assert.deepEqual(outcomes, ['restored']);
 });

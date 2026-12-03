@@ -41,7 +41,11 @@ export const backupTools: ToolModule = () => [{
 	isReadOnly: false,
 	async prepare(input, ctx) {
 		const path = await prepareTarget(input, ctx);
-		return { independent: true, run: async () => JSON.stringify(await saveFileBackup(ctx, path)) };
+		return { independent: true, run: async () => {
+			const result = await saveFileBackup(ctx, path);
+			await ctx.recordAudit?.({ kind: 'checkpoint', id: ctx.task.id, at: Date.now(), path: result.source, backup: result.backup });
+			return JSON.stringify(result);
+		} };
 	},
 }, {
 	name: deleteToolName,
@@ -97,22 +101,21 @@ export const backupTools: ToolModule = () => [{
 				reason: `将用备份覆盖当前内容（${backup.bytes.length} 字节）。覆盖前会先备份当前版本。` },
 			async run() {
 				const at = Date.now();
-				try {
-					const outcome = await restoreBackup(ctx, path, backup);
-					await ctx.recordRollback?.({ checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath,
-						result: outcome.result, at, bytes: outcome.bytes, ...(outcome.undo && { undo: outcome.undo }) });
-					if (outcome.result === 'unchanged') return `${path.displayPath} 与该备份内容相同，未改动文件。`;
-					await ctx.recordFileChange?.({ path: path.displayPath, operation: 'modified', backup: backupPath,
-						bytes: { after: outcome.bytes }, omittedReason: '回退按字节恢复，前后全文见备份。',
-						...(ctx.toolName && { tool: ctx.toolName }) });
-					return `已把 ${path.displayPath} 恢复为备份 ${backupPath} 的内容（${outcome.bytes} 字节）。`
-						+ (outcome.undo ? `\n恢复前的版本已备份到 ${outcome.undo}。` : '');
-				} catch (error) {
+				const outcome = await restoreBackup(ctx, path, backup).catch(async (error: unknown) => {
 					const message = error instanceof Error ? error.message : String(error);
 					await ctx.recordRollback?.({ checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath,
 						result: 'failed', at, error: message }).catch(() => {});
 					throw error;
-				}
+				});
+				await ctx.recordRollback?.({ checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath,
+					result: outcome.result, at, bytes: outcome.bytes, ...(outcome.undo && { undo: outcome.undo }) });
+				if (outcome.result === 'unchanged') return `${path.displayPath} 与该备份内容相同，未改动文件。`;
+				await ctx.recordFileChange?.({ path: path.displayPath, operation: outcome.undo ? 'modified' : 'created',
+					backup: backupPath, bytes: { before: outcome.previousBytes, after: outcome.bytes },
+					beforeHash: outcome.previousHash, afterHash: backup.fingerprint,
+					omittedReason: '回退按字节恢复，前后全文见备份。', tool: ctx.toolName, callId: ctx.toolCallId });
+				return `已把 ${path.displayPath} 恢复为备份 ${backupPath} 的内容（${outcome.bytes} 字节）。`
+					+ (outcome.undo ? `\n恢复前的版本已备份到 ${outcome.undo}。` : '');
 			},
 		};
 	},

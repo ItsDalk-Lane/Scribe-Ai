@@ -5,7 +5,7 @@ import { open, realpath, rename, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, posix, relative, sep } from 'node:path';
 import { ensureStoredDirectory, openStoredFile, storageStat } from '../../orchestration/storage/jsonFile';
-import { SCRIBE_DATA_DIRECTORY, scribeDataPaths } from '../../orchestration/storage/paths';
+import { conversationDirectory, SCRIBE_DATA_DIRECTORY, scribeDataPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
 import { hasFileErrorCode, openToolFile, recheckToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
@@ -52,9 +52,11 @@ async function backupDirectory(ctx: ToolContext, create = false) {
 	if (!/^[a-z0-9][a-z0-9-]{0,95}$/iu.test(ctx.task.id)) throw new Error('备份任务编号无效。');
 	const vault = await realpath(ctx.cwd);
 	const paths = scribeDataPaths(vault);
-	const directory = join(paths.backups, ctx.task.id);
+	const conversation = conversationDirectory(paths.conversations, ctx.diagnosticOwner ?? ctx.task.request.conversationId);
+	const backups = join(conversation, 'backups');
+	const directory = join(backups, ctx.task.id);
 	const uid = process.getuid?.();
-	for (const path of [paths.root, paths.backups, directory]) {
+	for (const path of [paths.root, paths.conversations, conversation, backups, directory]) {
 		if (create) await ensureStoredDirectory(path);
 		const stat = await storageStat(path);
 		if (!stat?.isDirectory() || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o022) !== 0))
