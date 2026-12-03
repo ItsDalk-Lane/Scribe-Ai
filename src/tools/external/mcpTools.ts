@@ -175,6 +175,8 @@ export function createMcpRun(manager: McpManager, targetServerId?: string) {
 
 	return {
 		targetName: () => target()?.name,
+		/** 有没有已启用的服务，决定按需通道是否值得常驻。 */
+		hasServers: () => manager.settings().servers.some((server) => server.enabled),
 		canProject: (allowed: (tool: ToolDefinition) => boolean) => allowed(discovery),
 		async ready(allowed: (tool: ToolDefinition) => boolean, signal: AbortSignal) {
 			if (targetServerId !== undefined && !allowed(discovery)) {

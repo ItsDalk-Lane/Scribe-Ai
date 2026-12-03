@@ -392,11 +392,10 @@ async function runTask(
 					}
 				}
 			};
-			const runPermissions = ctx.permissions;
-			if (intent === 'plan' && !child) ctx.canDescribeTool = (tool) => toolsEnabledAtStart && toolsEnabled()
-				&& tool.name !== backupToolName && tool.name !== deleteToolName && tool.name !== restoreToolName
-				&& (tool.name !== askUserQuestionName || runPermissions.canCallTool(tool));
-			const canDescribe = ctx.canDescribeTool ?? ((tool) => runPermissions.canCallTool(tool));
+				const runPermissions = ctx.permissions;
+			const active = ctx;
+			// 按当前许可展示：进入计划后收紧立即反映到工具面，不再列出这一轮执行不了的操作。
+			const canDescribe = ctx.canDescribeTool ?? ((tool) => active.permissions.canCallTool(tool));
 			ctx.canDescribeTool = (tool) => canDescribe(tool)
 				&& (tool.name !== structuredOutputToolName || models?.modelCapabilities?.(providerId, model).structuredOutput === true);
 			ctx.permissions = { ...runPermissions, get executionMode() { return runPermissions.executionMode; },
@@ -618,6 +617,8 @@ export function createSessionController(
 	}
 	function launch(conversationId: string, taskId: string, run: (signal: AbortSignal, steering: Steering, managed: ManagedRun) => Promise<RunState>) {
 		if (disposed) throw new Error('插件已关闭。');
+		// 先读回后台任务历史，本轮才能判断有没有可看的输出。
+		void shellJobs?.listSaved(conversationId);
 		const key = conversationId.toLowerCase();
 		// 分支保留历史任务编号，避免两个中断副本共用停止入口。
 		if (active.has(taskId) || conversationIsBusy(key)) throw new Error('已有任务正在运行。');

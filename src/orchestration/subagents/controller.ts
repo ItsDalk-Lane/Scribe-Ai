@@ -986,9 +986,15 @@ export function createSubagentController(
 				caller.permissions.executionMode, { creating: true, parentSignal: caller.signal, onWork: caller.observer.onWork });
 			return summarize(child.view);
 		}
+		const ownChildren = () => Array.from(group.agents.values())
+			.some((agent) => agent.view.parentId === agentId && canExplore(agent));
+		const ownResults = () => Array.from(group.notes.values(), ({ note }) => note)
+			.some((note) => note.kind === 'result' && note.to === actor && canExplore(group.agents.get(note.from)));
 		ctx.subagents = {
 			canSpawn: canModelSpawn,
 			canAskParent: Boolean(agentId),
+			hasChildren: ownChildren,
+			hasResults: ownResults,
 			async execute(name, raw, signal) {
 				signal.throwIfAborted();
 				const input = raw as Input;

@@ -22,17 +22,14 @@ function fixture(intent?: 'plan') {
 				run: () => { asked.push('deleted'); return '已删除'; } }
 			: { independent: true, run: () => JSON.stringify({ referenceOnly: true, conversations: [] }) },
 	};
-	const registry = createToolRegistry([conversationTools, skillTools, deferredTools()]);
+	const registry = createToolRegistry([conversationTools, skillTools, deferredTools(() => registry.all())]);
 	const executor = createToolExecutor(registry);
 	const run = async () => {
 		const ctx = await createRunContext({ id: 'run', createdAt: 0, updatedAt: 0, status: 'running',
 			request: { conversationId: 'chat', instruction: '整理对话', refs: [], ...(intent && { intent }) } },
 		{ cwd: process.cwd(), model: { providerId: 'p', model: 'm' }, signal: new AbortController().signal, observer: {} },
 		'.obsidian', () => true, false, 'ask');
-		// 场景过滤后的候选由上下文组装交付；这里按同一规则准备。
-		const deferred = registry.all().filter((tool) => access.allows(tool.name) || tool.name === 'list_skills');
-		return { ...ctx, app, conversationTools: access, deferredTools: intent ? [] : deferred,
-			readDelivery: createReadDelivery() } as ToolContext;
+		return { ...ctx, app, conversationTools: access, readDelivery: createReadDelivery() } as ToolContext;
 	};
 	return { registry, executor, run, asked };
 }

@@ -26,7 +26,8 @@ import { createImageAttachments, userImageReferences } from './imageAttachments'
 import { WRITING_RULE_FILENAME } from './writingRules';
 import { SCRIBE_DATA_DIRECTORY, SKILL_LIBRARY } from '../storage/paths';
 import { conversationToolNames } from '../../tools/conversationTools';
-import { isDeferredTool } from '../../tools/deferredTools';
+import { deferredInvokeName, deferredSearchName, isDeferredTool } from '../../tools/deferredTools';
+import { sceneTools } from '../../tools/toolVisibility';
 import type { ContextBuilder, ContextCompaction, Message, ModelRequest, NoteRef, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
 
 const referencePrefix = '\n\n本次任务的资料引用：';
@@ -315,21 +316,16 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				(ctx.canDescribeTool ? ctx.canDescribeTool(tool) : ctx.permissions.canCallTool(tool));
 			if (ctx.task.request.target?.kind === 'mcp' && !ctx.mcpRun) throw new Error('当前聊天无法调用 MCP 工具。');
 			await ctx.mcpRun?.ready((tool) => ctx.permissions.canCallTool(tool), ctx.signal);
-			const visibleTools = (responseSchema ? [] : registry.all())
-				.filter((tool) => !skillToolNames.has(tool.name) || ctx.skillRun?.canUse(tool.name))
-				.filter((tool) => !chatTaskToolNames.has(tool.name) || ctx.chatTasks)
-				.filter((tool) => !planToolNames.has(tool.name) || ctx.plan)
-				.filter(({ name }) => name !== reportGoalToolName || ctx.goalReport)
-				.filter((tool) => !memoryToolNames.has(tool.name) || ctx.memory?.enabled())
-				.filter(({ name }) => !conversationToolNames.has(name) || ctx.conversationTools?.allows(name))
-				.filter((tool) => describe(tool) && subagentToolVisible(tool.name, ctx.subagents))
+			const visibleTools = (responseSchema ? [] : sceneTools(registry.all(), ctx))
 				.filter(({ name }) => !answering || canUseToolWhileAnswering(name));
-			// 低频工具移出常驻集合，但候选仍按同一套场景过滤，搜不到也调不了。
-			ctx.deferredTools = visibleTools.filter((tool) => isDeferredTool(tool.name));
-			const tools = visibleTools.filter((tool) => !tool.mcp && !isDeferredTool(tool.name))
+			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, !responseSchema && !answering && ctx.mcpRun.canProject(describe)) ?? [];
+			// 按需工具够多才值得两个通道定义；只剩一两个时直接给出，省掉一次搜索往返。
+			const deferred = visibleTools.filter((tool) => isDeferredTool(tool.name));
+			const viaChannel = deferred.length >= 3 || (ctx.mcpRun?.hasServers() ?? false);
+			const tools = visibleTools.filter((tool) => !tool.mcp && (viaChannel
+				? !isDeferredTool(tool.name) : tool.name !== deferredSearchName && tool.name !== deferredInvokeName))
 				.map((tool) => subagentRequestTool(tool, ctx.subagents, answering))
 				.map(withToolIntent);
-			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, !responseSchema && !answering && ctx.mcpRun.canProject(describe)) ?? [];
 			const mcpTarget = ctx.mcpRun?.targetName();
 			const journal = ctx.promptContext;
 			const after = Math.min(current.length, ctx.promptMessageCount ?? current.length);

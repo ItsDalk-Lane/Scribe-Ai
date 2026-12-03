@@ -146,7 +146,7 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 				draft: async () => false, install: async () => false,
 			}) : undefined;
 			// 工具列表不随本机是否装有 PowerShell 变化，否则按上下文余量触发的压缩在各平台结果不同。
-			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools, deferredTools(),
+			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools, deferredTools(() => registry.all()),
 				...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
 			const models = createModelCoordinator({ stream, contextLimits: modelService?.contextLimits }, createContextBuilder(registry));
 			const tools = createToolCoordinator(app, createToolExecutor(registry));
@@ -372,7 +372,7 @@ void test('PDF attachments require a configured PDF connection and fail before s
 	};
 	const missing = await submit();
 	assert.equal(missing.status, 'failed');
-	assert.match(missing.error ?? '', /服务 → PDF 解析/u);
+	assert.match(missing.error ?? '', /服务 → 文档解析/u);
 	const invalid = await submit(secondModel);
 	assert.equal(invalid.status, 'failed');
 	assert.match(invalid.error ?? '', /缺少有效的 PDF 文件头/u);
@@ -903,8 +903,12 @@ void test('plan and review do not regain write permissions and review sends only
 	assert.match(plan.messages.find(({ toolCallId }) => toolCallId === planReads[1]?.id)?.content ?? '', /vault detail/);
 	await assert.rejects(access(join(cwd, 'forbidden.md')), { code: 'ENOENT' });
 	const planRequest = requests.find((request) => activeMode(request).includes('本次为只读计划模式'));
-	assert.deepEqual(planRequest?.tools, requests[0]?.tools);
-	assert.ok(planRequest?.tools.some(({ name }) => name === 'Write'));
+	// 计划只展示这一轮真能执行的工具，写文件等不再出现在数组里。
+	const ordinary = new Set(requests[0]?.tools.map(({ name }) => name));
+	assert.ok((planRequest?.tools ?? []).every(({ name }) => ordinary.has(name)));
+	for (const name of ['Write', 'Edit', 'Bash', 'EnterPlanMode']) {
+		assert.ok(!planRequest?.tools.some((tool) => tool.name === name), name);
+	}
 	const reviewMaterial = 'selected snapshot';
 	await sessions.submit({ conversationId, intent: 'review', instruction: '检查事实', refs: [], reviewMaterial }, {}, undefined,
 		{ executionMode: 'full-access' }).result;
@@ -1005,7 +1009,8 @@ void test('a confirmed plan keeps its attachments and a structured goal report s
 		const mode = activeMode(request);
 		const reportTool = request.tools.find(({ name }) => name === reportGoalToolName);
 		if (mode.includes('本次为只读计划模式')) {
-			assert.ok(request.tools.some(({ name }) => name === 'Write'));
+			// 计划里不再展示执行不了的写入工具。
+			assert.ok(!request.tools.some(({ name }) => name === 'Write'));
 			assert.equal(reportTool, undefined);
 			return reply(`<!-- scribe-plan -->\n${body}\n<!-- /scribe-plan -->`);
 		}
@@ -3262,7 +3267,7 @@ void test('an independent side chat uses its opening snapshot, records a file ed
 			assert.doesNotMatch(requestText(request), /主聊打开侧聊后新增的内容/u);
 			assert.ok(request.tools.some(({ name }) => name === 'Write'));
 			// 对话工具经延迟通道提供，侧聊仍只能触达投递与新建。
-			assert.ok(request.tools.some(({ name }) => name === 'call_tool'));
+			assert.ok(request.tools.some(({ name }) => name === 'SendConversationMessage'));
 			assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
 			if (messages.some(({ toolCallId }) => toolCallId === send.id)) return reply('侧聊完成');
 			if (messages.some(({ toolCallId }) => toolCallId === write.id)) return reply('', [send]);
@@ -3322,7 +3327,7 @@ void test('side chat can target another saved conversation by title or ID and ob
 			const named = latest.includes('title');
 			const authorization = latest.split('\n')[1];
 			// 投递工具经延迟通道提供，常驻集合里只有通道本身。
-			assert.ok(request.tools.some(({ name }) => name === 'call_tool'));
+			assert.ok(request.tools.some(({ name }) => name === 'SendConversationMessage'));
 			return reply('', [{ id: 'side-deliver', name: sendName, input: named
 				? { conversation_title: name, message: initialBody, authorization }
 				: { conversation_id: targetId, message: additionalBody, authorization } }]);
@@ -3888,7 +3893,7 @@ void test('侧聊创建对话沿用审批，保留原侧聊来源并更新保存
 	const sessions = connect((request) => {
 		const latest = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content;
 		if (latest === '从侧聊创建') {
-			assert.ok(request.tools.some(({ name }) => name === 'call_tool'));
+			assert.ok(request.tools.some(({ name }) => name === 'CreateConversation'));
 			return dialogMessages(request).at(-1)?.toolCallId === call.id ? reply('已处理') : reply('', [call]);
 		}
 		if (latest) requests.push(latest);

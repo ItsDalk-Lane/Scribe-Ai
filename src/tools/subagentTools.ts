@@ -125,7 +125,11 @@ export function subagentToolVisible(name: string, access: SubagentToolAccess | u
 	if (!access) return false;
 	if (name === 'spawn_agent') return Boolean(access.canSpawn);
 	// 向派发方交付只属于子助手。
-	return name !== reportToParentTool || Boolean(access.canAskParent);
+	if (name === reportToParentTool) return Boolean(access.canAskParent);
+	// 没有自己派出的下级，联系和等待就没有对象；没有来稿，验收和读原稿同样没有对象。
+	if (name === contactSubagentTool || name === 'wait_agent') return access.hasChildren?.() ?? true;
+	if (name === 'review_subagent_result' || name === 'read_subagent_result') return access.hasResults?.() ?? true;
+	return true;
 }
 
 export function subagentRequestTool(tool: ToolSpec, access: SubagentToolAccess | undefined, answering: boolean): ToolSpec {

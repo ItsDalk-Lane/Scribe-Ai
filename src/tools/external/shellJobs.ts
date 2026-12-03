@@ -270,6 +270,13 @@ export class ShellJobs {
 		return load;
 	}
 
+	/** 本聊天是否可能有后台任务；历史尚未读回时按可能有处理，避免重开后读不到已保存输出。 */
+	hasJobs(conversationId: string): boolean {
+		for (const { owner } of this.jobs.values()) if (owner === conversationId) return true;
+		if (this.recentResults.has(conversationId)) return true;
+		return Boolean(this.history) && !this.loadedResults.has(conversationId);
+	}
+
 	list(conversationId: string): ShellJobView[] {
 		return [...this.jobs.values()].filter(({ owner }) => owner === conversationId).map(({ view }) => view);
 	}

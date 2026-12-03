@@ -602,10 +602,9 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 				assert.ok(sections.some(({ tag, text }) => tag === 'available-subagents' && text.includes('"name":"explorer"')));
 				assert.ok(!sections.some(({ tag }) => tag === 'subagent-assignment'));
 				assert.ok(sections.every(({ text }) => !text.includes('以下 JSON 是同一对话内的协作消息和结果')));
+				// 还没派人时，联系、等待、验收和读原稿都没有对象，不占定义。
 				assert.deepEqual(request.tools.map(({ name }) => name).filter((name) => name !== 'fixture_budget').sort(),
-					[contactSubagentTool, manageSubagentsTool, 'read_subagent_result', 'review_subagent_result', 'spawn_agent', 'wait_agent'].sort());
-				// 父对子的参数形状固定，不随子助手状态收窄。
-				assert.deepEqual(request.tools.find(({ name }) => name === contactSubagentTool)?.inputSchema.required, ['target', 'message', 'intent']);
+					[manageSubagentsTool, 'spawn_agent'].sort());
 				assert.deepEqual(actionOptions(request, manageSubagentsTool), ['list', 'interrupt', 'close', 'reopen']);
 				return tool('spawn', 'spawn_agent', {
 					nickname: '出勤审核', system_instructions: '用原始刷卡记录核算出勤。', message: '核对出勤。仅有原台账 170 分钟。',

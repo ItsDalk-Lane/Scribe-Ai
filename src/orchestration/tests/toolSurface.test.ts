@@ -163,11 +163,11 @@ function guard(t: TestContext, label: string, request: ModelRequest, baseline: {
 }
 
 void test('工具面基线：主对话（ask）', async (t) => {
-	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 25, maxChars: 14_300 });
+	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 18, maxChars: 10_900 });
 });
 
 void test('工具面基线：主对话（完全访问）', async (t) => {
-	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 28, maxChars: 15_900 });
+	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 21, maxChars: 12_600 });
 });
 
 void test('工具面基线：侧聊', async (t) => {
@@ -182,7 +182,7 @@ void test('工具面基线：侧聊', async (t) => {
 	assert.equal(state.status, 'done', state.error);
 	await side.close();
 	assert.equal(requests.length, 2, '主聊与侧聊各一次请求');
-	guard(t, '侧聊', requests[1]!, { count: 19, maxChars: 10_700 });
+	guard(t, '侧聊', requests[1]!, { count: 18, maxChars: 10_300 });
 });
 
 void test('工具面基线：计划模式', async (t) => {
@@ -193,7 +193,7 @@ void test('工具面基线：计划模式', async (t) => {
 	const state = await sessions.submit({ conversationId, instruction: '整理一份计划。', refs: [], intent: 'plan' }, asking).result;
 	assert.equal(state.status, 'done', state.error);
 	assert.equal(requests.length, 1);
-	guard(t, '计划模式', requests[0]!, { count: 25, maxChars: 14_300 });
+	guard(t, '计划模式', requests[0]!, { count: 13, maxChars: 8_200 });
 });
 
 void test('工具面基线：子助手（只读探索与可写分工）', async (t) => {
@@ -217,10 +217,46 @@ void test('工具面基线：子助手（只读探索与可写分工）', async 
 		const agent = agents.find((item) => item.role === role)!;
 		const request = requests.find((item) => item.sessionId === agent.id);
 		assert.ok(request, `没有捕获到 ${role} 子助手的请求`);
-		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 12, maxChars: 6_800 } : { count: 22, maxChars: 12_400 });
+		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 9, maxChars: 5_000 } : { count: 16, maxChars: 9_400 });
 	}
 });
 
 void test('工具面基线：主对话（已开搜索与长期记忆）', async (t) => {
-	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 29, maxChars: 15_700 });
+	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 22, maxChars: 12_400 });
+});
+
+/** 从真实会话入口走一遍搜索与调用，防止候选清单只在组装请求时存在。 */
+async function channelRound(t: TestContext, intent?: 'plan') {
+	let step = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => {
+		if (++step === 1) return calls([{ id: 'find', name: 'search_tools', input: { query: 'ListConversations' } }]);
+		if (step === 2) return calls([{ id: 'use', name: 'call_tool', input: { name: 'ListConversations', arguments: {} } }]);
+		return emptyModelResponse('完毕。');
+	});
+	const { sessions } = await assembly(t, stream);
+	const conversationId = await sessions.createConversation();
+	const state = await sessions.submit({ conversationId, instruction: '列出本库对话。', refs: [], ...(intent && { intent }) },
+		asking, undefined, { executionMode: 'ask' }).result;
+	assert.equal(state.status, 'done', state.error);
+	return { state, requests };
+}
+
+void test('按需通道从真实主聊入口可搜到也可调用', async (t) => {
+	const { state } = await channelRound(t);
+	const found = state.messages.find(({ toolCallId }) => toolCallId === 'find');
+	const used = state.messages.find(({ toolCallId }) => toolCallId === 'use');
+	assert.equal(found?.isError, false, found?.content);
+	assert.match(found?.content ?? '', /ListConversations/u);
+	assert.equal(used?.isError, false, used?.content);
+	assert.match(used?.content ?? '', /referenceOnly/u);
+});
+
+void test('计划模式经真实入口既搜不到也调不了对话工具', async (t) => {
+	const { state, requests } = await channelRound(t, 'plan');
+	// 计划里只剩技能清单一个按需项，直接给出，不挂通道。
+	assert.ok(!requests[0]?.tools.some(({ name }) => name === 'call_tool'));
+	assert.ok(requests[0]?.tools.some(({ name }) => name === 'list_skills'));
+	for (const id of ['find', 'use']) {
+		assert.equal(state.messages.find(({ toolCallId }) => toolCallId === id)?.isError, true, id);
+	}
 });

@@ -17,6 +17,7 @@ function jobStatus(job: ShellJobView): string {
 export function taskTools(jobs: ShellJobs): ToolDefinition[] {
 	return [{
 		name: 'ShellJobOutput',
+		isVisible: (ctx) => jobs.hasJobs(ctx.task.request.conversationId),
 		description: '按编号查看本聊天的后台命令状态、新增输出或已保存的首尾结果。任务结束不会主动通知，用 wait_ms 阻塞等待结束再取结果，避免连续轮询。子 Agent 只能查看自己发起的命令。结束后可用 final 查看完整保留结果。',
 		isReadOnly: true,
 		// The ring may hold 256 KiB; the shared 12,500-token model budget does the final bound.
@@ -77,6 +78,7 @@ export function taskTools(jobs: ShellJobs): ToolDefinition[] {
 		},
 	}, {
 		name: 'ShellJobStop',
+		isVisible: (ctx) => jobs.hasJobs(ctx.task.request.conversationId),
 		description: '按编号停止本聊天发起的后台命令，并返回最终状态。子 Agent 只能停止自己发起的命令。已结束的任务只返回原有状态。',
 		isReadOnly: false,
 		inputSchema: { type: 'object', properties: { job_id: jobId }, required: ['job_id'], additionalProperties: false },

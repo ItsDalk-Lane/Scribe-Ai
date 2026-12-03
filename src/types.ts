@@ -411,8 +411,6 @@ export interface ToolContext {
 	chatTasks?: RunChatTasks;
 	plan?: import('./tools/planTools').RunPlanTools;
 	mcpRun?: McpRun;
-	/** 本次请求场景允许的按需工具，供延迟通道搜索与调用。 */
-	deferredTools?: readonly ToolDefinition[];
 	skillRun?: SkillRun;
 	subagents?: SubagentToolAccess;
 	subagentId?: string;
@@ -486,6 +484,8 @@ export interface ToolDefinition extends ToolSpec {
 	destructive?: boolean;
 	maxResultSizeChars?: number;
 	isAvailable?(): boolean;
+	/** 按本次运行判断是否值得展示，例如尚无后台命令或尚无下级分工。 */
+	isVisible?(ctx: import('./tools/toolVisibility').ToolScene): boolean;
 	prepare(input: unknown, ctx: ToolContext): Promise<PreparedTool> | PreparedTool;
 }
 
@@ -1336,6 +1336,9 @@ export interface SubagentController {
 export interface SubagentToolAccess {
 	canSpawn: boolean;
 	canAskParent?: boolean;
+	/** 用方法而非布尔值，转交续做时展开也不会把当时的状态固定下来。 */
+	hasChildren?(): boolean;
+	hasResults?(): boolean;
 	resuming?: boolean;
 	execute(name: string, input: unknown, signal: AbortSignal): Promise<string>;
 }
@@ -1445,8 +1448,6 @@ export interface RunContext {
 	goalReport?: { criterionCount: number; recorded(): boolean };
 	plan?: import('./tools/planTools').RunPlanTools;
 	mcpRun?: McpRun;
-	/** 本次请求场景允许的按需工具，供延迟通道搜索与调用。 */
-	deferredTools?: readonly ToolDefinition[];
 	videoAnalysis?: { sources: readonly VideoSourceKind[]; read(): Promise<string> };
 	pdfAnalysis?: () => Promise<string>;
 	manualSummary?: string;

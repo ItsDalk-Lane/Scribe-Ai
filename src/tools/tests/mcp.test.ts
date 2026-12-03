@@ -74,7 +74,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	saveFailure = false;
 	await manager.setEnabled(server.id, true);
 	await manager.setLoading('deferred', 4000);
-	const registry = createToolRegistry([() => createMcpTools(manager), deferredTools()]);
+	const registry = createToolRegistry([() => createMcpTools(manager), deferredTools(() => registry.all())]);
 	const app = {} as App;
 	const task = createTask({ instruction: 'fixture', conversationId: 'fixture', refs: [] });
 	const signal = new AbortController().signal;
@@ -145,7 +145,8 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	assert.equal(calls, 2);
 	assert.equal(closing, 1);
 	assert.equal(manager.isConnected('Example'), false);
-	assert.deepEqual((await prepare()).tools, initialTools);
+	// 服务停用后没有可搜的工具，通道本身也不再常驻。
+	assert.deepEqual((await prepare()).tools, []);
 	assert.match(run.mcpRun.changes().join('\n'), /已断开/);
 	assert.deepEqual(run.mcpRun.instructions(), []);
 
@@ -253,7 +254,7 @@ void test('点选 MCP 后仅公开该服务器的工具，溢出搜索、审批�
 		'fixture-vault-config', () => true, false, 'ask');
 	const scope = createMcpRun(manager, target.id);
 	run.mcpRun = scope;
-	const registry = createToolRegistry([readTools, () => createMcpTools(manager), deferredTools()]);
+	const registry = createToolRegistry([readTools, () => createMcpTools(manager), deferredTools(() => registry.all())]);
 	const context = createContextBuilder(registry);
 	const build = async () => context.build(run, [{ role: 'user', content: 'fixture' }], 40_000);
 	const request = await build();

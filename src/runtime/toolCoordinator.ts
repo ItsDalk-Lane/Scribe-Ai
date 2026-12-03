@@ -15,7 +15,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
 			const commitApprovalMode = ctx.commitApprovalMode;
 			const toolContext = { app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools,
-				memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, deferredTools: ctx.deferredTools, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks };
+				memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks };
 			const busy = () => ctx.collaboration?.pending().blocking;
 			let reads: Array<() => Promise<ToolResult>> | undefined;
 			if (executor.prepareParallelReads && state.pendingCalls.length > 1 && state.pendingCalls.every((call) => call.name === 'Read')
@@ -87,7 +87,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
 				work?.(task.id, true);
 				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
-					memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, deferredTools: ctx.deferredTools, subagents: ctx.subagents, subagentId: ctx.subagentId,
+					memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 					diagnosticOwner: ctx.diagnosticOwner,
 					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
 					saveApprovalMode: commitApprovalMode && (async (mode) => { applyMode = await commitApprovalMode(mode); }),

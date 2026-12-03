@@ -1,5 +1,6 @@
 import { conversationToolNames } from './conversationTools';
 import { toolExecutionInput } from './support/toolInput';
+import { sceneTools } from './toolVisibility';
 import type { ToolContext, ToolDefinition, ToolModule } from '../types';
 
 export const deferredSearchName = 'search_tools';
@@ -17,16 +18,16 @@ function objectArgs(input: unknown): Record<string, unknown> {
 	return input as Record<string, unknown>;
 }
 
-/** 通道自己不做权限判断：候选集已由本次请求的场景过滤决定。 */
-function candidates(ctx: ToolContext): ToolDefinition[] {
-	return [...ctx.deferredTools ?? []];
+/** 执行时按同一套场景重新判定，避免沿用组装请求时的旧许可。 */
+function candidates(all: readonly ToolDefinition[], ctx: ToolContext): ToolDefinition[] {
+	return sceneTools(all, ctx).filter((tool) => isDeferredTool(tool.name));
 }
 
 function definition(tool: ToolDefinition) {
 	return { name: tool.name, description: tool.description, inputSchema: tool.inputSchema };
 }
 
-export function deferredTools(): ToolModule {
+export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule {
 	return () => [{
 		name: deferredSearchName,
 		description: '按名称或用途搜索按需提供的工具（对话管理、技能清单、MCP），取得参数定义后用 call_tool 调用。可用 offset 查下一页。',
@@ -40,7 +41,7 @@ export function deferredTools(): ToolModule {
 			const words = query.split(/\s+/).filter(Boolean);
 			return { run: () => {
 				const allowed = (tool: ToolDefinition) => ctx.permissions.canCallTool(tool);
-				const matching = candidates(ctx).filter((tool) =>
+				const matching = candidates(all(), ctx).filter((tool) =>
 					words.every((word) => (tool.name + ' ' + tool.description).toLowerCase().includes(word)));
 				const batch = matching.slice(offset, offset + 5).map(definition);
 				const mcp = ctx.mcpRun?.search({ query, offset }, allowed);
@@ -66,7 +67,7 @@ export function deferredTools(): ToolModule {
 		async prepare(input, ctx) {
 			const args = objectArgs(input);
 			if (typeof args.name !== 'string') throw new Error('请提供要调用的工具名。');
-			const builtin = candidates(ctx).find((tool) => tool.name === args.name);
+			const builtin = candidates(all(), ctx).find((tool) => tool.name === args.name);
 			if (builtin) {
 				if (!ctx.permissions.canCallTool(builtin)) throw new Error('当前任务无法调用这个工具。');
 				return { ...await builtin.prepare(toolExecutionInput(args.arguments ?? {}), ctx), resolvedTool: builtin };

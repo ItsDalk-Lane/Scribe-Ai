@@ -644,7 +644,8 @@ void test('resuming a saved task keeps the collaboration operations scoped and s
 		resumed = true;
 		const options = (name: string) => (request.tools.find((tool) => tool.name === name)?.inputSchema.properties as
 			{ action?: { enum: string[] } } | undefined)?.action?.enum;
-		assert.deepEqual(request.tools.find((tool) => tool.name === contactSubagentTool)?.inputSchema.required, ['target', 'message', 'intent']);
+		// 恢复时没有已派出的下级，联系工具不展示。
+		assert.ok(!request.tools.some((tool) => tool.name === contactSubagentTool));
 		assert.deepEqual(options(manageSubagentsTool), ['list', 'interrupt', 'close']);
 		assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent' || name === legacy.name));
 		return fakeStream(emptyModelResponse('', [followUp, reopen, { ...list, id: 'list-again' }]));
@@ -653,9 +654,9 @@ void test('resuming a saved task keeps the collaboration operations scoped and s
 	const finished = await second.resume(conversationId, submitted.taskId).result;
 	assert.equal(finished.status, 'done', finished.error);
 	assert.equal(finished.messages.find(({ toolCallId }) => toolCallId === legacy.id)?.skipped, true);
-	assert.match(finished.messages.find(({ toolCallId }) => toolCallId === reopen.id)?.content ?? '', /无法使用/u);
-	// 恢复中不启动新子任务；此处目标不存在，按找不到处理。
-	assert.equal(finished.messages.find(({ toolCallId }) => toolCallId === followUp.id)?.isError, true);
+	for (const { id } of [followUp, reopen]) {
+		assert.match(finished.messages.find(({ toolCallId }) => toolCallId === id)?.content ?? '', /无法使用/u);
+	}
 	assert.equal(finished.messages.find(({ toolCallId }) => toolCallId === 'list-again')?.content, '[]');
 });
 

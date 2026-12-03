@@ -56,7 +56,7 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 		media,
 		external.shell,
 		external.mcp,
-		deferredTools(),
+		deferredTools(() => registry.all()),
 	]);
 	return { registry, executor: createToolExecutor(registry, cacheDirectory), external, shellJobs, mcp };
 }

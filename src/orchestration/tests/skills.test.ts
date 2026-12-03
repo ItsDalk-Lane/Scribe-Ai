@@ -57,15 +57,15 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	const task = createTask(request);
 	const ctx = await createRunContext(task, { cwd: vault, model: { model: 'test', providerId: 'test' }, observer: {}, signal }, '.test-settings', () => true, true);
 	ctx.skillRun = runtime;
-	const tools = createToolRegistry([skillTools, deferredTools()]);
+	const tools = createToolRegistry([skillTools, deferredTools(() => tools.all())]);
 	const builder = createContextBuilder(tools);
 	const initial = taskMessage(request);
 	const first = await builder.build(ctx, [initial], 100_000);
 	assert.ok(first.messages.some((m) => promptText(m).includes('项目 ' + body)));
 	assert.ok(!first.messages.some((m) => promptText(m).includes('个人 ' + body)));
 	assert.ok(!first.system!.includes('项目 ' + body));
-	// 技能清单已移出常驻集合，改由延迟通道按需取用。
-	assert.deepEqual(first.tools.map((s) => s.name).sort(), ['call_tool', 'read_skill', 'search_tools']);
+	// 只剩技能清单一个按需项时直接给出，不再为它挂两个通道定义。
+	assert.deepEqual(first.tools.map((s) => s.name).sort(), ['list_skills', 'read_skill']);
 	assert.equal(tools.find('list_skill_files'), undefined);
 	assert.doesNotMatch(initial.content, /摘录/);
 	const executor = createToolExecutor(tools);
