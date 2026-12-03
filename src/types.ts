@@ -1626,6 +1626,8 @@ export interface ScribeSettings {
 	chatLocation: ChatLocation;
 	/** Windows 上优先使用的命令行；其他平台固定 Bash。缺省按可用性选择。 */
 	shellPreference?: 'bash' | 'powershell';
+	/** 单轮并发组的上限，1 即全串行；只来自插件设置。 */
+	toolConcurrency: number;
 	/** 删除、归档对话前是否弹出确认框；缺省视为开启。 */
 	confirmChatRemoval: boolean;
 	/** 诊断日志保留天数；超过该天数没有新写入的日志文件会被清理，0 表示永久保留。 */

@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 	thinkingByModel: {},
 	customProviders: {},
 	chatLocation: 'right-sidebar',
+	toolConcurrency: 4,
 	confirmChatRemoval: true,
 	logRetentionDays: 30,
 	spillCleanupDays: 30,
@@ -208,6 +209,8 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 			: DEFAULT_SETTINGS.chatLocation,
 		...(stored.shellPreference === 'bash' || stored.shellPreference === 'powershell'
 			? { shellPreference: stored.shellPreference } : {}),
+		toolConcurrency: typeof stored.toolConcurrency === 'number' && Number.isFinite(stored.toolConcurrency)
+			? Math.max(1, Math.min(8, Math.floor(stored.toolConcurrency))) : DEFAULT_SETTINGS.toolConcurrency,
 		confirmChatRemoval: typeof stored.confirmChatRemoval === 'boolean'
 			? stored.confirmChatRemoval
 			: DEFAULT_SETTINGS.confirmChatRemoval,

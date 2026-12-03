@@ -7,11 +7,13 @@ import { approvalAllowed } from '../tools/support/approvalDecision';
 import { ToolReviewDeniedError } from '../types';
 import type { ToolContext, ToolCoordinator, ToolExecutor, ToolCall, ToolResult, ToolReviewStatus } from '../types';
 
-const MAX_PARALLEL_READS = 3;
+/** 并发上限只来自插件设置；库内内容、项目配置和模型参数都影响不到它。 */
+const DEFAULT_CONCURRENCY = 4;
+const MAX_CONCURRENCY = 8;
 
 type Yielded = { call: ToolCall; result: ToolResult; skipped?: boolean; group?: number };
 
-export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoordinator {
+export function createToolCoordinator(app: App, executor: ToolExecutor, concurrency?: () => number): ToolCoordinator {
 	return {
 		async *runCalls(state, ctx, approve, skip) {
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
@@ -147,38 +149,55 @@ export function createToolCoordinator(app: App, executor: ToolExecutor): ToolCoo
 					continue;
 				}
 				const group = ++groupId;
+				// 每批开始时读一次上限，改动对下一批生效，不影响已在飞的批次。
+				const limit = Math.max(1, Math.min(MAX_CONCURRENCY, Math.floor(concurrency?.() ?? DEFAULT_CONCURRENCY) || 1));
+				const done = new Map<number, Yielded>();
+				const inflight = new Map<number, Promise<unknown>>();
 				let next = 0;
-				while (next < reads.length) {
-					const end = Math.min(next + MAX_PARALLEL_READS, reads.length);
-					const started: Promise<Yielded>[] = [];
-					let active = 0;
-					try {
-						while (next < end) {
-							const call = run[next]!;
-							signal.throwIfAborted();
-							if (await skip?.(call) || busy()) break;
-							signal.throwIfAborted();
-							// 模型请求已入盘，并发组只写审计边界，不推进恢复步骤。
-							ctx.recordParallelStart?.(call);
-							observer.onEvent?.({ type: 'tool-start', call });
-							if (++active === 1) observer.onWork?.(task.id, true);
-							const start = performance.now();
-							const read = reads[next++]!;
-							started.push(read().then((result) => ({
-								call, group, result: { ...result, durationMs: performance.now() - start },
-							})).finally(() => {
-								if (--active === 0) observer.onWork?.(task.id, false);
-							}));
+				let deliver = 0;
+				let launching = true;
+				let active = 0;
+				const startNext = async (): Promise<boolean> => {
+					if (!launching || next >= run.length) return false;
+					const call = run[next]!;
+					signal.throwIfAborted();
+					if (await skip?.(call) || busy()) { launching = false; return false; }
+					signal.throwIfAborted();
+					// 模型请求已入盘，并发组只写审计边界，不推进恢复步骤。
+					ctx.recordParallelStart?.(call);
+					observer.onEvent?.({ type: 'tool-start', call });
+					if (++active === 1) observer.onWork?.(task.id, true);
+					const at = next++;
+					const start = performance.now();
+					const task$ = reads[at]!().then((result) => {
+						const entry: Yielded = { call, group, result: { ...result, durationMs: performance.now() - start } };
+						done.set(at, entry);
+						return entry;
+					}).finally(() => {
+						inflight.delete(at);
+						if (--active === 0) observer.onWork?.(task.id, false);
+					});
+					inflight.set(at, task$.catch(() => undefined));
+					return true;
+				};
+				try {
+					for (;;) {
+						// 任一完成即补位，不必整组等最慢的一项。
+						while (inflight.size < limit && await startNext()) { /* 填满在飞名额 */ }
+						if (deliver >= next) break;
+						if (!done.has(deliver)) {
+							await Promise.race(inflight.values());
+							continue;
 						}
-						for (const reading of started) {
-							const entry = await reading;
-							signal.throwIfAborted();
-							yield entry;
-						}
-					} finally {
-						await Promise.allSettled(started);
+						const entry = done.get(deliver)!;
+						done.delete(deliver);
+						deliver++;
+						signal.throwIfAborted();
+						// 乱序完成在交付前缓冲重排，交付顺序仍等于模型原始顺序。
+						yield entry;
 					}
-					if (next < end) break;
+				} finally {
+					await Promise.allSettled(inflight.values());
 				}
 				// 组内未启动的调用逐个按屏障配对，同样不重新分组。
 				for (let i = next; i < run.length; i++) yield* barrier(run[i]!);

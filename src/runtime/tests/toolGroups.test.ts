@@ -88,19 +88,20 @@ void test('分类器失败封闭：外发、阻塞等待、延迟通道与 MCP �
 	assert.equal(await executor.prepareConcurrentGroup!([base, read(files[0]!, 'again')], ctx), undefined);
 });
 
-async function notes(t: import('node:test').TestContext, count: number) {
+async function notes(t: import('node:test').TestContext, count: number, wait?: (path: string) => Promise<void>) {
 	const { app, cwd } = await fixture(t);
 	const files = Array.from({ length: count }, (_, i) => `${i}.md`);
 	await Promise.all(files.map((path) => writeFile(join(cwd, path), path + '\n第二行')));
-	const activity = { current: 0, peak: 0 };
+	const activity = { current: 0, peak: 0, starts: [] as string[], finishes: [] as string[] };
 	Object.assign(app.vault, {
 		getFileByPath: (path: string) => files.includes(path) ? { path } : null,
 		async readBinary({ path }: { path: string }) {
+			activity.starts.push(path);
 			activity.peak = Math.max(activity.peak, ++activity.current);
 			try {
-				await new Promise((resolve) => setTimeout(resolve, 5));
+				await (wait ? wait(path) : new Promise((resolve) => setTimeout(resolve, 5)));
 				return await readFile(join(cwd, path));
-			} finally { activity.current--; }
+			} finally { activity.finishes.push(path); activity.current--; }
 		},
 	});
 	return { app, cwd, files, activity };
@@ -112,3 +113,50 @@ async function runContext(t: import('node:test').TestContext, app: import('obsid
 	return createRunContext(task, { cwd, model: { providerId: 'p', model: 'm' },
 		signal: new AbortController().signal, observer: {} }, app.vault.configDir, () => true, false, 'full-access');
 }
+void test('并发上限来自插件设置：1 全串行，慢头不阻塞补位', { timeout: 8000 }, async (t) => {
+	let releaseHead!: () => void;
+	const head = new Promise<void>((resolve) => { releaseHead = resolve; });
+	let secondDone!: () => void;
+	const second = new Promise<void>((resolve) => { secondDone = resolve; });
+	const { app, files, activity } = await notes(t, 4, async (path) => {
+		if (path === '0.md') return head;
+		if (path === '1.md') secondDone();
+		await new Promise((resolve) => setTimeout(resolve, 2));
+	});
+	const registry = createToolRegistry([readTools]);
+	const executor = createToolExecutor(registry);
+	const run = await runContext(t, app);
+	const calls = files.map((path) => read(path));
+
+	// 上限 1 用不带闸门的另一份夹具，避免慢头把串行验证卡住。
+	const plain = await notes(t, 4);
+	const plainRun = await runContext(t, plain.app);
+	const serial = createToolCoordinator(plain.app, createToolExecutor(createToolRegistry([readTools])), () => 1);
+	for await (const _ of serial.runCalls({ ...createRunState(plainRun), pendingCalls: calls }, plainRun, async () => true)) { void _; }
+	assert.equal(plain.activity.peak, 1);
+
+	// 上限 2：第二项完成后立即补位第三项，此时慢头仍在飞。
+	const sliding = createToolCoordinator(app, executor, () => 2);
+	const collected: string[] = [];
+	const driver = (async () => {
+		for await (const { call } of sliding.runCalls({ ...createRunState(run), pendingCalls: calls }, run, async () => true)) {
+			collected.push(call.id);
+		}
+	})();
+	await second;
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.ok(activity.starts.includes('2.md'), '慢头未交付时就应补位第三项');
+	assert.ok(!activity.finishes.includes('0.md'));
+	releaseHead();
+	await driver;
+	assert.deepEqual(collected, calls.map(({ id }) => id));
+});
+
+void test('上限越界钳制并且不受非数值影响', async () => {
+	const { normalizeSettings } = await import('../../orchestration/settings/defaults');
+	assert.equal(normalizeSettings({ toolConcurrency: 99 }).toolConcurrency, 8);
+	assert.equal(normalizeSettings({ toolConcurrency: 0 }).toolConcurrency, 1);
+	assert.equal(normalizeSettings({ toolConcurrency: 3 }).toolConcurrency, 3);
+	assert.equal(normalizeSettings({ toolConcurrency: 'many' as unknown as number }).toolConcurrency, 4);
+	assert.equal(normalizeSettings({}).toolConcurrency, 4);
+});

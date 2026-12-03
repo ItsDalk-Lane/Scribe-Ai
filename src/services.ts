@@ -127,7 +127,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	// 核心循环接通模型通信和工具执行。
 	const context = createContextBuilder(tools.registry, app);
 	const models = createModelCoordinator(communication.models, context);
-	const toolCoordinator = createToolCoordinator(app, tools.executor);
+	const toolCoordinator = createToolCoordinator(app, tools.executor, () => settings.toolConcurrency);
 	const runtime: RuntimeLayer = {
 		createAgent: bindAgent(createAgentLoop(models, toolCoordinator, mcp)),
 		newState: createRunState,

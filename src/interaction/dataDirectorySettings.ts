@@ -91,6 +91,14 @@ export function renderDataDirectorySettings(panel: HTMLElement, plugin: ScribeAi
 		settings.spillCleanupDays = days;
 	});
 
+	new Setting(panel).setName(text.toolConcurrency).setDesc(text.toolConcurrencyDescription).addDropdown((dropdown) => {
+		for (const value of [1, 2, 3, 4, 5, 6, 7, 8]) dropdown.addOption(String(value), String(value));
+		dropdown.setValue(String(settings.toolConcurrency)).onChange(async (value) => {
+			settings.toolConcurrency = Math.max(1, Math.min(8, Number(value) || 1));
+			await plugin.saveSettings();
+		});
+	});
+
 	const cache = new Setting(panel).setDesc(text.clearCacheDescription);
 	const updateCache = () => {
 		const size = logs.size() + conversationCacheBytes(paths.cache);
