@@ -83,7 +83,7 @@ export class SubagentView extends ItemView {
 				</MetricPopoverProvider>
 			</PortalProvider>);
 		};
-		this.unsubscribe = controller.subscribe(conversationId, render);
+		this.unsubscribe = controller.inspect?.(conversationId, agentId, render) ?? controller.subscribe(conversationId, render);
 		render();
 		const finish = () => { loaded = true; render(); };
 		void controller.load(conversationId).then(finish, finish);

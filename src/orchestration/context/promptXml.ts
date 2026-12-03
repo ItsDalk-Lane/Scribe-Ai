@@ -5,13 +5,13 @@ const tags = [
 	'skill-instructions', 'approved-plan', 'memory-index', 'reference-material',
 	'available-skills', 'available-subagents', 'mcp-context', 'session-snapshot',
 	'user-request', 'selected-material', 'quoted-conversation', 'goal-context',
-	'subagent-assignment', 'subagent-state', 'collaboration-update',
+	'subagent-assignment', 'subagent-notice', 'subagent-state', 'collaboration-update',
 ] as const;
 
 /** 注入段落的来源：哪个文件的哪个版本。指纹按正文算，可据此判断是否同一版。 */
 /** kind 说明 path identify 的是什么：真实文件，还是记忆库／MCP 服务器／技能库这类非单文件来源。 */
 export interface PromptSource {
-	kind?: 'file' | 'memory' | 'mcp' | 'skill';
+	kind?: 'file' | 'memory' | 'mcp' | 'skill' | 'runtime';
 	path: string;
 	fingerprint: string;
 	mtimeMs?: number;
@@ -23,6 +23,7 @@ export type PromptSection = {
 	tag: Exclude<(typeof tags)[number], 'system-prompt'>;
 	text: string;
 	scopePath?: string;
+	messageIndex?: number;
 	source?: PromptSource;
 	sources?: PromptSource[];
 };
@@ -50,10 +51,10 @@ export function promptText(message: Message): string {
 	const { content, taskPrompt } = message;
 	const sections: PromptSection[] = [];
 	if (taskPrompt && message.role === 'user') {
-		const { instruction, references, quotes, assignment, approvedPlan } = taskPrompt;
+		const { instruction, references, quotes, assignment, notice, approvedPlan } = taskPrompt;
 		const referenceEnd = instruction + references;
 		const quoteEnd = referenceEnd + quotes;
-		sections.push({ tag: assignment ? 'subagent-assignment' : 'user-request', text: content.slice(0, approvedPlan?.[0] ?? instruction) });
+		sections.push({ tag: notice ? 'subagent-notice' : assignment ? 'subagent-assignment' : 'user-request', text: content.slice(0, approvedPlan?.[0] ?? instruction) });
 		if (references) sections.push({ tag: 'selected-material', text: content.slice(instruction, referenceEnd).trimStart() });
 		if (quotes) sections.push({ tag: 'quoted-conversation', text: content.slice(referenceEnd, quoteEnd).trimStart() });
 		if (quoteEnd < content.length) sections.push({ tag: 'goal-context', text: content.slice(quoteEnd).trimStart() });

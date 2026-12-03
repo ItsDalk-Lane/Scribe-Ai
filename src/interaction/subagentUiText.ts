@@ -52,6 +52,8 @@ const en = {
 	},
 	usage: 'Subagent usage',
 	messages: 'Messages',
+	notice: 'Subagent update',
+	noticeKinds: { result: 'Result', question: 'Question', exception: 'Error', message: 'Message', answer: 'Answer' },
 	mainChat: 'Main chat',
 	roleNames: { default: 'General', worker: 'Execution', explorer: 'Exploration' },
 };
@@ -108,6 +110,8 @@ const zh: typeof en = {
 	},
 	usage: '子 Agent 用量',
 	messages: '协作消息',
+	notice: '子助手来稿',
+	noticeKinds: { result: '结果', question: '提问', exception: '异常', message: '来信', answer: '答复' },
 	mainChat: '主聊天',
 	roleNames: { default: '通用', worker: '执行', explorer: '探索' },
 };
@@ -164,6 +168,8 @@ const zhTw: typeof en = {
 	},
 	usage: '子 Agent 用量',
 	messages: '協作訊息',
+	notice: '子助手來稿',
+	noticeKinds: { result: '結果', question: '提問', exception: '異常', message: '來信', answer: '答覆' },
 	mainChat: '主聊天',
 	roleNames: { default: '通用', worker: '執行', explorer: '探索' },
 };

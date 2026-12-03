@@ -223,28 +223,21 @@ void test('stopping while a steering model request is running leaves the message
 	assert.ok(!result.messages.some(({ id }) => id === 'steer:stopped'));
 });
 
-void test('collaboration answers questions between tools and waits without exposing an early final reply', async (t) => {
+void test('collaboration answers questions between tools and ends the turn while children are still running', async (t) => {
 	const { cwd, app } = await fixture(t);
-	const replies: string[] = [];
 	const ctx = await createRunContext(createTask({ conversationId: 'collaboration', instruction: '完成核对', refs: [] }), {
-		cwd, model: { providerId: 'fake', model: 'fake' }, signal: new AbortController().signal,
-		observer: { onEvent: (event) => { if (event.type === 'text-delta') replies.push(event.text); } },
+		cwd, model: { providerId: 'fake', model: 'fake' }, signal: new AbortController().signal, observer: {},
 	}, app.vault.configDir);
 	const question: SubagentNote = { id: 'question', from: 'child', to: 'root', kind: 'question', text: '使用哪个版本？' };
-	const result: SubagentNote = { id: 'result', from: 'child', to: 'root', kind: 'result', text: '新版的结果', path: 'subagent-result:result' };
 	let inbox: SubagentNote[] = [];
-	let blocking = true;
-	let waits = 0;
 	ctx.inbox = () => inbox;
 	ctx.collaboration = {
-		pending: () => ({ blocking, questions: inbox.includes(question), actionable: inbox.length > 0 }),
-		waitForProgress: async () => { waits++; inbox = [result]; },
+		pending: () => ({ blocking: inbox.length > 0, questions: inbox.includes(question), actionable: inbox.length > 0 }),
+		waitForProgress: async () => { throw new Error('自动信箱等待不应再发生'); },
 	};
 	const first = { id: 'first', name: 'Write', input: {} };
 	const second = { id: 'second', name: 'Write', input: {} };
 	const answer = { id: 'answer', name: 'contact_subagent', input: { action: 'answer' } };
-	const review = { id: 'review', name: 'review_subagent_result', input: {} };
-	const context = createContextBuilder(createToolRegistry([]));
 	const executed: string[] = [];
 	const loop = createAgentLoop({
 		async nextTurn(state, current) {
@@ -253,18 +246,9 @@ void test('collaboration answers questions between tools and waits without expos
 				case 2:
 					assert.deepEqual(current.inbox?.(), [question]);
 					return emptyModelResponse('', [answer]);
-				case 3:
-					current.observer.onEvent?.({ type: 'text-delta', text: '提前结尾', contentIndex: 0, messageId: 'preview' });
-					return emptyModelResponse('提前结尾');
-				case 4: {
-					assert.deepEqual(current.inbox?.(), [result]);
-					const request = await context.build(current, state.messages, 32_000);
-					assert.equal(request.messages.some(({ subagentActivity }) => subagentActivity !== undefined), false);
-					assert.doesNotMatch(request.system ?? '', /subagent-result:result/u);
-					assert.ok(request.messages.some((message) => /<collaboration-update>[\s\S]*subagent-result:result/u.test(promptText(message))));
-					return emptyModelResponse('', [review]);
-				}
-				default: return emptyModelResponse('核对完成');
+				default:
+					assert.deepEqual(current.inbox?.(), []);
+					return emptyModelResponse('核对完成');
 			}
 		},
 	}, {
@@ -275,7 +259,6 @@ void test('collaboration answers questions between tools and waits without expos
 					executed.push(call.id);
 					if (call.id === first.id) inbox = [question];
 					if (call.id === answer.id) inbox = [];
-					if (call.id === review.id) { inbox = []; blocking = false; }
 				}
 				yield { call, result: { callId: call.id, isError: Boolean(reason), content: reason ?? '完成' }, skipped: Boolean(reason) };
 			}
@@ -283,103 +266,10 @@ void test('collaboration answers questions between tools and waits without expos
 	});
 	const completed = await loop.run(ctx, createRunState(ctx));
 	assert.equal(completed.status, 'done', completed.error);
-	assert.deepEqual(executed, [first.id, answer.id, review.id]);
+	assert.deepEqual(executed, [first.id, answer.id]);
 	assert.equal(completed.messages.find(({ toolCallId }) => toolCallId === second.id)?.skipped, true);
-	assert.equal(waits, 1);
-	assert.deepEqual(replies, []);
-	assert.deepEqual(completed.messages.flatMap(({ subagentActivity }) => subagentActivity ? [subagentActivity.id] : []),
-		[question.id, result.id]);
-	assert.equal(completed.messages.some(({ content }) => content === '提前结尾'), false);
 	assert.equal(completed.messages.at(-1)?.content, '核对完成');
-});
-
-void test('the main chat ends its turn and hands off running subagents once nothing needs its attention', async (t) => {
-	const { cwd, app } = await fixture(t);
-	const replies: string[] = [];
-	const ctx = await createRunContext(createTask({ conversationId: 'handoff', instruction: '完成核对', refs: [] }), {
-		cwd, model: { providerId: 'fake', model: 'fake' }, signal: new AbortController().signal,
-		observer: { onEvent: (event) => { if (event.type === 'text-delta') replies.push(event.text); } },
-	}, app.vault.configDir);
-	const result: SubagentNote = { id: 'result', from: 'child', to: 'root', kind: 'result', text: '新版的结果', path: 'subagents/child/result' };
-	let inbox: SubagentNote[] = [result];
-	let waits = 0;
-	const handed: string[][] = [];
-	ctx.inbox = () => inbox;
-	ctx.collaboration = {
-		pending: () => ({ blocking: true, questions: false, actionable: inbox.length > 0, running: inbox.length ? undefined : ['child'] }),
-		handoff: (ids) => { handed.push(ids); },
-		waitForProgress: async () => { waits++; },
-	};
-	const review = { id: 'review', name: 'review_subagent_result', input: {} };
-	const loop = createAgentLoop({
-		async nextTurn(state, current) {
-			if (state.turn === 2) return emptyModelResponse('', [review]);
-			const text = state.turn === 1 ? '提前结尾' : '正式答复';
-			current.observer.onEvent?.({ type: 'text-delta', text, contentIndex: 0, messageId: `turn-${state.turn}` });
-			return emptyModelResponse(text);
-		},
-	}, {
-		async *runCalls(state, _ctx, _approve, skip) {
-			for (const call of state.pendingCalls) {
-				const reason = await skip?.(call);
-				if (call.id === review.id) inbox = [];
-				yield { call, result: { callId: call.id, isError: Boolean(reason), content: reason ?? '完成' }, skipped: Boolean(reason) };
-			}
-		},
-	});
-	const completed = await loop.run(ctx, createRunState(ctx));
-	assert.equal(completed.status, 'done', completed.error);
-	// 待核对的结果仍由主聊天处理，这段提前的结尾照旧扣住。
-	assert.equal(completed.messages.some(({ content }) => content === '提前结尾'), false);
-	assert.deepEqual(replies, ['正式答复']);
-	assert.equal(waits, 0);
-	assert.deepEqual(handed, [['child']]);
-	assert.equal(completed.messages.at(-2)?.content, '正式答复');
-	const receipt = completed.messages.at(-1);
-	assert.equal(receipt?.role, 'assistant');
-	assert.equal(receipt?.local, true);
-	assert.deepEqual(receipt?.deliveryAgents, ['child']);
-	assert.match(receipt?.content ?? '', /后台分工/u);
-});
-
-void test('steering wakes a parent waiting for a child without cancelling either task', { timeout: 3_000 }, async (t) => {
-	const { cwd, app } = await fixture(t);
-	const request = { conversationId: 'waiting-parent', instruction: '等待子助手', refs: [] };
-	const signal = new AbortController().signal;
-	const ctx = await createRunContext(createTask(request), {
-		cwd, signal, model: { providerId: 'fake', model: 'fake' }, observer: {},
-	}, app.vault.configDir);
-	let pending = false;
-	let blocking = true;
-	const changed = new AbortController();
-	const row = { id: 'new-direction', request: { ...request, instruction: '我有新的安排' } };
-	ctx.takeSteering = () => pending ? [row] : [];
-	ctx.nextSteeringSignal = () => changed.signal;
-	ctx.record = (event) => {
-		if (event.type === 'state' && event.state.messages.some((m) => m.id === 'steer:new-direction')) pending = false;
-		return Promise.resolve();
-	};
-	ctx.collaboration = {
-		pending: () => ({ blocking, actionable: false, questions: false }),
-		waitForProgress(waitSignal) {
-			const waiting = new Promise<void>((_, reject) => waitSignal.addEventListener('abort', () => reject(new Error('interrupted')), { once: true }));
-			pending = true;
-			changed.abort();
-			return waiting;
-		},
-	};
-	const loop = createAgentLoop({ nextTurn(state) {
-		if (state.turn === 1) return Promise.resolve(emptyModelResponse('准备交付'));
-		assert.equal(state.turn, 2);
-		assert.equal(state.messages.at(-1)?.content, '我有新的安排');
-		blocking = false;
-		return Promise.resolve(emptyModelResponse('已按新指令处理'));
-	} }, { runCalls() { throw new Error('unexpected tool'); } });
-	const result = await loop.run(ctx, createRunState(ctx));
-	assert.equal(result.status, 'done', result.error);
-	assert.equal(result.messages.at(-1)?.content, '已按新指令处理');
-	assert.equal(signal.aborted, false);
-	assert.equal(pending, false);
+	assert.ok(!completed.waitingForMailbox);
 });
 
 void test('oversized steering retries the original turn only when no provider request has been sent', async (t) => {
@@ -993,7 +883,7 @@ void test('a model disconnection restarts only the incomplete model turn and pre
 	assert.equal(savedRun.state.status, 'done');
 	const mainAttempts = savedRun.state.auxiliaryUsage?.filter(({ kind }) => kind === 'main-attempt') ?? [];
 	// 用量现在带上与请求快照一致的标识；比对形状时先摘掉它。
-	assert.deepEqual(mainAttempts.map(({ id: _id, ...rest }) => rest), [{ kind: 'main-attempt' }]);
+	assert.deepEqual(mainAttempts.map(({ kind, reportStatus }) => [kind, reportStatus]), [['main-attempt', 'not-reported']]);
 	assert.ok(mainAttempts.every((entry) => typeof entry.id === 'string'));
 	assert.ok(savedRun.state.messages.every(({ id }) => id !== disconnectedReplyId));
 	assert.deepEqual(restoreExecution(savedRun).items.flatMap((row) => (
@@ -1484,6 +1374,7 @@ void test('background completions restore only unread notices in their chat with
 	let approvals = 0;
 	let modelRequests = 0;
 	const model = {
+		contextLimits: () => ({ contextWindow: 64_000, maxTokens: 8_000 }),
 		stream({ signal }: ModelRequest) {
 			modelRequests++;
 			const calls = pending;

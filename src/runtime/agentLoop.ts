@@ -15,15 +15,17 @@ import { planDraftToolNames } from '../tools/planTools';
 import { contactSubagentTool, manageSubagentsTool } from '../tools/subagentTools';
 import { isWithinPath, resolveToolPath, toolAbsolutePath } from '../tools/support/pathUtils';
 import { toolSignature } from '../tools/support/toolSignature';
-import type { AgentLoop, ApprovalResult, Message, ModelCoordinator, RunEvent, RunState, SubagentNote, ToolApproval, ToolCall, ToolCoordinator, ToolResult } from '../types';
+import type { AgentLoop, Message, ModelCoordinator, RunContext, RunEvent, RunState, SubagentNote, ToolCall, ToolContext, ToolCoordinator, ToolResult } from '../types';
 import { batchAdmission, hasNewInboxMessage, readSteering, waitForTurnInput } from './toolAdmission';
-import { latestIncompleteReply, mayHaveStoppedEarly, newContinuationText } from './continuationText';
+import { isSteeringMessage, latestIncompleteReply, mayHaveStoppedEarly, newContinuationText } from './continuationText';
 import { InitialContextBudgetError } from './modelCoordinator';
 import { explicitNoteTargets } from './noteTargets';
 import { assistantMessageId } from './runState';
 import { heldReply, nextTurnAction } from './turnDecision';
 
 const MAX_UNCHANGED_RESULTS = 3;
+/** 连续超过两分钟未输出正文时，在下一次模型调用附加临时阶段性说明提醒。 */
+export const PROGRESS_UPDATE_INTERVAL_MS = 2 * 60 * 1000;
 const fileChangeTools = new Set(['Write', 'Edit', 'NotebookEdit', deleteToolName]);
 const resumeTools = new Set([askUserQuestionName, 'Read', 'Glob', 'Grep', obsidianSearchToolName, webSearchToolName, ...readOnlySkillTools, ...fileChangeTools,
 	contactSubagentTool, manageSubagentsTool, 'wait_agent', 'review_subagent_result', 'read_subagent_result', backupToolName, ...chatTaskToolNames, ...planDraftToolNames]);
@@ -43,30 +45,48 @@ function skippedResults(calls: ToolCall[], content: string): Message[] {
 	return calls.map((call) => ({ role: 'tool', toolCallId: call.id, toolName: call.name, isError: true, skipped: true, content }));
 }
 
-const deliveryReceipt = '后台分工仍在进行，完成后会在此汇总结果。';
+const submissionReminderId = 'scribe-submission-reminder';
 
 function collaborationMessages(notes: readonly SubagentNote[], existing: readonly Message[], child?: string): Message[] {
 	const seen = new Set(existing.flatMap(({ subagentActivity }) => subagentActivity ? [subagentActivity.id] : []));
 	return notes.flatMap(({ id, from, agentName, kind, text, review }): Message[] => {
 		if (seen.has(id) || (kind === 'result' && review && review.status !== 'pending')) return [];
 		const activity = kind === 'result' || kind === 'question' ? kind
-			: child && from !== 'user' && (kind === 'answer' || kind === 'message') ? 'instruction' : undefined;
+			: kind === 'exception' || kind === 'message' && from !== 'user' ? 'instruction'
+				: child && kind === 'answer' ? 'instruction' : undefined;
 		if (!activity) return [];
 		seen.add(id);
 		return [{
 			id: `subagent:${id}`, role: activity === 'instruction' ? 'user' : 'assistant', content: text, local: true,
-			subagentActivity: { id, agentId: from, agentName: agentName ?? (from === 'root' ? '主聊天' : from), kind: activity },
+			subagentActivity: { id, agentId: from, agentName: agentName ?? (from === 'root' ? '主聊天' : from), kind: activity,
+				...(kind === 'result' && review?.status === 'pending' && { review: 'pending' as const }) },
 		}];
 	});
 }
 
-function assistantReply(state: RunState, response: Awaited<ReturnType<ModelCoordinator['nextTurn']>>, content: string, raw: boolean, toolCalls?: ToolCall[]): Message {
+function activeElapsedSinceText(messages: readonly Message[]): number {
+	let elapsed = 0;
+	for (let index = messages.length - 1; index >= 0; index--) {
+		const message = messages[index]!;
+		if (isSteeringMessage(message) || (message.role === 'user' && !message.subagentActivity)) break;
+		if (message.role === 'assistant' && !message.incomplete && !message.local && message.content.trim()) break;
+		if (message.role === 'assistant' && message.metrics?.modelMs) elapsed += Math.max(0, message.metrics.modelMs);
+		if (message.role === 'tool' && message.toolDurationMs) elapsed += Math.max(0, message.toolDurationMs);
+	}
+	return elapsed;
+}
+
+function assistantReply(state: RunState, response: Awaited<ReturnType<ModelCoordinator['nextTurn']>>, content: string, raw: boolean, toolCalls?: ToolCall[],
+	extra?: { progressUpdate?: true; segmentSummary?: string }): Message {
 	const message: Message = {
 		role: 'assistant', id: response.id ?? assistantMessageId(state), content, toolCalls,
 		truncated: response.stopReason === 'limit' ? true : undefined,
 		metrics: response.metrics,
-		reportedUsage: response.reportedUsage,
+		reportedUsage: response.reportedUsage, requestAttempt: response.attempt, requestSend: response.send,
+		usageReportStatus: Object.keys(response.reportedUsage ?? {}).length ? 'reported' : 'not-reported',
 		...(response.goalReportRequired && { goalReportRequired: true }),
+		...(extra?.progressUpdate && { progressUpdate: true as const }),
+		...(extra?.segmentSummary && { segmentSummary: extra.segmentSummary }),
 		...(response.estimatedUsage && { estimatedUsage: response.estimatedUsage }),
 		...(response.usageStatus === 'provisional' && { usageStatus: response.usageStatus }),
 	};
@@ -115,7 +135,6 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 			const ctx = mcp ? { ...context, mcpRun: createMcpRun(mcp, target?.kind === 'mcp' ? target.id : undefined) } : context;
 			let state = initialState;
 			const { signal, observer, task, collaboration } = ctx;
-			const canHandoff = collaboration?.handoff !== undefined;
 			const resuming = initialState.status === 'interrupted';
 			let outputSoFar: string | undefined;
 			let progressVersion = 0;
@@ -133,33 +152,53 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					observer.onEvent?.(event);
 				}
 			};
-			const stopAtLimit = (error: string) => update({
-				status: 'limit', error, pendingCalls: [],
-				messages: [...state.messages, ...skippedResults(state.pendingCalls, error)],
-			});
-
-			const approve = async (approval: ToolApproval): Promise<ApprovalResult> => {
-				signal.throwIfAborted();
-				const decide = ctx.permissions.executionMode === 'auto-review' && !approval.humanRequired ? ctx.reviewTool : observer.approve;
-				if (!decide) return false;
-				const userDecides = decide === observer.approve;
-				if (userDecides) observer.onWork?.(task.id, false);
-				await update({ status: 'awaiting-approval' });
-				let stop: () => void = () => {};
-				const cancelled = new Promise<false>((resolve) => {
-					stop = () => resolve(false);
-					signal.addEventListener('abort', stop, { once: true });
-				});
-				try {
-					return !signal.aborted && await Promise.race([decide(approval, signal), cancelled]);
-				} finally {
-					signal.removeEventListener('abort', stop);
-					if (!signal.aborted) {
-						await update({ status: 'running' });
-						if (userDecides) observer.onWork?.(task.id, true);
+				let mailboxWaitDuringCall = 0;
+				let autoReviewMsDuringCall = 0;
+				const waitInMailbox: NonNullable<RunContext['waitInMailbox']> = async (wait) => {
+					const startedAt = Date.now();
+					await update({ waitingForMailbox: true, mailboxWaitStartedAt: startedAt });
+					observer.onWork?.(task.id, false);
+					try { return await waitForTurnInput(ctx, wait); }
+					finally {
+						const waited = Math.max(0, Date.now() - startedAt);
+						mailboxWaitDuringCall += waited;
+						if (!signal.aborted) {
+							await update({ waitingForMailbox: false, mailboxWaitStartedAt: undefined,
+								mailboxWaitMs: (state.mailboxWaitMs ?? 0) + waited });
+						}
 					}
-				}
-			};
+				};
+				context.waitInMailbox = waitInMailbox;
+
+				const stopAtLimit = (error: string) => update({
+					status: 'limit', error, pendingCalls: [],
+					messages: [...state.messages, ...skippedResults(state.pendingCalls, error)],
+				});
+
+				const approve: NonNullable<ToolContext['approve']> = async (approval, _identity, approvalId) => {
+					signal.throwIfAborted();
+					const decide = ctx.permissions.executionMode === 'auto-review' && !approval.humanRequired ? ctx.reviewTool : observer.approve;
+					if (!decide) return false;
+					const userDecides = decide === observer.approve;
+					const startedAt = userDecides ? 0 : performance.now();
+					if (userDecides) observer.onWork?.(task.id, false);
+					await update({ status: 'awaiting-approval' });
+					let stop: () => void = () => {};
+					const cancelled = new Promise<false>((resolve) => {
+						stop = () => resolve(false);
+						signal.addEventListener('abort', stop, { once: true });
+					});
+					try {
+						return !signal.aborted && await Promise.race([decide(approval, signal, approvalId), cancelled]);
+					} finally {
+						signal.removeEventListener('abort', stop);
+						if (!userDecides) autoReviewMsDuringCall += Math.max(0, performance.now() - startedAt);
+						if (!signal.aborted) {
+							await update({ status: 'running' });
+							if (userDecides) observer.onWork?.(task.id, true);
+						}
+					}
+				};
 
 			try {
 				signal.throwIfAborted();
@@ -194,6 +233,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						ctx.permissions.canCallTool(tool) && (resumeTools.has(tool.name) || Boolean(tool.mcp)),
 					permissions: {
 						...ctx.permissions,
+						get executionMode() { return ctx.permissions.executionMode; },
 						canWrite: (path: string) => ctx.permissions.canWrite(path) && mayWrite(path),
 						canRequestPath: canRequestPath && ((path: string, operation: 'read' | 'write') =>
 							(operation === 'read' || mayWrite(path)) && canRequestPath(path, operation)),
@@ -259,10 +299,11 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 				await update({ status: 'running', resumed: resuming || undefined, pendingCalls: [], messages: [...previous,
 					...skippedResults(state.pendingCalls, pendingResume),
 				] });
-				let lateSteering: Awaited<ReturnType<typeof readSteering>> | undefined;
-				let earlyEndCheck: 'pending' | 'used' | undefined;
-				let awaitingCollaboration = false;
-				turns: while (true) {
+					let lateSteering: Awaited<ReturnType<typeof readSteering>> | undefined;
+					let earlyEndCheck: 'pending' | 'used' | undefined;
+					let awaitingCollaboration = false;
+					let activeMsSinceText = resuming ? activeElapsedSinceText(state.messages) : 0;
+					turns: while (true) {
 					signal.throwIfAborted();
 					await update({ turn: state.turn + 1 });
 					const start = { type: 'turn-start' as const, turn: state.turn };
@@ -282,32 +323,40 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					const baseRequest = reminder ? { ...state, messages: [...messages, reminder] } : state;
 					const inbox = ctx.inbox?.();
 					const received = collaborationMessages(inbox ?? [], state.messages, ctx.subagentId);
-					if (received.length) await update({ messages: [...state.messages, ...received] });
 					const userNotes: Message[] = (inbox ?? []).flatMap((note) => note.from === 'user'
-						? [{ role: 'user', id: `steer:${note.id}`, content: note.text,
+						? [{ role: 'user', id: `steer:${note.id}`, content: note.text, steerAt: Date.now(),
 							taskPrompt: { instruction: note.text.length, references: 0, quotes: 0 } }] : []);
 					const answering = inbox?.some(({ kind }) => kind === 'question');
 					const turnContext = inbox ? {
 						...requestContext,
 						inbox: () => inbox,
 						subagentPrompt: awaitingCollaboration
-							? [requestContext.subagentPrompt, '上一次答复结束时还有未完成的分工。先处理提问或核对结果，确认依赖解除后再给正式答复。'].filter(Boolean).join('\n')
+							? [requestContext.subagentPrompt, '你的这轮任务仍在继续。刚才尝试收尾时还有分工未回收。请处理新来信并核对结果，等分工回收后再给正式答复。'].filter(Boolean).join('\n')
 							: requestContext.subagentPrompt,
 					} : requestContext;
-		const modelContext = heldReply(collaboration?.pending(), canHandoff) ? {
-			...turnContext,
-			// 有待处理的分工时，先核对本次模型响应的用途，再显示正文。
-			observer: { ...observer, onEvent: (event: RunEvent) => {
-				if (event.type !== 'text-delta') observer.onEvent?.(event);
-			} },
-		} : turnContext;
-		// 插话在模型请求成功后才写入记录；先让界面把它排在本次新输出之前。
-		for (const message of steering) observer.onEvent?.({ type: 'steer', message });
-		let response: Awaited<ReturnType<ModelCoordinator['nextTurn']>>;
-					ctx.skillRun?.rememberCommitted(state.messages);
-					for (;;) {
-						const requestState = steering.length ? { ...baseRequest, messages: [...baseRequest.messages, ...steering] } : baseRequest;
-						try { response = await models.nextTurn(requestState, { ...modelContext, promptMessageCount: state.messages.length, promptResuming: restoring }); break; } catch (error) {
+					const modelContext = heldReply(collaboration?.pending()) ? {
+						...turnContext,
+						// 有待处理的分工时，先核对本次模型响应的用途，再显示正文。
+						observer: { ...observer, onEvent: (event: RunEvent) => {
+							if (event.type !== 'text-delta') observer.onEvent?.(event);
+						} },
+					} : turnContext;
+						// 插话在模型请求成功后才写入记录；先让界面把它排在本次新输出之前。
+						for (const message of steering) observer.onEvent?.({ type: 'steer', message });
+						const canPromptProgress = activeMsSinceText >= PROGRESS_UPDATE_INTERVAL_MS
+							&& state.turn > 1
+							&& !heldReply(collaboration?.pending())
+							&& outputSoFar === undefined
+							&& !nudge
+							&& !restoring
+							&& !answering
+							&& !steering.length
+							&& !userNotes.length;
+						let response: Awaited<ReturnType<ModelCoordinator['nextTurn']>>;
+						ctx.skillRun?.rememberCommitted(state.messages);
+						for (;;) {
+							const requestState = steering.length ? { ...baseRequest, messages: [...baseRequest.messages, ...steering] } : baseRequest;
+							try { response = await models.nextTurn(requestState, { ...modelContext, promptMessageCount: state.messages.length, promptResuming: restoring, ...(canPromptProgress && { promptProgressUpdate: true }) }); break; } catch (error) {
 							// 只在模型请求尚未发出时移除插话并继续原任务。
 				if (error instanceof SkillSteeringError) {
 					const index = steering.findIndex((message) => message.id === error.messageId);
@@ -348,7 +397,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						if (pending.length) lateSteering = pending;
 					}
 					const progress = finished ? collaboration?.pending() : undefined;
-					const held = heldReply(progress, canHandoff);
+					const held = heldReply(progress);
 					awaitingCollaboration = held;
 					const content = held ? '' : outputSoFar === undefined ? response.content : newContinuationText(outputSoFar, response.content);
 					// 工具请求保留原始签名，修正后的纯文字用已拼接的正文回放。
@@ -356,22 +405,23 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					if (calls.some((call) => !call.id) || new Set(calls.map((call) => call.id)).size !== calls.length) {
 						throw new Error('模型返回了无法配对的工具请求。');
 					}
-					const next = nextTurnAction(response, content, {
-						newInput: finished && (Boolean(lateSteering) || hasNewInboxMessage(ctx, inbox)),
-						collaboration: progress,
-						canHandoff,
-						checkEmptyReply: finished && !held && !earlyEndCheck && outputSoFar === undefined
-							&& !response.content.trim() && mayHaveStoppedEarly(state.messages),
-					});
-					// 回执先落盘再登记回传，重开时从这条回执恢复尚未完成的汇总。
-					const delivery = next === 'finish' ? progress?.running ?? [] : [];
-					await update({
-						messages: [...state.messages, ...userNotes, assistantReply(state, response, content, keepRaw, calls),
-							...(delivery.length ? [{ role: 'assistant', content: deliveryReceipt, local: true, deliveryAgents: delivery } satisfies Message] : [])],
-						pendingCalls: calls,
-						status: next === 'finish' ? 'done' : state.status,
-					});
-					if (delivery.length) collaboration?.handoff?.(delivery);
+						const next = nextTurnAction(response, content, {
+							newInput: finished && (Boolean(lateSteering) || hasNewInboxMessage(ctx, inbox)),
+							collaboration: progress,
+							checkEmptyReply: finished && !held && !earlyEndCheck && outputSoFar === undefined
+								&& !response.content.trim() && mayHaveStoppedEarly(state.messages),
+						});
+						const progressUpdate = canPromptProgress && !held && calls.length > 0 && Boolean(content.trim()) ? true as const : undefined;
+						const segmentSummary = !held && response.segmentSummary ? response.segmentSummary : undefined;
+						if (content.trim() || canPromptProgress || steering.length || userNotes.length) {
+							activeMsSinceText = 0;
+						} else {
+							activeMsSinceText += Math.max(0, response.metrics?.modelMs ?? 0);
+						}
+						await update({
+							messages: [...state.messages, ...received, ...userNotes, assistantReply(state, response, content, keepRaw, calls, { progressUpdate, segmentSummary })],
+							pendingCalls: calls,
+						});
 					if (inbox?.length) await ctx.acceptInbox?.(inbox.map(({ id }) => id));
 					if (steering.length || userNotes.length) progressVersion++;
 
@@ -384,11 +434,30 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						break;
 					}
 					outputSoFar = undefined;
-					if (next === 'finish') break;
+					if (next === 'finish') {
+						const latest = collaboration?.pending();
+						if (latest?.blocking || hasNewInboxMessage(ctx, inbox)) {
+							awaitingCollaboration = true;
+							continue;
+						}
+						const submission = ctx.submission;
+						if (submission && !submission.staged()) {
+							const explicit = submission.textOnly && /^\[SCRIBE_SUBMISSION\]\r?\n([\s\S]+)\r?\n\[\/SCRIBE_SUBMISSION\]$/u.exec(content.trim())?.[1]?.trim();
+							if (explicit) await submission.save(explicit);
+							else if (!state.messages.some(({ id }) => id === submissionReminderId)) {
+								const text = submission.textOnly
+									? '最终稿仍在本线程。请用指定的显式文本格式提交这份完整稿件。'
+									: '最终稿仍在本线程。请调用 contact_subagent 的 report 操作提交完整稿件。';
+								await update({ messages: [...state.messages, { id: submissionReminderId, role: 'assistant', local: true, content: text }] });
+								continue;
+							}
+						}
+						await update({ status: 'done', waitingForMailbox: false });
+						break;
+					}
 					if (next === 'incomplete-calls') throw new Error('模型结束了本轮，却没有给出完整的工具请求。');
 					if (next !== 'run-tools') {
 						if (next === 'check-empty-reply') earlyEndCheck = 'pending';
-						if (next === 'wait-for-collaboration') await waitForTurnInput(ctx);
 						continue;
 					}
 					const admission = batchAdmission(ctx, inbox, answering === true, resuming ? skipContinuation : undefined, response.requiredToolIntents);
@@ -402,9 +471,18 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						break;
 					}
 
-					for await (const { call, result, skipped } of tools.runCalls(state, requestContext, approve, admission.skip)) {
-						if (result.isError && signal.reason === pauseRun) signal.throwIfAborted();
-						if (!skipped || !await admission.userHasSteered()) remember(call, result);
+						const parallelReadBatch = calls.length > 1 && calls.every((call) => call.name === 'Read') && !state.resumed && !ctx.resumeReview;
+						let parallelReadMaxMs = 0;
+						mailboxWaitDuringCall = 0;
+						autoReviewMsDuringCall = 0;
+						for await (const { call, result, skipped } of tools.runCalls(state, requestContext, approve, admission.skip)) {
+							if (result.isError && signal.reason === pauseRun) signal.throwIfAborted();
+							const activeToolMs = Math.max(0, (result.durationMs ?? 0) - mailboxWaitDuringCall) + autoReviewMsDuringCall;
+							mailboxWaitDuringCall = 0;
+							autoReviewMsDuringCall = 0;
+							if (parallelReadBatch) parallelReadMaxMs = Math.max(parallelReadMaxMs, activeToolMs);
+							else activeMsSinceText += activeToolMs;
+							if (!skipped || !await admission.userHasSteered()) remember(call, result);
 						if (resuming && !skipped && !result.isError) await rememberResumeChange(call, 'current');
 						const message: Message = {
 							role: 'tool', content: result.content, toolCallId: call.id,
@@ -415,6 +493,8 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							...(result.shellStatus && { shellStatus: result.shellStatus }),
 							...(result.approvalReview && { approvalReview: result.approvalReview }),
 							...(result.noteChange && !skipped && !result.isError && { noteChange: result.noteChange }),
+							// 命令失败也可能已经改了文件，观测到的改动照常记录。
+							...(result.changedPaths?.length && !skipped && { changedPaths: result.changedPaths }),
 							...(result.imageRefs?.length && !skipped && !result.isError && { imageRefs: result.imageRefs }),
 							...(result.generatedMedia?.length && !skipped && !result.isError && { generatedMedia: result.generatedMedia }),
 							...(result.generatedVideoJobId && !skipped && { generatedVideoJobId: result.generatedVideoJobId }),
@@ -433,19 +513,20 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						});
 						observer.onEvent?.({ type: 'tool-end', call, result, skipped });
 						signal.throwIfAborted();
-						if (allStalled(state.pendingCalls) && !await admission.userHasSteered()) {
-							await stopAtLimit(repeatedToolsError);
-							break;
+							if (allStalled(state.pendingCalls) && !await admission.userHasSteered()) {
+								await stopAtLimit(repeatedToolsError);
+								break;
+							}
 						}
-					}
-					if (state.status === 'limit') break;
+						if (parallelReadBatch) activeMsSinceText += parallelReadMaxMs;
+						if (state.status === 'limit') break;
 				}
 			} catch (error) {
-				if (signal.reason === pauseRun) return { ...state, status: 'interrupted' };
+				if (signal.reason === pauseRun) return { ...state, status: 'interrupted', waitingForMailbox: false, mailboxWaitStartedAt: undefined };
 				const interrupted = skippedResults(state.pendingCalls, signal.aborted ? '任务已停止。' : '任务已中断。');
 				// 持久化失败时仍将当前内存状态报告给界面。
 				await update({
-					status: signal.aborted ? 'cancelled' : 'failed',
+					status: signal.aborted ? 'cancelled' : 'failed', waitingForMailbox: false, mailboxWaitStartedAt: undefined,
 					messages: [...state.messages, ...interrupted],
 					pendingCalls: [],
 					error: signal.aborted ? undefined : error instanceof Error ? error.message : String(error),

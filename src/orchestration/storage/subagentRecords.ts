@@ -78,6 +78,12 @@ export function createSubagentRecordIndex(conversationId: string) {
 			const agent = agents.get(agentId);
 			if (!agent) throw new Error('子 Agent 不属于此对话。');
 			switch (record.kind) {
+				case 'run-link': {
+					const existing = runs.get(record.taskId);
+					if (roots.has(record.taskId) || (existing && existing.agentId !== agentId)) throw new Error('子任务编号无效或重复。');
+					runs.set(record.taskId, { at, agentId, finished: record.finished });
+					break;
+				}
 				case 'run': {
 					const { entry } = record;
 					if (entry.type === 'start') {
@@ -93,7 +99,8 @@ export function createSubagentRecordIndex(conversationId: string) {
 						break;
 					}
 					const run = runs.get(entry.taskId);
-					if (run?.agentId !== agentId || run.finished) throw new Error('子任务记录顺序无效。');
+					const allowsLateRecord = entry.type === 'audit' || entry.type === 'file-change' || entry.type === 'file-summary';
+					if (run?.agentId !== agentId || (run.finished && !allowsLateRecord)) throw new Error('子任务记录顺序无效。');
 					if (entry.type === 'finish') { run.finished = true; agent.unfinished--; }
 					break;
 				}

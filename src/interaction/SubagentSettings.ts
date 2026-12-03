@@ -22,6 +22,7 @@ export function renderSubagentSettings(container: HTMLElement, plugin: ScribeAiP
 		settings.subagents = next;
 		try {
 			await plugin.saveSettings();
+			plugin.services.orchestration.sessions.subagents?.settingsChanged?.();
 			return true;
 		} catch {
 			if (settings.subagents === next) settings.subagents = previous;

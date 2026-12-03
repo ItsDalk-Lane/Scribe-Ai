@@ -7,7 +7,7 @@ export type CollaborationRow = {
 	kind: 'collaboration'; id: string; action: 'started' | 'contacted' | 'completed'; agentId: string; agentName?: string;
 };
 
-type ChatRow = TimelineRow | CollaborationRow | { kind: 'to-parent'; id: string; question: boolean; content: string };
+export type ChatRow = TimelineRow | CollaborationRow | { kind: 'to-parent'; id: string; question: boolean; content: string };
 
 export function collaborationRows(rows: readonly TimelineRow[], submissions?: SubagentSnapshot['submissions'], parentAgentId?: string): ChatRow[] {
 	return rows.flatMap((row): ChatRow[] => {

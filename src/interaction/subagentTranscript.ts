@@ -39,9 +39,10 @@ function childMessages(run: SavedRun, parent: string, prefix: string, outbox: { 
 		const calls = message.toolCalls.filter((call) => {
 			const operation = subagentOperation(call);
 			const question = operation === 'ask_parent';
-			if (!question && !(operation === 'send_message' && toolTextField(call.input, 'target') === parent)) return true;
+			const report = operation === 'report_result';
+			if (!question && !report && !(operation === 'send_message' && toolTextField(call.input, 'target') === parent)) return true;
 			const text = toolTextField(call.input, 'message')?.trim();
-			if (!text || results.get(call.id)?.skipped) return true;
+			if (!text || results.get(call.id)?.skipped || report && !results.has(call.id)) return true;
 			outbox.push({ kind: question ? 'question' : 'message', text });
 			if (results.get(call.id)?.isError) return true;
 			hidden.set(call.id, question);
@@ -83,7 +84,9 @@ export function subagentChatTurns(agent: SubagentView, prefix: string) {
 		return boundaries.map((start, index) => {
 			const next = boundaries[index + 1];
 			const input = index ? messages[start] : undefined;
-			const slice = messages.slice(start, next).filter((item): item is Message => Boolean(item));
+			const slice = messages.slice(start, next).filter((item): item is Message => Boolean(item))
+				// 插话就是这一轮的开头用户消息，去掉插话标识，免得过程区再显示一个同样的气泡。
+				.map((item, offset) => offset === 0 && index > 0 && item.id?.startsWith('steer:') ? { ...item, id: undefined } : item);
 			for (const message of slice) if (message.role === 'user') {
 				for (const folder of message.skillScope ?? []) skillFolders.add(folder);
 			}
@@ -95,7 +98,7 @@ export function subagentChatTurns(agent: SubagentView, prefix: string) {
 			const finishedAt = finished ? messageTime([...slice].reverse().find((m) => m.role === 'assistant' && !m.local)) : state.finishedAt;
 			const execution = restoreExecution({
 				...run, request, step: next === undefined ? run.step : undefined, partial: next === undefined ? run.partial : undefined,
-				state: { ...state, messages: slice, createdAt: startedAt, finishedAt, auxiliaryUsage: next === undefined ? state.auxiliaryUsage : undefined,
+				state: { ...state, messages: slice, createdAt: input?.steerAt ?? startedAt, finishedAt, auxiliaryUsage: next === undefined ? state.auxiliaryUsage : undefined,
 					...(finished && { status: 'done', error: undefined, pendingCalls: [] }) },
 				retries: run.retries?.filter(({ beforeMessage }) => beforeMessage >= start && (next === undefined || beforeMessage < next))
 					.map((item) => ({ ...item, beforeMessage: item.beforeMessage - start })),

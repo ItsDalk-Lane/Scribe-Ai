@@ -54,3 +54,20 @@ void test('旧对话里只记录在工具结果中的答复仍在提问和交稿
 	]);
 	assert.deepEqual(pending, []);
 });
+
+void test('子助手信箱里的插话单独成轮，只显示一个带插话时间的气泡', () => {
+	const steer: Message = { role: 'user', id: 'steer:n1', content: '改用表格', steerAt: 1_700_000_000_000,
+		taskPrompt: { instruction: 4, references: 0, quotes: 0 } };
+	const draft = run('draft', '核对签到', [{ role: 'assistant', id: 'first', content: '第一稿',
+		metrics: { endedAt: 1_699_999_500_000 } as Message['metrics'] }, steer, { role: 'assistant', content: '第二稿' }]);
+	draft.state.createdAt = 1_699_999_000_000;
+	const { turns } = subagentChatTurns({ ...agent, runs: [draft] }, prefix);
+	assert.deepEqual(turns.map(({ request }) => request.instruction), ['核对签到', '改用表格']);
+	// 轮首气泡用插话时间，不用上一段回复的结束时间。
+	assert.equal(turns[1]?.execution.state?.createdAt, steer.steerAt);
+	// 过程区不再重复同一条插话，只留这一轮的回复。
+	const content = chatTurnContent(turns[1]!.execution);
+	assert.deepEqual(content.rows, []);
+	assert.equal(content.answer, '第二稿');
+	assert.equal(content.user, '');
+});

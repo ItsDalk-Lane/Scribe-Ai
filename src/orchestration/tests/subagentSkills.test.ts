@@ -133,7 +133,9 @@ async function delegate(t: TestContext, scenario: Scenario) {
 			parentRequests.length === 1 && scenario.afterParentReceives ? () => scenario.afterParentReceives!(dir) : undefined);
 		}
 		childRequests.push(request);
-		return respond(childRequests.length === 1 ? scenario.childCalls(skillId) : []);
+		const calls = childRequests.length === 1 ? scenario.childCalls(skillId) : [];
+		if (calls.length || request.messages.some(({ toolCallId }) => toolCallId === 'report')) return respond(calls);
+		return respond([{ id: 'report', name: 'contact_subagent', input: { action: 'report', message: '已完成核对。' } }]);
 	}}, createContextBuilder(registry));
 	const runtime = { newState:createRunState, createAgent:bindAgent(createAgentLoop(models,toolCoordinator,mcp)),models,tools:toolCoordinator };
 	const store = createConversationStore(join(root, 'history'));

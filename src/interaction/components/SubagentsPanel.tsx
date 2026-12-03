@@ -25,8 +25,8 @@ import { usePopoverHover } from './usePopoverHover';
 
 const tabbableControls = 'button:not(:disabled), textarea:not(:disabled)';
 
-export function subagentIsActive({ status }: SubagentView) {
-	return status === 'running' || status === 'awaiting-approval';
+export function subagentIsActive({ status, queued }: SubagentView) {
+	return queued || status === 'running' || status === 'awaiting-approval';
 }
 
 export function statusLabel(agent: Pick<SubagentView, 'status' | 'closed'>) {
@@ -122,6 +122,7 @@ export function SubagentDetail({ agent, app, skills, submissions, inspectSubagen
 }
 
 function badgeTone(agent: SubagentView) {
+	if (!agent.closed && agent.queued) return 'active';
 	if (agent.status === 'done' || agent.status === 'file-changes-done') return 'done';
 	if (agent.status === 'cancelled' || agent.status === 'interrupted') return 'stopped';
 	if (agent.status === 'failed') return 'error';
@@ -155,6 +156,9 @@ function rowStatus(agent: SubagentView, active: boolean, now: number) {
 	const start = run?.state.createdAt;
 	const end = active ? now : run?.state.finishedAt;
 	const label = statusLabel(agent);
+	if (!agent.closed && agent.queued) return uiText().chatSubagentQueued;
+	if (!agent.closed && agent.awaitingReport) return uiText().chatSubagentAwaitingReport;
+	if (run?.state.waitingForMailbox) return uiText().chatMailboxWaiting;
 	if (start === undefined || end === undefined || (active && run?.finalized)) return label;
 	const duration = chatDuration(Math.max(0, end - start));
 	if (!duration) return label;

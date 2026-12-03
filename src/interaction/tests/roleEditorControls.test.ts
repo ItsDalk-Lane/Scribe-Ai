@@ -39,7 +39,9 @@ void test('role editing keeps host field order, model choices, validation, and s
 		if (rejectSave) throw new Error('Fixture save rejected');
 		persisted = structuredClone(settings.subagents);
 	});
-	const plugin = { app: { modalHost }, services: { settings, communication: { models } }, saveSettings } as unknown as ScribeAiPlugin;
+	const settingsChanged = t.mock.fn();
+	const plugin = { app: { modalHost }, services: { settings, communication: { models },
+		orchestration: { sessions: { subagents: { settingsChanged } } } }, saveSettings } as unknown as ScribeAiPlugin;
 	renderSubagentSettings(settingsHost, plugin, uiText());
 	const button = (host: HTMLElement, name: string) => within(host).getByRole<HostButton>('button', { name });
 	const input = (host: HTMLElement, name: string) => within(host).getByRole<HTMLInputElement | HTMLTextAreaElement>('textbox', { name });
@@ -105,9 +107,11 @@ void test('role editing keeps host field order, model choices, validation, and s
 	save.click();
 	assert.ok(save.disabled && adding.isConnected);
 	assert.equal(saveSettings.mock.callCount(), 1);
+	assert.equal(settingsChanged.mock.callCount(), 0);
 	assert.equal(persisted, undefined);
 	finishWrite();
 	await save.clickResult;
+	assert.equal(settingsChanged.mock.callCount(), 1);
 	write = undefined;
 	assert.ok(!adding.isConnected);
 	const reviewer: SubagentRole = {

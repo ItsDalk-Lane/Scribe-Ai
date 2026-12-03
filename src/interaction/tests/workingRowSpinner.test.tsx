@@ -18,4 +18,11 @@ void test('working rows use a silent spinner and announce the same action once',
 	assert.match(html, /<span aria-hidden="true" class="scribe-ui-spinner"><span aria-hidden="true" data-size="sm" class="scribe-ui-icon"><\/span><\/span>/u);
 	assert.match(html, /<span class="scribe-working-shimmer" aria-hidden="true">Checking the note<\/span>/u);
 	assert.match(html, /<span class="scribe-working-announcement">Checking the note<\/span>/u);
+
+	const paused = renderToStaticMarkup(<WorkingRow override="Still working"
+		state={{ taskId: 'working', turn: 1, status: 'running', messages: [], pendingCalls: [],
+			createdAt: 1_000, waitingForMailbox: true, mailboxWaitStartedAt: 4_200, mailboxWaitMs: 1_000 }}/>);
+	assert.match(paused, /class="scribe-working-elapsed" aria-hidden="true">2\.2s<\/span>/u);
+	assert.match(paused, /class="scribe-working-announcement">Waiting for subagent messages<\/span>/u);
+	assert.doesNotMatch(paused, /scribe-ui-spinner|scribe-working-shimmer|Still working/u);
 });

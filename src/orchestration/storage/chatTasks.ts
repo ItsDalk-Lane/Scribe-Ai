@@ -137,6 +137,12 @@ export class ChatTaskBoard {
 			return;
 		}
 		if (entry.type === 'subagent' && entry.record.kind === 'create' && entry.record.readOnly) this.readers.add(entry.agentId);
+		if (entry.type === 'subagent' && entry.record.kind === 'run-link') {
+			const { taskId, finished = false, planning } = entry.record;
+			this.runs.set(taskId, { owner: entry.agentId, request: { intent: planning ? 'plan' : undefined },
+				finished, readOnly: this.readers.has(entry.agentId) });
+			return;
+		}
 		const owner = entry.type === 'subagent' ? entry.agentId : 'root';
 		const run = entry.type === 'subagent' && entry.record.kind === 'run' ? entry.record.entry : entry;
 		if (run.type === 'start') {

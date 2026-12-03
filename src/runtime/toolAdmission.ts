@@ -27,7 +27,7 @@ async function canSteerWithRefs(ctx: RunContext, refs: NoteRef[]): Promise<boole
 export async function readSteering(ctx: RunContext) {
 	const messages: (Message & { id: string })[] = [];
 	for (const { id, request } of ctx.takeSteering?.() ?? []) {
-		if (!request.refs.length || await canSteerWithRefs(ctx, request.refs)) messages.push({ ...taskMessage(request), id: `steer:${id}` });
+		if (!request.refs.length || await canSteerWithRefs(ctx, request.refs)) messages.push({ ...taskMessage(request), id: `steer:${id}`, steerAt: Date.now() });
 		else ctx.rejectSteering?.([id]);
 	}
 	ctx.signal.throwIfAborted();
@@ -39,15 +39,13 @@ export function hasNewInboxMessage(ctx: RunContext, previouslyRead: readonly Sub
 		&& !previouslyRead?.some(({ id }) => id === note.id)) === true;
 }
 
-export async function waitForTurnInput(ctx: RunContext) {
-	const { collaboration, signal } = ctx;
-	if (!collaboration) return;
+export async function waitForTurnInput<T>(ctx: RunContext, wait: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
+	const { signal } = ctx;
 	for (;;) {
 		const changed = ctx.nextSteeringSignal?.();
 		if ((await readSteering(ctx)).length) return;
 		try {
-			await collaboration.waitForProgress(changed ? AbortSignal.any([signal, changed]) : signal);
-			return;
+			return await wait(changed ? AbortSignal.any([signal, changed]) : signal);
 		} catch (error) {
 			signal.throwIfAborted();
 			if (!changed?.aborted) throw error;

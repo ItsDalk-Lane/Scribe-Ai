@@ -1,7 +1,7 @@
 import type { SubagentToolAccess, ToolCall, ToolDefinition, ToolModule, ToolSpec } from '../types';
 import { fileToolInput, requiredText } from './support/fileAccess';
 
-const target = { type: 'string', description: '当前聊天中的子 Agent 编号。' };
+const target = { type: 'string', description: '子助手线程 ID 或线程路径。' };
 const message = { type: 'string', description: '具体任务、补充信息或需要返回的结果。' };
 const questionId = { type: 'string', description: '收件信息中的问题编号。' };
 export const contactSubagentTool = 'contact_subagent';
@@ -23,6 +23,8 @@ const groups = new Map<string, { description: string; actions: Action[] }>([
 			description: '补充信息。运行中会接收，空闲时保留消息。' },
 		{ value: 'follow_up', operation: 'followup_task', fields: ['target', 'message'], freshOnly: true,
 			description: '交给现有子 Agent 后续任务，使用其历史启动新一轮。' },
+		{ value: 'report', operation: 'report_result', fields: ['message'], childOnly: true,
+			description: '登记要交给直接派发者验收的完整最终稿。登记后结束当前轮。' },
 		{ value: 'ask_parent', operation: 'ask_parent', fields: ['message'], childOnly: true,
 			description: '缺少关键事实时向派发方提出具体问题，等待答复。' },
 		{ value: 'answer', operation: 'answer_subagent', fields: ['question_id', 'message'], answering: true,
@@ -92,7 +94,7 @@ const specs: { name: string; description: string; properties: Record<string, unk
 	required: ['path'],
 }, {
 	name: 'wait_agent',
-	description: '等待当前聊天的子 Agent 产生新消息或结果。到时只结束等待，已有子任务继续进行。需要结果再等待。',
+	description: '等待当前聊天的子 Agent 产生新消息或结果。用户插话也会结束等待，并作为同一轮的新指令交给你。等待结束时已有子任务继续进行。',
 	properties: {
 		targets: { type: 'array', minItems: 1, items: target, description: '要等待的子 Agent 编号。省略时等待本聊天中的子 Agent。' },
 		timeout_ms: { type: 'integer', minimum: 0, description: '等待毫秒数，默认 30000。' },
