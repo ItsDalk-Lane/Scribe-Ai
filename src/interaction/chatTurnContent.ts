@@ -1,19 +1,16 @@
-import { isConversationTransfer } from './conversationPresentation';
+import { isAbsolute, resolve } from 'node:path';
 import { isFileBackupPath } from '../orchestration/storage/paths';
 import { userPromptParts } from '../orchestration/context/contextBuilder';
-import { backupToolName } from '../tools/backupTools';
+import { backupToolName, deleteToolName, restoreToolName } from '../tools/backupTools';
 import type { Message, RunState, RunStep, SavedRetry, SavedRun, SubagentView, ToolCall } from '../types';
 import { isSteeringMessage } from '../runtime/continuationText';
 import { blockId, retryNotice, timelineRows } from './chatTimeline';
-import type { NoticeRow, SteerRow, TextRow, TimelineItem, ToolRow } from './chatTimeline';
+import type { SteerRow, TextRow, TimelineItem, ToolRow } from './chatTimeline';
 import type { ChatExecution } from './context';
+import { actionTarget, toolKind } from './toolCardDetails';
 
 export function toolRowId(messageId: string, callId: string): string {
 	return `tool:${messageId}:${callId}`;
-}
-
-export function skippedNotice(item: ToolRow): NoticeRow {
-	return { kind: 'notice', id: `skip:${item.id}`, code: 'skipped', tone: 'info', detail: item.result?.content };
 }
 
 /** 用户在本轮插入的消息；跨对话投递另有来源标签，不在此列。 */
@@ -24,7 +21,8 @@ export function steerRow(message: Message): SteerRow | undefined {
 	const legacy = !message.taskPrompt && message.skillInputLength !== undefined;
 	return { kind: 'steer', id: message.id, instruction: legacy ? message.content.slice(0, message.skillInputLength) : instruction, quotes,
 		refs: [...refs, ...(message.imageRefs ?? []).flatMap((image) => image.kind === 'pasted' ? [{ path: image.path, pastedImage: true as const }] : [])],
-		skillMentions: message.skillMentions, skillScope: message.skillScope };
+		skillMentions: message.skillMentions, skillScope: message.skillScope,
+		...(message.steerAt === undefined ? {} : { timestamp: message.steerAt }) };
 }
 
 function finalAnswerStart(state: RunState): number | undefined {
@@ -110,20 +108,25 @@ export function recordedTimeline(state: RunState, step?: RunStep, retries?: Save
 					callId: call.id, content: result.content, isError: result.isError ?? false,
 					...(result.shellStatus && { shellStatus: result.shellStatus }),
 					...(result.approvalReview && { approvalReview: result.approvalReview }),
+					...(result.changedPaths?.length && { changedPaths: result.changedPaths }),
 					...(result.generatedMedia?.length && { generatedMedia: result.generatedMedia }),
 					...(result.generatedVideoJobId && { generatedVideoJobId: result.generatedVideoJobId }),
 				};
 				if (result.skipped) item.skipped = true;
 			}
 			items.push(item);
-			if (item.skipped && !isConversationTransfer(call.name)) items.push(skippedNotice(item));
 		};
-		const putText = (content: string, index: number) => {
-			if (content) items.push({
-				kind: 'text', id: blockId(id, 'text', index), messageId: id, content,
-				...(answerStart !== undefined && assistantIndex >= answerStart ? { final: true } : {}),
-			});
-		};
+			let attachedSummary = false;
+			const putText = (content: string, index: number) => {
+				if (!content) return;
+				const segmentSummary = !attachedSummary ? assistant?.segmentSummary : undefined;
+				if (segmentSummary) attachedSummary = true;
+				items.push({
+					kind: 'text', id: blockId(id, 'text', index), messageId: id, content,
+					...(segmentSummary && { segmentSummary }),
+					...(answerStart !== undefined && assistantIndex >= answerStart ? { final: true } : {}),
+				});
+			};
 		raw.forEach((block, index) => {
 			if (block.type === 'text' && matchingText) putText(block.text, index);
 			if (block.type === 'thinking' && !block.redacted && block.thinking.trim()) {
@@ -255,6 +258,24 @@ export function conversationFileBackups(history: readonly Pick<SavedRun, 'state'
 		}
 	}
 	return backups;
+}
+
+/** 本轮实际改动的文件：成功的文件工具按目标路径计，命令按观测到的改动路径计，按绝对位置去重。 */
+export function turnChangedFiles(items: readonly TimelineItem[], vaultBase: string): number {
+	const paths = new Set<string>();
+	const add = (path: string) => paths.add(isAbsolute(path) ? path : resolve(vaultBase, path));
+	for (const item of items) {
+		if (item.kind !== 'tool' || !item.result || item.skipped) continue;
+		const kind = toolKind(item.call.name);
+		const fileTool = kind === 'write' || kind === 'edit' || kind === 'notebook'
+			|| item.call.name === deleteToolName || item.call.name === restoreToolName;
+		if (fileTool && !item.result.isError) {
+			const path = actionTarget(item.call);
+			if (path) add(path);
+		}
+		for (const path of item.result.changedPaths ?? []) add(path);
+	}
+	return paths.size;
 }
 
 export function chatTurnContent(execution: ChatExecution) {

@@ -32,7 +32,7 @@ export function mayHaveStoppedEarly(messages: readonly Message[]): boolean {
 	for (let index = messages.length - 1; index >= 0; index--) {
 		const message = messages[index]!;
 		if (message.role === 'user') break;
-		if (message.role !== 'assistant' || message.incomplete) continue;
+		if (message.role !== 'assistant' || message.incomplete || message.progressUpdate) continue;
 		const text = message.content.trimEnd();
 		if (!text.trimStart()) continue;
 		let fence: string | undefined;

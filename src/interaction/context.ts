@@ -1,7 +1,6 @@
-import { isConversationTransfer } from './conversationPresentation';
 import type { ApprovalResult, AuxiliaryUsage, Message, RunEvent, RunState, RunStep, SavedRun, ToolApproval } from '../types';
 import { toolSignature } from '../tools/support/toolSignature';
-import { recordedTimeline, skippedNotice, steerRow, toolRowId } from './chatTurnContent';
+import { recordedTimeline, steerRow, toolRowId } from './chatTurnContent';
 import { applyTimelineChange, attemptGroup, blockId, retryNotice } from './chatTimeline';
 import type { NoticeRow, TimelineItem, ToolRow } from './chatTimeline';
 
@@ -85,7 +84,7 @@ function acceptState(previous: ChatExecution, state: RunState, step?: RunStep, r
 	});
 	items.push(...confirmed.values());
 	const resolved = items.map((row): TimelineItem => {
-		if (row.kind === 'notice' && !row.resolved && row.code !== 'skipped'
+		if (row.kind === 'notice' && !row.resolved
 			&& (row.messageId ? answeredAttempts.has(row.messageId) : successful && state.resumed)) {
 			return { ...row, tone: 'info', resolved: true };
 		}
@@ -165,7 +164,7 @@ export function updateExecution(previous: ChatExecution, event: RunEvent): ChatE
 			const items = put(previous.items, item);
 			return {
 				...previous,
-				items: event.type === 'tool-start' ? items : resolveTools(item.skipped && !isConversationTransfer(item.call.name) ? put(items, skippedNotice(item)) : items),
+				items: event.type === 'tool-start' ? items : resolveTools(items),
 			};
 		}
 		case 'steer': {

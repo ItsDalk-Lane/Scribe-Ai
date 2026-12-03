@@ -5,19 +5,22 @@ import { ListItem } from '../../ui/ListItem';
 import { setTooltip } from '../../ui/host/tooltip';
 import { IconButton } from '../../ui/IconButton';
 import { Notice } from 'obsidian';
-import type { App } from 'obsidian';
+import type { App, FileSystemAdapter } from 'obsidian';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, ToggleEvent } from 'react';
 import type { RunStep, SavedRun, SkillRegistry, SubagentSnapshot, TaskRequest } from '../../types';
+import { isToolNotApproved } from '../../tools/support/approvalDecision';
 import type { SkillReadReceipt } from '../../skills/readReceipt';
 import { abbreviatedNumber, completedMessages, messageTime, runUsage } from '../chatMetrics';
-import { chatTurnContent } from '../chatTurnContent';
+import { chatTurnContent, turnChangedFiles } from '../chatTurnContent';
 import { conversationReceipt, createConversationTool, isConversationSend } from '../conversationPresentation';
 import { ConversationSourceLabel, CreatedConversationCard, SentConversationActivity } from './ConversationCards';
 import type { NoticeRow, SteerRow, TimelineItem } from '../chatTimeline';
 import type { ChatExecution } from '../context';
 import { updateOverflowTitle } from '../overflowTitle';
+import { processTimelineSegments } from '../processSegments';
 import { collaborationRows } from '../subagentTimeline';
+import type { ChatRow } from '../subagentTimeline';
 import { subagentUiText } from '../subagentUiText';
 import { actionTarget } from '../toolCardDetails';
 import { uiText } from '../uiText';
@@ -27,13 +30,14 @@ import ChatMarkdown from './ChatMarkdown';
 import CollaborationActivity from './CollaborationActivity';
 import GeneratedMedia from './GeneratedMedia';
 import { GeneratedVideoJobCard } from './GeneratedVideoJobs';
+import SubagentNoticeRow from './SubagentNoticeRow';
 import { chatDuration, UsagePopover } from './ChatMetrics';
 import type { InspectSubagent } from './SubagentsPanel';
 import { SkillActivityRow } from './SkillActivityRow';
 import { ToolActivityGroup, ToolActivityRow } from './ToolActivityRow';
 import WorkingRow from './WorkingRow';
 
-type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'conversationSource'>;
+type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'conversationSource' | 'subagentNotice'>;
 
 function markOpenContext({ currentTarget }: ToggleEvent<HTMLDetailsElement>) {
 	currentTarget.parentElement?.classList.toggle('is-open', currentTarget.open);
@@ -184,7 +188,6 @@ function TimelineNotice({ item, live, lastStep }: { item: NoticeRow; live?: bool
 		reconnect: text.chatReconnecting,
 		connection: text.chatWaitingForConnection,
 		context: text.chatTimelineContextRetry,
-		skipped: text.chatToolSkipped,
 		failed: text.chatFailed,
 		cancelled: text.chatStopped,
 		interrupted: text.chatInterrupted,
@@ -217,7 +220,7 @@ function lastStepLabel(step: RunStep, items: readonly TimelineItem[]): string {
 	return [
 		text.chatLastStep,
 		{ starting: text.chatStepStarting, model: text.chatStepModel, tool: text.chatStepTool,
-			approval: text.chatStepApproval, 'tool-result': text.chatStepResult }[step.phase],
+			approval: text.chatStepApproval, 'tool-result': text.chatStepResult, mailbox: text.chatMailboxWaiting }[step.phase],
 		step.call?.name, tool?.kind === 'tool' && actionTarget(tool.call),
 	].filter(Boolean).join(' · ');
 }
@@ -270,6 +273,9 @@ export default memo(function ChatTurn({
 	const lateActivity = !running && completedActivity;
 	const hasProcess = rows.length > 0 || Boolean(lateActivity);
 	const hasReply = Boolean(answer.trim());
+	const timelineEntries = useMemo(() => processTimelineSegments(rows, {
+		hasFinalReply: hasReply, running,
+	}), [rows, hasReply, running]);
 	// 对话间的用户消息、协作消息和用户插话应随回复直接显示。
 	const hasConversationMessages = rows.some(({ kind }) => kind === 'conversation-delivery' || kind === 'subagent'
 		|| kind === 'to-parent' || kind === 'steer');
@@ -280,10 +286,25 @@ export default memo(function ChatTurn({
 		: modelRetry === 'automatic' ? text.chatReconnecting : text.chatResponding;
 	const end = state?.finishedAt ?? messageTime(answerMessage);
 	const duration = state?.createdAt && end ? chatDuration(end - state.createdAt) : undefined;
-	const summary = childChat && duration ? subagentUiText().workedFor.replace('{duration}', duration)
+	// 失败计数与工具卡片的 error 状态一致：跳过、未批准、审核拦截、已停止和已解决的不算。
+	const failedTools = useMemo(() => execution.items.filter((item) => {
+		if (item.kind !== 'tool' || !item.result?.isError || item.skipped || item.resolved) return false;
+		const { shellStatus, approvalReview, content } = item.result;
+		return shellStatus !== 'stopped' && (Boolean(shellStatus)
+			|| !isToolNotApproved(content) && approvalReview !== 'denied' && approvalReview !== 'incomplete');
+	}).length, [execution.items]);
+	// 成功的文件工具（含删除、恢复、库外）与命令观测到的改动都计入，按绝对位置去重。
+	const changedFiles = useMemo(() => turnChangedFiles(execution.items,
+		(app.vault.adapter as FileSystemAdapter).getBasePath()), [execution.items, app]);
+	const counts = [
+		failedTools > 0 && text.chatProcessFailed.replace('{failed}', abbreviatedNumber(failedTools)),
+		changedFiles > 0 && text.chatProcessFiles.replace('{files}', abbreviatedNumber(changedFiles)),
+	];
+	const summary = childChat && duration
+		? [subagentUiText().workedFor.replace('{duration}', duration), ...counts].filter(Boolean).join(' · ')
 		: [text.chatProcessSummary.replace('{messages}', abbreviatedNumber(messages.length))
 			.replace('{tools}', abbreviatedNumber(messages.reduce((total, message) => total + (message.toolCalls?.length ?? 0), 0))),
-		duration].filter(Boolean).join(' · ');
+		...counts, duration].filter(Boolean).join(' · ');
 
 	async function copyReply(content: string) {
 		try {
@@ -294,81 +315,97 @@ export default memo(function ChatTurn({
 		}
 	}
 
-	const renderTimeline = () => <div className="scribe-chat-timeline">
-		{rows.map((row) => {
-			switch (row.kind) {
-				case 'collaboration':
-					return <CollaborationActivity key={row.id} action={row.action} agentId={row.agentId}
-						name={subagentNames?.get(row.agentId) ?? row.agentName ?? row.agentId} inspect={inspectSubagent} />;
-				case 'to-parent':
-					return <AnswerContent key={row.id} app={app}
-						content={row.question ? subagentUiText().questionPrefix + row.content : row.content} />;
-				case 'text':
-					return <AnswerContent key={row.id} app={app} content={row.content} />;
-				case 'notice':
-					return <TimelineNotice key={row.id} item={row} live={live}
-						lastStep={step && state?.status === row.code && row === rows.at(-1)
-							? lastStepLabel(step, execution.items) : undefined} />;
-				case 'subagent':
-					return <UserMessage key={row.id} app={app} content={row.content} readOnly />;
-				case 'conversation-delivery':
-					return <UserMessage key={row.id} app={app} content={row.content} source={row.source} readOnly />;
-				case 'steer':
-					return <UserMessage key={row.id} app={app} content={row.instruction}
-						request={{ instruction: row.instruction, refs: row.refs, chatQuotes: row.quotes, skillMentions: row.skillMentions }}
-						editing={editingSteerId === row.id} readOnly={row.live || !onSteerEdit}
-						onEdit={onSteerEdit && (() => onSteerEdit(row))} />;
-				case 'thinking': {
-					const open = expanded.has(row.id);
-					const seconds = row.durationMs === undefined ? undefined : Math.round(row.durationMs / 1000);
-					const label = row.pending ? text.chatThinkingPending : seconds === undefined ? text.chatThinking
-						: text.chatThinkingDuration.replace('{n}', seconds.toLocaleString());
-					return (
-						<ActivityDisclosure key={row.id} className="scribe-thinking-card" icon="brain" label={label}
-							labelContent={row.pending && !open && row.content.trim() ? (
-								<span className="scribe-thinking-live">
-									<span>{label}</span>
-									<span className="scribe-thinking-preview"><bdi>{row.content}</bdi></span>
-								</span>
-							) : undefined}
-							expanded={open} onToggle={() => toggleExpanded(row.id)}>
-							<div className="scribe-turn-thinking"><ChatMarkdown app={app} content={row.content} /></div>
-						</ActivityDisclosure>
-					);
-				}
-				case 'tool':
-				case 'tool-group': {
-					if (row.kind === 'tool' && isConversationSend(row.call.name)) return <SentConversationActivity key={row.id}
-						row={row} expanded={expanded.has(row.id)} onToggle={() => toggleExpanded(row.id)} running={running} />;
-					if (row.kind === 'tool' && row.call.name === 'read_skill') return <SkillActivityRow key={row.id}
-						call={row.call} result={row.result} skipped={row.skipped} status={status}
-						load={loadSkill} expanded={expanded.has(row.id)} onToggle={() => toggleExpanded(row.id)} />;
-					const members = row.kind === 'tool' ? [row] as const : row.members;
-					const first = members[0];
-					const groupExpanded = expanded.has(row.id);
-					const showRows = row.kind === 'tool' || groupExpanded;
-					const showShellOutput = live && status === 'running';
-					return (
-						<ToolActivityGroup key={first.id} call={first.call} count={members.length}
-							shellOutput={showShellOutput && !showRows ? members.at(-1)?.shellOutput : undefined}
-							expanded={groupExpanded} onToggle={() => toggleExpanded(row.id)}>
-							{members.map((item) => <ToolActivityRow key={item.id} app={app}
-								call={item.call} result={item.result} skipped={item.skipped} resolved={item.resolved}
-									shellOutput={showShellOutput && showRows ? item.shellOutput : undefined}
-								status={status} statusLabel={running ? statusLabel : text.chatInterrupted}
-								expanded={expanded.has(item.id)} onToggle={() => toggleExpanded(item.id)} />)}
-						</ToolActivityGroup>
-					);
-				}
+	const renderRow = (row: ChatRow) => {
+		switch (row.kind) {
+			case 'collaboration':
+				return <CollaborationActivity key={row.id} action={row.action} agentId={row.agentId}
+					name={subagentNames?.get(row.agentId) ?? row.agentName ?? row.agentId} inspect={inspectSubagent} />;
+			case 'to-parent':
+				return <AnswerContent key={row.id} app={app}
+					content={row.question ? subagentUiText().questionPrefix + row.content : row.content} />;
+			case 'text':
+				return <AnswerContent key={row.id} app={app} content={row.content} />;
+			case 'notice':
+				return <TimelineNotice key={row.id} item={row} live={live}
+					lastStep={step && state?.status === row.code && row === rows.at(-1)
+						? lastStepLabel(step, execution.items) : undefined} />;
+			case 'subagent':
+				return <SubagentNoticeRow key={row.id} app={app} content={row.content}
+					notice={{ id: row.activity.id, agentId: row.activity.agentId, name: row.activity.agentName,
+						kind: row.activity.kind === 'instruction' ? 'message' : row.activity.kind,
+						...(row.activity.review && { review: row.activity.review }) }}
+					expanded={expanded.has(row.id)} onToggle={() => toggleExpanded(row.id)} />;
+			case 'conversation-delivery':
+				return <UserMessage key={row.id} app={app} content={row.content} source={row.source} readOnly />;
+			case 'steer':
+				return <UserMessage key={row.id} app={app} content={row.instruction} timestamp={row.timestamp}
+					request={{ instruction: row.instruction, refs: row.refs, chatQuotes: row.quotes, skillMentions: row.skillMentions }}
+					editing={editingSteerId === row.id} readOnly={row.live || !onSteerEdit}
+					onEdit={onSteerEdit && (() => onSteerEdit(row))} />;
+			case 'thinking': {
+				const open = expanded.has(row.id);
+				const seconds = row.durationMs === undefined ? undefined : Math.round(row.durationMs / 1000);
+				const label = row.pending ? text.chatThinkingPending : seconds === undefined ? text.chatThinking
+					: text.chatThinkingDuration.replace('{n}', seconds.toLocaleString());
+				return (
+					<ActivityDisclosure key={row.id} className="scribe-thinking-card" icon="brain" label={label}
+						labelContent={row.pending && !open && row.content.trim() ? (
+							<span className="scribe-thinking-live">
+								<span>{label}</span>
+								<span className="scribe-thinking-preview"><bdi>{row.content}</bdi></span>
+							</span>
+						) : undefined}
+						expanded={open} onToggle={() => toggleExpanded(row.id)}>
+						<div className="scribe-turn-thinking"><ChatMarkdown app={app} content={row.content} /></div>
+					</ActivityDisclosure>
+				);
 			}
-		})}
+			case 'tool':
+			case 'tool-group': {
+				if (row.kind === 'tool' && isConversationSend(row.call.name)) return <SentConversationActivity key={row.id}
+					row={row} expanded={expanded.has(row.id)} onToggle={() => toggleExpanded(row.id)} running={running} />;
+				if (row.kind === 'tool' && row.call.name === 'read_skill') return <SkillActivityRow key={row.id}
+					call={row.call} result={row.result} skipped={row.skipped} status={status}
+					load={loadSkill} expanded={expanded.has(row.id)} onToggle={() => toggleExpanded(row.id)} />;
+				const members = row.kind === 'tool' ? [row] as const : row.members;
+				const first = members[0];
+				const groupExpanded = expanded.has(row.id);
+				const showRows = row.kind === 'tool' || groupExpanded;
+				const showShellOutput = live && status === 'running';
+				return (
+					<ToolActivityGroup key={first.id} call={first.call} count={members.length}
+						shellOutput={showShellOutput && !showRows ? members.at(-1)?.shellOutput : undefined}
+						expanded={groupExpanded} onToggle={() => toggleExpanded(row.id)}>
+						{members.map((item) => <ToolActivityRow key={item.id} app={app}
+							call={item.call} result={item.result} skipped={item.skipped} resolved={item.resolved}
+								shellOutput={showShellOutput && showRows ? item.shellOutput : undefined}
+							status={status} statusLabel={running ? statusLabel : text.chatInterrupted}
+							expanded={expanded.has(item.id)} onToggle={() => toggleExpanded(item.id)} />)}
+					</ToolActivityGroup>
+				);
+			}
+		}
+	};
+
+	const renderTimeline = () => <div className="scribe-chat-timeline">
+		{timelineEntries.map((entry) => entry.kind === 'segment' ? (
+			<ActivityDisclosure key={entry.id} className="scribe-process-segment" icon={entry.icon} label={entry.summary}
+				expanded={expanded.has(entry.id)} onToggle={() => toggleExpanded(entry.id)}>
+				<div className="scribe-process-segment-rows">{entry.rows.map(renderRow)}</div>
+			</ActivityDisclosure>
+		) : renderRow(entry))}
 		{lateActivity}
 	</div>;
 
+	const notice = request?.subagentNotice;
 	return (
 		<article className="scribe-chat-run" data-task-id={state?.taskId} tabIndex={-1}>
-			{(request?.instruction || user) && <UserMessage app={app} request={request} source={source} content={request?.instruction || user}
-				timestamp={state?.createdAt} editing={editing} onEdit={onEdit} readOnly={readOnly || Boolean(request?.selection)} />}
+			{notice
+				? <SubagentNoticeRow app={app} content={request?.instruction ?? ''} notice={notice}
+					expanded={expanded.has(`notice:${notice.id}`)}
+					onToggle={() => toggleExpanded(`notice:${notice.id}`)} />
+				: (request?.instruction || user) && <UserMessage app={app} request={request} source={source} content={request?.instruction || user}
+					timestamp={state?.createdAt} editing={editing} onEdit={onEdit} readOnly={readOnly || Boolean(request?.selection)} />}
 			{!editing && (hasProcess || hasReply || showActivity || usage || Boolean(generatedMedia.length || videoJobs.length || createdConversations.length)) && <div className="scribe-assistant-turn" role="group" aria-label={text.chatAssistant}>
 				{hasProcess && (foldProcess
 					? <TurnProcess key={running ? 'live' : 'finished'} summary={summary} initiallyOpen={running} render={renderTimeline} />

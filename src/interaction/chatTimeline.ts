@@ -3,7 +3,7 @@ import { isSubagentTool } from '../tools/subagentTools';
 import { isConversationSend } from './conversationPresentation';
 import { toolKind } from './toolCardDetails';
 
-export type TextRow = { kind: 'text'; id: string; messageId: string; content: string; draft?: boolean; abandoned?: boolean; final?: true };
+export type TextRow = { kind: 'text'; id: string; messageId: string; content: string; draft?: boolean; abandoned?: boolean; final?: true; segmentSummary?: string };
 export type ThinkingRow = {
 	kind: 'thinking'; id: string; messageId: string; content: string; pending?: boolean; durationMs?: number; draft?: boolean;
 };
@@ -12,20 +12,20 @@ export type ToolRow = {
 };
 export type NoticeRow = {
 	kind: 'notice'; id: string;
-	code: 'reconnect' | 'connection' | 'context' | 'skipped' | 'failed' | 'cancelled' | 'interrupted' | 'limit' | 'collaboration';
+	code: 'reconnect' | 'connection' | 'context' | 'failed' | 'cancelled' | 'interrupted' | 'limit' | 'collaboration';
 	tone: 'info' | 'warning' | 'error'; detail?: string; resolved?: boolean; messageId?: string;
 };
 export type SubagentRow = { kind: 'subagent'; id: string; activity: NonNullable<Message['subagentActivity']>; content: string };
 /** 用户插话按正常用户气泡显示；live 表示模型刚读到、尚未写入记录。 */
 export type SteerRow = { kind: 'steer'; id: string; instruction: string; refs: NoteRef[]; quotes: string[];
-	skillMentions?: SkillMention[]; skillScope?: string[]; live?: boolean };
+	skillMentions?: SkillMention[]; skillScope?: string[]; timestamp?: number; live?: boolean };
 type ConversationDeliveryRow = { kind: 'conversation-delivery'; id: string; source: NonNullable<Message['conversationSource']>; content: string };
 export type TimelineItem = ConversationDeliveryRow | TextRow | ThinkingRow | ToolRow | NoticeRow | SubagentRow | SteerRow;
 export type TimelineRow = TimelineItem | { kind: 'tool-group'; id: string; members: [ToolRow, ...ToolRow[]] };
 
 export type TimelineChange =
 	| { type: 'put'; item: TimelineItem }
-	| { type: 'delta'; kind: 'text' | 'thinking'; messageId: string; contentIndex: number; text: string }
+	| { type: 'delta'; kind: 'text' | 'thinking'; messageId: string; contentIndex: number; text: string; segmentSummary?: string }
 	| { type: 'thinking-end'; messageId: string; contentIndex: number; durationMs: number };
 
 export function blockId(messageId: string, kind: 'text' | 'thinking', contentIndex: number): string {
@@ -57,7 +57,12 @@ export function applyTimelineChange(items: readonly TimelineItem[], change: Time
 		if (!change.text) return items;
 		const content = (previous?.kind === change.kind ? previous.content : '') + change.text;
 		const block = { id, messageId: change.messageId, content, draft: true };
-		next = change.kind === 'thinking' ? { ...block, kind: 'thinking', pending: true } : { ...block, kind: 'text' };
+		const segmentSummary = change.kind === 'text'
+			? change.segmentSummary ?? (previous?.kind === 'text' ? previous.segmentSummary : undefined)
+			: undefined;
+		next = change.kind === 'thinking'
+			? { ...block, kind: 'thinking', pending: true }
+			: { ...block, kind: 'text', ...(segmentSummary && { segmentSummary }) };
 	}
 	return index < 0 ? [...items, next] : items.map((item, position) => position === index ? next : item);
 }
@@ -79,7 +84,8 @@ export function timelineRows(items: readonly TimelineItem[]): TimelineRow[] {
 		}
 		group = undefined;
 		if (item.kind === 'text' && last?.kind === 'text' && item.messageId === last.messageId && item.abandoned === last.abandoned) {
-			rows[rows.length - 1] = { ...last, content: last.content + item.content };
+			const segmentSummary = last.segmentSummary ?? item.segmentSummary;
+			rows[rows.length - 1] = { ...last, content: last.content + item.content, ...(segmentSummary && { segmentSummary }) };
 			continue;
 		}
 		if (item.kind === 'tool' && last?.kind === 'tool' && groupKind(last) === groupKind(item)) {

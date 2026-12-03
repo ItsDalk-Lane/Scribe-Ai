@@ -23,7 +23,7 @@ function validSource(value: unknown): boolean {
 	if (!value || typeof value !== 'object') return false;
 	const item = value as Record<string, unknown>;
 	return typeof item.path === 'string' && item.path.length <= 4_096
-		&& (item.kind === undefined || (typeof item.kind === 'string' && ['file', 'memory', 'mcp', 'skill'].includes(item.kind)))
+		&& (item.kind === undefined || (typeof item.kind === 'string' && ['file', 'memory', 'mcp', 'skill', 'runtime'].includes(item.kind)))
 		&& (item.version === undefined || (typeof item.version === 'string' && item.version.length <= 240))
 		&& typeof item.fingerprint === 'string' && /^[a-f0-9]{64}$/u.test(item.fingerprint)
 		&& (item.mtimeMs === undefined || (Number.isFinite(item.mtimeMs) && Number(item.mtimeMs) >= 0));
@@ -44,6 +44,19 @@ export function isPromptCheckpoint(value: unknown): value is PromptCheckpoint {
 export function isPromptVisible(message: Message): boolean {
 	return !message.subagentActivity && (message.role !== 'assistant'
 		|| Boolean(message.content || message.rawAssistant || message.toolCalls?.length));
+}
+
+/** 阶段性进度说明仅用于界面展示，送回模型上下文时剥离其正文与总结标记，保留配对的工具调用与签名。 */
+export function omitProgressUpdate(message: Message): Message {
+	if (message.role !== 'assistant' || !message.progressUpdate) return message;
+	const { segmentSummary: _summary, rawAssistant, ...rest } = message;
+	if (!rawAssistant) return { ...rest, content: '' };
+	const keepGoogleSignature = rawAssistant.api === 'google-generative-ai' || rawAssistant.api === 'google-vertex';
+	const content = rawAssistant.content.flatMap((block): NonNullable<Message['rawAssistant']>['content'] => {
+		if (block.type !== 'text') return [block];
+		return keepGoogleSignature && block.textSignature ? [{ ...block, text: '' }] : [];
+	});
+	return { ...rest, content: '', rawAssistant: content.length ? { ...rawAssistant, content } : undefined };
 }
 
 /** Match persisted raw indices to messages still sent to the model after filtering UI rows. */
@@ -87,7 +100,8 @@ export function createRunPromptContext(
 ) {
 	const past = history.flatMap(({ promptCheckpoints }) => promptCheckpoints ?? []);
 	const committed = [...restored?.promptCheckpoints ?? []];
-	const latest = new Map([...past, ...committed].map((checkpoint) => [checkpoint.key, checkpoint.section.text]));
+	const versionOf = (section: PromptSection) => JSON.stringify(section);
+	const latest = new Map([...past, ...committed].map((checkpoint) => [checkpoint.key, versionOf(checkpoint.section)]));
 	const directories = new Set<string>();
 	const deliveredRules = new Map<string, string>();
 	const modelInput: { last?: { request: ModelRequest; address: string; fingerprint?: string } } = {};
@@ -102,14 +116,14 @@ export function createRunPromptContext(
 		modelInput,
 		known,
 		updates(values: PromptCheckpoint[]) {
-			return values.filter((item) => isPromptCheckpoint(item) && latest.get(item.key) !== item.section.text);
+			return values.filter((item) => isPromptCheckpoint(item) && latest.get(item.key) !== versionOf(item.section));
 		},
 		async record(items: PromptCheckpoint[]) {
 			for (const item of items) {
-				if (latest.get(item.key) === item.section.text) continue;
+				if (latest.get(item.key) === versionOf(item.section)) continue;
 				await save(item);
 				committed.push(item);
-				latest.set(item.key, item.section.text);
+				latest.set(item.key, versionOf(item.section));
 			}
 		},
 	};

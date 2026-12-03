@@ -1,10 +1,22 @@
-const openingTag = '<scribe-intent>';
-const closingTag = '</scribe-intent>';
+const intentOpening = '<scribe-intent>';
+const intentClosing = '</scribe-intent>';
+const summaryOpening = '<scribe-summary>';
+const summaryClosing = '</scribe-summary>';
+
+export const MAX_SEGMENT_SUMMARY_CHARS = 20;
 
 export function normalizeModelIntent(value: unknown): string | undefined {
 	if (typeof value !== 'string') return undefined;
 	const intent = value.trim().replace(/[.。．]+$/u, '').trimEnd();
 	return intent.length <= 48 && /\p{Script=Han}/u.test(intent) && !/[\r\n<>]/u.test(intent) ? intent : undefined;
+}
+
+export function normalizeSegmentSummary(value: unknown): string | undefined {
+	if (typeof value !== 'string') return undefined;
+	const cleaned = value.trim().replace(/\s+/gu, ' ').replace(/[.。．;；:：]+$/u, '').trimEnd();
+	if (!cleaned || /[<>]/u.test(cleaned)) return undefined;
+	const chars = Array.from(cleaned);
+	return chars.length <= MAX_SEGMENT_SUMMARY_CHARS ? cleaned : `${chars.slice(0, MAX_SEGMENT_SUMMARY_CHARS - 1).join('')}…`;
 }
 
 export function thinkingHeadingIntent(content: string, complete: boolean): string | undefined {
@@ -16,17 +28,36 @@ export function thinkingHeadingIntent(content: string, complete: boolean): strin
 	return normalizeModelIntent(bold ?? markdown);
 }
 
-export function splitResponseIntent(content: string, complete: boolean): { intent?: string; content: string } | undefined {
-	const lead = content.trimStart();
-	const canWait = !complete && content.length < 160;
-	if (canWait && openingTag.startsWith(lead)) return undefined;
-	if (!lead.startsWith(openingTag)) return { content };
-	const end = lead.indexOf(closingTag, openingTag.length);
-	if (end < 0) return canWait ? undefined : { content };
-	const rest = lead.slice(end + closingTag.length);
-	if (canWait && /^[ \t]*\r?$/u.test(rest)) return undefined;
-	return {
-		intent: normalizeModelIntent(lead.slice(openingTag.length, end)),
-		content: rest.replace(/^[ \t]*\r?\n/u, ''),
-	};
+export function splitResponseIntent(content: string, complete: boolean): { intent?: string; segmentSummary?: string; content: string } | undefined {
+	const canWait = !complete && content.length < 320;
+	let rest = content;
+	let intent: string | undefined;
+	let segmentSummary: string | undefined;
+	let parsedAny = false;
+	for (let step = 0; step < 2; step++) {
+		const lead = rest.trimStart();
+		const candidates: Array<{ kind: 'intent' | 'summary'; opening: string; closing: string }> = [];
+		if (intent === undefined) candidates.push({ kind: 'intent', opening: intentOpening, closing: intentClosing });
+		if (segmentSummary === undefined) candidates.push({ kind: 'summary', opening: summaryOpening, closing: summaryClosing });
+		if (!candidates.length) break;
+		if (!lead) {
+			if (parsedAny && canWait) return undefined;
+			break;
+		}
+		if (canWait && candidates.some(({ opening }) => lead.length < opening.length && opening.startsWith(lead))) {
+			return undefined;
+		}
+		const match = candidates.find(({ opening }) => lead.startsWith(opening));
+		if (!match) break;
+		const end = lead.indexOf(match.closing, match.opening.length);
+		if (end < 0) return canWait ? undefined : { ...(intent && { intent }), ...(segmentSummary && { segmentSummary }), content: rest };
+		const raw = lead.slice(match.opening.length, end);
+		if (match.kind === 'intent') intent = normalizeModelIntent(raw);
+		else segmentSummary = normalizeSegmentSummary(raw);
+		parsedAny = true;
+		const after = lead.slice(end + match.closing.length);
+		if (canWait && /^[ \t]*\r?$/u.test(after)) return undefined;
+		rest = after.replace(/^[ \t]*\r?\n/u, '');
+	}
+	return { ...(intent && { intent }), ...(segmentSummary && { segmentSummary }), content: rest };
 }

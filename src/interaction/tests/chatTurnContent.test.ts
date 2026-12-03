@@ -428,6 +428,16 @@ void test('keeps the interrupted tool visible without exposing an unstarted sibl
 	assert.equal(restarted.items[0]?.kind === 'tool' && restarted.items[0].call, read);
 });
 
+void test('跳过的工具只留卡片，重开和实时都不再追加已跳过提示行', () => {
+	const skipped: Message = { role: 'tool', content: '用户发来新的插话，此项调用尚未执行。请按新指令决定下一步。',
+		toolCallId: read.id, isError: true, skipped: true };
+	const recorded = restoreExecution(saved([{ role: 'assistant', content: '', toolCalls: [read] }, skipped]));
+	assert.deepEqual(recorded.items.map(({ kind }) => kind), ['tool']);
+	const live = updateExecution(emptyExecution, { type: 'tool-end', call: read, skipped: true,
+		result: { callId: read.id, content: '任务已停止。', isError: true } });
+	assert.deepEqual(live.items.map(({ kind }) => kind), ['tool']);
+});
+
 void test('keeps the recorded order of older mixed replies and hides redacted reasoning', () => {
 	const rawAssistant = {
 		...metadata,
@@ -576,7 +586,7 @@ void test('reopening a chat shows a queued interruption as a user bubble with it
 void test('a plain interruption keeps its instruction, references and quotes out of the opening prompt', () => {
 	const refs = [{ path: '笔记/计划.md' }, { path: '图片/封面.png', pastedImage: true as const }];
 	const steer = { ...taskMessage({ conversationId: 'conversation', instruction: '再补一句', refs, chatQuotes: ['引用原文'] }),
-		id: 'steer:plain', imageRefs: [{ kind: 'pasted' as const, path: '.scribe-ai/cache/封面.png' }] };
+		id: 'steer:plain', steerAt: 1_700_000_000_000, imageRefs: [{ kind: 'pasted' as const, path: '.scribe-ai/cache/封面.png' }] };
 	const execution = restoreExecution(saved([
 		{ role: 'user', content: '查看示例' },
 		{ role: 'assistant', content: '第一段', id: 'assistant:task:1' },
@@ -586,7 +596,7 @@ void test('a plain interruption keeps its instruction, references and quotes out
 	const { rows, user } = chatTurnContent(execution);
 	assert.deepEqual(rows.map(({ kind }) => kind), ['text', 'steer']);
 	assert.deepEqual(rows[1], { kind: 'steer', id: 'steer:plain', instruction: '再补一句', quotes: ['引用原文'], skillMentions: undefined, skillScope: undefined,
-		refs: [{ path: '笔记/计划.md' }, { path: '.scribe-ai/cache/封面.png', pastedImage: true }] });
+		timestamp: 1_700_000_000_000, refs: [{ path: '笔记/计划.md' }, { path: '.scribe-ai/cache/封面.png', pastedImage: true }] });
 	assert.equal(user, '查看示例');
 });
 

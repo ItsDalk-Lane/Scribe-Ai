@@ -1,8 +1,8 @@
-import { insertPromptCheckpoints } from './promptContext';
+import { insertPromptCheckpoints, omitProgressUpdate } from './promptContext';
 import { promptMessage } from './promptXml';
 import { Buffer } from 'node:buffer';
 import { isSkillReadResult } from '../../tools/skillTools';
-import type { ConversationSnapshot, Message, RunContext, SavedRun, ToolCall } from '../../types';
+import type { CompactionSource, ConversationSnapshot, Message, RunContext, SavedRun, ToolCall } from '../../types';
 
 export function historyAfterFreshPlan(snapshot: ConversationSnapshot): ConversationSnapshot {
 	const boundary = snapshot.runs.findLastIndex(({ request }) => Boolean(request.approvedPlanTaskId) && request.approvedPlanMode === 'fresh');
@@ -26,25 +26,26 @@ export function historicalMessages(messages: Message[], preservePositions = fals
 	let omittedCalls = new Set<string>();
 	return messages.filter(({ subagentActivity }) => preservePositions || !subagentActivity)
 		.map((m) => {
-			if (m.subagentActivity || preserveMaterials) return m;
+			if (m.subagentActivity || preserveMaterials) return omitProgressUpdate(m);
+			const cleaned = omitProgressUpdate(m);
 			// 已签名的助手批次不能只改一个调用。回放时保留普通正文和其他结果的参考记录。
-			if (m.role === 'assistant') {
-				const raw = m.rawAssistant?.content.filter((block) => block.type === 'toolCall') ?? [];
-				const calls = [...m.toolCalls ?? [], ...raw];
+			if (cleaned.role === 'assistant') {
+				const raw = cleaned.rawAssistant?.content.filter((block) => block.type === 'toolCall') ?? [];
+				const calls = [...cleaned.toolCalls ?? [], ...raw];
 				omittedCalls = new Set();
 				if (calls.some(({ name }) => name === 'MemorySave')) {
 					omittedCalls = new Set(calls.map(({ id }) => id));
-					return m.content ? { role: 'assistant', content: m.content }
+					return cleaned.content ? { role: 'assistant', content: cleaned.content }
 						: promptMessage({ tag: 'reference-material', text: '较早对话中的长期记忆写入已从工具记录省略。' });
 				}
 			}
-			if (m.role === 'tool' && m.toolCallId && omittedCalls.has(m.toolCallId)) {
-				return promptMessage({ tag: 'reference-material', text: !m.toolName || m.toolName.startsWith('Memory') || m.toolName === 'HistorySearch'
-					|| isSkillReadResult(m.toolName) ? '该项历史资料需按当前权限重新查询。'
-					: `较早工具结果（${m.toolName}，${m.isError ? '未成功' : '已完成'}）\n${m.content}` });
+			if (cleaned.role === 'tool' && cleaned.toolCallId && omittedCalls.has(cleaned.toolCallId)) {
+				return promptMessage({ tag: 'reference-material', text: !cleaned.toolName || cleaned.toolName.startsWith('Memory') || cleaned.toolName === 'HistorySearch'
+					|| isSkillReadResult(cleaned.toolName) ? '该项历史资料需按当前权限重新查询。'
+					: `较早工具结果（${cleaned.toolName}，${cleaned.isError ? '未成功' : '已完成'}）\n${cleaned.content}` });
 			}
-			return m.role === 'tool' && isSkillReadResult(m.toolName)
-				? { ...m, content: '（历史记录）上次的技能资料已省略，需要时请按本轮权限重新读取。' } : m;
+			return cleaned.role === 'tool' && isSkillReadResult(cleaned.toolName)
+				? { ...cleaned, content: '（历史记录）上次的技能资料已省略，需要时请按本轮权限重新读取。' } : cleaned;
 		});
 }
 
@@ -68,8 +69,9 @@ function unavailableResult(run: SavedRun, call: ToolCall, inProgress: boolean): 
 }
 
 /** 恢复对话上下文，并从用户原始指令保留明确约定。 */
-export function conversationHistory(snapshot: ConversationSnapshot, preserveMaterials = false): Pick<RunContext, 'history' | 'agreements' | 'manualSummary'> {
+export function conversationHistory(snapshot: ConversationSnapshot, preserveMaterials = false): Pick<RunContext, 'history' | 'historySources' | 'agreements' | 'manualSummary'> {
 	const agreements: string[] = [];
+	const historySources = new Map<Message, { source: CompactionSource; original?: Message }>();
 	const cutoff = preserveMaterials ? -1 : compactionIndex(snapshot);
 	const history = snapshot.runs.flatMap((run, index) => {
 		// 旧选区问答仅供本地查看，后续常规任务无需发送整段旧选区。
@@ -100,8 +102,18 @@ export function conversationHistory(snapshot: ConversationSnapshot, preserveMate
 			messages.push(promptMessage({ tag: 'reference-material', text: inProgress ? '打开侧聊时，主任务仍在进行。以上只包含当时已知的进度。'
 					: '上次任务已中断。尊重用户这次的新指令，基于已记录的结果继续。' }));
 		}
-		return insertPromptCheckpoints(historicalMessages(messages, true, preserveMaterials), run.promptCheckpoints ?? [], ({ after }) => after > 0)
-			.filter(({ subagentActivity }) => preserveMaterials || !subagentActivity);
+		const projected = historicalMessages(messages, true, preserveMaterials);
+		const positions = new Map(projected.map((message, index) => [message, index]));
+		return insertPromptCheckpoints(projected, run.promptCheckpoints ?? [], ({ after }) => after > 0)
+			.filter(({ subagentActivity }) => preserveMaterials || !subagentActivity)
+			.map((message, derivedIndex) => {
+				const position = positions.get(message);
+				const messageIndex = position !== undefined && position < run.state.messages.length ? position : undefined;
+				historySources.set(message, { source: { taskId: run.state.taskId,
+					...(messageIndex === undefined ? { derivedIndex } : { messageIndex }) },
+					original: messageIndex === undefined ? undefined : run.state.messages[messageIndex] });
+				return message;
+			});
 	});
-	return { history, agreements, manualSummary: cutoff >= 0 ? snapshot.manualCompaction?.text : undefined };
+	return { history, historySources, agreements, manualSummary: cutoff >= 0 ? snapshot.manualCompaction?.text : undefined };
 }

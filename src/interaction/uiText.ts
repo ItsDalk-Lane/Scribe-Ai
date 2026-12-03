@@ -228,6 +228,10 @@ export interface UiText {
 	chatArchiveUnsaved: string;
 	chatArchiveError: string;
 	chatDeleteConversation: string;
+	chatCopyConversationId: string;
+	chatCopyConversationPath: string;
+	chatOpenConversationFolder: string;
+	chatConversationFolderUnavailable: string;
 	chatDeleteConfirm: string;
 	chatRemovalNeverAsk: string;
 	confirmChatRemoval: string;
@@ -287,6 +291,9 @@ export interface UiText {
 	chatThinkingDuration: string;
 	chatResolved: string;
 	chatTimelineApproval: string;
+	chatMailboxWaiting: string;
+	chatSubagentQueued: string;
+	chatSubagentAwaitingReport: string;
 	chatTimelineAutoReview: string;
 	chatTimelineWaitingConnection: string;
 	chatTimelineContextRetry: string;
@@ -437,6 +444,8 @@ export interface UiText {
 	sideChatBusy: string;
 	sideChatExternalFolder: string;
 	chatProcessSummary: string;
+	chatProcessFailed: string;
+	chatProcessFiles: string;
 	chatActivitySummary: string;
 	chatSpeedValue: string;
 	chatActivityStats: string;
@@ -709,6 +718,10 @@ const EN: UiText = {
 	chatArchiveUnsaved: 'This chat has no saved messages to archive.',
 	chatArchiveError: 'Could not update the chat’s archive status.',
 	chatDeleteConversation: 'Delete chat',
+	chatCopyConversationId: 'Copy conversation ID',
+	chatCopyConversationPath: 'Copy conversation path',
+	chatOpenConversationFolder: 'Open conversation folder',
+	chatConversationFolderUnavailable: 'Could not open the conversation folder.',
 	chatDeleteConfirm: 'Permanently delete “{title}” and all of its messages? This cannot be undone. Its side chat will also close and any unsent side-chat draft will be lost.',
 	chatRemovalNeverAsk: 'Don’t ask again',
 	confirmChatRemoval: 'Ask before deleting or archiving chats',
@@ -768,6 +781,9 @@ const EN: UiText = {
 	chatThinkingDuration: 'Thought for {n} s',
 	chatResolved: 'Resolved',
 	chatTimelineApproval: 'Waiting for approval',
+	chatMailboxWaiting: 'Waiting for subagent messages',
+	chatSubagentQueued: 'Queued',
+	chatSubagentAwaitingReport: 'Waiting for submission',
 	chatTimelineAutoReview: 'AI review in progress',
 	chatTimelineWaitingConnection: 'Waiting to reconnect',
 	chatTimelineContextRetry: 'Retrying with a shorter history',
@@ -848,7 +864,7 @@ const EN: UiText = {
 	chatApprovalAlways: 'Always allow this command',
 	chatApprovalAlwaysDetail: 'For this project, the same command will not ask again',
 	chatApprovalAllowSwitch: 'Allow and switch to',
-	chatApprovalSwitchDetail: 'New chats in this project will also use the selected mode.',
+	chatApprovalSwitchDetail: 'Applies to the rest of this task and future turns in this chat.',
 	chatApprovalDenyDetail: 'Decline this time',
 	chatApprovalTellModel: 'Tell the model what to do next…',
 	chatApprovalTellPlaceholder: 'Describe what the model should do next',
@@ -918,6 +934,8 @@ const EN: UiText = {
 	sideChatBusy: 'Side chat is already answering. Try again when it finishes.',
 	sideChatExternalFolder: 'Side chat can only receive individual files from outside the vault.',
 	chatProcessSummary: 'Steps {messages} · Tool calls {tools}',
+	chatProcessFailed: '{failed} failed',
+	chatProcessFiles: '{files} files changed',
 	chatActivitySummary: 'Turns {rounds} · Steps {messages}',
 	chatSpeedValue: '{n} tok/s',
 	chatActivityStats: 'Conversation activity',
@@ -1194,6 +1212,10 @@ const ZH_CN: UiText = {
 	chatArchiveUnsaved: '这段对话没有可归档的消息。',
 	chatArchiveError: '无法更新对话的归档状态。',
 	chatDeleteConversation: '删除对话',
+	chatCopyConversationId: '复制对话ID',
+	chatCopyConversationPath: '复制对话路径',
+	chatOpenConversationFolder: '打开对话文件夹',
+	chatConversationFolderUnavailable: '无法打开对话所在的文件夹。',
 	chatDeleteConfirm: '永久删除「{title}」及其全部消息？删除后无法撤销。如果开着这段对话的侧聊，它也会关闭，未发送的侧聊草稿将丢失。',
 	chatRemovalNeverAsk: '不再询问',
 	confirmChatRemoval: '删除或归档对话前询问',
@@ -1253,6 +1275,9 @@ const ZH_CN: UiText = {
 	chatThinkingDuration: '思考了 {n} 秒',
 	chatResolved: '已解决',
 	chatTimelineApproval: '等待批准',
+	chatMailboxWaiting: '等待子助手来信',
+	chatSubagentQueued: '排队中',
+	chatSubagentAwaitingReport: '等待主动交稿',
 	chatTimelineAutoReview: 'AI 审核中',
 	chatTimelineWaitingConnection: '等待重连',
 	chatTimelineContextRetry: '正在缩短对话记录并重试',
@@ -1333,7 +1358,7 @@ const ZH_CN: UiText = {
 	chatApprovalAlways: '始终允许此命令',
 	chatApprovalAlwaysDetail: '项目范围内，后续相同命令不再询问',
 	chatApprovalAllowSwitch: '允许，并切换为',
-	chatApprovalSwitchDetail: '同一项目的新会话也会使用所选模式。',
+	chatApprovalSwitchDetail: '用于本轮后续工具和此对话的新轮次。',
 	chatApprovalDenyDetail: '这次先拒绝',
 	chatApprovalTellModel: '告诉模型接下来应该怎么做…',
 	chatApprovalTellPlaceholder: '输入你希望模型接下来做的事',
@@ -1403,6 +1428,8 @@ const ZH_CN: UiText = {
 	sideChatBusy: '侧聊正在回答，请等它答完后再试。',
 	sideChatExternalFolder: '侧聊一次只能读取手动附上的库外文件，无法转交库外文件夹。',
 	chatProcessSummary: '{messages} 步 · {tools} 次工具调用',
+	chatProcessFailed: '{failed} 次失败',
+	chatProcessFiles: '修改 {files} 个文件',
 	chatActivitySummary: '{rounds} 轮 · {messages} 步',
 	chatSpeedValue: '{n} tok/秒',
 	chatActivityStats: '会话活动',
@@ -1679,6 +1706,10 @@ const ZH_TW: UiText = {
 	chatArchiveUnsaved: '這段對話沒有可封存的訊息。',
 	chatArchiveError: '無法更新對話的封存狀態。',
 	chatDeleteConversation: '刪除對話',
+	chatCopyConversationId: '複製對話ID',
+	chatCopyConversationPath: '複製對話路徑',
+	chatOpenConversationFolder: '開啟對話資料夾',
+	chatConversationFolderUnavailable: '無法開啟對話所在的資料夾。',
 	chatDeleteConfirm: '永久刪除「{title}」及其全部訊息？刪除後無法復原。如果開著這段對話的側聊，它也會關閉，未送出的側聊草稿將遺失。',
 	chatRemovalNeverAsk: '不再詢問',
 	confirmChatRemoval: '刪除或封存對話前詢問',
@@ -1738,6 +1769,9 @@ const ZH_TW: UiText = {
 	chatThinkingDuration: '思考了 {n} 秒',
 	chatResolved: '已解決',
 	chatTimelineApproval: '等待核准',
+	chatMailboxWaiting: '等待子助手來信',
+	chatSubagentQueued: '排隊中',
+	chatSubagentAwaitingReport: '等待主動交稿',
 	chatTimelineAutoReview: 'AI 審核中',
 	chatTimelineWaitingConnection: '等待重新連線',
 	chatTimelineContextRetry: '正在縮短對話記錄並重試',
@@ -1818,7 +1852,7 @@ const ZH_TW: UiText = {
 	chatApprovalAlways: '始終允許此命令',
 	chatApprovalAlwaysDetail: '專案範圍內，後續相同命令不再詢問',
 	chatApprovalAllowSwitch: '允許，並切換為',
-	chatApprovalSwitchDetail: '同一專案的新對話也會使用所選模式。',
+	chatApprovalSwitchDetail: '用於本輪後續工具和此對話的新輪次。',
 	chatApprovalDenyDetail: '這次先拒絕',
 	chatApprovalTellModel: '告訴模型接下來應該怎麼做…',
 	chatApprovalTellPlaceholder: '輸入你希望模型接下來做的事',
@@ -1888,6 +1922,8 @@ const ZH_TW: UiText = {
 	sideChatBusy: '側聊正在回答，請等它答完後再試。',
 	sideChatExternalFolder: '側聊一次只能讀取手動附上的庫外檔案，無法轉交庫外資料夾。',
 	chatProcessSummary: '{messages} 步 · {tools} 次工具呼叫',
+	chatProcessFailed: '{failed} 次失敗',
+	chatProcessFiles: '修改 {files} 個檔案',
 	chatActivitySummary: '{rounds} 輪 · {messages} 步',
 	chatSpeedValue: '{n} tok/秒',
 	chatActivityStats: '對話活動',
