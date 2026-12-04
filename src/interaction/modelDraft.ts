@@ -1,5 +1,6 @@
 import { isThinkingLevel } from '../orchestration/settings/thinking';
 import { catalogVideoInput } from '../communication/modelVideo';
+import { thinkingOffOf } from '../communication/modelCatalog';
 import type { ModelCatalogDetails, ModelInputModality, ModelOverride, ProviderModelInfo } from '../types';
 
 const DEFAULT_THINKING = ['minimal', 'low', 'medium', 'high'];
@@ -17,6 +18,7 @@ function inputModalities(value: unknown): ModelInputModality[] | undefined {
 /** 只按当前连接的模型资料补齐缺失字段，保留已保存的值和明确的 false。 */
 export function prefillModelConfiguration(
 	override: ModelOverride | undefined, details?: ModelCatalogDetails, bundled?: ProviderModelInfo,
+	off: ModelCatalogDetails['thinkingOff'] = thinkingOffOf(details),
 ) {
 	const catalogContext = tokenLimit(details?.contextWindow) ?? tokenLimit(bundled?.contextWindow);
 	const catalogOutput = tokenLimit(details?.maxTokens) ?? tokenLimit(bundled?.maxTokens);
@@ -31,13 +33,19 @@ export function prefillModelConfiguration(
 		?? (nativeLevels.length ? nativeLevels : undefined);
 	const savedLevels = Array.isArray(override?.thinkingLevels) ? override.thinkingLevels.filter(isThinkingLevel)
 		: isThinkingLevel(override?.thinkingLevel) ? [override.thinkingLevel] : undefined;
-	const requiresReasoning = bundled?.requiresReasoning === true;
-	const thinkingLevels = [...new Set(savedLevels ?? catalogLevels ?? DEFAULT_THINKING)].filter((level) => level !== 'off' || !requiresReasoning);
+	// 官方资料说能关闭就解锁，即使内置记录标成必须推理；明确说不能或没有说明时沿用内置记录的限制。
+	const canOff = off !== undefined && off !== false;
+	const requiresReasoning = !canOff && (off === false || bundled?.requiresReasoning === true);
+	// 能关闭时「关」排在档位首位；已保存的列表是用户自己的排列。
+	const offFirst = canOff || (!requiresReasoning && bundled?.reasoning === true);
+	const thinkingLevels = [...new Set([...(offFirst && savedLevels === undefined ? ['off'] : []), ...(savedLevels ?? catalogLevels ?? DEFAULT_THINKING)])]
+		.filter((level) => level !== 'off' || !requiresReasoning);
 	return {
 		contextWindow: tokenLimit(override?.contextWindow) ?? catalogContext ?? 128000,
 		maxTokens: tokenLimit(override?.maxTokens) ?? catalogOutput ?? 8000,
 		input: inputModalities(override?.input) ?? catalogInput ?? ['text' as const],
-		reasoning: requiresReasoning || (override?.capabilities?.reasoning ?? details?.reasoning ?? bundled?.reasoning ?? false),
+		// 官方资料说能关闭，也就确认了这个型号支持推理。
+		reasoning: requiresReasoning || (override?.capabilities?.reasoning ?? (canOff || (details?.reasoning ?? bundled?.reasoning) || false)),
 		tools: override?.capabilities?.tools ?? details?.tools ?? true,
 		structuredOutput: override?.capabilities?.structuredOutput ?? (!details?.evidence?.structuredOutput?.conflict && details?.structuredOutput === true),
 		requiresReasoning,
@@ -45,30 +53,6 @@ export function prefillModelConfiguration(
 		literalThinkingLevels: override?.literalThinkingLevels === true || (savedLevels === undefined && reportedLevels !== undefined
 			&& reportedLevels.some((level) => level !== 'off' && level !== 'minimal' && !nativeLevels.some((native) => native === level))),
 	};
-}
-
-export function modelConfigurationOverride(
-	draft: Pick<ReturnType<typeof prefillModelConfiguration>, 'contextWindow' | 'maxTokens' | 'input' | 'reasoning' | 'tools' | 'structuredOutput' | 'thinkingLevels'>,
-	initial: ReturnType<typeof prefillModelConfiguration>, saved?: ModelOverride,
-): ModelOverride {
-	const override: ModelOverride = {};
-	if (saved?.contextWindow !== undefined || draft.contextWindow !== initial.contextWindow) override.contextWindow = draft.contextWindow;
-	if (saved?.maxTokens !== undefined || draft.maxTokens !== initial.maxTokens) override.maxTokens = draft.maxTokens;
-	if (saved?.input || draft.input.length !== initial.input.length
-		|| draft.input.some((modality) => !initial.input.includes(modality))) override.input = [...draft.input];
-	// 旧配置中的输出模态和额外能力字段继续保存。
-	if (saved?.output) override.output = saved.output;
-	const capabilities = { ...saved?.capabilities };
-	if (capabilities.reasoning !== undefined || draft.reasoning !== initial.reasoning) capabilities.reasoning = draft.reasoning;
-	if (capabilities.tools !== undefined || draft.tools !== initial.tools) capabilities.tools = draft.tools;
-	if (capabilities.structuredOutput !== undefined || draft.structuredOutput !== initial.structuredOutput) capabilities.structuredOutput = draft.structuredOutput;
-	if (Object.keys(capabilities).length) override.capabilities = capabilities;
-	const thinkingChanged = draft.thinkingLevels.join() !== initial.thinkingLevels.join();
-	if (saved?.thinkingLevels || saved?.thinkingLevel || thinkingChanged) {
-		override.thinkingLevels = [...draft.thinkingLevels];
-		if (initial.literalThinkingLevels || thinkingChanged) override.literalThinkingLevels = true;
-	}
-	return override;
 }
 
 export interface ModelDraftChange {

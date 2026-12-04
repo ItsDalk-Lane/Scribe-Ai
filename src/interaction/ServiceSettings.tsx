@@ -10,12 +10,13 @@ import { Tab, TabList, TabPanel, Tabs } from '../ui/Tabs';
 import { createHostContentRoot } from '../ui/host/createHostContentRoot';
 import { renderCredentialLink } from './credentialLink';
 import { renderCompletionSettings } from './completionSettingsUi';
+import { renderQuickActionSettings } from './quickActions/settings';
 import { renderMediaSettings } from './mediaSettingsUi';
 import { mcpSegments } from './mcpSettingsControls';
 import { errorText, tr } from './skills/dialog';
 import { uiText } from './uiText';
 
-const serviceTabs = ['media', 'documents', 'search', 'completion'] as const;
+const serviceTabs = ['media', 'documents', 'search', 'completion', 'quick-actions'] as const;
 type ServiceTab = typeof serviceTabs[number];
 const navigationKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 const tabId = (tab: ServiceTab) => 'scribe-ai-service-tab-' + tab;
@@ -33,6 +34,7 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 		documents: tr('文档解析', 'Document analysis'),
 		search: tr('网络搜索', 'Web search'),
 		completion: tr('自动补全', 'Auto-completion'),
+		'quick-actions': tr('快捷操作', 'Quick actions'),
 	};
 	const render = () => root.render(
 		<Tabs value={selected} onValueChange={(value: ServiceTab, details) => {
@@ -337,10 +339,12 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 		});
 	applyMode(current().summaryLimit > 0);
 	const disposeCompletion = renderCompletionSettings(panels.completion, plugin);
+	const disposeQuickActions = renderQuickActionSettings(panels['quick-actions'], plugin);
 	return () => {
 		disposed = true;
 		probe?.abort();
 		disposeCompletion();
+		disposeQuickActions();
 		root.unmount();
 		host.remove();
 	};

@@ -2,12 +2,18 @@ import { testWindow } from '../../ui/tests/domWindow';
 import { dispatchInDom, fireEvent } from '../../ui/tests/renderInDom';
 import { waitFor, within } from '@testing-library/react/pure';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import type { App } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
+import { BAILIAN_TOKEN_PLAN_BASE_URL } from '../../communication/extraProviders';
 import { createModelService } from '../../communication/providers';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
+import { readStoredJson, writeStoredJson } from '../../orchestration/storage/jsonFile';
 import { createModelCatalogStore, rememberModelDetails, type ModelCatalogStore } from '../../orchestration/storage/modelCatalogStore';
+import { scribeDataPaths } from '../../orchestration/storage/paths';
 import type { ConfiguredModelType, CredentialStore, ModelProviderInfo, ScribeSettings, Transport } from '../../types';
 import { chatModelOptions } from '../useChatModel';
 import { mockModalHost } from './modalHost';
@@ -18,13 +24,129 @@ const image = 'gpt-image-2.5-sunburst';
 // OpenCode Zen only publishes its model list online; Scribe Ai integrates its image API and nothing else.
 const directory = [
 	{ id: chat, type: 'chat', supports_image_in: true, reasoning: true, tool_call: true, context_length: 1_000_000,
-		capabilities: { pdf_input: true }, api: { messages: { base_url: `${base}/anthropic/v1` } } },
+		capabilities: { pdf_input: true }, reasoning_options: [{ type: 'effort', values: ['none', 'high'] }],
+		api: { messages: { base_url: `${base}/anthropic/v1` } } },
 	{ id: image, type: 'image', supports_image_in: true, api: { 'chat-completions': { base_url: `${base}/openai/v1` } } },
 	{ id: 'unadapted-image', type: 'image', api: { 'chat-completions': { base_url: `${base}/openai/v1` } } },
 	{ id: 'gemini-omni-1.2-flash', type: 'video', api: { 'generate-content': { base_url: `${base}/google/v1beta` } } },
 	{ id: 'gpt-transcribe', type: 'transcribe', input: ['text', 'audio'], api: { 'chat-completions': { base_url: `${base}/openai/v1` } } },
 	{ id: 'gpt-live-1', type: 'realtime', input: ['text', 'audio'], api: { 'chat-completions': { base_url: `${base}/openai/v1` } } },
 ];
+
+void test('Bailian account IDs receive capabilities from the matching plan and keep them after reopening', async (t) => {
+	mockModalHost(t);
+	const { ConfigureProviderModal } = await import('../ProviderConfigModal');
+	const { uiText } = await import('../uiText');
+	const ui = uiText();
+	const ids = ['qwen4-max', 'deepseek-v4.1-flash-1017', 'future-vision', 'opaque-account-model'];
+	const doc = testWindow.document as unknown as Document;
+	const modalHost = doc.body.createDiv();
+	t.after(() => modalHost.remove());
+	const vault = await mkdtemp(join(tmpdir(), 'scribe-bailian-catalog-'));
+	t.after(() => rm(vault, { recursive: true, force: true }));
+	const paths = scribeDataPaths(vault);
+	await mkdir(paths.root);
+	const app = { modalHost, keymap: { pushScope() {}, popScope() {} }, secretStorage: { getSecret: () => 'fixture-key' } } as unknown as App;
+	const credentials: CredentialStore = {
+		read: async () => ({ type: 'api_key', key: 'fixture-key' }), readSecret: async () => undefined, list: async () => [],
+		modify: async (_id, change) => change(undefined), delete: async () => {},
+	};
+	let docsAvailable = true;
+	let accountModels: string[] | undefined = ids;
+	const fetch: Transport['fetch'] = async (input, init) => {
+		const url = new URL(new Request(input).url);
+		if (url.href === `${BAILIAN_TOKEN_PLAN_BASE_URL}/models`) {
+			assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer fixture-key');
+			return accountModels ? Response.json({ data: accountModels.map((id) => ({ id, object: 'model' })) }) : new Response(null, { status: 503 });
+		}
+		assert.equal(new Headers(init?.headers).get('authorization'), null);
+		if (url.hostname === 'pi.dev') return new Response(null, { status: 404 });
+		if (url.hostname === 'models.dev') return Response.json({ 'alibaba-token-plan-cn': {
+			api: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1', npm: '@ai-sdk/openai-compatible',
+			models: { 'opaque-account-model': { tool_call: true } },
+		} });
+		assert.equal(url.hostname, 'help.aliyun.com');
+		if (!docsAvailable) return new Response(null, { status: 503 });
+		const documented = [...ids.slice(0, 3), 'docs-only', ...(url.pathname.includes('personal') ? ['personal-only'] : [])];
+		const rows = documented.map((id) =>
+			`<tr><td><p>${id}</p></td><td><p>推理模型、视觉理解、文本生成</p></td></tr>`);
+		return new Response(`## 支持的模型 <span id="models" />\n<Tab title="模型"><table>`
+			+ `<thead><tr><th>模型 ID（Model ID）</th><th>模型能力</th></tr></thead><tbody>${rows.join('')}</tbody></table></Tab>\n## 其他信息`,
+		{ headers: { 'content-type': 'text/markdown;charset=UTF-8' } });
+	};
+	const transport: Transport = { fetch, configure() {}, onStatus: () => () => {}, logs: () => [] };
+	const launch = (settings: ScribeSettings) => {
+		let modelCatalog!: ModelCatalogStore;
+		const models = createModelService(credentials, transport, { catalogDetails: (id, model, base) => modelCatalog.details(id, model, base) });
+		modelCatalog = createModelCatalogStore(settings, models);
+		t.after(() => modelCatalog.dispose());
+		const provider = models.providers().find(({ id }) => id === 'bailian-token-plan')!;
+		const plugin = { services: { settings, communication: { models, modelCatalog, transport } },
+			saveSettings: () => writeStoredJson(paths.settings, settings) } as unknown as ScribeAiPlugin;
+		const modal = new ConfigureProviderModal(app, plugin, provider, ui, { mode: 'edit', onSaved() {} });
+		modal.open();
+		t.after(() => modal.close());
+		return { modal, models, provider, modelCatalog };
+	};
+	const settings = normalizeSettings(null);
+	settings.providerModels['bailian-token-plan'] = ids.slice(0, 3);
+	settings.communication.credentialIds['bailian-token-plan'] = 'fixture-slot';
+	const first = launch(settings);
+	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
+	const wait = <T>(check: () => T) => waitFor(check, { onTimeout: (error) => error });
+	const badges = (row: Element) => Array.from(row.querySelectorAll('[data-capability]'), (icon) => icon.getAttribute('data-capability'));
+	const root = first.modal.contentEl;
+	click(root.querySelector<HTMLButtonElement>('.scribe-model-fetch')!);
+	const panel = await wait(() => {
+		const id = within(root).getByRole('button', { name: ui.addModel }).getAttribute('aria-controls');
+		const panel = id ? doc.getElementById(id) : null;
+		assert.ok(panel && panel.querySelector('[role="tablist"]'));
+		return panel;
+	});
+	const rows = Array.from(panel.querySelectorAll('.scribe-model-candidate'));
+	const expected = [
+		['qwen4-max', ['eye', 'video', 'lightbulb', 'wrench', 'braces']],
+		['deepseek-v4.1-flash-1017', ['eye', 'lightbulb', 'wrench', 'braces']],
+		['future-vision', ['eye', 'lightbulb']], ['opaque-account-model', []],
+	];
+	assert.deepEqual(rows.map((row) => [row.querySelector('.scribe-model-panel-name')?.textContent, badges(row)]), expected);
+	assert.match(panel.textContent ?? '', new RegExp(ui.modelsMissingCapabilities, 'u'));
+	const closePicker = within(root).getByRole('button', { name: ui.addModel });
+	if (closePicker.getAttribute('aria-expanded') === 'true') click(closePicker);
+	const added = Array.from(root.querySelectorAll<HTMLElement>('.scribe-model-added-row'));
+	for (const [index, maximum] of [262_144, 384_000].entries()) {
+		click(within(added[index]!).getByRole('button', { name: ui.configureModel }));
+		const editor = await wait(() => {
+			const dialogs = within(modalHost).getAllByRole('dialog');
+			assert.equal(dialogs.length, 2);
+			return within(dialogs[1]!);
+		});
+		assert.equal(editor.getByRole<HTMLInputElement>('textbox', { name: ui.contextWindow }).value, '1000000');
+		assert.equal(editor.getByRole<HTMLInputElement>('textbox', { name: ui.maxOutputTokens }).value, String(maximum));
+		assert.equal(editor.getByRole('button', { name: ui.capabilityStructuredOutput }).getAttribute('aria-pressed'), 'true');
+		click(editor.getByRole('button', { name: ui.save }));
+		await wait(() => assert.equal(within(modalHost).getAllByRole('dialog').length, 1));
+	}
+	click(within(root).getByRole('button', { name: ui.save }));
+	await wait(() => assert.ok(!root.isConnected));
+	accountModels = [];
+	assert.deepEqual((await first.models.listProviderModels(first.provider.id)).models, []);
+	accountModels = undefined;
+	const fallback = await first.models.listProviderModels(first.provider.id);
+	assert.equal(fallback.source, 'docs');
+	assert.deepEqual(fallback.models, [...ids.slice(0, 3), 'docs-only']);
+
+	docsAvailable = false;
+	accountModels = ids;
+	const stored = normalizeSettings(await readStoredJson(paths.settings) as ScribeSettings);
+	const reopened = launch(stored);
+	await wait(() => assert.deepEqual(Array.from(reopened.modal.contentEl.querySelectorAll('.scribe-model-added-row'), badges),
+		expected.slice(0, 3).map(([, icons]) => icons)));
+	const refreshed = await reopened.modelCatalog.fetchConnection(reopened.provider, { credentialId: 'fixture-slot' }, reopened.models,
+		new AbortController().signal);
+	assert.deepEqual(refreshed?.details?.get('future-vision')?.inputModalities, ['text', 'image']);
+	assert.equal(reopened.models.modelCapabilities?.(reopened.provider.id, ids[1]!).imageInput, true);
+});
 
 void test('a provider lists only text models and integrated specialised models, and keeps their directory facts after restarts', async (t) => {
 	mockModalHost(t);
@@ -134,6 +256,9 @@ void test('a provider lists only text models and integrated specialised models, 
 	assert.ok(saved);
 	assert.deepEqual(Object.fromEntries(Object.entries(saved.models).map(([id, facts]) => [id, facts.type])), { [chat]: 'text', [image]: 'image' });
 	assert.equal(saved.models[chat]?.evidence, undefined);
+	// 目录里排在首位的关闭档位记成「可以关闭」及它的关闭值，并在原位换成标准的「关」。
+	assert.equal(saved.models[chat]?.thinkingOff, 'none');
+	assert.deepEqual(saved.models[chat]?.reportedThinkingLevels, ['off', 'high']);
 
 	// Leaving the model settings page releases the online directory; a restart rebuilds everything from disk.
 	first.plugin.services.communication.modelCatalog.clearSettings();
@@ -149,6 +274,8 @@ void test('a provider lists only text models and integrated specialised models, 
 		.groups.flatMap((group) => group.models.map((model) => model.id)), [chat]);
 	assert.equal(modelCatalog.protocol('opencode', image), 'openai-completions');
 	assert.equal(models.modelCapabilities?.('opencode', chat).imageInput, true);
+	// 这个型号在内置目录里标成不能关闭推理，服务商官方目录说能关闭：解锁，「关」排在首位，也仍是默认档位。
+	assert.deepEqual(models.thinkingOptions({ providerId: 'opencode', model: chat }), { levels: ['off', 'high'], level: 'off' });
 
 	// Facts confirmed on one address and protocol do not follow the provider to another connection.
 	restarted.plugin.services.settings.communication.protocols.opencode = 'openai-responses';
@@ -185,24 +312,25 @@ void test('a provider lists only text models and integrated specialised models, 
 	local.providerModels[endpoint.id] = ['local-embedding', 'local-chat'];
 	rememberModelDetails(local, endpoint, ['local-embedding', 'local-chat'], 'provider', new Map([
 		['local-embedding', { type: 'embedding', inputModalities: ['text'], evidence: { type: { source: 'provider', conflict: true } } }],
-		['local-chat', { type: 'text', tools: true, evidence: { tools: { source: 'provider' } } }],
+		['local-chat', { type: 'text', tools: true, thinkingOff: false, evidence: { tools: { source: 'provider' } } }],
 	]));
 	assert.deepEqual(local.providerModelDetails?.[endpoint.id]?.models,
-		{ 'local-embedding': { inputModalities: ['text'] }, 'local-chat': { type: 'text', tools: true } });
+		{ 'local-embedding': { inputModalities: ['text'] }, 'local-chat': { type: 'text', tools: true, thinkingOff: false } });
 	// Saving again without a fresh directory keeps what was remembered on the same connection for the models still added.
 	rememberModelDetails(local, endpoint, ['local-chat', 'local-manual'], undefined);
-	assert.deepEqual(local.providerModelDetails?.[endpoint.id]?.models, { 'local-chat': { type: 'text', tools: true } });
+	assert.deepEqual(local.providerModelDetails?.[endpoint.id]?.models, { 'local-chat': { type: 'text', tools: true, thinkingOff: false } });
 	const localRun = launch(normalizeSettings(JSON.parse(JSON.stringify(local)) as ScribeSettings));
 	const localCatalog = localRun.plugin.services.communication.modelCatalog;
 	const found = await localCatalog.read(endpoint.id, endpoint.baseUrl, undefined, endpoint.protocol);
 	assert.deepEqual({ ...found, details: Object.fromEntries(found?.details ?? []) },
-		{ models: [], source: 'provider', stale: true, details: { 'local-chat': { type: 'text', tools: true } } });
+		{ models: [], source: 'provider', stale: true, details: { 'local-chat': { type: 'text', tools: true, thinkingOff: false } } });
 	localRun.plugin.services.settings.customProviders[endpoint.id]!.baseUrl = 'http://127.0.0.1:1234';
 	assert.equal(await localCatalog.read(endpoint.id, 'http://127.0.0.1:1234', undefined, endpoint.protocol), undefined);
 
 	const malformed = normalizeSettings({ ...JSON.parse(JSON.stringify(stored)), providerModelDetails: { opencode: {
 		connection: saved.connection, source: 'provider',
-		models: { [image]: { type: 'bogus', contextWindow: '1', tools: true, evidence: { tools: { source: 'provider' } } }, removed: { type: 'video' } },
+		models: { [image]: { type: 'bogus', contextWindow: '1', tools: true, thinkingOff: 'not a level', evidence: { tools: { source: 'provider' } } },
+			removed: { type: 'video' } },
 	} } } as ScribeSettings);
 	assert.deepEqual(malformed.providerModelDetails, { opencode: {
 		connection: saved.connection, source: 'provider', models: { [image]: { tools: true } },

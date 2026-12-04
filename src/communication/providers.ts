@@ -34,7 +34,8 @@ import * as piMessages from '@earendil-works/pi-ai/api/pi-messages';
 import { fetchArkPublicModelCatalog } from './arkModelCatalog';
 import { checkMiniMaxPlanKey, EXTRA_IMAGE_LIMITS, EXTRA_PROVIDERS, MINIMAX_M_PLAN_ORIGINS, miniMaxPlanBaseUrl } from './extraProviders';
 import { documentedModelDetails, documentedRouteDetails, fetchModelList, fetchModelsDevCatalog, fetchPiModelCatalog,
-	mergeModelCatalogDetails, ModelCatalogHttpError, readModelsDevCatalog, sourceModelCatalogDetails } from './modelCatalog';
+	mergeModelCatalogDetails, ModelCatalogHttpError, readModelsDevCatalog, sourceModelCatalogDetails, thinkingOffOf } from './modelCatalog';
+import { fetchBailianTokenPlanCatalog } from './bailianModelCatalog';
 import { ACCOUNT_CATALOGS, fetchAccountModelCatalog } from './modelCatalogAccounts';
 import { fetchOfficialModelCatalog } from './modelCatalogProviders';
 import { openCodeConnection } from './openCodeModels';
@@ -153,7 +154,7 @@ function configuredThinking(override: ModelOverride | undefined): string[] | und
 	return Array.isArray(override?.thinkingLevels) ? override.thinkingLevels : override?.thinkingLevel ? [override.thinkingLevel] : undefined;
 }
 
-function reasoningLevels(model: Model<Api>, override: ModelOverride | undefined): string[] {
+function reasoningLevels(model: Model<Api>, override: ModelOverride | undefined, off = false): string[] {
 	const required = model.thinkingLevelMap?.off === null;
 	const enabled = override?.capabilities?.reasoning;
 	if ((!model.reasoning && enabled !== true) || (enabled === false && !required)) return [];
@@ -164,7 +165,9 @@ function reasoningLevels(model: Model<Api>, override: ModelOverride | undefined)
 		(isBuiltInThinkingLevel(level) && supported.includes(level))
 		|| (override?.literalThinkingLevels && level !== 'off' && level !== 'minimal')
 	)))];
-	return required && !allowed.length ? supported : allowed;
+	const levels = required && !allowed.length ? supported : allowed;
+	// 目录确认能关闭而目录档位里没有「关」时补到首位；默认档位仍取目录档位的第一档。
+	return off && levels.length && supported.includes('off') && !levels.includes('off') ? ['off', ...levels] : levels;
 }
 
 function defaultReasoning(model: Model<Api>, override: ModelOverride | undefined, levels: string[]): string | undefined {
@@ -180,9 +183,14 @@ function selectedReasoning(model: Model<Api>, override: ModelOverride | undefine
 	return defaultReasoning(model, override, levels) ?? (preferred ? levels[0] : undefined);
 }
 
-function resolveReasoning(model: Model<Api>, override: ModelOverride | undefined, requested?: string | null): string | undefined {
+/** 关闭值已知时随请求发送原值，否则按服务商默认方式关闭。 */
+function offValue(model: Model<Api>): true | string {
+	return typeof model.thinkingLevelMap?.off === 'string' ? model.thinkingLevelMap.off : true;
+}
+
+function resolveReasoning(model: Model<Api>, override: ModelOverride | undefined, requested?: string | null, off = false): string | undefined {
 	if (requested === null && model.thinkingLevelMap?.off !== null) return undefined;
-	const levels = reasoningLevels(model, override);
+	const levels = reasoningLevels(model, override, off);
 	const level = selectedReasoning(model, override, levels, requested);
 	return level === 'off' ? undefined : level;
 }
@@ -519,10 +527,32 @@ export function createModelService(
 		});
 		return { provider, exact, override, connection };
 	};
+	/** 本服务商的官方连接：不是自建服务商，也没有给服务商另填地址。 */
+	const ownConnection = (providerId: string, provider: Provider<Api> | undefined, override: ModelOverride | undefined) => {
+		const configured = serviceOptions.baseUrls?.()[providerId];
+		return !registered.has(providerId) && !override?.baseUrl
+			&& !(provider && configured && normalizeModelAddress(configured) !== normalizeModelAddress(providerBaseUrl(provider)));
+	};
+
+	/** 能否关闭推理：本连接的目录说明优先；官方连接沿用本服务商的内置记录；自建、另填地址或手动添加的型号看任一内置服务商的同名记录。 */
+	function offSupport(providerId: string, id: string, details: ModelCatalogDetails | undefined, exact: Model<Api> | undefined, own: boolean) {
+		const off = thinkingOffOf(details);
+		if (off !== undefined) return off;
+		const bundled = exact && !registered.has(providerId) ? exact : undefined;
+		const verdict = (model: Model<Api>) => !model.reasoning ? undefined : model.thinkingLevelMap?.off !== null ? offValue(model) : false;
+		if (own && bundled) return verdict(bundled);
+		for (const provider of models.getProviders()) {
+			for (const model of provider.getModels()) {
+				if (model.id === id && model.reasoning && model.thinkingLevelMap?.off !== null) return offValue(model);
+			}
+		}
+		return bundled && verdict(bundled);
+	}
+
 	const thinkingOptions: ModelService['thinkingOptions'] = ({ providerId, model: modelId }, preferred) => {
-		const { model, override } = requestModel(providerId, modelId);
+		const { model, override, off } = requestModel(providerId, modelId);
 		if (!model) return { levels: [] };
-		const levels = reasoningLevels(model, override);
+		const levels = reasoningLevels(model, override, off);
 		const level = selectedReasoning(model, override, levels, preferred);
 		return { levels, level };
 	};
@@ -531,7 +561,7 @@ export function createModelService(
 		const route = resolve(providerId, id);
 		const { provider, exact, override, connection } = route;
 		const { api, baseUrl, issue } = connection;
-		if (issue || !provider) return { provider, connection, override, model: undefined };
+		if (issue || !provider) return { provider, connection, override, model: undefined, off: false };
 		const details = connectionCatalogDetails(providerId, id, route);
 		const model: Model<Api> = exact
 			? { ...exact, api, baseUrl, ...(exact.api !== api && { compat: undefined }) }
@@ -541,7 +571,21 @@ export function createModelService(
 		if (inputs) model.input = inputs.includes('image') ? ['text', 'image'] : ['text'];
 		const reported = details?.reportedThinkingLevels?.filter(isThinkingLevel);
 		const capabilities = { reasoning: details?.reasoning, ...override?.capabilities };
-		if (capabilities.reasoning === true) model.reasoning = true;
+		const support = offSupport(providerId, id, details, exact, ownConnection(providerId, provider, override));
+		// 官方资料说能关闭，也就确认了这个型号支持推理；用户或本连接的目录另有说明时除外。
+		if (capabilities.reasoning === true || (capabilities.reasoning === undefined && support !== undefined && support !== false)) model.reasoning = true;
+		if (support === false) {
+			// 明确不能关闭：有自带映射或走 OpenAI 兼容格式的模型按不能关闭处理。
+			if (model.thinkingLevelMap?.off !== null && (model.thinkingLevelMap || model.api === 'openai-completions')) {
+				model.thinkingLevelMap = { ...model.thinkingLevelMap, off: null };
+			}
+		} else if (support !== undefined) {
+			const off = typeof support === 'string' ? support : undefined;
+			// 官方资料说能而内置记录标成不能时解锁；没有自带映射的模型只在 OpenAI 兼容格式下写入关闭值。
+			if (model.thinkingLevelMap?.off === null || (off !== undefined && (!exact || registered.has(providerId)) && model.api === 'openai-completions')) {
+				model.thinkingLevelMap = { ...model.thinkingLevelMap, off };
+			}
+		}
 		const literal = reported?.some((level) => level !== 'off' && level !== 'minimal' && !getSupportedThinkingLevels(model).includes(level as ThinkingLevel));
 		const effective: ModelOverride = {
 			contextWindow: details?.contextWindow, maxTokens: details?.maxTokens,
@@ -551,7 +595,7 @@ export function createModelService(
 			}),
 			...override, capabilities,
 		};
-		return { provider, connection, override: effective, model };
+		return { provider, connection, override: effective, model, off: support !== undefined && support !== false && !override?.thinkingLevel && !override?.thinkingLevels };
 	}
 
 	function connectionCatalogDetails(providerId: string, id: string, { provider, connection, override }: Pick<ReturnType<typeof resolve>, 'provider' | 'connection' | 'override'>) {
@@ -564,12 +608,14 @@ export function createModelService(
 			const configuredProtocol = serviceOptions.protocols?.()[providerId];
 			const catalogAddress = (registered.has(providerId) || (configuredAddress && normalizeModelAddress(configuredAddress) !== normalizeModelAddress(providerBaseUrl(provider))))
 				? configuredAddress : undefined;
-			details = serviceOptions.catalogDetails?.(providerId, id, catalogAddress)
-				?? (!catalogAddress && (!configuredProtocol || configuredProtocol === providerProtocol(provider))
-					? documentedModelDetails(providerId).get(id) : undefined);
+			details = serviceOptions.catalogDetails?.(providerId, id, catalogAddress);
 			const bundled = provider.getModels().find((model) => model.id === id);
 			const catalogApi = details?.connectionProtocol || (!catalogAddress ? bundled?.api : undefined);
 			if (catalogApi && catalogApi !== connection.api) details = undefined;
+			else if (!catalogAddress && (!configuredProtocol || configuredProtocol === providerProtocol(provider))) {
+				const documented = documentedModelDetails(providerId).get(id);
+				if (documented) details = details ? { ...documented, ...details, evidence: details.evidence } : documented;
+			}
 		}
 		const routeDetails = documentedRouteDetails(providerId, id, connection.api, connection.baseUrl);
 		return routeDetails ? mergeModelCatalogDetails(new Map([[id, routeDetails]]), details && new Map([[id, details]])).get(id) : details;
@@ -629,6 +675,7 @@ export function createModelService(
 			provider: models.getProvider(FILE_PARSING_MODEL.providerId),
 			connection: DEEPSEEK_FILE_CONNECTION,
 			override: undefined,
+			off: false,
 			model: bundledFileModel && { ...bundledFileModel, api: DEEPSEEK_FILE_CONNECTION.api, baseUrl: DEEPSEEK_FILE_ORIGIN },
 		} : requestModel(request.providerId, request.model);
 		const { provider, override, model: selectedModel } = route;
@@ -636,7 +683,7 @@ export function createModelService(
 		if (!provider || !selectedModel) throw new Error(CONNECTION_ERRORS[connection.issue ?? 'unknown-provider']);
 		const features = file
 			? { structuredOutput: false, videoInput: undefined, pdfFormat: undefined, tools: false }
-			: modelFeatures(request.providerId, request.model, { provider, connection, override: override ?? {}, model: selectedModel });
+			: modelFeatures(request.providerId, request.model, { provider, connection, override: override ?? {}, model: selectedModel, off: route.off });
 		const vision = selectedModel.input.includes('image');
 		if (request.images?.required && !vision) throw new Error('当前模型连接未启用图片输入，请选择支持图片的模型。');
 		const schema = request.responseSchema;
@@ -655,7 +702,7 @@ export function createModelService(
 		let model = selectedModel;
 		if (override?.contextWindow) model = { ...model, contextWindow: override.contextWindow };
 		if (override?.maxTokens) model = { ...model, maxTokens: override.maxTokens };
-		const level = resolveReasoning(model, override, request.reasoning);
+		const level = resolveReasoning(model, override, request.reasoning, route.off);
 		let reasoning: ThinkingLevel | undefined;
 		let onPayload: SimpleStreamOptions['onPayload'];
 		if (level) {
@@ -938,6 +985,11 @@ export function createModelService(
 			return connection.issue ? undefined : URL.parse(connection.baseUrl)?.origin;
 		},
 		thinkingOptions,
+		thinkingOffSupport: (providerId, id) => {
+			const route = resolve(providerId, id);
+			return offSupport(providerId, id, connectionCatalogDetails(providerId, id, route), route.exact,
+				ownConnection(providerId, route.provider, route.override));
+		},
 		providers: (): ModelProviderInfo[] => {
 			syncCustomProviders();
 			return models.getProviders().map((provider) => {
@@ -986,8 +1038,9 @@ export function createModelService(
 			const protocol = planAddress ? configured : providerProtocol(provider);
 			const known = provider.getAllModels?.() ?? provider.getModels();
 			const connection = { baseUrl, protocol, models: planAddress ? known.map((model) => ({ ...model, api: protocol, baseUrl })) : known };
-			const [official, pi, publicCatalog] = await Promise.all([
+			const [official, plan, pi, publicCatalog] = await Promise.all([
 				discoverOfficialModels(provider, baseUrl, signal),
+				fetchBailianTokenPlanCatalog(providerId, baseUrl, configured || protocol, transport.fetch, catalogSignal(signal)).catch(() => undefined),
 				fetchPiModelCatalog(providerId, transport.fetch, catalogSignal(signal), connection).catch(() => undefined),
 				fetchModelsDevCatalog(transport.fetch, catalogSignal(signal)).catch(() => undefined),
 			]);
@@ -1001,12 +1054,13 @@ export function createModelService(
 				sourceModelCatalogDetails(bundled, 'bundled'),
 				sourceModelCatalogDetails(pi?.details, 'pi', checkedAt),
 				publicModels.details,
+				sourceModelCatalogDetails(plan?.details, 'docs', checkedAt),
 				official && sourceModelCatalogDetails(officialDetails, official.source, checkedAt),
 				documentedModelDetails(providerId),
 			);
 			const publicCandidates = [pi, publicModels].filter((catalog): catalog is ModelCatalogResult =>
 				Boolean(catalog && (catalog.models.length || (catalog.specializedModels ?? specializedCatalogModels(catalog)).length)));
-			const catalogs = official ? [official] : publicCandidates;
+			const catalogs = official ? [official] : plan?.models.length ? [plan] : publicCandidates;
 			const source = catalogs[0]?.source ?? 'bundled';
 			const candidates = source === 'bundled' ? provider.getModels().map(({ id }) => id) : catalogs.flatMap(({ models }) => models);
 			const specialized = new Set(catalogs.flatMap((catalog) => catalog.specializedModels ?? specializedCatalogModels(catalog)));

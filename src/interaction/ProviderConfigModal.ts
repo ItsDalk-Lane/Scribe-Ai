@@ -736,7 +736,6 @@ export class ConfigureProviderModal extends Modal {
 		const checkedAt = catalog?.updatedAt ? new Date(catalog.updatedAt) : undefined;
 		const freshness = catalog ? [catalog.stale && this.text.modelsStale, catalog.partial && this.text.modelsPartial,
 			checkedAt && Number.isFinite(checkedAt.getTime()) ? checkedAt.toLocaleString() : ''] : [];
-		const panelStatus = [status, ...freshness, this.catalogMessage].filter(Boolean).join(' · ');
 		const arkModels = this.provider.id === AGENT_PLAN_PROVIDER_ID ? Object.values(MEDIA_MODELS).flat() : [];
 		const mediaModels = mediaAdapters.flatMap((adapter) => adapter.providerId === this.provider.id ? adapter.models : []);
 		const availableSpecialized = catalog?.specializedModels ?? [...catalog?.details ?? []]
@@ -760,6 +759,10 @@ export class ConfigureProviderModal extends Modal {
 		const activeType = types.includes(this.panelType) ? this.panelType : types[0];
 		if (activeType) this.panelType = activeType;
 		const visible = items.filter(({ model, type }) => type === activeType && (!normalized || model.toLowerCase().includes(normalized)));
+		const missingCapabilities = catalog && visible.some(({ evidence: { details, bundled }, type }) => type === 'text' && !bundled
+			&& details?.inputModalities === undefined && details?.reasoning === undefined && details?.tools === undefined
+			&& details?.videoInput === undefined && details?.structuredOutput === undefined && details?.jsonOutput === undefined);
+		const panelStatus = [status, ...freshness, missingCapabilities && this.text.modelsMissingCapabilities, this.catalogMessage].filter(Boolean).join(' · ');
 		const showEmpty = !visible.length && !this.fetchRequest && !(this.catalogMessage && !catalog);
 		return renderModelPickerPanel({
 			title: this.text.models,

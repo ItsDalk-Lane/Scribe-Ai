@@ -6,7 +6,7 @@ import type { ModelUsageEvent, ModelUsageKind } from '../../types';
 import { hasFileErrorCode } from '../../tools/support/pathUtils';
 import { ensureStoredDirectory, openStoredFile } from './jsonFile';
 
-const usageKinds: readonly ModelUsageKind[] = ['main', 'review', 'summary', 'video', 'pdf', 'document'];
+const usageKinds: readonly ModelUsageKind[] = ['main', 'review', 'summary', 'video', 'pdf', 'document', 'quick-action'];
 
 /** 用量账本的一条记录：一次实际发出的模型请求。只保存供应商、模型、时间和用量，不保存对话内容。 */
 export interface UsageRecord {

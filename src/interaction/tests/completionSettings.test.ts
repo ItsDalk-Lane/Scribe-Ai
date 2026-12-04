@@ -25,6 +25,7 @@ function fixture() {
 	const writes: CompletionSettings[] = [];
 	const plugin = {
 		app: { secretStorage: { getSecret: () => null } },
+		subscribeSettings: () => () => {},
 		services: {
 			settings,
 			communication: { models: { providers: () => [] } },

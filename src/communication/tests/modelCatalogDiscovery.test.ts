@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchModelList, mergeModelCatalogDetails, readModelsDevCatalog, readPiModelCatalog, readProviderCatalog,
-	sourceModelCatalogDetails } from '../modelCatalog';
+	sourceModelCatalogDetails, thinkingOffOf } from '../modelCatalog';
 import { fetchAccountModelCatalog } from '../modelCatalogAccounts';
 import { fetchOfficialModelCatalog } from '../modelCatalogProviders';
 import type { CredentialStore, Transport } from '../../types';
@@ -59,6 +59,56 @@ void test('field conflicts are explicit and model protocol changes discard previ
 	const rerouted = mergeModelCatalogDetails(provider, fresh).get(model);
 	assert.equal(rerouted?.structuredOutput, undefined);
 	assert.equal(rerouted?.contextWindow, 5000);
+});
+
+void test('only an explicit statement confirms that reasoning can be turned off, and the off value leaves the literal levels', () => {
+	const piModel = { type: 'chat', api: 'openai-completions', provider: 'fixture', baseUrl: 'https://fixture.invalid/v1', reasoning: true };
+	const pi = readPiModelCatalog({
+		locked: { ...piModel, id: 'locked', thinkingLevelMap: { off: null, low: 'low' } },
+		none: { ...piModel, id: 'none', thinkingLevelMap: { off: 'none', low: 'low' }, reasoning_options: [{ type: 'effort', values: ['none', 'low'] }] },
+		optional: { ...piModel, id: 'optional' },
+		plain: { ...piModel, id: 'plain', reasoning: false },
+	});
+	assert.deepEqual([...pi.details ?? []].map(([id, { thinkingOff }]) => [id, thinkingOff]),
+		[['locked', undefined], ['none', 'none'], ['optional', true], ['plain', undefined]]);
+	// 关闭值原本排在首位时，默认档位（第一档）仍是关闭。
+	assert.deepEqual(pi.details?.get('none')?.reportedThinkingLevels, ['off', 'low']);
+	assert.equal(pi.details?.get('optional')?.reportedThinkingLevels, undefined);
+
+	const catalog = readProviderCatalog({ data: [
+		{ id: 'toggle', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'toggle' }, { type: 'effort', values: ['low', 'high'] }] },
+		{ id: 'effort-none', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['low', 'high', 'none'] }] },
+		{ id: 'effort-none-first', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['none', 'low'] }] },
+		{ id: 'router-optional', model_type: 'text', supported_parameters: ['reasoning'], reasoning: { mandatory: false, supported_efforts: ['high', 'none'] } },
+		{ id: 'router-mandatory', model_type: 'text', supported_parameters: ['reasoning'], reasoning: { mandatory: true } },
+		{ id: 'silent', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['low', 'medium', 'high'] }] },
+		{ id: 'always-on', model_type: 'text', reasoning: true, reasoning_options: [] },
+	]});
+	assert.deepEqual([...catalog.details ?? []].map(([id, { thinkingOff }]) => [id, thinkingOff]), [
+		['toggle', true], ['effort-none', 'none'], ['effort-none-first', 'none'], ['router-optional', 'none'],
+		['router-mandatory', false], ['silent', undefined], ['always-on', undefined],
+	]);
+	assert.deepEqual(catalog.details?.get('toggle')?.reportedThinkingLevels, ['low', 'high']);
+	assert.deepEqual(catalog.details?.get('effort-none')?.reportedThinkingLevels, ['low', 'high']);
+	assert.deepEqual(catalog.details?.get('effort-none-first')?.reportedThinkingLevels, ['off', 'low']);
+	assert.deepEqual(catalog.details?.get('silent')?.reportedThinkingLevels, ['low', 'medium', 'high']);
+	assert.equal(catalog.details?.get('router-optional')?.reasoning, true);
+
+	// 没有说明的来源不改写另一份来源的确认；同级的不同说法按冲突处理。
+	const model = 'model';
+	const confirmed = sourceModelCatalogDetails(new Map([[model, { thinkingOff: true }]]), 'pi');
+	const silent = sourceModelCatalogDetails(new Map([[model, { reportedThinkingLevels: ['low'] }]]), 'models.dev');
+	assert.deepEqual(mergeModelCatalogDetails(confirmed, silent).get(model)?.thinkingOff, true);
+	assert.deepEqual(mergeModelCatalogDetails(confirmed, silent).get(model)?.reportedThinkingLevels, ['low']);
+	// 服务商官方目录明确说不能关闭时，盖过其他在线来源的说法。
+	const mandatory = sourceModelCatalogDetails(new Map([[model, { thinkingOff: false }]]), 'provider');
+	assert.equal(mergeModelCatalogDetails(confirmed, mandatory).get(model)?.thinkingOff, false);
+	const conflict = mergeModelCatalogDetails(
+		sourceModelCatalogDetails(new Map([[model, { thinkingOff: true }]]), 'provider'),
+		sourceModelCatalogDetails(new Map([[model, { thinkingOff: 'none' }]]), 'docs')).get(model);
+	assert.equal(conflict?.evidence?.thinkingOff?.conflict, true);
+	assert.equal(thinkingOffOf(conflict), undefined);
+	assert.equal(thinkingOffOf({ thinkingOff: 'none' }), 'none');
 });
 
 void test('OpenCode only saves supported protocols with the official endpoint for that service', async () => {

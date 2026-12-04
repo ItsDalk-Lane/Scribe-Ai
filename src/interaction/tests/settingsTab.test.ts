@@ -62,6 +62,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 
 	const plugin = {
 		app,
+		subscribeSettings: () => () => {},
 		register(dispose: () => void) { unload.push(dispose); },
 		saveSettings() { saved++; },
 		saveMediaSettings(update: (current: MediaSettings) => MediaSettings) {

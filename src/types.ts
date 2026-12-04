@@ -79,7 +79,7 @@ export interface AuxiliaryUsage extends ModelUsageReceipt {
 }
 
 /** 模型请求在用量账本里的类别。 */
-export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document';
+export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document' | 'quick-action';
 
 /** 一次实际发出的模型请求结算后交给用量账本的数据。 */
 export interface ModelUsageEvent {
@@ -937,6 +937,8 @@ export interface ModelCatalogDetails {
 	tools?: boolean;
 	thinkingLevels?: readonly string[];
 	reportedThinkingLevels?: readonly string[];
+	/** 目录对本模型能否关闭推理的确认：true 可以，字符串是可以且关闭时发送该档位值，false 是服务商官方目录明确说不能 */
+	thinkingOff?: false | true | string;
 	inputModalities?: readonly string[];
 	videoInput?: boolean;
 	outputModalities?: readonly string[];
@@ -994,6 +996,8 @@ export interface ModelService {
 		levels: string[];
 		level?: string;
 	};
+	/** 官方资料对本模型能否关闭推理的结论，含内置记录；没有资料时为 undefined */
+	thinkingOffSupport?(this: void, providerId: string, model: string): false | true | string | undefined;
 	modelOrigin?(model: RunContext['model']): string | undefined;
 	contextLimits?(model: RunContext['model']): Pick<ProviderModelInfo, 'contextWindow' | 'maxTokens'> | undefined;
 	login(providerId: string, interaction: AuthInteraction, options?: LoginOptions): Promise<Credential>;
@@ -1655,6 +1659,7 @@ export interface ScribeSettings {
 	webSearch?: WebSearchSettings;
 	/** 编辑器自动补全（DeepSeek 中间填充通道）的配置。 */
 	completion?: import('./orchestration/completion/settings').CompletionSettings;
+	quickActions?: import('./orchestration/settings/quickActions').QuickActionSettings;
 	media?: import('./orchestration/settings/mediaSettings').MediaSettings;
 	videoModel?: Pick<ModelRequest, 'providerId' | 'model'>;
 	videoLinkModel?: ScribeSettings['videoModel'] | null;

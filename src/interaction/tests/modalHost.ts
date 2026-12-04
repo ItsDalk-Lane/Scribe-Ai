@@ -171,6 +171,16 @@ export function mockModalHost(t: TestContext) {
 					setDesc(text) { this.desc.setText(text); return this; }
 					setHeading() { return this; }
 					addDropdown(build) { build(new exports.DropdownComponent(this.controlEl)); return this; }
+					addSlider(build) {
+						const input = this.controlEl.createEl('input', { type: 'range' });
+						const slider = {
+							setLimits(min, max, step) { input.min = String(min); input.max = String(max); input.step = String(step); return slider; },
+							setValue(value) { input.value = String(value); return slider; },
+							onChange(callback) { input.addEventListener('change', () => callback(Number(input.value))); return slider; }
+						};
+						build(slider);
+						return this;
+					}
 					addText(build) { return this.addField('input', build); }
 					addTextArea(build) { return this.addField('textarea', build); }
 					addField(tag, build) {

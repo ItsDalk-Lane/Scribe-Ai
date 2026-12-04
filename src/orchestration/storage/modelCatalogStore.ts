@@ -157,9 +157,11 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 			const base = keepPrevious ? { ...known, stale: true as const } : incoming;
 			if (!base) return;
 			const checkedAt = new Date().toISOString();
+			const saved = savedDetails(settings, provider.id, options);
 			const result = {
 				...base, updatedAt: keepPrevious ? base.updatedAt : checkedAt,
-				details: mergeModelCatalogDetails(known?.details, incoming && sourceModelCatalogDetails(incoming.details, incoming.source, checkedAt)),
+				details: mergeModelCatalogDetails(saved && new Map(Object.entries(saved.models)), known?.details,
+					incoming && sourceModelCatalogDetails(incoming.details, incoming.source, checkedAt)),
 			};
 			const entry = { providerId: provider.id, options, result, order };
 			fetched.set(result, entry);

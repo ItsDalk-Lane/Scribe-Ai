@@ -138,6 +138,9 @@ body {
   --scribe-height-host-input: var(--input-height, var(--scribe-control-md));
   --scribe-icon-sm: 16px;
   --scribe-icon-md: 18px;
+  --scribe-quick-chevron: 11px;
+  --scribe-quick-gap: 0.5px;
+  --scribe-quick-draft-height: 90px;
   --scribe-thumbnail-size: 64px; /* 粘贴图片的小预览，沿用原尺寸 */
   --scribe-switch-width: 32px; /* 轨道宽 */
   --scribe-switch-height: 18px; /* 轨道高 */
@@ -5591,6 +5594,23 @@ video.scribe-chat-player {
 	box-shadow: none;
 }
 
+.scribe-model-config-modal .scribe-ui .scribe-ui-icon-button.scribe-thinking-reorder:where(:not(:disabled)) {
+	cursor: grab;
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-icon-button.scribe-thinking-reorder:active:where(:not(:disabled)) {
+	--scribe-button-ink: var(--scribe-text);
+}
+
+.scribe-model-config-modal .scribe-ui .scribe-ui-badge.scribe-thinking-chip > .scribe-ui-icon-button.scribe-thinking-reorder:focus-visible {
+	box-shadow: var(--scribe-focus-ring);
+}
+
+.scribe-ui .scribe-ui-badge.scribe-thinking-chip.is-drop-target {
+	border-color: var(--scribe-border-strong);
+	background: var(--scribe-surface-selected);
+}
+
 .scribe-thinking-editor {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
@@ -8464,6 +8484,237 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	font: var(--scribe-type-thinking-caption) var(--scribe-font);
 	overflow-wrap: anywhere;
 	white-space: normal;
+}
+
+.scribe-ui .scribe-ui-popover.scribe-quick-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-quick-gap);
+	inline-size: max-content;
+	padding: 1px var(--scribe-space-half);
+	border-radius: var(--scribe-radius-md);
+	user-select: none;
+}
+
+.scribe-ui .scribe-quick-toolbar .scribe-ui-button[data-size="sm"] {
+	min-inline-size: 0;
+	min-block-size: var(--scribe-control-sm);
+	padding-inline: calc(var(--scribe-space-1) - var(--scribe-quick-gap));
+	border-radius: var(--scribe-radius-sm);
+}
+
+.scribe-ui .scribe-quick-toolbar .scribe-ui-button:is(.scribe-quick-clipboard, .scribe-quick-more) {
+	inline-size: var(--scribe-control-sm);
+	padding-inline: 0;
+}
+
+.scribe-ui .scribe-quick-divider {
+	align-self: stretch;
+	inline-size: 1px;
+	margin: var(--scribe-space-1) 1px;
+	background: var(--scribe-border);
+}
+
+.scribe-ui .scribe-ui-button.scribe-quick-group-trigger {
+	gap: var(--scribe-space-half);
+}
+
+.scribe-ui .scribe-quick-group-trigger svg {
+	inline-size: var(--scribe-quick-chevron);
+	block-size: var(--scribe-quick-chevron);
+}
+
+.scribe-ui .scribe-ui-popover.scribe-quick-menu {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	min-inline-size: 10rem;
+	padding: var(--scribe-space-1);
+}
+
+.scribe-ui .scribe-quick-menu .scribe-ui-button[data-size="sm"] {
+	justify-content: flex-start;
+	white-space: normal;
+	text-align: start;
+}
+
+.scribe-quick-settings-list .scribe-quick-drag {
+	margin-inline-end: var(--scribe-space-2);
+	cursor: grab;
+}
+
+.scribe-quick-settings-children {
+	padding-inline-start: var(--scribe-space-4);
+}
+
+.scribe-quick-settings-modal .setting-item.scribe-quick-prompt-setting {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--scribe-space-2);
+	border-block-end: 0;
+}
+
+.scribe-quick-prompt-setting textarea {
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-block-size: 5em;
+}
+
+.modal.scribe-quick-settings-modal .modal-content .setting-item.scribe-quick-editor-actions {
+	border-top: 0;
+}
+
+.scribe-quick-settings-modal .scribe-quick-members {
+	display: grid;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-3);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-lg);
+}
+
+.scribe-quick-members .scribe-quick-members-heading {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--scribe-space-1) var(--scribe-space-3);
+}
+
+.scribe-quick-members-heading h3 {
+	margin: 0;
+	font-size: var(--scribe-font-size-sm);
+}
+
+.modal.scribe-quick-settings-modal .scribe-quick-members .setting-item.scribe-quick-member {
+	padding: var(--scribe-space-2);
+	border: 0;
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-quick-members-picker, .scribe-quick-members-create {
+	display: grid;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-quick-members-picker {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.scribe-quick-members-create {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.scribe-quick-members-picker select {
+	min-inline-size: 0;
+	inline-size: 100%;
+}
+
+.scribe-quick-result {
+	padding-inline: var(--scribe-padding-host-modal);
+}
+
+.scribe-quick-result > .modal-content {
+	overflow: visible;
+}
+
+.scribe-quick-result > .modal-header,
+.scribe-quick-result .scribe-quick-result-actions {
+	margin-inline: calc(-1 * var(--scribe-padding-host-modal));
+	padding-inline: var(--scribe-padding-host-modal);
+}
+
+.scribe-quick-result > .modal-header {
+	border-block-end: 1px solid var(--scribe-border);
+	padding-block-end: var(--scribe-space-2);
+}
+
+.scribe-quick-result .modal-title {
+	display: grid;
+	grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-quick-result > :is(.modal-header-button, .modal-close-button) {
+	display: none;
+}
+
+.scribe-quick-result .scribe-quick-close {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--scribe-control-md);
+	block-size: var(--scribe-control-md);
+	padding: 0;
+	margin: 0;
+	border: 0;
+	border-radius: var(--scribe-radius-md);
+	background: transparent;
+	color: var(--scribe-text-muted);
+	box-shadow: none;
+}
+
+.scribe-quick-result .scribe-quick-close:hover {
+	background: var(--scribe-surface-hover);
+	color: var(--scribe-text);
+}
+
+.scribe-quick-result :is(.scribe-quick-result-title, .scribe-quick-result-model) {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-quick-result .scribe-quick-result-title {
+	max-inline-size: min(36vw, 16rem);
+}
+
+.scribe-quick-result .scribe-quick-result-model,
+.scribe-quick-result .scribe-quick-result-status {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-regular);
+}
+
+.scribe-quick-result .scribe-quick-draft {
+	min-block-size: var(--scribe-quick-draft-height);
+	max-block-size: 50vh;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	padding: var(--scribe-space-half);
+	border: 0;
+	box-shadow: none;
+	outline: none;
+}
+
+.scribe-quick-draft[data-streaming] {
+	white-space: pre-wrap;
+}
+
+.scribe-quick-draft[contenteditable="true"] {
+	cursor: text;
+}
+
+.scribe-quick-result .scribe-quick-draft:focus {
+	border: 0;
+	box-shadow: none;
+	outline: none;
+}
+
+.scribe-quick-result-actions, .scribe-quick-result-apply {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-quick-result-actions {
+	justify-content: space-between;
+	border-block-start: 1px solid var(--scribe-border);
+	margin-block-start: var(--scribe-space-3);
+	padding-block-start: var(--scribe-space-2);
 }
 
 .scribe-ui .scribe-ui-popover.scribe-history-panel {

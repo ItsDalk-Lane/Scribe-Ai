@@ -48,20 +48,14 @@ const QWEN4_MAX: ExtraProviderModel = {
 	contextWindow: 1_000_000,
 	maxTokens: 262_144,
 	// 官方档位：low / high / xhigh；medium 会映射到 high
-	thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'high', high: 'high', xhigh: 'xhigh', max: null },
+	thinkingLevelMap: { off: 'none', minimal: null, low: 'low', medium: 'high', high: 'high', xhigh: 'xhigh', max: null },
 	compat: QWEN_EFFORT_COMPAT,
 };
 
 const QWEN4_MAX_PREVIEW: ExtraProviderModel = {
+	...QWEN4_MAX,
 	id: 'qwen4-max-preview',
 	name: 'Qwen4-Max-Preview',
-	reasoning: true,
-	input: ['text', 'image'],
-	contextWindow: 1_000_000,
-	maxTokens: 393_216,
-	// 预览版官方档位：low / medium / xhigh；预览期结束由官方下线
-	thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: null, xhigh: 'xhigh', max: null },
-	compat: QWEN_EFFORT_COMPAT,
 };
 
 const QWEN35_PLUS: ExtraProviderModel = {
@@ -76,8 +70,10 @@ const QWEN35_PLUS: ExtraProviderModel = {
 
 const BAILIAN_TOKEN_PLAN_COMMON = [
 	'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-max', 'qwen3.7-plus',
-	'deepseek-v4.1-flash', 'deepseek-v4-pro', 'deepseek-v4-flash-0731', 'glm-5.3',
+	'deepseek-v4.1-flash', 'deepseek-v4.1-flash-1017', 'deepseek-v4-pro', 'deepseek-v4-flash-0731', 'glm-5.3',
 ];
+
+export const BAILIAN_TOKEN_PLAN_BASE_URL = 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
 
 const BAILIAN_CODING_MODELS = ['qwen3.7-plus', 'qwen3.6-plus', 'kimi-k2.5', 'glm-5', 'MiniMax-M2.5'];
 
@@ -184,12 +180,13 @@ export const EXTRA_PROVIDERS: ExtraProviderDef[] = [
 	{
 		id: 'bailian-token-plan',
 		name: '阿里云百炼 Token Plan',
-		baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+		baseUrl: BAILIAN_TOKEN_PLAN_BASE_URL,
 		api: 'openai-completions',
 		// 个人版/团队版默认只展示官方清单的交集；套餐专属模型仍可手动添加
 		cloneFrom: 'qwen-token-plan-cn',
 		cloneModelIds: BAILIAN_TOKEN_PLAN_COMMON,
-		models: [QWEN4_MAX_PREVIEW],
+		// The retired preview ID still routes to the stable model for existing settings.
+		models: [QWEN4_MAX, QWEN4_MAX_PREVIEW],
 	},
 	{
 		id: 'bailian-coding-plan',

@@ -40,6 +40,28 @@ export function addProviderCapabilityEvidence(providerId: string, details: Map<s
 			// https://api.cerebras.ai/public/v1/models
 			flag('structuredOutput', ['gpt-oss-120b', 'qwen-3.8-27b']);
 			break;
+		case 'bailian-token-plan':
+			// The plan publishes availability; the Chat Completions docs specify these model capabilities.
+			// https://help.aliyun.com/zh/model-studio/token-plan-faq
+			// https://help.aliyun.com/zh/model-studio/qwen-structured-output
+			// https://help.aliyun.com/zh/model-studio/deepseek-api
+			for (const id of ['qwen4-max', 'qwen4-max-preview']) {
+				details.set(id, { type: 'text', reasoning: true, tools: true, structuredOutput: true,
+					inputModalities: ['text', 'image'], videoInput: true, thinkingOff: 'none' });
+			}
+			for (const id of ['deepseek-v4.1-flash', 'deepseek-v4.1-flash-1017']) {
+				details.set(id, { type: 'text', reasoning: true, tools: true, structuredOutput: true,
+					inputModalities: ['text', 'image'], thinkingOff: true });
+			}
+			break;
+		case 'deepseek':
+			// https://api-docs.deepseek.com/quick_start/pricing/
+			for (const id of ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp', 'deepseek-v4-pro']) {
+				details.set(id, { type: 'text', tools: true, jsonOutput: true, reasoning: true, thinkingOff: true,
+					contextWindow: 1_000_000, maxTokens: 384_000,
+					inputModalities: id === 'deepseek-v4-pro' ? ['text'] : ['text', 'image'] });
+			}
+			break;
 		case 'azure':
 			// https://learn.microsoft.com/azure/foundry/openai/how-to/structured-outputs
 			flag('structuredOutput', azureSchema);

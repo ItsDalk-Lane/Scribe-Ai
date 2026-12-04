@@ -61,6 +61,7 @@ interface CatalogRow {
 	modalities?: { input?: unknown; output?: unknown; input_modalities?: unknown; output_modalities?: unknown };
 	capabilities?: Record<string, unknown>;
 	supported_parameters?: unknown;
+	thinkingLevelMap?: unknown;
 	input_modalities?: unknown;
 	output_modalities?: unknown;
 	thinking?: unknown;
@@ -227,6 +228,20 @@ function isChatModel(row: CatalogRow, id: string, providerId: string, nonChat?: 
 	return (!input?.length || input.includes('text')) && (!output?.length || output.includes('text'));
 }
 
+/** 只认明确说能关闭的写法；没有说明的目录不据此推断不能关闭。 */
+function catalogThinkingOff(row: CatalogRow, efforts: readonly string[], map: { off?: unknown } | undefined): ModelCatalogDetails['thinkingOff'] {
+	const offValue = efforts.includes('none') ? 'none' : undefined;
+	if (map) return map.off === null ? undefined : typeof map.off === 'string' ? map.off : offValue ?? true;
+	// Pi 的完整模型定义不写映射表时，按它的约定各档（含关闭）都可用。
+	if (row.reasoning === true && typeof row.api === 'string' && typeof row.baseUrl === 'string' && typeof row.provider === 'string') return offValue ?? true;
+	const reported = row.reasoning as { mandatory?: unknown } | null;
+	const toggle = Array.isArray(row.reasoning_options)
+		&& row.reasoning_options.some((option) => (option as { type?: unknown } | null)?.type === 'toggle');
+	// 服务商官方目录明确标成必须推理时以它为准，其余来源只说能不说不能。
+	if (reported?.mandatory === true) return false;
+	return offValue ?? (toggle || reported?.mandatory === false ? true : undefined);
+}
+
 function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDetails {
 	const parameters = catalogStrings(row.supported_parameters);
 	const caps = row.capabilities;
@@ -246,6 +261,11 @@ function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDe
 	const genericJson = catalogFlag(row.structured_output) ?? catalogFlag(caps?.structured_outputs) ?? catalogFlag(caps?.structured_output)
 		?? (parameters?.includes('response_format') ? true : undefined);
 	const reasoning = caps?.reasoning as { effort?: unknown } | undefined;
+	const levels = reportedLevels?.length ? reportedLevels : effortLevels ?? catalogStrings(reasoning?.effort) ?? catalogStrings(row.effort?.supported_levels);
+	const map = row.thinkingLevelMap && typeof row.thinkingLevelMap === 'object' && !Array.isArray(row.thinkingLevelMap)
+		? row.thinkingLevelMap as { off?: unknown } : undefined;
+	const thinkingOff = catalogThinkingOff(row, [...(levels ?? []),
+		...catalogStrings((row.reasoning as { supported_efforts?: unknown } | null)?.supported_efforts) ?? []], map);
 	const fields: ModelCatalogDetails = {
 		type: catalogModelType(row, providerId),
 		contextWindow: positiveInteger(row.top_provider?.context_length, row.context_length, row.inputTokenLimit, row.max_input_tokens,
@@ -264,11 +284,18 @@ function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDe
 			? ['text', ...(supportsImage ? ['image'] : []), ...(supportsPdf ? ['pdf'] : [])] : undefined),
 		videoInput: supportsVideo,
 		outputModalities,
-		reportedThinkingLevels: reportedLevels?.length ? reportedLevels
-			: effortLevels ?? catalogStrings(reasoning?.effort) ?? catalogStrings(row.effort?.supported_levels),
+		// 关闭值由 thinkingOff 带走：排在首位时在原位换成标准的「关」，保持默认档位不变。
+		reportedThinkingLevels: levels?.map((level, index) => index === 0 && level === thinkingOff ? 'off' : level)
+			.filter((level) => level !== thinkingOff),
+		thinkingOff,
 	};
 	// 缺失字段保留给其他来源补齐，明确的 false 则保留。
 	return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
+
+/** 目录确认可以关闭推理的值；来源冲突时视为没有说明。 */
+export function thinkingOffOf(details?: ModelCatalogDetails): ModelCatalogDetails['thinkingOff'] {
+	return details?.evidence?.thinkingOff?.conflict ? undefined : details?.thinkingOff;
 }
 
 function addCatalogRow(details: Map<string, ModelCatalogDetails>, id: string, row: CatalogRow, providerId = ''): void {

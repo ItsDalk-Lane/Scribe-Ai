@@ -15,6 +15,7 @@ import { diagnostics } from '../diagnostics';
 import { createNodeFetch, modelNodeFetch, nodeFetch } from '../nodeFetch';
 import { createModelService } from '../providers';
 import { readProviderCatalog } from '../modelCatalog';
+import { createModelCatalogStore, rememberModelDetails, type ModelCatalogStore } from '../../orchestration/storage/modelCatalogStore';
 import { conversationMetrics } from '../../interaction/chatMetrics';
 import { meteredService } from '../../orchestration/meteredService';
 import { providerCategory } from '../../interaction/providerCategories';
@@ -25,7 +26,8 @@ import { normalizeSettings } from '../../orchestration/settings/defaults';
 import { AGENT_PLAN_PROVIDER_ID, IMAGE_MODELS } from '../../orchestration/settings/mediaSettings';
 import { chatModelKey, updateChatThinking } from '../../orchestration/settings/thinking';
 import { configureProxy, matchesLegacyProxy, readConfiguredProxy, storeProxyCredentials } from '../proxy';
-import type { AuxiliaryUsage, CommunicationSettings, CredentialStore, ModelUsageReceipt, Transport } from '../../types';
+import type { AuxiliaryUsage, CommunicationSettings, CredentialStore, ModelCatalogDetails, ModelOverride, ModelUsageReceipt,
+	ScribeSettings, Transport } from '../../types';
 
 let baseUrl = '';
 let proxyUrl = '';
@@ -875,8 +877,8 @@ void test('Bailian Token Plan and pay-as-you-go register with catalog metadata',
 	const tokenPlan = service.providers().find((entry) => entry.id === 'bailian-token-plan');
 	const payg = service.providers().find((entry) => entry.id === 'bailian-payg');
 	assert.ok(tokenPlan && payg);
-	// Token Plan 默认仅包含个人版/团队版共同支持的模型，并补上官方预览模型
-	assert.equal(tokenPlan?.models.length, 9);
+	// Token Plan 内置两版共同支持的模型，旧预览编号继续按正式版的能力解析。
+	assert.equal(tokenPlan?.models.length, 11);
 	assert.ok(!tokenPlan?.models.some((model) => model.id === 'kimi-k2.5'));
 	assert.ok(!tokenPlan?.models.some((model) => model.id === 'qwen3.6-plus'));
 	const deepseek = tokenPlan?.models.find((model) => model.id === 'deepseek-v4-pro');
@@ -884,9 +886,10 @@ void test('Bailian Token Plan and pay-as-you-go register with catalog metadata',
 	assert.equal(deepseek?.maxTokens, 384000);
 	const preview = tokenPlan?.models.find((model) => model.id === 'qwen4-max-preview');
 	assert.equal(preview?.contextWindow, 1000000);
-	assert.equal(preview?.maxTokens, 393216);
-	assert.deepEqual(preview?.thinkingLevels, ['low', 'medium', 'xhigh']);
-	assert.ok(!tokenPlan?.models.some((model) => model.id === 'qwen4-max'));
+	assert.equal(preview?.maxTokens, 262144);
+	assert.deepEqual(preview?.thinkingLevels, ['low', 'medium', 'high', 'xhigh']);
+	assert.ok(tokenPlan?.models.some((model) => model.id === 'qwen4-max'));
+	assert.ok(tokenPlan?.models.some((model) => model.id === 'deepseek-v4.1-flash-1017'));
 	// 按量付费限定了模型子集，不包含 Token Plan 独有的会员模型
 	assert.equal(payg?.models.length, 13);
 	assert.ok(payg?.models.some((model) => model.id === 'qwen3.8-max'));
@@ -1435,6 +1438,130 @@ void test('new thinking settings remember custom English values and send them li
 	assert.equal(openAIBody.reasoning_effort, 'Ultra-fast');
 	await service.send({ ...target, messages: [], tools: [], reasoning: 'max' });
 	assert.equal(openAIBody.reasoning_effort, 'max');
+});
+
+void test('a catalog-confirmed off level leads the levels and is sent with the catalog off value', async () => {
+	const providerId = 'catalog-off';
+	const model = 'catalog-model';
+	const target = { providerId, model };
+	const details: ModelCatalogDetails = { reasoning: true, thinkingOff: 'none', reportedThinkingLevels: ['high'] };
+	const overrides: Record<string, Record<string, ModelOverride>> = {};
+	const service = createModelService(credentials, transport, {
+		customProviders: () => [{ id: providerId, label: 'Catalog fixture', baseUrl: `${baseUrl}/openai`,
+			protocol: 'openai-completions', models: [model] }],
+		modelOverrides: () => overrides,
+		catalogDetails: (provider, id, address) => id === model && provider === providerId && address === `${baseUrl}/openai` ? details
+			: provider === 'zai-coding-cn' && id === 'glm-5.3' ? { reasoning: true, thinkingOff: 'none' } : undefined,
+	});
+	const request = { ...target, messages: [{ role: 'user' as const, content: 'Reply with OK.' }], tools: [], maxTokens: 16, maxRetries: 0 };
+	// 目录档位里没有「关」时补到首位，默认档位仍是目录的第一档。
+	assert.deepEqual(service.thinkingOptions(target), { levels: ['off', 'high'], level: 'high' });
+	await service.send({ ...request, reasoning: 'off' });
+	assert.equal(openAIBody.reasoning_effort, 'none');
+	await service.send(request);
+	assert.equal(openAIBody.reasoning_effort, 'high');
+	await service.send({ ...request, reasoning: 'low' });
+	assert.equal(openAIBody.reasoning_effort, 'high');
+
+	// 只确认能关闭而没有给出关闭值时，「关」照旧不发送档位。
+	details.thinkingOff = true;
+	assert.deepEqual(service.thinkingOptions(target), { levels: ['off', 'high'], level: 'high' });
+	await service.send({ ...request, reasoning: 'off' });
+	assert.equal(openAIBody.reasoning_effort, undefined);
+
+	// 用户保存过的档位列表不会被补上「关」，关闭值仍按目录发送。
+	details.thinkingOff = 'none';
+	overrides[providerId] = { [model]: { capabilities: { reasoning: true }, thinkingLevels: ['high'] } };
+	assert.deepEqual(service.thinkingOptions(target), { levels: ['high'], level: 'high' });
+	await service.send({ ...request, reasoning: null });
+	assert.equal(openAIBody.reasoning_effort, 'none');
+
+	// 内置目录标成不能关闭的模型，在线目录说能关闭就解锁。
+	const unlocked = service.thinkingOptions({ providerId: 'zai-coding-cn', model: 'glm-5.3' }, 'off');
+	assert.equal(unlocked.level, 'off');
+	assert.ok(unlocked.levels.includes('off'));
+});
+
+void test('official support decides whether reasoning can be turned off on custom addresses and self-hosted models', async () => {
+	const service = createModelService(credentials, transport, {});
+	// 官方连接沿用本服务商的内置记录。
+	assert.equal(service.thinkingOffSupport?.('zai', 'glm-5.3'), false);
+	assert.equal(service.thinkingOffSupport?.('zai', 'glm-5.2'), 'none');
+	assert.equal(service.thinkingOffSupport?.('azure', 'gpt-5.1'), false);
+	assert.equal(service.thinkingOffSupport?.('openai', 'gpt-5.1'), 'none');
+	assert.equal(service.thinkingOffSupport?.('zai', 'unknown-model'), undefined);
+	// 手动添加的型号：本服务商不认识它时，看任一内置服务商的同名记录。
+	assert.equal(service.thinkingOffSupport?.('anthropic', 'gpt-5.1'), 'none');
+
+	// 另填地址：GPT-5.1 在 OpenAI 能关闭，GLM-5.3 各处都不能。
+	const address = `${baseUrl}/openai`;
+	const custom = createModelService(credentials, transport, { baseUrls: () => ({ zai: address, azure: address }) });
+	assert.equal(custom.thinkingOffSupport?.('azure', 'gpt-5.1'), 'none');
+	assert.equal(custom.thinkingOffSupport?.('zai', 'glm-5.3'), false);
+	const locked = { providerId: 'zai', model: 'glm-5.3' };
+	assert.ok(!custom.thinkingOptions(locked).levels.includes('off'));
+	await custom.send({ ...locked, messages: [], tools: [], reasoning: 'off', maxRetries: 0 });
+	assert.deepEqual(openAIBody.thinking, { type: 'enabled', clear_thinking: false });
+
+	// 内置记录标成不能而在线目录说能：解锁后按服务商格式发出关闭。
+	const confirmed = (details: ModelCatalogDetails) => createModelService(credentials, transport, {
+		baseUrls: () => ({ zai: address }),
+		catalogDetails: (provider, id, base) => provider === 'zai' && ['glm-5.3', 'glm-5.2'].includes(id) && base === address ? details : undefined,
+	});
+	const online = confirmed({ reasoning: true, thinkingOff: true });
+	assert.equal(online.thinkingOptions(locked, 'off').level, 'off');
+	await online.send({ ...locked, messages: [], tools: [], reasoning: 'off', maxRetries: 0 });
+	assert.deepEqual(openAIBody.thinking, { type: 'disabled' });
+	// 服务商官方目录明确说不能关闭时，盖过内置记录里「能关闭」的说法。
+	assert.ok(!confirmed({ reasoning: true, thinkingOff: false }).thinkingOptions({ providerId: 'zai', model: 'glm-5.2' }).levels.includes('off'));
+
+	// 自建服务商：官方说能关闭的型号确认支持推理，并把关闭值发给兼容地址。
+	const hosted = createModelService(credentials, transport, {
+		customProviders: () => [{ id: 'self-hosted', label: 'Self hosted', baseUrl: address, protocol: 'openai-completions', models: ['gpt-5.1', 'glm-5.3'] }],
+	});
+	assert.equal(hosted.thinkingOffSupport?.('self-hosted', 'gpt-5.1'), 'none');
+	assert.equal(hosted.thinkingOffSupport?.('self-hosted', 'glm-5.3'), undefined);
+	assert.equal(hosted.thinkingOptions({ providerId: 'self-hosted', model: 'gpt-5.1' }).levels[0], 'off');
+	await hosted.send({ providerId: 'self-hosted', model: 'gpt-5.1', messages: [], tools: [], reasoning: 'off', maxRetries: 0 });
+	assert.equal(openAIBody.reasoning_effort, 'none');
+	// 没有任何官方记录说能关闭的型号照旧：不发送档位。
+	await hosted.send({ providerId: 'self-hosted', model: 'glm-5.3', messages: [], tools: [], reasoning: 'off', maxRetries: 0 });
+	assert.equal(openAIBody.reasoning_effort, undefined);
+});
+
+void test('a remembered off confirmation survives a restart and turns reasoning off on the wire', async (t) => {
+	const providerId = 'remembered-off';
+	const model = 'remembered-model';
+	const target = { providerId, model };
+	const address = `${baseUrl}/openai`;
+	const launch = (settings: ScribeSettings) => {
+		let catalog!: ModelCatalogStore;
+		const service = createModelService(credentials, transport, {
+			customProviders: () => [{ id: providerId, label: 'Remembered fixture', baseUrl: address, protocol: 'openai-completions', models: [model] }],
+			modelOverrides: () => settings.modelOverrides,
+			catalogProtocol: (id, id2) => catalog.protocol(id, id2),
+			catalogDetails: (id, id2, base) => catalog.details(id, id2, base),
+		});
+		catalog = createModelCatalogStore(settings, service);
+		t.after(() => catalog.dispose());
+		return service;
+	};
+	const first = normalizeSettings(null);
+	first.customProviders[providerId] = { label: 'Remembered fixture', baseUrl: address, protocol: 'openai-completions' };
+	first.providerModels[providerId] = [model];
+	const service = launch(first);
+	// 保存服务商时记下目录的确认；之后重启，没有在线目录。
+	rememberModelDetails(first, service.providers().find((entry) => entry.id === providerId)!, [model], 'provider', new Map([[model, {
+		type: 'text', reasoning: true, thinkingOff: 'none', reportedThinkingLevels: ['off', 'high'],
+		evidence: { thinkingOff: { source: 'provider' } },
+	}]]));
+	const restarted = launch(normalizeSettings(JSON.parse(JSON.stringify(first)) as ScribeSettings));
+	assert.deepEqual(restarted.thinkingOptions(target), { levels: ['off', 'high'], level: 'off' });
+	const request = { ...target, messages: [{ role: 'user' as const, content: 'Reply with OK.' }], tools: [], maxTokens: 16, maxRetries: 0 };
+	await restarted.send({ ...request, reasoning: 'off' });
+	assert.equal(openAIBody.reasoning_effort, 'none');
+	await restarted.send({ ...request, reasoning: 'high' });
+	assert.equal(openAIBody.reasoning_effort, 'high');
 });
 
 void test('New provider model configuration updates only an isolated draft', () => {

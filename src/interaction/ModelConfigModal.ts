@@ -1,4 +1,4 @@
-import { App, ButtonComponent, DropdownComponent, Modal, Notice } from 'obsidian';
+import { App, ButtonComponent, DropdownComponent, Menu, Modal, Notice } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
 import {
 	createHostBadge, createHostButton, createHostDialogContainer, createHostIcon, createHostIconButton, createHostInput,
@@ -22,7 +22,7 @@ import { queryCatalog } from '../orchestration/storage/modelCatalogStore';
 import type { ConfiguredModelType, ModelCatalogResult, ModelInputModality, ModelOverride, ModelProviderInfo, ModelService } from '../types';
 import { modelCatalogAddress, modelDetailsForConnection } from './modelCapabilityIcons';
 import { ARK_MEDIA_CONNECTIONS, formField, renderMediaModelFields, renderProviderMediaFields, type MediaModelFields } from './modelConfigFields';
-import { applyModelDraft, modelConfigurationOverride, prefillModelConfiguration, type ModelDraftChange } from './modelDraft';
+import { applyModelDraft, prefillModelConfiguration, type ModelDraftChange } from './modelDraft';
 import type { UiText } from './uiText';
 
 const CONTEXT_PRESETS = [128000, 200000, 256000, 400000, 512000, 1000000];
@@ -31,7 +31,8 @@ const INPUT_CHOICES = [['image', 'eye'], ['audio', 'ear'], ['video', 'video'], [
 const MANUAL_MODEL_TYPES = [['text', 'type'], ['image', 'image'], ['video', 'video'], ['speech-synthesis', 'audio-lines'],
 	['speech-recognition', 'mic'], ['embedding', 'boxes'], ['rerank', 'arrow-up-down']] as const;
 const MODEL_TYPE_CHOICES = [...MANUAL_MODEL_TYPES, ['audio', 'audio-lines'], ['other', 'box']] as const;
-type Caps = Pick<ReturnType<typeof prefillModelConfiguration>, 'reasoning' | 'tools' | 'structuredOutput'>;
+type ModelConfiguration = ReturnType<typeof prefillModelConfiguration>;
+type ModelCapability = 'reasoning' | 'tools' | 'structuredOutput';
 type ModelConfigOptions = {
 	onSaved: () => void;
 	settingsSignal?: AbortSignal;
@@ -75,19 +76,13 @@ export class ScribeModelConfigModal extends Modal {
 	private readonly draftMedia: MediaModelFields;
 	private draftBaseUrl: string;
 	private draftProtocol: string;
-	private draftContext: number;
-	private draftMaxTokens: number;
-	private draftInput: Set<ModelInputModality>;
-	private caps: Caps;
-	private featureDefaults: ReturnType<typeof prefillModelConfiguration>;
-	private editedStructuredOutput = false;
-	private readonly editedInputs = new Set<ModelInputModality>();
-	private draftThinking: string[];
-	private availableThinking: readonly string[];
-	private readonly initial: ReturnType<typeof prefillModelConfiguration>;
+	private readonly draftOverride: ModelOverride;
+	private configuration: ModelConfiguration;
+	private automatic: ModelConfiguration;
 	private readonly draftService: ModelService;
 	private testController: AbortController | null = null;
 	private testCatalog?: ModelCatalogResult;
+	private thinkingMenu?: Menu;
 	private unsubscribeProtocols?: () => void;
 	private readonly closeForSettings = () => this.close();
 
@@ -103,7 +98,7 @@ export class ScribeModelConfigModal extends Modal {
 		const readCatalog = async () => {
 			const result = await communication.modelCatalog.read(provider.id, catalogAddress, credentialId,
 				custom || protocol !== provider.protocol ? protocol : '');
-			return result && result.source !== 'bundled' ? result : options.catalog ?? result;
+			return result && result.source !== 'bundled' && !result.stale ? result : options.catalog ?? result;
 		};
 		const catalog = await readCatalog().catch(() => undefined);
 		if (options.settingsSignal?.aborted) return;
@@ -126,6 +121,7 @@ export class ScribeModelConfigModal extends Modal {
 		super(app);
 		const { override, bundled, details } = modelDetailsForConnection(provider, model, catalogSource);
 		this.savedOverride = override;
+		this.draftOverride = { ...override, ...(override?.capabilities && { capabilities: { ...override.capabilities } }) };
 		this.fixedMediaType = arkMediaModelType(provider.id, model);
 		this.mediaProfiles = modelMediaAdapters(provider.id, model);
 		this.draftProviderMedia = Object.fromEntries(Object.entries(override?.mediaOptions ?? {}).map(([kind, values]) => [kind, { ...values }]));
@@ -136,7 +132,10 @@ export class ScribeModelConfigModal extends Modal {
 			speechSynthesis: override?.speechSynthesis && { ...override.speechSynthesis },
 			speechRecognition: override?.speechRecognition && { ...override.speechRecognition },
 		};
-		const initial = this.initial = prefillModelConfiguration(override, details, bundled);
+		// 能否关闭推理以官方资料为准，与实际发送共用同一判断。
+		const off = this.plugin.services.communication.models.thinkingOffSupport?.(provider.id, model);
+		this.configuration = prefillModelConfiguration(override, details, bundled, off);
+		this.automatic = prefillModelConfiguration(undefined, details, bundled, off);
 		this.draftModel = model;
 		this.draftBaseUrl = override?.baseUrl ?? '';
 		this.draftProtocol = override?.protocol?.trim() ?? '';
@@ -144,17 +143,6 @@ export class ScribeModelConfigModal extends Modal {
 		if (savedType && MANUAL_MODEL_TYPES.some(([type]) => type === savedType)) this.manualTypes.set(this.typeRoute(), savedType);
 		this.confirmedType = knownMediaModelType(provider.id, model);
 		this.draftType = this.confirmedType ?? this.manualTypes.get(this.typeRoute()) ?? 'text';
-		this.draftContext = initial.contextWindow;
-		this.draftMaxTokens = initial.maxTokens;
-		this.draftInput = new Set(initial.input);
-		this.featureDefaults = initial;
-		this.caps = {
-			reasoning: initial.reasoning, tools: initial.tools,
-			structuredOutput: initial.structuredOutput,
-		};
-		this.draftThinking = [...initial.thinkingLevels];
-		const supported = initial.requiresReasoning ? initial.thinkingLevels : ['off', ...initial.thinkingLevels];
-		this.availableThinking = THINKING_LEVEL_PRESETS.filter((level) => (level !== 'off' && level !== 'minimal') || supported.includes(level));
 		this.draftService = this.createDraftService();
 	}
 
@@ -173,6 +161,7 @@ export class ScribeModelConfigModal extends Modal {
 
 	onClose(): void {
 		this.options.settingsSignal?.removeEventListener('abort', this.closeForSettings);
+		this.thinkingMenu?.hide();
 		this.testController?.abort();
 		this.testController = null;
 		this.testCatalog = undefined;
@@ -185,14 +174,9 @@ export class ScribeModelConfigModal extends Modal {
 
 	/** 自动连接值只在界面提示，显式填写的协议和地址才保存为覆盖项。 */
 	private currentOverride(): ModelOverride {
-		const override = this.draftType === 'text' ? modelConfigurationOverride({
-			contextWindow: this.draftContext, maxTokens: this.draftMaxTokens, input: [...this.draftInput],
-			...this.caps, thinkingLevels: this.draftThinking,
-		}, {
-			...this.initial,
-			input: this.featureDefaults.input,
-			structuredOutput: this.featureDefaults.structuredOutput,
-		}, this.savedOverride) : { ...this.savedOverride };
+		const override = { ...(this.draftType === 'text' ? this.draftOverride : this.savedOverride) };
+		if (override.capabilities && Object.keys(override.capabilities).length) override.capabilities = { ...override.capabilities };
+		else delete override.capabilities;
 		delete override.type;
 		const manualType = this.manualTypes.get(this.typeRoute());
 		if (!this.confirmedType && manualType) override.type = manualType;
@@ -305,7 +289,7 @@ export class ScribeModelConfigModal extends Modal {
 		let structuredOutputButton: HTMLButtonElement | undefined;
 		let structuredOutputStatus: HTMLElement | undefined;
 		let videoHint: HTMLElement | undefined;
-		let syncInputButtons: (() => void) | undefined;
+		let syncTextFields: (() => void) | undefined;
 		let lastConnection = '';
 		const refreshConnection = () => {
 			const { details, bundled } = modelDetailsForConnection(this.provider, this.draftModel, {
@@ -313,7 +297,14 @@ export class ScribeModelConfigModal extends Modal {
 			});
 			this.confirmedType = this.draftService.modelType?.(this.provider.id, this.draftModel);
 			this.draftType = this.confirmedType ?? this.manualTypes.get(this.typeRoute()) ?? 'text';
+			const sameConnection = !this.options.draft && this.draftModel === this.model
+				&& this.draftBaseUrl === (this.savedOverride?.baseUrl ?? '') && this.draftProtocol === (this.savedOverride?.protocol?.trim() ?? '');
+			const off = this.draftService.thinkingOffSupport?.(this.provider.id, this.draftModel)
+				?? (sameConnection ? this.plugin.services.communication.models.thinkingOffSupport?.(this.provider.id, this.draftModel) : undefined);
+			this.automatic = prefillModelConfiguration(undefined, details, bundled, off);
+			this.configuration = prefillModelConfiguration(this.draftOverride, details, bundled, off);
 			syncModelType();
+			syncTypeReset();
 			const chatModel = this.draftType === 'text';
 			testButton.buttonEl.toggleClass('scribe-hidden', !chatModel);
 			status.toggleClass('scribe-hidden', !chatModel);
@@ -331,20 +322,12 @@ export class ScribeModelConfigModal extends Modal {
 				}
 				return;
 			}
-			this.featureDefaults = prefillModelConfiguration(this.savedOverride, details, bundled);
-			for (const modality of [...new Set([...this.draftInput, ...this.featureDefaults.input])]) {
-				if (this.editedInputs.has(modality)) continue;
-				if (this.featureDefaults.input.includes(modality)) this.draftInput.add(modality);
-				else this.draftInput.delete(modality);
-			}
-			syncInputButtons?.();
-			if (!this.editedStructuredOutput) this.caps.structuredOutput = this.featureDefaults.structuredOutput;
-			if (structuredOutputButton) setPressed(structuredOutputButton, this.caps.structuredOutput);
+			syncTextFields?.();
 			const connection = this.draftService.modelConnection(this.provider.id, this.draftModel);
 			const available = supportsResponseSchema(connection.api, connection.baseUrl, this.draftModel);
 			const evidence = details?.evidence?.structuredOutput;
 			const labels = this.text.capabilityStatus;
-			const manual = this.editedStructuredOutput || this.savedOverride?.capabilities?.structuredOutput !== undefined;
+			const manual = this.draftOverride.capabilities?.structuredOutput !== undefined;
 			const schemaStatus = manual ? labels.manual : evidence?.conflict ? labels.conflict
 				: details?.structuredOutput === true ? labels.supported : details?.structuredOutput === false ? labels.unsupported
 					: details?.jsonOutput === true ? labels.jsonOnly : labels.unknown;
@@ -353,7 +336,7 @@ export class ScribeModelConfigModal extends Modal {
 			if (structuredOutputButton) describeControl(structuredOutputButton, [schemaStatus, evidence?.source, evidence?.checkedAt,
 				connection.issue || available ? '' : this.text.capabilityConnectionUnsupported].filter(Boolean).join(' · '));
 			const videoFormat = nativeVideoFormat(connection, this.draftModel);
-			videoHint?.setText(this.draftInput.has('video') ? videoTakesOnlyUrls(videoFormat) ? this.text.capabilityStatus.videoUrl
+			videoHint?.setText(this.configuration.input.includes('video') ? videoTakesOnlyUrls(videoFormat) ? this.text.capabilityStatus.videoUrl
 				: videoFormat ? '' : this.text.capabilityConnectionUnsupported : '');
 			const key = JSON.stringify([this.draftModel, this.draftType, this.draftProtocol, connection]);
 			if (key === lastConnection) return;
@@ -375,12 +358,25 @@ export class ScribeModelConfigModal extends Modal {
 			connectionHint.setText(connection.issue ? this.text.modelConnectionIssues[connection.issue] : '');
 			connectionHint.toggleClass('scribe-hidden', !connection.issue);
 		};
+		const resetControl = (container: HTMLElement, label: string, isManual: () => boolean, clear: () => void, focus: () => HTMLElement | undefined) => {
+			const button = createHostButton(container, '', 'ghost', 'sm');
+			button.setText(this.text.modelRestoreAutomatic);
+			button.setAttribute('aria-label', this.text.modelRestoreFieldAutomatic.replace('{field}', () => label));
+			button.addEventListener('click', () => {
+				clear();
+				refreshConnection();
+				(focus() ?? modelInput).focus();
+			});
+			return () => button.toggleClass('scribe-hidden', !isManual());
+		};
+		const syncTypeReset = resetControl(typeControl, this.text.modelType, () => this.manualTypes.has(this.typeRoute()),
+			() => { this.manualTypes.delete(this.typeRoute()); }, () => typeGroup.querySelector<HTMLInputElement>('input:checked:not(:disabled)') ?? undefined);
 		const renderTypeFields = () => {
 			typeFields.empty();
 			structuredOutputButton = undefined;
 			structuredOutputStatus = undefined;
 			videoHint = undefined;
-			syncInputButtons = undefined;
+			syncTextFields = undefined;
 			if (this.fixedMediaType) {
 				renderMediaModelFields(typeFields, this.draftModel, this.fixedMediaType, this.draftMedia);
 			}
@@ -391,55 +387,82 @@ export class ScribeModelConfigModal extends Modal {
 				return;
 			}
 			const contextControl = formField(typeFields, this.text.contextWindow, true);
-			this.numberControl(contextControl, CONTEXT_PRESETS, this.draftContext, this.text.contextWindow,
+			const context = this.numberControl(contextControl, CONTEXT_PRESETS, this.configuration.contextWindow, this.text.contextWindow,
 				this.text.contextWindowPlaceholder, (value) => {
-					this.draftContext = value;
+					this.draftOverride.contextWindow = value;
+					refreshConnection();
 				});
 			const outputControl = formField(typeFields, this.text.maxOutputTokens, true);
-			this.numberControl(outputControl, OUTPUT_PRESETS, this.draftMaxTokens, this.text.maxOutputTokens,
+			const output = this.numberControl(outputControl, OUTPUT_PRESETS, this.configuration.maxTokens, this.text.maxOutputTokens,
 				this.text.maxOutputTokensPlaceholder, (value) => {
-					this.draftMaxTokens = value;
+					this.draftOverride.maxTokens = value;
+					refreshConnection();
 				});
+			const syncContextReset = resetControl(contextControl, this.text.contextWindow, () => this.draftOverride.contextWindow !== undefined,
+				() => { delete this.draftOverride.contextWindow; }, () => context.input);
+			const syncOutputReset = resetControl(outputControl, this.text.maxOutputTokens, () => this.draftOverride.maxTokens !== undefined,
+				() => { delete this.draftOverride.maxTokens; }, () => output.input);
 
 			const modalityLabelId = typeName + '-modalities';
 			const inputControl = formField(typeFields, this.text.inputModality, true, modalityLabelId);
-			syncInputButtons = this.renderInputModalities(inputControl, modalityLabelId, refreshConnection);
+			const syncInputButtons = this.renderInputModalities(inputControl, modalityLabelId, refreshConnection);
 			videoHint = inputControl.createDiv({ cls: 'scribe-dialog-muted' });
+			const syncInputReset = resetControl(inputControl, this.text.inputModality, () => this.draftOverride.input !== undefined,
+				() => { delete this.draftOverride.input; }, () => inputControl.querySelector('button') ?? undefined);
 
 			const capabilitiesLabelId = typeName + '-capabilities';
 			const capsControl = formField(typeFields, this.text.capabilities, true, capabilitiesLabelId);
 			const capsGroup = capsControl.createDiv({
 				cls: 'scribe-choice-group', attr: { role: 'group', 'aria-labelledby': capabilitiesLabelId },
 			});
-			const capItems: Array<{ key: keyof Caps; label: string }> = [
+			const capItems: Array<{ key: ModelCapability; label: string }> = [
 				{ key: 'reasoning', label: this.text.capabilityReasoning },
 				{ key: 'tools', label: this.text.capabilityTools },
 				{ key: 'structuredOutput', label: this.text.capabilityStructuredOutput },
 			];
-			for (const item of capItems) {
+			const syncCapabilities = capItems.map((item) => {
 				const button = createHostButton(capsGroup, '', 'default', 'sm');
 				const buttonLabel = button.createSpan({ text: item.label });
-				setPressed(button, this.caps[item.key]);
 				if (item.key === 'structuredOutput') {
 					buttonLabel.id = typeName + '-schema';
 					button.setAttribute('aria-labelledby', buttonLabel.id);
 					structuredOutputButton = button;
 					structuredOutputStatus = capsControl.createDiv({ cls: 'scribe-dialog-muted', attr: { 'aria-label': item.label } });
 				}
-				button.disabled = item.key === 'reasoning' && this.initial.requiresReasoning;
 				button.addEventListener('click', () => {
-					if (item.key === 'structuredOutput') this.editedStructuredOutput = true;
-					this.caps[item.key] = !this.caps[item.key];
-					setPressed(button, this.caps[item.key]);
-					thinkingRow?.toggleClass('scribe-hidden', !this.caps.reasoning);
+					(this.draftOverride.capabilities ??= {})[item.key] = !this.configuration[item.key];
 					refreshConnection();
 				});
-			}
+				const syncReset = resetControl(capsGroup, item.label, () => this.draftOverride.capabilities?.[item.key] !== undefined,
+					() => { if (this.draftOverride.capabilities) delete this.draftOverride.capabilities[item.key]; }, () => button.disabled ? undefined : button);
+				return () => {
+					button.disabled = item.key === 'reasoning' && this.configuration.requiresReasoning;
+					setPressed(button, this.configuration[item.key]);
+					syncReset();
+				};
+			});
 
 			const thinkingControl = formField(typeFields, this.text.thinkingLevel, true);
 			const thinkingRow = thinkingControl.parentElement;
-			thinkingRow?.toggleClass('scribe-hidden', !this.caps.reasoning);
-			this.renderThinkingPicker(thinkingControl);
+			const thinking = this.renderThinkingPicker(thinkingControl, refreshConnection);
+			const syncThinkingReset = resetControl(thinkingControl, this.text.thinkingLevel,
+				() => this.draftOverride.thinkingLevels !== undefined || this.draftOverride.thinkingLevel !== undefined, () => {
+					delete this.draftOverride.thinkingLevels;
+					delete this.draftOverride.thinkingLevel;
+					delete this.draftOverride.literalThinkingLevels;
+				}, () => thinking.trigger);
+			syncTextFields = () => {
+				context.sync(this.configuration.contextWindow);
+				output.sync(this.configuration.maxTokens);
+				syncContextReset();
+				syncOutputReset();
+				syncInputButtons();
+				syncInputReset();
+				syncCapabilities.forEach((sync) => sync());
+				thinkingRow?.toggleClass('scribe-hidden', !this.configuration.reasoning);
+				thinking.sync();
+				syncThinkingReset();
+			};
 		};
 		let renderedType: ConfiguredModelType | undefined;
 		let renderedConfirmedType: ConfiguredModelType | undefined;
@@ -515,21 +538,20 @@ export class ScribeModelConfigModal extends Modal {
 			const button = createHostButton(choices, '', 'default', 'sm');
 			createHostIcon(button, icon, drawIcon);
 			button.createSpan({ text: this.text.modelCapabilityLabels[icon] });
-			const sync = () => setPressed(button, this.draftInput.has(modality));
+			const sync = () => setPressed(button, this.configuration.input.includes(modality));
 			sync();
 			updates.push(sync);
 			button.addEventListener('click', () => {
-				this.editedInputs.add(modality);
-				if (this.draftInput.has(modality)) this.draftInput.delete(modality);
-				else this.draftInput.add(modality);
-				sync();
+				const selected = new Set<ModelInputModality>(this.configuration.input);
+				if (!selected.delete(modality)) selected.add(modality);
+				this.draftOverride.input = [...selected];
 				onChange();
 			});
 		}
 		return () => updates.forEach((update) => update());
 	}
 
-	private renderThinkingPicker(container: HTMLElement): void {
+	private renderThinkingPicker(container: HTMLElement, onChange: () => void) {
 		const chips = container.createDiv({ cls: 'scribe-thinking-chips' });
 		const trigger = createHostIconButton(chips, 'plus', this.text.addThinkingLevel, drawIcon, 'scribe-thinking-add');
 		trigger.setAttribute('aria-expanded', 'false');
@@ -547,43 +569,111 @@ export class ScribeModelConfigModal extends Modal {
 			trigger.setAttribute('aria-expanded', String(open));
 			if (open) (presets.querySelector('button') ?? input).focus();
 		};
+		const availableThinking = () => THINKING_LEVEL_PRESETS.filter((level) => (level !== 'off' && level !== 'minimal')
+			|| (level === 'off' && !this.configuration.requiresReasoning) || this.configuration.thinkingLevels.includes(level));
+		const setLevels = (levels: string[]) => {
+			this.draftOverride.thinkingLevels = levels;
+			delete this.draftOverride.thinkingLevel;
+			if (this.automatic.literalThinkingLevels || levels.join() !== this.automatic.thinkingLevels.join()) this.draftOverride.literalThinkingLevels = true;
+			else delete this.draftOverride.literalThinkingLevels;
+			onChange();
+		};
 		const append = (level: string) => {
-			if (!isThinkingLevel(level) || this.draftThinking.includes(level)
-				|| ((level === 'off' || level === 'minimal') && !this.availableThinking.includes(level))) {
+			if (!isThinkingLevel(level) || this.configuration.thinkingLevels.includes(level)
+				|| ((level === 'off' || level === 'minimal') && !availableThinking().includes(level))) {
 				input.setCustomValidity(this.text.invalidThinkingLevel);
 				input.reportValidity();
 				return;
 			}
-			this.draftThinking = [...this.draftThinking, level];
+			setLevels([...this.configuration.thinkingLevels, level]);
 			input.value = '';
-			render();
 			setOpen(false);
 			trigger.focus();
 		};
-		const render = () => {
+		let dragged: string | undefined;
+		/** 档位顺序决定聊天里滑块的顺序：落到目标档的位置上，向左在目标之前，向右在目标之后。 */
+		const move = (level: string, index: number) => {
+			if (this.configuration.thinkingLevels.indexOf(level) === index) return;
+			const levels = this.configuration.thinkingLevels.filter((item) => item !== level);
+			levels.splice(index, 0, level);
+			setLevels(levels);
+			chips.querySelector<HTMLElement>(`.scribe-thinking-reorder[data-thinking-level="${level}"]`)?.focus();
+		};
+		let rendered = '';
+		const sync = () => {
+			const levels = this.configuration.thinkingLevels;
+			const available = availableThinking();
+			const key = JSON.stringify([levels, available]);
+			if (key === rendered) return;
+			rendered = key;
 			chips.querySelectorAll('.scribe-thinking-chip').forEach((chip) => chip.remove());
 			presets.empty();
-			for (const level of this.draftThinking) {
+			const single = levels.length === 1;
+			for (const [index, level] of levels.entries()) {
 				const chip = createHostBadge(chips, 'neutral', 'scribe-thinking-chip');
 				chips.insertBefore(chip, trigger);
+				// 与 MCP 服务列表一致：拖动手柄排序，键盘和触屏从手柄菜单里左右移动。
+				const grip = createHostIconButton(chip, 'grip-vertical', this.text.thinkingReorder.replace('{level}', () => level),
+					drawIcon, 'scribe-thinking-reorder', 'sm');
+				grip.setAttribute('aria-haspopup', 'menu');
+				grip.dataset.thinkingLevel = level;
+				grip.draggable = true;
+				grip.disabled = single;
+				grip.addEventListener('click', () => {
+					this.thinkingMenu?.hide();
+					const menu = this.thinkingMenu = new Menu();
+					for (const [step, label, icon] of [[-1, this.text.thinkingMoveEarlier, 'arrow-left'],
+						[1, this.text.thinkingMoveLater, 'arrow-right']] as const) {
+						menu.addItem((item) => item.setTitle(label).setIcon(icon).setDisabled(!levels[index + step])
+							.onClick(() => move(level, index + step)));
+					}
+					menu.onHide(() => { if (this.thinkingMenu === menu) this.thinkingMenu = undefined; });
+					const bounds = grip.getBoundingClientRect();
+					menu.showAtPosition({ x: bounds.left, y: bounds.bottom }, grip.ownerDocument);
+				});
+				grip.addEventListener('dragstart', (event) => {
+					if (!event.dataTransfer || grip.disabled) return;
+					dragged = level;
+					event.dataTransfer.effectAllowed = 'move';
+					event.dataTransfer.setData('text/plain', 'scribe-thinking');
+				});
+				grip.addEventListener('dragend', () => {
+					dragged = undefined;
+					chips.querySelector('.is-drop-target')?.toggleClass('is-drop-target', false);
+				});
+				chip.addEventListener('dragover', (event) => {
+					if (!dragged || dragged === level) return;
+					event.preventDefault();
+					chip.toggleClass('is-drop-target', true);
+				});
+				chip.addEventListener('dragleave', (event) => {
+					if (!chip.contains(event.relatedTarget as Node | null)) chip.toggleClass('is-drop-target', false);
+				});
+				chip.addEventListener('drop', (event) => {
+					if (!dragged) return;
+					event.preventDefault();
+					const moved = dragged;
+					dragged = undefined;
+					chip.toggleClass('is-drop-target', false);
+					if (moved !== level) move(moved, index);
+				});
 				chip.createSpan({ text: level });
 				const label = this.text.removeThinkingLevel.replace('{level}', () => level);
 				const remove = createHostIconButton(chip, 'x', label, drawIcon, '', 'sm');
-				remove.disabled = this.draftThinking.length === 1;
+				remove.disabled = single;
 				setTooltip(remove, label);
 				remove.addEventListener('click', () => {
-					this.draftThinking = this.draftThinking.filter((item) => item !== level);
-					render();
+					setLevels(levels.filter((item) => item !== level));
 					trigger.focus();
 				});
 			}
-			for (const level of this.availableThinking.filter((level) => !this.draftThinking.includes(level))) {
+			for (const level of available.filter((level) => !levels.includes(level))) {
 				const preset = createHostButton(presets, '', 'default', 'sm');
 				preset.setText(level);
 				preset.addEventListener('click', () => append(level));
 			}
 		};
-		render();
+		sync();
 		trigger.addEventListener('click', () => setOpen(panel.hasClass('scribe-hidden')));
 		add.addEventListener('click', () => append(input.value.trim()));
 		input.addEventListener('input', () => input.setCustomValidity(''));
@@ -599,13 +689,14 @@ export class ScribeModelConfigModal extends Modal {
 				trigger.focus();
 			}
 		});
+		return { trigger, sync };
 	}
 
 	/** 预设按钮一键填充 + 常驻输入框，存原始数值（128K 即 128000） */
 	private numberControl(
 		container: HTMLElement, presets: number[], initial: number, label: string, placeholder: string,
 		onChange: (value: number) => void,
-	): void {
+	) {
 		container.addClass('scribe-number-control');
 		const presetsRow = container.createDiv({ cls: 'scribe-number-presets' });
 		const input = createHostInput(container, {
@@ -632,6 +723,11 @@ export class ScribeModelConfigModal extends Modal {
 			const value = Math.floor(Number(input.value));
 			input.value = String(apply(value) ? value : current);
 		});
+		return { input, sync: (value: number) => {
+			if (current === value) return;
+			current = value;
+			input.value = String(value);
+		} };
 	}
 
 	private createDraftService(): ModelService {

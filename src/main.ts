@@ -24,6 +24,8 @@ import type { McpSettings } from './tools/external/mcpConfig';
 import { normalizeWebSearchSettings, type WebSearchSettings } from './tools/external/webSearchSettings';
 import { completionExtension } from './interaction/completionEditor';
 import { DEFAULT_COMPLETION_SETTINGS, normalizeCompletionSettings, type CompletionSettings } from './orchestration/completion/settings';
+import { normalizeQuickActions, type QuickActionSettings } from './orchestration/settings/quickActions';
+import { quickActionEditor } from './interaction/quickActions/editor';
 import { MissingConversationError } from './types';
 import type { ConversationMessageSource, NoteRef, ScribeServices, ScribeSettings, VideoSourceKind } from './types';
 
@@ -117,6 +119,7 @@ export default class ScribeAiPlugin extends Plugin {
 		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。读已校验的设置，避免每次按键重新归一。
 		this.registerEditorExtension(completionExtension(this.services.completion,
 			() => this.services.settings.completion ?? DEFAULT_COMPLETION_SETTINGS));
+		this.registerEditorExtension(quickActionEditor(this));
 		if (typeof __SCRIBE_UI_GALLERY__ !== 'undefined' && __SCRIBE_UI_GALLERY__) {
 			const { registerGallery } = await import('../dev/gallery');
 			registerGallery(this);
@@ -312,6 +315,16 @@ export default class ScribeAiPlugin extends Plugin {
 			const completion = normalizeCompletionSettings(update(normalizeCompletionSettings(settings.completion)));
 			await this.writeSettings({ ...settings, completion });
 			settings.completion = completion;
+		});
+	}
+
+	async saveQuickActions(update: (current: QuickActionSettings) => void): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const quickActions = normalizeQuickActions(settings.quickActions);
+			update(quickActions);
+			await this.writeSettings({ ...settings, quickActions });
+			settings.quickActions = quickActions;
 		});
 	}
 

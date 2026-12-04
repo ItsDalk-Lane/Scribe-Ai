@@ -16,6 +16,7 @@ const completionStub = {
 /** 文件解析密钥行要读宿主密钥库并经专用入口保存。 */
 const fileParsingStub = {
 	app: { secretStorage: { getSecret: () => null } },
+	subscribeSettings: () => () => {},
 	saveFileParsingSettings: async () => {},
 };
 

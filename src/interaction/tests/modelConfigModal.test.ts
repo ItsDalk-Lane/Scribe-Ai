@@ -318,6 +318,176 @@ void test('the model settings entry preserves keyboard edits, offline failures, 
 	assert.equal(listeners.size, 0);
 });
 
+void test('the model editor leads with off only when official support says reasoning can be turned off', async t => {
+	mockModalHost(t);
+	const { ScribeModelConfigModal } = await import('../ModelConfigModal');
+	const { uiText } = await import('../uiText');
+	const text = uiText();
+	const { app, plugin, modalHost, controller, refreshCatalog } = fixture(t);
+	const levels = (dialog: HTMLElement) => Array.from(dialog.querySelectorAll('.scribe-thinking-chip > span'), span => span.textContent);
+	const open = async (model: string) => {
+		for (const dialog of within(modalHost).queryAllByRole('dialog')) keydown(dialog, 'Escape');
+		await ScribeModelConfigModal.openFor(app, plugin, provider, model, text, { onSaved() {}, settingsSignal: controller.signal });
+		return named(modalHost, 'dialog');
+	};
+	await refreshCatalog('catalog-off', { type: 'text', reasoning: true, thinkingOff: 'none', reportedThinkingLevels: ['high'] });
+	await refreshCatalog('catalog-toggle', { type: 'text', reasoning: true, thinkingOff: true });
+	await refreshCatalog('catalog-silent', { type: 'text', reasoning: true, reportedThinkingLevels: ['low', 'high'] });
+	await refreshCatalog('catalog-conflicted-off', { type: 'text', reasoning: true, thinkingOff: 'none',
+		evidence: { thinkingOff: { source: 'pi', conflict: true } } });
+	await refreshCatalog('catalog-mandatory', { type: 'text', reasoning: true, thinkingOff: false });
+	assert.deepEqual(levels(await open('catalog-off')), ['off', 'high']);
+	assert.deepEqual(levels(await open('catalog-toggle')), ['off', 'minimal', 'low', 'medium', 'high']);
+	// 目录没有说明或说明互相冲突时，不自动添加「关」。
+	assert.deepEqual(levels(await open('catalog-silent')), ['low', 'high']);
+	assert.deepEqual(levels(await open('catalog-conflicted-off')), ['minimal', 'low', 'medium', 'high']);
+	// 服务商官方目录明确说不能关闭：不提供「关」，推理能力也不能取消。
+	const refused = await open('catalog-mandatory');
+	assert.deepEqual(levels(refused), ['minimal', 'low', 'medium', 'high']);
+	assert.equal(button(named(refused, 'group', text.capabilities), text.capabilityReasoning).disabled, true);
+	// 自建、另填地址或手动添加的型号按型号查官方结论，与实际发送共用同一判断。
+	plugin.services.communication.models.thinkingOffSupport = (_providerId, model) => ({ 'catalog-hosted': 'none', 'catalog-refused': false })[model];
+	await refreshCatalog('catalog-hosted', { type: 'text' });
+	await refreshCatalog('catalog-refused', { type: 'text' });
+	assert.deepEqual(levels(await open('catalog-hosted')), ['off', 'minimal', 'low', 'medium', 'high']);
+	assert.deepEqual(levels(await open('catalog-refused')), ['minimal', 'low', 'medium', 'high']);
+});
+
+void test('matching manual edits survive a directory refresh and reopening until individually restored to automatic', async t => {
+	mockModalHost(t);
+	const { ScribeModelConfigModal } = await import('../ModelConfigModal');
+	const { uiText } = await import('../uiText');
+	const text = uiText();
+	const { app, plugin, settings, modalHost, controller, refreshCatalog } = fixture(t);
+	const model = 'explicit-model-settings';
+	settings.modelOverrides[provider.id]![model] = { output: ['text'] };
+	const open = async () => {
+		await ScribeModelConfigModal.openFor(app, plugin, provider, model, text, { onSaved() {}, settingsSignal: controller.signal });
+		return named(modalHost, 'dialog');
+	};
+	const reset = (dialog: HTMLElement, label: string) => button(dialog, text.modelRestoreFieldAutomatic.replace('{field}', label));
+	const levels = (dialog: HTMLElement) => Array.from(dialog.querySelectorAll('.scribe-thinking-chip > span'), span => span.textContent);
+	const selected = (dialog: HTMLElement, label: string) => button(dialog, label).getAttribute('aria-pressed') === 'true';
+	const first: ModelCatalogDetails = { type: 'text', contextWindow: 128_000, maxTokens: 16_000,
+		inputModalities: ['text', 'image'], tools: false, reasoning: true, structuredOutput: false, reportedThinkingLevels: ['low', 'high'] };
+	await refreshCatalog(model, first);
+	const untouched = await open();
+	await save(untouched, text.save);
+	assert.deepEqual(settings.modelOverrides[provider.id]?.[model], { output: ['text'] });
+
+	const edited = await open();
+	input(textbox(edited, text.contextWindow), '128000');
+	button(textbox(edited, text.maxOutputTokens).parentElement!, '16K').click();
+	const vision = text.modelCapabilityLabels.eye;
+	for (const label of [vision, text.capabilityReasoning, text.capabilityTools, text.capabilityStructuredOutput]) {
+		button(edited, label).click();
+		button(edited, label).click();
+	}
+	button(edited, text.removeThinkingLevel.replace('{level}', 'high')).click();
+	button(edited, text.addThinkingLevel).click();
+	button(edited, 'high').click();
+	await save(edited, text.save);
+	const expected: ModelOverride = { output: ['text'], contextWindow: 128_000, maxTokens: 16_000, input: ['text', 'image'],
+		capabilities: { reasoning: true, tools: false, structuredOutput: false }, thinkingLevels: ['low', 'high'], literalThinkingLevels: true };
+	assert.deepEqual(settings.modelOverrides[provider.id]?.[model], expected);
+
+	const refreshed = { ...first, contextWindow: 200_000, maxTokens: 32_000, inputModalities: ['text'], tools: true,
+		reasoning: false, structuredOutput: true, reportedThinkingLevels: ['medium'] };
+	await refreshCatalog(model, refreshed);
+	const reopened = await open();
+	assert.deepEqual([textbox(reopened, text.contextWindow).value, textbox(reopened, text.maxOutputTokens).value], ['128000', '16000']);
+	assert.deepEqual([vision, text.capabilityReasoning, text.capabilityTools, text.capabilityStructuredOutput].map(label => selected(reopened, label)),
+		[true, true, false, false]);
+	assert.deepEqual(levels(reopened), ['low', 'high']);
+	for (const label of [text.contextWindow, text.maxOutputTokens, text.inputModality, text.capabilityTools, text.capabilityStructuredOutput, text.thinkingLevel]) {
+		reset(reopened, label).click();
+	}
+	assert.deepEqual([textbox(reopened, text.contextWindow).value, textbox(reopened, text.maxOutputTokens).value], ['200000', '32000']);
+	assert.deepEqual([vision, text.capabilityTools, text.capabilityStructuredOutput].map(label => selected(reopened, label)), [false, true, true]);
+	assert.deepEqual(levels(reopened), ['medium']);
+	await refreshCatalog(model, { ...refreshed, contextWindow: 256_000 });
+	await wait(() => assert.equal(textbox(reopened, text.contextWindow).value, '256000'));
+	assert.equal(selected(reopened, text.capabilityReasoning), true);
+	reset(reopened, text.capabilityReasoning).click();
+	await save(reopened, text.save);
+	assert.deepEqual(settings.modelOverrides[provider.id]?.[model], { output: ['text'] });
+});
+
+void test('thinking levels can be reordered by dragging or from the grip menu, and the saved order replaces the old one', async t => {
+	mockModalHost(t);
+	const { ScribeModelConfigModal } = await import('../ModelConfigModal');
+	const { uiText } = await import('../uiText');
+	const text = uiText();
+	const model = 'reorder-model';
+	const baseUrl = 'https://models.fixture.invalid/v1';
+	const connection: ModelProviderInfo = {
+		id: 'reorder-models', label: 'Reorder fixture', baseUrl, protocol: 'openai-completions', protocols: ['openai-completions'],
+		models: [{ id: model, contextWindow: 4096, maxTokens: 1024, input: ['text'], reasoning: true, baseUrl, api: 'openai-completions', thinkingLevels: [] }],
+	};
+	const { app, plugin, settings, modalHost, controller } = fixture(t, [connection]);
+	settings.customProviders[connection.id] = { label: connection.label, protocol: connection.protocol, baseUrl };
+	settings.providerModels[connection.id] = [model];
+	plugin.services.communication.models.thinkingOffSupport = () => true;
+	const open = async () => {
+		for (const dialog of within(modalHost).queryAllByRole('dialog')) keydown(dialog, 'Escape');
+		await ScribeModelConfigModal.openFor(app, plugin, connection, model, text, { onSaved() {}, settingsSignal: controller.signal });
+		return named(modalHost, 'dialog');
+	};
+	let dialog = await open();
+	const levels = (root: HTMLElement) => Array.from(root.querySelectorAll('.scribe-thinking-chip > span'), span => span.textContent);
+	const grip = (level: string) => dialog.querySelector<HTMLButtonElement>(`.scribe-thinking-reorder[data-thinking-level="${level}"]`);
+	const chip = (level: string) => grip(level)!.closest<HTMLElement>('.scribe-thinking-chip')!;
+	const menu = within(modalHost.ownerDocument.body);
+	const menuItems = () => menu.getAllByRole('menuitem').map((item) => [item.textContent, (item as HTMLButtonElement).disabled]);
+	assert.deepEqual(levels(dialog), ['off', 'minimal', 'low', 'medium', 'high']);
+	assert.equal(grip('low')!.getAttribute('aria-haspopup'), 'menu');
+	assert.equal(grip('low')!.draggable, true);
+
+	// 手柄菜单：左右移动各一项，首尾对应的项禁用；移动后焦点回到这一档的手柄。
+	grip('low')!.click();
+	assert.deepEqual(menuItems(), [[text.thinkingMoveEarlier, false], [text.thinkingMoveLater, false]]);
+	menu.getByRole('menuitem', { name: text.thinkingMoveEarlier }).click();
+	assert.deepEqual(levels(dialog), ['off', 'low', 'minimal', 'medium', 'high']);
+	assert.ok(dialog.ownerDocument.activeElement === grip('low'), 'focus returns to the moved level after moving left');
+	grip('off')!.click();
+	assert.deepEqual(menuItems(), [[text.thinkingMoveEarlier, true], [text.thinkingMoveLater, false]]);
+	menu.getByRole('menuitem', { name: text.thinkingMoveLater }).click();
+	assert.deepEqual(levels(dialog), ['low', 'off', 'minimal', 'medium', 'high']);
+	assert.ok(dialog.ownerDocument.activeElement === grip('off'), 'focus returns to the moved level after moving right');
+
+	// 拖动：把 high 拖到 minimal 上，落在 minimal 的位置。
+	const transfer = { effectAllowed: '', setData() {} };
+	const drag = (target: Element, type: string) => {
+		const event = new testWindow.Event(type, { bubbles: true, cancelable: true });
+		Object.defineProperty(event, 'dataTransfer', { value: transfer });
+		let notPrevented = true;
+		dispatchInDom(() => { notPrevented = fireEvent(target, event as unknown as Event); });
+		return notPrevented;
+	};
+	drag(grip('high')!, 'dragstart');
+	assert.equal(transfer.effectAllowed, 'move');
+	assert.equal(drag(chip('minimal'), 'dragover'), false);
+	assert.ok(chip('minimal').classList.contains('is-drop-target'));
+	drag(chip('minimal'), 'drop');
+	assert.deepEqual(levels(dialog), ['low', 'off', 'high', 'minimal', 'medium']);
+	assert.ok(!dialog.querySelector('.is-drop-target'), 'the drop highlight is cleared after the drop');
+	assert.ok(dialog.ownerDocument.activeElement === grip('high'), 'focus follows the dragged level after the drop');
+	// 不是从手柄开始的拖动不改变顺序。
+	assert.equal(drag(chip('medium'), 'dragover'), true);
+	drag(chip('medium'), 'drop');
+	assert.deepEqual(levels(dialog), ['low', 'off', 'high', 'minimal', 'medium']);
+
+	await save(dialog, text.save);
+	assert.deepEqual(settings.modelOverrides[connection.id]?.[model],
+		{ thinkingLevels: ['low', 'off', 'high', 'minimal', 'medium'], literalThinkingLevels: true });
+
+	// 只有一档时手柄禁用。
+	settings.modelOverrides[connection.id] = { [model]: { thinkingLevels: ['low'] } };
+	dialog = await open();
+	assert.deepEqual(levels(dialog), ['low']);
+	assert.equal(grip('low')!.disabled, true);
+});
+
 const provider: ModelProviderInfo = {
 	id: AGENT_PLAN_PROVIDER_ID, label: 'Agent Plan', models: [],
 	baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3', protocol: 'openai-completions', protocols: ['openai-completions', 'anthropic-messages'],

@@ -3,6 +3,7 @@ import type { ConfiguredModelType, CustomProviderSettings, LegacyWritingRules, M
 import { normalizeMcpSettings } from '../../tools/external/mcpConfig';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
 import { normalizeCompletionSettings } from '../completion/settings';
+import { normalizeQuickActions } from './quickActions';
 import { normalizeVaultRelativePath } from '../../tools/support/pathUtils';
 import { DEFAULT_SUBAGENT_SETTINGS, normalizeSubagentSettings } from './subagentSettings';
 import { chatModelKey, isThinkingLevel } from './thinking';
@@ -43,6 +44,7 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 	mcp: normalizeMcpSettings(undefined),
 	webSearch: normalizeWebSearchSettings(),
 	completion: normalizeCompletionSettings(),
+	quickActions: normalizeQuickActions(),
 	videoLinkModel: null,
 	communication: { credentialIds: {}, proxyUrl: '', providerNames: {}, baseUrls: {}, protocols: {} },
 };
@@ -57,6 +59,7 @@ const SAVED_MODEL_DETAILS: Record<string, (value: unknown) => boolean> = {
 	contextWindow: isLimit, maxTokens: isLimit,
 	reasoning: isFlag, tools: isFlag, structuredOutput: isFlag, jsonOutput: isFlag, videoInput: isFlag,
 	thinkingLevels: isStringList, reportedThinkingLevels: isStringList, inputModalities: isStringList, outputModalities: isStringList,
+	thinkingOff: (value) => value === true || value === false || isThinkingLevel(value),
 };
 
 /** 配置校验与迁移：磁盘上的旧配置补齐缺省值，字段类型不符时回落到默认值 */
@@ -229,6 +232,7 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 		mcp: normalizeMcpSettings(stored.mcp),
 		webSearch: normalizeWebSearchSettings(stored.webSearch),
 		completion: normalizeCompletionSettings(stored.completion),
+		quickActions: normalizeQuickActions(stored.quickActions, providerId && model ? { providerId, model } : undefined),
 		...(stored.media !== undefined && { media: normalizeMediaSettings(stored.media, false, modelOverrides) }),
 		...(videoModel && { videoModel }),
 		videoLinkModel: (stored.videoLinkModel === undefined ? videoModel : validAnalysisModel(stored.videoLinkModel)) ?? null,

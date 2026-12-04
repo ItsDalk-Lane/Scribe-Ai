@@ -105,6 +105,7 @@ export interface UiText {
 	modelsFromArkPlan: string;
 	modelsStale: string;
 	modelsPartial: string;
+	modelsMissingCapabilities: string;
 	selectedModels: string;
 	addModel: string;
 	refreshing: string;
@@ -138,6 +139,9 @@ export interface UiText {
 	removeThinkingLevel: string;
 	customThinkingLevel: string;
 	invalidThinkingLevel: string;
+	thinkingReorder: string;
+	thinkingMoveEarlier: string;
+	thinkingMoveLater: string;
 	chatChooseProvider: string;
 	chatVisionModel: string;
 	chatChooseModel: string;
@@ -160,6 +164,8 @@ export interface UiText {
 	modelTypeLabels: Record<ConfiguredModelType, string>;
 	modelTypeConfirmed: string;
 	modelTypeManual: string;
+	modelRestoreAutomatic: string;
+	modelRestoreFieldAutomatic: string;
 	modelTypeUnavailable: string;
 	defaults: string;
 	modelConfigSaveNote: string;
@@ -598,6 +604,7 @@ const EN: UiText = {
 	modelsFromArkPlan: 'Public Ark plan catalog. See the Ark console for account access.',
 	modelsStale: 'Latest list could not be confirmed',
 	modelsPartial: 'Partial catalog',
+	modelsMissingCapabilities: 'Some models have no capability data',
 	selectedModels: 'Selected models',
 	addModel: 'Add model',
 	refreshing: 'Loading…',
@@ -632,6 +639,9 @@ const EN: UiText = {
 	removeThinkingLevel: 'Remove {level}',
 	customThinkingLevel: 'Custom English level',
 	invalidThinkingLevel: 'Enter a new level in English using letters, numbers, hyphens or underscores.',
+	thinkingReorder: 'Reorder {level}',
+	thinkingMoveEarlier: 'Move left',
+	thinkingMoveLater: 'Move right',
 	chatChooseProvider: 'Choose a provider',
 	chatVisionModel: 'Vision',
 	chatChooseModel: 'Choose a model',
@@ -655,6 +665,8 @@ const EN: UiText = {
 		'speech-recognition': 'Speech recognition', embedding: 'Embedding', rerank: 'Reranking', audio: 'Audio', other: 'Other' },
 	modelTypeConfirmed: 'Determined from the current model data.',
 	modelTypeManual: 'The model type is unconfirmed. Select the matching type.',
+	modelRestoreAutomatic: 'Restore automatic',
+	modelRestoreFieldAutomatic: 'Restore automatic for {field}',
 	modelTypeUnavailable: 'Scribe Ai has no integration for this model type on this connection.',
 	defaults: 'Defaults',
 	modelConfigSaveNote: 'Saving updates the model connection and token limits.',
@@ -1097,6 +1109,7 @@ const ZH_CN: UiText = {
 	modelsFromArkPlan: '方舟公开套餐目录，账号可用范围以方舟控制台为准',
 	modelsStale: '本次未能确认目录更新',
 	modelsPartial: '目录部分可用',
+	modelsMissingCapabilities: '部分模型缺少能力资料',
 	selectedModels: '已选模型',
 	addModel: '添加模型',
 	refreshing: '加载中…',
@@ -1131,6 +1144,9 @@ const ZH_CN: UiText = {
 	removeThinkingLevel: '移除 {level}',
 	customThinkingLevel: '输入自定义英文档位',
 	invalidThinkingLevel: '请输入尚未添加的英文档位，可使用字母、数字、连字符或下划线。',
+	thinkingReorder: '调整 {level} 的位置',
+	thinkingMoveEarlier: '左移',
+	thinkingMoveLater: '右移',
 	chatChooseProvider: '选择服务商',
 	chatVisionModel: '视觉',
 	chatChooseModel: '选择模型',
@@ -1154,6 +1170,8 @@ const ZH_CN: UiText = {
 		'speech-recognition': '语音识别', embedding: '嵌入', rerank: '重排', audio: '音频', other: '其他' },
 	modelTypeConfirmed: '根据当前模型资料确定。',
 	modelTypeManual: '模型类型尚未确认，请选择适用的类型。',
+	modelRestoreAutomatic: '恢复自动',
+	modelRestoreFieldAutomatic: '将{field}恢复为自动',
 	modelTypeUnavailable: 'Scribe Ai 尚未接入此连接下的该类型模型。',
 	defaults: '默认值',
 	modelConfigSaveNote: '保存后更新模型连接和令牌限制。',
@@ -1596,6 +1614,7 @@ const ZH_TW: UiText = {
 	modelsFromArkPlan: '方舟公開方案目錄，帳號可用範圍以方舟控制台為準',
 	modelsStale: '本次未能確認目錄更新',
 	modelsPartial: '目錄部分可用',
+	modelsMissingCapabilities: '部分模型缺少能力資料',
 	selectedModels: '已選模型',
 	addModel: '新增模型',
 	refreshing: '載入中…',
@@ -1630,6 +1649,9 @@ const ZH_TW: UiText = {
 	removeThinkingLevel: '移除 {level}',
 	customThinkingLevel: '輸入自訂英文檔位',
 	invalidThinkingLevel: '請輸入尚未新增的英文檔位，可使用字母、數字、連字號或底線。',
+	thinkingReorder: '調整 {level} 的位置',
+	thinkingMoveEarlier: '左移',
+	thinkingMoveLater: '右移',
 	chatChooseProvider: '選擇服務商',
 	chatVisionModel: '視覺',
 	chatChooseModel: '選擇模型',
@@ -1653,6 +1675,8 @@ const ZH_TW: UiText = {
 		'speech-recognition': '語音辨識', embedding: '嵌入', rerank: '重排', audio: '音訊', other: '其他' },
 	modelTypeConfirmed: '根據目前的模型資料確定。',
 	modelTypeManual: '模型類型尚未確認，請選取適用的類型。',
+	modelRestoreAutomatic: '恢復自動',
+	modelRestoreFieldAutomatic: '將{field}恢復為自動',
 	modelTypeUnavailable: 'Scribe Ai 尚未整合這個連線下的該類型模型。',
 	defaults: '預設值',
 	modelConfigSaveNote: '儲存後更新模型連線和權杖限制。',
