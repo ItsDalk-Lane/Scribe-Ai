@@ -72,10 +72,11 @@ async function fileToolsFixture(testContext: TestContext) {
 	return { directory, cwd, outside, usedVaultApi, context, prepare, run };
 }
 
-void test('ask mode reads explicit external paths directly and approves every ordinary write', async (t) => {
+void test('ask mode reads external paths directly and backs up an external edit only after approval', async (t) => {
 	const { cwd, outside, context } = await fileToolsFixture(t);
 	const file = join(outside, 'draft.txt');
-	await writeFile(file, 'private opening\nprivate closing\n');
+	const original = 'private opening\r\nprivate closing\r\n';
+	await writeFile(file, original);
 	const executor = createToolExecutor(createToolRegistry([readTools, searchTools, writeTools, backupTools]));
 	const execute = (name: string, input: Record<string, string>) => executor.execute({ id: name, name, input }, context);
 	const asked: ToolApproval[] = [];
@@ -92,10 +93,15 @@ void test('ask mode reads explicit external paths directly and approves every or
 	const edit = (replacement: string) => execute('Edit', { file_path: file, old_string: 'private opening', new_string: replacement });
 	assert.equal((await edit('denied')).isError, true);
 	assert.equal(asked.at(-1)?.target, file);
-	assert.match(await readFile(file, 'utf8'), /^private opening/u);
+	assert.equal(await readFile(file, 'utf8'), original);
+	await assert.rejects(fs.readdir(join(scribeDataPaths(cwd).conversations, 'test', 'backups')), { code: 'ENOENT' });
 	assert.equal((await execute('BackupFile', { file_path: file })).isError, true);
 	allowed = true;
-	assert.equal((await edit('approved')).isError, false);
+	const approved = await edit('approved');
+	assert.equal(approved.isError, false);
+	const backup = /备份到 (.+)。/u.exec(approved.content)?.[1];
+	assert.ok(backup, approved.content);
+	assert.deepEqual(await readFile(join(cwd, backup)), Buffer.from(original));
 	assert.match(await readFile(file, 'utf8'), /^approved/u);
 });
 

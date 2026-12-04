@@ -9,6 +9,7 @@ import { historicalMessages, manualSummaryContext } from '../context/conversatio
 import { validGoalRef } from '../../interaction/chatGoal';
 import { replayConversation } from '../storage/taskStore';
 import { canResumeRun, pauseRun, wasSharedRef } from '../runResume';
+import { subagentSubmissionInstruction } from '../../tools/subagentTools';
 import { createTask } from '../taskManager';
 import type {
 	ApprovalResult, ConversationSnapshot, ConversationStore, ExecutionMode, Message, ModelService, RunContext, RunEvent, RunObserver,
@@ -939,9 +940,7 @@ export function createSubagentController(
 		].join('\n') : undefined;
 		ctx.subagentPrompt = [
 			self && `当前子助手编号为 ${agentId}，线程路径为 ${self.view.agentPath}。`,
-			ctx.submission?.textOnly
-				? '工作完成后，用独立一行 [SCRIBE_SUBMISSION] 开头、独立一行 [/SCRIBE_SUBMISSION] 结尾，之间填写完整最终稿。只有这份明确交稿会送达直接派发者。'
-				: self && '工作完成后，用 contact_subagent 的 report 操作提交包含结论和证据的最终稿，然后结束本轮。普通答复留在你的线程内。',
+			ctx.submission && `工作完成后，${subagentSubmissionInstruction(ctx.submission.textOnly)}只有明确提交的稿件会送达直接派发者。`,
 			(canModelSpawn || self || group.agents.size > 0) && '派发后可以继续手头能独立完成的工作。如果只剩等待分工，直接收尾结束本轮；来稿到达时会自动开一轮叫醒你，不要空等或反复查询。',
 			selected && `用户选定的子助手 ${selected.name}（${selected.id}）已开始处理这次请求。当前职责是答疑、核对和汇总该分工。`,
 			userSelectedAgent && !selected && '当前任务正在恢复用户选定的分工及待核对结果。',

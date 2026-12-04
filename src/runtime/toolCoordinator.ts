@@ -49,7 +49,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
 					memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 					diagnosticOwner: ctx.diagnosticOwner,
-					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
+					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport, attachmentReports: ctx.attachmentReports,
 					saveApprovalMode: commitApprovalMode && (async (mode) => { applyMode = await commitApprovalMode(mode); }),
 					askUser: input && (async (questions) => {
 						signal.throwIfAborted();

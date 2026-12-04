@@ -16,6 +16,7 @@ import { deferredInvokeName, unwrapToolCall } from '../../tools/deferredTools';
 
 const installer = 'scribe:skill-installer';
 const pageSize = 20_000;
+const skillDocPageSize = 50_000;
 const scanNotice = '技能扫描有异常，当前清单可能不完整。仍可使用已列出的技能。';
 const sessionReference = /^s_[\w-]{12}$/u;
 
@@ -258,7 +259,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 					if (fingerprint(raw) !== receipt.digest) throw new Error('文件内容已变化，请重新读取。');
 					track(s.id, receipt.file, raw);
 					deliveredInstruction = receipt.file === 'SKILL.md';
-					const end = receipt.offset + pageSize;
+					const end = receipt.offset + (deliveredInstruction ? skillDocPageSize : pageSize);
 					let companions = '';
 					if (deliveredInstruction && receipt.offset === 0) {
 						try { const names = await files(s); fileLists.set(s.id, names); companions = `\n配套文件：\n${names}`; }
@@ -302,7 +303,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 				}
 				if (initialGrants !== grants()) throw new SkillAccessChangedError('核对期间技能权限已变化。');
 			} : undefined;
-			return { messages: outgoing, guidance: state.list, instructionsByMessage: notes, beforeSend };
+			return { messages: outgoing, guidance: state.list, instructionsByMessage: notes, beforeSend, authorizedNames: authorized.map(({ name }) => name) };
 		},
 		delegation() {
 			return { inheritedSkills: delegated.inheritedSkills.map((skill) => ({ ...skill })),

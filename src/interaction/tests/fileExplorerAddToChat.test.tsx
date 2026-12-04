@@ -125,6 +125,7 @@ void test('ChatTabs adds references to the active tab, or opens a blank tab that
 	} as unknown as ScribeServices;
 	const plugin = {
 		services,
+		app: { secretStorage: { getSecret: () => null, setSecret: () => {} } },
 		activeNote: { note: () => null },
 		openLinkedConversation: async () => {},
 		openSubagent: () => {},

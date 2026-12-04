@@ -28,6 +28,15 @@ export const readTool = {
 		const file = requiredText(args, 'file_path');
 		const offset = positiveInteger(args.offset, 'offset', 0) ?? 1;
 		const limit = positiveInteger(args.limit, 'limit', 1);
+		if (/^attachment-report:\d+$/u.test(file)) {
+			return { async run() {
+				ctx.signal.throwIfAborted();
+				const report = ctx.attachmentReports?.get(file);
+				if (report === undefined || ctx.task.request.intent || !ctx.permissions.canSendOutbound()) throw new Error('本次任务没有这份附件解析报告。');
+				const start = Math.max(1, offset);
+				return (await formatLines(file, [report.split(TEXT_LINE_BREAK)], start, limit === undefined ? Infinity : start + limit - 1)).content;
+			} };
+		}
 		if (ctx.task.request.refs.some((ref) => ref.pastedImage && !ref.lines && ref.path === file)) {
 			if (args.offset !== undefined || args.limit !== undefined) throw new Error('读取图片时不要指定行号。');
 			return { run: async () => ({ content: '已读取任务附带的截图。', images: [await readCachedImage(ctx.cwd, file, ctx.signal)] }) };

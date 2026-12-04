@@ -48,7 +48,7 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	const local = options.find((s) => !s.implicit)!, personal = options.find((s) => s.implicit)!;
 	assert.ok(local.displayName === '项目提纲' && personal.displayName === '个人提纲');
 	assert.equal((await registry.list([], '')).filter((s) => s.name === 'outline').length, 1);
-	assert.equal(list.filter((s) => s.sourceLabel === '内置').length, 7);
+	assert.equal(list.filter((s) => s.sourceLabel === '内置').length, 8);
 	const signal = new AbortController().signal;
 	const request: TaskRequest = { conversationId: 'chat', instruction: '$outline 帮我写', refs: [], skillScope: registry.scope() };
 	const runtime = createSkillRun(registry, request, 32_000, signal);

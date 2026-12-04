@@ -6,7 +6,7 @@ import { createModelService } from '../providers';
 void test('prompt estimation includes history, tool results and declarations in a real Chat Completions payload', async () => {
 	let sent: Record<string, unknown> = {};
 	const service = createModelService({
-		read: async () => ({ type: 'api_key', key: 'test-key' }), list: async () => [],
+		read: async () => ({ type: 'api_key', key: 'test-key' }), readSecret: async () => ({ type: 'api_key', key: 'test-key' }), list: async () => [],
 		modify: async (_id, update) => update(undefined), delete: async () => {},
 	}, {
 		configure() {}, onStatus: () => () => {}, logs: () => [],

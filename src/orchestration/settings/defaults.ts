@@ -2,6 +2,7 @@ import type { ConfiguredModelType, CustomProviderSettings, LegacyWritingRules, M
 	ProviderModelDetails, ScribeSettings, SkillSettings } from '../../types';
 import { normalizeMcpSettings } from '../../tools/external/mcpConfig';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
+import { normalizeCompletionSettings } from '../completion/settings';
 import { normalizeVaultRelativePath } from '../../tools/support/pathUtils';
 import { DEFAULT_SUBAGENT_SETTINGS, normalizeSubagentSettings } from './subagentSettings';
 import { chatModelKey, isThinkingLevel } from './thinking';
@@ -41,6 +42,7 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 	skillSettings: normalizeSkillSettings(),
 	mcp: normalizeMcpSettings(undefined),
 	webSearch: normalizeWebSearchSettings(),
+	completion: normalizeCompletionSettings(),
 	videoLinkModel: null,
 	communication: { credentialIds: {}, proxyUrl: '', providerNames: {}, baseUrls: {}, protocols: {} },
 };
@@ -226,10 +228,16 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 		skillSettings: normalizeSkillSettings(stored.skillSettings),
 		mcp: normalizeMcpSettings(stored.mcp),
 		webSearch: normalizeWebSearchSettings(stored.webSearch),
+		completion: normalizeCompletionSettings(stored.completion),
 		...(stored.media !== undefined && { media: normalizeMediaSettings(stored.media, false, modelOverrides) }),
 		...(videoModel && { videoModel }),
 		videoLinkModel: (stored.videoLinkModel === undefined ? videoModel : validAnalysisModel(stored.videoLinkModel)) ?? null,
 		...(pdfModel && { pdfModel }),
+		...(stored.fileParsing !== undefined && { fileParsing: {
+			...(typeof stored.fileParsing?.credentialId === 'string' && /^[a-z0-9-]+$/.test(stored.fileParsing.credentialId)
+				? { credentialId: stored.fileParsing.credentialId }
+				: stored.fileParsing?.credentialId === null ? { credentialId: null } : {}),
+		} }),
 		...(stored.slashPresets !== undefined ? { slashPresets: normalizePresets(stored.slashPresets) } : {}),
 		...(writingRules ? { writingRules } : {}),
 		...(writingRulesBackup ? { writingRulesBackup } : {}),

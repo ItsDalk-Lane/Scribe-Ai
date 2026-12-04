@@ -30,7 +30,7 @@ rg -n 'extends (ItemView|PluginSettingTab|Modal)|new Modal\(|createRoot\(|create
 | 通用 | 聊天打开位置、会话删除确认；宿主设置行。[通用面板](../../src/interaction/SettingsTab.ts#L171) |
 | 个性化 | 长期记忆及目录规则设置；宿主设置行，包含打开管理、编辑弹窗的按钮。[分区](../../src/interaction/SettingsTab.ts#L272) · [目录规则](../../src/interaction/WritingRulesSettings.ts#L6) · [记忆](../../src/interaction/ContextPreferences.ts#L82) |
 | 模型 | 命令式 DOM 绘制服务商、模型清单和操作区，混用宿主按钮与开关。[入口](../../src/interaction/SettingsTab.ts#L200) · [内容](../../src/interaction/ModelSettings.ts#L32) |
-| 服务 | 视频、PDF、网页搜索、上下文压缩、媒体生成与语音配置，使用宿主设置行及自绘分组。[入口](../../src/interaction/SettingsTab.ts#L277) · [服务](../../src/interaction/ServiceSettings.ts#L13) · [媒体选项](../../src/interaction/mediaSettingsUi.ts#L38) |
+| 服务 | 媒体配置、文档解析、网络搜索三个横向子标签；媒体配置合并媒体生成与语音、本地及链接视频解析；文档解析包含 PDF 解析与 DeepSeek 文件解析模型。使用宿主设置行及自绘分组，子标签切换记住上次选择。[入口](../../src/interaction/SettingsTab.ts#L277) · [服务](../../src/interaction/ServiceSettings.tsx#L24) · [媒体选项](../../src/interaction/mediaSettingsUi.ts#L95) |
 | 技能 | React 列表/详情，偏好嵌入宿主控件。详情包括预览、文件树、编辑、元信息和依赖检查。[页面切换](../../src/interaction/skills/skillUi.tsx#L153) · [详情](../../src/interaction/skills/skillDetails.tsx#L207) · [偏好](../../src/interaction/skills/generalSettings.ts#L7) |
 | 子助手 | 运行方式、并发参数、角色管理；宿主设置行，角色编辑另开弹窗。[入口](../../src/interaction/SettingsTab.ts#L279) · [内容](../../src/interaction/SubagentSettings.ts#L14) |
 | MCP | 命令式 DOM、宿主菜单和下拉。包含列表、搜索、排序、状态、工具启停和导入入口。[入口](../../src/interaction/SettingsTab.ts#L280) · [内容](../../src/interaction/McpSettings.ts#L12) |
@@ -67,7 +67,7 @@ rg -n 'extends (ItemView|PluginSettingTab|Modal)|new Modal\(|createRoot\(|create
 
 | 用户入口 | 自绘触发器与宿主边界 |
 |---|---|
-| 设置 → 服务中的搜索 API 密钥，以及模型服务商配置弹窗中的凭据 | 两处都在控件行里嵌入宿主密钥控件，点击可见的关联按钮后转发到它的原生按钮。解除关联由旁边独立的按钮处理。[搜索服务](../../src/interaction/ServiceSettings.ts#L154) · [模型服务商](../../src/interaction/ProviderConfigModal.ts#L320) · [宿主控件](../../src/interaction/credentialLink.ts#L14) · [点击转交](../../src/interaction/credentialLink.ts#L39) |
+| 设置 → 服务中的搜索 API 密钥，以及模型服务商配置弹窗中的凭据 | 两处都在控件行里嵌入宿主密钥控件，点击可见的关联按钮后转发到它的原生按钮。解除关联由旁边独立的按钮处理。[搜索服务](../../src/interaction/ServiceSettings.tsx#L205) · [模型服务商](../../src/interaction/ProviderConfigModal.ts#L320) · [宿主控件](../../src/interaction/credentialLink.ts#L14) · [点击转交](../../src/interaction/credentialLink.ts#L39) |
 | 设置 → MCP 的服务器编辑弹窗 | 本地服务的环境变量、远程服务的请求头分别为每项创建密钥选择入口。远程认证另有访问令牌、OAuth 客户端密钥入口。四种字段复用 MCP 表单中的自绘关联按钮并转交宿主控件。[本地环境变量](../../src/interaction/mcpServerForm.ts#L147) · [远程请求头](../../src/interaction/mcpServerForm.ts#L162) · [逐项创建](../../src/interaction/mcpServerForm.ts#L72) · [访问令牌](../../src/interaction/mcpServerForm.ts#L167) · [客户端密钥](../../src/interaction/mcpServerForm.ts#L171) · [宿主控件](../../src/interaction/mcpServerForm.ts#L30) · [点击转交](../../src/interaction/mcpServerForm.ts#L48) |
 
 ## 浮层与宿主菜单

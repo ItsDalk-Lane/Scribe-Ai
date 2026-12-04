@@ -19,6 +19,7 @@ import { normalizeMcpSettings } from '../external/mcpConfig';
 import type { createMcpConnection, McpToolInfo } from '../external/mcpConnection';
 import { createMcpRun, createMcpTools } from '../external/mcpTools';
 import { readTools } from '../readTools';
+import { conversationTools } from '../conversationTools';
 
 void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核工具变化', async (t) => {
 	let settings = normalizeMcpSettings(undefined);
@@ -74,7 +75,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	saveFailure = false;
 	await manager.setEnabled(server.id, true);
 	await manager.setLoading('deferred', 4000);
-	const registry = createToolRegistry([() => createMcpTools(manager), deferredTools(() => registry.all())]);
+	const registry = createToolRegistry([conversationTools, () => createMcpTools(manager), deferredTools(() => registry.all())]);
 	const app = {} as App;
 	const task = createTask({ instruction: 'fixture', conversationId: 'fixture', refs: [] });
 	const signal = new AbortController().signal;
@@ -102,6 +103,15 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 		invoke('call_tool', { name, intent: '核对服务返回内容', arguments: args }, approve);
 	const found = (await invoke('search_tools', { query: 'save record' })).content;
 	const legacy = JSON.stringify({ tools: [{ name: alias, tool: 'Example / record', description: '[Example / record] save test record' }] });
+	run.conversationTools = { allows: (name) => name === 'ListConversations', prepare: () => ({ run: () => 'ok' }) };
+	const mixed = (await invoke('search_tools', { query: '' })).content;
+	const visibleSearchResult = async () => (await context.build(run, [
+		{ role: 'user', content: 'fixture' },
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'mixed', name: 'search_tools', input: { query: '' } }] },
+		{ role: 'tool', toolCallId: 'mixed', toolName: 'search_tools', content: mixed },
+	], 40_000)).messages.find(({ toolCallId }) => toolCallId === 'mixed')?.content;
+	assert.match(mixed, /ListConversations/u);
+	assert.ok(mixed.includes(alias));
 	assert.match(found, /record/);
 	assert.deepEqual((JSON.parse(found) as { tools: { inputSchema: unknown }[] }).tools[0]?.inputSchema, schema);
 	assert.equal(run.mcpRun.canReplay(found), true);
@@ -132,6 +142,9 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	assert.equal(run.mcpRun.canReplay(legacy), false);
 	assert.throws(() => run.mcpRun?.beforeSend(), /发送前/);
 	assert.equal((await proxy(alias, { i: 'stale' })).isError, true);
+	const filtered = await visibleSearchResult();
+	assert.match(filtered ?? '', /ListConversations/u);
+	assert.ok(!filtered?.includes(alias));
 	await invoke('search_tools', { query: 'new definition' });
 	await prepare();
 	fail = true;
@@ -145,6 +158,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	assert.equal(calls, 2);
 	assert.equal(closing, 1);
 	assert.equal(manager.isConnected('Example'), false);
+	run.conversationTools = undefined;
 	// 服务停用后没有可搜的工具，通道本身也不再常驻。
 	assert.deepEqual((await prepare()).tools, []);
 	assert.match(run.mcpRun.changes().join('\n'), /已断开/);

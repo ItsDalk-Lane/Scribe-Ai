@@ -51,11 +51,12 @@ async function settingsWithLibrary(t: TestContext, library: Partial<ManagedSkill
 		click(await within(settings.ownerDocument.body).findByRole('menuitem', { name: 'System search' }));
 		return dialog('System search');
 	}
-	async function restore() {
-		click(await within(settings).findByRole('button', { name: 'Restore built-in skills' }));
-		return dialog('Restore built-in skills');
-	}
-	return { dialog, dialogs, dispose, notify, search, restore };
+		async function restore() {
+			click(await within(settings).findByRole('button', { name: 'Add skill' }));
+			click(await within(settings.ownerDocument.body).findByRole('menuitem', { name: 'Add built-in skills' }));
+			return dialog('Add built-in skills');
+		}
+		return { dialog, dialogs, dispose, notify, search, restore, settings };
 }
 
 void test('system skill search preserves selection, batch review, and late package cleanup', async t => {
@@ -146,16 +147,17 @@ void test('built-in skill restore rechecks each row and keeps nested reset cance
 		if (name === 'removed') throw new Error('Fixture restore failed');
 		states = states.map(item => item.name === name ? { ...item, status: 'installed' } : item);
 	});
-	const settings = await settingsWithLibrary(t, { builtinStatus, revision, restore });
-	const installed = await settings.restore();
-	const empty = await within(installed).findByText('All built-in skills are installed.');
-	assert.ok(empty.closest('.scribe-ui-dialog-layout > .scribe-ui-dialog-body'), 'Built-in recovery uses the shared dialog body');
-	assert.ok(empty.classList.contains('scribe-ui-empty-state') && button(installed, 'Restore all').disabled);
-	escape(installed);
+		const settings = await settingsWithLibrary(t, { builtinStatus, revision, restore });
+		// 内置技能全部已安装时，下拉菜单里不展示“添加内置技能”。
+		click(await within(settings.settings).findByRole('button', { name: 'Add skill' }));
+		await within(settings.settings.ownerDocument.body).findByRole('menuitem', { name: 'System search' });
+		assert.equal(within(settings.settings.ownerDocument.body).queryByRole('menuitem', { name: 'Add built-in skills' }), null);
+		escape(settings.settings.ownerDocument.body);
 
-	states = [{ name: 'edited', status: 'modified' }, { name: 'stale', status: 'missing' },
-		{ name: 'removed', status: 'removed' }, { name: 'conflict', status: 'conflict' }];
-	const recovery = await settings.restore();
+		states = [{ name: 'edited', status: 'modified' }, { name: 'stale', status: 'missing' },
+			{ name: 'removed', status: 'removed' }, { name: 'conflict', status: 'conflict' }];
+		testWindow.dispatchEvent(new testWindow.Event('focus'));
+		const recovery = await settings.restore();
 	await within(recovery).findByRole('button', { name: 'Reset' });
 	const restoreAll = button(recovery, 'Restore all');
 	assert.ok(restoreAll.classList.contains('scribe-ui-button') && !restoreAll.disabled);
@@ -184,8 +186,9 @@ void test('built-in skill restore rechecks each row and keeps nested reset cance
 	await waitFor(() => assert.ok(within(row(recovery, 'edited')).queryByRole('button') === null));
 	escape(recovery);
 
-	states = [{ name: 'edited', status: 'modified' }];
-	const leaving = await settings.restore();
+		states = [{ name: 'edited', status: 'modified' }];
+		testWindow.dispatchEvent(new testWindow.Event('focus'));
+		const leaving = await settings.restore();
 	click(await within(leaving).findByRole('button', { name: 'Reset' }));
 	await settings.dialog('Reset built-in skill');
 	settings.dispose();

@@ -119,12 +119,12 @@ void test('media service settings select six operations and restore the saved mo
 		},
 	} as unknown as ScribeAiPlugin;
 	const open = () => {
-		const panel = new Element();
-		renderMediaSettings(panel as unknown as HTMLElement, plugin);
-		return panel.children[0]!.children;
+		const group = new Element();
+		renderMediaSettings(group as unknown as HTMLElement, plugin);
+		return group.children;
 	};
 	const rows = open();
-	const [, , image, video, synthesize, recognize] = rows;
+	const [, image, video, synthesize, recognize] = rows;
 	assert.deepEqual(rows.map((row) => row.name).filter(Boolean),
 		['Image generation model', 'Video generation model', 'Speech synthesis model', 'Speech recognition model',
 			'Image editing model', 'Video editing model']);
@@ -142,7 +142,7 @@ void test('media service settings select six operations and restore the saved mo
 	assert.deepEqual(settings.media.selections?.image, { providerId: AGENT_PLAN_PROVIDER_ID, model: 'doubao-seedream-5.0-flash' });
 	assert.equal(settings.media.imageDirectory, 'Assets/Images');
 	settings.media = normalizeMediaSettings(JSON.parse(JSON.stringify(settings.media)));
-	const [, status, restoredImage] = open();
+	const [status, restoredImage] = open();
 	assert.ok(restoredImage?.change);
 	assert.equal(restoredImage.value, 'doubao-seedream-5.0-flash');
 	reject = true;

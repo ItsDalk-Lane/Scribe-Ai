@@ -16,7 +16,7 @@ import { matchesApprovedPlan, submittedPlan } from '../interaction/chatPlan';
 import { connectPlanRun } from './context/planRun';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { chatTaskReadTools } from '../tools/chatTaskTools';
-import { isModelAvailable, isProviderEnabled, isTextModel, videoModelFor } from './settings/modelAvailability';
+import { isModelAvailable, isPdfAnalysisModelAvailable, isProviderEnabled, isTextModel, videoModelFor } from './settings/modelAvailability';
 import { createSkillRun } from './context/skillRun';
 import { bindSkillMentions, SkillSteeringError } from '../skills/mentions';
 import type { SkillRegistry } from './context/skills';
@@ -25,9 +25,13 @@ import { randomUUID } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { logScope } from '../communication/diagnostics';
+import { createCredentialStore } from '../communication/credentials';
 import { meteredService } from './meteredService';
+import { checkQueuedFileDestination, createFileAnalysis } from './context/fileAnalysis';
+import { restoredReports } from './context/analysisReports';
 import { checkQueuedPdfDestination, createPdfAnalysis } from './context/pdfAnalysis';
 import { pdfSources } from './context/pdfAttachments';
+import { fileAttachmentSources, imageAttachmentSources } from './context/fileAttachments';
 import { createVideoAnalysis } from './context/videoAnalysis';
 import { transcodableVideo } from './context/videoEncoding';
 import { videoSourceKind, videoSources } from './context/videoAttachments';
@@ -481,23 +485,59 @@ async function runTask(
 		}
 			const prior = restored?.run ?? (replaceAt !== undefined ? loaded.runs[replaceAt] : saved.runs.at(-1));
 		const retryAttachments = prior && ['interrupted', 'failed', 'cancelled'].includes(prior.state.status) ? prior : undefined;
+		const savedFile = restored?.run.fileAnalysis;
+		const savedFileIncludesPdf = Boolean(restored?.run.fileAnalysisIncludesPdf);
+		const savedFileIncludesImages = Boolean(restored?.run.fileAnalysisIncludesImages);
+		if (ctx && savedFile) {
+				ctx.fileAnalysis = () => Promise.resolve(restoredReports(restored?.run.fileItems, restored?.run.fileAnalysisKeys, savedFile));
+		}
 		if (ctx && !child) {
+			const pdfPaths = pdfSources(task.request);
+			const nativeImagePaths = imageAttachmentSources(task.request);
+			const docPaths = fileAttachmentSources(task.request, false);
+			const pdfAvailable = Boolean(models && settings.pdfModel && isPdfAnalysisModelAvailable(settings, settings.pdfModel, models));
+			const imageFallback = savedFileIncludesImages
+				|| Boolean(nativeImagePaths.length && models?.modelCapabilities?.(selection.providerId, selection.model).imageInput === false);
+			const filePaths = savedFile ? [] : fileAttachmentSources(task.request, !pdfAvailable, imageFallback);
+			ctx.fileAnalysisImages = imageFallback ? new Set(nativeImagePaths) : undefined;
+			ctx.credentials = createCredentialStore(app, settings.communication);
 			if (!sideSnapshot && !intent) {
-				ctx.pdfAnalysis = await createPdfAnalysis(ctx, settings, models, transcript.recordUsage,
-					{ previous: retryAttachments?.pdfItems, alreadySaved: Boolean(restored),
-						save: (item) => conversations.append(conversationId, [{ type: 'pdf-item', taskId: task.id, item }]) },
-					{ confirmResume: restored ? observer.confirmResume : undefined, preview: transcript.previewUsage, queued: queued?.message });
-			} else if (pdfSources(task.request).length) throw new Error('请在普通聊天中提交 PDF 附件。');
+				if (pdfPaths.length && !savedFileIncludesPdf && pdfAvailable) {
+					ctx.pdfAnalysis = await createPdfAnalysis(ctx, settings, models, transcript.recordUsage,
+						{ previous: retryAttachments?.pdfItems, alreadySaved: Boolean(restored),
+							save: (item) => conversations.append(conversationId, [{ type: 'pdf-item', taskId: task.id, item }]) },
+						{ confirmResume: restored ? observer.confirmResume : undefined, preview: transcript.previewUsage, queued: queued?.message });
+				}
+				if (pdfPaths.length && !savedFileIncludesPdf && !pdfAvailable && savedFile) {
+					throw new Error('PDF 解析模型不可用，无法续做已开始的文件解析。');
+				}
+				if (savedFile && !savedFileIncludesImages && !imageFallback && nativeImagePaths.length
+					&& models?.modelCapabilities?.(selection.providerId, selection.model).imageInput === false) {
+					throw new Error('主模型不支持图片，且已保存的文件解析报告不含图片。请重新提交任务。');
+				}
+				if (filePaths.length) {
+					ctx.fileAnalysis = await createFileAnalysis(ctx, settings, models, transcript.recordUsage, filePaths,
+						{ previous: restored?.run.fileItems ?? retryAttachments?.fileItems, alreadySaved: Boolean(restored),
+							save: (item) => conversations.append(conversationId, [{ type: 'file-item', taskId: task.id, item }]) },
+						{ confirmResume: restored ? observer.confirmResume : undefined, preview: transcript.previewUsage, queued: queued?.message,
+							saveReport: (content, includesPdf, includesImages, keys) => conversations.append(conversationId,
+								[{ type: 'file-analysis', taskId: task.id, content, includesPdf, includesImages, keys }]) });
+				}
+			} else if (pdfPaths.length || docPaths.length || filePaths.length || nativeImagePaths.length && imageFallback) {
+				throw new Error('请在普通聊天中提交文档附件。');
+			}
 		}
 		const savedVideo = restored?.run.videoAnalysis;
 		if (ctx && savedVideo) {
-			ctx.videoAnalysis = { sources: restored.run.videoAnalysisSources ?? ['file', 'link'], read: () => Promise.resolve(savedVideo) };
+			ctx.videoAnalysis = { sources: restored.run.videoAnalysisSources ?? ['file', 'link'],
+				read: () => Promise.resolve(restoredReports(restored.run.videoItems, restored.run.videoAnalysisKeys, savedVideo)) };
 		} else if (ctx && models && !sideSnapshot && !child && !intent) {
 			ctx.videoAnalysis = await createVideoAnalysis(ctx, settings, models, transcript.recordUsage,
-				(content, sources) => conversations.append(task.request.conversationId, [{ type: 'video-analysis', taskId: task.id, content, sources }]),
+				(content, sources, keys) => conversations.append(task.request.conversationId, [{ type: 'video-analysis', taskId: task.id, content, sources, keys }]),
 				{ previous: retryAttachments?.videoItems, alreadySaved: Boolean(restored), save: (item) => conversations.append(task.request.conversationId, [{ type: 'video-item', taskId: task.id, item }]) },
 				restored ? observer.confirmResume : undefined, transcript.previewUsage);
 		}
+		if (ctx.pdfAnalysis || ctx.fileAnalysis || ctx.videoAnalysis) ctx.attachmentReports = new Map();
 		const agent = runtime.createAgent(ctx, restored?.run.state);
 		state = await agent.loop.run(ctx, agent.state);
 		if (task.request.goalRound && goal && !runSignal.aborted) {
@@ -1021,11 +1061,20 @@ export function createSessionController(
 					}
 					address = destination.baseUrl;
 				}
-				if (pdfSources(task.request).length) {
+				const pdfPaths = pdfSources(task.request);
+				const pdfAvailable = Boolean(models && settings.pdfModel && isPdfAnalysisModelAvailable(settings, settings.pdfModel, models));
+				const imageFallback = Boolean(imageAttachmentSources(task.request).length
+					&& models?.modelCapabilities?.(selection.providerId, selection.model).imageInput === false);
+				const filePaths = fileAttachmentSources(task.request, !pdfAvailable, imageFallback);
+				if (pdfAvailable && pdfPaths.length) {
 					const pdf = settings.pdfModel;
 					if (pdf && models?.prepareModel) await models.prepareModel(pdf, signal);
 					signal.throwIfAborted();
 					checkQueuedPdfDestination(message, settings.pdfModel, models?.modelConnection);
+				}
+				if (filePaths.length) {
+					signal.throwIfAborted();
+					checkQueuedFileDestination(message, settings);
 				}
 				return runTask(task, app, settings, runtime, conversations, selection, signal, activityObserver(observer, task.request.conversationId), {
 					managed, management, queued: { message, address, onStarted }, steering, rememberConversation,
@@ -1047,7 +1096,9 @@ export function createSessionController(
 		try {
 			if (message.request.selection) throw new Error('选区问答已停用，请新建普通提问。');
 			if (message.request.target || message.request.intent) throw new Error('这条消息需要单独发送。');
-			if (pdfSources(message.request).length) throw new Error('含 PDF 的消息需作为独立任务重新发送。');
+			if (pdfSources(message.request).length || fileAttachmentSources(message.request, false).length) {
+				throw new Error('含文档附件的消息需作为独立任务重新发送。');
+			}
 			if (videoSources(message.request, transcodableVideo).some((source) => videoModelFor(settings, videoSourceKind(source)))) {
 				throw new Error('含视频的消息需作为独立任务重新发送。');
 			}

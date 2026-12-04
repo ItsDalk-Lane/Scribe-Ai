@@ -112,7 +112,10 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 	let activeNote: string | undefined;
 	const ruleLookups: string[] = [];
 	const ruleReads: string[] = [];
-	const app = { workspace: { getActiveFile: () => activeNote ? { path: activeNote } : null }, vault: {
+	const secrets = new Map<string, string>();
+	const app = { secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null,
+		setSecret: (id: string, value: string) => { secrets.set(id, value); } },
+		workspace: { getActiveFile: () => activeNote ? { path: activeNote } : null }, vault: {
 		adapter: {
 			getBasePath: () => cwd,
 			async process(path: string, update: (content: string) => string) {
@@ -137,10 +140,11 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 		directory,
 		ruleLookups,
 		ruleReads,
+		secrets,
 		setActiveNote: (path: string) => { activeNote = path; },
 		connect: (stream: ModelService['stream'], model: Partial<ScribeSettings> = firstModel,
 			thinkingOptions?: ModelService['thinkingOptions'], modelService?: Pick<ModelService, 'send' | 'contextLimits' | 'modelCapabilities' | 'modelOrigin'
-				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs, localState?: LocalState) => {
+				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection' | 'uploadFile'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs, localState?: LocalState) => {
 			const settings = normalizeSettings(model);
 			const skills = withSkills ? createSkillRegistry(app, settings, async () => {}, {
 				draft: async () => false, install: async () => false,
@@ -378,6 +382,52 @@ void test('PDF attachments require a configured PDF connection and fail before s
 	assert.match(invalid.error ?? '', /缺少有效的 PDF 文件头/u);
 });
 
+void test('多份 PDF 超过内联预算时按项交付，读取完整报告不重复解析', async (t) => {
+	const { cwd, directory, connect } = await fixture(t);
+	const paths = ['甲.pdf', '乙.pdf'];
+	await Promise.all(paths.map((name) => writeFile(join(cwd, name), '%PDF-1.4\nfixture')));
+	const settings = { ...firstModel, pdfModel: secondModel,
+		providerModels: { [firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model] } };
+	const requests: ModelRequest[] = [];
+	const sent: string[] = [];
+	const sessions = connect((request) => {
+		requests.push(request);
+		const text = requestText(request);
+		const refs = [...text.matchAll(/完整报告可用 Read 读取 (attachment-report:\d+)/gu)].map((match) => match[1]!);
+		if (requests.length === 1) {
+			assert.deepEqual(refs, ['attachment-report:1', 'attachment-report:2']);
+			assert.match(text, /甲.pdf 的首页证据/u);
+			assert.match(text, /乙.pdf 的首页证据/u);
+			assert.doesNotMatch(text, /末页证据/u);
+			return reply('', [{ id: 'report', name: 'Read', input: { file_path: refs[1], offset: 3 } }]);
+		}
+		assert.match(request.messages.find(({ toolCallId }) => toolCallId === 'report')?.content ?? '', /乙.pdf 的末页证据/u);
+		return reply('已交付两份材料的对照。');
+	}, settings, undefined, {
+		contextLimits: () => ({ contextWindow: 24_000, maxTokens: 2_000 }),
+		modelOrigin: () => 'https://pdf.example',
+		modelConnection: (_provider, model) => ({ api: 'openai-responses',
+			baseUrl: model === secondModel.model ? 'https://pdf.example/v1' : 'https://chat.example/v1', source: 'configured' }),
+		modelCapabilities: (_provider, model) => ({ structuredOutput: false, pdfAnalysis: model === secondModel.model }),
+		async send(request) {
+			const { filename } = await request.pdf!.load(request.signal!);
+			await request.beforeSend?.('https://pdf.example/v1/responses');
+			sent.push(filename);
+			return reply(`${filename} 的首页证据\n${'x'.repeat(10_000)}\n${filename} 的末页证据`).result();
+		},
+	});
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId: id, instruction: '比较两份材料。', refs: paths.map((path) => ({ path })) }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.deepEqual(sent, paths);
+	assert.equal(requests.length, 2);
+	assert.equal(result.messages.at(-1)?.content, '已交付两份材料的对照。');
+	const saved = (await createConversationStore(directory).load(id)).runs.at(-1);
+	assert.equal(saved?.pdfItems?.length, 2);
+	assert.match(saved?.pdfItems?.[1]?.content ?? '', /乙.pdf 的末页证据/u);
+});
+
 void test('PDF analysis sends originals to the specialist, checkpoints reports, and hands off text on resume', async (t) => {
 	const { cwd, directory, connect } = await fixture(t);
 	const paths = ['one.PDF', 'two.pdf'];
@@ -471,6 +521,246 @@ void test('PDF analysis sends originals to the specialist, checkpoints reports, 
 	assert.deepEqual(await store.getQueued(queuedId), []);
 	assert.deepEqual(calls, [...paths, ...paths]);
 	assert.equal(mainCalls, 2);
+});
+
+void test('file parsing uploads office documents and takes over PDFs when PDF analysis is unavailable', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t);
+	const files = ['brief.docx', 'chart.bmp', 'fallback.pdf'];
+	await writeFile(join(cwd, files[0]!), Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('brief fixture')]));
+	await writeFile(join(cwd, files[1]!), Buffer.concat([Buffer.from('BM'), Buffer.from('bitmap fixture')]));
+	await writeFile(join(cwd, files[2]!), Buffer.from('%PDF-1.4\nfallback fixture'));
+	secrets.set('file-key', 'mock-file-key');
+	const settings = {
+		...firstModel, fileParsing: { credentialId: 'file-key' },
+		providerModels: { [firstModel.providerId]: [firstModel.model] },
+	};
+	const uploads: string[] = [];
+	const removals: string[] = [];
+	const sideRequests: ModelRequest[] = [];
+	const mainRequests: ModelRequest[] = [];
+	const service: Parameters<Awaited<ReturnType<typeof fixture>>['connect']>[3] = {
+		modelType: () => 'text',
+		modelCapabilities: () => ({ structuredOutput: false }),
+		modelOrigin: ({ model }) => model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example',
+		modelConnection: (_provider, model) => ({
+			api: 'openai-completions',
+			baseUrl: model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example/v1',
+			source: 'configured',
+		}),
+		async uploadFile({ apiKey, filename, purpose, beforeSend, onTransmission, blob }) {
+			assert.equal(apiKey, 'mock-file-key');
+			assert.equal(purpose, 'rich_layout_recognition');
+			const text = await blob.text();
+			if (filename === 'fallback.pdf') assert.match(text, /%PDF-1\.4/u);
+			uploads.push(filename);
+			await beforeSend?.('https://api.deepseek.com/files');
+			await onTransmission?.('https://api.deepseek.com/files');
+			const id = 'file-api-' + filename.replace(/[^a-z0-9_-]/giu, '-');
+			return { id, remove: async () => { removals.push(filename); } };
+		},
+		async send(request) {
+			if (request.file) {
+				sideRequests.push(request);
+				assert.equal(request.file.apiKey, 'mock-file-key');
+				assert.equal(request.file.fileId.startsWith('file-api-'), true);
+				assert.deepEqual(request.tools, []);
+				assert.equal(request.messages[0]?.content, '整理文件中的事实。');
+				await request.beforeSend?.('https://api.deepseek.com/chat/completions');
+				await request.onTransmission?.('https://api.deepseek.com/chat/completions');
+				return reply('文件报告：' + request.file?.fileId, [], { reportedUsage: { prompt: 17, output: 5 } }).result();
+			}
+			mainRequests.push(request);
+			assert.equal(request.model, firstModel.model);
+			assert.equal(request.file, undefined);
+			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			return reply('已整理。').result();
+		},
+	};
+	const sessions = connect((request) => {
+		mainRequests.push(request);
+		assert.match(requestText(request), /文件解析模型的资料报告/u);
+		return reply('已整理。');
+	}, settings, undefined, service);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const task = { conversationId: id, instruction: '整理文件中的事实。', refs: files.map((path) => ({ path, kind: 'file' as const })) };
+	const result = await sessions.submit(task).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.deepEqual(uploads, files);
+	assert.deepEqual(removals, files);
+	assert.equal(sideRequests.length, 3);
+	assert.equal(runUsage(result)?.byKind.document?.count, 3);
+	const saved = (await createConversationStore(directory).load(id)).runs[0];
+	assert.equal(saved?.fileItems?.length, 3);
+	assert.equal(saved?.fileAnalysisIncludesPdf, true);
+	assert.match(saved?.fileAnalysis ?? '', /文件报告/u);
+	assert.equal(mainRequests.length, 1);
+
+	const missing = connect(() => assert.fail('missing file key must stop the chat request'), {
+		...settings, fileParsing: { credentialId: null },
+	}, undefined, service);
+	t.after(() => missing.dispose());
+	const failed = await missing.submit({ ...task, conversationId: await missing.createConversation() }).result;
+	assert.equal(failed.status, 'failed');
+	assert.match(failed.error ?? '', /服务 → 文档解析/u);
+	assert.deepEqual(uploads, files);
+});
+
+void test('rotating the linked key after document upload stops parsing and removes the upload', async (t) => {
+	const { cwd, connect, secrets } = await fixture(t);
+	const file = 'brief.pdf';
+	await writeFile(join(cwd, file), '%PDF-1.4\nfixture');
+	secrets.set('file-key', 'old-fixture-key');
+	const calls: string[] = [];
+	const sessions = connect(() => assert.fail('the chat model must not receive the attachment'), {
+		...firstModel, fileParsing: { credentialId: 'file-key' },
+	}, undefined, {
+		async uploadFile({ apiKey, beforeSend, onTransmission }) {
+			assert.equal(apiKey, 'old-fixture-key');
+			await beforeSend?.('https://api.deepseek.com/files');
+			await onTransmission?.('https://api.deepseek.com/files');
+			calls.push('upload');
+			secrets.set('file-key', 'new-fixture-key');
+			return { id: 'file-api-fixture', remove: async () => { calls.push('remove'); } };
+		},
+		async send() {
+			calls.push('parse');
+			throw new Error('the parser should not be invoked after key rotation');
+		},
+	});
+	t.after(() => sessions.dispose());
+	const conversationId = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId, instruction: '分析文档', refs: [{ path: file }] }).result;
+	assert.equal(result.status, 'failed');
+	assert.match(result.error ?? '', /密钥已变更/u);
+	assert.deepEqual(calls, ['upload', 'remove']);
+});
+
+void test('an interrupted file analysis resume reuses finished uploads and reports', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t);
+	const files = ['first.docx', 'second.docx'];
+	for (const path of files) await writeFile(join(cwd, path), Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from(path)]));
+	secrets.set('file-key', 'mock-file-key');
+	const settings = { ...firstModel, fileParsing: { credentialId: 'file-key' },
+		providerModels: { [firstModel.providerId]: [firstModel.model] } };
+	const uploads: string[] = [];
+	let pause: (() => void) | undefined;
+	const service: Parameters<Awaited<ReturnType<typeof fixture>>['connect']>[3] = {
+		modelType: () => 'text',
+		modelCapabilities: () => ({ structuredOutput: false }),
+		modelOrigin: ({ model }) => model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example',
+		modelConnection: (_provider, model) => ({ api: 'openai-completions',
+			baseUrl: model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example/v1', source: 'configured' }),
+		async uploadFile({ filename, beforeSend, onTransmission }) {
+			uploads.push(filename);
+			await beforeSend?.('https://api.deepseek.com/files');
+			await onTransmission?.('https://api.deepseek.com/files');
+			return { id: 'file-api-' + filename.replace(/[^a-z0-9_-]/giu, '-'), remove: async () => {} };
+		},
+		async send(request) {
+			if (request.file) {
+				if (request.file?.fileId?.includes('second')) pause?.();
+				await request.beforeSend?.('https://api.deepseek.com/chat/completions');
+				await request.onTransmission?.('https://api.deepseek.com/chat/completions');
+				return reply('报告 ' + request.file?.fileId, [], { reportedUsage: { prompt: 9, output: 3 } }).result();
+			}
+			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			return reply('完成。').result();
+		},
+	};
+	const sessions = connect((request) => {
+		assert.match(requestText(request), /文件解析模型的资料报告/u);
+		return reply('完成。');
+	}, settings, undefined, service);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const task = { conversationId: id, instruction: '整理两份文件。', refs: files.map((path) => ({ path, kind: 'file' as const })) };
+	const first = sessions.submit(task);
+	pause = () => sessions.pause(first.taskId);
+	assert.equal((await first.result).status, 'interrupted');
+	const stored = (await createConversationStore(directory).load(id)).runs[0];
+	assert.equal(stored?.fileItems?.length, 1);
+	assert.equal(stored?.fileAnalysis, undefined);
+	assert.deepEqual(uploads, files);
+	pause = undefined;
+	const resumed = await sessions.resume(id, first.taskId).result;
+	assert.equal(resumed.status, 'done', resumed.error);
+	assert.deepEqual(uploads, [...files, 'second.docx']);
+	const completed = (await createConversationStore(directory).load(id)).runs[0];
+	assert.equal(completed?.fileItems?.length, 2);
+	assert.deepEqual(completed?.fileAnalysisIncludesPdf, false);
+	assert.match(completed?.fileAnalysis ?? '', /报告/u);
+});
+
+void test('images fall back to file parsing only when the chat model has no image input, and resume keeps them out of the native request', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t);
+	const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('png fixture')]);
+	await writeFile(join(cwd, 'photo.png'), png);
+	secrets.set('file-key', 'mock-file-key');
+	const settings = { ...firstModel, fileParsing: { credentialId: 'file-key' },
+		providerModels: { [firstModel.providerId]: [firstModel.model] } };
+	const uploads: string[] = [];
+	const service: Parameters<Awaited<ReturnType<typeof fixture>>['connect']>[3] = {
+		modelType: () => 'text',
+		modelCapabilities: (_provider, model) => ({ structuredOutput: false,
+			imageInput: model === firstModel.model ? vision : undefined }),
+		modelOrigin: ({ model }) => model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example',
+		modelConnection: (_provider, model) => ({ api: 'openai-completions',
+			baseUrl: model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example/v1', source: 'configured' }),
+		async uploadFile({ filename, beforeSend, onTransmission }) {
+			uploads.push(filename);
+			await beforeSend?.('https://api.deepseek.com/files');
+			await onTransmission?.('https://api.deepseek.com/files');
+			return { id: 'file-api-photo', remove: async () => {} };
+		},
+		async send(request) {
+			assert.equal(request.model, 'deepseek-flash');
+			assert.equal(request.file?.fileId, 'file-api-photo');
+			await request.beforeSend?.('https://api.deepseek.com/chat/completions');
+			await request.onTransmission?.('https://api.deepseek.com/chat/completions');
+			return reply('图片报告：一张图表。', [], { reportedUsage: { prompt: 7, output: 3 } }).result();
+		},
+	};
+	let vision = false;
+	let pauseOnMain: (() => void) | undefined;
+	const main = (request: ModelRequest) => {
+		if (vision) {
+			assert.ok(request.images?.required, 'vision models keep the native image path');
+		} else {
+			assert.equal(request.images, undefined, 'file-parsed images must not load as native images');
+			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			assert.match(requestText(request), /图片报告/u);
+		}
+		pauseOnMain?.();
+		return reply('完成。');
+	};
+	const sessions = connect(main, settings, undefined, service);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const task = { conversationId: id, instruction: '说明这张图。', refs: [{ path: 'photo.png', kind: 'file' as const }] };
+	const result = await sessions.submit(task).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.deepEqual(uploads, ['photo.png']);
+	const saved = (await createConversationStore(directory).load(id)).runs[0];
+	assert.equal(saved?.fileAnalysisIncludesImages, true);
+
+	// 报告已保存后中断，续做复用已存报告：不装载原生图片；跨运行复用报告缓存需重新上传，与 PDF 通道一致。
+	const interruptedId = await sessions.createConversation();
+	const interrupted = sessions.submit({ ...task, conversationId: interruptedId });
+	pauseOnMain = () => sessions.pause(interrupted.taskId);
+	assert.equal((await interrupted.result).status, 'interrupted');
+	pauseOnMain = undefined;
+	const resumedRun = await sessions.resume(interruptedId, interrupted.taskId).result;
+	assert.equal(resumedRun.status, 'done', resumedRun.error);
+	assert.deepEqual(uploads, ['photo.png', 'photo.png']);
+
+	// 主模型支持图片时，同一附件仍走原生图片通道，不再上传。
+	vision = true;
+	const visionSessions = connect(main, settings, undefined, service);
+	t.after(() => visionSessions.dispose());
+	const nativeRun = await visionSessions.submit({ ...task, conversationId: await visionSessions.createConversation() }).result;
+	assert.equal(nativeRun.status, 'done', nativeRun.error);
+	assert.deepEqual(uploads, ['photo.png', 'photo.png']);
 });
 
 void test('a catalog tool denial hides tools and prevents an unsolicited model call from reading a file', async (t) => {
@@ -1202,11 +1492,11 @@ void test('goal review verifies each cited note and the actual exit status of a 
 		async send(request) {
 			await confirmGoalEndpoint(request);
 			const evidence = JSON.parse(request.messages[0]!.content) as {commands: unknown; answer?: string; notes: Record<string,{whole: boolean}[]>};
-			assert.deepEqual(evidence.commands, [{command, status: 'success'}]);
+			assert.deepEqual(evidence.commands, []);
 			assert.equal(evidence.answer, undefined);
 			assert.ok(evidence.notes['甲.md']?.[0]?.whole && evidence.notes['乙.md']?.[0]?.whole);
 			reviewed++;
-			return reply(JSON.stringify([[enough ? '甲的原文' : '乙的原文', '乙的原文'], 'success'])).result();
+			return reply(JSON.stringify([[enough ? '甲的原文' : '乙的原文', '乙的原文']])).result();
 		},
 	});
 	t.after(() => sessions.dispose());
@@ -1219,6 +1509,40 @@ void test('goal review verifies each cited note and the actual exit status of a 
 	const second = await run();
 	assert.equal(second.goalReview, 'passed');
 	assert.equal(reviewed, 2);
+});
+
+void test('自动目标按真实前台退出回执本地验收，失败或其他目录的回执不能完成目标', async (t) => {
+	const { cwd, connect } = await fixture(t);
+	await mkdir(join(cwd, 'other'));
+	await writeFile(join(cwd, 'marker'), 'root');
+	await writeFile(join(cwd, 'other', 'marker'), 'other');
+	let command = '';
+	let workdir: string | undefined;
+	let mainCalls = 0;
+	const sessions = connect((request) => {
+		mainCalls++;
+		const receipt = request.messages.find(({ toolCallId }) => toolCallId === 'exec');
+		if (!receipt) return atGoalEndpoint(request, reply('', [{ id: 'exec', name: 'Bash', input: { command, ...(workdir && { cwd: workdir }) } }]));
+		const report = JSON.stringify({ checks: [{ criterion: 1, evidence: '声称已通过' }], remaining: [] });
+		return atGoalEndpoint(request, reply(`已执行。\n<!-- scribe-goal-report: ${report} -->`));
+	}, firstModel, undefined, { send: () => assert.fail('机械验收不应发起额外模型请求') });
+	t.after(() => sessions.dispose());
+	for (const [cmd, directory, expected] of [
+		['test -f marker', undefined, 'complete'],
+		['test -f absent', undefined, 'paused'],
+		['test -f marker', 'other', 'paused'],
+	] as const) {
+		command = cmd;
+		workdir = directory;
+		const criteria = [`运行「${cmd}」应成功。`];
+		const goal: ChatGoal = { objective: '运行校验', criteria, status: 'active', usedRounds: 1, totalRounds: 1 };
+		const id = await sessions.createConversation();
+		const result = await sessions.submit({ conversationId: id, instruction: goal.objective, refs: [], goalRound: true, goalContext: goalRoundInstruction(goal) },
+			{}, undefined, { goal, executionMode: 'full-access' }).result;
+		assert.equal(result.goalReview, expected === 'complete' ? 'passed' : 'needs-evidence');
+		assert.equal(finishGoalRound(goal, result, result.goalReview).status, expected);
+	}
+	assert.equal(mainCalls, 6);
 });
 
 void test('mechanical goal completion checks the current note locally before accepting the earlier receipt', async (t) => {
@@ -1606,7 +1930,7 @@ void test('streamed usage estimates input at transmission and keeps per-attempt 
 	];
 	let requests = 0;
 	const model = createModelService({
-		read: async () => undefined, list: async () => [], modify: async (_provider, fn) => fn(undefined), delete: async () => {},
+		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_provider, fn) => fn(undefined), delete: async () => {},
 	}, {
 		configure() {}, onStatus: () => () => {}, logs: () => [],
 		fetch: async () => {
@@ -3052,6 +3376,7 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	await sessions.submit({ conversationId: id, instruction: earlier, refs: [] }).result;
 	const run = await sessions.submit({ conversationId: id, instruction: '规划索引更新。', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
 	assert.equal(run.status, 'done', run.error);
+	assert.equal(turns, 2, '动态切到计划后成功提交，无模型确认轮次');
 	for (const callId of ['enter-plan', 'submit-plan']) {
 		const result = run.messages.find(({ toolCallId }) => toolCallId === callId);
 		assert.equal(result?.isError, false, result?.content ?? callId);
@@ -3084,9 +3409,11 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	assert.equal(broadened.status, 'failed');
 	assert.equal(executions.length, 0);
 	const revisionBranch = await sessions.forkConversation(id, plan.taskId);
+	const beforeRevision = turns;
 	const revision = await sessions.submit({ conversationId: revisionBranch.id, instruction: '请补充归档规则。',
 		intent: 'plan', revisesPlanTaskId: plan.taskId, refs: [] }).result;
 	assert.equal(revision.status, 'done', revision.error);
+	assert.equal(turns - beforeRevision, 1);
 	assert.equal(submittedPlan((await reopened.load(revisionBranch.id)).runs.at(-1))?.markdown, revisedDraft);
 	assert.equal((await sessions.submit(approvedPlanRequest(revised, 'fresh')).result).status, 'done');
 	assert.equal((await sessions.submit(approvedPlanRequest(forked, 'continue')).result).status, 'done');
@@ -3105,6 +3432,42 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	assert.match(JSON.stringify(continued.messages), /归档已核对的索引/u);
 	await sessions.deleteConversation(id);
 	await assert.rejects(access(file), { code: 'ENOENT' });
+});
+
+void test('结构化计划正文重复标题和编号验收时仍一次提交，卡片以独立字段为准', async (t) => {
+	const { connect, directory } = await fixture(t);
+	const literal = ['```markdown', '## 验收条件', '1. 代码示例里的内容。', '```'].join('\n');
+	const body = ['# 正文重复标题', '逐页核对旧索引。', literal, '## 验收条件', '1. 正文里的冲突条件。',
+		'### 补充', '冲突章节的细节。', '## 范围', '仅处理现有索引。'].join('\n\n');
+	let requests = 0;
+	const sessions = connect((request) => {
+		requests++;
+		if (requests === 2) {
+			assert.match(requestText(request), /<approved-plan>[\s\S]*逐页核对旧索引。/u);
+			assert.equal(JSON.stringify(request.messages).match(/逐页核对旧索引。/gu)?.length, 1);
+			return reply('已按确认的计划执行。');
+		}
+		const submit = request.tools.find(({ name }) => name === 'SubmitPlan');
+		assert.deepEqual(submit?.inputSchema.required, ['title', 'body', 'criteria', 'intent']);
+		return reply('', [{ id: 'submit-structured', name: 'SubmitPlan', input: {
+			title: '索引整理', body, criteria: ['每个条目都有来源。'], decisions: '请决定是否保留旧别名。',
+		} }]);
+	}, firstModel, undefined, undefined, false, true);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId: id, instruction: '给出整理方案。', intent: 'plan', refs: [] }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(requests, 1);
+	const plan = submittedPlan((await createConversationStore(directory).load(id)).runs.at(-1));
+	assert.ok(plan);
+	assert.equal(plan.title, '索引整理');
+	assert.deepEqual(plan.criteria, ['每个条目都有来源。']);
+	assert.deepEqual(plan.markdown.split('\n').filter((line) => /^# /u.test(line)), ['# 索引整理']);
+	assert.doesNotMatch(plan.markdown, /正文里的冲突条件|冲突章节的细节/u);
+	assert.ok(plan.markdown.includes(literal));
+	assert.match(plan.markdown, /仅处理现有索引。\n\n## 待你决定\n请决定是否保留旧别名。/u);
+	assert.equal((await sessions.submit(approvedPlanRequest(plan, 'continue')).result).status, 'done');
+	assert.equal(requests, 2);
 });
 
 void test('conversation tools launch unopened chats, route approvals once, and manage saved history', { timeout: 10_000 }, async (t) => {

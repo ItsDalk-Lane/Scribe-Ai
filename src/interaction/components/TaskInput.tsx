@@ -4,6 +4,7 @@ import { SIDE_CHAT_ICON } from '../../constants';
 import { retainDraftImages } from '../../orchestration/storage/retainedImages';
 import { userImageReferences } from '../../orchestration/context/imageAttachments';
 import { pdfAttachmentPath } from '../../orchestration/context/pdfAttachments';
+import { fileAttachmentPath } from '../../orchestration/context/fileAttachments';
 import type { ExecutionMode, SkillInfo, SkillMention, SkillRegistry, TaskTarget } from '../../types';
 import { clipboardImages, saveClipboardImage } from '../composerImages';
 import { hasDroppableReferences, resolveDroppedReferences } from '../droppedReferences';
@@ -56,8 +57,11 @@ interface TaskInputProps {
 	modelValue: string;
 	modelSaving?: boolean;
 	modelSelecting?: boolean;
-	pdfAnalysisSupported?: boolean;
+	documentAnalysisSupported?: boolean;
 	pdfAnalysisModelLabel?: string;
+	fileAnalysisModelLabel?: string;
+	/** 主模型不支持图片时，本地图像附件改走文件解析。 */
+	imageAnalysisFallback?: boolean;
 	thinking: ThinkingSelection;
 	error: string;
 	instruction: string;
@@ -92,7 +96,8 @@ interface TaskInputProps {
 
 export default function TaskInput({
 	inputRef, busy, disabled, suspended = false, visible = true, conversationId, context, contextMetric, executionMode, composerMode, vaultOnly, placeholder,
-	modelGroups, modelValue, modelSaving = false, modelSelecting = false, pdfAnalysisSupported = false, pdfAnalysisModelLabel,
+	modelGroups, modelValue, modelSaving = false, modelSelecting = false, documentAnalysisSupported = false, pdfAnalysisModelLabel, fileAnalysisModelLabel,
+	imageAnalysisFallback = false,
 	thinking, error, instruction, skills, skillScope, skillMentions,
 	target, onRemoveTarget, onChange, onModelChange, onThinkingChange, onSubmit, onStop, queueDuringRun = false,
 	onContinueQueue, queueContinuingDisabled, onClose, onResume, slashCommands,
@@ -171,15 +176,18 @@ export default function TaskInput({
 	}, [suspended, visible, inputRef]);
 	const attachedImages = context.refs.filter(({ kind, lines, path }) => kind !== 'folder' && !lines && isImageFile(path));
 	const hasPdf = context.refs.some(pdfAttachmentPath);
-	const pdfIssue = !hasPdf ? undefined : !pdfAnalysisSupported || isSideCommand
-		? tr('请在普通聊天中发送 PDF。', 'Send PDFs in a regular chat.')
-		: !pdfAnalysisModelLabel ? tr('请先在「服务 → PDF 解析」中选择可用的 PDF 解析模型。',
-			'Select an available PDF analysis model in Services → PDF analysis first.') : undefined;
-	const missingPrompt = !instruction.trim() && (modeKind === 'goal' || (!attachedImages.length && !hasPdf));
+	const hasFile = context.refs.some(fileAttachmentPath) || imageAnalysisFallback && attachedImages.length > 0;
+	const documentIssue = !hasPdf && !hasFile ? undefined : !documentAnalysisSupported || isSideCommand
+		? tr('请在普通聊天中发送文档附件。', 'Send document attachments in a regular chat.')
+		: hasFile && !fileAnalysisModelLabel ? tr('请先在「服务 → 文档解析」中关联文件解析的 DeepSeek API 密钥。',
+			'Link a DeepSeek API key for file parsing in Services → Document analysis first.')
+			: hasPdf && !pdfAnalysisModelLabel && !fileAnalysisModelLabel ? tr('请先在「服务 → 文档解析」中选择可用的 PDF 解析模型或关联文件解析密钥。',
+				'Select a PDF analysis model or link a file parsing key in Services → Document analysis first.') : undefined;
+	const missingPrompt = !instruction.trim() && (modeKind === 'goal' || (!attachedImages.length && !hasPdf && !hasFile));
 	// 命令自身不可用时（例如空白聊天里的侧聊）发送按钮置灰并说明原因。
 	const sideIssue = isSideCommand ? commandUnavailable({ name: 'side', args: '', argsStart: 0 }) : undefined;
 	const blocked = disabled || commandRunning || pasting || Boolean(sideIssue)
-		|| (slashDraft ? draftLocked : Boolean(pdfIssue && !isSkillMenu)
+		|| (slashDraft ? draftLocked : Boolean(documentIssue && !isSkillMenu)
 			|| (!isSideCommand && (contextLocked || (!isSkillMenu && (modelSaving || !modelValue || missingPrompt)))));
 	const actionLabel = busy ? text.chatStop : isSkillMenu ? skillMenuText().title : isSideCommand ? text.sideChatOpen : slashDraft ? slashText.run : text.submit;
 	const queueHint = busy && queueDuringRun && !slashDraft ? text.queueEnterHint : undefined;
@@ -401,7 +409,7 @@ export default function TaskInput({
 						}
 					}}
 				/>
-				{(pdfIssue || sideIssue || skillError || error) && <div className="scribe-chat-error" role="alert">{pdfIssue || sideIssue || skillError || error}</div>}
+				{(documentIssue || sideIssue || skillError || error) && <div className="scribe-chat-error" role="alert">{documentIssue || sideIssue || skillError || error}</div>}
 				<div className="scribe-compose-toolbar">
 					<IconButton icon="plus" variant="ghost" size="sm" className="scribe-compose-tool scribe-compose-reference" disabled={referencesDisabled}
 						aria-label={text.chatAddContext} title={text.chatAddContext} aria-expanded={referenceMenuOpen}

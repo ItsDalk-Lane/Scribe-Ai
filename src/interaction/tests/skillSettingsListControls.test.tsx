@@ -45,11 +45,14 @@ void test('the skills settings list retains search focus and checks consent befo
 	const notify = t.mock.fn();
 	const unsubscribe = t.mock.fn();
 	const budget = { shortened: false, omitted: [] };
-	const skills = {
-		library: { list, setEnabled, readIcon, revision, remove, builtinStatus: async () => [] },
-		options: () => ({ sharedDirectories: [], catalogBudgetPercent: 2, catalogBudgetMaxTokens: 10000 }),
-		subscribe: () => unsubscribe, budgetStatus: () => budget, notify,
-	};
+		let builtinStates: { name: string; status: 'installed' | 'removed' | 'missing' | 'modified' | 'conflict' }[] = [
+			{ name: 'visualize', status: 'installed' },
+		];
+		const skills = {
+			library: { list, setEnabled, readIcon, revision, remove, builtinStatus: async () => builtinStates },
+			options: () => ({ sharedDirectories: [], catalogBudgetPercent: 2, catalogBudgetMaxTokens: 10000 }),
+			subscribe: () => unsubscribe, budgetStatus: () => budget, notify,
+		};
 	const document = testWindow.document as unknown as Document;
 	const shell = document.body.createDiv();
 	const settings = shell.createDiv();
@@ -65,9 +68,24 @@ void test('the skills settings list retains search focus and checks consent befo
 	assert.equal((await view.findByRole('status')).textContent, 'Loading…');
 	assert.ok(!view.queryByText('No skills yet'));
 	loaded([]);
-	const empty = await view.findByText('No skills yet');
-	assert.ok(empty.classList.contains('scribe-ui-empty-state') && empty.querySelector('.scribe-ui-icon[aria-hidden="true"]'));
-	assert.ok(view.getByRole('button', { name: 'Restore built-in skills' }).classList.contains('scribe-ui-button'));
+		const empty = await view.findByText('No skills yet');
+		assert.ok(empty.classList.contains('scribe-ui-empty-state') && empty.querySelector('.scribe-ui-icon[aria-hidden="true"]'));
+		// 外层工具栏不再单独展示“恢复内置技能”，添加技能为胶囊触发按钮；内置技能齐全时菜单里不出现“添加内置技能”。
+		assert.equal(view.queryByRole('button', { name: 'Restore built-in skills' }), null);
+		const addButton = view.getByRole('button', { name: 'Add skill' });
+		assert.ok(addButton.classList.contains('scribe-skill-add-trigger'));
+		click(addButton);
+		await within(document.body).findByRole('menuitem', { name: 'Local import' });
+		assert.equal(within(document.body).queryByRole('menuitem', { name: 'Add built-in skills' }), null);
+		click(addButton);
+		// 当有内置技能被删除后，“添加内置技能”才出现在添加技能菜单中。
+		builtinStates = [{ name: 'visualize', status: 'removed' }];
+		testWindow.dispatchEvent(new testWindow.Event('focus'));
+		await waitFor(() => {
+			click(addButton);
+			assert.ok(within(document.body).queryByRole('menuitem', { name: 'Add built-in skills' }));
+			click(addButton);
+		});
 
 	installed = [broken, healthy];
 	testWindow.dispatchEvent(new testWindow.Event('focus'));

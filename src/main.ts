@@ -22,6 +22,8 @@ import { createServices } from './services';
 import { sweepRetainedFiles } from './interaction/dataDirectorySettings';
 import type { McpSettings } from './tools/external/mcpConfig';
 import { normalizeWebSearchSettings, type WebSearchSettings } from './tools/external/webSearchSettings';
+import { completionExtension } from './interaction/completionEditor';
+import { DEFAULT_COMPLETION_SETTINGS, normalizeCompletionSettings, type CompletionSettings } from './orchestration/completion/settings';
 import { MissingConversationError } from './types';
 import type { ConversationMessageSource, NoteRef, ScribeServices, ScribeSettings, VideoSourceKind } from './types';
 
@@ -111,6 +113,10 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 
 		this.addSettingTab(new ScribeAiSettingTab(this.app, this));
+		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。
+		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。读已校验的设置，避免每次按键重新归一。
+		this.registerEditorExtension(completionExtension(this.services.completion,
+			() => this.services.settings.completion ?? DEFAULT_COMPLETION_SETTINGS));
 		if (typeof __SCRIBE_UI_GALLERY__ !== 'undefined' && __SCRIBE_UI_GALLERY__) {
 			const { registerGallery } = await import('../dev/gallery');
 			registerGallery(this);
@@ -121,6 +127,7 @@ export default class ScribeAiPlugin extends Plugin {
 		diagnostics.useSink(undefined);
 		this.services?.orchestration.sessions.dispose();
 		this.services?.tools.mcp?.dispose();
+		this.services?.interactiveViews?.dispose();
 	}
 
 	openSubagent(conversationId: string, agentId: string) {
@@ -299,6 +306,15 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 	}
 
+	async saveCompletionSettings(update: (current: CompletionSettings) => CompletionSettings): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const completion = normalizeCompletionSettings(update(normalizeCompletionSettings(settings.completion)));
+			await this.writeSettings({ ...settings, completion });
+			settings.completion = completion;
+		});
+	}
+
 	async saveVideoModel(source: VideoSourceKind, videoModel: ScribeSettings['videoModel']): Promise<void> {
 		await this.enqueueSettingsSave(async () => {
 			const { settings, communication } = this.services;
@@ -322,6 +338,15 @@ export default class ScribeAiPlugin extends Plugin {
 			}
 			await this.writeSettings({ ...settings, pdfModel });
 			settings.pdfModel = pdfModel;
+		});
+	}
+
+	async saveFileParsingSettings(update: (current: NonNullable<ScribeSettings['fileParsing']>) => NonNullable<ScribeSettings['fileParsing']>): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const fileParsing = update(settings.fileParsing ?? {});
+			await this.writeSettings({ ...settings, fileParsing });
+			settings.fileParsing = fileParsing;
 		});
 	}
 

@@ -40,7 +40,7 @@ void test('PDF eligibility is limited to the documented provider routes and curr
 void test('dedicated Gemini request sends the original PDF through the selected route after address confirmation', async () => {
 	const address = 'https://opencode.ai/inference/google/v1beta';
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'mock-key' }),
+		read: async () => ({ type: 'api_key', key: 'mock-key' }), readSecret: async () => ({ type: 'api_key', key: 'mock-key' }),
 		list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
 	};
 	let confirmed = false;

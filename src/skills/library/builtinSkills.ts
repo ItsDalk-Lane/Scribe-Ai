@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+import { gunzipSync } from "node:zlib";
 import builtinSkillAssets from "./builtinSkillAssets";
 import type { SkillPackage } from "./contracts";
 
@@ -26,6 +28,11 @@ export function getBuiltinSkillPackages(): SkillPackage[] {
       origin: `${asset.repository}/tree/main/${asset.upstreamPath}`,
       version: asset.revision,
     },
-    files: asset.files.map((file) => ({ path: file.path, data: encoder.encode(file.content) })),
+    files: asset.files.map((file) => ({
+      path: file.path,
+      data: "gzipBase64" in file && typeof file.gzipBase64 === "string"
+        ? new Uint8Array(gunzipSync(Buffer.from(file.gzipBase64, "base64")))
+        : encoder.encode(file.content),
+    })),
   }));
 }

@@ -1,5 +1,26 @@
 import type { ToolDefinition, ToolModule } from '../types';
 import { fileToolInput, requiredText } from './support/fileAccess';
+import { MAX_GOAL_CRITERIA, validGoalCriteria } from '../interaction/chatGoal';
+import { structuredPlanBody } from '../interaction/chatPlan';
+
+export const submitPlanToolName = 'SubmitPlan';
+
+function planMarkdown(input: unknown): string {
+	const args = fileToolInput(input, ['markdown', 'title', 'body', 'criteria', 'decisions']);
+	// 已保存的工具调用和旧客户端仍可提交原有格式。
+	if (Object.keys(args).length === 1 && args.markdown !== undefined) return requiredText(args, 'markdown');
+	const title = requiredText(args, 'title').trim();
+	const body = structuredPlanBody(requiredText(args, 'body').trim());
+	const decisions = args.decisions === undefined ? '' : structuredPlanBody(requiredText(args, 'decisions', true).trim());
+	const criteria: unknown = Array.isArray(args.criteria) ? args.criteria.map((item: unknown) =>
+		typeof item === 'string' ? item.trim() : item) : args.criteria;
+	if (args.markdown !== undefined || /[\r\n]/u.test(title) || !validGoalCriteria(criteria) || criteria.some((item) => /[\r\n]/u.test(item))) {
+		throw new Error('请提供单行标题和逐项列出的验收条件。');
+	}
+	if (!body) throw new Error('请在正文中填写方案步骤。');
+	return [`# ${title}`, body, ...(decisions ? [`## 待你决定\n${decisions}`] : []),
+		'## 验收条件\n' + criteria.map((criterion) => '- ' + criterion).join('\n')].join('\n\n');
+}
 
 export interface RunPlanTools {
 	path: string;
@@ -20,12 +41,17 @@ const definitions: ToolDefinition[] = [{
 		return { independent: true, run: () => plan.enter() };
 	},
 }, {
-	name: 'SubmitPlan', description: '把完整的 Markdown 计划保存并交给用户确认，一步完成。正文包含一级标题和可核对的验收条件；修订时传入完整新版。提交后简短说明需要用户决定的事项，由用户选择继续执行或要求修改。',
+	name: submitPlanToolName, description: '完成调查和待办后，提交标题、完整的方案正文、可核对的验收条件及需要用户决定的事项。提交成功就交付计划卡片并结束本轮，等待用户批准或修订。',
 	isReadOnly: false,
-	inputSchema: { type: 'object', properties: { markdown: { type: 'string' } }, required: ['markdown'], additionalProperties: false },
+	inputSchema: { type: 'object', properties: {
+		title: { type: 'string', description: '单行计划标题。' },
+		body: { type: 'string', description: '用 Markdown 写背景和执行步骤。标题、验收条件和待决定事项分别填入对应字段，由插件排版。' },
+		criteria: { type: 'array', minItems: 1, maxItems: MAX_GOAL_CRITERIA, description: '直接填写各项验收条件的文字。', items: { type: 'string' } },
+		decisions: { type: 'string', description: '有需要时说明待用户决定的事项。' },
+	}, required: ['title', 'body', 'criteria'], additionalProperties: false },
 	prepare(input, { task, plan }) {
-		const markdown = requiredText(fileToolInput(input, ['markdown']), 'markdown');
 		if (task.request.intent !== 'plan' || !plan) throw new Error('只能在计划模式下提交计划。');
+		const markdown = planMarkdown(input);
 		return { independent: true, run: () => plan.submit(markdown) };
 	},
 }];

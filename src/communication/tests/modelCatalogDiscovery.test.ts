@@ -126,7 +126,7 @@ void test('official catalog readers accept Together arrays and choose anonymous 
 		return Response.json({ data: [{ id: 'latest-public-chat' }] });
 	};
 	const credentials: CredentialStore = {
-		read: async (id) => id === 'together' ? { type: 'api_key', key: 'together-key' } : undefined,
+		read: async (id) => id === 'together' ? { type: 'api_key', key: 'together-key' } : undefined, readSecret: async (id) => id === 'together' ? { type: 'api_key', key: 'together-key' } : undefined,
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const together = await fetchOfficialModelCatalog('together', 'https://api.together.ai/v1', credentials, fetch, signal);
@@ -141,7 +141,7 @@ void test('official catalog readers accept Together arrays and choose anonymous 
 
 void test('Vercel lists the official unfiltered directory and retains explicit specialized model types', async () => {
 	const credentials: CredentialStore = {
-		read: () => { throw Error('The public Vercel directory does not need a credential'); },
+		read: () => { throw Error('The public Vercel directory does not need a credential'); }, readSecret: () => { throw Error('The public Vercel directory does not need a credential'); },
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const result = await fetchOfficialModelCatalog('vercel-ai-gateway', 'https://ai-gateway.vercel.sh', credentials, async (input) => {
@@ -162,7 +162,7 @@ void test('Vercel lists the official unfiltered directory and retains explicit s
 void test('Volcengine subscription inference endpoints are not generic catalog endpoints', async () => {
 	const reads: string[] = [];
 	const credentials: CredentialStore = {
-		read: async (id) => { reads.push(id); return { type: 'api_key', key: 'fixture' }; },
+		read: async (id) => { reads.push(id); return { type: 'api_key', key: 'fixture' }; }, readSecret: async (id) => { reads.push(id); return { type: 'api_key', key: 'fixture' }; },
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const ark = 'https://ark.cn-beijing.volces.com';
@@ -232,7 +232,7 @@ void test('Kimi Code authenticates discovery with the resolved SDK OAuth bearer 
 void test('MiMo and TypeSafe catalogs keep documented non-chat models as typed candidates', async () => {
 	let requests = 0;
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'directory-fixture' }),
+		read: async () => ({ type: 'api_key', key: 'directory-fixture' }), readSecret: async () => ({ type: 'api_key', key: 'directory-fixture' }),
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const fetch: Transport['fetch'] = async (input, init) => {

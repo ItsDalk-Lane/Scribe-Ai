@@ -1,4 +1,5 @@
 import { conversationToolNames } from './conversationTools';
+import { isDeepStrictEqual } from 'node:util';
 import { toolExecutionInput } from './support/toolInput';
 import { sceneTools } from './toolVisibility';
 import type { ToolContext, ToolDefinition, ToolModule } from '../types';
@@ -25,6 +26,26 @@ function candidates(all: readonly ToolDefinition[], ctx: ToolContext): ToolDefin
 
 function definition(tool: ToolDefinition) {
 	return { name: tool.name, description: tool.description, inputSchema: tool.inputSchema };
+}
+
+export function replayDeferredSearch(content: string, builtins: readonly ToolDefinition[],
+	mcp: ToolContext['mcpRun'], allowed: ToolContext['permissions']['canCallTool']): string {
+	if (!content.startsWith('{')) return content;
+	const unavailable = '按需工具定义已变更或不再获准。需要时请重新搜索。';
+	try {
+		const page = JSON.parse(content) as { tools?: unknown[]; nextOffset?: number };
+		if (!Array.isArray(page.tools)) return unavailable;
+		const tools = page.tools.filter((entry): boolean => {
+			if (!entry || typeof entry !== 'object' || !('name' in entry) || typeof entry.name !== 'string') return false;
+			if ('tool' in entry) return mcp?.canReplay(JSON.stringify({ tools: [entry] }), allowed) === true;
+			const builtin = builtins.find(({ name }) => name === entry.name && isDeferredTool(name));
+			return Boolean(builtin && allowed(builtin) && isDeepStrictEqual(entry, definition(builtin)));
+		});
+		if (tools.length === page.tools.length) return content;
+		return tools.length ? JSON.stringify({ tools, nextOffset: page.nextOffset }).replaceAll('<', '\\u003c') : unavailable;
+	} catch {
+		return unavailable;
+	}
 }
 
 export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule {

@@ -2,10 +2,9 @@ import type {
 	AuthOperationOptions,
 	Credential,
 	CredentialInfo,
-	CredentialStore,
 } from '@earendil-works/pi-ai';
 import type { App } from 'obsidian';
-import type { CommunicationSettings } from '../types';
+import type { CommunicationSettings, CredentialStore } from '../types';
 
 const SECRET_PREFIX = 'scribe-ai-';
 const pendingByStorage = new WeakMap<App['secretStorage'], Map<string, Promise<void>>>();
@@ -48,13 +47,15 @@ export function createCredentialStore(
 	app: App,
 	settings: CommunicationSettings,
 ): CredentialStore {
-	const chains = pendingByStorage.get(app.secretStorage) ?? new Map<string, Promise<void>>();
-	pendingByStorage.set(app.secretStorage, chains);
+	// 部分宿主替身没有密钥库；独立服务的按槽位读取仍可用，链式写入退化为进程内共享。
+	const storageKey: object = app.secretStorage ?? app;
+	const chains = pendingByStorage.get(storageKey as App['secretStorage']) ?? new Map<string, Promise<void>>();
+	pendingByStorage.set(storageKey as App['secretStorage'], chains);
 	// 槽位名称只用于创建，不能用来推断当前服务商有权读取旧密钥。
 	const secretId = (providerId: string) => Object.prototype.hasOwnProperty.call(settings.credentialIds, providerId)
 		? settings.credentialIds[providerId]
 		: undefined;
-	const read = (id: string | undefined) => id ? parseCredential(app.secretStorage.getSecret(id)) : undefined;
+	const read = (id: string | undefined) => id ? parseCredential(app.secretStorage?.getSecret(id) ?? null) : undefined;
 	const checkSignal = (options?: AuthOperationOptions) => options?.signal?.throwIfAborted();
 	const enqueue = <T>(id: string, task: () => Promise<T>): Promise<T> => {
 		const previous = chains.get(id) ?? Promise.resolve();
@@ -69,6 +70,10 @@ export function createCredentialStore(
 		async read(providerId, options) {
 			checkSignal(options);
 			return read(secretId(providerId));
+		},
+		async readSecret(secretId, options) {
+			checkSignal(options);
+			return read(secretId);
 		},
 		async list(options) {
 			checkSignal(options);

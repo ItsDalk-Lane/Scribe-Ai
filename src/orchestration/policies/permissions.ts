@@ -29,6 +29,7 @@ export async function createPermissionPolicy(
 	cwd: string, configDir: string, refs: NoteRef[], toolsEnabled: () => boolean = () => true,
 	mode?: ExecutionMode | (() => ExecutionMode | undefined), allowConfigReferences = true,
 	approvedCommand?: (cwd: string, command: string) => boolean,
+	viewsDirectory?: string,
 ): Promise<PermissionPolicy> {
 	const vaultRoot = await realpath(cwd);
 	const roots = [cwd, vaultRoot];
@@ -37,6 +38,10 @@ export async function createPermissionPolicy(
 	const privateRoots = roots.map((root) => scribeDataPaths(root).root);
 	const actualPrivateRoot = await canonicalPath(scribeDataPaths(vaultRoot).root);
 	if (!includesPath(actualPrivateRoot, vaultRoot)) privateRoots.push(actualPrivateRoot);
+	const allowedViewRoots = viewsDirectory
+		? [resolve(viewsDirectory), await canonicalPath(resolve(viewsDirectory))].filter((candidate) =>
+			privateRoots.some((root) => includesPath(root, candidate) && candidate !== root))
+		: [];
 	const inVault = (path: string) => roots.some((root) => includesPath(root, path));
 	const explicit = (await Promise.all(refs.map(async (ref) => {
 		const path = resolve(cwd, ref.path);
@@ -53,11 +58,12 @@ export async function createPermissionPolicy(
 	)));
 	const pathKey = (path: string) => process.platform === 'darwin' || process.platform === 'win32' ? path.toLowerCase() : path;
 	const isProtected = (path: string) => protectedRoots.some((root) => includesPath(pathKey(root), pathKey(path)));
+	const isAllowedViewPath = (path: string) => allowedViewRoots.some((root) => includesPath(pathKey(root), pathKey(path)));
 	const isScribePrivate = (path: string, forWrite = false) => privateRoots.some((root) => {
 		const target = pathKey(path);
 		const base = pathKey(root);
 		if (target === base) return forWrite;
-		return includesPath(base, target) && !includesPath(resolve(base, 'skills'), target);
+		return includesPath(base, target) && !includesPath(resolve(base, 'skills'), target) && !isAllowedViewPath(path);
 	});
 
 	function access(path: string, forWrite: boolean): boolean {

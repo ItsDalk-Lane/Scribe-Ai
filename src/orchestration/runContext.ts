@@ -9,6 +9,8 @@ import { planDraftToolNames } from '../tools/planTools';
 import { subagentToolNames } from '../tools/subagentTools';
 import { isWithinPath } from '../tools/support/pathUtils';
 import { createPermissionPolicy } from './policies/permissions';
+import { viewDirectoryPath } from './storage/interactiveViews';
+import { conversationIdPattern } from './storage/paths';
 import { createReadDelivery } from '../runtime/readDelivery';
 import type { ExecutionMode, RunContext, Task } from '../types';
 
@@ -36,8 +38,11 @@ export async function createRunContext(
 	const refs = sideChat ? task.request.refs.filter((ref) => !isAbsolute(ref.path) || (ref.kind === 'file' && ref.addedExternal))
 		: intent === 'review' ? [] : intent === 'plan'
 			? task.request.refs.filter(({ path }) => !isAbsolute(path) && isWithinPath(cwd, resolve(cwd, path))) : task.request.refs;
+	const viewsDirectory = !intent && !sideChat && task.request.conversationId && conversationIdPattern.test(task.request.conversationId)
+		? viewDirectoryPath(cwd, task.request.conversationId)
+		: undefined;
 	const permissions = await createPermissionPolicy(cwd, configDir, refs, toolsEnabled,
-		intent ? undefined : executionMode, intent !== 'plan', approvedCommand);
+		intent ? undefined : executionMode, intent !== 'plan', approvedCommand, viewsDirectory);
 	const callAllowed = permissions.canCallTool.bind(permissions);
 	permissions.canCallTool = (tool) => callAllowed(tool) && (tool.name !== askUserQuestionName || options.observer.askUser?.available() === true);
 	signal.throwIfAborted();

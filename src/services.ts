@@ -29,6 +29,8 @@ import { createMcpManager } from './tools/external/mcp';
 import { normalizeMcpSettings } from './tools/external/mcpConfig';
 import type { McpSettings } from './tools/external/mcpConfig';
 import { createWebSearchService } from './tools/external/webTools';
+import { createCompletionService } from './orchestration/completion/pipeline';
+import { createInteractiveViewHost } from './interaction/interactiveViewHost';
 import { arkPlanConnection, createMediaTools } from './tools/external/mediaTools';
 import type {
 	CommunicationLayer,
@@ -66,6 +68,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		},
 	});
 	const webSearch = createWebSearchService(settings, app.secretStorage, cwd, { name: manifest.id, version: manifest.version });
+	const completion = createCompletionService(settings, app.secretStorage);
 	const mediaFetch = createNodeFetch(undefined, { timeouts: { firstByteMs: 150_000 }, observer: observeOutbound });
 	const mediaVideos = conversations.mediaVideoHistory && createMediaVideoJobs({
 		history: conversations.mediaVideoHistory, fetcher: mediaFetch, cwd, configDir: app.vault.configDir,
@@ -136,6 +139,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	};
 
 	const skills = createSkillRegistry(app, settings, saveSettings, skillReview, mcp.isConnected);
+	const interactiveViews = createInteractiveViewHost(cwd, skills);
 	const orchestration: OrchestrationLayer = {
 		sessions: createSessionController(
 			app, settings, runtime, conversations, communication.models.thinkingOptions, communication.models, tools.shellJobs, skills, onConversationDeleted, localState, mediaVideos,
@@ -146,5 +150,5 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	};
 
 	return { app, settings, paths: { data: paths.root, logs: paths.logs, cache: paths.conversations }, logs,
-		localState, communication, tools, webSearch, mediaVideos, orchestration, runtime, usageLedger };
+		localState, communication, tools, webSearch, completion, interactiveViews, mediaVideos, orchestration, runtime, usageLedger };
 }

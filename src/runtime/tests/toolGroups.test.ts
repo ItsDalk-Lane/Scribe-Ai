@@ -82,7 +82,7 @@ void test('分类器失败封闭：外发、阻塞等待、延迟通道与 MCP �
 	const run = await runContext(t, app);
 	const ctx = { ...run, app } as ToolContext;
 	const base = read(files[0]!);
-	for (const name of ['web_search', 'WaitConversations', 'ShellJobOutput', 'call_tool', 'mcp__fake__Read']) {
+	for (const name of ['web_search', 'web_fetch', 'WaitConversations', 'ShellJobOutput', 'call_tool', 'mcp__fake__Read']) {
 		assert.equal(executor.concurrentCall!({ id: 'x', name, input: {} }, ctx), false, name);
 		assert.equal(await executor.prepareConcurrentGroup!([base, { id: 'x', name, input: {} }], ctx), undefined, name);
 	}

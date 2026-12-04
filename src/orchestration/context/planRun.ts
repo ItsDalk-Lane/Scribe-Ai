@@ -57,7 +57,7 @@ export function connectPlanRun(ctx: RunContext, store: Pick<ConversationStore, '
 			const prior = await store.readPlanDraft(conversationId, task.id);
 			await store.savePlanDraft(conversationId, task.id, { markdown, submitted: true },
 				prior ? planRevision(prior.markdown) : undefined);
-			return '计划已提交等待用户确认。可简短说明关键决定，然后结束本轮。';
+			return '计划已提交，等待用户确认。';
 		},
 	};
 }

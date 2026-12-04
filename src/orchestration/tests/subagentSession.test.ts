@@ -24,6 +24,7 @@ import { createSessionController } from '../sessionController';
 import { normalizeSettings } from '../settings/defaults';
 import { createTask } from '../taskManager';
 import { createConversationStore } from '../storage/conversationStore';
+import { testSecretStorage } from './testSecretStorage';
 import { fixtureToolIntents } from '../../runtime/tests/agentFixture';
 
 const model = { providerId: 'test-provider', model: 'subagent-fixture' };
@@ -124,7 +125,7 @@ function treeIdle(sessions: ReturnType<typeof createSessionController>, conversa
 
 void test('a different model service waits for consent and stopping a worker dismisses only its own request', { timeout: 5_000 }, async (t) => {
 	const root = await mkdtemp(join(tmpdir(), 'scribe-subagent-route-'));
-	const app = { vault: { adapter: { getBasePath: () => root }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => root }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 	const registry = createToolRegistry([subagentTools]);
 	const foreign = { providerId: 'another-provider', model: 'alternate' };
 	const authorized: string[] = [];
@@ -191,7 +192,7 @@ void test('a different model service waits for consent and stopping a worker dis
 
 void test('a dispatched worker completes the parent checklist item while an explorer can only read it', { timeout: 5_000 }, async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-subagent-checklist-'));
-	const app = { vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 	const registry = createToolRegistry([subagentTools, chatTaskTools]);
 	const store = createConversationStore(join(directory, 'conversations'));
 	let conversationId: string;
@@ -254,15 +255,93 @@ function untilSnapshot(controls: SubagentController, id: string, ready: () => bo
 
 async function collaborationFixture(t: TestContext, stream: ModelService['stream'], overrides: Partial<ScribeSettings> = {}) {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-subagent-handoff-'));
-	const app = { vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 	const registry = createToolRegistry([subagentTools]);
 	const store = createConversationStore(join(directory, 'conversations'));
-	const models = createModelCoordinator({ stream }, createContextBuilder(registry));
-	const tools = createToolCoordinator(app, createToolExecutor(registry));
-	const runtime = { newState: createRunState, createAgent: bindAgent(createAgentLoop(models, tools)), models, tools };
-	const sessions = createSessionController(app, normalizeSettings({ ...model, ...overrides }), runtime, store);
-	t.after(async () => { sessions.dispose(); await rm(directory, { recursive: true, force: true }); });
-	return { sessions, store };
+	const open = (stream: ModelService['stream']) => {
+		const models = createModelCoordinator({ stream }, createContextBuilder(registry));
+		const tools = createToolCoordinator(app, createToolExecutor(registry));
+		const runtime = { newState: createRunState, createAgent: bindAgent(createAgentLoop(models, tools)), models, tools };
+		const sessions = createSessionController(app, normalizeSettings({ ...model, ...overrides }), runtime, store);
+		t.after(() => sessions.dispose());
+		return sessions;
+	};
+	const sessions = open(stream);
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	return { sessions, store, open };
+}
+
+for (const interrupted of [false, true]) {
+	void test(interrupted ? '子助手中断重开后按请求指引交稿并送达主聊' : '子助手按补交指引交稿并送达主聊', { timeout: 8_000 }, async (t) => {
+		let conversationId: string;
+		let workerStarted = false;
+		let recovered = false;
+		let reportObserved = false;
+		const draft = '完整稿件。\n结论已附上。';
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => { release = resolve; });
+		const stream: ModelService['stream'] = (request) => {
+			const beforeSend = request.beforeSend?.('https://fixture.test/chat');
+			if (request.sessionId === conversationId) {
+				if (!noticeRequest(request) && !request.messages.some(({ toolCallId }) => toolCallId === 'spawn')) {
+					return reply('', [{ id: 'spawn', name: 'spawn_agent', input: { message: '整理完整稿件。' } }], beforeSend);
+				}
+				const reviews = acceptPending(request);
+				if (noticeRequest(request)) assert.ok(request.messages.some(({ content, taskPrompt }) => taskPrompt?.notice && content === draft));
+				return reply(reviews.length ? '' : '已收齐。', reviews, beforeSend);
+			}
+			const text = request.messages.map(promptText).join('\n');
+			if (!workerStarted) {
+				workerStarted = true;
+				assert.match(text, /用 report_to_parent 的 report 操作/u);
+				const ready = interrupted ? Promise.all([beforeSend, gate]).then(() => {}) : beforeSend;
+				return reply(interrupted ? '' : draft, [], ready, request.signal);
+			}
+			if (request.messages.some(({ toolCallId }) => toolCallId === 'submit')) {
+				assert.equal(request.messages.find(({ toolCallId }) => toolCallId === 'submit')?.isError, false);
+				return reply('交稿成功。', [], beforeSend);
+			}
+			if (interrupted) assert.ok(recovered);
+			else assert.match(text, /最终稿仍在本线程。用 report_to_parent 的 report 操作/u);
+			const tool = /用 (\w+) 的 (\w+) 操作提交包含结论和证据/u.exec(text);
+			assert.ok(tool);
+			assert.ok(actionOptions(request, tool[1]!)?.includes(tool[2]!));
+			reportObserved = true;
+			return reply('', [{ id: 'submit', name: tool[1]!, input: { action: tool[2]!, message: draft } }], beforeSend);
+		};
+		const { sessions, store, open } = await collaborationFixture(t, stream);
+		conversationId = await sessions.createConversation();
+		const root = sessions.submit({ conversationId, instruction: '委派整理报告。', refs: [] });
+		await untilCondition(() => workerStarted);
+		assert.equal((await root.result).status, 'done');
+		let current = sessions;
+		if (interrupted) {
+			const old = sessions.subagents!;
+			sessions.dispose();
+			release();
+			await untilCondition(() => old.snapshot(conversationId).agents[0]?.status === 'interrupted');
+			current = open(stream);
+			const controls = current.subagents!;
+			await controls.load(conversationId);
+			const agent = controls.snapshot(conversationId).agents[0]!;
+			assert.equal(agent.status, 'interrupted');
+			const unsubscribe = controls.subscribe(conversationId, () => {
+				for (const request of controls.snapshot(conversationId).requests) {
+					if (request.kind === 'send') controls.respond(conversationId, request.id, true);
+				}
+			});
+			t.after(unsubscribe);
+			recovered = true;
+			await controls.resume(conversationId, agent.id);
+		}
+		await untilCondition(async () => treeIdle(current, conversationId) && Object.values(current.subagents!.snapshot(conversationId).submissions ?? {})
+			.some(({ review }) => review?.status === 'passed'));
+		assert.ok(reportObserved);
+		const received = (await store.load(conversationId)).runs.flatMap(({ request, state }) =>
+			request.subagentNotice?.kind === 'result' ? [request.instruction] : state.messages
+				.filter(({ subagentActivity }) => subagentActivity?.kind === 'result').map(({ content }) => content));
+		assert.deepEqual(received, [draft]);
+	});
 }
 
 void test('a parent ends its turn and is woken by a submitted result', { timeout: 8_000 }, async (t) => {
@@ -477,7 +556,7 @@ void test('the child limit is shared and separate approvals cannot overwrite eac
 	const file = join(directory, 'outside.txt');
 	await mkdir(cwd);
 	await writeFile(file, 'target\nkeep');
-	const app = { vault: {
+	const app = { secretStorage: testSecretStorage(), vault: {
 		adapter: { getBasePath: () => cwd }, configDir: 'fixture-vault-config', getFileByPath: () => null,
 	} } as unknown as App;
 	const registry = createToolRegistry([readTools, writeTools, subagentTools]);
@@ -544,7 +623,7 @@ void test('the child limit is shared and separate approvals cannot overwrite eac
 for (const variant of ['accept', 'repeated-error', 'continued-revision'] as const) {
 	void test(`the main agent coordinates and reviews parallel work (${variant})`, { timeout: 8_000 }, async (t) => {
 		const directory = await mkdtemp(join(tmpdir(), 'scribe-coordinated-work-'));
-		const app = { vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+		const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 		const store = createConversationStore(join(directory, 'conversations'));
 		let finishIndependent = () => {};
 		let startWaiting = () => {};
@@ -712,7 +791,7 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 void test('a reopened worker receives only uncommitted inbox instructions and repairs a missing receipt once', { timeout: 5_000 }, async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-worker-inbox-'));
 	const store = createConversationStore(join(directory, 'conversations'));
-	const app = { vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 	const registry = createToolRegistry([subagentTools]);
 	const sent: string[][] = [];
 	const service = createModelCoordinator({ stream(request) {
@@ -769,7 +848,7 @@ void test('计划可以派出只读探索，重开后的子任务也受同一权
 	const outside = join(directory, 'outside.md');
 	await mkdir(cwd);
 	await Promise.all([writeFile(outside, 'OUTSIDE-ONLY'), writeFile(join(cwd, 'evidence.md'), 'VAULT-EVIDENCE')]);
-	const app = { vault: { adapter: { getBasePath: () => cwd }, configDir: 'fixture-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => cwd }, configDir: 'fixture-config', getFileByPath: () => null } } as unknown as App;
 	const store = createConversationStore(join(directory, 'conversations'));
 	const registry = createToolRegistry([readTools, writeTools, subagentTools]);
 	const leaked = 'PARENT-PLAN-ONLY';

@@ -1053,7 +1053,7 @@ void test('the provider adapter sends literal XML and pairs a file result even w
 	};
 	const transport: Transport = { fetch: fakeFetch, configure() {}, logs: () => [], onStatus: () => () => {} };
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'test-key' }),
+		read: async () => ({ type: 'api_key', key: 'test-key' }), readSecret: async () => ({ type: 'api_key', key: 'test-key' }),
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const model = createModelService(credentials, transport, {

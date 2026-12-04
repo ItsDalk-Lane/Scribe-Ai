@@ -25,6 +25,11 @@ function count(value: unknown): value is number {
 	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+function reportKeys(value: unknown): boolean {
+	return value === undefined || (Array.isArray(value) && value.length > 0
+		&& value.every((key: unknown) => text(key) && /^[a-f0-9]{64}$/u.test(key)));
+}
+
 function duration(value: unknown): boolean {
 	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
@@ -173,6 +178,11 @@ function message(value: unknown): boolean {
 		&& (value.approvalReview === undefined || (value.role === 'tool' && approvalReviewStatuses.has(value.approvalReview)))
 		&& (value.noteChange === undefined || (value.role === 'tool' && value.isError === false && value.skipped === undefined
 			&& (value.toolName === 'Write' || value.toolName === 'Edit') && validNoteChange(value.noteChange)))
+		&& (value.fileRead === undefined || (value.role === 'tool' && value.toolName === 'Read' && value.isError === false
+			&& value.skipped === undefined && record(value.fileRead) && text(value.fileRead.path)
+			&& text(value.fileRead.fingerprint) && /^[a-f0-9]{64}$/u.test(value.fileRead.fingerprint)
+			&& count(value.fileRead.start) && count(value.fileRead.end) && count(value.fileRead.lineCount)
+			&& value.fileRead.start <= value.fileRead.end && value.fileRead.end <= value.fileRead.lineCount))
 		&& (value.changedPaths === undefined || (value.role === 'tool' && value.skipped === undefined
 			&& (value.toolName === 'Bash' || value.toolName === 'PowerShell')
 			&& Array.isArray(value.changedPaths) && value.changedPaths.every(text)))
@@ -294,7 +304,7 @@ function requestSnapshot(value: unknown): value is ModelRequestSnapshot {
 			&& (value.media.jobId === undefined || identifier(value.media.jobId))
 			&& (value.media.frame === undefined || Number.isSafeInteger(value.media.frame))))
 		&& (value.inputs === undefined || (Array.isArray(value.inputs) && value.inputs.every((source: unknown) =>
-			record(source) && ['image', 'video', 'pdf', 'audio'].some((kind) => kind === source.kind) && text(source.path)
+			record(source) && ['image', 'video', 'pdf', 'document', 'audio'].some((kind) => kind === source.kind) && text(source.path)
 			&& (source.messageIndex === undefined || count(source.messageIndex))
 			&& (source.fingerprint === undefined || (text(source.fingerprint) && /^[0-9a-f]{64}$/u.test(source.fingerprint))))))
 		&& (value.status === undefined || count(value.status))
@@ -467,6 +477,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 			return record(value.message) && text(value.message.id) && value.message.id.length > 0
 				&& queueDestination(value.message.destination)
 				&& queueDestination(value.message.pdfDestination)
+				&& queueDestination(value.message.fileDestination)
 				&& request(value.message.request) && Boolean(value.message.request.instruction.trim());
 		case 'queue-edit':
 			return text(value.messageId) && text(value.instruction) && Boolean(value.instruction.trim()) && validSkillMentions(value.skillMentions);
@@ -518,10 +529,18 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& text(value.summary.text) && Boolean(value.summary.text.trim()) && Buffer.byteLength(value.summary.text) <= 4_096;
 		case 'video-item':
 		case 'pdf-item':
+		case 'file-item':
 			return record(value.item) && text(value.item.key) && /^[a-f0-9]{64}$/u.test(value.item.key)
+				&& (value.item.label === undefined || (text(value.item.label) && value.item.label.length <= 4_096))
 				&& text(value.item.content) && Boolean(value.item.content.trim()) && Buffer.byteLength(value.item.content) <= 16_384;
+		case 'file-analysis':
+			return text(value.content) && Boolean(value.content.trim()) && Buffer.byteLength(value.content) <= 16_384
+				&& reportKeys(value.keys)
+				&& (value.includesPdf === undefined || typeof value.includesPdf === 'boolean')
+				&& (value.includesImages === undefined || typeof value.includesImages === 'boolean');
 		case 'video-analysis':
 			return text(value.content) && Boolean(value.content.trim()) && Buffer.byteLength(value.content) <= 16_384
+				&& reportKeys(value.keys)
 				&& (value.sources === undefined || (Array.isArray(value.sources) && value.sources.length > 0 && value.sources.length <= 2
 					&& value.sources.every((item) => item === 'file' || item === 'link') && new Set(value.sources).size === value.sources.length));
 		case 'context-compaction': {
@@ -540,7 +559,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 		}
 		case 'auxiliary-usage':
 			return record(value.usage) && (value.usage.kind === 'review' || value.usage.kind === 'goal-review' || value.usage.kind === 'summary'
-				|| value.usage.kind === 'video' || value.usage.kind === 'pdf' || value.usage.kind === 'main-attempt')
+				|| value.usage.kind === 'video' || value.usage.kind === 'pdf' || value.usage.kind === 'document' || value.usage.kind === 'main-attempt')
 				&& (value.usage.id === undefined || identifier(value.usage.id))
 				&& (value.usage.usageStatus === undefined || value.usage.usageStatus === 'provisional' || value.usage.usageStatus === 'final')
 				&& (value.usage.reportedUsage === undefined || reportedUsage(value.usage.reportedUsage))
@@ -660,7 +679,7 @@ export const RECORD_VERSION = 1;
 const knownRecordTypes = new Set([
 	'session', 'audit', 'side-file', 'side-usage', 'queue-add', 'queue-edit', 'queue-delete', 'queue-reorder',
 	'start', 'messages', 'step', 'plan-enter', 'destination', 'retry', 'history-summary', 'run-summary',
-	'prompt-context', 'video-item', 'pdf-item', 'video-analysis', 'context-compaction', 'auxiliary-usage',
+	'prompt-context', 'video-item', 'pdf-item', 'file-item', 'video-analysis', 'file-analysis', 'context-compaction', 'auxiliary-usage',
 	'subagent-result', 'finish', 'chat-tasks', 'subagent', 'subagent-report', 'truncate-from', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'file-summary', 'rollback', 'delivery', 'queue-reject',
 ]);
 
@@ -979,9 +998,19 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 			case 'pdf-item':
 				(run.pdfItems ??= []).push(item.item);
 				break;
+			case 'file-item':
+				(run.fileItems ??= []).push(item.item);
+				break;
 			case 'video-analysis':
 				run.videoAnalysis = item.content;
+				run.videoAnalysisKeys = item.keys;
 				run.videoAnalysisSources = item.sources;
+				break;
+			case 'file-analysis':
+				run.fileAnalysis = item.content;
+				run.fileAnalysisKeys = item.keys;
+				run.fileAnalysisIncludesPdf = item.includesPdf;
+				run.fileAnalysisIncludesImages = item.includesImages;
 				break;
 			case 'auxiliary-usage':
 				(state.auxiliaryUsage ??= []).push(item.usage);

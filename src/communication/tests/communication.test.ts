@@ -5,7 +5,7 @@ import http from 'node:http';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
 import type { App } from 'obsidian';
-import type { CredentialStore, ImageModel, Provider } from '@earendil-works/pi-ai';
+import type { ImageModel, Provider } from '@earendil-works/pi-ai';
 import { createProvider, PI_AI_VERSION } from '@earendil-works/pi-ai';
 import * as openAI from '@earendil-works/pi-ai/api/openai-completions';
 import * as google from '@earendil-works/pi-ai/api/google-generative-ai';
@@ -25,7 +25,7 @@ import { normalizeSettings } from '../../orchestration/settings/defaults';
 import { AGENT_PLAN_PROVIDER_ID, IMAGE_MODELS } from '../../orchestration/settings/mediaSettings';
 import { chatModelKey, updateChatThinking } from '../../orchestration/settings/thinking';
 import { configureProxy, matchesLegacyProxy, readConfiguredProxy, storeProxyCredentials } from '../proxy';
-import type { AuxiliaryUsage, CommunicationSettings, ModelUsageReceipt, Transport } from '../../types';
+import type { AuxiliaryUsage, CommunicationSettings, CredentialStore, ModelUsageReceipt, Transport } from '../../types';
 
 let baseUrl = '';
 let proxyUrl = '';
@@ -311,6 +311,7 @@ void test('SecretStorage credentials preserve raw keys and serialize OAuth updat
 
 const credentials: CredentialStore = {
 	read: async () => ({ type: 'api_key', key: 'test-key' }),
+	readSecret: async () => ({ type: 'api_key', key: 'test-key' }),
 	list: async () => [],
 	modify: async (_provider, fn) => fn({ type: 'api_key', key: 'test-key' }),
 	delete: async () => {},
@@ -372,6 +373,7 @@ void test('OAuth login persists credentials and exposes subscription metadata', 
 void test('Bundled OAuth flows derive Anthropic request auth without import.meta.url', async () => {
 	const store: CredentialStore = {
 		read: async () => ({ type: 'oauth', access: 'access', refresh: 'refresh', expires: Date.now() + 3_600_000 }),
+		readSecret: async () => ({ type: 'oauth', access: 'access', refresh: 'refresh', expires: Date.now() + 3_600_000 }),
 		list: async () => [],
 		modify: async () => { throw new Error('Unexpected token refresh'); },
 		delete: async () => {},

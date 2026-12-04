@@ -8,6 +8,7 @@ import { createContextBuilder } from '../../orchestration/context/contextBuilder
 import { createSessionController } from '../../orchestration/sessionController';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
 import { createConversationStore } from '../../orchestration/storage/conversationStore';
+import { testSecretStorage } from '../../orchestration/tests/testSecretStorage';
 import type { LocalState } from '../../orchestration/storage/localState';
 import { createToolRegistry } from '../../tools';
 import { createToolExecutor } from '../../tools/executor';
@@ -20,7 +21,7 @@ import { createRunState } from '../runState';
 import { createToolCoordinator } from '../toolCoordinator';
 
 function testApp(cwd: string): App {
-	return { vault: {
+	return { secretStorage: testSecretStorage(), vault: {
 		adapter: {
 			getBasePath: () => cwd,
 			async process(path: string, update: (content: string) => string) {

@@ -246,7 +246,7 @@ export class ShellJobs {
 	}
 
 	async listSaved(conversationId: string): Promise<SavedShellJob[]> {
-		if (!this.history || this.disposed) return [];
+		if (!this.history || this.disposed || this.temporary.has(conversationId)) return [];
 		const pending = this.savedLoads.get(conversationId);
 		if (pending) return pending;
 		const load = this.history.list(conversationId).then((jobs) => {
@@ -274,7 +274,7 @@ export class ShellJobs {
 	hasJobs(conversationId: string): boolean {
 		for (const { owner } of this.jobs.values()) if (owner === conversationId) return true;
 		if (this.recentResults.has(conversationId)) return true;
-		return Boolean(this.history) && !this.loadedResults.has(conversationId);
+		return Boolean(this.history) && !this.temporary.has(conversationId) && !this.loadedResults.has(conversationId);
 	}
 
 	list(conversationId: string): ShellJobView[] {

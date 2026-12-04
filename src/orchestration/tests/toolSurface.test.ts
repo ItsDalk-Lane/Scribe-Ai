@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -21,6 +21,7 @@ import { createWebSearchService } from '../../tools/external/webTools';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
 import type { CredentialStore, ModelRequest, ModelResponse, ModelService, RunObserver, RuntimeLayer, ToolCall, Transport } from '../../types';
 import { createContextBuilder } from '../context/contextBuilder';
+import { promptText } from '../context/promptXml';
 import { createSkillRegistry } from '../context/skills';
 import { createSessionController } from '../sessionController';
 import { normalizeSettings } from '../settings/defaults';
@@ -91,7 +92,10 @@ async function assembly(t: TestContext, stream: ModelService['stream'], configur
 		secretStorage: testSecretStorage(),
 		loadLocalStorage: () => null, saveLocalStorage: () => {},
 		vault: {
-			adapter: { getBasePath: () => cwd },
+			adapter: { getBasePath: () => cwd, async process(path: string, update: (content: string) => string) {
+				const file = join(cwd, path);
+				await writeFile(file, update(await readFile(file, 'utf8')));
+			} },
 			configDir: 'fixture-vault-config',
 			getFileByPath: () => null,
 			create: (path: string, content: string) => writeFile(join(cwd, path), content, { flag: 'wx' }),
@@ -104,7 +108,7 @@ async function assembly(t: TestContext, stream: ModelService['stream'], configur
 		app.secretStorage.setSecret('scribe-search', 'fixture-search-key');
 	}
 	const credentials: CredentialStore = {
-		read: async () => undefined, list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
+		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
 	};
 	const transport: Transport = { configure() {}, onStatus: () => () => {}, logs: () => [],
 		fetch: () => assert.fail('量测不应发起真实网络请求') };
@@ -182,7 +186,11 @@ void test('工具面基线：侧聊', async (t) => {
 	assert.equal(state.status, 'done', state.error);
 	await side.close();
 	assert.equal(requests.length, 2, '主聊与侧聊各一次请求');
-	guard(t, '侧聊', requests[1]!, { count: 18, maxChars: 10_300 });
+	const request = requests[1]!;
+	const { names } = surfaceOf(request);
+	assert.ok(!names.includes('ShellJobOutput'), '没有后台命令的侧聊无需查看输出');
+	assert.ok(!names.includes('ShellJobStop'), '没有后台命令的侧聊无需停止工具');
+	guard(t, '侧聊', request, { count: 16, maxChars: 10_300 });
 });
 
 void test('工具面基线：计划模式', async (t) => {
@@ -228,9 +236,19 @@ void test('工具面基线：主对话（已开搜索与长期记忆）', async 
 /** 从真实会话入口走一遍搜索与调用，防止候选清单只在组装请求时存在。 */
 async function channelRound(t: TestContext, intent?: 'plan') {
 	let step = 0;
-	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => {
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
 		if (++step === 1) return calls([{ id: 'find', name: 'search_tools', input: { query: 'ListConversations' } }]);
-		if (step === 2) return calls([{ id: 'use', name: 'call_tool', input: { name: 'ListConversations', arguments: {} } }]);
+		if (step === 2) {
+			const result = request.messages.find(({ toolCallId }) => toolCallId === 'find');
+			if (intent) return calls([{ id: 'use', name: 'call_tool', input: { name: 'ListConversations', arguments: {} } }]);
+			const { tools: [tool] } = JSON.parse(result?.content ?? '') as { tools: ModelRequest['tools'] };
+			assert.ok(tool);
+			assert.deepEqual(tool.inputSchema, {
+				type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 }, cursor: { type: 'string' }, archived: { type: 'boolean' } },
+				required: [], additionalProperties: false,
+			});
+			return calls([{ id: 'use', name: 'call_tool', input: { name: tool.name, arguments: { limit: 1 } } }]);
+		}
 		return emptyModelResponse('完毕。');
 	});
 	const { sessions } = await assembly(t, stream);
@@ -249,6 +267,82 @@ void test('按需通道从真实主聊入口可搜到也可调用', async (t) =>
 	assert.match(found?.content ?? '', /ListConversations/u);
 	assert.equal(used?.isError, false, used?.content);
 	assert.match(used?.content ?? '', /referenceOnly/u);
+});
+
+void test('聊天首包交付已选短笔记及指定行，后续可直接编辑仍选中的笔记', async (t) => {
+	let approvals = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
+		const text = request.messages.map(promptText).join('\n');
+		assert.match(text, requests.length <= 2
+			? /<selected-material>\n笔记\.md（已附完整原文）\n旧标题/u
+			: /<selected-material>\n笔记\.md（已附完整原文）\n新标题/u);
+		if (requests.length === 1) {
+			assert.match(request.system ?? '', /直接用它核对、引用或撰写交付内容/u);
+			assert.match(text, /选区\.md（已附第 2–2 行原文）\n可见段/u);
+			assert.doesNotMatch(text, /未授权段|未选择正文|过长正文|配置正文/u);
+			return emptyModelResponse('已核对旧标题和可见段。');
+		}
+		return requests.length === 2
+			? calls([{ id: 'edit', name: 'Edit', input: { file_path: '笔记.md', old_string: '旧标题', new_string: '新标题' } }])
+			: emptyModelResponse('已编辑。');
+	});
+	const { sessions, cwd } = await assembly(t, stream);
+	await mkdir(join(cwd, 'fixture-vault-config'));
+	await Promise.all([
+		writeFile(join(cwd, '笔记.md'), '旧标题\n正文'),
+		writeFile(join(cwd, '选区.md'), '未授权段\n可见段\n未授权段'),
+		writeFile(join(cwd, '未选择.md'), '未选择正文'),
+		writeFile(join(cwd, '过长.md'), '过长正文'.repeat(3000)),
+		writeFile(join(cwd, 'fixture-vault-config', '配置.md'), '配置正文'),
+	]);
+	const conversationId = await sessions.createConversation();
+	const submit = (instruction: string, refs: import('../../types').NoteRef[]) => sessions.submit({ conversationId, instruction, refs }, {
+		...asking, approve: async (approval) => {
+			approvals++;
+			assert.equal(approval.before, '旧标题\n正文');
+			assert.equal(approval.after, '新标题\n正文');
+			return true;
+		},
+	}, undefined, { executionMode: 'ask' }).result;
+	const first = await submit('概括本次选中的笔记。', [{ path: '笔记.md' }, { path: '选区.md', lines: [2, 2] },
+		{ path: '过长.md' }, { path: 'fixture-vault-config/配置.md' }]);
+	assert.equal(first.messages.at(-1)?.content, '已核对旧标题和可见段。');
+	assert.equal(requests.length, 1);
+	const edited = await submit('改一下那篇笔记的标题。', [{ path: '笔记.md' }]);
+	assert.equal(edited.status, 'done', edited.error);
+	assert.deepEqual(edited.messages.filter(({ role }) => role === 'tool').map(({ toolName, isError }) => [toolName, isError]), [['Edit', false]]);
+	assert.equal(approvals, 1);
+	assert.equal(await readFile(join(cwd, '笔记.md'), 'utf8'), '新标题\n正文');
+});
+
+void test('追问复用请求中实际保留的上一轮完整读取，文件改动后仍须重读', async (t) => {
+	let approvals = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
+		switch (requests.length) {
+			case 1: return calls([{ id: 'read', name: 'Read', input: { file_path: '资料.md' } }]);
+			case 2: return emptyModelResponse('已阅读。');
+			case 3:
+			case 5:
+				assert.match(request.messages.find(({ toolCallId }) => toolCallId === 'read')?.content ?? '', /保留的下一行/u);
+				return calls([{ id: 'edit-' + requests.length, name: 'Edit', input: { file_path: '资料.md', old_string: '旧词', new_string: '新词' } }]);
+			default: return emptyModelResponse('已处理。');
+		}
+	});
+	const { sessions, cwd } = await assembly(t, stream);
+	const file = join(cwd, '资料.md');
+	await writeFile(file, '旧词\n保留的下一行');
+	const conversationId = await sessions.createConversation();
+	const submit = (instruction: string) => sessions.submit({ conversationId, instruction, refs: [] },
+		{ ...asking, approve: async () => { approvals++; return true; } }, undefined, { executionMode: 'ask' }).result;
+	assert.equal((await submit('读完这篇资料。')).status, 'done');
+	const edited = await submit('把旧词改成新词。');
+	assert.deepEqual(edited.messages.filter(({ role }) => role === 'tool').map(({ toolName, isError }) => [toolName, isError]), [['Edit', false]]);
+	assert.equal(await readFile(file, 'utf8'), '新词\n保留的下一行');
+	await writeFile(file, '旧词\n用户更新过的下一行');
+	const stale = await submit('再确认一下旧词都要改。');
+	assert.match(stale.messages.find(({ toolCallId }) => toolCallId === 'edit-5')?.content ?? '', /读取其最新内容/u);
+	assert.equal(approvals, 1);
+	assert.equal(await readFile(file, 'utf8'), '旧词\n用户更新过的下一行');
 });
 
 void test('计划模式经真实入口既搜不到也调不了对话工具', async (t) => {

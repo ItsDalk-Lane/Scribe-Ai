@@ -7,12 +7,12 @@ import { pauseRun } from '../orchestration/runResume';
 import { SkillSteeringError } from '../skills/mentions';
 import type { McpManager } from '../tools/external/mcp';
 import { createMcpRun } from '../tools/external/mcpTools';
-import { webSearchToolName } from '../tools/external/webTools';
+import { webFetchToolName, webSearchToolName } from '../tools/external/webTools';
 import { readOnlySkillTools } from '../tools/skillTools';
 import { backupToolName, deleteToolName } from '../tools/backupTools';
 import { chatTaskToolNames } from '../tools/chatTaskTools';
-import { planDraftToolNames } from '../tools/planTools';
-import { contactSubagentTool, manageSubagentsTool } from '../tools/subagentTools';
+import { planDraftToolNames, submitPlanToolName } from '../tools/planTools';
+import { contactSubagentTool, manageSubagentsTool, reportToParentTool, subagentSubmissionInstruction } from '../tools/subagentTools';
 import { isWithinPath, resolveToolPath, toolAbsolutePath } from '../tools/support/pathUtils';
 import { toolSignature } from '../tools/support/toolSignature';
 import type { AgentLoop, Message, ModelCoordinator, RunContext, RunEvent, RunState, SubagentNote, ToolCall, ToolContext, ToolCoordinator, ToolResult } from '../types';
@@ -27,8 +27,8 @@ const MAX_UNCHANGED_RESULTS = 3;
 /** 连续超过两分钟未输出正文时，在下一次模型调用附加临时阶段性说明提醒。 */
 export const PROGRESS_UPDATE_INTERVAL_MS = 2 * 60 * 1000;
 const fileChangeTools = new Set(['Write', 'Edit', 'NotebookEdit', deleteToolName]);
-const resumeTools = new Set([askUserQuestionName, 'Read', 'Glob', 'Grep', obsidianSearchToolName, webSearchToolName, ...readOnlySkillTools, ...fileChangeTools,
-	contactSubagentTool, manageSubagentsTool, 'wait_agent', 'review_subagent_result', 'read_subagent_result', backupToolName, ...chatTaskToolNames, ...planDraftToolNames]);
+const resumeTools = new Set([askUserQuestionName, 'Read', 'Glob', 'Grep', obsidianSearchToolName, webSearchToolName, webFetchToolName, ...readOnlySkillTools, ...fileChangeTools,
+	contactSubagentTool, manageSubagentsTool, reportToParentTool, 'wait_agent', 'review_subagent_result', 'read_subagent_result', backupToolName, ...chatTaskToolNames, ...planDraftToolNames]);
 const repeatedToolsError = '工具多次返回相同结果，已停止重复操作。';
 const pendingResume = '退出前未执行。继续任务时请补做此步骤，修改文件仍需重新请求确认。';
 const legacyPendingResume = '退出前未执行。继续任务时需要重新请求确认。';
@@ -445,9 +445,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							const explicit = submission.textOnly && /^\[SCRIBE_SUBMISSION\]\r?\n([\s\S]+)\r?\n\[\/SCRIBE_SUBMISSION\]$/u.exec(content.trim())?.[1]?.trim();
 							if (explicit) await submission.save(explicit);
 							else if (!state.messages.some(({ id }) => id === submissionReminderId)) {
-								const text = submission.textOnly
-									? '最终稿仍在本线程。请用指定的显式文本格式提交这份完整稿件。'
-									: '最终稿仍在本线程。请调用 contact_subagent 的 report 操作提交完整稿件。';
+								const text = '最终稿仍在本线程。' + subagentSubmissionInstruction(submission.textOnly);
 								await update({ messages: [...state.messages, { id: submissionReminderId, role: 'assistant', local: true, content: text }] });
 								continue;
 							}
@@ -475,7 +473,9 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						const groupMs = new Map<number, number>();
 						mailboxWaitDuringCall = 0;
 						autoReviewMsDuringCall = 0;
-						for await (const { call, result, skipped, group } of tools.runCalls(state, requestContext, approve, admission.skip)) {
+						let submitted = false;
+						for await (const { call, result, skipped, group } of tools.runCalls(state, requestContext, approve,
+							(call) => submitted ? Promise.resolve('计划已提交，本批后续操作未执行。') : admission.skip(call))) {
 							if (result.isError && signal.reason === pauseRun) signal.throwIfAborted();
 							const activeToolMs = Math.max(0, (result.durationMs ?? 0) - mailboxWaitDuringCall) + autoReviewMsDuringCall;
 							mailboxWaitDuringCall = 0;
@@ -483,6 +483,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							if (group === undefined) activeMsSinceText += activeToolMs;
 							else groupMs.set(group, Math.max(groupMs.get(group) ?? 0, activeToolMs));
 							if (!skipped || !await admission.userHasSteered()) remember(call, result);
+							if (call.name === submitPlanToolName && !skipped && !result.isError && ctx.plan && task.request.intent === 'plan') submitted = true;
 						if (resuming && !skipped && !result.isError) await rememberResumeChange(call, 'current');
 						const message: Message = {
 							role: 'tool', content: result.content, toolCallId: call.id,
@@ -493,6 +494,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							...(result.shellStatus && { shellStatus: result.shellStatus }),
 							...(result.approvalReview && { approvalReview: result.approvalReview }),
 							...(result.noteChange && !skipped && !result.isError && { noteChange: result.noteChange }),
+							...(result.fileRead && !skipped && !result.isError && { fileRead: result.fileRead }),
 							// 命令失败也可能已经改了文件，观测到的改动照常记录。
 							...(result.changedPaths?.length && !skipped && { changedPaths: result.changedPaths }),
 							...(result.imageRefs?.length && !skipped && !result.isError && { imageRefs: result.imageRefs }),
@@ -520,6 +522,10 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						}
 						for (const ms of groupMs.values()) activeMsSinceText += ms;
 						if (state.status === 'limit') break;
+						if (submitted && !await admission.userHasSteered() && !hasNewInboxMessage(ctx, inbox) && !collaboration?.pending().blocking) {
+							await update({ status: 'done', waitingForMailbox: false });
+							break;
+						}
 				}
 			} catch (error) {
 				if (signal.reason === pauseRun) return { ...state, status: 'interrupted', waitingForMailbox: false, mailboxWaitStartedAt: undefined };

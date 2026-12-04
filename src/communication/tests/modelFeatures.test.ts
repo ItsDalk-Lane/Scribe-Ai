@@ -71,7 +71,7 @@ void test('dedicated analysis exposes all adapted video connections with their a
 	] as const;
 	const entries = definitions.map(([protocol, baseUrl, model], i) => ({ id: 'custom-' + i, label: 'Fixture', protocol, baseUrl, models: [model] }));
 	const credentials: CredentialStore = {
-		read: async () => undefined, list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
+		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
 	};
 	const transport: Transport = {
 		configure() {}, onStatus: () => () => {}, logs: () => [], fetch: () => assert.fail('Catalog capability should be local'),
@@ -161,7 +161,7 @@ void test('catalog capability reaches the selected connection and only explicit 
 	const overrides: Record<string, ModelOverride> = {};
 	const requests: { url: string; body: Record<string, unknown> }[] = [];
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'mock-key' }),
+		read: async () => ({ type: 'api_key', key: 'mock-key' }), readSecret: async () => ({ type: 'api_key', key: 'mock-key' }),
 		list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
 	};
 	const endpoint = 'https://original.test/v1';
@@ -250,7 +250,7 @@ void test('schema uses each provider request format and preserves other request 
 
 void test('Groq sends strict schema without API streaming and hands the completed JSON back to the Agent', async () => {
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'fixture' }),
+		read: async () => ({ type: 'api_key', key: 'fixture' }), readSecret: async () => ({ type: 'api_key', key: 'fixture' }),
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const transport: Transport = {

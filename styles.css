@@ -88,6 +88,7 @@ body {
 
   /* 字号用 font-size 前缀，和文字颜色的 --scribe-text-* 区分开 */
   --scribe-font-size-xs: var(--font-ui-smaller, 12px); /* 描述、元信息 */
+  --scribe-font-size-subtab: calc(var(--font-ui-smaller, 12px) - 1px); /* 次级设置标签 */
   --scribe-font-size-sm: var(--font-ui-small, 13px); /* 控件文字、列表项 */
   --scribe-font-size-md: var(--font-ui-medium, 15px); /* 设置项名称、小标题 */
   --scribe-font-size-chat: calc(var(--font-text-size, 16px) - 2px);
@@ -2688,6 +2689,126 @@ video.scribe-chat-player {
 	margin-inline-start: 0.4em;
 }
 
+.scribe-view {
+	position: relative;
+	min-width: 0;
+	overflow: hidden;
+	margin-block: var(--scribe-space-4);
+	padding: var(--scribe-space-2);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-lg);
+	background: var(--scribe-surface);
+}
+
+.scribe-view-frame {
+	min-width: 0;
+}
+
+.scribe-view-error {
+	background: var(--scribe-surface-subtle);
+}
+
+.scribe-view webview {
+	display: flex;
+	width: 100%;
+	min-height: 96px;
+	border: 0;
+}
+
+.scribe-view-toolbar {
+	position: absolute;
+	inset-inline-end: var(--scribe-space-2);
+	inset-block-end: var(--scribe-space-2);
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-half);
+	padding: var(--scribe-space-half);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface);
+	box-shadow: var(--scribe-shadow-popover);
+	opacity: 0;
+	transition: opacity var(--scribe-duration-fast) var(--scribe-ease);
+}
+
+.scribe-view:is(:hover, :focus-within) .scribe-view-toolbar {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.scribe-view-toolbar {
+		opacity: 1;
+	}
+}
+
+.scribe-view-expand-modal {
+	width: min(1100px, 94vw);
+	max-width: 94vw;
+	height: 88vh;
+	display: flex;
+	flex-direction: column;
+}
+
+.scribe-view-expand-modal .modal-content {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.scribe-view-expand-shell {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-view-expand-bar {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	flex-shrink: 0;
+}
+
+.scribe-view-expand-stage {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	overflow: hidden;
+}
+
+.scribe-view-expand-stage webview {
+	display: flex;
+	flex: 1;
+	width: 100%;
+	height: 100%;
+	border: 0;
+}
+
+.scribe-view-status {
+	margin: 0;
+	padding: var(--scribe-space-card);
+}
+
+.scribe-view-pending {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-2);
+	margin-block: var(--scribe-space-card);
+	color: var(--scribe-text-muted);
+}
+
+.scribe-view-probe {
+	position: absolute;
+	visibility: hidden;
+	pointer-events: none;
+}
+
 .modal.scribe-image-preview-modal {
 	width: fit-content;
 	max-width: 94vw;
@@ -3603,6 +3724,18 @@ video.scribe-chat-player {
 	box-shadow: none;
 	outline: 2px solid var(--scribe-legacy-accent-hover);
 	outline-offset: 1px;
+}
+
+.scribe-ui .scribe-ui-tab-list.scribe-settings-tabs.scribe-settings-subtabs {
+	gap: var(--scribe-space-1);
+	margin-block-end: var(--scribe-space-half);
+	border-bottom: 0;
+}
+
+.scribe-ui .scribe-settings-subtabs .scribe-ui-tab.scribe-settings-tab {
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	font-size: var(--scribe-font-size-subtab);
+	line-height: var(--scribe-leading-tight);
 }
 
 .setting-group.scribe-settings-native {
@@ -6064,6 +6197,12 @@ video.scribe-chat-player {
 	--scribe-button-ink: var(--scribe-surface);
 }
 
+.scribe-ui .scribe-skill-page .scribe-skill-actions > .scribe-ui-button.scribe-skill-add-trigger {
+	border-radius: var(--scribe-radius-full);
+	padding-inline: var(--scribe-space-3);
+	gap: var(--scribe-space-1);
+}
+
 .scribe-ui .scribe-skill-page .scribe-skill-actions > .scribe-ui-button:hover {
 	filter: brightness(.95);
 }
@@ -6259,6 +6398,99 @@ video.scribe-chat-player {
 }
 .scribe-skill-modal { max-height: 88vh; }
 .scribe-skill-modal .modal-content { max-height: 75vh; overflow-y: auto; }
+.scribe-skill-detail-modal {
+	width: min(820px, 92vw);
+	max-width: 92vw;
+}
+.scribe-skill-detail-modal .scribe-skill-detail-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--scribe-space-3);
+	padding-block-end: var(--scribe-space-3);
+	border-bottom: 1px solid var(--scribe-border);
+}
+.scribe-skill-detail-modal .scribe-skill-detail-heading {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+}
+.scribe-skill-detail-modal .scribe-skill-detail-heading h3 {
+	margin: 0;
+	font-size: var(--scribe-font-size-md);
+	font-weight: var(--scribe-weight-semibold);
+}
+.scribe-skill-detail-modal .scribe-skill-detail-actions {
+	flex-shrink: 0;
+}
+.scribe-skill-detail-document {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-4);
+	min-width: 0;
+}
+.scribe-skill-frontmatter {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-3);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-subtle);
+}
+.scribe-skill-frontmatter-title {
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+	font-weight: var(--scribe-weight-medium);
+}
+.scribe-skill-frontmatter-list,
+.scribe-skill-frontmatter-nested {
+	margin: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+}
+.scribe-skill-frontmatter-row {
+	display: grid;
+	grid-template-columns: minmax(88px, 140px) minmax(0, 1fr);
+	gap: var(--scribe-space-2);
+	align-items: baseline;
+	font-size: var(--scribe-font-size-sm);
+}
+.scribe-skill-frontmatter-row dt {
+	margin: 0;
+	color: var(--scribe-text-muted);
+	font-family: var(--scribe-font-mono);
+	font-size: var(--scribe-font-size-xs);
+	overflow-wrap: anywhere;
+}
+.scribe-skill-frontmatter-row dd {
+	margin: 0;
+	min-width: 0;
+	color: var(--scribe-text);
+	overflow-wrap: anywhere;
+}
+.scribe-skill-frontmatter-tags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-1);
+}
+.scribe-skill-frontmatter-raw {
+	margin: 0;
+	padding: var(--scribe-space-2);
+	border-radius: var(--scribe-radius-sm);
+	background: var(--scribe-surface);
+	font-family: var(--scribe-font-mono);
+	font-size: var(--scribe-font-size-xs);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.scribe-skill-frontmatter-empty {
+	color: var(--scribe-text-muted);
+	font-family: var(--scribe-font-mono);
+	font-size: var(--scribe-font-size-xs);
+}
 .scribe-skill-warning { color: var(--text-warning); }
 .scribe-skill-error { color: var(--text-error); }
 .scribe-skill-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem 0; }
@@ -7456,6 +7688,14 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 @media (hover: none) {
 	.scribe-compose-mode:not(:disabled) .scribe-compose-mode-icon > .scribe-ui-icon:first-child { visibility: hidden; }
 	.scribe-compose-mode:not(:disabled) .scribe-compose-mode-icon > .scribe-ui-icon:last-child { visibility: visible; }
+}
+
+/* 编辑器补全的幽灵文字：换行按原文保留，不参与选中与点击。 */
+.scribe-completion-ghost {
+	color: var(--scribe-text-faint);
+	white-space: pre-wrap;
+	pointer-events: none;
+	user-select: none;
 }
 
 /* @scribe-ui:start */

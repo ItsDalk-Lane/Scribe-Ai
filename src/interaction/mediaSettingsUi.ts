@@ -92,12 +92,10 @@ function textValue(plugin: ScribeAiPlugin, row: Setting, read: () => string, wri
 	});
 }
 
-export function renderMediaSettings(panel: HTMLElement, plugin: ScribeAiPlugin): void {
-	const section = panel.createDiv({ cls: 'scribe-settings-group' });
-	section.createDiv({ cls: 'scribe-settings-group-title', text: tr('媒体生成与语音', 'Media generation and speech') });
+export function renderMediaSettings(group: HTMLElement, plugin: ScribeAiPlugin): HTMLElement {
 	const { settings } = plugin.services;
 	const providers = new Map(plugin.services.communication?.models.providers().map(({ id, label }) => [id, label]));
-	const status = section.createDiv({ cls: 'scribe-settings-description', attr: { role: 'status' } });
+	const status = group.createDiv({ cls: 'scribe-settings-description', attr: { role: 'status' } });
 	const save = saveWithStatus(plugin, status);
 	for (const [kind, name] of [
 		['image', tr('图片生成模型', 'Image generation model')],
@@ -113,7 +111,7 @@ export function renderMediaSettings(panel: HTMLElement, plugin: ScribeAiPlugin):
 			const selected = selectedMedia(settings, kind) ?? settings.media?.selections?.[kind];
 			return selected ? key(selected) : '';
 		};
-		new Setting(section).setName(name).addDropdown((input) => {
+		new Setting(group).setName(name).addDropdown((input) => {
 			input.selectEl.setAttribute('aria-label', name);
 			for (const [value, { providerId, model }] of choices) {
 				const label = settings.communication?.providerNames[providerId] ?? providers.get(providerId) ?? providerId;
@@ -134,6 +132,7 @@ export function renderMediaSettings(panel: HTMLElement, plugin: ScribeAiPlugin):
 			});
 		});
 	}
+	return status;
 }
 
 export function renderMediaDirectorySettings(panel: HTMLElement, plugin: ScribeAiPlugin): void {

@@ -460,7 +460,8 @@ export function fingerprintFiles(files: readonly SkillPackageFile[], name: strin
 }
 
 function sameSource(a: SkillSource, b: SkillSource): boolean {
-  return a.kind === b.kind && a.origin === b.origin;
+  // 同名内置技能随插件升级时，上游目录可能迁移（origin 变更）；只要新旧都属于内置来源即视为同源。
+  return a.kind === b.kind && (a.kind === "builtin" || a.origin === b.origin);
 }
 
 function validatePackage(pkg: SkillPackage): void {
