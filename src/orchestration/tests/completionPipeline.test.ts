@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { sendFim } from '../../communication/fim';
 import { normalizeSettings } from '../settings/defaults';
 import { createCompletionService } from '../completion/pipeline';
@@ -159,14 +160,19 @@ void test('取消不算失败，也不触发熔断', async () => {
 void test('总超时后静默丢弃并计入熔断', async () => {
 	const { settings, storage } = fixture({ timeoutMs: 1000 });
 	let calls = 0;
-	const fetcher = ((_input: unknown, init?: RequestInit) => new Promise((_resolve, reject) => {
+	const fetcher: typeof fetch = async (_input, init) => {
 		calls++;
-		init?.signal?.addEventListener('abort', () => reject(new Error(String(init.signal?.reason ?? 'aborted'))));
-	})) as unknown as typeof fetch;
+		// 像真实请求的套接字一样保持进程存活，直到超时信号中断等待。
+		await delay(5000, undefined, { signal: init?.signal ?? undefined });
+		throw new Error('模拟请求未收到超时信号');
+	};
 	const service = createCompletionService(settings, storage, fetcher);
-	const result = await service.request(input('正文'), undefined, live('正文'));
-	assert.equal(reason(result), 'timeout');
-	assert.equal(calls, 1);
+	const request = () => service.request(input('正文'), undefined, live('正文'));
+	for (let attempt = 0; attempt < 3; attempt++) {
+		assert.deepEqual(await request(), { ok: false, reason: 'timeout' });
+	}
+	assert.deepEqual(await request(), { ok: false, reason: 'circuit_open' });
+	assert.equal(calls, 3);
 });
 
 void test('落地校验：版本未变直接用，接着往下打则去掉已输入部分', async () => {
