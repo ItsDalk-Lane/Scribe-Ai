@@ -8,7 +8,7 @@ const event = (key: string, modifiers: Partial<KeyboardEvent> = {}) =>
 	({ key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers }) as KeyboardEvent;
 
 const state = (overrides: Partial<TriggerState> = {}): TriggerState => ({
-	key: 'Tab', triggerKey: 'Tab', escape: false, ghost: 'none', pending: false,
+	key: 'Tab', triggerKey: 'Tab', escape: false, repeating: false, ghost: 'none', pending: false,
 	available: true, editable: true, collapsed: true, composing: false, ...overrides,
 });
 
@@ -44,6 +44,12 @@ void test('请求在途时吞掉按键，不重复发送', () => {
 	assert.equal(triggerAction(state({ pending: true })), 'wait');
 	assert.equal(triggerAction(state({ ghost: 'loading' })), 'wait');
 	assert.equal(triggerAction(state({ pending: true, ghost: 'loading' })), 'wait');
+});
+
+void test('长按触发键只处理初次按下，系统重复事件不请求或接受补全', () => {
+	assert.equal(triggerAction(state({ repeating: true, ghost: 'ready' })), 'wait');
+	assert.equal(triggerAction(state({ repeating: true })), 'wait');
+	assert.equal(triggerAction(state({ repeating: true, available: false })), 'pass');
 });
 
 void test('Esc 只在有建议或在途时接管', () => {

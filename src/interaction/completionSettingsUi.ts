@@ -21,6 +21,7 @@ const discardLabels: Record<DiscardReason, string> = {
 	duplicate_suffix: tr('与后文重复', 'Duplicates suffix'),
 	block_conflict: tr('块级冲突', 'Block conflict'),
 	stale: tr('文档已变化', 'Document changed'),
+	unverified_fact: tr('缺少唯一的事实依据', 'No unique fact in this note'),
 };
 
 /** 服务设置里的「自动补全」页：只放配置项，管线本身在 orchestration/completion。 */
@@ -139,9 +140,6 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 	numberRow(tr('超时（毫秒）', 'Timeout (ms)'), tr('超过这个时长就静默丢弃本次补全。连续三次限速、服务端故障或超时后熔断 30 秒。',
 		'Discard the completion silently after this long. Three consecutive rate limits, server errors or timeouts open a 30-second circuit breaker.'),
 	1000, 30_000, 500, () => current().timeoutMs, (value) => void save((config) => ({ ...config, timeoutMs: value })));
-	numberRow(tr('显现时长（毫秒）', 'Reveal duration (ms)'), tr('幽灵文字打字机动画的总时长上限，0 表示立即显示。接受的始终是完整补全。',
-		'Upper bound for the typewriter animation; 0 shows it at once. Accepting always inserts the full completion.'),
-	0, 2000, 50, () => current().revealMs, (value) => void save((config) => ({ ...config, revealMs: value })));
 
 	const advanced = group.createDiv({ cls: 'scribe-search-advanced' });
 	new Setting(advanced).setName(tr('回退到分句标点', 'Fall back to clause punctuation'))
@@ -150,9 +148,9 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 		.addToggle((toggle) => toggle.setValue(current().clauseFallback).onChange(async (clauseFallback) => {
 			if (!await save((value) => ({ ...value, clauseFallback }))) toggle.setValue(current().clauseFallback);
 		}));
-	new Setting(advanced).setName(tr('附带标题上下文', 'Include heading context'))
-		.setDesc(tr('在前文最前面拼上笔记标题和起点之前的标题层级（最多 3 级、200 字符）。会发送原文之外的内容，默认关闭。',
-			'Prepends the note title and the heading path before the window (up to 3 levels, 200 characters). Sends content beyond the two raw slices; off by default.'))
+	new Setting(advanced).setName(tr('附带标题与相关原文', 'Include headings and related text'))
+		.setDesc(tr('可随请求发送笔记名、小节标题和同节内与当前句开头匹配的唯一原句。若原句与光标两侧吻合，在本地补齐。默认关闭。',
+			'Can send the note name, section headings, and a uniquely matching sentence from the same section. If it fits both sides of the cursor, the gap is filled locally. Off by default.'))
 		.addToggle((toggle) => toggle.setValue(current().includeHeadingContext).onChange(async (includeHeadingContext) => {
 			if (!await save((value) => ({ ...value, includeHeadingContext }))) toggle.setValue(current().includeHeadingContext);
 		}));

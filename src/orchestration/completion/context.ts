@@ -1,5 +1,6 @@
 import { COMPLETION_TUNING } from './settings';
-import { back, blockHabit, forward, sentenceEnds } from './text';
+import { back, forward, sentenceEnds } from './text';
+import { noteLines } from './evidence';
 
 export type CompletionMode = 'prose' | 'list' | 'quote' | 'table' | 'heading' | 'inline' | 'code' | 'unsupported';
 
@@ -19,12 +20,10 @@ export interface CompletionContext {
 	lineBefore: string;
 	lineAfter: string;
 	suffixHead: string;
-	prefixTrailingSpaceStripped: boolean;
 	fence?: string;
 	stop: string[];
 	maxTokens: number;
-	/** 步骤 6 用的块分隔符，已按文档习惯解析。 */
-	blockSeparator: string;
+	knownContinuation?: string;
 }
 
 const LIST_ITEM = /^(?:[-*+]|\d+[.)])[ \t]/u;
@@ -109,37 +108,63 @@ function trimSuffix(head: string, overBudget: boolean): string {
 	return cut === undefined ? head : head.slice(0, cut);
 }
 
-/** 起点之前的标题层级路径，最多 3 级、总长不超过 200 字符。 */
-function headingPath(doc: string, start: number, title: string | undefined): string {
-	const chain: { level: number; text: string }[] = [];
-	for (const match of doc.slice(0, start).matchAll(/^ {0,3}(#{1,6})[ \t]+(.*)$/gm)) {
-		const level = (match[1] ?? '').length;
-		while (chain.length && (chain[chain.length - 1]?.level ?? 0) >= level) chain.pop();
-		chain.push({ level, text: (match[2] ?? '').trim() });
+/** 仅附带同节内有唯一原句可接续的证据，避免把相似但无关的段落拼进前文。 */
+function supplementalPrefix(input: CompletionInput, start: number, lineBefore: string, mode: CompletionMode): { text: string; sentence?: string } {
+	const { doc, cursor, title } = input;
+	const noteTitle = title?.replace(/[\r\n]+/gu, ' ').trim();
+	const chain: { level: number; text: string; start: number }[] = [];
+	const cue = lineBefore.trimStart();
+	const seek = (mode === 'prose' || mode === 'inline') && cue.length <= 80 &&
+		(/\p{Script=Han}/u.test(cue) ? (cue.match(/\p{Script=Han}/gu)?.length ?? 0) >= 6 : /(?:[a-z]+[^a-z]+){2}[a-z]+/iu.test(cue));
+	let evidence: string | undefined;
+	let ambiguous = false;
+	let earlier = false;
+	for (const line of noteLines(doc.slice(0, cursor - lineBefore.length))) {
+		if (line.heading) {
+			const level = (line.heading[1] ?? '').length;
+			while ((chain.at(-1)?.level ?? 0) >= level) chain.pop();
+			chain.push({ level, text: (line.heading[2] ?? '').trim(), start: line.start });
+			evidence = undefined;
+			ambiguous = false;
+			earlier = false;
+		} else if (seek && line.start >= cursor - COMPLETION_TUNING.evidenceDistance) {
+			const head = line.text.trimStart().slice(0, 161);
+			if (!head.startsWith(cue)) continue;
+			const end = sentenceEnds(head)[0];
+			if (end === undefined || end <= cue.length || end > 160) continue;
+			const sentence = head.slice(0, end);
+			if (evidence !== undefined && evidence !== sentence) ambiguous = true;
+			evidence = sentence;
+			earlier = line.start + line.text.length <= start;
+		}
 	}
-	const lines = [...(title ? [`# ${title}`] : []), ...chain.slice(-3).map(({ level, text }) => '#'.repeat(level) + ' ' + text)];
-	let kept = '';
+	const lines = chain.slice(-3).filter((row) => row.start < start).map(({ level, text }) => '#'.repeat(level) + ' ' + text);
+	const root = chain.find(({ level }) => level === 1);
+	if (noteTitle && (mode === 'prose' || mode === 'inline') && (!root || (root.start < start && root.text !== noteTitle))) {
+		lines.unshift(`# ${noteTitle}`);
+	}
+	let headings = '';
 	for (const line of lines) {
-		if (kept.length + line.length + 1 > 200) break;
-		kept += (kept ? '\n' : '') + line;
+		if (headings.length + line.length + 1 <= 200) headings += line + '\n';
 	}
-	return kept ? kept + '\n\n' : '';
+	const sentence = ambiguous ? undefined : evidence;
+	return { text: (headings ? headings + '\n' : '') + (earlier && sentence ? sentence + '\n\n' : ''), sentence };
 }
 
 const LIMITS: Record<Exclude<CompletionMode, 'unsupported' | 'code'>, { stop: string[]; maxTokens: number }> = {
-	prose: { stop: ['\n\n'], maxTokens: 160 },
-	list: { stop: ['\n\n'], maxTokens: 160 },
-	quote: { stop: ['\n\n'], maxTokens: 160 },
-	table: { stop: ['\n\n'], maxTokens: 160 },
-	heading: { stop: ['\n'], maxTokens: 48 },
-	inline: { stop: ['\n'], maxTokens: 64 },
+	prose: { stop: ['\n'], maxTokens: 56 },
+	list: { stop: ['\n'], maxTokens: 40 },
+	quote: { stop: ['\n'], maxTokens: 48 },
+	table: { stop: ['\n'], maxTokens: 48 },
+	heading: { stop: ['\n'], maxTokens: 32 },
+	inline: { stop: ['\n'], maxTokens: 40 },
 };
 
 /** 本地计算实际发送的前后文；返回 null 表示该位置不支持补全。 */
 export function analyzeContext(input: CompletionInput, options: { includeHeadingContext?: boolean } = {}): CompletionContext | null {
 	const { doc, cursor } = input;
 	if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > doc.length) return null;
-	const lineStart = doc.lastIndexOf('\n', cursor - 1) + 1;
+	const lineStart = cursor > 0 ? doc.lastIndexOf('\n', cursor - 1) + 1 : 0;
 	const nextBreak = doc.indexOf('\n', cursor);
 	const lineEnd = nextBreak < 0 ? doc.length : nextBreak;
 	const lineBefore = doc.slice(lineStart, cursor);
@@ -150,23 +175,29 @@ export function analyzeContext(input: CompletionInput, options: { includeHeading
 	const rawStart = back(doc, cursor, COMPLETION_TUNING.prefixMax);
 	let start = alignStart(doc, cursor, rawStart);
 	let prepended = '';
+	let knownContinuation: string | undefined;
 	if (found.mode === 'code' && found.fenceLineStart !== undefined && found.fenceLineStart < start) {
 		if (cursor - found.fenceLineStart <= COMPLETION_TUNING.fenceExtendMax) start = found.fenceLineStart;
 		else prepended = (found.fenceLine ?? '') + '\n';
 	}
-	let prefix = doc.slice(start, cursor);
-	// 只去掉行尾空格，缩进携带结构信息不能动。
-	const stripped = /\S/u.test(lineBefore) && /[ \t]+$/u.test(lineBefore);
-	if (stripped) prefix = prefix.replace(/[ \t]+$/u, '');
-	if (options.includeHeadingContext && start > 0 && found.mode !== 'code') {
-		prepended = headingPath(doc, start, input.title) + prepended;
+	if (options.includeHeadingContext && found.mode !== 'code' && doc.slice(start, cursor).trim()) {
+		const { text, sentence } = supplementalPrefix(input, start, lineBefore, found.mode);
+		prepended = text;
+		// 两侧原文均能精确对齐同一个已有句子时，直接补中间缺字。
+		if (sentence && /[。！？.!?]\s*$/u.test(lineAfter) && sentence.endsWith(lineAfter.trimEnd())) {
+			knownContinuation = sentence.slice(lineBefore.trimStart().length, sentence.length - lineAfter.trimEnd().length);
+		}
+		if (prepended) {
+			const remaining = COMPLETION_TUNING.prefixMax - [...prepended].length;
+			start = Math.max(start, back(doc, cursor, remaining));
+		}
 	}
-	prefix = prepended + prefix;
+	const prefix = prepended + doc.slice(start, cursor);
 
 	const headEnd = forward(doc, cursor, COMPLETION_TUNING.suffixMax);
 	const suffixHead = doc.slice(cursor, headEnd);
 	const limits = found.mode === 'code'
-		? { stop: [found.fence ?? '```'], maxTokens: 160 }
+		? { stop: [found.fence ?? '```'], maxTokens: 96 }
 		: LIMITS[found.mode];
 	return {
 		mode: found.mode,
@@ -175,10 +206,9 @@ export function analyzeContext(input: CompletionInput, options: { includeHeading
 		lineBefore,
 		lineAfter,
 		suffixHead,
-		prefixTrailingSpaceStripped: stripped,
 		...(found.fence && { fence: found.fence }),
 		stop: limits.stop,
 		maxTokens: limits.maxTokens,
-		blockSeparator: blockHabit(doc),
+		...(knownContinuation?.trim() && { knownContinuation }),
 	};
 }

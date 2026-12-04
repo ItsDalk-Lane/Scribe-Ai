@@ -54,8 +54,8 @@ void test('请求体只带 FIM 字段，发往 baseUrl 下的 /completions', asy
 	assert.equal(body.prompt, doc);
 	assert.equal(body.stream, false);
 	assert.equal(body.temperature, 0.4);
-	assert.deepEqual(body.stop, ['\n\n']);
-	assert.equal(body.max_tokens, 160);
+	assert.deepEqual(body.stop, ['\n']);
+	assert.equal(body.max_tokens, 56);
 	for (const forbidden of ['thinking', 'tools', 'messages', 'top_p', 'frequency_penalty', 'presence_penalty', 'echo', 'logprobs', 'suffix']) {
 		assert.ok(!Object.prototype.hasOwnProperty.call(body, forbidden), `不应发送 ${forbidden}`);
 	}
@@ -67,9 +67,118 @@ void test('后文非空时发送，空或仅空白时省略字段', async () => 
 	const service = createCompletionService(settings, storage, fetcher);
 	await service.request(input('前文@@后文'.replace('@@', ''), 2), undefined, live('前文后文', 2));
 	assert.equal(calls[0]?.body.suffix, '后文');
-	await service.request(input('结尾'), undefined, live('结尾'));
+	await service.request(input('段落结尾'), undefined, live('段落结尾'));
 	assert.equal(calls.length, 2);
 	assert.ok(!Object.prototype.hasOwnProperty.call(calls[1]?.body ?? {}, 'suffix'));
+});
+
+void test('事实字段只采用当前笔记里相同事项的唯一值，缺证据和有冲突都不发请求', async () => {
+	const { settings, storage } = fixture({ includeHeadingContext: true });
+	const { fetcher, calls } = responder();
+	const service = createCompletionService(settings, storage, fetcher);
+	const complete = async (marked: string) => {
+		const cursor = marked.indexOf('@@');
+		const doc = marked.replace('@@', '');
+		return service.request({ ...input(doc, cursor), title: '发布笔记' }, undefined, live(doc, cursor));
+	};
+	const known = [
+		['# 发布\n\n发布日期：2026-12-08\n\n发布日期：@@', '2026-12-08'],
+		['# 计划\n桌面版发布日期：12月8日\n移动版发布日期：12月17日\n桌面版发布日期是 12 月 @@ 日，随后验收。', '8'],
+		['# 计划\n桌面版版本号：v2.3.4\n桌面版版本号：v2.@@.4', '3'],
+		['# 计划\n迁移工单号：OPS-43\n迁移工单号：@@', 'OPS-43'],
+		['# 移动版\n发布日期：2026-12-17\n# 桌面版\n发布日期：2026-12-08\n发布日期：@@', '2026-12-08'],
+	] as const;
+	for (const [doc, expected] of known) {
+		const result = await complete(doc);
+		assert.equal(result.ok && result.text, expected, doc);
+	}
+	for (const doc of [
+		'# 发布\n发布日期是 12 月 @@ 日。',
+		'# 发布\n发布日期：2026-12-08\n发布日期：2026-12-09\n发布日期：@@',
+		'# 移动版\n发布日期：2026-12-17\n# 桌面版\n发布日期：@@',
+		'# 发布\n```text\n发布日期：2026-12-08\n```\n<!--\n发布日期：2026-12-07\n-->\n发布日期：@@',
+		'# 计划\n移动版版本号：v3.1.1\n桌面版版本号：@@',
+	]) {
+		assert.equal(reason(await complete(doc)), 'unverified_fact', doc);
+	}
+	assert.equal(calls.length, 0);
+	const result = await complete('这次发布先验证签名@@，再上传产物。');
+	assert.equal(result.ok, true);
+	assert.equal(calls.length, 1);
+});
+
+void test('经授权的相关原文在同一次 FIM 请求里发送，光标两侧原样保留', async () => {
+	const { settings, storage } = fixture({ includeHeadingContext: true });
+	const { fetcher, calls } = responder();
+	const service = createCompletionService(settings, storage, fetcher);
+	const cue = '缓存失效后首先';
+	const doc = '## 缓存恢复\n\n' + cue + '清除索引再重建。下一段聊发布记录。\n\n' + '旧记录已归档。'.repeat(400) + '\n\n' + cue + '，随后检查结果。';
+	const cursor = doc.indexOf('，');
+	const actualInput = { ...input(doc, cursor), title: '运行手册' };
+	await service.request(actualInput, undefined, live(doc, cursor));
+	const sent = calls[0]?.body;
+	assert.match(String(sent?.prompt), /^# 运行手册\n## 缓存恢复\n\n缓存失效后首先清除索引再重建。\n\n/u);
+	assert.ok(String(sent?.prompt).endsWith(cue));
+	assert.ok(!String(sent?.prompt).includes('下一段聊发布记录'));
+	assert.equal(sent?.suffix, '，随后检查结果。');
+	assert.ok([...String(sent?.prompt)].length <= 2000);
+	const exact = doc.slice(0, cursor) + '。';
+	const local = await service.request({ ...actualInput, doc: exact }, undefined, live(exact, cursor));
+	assert.equal(local.ok && local.text, '清除索引再重建');
+	assert.equal(calls.length, 1);
+	settings.completion = normalizeCompletionSettings({ enabled: true, includeHeadingContext: false });
+	await service.request(actualInput, undefined, live(doc, cursor));
+	assert.ok(!String(calls[1]?.body.prompt).includes('清除索引再重建'));
+	assert.ok(!String(calls[1]?.body.prompt).includes('运行手册'));
+});
+
+void test('行中按原样发送和插入接缝，去掉原文已有的短后缀', async () => {
+	const { settings, storage } = fixture();
+	let reply = 'keys are isolated when ';
+	const { calls, fetcher } = responder(() => ({ payload: { choices: [{ text: reply, finish_reason: 'stop' }] } }));
+	const service = createCompletionService(settings, storage, fetcher);
+	const complete = async (before: string, after: string) =>
+		service.request(input(before + after, before.length), undefined, live(before + after, before.length));
+	const english = await complete('A cache key includes the version so that ', 'different versions never share an entry.');
+	assert.equal(calls[0]?.body.prompt, 'A cache key includes the version so that ');
+	assert.equal(english.ok && english.text, 'keys are isolated when ');
+
+	reply = '会议';
+	assert.equal(reason(await complete('下一步是安排', '会议，并通知各组负责人。')), 'duplicate_suffix');
+	reply = '执。';
+	const chinese = await complete('付款后须保留电子回', '，以备报销。');
+	assert.equal(chinese.ok && chinese.text, '执');
+	reply = 'trying to run the tests.';
+	assert.equal(reason(await complete('The build failed when ', 'the cache could not be read.')), 'block_conflict');
+	reply = 'a';
+	const word = await complete('A deterministic result remains predict', 'ble after a restart.');
+	assert.equal(word.ok && word.text, 'a');
+	reply = 'able and';
+	assert.equal(reason(await complete('A deterministic result remains predict', 'able after a restart.')), 'block_conflict');
+	reply = '安排';
+	assert.equal(reason(await complete('下一步是安排', '会议，并通知各组负责人。')), 'empty');
+});
+
+void test('只在有内容依据时续写正文，每次只补一个写作单元', async () => {
+	const { settings, storage } = fixture();
+	let reply = '先暂停写入。然后核对备份。\n- 通知相关人员';
+	const { calls, fetcher } = responder(() => ({ payload: { choices: [{ text: reply, finish_reason: 'stop' }] } }));
+	const service = createCompletionService(settings, storage, fetcher);
+	const complete = (doc: string) => service.request(input(doc), undefined, live(doc));
+	for (const doc of ['', '  ', '所以', '## 概述\n\n', '# 发布周会纪要\n\n## 下一步\n\n', '测试已完成。']) {
+		assert.equal(reason(await complete(doc)), 'unsupported', JSON.stringify(doc));
+	}
+	assert.equal(calls.length, 0);
+	const prose = await complete('迁移失败后，');
+	assert.equal(prose.ok && prose.text, '先暂停写入。');
+	assert.deepEqual(calls[0]?.body.stop, ['\n']);
+	assert.equal(calls[0]?.body.max_tokens, 56);
+
+	reply = '  检查构建产物是否完整\n- [ ] 更新说明';
+	assert.equal((await complete('## 发布检查\n\n- [x] 检查构建产物是否完整\n- [ ] ')).ok, false);
+	reply = ' 核对版本号\n- [ ] 更新说明';
+	const item = await complete('## 发布检查\n\n- [x] 检查构建产物是否完整\n- [ ] ');
+	assert.equal(item.ok && item.text, '核对版本号');
 });
 
 void test('密钥按引用读取，解除链接或未启用时不发请求', async () => {
@@ -77,18 +186,18 @@ void test('密钥按引用读取，解除链接或未启用时不发请求', asy
 	const { calls, fetcher } = responder();
 	const service = createCompletionService(settings, storage, fetcher);
 	assert.equal(service.available(), false);
-	assert.deepEqual(await service.request(input('正文'), undefined, live('正文')), { ok: false, reason: 'unsupported' });
+	assert.deepEqual(await service.request(input('笔记正文'), undefined, live('笔记正文')), { ok: false, reason: 'unsupported' });
 	assert.equal(calls.length, 0);
 
 	const disabled = fixture({ enabled: false });
 	const quiet = responder();
 	const off = createCompletionService(disabled.settings, disabled.storage, quiet.fetcher);
-	assert.deepEqual(await off.request(input('正文'), undefined, live('正文')), { ok: false, reason: 'unsupported' });
+	assert.deepEqual(await off.request(input('笔记正文'), undefined, live('笔记正文')), { ok: false, reason: 'unsupported' });
 	assert.equal(quiet.calls.length, 0);
 
 	const linked = fixture({ credentialId: 'scribe-ai-other' });
 	const ok = responder();
-	assert.equal((await createCompletionService(linked.settings, linked.storage, ok.fetcher).request(input('正文'), undefined, live('正文'))).ok, true);
+	assert.equal((await createCompletionService(linked.settings, linked.storage, ok.fetcher).request(input('笔记正文'), undefined, live('笔记正文'))).ok, true);
 	assert.equal(ok.calls[0]?.authorization, `Bearer ${KEY}`);
 });
 
@@ -106,12 +215,12 @@ void test('终止原因不可信时丢弃，length 走回退', async () => {
 	for (const finishReason of ['content_filter', 'insufficient_system_resource', 'aborted', null]) {
 		const { calls, fetcher } = responder(() => ({ payload: { choices: [{ text: '内容', finish_reason: finishReason }] } }));
 		const service = createCompletionService(settings, storage, fetcher);
-		assert.equal(reason(await service.request(input('正文'), undefined, live('正文'))), 'finish_reason');
+		assert.equal(reason(await service.request(input('笔记正文'), undefined, live('笔记正文'))), 'finish_reason');
 		assert.equal(calls.length, 1);
 	}
 	const capped = responder(() => ({ payload: { choices: [{ text: '第一句。第二句', finish_reason: 'length' }] } }));
 	const service = createCompletionService(settings, storage, capped.fetcher);
-	const result = await service.request(input('正文'), undefined, live('正文'));
+	const result = await service.request(input('笔记正文'), undefined, live('笔记正文'));
 	assert.equal(result.ok && result.text, '第一句。');
 });
 
@@ -120,10 +229,10 @@ void test('连续三次限速后熔断，期间不再发请求', async () => {
 	const { calls, fetcher } = responder(() => ({ status: 429, payload: { error: { message: 'rate limited' } } }));
 	const service = createCompletionService(settings, storage, fetcher);
 	for (let i = 0; i < 3; i++) {
-		assert.equal((await service.request(input('正文'), undefined, live('正文'))).ok, false);
+		assert.equal((await service.request(input('笔记正文'), undefined, live('笔记正文'))).ok, false);
 	}
 	assert.equal(calls.length, 3);
-	const blocked = await service.request(input('正文'), undefined, live('正文'));
+	const blocked = await service.request(input('笔记正文'), undefined, live('笔记正文'));
 	assert.deepEqual(blocked, { ok: false, reason: 'circuit_open' });
 	assert.equal(calls.length, 3);
 });
@@ -133,7 +242,7 @@ void test('其他失败打断连续计数，不提前熔断', async () => {
 	let status = 429;
 	const { calls, fetcher } = responder(() => ({ status, payload: {} }));
 	const service = createCompletionService(settings, storage, fetcher);
-	const once = () => service.request(input('正文'), undefined, live('正文'));
+	const once = () => service.request(input('笔记正文'), undefined, live('笔记正文'));
 	await once(); await once();
 	status = 401;
 	await once();
@@ -149,10 +258,10 @@ void test('取消不算失败，也不触发熔断', async () => {
 	const service = createCompletionService(settings, storage, fetcher);
 	const controller = new AbortController();
 	controller.abort();
-	assert.deepEqual(await service.request(input('正文'), controller.signal, live('正文')), { ok: false, reason: 'aborted' });
+	assert.deepEqual(await service.request(input('笔记正文'), controller.signal, live('笔记正文')), { ok: false, reason: 'aborted' });
 	assert.equal(calls.length, 0);
-	for (let i = 0; i < 3; i++) await service.request(input('正文'), controller.signal, live('正文'));
-	const fresh = await service.request(input('正文'), undefined, live('正文'));
+	for (let i = 0; i < 3; i++) await service.request(input('笔记正文'), controller.signal, live('笔记正文'));
+	const fresh = await service.request(input('笔记正文'), undefined, live('笔记正文'));
 	assert.equal(fresh.ok, false);
 	assert.equal(calls.length, 1);
 });
@@ -167,7 +276,7 @@ void test('总超时后静默丢弃并计入熔断', async () => {
 		throw new Error('模拟请求未收到超时信号');
 	};
 	const service = createCompletionService(settings, storage, fetcher);
-	const request = () => service.request(input('正文'), undefined, live('正文'));
+	const request = () => service.request(input('笔记正文'), undefined, live('笔记正文'));
 	for (let attempt = 0; attempt < 3; attempt++) {
 		assert.deepEqual(await request(), { ok: false, reason: 'timeout' });
 	}
@@ -203,9 +312,9 @@ void test('度量记录终止原因、丢弃原因、缓存命中与耗时', asy
 		},
 	}));
 	const service = createCompletionService(settings, storage, fetcher);
-	await service.request(input('正文'), undefined, live('正文'));
+	await service.request(input('笔记正文'), undefined, live('笔记正文'));
 	long = true;
-	await service.request(input('正文'), undefined, live('正文'));
+	await service.request(input('笔记正文'), undefined, live('笔记正文'));
 	const metrics = service.metrics();
 	assert.equal(metrics.total, 2);
 	assert.equal(metrics.lengthShare, 0.5);

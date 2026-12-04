@@ -15,6 +15,7 @@ export interface TriggerState {
 	key: string;
 	triggerKey: string;
 	escape: boolean;
+	repeating: boolean;
 	ghost: 'none' | 'loading' | 'ready';
 	pending: boolean;
 	available: boolean;
@@ -29,8 +30,9 @@ export function triggerAction(state: TriggerState): TriggerAction {
 	if (state.composing) return 'pass';
 	if (state.escape) return state.ghost !== 'none' || state.pending ? 'dismiss' : 'pass';
 	if (state.key !== state.triggerKey) return 'pass';
-	if (state.ghost === 'ready') return 'accept';
+	if (state.ghost === 'ready') return state.repeating ? 'wait' : 'accept';
 	// 请求还在路上时吞掉这次按键，避免它落回宿主的缩进或跳格。
 	if (state.pending || state.ghost === 'loading') return 'wait';
-	return state.available && state.editable && state.collapsed ? 'request' : 'pass';
+	if (!state.available || !state.editable || !state.collapsed) return 'pass';
+	return state.repeating ? 'wait' : 'request';
 }

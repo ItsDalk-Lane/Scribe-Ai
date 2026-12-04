@@ -13,43 +13,21 @@ interface Ghost {
 
 const setGhost = StateEffect.define<Ghost>();
 const clearGhost = StateEffect.define<void>();
-const revealTimers = new WeakMap<HTMLElement, number>();
 
-/** 幽灵文字按码点逐步显现；接受的永远是完整文本，不是已显现的部分。 */
 class GhostWidget extends WidgetType {
-	constructor(readonly text: string, readonly revealMs: number) { super(); }
+	constructor(readonly text: string) { super(); }
 
-	eq(other: GhostWidget): boolean { return this.text === other.text && this.revealMs === other.revealMs; }
+	eq(other: GhostWidget): boolean { return this.text === other.text; }
 
 	toDOM(view: EditorView): HTMLElement {
 		const doc = view.dom.ownerDocument;
 		// 宿主助手只在父节点上创建，先挂到同一份文档的 body 再摘下来，弹出窗口里才不会挂错文档。
-		const span = doc.body.createSpan({ cls: 'scribe-completion-ghost', attr: { 'aria-hidden': 'true' } });
+		const span = doc.body.createSpan({ cls: 'scribe-completion-ghost', text: this.text, attr: { 'aria-hidden': 'true' } });
 		span.remove();
-		const chars = [...this.text];
-		const reduced = doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-		if (!this.revealMs || reduced || chars.length < 2) {
-			span.textContent = this.text;
-			return span;
-		}
-		const step = Math.max(1, Math.ceil(chars.length / Math.max(1, Math.round(this.revealMs / 16))));
-		let shown = 0;
-		const timer = window.setInterval(() => {
-			shown = Math.min(chars.length, shown + step);
-			span.textContent = chars.slice(0, shown).join('');
-			if (shown >= chars.length) window.clearInterval(timer);
-		}, 16);
-		revealTimers.set(span, timer);
 		return span;
 	}
 
 	ignoreEvent(): boolean { return true; }
-
-	destroy(dom: HTMLElement): void {
-		const timer = revealTimers.get(dom);
-		if (timer) window.clearInterval(timer);
-		revealTimers.delete(dom);
-	}
 }
 
 /** 按设置的组合键请求补全，同一个键在有建议时接受；任何编辑、光标移动或失焦立即清除并取消在途请求。 */
@@ -65,7 +43,7 @@ export function completionExtension(service: CompletionService, read: () => Comp
 			return value && !transaction.docChanged && !transaction.selection ? value : null;
 		},
 		provide: (field) => EditorView.decorations.from(field, (ghost): DecorationSet => ghost
-			? Decoration.set([Decoration.widget({ widget: new GhostWidget(ghost.text, ghost.loading ? 0 : read().revealMs), side: 1 }).range(ghost.pos)])
+			? Decoration.set([Decoration.widget({ widget: new GhostWidget(ghost.text), side: 1 }).range(ghost.pos)])
 			: Decoration.none),
 	});
 
@@ -143,7 +121,7 @@ export function completionExtension(service: CompletionService, read: () => Comp
 				if (!escape && key !== triggerKey) return false;
 				const ghost = view.state.field(ghostField, false);
 				const action = triggerAction({
-					key, triggerKey, escape,
+					key, triggerKey, escape, repeating: event.repeat,
 					ghost: ghost ? (ghost.loading ? 'loading' : 'ready') : 'none',
 					pending: instance.pending, available: service.available(),
 					editable: view.state.facet(EditorView.editable),

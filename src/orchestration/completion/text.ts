@@ -34,18 +34,19 @@ const CHINESE_END = '。！？；…';
 const LATIN_END = '.!?;';
 const CLOSERS = '」』”’）】》';
 const PAIRED_CLOSERS = ['**', '~~', '==', '`'];
-
-function wordRun(text: string, at: number): string {
-	let start = at;
-	while (start > 0 && !/\s/u.test(text.charAt(start - 1))) start--;
-	let end = at;
-	while (end < text.length && !/\s/u.test(text.charAt(end))) end++;
-	return text.slice(start, end);
-}
+const WEB_ADDRESS = /\b(?:[a-z][a-z\d+.-]{0,24}:\/\/|www\.)[^\s<>"'()[\]{}，。！？；、…]+/giu;
+const ABBREVIATION = /\b(?:e\.g\.|i\.e\.|(?:[A-Z]\.){2,}|Mr\.|Ms\.|Mrs\.|Dr\.|Prof\.)(?=[ \t]+[a-z\d])/gi;
+const LIST_INDEX = /^[ \t]*\d{1,3}\./gm;
 
 /** 句末标点之后的截断位置（含紧跟的闭合符号）。URL 内的句点和行首列表序号不算边界。 */
 export function sentenceEnds(text: string): number[] {
-	const ends = new Set<number>();
+	const ends: number[] = [];
+	const addresses = text.matchAll(WEB_ADDRESS);
+	const abbreviations = text.matchAll(ABBREVIATION);
+	const indexes = text.matchAll(LIST_INDEX);
+	let address = addresses.next().value;
+	let abbreviation = abbreviations.next().value;
+	let index = indexes.next().value;
 	for (let i = 0; i < text.length; i++) {
 		const char = text.charAt(i);
 		const chinese = CHINESE_END.includes(char);
@@ -54,10 +55,13 @@ export function sentenceEnds(text: string): number[] {
 			const next = text.charAt(i + 1);
 			if (next && !/\s/u.test(next)) continue;
 		}
-		if (wordRun(text, i).includes('://')) continue;
+		while (address && i >= address.index + address[0].length) address = addresses.next().value;
+		if (address && i >= address.index) continue;
+		while (abbreviation && i >= abbreviation.index + abbreviation[0].length) abbreviation = abbreviations.next().value;
+		if (abbreviation && i >= abbreviation.index) continue;
 		if (char === '.') {
-			const lineStart = text.lastIndexOf('\n', i - 1) + 1;
-			if (/^[ \t]*\d{1,3}$/u.test(text.slice(lineStart, i))) continue;
+			while (index && i >= index.index + index[0].length) index = indexes.next().value;
+			if (index && i === index.index + index[0].length - 1) continue;
 		}
 		let end = i + 1;
 		while (end < text.length && CHINESE_END.includes(text.charAt(end))) end++;
@@ -67,9 +71,10 @@ export function sentenceEnds(text: string): number[] {
 			if (!paired) break;
 			end += paired.length;
 		}
-		ends.add(end);
+		ends.push(end);
+		i = end - 1;
 	}
-	return [...ends].sort((a, b) => a - b);
+	return ends;
 }
 
 /** 分句标点之后的截断位置，只在开启 clauseFallback 时用作更靠前的回退边界。 */
@@ -111,9 +116,4 @@ export function unpaired(text: string): number {
 	total += Math.max(0, occurrences(rest, '(') - occurrences(rest, ')'));
 	for (const char of ['*', '_', '$']) total += singleDelimiters(rest, char);
 	return total;
-}
-
-/** 相邻块之间的习惯分隔：整篇没有空行分块时用单换行，否则沿用默认的空行。 */
-export function blockHabit(doc: string): string {
-	return doc.includes('\n') && !doc.includes('\n\n') ? '\n' : '\n\n';
 }

@@ -8,6 +8,7 @@ export const DEFAULT_COMPLETION_TRIGGER = 'Tab';
 export const COMPLETION_TUNING = {
 	prefixMax: 2000,
 	suffixMax: 500,
+	evidenceDistance: 12_000,
 	alignShrinkMax: 0.4,
 	suffixMinCutRatio: 0.3,
 	fenceExtendMax: 4000,
@@ -15,8 +16,6 @@ export const COMPLETION_TUNING = {
 	minRepeat: 4,
 	breakerFailures: 3,
 	breakerCooldownMs: 30_000,
-	/** 落地校验时用来判断「用户只是接着往下打」的前缀长度。 */
-	repeatSentenceMin: 8,
 } as const;
 
 export interface CompletionSettings {
@@ -25,7 +24,6 @@ export interface CompletionSettings {
 	model: string;
 	temperature: number;
 	timeoutMs: number;
-	revealMs: number;
 	/** 请求与接受共用的组合键名，顺序固定为 Ctrl-Alt-Shift-Meta-键。 */
 	triggerKey: string;
 	/** length 回退时允许再退到分句标点。 */
@@ -42,7 +40,6 @@ export const DEFAULT_COMPLETION_SETTINGS: CompletionSettings = {
 	model: DEFAULT_COMPLETION_MODEL,
 	temperature: 0.4,
 	timeoutMs: 6000,
-	revealMs: 400,
 	triggerKey: DEFAULT_COMPLETION_TRIGGER,
 	clauseFallback: false,
 	includeHeadingContext: false,
@@ -77,7 +74,6 @@ export function normalizeCompletionSettings(raw?: Partial<CompletionSettings>): 
 		model: model || DEFAULT_COMPLETION_MODEL,
 		temperature: number(raw?.temperature, DEFAULT_COMPLETION_SETTINGS.temperature, 0, 2),
 		timeoutMs: Math.round(number(raw?.timeoutMs, DEFAULT_COMPLETION_SETTINGS.timeoutMs, 1000, 30_000)),
-		revealMs: Math.round(number(raw?.revealMs, DEFAULT_COMPLETION_SETTINGS.revealMs, 0, 2000)),
 		triggerKey: completionTriggerKey(raw?.triggerKey),
 		clauseFallback: raw?.clauseFallback === true,
 		includeHeadingContext: raw?.includeHeadingContext === true,

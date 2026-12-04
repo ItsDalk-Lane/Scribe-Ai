@@ -23,7 +23,7 @@ void test('终止原因只接受 stop 与 length', () => {
 });
 
 void test('清理回车、残留停止串与控制标记', () => {
-	assert.deepEqual(text('正文@@', '第一行\r\n第二行'), { text: '第一行\n第二行' });
+	assert.deepEqual(text('正文@@', '第一行\r\n第二行'), { text: '第一行' });
 	assert.deepEqual(text('正文@@', '第一段\n\n第二段'), { text: '第一段' });
 	assert.deepEqual(text('正文@@', '内容<｜end▁of▁sentence｜>后面'), { text: '内容' });
 });
@@ -50,6 +50,11 @@ void test('小数、版本号、URL 与行首序号不被当成句末', () => {
 	assert.deepEqual(text('正文@@', '1. 第一项', 'length'), { discard: 'no_boundary' });
 });
 
+void test('网址后的中文句号和英文缩写按各自的句末边界截断', () => {
+	assert.deepEqual(text('正文@@', '参考 https://example.com。然后保存。'), { text: '参考 https://example.com。' });
+	assert.deepEqual(text('正文@@', 'Use e.g. the existing cache. Then restart.'), { text: 'Use e.g. the existing cache.' });
+});
+
 void test('clauseFallback 开启后才退到分句标点', () => {
 	assert.deepEqual(text('正文@@', '前半句，后半句', 'length'), { discard: 'no_boundary' });
 	assert.deepEqual(text('正文@@', '前半句，后半句', 'length', { clauseFallback: true }), { text: '前半句，' });
@@ -64,7 +69,7 @@ void test('接缝：前文尾部空格、行首换行、末尾空白', () => {
 
 void test('剥掉补全开头对前文末尾的复述', () => {
 	assert.deepEqual(text('前文末尾内容@@', '末尾内容继续'), { text: '继续' });
-	// 少于 4 个字符不算复述。
+	assert.deepEqual(text('前文末尾内容@@', '   末尾内容  '), { discard: 'empty' });
 	assert.deepEqual(text('前文末尾@@', '末尾继续'), { text: '末尾继续' });
 });
 
@@ -100,18 +105,20 @@ void test('光标后还有字时补全带块标记一律丢弃', () => {
 	assert.deepEqual(text('正文@@后面', '## 标题'), { discard: 'block_conflict' });
 });
 
-void test('块起点接在正文后时补换行，列表兄弟项与引用沿用前缀', () => {
-	assert.deepEqual(text('正文@@', '- 项目'), { text: '\n\n- 项目' });
-	assert.deepEqual(text('- 第一项@@', '- 第二项'), { text: '\n- 第二项' });
-	assert.deepEqual(text('  - 第一项@@', '- 第二项'), { text: '\n  - 第二项' });
-	assert.deepEqual(text('> 引用@@', '> 续'), { text: '\n> 续' });
+void test('行尾补全不能另起议题，空行可以沿用相邻块的标记', () => {
+	assert.deepEqual(text('正文@@', '- 项目'), { discard: 'block_conflict' });
+	assert.deepEqual(text('- 第一项@@', '- 第二项'), { discard: 'block_conflict' });
+	assert.deepEqual(text('> 引用@@', '> 续'), { discard: 'block_conflict' });
+	assert.deepEqual(text('- 第一项\n@@', '- 第二项'), { text: '- 第二项' });
 	assert.deepEqual(text('- @@', '内容'), { text: '内容' });
+	assert.deepEqual(text('##@@', '  ## 标题'), { text: ' 标题' });
+	assert.deepEqual(text('- [ ] @@', '- [ ] 复核产物'), { text: '复核产物' });
 });
 
-void test('围栏完整性：未闭合丢弃，代码模式截到围栏之前', () => {
+void test('正文不生成代码块，代码模式可补多行并截到围栏之前', () => {
 	assert.deepEqual(text('正文@@', '```js\ncode'), { discard: 'unclosed_fence' });
 	assert.deepEqual(text('```\n@@', 'code\n```'), { text: 'code' });
-	assert.deepEqual(text('正文@@', '```js\ncode\n```'), { text: '\n\n```js\ncode\n```' });
+	assert.deepEqual(text('```\n  @@\n```', 'run()\n  done()'), { text: 'run()\n  done()' });
 });
 
 void test('行内标记：新增未闭合则回退或丢弃，闭合前文则放行', () => {
@@ -124,13 +131,15 @@ void test('行内标记：新增未闭合则回退或丢弃，闭合前文则放
 	assert.deepEqual(text('正文@@', '价格 $100 和 snake_case_name'), { text: '价格 $100 和 snake_case_name' });
 });
 
-void test('多行结构：引用、列表、表格的第二行不合格就截断', () => {
-	assert.deepEqual(text('> 引用@@', '> 续\n普通行'), { text: '\n> 续' });
+void test('引用、列表和表格的补全止于本行，表格可在不同行使用相同值', () => {
+	assert.deepEqual(text('> 引用@@', '继续\n> 下一行'), { text: '继续' });
 	assert.deepEqual(text('| a |@@', '| b |\n普通行'), { text: '| b |' });
-	assert.deepEqual(text('- 第一项@@', '- 第二项\n  延续行\n普通行'), { text: '\n- 第二项\n  延续行' });
+	assert.deepEqual(text('- 第一项@@', '继续\n- 第二项\n普通行'), { text: '继续' });
+	assert.deepEqual(text('| 周一 | @@\n| 周二 | 未开始 |', '未开始 |'), { text: '未开始 |' });
 });
 
-void test('同一句子出现两次时在第二次之前截断', () => {
+void test('正文只展示第一个句子，超长且无安全边界时丢弃', () => {
 	assert.deepEqual(text('正文@@', '这是一句足够长的话。这是一句足够长的话。'), { text: '这是一句足够长的话。' });
-	assert.deepEqual(text('正文@@', '短句。短句。'), { text: '短句。短句。' });
+	assert.deepEqual(text('正文@@', '短句。又写一句。'), { text: '短句。' });
+	assert.deepEqual(text('正文@@', '𠀀'.repeat(121)), { discard: 'no_boundary' });
 });

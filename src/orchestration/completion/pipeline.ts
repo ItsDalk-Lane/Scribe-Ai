@@ -1,9 +1,11 @@
 import { parseCredential } from '../../communication/credentials';
 import { FimFailure, sendFim, type FimUsage } from '../../communication/fim';
 import type { ScribeSettings } from '../../types';
-import { analyzeContext, type CompletionInput, type CompletionMode } from './context';
+import { analyzeContext, type CompletionContext, type CompletionInput, type CompletionMode } from './context';
 import { reconcile, type DiscardReason } from './reconcile';
 import { COMPLETION_TUNING, normalizeCompletionSettings } from './settings';
+import { sentenceEnds } from './text';
+import { completeFact } from './evidence';
 
 export interface LiveState {
 	doc: string;
@@ -38,6 +40,16 @@ export interface CompletionMetrics {
 	medianMs: number;
 	p95Ms: number;
 	discards: [DiscardReason, number][];
+}
+
+function hasWritingContext(ctx: CompletionContext): boolean {
+	if (!ctx.prefix.trim()) return false;
+	if (ctx.mode !== 'prose') return true;
+	const line = ctx.lineBefore.trimEnd();
+	if (!ctx.suffix.trim() && sentenceEnds(line).at(-1) === line.length) return false;
+	const body = (ctx.prefix + '\n' + ctx.suffix).replace(/^ {0,3}#{1,6}(?:[ \t]+.*)?$/gm, '');
+	// 连接词或标题本身不足以限定新正文。
+	return (body.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 4;
 }
 
 const percentile = (sorted: number[], ratio: number): number =>
@@ -111,11 +123,38 @@ export function createCompletionService(
 				return result;
 			};
 			if (!config.enabled) return finish({ ok: false, reason: 'unsupported' });
-			if (Date.now() < openUntil) return finish({ ok: false, reason: 'circuit_open' });
 			const ctx = analyzeContext(input, { includeHeadingContext: config.includeHeadingContext });
 			if (!ctx) return finish({ ok: false, reason: 'unsupported' });
 			const key = readKey();
 			if (!key) return finish({ ok: false, reason: 'unsupported' }, ctx.mode);
+			if (signal?.aborted) return finish({ ok: false, reason: 'aborted' }, ctx.mode);
+
+			const settle = (text: string, meta: CompletionMeta): CompletionResult => {
+				const live = getLiveState();
+				if (live.docVersion === input.docVersion && live.cursor === input.cursor) {
+					return finish({ ok: true, text, meta }, ctx.mode);
+				}
+				const typed = live.doc.slice(input.cursor, live.cursor);
+				const expected = input.doc.slice(0, input.cursor) + typed + input.doc.slice(input.cursor);
+				if (live.cursor >= input.cursor && live.doc === expected && text.startsWith(typed)) {
+					const rest = text.slice(typed.length);
+					if (rest.trim()) return finish({ ok: true, text: rest, meta }, ctx.mode);
+				}
+				return finish({ ok: false, reason: 'stale', meta }, ctx.mode);
+			};
+			if (ctx.mode === 'prose' || ctx.mode === 'list' || ctx.mode === 'inline') {
+				const fact = completeFact(input.doc, input.cursor - ctx.lineBefore.length, ctx.lineBefore, ctx.lineAfter);
+				if (fact === null) return finish({ ok: false, reason: 'unverified_fact' }, ctx.mode);
+				if (fact !== undefined) return settle(fact, { mode: ctx.mode, elapsedMs: Date.now() - started });
+			}
+			if (ctx.knownContinuation) {
+				const candidate = reconcile({ text: ctx.knownContinuation, finishReason: 'stop' }, ctx);
+				if ('text' in candidate && candidate.text === ctx.knownContinuation) {
+					return settle(candidate.text, { mode: ctx.mode, elapsedMs: Date.now() - started });
+				}
+			}
+			if (Date.now() < openUntil) return finish({ ok: false, reason: 'circuit_open' });
+			if (!hasWritingContext(ctx)) return finish({ ok: false, reason: 'unsupported' }, ctx.mode);
 
 			const timeout = AbortSignal.timeout(config.timeoutMs);
 			const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -144,18 +183,7 @@ export function createCompletionService(
 			const reconciled = reconcile({ text: raw.text, finishReason: raw.finishReason }, ctx, { clauseFallback: config.clauseFallback });
 			if ('discard' in reconciled) return finish({ ok: false, reason: reconciled.discard, meta }, ctx.mode);
 
-			// 落地校验：版本未变直接用；只允许用户接着往下打且补全以这段输入开头。
-			const live = getLiveState();
-			if (live.docVersion === input.docVersion) return finish({ ok: true, text: reconciled.text, meta }, ctx.mode);
-			const typed = live.doc.slice(input.cursor, live.cursor);
-			const expected = input.doc.slice(0, input.cursor) + typed + input.doc.slice(input.cursor);
-			if (live.cursor >= input.cursor && live.doc === expected && reconciled.text.startsWith(typed)) {
-				const rest = reconciled.text.slice(typed.length);
-				return rest.trim()
-					? finish({ ok: true, text: rest, meta }, ctx.mode)
-					: finish({ ok: false, reason: 'stale', meta }, ctx.mode);
-			}
-			return finish({ ok: false, reason: 'stale', meta }, ctx.mode);
+			return settle(reconciled.text, meta);
 		},
 	};
 }

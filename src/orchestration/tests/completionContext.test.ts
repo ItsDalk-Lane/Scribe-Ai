@@ -39,25 +39,22 @@ void test('围栏内的光标记录围栏标记，闭合后回到普通模式', 
 });
 
 void test('各模式的停止串与 token 上限', () => {
-	assert.deepEqual(analyzeContext(at('正文@@'))?.stop, ['\n\n']);
-	assert.equal(analyzeContext(at('正文@@'))?.maxTokens, 160);
+	assert.deepEqual(analyzeContext(at('正文@@'))?.stop, ['\n']);
+	assert.equal(analyzeContext(at('正文@@'))?.maxTokens, 56);
 	assert.deepEqual(analyzeContext(at('## @@'))?.stop, ['\n']);
-	assert.equal(analyzeContext(at('## @@'))?.maxTokens, 48);
-	assert.equal(analyzeContext(at('行中@@后面'))?.maxTokens, 64);
-	assert.equal(analyzeContext(at('| a |@@'))?.maxTokens, 160);
+	assert.equal(analyzeContext(at('## @@'))?.maxTokens, 32);
+	assert.equal(analyzeContext(at('行中@@后面'))?.maxTokens, 40);
+	assert.equal(analyzeContext(at('| a |@@'))?.maxTokens, 48);
 });
 
-void test('前文尾部空格去掉，纯缩进保留', () => {
+void test('前文保留光标前的词间空格、缩进与换行', () => {
 	const spaced = analyzeContext(at('hello @@'));
-	assert.equal(spaced?.prefix, 'hello');
-	assert.equal(spaced?.prefixTrailingSpaceStripped, true);
+	assert.equal(spaced?.prefix, 'hello ');
 	assert.equal(spaced?.lineBefore, 'hello ');
 	const indented = analyzeContext(at('  @@'));
 	assert.equal(indented?.prefix, '  ');
-	assert.equal(indented?.prefixTrailingSpaceStripped, false);
 	const newline = analyzeContext(at('hello\n@@'));
 	assert.equal(newline?.prefix, 'hello\n');
-	assert.equal(newline?.prefixTrailingSpaceStripped, false);
 });
 
 void test('前文起点对齐到预算内的段落起点，找不到就退回原始起点', () => {
@@ -113,11 +110,20 @@ void test('标题上下文默认不注入，开启后拼在原文之前', () => 
 	assert.ok(withHeadings?.prefix.startsWith('# 笔记名\n'));
 	assert.ok(withHeadings?.prefix.includes('## 小节\n\n'));
 	assert.ok(withHeadings?.prefix.endsWith('x'.repeat(100)));
+	assert.equal(analyzeContext(at('缓存恢复知识@@', '运行手册'), { includeHeadingContext: true })?.prefix, '# 运行手册\n\n缓存恢复知识');
 });
 
-void test('块分隔符沿用文档习惯', () => {
-	assert.equal(analyzeContext(at('第一段\n\n第二段@@'))?.blockSeparator, '\n\n');
-	assert.equal(analyzeContext(at('- 一\n- 二@@'))?.blockSeparator, '\n');
+void test('当前小节的相似开头需要唯一原句，代码、其他小节和相互冲突的内容都不作为线索', () => {
+	const cue = '缓存失效后首先';
+	const middle = '\n\n' + '归档内容已略。'.repeat(400) + '\n\n';
+	const options = { includeHeadingContext: true };
+	for (const before of [
+		'## 其他小节\n' + cue + '重建索引。\n## 当前小节\n',
+		'## 当前小节\n```text\n' + cue + '重建索引。\n```\n',
+		'## 当前小节\n' + cue + '重建索引。\n' + cue + '停止写入。\n',
+	]) {
+		assert.ok(!analyzeContext(at(before + middle + cue + '@@'), options)?.prefix.includes('重建索引'));
+	}
 });
 
 void test('非法光标返回 null', () => {
