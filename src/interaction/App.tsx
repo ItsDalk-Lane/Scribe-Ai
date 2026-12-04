@@ -10,7 +10,9 @@ import { composerShortcut } from './composerKeyboard';
 import { vaultSuggestions } from './vaultSuggestions';
 import { manualConversationSummary } from '../orchestration/context/manualConversationSummary';
 import { pdfAttachmentPath } from '../orchestration/context/pdfAttachments';
+import { fileAttachmentPath, fileAttachmentSources, imageAttachmentPath } from '../orchestration/context/fileAttachments';
 import { isPdfAnalysisModelAvailable } from '../orchestration/settings/modelAvailability';
+import { fileParsingDestination, isFileParsingConfigured } from '../orchestration/settings/fileParsing';
 import { confirmAction } from './ConfirmModal';
 import { logScope } from '../communication/diagnostics';
 import { approvedPlanRequest, submittedPlan } from './chatPlan';
@@ -60,6 +62,7 @@ import type { ApprovalResult } from '../types';
 import { approvalAllowed } from '../tools/support/approvalDecision';
 import { useConversationActivity } from './components/ConversationActivity';
 import { ConversationLinks } from './components/ConversationCards';
+import { InteractiveViewContext } from './components/InteractiveViewCard';
 import type { AutoReviewDenial, AuxiliaryUsage, ConversationSnapshot, ConversationSummary, ExecutionMode, NoteRef, QueuedMessage, RunObserver, SessionRunOptions,
 	RunEvent, RunState, SavedRun, SkillMention, SubagentSnapshot, TaskRequest, TaskTarget } from '../types';
 
@@ -103,7 +106,7 @@ function draftRequest(draft: ComposerDraft, conversationId: string, intent?: Tas
 }
 
 function vaultRefs(refs: NoteRef[]): NoteRef[] {
-	return refs.filter((ref) => !isAbsolute(ref.path) && !pdfAttachmentPath(ref) && (ref.kind === 'folder' || !isImageFile(ref.path)));
+	return refs.filter((ref) => !isAbsolute(ref.path) && !pdfAttachmentPath(ref) && !fileAttachmentPath(ref) && (ref.kind === 'folder' || !isImageFile(ref.path)));
 }
 
 interface ChatPaneProps {
@@ -145,9 +148,17 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		? [...initialDraft.refs]
 		: vaultRefs(conversation.runs.at(-1)?.request.refs ?? []));
 	const pdfModel = services.settings.pdfModel;
-	const pdfAnalysisModelLabel = pdfModel && refs.some(pdfAttachmentPath)
-		&& isPdfAnalysisModelAvailable(services.settings, pdfModel, services.communication.models)
+	const pdfAvailable = Boolean(pdfModel && isPdfAnalysisModelAvailable(services.settings, pdfModel, services.communication.models));
+	const pdfAnalysisModelLabel = pdfModel && refs.some(pdfAttachmentPath) && pdfAvailable
 		? `${chatModel.groups.find(({ id }) => id === pdfModel.providerId)?.label ?? pdfModel.providerId} / ${pdfModel.model}` : undefined;
+	const fileKeyConfigured = isFileParsingConfigured(services.settings, plugin.app.secretStorage);
+	// 主模型不支持图片输入时，本地图像附件改走文件解析，原生图片装载保持原样。
+	const imageFallback = Boolean(refs.some(imageAttachmentPath)
+		&& chatModel.choice
+		&& services.communication.models.modelCapabilities?.(chatModel.choice.providerId, chatModel.choice.model).imageInput === false);
+	const fileAnalysisModelLabel = fileKeyConfigured
+		&& (refs.some(fileAttachmentPath) || imageFallback || (refs.some(pdfAttachmentPath) && !pdfAvailable))
+		? 'DeepSeek' : undefined;
 	const [quotes, setQuotes] = useState<string[]>([]);
 	const [history, setHistory] = useState<DisplayedRun[]>(conversation.runs);
 	const [sideRecords, setSideRecords] = useState(conversation.sideRecords);
@@ -527,7 +538,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	async function askSideChat(request: TaskRequest, prompt = request.instruction, queued?: Pick<QueuedMessage, 'destination'> & { id?: string }) {
 		if (!sideChatReady) throw new SideChatHandoffError(sideChatEmpty);
 		if (request.selection) throw new SideChatHandoffError(text.queueSelectionUnavailable);
-		if (request.refs.some(pdfAttachmentPath)) throw new SideChatHandoffError(tr('请在普通聊天中发送 PDF。', 'Send PDFs in a regular chat.'));
+		if (request.refs.some(pdfAttachmentPath) || fileAttachmentSources(request, false).length
+			|| imageFallback && request.refs.some(imageAttachmentPath)) {
+			throw new SideChatHandoffError(tr('请在普通聊天中发送文档附件。', 'Send document attachments in a regular chat.'));
+		}
 		if (request.target) throw new SideChatHandoffError(tr('这条任务已指定服务或子 Agent，请在主聊天中发送。', 'Send this targeted task in the main chat.'));
 		if (navigating.current) throw new SideChatHandoffError(text.sideChatOpenFailed);
 		if (openingSideChat.current) throw new SideChatHandoffError(text.sideChatBusy);
@@ -872,22 +886,37 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				if (enqueueing.current) return;
 				const models = services.communication.models;
 				const hasPdf = refs.some(pdfAttachmentPath);
+				const hasFile = refs.some(fileAttachmentPath) || imageFallback;
+				const pdfUsable = Boolean(pdfModel && isPdfAnalysisModelAvailable(services.settings, pdfModel, models));
+				const fileUsable = fileKeyConfigured;
+				const missingPdfModel = () => new Error(tr('请先在「服务 → 文档解析」中选择可用的 PDF 解析模型。',
+					'Select an available PDF analysis model in Services → Document analysis first.'));
+				const missingFileModel = () => new Error(tr('请先在「服务 → 文档解析」中关联文件解析的 DeepSeek API 密钥。',
+					'Link a DeepSeek API key for file parsing in Services → Document analysis first.'));
+				const missingAnyModel = () => new Error(tr('请先在「服务 → 文档解析」中选择可用的 PDF 解析模型或关联文件解析密钥。',
+					'Select a PDF analysis model or link a file parsing key in Services → Document analysis first.'));
 				const resolveDestination = async () => {
 					if (!choice) return;
 					await models.prepareModel?.(choice);
 					const destination = queuedModelDestination(choice, models.modelConnection);
-					if (!destination || !hasPdf) return { destination };
-					const missingPdfModel = () => new Error(tr('请先在「服务 → PDF 解析」中选择可用的 PDF 解析模型。',
-						'Select an available PDF analysis model in Services → PDF analysis first.'));
-					if (!pdfModel || services.settings.pdfModel !== pdfModel || !isPdfAnalysisModelAvailable(services.settings, pdfModel, models)) {
-						throw missingPdfModel();
+					if (!destination || (!hasPdf && !hasFile)) return { destination };
+					if (hasPdf && !pdfUsable && !fileUsable) throw missingAnyModel();
+					if (hasFile && !fileUsable) throw missingFileModel();
+					let pdfDestination: ReturnType<typeof queuedModelDestination>;
+					let fileDestination: ReturnType<typeof queuedModelDestination>;
+					if (hasPdf && pdfUsable) {
+						if (!pdfModel || services.settings.pdfModel !== pdfModel) throw missingPdfModel();
+						if (choice.providerId !== pdfModel.providerId || choice.model !== pdfModel.model) await models.prepareModel?.(pdfModel);
+						pdfDestination = queuedModelDestination(pdfModel, models.modelConnection);
+						if (services.settings.pdfModel !== pdfModel || !isPdfAnalysisModelAvailable(services.settings, pdfModel, models) || !pdfDestination) {
+							throw missingPdfModel();
+						}
 					}
-					if (choice.providerId !== pdfModel.providerId || choice.model !== pdfModel.model) await models.prepareModel?.(pdfModel);
-					const pdfDestination = queuedModelDestination(pdfModel, models.modelConnection);
-					if (services.settings.pdfModel !== pdfModel || !isPdfAnalysisModelAvailable(services.settings, pdfModel, models) || !pdfDestination) {
-						throw missingPdfModel();
+					if (hasFile || (hasPdf && !pdfUsable)) {
+						if (!isFileParsingConfigured(services.settings, plugin.app.secretStorage)) throw missingFileModel();
+						fileDestination = fileParsingDestination(services.settings);
 					}
-					return { destination, pdfDestination };
+					return { destination, pdfDestination, fileDestination };
 				};
 				enqueueing.current = true;
 				let destinations: Awaited<ReturnType<typeof resolveDestination>>;
@@ -906,7 +935,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				}
 				const request = draftRequest(draft, conversationId, planned ? 'plan' : undefined, planDraftRun.current);
 				request.skillNotePaths = services.orchestration.skills.notePaths(refs);
-				queue.add(request, Promise.resolve(conversationId), destinations.destination, destinations.pdfDestination);
+				queue.add(request, Promise.resolve(conversationId), destinations.destination, destinations.pdfDestination, destinations.fileDestination);
 				clearDraft(draft);
 				setError('');
 			} else {
@@ -918,7 +947,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	function slashUnavailable(name: SlashCommandName, args: string): string | undefined {
 		if (!selected || navigating.current) return text.chatLoadingHistory;
 		if (name === 'side' && !sideChatReady) return sideChatEmpty;
-		if (name === 'plan' && args && refs.some(pdfAttachmentPath)) return tr('请在普通聊天中发送 PDF。', 'Send PDFs in a regular chat.');
+		if (name === 'plan' && args && (refs.some(pdfAttachmentPath) || refs.some(fileAttachmentPath) || imageFallback)) {
+			return tr('请在普通聊天中发送文档附件。', 'Send document attachments in a regular chat.');
+		}
 		const goalAction = name === 'goal' && slashGoalActions.some((action) => action === args.toLowerCase());
 		const switchingDuringWork = (name === 'plan' || (name === 'goal' && !goalAction)) && busy && !active.current?.goal;
 		if (switchingDuringWork || (busy && ['clear', 'review', 'compact', 'recap', 'approve', 'presets', 'export'].includes(name))) {
@@ -1231,6 +1262,11 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		onArchive={confirmArchiveConversation} onDelete={confirmDeleteConversation}
 		onSelect={(id) => void switchConversation(id)} onRefresh={refreshConversations} />;
 
+	const interactiveViewContext = useMemo(
+		() => conversationId ? { host: services.interactiveViews, conversationId } : undefined,
+		[services.interactiveViews, conversationId],
+	);
+
 	return <MetricPopoverProvider>
 		<div ref={chatStatusBarSpace} className="scribe-app" data-layout={landing ? 'landing' : 'conversation'} onKeyDown={(event) => {
 			if (!busy || event.defaultPrevented || composerShortcut(event.nativeEvent) !== 'escape'
@@ -1243,6 +1279,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		}}>
 			<ConversationLinks.Provider value={{ activity, sourceId: conversationId, conversations,
 				open: (link) => { void plugin.openLinkedConversation(link); } }}>
+			<InteractiveViewContext.Provider value={interactiveViewContext}>
 			<ChatConversationBody landing={landing} text={text} services={services} conversationId={conversationId}
 				shownExecution={background?.execution ?? shownExecution} liveRequest={background?.request ?? liveRequest} liveModel={background?.model ?? liveModel}
 				shownHistory={background?.execution.state ? shownHistory.filter(({ state }) => state.taskId !== background.execution.state?.taskId) : shownHistory}
@@ -1253,6 +1290,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				busy={busy} hasActiveAgents={hasActiveAgents} editTurn={editTurn} forkTurn={forkTurn}
 				selected={selected} open={open} subagents={subagents} questionVisible={Boolean(displayedQuestion)}
 				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics} />
+			</InteractiveViewContext.Provider>
 			</ConversationLinks.Provider>
 			<ChatComposerStatus composerMode={composerMode} plan={plan} eligiblePlan={eligiblePlan} services={services}
 				planDraftRun={planDraftRun} setComposerMode={setComposerMode} setInstruction={setInstruction} input={input}
@@ -1282,8 +1320,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				modelValue={chatModel.value}
 				modelSaving={chatModel.saving}
 				modelSelecting={chatModel.selecting}
-				pdfAnalysisSupported={!planned && !history[editIndex]?.request.intent}
+				documentAnalysisSupported={!planned && !history[editIndex]?.request.intent}
 				pdfAnalysisModelLabel={pdfAnalysisModelLabel}
+				fileAnalysisModelLabel={fileAnalysisModelLabel}
+				imageAnalysisFallback={imageFallback}
 				thinking={chatModel.thinking}
 				onModelChange={changeModel}
 				onThinkingChange={(level) => void changeThinking(level)}

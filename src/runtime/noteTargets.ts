@@ -28,3 +28,20 @@ export function explicitNoteTargets(instruction: string, cwd: string): Map<strin
 	}
 	return targets;
 }
+
+/** A reference folder alone can be a source. Only explicit output paths seed writing rules. */
+export function explicitWritingTargets(instruction: string, cwd: string) {
+	const files = new Set(explicitNoteTargets(instruction, cwd).values());
+	const folders = new Set<string>();
+	const prose = instruction.replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu, '');
+	const output = /(?:保存到|写入到?|输出到|放到|save to|write to)\s*(?<folder>目录\s*|文件夹\s*|folder\s+)?(?:`(?<code>[^`]+)`|“(?<quoted>[^”]+)”|「(?<corner>[^」]+)」|"(?<english>[^"]+)"|(?<plain>[\p{L}\p{N}_./-]+))\s*$/iu;
+	const folderFirst = /(?:在|in\s+)(?:(?:目录|文件夹|folder)\s*)?(?:`(?<code>[^`]+)`|“(?<quoted>[^”]+)”|「(?<corner>[^」]+)」|"(?<english>[^"]+)")\s*(?:目录|文件夹)?(?:下|内|中)?\s*(?:新建|创建|写入|保存|输出|create\s|write\s)/iu;
+	for (const clause of prose.split(/[\r\n。；;！!？?]/u)) {
+		const direct = output.exec(clause)?.groups;
+		const target = direct ?? folderFirst.exec(clause)?.groups;
+		const path = target?.code ?? target?.quoted ?? target?.corner ?? target?.english ?? target?.plain;
+		if (path && (target?.folder || !direct || path.endsWith('/'))) folders.add(path.replace(/\/$/u, ''));
+		else if (path && /\.md$/iu.test(path)) files.add(path);
+	}
+	return { files, folders };
+}

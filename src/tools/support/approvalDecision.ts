@@ -43,6 +43,7 @@ const kindEffects: Record<NonNullable<ToolApproval['kind']>, ToolEffect[]> = {
 	access: ['outside-vault'],
 	mcp: ['subprocess', 'network'],
 	'web-search': ['network'],
+	'web-fetch': ['network'],
 	'web-image': ['network'],
 	media: ['network'],
 };

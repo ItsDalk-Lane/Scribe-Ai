@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { SavedRun, TaskRequest } from '../types';
 import { MAX_GOAL_PLAN_LENGTH, validGoalCriteria, validGoalRef } from './chatGoal';
+import { maskMarkdownLiterals } from './chatMedia';
 
 const approvalNotice = '\n\n用户已确认以下计划，请在确认的范围内执行，遵守现有审批，并逐项核对验收条件。\n\n';
+const heading = /^ {0,3}(#{1,6})[\t ]+/u;
+const acceptanceHeading = /^ {0,3}#{2,6}[\t ]+(?:验收条件|驗收條件|Acceptance criteria)(?:[\t ]+#+)?[\t ]*$/iu;
 
 export interface ChatPlan {
 	request: TaskRequest;
@@ -22,15 +25,28 @@ export function planRevision(markdown: string): string {
 	return createHash('sha256').update(markdown).digest('hex');
 }
 
+export function structuredPlanBody(markdown: string): string {
+	const structuralLines = maskMarkdownLiterals(markdown).split(/\r?\n/u);
+	let removedLevel = 0;
+	return markdown.split(/\r?\n/u).filter((_line, index) => {
+		const structuralLine = structuralLines[index] ?? '';
+		const level = heading.exec(structuralLine)?.[1]?.length;
+		if (index === 0 && level === 1) return false;
+		if (level && level <= removedLevel) removedLevel = 0;
+		if (!removedLevel && level && acceptanceHeading.test(structuralLine)) removedLevel = level;
+		return removedLevel === 0;
+	}).join('\n').trim();
+}
+
 export function parsePlanMarkdown(markdown: string): Pick<ChatPlan, 'title' | 'criteria'> | undefined {
 	if (!markdown || markdown.length > MAX_GOAL_PLAN_LENGTH || /<!-- \/?scribe-plan -->/u.test(markdown)) return;
 	const lines = markdown.split(/\r?\n/u);
+	const structuralLines = maskMarkdownLiterals(markdown).split(/\r?\n/u);
 	const title = /^#[\t ]+(.+)/u.exec(markdown)?.[1]?.trim();
 	if (!title) return;
-	const acceptance = lines.findIndex((line, index) => index > 0
-		&& /^#{2,6}[\t ]+(?:验收条件|驗收條件|Acceptance criteria)\s*$/iu.test(line));
+	const acceptance = structuralLines.findIndex((line, index) => index > 0 && acceptanceHeading.test(line));
 	if (acceptance < 0) return;
-	const nextSection = lines.findIndex((line, index) => index > acceptance && /^#{1,6}\s/u.test(line));
+	const nextSection = structuralLines.findIndex((line, index) => index > acceptance && heading.test(line));
 	const criteria = [...new Set(lines.slice(acceptance + 1, nextSection < 0 ? undefined : nextSection).flatMap((line) => {
 		const item = /^-\s+(.+)$/u.exec(line)?.[1]?.trim();
 		return item ? [item] : [];

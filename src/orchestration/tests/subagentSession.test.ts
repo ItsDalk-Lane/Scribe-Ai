@@ -16,7 +16,7 @@ import { chatTaskTools } from '../../tools/chatTaskTools';
 import { createToolExecutor } from '../../tools/executor';
 import { readTools } from '../../tools/readTools';
 import { writeTools } from '../../tools/writeTools';
-import { contactSubagentTool, manageSubagentsTool, subagentTools } from '../../tools/subagentTools';
+import { contactSubagentTool, manageSubagentsTool, reportToParentTool, subagentTools } from '../../tools/subagentTools';
 import type { ModelRequest, ModelService, ModelStream, ScribeSettings, SubagentController, SubagentNote, ToolCall } from '../../types';
 import { createContextBuilder } from '../context/contextBuilder';
 import { promptText } from '../context/promptXml';
@@ -24,6 +24,7 @@ import { createSessionController } from '../sessionController';
 import { normalizeSettings } from '../settings/defaults';
 import { createTask } from '../taskManager';
 import { createConversationStore } from '../storage/conversationStore';
+import { testSecretStorage } from './testSecretStorage';
 import { fixtureToolIntents } from '../../runtime/tests/agentFixture';
 
 const model = { providerId: 'test-provider', model: 'subagent-fixture' };
@@ -63,7 +64,7 @@ function report(request: ModelRequest, content: string, gate?: Promise<void>): M
 		?? request.messages.find(({ role }) => role === 'user')?.content ?? '';
 	const id = 'report-' + Buffer.from(assignment).toString('base64url').slice(-48);
 	if (request.messages.some(({ toolCallId }) => toolCallId === id)) return reply('已交稿。');
-	return reply('', [{ id, name: contactSubagentTool, input: { action: 'report', message: content } }], gate, request.signal);
+	return reply('', [{ id, name: reportToParentTool, input: { action: 'report', message: content } }], gate, request.signal);
 }
 
 function incoming(request: ModelRequest): SubagentNote[] {
@@ -71,7 +72,7 @@ function incoming(request: ModelRequest): SubagentNote[] {
 	const handled = new Set(request.messages.flatMap(({ toolCalls }) => toolCalls ?? []).flatMap(({ id, name, input }) => {
 		if (!successfulCalls.has(id)) return [];
 		const { result_id, action, question_id } = input as { result_id?: string; action?: string; question_id?: string };
-		return name === 'review_subagent_result' ? [result_id] : name === contactSubagentTool && action === 'answer' ? [question_id] : [];
+		return name === 'review_subagent_result' ? [result_id] : name === contactSubagentTool ? [question_id] : [];
 	}));
 	const notes = new Map<string, SubagentNote>();
 	for (const { tag, text } of request.messages.flatMap(({ promptSections }) => promptSections ?? [])) {
@@ -124,7 +125,7 @@ function treeIdle(sessions: ReturnType<typeof createSessionController>, conversa
 
 void test('a different model service waits for consent and stopping a worker dismisses only its own request', { timeout: 5_000 }, async (t) => {
 	const root = await mkdtemp(join(tmpdir(), 'scribe-subagent-route-'));
-	const app = { vault: { adapter: { getBasePath: () => root }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => root }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 	const registry = createToolRegistry([subagentTools]);
 	const foreign = { providerId: 'another-provider', model: 'alternate' };
 	const authorized: string[] = [];
@@ -191,7 +192,7 @@ void test('a different model service waits for consent and stopping a worker dis
 
 void test('a dispatched worker completes the parent checklist item while an explorer can only read it', { timeout: 5_000 }, async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-subagent-checklist-'));
-	const app = { vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 	const registry = createToolRegistry([subagentTools, chatTaskTools]);
 	const store = createConversationStore(join(directory, 'conversations'));
 	let conversationId: string;
@@ -211,12 +212,12 @@ void test('a dispatched worker completes the parent checklist item while an expl
 		}
 		const readsOnly = request.messages.some(({ role, content }) => role === 'user' && content === 'explorer');
 		const permitted = request.tools.map(({ name }) => name);
-		assert.ok(permitted.includes('TaskGet'));
+		assert.ok(permitted.includes('TaskList'));
 		assert.equal(permitted.includes('TaskUpdate'), !readsOnly);
 		if (request.messages.some(({ toolCallId }) => toolCallId === 'inspect')) return report(request, '已汇报。');
 		const update = (id: string, input: Record<string, string>) => ({ id, name: 'TaskUpdate', input: { taskId: '1', ...input } });
 		return reply('', [
-			{ id: 'inspect', name: 'TaskGet', input: { taskId: '1' } },
+			{ id: 'inspect', name: 'TaskList', input: { taskId: '1' } },
 			...(readsOnly ? [update('forbidden', { subject: '越权改名' })] : [update('claim', { status: 'in_progress' }), update('finish', { status: 'completed' })]),
 		]);
 	} }, createContextBuilder(registry));
@@ -254,15 +255,93 @@ function untilSnapshot(controls: SubagentController, id: string, ready: () => bo
 
 async function collaborationFixture(t: TestContext, stream: ModelService['stream'], overrides: Partial<ScribeSettings> = {}) {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-subagent-handoff-'));
-	const app = { vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 	const registry = createToolRegistry([subagentTools]);
 	const store = createConversationStore(join(directory, 'conversations'));
-	const models = createModelCoordinator({ stream }, createContextBuilder(registry));
-	const tools = createToolCoordinator(app, createToolExecutor(registry));
-	const runtime = { newState: createRunState, createAgent: bindAgent(createAgentLoop(models, tools)), models, tools };
-	const sessions = createSessionController(app, normalizeSettings({ ...model, ...overrides }), runtime, store);
-	t.after(async () => { sessions.dispose(); await rm(directory, { recursive: true, force: true }); });
-	return { sessions, store };
+	const open = (stream: ModelService['stream']) => {
+		const models = createModelCoordinator({ stream }, createContextBuilder(registry));
+		const tools = createToolCoordinator(app, createToolExecutor(registry));
+		const runtime = { newState: createRunState, createAgent: bindAgent(createAgentLoop(models, tools)), models, tools };
+		const sessions = createSessionController(app, normalizeSettings({ ...model, ...overrides }), runtime, store);
+		t.after(() => sessions.dispose());
+		return sessions;
+	};
+	const sessions = open(stream);
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	return { sessions, store, open };
+}
+
+for (const interrupted of [false, true]) {
+	void test(interrupted ? '子助手中断重开后按请求指引交稿并送达主聊' : '子助手按补交指引交稿并送达主聊', { timeout: 8_000 }, async (t) => {
+		let conversationId: string;
+		let workerStarted = false;
+		let recovered = false;
+		let reportObserved = false;
+		const draft = '完整稿件。\n结论已附上。';
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => { release = resolve; });
+		const stream: ModelService['stream'] = (request) => {
+			const beforeSend = request.beforeSend?.('https://fixture.test/chat');
+			if (request.sessionId === conversationId) {
+				if (!noticeRequest(request) && !request.messages.some(({ toolCallId }) => toolCallId === 'spawn')) {
+					return reply('', [{ id: 'spawn', name: 'spawn_agent', input: { message: '整理完整稿件。' } }], beforeSend);
+				}
+				const reviews = acceptPending(request);
+				if (noticeRequest(request)) assert.ok(request.messages.some(({ content, taskPrompt }) => taskPrompt?.notice && content === draft));
+				return reply(reviews.length ? '' : '已收齐。', reviews, beforeSend);
+			}
+			const text = request.messages.map(promptText).join('\n');
+			if (!workerStarted) {
+				workerStarted = true;
+				assert.match(text, /用 report_to_parent 的 report 操作/u);
+				const ready = interrupted ? Promise.all([beforeSend, gate]).then(() => {}) : beforeSend;
+				return reply(interrupted ? '' : draft, [], ready, request.signal);
+			}
+			if (request.messages.some(({ toolCallId }) => toolCallId === 'submit')) {
+				assert.equal(request.messages.find(({ toolCallId }) => toolCallId === 'submit')?.isError, false);
+				return reply('交稿成功。', [], beforeSend);
+			}
+			if (interrupted) assert.ok(recovered);
+			else assert.match(text, /最终稿仍在本线程。用 report_to_parent 的 report 操作/u);
+			const tool = /用 (\w+) 的 (\w+) 操作提交包含结论和证据/u.exec(text);
+			assert.ok(tool);
+			assert.ok(actionOptions(request, tool[1]!)?.includes(tool[2]!));
+			reportObserved = true;
+			return reply('', [{ id: 'submit', name: tool[1]!, input: { action: tool[2]!, message: draft } }], beforeSend);
+		};
+		const { sessions, store, open } = await collaborationFixture(t, stream);
+		conversationId = await sessions.createConversation();
+		const root = sessions.submit({ conversationId, instruction: '委派整理报告。', refs: [] });
+		await untilCondition(() => workerStarted);
+		assert.equal((await root.result).status, 'done');
+		let current = sessions;
+		if (interrupted) {
+			const old = sessions.subagents!;
+			sessions.dispose();
+			release();
+			await untilCondition(() => old.snapshot(conversationId).agents[0]?.status === 'interrupted');
+			current = open(stream);
+			const controls = current.subagents!;
+			await controls.load(conversationId);
+			const agent = controls.snapshot(conversationId).agents[0]!;
+			assert.equal(agent.status, 'interrupted');
+			const unsubscribe = controls.subscribe(conversationId, () => {
+				for (const request of controls.snapshot(conversationId).requests) {
+					if (request.kind === 'send') controls.respond(conversationId, request.id, true);
+				}
+			});
+			t.after(unsubscribe);
+			recovered = true;
+			await controls.resume(conversationId, agent.id);
+		}
+		await untilCondition(async () => treeIdle(current, conversationId) && Object.values(current.subagents!.snapshot(conversationId).submissions ?? {})
+			.some(({ review }) => review?.status === 'passed'));
+		assert.ok(reportObserved);
+		const received = (await store.load(conversationId)).runs.flatMap(({ request, state }) =>
+			request.subagentNotice?.kind === 'result' ? [request.instruction] : state.messages
+				.filter(({ subagentActivity }) => subagentActivity?.kind === 'result').map(({ content }) => content));
+		assert.deepEqual(received, [draft]);
+	});
 }
 
 void test('a parent ends its turn and is woken by a submitted result', { timeout: 8_000 }, async (t) => {
@@ -396,7 +475,7 @@ void test('one slot runs a nested worker and the delegator is woken by its resul
 	assert.ok(events.some(({ record }) => record.kind === 'run'));
 });
 
-void test('stopping the root leaves its child alive and an evicted thread accepts mail without starting a turn', { timeout: 8_000 }, async (t) => {
+void test('stopping the root leaves its child alive and a letter to an idle thread starts its next turn', { timeout: 8_000 }, async (t) => {
 	let conversationId: string;
 	let release = () => {};
 	const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -414,7 +493,7 @@ void test('stopping the root leaves its child alive and an evicted thread accept
 			return reply('', [{ id: 'spawn-' + nickname, name: 'spawn_agent', input: { nickname, message: nickname } }]);
 		}
 		if (last?.role === 'user' && last.content === '留一封信') {
-			return reply('', [{ id: 'mail', name: contactSubagentTool, input: { action: 'send', target: '/root/first', message: '下轮注意来源' } }]);
+			return reply('', [{ id: 'mail', name: contactSubagentTool, input: { target: '/root/first', message: '下轮注意来源' } }]);
 		}
 		const reviews = acceptPending(request);
 		return reply(reviews.length ? '' : '收尾', reviews);
@@ -438,13 +517,13 @@ void test('stopping the root leaves its child alive and an evicted thread accept
 	await controls.load(conversationId);
 	clock.mock.restore();
 	assert.ok(controls.snapshot(conversationId).agents.every(({ runs }) => runs[0]?.state.messages.every(({ content }) => content === '')));
-	const before = workerCalls.get(first.id);
+	const before = workerCalls.get(first.id) ?? 0;
 	assert.equal((await sessions.submit({ conversationId, instruction: '留一封信', refs: [] }).result).status, 'done');
-	assert.equal(workerCalls.get(first.id), before);
-	const journal = await store.subagentThreads.read(conversationId, first.id);
-	assert.ok(journal.some(({ record }) => record.kind === 'note' && record.note.text === '下轮注意来源'));
-	assert.ok(!journal.some(({ record }) => record.kind === 'delivered' && record.ids.some((id) =>
-		journal.some(({ record: entry }) => entry.kind === 'note' && entry.note.id === id && entry.note.text === '下轮注意来源'))));
+	// 行为变更：验收已通过的空闲子助手收到留言即开启新一轮。
+	await untilSnapshot(controls, conversationId, () => (workerCalls.get(first.id) ?? 0) > before);
+	// 留言成为新一轮的任务简报，而不只是信箱里的一封信。
+	const woken = controls.snapshot(conversationId).agents.find(({ id }) => id === first.id);
+	assert.match(woken?.runs.at(-1)?.request.instruction ?? '', /下轮注意来源/u);
 });
 
 void test('a tool-disabled worker can explicitly submit a full text draft', { timeout: 5_000 }, async (t) => {
@@ -477,7 +556,7 @@ void test('the child limit is shared and separate approvals cannot overwrite eac
 	const file = join(directory, 'outside.txt');
 	await mkdir(cwd);
 	await writeFile(file, 'target\nkeep');
-	const app = { vault: {
+	const app = { secretStorage: testSecretStorage(), vault: {
 		adapter: { getBasePath: () => cwd }, configDir: 'fixture-vault-config', getFileByPath: () => null,
 	} } as unknown as App;
 	const registry = createToolRegistry([readTools, writeTools, subagentTools]);
@@ -544,7 +623,7 @@ void test('the child limit is shared and separate approvals cannot overwrite eac
 for (const variant of ['accept', 'repeated-error', 'continued-revision'] as const) {
 	void test(`the main agent coordinates and reviews parallel work (${variant})`, { timeout: 8_000 }, async (t) => {
 		const directory = await mkdtemp(join(tmpdir(), 'scribe-coordinated-work-'));
-		const app = { vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+		const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 		const store = createConversationStore(join(directory, 'conversations'));
 		let finishIndependent = () => {};
 		let startWaiting = () => {};
@@ -578,7 +657,8 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 			const notes = incoming(request);
 			const sections = messages.flatMap(({ promptSections }) => promptSections ?? []);
 			if (request.sessionId !== conversationId) {
-				assert.deepEqual(actionOptions(request, contactSubagentTool), ['send', 'follow_up', 'report', 'ask_parent', 'answer']);
+				assert.deepEqual(actionOptions(request, reportToParentTool), ['report', 'ask', 'send']);
+				assert.ok(request.tools.some(({ name }) => name === reportToParentTool));
 				assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
 				assert.ok(sections.some(({ tag, text }) => tag === 'subagent-assignment' && text === '用原始刷卡记录核算出勤。'));
 				assert.ok(sections.some(({ tag, text }) => tag === 'subagent-state' && text.includes('当前子助手编号')));
@@ -593,17 +673,17 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 					return report(request, draft);
 				}
 				startChild();
-				return reply('', [{ id: 'question', name: contactSubagentTool,
-					input: { action: 'ask_parent', message: '统计窗口是哪段时间？' } }], independentDone, request.signal);
+				return reply('', [{ id: 'question', name: reportToParentTool,
+					input: { action: 'ask', message: '统计窗口是哪段时间？' } }], independentDone, request.signal);
 			}
 			if (last?.role === 'user' && last.content === 'What is 2 plus 2?') return reply('4');
 			if (last?.role === 'user') {
 				assert.ok(sections.some(({ tag, text }) => tag === 'available-subagents' && text.includes('"name":"explorer"')));
 				assert.ok(!sections.some(({ tag }) => tag === 'subagent-assignment'));
 				assert.ok(sections.every(({ text }) => !text.includes('以下 JSON 是同一对话内的协作消息和结果')));
+				// 还没派人时，联系、等待、验收和读原稿都没有对象，不占定义。
 				assert.deepEqual(request.tools.map(({ name }) => name).filter((name) => name !== 'fixture_budget').sort(),
-					[contactSubagentTool, manageSubagentsTool, 'read_subagent_result', 'review_subagent_result', 'spawn_agent', 'wait_agent'].sort());
-				assert.deepEqual(actionOptions(request, contactSubagentTool), ['send', 'follow_up', 'answer']);
+					[manageSubagentsTool, 'spawn_agent'].sort());
 				assert.deepEqual(actionOptions(request, manageSubagentsTool), ['list', 'interrupt', 'close', 'reopen']);
 				return tool('spawn', 'spawn_agent', {
 					nickname: '出勤审核', system_instructions: '用原始刷卡记录核算出勤。', message: '核对出勤。仅有原台账 170 分钟。',
@@ -613,12 +693,12 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 			const question = notes.find(({ kind }) => kind === 'question');
 			if (question) {
 				actions.push('answer');
-				assert.deepEqual(actionOptions(request, contactSubagentTool), ['answer']);
+				assert.deepEqual(request.tools.find(({ name }) => name === contactSubagentTool)?.inputSchema.required, ['target', 'message', 'intent']);
 				assert.deepEqual(actionOptions(request, manageSubagentsTool), ['list']);
 				return reply('', [
 					{ id: 'listed', name: manageSubagentsTool, input: { action: 'list' } },
 					{ id: 'answer', name: contactSubagentTool,
-						input: { action: 'answer', question_id: question.id, message: '正确窗口为 09:00–12:00。' } },
+						input: { target: question.from, question_id: question.id, message: '正确窗口为 09:00–12:00。' } },
 					{ id: 'blocked-close', name: manageSubagentsTool, input: { action: 'close', target: question.from } },
 				]);
 			}
@@ -711,7 +791,7 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 void test('a reopened worker receives only uncommitted inbox instructions and repairs a missing receipt once', { timeout: 5_000 }, async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-worker-inbox-'));
 	const store = createConversationStore(join(directory, 'conversations'));
-	const app = { vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
 	const registry = createToolRegistry([subagentTools]);
 	const sent: string[][] = [];
 	const service = createModelCoordinator({ stream(request) {
@@ -768,7 +848,7 @@ void test('计划可以派出只读探索，重开后的子任务也受同一权
 	const outside = join(directory, 'outside.md');
 	await mkdir(cwd);
 	await Promise.all([writeFile(outside, 'OUTSIDE-ONLY'), writeFile(join(cwd, 'evidence.md'), 'VAULT-EVIDENCE')]);
-	const app = { vault: { adapter: { getBasePath: () => cwd }, configDir: 'fixture-config', getFileByPath: () => null } } as unknown as App;
+	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => cwd }, configDir: 'fixture-config', getFileByPath: () => null } } as unknown as App;
 	const store = createConversationStore(join(directory, 'conversations'));
 	const registry = createToolRegistry([readTools, writeTools, subagentTools]);
 	const leaked = 'PARENT-PLAN-ONLY';

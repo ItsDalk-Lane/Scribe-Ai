@@ -25,8 +25,9 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	let finishDelete = () => {};
 	const pendingDelete = new Promise<void>(resolve => { finishDelete = resolve; });
 	const onDelete = t.mock.fn((_id: string) => pendingDelete);
-	const settings = { providerModels: {}, providerId: '', model: '', thinkingByModel: {}, confirmChatRemoval: true };
+	const settings = { providerModels: {}, providerId: '', model: '', thinkingByModel: {}, confirmChatRemoval: true, communication: { credentialIds: {} } };
 	const plugin = {
+		app: { secretStorage: { getSecret: () => null, setSecret: () => {} } },
 		activeNote: { note: () => null },
 		services: {
 			app, settings, orchestration: { sessions: { activity: createConversationActivity() }, conversations: { load: async () => ({ runs: [] }), chatTasks: { list: async () => [], subscribe: () => noop } } },

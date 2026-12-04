@@ -1,11 +1,16 @@
 import { Component, Keymap, MarkdownRenderer, Notice, parseLinktext } from 'obsidian';
 import type { App } from 'obsidian';
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { deferChatMediaEmbeds } from '../chatMedia';
+import { parseInteractiveViewParts, type InteractiveViewPart } from '../interactiveViewReferences';
 import { renderChatMedia } from '../renderChatMedia';
 import { splitMarkdownBlocks } from '../markdownBlocks';
 import { resolveInlineNote } from '../noteCitations';
 import { uiText } from '../uiText';
+import { tr } from '../skills/dialog';
+import { EmptyState } from '../../ui/EmptyState';
+import { Spinner } from '../../ui/Spinner';
+import InteractiveViewCard, { InteractiveViewContext } from './InteractiveViewCard';
 
 const wikilinkSource = /\\[\\[!]|(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|!?\[\[(?<wiki>[^\][\r\n]+)\]\]/gu;
 
@@ -104,13 +109,35 @@ const MarkdownBlock = memo(function MarkdownBlock({ app, markdown, sourcePath, m
 	return <div ref={ref} />;
 });
 
-export default memo(function ChatMarkdown({ app, content, media = false }: { app: App; content: string; media?: boolean }) {
+export type InteractiveViewMode = false | 'pending' | 'ready';
+
+// views 只在主聊天助手最终答复里开启；流式输出中为 pending，本轮完成后才以 ready 运行页面。
+export default memo(function ChatMarkdown({ app, content, media = false, views = false }: {
+	app: App;
+	content: string;
+	media?: boolean;
+	views?: InteractiveViewMode;
+}) {
 	// 固定这条消息的相对链接来源，流式追加时保留之前的渲染块。
 	const [sourcePath] = useState(() => app.workspace.getActiveFile()?.path ?? '');
-	const blocks = useMemo(() => splitMarkdownBlocks(content), [content]);
+	const viewContext = useContext(InteractiveViewContext);
+	const enableViews = Boolean(views && viewContext);
+	const parts = useMemo<InteractiveViewPart[]>(() => {
+		if (!enableViews) {
+			return splitMarkdownBlocks(content).map((block) => ({ kind: 'text' as const, text: block.text }));
+		}
+		return parseInteractiveViewParts(content, views === 'ready').flatMap<InteractiveViewPart>((part) => part.kind !== 'text' ? [part]
+			: splitMarkdownBlocks(part.text).map((block) => ({ kind: 'text' as const, text: block.text })));
+	}, [content, enableViews, views]);
 	return (
 		<div className="scribe-answer-markdown">
-			{blocks.map((block, index) => <MarkdownBlock key={index} app={app} markdown={block.text} sourcePath={sourcePath} media={media} />)}
+			{parts.map((part, index) => part.kind === 'view'
+				? <InteractiveViewCard key={`${part.offset}:${part.reference.path}`} app={app} reference={part.reference} />
+				: part.kind === 'pending'
+					? <p key={index} className="scribe-view-pending" role="status"><Spinner />{tr('正在准备交互视图…', 'Preparing interactive view…')}</p>
+				: part.kind === 'invalid'
+					? <div key={index} className="scribe-view scribe-view-error"><EmptyState className="scribe-view-status" role="status">{tr('交互视图引用格式无效。', 'Invalid interactive view reference.')}</EmptyState></div>
+				: <MarkdownBlock key={index} app={app} markdown={part.text} sourcePath={sourcePath} media={media} />)}
 		</div>
 	);
 });

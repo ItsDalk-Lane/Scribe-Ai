@@ -2,12 +2,12 @@ import esbuild from 'esbuild';
 import { builtinModules } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { glob, mkdtemp, rm } from 'node:fs/promises';
 import { createAnthropicResourcesPlugin } from './anthropic-resources-plugin.mjs';
 import { createMcpValidationPlugin } from './mcp-validation-plugin.mjs';
 import { createNodeFetchPlugin } from './node-fetch-plugin.mjs';
 import { createReactDomPlugin } from './react-dom-plugin.mjs';
+import { runWithMemoryWatchdog } from './test-watchdog.mjs';
 
 const suite = process.argv[2] ?? 'all';
 if (!['all', 'agent', 'communication'].includes(suite)) throw new Error(`Unknown test suite: ${suite}`);
@@ -35,11 +35,7 @@ try {
 		entryNames: '[dir]/[name]',
 		logLevel: 'silent',
 	});
-	const exitCode = await new Promise((resolve, reject) => {
-		const child = spawn(process.execPath, ['--test', ...tests.map((file) => path.join(outdir, path.relative('src', file).replace(/\.tsx?$/u, '.cjs')))], { stdio: 'inherit' });
-		child.on('error', reject);
-		child.on('exit', (code) => resolve(code ?? 1));
-	});
+	const exitCode = await runWithMemoryWatchdog(process.execPath, ['--test', ...tests.map((file) => path.join(outdir, path.relative('src', file).replace(/\.tsx?$/u, '.cjs')))]);
 	if (exitCode !== 0) process.exitCode = Number(exitCode);
 } finally {
 	await rm(outdir, { recursive: true, force: true });

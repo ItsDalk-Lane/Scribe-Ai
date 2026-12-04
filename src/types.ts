@@ -75,11 +75,11 @@ export interface ModelUsageReceipt {
 }
 
 export interface AuxiliaryUsage extends ModelUsageReceipt {
-	kind: 'review' | 'goal-review' | 'summary' | 'video' | 'pdf' | 'main-attempt';
+	kind: 'review' | 'goal-review' | 'summary' | 'video' | 'pdf' | 'document' | 'main-attempt';
 }
 
 /** 模型请求在用量账本里的类别。 */
-export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf';
+export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document';
 
 /** 一次实际发出的模型请求结算后交给用量账本的数据。 */
 export interface ModelUsageEvent {
@@ -151,6 +151,8 @@ export interface Message {
 	shellStatus?: ShellStatus;
 	approvalReview?: ToolReviewStatus;
 	noteChange?: NoteChange;
+	/** A read page with a version fingerprint, eligible for reuse only if delivered intact. */
+	fileRead?: FileReadPage;
 	/** 命令前后比对观测到的改动文件，相对工作目录；命令失败也可能有改动。 */
 	changedPaths?: string[];
 	/** assistant 消息中由模型发起的工具调用 */
@@ -254,6 +256,7 @@ export interface QueuedMessage {
 	request: TaskRequest;
 	destination?: QueuedModelDestination;
 	pdfDestination?: QueuedModelDestination;
+	fileDestination?: QueuedModelDestination;
 }
 
 export interface QueuedModelDestination {
@@ -397,6 +400,7 @@ export type ConversationAudit =
 	| { kind: 'checkpoint'; at: number; id: string; path: string; backup: string };
 
 export interface ToolContext {
+	attachmentReports?: ReadonlyMap<string, string>;
 	recordRequest?: RunContext['recordRequest'];
 	recordAudit?: (audit: ConversationAudit) => Promise<void>;
 	diagnosticOwner?: string;
@@ -438,8 +442,10 @@ export interface ToolApproval {
 	intent?: string;
 	before?: string;
 	after?: string;
-	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-image' | 'media';
+	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-fetch' | 'web-image' | 'media';
 	reason?: string;
+	/** 随搜索发给服务方的用户原始问题，供审批卡片展示并交给自动审核。 */
+	originalQuestion?: string;
 	background?: true;
 	destination?: string;
 	humanRequired?: true;
@@ -469,6 +475,10 @@ export interface ImageToolOutput {
 }
 
 export interface PreparedTool {
+	/** 经延迟通道调用时，风险标记与审计按这个真实工具计。 */
+	resolvedTool?: ToolDefinition;
+	/** 文件读取的并发去重键（设备号/inode）；非文件工具没有。 */
+	parallelReadKey?: string;
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
@@ -480,8 +490,12 @@ export interface ToolDefinition extends ToolSpec {
 	isReadOnly: boolean;
 	/** 可能造成不可逆后果（删除、任意命令）。只读工具一律为假。 */
 	destructive?: boolean;
+	/** 内部标记：可与同批独立调用并发。缺省即不并发，不进模型可见 schema。 */
+	concurrentSafe?: true;
 	maxResultSizeChars?: number;
 	isAvailable?(): boolean;
+	/** 按本次运行判断是否值得展示，例如尚无后台命令或尚无下级分工。 */
+	isVisible?(ctx: import('./tools/toolVisibility').ToolScene): boolean;
 	prepare(input: unknown, ctx: ToolContext): Promise<PreparedTool> | PreparedTool;
 }
 
@@ -517,6 +531,8 @@ export interface ModelRequest {
 	video?: { messageIndex: number; hasFiles: boolean; load: (signal: AbortSignal) => Promise<ModelVideo[]> };
 	/** PDF 原件只随独立解析请求读取和发送。 */
 	pdf?: { messageIndex: number; load: (signal: AbortSignal) => Promise<{ filename: string; data: string }> };
+	/** 已上传到 DeepSeek Files API 的文档只随独立解析请求引用；显式密钥走固定官方端点。 */
+	file?: { messageIndex: number; fileId: string; apiKey: string };
 	images?: {
 		required: boolean;
 		references: ReadonlyMap<number, readonly ImageReference[]>;
@@ -529,7 +545,7 @@ export interface ModelRequest {
 }
 
 export interface RequestInputSource {
-	kind: 'image' | 'video' | 'pdf' | 'audio';
+	kind: 'image' | 'video' | 'pdf' | 'document' | 'audio';
 	messageIndex?: number;
 	path: string;
 	fingerprint?: string;
@@ -987,6 +1003,26 @@ export interface ModelService {
 	/** 用量回调更新当前尝试的累计快照，同一次请求的多次回调只保留最新值。 */
 	send(request: ModelRequest, onUsage?: (usage: ModelUsageReceipt) => void): Promise<ModelResponse>;
 	stream(request: ModelRequest, onUsage?: (receipt: ModelUsageReceipt) => void): ModelStream;
+	/** 上传文档到服务商的 Files API，供随后的独立解析请求按 file_id 引用。 */
+	uploadFile?(request: FileUploadRequest): Promise<UploadedFile>;
+}
+
+export interface FileUploadRequest {
+	/** 显式密钥；文件解析走固定端点，不依赖已注册的服务商连接。 */
+	apiKey: string;
+	purpose: 'text_recognition' | 'rich_layout_recognition';
+	filename: string;
+	blob: Blob;
+	signal?: AbortSignal;
+	beforeSend?: (address: string) => Promise<void>;
+	onTransmission?: (address: string) => Promise<void>;
+	diagnosticOwner?: string;
+}
+
+export interface UploadedFile {
+	id: string;
+	expiresAt?: number;
+	remove(): Promise<void>;
 }
 
 export type ConnectionPhase = 'connecting' | 'streaming' | 'done' | 'error';
@@ -1011,7 +1047,10 @@ export interface Transport {
 	logs(): CommunicationLogEntry[];
 }
 
-export type CredentialStore = PiCredentialStore;
+export type CredentialStore = PiCredentialStore & {
+	/** 按密钥槽位直取；固定端点的独立服务不经服务商 ID 映射。 */
+	readSecret(secretId: string, options?: { signal?: AbortSignal }): Promise<Credential | undefined>;
+};
 
 export interface CommunicationLayer {
 	models: ModelService;
@@ -1031,7 +1070,10 @@ export interface ToolRegistry {
 }
 
 export interface ToolExecutor {
-	prepareParallelReads?(calls: ToolCall[], ctx: ToolContext): Promise<Array<() => Promise<ToolResult>> | undefined>;
+	/** 静态资格：内置、显式 opting-in、只读、非破坏性且当前许可放行。 */
+	concurrentCall?(call: ToolCall, ctx: ToolContext): boolean;
+	/** 逐个无审批探测；任一不合格整组返回 undefined，退回屏障。 */
+	prepareConcurrentGroup?(calls: ToolCall[], ctx: ToolContext): Promise<Array<() => Promise<ToolResult>> | undefined>;
 	execute(call: ToolCall, ctx: ToolContext): Promise<ToolResult>;
 }
 
@@ -1170,8 +1212,9 @@ export type MainConversationEntry =
 	| { type: 'history-summary'; taskId: string; summary: HistorySummary }
 	| { type: 'run-summary'; taskId: string; summary: RunSummary }
 	| { type: 'prompt-context'; taskId: string; checkpoint: import('./orchestration/context/promptContext').PromptCheckpoint }
-	| { type: 'video-item' | 'pdf-item'; taskId: string; item: SavedMediaAnalysisItem }
-	| { type: 'video-analysis'; taskId: string; content: string; sources?: VideoSourceKind[] }
+	| { type: 'video-item' | 'pdf-item' | 'file-item'; taskId: string; item: SavedMediaAnalysisItem }
+	| { type: 'video-analysis'; taskId: string; content: string; sources?: VideoSourceKind[]; keys?: string[] }
+	| { type: 'file-analysis'; taskId: string; content: string; includesPdf?: boolean; includesImages?: boolean; keys?: string[] }
 	| { type: 'context-compaction'; taskId: string; compaction: ContextCompaction }
 	| { type: 'auxiliary-usage'; taskId: string; usage: AuxiliaryUsage }
 	| { type: 'subagent-result'; taskId: string }
@@ -1192,6 +1235,7 @@ export interface RunSummary {
 export interface SavedMediaAnalysisItem {
 	key: string;
 	content: string;
+	label?: string;
 }
 
 export interface SavedRun {
@@ -1213,8 +1257,14 @@ export interface SavedRun {
 	promptCheckpoints?: import('./orchestration/context/promptContext').PromptCheckpoint[];
 	videoItems?: SavedMediaAnalysisItem[];
 	videoAnalysis?: string;
+	videoAnalysisKeys?: string[];
 	videoAnalysisSources?: VideoSourceKind[];
 	pdfItems?: SavedMediaAnalysisItem[];
+	fileItems?: SavedMediaAnalysisItem[];
+	fileAnalysis?: string;
+	fileAnalysisKeys?: string[];
+	fileAnalysisIncludesPdf?: boolean;
+	fileAnalysisIncludesImages?: boolean;
 }
 
 export interface SubagentRole {
@@ -1332,6 +1382,9 @@ export interface SubagentController {
 export interface SubagentToolAccess {
 	canSpawn: boolean;
 	canAskParent?: boolean;
+	/** 用方法而非布尔值，转交续做时展开也不会把当时的状态固定下来。 */
+	hasChildren?(): boolean;
+	hasResults?(): boolean;
 	resuming?: boolean;
 	execute(name: string, input: unknown, signal: AbortSignal): Promise<string>;
 }
@@ -1441,8 +1494,14 @@ export interface RunContext {
 	goalReport?: { criterionCount: number; recorded(): boolean };
 	plan?: import('./tools/planTools').RunPlanTools;
 	mcpRun?: McpRun;
-	videoAnalysis?: { sources: readonly VideoSourceKind[]; read(): Promise<string> };
-	pdfAnalysis?: () => Promise<string>;
+	videoAnalysis?: { sources: readonly VideoSourceKind[]; read(previewBytes: number): Promise<import('./orchestration/context/analysisReports').AnalysisReport[]> };
+	pdfAnalysis?: (previewBytes: number) => Promise<import('./orchestration/context/analysisReports').AnalysisReport[]>;
+	fileAnalysis?: (previewBytes: number) => Promise<import('./orchestration/context/analysisReports').AnalysisReport[]>;
+	attachmentReports?: Map<string, string>;
+	/** 已交给文件解析的图片路径；构建模型请求时不再按原生图片发送。 */
+	fileAnalysisImages?: ReadonlySet<string>;
+	/** 独立服务的密钥读取入口；文件解析按槽位直取，不经服务商映射。 */
+	credentials?: Pick<CredentialStore, 'readSecret'>;
 	manualSummary?: string;
 	skillRun?: SkillRun;
 	subagents?: SubagentToolAccess;
@@ -1541,7 +1600,7 @@ export interface OrchestrationLayer {
 /* ───────────── 第三层：核心循环层接口 ───────────── */
 
 export interface ModelCoordinator {
-	nextTurn(state: RunState, ctx: RunContext): Promise<ModelResponse & { requiredToolIntents?: ReadonlySet<string>; goalReportRequired?: true }>;
+	nextTurn(state: RunState, ctx: RunContext): Promise<ModelResponse & { goalReportRequired?: true }>;
 }
 
 export interface ToolCoordinator {
@@ -1550,7 +1609,7 @@ export interface ToolCoordinator {
 		ctx: RunContext,
 		approve: ToolContext['approve'],
 		skip?: (call: ToolCall) => string | undefined | Promise<string | undefined>,
-	): AsyncIterable<{ call: ToolCall; result: ToolResult; skipped?: boolean }>;
+	): AsyncIterable<{ call: ToolCall; result: ToolResult; skipped?: boolean; group?: number }>;
 }
 
 export interface AgentLoop {
@@ -1594,10 +1653,14 @@ export interface LegacyWritingRules {
 export interface ScribeSettings {
 	mcp?: McpSettings;
 	webSearch?: WebSearchSettings;
+	/** 编辑器自动补全（DeepSeek 中间填充通道）的配置。 */
+	completion?: import('./orchestration/completion/settings').CompletionSettings;
 	media?: import('./orchestration/settings/mediaSettings').MediaSettings;
 	videoModel?: Pick<ModelRequest, 'providerId' | 'model'>;
 	videoLinkModel?: ScribeSettings['videoModel'] | null;
 	pdfModel?: Pick<ModelRequest, 'providerId' | 'model'>;
+	/** 文件解析是固定端点的独立服务：只需密钥。缺省复用模型设置关联的 DeepSeek 密钥，null 表示已解除链接。 */
+	fileParsing?: { credentialId?: string | null };
 	skillSettings?: SkillSettings;
 	subagents?: SubagentSettings;
 	slashPresets?: Array<{ label: string; content: string } | null>;
@@ -1610,6 +1673,10 @@ export interface ScribeSettings {
 	providerModelDetails?: Record<string, ProviderModelDetails>;
 	disabledProviderIds: string[];
 	chatLocation: ChatLocation;
+	/** Windows 上优先使用的命令行；其他平台固定 Bash。缺省按可用性选择。 */
+	shellPreference?: 'bash' | 'powershell';
+	/** 单轮并发组的上限，1 即全串行；只来自插件设置。 */
+	toolConcurrency: number;
 	/** 删除、归档对话前是否弹出确认框；缺省视为开启。 */
 	confirmChatRemoval: boolean;
 	/** 诊断日志保留天数；超过该天数没有新写入的日志文件会被清理，0 表示永久保留。 */
@@ -1642,6 +1709,10 @@ export interface ScribeServices {
 	communication: CommunicationLayer;
 	tools: ToolLayer;
 	webSearch: WebSearchService;
+	/** 编辑器自动补全管线，独立于聊天的消息组装与工具循环。 */
+	completion: import('./orchestration/completion/pipeline').CompletionService;
+	/** 交互视图的本机回环临时服务，负责页面组装与技能自带库分发。 */
+	interactiveViews: import('./interaction/interactiveViewHost').InteractiveViewHost;
 	orchestration: OrchestrationLayer;
 	runtime: RuntimeLayer;
 }

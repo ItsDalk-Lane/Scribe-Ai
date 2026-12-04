@@ -27,6 +27,7 @@ import { normalizeSettings } from '../settings/defaults';
 import { createConversationStore } from '../storage/conversationStore';
 import { createTask } from '../taskManager';
 import { fixtureToolIntents } from '../../runtime/tests/agentFixture';
+import { testSecretStorage } from './testSecretStorage';
 
 function respond(calls: ToolCall[] = [], beforeResult?: () => Promise<void>): ModelStream {
 	calls = fixtureToolIntents(calls);
@@ -82,7 +83,7 @@ async function delegate(t: TestContext, scenario: Scenario) {
 	await writeFile(join(dir,'SKILL.md'),'---\nname: manual-guide\ndescription: 手动使用的核稿方法\n---\n核稿时先检查来源。');
 	await writeFile(join(dir,'agents','openai.yaml'),'policy:\n  allow_implicit_invocation: false\n');
 	await writeFile(join(dir,'example.md'),'样本编号 S407。');
-	const app = { vault:{configDir:'fixture-config', adapter:{getBasePath:() => root},getFileByPath:() => null},
+	const app = { secretStorage: testSecretStorage(), vault:{configDir:'fixture-config', adapter:{getBasePath:() => root},getFileByPath:() => null},
 		workspace:{getActiveFile:() => null} } as unknown as App;
 	const settings = normalizeSettings({providerId:'test', model:'local', providerModels:{test:['local','review-model']},
 		subagents:{mode:scenario.direct ? 'explicit' : 'auto',maxDepth:1,maxConcurrent:4,roles:[
@@ -135,7 +136,7 @@ async function delegate(t: TestContext, scenario: Scenario) {
 		childRequests.push(request);
 		const calls = childRequests.length === 1 ? scenario.childCalls(skillId) : [];
 		if (calls.length || request.messages.some(({ toolCallId }) => toolCallId === 'report')) return respond(calls);
-		return respond([{ id: 'report', name: 'contact_subagent', input: { action: 'report', message: '已完成核对。' } }]);
+		return respond([{ id: 'report', name: 'report_to_parent', input: { action: 'report', message: '已完成核对。' } }]);
 	}}, createContextBuilder(registry));
 	const runtime = { newState:createRunState, createAgent:bindAgent(createAgentLoop(models,toolCoordinator,mcp)),models,tools:toolCoordinator };
 	const store = createConversationStore(join(root, 'history'));

@@ -68,7 +68,7 @@ void test('explicit video attachments reach the selected native wire format at t
 	const request = await context.build(ctx, [prompt], dialogBudget(5_000));
 	const seen: { url: string; body: Record<string, unknown> }[] = [];
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'fixture' }),
+		read: async () => ({ type: 'api_key', key: 'fixture' }), readSecret: async () => ({ type: 'api_key', key: 'fixture' }),
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const transport: Transport = {
@@ -161,7 +161,7 @@ void test('attached, pasted, linked and tool images reach the vision API after r
 	const builder = createContextBuilder({ all: () => [], find: () => undefined }, app);
 	const request = await builder.build(ctx, saved.runs[0].state.messages, dialogBudget(5_000));
 	const bodies: string[] = [];
-	const credentials: CredentialStore = { read: async () => ({ type: 'api_key', key: 'fixture' }),
+	const credentials: CredentialStore = { read: async () => ({ type: 'api_key', key: 'fixture' }), readSecret: async () => ({ type: 'api_key', key: 'fixture' }),
 		list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {} };
 	const transport: Transport = {
 		configure() {}, onStatus: () => () => {}, logs: () => [],
@@ -328,7 +328,7 @@ void test('an explicit provider overflow retries once with less history and no l
 		configure() {}, logs: () => [], onStatus: () => () => {},
 	};
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'test-key' }), list: async () => [],
+		read: async () => ({ type: 'api_key', key: 'test-key' }), readSecret: async () => ({ type: 'api_key', key: 'test-key' }), list: async () => [],
 		modify: async () => undefined, delete: async () => {},
 	};
 	const service = createModelService(credentials, transport, {

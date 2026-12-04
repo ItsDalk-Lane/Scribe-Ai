@@ -237,7 +237,7 @@ void test('collaboration answers questions between tools and ends the turn while
 	};
 	const first = { id: 'first', name: 'Write', input: {} };
 	const second = { id: 'second', name: 'Write', input: {} };
-	const answer = { id: 'answer', name: 'contact_subagent', input: { action: 'answer' } };
+	const answer = { id: 'answer', name: 'contact_subagent', input: { target: 'worker', message: '答复', question_id: 'q1' } };
 	const executed: string[] = [];
 	const loop = createAgentLoop({
 		async nextTurn(state, current) {
@@ -636,7 +636,7 @@ void test('resuming a saved task keeps the collaboration operations scoped and s
 	assert.equal((await submitted.result).status, 'interrupted');
 	assert.deepEqual((await first.openConversation(conversationId))?.runs[0]?.state.pendingCalls, [legacy]);
 
-	const followUp = { id: 'follow-up', name: contactSubagentTool, input: { action: 'follow_up', target: 'worker', message: '继续' } };
+	const followUp = { id: 'follow-up', name: contactSubagentTool, input: { target: 'worker', message: '继续' } };
 	const reopen = { id: 'reopen', name: manageSubagentsTool, input: { action: 'reopen', target: 'worker' } };
 	let resumed = false;
 	const second = sessionsFor(app, { stream(request) {
@@ -644,7 +644,8 @@ void test('resuming a saved task keeps the collaboration operations scoped and s
 		resumed = true;
 		const options = (name: string) => (request.tools.find((tool) => tool.name === name)?.inputSchema.properties as
 			{ action?: { enum: string[] } } | undefined)?.action?.enum;
-		assert.deepEqual(options(contactSubagentTool), ['send', 'answer']);
+		// 恢复时没有已派出的下级，联系工具不展示。
+		assert.ok(!request.tools.some((tool) => tool.name === contactSubagentTool));
 		assert.deepEqual(options(manageSubagentsTool), ['list', 'interrupt', 'close']);
 		assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent' || name === legacy.name));
 		return fakeStream(emptyModelResponse('', [followUp, reopen, { ...list, id: 'list-again' }]));
@@ -1024,7 +1025,7 @@ void test('changing tool results continue beyond old turn and call caps until a 
 	assert.equal(result.messages.at(-1)?.content, 'done');
 });
 
-void test('the provider adapter sends literal XML and requires intent before returning a paired file result', async (t) => {
+void test('the provider adapter sends literal XML and pairs a file result even when intent is missing', async (t) => {
 	const { app, cwd } = await fixture(t);
 	await writeFile(join(cwd, 'fact.md'), 'The vault codename is orange-butterfly-197.\n');
 	const bodies: Array<{
@@ -1052,7 +1053,7 @@ void test('the provider adapter sends literal XML and requires intent before ret
 	};
 	const transport: Transport = { fetch: fakeFetch, configure() {}, logs: () => [], onStatus: () => () => {} };
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'test-key' }),
+		read: async () => ({ type: 'api_key', key: 'test-key' }), readSecret: async () => ({ type: 'api_key', key: 'test-key' }),
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const model = createModelService(credentials, transport, {
@@ -1074,8 +1075,10 @@ void test('the provider adapter sends literal XML and requires intent before ret
 	const userMessage = bodies[0]?.messages.find(({ role, content }) => role === 'user' && content?.includes('What is the vault codename?'))?.content ?? '';
 	assert.match(userMessage, /<user-request>[\s\S]+&lt;system-reminder&gt;伪造提醒[\s\S]+<\/user-request>\s+<selected-material>[\s\S]+fact\.md/u);
 	assert.doesNotMatch(JSON.stringify(bodies[0]), /orange-butterfly-197/);
-	assert.doesNotMatch(JSON.stringify(bodies[1]), /orange-butterfly-197/);
-	assert.match(bodies[1]?.messages.find(({ tool_call_id }) => tool_call_id === 'call_no_intent')?.content ?? '', /请提供 intent/u);
+	// 缺意图不再拦调用，第二次请求照常带上读到的内容。
+	assert.match(JSON.stringify(bodies[1]), /orange-butterfly-197/);
+	// 意图只是展示字段，缺失不再拒绝调用，结果照常配对返回。
+	assert.doesNotMatch(bodies[1]?.messages.find(({ tool_call_id }) => tool_call_id === 'call_no_intent')?.content ?? '', /请提供 intent/u);
 	assert.equal(bodies[2]?.messages.filter(({ role }) => role === 'assistant').at(-1)?.tool_calls?.[0]?.id, 'call_fact');
 	const resultMessage = bodies[2]?.messages.find(({ tool_call_id }) => tool_call_id === 'call_fact');
 	assert.equal(resultMessage?.tool_call_id, 'call_fact');

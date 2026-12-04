@@ -21,12 +21,13 @@ export function IconButton({ name, label, disabled, onClick }: {
 		title={label} aria-label={label} disabled={disabled} onClick={onClick} />;
 }
 
-export function openSkillDialog(app: App, title: string, render: (done: (result?: boolean) => void, signal: AbortSignal) => ReactNode, signal?: AbortSignal): Promise<boolean> {
+export function openSkillDialog(app: App, title: string, render: (done: (result?: boolean) => void, signal: AbortSignal) => ReactNode, signal?: AbortSignal, modalClass?: string): Promise<boolean> {
 	if (signal?.aborted) return Promise.resolve(false);
 	return new Promise((resolve) => {
 		const modal = new Modal(app);
 		modal.titleEl.setText(title);
 		modal.modalEl.addClass('scribe-skill-modal');
+		if (modalClass) modal.modalEl.addClass(modalClass);
 		const root = createModalContentRoot(modal, app.keymap);
 		const controller = new AbortController();
 		let confirmed = false;

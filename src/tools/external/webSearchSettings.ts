@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 export const WEB_SEARCH_PROVIDERS = {
 	'zhipu-coding': {
 		label: '智谱 Coding Plan', endpoint: 'https://open.bigmodel.cn/api/mcp/web_search_prime/mcp',
@@ -5,6 +7,8 @@ export const WEB_SEARCH_PROVIDERS = {
 	},
 	deepseek: {
 		label: 'DeepSeek', endpoint: 'https://api.deepseek.com/v1/tools/search', credentialProvider: 'deepseek',
+		/** 抓取单个网页的接口，与搜索共用密钥和鉴权。 */
+		fetchEndpoint: 'https://api.deepseek.com/v1/tools/fetch',
 	},
 	exa: { label: 'Exa', endpoint: 'https://mcp.exa.ai/mcp?tools=web_search_exa' },
 	tavily: { label: 'Tavily', endpoint: 'https://api.tavily.com/search' },
@@ -28,7 +32,12 @@ export interface WebSearchSettings {
 	maxResults: number;
 	/** 每条摘要保留的最大字符数，0 表示不截断。 */
 	summaryLimit: number;
+	/** DeepSeek 用来优先返回本地化结果的 IP 地址，空表示不发送。 */
+	localization: string;
 }
+
+/** 只接受 IPv4 或 IPv6 地址本身，其余一律视为未填写。 */
+export const localizationIp = (value: unknown): string => typeof value === 'string' && isIP(value) ? value : '';
 
 const integer = (value: unknown, fallback: number, min: number, max: number) =>
 	typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max ? value : fallback;
@@ -44,5 +53,6 @@ export function normalizeWebSearchSettings(raw?: Partial<WebSearchSettings>): We
 		enabled: provider !== undefined && raw?.enabled === true, provider: provider ?? 'zhipu-coding', credentialIds,
 		maxResults: integer(raw?.maxResults, DEFAULT_SEARCH_RESULTS, 1, 20),
 		summaryLimit: raw?.summaryLimit === 0 ? 0 : integer(raw?.summaryLimit, DEFAULT_SUMMARY_LIMIT, 1, 20_000),
+		localization: localizationIp(raw?.localization),
 	};
 }

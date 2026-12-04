@@ -54,7 +54,7 @@ function callCategory(name: string): ActionCategory {
 	if (planToolNames.has(name) || chatTaskToolNames.has(name) || name === 'ReportGoal') return 'plan';
 	if (name === 'read_skill' || name === 'list_skills' || name === 'MemoryRead'
 		|| name === 'list_conversations' || name === 'read_conversation') return 'read';
-	if (name === 'search_mcp_tools' || name === 'MemorySearch' || name === 'HistorySearch') return 'search';
+	if ((name === 'search_tools' || name === 'search_mcp_tools') || name === 'MemorySearch' || name === 'HistorySearch') return 'search';
 	if (name === deleteToolName || name === backupToolName || name === restoreToolName || name === 'MemorySave') return 'edit';
 	const kind = toolKind(name);
 	if (kind === 'read') return 'read';

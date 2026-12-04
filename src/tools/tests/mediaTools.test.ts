@@ -115,20 +115,23 @@ void test('the linked Agent Plan key enables explicitly added media models and p
 	settings.providerModels[AGENT_PLAN_PROVIDER_ID] = ['ark-code-latest'];
 	assert.deepEqual((await request()).tools, []);
 	settings.providerModels[AGENT_PLAN_PROVIDER_ID] = ['doubao-seed-tts-2.0'];
-	assert.deepEqual((await request()).tools.map(({ name }) => name), ['Speech']);
-	assert.match((await execute('Speech', { action: 'recognize', audioPath: 'test.mp3' })).content, /对应的语音模型/u);
+	// 只加了合成模型时只注册合成工具，识别工具不出现。
+	assert.deepEqual((await request()).tools.map(({ name }) => name), ['SynthesizeSpeech']);
+	assert.match((await execute('TranscribeSpeech', { audioPath: 'test.mp3' })).content, /工具不可用/u);
 	settings.providerModels[AGENT_PLAN_PROVIDER_ID] = added;
-	assert.deepEqual((await request()).tools.map(({ name }) => name), ['GenerateImage', 'GenerateVideo', 'EditImage', 'EditVideo', 'Speech']);
+	assert.deepEqual((await request()).tools.map(({ name }) => name), ['GenerateImage', 'GenerateVideo', 'SynthesizeSpeech', 'TranscribeSpeech']);
 	assert.deepEqual((await request(false)).tools, []);
-	const speech = (await request()).tools.find(({ name }) => name === 'Speech');
+	const speech = (await request()).tools.find(({ name }) => name === 'TranscribeSpeech');
 	assert.ok(speech);
-	assert.deepEqual((speech.inputSchema.properties as { action?: { enum?: string[] } }).action?.enum, ['synthesize', 'recognize']);
+	// 拆开后各自写死必填项，不再用动作枚举。
+	assert.deepEqual(speech.inputSchema.required, ['audioPath', 'intent']);
+	assert.equal((speech.inputSchema.properties as Record<string, unknown>).action, undefined);
 	const audioPath = '测试音频.mp3';
 	await writeFile(join(cwd, audioPath), mp3);
-	const input = { action: 'recognize', audioPath };
-	assert.match((await execute('Speech', input, () => assert.fail('unexpected approval'))).content,
+	const input = { audioPath };
+	assert.match((await execute('TranscribeSpeech', input, () => assert.fail('unexpected approval'))).content,
 		/明确附加/u);
-	const denied = await execute('Speech', input, async (approval) => {
+	const denied = await execute('TranscribeSpeech', input, async (approval) => {
 		assert.equal(approval.kind, 'media');
 		assert.equal(approval.target, ARK_ASR_URL);
 		assert.deepEqual(JSON.parse(approval.after!), { model: 'doubao-seed-asr-2.0', audioPath, format: 'mp3', bytes: mp3.length,
@@ -142,7 +145,7 @@ void test('the linked Agent Plan key enables explicitly added media models and p
 	assert.equal(typeof denied.approvalId, 'string');
 	credentials.delete(credentialId);
 	assert.deepEqual((await request()).tools, []);
-	assert.match((await execute('Speech', { action: 'recognize' })).content, /工具不可用/u);
+	assert.match((await execute('TranscribeSpeech', {})).content, /工具不可用/u);
 	assert.equal(transport.requests.length, 0);
 });
 
@@ -158,28 +161,33 @@ void test('media selection binds the provider, operation-specific defaults, and 
 		mediaOptions: { image: { size: '1K' }, 'image-edit': { size: '2K', output_format: 'png' } },
 	} };
 	const request = await createContextBuilder(registry).build(await createRun(), [], 100_000);
-	const edit = request.tools.find(({ name }) => name === 'EditImage');
-	const generate = request.tools.find(({ name }) => name === 'GenerateImage');
-	assert.deepEqual(edit?.inputSchema.required, ['prompt', 'sourcePath', 'intent']);
-	assert.deepEqual(generate?.inputSchema.required, ['prompt', 'intent']);
-	const missing = await execute('EditImage', { prompt: '把背景改为白色' }, () => assert.fail('unexpected approval'));
-	assert.equal(missing.isError, true);
-	assert.match(missing.content, /请附加要处理的原始素材/u);
+	// 只配了编辑模型时，合并后的工具仍叫 GenerateImage，源素材参数统一为 source。
+	const edit = request.tools.find(({ name }) => name === 'GenerateImage');
+	assert.deepEqual(edit?.inputSchema.required, ['prompt', 'intent']);
+	assert.ok(edit && 'source' in (edit.inputSchema.properties as Record<string, unknown>));
+	// 合并后省略 source 就是纯生成，不再报错；拒绝时不得外发。
+	const noSource = await execute('GenerateImage', { prompt: '把背景改为白色' }, async (approval) => {
+		assert.equal(approval.title, '批准根据提示词生成图片');
+		assert.equal((JSON.parse(approval.after!) as { source?: string }).source, undefined);
+		return false;
+	});
+	assert.equal(noSource.isError, true);
+	assert.equal(transport.requests.length, 0);
 	const path = 'edit-source.png';
 	await writeFile(join(cwd, path), png);
 	const refs: NoteRef[] = [{ path, kind: 'file' }];
-	const input = { prompt: '把背景改为白色', sourcePath: path };
-	const wrong = await execute('EditImage', { ...input, parameters: { generate_audio: true } }, undefined, refs);
+	const input = { prompt: '把背景改为白色', source: path };
+	const wrong = await execute('GenerateImage', { ...input, parameters: { generate_audio: true } }, undefined, refs);
 	assert.equal(wrong.isError, true);
 	assert.match(wrong.content, /不支持参数/u);
 	assert.equal(transport.requests.length, 0);
-	const revoked = await execute('EditImage', input, async () => {
+	const revoked = await execute('GenerateImage', input, async () => {
 		settings.modelOverrides[providerId]![model]!.mediaOptions!['image-edit']!.size = '1.5K';
 		return true;
 	}, refs);
 	assert.equal(revoked.isError, true);
 	assert.equal(transport.requests.length, 0);
-	const performed = await execute('EditImage', input, async (approval) => {
+	const performed = await execute('GenerateImage', input, async (approval) => {
 		assert.equal(approval.target, ARK_IMAGE_URL.replace('/plan/', '/'));
 		assert.doesNotMatch(approval.after!, /fixture-paid-secret|base64/u);
 		return true;
@@ -255,6 +263,21 @@ void test('image tool verifies approval and the latest settings and sends the ap
 	assert.deepEqual(await readFile(join(cwd, output.path)), png);
 });
 
+void test('合并后的视频工具按素材类型分流，图片作首帧仍走生成且拒绝时不外发', async (t) => {
+	const { cwd, transport, execute } = await fixture(t);
+	const path = 'first-frame.png';
+	await writeFile(join(cwd, path), png);
+	const input = { prompt: '云缓慢掠过山脊', source: path };
+	const preview = await execute('GenerateVideo', input, async (approval) => {
+		assert.equal(approval.kind, 'media');
+		assert.equal(approval.target, ARK_VIDEO_URL);
+		assert.equal((JSON.parse(approval.after!) as { referenceImage?: string }).referenceImage, path);
+		return false;
+	}, [{ path, kind: 'file' }]);
+	assert.equal(preview.isError, true);
+	assert.equal(transport.requests.length, 0);
+});
+
 void test('video approval uses the selected model defaults and keeps the approved request bound to that model', async (t) => {
 	const { settings, transport, execute } = await fixture(t);
 	const input = { prompt: '云缓慢掠过山脊' };
@@ -274,7 +297,7 @@ void test('video approval uses the selected model defaults and keeps the approve
 void test('speech synthesis writes the MP3 only to the configured vault directory and returns a playable reference', async (t) => {
 	const { cwd, transport, execute } = await fixture(t);
 	const text = '现在播放林间提示。';
-	const result = await execute('Speech', { action: 'synthesize', text, intent: '生成朗读' }, async (approval) => {
+	const result = await execute('SynthesizeSpeech', { text, intent: '生成朗读' }, async (approval) => {
 		assert.equal(approval.kind, 'media');
 		assert.equal(approval.target, ARK_TTS_URL);
 		assert.deepEqual(JSON.parse(approval.after!), { model: 'doubao-seed-tts-2.0', text, voice, ...resolveSpeechSynthesisOptions(), directory: '素材/配音' });
@@ -313,7 +336,7 @@ void test('speech tools use the saved model audio and recognition settings in ap
 	overrides['doubao-seed-tts-2.0'] = { voice, speechSynthesis: synthesis };
 	overrides['doubao-seed-asr-2.0'] = { speechRecognition: recognition };
 	const text = '测试音频参数。';
-	const generated = await execute('Speech', { action: 'synthesize', text }, async (approval) => {
+	const generated = await execute('SynthesizeSpeech', { text }, async (approval) => {
 		assert.deepEqual(JSON.parse(approval.after!), { model: 'doubao-seed-tts-2.0', text, voice, ...synthesis, directory: '素材/配音' });
 		return true;
 	});
@@ -329,16 +352,16 @@ void test('speech tools use the saved model audio and recognition settings in ap
 
 	const audioPath = '测试音频.mp3';
 	await writeFile(join(cwd, audioPath), mp3);
-	const input = { action: 'recognize', audioPath };
+	const input = { audioPath };
 	const refs: NoteRef[] = [{ path: audioPath, kind: 'file' }];
-	const stale = await execute('Speech', input, async () => {
+	const stale = await execute('TranscribeSpeech', input, async () => {
 		overrides['doubao-seed-asr-2.0'] = { speechRecognition: { ...recognition, showUtterances: false } };
 		return true;
 	}, refs);
 	assert.match(stale.content, /配置或聊天权限已变化/u);
 	assert.equal(recognitionRequests, 0);
 	overrides['doubao-seed-asr-2.0'] = { speechRecognition: recognition };
-	const result = await execute('Speech', input, async (approval) => {
+	const result = await execute('TranscribeSpeech', input, async (approval) => {
 		assert.deepEqual(JSON.parse(approval.after!), { model: 'doubao-seed-asr-2.0', audioPath, format: 'mp3', bytes: mp3.length, ...recognition });
 		return true;
 	}, refs);

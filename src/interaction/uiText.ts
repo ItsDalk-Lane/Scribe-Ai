@@ -11,6 +11,11 @@ export interface UiText {
 	personalizationTab: string;
 	chatLocation: string;
 	chatLocationDescription: string;
+	shellPreference: string;
+	toolConcurrency: string;
+	toolConcurrencyDescription: string;
+	shellPreferenceDescription: string;
+	shellAuto: string;
 	customInstructions: string;
 	editInstructions: string;
 	instructionsPlaceholder: string;
@@ -492,6 +497,11 @@ const EN: UiText = {
 	personalizationTab: 'Personalization',
 	chatLocation: 'Chat location',
 	chatLocationDescription: 'Where a new chat view opens. Changes apply after closing the current chat view.',
+	toolConcurrency: 'Concurrent tool calls',
+	toolConcurrencyDescription: 'How many independent read-only tools may run at once in one turn. 1 runs everything in order. Applies to the next batch.',
+	shellPreference: 'Command shell',
+	shellPreferenceDescription: 'Which shell the agent runs commands with on Windows. Other systems always use Bash. Applies to new chats.',
+	shellAuto: 'Choose automatically',
 	customInstructions: 'Custom instructions',
 	editInstructions: 'Edit',
 	instructionsPlaceholder: 'Add custom instructions…',
@@ -986,6 +996,11 @@ const ZH_CN: UiText = {
 	personalizationTab: '个性化',
 	chatLocation: '聊天界面位置',
 	chatLocationDescription: '新建聊天界面时的打开位置。关闭当前聊天视图后，改动在下次打开时生效。',
+	toolConcurrency: '工具并发上限',
+	toolConcurrencyDescription: '同一轮里最多同时执行多少个独立的只读工具。设为 1 即全部按顺序执行。对下一批生效。',
+	shellPreference: '命令行',
+	shellPreferenceDescription: 'Windows 上助手用哪个命令行执行命令。其他系统固定使用 Bash。对新开的聊天生效。',
+	shellAuto: '自动选择',
 	customInstructions: '自定义指令',
 	editInstructions: '编辑',
 	instructionsPlaceholder: '添加自定义指令…',
@@ -1480,6 +1495,11 @@ const ZH_TW: UiText = {
 	personalizationTab: '個人化',
 	chatLocation: '聊天介面位置',
 	chatLocationDescription: '新建聊天介面時的開啟位置。關閉目前聊天檢視後，變更在下次開啟時生效。',
+	toolConcurrency: '工具並發上限',
+	toolConcurrencyDescription: '同一輪裡最多同時執行多少個獨立的唯讀工具。設為 1 即全部按順序執行。對下一批生效。',
+	shellPreference: '命令列',
+	shellPreferenceDescription: 'Windows 上助手用哪個命令列執行命令。其他系統固定使用 Bash。對新開的聊天生效。',
+	shellAuto: '自動選擇',
 	customInstructions: '自訂指令',
 	editInstructions: '編輯',
 	instructionsPlaceholder: '新增自訂指令…',

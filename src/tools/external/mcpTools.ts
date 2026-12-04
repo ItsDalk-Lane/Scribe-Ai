@@ -6,7 +6,6 @@ import type { McpLiveServer, McpManager } from './mcp';
 import type { ImageToolOutput, ToolDefinition, ToolSpec } from '../../types';
 
 const searchName = 'search_mcp_tools';
-const invokeName = 'call_mcp_tool';
 
 function alias(server: McpLiveServer['server'], name: string, kind: string): string {
 	const slug = (value: string, length: number) => value.replace(/[^a-z0-9_-]/gi, '_').slice(0, length);
@@ -111,24 +110,6 @@ const discovery: McpTool = {
 	},
 };
 
-const invocation: McpTool = {
-	name: invokeName,
-	description: '调用在上次模型请求前由 search_mcp_tools 找到的 MCP 工具。name 填结果中的工具标识，arguments 按该项参数定义填写，可能需要用户审批。',
-	inputSchema: {
-		type: 'object', properties: { name: { type: 'string' }, arguments: { type: 'object', additionalProperties: true } },
-		required: ['name', 'arguments'], additionalProperties: false,
-	},
-	isReadOnly: false,
-	mcp: { kind: 'invoke', binding: invokeName, label: '调用 MCP 工具' },
-	maxResultSizeChars: 100_000,
-	prepare(input, ctx) {
-		const args = objectArgs(input);
-		const tool = ctx.mcpRun?.resolve(args.name, (candidate) => ctx.permissions.canCallTool(candidate));
-		if (!tool) throw new Error('MCP 工具尚未搜索，或连接与工具定义已变化。请重新搜索。');
-		return tool.prepare(objectArgs(args.arguments), ctx);
-	},
-};
-
 export function createMcpTools(manager: McpManager, serverId?: string): McpTool[] {
 	const live = manager.live().filter(({ server }) => serverId === undefined || server.id === serverId);
 	if (!manager.settings().servers.some((server) => server.enabled && (serverId === undefined || server.id === serverId))) return [];
@@ -153,7 +134,8 @@ export function createMcpTools(manager: McpManager, serverId?: string): McpTool[
 			}),
 		];
 	}).sort((a, b) => compare(a.name, b.name));
-	return [discovery, invocation, ...tools];
+	// 搜索与调用通道已泛化为通用延迟工具，这里只返回远端定义。
+	return tools;
 }
 
 export function createMcpRun(manager: McpManager, targetServerId?: string) {
@@ -193,6 +175,8 @@ export function createMcpRun(manager: McpManager, targetServerId?: string) {
 
 	return {
 		targetName: () => target()?.name,
+		/** 有没有已启用的服务，决定按需通道是否值得常驻。 */
+		hasServers: () => manager.settings().servers.some((server) => server.enabled),
 		canProject: (allowed: (tool: ToolDefinition) => boolean) => allowed(discovery),
 		async ready(allowed: (tool: ToolDefinition) => boolean, signal: AbortSignal) {
 			if (targetServerId !== undefined && !allowed(discovery)) {
@@ -232,9 +216,6 @@ export function createMcpRun(manager: McpManager, targetServerId?: string) {
 				const { loading, threshold } = manager.settings();
 				const direct = targetServerId !== undefined || loading === 'direct' || (loading === 'auto' && total <= threshold);
 				published = fit([...control, ...(direct ? candidates : [])], maxBytes);
-				if (targetServerId !== undefined && !published.some(({ name }) => name === invokeName)) {
-					throw new Error('选中的 MCP 工具超出当前模型的容量。请更换模型或减少启用的工具。');
-				}
 			}
 			for (const [name, binding] of pending) selected.set(name, binding);
 			pending.clear();
@@ -277,7 +258,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string) {
 		},
 		label(name: string, input?: unknown) {
 			const projectedTool = offered.get(name);
-			if (projectedTool && name === invokeName) {
+			if (projectedTool && name === 'call_tool') {
 				const args = input as { name?: unknown } | undefined;
 				return currentTools().find((tool) => tool.name === args?.name)?.mcp.label ?? projectedTool.mcp.label;
 			}

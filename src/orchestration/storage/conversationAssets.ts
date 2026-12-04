@@ -7,7 +7,7 @@ import { conversationIdPattern, scribeDataPaths } from './paths';
 import { hasFileErrorCode } from '../../tools/support/pathUtils';
 
 const aliasFile = 'asset-paths.json';
-const assetPattern = /\.scribe-ai[\\/](?:cache[\\/][\w-]+[\\/]|backups[\\/]|conversations[\\/][\w-]+[\\/](?:cache|backups)[\\/])[\w.-]+(?:[\\/][\w.-]+)*[\\/][\w.-]*[\w-]/gu;
+const assetPattern = /\.scribe-ai[\\/](?:(?:cache[\\/][\w-]+[\\/]|backups[\\/]|conversations[\\/][\w-]+[\\/](?:cache|backups)[\\/])[\w.-]+(?:[\\/][\w.-]+)*[\\/][\w.-]*[\w-]|conversations[\\/][\w-]+[\\/]views[\\/][a-z0-9]+(?:-[a-z0-9]+)*\.html)/gu;
 
 export function assetPaths(value: string): string[] {
 	return [...value.matchAll(assetPattern)].map(([path]) => path.replaceAll('\\', '/'))

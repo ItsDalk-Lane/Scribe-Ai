@@ -57,16 +57,21 @@ async function fixture(t: TestContext) {
 	return { ctx, controller, outside, denied };
 }
 
-void test('only main chat with tool calling enabled advertises the installed shells', async (t) => {
+void test('main chat and side chat advertise the installed shells while tool calling is enabled', async (t) => {
 	const { ctx } = await fixture(t);
 	const builder = createContextBuilder(registry);
 	const options = { cwd: ctx.cwd, signal: ctx.signal, model: { providerId: 'test', model: 'test' }, observer: {} };
-	for (const [sideChat, enabled] of [[false, true], [true, true], [false, false]] as const) {
+	// 侧聊按自身执行模式判定，和主聊一样可写；只读收紧只发生在计划模式。
+	for (const [sideChat, enabled] of [[false, true], [true, true], [false, false], [true, false]] as const) {
 		const run = await createRunContext(ctx.task, options, 'plugin-config', () => enabled, sideChat);
 		const request = await builder.build(run, [], 100_000);
 		const advertised = request.tools.filter(({ name }) => shells.some((shell) => shell.name === name)).map(({ name }) => name);
-		assert.deepEqual(advertised, !sideChat && enabled ? installedShells : []);
+		assert.deepEqual(advertised, enabled ? installedShells : []);
 	}
+	const planning = await createRunContext({ ...ctx.task, request: { ...ctx.task.request, intent: 'plan' as const } },
+		options, 'plugin-config', () => true, false, 'full-access');
+	assert.deepEqual((await builder.build(planning, [], 100_000)).tools
+		.filter(({ name }) => shells.some((shell) => shell.name === name)), []);
 });
 
 void test('关闭模型工具开关后，三档权限都隐藏全部工具并在执行前拦住调用', async (t) => {

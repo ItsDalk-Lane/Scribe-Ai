@@ -9,7 +9,7 @@ import { createModelService } from '../providers';
 import type { CredentialStore, ModelResponse, ModelService, ModelUsageEvent, Transport } from '../../types';
 
 const credentials: CredentialStore = {
-	read: async () => ({ type: 'api_key', key: 'ledger-fixture-not-a-key' }),
+	read: async () => ({ type: 'api_key', key: 'ledger-fixture-not-a-key' }), readSecret: async () => ({ type: 'api_key', key: 'ledger-fixture-not-a-key' }),
 	list: async () => [],
 	modify: async () => { throw new Error('不应改写凭据'); },
 	delete: async () => {},

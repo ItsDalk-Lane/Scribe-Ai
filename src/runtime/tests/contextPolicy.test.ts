@@ -111,3 +111,39 @@ void test('trusted directory rules reach the model before a first write in that 
 		['early', true], ['corrected', false],
 	]);
 });
+
+for (const explicitFolder of [false, true]) {
+	void test(explicitFolder ? '明确的保存目录在首个请求交付规则' : '明确的写入路径在首个请求交付目录规则', async (t) => {
+		const { app, cwd } = await fixture(t);
+		const state = await preferences(cwd);
+		await state.saveDirectoryRulesTrust(true);
+		await Promise.all(['drafts', 'sources'].map((name) => mkdir(join(cwd, name))));
+		await Promise.all([
+			writeFile(join(cwd, 'drafts', 'AGENTS.md'), '正文首行填“目录初稿”。'),
+			writeFile(join(cwd, 'sources', 'AGENTS.md'), '不适用于输出的来源规则。'),
+		]);
+		app.vault.getFileByPath = (name) => existsSync(join(cwd, name)) ? { path: name } as ReturnType<typeof app.vault.getFileByPath> : null;
+		app.vault.read = (file) => readFile(join(cwd, file.path), 'utf8');
+		let requests = 0;
+		let approved = 0;
+		const path = join(cwd, 'drafts', 'new.md');
+		const sessions = sessionsFor(app, model(async (request) => {
+			requests++;
+			const text = request.messages.map(promptText).join('\n');
+			assert.match(text, /<project-rules>\s+drafts\/AGENTS\.md[\s\S]*目录初稿/u);
+			assert.doesNotMatch(text, /不适用于输出的来源规则/u);
+			if (requests === 1) return emptyModelResponse('', [{ id: 'write', name: 'Write',
+				input: { file_path: 'drafts/new.md', content: '目录初稿\n正文' } }]);
+			assert.equal(await readFile(path, 'utf8'), '目录初稿\n正文');
+			return emptyModelResponse('已保存。');
+		}), [writeTools], undefined, undefined, state);
+		const result = await sessions.submit({ instruction: explicitFolder ? '把总结保存到目录 `drafts`。' : '把总结保存到 `drafts/new.md`。',
+			conversationId: 'explicit-output', refs: [{ path: 'sources', kind: 'folder' }] },
+		{ approve: async () => { await assert.rejects(readFile(path), { code: 'ENOENT' }); approved++; return true; } },
+		undefined, { executionMode: 'ask' }).result;
+		assert.equal(result.status, 'done', result.error);
+		assert.equal(requests, 2);
+		assert.equal(approved, 1);
+		assert.equal(await readFile(path, 'utf8'), '目录初稿\n正文');
+	});
+}

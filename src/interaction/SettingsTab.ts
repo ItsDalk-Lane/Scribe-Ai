@@ -53,7 +53,8 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				text.generalTab, text.chatLocation, text.confirmChatRemoval,
 				text.personalizationTab, text.customInstructions, tr('长期记忆', 'Long-term memory'),
 				text.modelsTab, text.models, tr('模型服务商', 'Model providers'),
-				tr('服务', 'Services'), tr('视频解析', 'Video analysis'), tr('PDF 解析', 'PDF analysis'), tr('网页搜索', 'Web search'), tr('上下文压缩', 'Context compression'),
+				tr('服务', 'Services'), tr('媒体配置', 'Media settings'), tr('文档解析', 'Document analysis'), tr('文件解析', 'File analysis'),
+				tr('视频解析', 'Video analysis'), tr('PDF 解析', 'PDF analysis'), tr('网络搜索 / 网页搜索', 'Web search'), tr('上下文压缩', 'Context compression'),
 				tr('媒体生成与语音', 'Media generation and speech'), tr('媒体文件保存位置', 'Media output folders'),
 				tr('技能', 'Skills'), subagents.tab, subagents.roles, 'MCP', usageSettingsText().tab,
 				text.advancedTab, text.proxyUrl, text.dataDirectory, text.clearCache,
@@ -108,6 +109,24 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 							await this.plugin.saveSettings();
 						}),
 				);
+
+			if (process.platform === 'win32') {
+				new Setting(generalGroup)
+					.setName(text.shellPreference)
+					.setDesc(text.shellPreferenceDescription)
+					.addDropdown((dropdown) =>
+						dropdown
+							.addOption('', text.shellAuto)
+							.addOption('powershell', 'PowerShell')
+							.addOption('bash', 'Bash')
+							.setValue(settings.shellPreference ?? '')
+							.onChange(async (value) => {
+								if (value === 'bash' || value === 'powershell') settings.shellPreference = value;
+								else delete settings.shellPreference;
+								await this.plugin.saveSettings();
+							}),
+					);
+			}
 
 			new Setting(generalGroup)
 				.setName(text.confirmChatRemoval)

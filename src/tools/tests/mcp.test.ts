@@ -1,3 +1,4 @@
+import { deferredTools } from '../deferredTools';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
@@ -18,6 +19,7 @@ import { normalizeMcpSettings } from '../external/mcpConfig';
 import type { createMcpConnection, McpToolInfo } from '../external/mcpConnection';
 import { createMcpRun, createMcpTools } from '../external/mcpTools';
 import { readTools } from '../readTools';
+import { conversationTools } from '../conversationTools';
 
 void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核工具变化', async (t) => {
 	let settings = normalizeMcpSettings(undefined);
@@ -73,7 +75,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	saveFailure = false;
 	await manager.setEnabled(server.id, true);
 	await manager.setLoading('deferred', 4000);
-	const registry = createToolRegistry([() => createMcpTools(manager)]);
+	const registry = createToolRegistry([conversationTools, () => createMcpTools(manager), deferredTools(() => registry.all())]);
 	const app = {} as App;
 	const task = createTask({ instruction: 'fixture', conversationId: 'fixture', refs: [] });
 	const signal = new AbortController().signal;
@@ -90,17 +92,26 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	const initialTools = request.tools;
 	assert.equal(manager.isConnected('example'), true);
 	assert.equal(manager.isConnected('other'), false);
-	assert.ok(request.tools.some(({ name }) => name === 'search_mcp_tools'));
-	assert.ok(request.tools.some(({ name }) => name === 'call_mcp_tool'));
-	const proxyRequired = request.tools.find(({ name }) => name === 'call_mcp_tool')?.inputSchema.required;
+	assert.ok(request.tools.some(({ name }) => name === 'search_tools'));
+	assert.ok(request.tools.some(({ name }) => name === 'call_tool'));
+	const proxyRequired = request.tools.find(({ name }) => name === 'call_tool')?.inputSchema.required;
 	assert.ok(Array.isArray(proxyRequired) && proxyRequired.includes('intent'));
 	const alias = createMcpTools(manager).find(({ name }) => name.includes('__record_'))!.name;
 	assert.equal(request.tools.some(({ name }) => name === alias), false);
 	assert.equal((await invoke(alias, { i: 'literal' })).isError, true);
 	const proxy = (name: string, args: Record<string, unknown>, approve?: Parameters<typeof invoke>[2]) =>
-		invoke('call_mcp_tool', { name, intent: '核对服务返回内容', arguments: args }, approve);
-	const found = (await invoke('search_mcp_tools', { query: 'save record' })).content;
+		invoke('call_tool', { name, intent: '核对服务返回内容', arguments: args }, approve);
+	const found = (await invoke('search_tools', { query: 'save record' })).content;
 	const legacy = JSON.stringify({ tools: [{ name: alias, tool: 'Example / record', description: '[Example / record] save test record' }] });
+	run.conversationTools = { allows: (name) => name === 'ListConversations', prepare: () => ({ run: () => 'ok' }) };
+	const mixed = (await invoke('search_tools', { query: '' })).content;
+	const visibleSearchResult = async () => (await context.build(run, [
+		{ role: 'user', content: 'fixture' },
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'mixed', name: 'search_tools', input: { query: '' } }] },
+		{ role: 'tool', toolCallId: 'mixed', toolName: 'search_tools', content: mixed },
+	], 40_000)).messages.find(({ toolCallId }) => toolCallId === 'mixed')?.content;
+	assert.match(mixed, /ListConversations/u);
+	assert.ok(mixed.includes(alias));
 	assert.match(found, /record/);
 	assert.deepEqual((JSON.parse(found) as { tools: { inputSchema: unknown }[] }).tools[0]?.inputSchema, schema);
 	assert.equal(run.mcpRun.canReplay(found), true);
@@ -131,7 +142,10 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	assert.equal(run.mcpRun.canReplay(legacy), false);
 	assert.throws(() => run.mcpRun?.beforeSend(), /发送前/);
 	assert.equal((await proxy(alias, { i: 'stale' })).isError, true);
-	await invoke('search_mcp_tools', { query: 'new definition' });
+	const filtered = await visibleSearchResult();
+	assert.match(filtered ?? '', /ListConversations/u);
+	assert.ok(!filtered?.includes(alias));
+	await invoke('search_tools', { query: 'new definition' });
 	await prepare();
 	fail = true;
 	assert.deepEqual((await proxy(alias, { i: 'approved' }, () => Promise.resolve(true))).isError, true);
@@ -144,7 +158,9 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	assert.equal(calls, 2);
 	assert.equal(closing, 1);
 	assert.equal(manager.isConnected('Example'), false);
-	assert.deepEqual((await prepare()).tools, initialTools);
+	run.conversationTools = undefined;
+	// 服务停用后没有可搜的工具，通道本身也不再常驻。
+	assert.deepEqual((await prepare()).tools, []);
 	assert.match(run.mcpRun.changes().join('\n'), /已断开/);
 	assert.deepEqual(run.mcpRun.instructions(), []);
 
@@ -199,13 +215,13 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	await prepare();
 	const resource = createMcpTools(manager).find(({ name }) => name.includes('__list_resources_'));
 	assert.ok(resource);
-	assert.match((await invoke('search_mcp_tools', { query: 'list_resources' })).content, /list_resources/);
+	assert.match((await invoke('search_tools', { query: 'list_resources' })).content, /list_resources/);
 	await prepare();
 	assert.equal((await proxy(resource.name, {}, async () => true)).content, 'resource template');
 	await manager.save({ ...manager.draft(server.id)!, toolTimeout: 18 });
 	await manager.waitForServer(server.id, signal);
 	assert.equal((await proxy(resource.name, {}, async () => true)).isError, true);
-	await invoke('search_mcp_tools', { query: 'list_resources' });
+	await invoke('search_tools', { query: 'list_resources' });
 	await prepare();
 	assert.equal((await proxy(resource.name, {}, async () => true)).content, 'resource template');
 });
@@ -252,7 +268,7 @@ void test('点选 MCP 后仅公开该服务器的工具，溢出搜索、审批�
 		'fixture-vault-config', () => true, false, 'ask');
 	const scope = createMcpRun(manager, target.id);
 	run.mcpRun = scope;
-	const registry = createToolRegistry([readTools, () => createMcpTools(manager)]);
+	const registry = createToolRegistry([readTools, () => createMcpTools(manager), deferredTools(() => registry.all())]);
 	const context = createContextBuilder(registry);
 	const build = async () => context.build(run, [{ role: 'user', content: 'fixture' }], 40_000);
 	const request = await build();
@@ -277,10 +293,12 @@ void test('点选 MCP 后仅公开该服务器的工具，溢出搜索、审批�
 
 	const overflow = { ...run, mcpRun: createMcpRun(manager, target.id) };
 	const limited = overflow.mcpRun.project(registry.all(), 2_400);
-	assert.ok(limited.some(({ name }) => name === 'search_mcp_tools'));
+	// 通道已泛化为内置工具，不再由 MCP 投影提供。
+	assert.ok(!limited.some(({ name }) => name === 'search_tools'));
+	assert.ok(request.tools.some(({ name }) => name === 'search_tools'));
 	assert.ok(!limited.some(({ name }) => name === second.name));
-	assert.match((await execute('search_mcp_tools', { query: 'foreign' }, undefined, overflow)).content, /没有更多匹配/);
-	const discovered = (await execute('search_mcp_tools', { query: 'second' }, undefined, overflow)).content;
+	assert.match((await execute('search_tools', { query: 'foreign' }, undefined, overflow)).content, /没有更多匹配/);
+	const discovered = (await execute('search_tools', { query: 'second' }, undefined, overflow)).content;
 	assert.match(discovered, /Selected \/ second/);
 	assert.doesNotMatch(discovered, /<\/?system-reminder>/u);
 	assert.deepEqual((JSON.parse(discovered) as { tools: { inputSchema: unknown }[] }).tools[0]?.inputSchema, visible.inputSchema);

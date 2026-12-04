@@ -39,7 +39,7 @@ export function connectPlanRun(ctx: RunContext, store: Pick<ConversationStore, '
 			restricted = planning.permissions;
 			task.request.intent = 'plan';
 			onSwitch();
-			return `已进入只读计划模式。使用 SavePlan 保存计划，随后用 SubmitPlan 提请用户确认。${temporary ? '' : ' 计划草案位置 ' + path}`;
+			return `已进入只读计划模式。用 SubmitPlan 一步保存并提交完整计划，请用户确认。${temporary ? '' : ' 计划草案位置 ' + path}`;
 		},
 		async read() {
 			requirePlanning();
@@ -47,22 +47,17 @@ export function connectPlanRun(ctx: RunContext, store: Pick<ConversationStore, '
 			if (current) return current.markdown;
 			if (previous && task.request.revisesPlanTaskId === previous.state.taskId) {
 				const draft = previous.planDraft ?? await store.readPlanDraft(conversationId, previous.state.taskId);
-				const markdown = draft?.markdown ?? submittedPlan(previous)?.markdown;
-				if (markdown) return markdown;
+				return draft?.markdown ?? submittedPlan(previous)?.markdown;
 			}
-			return '本轮尚未保存计划。';
+			return undefined;
 		},
-		async save(markdown) {
+		async submit(markdown) {
 			requirePlanning();
-			await store.savePlanDraft(conversationId, task.id, { markdown, submitted: false });
-			return `计划草案已保存${temporary ? '' : '到 ' + path}。定稿后使用 SubmitPlan 请求用户确认。`;
-		},
-		async submit() {
-			requirePlanning();
-			const draft = await store.readPlanDraft(conversationId, task.id);
-			if (!draft) throw new Error('请先用 SavePlan 保存计划。');
-			await store.savePlanDraft(conversationId, task.id, { ...draft, submitted: true }, planRevision(draft.markdown));
-			return '计划已提交等待用户确认。可简短说明关键决定，然后结束本轮。';
+			// 版本核对针对已存草案，避免覆盖用户或另一轮刚改过的内容。
+			const prior = await store.readPlanDraft(conversationId, task.id);
+			await store.savePlanDraft(conversationId, task.id, { markdown, submitted: true },
+				prior ? planRevision(prior.markdown) : undefined);
+			return '计划已提交，等待用户确认。';
 		},
 	};
 }

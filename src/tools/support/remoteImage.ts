@@ -32,6 +32,11 @@ export function publicImageUrl(value: string): URL {
 	return publicMediaUrl(value, '图片');
 }
 
+/** 交给服务方抓取的网页链接，与网络图片共用同一套公开地址校验。 */
+export function publicWebUrl(value: string): URL {
+	return publicMediaUrl(value, '网页');
+}
+
 function publicMediaUrl(value: string, label: string): URL {
 	const url = URL.parse(value);
 	if (!url || value.length > 8_192 || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {

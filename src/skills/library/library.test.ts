@@ -24,12 +24,15 @@ async function fixture() {
 void test('内置技能随许可安装，修改保护、停用、卸载和恢复均跨重开生效', async () => {
 	const { lib, root, close } = await fixture();
 	try {
-		const list = await lib.list();
-		assert.equal(list.length, 7);
-		assert.ok(list.every((skill) => skill.source.kind === 'builtin' && skill.enabled && !skill.error));
-		for (const skill of list) {
-			assert.ok((await lib.listFiles(skill.name)).some((path) => /^LICENSE/iu.test(path)));
-		}
+			const list = await lib.list();
+			assert.equal(list.length, 8);
+			assert.ok(list.every((skill) => skill.source.kind === 'builtin' && skill.enabled && !skill.error));
+			for (const skill of list) {
+				assert.ok((await lib.listFiles(skill.name)).some((path) => /^LICENSE/iu.test(path)));
+			}
+			const vizFiles = await lib.listFiles('visualize');
+			assert.ok(vizFiles.includes('assets/visualize.css') && vizFiles.includes('assets/visualize.html'));
+			assert.match(await lib.readFile('visualize', 'assets/vendor/d3-7.9.0.min.js'), /7\.9\.0/u);
 		const text = await lib.readFile('skill-creator','SKILL.md');
 		await assert.rejects(lib.saveFile('skill-creator','SKILL.md',text+'a',text), /只读/u);
 		await lib.setEnabled('skill-creator',false);
@@ -46,9 +49,20 @@ void test('内置技能随许可安装，修改保护、停用、卸载和恢复
 		await writeFile(main, saved + '最新修改');
 		await assert.rejects(lib.restore('knap','modified',rev), /已改变/u);
 		assert.equal(await readFile(main,'utf8'),saved + '最新修改');
-		await lib.restore('knap','modified',await lib.revision('knap'));
-		assert.equal(await readFile(main,'utf8'),saved);
-	} finally { await close(); }
+			await lib.restore('knap','modified',await lib.revision('knap'));
+			assert.equal(await readFile(main,'utf8'),saved);
+			// 模拟旧版内置技能的上游目录发生迁移：重启初始化应平滑升级，不报来源冲突。
+			const registryPath = join(lib.directory, '.registry.json');
+			const registryData = JSON.parse(await readFile(registryPath, 'utf8')) as {
+				version: 1; entries: Array<{ name: string; source: { kind: string; origin?: string; version?: string } }>;
+			};
+			const defuddle = registryData.entries.find((entry) => entry.name === 'defuddle')!;
+			defuddle.source.origin = 'https://github.com/kepano/obsidian-skills/tree/main/skills/defuddle';
+			defuddle.source.version = '0000000000000000000000000000000000000000';
+			await writeFile(registryPath, JSON.stringify(registryData, null, 2));
+			const upgraded = (await createSkillLibrary(root).list()).find((skill) => skill.name === 'defuddle');
+			assert.ok(upgraded && upgraded.source.kind === 'builtin' && upgraded.source.version !== '0000000000000000000000000000000000000000');
+		} finally { await close(); }
 });
 
 void test('导入前显示修复和来源，更新需重新预览；个人草稿、计数和改名保留', async () => {

@@ -1,4 +1,5 @@
 import { askUserQuestionName, parseUserQuestions } from '../tools/askUserQuestion';
+import { webFetchToolName } from '../tools/external/webTools';
 import { toolExecutionInput } from '../tools/support/toolInput';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { isAbsolute, resolve } from 'node:path';
@@ -15,6 +16,7 @@ export function toolKind(name: string): ToolKind {
 		case obsidianSearchToolName:
 		case 'Glob':
 		case 'web_search':
+		case webFetchToolName:
 		case 'Grep': return 'search';
 		case 'Bash':
 		case 'PowerShell': return 'terminal';
@@ -59,6 +61,7 @@ export function actionTarget(call: ToolCall): string | undefined {
 
 export function toolHeadingTarget(call: ToolCall, vaultPath: string): string | undefined {
 	if (call.name === 'web_search') return toolTextField(call.input, 'query');
+	if (call.name === webFetchToolName) return toolTextField(call.input, 'url');
 	const kind = toolKind(call.name);
 	if (kind === 'terminal') {
 		const command = field(call.input, 'command');

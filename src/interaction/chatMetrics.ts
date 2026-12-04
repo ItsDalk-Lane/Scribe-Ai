@@ -50,7 +50,7 @@ export interface UsageTotals extends Partial<Record<UsageMetric, number>> {
 }
 
 export interface UsageBreakdown extends UsageTotals {
-	byKind: Record<'main' | 'review' | 'summary', UsageTotals | undefined> & { video?: UsageTotals; pdf?: UsageTotals };
+	byKind: Record<'main' | 'review' | 'summary', UsageTotals | undefined> & { video?: UsageTotals; pdf?: UsageTotals; document?: UsageTotals };
 }
 
 export interface ContextUsage {
@@ -135,16 +135,18 @@ function usageBreakdown(messages: readonly Message[], auxiliary: readonly Auxili
 	const summary: RequestUsage[] = [];
 	const video: RequestUsage[] = [];
 	const pdf: RequestUsage[] = [];
-	const requests = { review, 'goal-review': review, summary, video, pdf, 'main-attempt': main };
+	const document: RequestUsage[] = [];
+	const requests = { review, 'goal-review': review, summary, video, pdf, document, 'main-attempt': main };
 	for (const { kind, reportedUsage, estimatedUsage, cost, usageStatus } of auxiliary) {
 		const provisional = usageStatus === 'provisional' || (kind === 'main-attempt' && usageStatus === undefined);
 		requests[kind].push({ ...normalizeUsage(reportedUsage, cost, estimatedUsage), provisional });
 	}
-	const total = usageTotals([...main, ...review, ...summary, ...video, ...pdf]);
+	const total = usageTotals([...main, ...review, ...summary, ...video, ...pdf, ...document]);
 	const videoUsage = usageTotals(video);
 	const pdfUsage = usageTotals(pdf);
+	const documentUsage = usageTotals(document);
 	return total && { ...total, byKind: { main: usageTotals(main), review: usageTotals(review), summary: usageTotals(summary),
-		...(videoUsage && { video: videoUsage }), ...(pdfUsage && { pdf: pdfUsage }) } };
+		...(videoUsage && { video: videoUsage }), ...(pdfUsage && { pdf: pdfUsage }), ...(documentUsage && { document: documentUsage }) } };
 }
 
 export function runUsage(state: RunState): UsageBreakdown | undefined {

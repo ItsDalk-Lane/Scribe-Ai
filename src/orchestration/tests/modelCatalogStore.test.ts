@@ -102,7 +102,7 @@ void test('closing settings aborts its outstanding directory query and a late re
 void test('a cold OpenCode model resolves its official protocol and limits only within the active request', async () => {
 	const settings = normalizeSettings(null);
 	const credentials: CredentialStore = {
-		read: async () => ({ type: 'api_key', key: 'fixture' }), list: async () => [],
+		read: async () => ({ type: 'api_key', key: 'fixture' }), readSecret: async () => ({ type: 'api_key', key: 'fixture' }), list: async () => [],
 		modify: async (_id, change) => change(undefined), delete: async () => {},
 	};
 	let requested = 0;

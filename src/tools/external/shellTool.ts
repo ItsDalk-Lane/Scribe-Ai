@@ -217,21 +217,19 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 				elevated: { type: 'boolean', description: '仅在命令需要访问库外文件或联网时设为 true。完全访问下忽略此参数。' },
 				timeout: {
 					type: 'integer', minimum: 1, maximum: MAX_TIMEOUT,
-					description: `前台等待上限毫秒数，默认 ${DEFAULT_TIMEOUT}，最长 ${MAX_TIMEOUT}。显式后台运行不使用这个时限。`,
+					description: `命令最长运行毫秒数，默认 ${DEFAULT_TIMEOUT}，最长 ${MAX_TIMEOUT}。前台最多等 ${FOREGROUND_WAIT_MS / 1000} 秒，仍在运行就移交后台继续，移交后不再受这个时限约束。`,
 				},
-				description: { type: 'string', description: '命令用途的简短说明。' },
 				...(jobs && { run_in_background: {
-					type: 'boolean', description: `仅在用户明确要求立即后台运行时设为 true；后台任务没有运行时限。否则前台最多等待 ${FOREGROUND_WAIT_MS / 1000} 秒，仍在运行且有后台名额时移交原命令并返回编号；timeout 只约束这次前台等待。`,
+					type: 'boolean', description: `仅在用户明确要求立即后台运行时设为 true；后台任务没有运行时限。否则前台最多等待 ${FOREGROUND_WAIT_MS / 1000} 秒，仍在运行且有后台名额时移交原命令并返回编号。`,
 				} }),
 			},
 			required: ['command'],
 			additionalProperties: false,
 		},
 		async prepare(input, ctx) {
-			const args = fileToolInput(input, ['command', 'cwd', 'elevated', 'vault_write', 'timeout', 'description', 'run_in_background']);
+			const args = fileToolInput(input, ['command', 'cwd', 'elevated', 'vault_write', 'timeout', 'run_in_background']);
 			const command = requiredText(args, 'command');
 			if (hidesCommandText(command)) throw new Error('命令包含会妨碍确认的不可见控制符。');
-			if (args.description !== undefined) requiredText(args, 'description');
 			if (args.elevated !== undefined && typeof args.elevated !== 'boolean') throw new Error('elevated 必须是布尔值。');
 			if (args.vault_write !== undefined && typeof args.vault_write !== 'boolean') throw new Error('vault_write 必须是布尔值。');
 			if (args.run_in_background !== undefined && typeof args.run_in_background !== 'boolean') {
@@ -339,6 +337,10 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 	};
 }
 
-export function shellTools(jobs?: ShellJobs): ToolDefinition[] {
-	return [shellTool('Bash', jobs), shellTool('PowerShell', jobs)];
+export function shellTools(jobs?: ShellJobs, preference?: 'bash' | 'powershell'): ToolDefinition[] {
+	// 每个会话只注册一个命令行工具：非 Windows 用 Bash，Windows 按用户指定，否则按可用性挑。
+	const order: ShellName[] = process.platform === 'win32' && preference !== 'bash'
+		? ['PowerShell', 'Bash'] : ['Bash', 'PowerShell'];
+	const chosen = order.find((name) => executable(name) !== undefined) ?? order[0]!;
+	return [shellTool(chosen, jobs)];
 }

@@ -76,6 +76,31 @@ void test('vault-shell permission shows the vault sandbox scope without the unco
 	assert.equal(view.getAllByRole('radio').length, 5);
 });
 
+void test('web cards name everything that leaves the device: the search query with its original question, or the link to fetch', async t => {
+	const mock = hostMock();
+	t.after(() => mock.deregister());
+	const { default: ApprovalView } = await import('../components/ApprovalView');
+	const mount = (approval: ToolApproval) => renderInDom(t, <div className="scribe-ui"><ApprovalView
+		approval={{ ...approval, decide: () => {} }} executionMode="ask" /></div>);
+	const content = (view: ReturnType<typeof mount>) => view.container.querySelector('.scribe-approval-content')?.textContent ?? '';
+
+	const search = mount({ kind: 'web-search', title: '批准网页搜索', target: 'DeepSeek', after: 'obsidian plugin api',
+		originalQuestion: 'How do I use the Obsidian plugin API?', reason: '搜索词和本轮原始问题会发送给 https://api.deepseek.com。' });
+	assert.match(content(search), /Search query to send\s*obsidian plugin api\s*Original question sent with the search\s*How do I use the Obsidian plugin API\?/);
+	search.unmount();
+
+	// 没有随附原始问题时，卡片不出现这一栏。
+	const plain = mount({ kind: 'web-search', title: '批准网页搜索', target: 'Tavily', after: 'obsidian plugin api', reason: '搜索词会发送给 https://api.tavily.com。' });
+	assert.match(content(plain), /Search query to send\s*obsidian plugin api/);
+	assert.equal(content(plain).includes('Original question sent with the search'), false);
+	plain.unmount();
+
+	const fetch = mount({ kind: 'web-fetch', title: '批准抓取网页', target: 'DeepSeek', after: 'https://docs.obsidian.md/',
+		reason: '链接会发送给 https://api.deepseek.com，由对方抓取网页并返回正文。' });
+	assert.match(content(fetch), /Link to fetch\s*https:\/\/docs\.obsidian\.md\//);
+	assert.equal(content(fetch).includes('Search query to send'), false);
+});
+
 void test('choosing a row immediately returns the matching decision', async t => {
 	const mock = hostMock();
 	t.after(() => mock.deregister());

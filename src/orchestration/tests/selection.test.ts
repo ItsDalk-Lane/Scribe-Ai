@@ -18,6 +18,7 @@ import { createContextBuilder } from '../context/contextBuilder';
 import { createSessionController } from '../sessionController';
 import { normalizeSettings } from '../settings/defaults';
 import { createConversationStore } from '../storage/conversationStore';
+import { testSecretStorage } from './testSecretStorage';
 
 const model = { providerId: 'test-provider', model: 'selection-fixture' };
 
@@ -71,7 +72,7 @@ void test('retired selection questions remain visible in saved history and canno
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const cwd = join(root, 'vault');
 	await mkdir(cwd);
-	const app = { vault: {
+	const app = { secretStorage: testSecretStorage(), vault: {
 		adapter: { getBasePath: () => cwd },
 		configDir: 'fixture-vault-config',
 		getFileByPath: () => null,

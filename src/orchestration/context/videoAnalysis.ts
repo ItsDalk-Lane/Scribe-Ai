@@ -1,3 +1,5 @@
+import type { AnalysisReport } from './analysisReports';
+import { savedAnalysisPreview } from './analysisReports';
 import { systemXml } from './promptXml';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
@@ -14,7 +16,7 @@ type VideoModels = Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' |
 	& Partial<Pick<ModelService, 'modelConnection'>>;
 
 export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSettings, models: VideoModels,
-	record: UsageRecord, save: (content: string, kinds: VideoSourceKind[]) => Promise<void>,
+	record: UsageRecord, save: (content: string, kinds: VideoSourceKind[], keys: string[]) => Promise<void>,
 	items: { previous?: readonly SavedMediaAnalysisItem[]; alreadySaved: boolean; save(item: SavedMediaAnalysisItem): Promise<void> },
 	confirmResume?: RunObserver['confirmResume'], preview?: UsagePreview): Promise<RunContext['videoAnalysis']> {
 	const { task, observer, signal } = ctx;
@@ -50,14 +52,14 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 	const kinds = [...new Set(sources.map(({ kind }) => kind))];
 	const videoModels = meteredService(models, 'video', record, preview, ctx.recordRequest && { taskId: ctx.task.id, conversationId: ctx.diagnosticOwner ?? ctx.task.request.conversationId, record: ctx.recordRequest, audit: ctx.recordAudit });
 	const approved = new Set<string>();
-	const completed = new Map(items.previous?.map((item) => [item.key, item.content]));
+	const completed = new Map(items.previous?.map((item) => [item.key, item]));
 	const saved = new Set(items.alreadySaved ? completed.keys() : []);
 	const question = task.request.instruction.slice(0, task.request.imageLinkEnd);
-	let pending: Promise<string> | undefined;
+	let pending: Promise<AnalysisReport[]> | undefined;
 
-	async function analyze() {
+	async function analyze(previewBytes: number) {
 		observer.onEvent?.({ type: 'model-intent', intent: '正在准备并解析视频' });
-		const reports: string[] = [];
+		const reports: (AnalysisReport & { key: string })[] = [];
 		for (const [index, { source, choice, origin, check }] of sources.entries()) {
 			const label = '视频 ' + (index + 1) + '（' + basename(source.path ?? new URL(source.url).pathname) + '）';
 			try {
@@ -78,8 +80,8 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 						? createHash('sha256').update(video.data, 'base64').digest('hex') : video.url])).digest('hex');
 				const previous = completed.get(key);
 				if (previous) {
-					if (!saved.has(key)) { await items.save({ key, content: previous }); saved.add(key); }
-					reports.push(label + '\n' + previous);
+					if (!saved.has(key) || !previous.label) { await items.save({ key, content: previous.content, label }); saved.add(key); }
+					reports.push({ label, content: previous.content, key });
 					continue;
 				}
 				const checkAddress = (address: string) => {
@@ -88,7 +90,8 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 				};
 				const request: ModelRequest = {
 					...choice,
-					system: systemXml({ task: '你负责分析一个视频。按照用户问题提取有用的事实。每行以 [MM:SS] 或 [HH:MM:SS] 开头，描述对应时刻的画面、文字或声音。不要添加无时间戳的标题；无法确认的细节应明确标注。' }),
+					system: systemXml({ task: '你负责分析一个视频。按照用户问题提取有用的事实。每行以 [MM:SS] 或 [HH:MM:SS] 开头，描述对应时刻的画面、文字或声音。不要添加无时间戳的标题；无法确认的细节应明确标注。'
+						+ `首包预算约 ${previewBytes} 字节，先给出带时间戳的关键证据，再补充其他时间点。` }),
 					messages: [{ role: 'user', content: question || '概述这段视频的主要内容。' }],
 					auditInputs: [{ kind: 'video', messageIndex: 0, path: source.path ?? source.url,
 						fingerprint: video.data ? createHash('sha256').update(video.data, 'base64').digest('hex') : undefined }],
@@ -121,21 +124,19 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 				}
 				const content = lines.join('\n');
 				if (Buffer.byteLength(content) > 16_384) throw new Error('视频解析结果过长。');
-				await items.save({ key, content });
-				completed.set(key, content);
+				await items.save({ key, content, label });
+				completed.set(key, { key, content, label });
 				saved.add(key);
 				signal.throwIfAborted();
-				reports.push(label + '\n' + content);
+				reports.push({ label, content, key });
 			} catch (error) {
 				signal.throwIfAborted();
 				throw Object.assign(new Error(label + '解析失败。' + (error instanceof Error ? error.message : String(error))), { cause: error });
 			}
 		}
-		const content = reports.join('\n\n');
-		if (Buffer.byteLength(content) > 16_384) throw new Error('视频解析结果过长，请减少一次发送的视频数量。');
-		await save(content, kinds);
+		await save(savedAnalysisPreview(reports), kinds, reports.map(({ key }) => key));
 		observer.onEvent?.({ type: 'model-intent', intent: '视频已送达，正在交接解析结果' });
-		return content;
+		return reports;
 	}
-	return { sources: kinds, read: () => pending ??= analyze() };
+	return { sources: kinds, read: (previewBytes) => pending ??= analyze(previewBytes) };
 }

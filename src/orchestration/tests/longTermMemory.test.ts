@@ -3,7 +3,8 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { Message } from '../../types';
+import type { Message, ToolContext } from '../../types';
+import { memoryTools } from '../../tools/memoryTools';
 import { historicalMessages } from '../context/conversationHistory';
 import { createLongTermMemory, memoryReceipt } from '../context/longTermMemory';
 import { promptText } from '../context/promptXml';
@@ -43,6 +44,51 @@ void test('升级后重置授权，手动合并旧记忆并保留新版同名主
 	assert.equal((await restored.read('editor', true))?.content, '新偏好');
 	assert.deepEqual(await restored.read('sources', true), { topic: 'sources', summary: '旧摘要', content: '旧偏好', updatedAt });
 	assert.equal(await readFile(join(legacyDirectory, 'sources.txt'), 'utf8'), legacyContents('sources'));
+});
+
+void test('合并后的记忆读取覆盖主题、关键词和索引三种取材，旧检索名仍能重放', async (t) => {
+	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-memory-merged-')));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const paths = scribeDataPaths(root);
+	await mkdir(paths.root);
+	const state = await initializeLocalState(paths.state, app, []);
+	await state.saveMemoryEnabled(true);
+	const memory = createLongTermMemory(root, state);
+	await memory.save('editor', '写作偏好', '使用独立短段落。', null);
+	const tool = memoryTools().find(({ name }) => name === 'MemoryRead');
+	assert.ok(tool);
+	assert.deepEqual(tool.inputSchema.required, []);
+	const ctx = { memory, task: { request: {} } } as unknown as ToolContext;
+	const read = async (input: Record<string, unknown>) => {
+		const result = await (await tool.prepare(input, ctx)).run();
+		return typeof result === 'string' ? result : result.content;
+	};
+	const byTopic = await read({ topic: 'editor' });
+	const byQuery = await read({ query: '写作偏好' });
+	const byIndex = await read({});
+	const transcript: Message[] = [
+		{ role: 'assistant', content: '', toolCalls: [
+			{ id: 't', name: 'MemoryRead', input: { topic: 'editor' } },
+			{ id: 'q', name: 'MemoryRead', input: { query: '写作偏好' } },
+			{ id: 'i', name: 'MemoryRead', input: {} },
+			{ id: 'legacy', name: 'MemorySearch', input: { query: '写作偏好' } },
+		] },
+		{ role: 'tool', toolName: 'MemoryRead', toolCallId: 't', content: byTopic },
+		{ role: 'tool', toolName: 'MemoryRead', toolCallId: 'q', content: byQuery },
+		{ role: 'tool', toolName: 'MemoryRead', toolCallId: 'i', content: byIndex },
+		{ role: 'tool', toolName: 'MemorySearch', toolCallId: 'legacy', content: byQuery },
+	];
+	// 回执本身不含正文，正文只在重放时按当前权限交付。
+	assert.doesNotMatch(JSON.stringify(transcript), /使用独立短段落/u);
+	const projected = await memory.project(transcript);
+	assert.match(projected[1]?.content ?? '', /使用独立短段落/u);
+	assert.match(projected[2]?.content ?? '', /写作偏好/u);
+	assert.match(projected[3]?.content ?? '', /写作偏好/u);
+	assert.match(projected[4]?.content ?? '', /写作偏好/u);
+	await state.saveMemoryEnabled(false);
+	for (const message of (await memory.project(transcript)).slice(1)) {
+		assert.match(message.content ?? '', /已变化或授权已撤回/u);
+	}
 });
 
 void test('长期记忆显式开启，主题正文按需读取，并在重开后保留同库设置与内容', async (t) => {

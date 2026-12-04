@@ -12,7 +12,7 @@ import type { ConversationAudit, CredentialStore, ModelRequestSnapshot, StreamBa
 
 const transport: Transport = { fetch: nodeFetch, configure: () => {}, onStatus: () => () => {}, logs: () => [] };
 const credentials: CredentialStore = {
-	read: async () => ({ type: 'api_key', key: 'sk-should-never-be-recorded' }),
+	read: async () => ({ type: 'api_key', key: 'sk-should-never-be-recorded' }), readSecret: async () => ({ type: 'api_key', key: 'sk-should-never-be-recorded' }),
 	list: async () => [],
 	modify: async () => { throw new Error('不应改写凭据'); },
 	delete: async () => {},

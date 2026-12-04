@@ -7,6 +7,7 @@ import type { App } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import type { MediaSettings } from '../../orchestration/settings/mediaSettings';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
+import { normalizeCompletionSettings } from '../../orchestration/completion/settings';
 import { chatModelKey } from '../../orchestration/settings/thinking';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
 import type { ScribeSettings } from '../../types';
@@ -52,7 +53,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 	const unload: Array<() => void> = [];
 	const host = document.body.createDiv();
 	t.after(() => host.remove());
-	const app = { settingsHost: host, vault: { configDir: 'plugin-config', getAllFolders: () => [] } } as unknown as App;
+	const app = { settingsHost: host, secretStorage: { getSecret: () => null }, vault: { configDir: 'plugin-config', getAllFolders: () => [] } } as unknown as App;
 	let probeSignal: AbortSignal | undefined;
 	let probe = deferred<[]>();
 	let warning = deferred<LibrarySkill[]>();
@@ -67,6 +68,11 @@ void test('both settings entries use the same Base UI navigation and native sett
 			settings.media = update(settings.media ?? {});
 			return Promise.resolve();
 		},
+		saveCompletionSettings(update: (current: NonNullable<ScribeSettings['completion']>) => NonNullable<ScribeSettings['completion']>) {
+			settings.completion = update(normalizeCompletionSettings(settings.completion));
+			return Promise.resolve();
+		},
+		saveFileParsingSettings() { return Promise.resolve(); },
 		async savePdfModel(pdfModel: ScribeSettings['pdfModel']) {
 			if (rejectPdfSave) throw new Error('Save failed');
 			settings.pdfModel = normalizeSettings({ pdfModel }).pdfModel;
@@ -79,6 +85,9 @@ void test('both settings entries use the same Base UI navigation and native sett
 				modelType: (_provider: string, model: string) => model === 'image-model' ? 'image' : 'text' },
 				modelCatalog: { clearSettings: () => { clearedModelCatalogs++; } } },
 			webSearch: { test: (_provider: string, signal: AbortSignal) => { probeSignal = signal; return probe.promise; } },
+			completion: { available: () => false,
+				metrics: () => ({ total: 0, lengthShare: 0, cacheHitRate: 0, medianMs: 0, p95Ms: 0, discards: [] }),
+				subscribe: () => () => {} },
 			orchestration: { skills: {
 				library: { list: () => { const next = nextWarning; nextWarning = undefined; return next?.promise ?? Promise.resolve([]); },
 					builtinStatus: async () => [] },
@@ -115,7 +124,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 		};
 		open();
 		t.after(() => tab.hide());
-		const tabs = () => Array.from(container.querySelectorAll<HTMLElement>('[role=tab]'));
+		const tabs = () => Array.from(container.querySelectorAll<HTMLElement>('.scribe-settings-tabs:not(.scribe-settings-subtabs) [role=tab]'));
 		const button = (section: string) => container.querySelector<HTMLElement>('#scribe-ai-settings-tab-' + section)!;
 		const panel = (section: string) => container.querySelector<HTMLDivElement>('#scribe-ai-settings-' + section)!;
 		const current = (section: string) => {
@@ -181,8 +190,11 @@ void test('both settings entries use the same Base UI navigation and native sett
 		click('services');
 		const services = panel('services');
 		const pdf = services.querySelector<HTMLSelectElement>('[aria-label="PDF analysis model"]')!;
+		const fileKeyRow = Array.from(services.querySelectorAll('.setting-item'))
+			.find((row) => row.querySelector('.setting-item-name')?.textContent === 'File parsing API key');
 		const model = chatModelKey('pc', 'reads-pdf');
 		assert.deepEqual(Array.from(pdf.options).map(({ value, text }) => [value, text]), [['', 'Not configured'], [model, 'Provider / reads-pdf']]);
+		assert.ok(fileKeyRow?.querySelector('.scribe-secret-button'), 'file parsing uses a credential link, not a model picker');
 		assert.equal(pdf.value, native ? model : '');
 		const staleOption = pdf.createEl('option', { value: chatModelKey('pc', 'text-only') });
 		await set(pdf, staleOption.value);

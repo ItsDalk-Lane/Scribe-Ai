@@ -84,6 +84,21 @@ void test('the conversation backup count includes completed, reopened and nested
 	assert.equal(conversationFileBackups([], undefined, agents).size, 0);
 });
 
+void test('reopened chats display saved automatic backups from successful file changes', () => {
+	const backup = '.scribe-ai/conversations/conversation/backups/task/' + 'a'.repeat(64) + '.bak';
+	const nested = '.scribe-ai/conversations/conversation/backups/task/' + 'b'.repeat(64) + '.bak';
+	const edit: Message = { role: 'tool', toolName: 'Edit', isError: false, toolCallId: 'edited',
+		content: `已更新 /external/draft.md。\n改动前的版本已备份到 ${backup}。` };
+	const deleted: Message = { role: 'tool', toolName: 'DeleteFile', isError: false, toolCallId: 'removed',
+		content: `已删除 /external/removed.md。\n删除前的版本已备份到 ${nested}。` };
+	const history = saved([edit, deleted, { ...edit, toolCallId: 'duplicate' },
+		{ ...edit, content: edit.content.replace('draft.md', 'denied.md'), isError: true },
+		{ ...edit, content: edit.content.replace('draft.md', 'skipped.md'), skipped: true },
+		{ ...edit, content: edit.content.replace('draft.md', 'copied.md'), toolName: 'Read' },
+		{ ...edit, content: edit.content.replace(backup, '/external/not-a-backup.bak') }]);
+	assert.deepEqual(Array.from(conversationFileBackups([history])), [[backup, '/external/draft.md'], [nested, '/external/removed.md']]);
+});
+
 void test('main chat shows each successful dispatch, outgoing contact and submitted draft exactly once', () => {
 	const identity = { id: 'worker', name: '签到负责人' };
 	const messages: Message[] = [];
@@ -98,7 +113,7 @@ void test('main chat shows each successful dispatch, outgoing contact and submit
 	}
 	call('spawn_agent', {}, identity);
 	received('question', 'question');
-	call('contact_subagent', { action: 'answer' }, { target: identity.id, name: identity.name });
+	call('contact_subagent', { question_id: 'q1' }, { target: identity.id, name: identity.name });
 	call('send_message', { target: identity.id }, '消息已保存。');
 	call('wait_agent', {}, {});
 	received('draft', 'result');
@@ -108,7 +123,7 @@ void test('main chat shows each successful dispatch, outgoing contact and submit
 	received('revised', 'result');
 	call('review_subagent_result', { decision: 'use' }, { status: 'passed' });
 	call('read_subagent_result', {}, '交稿全文');
-	call('contact_subagent', { action: 'follow_up', target: identity.id }, identity);
+	call('contact_subagent', { target: identity.id }, identity);
 	call('interrupt_agent', {}, identity);
 	call('close_agent', {}, identity);
 	call('manage_subagents', { action: 'reopen' }, identity);
@@ -132,7 +147,7 @@ void test('main chat shows each successful dispatch, outgoing contact and submit
 });
 
 void test('child transcripts keep the outgoing question and the incoming reply once while hiding private tool results', () => {
-	const ask = { name: 'contact_subagent', id: 'ask', input: { action: 'ask_parent', message: '统计窗口是什么？' } };
+	const ask = { name: 'report_to_parent', id: 'ask', input: { action: 'ask', message: '统计窗口是什么？' } };
 	const wait = { name: 'wait_agent', id: 'wait', input: {} };
 	const spawn = { name: 'spawn_agent', id: 'spawn', input: {} };
 	const conversation = restoreExecution(saved([

@@ -5,7 +5,7 @@ import { dirname, join, posix } from 'node:path';
 import type { PreparedTool, ToolContext } from '../../types';
 import { authorizedLineRange, openToolFile, recheckToolPath, resolveToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
-import { isSensitiveFile, requireFileBackup } from './fileBackups';
+import { isSensitiveFile, saveFileBackup } from './fileBackups';
 import { captureNoteChange } from './noteChange';
 import { WRITING_RULE_FILENAME } from '../../orchestration/context/writingRules';
 
@@ -70,16 +70,17 @@ export async function prepareFileChange(
 	if (authorizedLineRange(ctx, path)) throw new Error('本次仅授权了部分行，请选择整个文件后再修改。');
 	let before: string | undefined;
 	if (path.stat) {
-		if (!ctx.readFiles.has(path.absolutePath)) throw new Error('修改已有文件前，请使用 Read 读取其最新内容。');
 		const readPath = await recheckToolPath(ctx, path, 'read');
 		before = await readToolFile(ctx, readPath);
 	}
 	const fingerprint = before === undefined ? undefined : fileFingerprint(before);
-	if (fingerprint && ctx.readFiles.get(path.absolutePath) !== fingerprint) {
+	const fullRead = fingerprint !== undefined && ctx.readDelivery.hasFullRead(path.absolutePath, fingerprint);
+	if (fingerprint && ctx.readFiles.get(path.absolutePath) !== fingerprint
+		&& (!fullRead || isSensitiveFile(ctx, path))) {
 		throw new Error('修改已有文件前，请使用 Read 读取其最新内容。');
 	}
 	const requireFullRead = () => {
-		if (fingerprint && !ctx.readDelivery.hasFullRead(path.absolutePath, fingerprint)) {
+		if (fingerprint && !fullRead) {
 			throw new Error('整篇覆盖前，请用 Read 读取同一版本的全部内容。结果被截短时请减小每次读取的行数；只修改部分内容时可用 Edit。');
 		}
 	};
@@ -92,8 +93,6 @@ export async function prepareFileChange(
 	const direct = mode === 'full-access' && !writingRule;
 	const reason = writingRule ? '可信的写作规则会影响此目录后续的聊天任务。'
 		: external ? '此操作将写入当前笔记库以外的文件。' : undefined;
-	const sensitive = mode === 'full-access' && isSensitiveFile(ctx, path);
-	if (sensitive && fingerprint !== undefined) await requireFileBackup(ctx, path, fingerprint);
 	return {
 		...(direct ? { independent: true } : {
 			approval: { title: before === undefined ? '创建文件' : '修改文件', target: path.displayPath, before, after,
@@ -102,7 +101,9 @@ export async function prepareFileChange(
 		run: () => withFileCommit(path, async () => {
 			const current = await recheckToolPath(ctx, path, 'write', options);
 			ctx.signal.throwIfAborted();
-			const vaultPath = sensitive ? undefined : current.vaultPath;
+			// 隐藏目录（如 .scribe-ai 和配置目录）不在 Obsidian 索引里，vault.create 会返回空；与读取通道一致改走磁盘原子写入。
+			const guarded = isSensitiveFile(ctx, current);
+			const vaultPath = guarded ? undefined : current.vaultPath;
 			const file = vaultPath ? ctx.app.vault.getFileByPath(vaultPath) : null;
 			let backup: string | undefined;
 			if (!current.stat) {
@@ -121,11 +122,11 @@ export async function prepareFileChange(
 					return after;
 				});
 			} else {
-				backup = await replaceDiskFile(ctx, current, before, after, sensitive ? fingerprint : undefined);
+				backup = await replaceDiskFile(ctx, current, before, after);
 			}
 			ctx.readFiles.set(current.absolutePath, fileFingerprint(after));
-			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`;
-			const guarded = isSensitiveFile(ctx, current);
+			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`
+				+ (backup ? `\n改动前的版本已备份到 ${backup}。` : '');
 			const noteChange = vaultPath && !guarded ? captureNoteChange(vaultPath, before, after) : undefined;
 			// 没记全文就要说明原因；敏感文件按约定只留元数据。
 			const omittedReason = noteChange && !('omitted' in noteChange) ? undefined
@@ -146,14 +147,14 @@ async function replaceDiskFile(
 	path: ResolvedToolPath,
 	before: string | undefined,
 	after: string,
-	requiredBackupFingerprint: string | undefined,
-): Promise<string | undefined> {
+): Promise<string> {
 	const staging = await mkdtemp(join(dirname(path.absolutePath), '.scribe-ai-'));
 	try {
 		const temp = join(staging, 'content');
 		await writeFile(temp, after, { mode: 0o600 });
 		await chmod(temp, (path.stat?.mode ?? 0o600) & 0o777);
-		const backup = requiredBackupFingerprint === undefined ? undefined : await requireFileBackup(ctx, path, requiredBackupFingerprint);
+		// 受保护位置在提交前自动留存当前字节，模型不必先单独备份。
+		const { backup } = await saveFileBackup(ctx, path);
 		const current = await recheckToolPath(ctx, path, 'write');
 		if (await readToolFile(ctx, current) !== before) throw new Error('文件已变化，请重新读取和确认。');
 		ctx.signal.throwIfAborted();

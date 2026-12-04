@@ -75,7 +75,7 @@ void test('independent note reads reach the next request and the saved conversat
 		onWork: (_id, active) => { busyTransitions.push(active); assert.ok(active || !activity.current); },
 	}).result;
 	assert.equal(result.status, 'done', result.error);
-	assert.equal(activity.peak, 3);
+	assert.equal(activity.peak, 4);
 	assert.ok(activity.finishes.indexOf('1.md') < activity.finishes.indexOf('0.md'));
 	assert.deepEqual(paired(requests[1]!.messages), calls.map(({ id }) => [id, false, false]));
 	assert.deepEqual(paired(result.messages).slice(-2), [[writes[0]!.id, true, false], [writes[1]!.id, false, false]]);

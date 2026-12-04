@@ -42,7 +42,7 @@ void test('a provider lists only text models and integrated specialised models, 
 		? Response.json({ data: directory }) : Response.json({});
 	const transport: Transport = { fetch, configure() {}, onStatus: () => () => {}, logs: () => [] };
 	const credentials: CredentialStore = {
-		read: async () => undefined, list: async () => [], modify: async (_id, change) => change(undefined), delete: async () => {},
+		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_id, change) => change(undefined), delete: async () => {},
 	};
 	// Every launch rebuilds all services from what the previous one wrote to disk, wired like the plugin's service layer.
 	const launch = (settings: ScribeSettings) => {

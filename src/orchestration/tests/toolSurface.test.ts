@@ -1,0 +1,356 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import type { App } from 'obsidian';
+import { createModelService } from '../../communication/providers';
+import { createNodeFetch } from '../../communication/nodeFetch';
+import { observeOutbound } from '../../communication/outboundLog';
+import { createAgentLoop } from '../../runtime/agentLoop';
+import { bindAgent } from '../../runtime/createAgent';
+import { createModelCoordinator } from '../../runtime/modelCoordinator';
+import { createRunState } from '../../runtime/runState';
+import { createToolCoordinator } from '../../runtime/toolCoordinator';
+import { emptyModelResponse, fixtureToolIntents } from '../../runtime/tests/agentFixture';
+import { createToolLayer } from '../../tools';
+import { createMediaTools } from '../../tools/external/mediaTools';
+import { createMcpManager } from '../../tools/external/mcp';
+import { normalizeMcpSettings } from '../../tools/external/mcpConfig';
+import { createWebSearchService } from '../../tools/external/webTools';
+import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
+import type { CredentialStore, ModelRequest, ModelResponse, ModelService, RunObserver, RuntimeLayer, ToolCall, Transport } from '../../types';
+import { createContextBuilder } from '../context/contextBuilder';
+import { promptText } from '../context/promptXml';
+import { createSkillRegistry } from '../context/skills';
+import { createSessionController } from '../sessionController';
+import { normalizeSettings } from '../settings/defaults';
+import { createConversationStore } from '../storage/conversationStore';
+import { initializeLocalState } from '../storage/localState';
+import { testSecretStorage } from './testSecretStorage';
+
+/**
+ * 量测真实入口最终发给模型的工具数组，作为后续重构的基线。
+ * 装配照搬生产入口（工具层全量注册 → 上下文组装 → 会话执行），只把出站流换成记录替身。
+ * 设置 SCRIBE_TOOL_SURFACE=1 打印明细表。
+ * 基线（macOS，默认设置，未配置搜索/MCP/媒体/长期记忆）：
+ * 主对话 ask 39 个 21401 字符；完全访问 41 个 22522；侧聊 25 个 14005；
+ * 计划模式 29 个 16697；只读探索子助手 13 个 7381；可写子助手 33 个 18361。
+ * 再开搜索与长期记忆的主对话 44 个 23219。MCP 与媒体工具需要真实服务和已配置模型，未纳入。
+ */
+
+// 真实目录里的文字模型：能力与上下文窗口都由生产解析入口给出，不手工声明。
+const providerId = 'openai';
+const model = 'gpt-5.2';
+
+interface Surface {
+	count: number;
+	chars: number;
+	names: string[];
+}
+
+function surfaceOf(request: ModelRequest): Surface {
+	return { count: request.tools.length, chars: JSON.stringify(request.tools).length,
+		names: request.tools.map(({ name }) => name).sort() };
+}
+
+/** 记录替身：收下每次出站请求，按场景给出回复，让本轮正常收尾。 */
+function recorder(service: Pick<ModelService, 'modelOrigin'>, decide: (request: ModelRequest) => ModelResponse) {
+	const requests: ModelRequest[] = [];
+	const stream: ModelService['stream'] = (request) => {
+		requests.push(request);
+		const response = decide(request);
+		const origin = service.modelOrigin?.(request);
+		const address = origin ? origin + '/chat/completions' : undefined;
+		const confirmed = address ? request.beforeSend?.(address) : undefined;
+		return {
+			async *[Symbol.asyncIterator]() {
+				await confirmed;
+				// 真实派发才记下发送地址，侧聊据此沿用主聊已批准的接收方。
+				if (address) await request.onTransmission?.(address);
+				if (response.content) yield { type: 'text_delta', delta: response.content, contentIndex: 0, partial: response.raw };
+			},
+			result: () => Promise.resolve(response),
+			cancel() {},
+		};
+	};
+	return { requests, stream };
+}
+
+/** 生产装配的等价搭建：全量工具层、真实模型资料、真实技能与本机状态。 */
+async function assembly(t: TestContext, stream: ModelService['stream'], configured = false) {
+	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-tool-surface-')));
+	t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
+	const cwd = join(root, 'vault');
+	const directory = join(root, 'conversations');
+	await mkdir(cwd);
+	await mkdir(directory);
+	const app = {
+		workspace: { getActiveFile: () => null },
+		// 桌面端核心搜索插件注册了这个入口，原生搜索工具据此判定可用。
+		cli: { handlers: new Map([['search', { handler: () => Promise.resolve('No matches found.') }]]) },
+		secretStorage: testSecretStorage(),
+		loadLocalStorage: () => null, saveLocalStorage: () => {},
+		vault: {
+			adapter: { getBasePath: () => cwd, async process(path: string, update: (content: string) => string) {
+				const file = join(cwd, path);
+				await writeFile(file, update(await readFile(file, 'utf8')));
+			} },
+			configDir: 'fixture-vault-config',
+			getFileByPath: () => null,
+			create: (path: string, content: string) => writeFile(join(cwd, path), content, { flag: 'wx' }),
+		},
+	} as unknown as App;
+	const settings = normalizeSettings({ providerId, model, providerModels: { [providerId]: [model] } });
+	if (configured) {
+		// 已关联密钥的搜索服务：搜索工具据此进入工具面。
+		settings.webSearch = normalizeWebSearchSettings({ enabled: true, provider: 'tavily', credentialIds: { tavily: 'scribe-search' } });
+		app.secretStorage.setSecret('scribe-search', 'fixture-search-key');
+	}
+	const credentials: CredentialStore = {
+		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
+	};
+	const transport: Transport = { configure() {}, onStatus: () => () => {}, logs: () => [],
+		fetch: () => assert.fail('量测不应发起真实网络请求') };
+	const service = createModelService(credentials, transport, {});
+	const store = createConversationStore(directory, undefined, directory, undefined, true);
+	const clientInfo = { name: 'scribe-ai', version: '0.0.0' };
+	const mcp = createMcpManager({ settings: () => settings.mcp ?? normalizeMcpSettings(undefined), commit: async () => {},
+		storage: app.secretStorage, cwd, clientInfo, openBrowser: () => {} });
+	const webSearch = createWebSearchService(settings, app.secretStorage, cwd, clientInfo);
+	const media = createMediaTools({ settings, secrets: app.secretStorage,
+		fetcher: createNodeFetch(undefined, { observer: observeOutbound }), conversations: store });
+	const tools = createToolLayer(store.shellJobHistory, mcp, directory, webSearch.tools, app, media);
+	const context = createContextBuilder(tools.registry, app);
+	const models = createModelCoordinator({ ...service, stream }, context);
+	const coordinator = createToolCoordinator(app, tools.executor);
+	const runtime: RuntimeLayer = { newState: createRunState, createAgent: bindAgent(createAgentLoop(models, coordinator, mcp)),
+		models, tools: coordinator };
+	const skills = createSkillRegistry(app, settings, async () => {}, { draft: async () => false, install: async () => false }, mcp.isConnected);
+	const localState = await initializeLocalState(join(root, 'state.json'), app, [], directory);
+	if (configured) await localState.saveMemoryEnabled(true);
+	// 辅助请求（摘要、审核、媒体）不在量测范围内，真发出去就当作搭建错误。
+	const sessions = createSessionController(app, settings, runtime, store, service.thinkingOptions,
+		{ ...service, send: () => assert.fail('量测不应发起辅助模型请求') }, tools.shellJobs, skills, undefined, localState);
+	t.after(() => { sessions.dispose(); mcp.dispose(); });
+	return { sessions, store, cwd };
+}
+
+// 主聊、侧聊和计划都有输入区，界面会提供结构化提问入口；子助手没有。
+const asking: RunObserver = { askUser: { available: () => true, request: () => assert.fail('量测不应发起结构化提问') } };
+
+function calls(items: ToolCall[]): ModelResponse {
+	return emptyModelResponse('', fixtureToolIntents(items));
+}
+
+/** 主对话一轮：默认执行模式由界面传入 ask。 */
+async function mainRound(t: TestContext, executionMode: 'ask' | 'full-access', configured = false) {
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => emptyModelResponse('已量测。'));
+	const { sessions } = await assembly(t, stream, configured);
+	const conversationId = await sessions.createConversation();
+	const state = await sessions.submit({ conversationId, instruction: '量测本轮工具面。', refs: [] }, asking, undefined, { executionMode }).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(requests.length, 1, '主对话一轮只应发出一次请求');
+	return requests[0]!;
+}
+
+const print = process.env.SCRIBE_TOOL_SURFACE === '1';
+
+/** 断言个数与字符数上限，失败信息带上场景与实测数字；开关打开时用测试诊断输出明细。 */
+function guard(t: TestContext, label: string, request: ModelRequest, baseline: { count: number; maxChars: number }): void {
+	const measured = surfaceOf(request);
+	if (print) t.diagnostic(`${label} | 工具 ${measured.count} 个 | ${measured.chars} 字符 | ${measured.names.join(', ')}`);
+	assert.equal(measured.count, baseline.count,
+		`${label} 工具个数变化：实测 ${measured.count}，基线 ${baseline.count}；清单 ${measured.names.join(', ')}`);
+	assert.ok(measured.chars <= baseline.maxChars,
+		`${label} 工具序列化字符数超出上限：实测 ${measured.chars}，上限 ${baseline.maxChars}`);
+}
+
+void test('工具面基线：主对话（ask）', async (t) => {
+	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 18, maxChars: 10_900 });
+});
+
+void test('工具面基线：主对话（完全访问）', async (t) => {
+	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 21, maxChars: 12_600 });
+});
+
+void test('工具面基线：侧聊', async (t) => {
+	// 侧聊冻结主聊历史，但权限按自身执行模式判定，工具面不是只读白名单。
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => emptyModelResponse('已回答。'));
+	const { sessions, store } = await assembly(t, stream);
+	const conversationId = await sessions.createConversation();
+	const parent = await sessions.submit({ conversationId, instruction: '主聊先跑一轮。', refs: [] }, asking, undefined, { executionMode: 'ask' }).result;
+	assert.equal(parent.status, 'done', parent.error);
+	const side = sessions.createSideChat((await store.load(conversationId)).runs, { parentId: conversationId, mode: 'ask' });
+	const state = await side.submit({ instruction: '侧聊追问一轮。' }, asking).result;
+	assert.equal(state.status, 'done', state.error);
+	await side.close();
+	assert.equal(requests.length, 2, '主聊与侧聊各一次请求');
+	const request = requests[1]!;
+	const { names } = surfaceOf(request);
+	assert.ok(!names.includes('ShellJobOutput'), '没有后台命令的侧聊无需查看输出');
+	assert.ok(!names.includes('ShellJobStop'), '没有后台命令的侧聊无需停止工具');
+	guard(t, '侧聊', request, { count: 16, maxChars: 10_300 });
+});
+
+void test('工具面基线：计划模式', async (t) => {
+	// 计划模式收紧的是执行许可，数组仍按描述许可展示，只比主聊少了对话工具。
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => emptyModelResponse('已整理。'));
+	const { sessions } = await assembly(t, stream);
+	const conversationId = await sessions.createConversation();
+	const state = await sessions.submit({ conversationId, instruction: '整理一份计划。', refs: [], intent: 'plan' }, asking).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(requests.length, 1);
+	guard(t, '计划模式', requests[0]!, { count: 13, maxChars: 8_200 });
+});
+
+void test('工具面基线：子助手（只读探索与可写分工）', async (t) => {
+	let conversationId = '';
+	const spawned: ToolCall[] = [
+		{ id: 'spawn-explorer', name: 'spawn_agent', input: { agent_type: 'explorer', message: '只读核对资料。' } },
+		{ id: 'spawn-worker', name: 'spawn_agent', input: { agent_type: 'worker', message: '整理指定资料。' } },
+	];
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
+		if (request.sessionId !== conversationId) return emptyModelResponse('子助手完成。');
+		return request.messages.some(({ toolCallId }) => toolCallId === 'spawn-explorer')
+			? emptyModelResponse('已分工。') : calls(spawned);
+	});
+	const { sessions } = await assembly(t, stream);
+	conversationId = await sessions.createConversation();
+	const state = await sessions.submit({ conversationId, instruction: '派人核对并整理。', refs: [] }, asking, undefined, { executionMode: 'ask' }).result;
+	assert.equal(state.status, 'done', state.error);
+	const agents = sessions.subagents!.snapshot(conversationId).agents;
+	assert.deepEqual(agents.map(({ role }) => role).sort(), ['explorer', 'worker']);
+	for (const role of ['explorer', 'worker'] as const) {
+		const agent = agents.find((item) => item.role === role)!;
+		const request = requests.find((item) => item.sessionId === agent.id);
+		assert.ok(request, `没有捕获到 ${role} 子助手的请求`);
+		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 9, maxChars: 5_000 } : { count: 16, maxChars: 9_400 });
+	}
+});
+
+void test('工具面基线：主对话（已开搜索与长期记忆）', async (t) => {
+	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 22, maxChars: 12_400 });
+});
+
+/** 从真实会话入口走一遍搜索与调用，防止候选清单只在组装请求时存在。 */
+async function channelRound(t: TestContext, intent?: 'plan') {
+	let step = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
+		if (++step === 1) return calls([{ id: 'find', name: 'search_tools', input: { query: 'ListConversations' } }]);
+		if (step === 2) {
+			const result = request.messages.find(({ toolCallId }) => toolCallId === 'find');
+			if (intent) return calls([{ id: 'use', name: 'call_tool', input: { name: 'ListConversations', arguments: {} } }]);
+			const { tools: [tool] } = JSON.parse(result?.content ?? '') as { tools: ModelRequest['tools'] };
+			assert.ok(tool);
+			assert.deepEqual(tool.inputSchema, {
+				type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 }, cursor: { type: 'string' }, archived: { type: 'boolean' } },
+				required: [], additionalProperties: false,
+			});
+			return calls([{ id: 'use', name: 'call_tool', input: { name: tool.name, arguments: { limit: 1 } } }]);
+		}
+		return emptyModelResponse('完毕。');
+	});
+	const { sessions } = await assembly(t, stream);
+	const conversationId = await sessions.createConversation();
+	const state = await sessions.submit({ conversationId, instruction: '列出本库对话。', refs: [], ...(intent && { intent }) },
+		asking, undefined, { executionMode: 'ask' }).result;
+	assert.equal(state.status, 'done', state.error);
+	return { state, requests };
+}
+
+void test('按需通道从真实主聊入口可搜到也可调用', async (t) => {
+	const { state } = await channelRound(t);
+	const found = state.messages.find(({ toolCallId }) => toolCallId === 'find');
+	const used = state.messages.find(({ toolCallId }) => toolCallId === 'use');
+	assert.equal(found?.isError, false, found?.content);
+	assert.match(found?.content ?? '', /ListConversations/u);
+	assert.equal(used?.isError, false, used?.content);
+	assert.match(used?.content ?? '', /referenceOnly/u);
+});
+
+void test('聊天首包交付已选短笔记及指定行，后续可直接编辑仍选中的笔记', async (t) => {
+	let approvals = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
+		const text = request.messages.map(promptText).join('\n');
+		assert.match(text, requests.length <= 2
+			? /<selected-material>\n笔记\.md（已附完整原文）\n旧标题/u
+			: /<selected-material>\n笔记\.md（已附完整原文）\n新标题/u);
+		if (requests.length === 1) {
+			assert.match(request.system ?? '', /直接用它核对、引用或撰写交付内容/u);
+			assert.match(text, /选区\.md（已附第 2–2 行原文）\n可见段/u);
+			assert.doesNotMatch(text, /未授权段|未选择正文|过长正文|配置正文/u);
+			return emptyModelResponse('已核对旧标题和可见段。');
+		}
+		return requests.length === 2
+			? calls([{ id: 'edit', name: 'Edit', input: { file_path: '笔记.md', old_string: '旧标题', new_string: '新标题' } }])
+			: emptyModelResponse('已编辑。');
+	});
+	const { sessions, cwd } = await assembly(t, stream);
+	await mkdir(join(cwd, 'fixture-vault-config'));
+	await Promise.all([
+		writeFile(join(cwd, '笔记.md'), '旧标题\n正文'),
+		writeFile(join(cwd, '选区.md'), '未授权段\n可见段\n未授权段'),
+		writeFile(join(cwd, '未选择.md'), '未选择正文'),
+		writeFile(join(cwd, '过长.md'), '过长正文'.repeat(3000)),
+		writeFile(join(cwd, 'fixture-vault-config', '配置.md'), '配置正文'),
+	]);
+	const conversationId = await sessions.createConversation();
+	const submit = (instruction: string, refs: import('../../types').NoteRef[]) => sessions.submit({ conversationId, instruction, refs }, {
+		...asking, approve: async (approval) => {
+			approvals++;
+			assert.equal(approval.before, '旧标题\n正文');
+			assert.equal(approval.after, '新标题\n正文');
+			return true;
+		},
+	}, undefined, { executionMode: 'ask' }).result;
+	const first = await submit('概括本次选中的笔记。', [{ path: '笔记.md' }, { path: '选区.md', lines: [2, 2] },
+		{ path: '过长.md' }, { path: 'fixture-vault-config/配置.md' }]);
+	assert.equal(first.messages.at(-1)?.content, '已核对旧标题和可见段。');
+	assert.equal(requests.length, 1);
+	const edited = await submit('改一下那篇笔记的标题。', [{ path: '笔记.md' }]);
+	assert.equal(edited.status, 'done', edited.error);
+	assert.deepEqual(edited.messages.filter(({ role }) => role === 'tool').map(({ toolName, isError }) => [toolName, isError]), [['Edit', false]]);
+	assert.equal(approvals, 1);
+	assert.equal(await readFile(join(cwd, '笔记.md'), 'utf8'), '新标题\n正文');
+});
+
+void test('追问复用请求中实际保留的上一轮完整读取，文件改动后仍须重读', async (t) => {
+	let approvals = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
+		switch (requests.length) {
+			case 1: return calls([{ id: 'read', name: 'Read', input: { file_path: '资料.md' } }]);
+			case 2: return emptyModelResponse('已阅读。');
+			case 3:
+			case 5:
+				assert.match(request.messages.find(({ toolCallId }) => toolCallId === 'read')?.content ?? '', /保留的下一行/u);
+				return calls([{ id: 'edit-' + requests.length, name: 'Edit', input: { file_path: '资料.md', old_string: '旧词', new_string: '新词' } }]);
+			default: return emptyModelResponse('已处理。');
+		}
+	});
+	const { sessions, cwd } = await assembly(t, stream);
+	const file = join(cwd, '资料.md');
+	await writeFile(file, '旧词\n保留的下一行');
+	const conversationId = await sessions.createConversation();
+	const submit = (instruction: string) => sessions.submit({ conversationId, instruction, refs: [] },
+		{ ...asking, approve: async () => { approvals++; return true; } }, undefined, { executionMode: 'ask' }).result;
+	assert.equal((await submit('读完这篇资料。')).status, 'done');
+	const edited = await submit('把旧词改成新词。');
+	assert.deepEqual(edited.messages.filter(({ role }) => role === 'tool').map(({ toolName, isError }) => [toolName, isError]), [['Edit', false]]);
+	assert.equal(await readFile(file, 'utf8'), '新词\n保留的下一行');
+	await writeFile(file, '旧词\n用户更新过的下一行');
+	const stale = await submit('再确认一下旧词都要改。');
+	assert.match(stale.messages.find(({ toolCallId }) => toolCallId === 'edit-5')?.content ?? '', /读取其最新内容/u);
+	assert.equal(approvals, 1);
+	assert.equal(await readFile(file, 'utf8'), '旧词\n用户更新过的下一行');
+});
+
+void test('计划模式经真实入口既搜不到也调不了对话工具', async (t) => {
+	const { state, requests } = await channelRound(t, 'plan');
+	// 计划里只剩技能清单一个按需项，直接给出，不挂通道。
+	assert.ok(!requests[0]?.tools.some(({ name }) => name === 'call_tool'));
+	assert.ok(requests[0]?.tools.some(({ name }) => name === 'list_skills'));
+	for (const id of ['find', 'use']) {
+		assert.equal(state.messages.find(({ toolCallId }) => toolCallId === id)?.isError, true, id);
+	}
+});

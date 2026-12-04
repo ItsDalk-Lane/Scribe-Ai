@@ -215,6 +215,7 @@ async function prepareSearch(
 export const searchTools: ToolModule = () => [
 	{
 		name: 'Glob',
+		concurrentSafe: true,
 		description: '按文件名模式找文件。支持 *、**、? 和 {a,b}，结果按最近修改时间排序。',
 		isReadOnly: true,
 		maxResultSizeChars: RESULT_CHARACTERS,
@@ -229,6 +230,7 @@ export const searchTools: ToolModule = () => [
 	},
 	{
 		name: 'Grep',
+		concurrentSafe: true,
 		description: '用 RE2 正则搜索授权位置里的 UTF-8 文本，可返回文件名、匹配行或每个文件的匹配行数。',
 		isReadOnly: true,
 		maxResultSizeChars: RESULT_CHARACTERS,

@@ -41,11 +41,14 @@ import { openCodeConnection } from './openCodeModels';
 import { resolveModelConnection } from './modelConnection';
 import { applyResponseSchema, supportsResponseSchema } from './modelFeatures';
 import { bufferedGroqSchemaFetch, needsBufferedGroqSchema } from './groqSchema';
+import { applyModelFileRef, DEEPSEEK_FILE_CONNECTION, DEEPSEEK_FILE_ORIGIN, FILE_PARSING_MODEL } from './modelFiles';
 import { applyModelPdf, redactPdfError, supportsPdfInput } from './modelPdf';
 import { applyModelVideo, catalogVideoInput, nativeVideoFormat, videoTakesOnlyUrls } from './modelVideo';
 import { bindRequestConfirmation, confirmModelRequest } from './modelRequestConfirmation';
 import type { ModelRequestConfirmation } from './modelRequestConfirmation';
-import { diagnosticFetch, modelNodeFetch, nodeFetch } from './nodeFetch';
+import { createNodeFetch, diagnosticFetch, modelNodeFetch, nodeFetch } from './nodeFetch';
+import { diagnostics } from './diagnostics';
+import { toLogEntry } from './events';
 import { captureRequest, noteResponse, outgoingOf } from './requestSnapshot';
 import { isSecureServiceUrl } from './serviceAddress';
 import { captureReportedUsage, reportedCost } from './reportedUsage';
@@ -58,10 +61,12 @@ import { isBuiltInThinkingLevel, isThinkingLevel } from '../orchestration/settin
 import type {
 	ConfiguredModelType,
 	CredentialStore,
+	FileUploadRequest,
 	Message,
 	CustomProviderDef,
 	ModelCatalogDetails,
 	ModelCatalogResult,
+	ModelConnection,
 	ModelConnectionIssue,
 	ModelOverride,
 	ModelProviderInfo,
@@ -72,9 +77,16 @@ import type {
 	ModelStreamEvent,
 	ReportedUsage,
 	Transport,
+	UploadedFile,
 } from '../types';
 
 import { promptText } from '../orchestration/context/promptXml';
+
+// 文件上传与解析最多各用 120 秒，模型请求的默认首字节超时不适用于这个端点。
+const fileUploadFetch = createNodeFetch(undefined, {
+	timeouts: { connectMs: 60_000, firstByteMs: 300_000, streamIdleMs: 300_000 },
+	observer: (event, owner) => diagnostics.record(toLogEntry(event), owner),
+});
 
 function toPiMessage(message: Message, images?: ImageContent[]): PiMessage {
 	const timestamp = Date.now();
@@ -389,6 +401,7 @@ export function createModelService(
 			return access(path).then(() => true, () => false);
 		},
 	} });
+	const bundledFileModel = models.getModel(FILE_PARSING_MODEL.providerId, FILE_PARSING_MODEL.model);
 	for (const provider of serviceOptions.additionalProviders ?? []) models.setProvider(provider);
 	// 目录外第一方服务商：带完整元数据注册成普通 Provider，与内置服务商共用请求/覆盖/聚合逻辑
 	const zeroCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -602,15 +615,28 @@ export function createModelService(
 	}
 
 	const stream = (request: ModelRequest, onUsage?: Parameters<ModelService['send']>[1]): ModelStream => {
+		const file = request.file;
 		const checkModelType = () => {
-			if (!isTextModel({ modelOverrides: serviceOptions.modelOverrides?.() ?? {} }, request, modelType)) {
+			if (!file && !isTextModel({ modelOverrides: serviceOptions.modelOverrides?.() ?? {} }, request, modelType)) {
 				throw new Error('所选模型无法处理文字对话，请重新选择。');
 			}
 		};
 		checkModelType();
-		const { provider, connection, override, model: selectedModel } = requestModel(request.providerId, request.model);
+		if (file && (request.providerId !== FILE_PARSING_MODEL.providerId || request.model !== FILE_PARSING_MODEL.model)) {
+			throw new Error('请使用固定的 DeepSeek 文件解析模型。');
+		}
+		const route = file ? {
+			provider: models.getProvider(FILE_PARSING_MODEL.providerId),
+			connection: DEEPSEEK_FILE_CONNECTION,
+			override: undefined,
+			model: bundledFileModel && { ...bundledFileModel, api: DEEPSEEK_FILE_CONNECTION.api, baseUrl: DEEPSEEK_FILE_ORIGIN },
+		} : requestModel(request.providerId, request.model);
+		const { provider, override, model: selectedModel } = route;
+		const connection: ModelConnection = route.connection;
 		if (!provider || !selectedModel) throw new Error(CONNECTION_ERRORS[connection.issue ?? 'unknown-provider']);
-		const features = modelFeatures(request.providerId, request.model, { provider, connection, override, model: selectedModel });
+		const features = file
+			? { structuredOutput: false, videoInput: undefined, pdfFormat: undefined, tools: false }
+			: modelFeatures(request.providerId, request.model, { provider, connection, override: override ?? {}, model: selectedModel });
 		const vision = selectedModel.input.includes('image');
 		if (request.images?.required && !vision) throw new Error('当前模型连接未启用图片输入，请选择支持图片的模型。');
 		const schema = request.responseSchema;
@@ -623,7 +649,8 @@ export function createModelService(
 		const pdf = request.pdf;
 		const pdfMarker = pdf ? `[scribe-pdf-${randomUUID()}]\n` : undefined;
 		if (pdf && !features.pdfFormat) throw new Error('当前模型连接无法发送 PDF，请选择已接通 PDF 输入的模型。');
-		if (pdf && (video || request.images || request.tools.length)) throw new Error('PDF 只能由独立解析请求发送。');
+		if (pdf && (video || request.images || request.tools.length || request.file)) throw new Error('PDF 只能由独立解析请求发送。');
+		if (file && (video || request.images || request.tools.length || pdf)) throw new Error('文件只能由独立解析请求发送。');
 		ensureAdapter(provider, selectedModel.api);
 		let model = selectedModel;
 		if (override?.contextWindow) model = { ...model, contextWindow: override.contextWindow };
@@ -642,7 +669,7 @@ export function createModelService(
 				};
 			} else if (native) reasoning = level;
 		}
-		if (schema || video || pdf) {
+		if (schema || video || pdf || file) {
 			const validateThinking = onPayload;
 			onPayload = async (payload, activeModel) => {
 				await validateThinking?.(payload, activeModel);
@@ -650,6 +677,7 @@ export function createModelService(
 				if (pdf && features.pdfFormat && pdfMarker) {
 					return applyModelPdf(fields, features.pdfFormat, pdfMarker, await pdf.load(controller.signal));
 				}
+				if (file) return applyModelFileRef(fields, 'chat', file.fileId);
 				return video && videoFormat && videoMarker
 					? applyModelVideo(fields, videoFormat, videoMarker, await video.load(controller.signal))
 					: fields;
@@ -674,7 +702,7 @@ export function createModelService(
 		settleUsage();
 	};
 		const configuredAddress = override?.baseUrl?.trim() || serviceOptions.baseUrls?.()[request.providerId]?.trim() || registered.has(request.providerId);
-		const expectedBase = (pdf || configuredAddress) && connection.baseUrl ? new URL(connection.baseUrl) : undefined;
+		const expectedBase = (pdf || file || configuredAddress) && connection.baseUrl ? new URL(connection.baseUrl) : undefined;
 		const reportedUsage = captureReportedUsage(model.api);
 		const capture = request.requestCapture;
 		const audit = capture?.audit;
@@ -768,6 +796,7 @@ export function createModelService(
 		};
 		const fetchModel = confirmedFetch;
 		const options: SimpleStreamOptions = {
+			...(file && { apiKey: file.apiKey }),
 			signal: controller.signal,
 			maxTokens: override?.maxTokens && request.maxTokens !== undefined
 				? Math.min(request.maxTokens, override.maxTokens)
@@ -804,7 +833,7 @@ export function createModelService(
 			const start = (images?: Map<number, ImageContent[]>) => {
 				controller.signal.throwIfAborted();
 				const context = toContext(input, features.tools, images);
-				request.onContextComposition?.(contextComposition(request, context, Boolean(video || pdf)));
+				request.onContextComposition?.(contextComposition(request, context, Boolean(video || pdf || file)));
 				bindRequestConfirmation(confirmation);
 				return models.streamSimple(model, context, options);
 			};
@@ -1010,6 +1039,79 @@ export function createModelService(
 				throw error;
 			});
 		},
+		async uploadFile(options) {
+			// 固定端点的独立服务：显式密钥直连官方 Files API，不查模型注册与凭据映射。
+			if (!options.apiKey) throw new Error('文件解析需要 DeepSeek API 密钥。');
+			const endpoint = new URL('/files', DEEPSEEK_FILE_ORIGIN);
+			const controller = new AbortController();
+			const abort = () => controller.abort(options.signal?.reason);
+			options.signal?.addEventListener('abort', abort, { once: true });
+			const timeout = setTimeout(() => controller.abort(new Error('文件上传或解析超时，请稍后重试。')), 300_000);
+			const confirmation: ModelRequestConfirmation = {
+				beforeSend: options.beforeSend, onSend: options.onTransmission, expectedBase: endpoint, controller,
+			};
+			let uploaded: UploadedFile | undefined;
+			try {
+				options.signal?.throwIfAborted();
+				const form = new FormData();
+				// DeepSeek 要求在 file 字段之前提交 purpose。
+				form.append('purpose', options.purpose);
+				form.append('expires_after[anchor]', 'created_at');
+				form.append('expires_after[seconds]', '3600');
+				form.append('file', options.blob, options.filename);
+				options.signal?.throwIfAborted();
+				const headers = { authorization: `Bearer ${options.apiKey}`, accept: 'application/json' };
+				const init = { method: 'POST', headers, body: form, signal: controller.signal, diagnosticOwner: options.diagnosticOwner };
+				const response = transport.fetch === nodeFetch
+					? await fileUploadFetch(endpoint, init, (url) => confirmModelRequest(url, confirmation))
+					: await (async () => {
+						await confirmModelRequest(endpoint, confirmation);
+						return diagnosticFetch(transport.fetch, options.diagnosticOwner)(endpoint, init);
+					})();
+				const value = await response.json().catch(() => undefined) as { id?: unknown; expires_at?: unknown; error?: { message?: unknown } } | undefined;
+				if (!response.ok) throw new Error(uploadFailure(response.status, value));
+				if (!value || typeof value.id !== 'string' || !/^file-api-[a-z0-9_-]+$/iu.test(value.id)) {
+					throw new Error('文件解析服务没有返回有效的 file_id。');
+				}
+				const id = value.id;
+				const expiresAt = typeof value.expires_at === 'number' && Number.isFinite(value.expires_at)
+					? value.expires_at * 1000 : undefined;
+				uploaded = {
+					id,
+					...(expiresAt && { expiresAt }),
+					async remove() {
+						const removal = new AbortController();
+						const removalTimeout = setTimeout(() => removal.abort(new Error('删除远程文件超时。')), 30_000);
+						try {
+							const target = new URL(`/files/${encodeURIComponent(id)}`, endpoint);
+							const requestInit = { method: 'DELETE', headers, signal: removal.signal, diagnosticOwner: options.diagnosticOwner };
+							const deleted = transport.fetch === nodeFetch
+								? await fileUploadFetch(target, requestInit)
+								: await diagnosticFetch(transport.fetch, options.diagnosticOwner)(target, requestInit);
+							if (!deleted.ok) throw new Error('远程文件删除失败。');
+						} finally {
+							clearTimeout(removalTimeout);
+						}
+					},
+				};
+				return uploaded;
+			} finally {
+				clearTimeout(timeout);
+				options.signal?.removeEventListener('abort', abort);
+			}
+		},
 	};
 
+}
+
+function uploadFailure(status: number, value: { error?: { message?: unknown } } | undefined): string {
+	const detail = typeof value?.error?.message === 'string' ? value.error.message : '';
+	const label = status === 400 ? '文件无法解析、格式不受支持或设有打开密码。'
+		: status === 408 ? '文件上传过慢。'
+			: status === 413 ? '文件超过大小限制。'
+				: status === 429 ? '同时进行的文件上传过多，请稍后重试。'
+					: status === 500 ? '服务商没有完成文件解析。'
+						: status === 503 ? '文件解析服务繁忙，请稍后重试。'
+							: status === 504 ? '文件解析超过时限。' : '文件上传失败。';
+	return label + (detail ? ' ' + detail : '');
 }

@@ -15,6 +15,7 @@ import { taskTools } from './taskTools';
 import { structuredOutputTool } from './structuredOutputTool';
 import type { McpManager } from './external/mcp';
 import { createMcpTools } from './external/mcpTools';
+import { deferredTools } from './deferredTools';
 import { ShellJobs } from './external/shellJobs';
 import type { ShellJobHistory } from './external/shellJobs';
 import { shellTools } from './external/shellTool';
@@ -32,12 +33,12 @@ export function createToolRegistry(modules: ToolModule[]): ToolRegistry {
 
 /** 工具层的统一出口：能力清单 + 统一执行入口 */
 export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cacheDirectory?: string, web: ToolModule = () => [], app?: App,
-	media: ToolModule = () => []): ToolLayer {
+	media: ToolModule = () => [], shellPreference?: 'bash' | 'powershell'): ToolLayer {
 	const shellJobs = new ShellJobs(history, cacheDirectory);
-	const external = { web, shell: () => shellTools(shellJobs), mcp: () => mcp ? createMcpTools(mcp) : [] };
+	const external = { web, shell: () => shellTools(shellJobs, shellPreference), mcp: () => mcp ? createMcpTools(mcp) : [] };
 	const registry = createToolRegistry([
 		readTools,
-		writeTools,
+		() => writeTools(app),
 		backupTools,
 		searchTools,
 		() => workspaceTools(app),
@@ -55,6 +56,7 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 		media,
 		external.shell,
 		external.mcp,
+		deferredTools(() => registry.all()),
 	]);
 	return { registry, executor: createToolExecutor(registry, cacheDirectory), external, shellJobs, mcp };
 }

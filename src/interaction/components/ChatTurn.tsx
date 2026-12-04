@@ -410,7 +410,7 @@ export default memo(function ChatTurn({
 				{hasProcess && (foldProcess
 					? <TurnProcess key={running ? 'live' : 'finished'} summary={summary} initiallyOpen={running} render={renderTimeline} />
 					: renderTimeline())}
-				{hasReply && <AnswerContent app={app} content={answer} />}
+				{hasReply && <AnswerContent app={app} content={answer} views={running ? 'pending' : 'ready'} />}
 				{Boolean(generatedMedia.length) && <GeneratedMedia app={app} media={generatedMedia} />}
 				{videoJobs.map((id) => <GeneratedVideoJobCard key={id} app={app} id={id} />)}
 				{showActivity && <WorkingRow key={state.taskId} state={state}

@@ -3,6 +3,7 @@ import { parseSkillReadReceipt, skillReadName } from '../../skills/readReceipt';
 import type { SkillReadReceipt } from '../../skills/readReceipt';
 import type { RunStatus, ToolCall, ToolResult } from '../../types';
 import { toolTextField } from '../toolCardDetails';
+import { tr } from '../skills/dialog';
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
 import { Icon } from '../../ui/Icon';
@@ -50,12 +51,16 @@ export function SkillActivityRow({
 
 	const file = receipt?.file ?? toolTextField(call.input, 'file') ?? 'SKILL.md';
 	const resource = file !== 'SKILL.md';
+	const continued = !resource && (receipt?.offset ?? 0) > 0;
 	const state = skipped ? 'skipped' : result ? failed ? 'error' : 'success'
 		: status === 'awaiting-approval' ? 'waiting' : status === 'running' ? 'running' : 'stopped';
+	const skillName = saved?.name ?? text.chatSkillUnknown;
 	const labels = {
 		running: text.chatSkillReading, waiting: text.chatSkillReading,
 		error: text.chatSkillFailed, skipped: text.chatToolSkipped, stopped: text.chatInterrupted,
-		success: (resource ? text.chatSkillResourceRead : text.chatSkillLoaded).replace('{name}', () => saved?.name ?? text.chatSkillUnknown),
+		success: continued
+			? tr(`已续读技能 ${skillName}`, `Continued skill ${skillName}`)
+			: (resource ? text.chatSkillResourceRead : text.chatSkillLoaded).replace('{name}', () => skillName),
 	};
 	const label = labels[state];
 	const body = view?.receipt === receipt ? view : undefined;

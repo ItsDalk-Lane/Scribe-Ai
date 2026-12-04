@@ -209,7 +209,16 @@ type FileBackupEntry = [backup: string, source: string];
 function fileBackups(messages: readonly Message[]): FileBackupEntry[] {
 	const backups = new Map<string, string>();
 	for (const message of messages) {
-		if (message.role !== 'tool' || message.toolName !== backupToolName || message.isError !== false || message.skipped) continue;
+		if (message.role !== 'tool' || message.isError !== false || message.skipped) continue;
+		if (message.toolName === 'Write' || message.toolName === 'Edit' || message.toolName === 'NotebookEdit'
+			|| message.toolName === deleteToolName) {
+			// 自动备份的结果已随旧对话保存。直接读取内置文件工具的完成回执即可恢复。
+			const receipt = /^已(?:更新|删除) (.+)。\n(?:改动|删除)前的版本已备份到 (\S+)。$/su.exec(message.content);
+			const [, source, backup] = receipt ?? [];
+			if (source && backup && isFileBackupPath(backup)) backups.set(backup, source);
+			continue;
+		}
+		if (message.toolName !== backupToolName) continue;
 		try {
 			const record = JSON.parse(message.content) as { source?: unknown; backup?: unknown };
 			if (typeof record?.source === 'string' && typeof record.backup === 'string'

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createToolRegistry } from '../../tools';
 import { createToolExecutor } from '../../tools/executor';
-import { contactSubagentTool, manageSubagentsTool, subagentTools, subagentToolVisible } from '../../tools/subagentTools';
+import { contactSubagentTool, manageSubagentsTool, reportToParentTool, subagentTools, subagentToolVisible } from '../../tools/subagentTools';
 import type { ScribeSettings, SubagentToolAccess, ToolContext } from '../../types';
 import { normalizeSettings } from '../settings/defaults';
 import { BUILTIN_SUBAGENT_ROLES } from '../settings/subagentSettings';
@@ -46,7 +46,8 @@ void test('subagent tools enforce scoped access and validate inputs before dispa
 	assert.equal(subagentToolVisible('Read', undefined), true);
 	assert.equal(subagentToolVisible(contactSubagentTool, undefined), false);
 	assert.equal(subagentToolVisible(contactSubagentTool, ctx.subagents), true);
-	assert.equal(registry.all().length, 6);
+	assert.equal(registry.all().length, 7);
+	assert.equal(subagentToolVisible(reportToParentTool, ctx.subagents), false);
 	assert.equal(registry.find('send_message'), undefined);
 	assert.equal((await executor.execute(spawn, ctx)).isError, true);
 	access.canSpawn = true;
@@ -56,32 +57,34 @@ void test('subagent tools enforce scoped access and validate inputs before dispa
 	assert.deepEqual(calls, [{ name: 'spawn_agent', input: { message: 'Research', model: 'provider/model', fork_turns: 'none' } }]);
 	calls.length = 0;
 
-	const contact = (action: string, fields: Record<string, unknown> = {}) =>
-		executor.execute({ id: 'contact', name: contactSubagentTool, input: { action, ...fields } }, ctx);
+	const contact = (fields: Record<string, unknown>) =>
+		executor.execute({ id: 'contact', name: contactSubagentTool, input: fields }, ctx);
+	const toParent = (action: string, fields: Record<string, unknown> = {}) =>
+		executor.execute({ id: 'parent', name: reportToParentTool, input: { action, ...fields } }, ctx);
 	const manage = (action: string, fields: Record<string, unknown> = {}) =>
 		executor.execute({ id: 'manage', name: manageSubagentsTool, input: { action, ...fields } }, ctx);
-	assert.equal((await contact('ask_parent', { message: 'Which source?' })).isError, true);
-	assert.equal((await contact('send', { message: 'See update' })).isError, true);
-	assert.equal((await contact('answer', { question_id: 'q', message: 'Use A', target: 'worker' })).isError, true);
+	assert.equal((await toParent('ask', { message: 'Which source?' })).isError, true);
+	assert.equal((await contact({ message: 'See update' })).isError, true);
+	assert.equal((await contact({ target: 'worker', message: 'Use A', action: 'answer' })).isError, true);
 	assert.equal((await manage('list', { target: 'worker' })).isError, true);
 	assert.equal((await manage('toString')).isError, true);
 	assert.deepEqual(calls, []);
 
 	access.canAskParent = true;
 	const target = 'worker';
-	await contact('send', { target, message: 'See update', i: '补充资料' });
-	await contact('follow_up', { target, message: 'Continue' });
-	await contact('ask_parent', { message: 'Which source?' });
-	await contact('answer', { question_id: 'q', message: 'Use A' });
+	await contact({ target, message: 'See update', i: '补充资料' });
+	await contact({ target, message: 'Continue' });
+	await toParent('ask', { message: 'Which source?' });
+	await contact({ target, question_id: 'q', message: 'Use A' });
 	await manage('list');
 	await manage('interrupt', { target });
 	await manage('close', { target });
 	await manage('reopen', { target });
 	assert.deepEqual(calls, [
-		{ name: 'send_message', input: { target, message: 'See update' } },
-		{ name: 'followup_task', input: { target, message: 'Continue' } },
+		{ name: 'contact_subagent', input: { target, message: 'See update', resuming: false } },
+		{ name: 'contact_subagent', input: { target, message: 'Continue', resuming: false } },
 		{ name: 'ask_parent', input: { message: 'Which source?' } },
-		{ name: 'answer_subagent', input: { question_id: 'q', message: 'Use A' } },
+		{ name: 'contact_subagent', input: { target, question_id: 'q', message: 'Use A', resuming: false } },
 		{ name: 'list_agents', input: {} },
 		{ name: 'interrupt_agent', input: { target } },
 		{ name: 'close_agent', input: { target } },

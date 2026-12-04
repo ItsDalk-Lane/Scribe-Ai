@@ -43,6 +43,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const access = approval.kind === 'access';
 	const mcp = approval.kind === 'mcp';
 	const webSearch = approval.kind === 'web-search';
+	const webFetch = approval.kind === 'web-fetch';
 	const media = approval.kind === 'media';
 	const command = shell && approval.after !== undefined;
 	const title = access ? text.chatApprovalAccess : approval.title === '创建文件' ? text.chatApprovalCreate
@@ -136,11 +137,15 @@ export default function ApprovalView({ approval, source, executionMode }: {
 				{approval.kind === 'shell' && <p className="scribe-chat-disclosure">{text.chatShellDisclosure}</p>}
 				{shell && approval.background && <p className="scribe-chat-disclosure">{text.chatBackgroundApproval}</p>}
 				{access && <p className="scribe-chat-disclosure">{text.chatApprovalPathDisclosure}</p>}
-				{approval.after !== undefined && (shell || mcp || webSearch || media
+				{approval.after !== undefined && (shell || mcp || webSearch || webFetch || media
 					? <div className="scribe-approval-content" data-kind={shell ? 'command' : 'parameters'}>
 						{!shell && <strong>{webSearch ? tr('将发送的搜索词', 'Search query to send')
-							: tr('操作参数', 'Operation parameters')}</strong>}
+							: webFetch ? tr('将抓取的链接', 'Link to fetch') : tr('操作参数', 'Operation parameters')}</strong>}
 						<pre className="scribe-chat-pre" tabIndex={0} dir="auto">{approval.after}</pre>
+						{webSearch && approval.originalQuestion && <>
+							<strong>{tr('随搜索发送的原始问题', 'Original question sent with the search')}</strong>
+							<pre className="scribe-chat-pre" tabIndex={0} dir="auto">{approval.originalQuestion}</pre>
+						</>}
 					</div>
 					: <div className="scribe-approval-content"><FileChanges before={approval.before} after={approval.after} /></div>)}
 			</div>

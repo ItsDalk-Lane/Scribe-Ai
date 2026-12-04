@@ -9,6 +9,7 @@ import { historicalMessages, manualSummaryContext } from '../context/conversatio
 import { validGoalRef } from '../../interaction/chatGoal';
 import { replayConversation } from '../storage/taskStore';
 import { canResumeRun, pauseRun, wasSharedRef } from '../runResume';
+import { subagentSubmissionInstruction } from '../../tools/subagentTools';
 import { createTask } from '../taskManager';
 import type {
 	ApprovalResult, ConversationSnapshot, ConversationStore, ExecutionMode, Message, ModelService, RunContext, RunEvent, RunObserver,
@@ -721,6 +722,8 @@ export function createSubagentController(
 		target?: string; targets?: string[]; message?: string; agent_type?: string; system_instructions?: string; nickname?: string;
 		model?: string; reasoning_effort?: string; fork_turns?: 'all' | 'none'; timeout_ms?: number;
 		question_id?: string; result_id?: string; decision?: ReviewRecord['disposition']; reason?: string; error_key?: string; path?: string;
+		/** 运行时传入：恢复中的任务不启动新子任务。 */
+		resuming?: boolean;
 	};
 	async function chooseModel(base: Model, input: Input, signal: AbortSignal, preset?: Model): Promise<Model> {
 		const qualified = input.model && Object.entries(settings.providerModels).find(([providerId, ids]) =>
@@ -937,9 +940,7 @@ export function createSubagentController(
 		].join('\n') : undefined;
 		ctx.subagentPrompt = [
 			self && `当前子助手编号为 ${agentId}，线程路径为 ${self.view.agentPath}。`,
-			ctx.submission?.textOnly
-				? '工作完成后，用独立一行 [SCRIBE_SUBMISSION] 开头、独立一行 [/SCRIBE_SUBMISSION] 结尾，之间填写完整最终稿。只有这份明确交稿会送达直接派发者。'
-				: self && '工作完成后，用 contact_subagent 的 report 操作提交包含结论和证据的最终稿，然后结束本轮。普通答复留在你的线程内。',
+			ctx.submission && `工作完成后，${subagentSubmissionInstruction(ctx.submission.textOnly)}只有明确提交的稿件会送达直接派发者。`,
 			(canModelSpawn || self || group.agents.size > 0) && '派发后可以继续手头能独立完成的工作。如果只剩等待分工，直接收尾结束本轮；来稿到达时会自动开一轮叫醒你，不要空等或反复查询。',
 			selected && `用户选定的子助手 ${selected.name}（${selected.id}）已开始处理这次请求。当前职责是答疑、核对和汇总该分工。`,
 			userSelectedAgent && !selected && '当前任务正在恢复用户选定的分工及待核对结果。',
@@ -984,13 +985,36 @@ export function createSubagentController(
 				caller.permissions.executionMode, { creating: true, parentSignal: caller.signal, onWork: caller.observer.onWork });
 			return summarize(child.view);
 		}
+		const ownChildren = () => Array.from(group.agents.values())
+			.some((agent) => agent.view.parentId === agentId && canExplore(agent));
+		const ownResults = () => Array.from(group.notes.values(), ({ note }) => note)
+			.some((note) => note.kind === 'result' && note.to === actor && canExplore(group.agents.get(note.from)));
 		ctx.subagents = {
 			canSpawn: canModelSpawn,
 			canAskParent: Boolean(agentId),
+			hasChildren: ownChildren,
+			hasResults: ownResults,
 			async execute(name, raw, signal) {
 				signal.throwIfAborted();
 				const input = raw as Input;
 				if (disposed) throw new Error('插件已关闭。');
+				// 父对子只有一个固定形状的工具，按子助手状态路由到既有操作。
+				if (name === 'contact_subagent') {
+					if (input.question_id !== undefined) name = 'answer_subagent';
+					else {
+						const routed = resolveTarget(group, actor, input.target!);
+						const waiting = Array.from(group.notes.values(), ({ note }) => note).find((note) =>
+							note.kind === 'question' && note.from === routed && note.to === actor && group.questions.has(note.id));
+						if (waiting) throw new Error(`该子助手正在等待答复，请带 question_id=${waiting.id} 回复。问题原文：${waiting.text}`);
+						const agent = find(group, routed);
+						const latest = agent.view.runs.at(-1);
+						const review = latest && group.notes.get(latest.state.taskId)?.note.review;
+						// 结果尚未通过时不得追加任务，沿用留言；恢复中同样不启动新一轮。
+						const held = review && (review.status === 'pending' || review.status === 'returned' || review.status === 'blocked');
+						const busy = agent.view.status === 'running' || agent.view.status === 'awaiting-approval';
+						name = busy || held || input.resuming ? 'send_message' : 'followup_task';
+					}
+				}
 				if (name === 'report_result' && ctx.submission && !ctx.submission.textOnly) {
 					await ctx.submission.save(input.message!);
 					return '已登记最终稿。本轮成功结束后会送交直接派发者验收。';

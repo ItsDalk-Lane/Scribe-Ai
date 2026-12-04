@@ -1,6 +1,7 @@
 import { provenanceSection } from '../../communication/requestProvenance';
 import { systemXml } from './promptXml';
 import { Buffer } from 'node:buffer';
+import { realpath } from 'node:fs/promises';
 import type { App } from 'obsidian';
 import { goalCompletionEvidence, stripGoalReport } from '../../interaction/chatGoal';
 import type { ChatGoal, GoalCheck } from '../../interaction/chatGoal';
@@ -48,6 +49,29 @@ function namesCommand(criterion: string, command: string): boolean {
 	return criterion.trim() === command || criterion.includes('`' + command + '`') || criterion.includes('「' + command + '」');
 }
 
+function exitCriterion(criterion: string): string | undefined {
+	const match = /^(?:在库根目录\s*)?(?:运行|执行|run|execute)\s*(?:`([^`\r\n]+)`|「([^」\r\n]+)」)\s*(?:，?\s*(?:应|必须)?(?:成功(?:退出)?|通过|返回(?:退出码)?\s*0|退出码(?:为|等于)\s*0)|(?:must\s+)?(?:succeed|pass|exit\s+(?:with\s+code\s+)?0))[。.]?$/iu.exec(criterion.trim());
+	return match?.[1] ?? match?.[2];
+}
+
+function foregroundExitCodes(result: RunState, cwd: string): Map<string, number | null> {
+	const exits = new Map<string, number | null>();
+	let commands = new Map<string, string>();
+	for (const message of result.messages) {
+		if (message.role === 'assistant') {
+			commands = new Map((message.toolCalls ?? []).flatMap(({ name, id, input }) => {
+				const args = input as { command?: unknown; run_in_background?: unknown } | null;
+				return ((name === 'Bash' || name === 'PowerShell') && typeof args?.command === 'string' && !args.run_in_background)
+					? [[id, args.command]] : [];
+			}));
+		} else if (message.role === 'tool' && !message.skipped && message.shellStatus && message.execution?.cwd === cwd) {
+			const command = message.toolCallId && commands.get(message.toolCallId);
+			if (command) exits.set(command, message.shellStatus === 'success' && message.isError === false ? message.execution.exitCode ?? null : null);
+		}
+	}
+	return exits;
+}
+
 function commandReceipts(checks: GoalCheck[], result: RunState, delivered: Message[]) {
 	const receipts = new Map<string, string>();
 	let commands = new Map<string, string>();
@@ -76,9 +100,18 @@ export async function reviewGoalCompletion(ctx: RunContext, app: App, result: Ru
 	record: UsageRecord, preview?: UsagePreview): Promise<RunState['goalReview']> {
 	const evidence = goalCompletionEvidence(goal, result);
 	if (!evidence) return;
-	const { local, checks } = evidence;
+	const { local } = evidence;
 	const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(45_000)]);
 	const toolContext = { ...ctx, app, signal };
+	const mechanical = evidence.checks.flatMap(({ criterion }) => {
+		const command = exitCriterion(criterion);
+		return command ? [command] : [];
+	});
+	if (mechanical.length) {
+		const exits = foregroundExitCodes(result, await realpath(ctx.cwd));
+		if (mechanical.some((command) => exits.get(command) !== 0)) return 'needs-evidence';
+	}
+	const checks = evidence.checks.filter(({ criterion }) => !exitCriterion(criterion));
 	const paths = new Set(checks.flatMap((check) => check.notePaths ?? []));
 	// 写入回执的改后快照可能含有未交给模型的原文。它只让此前的读取过期。
 	const receipts = (lastRequest?.messages ?? []).map((m) => m.noteChange ? { ...m, noteChange: { path: m.noteChange.path, omitted: true as const } } : m);

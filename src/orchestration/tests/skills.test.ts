@@ -16,6 +16,7 @@ import { createTask } from '../taskManager';
 import { createToolRegistry } from '../../tools';
 import { createToolExecutor } from '../../tools/executor';
 import { skillTools } from '../../tools/skillTools';
+import { deferredTools } from '../../tools/deferredTools';
 import { installSharedPackage } from '../../skills/installTarget';
 import { parseSkillReadReceipt, skillReadName } from '../../skills/readReceipt';
 import type { Message, TaskRequest } from '../../types';
@@ -47,7 +48,7 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	const local = options.find((s) => !s.implicit)!, personal = options.find((s) => s.implicit)!;
 	assert.ok(local.displayName === '项目提纲' && personal.displayName === '个人提纲');
 	assert.equal((await registry.list([], '')).filter((s) => s.name === 'outline').length, 1);
-	assert.equal(list.filter((s) => s.sourceLabel === '内置').length, 7);
+	assert.equal(list.filter((s) => s.sourceLabel === '内置').length, 8);
 	const signal = new AbortController().signal;
 	const request: TaskRequest = { conversationId: 'chat', instruction: '$outline 帮我写', refs: [], skillScope: registry.scope() };
 	const runtime = createSkillRun(registry, request, 32_000, signal);
@@ -56,13 +57,14 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	const task = createTask(request);
 	const ctx = await createRunContext(task, { cwd: vault, model: { model: 'test', providerId: 'test' }, observer: {}, signal }, '.test-settings', () => true, true);
 	ctx.skillRun = runtime;
-	const tools = createToolRegistry([skillTools]);
+	const tools = createToolRegistry([skillTools, deferredTools(() => tools.all())]);
 	const builder = createContextBuilder(tools);
 	const initial = taskMessage(request);
 	const first = await builder.build(ctx, [initial], 100_000);
 	assert.ok(first.messages.some((m) => promptText(m).includes('项目 ' + body)));
 	assert.ok(!first.messages.some((m) => promptText(m).includes('个人 ' + body)));
 	assert.ok(!first.system!.includes('项目 ' + body));
+	// 只剩技能清单一个按需项时直接给出，不再为它挂两个通道定义。
 	assert.deepEqual(first.tools.map((s) => s.name).sort(), ['list_skills', 'read_skill']);
 	assert.equal(tools.find('list_skill_files'), undefined);
 	assert.doesNotMatch(initial.content, /摘录/);

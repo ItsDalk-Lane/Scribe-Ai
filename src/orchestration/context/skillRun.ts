@@ -12,9 +12,11 @@ import type { Message, SkillMention, SkillSettings, TaskRequest } from '../../ty
 import type { SkillRegistry } from './skills';
 import { compilePathGlob } from '../../tools/support/pathGlob';
 import { isSkillListing } from '../../tools/skillTools';
+import { deferredInvokeName, unwrapToolCall } from '../../tools/deferredTools';
 
 const installer = 'scribe:skill-installer';
 const pageSize = 20_000;
+const skillDocPageSize = 50_000;
 const scanNotice = '技能扫描有异常，当前清单可能不完整。仍可使用已列出的技能。';
 const sessionReference = /^s_[\w-]{12}$/u;
 
@@ -88,6 +90,8 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 	let delegated = { inheritedSkills: [] as Pick<SkillMention, 'id' | 'name'>[], skillScope: primaryScope, skillNotePaths: primaryNotePaths };
 	let creatorId: string | undefined;
 	let pending = new Map<string, string>();
+	// 续读一致性由运行时记录，模型不再回传续读凭据。
+	const readHashes = new Map<string, string>();
 	const catalog = () => registry.inspect([], '', scope);
 	const scopedReference = ({ id, name }: DiscoveredSkill, scope: string) => 's_' + createHash('sha256')
 		.update(JSON.stringify([scope, id, name])).digest('base64url').slice(0, 12);
@@ -193,6 +197,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			const contents = new Map<string, { id: string; file: string; hash: string }>();
 			const track = (id: string, file: string, value: string) => {
 				contents.set(id + '\0' + file, { id, file, hash: fingerprint(value) });
+				readHashes.set(id + '\0' + file, fingerprint(value));
 			};
 			pending = new Map();
 			for (const s of chosen.values()) {
@@ -221,14 +226,15 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			const state = renderSkillCatalog(automatic, registry.options(), window, authorized);
 			registry.reportBudget({ listed: state.listed, omitted: state.omitted, shortened: state.shortened });
 			const listingCalls = new Map(messages.flatMap((m) => m.role === 'assistant' ? m.toolCalls ?? [] : [])
-				.filter((call) => isSkillListing(call.name)).map((call) => [call.id, call]));
+				.map(unwrapToolCall).filter((call) => isSkillListing(call.name)).map((call) => [call.id, call]));
 			const fileLists = new Map<string, string>();
 			for (const m of messages) {
-				if (m.role === 'tool' && !m.isError && isSkillListing(m.toolName)) {
-					const call = m.toolCallId ? listingCalls.get(m.toolCallId) : undefined;
+				const listed = m.role === 'tool' && m.toolCallId ? listingCalls.get(m.toolCallId) : undefined;
+				if (m.role === 'tool' && !m.isError && (isSkillListing(m.toolName) || listed)) {
+					const call = listed;
 					const args = call?.input as { id?: string; offset?: number } | undefined;
 					let content = '此技能目录已失效，请按当前权限重新查询。';
-					if (autoAllowed && args && m.toolName === call?.name) {
+					if (autoAllowed && args && call && (m.toolName === call.name || m.toolName === deferredInvokeName)) {
 						if (call.name === 'list_skills' && args.id === undefined) content = listItems(authorized, args.offset ?? 0, reference, issues.length > 0);
 						else {
 							const s = byReference(authorized, args.id);
@@ -253,9 +259,14 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 					if (fingerprint(raw) !== receipt.digest) throw new Error('文件内容已变化，请重新读取。');
 					track(s.id, receipt.file, raw);
 					deliveredInstruction = receipt.file === 'SKILL.md';
-					const end = receipt.offset + pageSize;
+					const end = receipt.offset + (deliveredInstruction ? skillDocPageSize : pageSize);
+					let companions = '';
+					if (deliveredInstruction && receipt.offset === 0) {
+						try { const names = await files(s); fileLists.set(s.id, names); companions = `\n配套文件：\n${names}`; }
+						catch { signal.throwIfAborted(); }
+					}
 					content = `${s.name}（标识 ${reference(s)}） · ${receipt.file}\n${raw.slice(receipt.offset, end)}`
-						+ (end < raw.length ? `\n下一页 offset=${end}，digest=${receipt.digest}` : '');
+						+ (end < raw.length ? `\n下一页 offset=${end}` : '') + companions;
 					if (s.managed && receipt.offset === 0 && receipt.file === 'SKILL.md' && !explicit.has(s.id)) pending.set('auto:' + m.toolCallId, s.managed);
 				} catch (error) { content = error instanceof Error ? error.message : '技能文件无法读取。'; }
 				// 技能正文要能追回到具体文件与那一版内容；digest 就是读取时核对过的指纹。
@@ -292,7 +303,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 				}
 				if (initialGrants !== grants()) throw new SkillAccessChangedError('核对期间技能权限已变化。');
 			} : undefined;
-			return { messages: outgoing, guidance: state.list, instructionsByMessage: notes, beforeSend };
+			return { messages: outgoing, guidance: state.list, instructionsByMessage: notes, beforeSend, authorizedNames: authorized.map(({ name }) => name) };
 		},
 		delegation() {
 			return { inheritedSkills: delegated.inheritedSkills.map((skill) => ({ ...skill })),
@@ -320,11 +331,13 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			return listItems(items.filter(usable), offset, reference, issues.length > 0);
 		},
 		async files(id: string) { return files(await accessible(id)); },
-		async read(id: string, file: string, offset: number, digest?: string, sourceLabel?: string) {
+		async read(id: string, file: string, offset: number, sourceLabel?: string) {
 			const skill = await accessible(id, sourceLabel);
 			const { source, text } = await registry.readForCall(skill, file);
 			const hash = fingerprint(text);
-			if (offset > text.length || (offset > 0 && digest !== hash)) throw new Error('技能文件已变化或页码无效，请从头读取。');
+			if (offset > text.length || (offset > 0 && readHashes.get(skill.id + '\0' + file) !== hash)) {
+				throw new Error('技能文件已变化或页码无效，请从头读取。');
+			}
 			return `读取技能 ${skill.name}（${skill.sourceLabel}） · ${file}\n${JSON.stringify({
 				id: skill.id, file, offset, digest: hash, name: skill.name, fileDigest: source === text ? hash : fingerprint(source),
 			})}`;

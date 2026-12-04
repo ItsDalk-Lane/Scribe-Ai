@@ -1,6 +1,6 @@
 # 宿主设置行逐行核对
 
-**机器验证。** 扫描生产源码中的 `new Setting(`，共 48 个构造点、9 个文件。展开重复使用的工厂和固定数据循环后，下表有 66 行。角色、目录与记忆的用户数据以每种实际布局的一行模板表示。第一列链接指向构造点；工厂右侧的链接指向具体调用或参数定义。
+**机器验证。** 扫描生产源码中的 `new Setting(`，共 47 个构造点、9 个文件。展开重复使用的工厂和固定数据循环后，下表有 66 行。角色、目录与记忆的用户数据以每种实际布局的一行模板表示。第一列链接指向构造点；工厂右侧的链接指向具体调用或参数定义。
 
 **读代码推断。** 名称和描述按简体中文、独立繁体译文（存在且不同时）、英文排列。内联的中英文二选一使用同一份中文覆盖中文地区；动态名称或描述列出原始值的来源。「—」表示该行没有设置名称或说明。说明可被设置页的帮助图标呈现。键默认为 `settings.json` 内的设置对象字段；本机授权、草稿、动作与只读数据另有标记。下列按钮和状态仅供定位，真实窗口显示待人工确认。
 
@@ -64,33 +64,33 @@
 
 | 构造行／展开处 | 设置键、数据或动作 | 控件及状态 | 名称 | 描述 |
 |---|---|---|---|---|
-| [59](../../src/interaction/mediaSettingsUi.ts#L59) → [46](../../src/interaction/mediaSettingsUi.ts#L46) | `media.selections[image]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 图片生成模型 ／ Image generation model | — |
-| [59](../../src/interaction/mediaSettingsUi.ts#L59) → [47](../../src/interaction/mediaSettingsUi.ts#L47) | `media.selections[video]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 视频生成模型 ／ Video generation model | — |
-| [59](../../src/interaction/mediaSettingsUi.ts#L59) → [48](../../src/interaction/mediaSettingsUi.ts#L48) | `media.selections[speech-synthesis]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 语音合成模型 ／ Speech synthesis model | — |
-| [59](../../src/interaction/mediaSettingsUi.ts#L59) → [49](../../src/interaction/mediaSettingsUi.ts#L49) | `media.selections[speech-recognition]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 语音识别模型 ／ Speech recognition model | — |
-| [59](../../src/interaction/mediaSettingsUi.ts#L59) → [50](../../src/interaction/mediaSettingsUi.ts#L50) | `media.selections[image-edit]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 图片编辑模型 ／ Image editing model | — |
-| [59](../../src/interaction/mediaSettingsUi.ts#L59) → [51](../../src/interaction/mediaSettingsUi.ts#L51) | `media.selections[video-edit]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 视频编辑模型 ／ Video editing model | — |
-| [90](../../src/interaction/mediaSettingsUi.ts#L90) → [87](../../src/interaction/mediaSettingsUi.ts#L87) | `media.imageDirectory` | 单行路径；占位「素材／Media」，保存中禁用 | 图片保存目录 ／ Image output folder | 填写库内文件夹的相对路径。留空时，产物保存在对话的私有缓存。 ／ Enter a vault-relative folder path. Leave blank to keep outputs in the conversation’s private cache. |
-| [90](../../src/interaction/mediaSettingsUi.ts#L90) → [88](../../src/interaction/mediaSettingsUi.ts#L88) | `media.videoDirectory` | 单行路径；占位「素材／Media」，保存中禁用 | 视频保存目录 ／ Video output folder | 填写库内文件夹的相对路径。留空时，产物保存在对话的私有缓存。 ／ Enter a vault-relative folder path. Leave blank to keep outputs in the conversation’s private cache. |
-| [90](../../src/interaction/mediaSettingsUi.ts#L90) → [89](../../src/interaction/mediaSettingsUi.ts#L89) | `media.speechDirectory` | 单行路径；占位「素材／Media」，保存中禁用 | 生成语音保存目录 ／ Generated speech output folder | 填写库内文件夹的相对路径。留空时，产物保存在对话的私有缓存。 ／ Enter a vault-relative folder path. Leave blank to keep outputs in the conversation’s private cache. |
+| [114](../../src/interaction/mediaSettingsUi.ts#L114) → [101](../../src/interaction/mediaSettingsUi.ts#L101) | `media.selections[image]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 图片生成模型 ／ Image generation model | — |
+| [114](../../src/interaction/mediaSettingsUi.ts#L114) → [102](../../src/interaction/mediaSettingsUi.ts#L102) | `media.selections[video]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 视频生成模型 ／ Video generation model | — |
+| [114](../../src/interaction/mediaSettingsUi.ts#L114) → [103](../../src/interaction/mediaSettingsUi.ts#L103) | `media.selections[speech-synthesis]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 语音合成模型 ／ Speech synthesis model | — |
+| [114](../../src/interaction/mediaSettingsUi.ts#L114) → [104](../../src/interaction/mediaSettingsUi.ts#L104) | `media.selections[speech-recognition]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 语音识别模型 ／ Speech recognition model | — |
+| [114](../../src/interaction/mediaSettingsUi.ts#L114) → [105](../../src/interaction/mediaSettingsUi.ts#L105) | `media.selections[image-edit]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 图片编辑模型 ／ Image editing model | — |
+| [114](../../src/interaction/mediaSettingsUi.ts#L114) → [106](../../src/interaction/mediaSettingsUi.ts#L106) | `media.selections[video-edit]` | 下拉；无候选禁用，旧选择不可用时保留提示 | 视频编辑模型 ／ Video editing model | — |
+| [146](../../src/interaction/mediaSettingsUi.ts#L146) → [143](../../src/interaction/mediaSettingsUi.ts#L143) | `media.imageDirectory` | 单行路径；占位「素材／Media」，保存中禁用 | 图片保存目录 ／ Image output folder | 填写库内文件夹的相对路径。留空时，产物保存在对话的私有缓存。 ／ Enter a vault-relative folder path. Leave blank to keep outputs in the conversation’s private cache. |
+| [146](../../src/interaction/mediaSettingsUi.ts#L146) → [144](../../src/interaction/mediaSettingsUi.ts#L144) | `media.videoDirectory` | 单行路径；占位「素材／Media」，保存中禁用 | 视频保存目录 ／ Video output folder | 填写库内文件夹的相对路径。留空时，产物保存在对话的私有缓存。 ／ Enter a vault-relative folder path. Leave blank to keep outputs in the conversation’s private cache. |
+| [146](../../src/interaction/mediaSettingsUi.ts#L146) → [145](../../src/interaction/mediaSettingsUi.ts#L145) | `media.speechDirectory` | 单行路径；占位「素材／Media」，保存中禁用 | 生成语音保存目录 ／ Generated speech output folder | 填写库内文件夹的相对路径。留空时，产物保存在对话的私有缓存。 ／ Enter a vault-relative folder path. Leave blank to keep outputs in the conversation’s private cache. |
 
-## 服务 · 附件解析、网页搜索
+## 服务 · 媒体配置、文档解析、网络搜索
 
-源码为 [<code>ServiceSettings.ts</code>](../../src/interaction/ServiceSettings.ts)。
+源码为 [<code>ServiceSettings.tsx</code>](../../src/interaction/ServiceSettings.tsx)。页面以三个横向子标签切换；每个子标签只有一张卡片，不再为媒体生成与语音、视频解析、PDF 解析或网页搜索显示独立标题。
 
 | 构造行／展开处 | 设置键、数据或动作 | 控件及状态 | 名称 | 描述 |
 |---|---|---|---|---|
-| [35](../../src/interaction/ServiceSettings.ts#L35) → [61](../../src/interaction/ServiceSettings.ts#L61) | `videoModel` | 下拉；可使用聊天模型，保留旧模型不可用提示 | 本地视频解析模型 ／ Local video analysis model | 先用 FFmpeg 检查和转码，再发送视频和当前问题。收到视频回执后，把带时间戳的结果交给聊天模型。 ／ Checks and converts local videos with FFmpeg, then sends the video and current question. Hands timestamped results to chat after video confirmation. |
-| [35](../../src/interaction/ServiceSettings.ts#L35) → [64](../../src/interaction/ServiceSettings.ts#L64) | `videoLinkModel` | 下拉；可使用聊天模型，保留旧模型不可用提示 | 链接视频解析模型 ／ Linked video analysis model | 把公开 HTTPS 视频链接交给专用模型。只收直链的连接打开原链接；其他连接会下载并按需转码。收到回执后才交接结果。 ／ Analyzes public HTTPS video links. Link-only connections open the URL directly. Other connections download and convert as needed. Results require video confirmation. |
-| [70](../../src/interaction/ServiceSettings.ts#L70) | `pdfModel` | 下拉；未配置、可用模型、已选择但不可用的模型 | PDF 解析模型 ／ PDF analysis model | 发送本轮附加的 PDF 原件和当前问题给选定模型，解析结果交给聊天模型。 ／ Sends the attached PDF and current question to this model, then passes its analysis to the chat model. |
-| [116](../../src/interaction/ServiceSettings.ts#L116) | 分组标题 | 标题行 | 网页搜索 ／ Web search | — |
-| [117](../../src/interaction/ServiceSettings.ts#L117) | `webSearch.enabled` | 开关 | 启用网页搜索 ／ Enable web search | 允许支持工具调用的 Agent 根据任务自行搜索。搜索沿用聊天的权限模式。 ／ Let agents with tool access search when needed. Searches follow the chat permission mode. |
-| [123](../../src/interaction/ServiceSettings.ts#L123) | `webSearch.provider` | 下拉，切换后重建服务商专属行 | 搜索服务商 ／ Search provider | — |
-| [149](../../src/interaction/ServiceSettings.ts#L149) | `webSearch.credentialIds[provider]` | Exa 隐藏；宿主密钥选择器、关联与解除按钮；沿用模型页密钥时才有说明 | 搜索 API 密钥 ／ Search API key | 正在使用模型设置中关联的密钥。 ／ Uses the key linked in model settings.；其余状态为空 |
-| [168](../../src/interaction/ServiceSettings.ts#L168) | 测试当前服务商的搜索 | 测试按钮，搜索中禁用；进度与结果写入同组状态区域 | 测试搜索 ／ Test search | 发送一次关于 Obsidian 开发文档的公开查询，可能消耗额度。 ／ Sends one public query about Obsidian developer docs and may use quota. |
-| [200](../../src/interaction/ServiceSettings.ts#L200) → [214](../../src/interaction/ServiceSettings.ts#L214) | `webSearch.maxResults` | 高级折叠区中的数字输入，1–20 | 搜索结果个数 ／ Results per search | — |
-| [216](../../src/interaction/ServiceSettings.ts#L216) | `webSearch.summaryLimit` | 高级折叠区中的自绘分段按钮；保留完整内容写 0，截断写当前长度 | 压缩方法 ／ Summary method | — |
-| [200](../../src/interaction/ServiceSettings.ts#L200) → [217](../../src/interaction/ServiceSettings.ts#L217) | `webSearch.summaryLimit` | 数字输入，1–20000；仅选截断时显示 | 截断长度 ／ Truncate length | 每条摘要保留的字符数，超出部分会标注已截断。 ／ Characters kept in each summary; longer ones are marked as truncated. |
+| [88](../../src/interaction/ServiceSettings.tsx#L88) → [114](../../src/interaction/ServiceSettings.tsx#L114) | `videoModel` | 下拉；可使用聊天模型，保留旧模型不可用提示 | 本地视频解析模型 ／ Local video analysis model | 先用 FFmpeg 检查和转码，再发送视频和当前问题。收到视频回执后，把带时间戳的结果交给聊天模型。 ／ Checks and converts local videos with FFmpeg, then sends the video and current question. Hands timestamped results to chat after video confirmation. |
+| [88](../../src/interaction/ServiceSettings.tsx#L88) → [117](../../src/interaction/ServiceSettings.tsx#L117) | `videoLinkModel` | 下拉；可使用聊天模型，保留旧模型不可用提示 | 链接视频解析模型 ／ Linked video analysis model | 把公开 HTTPS 视频链接交给专用模型。只收直链的连接打开原链接；其他连接会下载并按需转码。收到回执后才交接结果。 ／ Analyzes public HTTPS video links. Link-only connections open the URL directly. Other connections download and convert as needed. Results require video confirmation. |
+| [125](../../src/interaction/ServiceSettings.tsx#L125) → [159](../../src/interaction/ServiceSettings.tsx#L159) | `pdfModel` | 下拉；未配置、可用模型、已选择但不可用的模型 | PDF 解析模型 ／ PDF analysis model | 发送本轮附加的 PDF 原件和当前问题给选定模型，解析结果交给聊天模型。 ／ Sends the attached PDF and current question to this model, then passes its analysis to the chat model. |
+| [168](../../src/interaction/ServiceSettings.tsx#L168) | `fileParsing.credentialId` | 宿主密钥选择器、关联与解除按钮；缺省复用模型设置关联的 DeepSeek 密钥 | 文件解析密钥 ／ File parsing API key | 上传 PDF、Word、PowerPoint 或图片到 DeepSeek 文件解析并生成资料报告；PDF 解析不可用时也接管 PDF，主模型不支持图片时接管图片。上传解析可能按页计费。 ／ Uploads PDFs, Word, PowerPoint or images to DeepSeek file parsing and hands the report to chat. Takes over PDFs when PDF analysis is unavailable and images when the chat model has no vision. Upload parsing may be billed per page. |
+| [188](../../src/interaction/ServiceSettings.tsx#L188) | `webSearch.enabled` | 开关 | 启用网页搜索 ／ Enable web search | 允许支持工具调用的 Agent 根据任务自行搜索。搜索沿用聊天的权限模式。 ／ Let agents with tool access search when needed. Searches follow the chat permission mode. |
+| [194](../../src/interaction/ServiceSettings.tsx#L194) | `webSearch.provider` | 下拉，切换后重建服务商专属行 | 搜索服务商 ／ Search provider | — |
+| [219](../../src/interaction/ServiceSettings.tsx#L219) | `webSearch.credentialIds[provider]` | Exa 隐藏；宿主密钥选择器、关联与解除按钮；沿用模型页密钥时才有说明 | 搜索 API 密钥 ／ Search API key | 正在使用模型设置中关联的密钥。 ／ Uses the key linked in model settings.；其余状态为空 |
+| [238](../../src/interaction/ServiceSettings.tsx#L238) | 测试当前服务商的搜索 | 测试按钮，搜索中禁用；进度与结果写入同组状态区域 | 测试搜索 ／ Test search | 发送一次关于 Obsidian 开发文档的公开查询，可能消耗额度。 ／ Sends one public query about Obsidian developer docs and may use quota. |
+| [263](../../src/interaction/ServiceSettings.tsx#L263) → [277](../../src/interaction/ServiceSettings.tsx#L277) | `webSearch.maxResults` | 同组垂直排列的数字输入，1–20 | 搜索结果个数 ／ Results per search | — |
+| [279](../../src/interaction/ServiceSettings.tsx#L279) | `webSearch.summaryLimit` | 同组垂直排列的自绘分段按钮；保留完整内容写 0，截断写当前长度 | 压缩方法 ／ Summary method | — |
+| [263](../../src/interaction/ServiceSettings.tsx#L263) → [280](../../src/interaction/ServiceSettings.tsx#L280) | `webSearch.summaryLimit` | 数字输入，1–20000；仅选截断时显示 | 截断长度 ／ Truncate length | 每条摘要保留的字符数，超出部分会标注已截断。 ／ Characters kept in each summary; longer ones are marked as truncated. |
 
 ## 技能 · 共享目录与预算
 

@@ -1,6 +1,7 @@
 import type { Message } from '../types';
 import { isDirectMcpToolName } from '../tools/support/toolInput';
-import { normalizeModelIntent } from '../runtime/responseIntent';
+import { fallbackToolIntent, normalizeModelIntent } from '../runtime/responseIntent';
+import { unwrapToolCall } from '../tools/deferredTools';
 
 export function toolWorkingIntent(input: unknown): string | undefined {
 	const value = input as { intent?: unknown; i?: unknown } | null;
@@ -18,5 +19,7 @@ export function workingIntent(messages: readonly Message[], pendingId?: string):
 		const intent = toolWorkingIntent(call.input);
 		if (intent) return intent;
 	}
-	return undefined;
+	// 都没有合规意图时，按当前这一项的参数兜底展示。
+	const active = pendingIndex < 0 ? calls.at(-1) : calls[pendingIndex];
+	return active && !isDirectMcpToolName(active.name) ? fallbackToolIntent(unwrapToolCall(active)) : undefined;
 }

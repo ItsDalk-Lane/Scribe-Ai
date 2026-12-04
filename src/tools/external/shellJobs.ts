@@ -246,7 +246,7 @@ export class ShellJobs {
 	}
 
 	async listSaved(conversationId: string): Promise<SavedShellJob[]> {
-		if (!this.history || this.disposed) return [];
+		if (!this.history || this.disposed || this.temporary.has(conversationId)) return [];
 		const pending = this.savedLoads.get(conversationId);
 		if (pending) return pending;
 		const load = this.history.list(conversationId).then((jobs) => {
@@ -268,6 +268,13 @@ export class ShellJobs {
 		});
 		this.savedLoads.set(conversationId, load);
 		return load;
+	}
+
+	/** 本聊天是否可能有后台任务；历史尚未读回时按可能有处理，避免重开后读不到已保存输出。 */
+	hasJobs(conversationId: string): boolean {
+		for (const { owner } of this.jobs.values()) if (owner === conversationId) return true;
+		if (this.recentResults.has(conversationId)) return true;
+		return Boolean(this.history) && !this.temporary.has(conversationId) && !this.loadedResults.has(conversationId);
 	}
 
 	list(conversationId: string): ShellJobView[] {

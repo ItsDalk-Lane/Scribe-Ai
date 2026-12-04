@@ -281,9 +281,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					ctx.signal.throwIfAborted();
 					ctx.readDelivery.accept(request.messages);
 					await ctx.skillRun?.accept(request.messages);
-					const requiredToolIntents = new Set(request.tools.filter(({ inputSchema }) =>
-						Array.isArray(inputSchema.required) && inputSchema.required.includes('intent')).map(({ name }) => name));
-					return { ...response, id: messageId, attempt: requested - 1, send: capture?.lastDispatch?.send ?? Math.max(0, (capture?.sends ?? 1) - 1), requiredToolIntents,
+					return { ...response, id: messageId, attempt: requested - 1, send: capture?.lastDispatch?.send ?? Math.max(0, (capture?.sends ?? 1) - 1),
 						goalReportRequired: request.tools.some(({ name }) => name === reportGoalToolName) ? true : undefined };
 				} catch (error) {
 					const retryable = !ctx.signal.aborted && (error instanceof RetryableModelError

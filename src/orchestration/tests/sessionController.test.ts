@@ -30,6 +30,7 @@ import { createToolRegistry } from '../../tools';
 import { askUserQuestion, askUserQuestionName } from '../../tools/askUserQuestion';
 import type { QuestionResponse, UserQuestion } from '../../tools/askUserQuestion';
 import { conversationTools } from '../../tools/conversationTools';
+import { deferredTools } from '../../tools/deferredTools';
 import { createToolExecutor } from '../../tools/executor';
 import { backupTools } from '../../tools/backupTools';
 import { chatTaskTools } from '../../tools/chatTaskTools';
@@ -111,7 +112,10 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 	let activeNote: string | undefined;
 	const ruleLookups: string[] = [];
 	const ruleReads: string[] = [];
-	const app = { workspace: { getActiveFile: () => activeNote ? { path: activeNote } : null }, vault: {
+	const secrets = new Map<string, string>();
+	const app = { secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null,
+		setSecret: (id: string, value: string) => { secrets.set(id, value); } },
+		workspace: { getActiveFile: () => activeNote ? { path: activeNote } : null }, vault: {
 		adapter: {
 			getBasePath: () => cwd,
 			async process(path: string, update: (content: string) => string) {
@@ -136,16 +140,17 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 		directory,
 		ruleLookups,
 		ruleReads,
+		secrets,
 		setActiveNote: (path: string) => { activeNote = path; },
 		connect: (stream: ModelService['stream'], model: Partial<ScribeSettings> = firstModel,
 			thinkingOptions?: ModelService['thinkingOptions'], modelService?: Pick<ModelService, 'send' | 'contextLimits' | 'modelCapabilities' | 'modelOrigin'
-				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs, localState?: LocalState) => {
+				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection' | 'uploadFile'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs, localState?: LocalState) => {
 			const settings = normalizeSettings(model);
 			const skills = withSkills ? createSkillRegistry(app, settings, async () => {}, {
 				draft: async () => false, install: async () => false,
 			}) : undefined;
 			// 工具列表不随本机是否装有 PowerShell 变化，否则按上下文余量触发的压缩在各平台结果不同。
-			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools,
+			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools, deferredTools(() => registry.all()),
 				...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
 			const models = createModelCoordinator({ stream, contextLimits: modelService?.contextLimits }, createContextBuilder(registry));
 			const tools = createToolCoordinator(app, createToolExecutor(registry));
@@ -371,10 +376,56 @@ void test('PDF attachments require a configured PDF connection and fail before s
 	};
 	const missing = await submit();
 	assert.equal(missing.status, 'failed');
-	assert.match(missing.error ?? '', /服务 → PDF 解析/u);
+	assert.match(missing.error ?? '', /服务 → 文档解析/u);
 	const invalid = await submit(secondModel);
 	assert.equal(invalid.status, 'failed');
 	assert.match(invalid.error ?? '', /缺少有效的 PDF 文件头/u);
+});
+
+void test('多份 PDF 超过内联预算时按项交付，读取完整报告不重复解析', async (t) => {
+	const { cwd, directory, connect } = await fixture(t);
+	const paths = ['甲.pdf', '乙.pdf'];
+	await Promise.all(paths.map((name) => writeFile(join(cwd, name), '%PDF-1.4\nfixture')));
+	const settings = { ...firstModel, pdfModel: secondModel,
+		providerModels: { [firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model] } };
+	const requests: ModelRequest[] = [];
+	const sent: string[] = [];
+	const sessions = connect((request) => {
+		requests.push(request);
+		const text = requestText(request);
+		const refs = [...text.matchAll(/完整报告可用 Read 读取 (attachment-report:\d+)/gu)].map((match) => match[1]!);
+		if (requests.length === 1) {
+			assert.deepEqual(refs, ['attachment-report:1', 'attachment-report:2']);
+			assert.match(text, /甲.pdf 的首页证据/u);
+			assert.match(text, /乙.pdf 的首页证据/u);
+			assert.doesNotMatch(text, /末页证据/u);
+			return reply('', [{ id: 'report', name: 'Read', input: { file_path: refs[1], offset: 3 } }]);
+		}
+		assert.match(request.messages.find(({ toolCallId }) => toolCallId === 'report')?.content ?? '', /乙.pdf 的末页证据/u);
+		return reply('已交付两份材料的对照。');
+	}, settings, undefined, {
+		contextLimits: () => ({ contextWindow: 24_000, maxTokens: 2_000 }),
+		modelOrigin: () => 'https://pdf.example',
+		modelConnection: (_provider, model) => ({ api: 'openai-responses',
+			baseUrl: model === secondModel.model ? 'https://pdf.example/v1' : 'https://chat.example/v1', source: 'configured' }),
+		modelCapabilities: (_provider, model) => ({ structuredOutput: false, pdfAnalysis: model === secondModel.model }),
+		async send(request) {
+			const { filename } = await request.pdf!.load(request.signal!);
+			await request.beforeSend?.('https://pdf.example/v1/responses');
+			sent.push(filename);
+			return reply(`${filename} 的首页证据\n${'x'.repeat(10_000)}\n${filename} 的末页证据`).result();
+		},
+	});
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId: id, instruction: '比较两份材料。', refs: paths.map((path) => ({ path })) }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.deepEqual(sent, paths);
+	assert.equal(requests.length, 2);
+	assert.equal(result.messages.at(-1)?.content, '已交付两份材料的对照。');
+	const saved = (await createConversationStore(directory).load(id)).runs.at(-1);
+	assert.equal(saved?.pdfItems?.length, 2);
+	assert.match(saved?.pdfItems?.[1]?.content ?? '', /乙.pdf 的末页证据/u);
 });
 
 void test('PDF analysis sends originals to the specialist, checkpoints reports, and hands off text on resume', async (t) => {
@@ -470,6 +521,246 @@ void test('PDF analysis sends originals to the specialist, checkpoints reports, 
 	assert.deepEqual(await store.getQueued(queuedId), []);
 	assert.deepEqual(calls, [...paths, ...paths]);
 	assert.equal(mainCalls, 2);
+});
+
+void test('file parsing uploads office documents and takes over PDFs when PDF analysis is unavailable', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t);
+	const files = ['brief.docx', 'chart.bmp', 'fallback.pdf'];
+	await writeFile(join(cwd, files[0]!), Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('brief fixture')]));
+	await writeFile(join(cwd, files[1]!), Buffer.concat([Buffer.from('BM'), Buffer.from('bitmap fixture')]));
+	await writeFile(join(cwd, files[2]!), Buffer.from('%PDF-1.4\nfallback fixture'));
+	secrets.set('file-key', 'mock-file-key');
+	const settings = {
+		...firstModel, fileParsing: { credentialId: 'file-key' },
+		providerModels: { [firstModel.providerId]: [firstModel.model] },
+	};
+	const uploads: string[] = [];
+	const removals: string[] = [];
+	const sideRequests: ModelRequest[] = [];
+	const mainRequests: ModelRequest[] = [];
+	const service: Parameters<Awaited<ReturnType<typeof fixture>>['connect']>[3] = {
+		modelType: () => 'text',
+		modelCapabilities: () => ({ structuredOutput: false }),
+		modelOrigin: ({ model }) => model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example',
+		modelConnection: (_provider, model) => ({
+			api: 'openai-completions',
+			baseUrl: model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example/v1',
+			source: 'configured',
+		}),
+		async uploadFile({ apiKey, filename, purpose, beforeSend, onTransmission, blob }) {
+			assert.equal(apiKey, 'mock-file-key');
+			assert.equal(purpose, 'rich_layout_recognition');
+			const text = await blob.text();
+			if (filename === 'fallback.pdf') assert.match(text, /%PDF-1\.4/u);
+			uploads.push(filename);
+			await beforeSend?.('https://api.deepseek.com/files');
+			await onTransmission?.('https://api.deepseek.com/files');
+			const id = 'file-api-' + filename.replace(/[^a-z0-9_-]/giu, '-');
+			return { id, remove: async () => { removals.push(filename); } };
+		},
+		async send(request) {
+			if (request.file) {
+				sideRequests.push(request);
+				assert.equal(request.file.apiKey, 'mock-file-key');
+				assert.equal(request.file.fileId.startsWith('file-api-'), true);
+				assert.deepEqual(request.tools, []);
+				assert.equal(request.messages[0]?.content, '整理文件中的事实。');
+				await request.beforeSend?.('https://api.deepseek.com/chat/completions');
+				await request.onTransmission?.('https://api.deepseek.com/chat/completions');
+				return reply('文件报告：' + request.file?.fileId, [], { reportedUsage: { prompt: 17, output: 5 } }).result();
+			}
+			mainRequests.push(request);
+			assert.equal(request.model, firstModel.model);
+			assert.equal(request.file, undefined);
+			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			return reply('已整理。').result();
+		},
+	};
+	const sessions = connect((request) => {
+		mainRequests.push(request);
+		assert.match(requestText(request), /文件解析模型的资料报告/u);
+		return reply('已整理。');
+	}, settings, undefined, service);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const task = { conversationId: id, instruction: '整理文件中的事实。', refs: files.map((path) => ({ path, kind: 'file' as const })) };
+	const result = await sessions.submit(task).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.deepEqual(uploads, files);
+	assert.deepEqual(removals, files);
+	assert.equal(sideRequests.length, 3);
+	assert.equal(runUsage(result)?.byKind.document?.count, 3);
+	const saved = (await createConversationStore(directory).load(id)).runs[0];
+	assert.equal(saved?.fileItems?.length, 3);
+	assert.equal(saved?.fileAnalysisIncludesPdf, true);
+	assert.match(saved?.fileAnalysis ?? '', /文件报告/u);
+	assert.equal(mainRequests.length, 1);
+
+	const missing = connect(() => assert.fail('missing file key must stop the chat request'), {
+		...settings, fileParsing: { credentialId: null },
+	}, undefined, service);
+	t.after(() => missing.dispose());
+	const failed = await missing.submit({ ...task, conversationId: await missing.createConversation() }).result;
+	assert.equal(failed.status, 'failed');
+	assert.match(failed.error ?? '', /服务 → 文档解析/u);
+	assert.deepEqual(uploads, files);
+});
+
+void test('rotating the linked key after document upload stops parsing and removes the upload', async (t) => {
+	const { cwd, connect, secrets } = await fixture(t);
+	const file = 'brief.pdf';
+	await writeFile(join(cwd, file), '%PDF-1.4\nfixture');
+	secrets.set('file-key', 'old-fixture-key');
+	const calls: string[] = [];
+	const sessions = connect(() => assert.fail('the chat model must not receive the attachment'), {
+		...firstModel, fileParsing: { credentialId: 'file-key' },
+	}, undefined, {
+		async uploadFile({ apiKey, beforeSend, onTransmission }) {
+			assert.equal(apiKey, 'old-fixture-key');
+			await beforeSend?.('https://api.deepseek.com/files');
+			await onTransmission?.('https://api.deepseek.com/files');
+			calls.push('upload');
+			secrets.set('file-key', 'new-fixture-key');
+			return { id: 'file-api-fixture', remove: async () => { calls.push('remove'); } };
+		},
+		async send() {
+			calls.push('parse');
+			throw new Error('the parser should not be invoked after key rotation');
+		},
+	});
+	t.after(() => sessions.dispose());
+	const conversationId = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId, instruction: '分析文档', refs: [{ path: file }] }).result;
+	assert.equal(result.status, 'failed');
+	assert.match(result.error ?? '', /密钥已变更/u);
+	assert.deepEqual(calls, ['upload', 'remove']);
+});
+
+void test('an interrupted file analysis resume reuses finished uploads and reports', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t);
+	const files = ['first.docx', 'second.docx'];
+	for (const path of files) await writeFile(join(cwd, path), Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from(path)]));
+	secrets.set('file-key', 'mock-file-key');
+	const settings = { ...firstModel, fileParsing: { credentialId: 'file-key' },
+		providerModels: { [firstModel.providerId]: [firstModel.model] } };
+	const uploads: string[] = [];
+	let pause: (() => void) | undefined;
+	const service: Parameters<Awaited<ReturnType<typeof fixture>>['connect']>[3] = {
+		modelType: () => 'text',
+		modelCapabilities: () => ({ structuredOutput: false }),
+		modelOrigin: ({ model }) => model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example',
+		modelConnection: (_provider, model) => ({ api: 'openai-completions',
+			baseUrl: model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example/v1', source: 'configured' }),
+		async uploadFile({ filename, beforeSend, onTransmission }) {
+			uploads.push(filename);
+			await beforeSend?.('https://api.deepseek.com/files');
+			await onTransmission?.('https://api.deepseek.com/files');
+			return { id: 'file-api-' + filename.replace(/[^a-z0-9_-]/giu, '-'), remove: async () => {} };
+		},
+		async send(request) {
+			if (request.file) {
+				if (request.file?.fileId?.includes('second')) pause?.();
+				await request.beforeSend?.('https://api.deepseek.com/chat/completions');
+				await request.onTransmission?.('https://api.deepseek.com/chat/completions');
+				return reply('报告 ' + request.file?.fileId, [], { reportedUsage: { prompt: 9, output: 3 } }).result();
+			}
+			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			return reply('完成。').result();
+		},
+	};
+	const sessions = connect((request) => {
+		assert.match(requestText(request), /文件解析模型的资料报告/u);
+		return reply('完成。');
+	}, settings, undefined, service);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const task = { conversationId: id, instruction: '整理两份文件。', refs: files.map((path) => ({ path, kind: 'file' as const })) };
+	const first = sessions.submit(task);
+	pause = () => sessions.pause(first.taskId);
+	assert.equal((await first.result).status, 'interrupted');
+	const stored = (await createConversationStore(directory).load(id)).runs[0];
+	assert.equal(stored?.fileItems?.length, 1);
+	assert.equal(stored?.fileAnalysis, undefined);
+	assert.deepEqual(uploads, files);
+	pause = undefined;
+	const resumed = await sessions.resume(id, first.taskId).result;
+	assert.equal(resumed.status, 'done', resumed.error);
+	assert.deepEqual(uploads, [...files, 'second.docx']);
+	const completed = (await createConversationStore(directory).load(id)).runs[0];
+	assert.equal(completed?.fileItems?.length, 2);
+	assert.deepEqual(completed?.fileAnalysisIncludesPdf, false);
+	assert.match(completed?.fileAnalysis ?? '', /报告/u);
+});
+
+void test('images fall back to file parsing only when the chat model has no image input, and resume keeps them out of the native request', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t);
+	const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('png fixture')]);
+	await writeFile(join(cwd, 'photo.png'), png);
+	secrets.set('file-key', 'mock-file-key');
+	const settings = { ...firstModel, fileParsing: { credentialId: 'file-key' },
+		providerModels: { [firstModel.providerId]: [firstModel.model] } };
+	const uploads: string[] = [];
+	const service: Parameters<Awaited<ReturnType<typeof fixture>>['connect']>[3] = {
+		modelType: () => 'text',
+		modelCapabilities: (_provider, model) => ({ structuredOutput: false,
+			imageInput: model === firstModel.model ? vision : undefined }),
+		modelOrigin: ({ model }) => model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example',
+		modelConnection: (_provider, model) => ({ api: 'openai-completions',
+			baseUrl: model === 'deepseek-flash' ? 'https://api.deepseek.com' : 'https://chat.example/v1', source: 'configured' }),
+		async uploadFile({ filename, beforeSend, onTransmission }) {
+			uploads.push(filename);
+			await beforeSend?.('https://api.deepseek.com/files');
+			await onTransmission?.('https://api.deepseek.com/files');
+			return { id: 'file-api-photo', remove: async () => {} };
+		},
+		async send(request) {
+			assert.equal(request.model, 'deepseek-flash');
+			assert.equal(request.file?.fileId, 'file-api-photo');
+			await request.beforeSend?.('https://api.deepseek.com/chat/completions');
+			await request.onTransmission?.('https://api.deepseek.com/chat/completions');
+			return reply('图片报告：一张图表。', [], { reportedUsage: { prompt: 7, output: 3 } }).result();
+		},
+	};
+	let vision = false;
+	let pauseOnMain: (() => void) | undefined;
+	const main = (request: ModelRequest) => {
+		if (vision) {
+			assert.ok(request.images?.required, 'vision models keep the native image path');
+		} else {
+			assert.equal(request.images, undefined, 'file-parsed images must not load as native images');
+			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			assert.match(requestText(request), /图片报告/u);
+		}
+		pauseOnMain?.();
+		return reply('完成。');
+	};
+	const sessions = connect(main, settings, undefined, service);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const task = { conversationId: id, instruction: '说明这张图。', refs: [{ path: 'photo.png', kind: 'file' as const }] };
+	const result = await sessions.submit(task).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.deepEqual(uploads, ['photo.png']);
+	const saved = (await createConversationStore(directory).load(id)).runs[0];
+	assert.equal(saved?.fileAnalysisIncludesImages, true);
+
+	// 报告已保存后中断，续做复用已存报告：不装载原生图片；跨运行复用报告缓存需重新上传，与 PDF 通道一致。
+	const interruptedId = await sessions.createConversation();
+	const interrupted = sessions.submit({ ...task, conversationId: interruptedId });
+	pauseOnMain = () => sessions.pause(interrupted.taskId);
+	assert.equal((await interrupted.result).status, 'interrupted');
+	pauseOnMain = undefined;
+	const resumedRun = await sessions.resume(interruptedId, interrupted.taskId).result;
+	assert.equal(resumedRun.status, 'done', resumedRun.error);
+	assert.deepEqual(uploads, ['photo.png', 'photo.png']);
+
+	// 主模型支持图片时，同一附件仍走原生图片通道，不再上传。
+	vision = true;
+	const visionSessions = connect(main, settings, undefined, service);
+	t.after(() => visionSessions.dispose());
+	const nativeRun = await visionSessions.submit({ ...task, conversationId: await visionSessions.createConversation() }).result;
+	assert.equal(nativeRun.status, 'done', nativeRun.error);
+	assert.deepEqual(uploads, ['photo.png', 'photo.png']);
 });
 
 void test('a catalog tool denial hides tools and prevents an unsolicited model call from reading a file', async (t) => {
@@ -848,7 +1139,6 @@ void test('full access saves actual backup receipts with the run across reopenin
 	await writeFile(file, 'original\nkeep');
 	const calls: ToolCall[] = [
 		{ id: 'read', name: 'Read', input: { file_path: file } },
-		{ id: 'early', name: 'Edit', input: { file_path: file, old_string: 'original', new_string: 'blocked' } },
 		{ id: 'backup', name: 'BackupFile', input: { file_path: file } },
 		{ id: 'edit', name: 'Edit', input: { file_path: file, old_string: 'original', new_string: 'updated' } },
 	];
@@ -864,7 +1154,9 @@ void test('full access saves actual backup receipts with the run across reopenin
 	const state = await sessions.submit({ conversationId: id, instruction: '备份并更新该文件。', refs: [] },
 		{ approve: async () => assert.fail('Full access should run this file change directly') },
 		undefined, { executionMode: 'full-access' }).result;
-	assert.deepEqual(state.messages.filter(({ toolCallId }) => toolCallId).map(({ isError }) => isError), [false, true, false, false], state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content);
+	assert.deepEqual(state.messages.filter(({ toolCallId }) => toolCallId).map(({ isError }) => isError), [false, false, false], state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content);
+	// 受保护位置的改动在同一次操作里自动留下备份路径。
+	assert.match(state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content ?? '', /备份到/u);
 	assert.equal(await readFile(file, 'utf8'), 'updated\nkeep');
 	const [saved] = (await createConversationStore(directory).load(id)).runs;
 	const receipt = saved?.state.messages.find(({ toolCallId }) => toolCallId === 'backup');
@@ -901,8 +1193,12 @@ void test('plan and review do not regain write permissions and review sends only
 	assert.match(plan.messages.find(({ toolCallId }) => toolCallId === planReads[1]?.id)?.content ?? '', /vault detail/);
 	await assert.rejects(access(join(cwd, 'forbidden.md')), { code: 'ENOENT' });
 	const planRequest = requests.find((request) => activeMode(request).includes('本次为只读计划模式'));
-	assert.deepEqual(planRequest?.tools, requests[0]?.tools);
-	assert.ok(planRequest?.tools.some(({ name }) => name === 'Write'));
+	// 计划只展示这一轮真能执行的工具，写文件等不再出现在数组里。
+	const ordinary = new Set(requests[0]?.tools.map(({ name }) => name));
+	assert.ok((planRequest?.tools ?? []).every(({ name }) => ordinary.has(name)));
+	for (const name of ['Write', 'Edit', 'Bash', 'EnterPlanMode']) {
+		assert.ok(!planRequest?.tools.some((tool) => tool.name === name), name);
+	}
 	const reviewMaterial = 'selected snapshot';
 	await sessions.submit({ conversationId, intent: 'review', instruction: '检查事实', refs: [], reviewMaterial }, {}, undefined,
 		{ executionMode: 'full-access' }).result;
@@ -1003,7 +1299,8 @@ void test('a confirmed plan keeps its attachments and a structured goal report s
 		const mode = activeMode(request);
 		const reportTool = request.tools.find(({ name }) => name === reportGoalToolName);
 		if (mode.includes('本次为只读计划模式')) {
-			assert.ok(request.tools.some(({ name }) => name === 'Write'));
+			// 计划里不再展示执行不了的写入工具。
+			assert.ok(!request.tools.some(({ name }) => name === 'Write'));
 			assert.equal(reportTool, undefined);
 			return reply(`<!-- scribe-plan -->\n${body}\n<!-- /scribe-plan -->`);
 		}
@@ -1195,11 +1492,11 @@ void test('goal review verifies each cited note and the actual exit status of a 
 		async send(request) {
 			await confirmGoalEndpoint(request);
 			const evidence = JSON.parse(request.messages[0]!.content) as {commands: unknown; answer?: string; notes: Record<string,{whole: boolean}[]>};
-			assert.deepEqual(evidence.commands, [{command, status: 'success'}]);
+			assert.deepEqual(evidence.commands, []);
 			assert.equal(evidence.answer, undefined);
 			assert.ok(evidence.notes['甲.md']?.[0]?.whole && evidence.notes['乙.md']?.[0]?.whole);
 			reviewed++;
-			return reply(JSON.stringify([[enough ? '甲的原文' : '乙的原文', '乙的原文'], 'success'])).result();
+			return reply(JSON.stringify([[enough ? '甲的原文' : '乙的原文', '乙的原文']])).result();
 		},
 	});
 	t.after(() => sessions.dispose());
@@ -1212,6 +1509,40 @@ void test('goal review verifies each cited note and the actual exit status of a 
 	const second = await run();
 	assert.equal(second.goalReview, 'passed');
 	assert.equal(reviewed, 2);
+});
+
+void test('自动目标按真实前台退出回执本地验收，失败或其他目录的回执不能完成目标', async (t) => {
+	const { cwd, connect } = await fixture(t);
+	await mkdir(join(cwd, 'other'));
+	await writeFile(join(cwd, 'marker'), 'root');
+	await writeFile(join(cwd, 'other', 'marker'), 'other');
+	let command = '';
+	let workdir: string | undefined;
+	let mainCalls = 0;
+	const sessions = connect((request) => {
+		mainCalls++;
+		const receipt = request.messages.find(({ toolCallId }) => toolCallId === 'exec');
+		if (!receipt) return atGoalEndpoint(request, reply('', [{ id: 'exec', name: 'Bash', input: { command, ...(workdir && { cwd: workdir }) } }]));
+		const report = JSON.stringify({ checks: [{ criterion: 1, evidence: '声称已通过' }], remaining: [] });
+		return atGoalEndpoint(request, reply(`已执行。\n<!-- scribe-goal-report: ${report} -->`));
+	}, firstModel, undefined, { send: () => assert.fail('机械验收不应发起额外模型请求') });
+	t.after(() => sessions.dispose());
+	for (const [cmd, directory, expected] of [
+		['test -f marker', undefined, 'complete'],
+		['test -f absent', undefined, 'paused'],
+		['test -f marker', 'other', 'paused'],
+	] as const) {
+		command = cmd;
+		workdir = directory;
+		const criteria = [`运行「${cmd}」应成功。`];
+		const goal: ChatGoal = { objective: '运行校验', criteria, status: 'active', usedRounds: 1, totalRounds: 1 };
+		const id = await sessions.createConversation();
+		const result = await sessions.submit({ conversationId: id, instruction: goal.objective, refs: [], goalRound: true, goalContext: goalRoundInstruction(goal) },
+			{}, undefined, { goal, executionMode: 'full-access' }).result;
+		assert.equal(result.goalReview, expected === 'complete' ? 'passed' : 'needs-evidence');
+		assert.equal(finishGoalRound(goal, result, result.goalReview).status, expected);
+	}
+	assert.equal(mainCalls, 6);
 });
 
 void test('mechanical goal completion checks the current note locally before accepting the earlier receipt', async (t) => {
@@ -1599,7 +1930,7 @@ void test('streamed usage estimates input at transmission and keeps per-attempt 
 	];
 	let requests = 0;
 	const model = createModelService({
-		read: async () => undefined, list: async () => [], modify: async (_provider, fn) => fn(undefined), delete: async () => {},
+		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_provider, fn) => fn(undefined), delete: async () => {},
 	}, {
 		configure() {}, onStatus: () => () => {}, logs: () => [],
 		fetch: async () => {
@@ -2897,7 +3228,8 @@ void test('续做保留只读技能工具且侧聊继承原对话和原笔记范
 		{ type: 'messages', taskId: task.id, messages: [{ role: 'user', content: request.instruction }] }]);
 	assert.equal((await sessions.resume(id, task.id).result).status, 'done');
 	const tools = requests[0]!.tools.map(({ name }) => name);
-	assert.ok(readOnlySkillTools.every((name) => tools.includes(name)));
+	// 技能清单已移出常驻集合，只读技能里仅 read_skill 仍直接可见。
+	assert.ok(tools.includes('read_skill'));
 	assert.ok(!tools.includes('install_skill'));
 	const snapshot = await store.load(id);
 	setActiveNote('另一处/新稿.md');
@@ -3014,8 +3346,7 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 		{ id: 'illegal-write', name: 'Write', input: { file_path: 'illegal.md', content: 'unexpected write' } },
 		{ id: 'illegal-read', name: 'Read', input: { file_path: outside } },
 		{ id: 'empty-submit', name: 'SubmitPlan', input: {} },
-		{ id: 'save-plan', name: 'SavePlan', input: { markdown: original } },
-		{ id: 'submit-plan', name: 'SubmitPlan', input: {} },
+		{ id: 'submit-plan', name: 'SubmitPlan', input: { markdown: original } },
 	];
 	let turns = 0;
 	const executions: ModelRequest[] = [];
@@ -3023,16 +3354,10 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	const sessions = connect((request) => {
 		turns++;
 		if (request.messages.some(({ content }) => content === '请补充归档规则。')) {
-			const previous = request.messages.find(({ toolCallId }) => toolCallId === 'read-prior-plan');
-			if (previous) {
-				assert.match(previous.content, /归档已核对的索引/u);
-				return reply('已提交修订，请核对。');
-			}
-			return reply('', [
-				{ id: 'read-prior-plan', name: 'ReadPlan', input: {} },
-				{ id: 'save-revised-plan', name: 'SavePlan', input: { markdown: revisedDraft } },
-				{ id: 'submit-revised-plan', name: 'SubmitPlan', input: {} },
-			]);
+			if (request.messages.some(({ toolCallId }) => toolCallId === 'submit-revised-plan')) return reply('已提交修订，请核对。');
+			// 上一版由运行时在运行提醒里交付，模型不再单独读取。
+			assert.match(requestText(request), /归档已核对的索引/u);
+			return reply('', [{ id: 'submit-revised-plan', name: 'SubmitPlan', input: { markdown: revisedDraft } }]);
 		}
 		if (request.messages.some(({ content }) => content === '执行后的新请求。')) {
 			continued = request;
@@ -3051,7 +3376,8 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	await sessions.submit({ conversationId: id, instruction: earlier, refs: [] }).result;
 	const run = await sessions.submit({ conversationId: id, instruction: '规划索引更新。', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
 	assert.equal(run.status, 'done', run.error);
-	for (const callId of ['enter-plan', 'save-plan', 'submit-plan']) {
+	assert.equal(turns, 2, '动态切到计划后成功提交，无模型确认轮次');
+	for (const callId of ['enter-plan', 'submit-plan']) {
 		const result = run.messages.find(({ toolCallId }) => toolCallId === callId);
 		assert.equal(result?.isError, false, result?.content ?? callId);
 	}
@@ -3083,9 +3409,11 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	assert.equal(broadened.status, 'failed');
 	assert.equal(executions.length, 0);
 	const revisionBranch = await sessions.forkConversation(id, plan.taskId);
+	const beforeRevision = turns;
 	const revision = await sessions.submit({ conversationId: revisionBranch.id, instruction: '请补充归档规则。',
 		intent: 'plan', revisesPlanTaskId: plan.taskId, refs: [] }).result;
 	assert.equal(revision.status, 'done', revision.error);
+	assert.equal(turns - beforeRevision, 1);
 	assert.equal(submittedPlan((await reopened.load(revisionBranch.id)).runs.at(-1))?.markdown, revisedDraft);
 	assert.equal((await sessions.submit(approvedPlanRequest(revised, 'fresh')).result).status, 'done');
 	assert.equal((await sessions.submit(approvedPlanRequest(forked, 'continue')).result).status, 'done');
@@ -3104,6 +3432,42 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 	assert.match(JSON.stringify(continued.messages), /归档已核对的索引/u);
 	await sessions.deleteConversation(id);
 	await assert.rejects(access(file), { code: 'ENOENT' });
+});
+
+void test('结构化计划正文重复标题和编号验收时仍一次提交，卡片以独立字段为准', async (t) => {
+	const { connect, directory } = await fixture(t);
+	const literal = ['```markdown', '## 验收条件', '1. 代码示例里的内容。', '```'].join('\n');
+	const body = ['# 正文重复标题', '逐页核对旧索引。', literal, '## 验收条件', '1. 正文里的冲突条件。',
+		'### 补充', '冲突章节的细节。', '## 范围', '仅处理现有索引。'].join('\n\n');
+	let requests = 0;
+	const sessions = connect((request) => {
+		requests++;
+		if (requests === 2) {
+			assert.match(requestText(request), /<approved-plan>[\s\S]*逐页核对旧索引。/u);
+			assert.equal(JSON.stringify(request.messages).match(/逐页核对旧索引。/gu)?.length, 1);
+			return reply('已按确认的计划执行。');
+		}
+		const submit = request.tools.find(({ name }) => name === 'SubmitPlan');
+		assert.deepEqual(submit?.inputSchema.required, ['title', 'body', 'criteria', 'intent']);
+		return reply('', [{ id: 'submit-structured', name: 'SubmitPlan', input: {
+			title: '索引整理', body, criteria: ['每个条目都有来源。'], decisions: '请决定是否保留旧别名。',
+		} }]);
+	}, firstModel, undefined, undefined, false, true);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId: id, instruction: '给出整理方案。', intent: 'plan', refs: [] }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(requests, 1);
+	const plan = submittedPlan((await createConversationStore(directory).load(id)).runs.at(-1));
+	assert.ok(plan);
+	assert.equal(plan.title, '索引整理');
+	assert.deepEqual(plan.criteria, ['每个条目都有来源。']);
+	assert.deepEqual(plan.markdown.split('\n').filter((line) => /^# /u.test(line)), ['# 索引整理']);
+	assert.doesNotMatch(plan.markdown, /正文里的冲突条件|冲突章节的细节/u);
+	assert.ok(plan.markdown.includes(literal));
+	assert.match(plan.markdown, /仅处理现有索引。\n\n## 待你决定\n请决定是否保留旧别名。/u);
+	assert.equal((await sessions.submit(approvedPlanRequest(plan, 'continue')).result).status, 'done');
+	assert.equal(requests, 2);
 });
 
 void test('conversation tools launch unopened chats, route approvals once, and manage saved history', { timeout: 10_000 }, async (t) => {
@@ -3133,11 +3497,14 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 			if (turns.at(-1)?.role === 'tool') return reply('管理完成');
 			return reply('', [
 				call('read', 'ReadConversation', { conversation_id: created, max_chars: 10, include_outputs: true }),
-				call('rename', 'RenameConversation', { conversation_id: created, title: '新标题' }),
+				call('rename', 'UpdateConversation', { conversation_id: created, title: '新标题' }),
 				call('fork', 'ForkConversation', { conversation_id: created }),
-				call('archive', 'SetConversationArchived', { conversation_id: created, archived: true }),
-				call('archived', 'ListArchivedConversations', { limit: 1 }),
-				call('restore', 'SetConversationArchived', { conversation_id: created, archived: false }),
+				call('archive', 'UpdateConversation', { conversation_id: created, archived: true }),
+				call('archived', 'ListConversations', { limit: 1, archived: true }),
+				call('restore', 'UpdateConversation', { conversation_id: created, archived: false }),
+				call('noop', 'UpdateConversation', { conversation_id: created }),
+				call('both', 'UpdateConversation', { conversation_id: created, title: '新标题', archived: true }),
+				call('unarchive', 'UpdateConversation', { conversation_id: created, archived: false }),
 			]);
 		}
 		return reply('普通答复');
@@ -3174,7 +3541,8 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 	const second = await sessions.submit({ conversationId: source, instruction: '管理已有对话', refs: [] }, {},
 		undefined, { executionMode: 'full-access' }).result;
 	const results = second.messages.filter(({ role }) => role === 'tool');
-	assert.deepEqual(results.map(({ isError, content }) => isError ? content : false), [false, false, false, false, false, false]);
+	assert.deepEqual(results.map(({ isError, content }) => isError ? content : false),
+		[false, false, false, false, false, false, '请指定要更改的对话字段。', false, false]);
 	assert.match(results[0]?.content ?? '', /referenceOnly/u);
 	assert.match(results[4]?.content ?? '', /新标题/u);
 	assert.equal((await store.list()).find(({ id }) => id === created)?.archived, undefined);
@@ -3249,7 +3617,7 @@ void test('an independent side chat uses its opening snapshot, records a file ed
 	const sideMarker = 'side-history-marker';
 	const authorization = '请把「单独交给主对话的正文」发给本侧聊的主对话。';
 	const write: ToolCall = { id: 'side-write', name: 'Write', input: { file_path: 'side.md', content: '侧聊写入' } };
-	const send: ToolCall = { id: 'side-send', name: 'SendToMainConversation', input: { message: '单独交给主对话的正文', authorization } };
+	const send: ToolCall = { id: 'side-send', name: 'SendConversationMessage', input: { message: '单独交给主对话的正文', authorization } };
 	const observed: string[] = [];
 	const sessions = connect((request) => {
 		const messages = dialogMessages(request);
@@ -3261,8 +3629,8 @@ void test('an independent side chat uses its opening snapshot, records a file ed
 			assert.match(requestText(request), /<reference-material>[\s\S]*main-history-marker/u);
 			assert.doesNotMatch(requestText(request), /主聊打开侧聊后新增的内容/u);
 			assert.ok(request.tools.some(({ name }) => name === 'Write'));
-			assert.ok(request.tools.some(({ name }) => name === 'SendToMainConversation'));
-			assert.ok(request.tools.some(({ name }) => name === 'CreateConversation'));
+			// 对话工具经延迟通道提供，侧聊仍只能触达投递与新建。
+			assert.ok(request.tools.some(({ name }) => name === 'SendConversationMessage'));
 			assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
 			if (messages.some(({ toolCallId }) => toolCallId === send.id)) return reply('侧聊完成');
 			if (messages.some(({ toolCallId }) => toolCallId === write.id)) return reply('', [send]);
@@ -3307,7 +3675,7 @@ void test('side chat can target another saved conversation by title or ID and ob
 	const initialBody = '侧聊发送的新任务';
 	const additionalBody = '侧聊追加到当前轮';
 	const sourceHistory = 'SIDE_PARENT_PRIVATE_FIXTURE';
-	const sendName = 'SendToMainConversation';
+	const sendName = 'SendConversationMessage';
 	let targetId: string;
 	let release!: () => void;
 	const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -3321,9 +3689,8 @@ void test('side chat can target another saved conversation by title or ID and ob
 			if (messages.at(-1)?.role === 'tool') return reply('侧聊已处理。');
 			const named = latest.includes('title');
 			const authorization = latest.split('\n')[1];
-			const schema = request.tools.find(({ name }) => name === sendName)?.inputSchema;
-			assert.deepEqual(schema?.required, ['message', 'authorization', 'intent']);
-			assert.ok(schema?.properties && Object.keys(schema.properties).includes('conversation_title'));
+			// 投递工具经延迟通道提供，常驻集合里只有通道本身。
+			assert.ok(request.tools.some(({ name }) => name === 'SendConversationMessage'));
 			return reply('', [{ id: 'side-deliver', name: sendName, input: named
 				? { conversation_title: name, message: initialBody, authorization }
 				: { conversation_id: targetId, message: additionalBody, authorization } }]);
@@ -3650,8 +4017,7 @@ void test('side plan drafts can be approved in memory and never create a side tr
 		const tools = messages.filter(({ role }) => role === 'tool');
 		if (!tools.some(({ toolCallId }) => toolCallId === 'enter')) return reply('', [{ id: 'enter', name: 'EnterPlanMode', input: {} }]);
 		if (!tools.some(({ toolCallId }) => toolCallId === 'submitted')) return reply('', [
-			{ id: 'save-plan', name: 'SavePlan', input: { markdown } },
-			{ id: 'submitted', name: 'SubmitPlan', input: {} },
+			{ id: 'submitted', name: 'SubmitPlan', input: { markdown } },
 		]);
 		return reply('请确认计划。');
 	}, firstModel, undefined, undefined, false, true, false, true);
@@ -3890,7 +4256,7 @@ void test('侧聊创建对话沿用审批，保留原侧聊来源并更新保存
 	const sessions = connect((request) => {
 		const latest = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content;
 		if (latest === '从侧聊创建') {
-			assert.ok(request.tools.some(({ name }) => name === call.name));
+			assert.ok(request.tools.some(({ name }) => name === 'CreateConversation'));
 			return dialogMessages(request).at(-1)?.toolCallId === call.id ? reply('已处理') : reply('', [call]);
 		}
 		if (latest) requests.push(latest);
