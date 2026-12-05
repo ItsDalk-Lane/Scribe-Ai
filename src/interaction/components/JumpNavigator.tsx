@@ -18,13 +18,16 @@ interface Props<Entry extends JumpEntry> {
 	entries: Entry[];
 	current?: string;
 	label: string;
+	/** The transcript's other edge; the preview and the compact list then open toward the transcript. */
+	edge?: 'start' | 'end';
+	icon?: string;
 	onJump: (id: string) => void;
 	renderPreview: (entry: Entry, onChoose: () => void) => ReactNode;
 	renderListLabel: (entry: Entry) => ReactNode;
 }
 
 export default function JumpNavigator<Entry extends JumpEntry>({
-	entries, current, label, onJump, renderPreview, renderListLabel,
+	entries, current, label, edge = 'start', icon = 'list', onJump, renderPreview, renderListLabel,
 }: Props<Entry>) {
 	const listId = useId();
 	const nav = useRef<HTMLElement>(null);
@@ -163,7 +166,8 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 			</ListItem>;
 		})}
 	</ol>;
-	return <nav className="scribe-turn-navigator" data-compact={compact || undefined} aria-label={label} ref={nav}
+	return <nav className="scribe-turn-navigator" data-compact={compact || undefined} data-edge={edge === 'end' ? edge : undefined}
+		aria-label={label} ref={nav}
 		onMouseLeave={() => { if (preview && !showPreview) close(); }}
 		onBlur={event => {
 			const next = event.relatedTarget;
@@ -194,12 +198,12 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 		{!compact && items}
 		{(compact || showPreview) && <DirectionProvider direction={direction}>
 			<Popover raised dir={direction}
-				trigger={compact ? <IconButton icon="list" ref={setToggle} className="scribe-turn-nav-toggle" title={label}
+				trigger={compact ? <IconButton icon={icon} ref={setToggle} className="scribe-turn-nav-toggle" title={label}
 					aria-label={label} aria-expanded={expanded} aria-controls={expanded ? listId : undefined} /> : undefined}
 				anchor={compact ? undefined : source} open={expanded || showPreview} ref={setPanel}
 				role={compact ? 'dialog' : 'presentation'} className={compact ? 'scribe-turn-list-panel' : 'scribe-turn-preview'}
 				style={compact ? { '--scribe-turn-pane-width': `${compactWidth}px` } as CSSProperties : undefined}
-				side={compact ? 'top' : 'inline-end'} align={compact ? 'start' : 'center'} sideOffset={compact ? 4 : 24}
+				side={compact ? 'top' : edge === 'end' ? 'inline-start' : 'inline-end'} align={compact ? edge : 'center'} sideOffset={compact ? 4 : 24}
 				collisionArea={collisionArea} collisionAvoidance={{ side: 'none', align: compact ? 'none' : 'shift' }}
 				initialFocus={false} finalFocus={false} onAnchorHidden={close}
 				onOpenChange={(next, detail) => {

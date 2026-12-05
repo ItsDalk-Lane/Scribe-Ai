@@ -296,6 +296,7 @@ export interface UiText {
 	chatCollapseMessage: string;
 	chatLatest: string;
 	chatTurnNavigator: string;
+	chatHeadingNavigator: string;
 	chatJumpToTurn: string;
 	chatThinking: string;
 	chatThinkingPending: string;
@@ -797,6 +798,7 @@ const EN: UiText = {
 	chatCollapseMessage: 'Show less',
 	chatLatest: 'Jump to latest',
 	chatTurnNavigator: 'Jump within conversation',
+	chatHeadingNavigator: 'Jump to heading',
 	chatJumpToTurn: 'Jump to turn {n}',
 	chatThinking: 'Thinking',
 	chatThinkingPending: 'Thinking…',
@@ -1302,6 +1304,7 @@ const ZH_CN: UiText = {
 	chatCollapseMessage: '收起消息',
 	chatLatest: '回到最新消息',
 	chatTurnNavigator: '对话跳转',
+	chatHeadingNavigator: '标题跳转',
 	chatJumpToTurn: '跳转到第 {n} 轮',
 	chatThinking: '思考',
 	chatThinkingPending: '思考中…',
@@ -1807,6 +1810,7 @@ const ZH_TW: UiText = {
 	chatCollapseMessage: '收起訊息',
 	chatLatest: '回到最新訊息',
 	chatTurnNavigator: '對話跳轉',
+	chatHeadingNavigator: '標題跳轉',
 	chatJumpToTurn: '跳轉到第 {n} 輪',
 	chatThinking: '思考',
 	chatThinkingPending: '思考中…',

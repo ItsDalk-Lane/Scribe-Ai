@@ -29,6 +29,7 @@ export default function ThinkingSlider({ levels, level, disabled, onChange }:
 	}
 
 	return <section className="scribe-thinking-card-slider" aria-label={text.thinkingLevel}
+		data-at-start={levels.length > 1 && index === 0 ? '' : undefined}
 		style={{ '--scribe-level-progress': levels.length > 1 ? index / (levels.length - 1) : 0.5 } as CSSProperties}>
 		<div className="scribe-thinking-caption"><span>{text.thinkingLevel}</span>
 			<strong key={label} onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>{label}</strong>

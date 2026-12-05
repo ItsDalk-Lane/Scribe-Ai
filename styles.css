@@ -2075,6 +2075,27 @@ body {
 	margin-block: 0;
 }
 
+/* 右缘轨道与左缘镜像，并让出常显滚动条的实测宽度。 */
+.scribe-turn-navigator[data-edge="end"] {
+	inset-inline-start: auto;
+	inset-inline-end: calc(var(--scribe-space-row) + var(--scribe-chat-scrollbar, 0px));
+}
+
+.scribe-turn-navigator[data-edge="end"][data-compact] {
+	inset-inline-end: var(--scribe-chat-gutter);
+}
+
+.scribe-turn-navigator[data-edge="end"]:not([data-compact]) .scribe-ui-button.scribe-turn-marker {
+	place-items: center end;
+	justify-content: end;
+	padding: 0;
+	padding-inline-end: var(--scribe-space-half);
+}
+
+.scribe-turn-nav-label > .scribe-heading-nav-label {
+	padding-inline-start: calc(var(--scribe-heading-depth, 0) * var(--scribe-space-2));
+}
+
 .scribe-turn-nav-label {
 	display: grid;
 	justify-self: stretch;
@@ -9241,6 +9262,10 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	border-radius: var(--scribe-radius-full);
 	background: var(--scribe-thinking-fill) left / var(--scribe-level-position) 100% no-repeat var(--scribe-border);
 	direction: ltr;
+}
+
+.scribe-ui .scribe-thinking-card-slider[data-at-start] .scribe-ui-slider-with-ticks {
+	background-size: 0 100%;
 }
 
 .scribe-ui .scribe-thinking-card-slider .scribe-ui-slider[type="range"],

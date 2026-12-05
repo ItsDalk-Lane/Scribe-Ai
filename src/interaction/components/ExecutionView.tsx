@@ -13,6 +13,7 @@ import { uiText } from '../uiText';
 import ChatTurn from './ChatTurn';
 import { IconButton } from '../../ui/IconButton';
 import type { InspectSubagent } from './SubagentsPanel';
+import HeadingNavigator, { topWithin } from './HeadingNavigator';
 import TranscriptSelection from './TranscriptSelection';
 import TurnNavigator from './TurnNavigator';
 
@@ -100,7 +101,12 @@ export default function ExecutionView({
 		if (!element || !inner) return;
 		const ownerWindow = element.ownerDocument.defaultView;
 		if (!ownerWindow) return;
+		// 右缘的标题轨道要让出常显滚动条的宽度；悬浮滚动条不占位时为 0。
+		const measureScrollbar = () => element.parentElement?.style.setProperty('--scribe-chat-scrollbar',
+			`${element.offsetWidth - element.clientWidth}px`);
+		measureScrollbar();
 		const resize = new ownerWindow.ResizeObserver(() => {
+			measureScrollbar();
 			const hold = question.current || keepPosition.current;
 			keepPosition.current = false;
 			if (!hold && follow.current && element.clientHeight) element.scrollTop = element.scrollHeight;
@@ -122,13 +128,13 @@ export default function ExecutionView({
 		submissions={submissions} inspectSubagent={inspectSubagent} subagentNames={subagentNames}
 		request={liveRequest} model={liveModel} expanded={expanded} toggleExpanded={toggleExpanded} readOnly={temporary} automaticReview={automaticReview} live />);
 
-	function jumpTo(id: string) {
+	function jumpTo(id: string, target = Array.from(content.current?.querySelectorAll<HTMLElement>(':scope > .scribe-chat-run') ?? [])
+		.find((row) => row.dataset.taskId === id)) {
 		const element = scroll.current;
-		const target = Array.from(content.current?.querySelectorAll<HTMLElement>(':scope > .scribe-chat-run') ?? [])
-			.find((row) => row.dataset.taskId === id);
-		if (!element || !target) return;
+		const column = content.current;
+		if (!element || !column || !target?.isConnected) return;
 		target.focus({ preventScroll: true });
-		element.scrollTop = target.offsetTop;
+		element.scrollTop = topWithin(target, column);
 		jumpedTop.current = element.scrollTop;
 		follow.current = id === last && element.scrollHeight - element.scrollTop - element.clientHeight < 32;
 		setAway(!follow.current);
@@ -159,6 +165,8 @@ export default function ExecutionView({
 			{!loading && (onQuoteSelection || onSideChatSelection) && <TranscriptSelection key={conversationId} scroll={scroll}
 				content={content} onQuote={onQuoteSelection} onSideChat={onSideChatSelection} />}
 			{!loading && entries.length > 1 && <TurnNavigator key={`${conversationId}:turns`} entries={entries} current={current} onJump={jumpTo} />}
+			{!loading && current && <HeadingNavigator key={`${conversationId}:headings`} content={content} scroll={scroll}
+				current={current} onJump={jumpTo} />}
 			{!loading && away && (
 				<IconButton icon="arrow-down" className="scribe-chat-jump" aria-label={text.chatLatest} title={text.chatLatest} onClick={() => {
 					const element = scroll.current;

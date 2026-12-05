@@ -30,7 +30,9 @@ void test('thinking level keeps its discrete choices and does not implicitly sub
 	}
 	const view = renderInDom(t, <Fixture />);
 	const slider = view.getByRole<HTMLInputElement>('slider', { name: 'Thinking level' });
+	const track = slider.closest('section');
 	assert.equal(slider.value, '1');
+	assert.equal(track?.hasAttribute('data-at-start'), true);
 	assert.equal(slider.getAttribute('aria-valuetext'), 'Off');
 	const ticks = view.container.querySelector('.scribe-ui-slider-ticks');
 	assert.equal(ticks?.children.length, 3);
@@ -38,6 +40,7 @@ void test('thinking level keeps its discrete choices and does not implicitly sub
 	dispatchInDom(() => fireEvent.change(slider, { target: { value: '2' } }));
 	dispatchInDom(() => fireEvent.change(slider, { target: { value: '2' } }));
 	assert.deepEqual(chosen.mock.calls.map(call => call.arguments[0]), ['medium']);
+	assert.equal(track?.hasAttribute('data-at-start'), false);
 	assert.equal(slider.getAttribute('aria-valuetext'), 'Medium');
 	dispatchInDom(() => {
 		assert.equal(fireEvent.keyDown(slider, { key: 'ArrowUp' }), false);
@@ -65,9 +68,14 @@ void test('thinking level keeps its discrete choices and does not implicitly sub
 	Object.defineProperty(caption, 'scrollWidth', { value: caption.clientWidth });
 	dispatchInDom(() => fireEvent.pointerEnter(caption));
 	assert.equal(caption.getAttribute('aria-label'), '');
+	dispatchInDom(() => fireEvent.change(slider, { target: { value: '3' } }));
+	assert.equal(track?.hasAttribute('data-at-start'), false);
+	dispatchInDom(() => fireEvent.change(slider, { target: { value: '1' } }));
+	assert.equal(track?.hasAttribute('data-at-start'), true);
 
 	const single = renderInDom(t, <ThinkingSlider levels={['off']} disabled={false} onChange={chosen} />);
 	assert.equal(single.getByRole<HTMLInputElement>('slider').disabled, true);
+	assert.equal(single.getByRole<HTMLInputElement>('slider').closest('section')?.hasAttribute('data-at-start'), false);
 	const busy = renderInDom(t, <ThinkingSlider levels={['off', 'high']} disabled onChange={chosen} />);
 	assert.equal(busy.getByRole<HTMLInputElement>('slider').disabled, true);
 	const empty = renderInDom(t, <ThinkingSlider levels={[]} disabled={false} onChange={chosen} />);
