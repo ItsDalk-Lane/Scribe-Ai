@@ -1,13 +1,13 @@
+import { tr } from '../locales/translate';
 import { Component, Keymap, MarkdownRenderer, Notice, parseLinktext } from 'obsidian';
 import type { App } from 'obsidian';
-import { memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { deferChatMediaEmbeds } from '../chatMedia';
 import { parseInteractiveViewParts, type InteractiveViewPart } from '../interactiveViewReferences';
 import { renderChatMedia } from '../renderChatMedia';
 import { splitMarkdownBlocks } from '../markdownBlocks';
 import { resolveInlineNote } from '../noteCitations';
 import { uiText } from '../uiText';
-import { tr } from '../skills/dialog';
 import { EmptyState } from '../../ui/EmptyState';
 import { Spinner } from '../../ui/Spinner';
 import InteractiveViewCard, { InteractiveViewContext } from './InteractiveViewCard';
@@ -69,7 +69,9 @@ function linkInlineNotes(app: App, element: HTMLElement, host: Component) {
 	}
 }
 
-const MarkdownBlock = memo(function MarkdownBlock({ app, markdown, sourcePath, media }: { app: App; markdown: string; sourcePath: string; media: boolean }) {
+export const WorkspaceMarkdown = createContext(false);
+
+const MarkdownBlock = memo(function MarkdownBlock({ app, markdown, sourcePath, media, generic }: { app: App; markdown: string; sourcePath: string; media: boolean; generic: boolean }) {
 	const ref = useRef<HTMLDivElement>(null);
 	useLayoutEffect(() => {
 		const slot = ref.current;
@@ -85,17 +87,28 @@ const MarkdownBlock = memo(function MarkdownBlock({ app, markdown, sourcePath, m
 			const href = link?.dataset.href;
 			if (!href || link?.closest('.internal-embed')) return;
 			event.preventDefault();
-			if (resolves(href)) void app.workspace.openLinkText(href, sourcePath, Keymap.isModEvent(event) || 'tab');
+			if (!generic && resolves(href)) void app.workspace.openLinkText(href, sourcePath, Keymap.isModEvent(event) || 'tab');
 		};
 		host.registerDomEvent(rendered, 'click', openLink);
 		host.registerDomEvent(rendered, 'auxclick', openLink);
 		void (async () => {
 			try {
-				await MarkdownRenderer.render(app, deferChatMediaEmbeds(markdown), rendered, sourcePath, host);
+				const source = generic ? markdown.replace(wikilinkSource, (...match: unknown[]) => {
+					const raw = String(match[0]);
+					const groups = match.at(-1) as { wiki?: string } | undefined;
+					return groups?.wiki ? raw.replaceAll('[', '\\[').replaceAll(']', '\\]') : raw;
+				}) : markdown;
+				await MarkdownRenderer.render(app, deferChatMediaEmbeds(source), rendered, sourcePath, host);
 				if (rendered.parentNode === slot) {
-					replaceMissingLinks(rendered, markdown, resolves);
-					linkInlineNotes(app, rendered, host);
-					if (media) renderChatMedia(app, rendered, sourcePath, host);
+					if (generic) {
+						for (const link of Array.from(rendered.querySelectorAll('a.internal-link, a[href^="obsidian:"], .internal-embed'))) {
+							link.replaceWith(link.textContent || link.getAttribute('src') || '');
+						}
+					} else {
+						replaceMissingLinks(rendered, markdown, resolves);
+						linkInlineNotes(app, rendered, host);
+						if (media) renderChatMedia(app, rendered, sourcePath, host);
+					}
 				}
 			} catch {
 				if (rendered.parentNode === slot) rendered.textContent = markdown;
@@ -105,7 +118,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ app, markdown, sourcePath, m
 			host.unload();
 			rendered.remove();
 		};
-	}, [app, markdown, sourcePath, media]);
+	}, [app, markdown, sourcePath, media, generic]);
 	return <div ref={ref} />;
 });
 
@@ -119,7 +132,8 @@ export default memo(function ChatMarkdown({ app, content, media = false, views =
 	views?: InteractiveViewMode;
 }) {
 	// 固定这条消息的相对链接来源，流式追加时保留之前的渲染块。
-	const [sourcePath] = useState(() => app.workspace.getActiveFile()?.path ?? '');
+	const generic = useContext(WorkspaceMarkdown);
+	const [sourcePath] = useState(() => generic ? '' : app.workspace.getActiveFile()?.path ?? '');
 	const viewContext = useContext(InteractiveViewContext);
 	const enableViews = Boolean(views && viewContext);
 	const parts = useMemo<InteractiveViewPart[]>(() => {
@@ -134,10 +148,10 @@ export default memo(function ChatMarkdown({ app, content, media = false, views =
 			{parts.map((part, index) => part.kind === 'view'
 				? <InteractiveViewCard key={`${part.offset}:${part.reference.path}`} app={app} reference={part.reference} />
 				: part.kind === 'pending'
-					? <p key={index} className="scribe-view-pending" role="status"><Spinner />{tr('正在准备交互视图…', 'Preparing interactive view…')}</p>
+					? <p key={index} className="scribe-view-pending" role="status"><Spinner />{tr('preparing-interactive-view')}</p>
 				: part.kind === 'invalid'
-					? <div key={index} className="scribe-view scribe-view-error"><EmptyState className="scribe-view-status" role="status">{tr('交互视图引用格式无效。', 'Invalid interactive view reference.')}</EmptyState></div>
-				: <MarkdownBlock key={index} app={app} markdown={part.text} sourcePath={sourcePath} media={media} />)}
+					? <div key={index} className="scribe-view scribe-view-error"><EmptyState className="scribe-view-status" role="status">{tr('invalid-interactive-view-reference')}</EmptyState></div>
+				: <MarkdownBlock key={index} app={app} markdown={part.text} sourcePath={sourcePath} media={media} generic={generic} />)}
 		</div>
 	);
 });

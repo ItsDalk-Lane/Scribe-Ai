@@ -1,3 +1,4 @@
+import { workspaceWording } from '../context/workspacePrompt';
 import { provenanceSection } from '../../communication/requestProvenance';
 import { systemXml } from '../context/promptXml';
 import { Buffer } from 'node:buffer';
@@ -19,7 +20,7 @@ const reviewInstructions = [
 export async function reviewToolApproval(
 	models: Pick<ModelService, 'send' | 'contextLimits'>,
 	model: RunContext['model'],
-	{ instruction, approvalSource, conversationSource }: TaskRequest,
+	{ instruction, approvalSource, conversationSource, workspace }: TaskRequest,
 	operation: ToolApproval,
 	signal: AbortSignal,
 	evidence?: ReviewEvidence,
@@ -36,11 +37,13 @@ export async function reviewToolApproval(
 		preview = { ...details, changes };
 	}
 	const authorization = userAuthorization ?? approvalSource ?? (conversationSource ? undefined : instruction);
-	const content = JSON.stringify({ instruction: authorization,
+	const generic = workspace?.mode === 'directory';
+	const instructions = generic ? workspaceWording(reviewInstructions) : reviewInstructions;
+	const content = JSON.stringify({ instruction: authorization, ...(generic && { workspace: workspace.path }),
 		...(!userAuthorization && (approvalSource || conversationSource) && { delegatedTask: instruction }), operation: preview,
 		...(evidence && { delivery: evidence.body, sourceConversationEvidence: evidence.history }) });
 	const contextWindow = models.contextLimits?.(model)?.contextWindow || 32_000;
-	if (Buffer.byteLength(content) + Buffer.byteLength(reviewInstructions) > Math.min(64_000, contextWindow)) {
+	if (Buffer.byteLength(content) + Buffer.byteLength(instructions) > Math.min(64_000, contextWindow)) {
 		throw new Error('操作预览过长，AI 无法完整审核。请拆成较小的操作。');
 	}
 	const reviewSignal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
@@ -48,7 +51,7 @@ export async function reviewToolApproval(
 		...model,
 		auditApprovalId,
 		reasoning: null,
-		system: systemXml({ task: reviewInstructions }),
+		system: systemXml({ task: instructions }),
 		messages: [{ role: 'user', content, auditPromptSections: [
 			...(authorization ? [provenanceSection('user-request', authorization, 'approval:authorization')] : []),
 			provenanceSection('reference-material', JSON.stringify(preview), 'approval:' + (auditApprovalId ?? operation.target)),

@@ -1,10 +1,10 @@
+import { tr } from './locales/translate';
 import { ButtonComponent, Modal } from 'obsidian';
 import type { App } from 'obsidian';
 import { createHostDialogLayout } from '../ui/host/nativeControls';
 import { listItemClass } from '../ui/presentation';
 import type { Message, ResumePreview } from '../types';
 import { uiText } from './uiText';
-import { tr } from './skills/dialog';
 
 export function confirmResume(app: App, preview: ResumePreview, signal: AbortSignal, labelsOverride: {
 	title?: string; confirm?: string; disclosure?: string; scope?: string;
@@ -47,7 +47,7 @@ export function confirmResume(app: App, preview: ResumePreview, signal: AbortSig
 		for (const [index, message] of messages.entries()) {
 			const images = request.images?.references.get(index - Number(Boolean(request.system))) ?? [];
 			const data = [message.content, ...(message.toolCalls ?? []).map((call) => `${call.name} ${JSON.stringify(call.input)}`),
-				...images.map(({ kind, path }) => tr('图片附件（如可用）', 'Image attachment, if available') + ' · '
+				...images.map(({ kind, path }) => tr('image-attachment-if-available') + ' · '
 					+ (kind === 'pasted' || kind === 'tool' ? path.split('/').at(-1) : path)),
 			];
 			contents.createEl('strong', { text: message.toolName ?? labels[message.role] });

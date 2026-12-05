@@ -1,12 +1,12 @@
+import { tr } from './locales/translate';
 import { Modal } from 'obsidian';
 import type { App } from 'obsidian';
 import { dialogClass } from '../ui/presentation';
-import { tr } from './skills/dialog';
 
-export const imagePreviewLabel = () => tr('放大图片', 'Enlarge image');
+export const imagePreviewLabel = () => tr('enlarge-image');
 
 export function openImagePreview(app: App, source: string, label: string, trigger: HTMLElement, remote = false): () => void {
-	const modal = new Modal(app).setTitle(label || tr('图片预览', 'Image preview'));
+	const modal = new Modal(app).setTitle(label || tr('image-preview'));
 	modal.modalEl.addClass('scribe-image-preview-modal');
 	let opened = true;
 	modal.onOpen = () => {
@@ -17,11 +17,11 @@ export function openImagePreview(app: App, source: string, label: string, trigge
 		image.addEventListener('error', () => {
 			image.remove();
 			body.createEl('p', {
-				text: tr('图片无法加载，文件可能已移除或链接已失效。', 'Could not load the image. The file or link may no longer be available.'),
+				text: tr('could-not-load-the-image-the-file-or-link'),
 				attr: { role: 'status' },
 			});
 			if (remote) body.createEl('a', {
-				text: tr('打开原链接', 'Open original link'), href: source,
+				text: tr('open-original-link'), href: source,
 				attr: { target: '_blank', rel: 'noopener noreferrer' },
 			});
 		}, { once: true });

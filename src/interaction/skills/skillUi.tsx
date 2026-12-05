@@ -1,3 +1,6 @@
+import { skillDiagnostic } from './skillDiagnostics';
+import { existingContentText } from '../uiLanguage';
+import { tr } from '../locales/translate';
 import { Notice, setTooltip } from 'obsidian';
 import type { App, Modal } from 'obsidian';
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
@@ -14,7 +17,7 @@ import { Menu, MenuItem } from '../../ui/Menu';
 import { PortalProvider } from '../../ui/host/PortalProvider';
 import { updateOverflowTitle } from '../overflowTitle';
 import { HELP_TOOLTIP } from '../settingsHelp';
-import { confirmSkill, errorText, IconButton, openSkillDialog, SaveReview, tr } from './dialog';
+import { confirmSkill, errorText, IconButton, openSkillDialog, SaveReview } from './dialog';
 import { LocalImport, openPackageReview, RestoreBuiltins, SystemImport } from './importDialogs';
 import { SkillDetails, SkillIcon, SkillSwitch, sourceLabel } from './skillDetails';
 import { SkillEditorSession } from './editorDraft';
@@ -27,9 +30,9 @@ function SkillPreferences({ plugin }: { plugin: ScribeAiPlugin }) {
 }
 
 export function openSkillDraftReview(app: App, initialContent: string, save: (content: string, target?: string) => Promise<void>, signal?: AbortSignal, sharedDirectories?: readonly string[]) {
-	return openSkillDialog(app, tr('确认技能草稿', 'Review skill draft'), (done, active) => <SaveReview
-		initialContent={initialContent} sharedDirectories={sharedDirectories} label={tr('保存', 'Save')} commit={save} done={done} signal={active}>
-		<p>{tr('请检查完整草稿。选择保存后才会安装这项技能。', 'Review the complete draft. The skill is installed when you choose Save.')}</p>
+	return openSkillDialog(app, tr('review-skill-draft'), (done, active) => <SaveReview
+		initialContent={initialContent} sharedDirectories={sharedDirectories} label={tr('save')} commit={save} done={done} signal={active}>
+		<p>{tr('review-the-complete-draft-the-skill-is-installed-when')}</p>
 	</SaveReview>, signal);
 }
 export function openGithubSkillReview(app: App, preview: ImportPreview, install: (target?: string) => Promise<void>, signal?: AbortSignal, sharedDirectories?: readonly string[]) {
@@ -135,26 +138,26 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 	}
 	const launch = async (skill: LibrarySkill, kind: 'use' | 'create') => {
 		if (!skill.enabled) {
-			if (!await confirmSkill(app, tr('启用并使用技能', 'Enable and use skill'), tr('打开聊天前启用 ', 'Enable before opening a chat: ') + skill.name + '？', tr('启用并使用', 'Enable and use'), controller.current.signal)) return;
+			if (!await confirmSkill(app, tr('enable-and-use-skill'), tr('enable-skill-before-opening-chat', { name: skill.name }), tr('enable-and-use'), controller.current.signal)) return;
 			await library.setEnabled(skill.name, true); await changed();
 		}
-		const draft = kind === 'create' ? tr('请帮我创建一个技能。', 'Help me create a skill.') : skill.defaultPrompt || ('$' + skill.name + ' ');
+		const draft = kind === 'create' ? existingContentText('请帮我创建一个技能。', 'Help me create a skill.') : skill.defaultPrompt || ('$' + skill.name + ' ');
 		await plugin.openSkillChat({ kind, skillId: skill.path, draft });
 		settingsHost(app)?.close();
 	};
 	const repair = async (skill: LibrarySkill) => {
-		await plugin.openSkillChat({ kind: 'repair', skillId: skill.path, draft: tr('请修复这个技能。', 'Please repair this skill.') + '\n' + skill.path + '\n' + (skill.error ?? tr('无法打开技能文件。', 'The skill file could not be opened.')) });
+		await plugin.openSkillChat({ kind: 'repair', skillId: skill.path, draft: existingContentText('请修复这个技能。', 'Please repair this skill.') + '\n' + skill.path + '\n' + (skill.error ?? existingContentText('无法打开技能文件。', 'The skill file could not be opened.')) });
 		settingsHost(app)?.close();
 	};
 	const uninstall = async (skill: LibrarySkill): Promise<boolean> => {
 		const builtin = skill.source.kind === 'builtin';
 		const revision = await library.revision(skill.name);
-		if (!await confirmSkill(app, tr('卸载 ', 'Uninstall ') + skill.name + '？',
-			builtin ? tr('将移除此内置技能和配套文件。之后可通过“添加内置技能”重新安装。', 'This removes the built-in skill and supporting files. Add built-in skills can reinstall it.')
-				: tr('将永久删除已安装的技能文件夹和配套文件，保留原始导入来源。', 'This permanently removes the installed folder and its supporting files. The original source is kept.'),
-			tr('卸载', 'Uninstall'), controller.current.signal)) return false;
+		if (!await confirmSkill(app, tr('uninstall-skill-confirmation', { name: skill.name }),
+			builtin ? tr('this-removes-the-built-in-skill-and-supporting-files')
+				: tr('this-permanently-removes-the-installed-folder-and-its-supporting'),
+			tr('uninstall'), controller.current.signal)) return false;
 		await library.remove(skill.name, revision);
-		SkillEditorSession.discard(library, skill.name); await changed(); new Notice(tr('技能已卸载', 'Skill uninstalled'));
+		SkillEditorSession.discard(library, skill.name); await changed(); new Notice(tr('skill-uninstalled'));
 		return true;
 	};
 	const toggle = (skill: LibrarySkill, enabled: boolean) => perform(async () => { await library.setEnabled(skill.name, enabled); await changed(); });
@@ -162,7 +165,7 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 		// The native dialog blurs the menu item before its React content can receive focus.
 		skipMenuReturnFocus.current = true;
 		setMenu(false);
-		const title = which === 'restore' ? tr('添加内置技能', 'Add built-in skills') : which === 'system' ? tr('系统搜索', 'System search') : tr('本地导入', 'Local import');
+		const title = which === 'restore' ? tr('add-built-in-skills') : which === 'system' ? tr('system-search') : tr('local-import');
 		void openSkillDialog(app, title, (done, signal) => {
 			const props = { app, library, signal, changed };
 			return which === 'restore' ? <RestoreBuiltins {...props} /> : which === 'system' ? <SystemImport {...props} /> : <LocalImport signal={signal} done={done} select={(path) => {
@@ -172,7 +175,7 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 					try {
 						if (!active.aborted && await openPackageReview(app, preview, (_, review) => library.install(preview, review), active)) {
 							await changed();
-							new Notice(tr('已导入技能', 'Skill imported'));
+							new Notice(tr('skill-imported'));
 						}
 					} finally { library.discard(preview); }
 				});
@@ -181,7 +184,7 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 	}
 	async function currentSkill(name: string) {
 		const found = (await library.list()).find((item) => item.name === name);
-		if (!found) throw new Error(tr('技能已变化，请刷新列表。', 'The skill has changed. Refresh the list.'));
+		if (!found) throw new Error(tr('the-skill-has-changed-refresh-the-list'));
 		return found;
 	}
 	function openDetails(skill: LibrarySkill) {
@@ -213,11 +216,11 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 		{error && <p role="alert" className="scribe-skill-error">{error}</p>}
 		<SkillPreferences plugin={plugin} />
 		<section className="scribe-settings-group scribe-skill-library">
-			<header className="scribe-skill-toolbar"><strong>{tr('技能', 'Skills')} <span className="scribe-skill-meta">{rows.length}</span></strong>
-				<div className="scribe-skill-search"><Input type="text" ref={searchInput} aria-label={tr('搜索技能', 'Search skills')} placeholder={tr('搜索技能…', 'Search skills…')}
+			<header className="scribe-skill-toolbar"><strong>{tr('skills')} <span className="scribe-skill-meta">{rows.length}</span></strong>
+				<div className="scribe-skill-search"><Input type="text" ref={searchInput} aria-label={tr('search-skills')} placeholder={tr('skill-ui-search-skills')}
 					value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
 					{query && <SharedIconButton className="scribe-skill-search-clear" icon="circle-x" size="sm" variant="ghost"
-						aria-label={tr('清除搜索', 'Clear search')} onClick={() => { setQuery(''); searchInput.current?.focus(); }} />}
+						aria-label={tr('clear-search')} onClick={() => { setQuery(''); searchInput.current?.focus(); }} />}
 					<Icon name="search" /></div>
 				<div className="scribe-skill-actions">
 					<Menu open={menu} ref={menuPopup} onOpenChange={(open, { reason }) => {
@@ -230,38 +233,38 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 						const { activeElement, body } = trigger.ownerDocument;
 						return activeElement === body || activeElement === trigger || Boolean(menuPopup.current?.contains(activeElement));
 					}} disabled={busy} side="bottom" align="end" sideOffset={4} className="scribe-skill-add-menu"
-						trigger={<Button ref={menuTrigger} variant="primary" className="scribe-skill-add-trigger"><Icon name="plus" />{tr('添加技能', 'Add skill')}<Icon name="chevron-down" /></Button>}>
+						trigger={<Button ref={menuTrigger} variant="primary" className="scribe-skill-add-trigger"><Icon name="plus" />{tr('add-skill')}<Icon name="chevron-down" /></Button>}>
 						<MenuItem onClick={() => { setMenu(false); void perform(async () => {
 							const creator = (await library.list()).find((item) => item.name === 'skill-creator' && item.source.kind === 'builtin' && !item.error && item.userInvocable);
-							if (!creator) throw new Error(tr('请先通过“添加内置技能”恢复内置的 skill-creator 技能。', 'Add the built-in skill-creator first.'));
+							if (!creator) throw new Error(tr('add-the-built-in-skill-creator-first'));
 							await launch(creator, 'create');
-						}); }}>{tr('Agent 创建', 'Create with Agent')}</MenuItem>
-						<MenuItem onClick={() => show('system')}>{tr('系统搜索', 'System search')}</MenuItem>
-						<MenuItem onClick={() => show('local')}>{tr('本地导入', 'Local import')}</MenuItem>
-						{hasRestorableBuiltins && <MenuItem onClick={() => show('restore')}>{tr('添加内置技能', 'Add built-in skills')}</MenuItem>}
+						}); }}>{tr('create-with-agent')}</MenuItem>
+						<MenuItem onClick={() => show('system')}>{tr('system-search')}</MenuItem>
+						<MenuItem onClick={() => show('local')}>{tr('local-import')}</MenuItem>
+						{hasRestorableBuiltins && <MenuItem onClick={() => show('restore')}>{tr('add-built-in-skills')}</MenuItem>}
 					</Menu></div></header>
-			{(busy || loading) && <p role="status">{busy ? tr('正在更新技能…', 'Updating skills…') : tr('正在读取…', 'Loading…')}</p>}
-			{attention && <p className="scribe-skill-meta" role="status">{tr('部分内置技能需要处理。打开“添加内置技能”可查看名称冲突或本地修改。', 'Some built-in skills need attention. Open Add built-in skills to review conflicts or local changes.')}</p>}
+			{(busy || loading) && <p role="status">{busy ? tr('updating-skills') : tr('loading')}</p>}
+			{attention && <p className="scribe-skill-meta" role="status">{tr('some-built-in-skills-need-attention-open-add-built')}</p>}
 			{(budget.shortened || budget.omitted.length > 0 || (budget.listed ?? 0) > 0) && <p className="scribe-skill-meta" role="status">{
-				budget.omitted.length ? tr('模型可见目录已省略以下技能', 'Skills omitted from the model-visible catalog') + ' · ' + budget.omitted.join(', ')
-					: budget.shortened ? tr('模型可见目录已缩短技能描述。', 'Descriptions in the model-visible catalog have been shortened.')
-						: tr('模型可见目录正常，共 ', 'Model-visible catalog: ') + budget.listed + tr(' 项。', ' skills.')
+				budget.omitted.length ? tr('skills-omitted-from-the-model-visible-catalog', { names: budget.omitted.join(', ') })
+					: budget.shortened ? tr('descriptions-in-the-model-visible-catalog-have-been-shortened')
+						: tr('model-visible-skill-count', { count: budget.listed ?? 0 })
 			}</p>}
-			<section className="scribe-skill-list" aria-label={tr('您的技能', 'Your skills')}>{filtered.map((skill) => <div key={skill.path} className="scribe-skill-card">
+			<section className="scribe-skill-list" aria-label={tr('your-skills')}>{filtered.map((skill) => <div key={skill.path} className="scribe-skill-card">
 				<Button variant="ghost" className="scribe-skill-summary" onClick={() => openDetails(skill)}>
 					<span className="scribe-skill-inline"><SkillIcon skill={skill} library={library} />
 						<strong onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>{skill.displayName || skill.name}</strong>
-						<span className="scribe-setting-help" tabIndex={0} role="img" aria-label={skill.error || skill.shortDescription || skill.description}
-							ref={(element) => { if (element) setTooltip(element, skill.error || skill.shortDescription || skill.description, HELP_TOOLTIP); }}><Icon name="circle-help" /></span>
+						<span className="scribe-setting-help" tabIndex={0} role="img" aria-label={skill.error ? skillDiagnostic(skill.error) : skill.shortDescription || skill.description}
+							ref={(element) => { if (element) setTooltip(element, skill.error ? skillDiagnostic(skill.error) : skill.shortDescription || skill.description, HELP_TOOLTIP); }}><Icon name="circle-help" /></span>
 						<Badge>{sourceLabel(skill.source.kind)}</Badge>
 					</span>
 				</Button>
-				<div className="scribe-skill-inline"><IconButton label={tr('立即使用 ', 'Use now: ') + skill.name} name="play" disabled={busy || Boolean(skill.error) || !skill.userInvocable} onClick={() => void perform(() => launch(skill, 'use'))} />
-					<SkillSwitch skill={skill} busy={busy} onToggle={(enabled) => void toggle(skill, enabled)} /><IconButton label={tr('卸载 ', 'Uninstall ') + skill.name} name="trash-2" disabled={busy} onClick={() => void perform(async () => { await uninstall(skill); })} /></div>
+				<div className="scribe-skill-inline"><IconButton label={tr('use-skill-by-name', { name: skill.name })} name="play" disabled={busy || Boolean(skill.error) || !skill.userInvocable} onClick={() => void perform(() => launch(skill, 'use'))} />
+					<SkillSwitch skill={skill} busy={busy} onToggle={(enabled) => void toggle(skill, enabled)} /><IconButton label={tr('uninstall-skill-by-name', { name: skill.name })} name="trash-2" disabled={busy} onClick={() => void perform(async () => { await uninstall(skill); })} /></div>
 			</div>)}
-			{!loading && !filtered.length && (rows.length ? <EmptyState>{tr('没有符合搜索条件的技能。', 'No skills match your search.')}</EmptyState>
-				: <EmptyState as="div" className="scribe-skill-empty"><Icon name="layout-grid" />{tr('暂无技能', 'No skills yet')}</EmptyState>)}</section>
-			{stale.length > 0 && <p role="status" className="scribe-skill-meta">{tr('以下技能已超过 90 天未使用', 'Not used in over 90 days')} · {stale.map((s) => s.name).join(', ')}</p>}
+			{!loading && !filtered.length && (rows.length ? <EmptyState>{tr('no-skills-match-your-search')}</EmptyState>
+				: <EmptyState as="div" className="scribe-skill-empty"><Icon name="layout-grid" />{tr('no-skills-yet')}</EmptyState>)}</section>
+			{stale.length > 0 && <p role="status" className="scribe-skill-meta">{tr('not-used-in-over-90-days')} · {stale.map((s) => s.name).join(', ')}</p>}
 		</section>
 	</div>;
 }

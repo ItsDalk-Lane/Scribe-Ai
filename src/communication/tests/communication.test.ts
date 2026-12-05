@@ -3,6 +3,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { once } from 'node:events';
 import http from 'node:http';
 import test from 'node:test';
+import { clearTimeout, setTimeout } from 'node:timers';
 import { gzipSync } from 'node:zlib';
 import type { App } from 'obsidian';
 import type { ImageModel, Provider } from '@earendil-works/pi-ai';
@@ -776,7 +777,7 @@ void test('A configured provider connection switches adapter without rewriting i
 	assert.equal(service.providers().find(({ id }) => id === 'test-google')?.models[0]?.api, 'google-generative-ai');
 });
 
-void test('Google SDK uses the configured transport without touching global fetch', async () => {
+void test('Google SDK uses the configured transport without touching global fetch', async (t) => {
 	const paths: string[] = [];
 	const googleTransport: Transport = {
 		...transport,
@@ -785,25 +786,21 @@ void test('Google SDK uses the configured transport without touching global fetc
 			return nodeFetch(input, init);
 		},
 	};
-	const originalFetch = globalThis.fetch;
-	globalThis.fetch = () => Promise.reject(new Error('Global fetch was used'));
-	try {
-		for (const protocol of ['google-generative-ai', 'google-vertex']) {
-			const service = createModelService(credentials, googleTransport, {
-				additionalProviders: [testProvider('google-generative-ai')],
-				protocols: () => ({ 'test-google': protocol }),
-				baseUrls: () => ({ 'test-google': `${baseUrl}/v1beta` }),
-			});
-			const result = await service.send({ providerId: 'test-google', model: 'test-model', messages: [{ role: 'user', content: 'Hello' }], tools: [] });
-			assert.equal(result.content, 'Hello from Google');
-		}
-		assert.deepEqual(paths, [
-			'/v1beta/models/test-model:streamGenerateContent',
-			'/v1beta/publishers/google/models/test-model:streamGenerateContent',
-		]);
-	} finally {
-		globalThis.fetch = originalFetch;
+	const fallbackFetch = t.mock.method(globalThis, 'fetch', () => Promise.reject(new Error('Global fetch was used')));
+	for (const protocol of ['google-generative-ai', 'google-vertex']) {
+		const service = createModelService(credentials, googleTransport, {
+			additionalProviders: [testProvider('google-generative-ai')],
+			protocols: () => ({ 'test-google': protocol }),
+			baseUrls: () => ({ 'test-google': `${baseUrl}/v1beta` }),
+		});
+		const result = await service.send({ providerId: 'test-google', model: 'test-model', messages: [{ role: 'user', content: 'Hello' }], tools: [] });
+		assert.equal(result.content, 'Hello from Google');
 	}
+	assert.deepEqual(paths, [
+		'/v1beta/models/test-model:streamGenerateContent',
+		'/v1beta/publishers/google/models/test-model:streamGenerateContent',
+	]);
+	assert.equal(fallbackFetch.mock.callCount(), 0);
 });
 
 void test('Google response records provider confirmation of video input', async () => {

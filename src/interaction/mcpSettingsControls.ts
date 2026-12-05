@@ -1,9 +1,11 @@
+import { displayMcpConfigError } from '../tools/external/mcpConfigText';
+import { selectUiText } from './uiLanguage';
+import { tr } from './locales/translate';
 import { createHostInput, createHostSegmentedRadio, createHostSegmentedRadioGroup } from '../ui/host/nativeControls';
 import type { App } from 'obsidian';
 import { extractMcpArgumentSecrets } from '../tools/external/mcpArgumentSecrets';
 import { confirmAction } from './ConfirmModal';
 import type ScribeAiPlugin from '../main';
-import { tr } from './skills/dialog';
 
 export type McpSettingsManager = NonNullable<ScribeAiPlugin['services']['tools']['mcp']>;
 export type McpServerView = ReturnType<McpSettingsManager['snapshot']>[number];
@@ -16,9 +18,9 @@ export async function setMcpEnabled(app: App, manager: McpSettingsManager, serve
 			cwd: server.cwd ?? '.', envVars: server.envVars, secretRefs: server.secretRefs }, null, 2)
 			.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, (char) => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
 		const approved = await new Promise<boolean>((answer) => confirmAction(app, {
-			title: tr('允许在此设备启动本地服务', 'Allow this local service on this device'),
-			message: tr('此程序将以你的账户权限运行。已批准的配置会在以后打开此库时自动启动。', 'This program will run with your account permissions. The approved configuration will start when this vault opens.') + '\n' + preview,
-			confirmText: tr('允许启动', 'Allow startup'), cancelText: tr('取消', 'Cancel'),
+			title: tr('allow-this-local-service-on-this-device'),
+			message: tr('this-program-will-run-with-your-account-permissions-the') + '\n' + preview,
+			confirmText: tr('allow-startup'), cancelText: tr('cancel'),
 			onConfirm: () => answer(true), onClose: () => answer(false),
 		}));
 		if (!approved) return;
@@ -79,9 +81,9 @@ export function mcpSearch(parent: HTMLElement, label: string, change: (query: st
 export function mcpStatus(view?: McpServerView, includeError = true): string {
 	const state = view?.state ?? 'disabled';
 	const status = {
-		disabled: tr('已停用', 'Disabled'), connecting: tr('正在连接', 'Connecting'),
-		ready: tr('已连接', 'Connected'), auth: tr('需要登录', 'Sign-in required'),
-		error: tr('连接失败', 'Connection failed'),
+		disabled: tr('disabled'), connecting: tr('connecting'),
+		ready: tr('connected'), auth: tr('sign-in-required'),
+		error: tr('connection-failed'),
 	}[state];
-	return includeError && view?.error ? status + ' · ' + view.error : status;
+	return includeError && view?.error ? status + ' · ' + displayMcpConfigError(view.error, selectUiText) : status;
 }

@@ -1,27 +1,28 @@
+import { tr } from './locales/translate';
 import { Setting } from 'obsidian';
 import type ScribeAiPlugin from '../main';
 import type { DiscardReason } from '../orchestration/completion/reconcile';
 import { completionBaseUrl, normalizeCompletionSettings, type CompletionSettings } from '../orchestration/completion/settings';
 import { keyBinding } from '../orchestration/completion/trigger';
 import { renderCredentialLink } from './credentialLink';
-import { errorText, tr } from './skills/dialog';
+import { errorText } from './skills/dialog';
 import { uiText } from './uiText';
 
 const discardLabels: Record<DiscardReason, string> = {
-	unsupported: tr('位置不支持', 'Unsupported position'),
-	circuit_open: tr('熔断中', 'Circuit open'),
-	aborted: tr('已取消', 'Cancelled'),
-	timeout: tr('超时', 'Timed out'),
-	http_error: tr('请求失败', 'Request failed'),
-	finish_reason: tr('终止原因不可信', 'Untrusted finish reason'),
-	empty: tr('结果为空', 'Empty'),
-	no_boundary: tr('找不到安全边界', 'No safe boundary'),
-	unbalanced_markdown: tr('标记不闭合', 'Unbalanced markers'),
-	unclosed_fence: tr('围栏不闭合', 'Unclosed fence'),
-	duplicate_suffix: tr('与后文重复', 'Duplicates suffix'),
-	block_conflict: tr('块级冲突', 'Block conflict'),
-	stale: tr('文档已变化', 'Document changed'),
-	unverified_fact: tr('缺少唯一的事实依据', 'No unique fact in this note'),
+	unsupported: tr('unsupported-position'),
+	circuit_open: tr('circuit-open'),
+	aborted: tr('cancelled'),
+	timeout: tr('timed-out'),
+	http_error: tr('request-failed'),
+	finish_reason: tr('untrusted-finish-reason'),
+	empty: tr('empty'),
+	no_boundary: tr('no-safe-boundary'),
+	unbalanced_markdown: tr('unbalanced-markers'),
+	unclosed_fence: tr('unclosed-fence'),
+	duplicate_suffix: tr('duplicates-suffix'),
+	block_conflict: tr('block-conflict'),
+	stale: tr('document-changed'),
+	unverified_fact: tr('no-unique-fact-in-this-note'),
 };
 
 /** 服务设置里的「自动补全」页：只放配置项，管线本身在 orchestration/completion。 */
@@ -41,24 +42,22 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 		}
 	};
 
-	new Setting(group).setName(tr('启用自动补全', 'Enable auto-completion'))
-		.setDesc(tr('按下触发键时，把光标前后的笔记原文发送给 DeepSeek 的中间填充补全接口，结果显示为幽灵文字，再按一次接受、Esc 丢弃。默认关闭。',
-			'Pressing the trigger key sends the note text around the cursor to DeepSeek fill-in-the-middle completion. Results appear as ghost text; press it again to accept or Esc to dismiss. Off by default.'))
+	new Setting(group).setName(tr('enable-auto-completion'))
+		.setDesc(tr('pressing-the-trigger-key-sends-the-note-text-around'))
 		.addToggle((toggle) => toggle.setValue(current().enabled).onChange(async (enabled) => {
 			if (!await save((value) => ({ ...value, enabled }))) toggle.setValue(current().enabled);
 		}));
 
-	const trigger = new Setting(group).setName(tr('触发按键', 'Trigger key'))
-		.setDesc(tr('没有建议时按它请求补全，有建议时按它接受。选中输入框后按下要用的组合键，Esc 取消录制。',
-			'Press it to request a completion and press it again to accept. Select the field and press the combination you want; Esc cancels recording.'));
+	const trigger = new Setting(group).setName(tr('trigger-key'))
+		.setDesc(tr('press-it-to-request-a-completion-and-press-it'));
 	trigger.addText((entry) => {
 		entry.setValue(current().triggerKey);
 		entry.inputEl.readOnly = true;
-		entry.inputEl.setAttribute('aria-label', tr('触发按键', 'Trigger key'));
+		entry.inputEl.setAttribute('aria-label', tr('trigger-key'));
 		let recording = false;
 		entry.inputEl.addEventListener('focus', () => {
 			recording = true;
-			entry.setValue(tr('按下按键…', 'Press a key…'));
+			entry.setValue(tr('press-a-key'));
 		});
 		entry.inputEl.addEventListener('blur', () => {
 			recording = false;
@@ -81,11 +80,11 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 		});
 	});
 
-	const credential = new Setting(group).setName(tr('补全 API 密钥', 'Completion API key'));
+	const credential = new Setting(group).setName(tr('completion-api-key'));
 	const describeCredential = () => {
 		const reuse = current().credentialId === undefined
 			&& Boolean(plugin.services.settings.communication.credentialIds.deepseek);
-		credential.setDesc(reuse ? tr('正在使用模型设置中关联的 DeepSeek 密钥。', 'Uses the DeepSeek key linked in model settings.') : '');
+		credential.setDesc(reuse ? tr('uses-the-deepseek-key-linked-in-model-settings') : '');
 	};
 	renderCredentialLink(plugin.app, credential.controlEl, credential.nameEl, {
 		text: uiText(),
@@ -111,14 +110,13 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 			});
 		});
 	};
-	textRow(tr('接口地址', 'Endpoint'), tr('DeepSeek 中间填充补全的 Beta 地址，请求发往该地址下的 /completions。',
-		'DeepSeek beta endpoint for fill-in-the-middle; requests go to /completions under it.'),
+	textRow(tr('endpoint'), tr('deepseek-beta-endpoint-for-fill-in-the-middle-requests'),
 	() => current().baseUrl, (value) => save((config) => ({ ...config, baseUrl: value })),
 	(typed) => completionBaseUrl(typed) === typed.replace(/\/+$/u, '') ? undefined
-		: tr('请输入不带账号密码的 HTTPS 地址（本机服务可用 HTTP）。', 'Enter an HTTPS URL without credentials (HTTP is allowed for local services).'));
-	textRow(tr('模型', 'Model'), tr('用于补全的模型名称。', 'Model used for completion.'),
+		: tr('enter-an-https-url-without-credentials-http-is-allowed'));
+	textRow(tr('model'), tr('model-used-for-completion'),
 		() => current().model, (value) => save((config) => ({ ...config, model: value })),
-		(typed) => typed ? undefined : tr('请填写模型名称。', 'Enter a model name.'));
+		(typed) => typed ? undefined : tr('enter-a-model-name'));
 
 	const numberRow = (name: string, description: string, min: number, max: number, step: number,
 		read: () => number, write: (value: number) => void) => {
@@ -135,38 +133,34 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 			});
 		});
 	};
-	numberRow(tr('温度', 'Temperature'), tr('越高越发散，建议在 0.2～0.7 之间实测。', 'Higher is more varied; try 0.2–0.7.'),
+	numberRow(tr('temperature'), tr('higher-is-more-varied-try-0-2-0-7'),
 		0, 2, 0.1, () => current().temperature, (value) => void save((config) => ({ ...config, temperature: value })));
-	numberRow(tr('超时（毫秒）', 'Timeout (ms)'), tr('超过这个时长就静默丢弃本次补全。连续三次限速、服务端故障或超时后熔断 30 秒。',
-		'Discard the completion silently after this long. Three consecutive rate limits, server errors or timeouts open a 30-second circuit breaker.'),
+	numberRow(tr('timeout-ms'), tr('discard-the-completion-silently-after-this-long-three-consecutive'),
 	1000, 30_000, 500, () => current().timeoutMs, (value) => void save((config) => ({ ...config, timeoutMs: value })));
 
 	const advanced = group.createDiv({ cls: 'scribe-search-advanced' });
-	new Setting(advanced).setName(tr('回退到分句标点', 'Fall back to clause punctuation'))
-		.setDesc(tr('输出被长度截断且找不到句末标点时，允许退到逗号、顿号。默认关闭。',
-			'When output is cut by length and no sentence end is found, allow falling back to commas. Off by default.'))
+	new Setting(advanced).setName(tr('fall-back-to-clause-punctuation'))
+		.setDesc(tr('when-output-is-cut-by-length-and-no-sentence'))
 		.addToggle((toggle) => toggle.setValue(current().clauseFallback).onChange(async (clauseFallback) => {
 			if (!await save((value) => ({ ...value, clauseFallback }))) toggle.setValue(current().clauseFallback);
 		}));
-	new Setting(advanced).setName(tr('附带标题与相关原文', 'Include headings and related text'))
-		.setDesc(tr('可随请求发送笔记名、小节标题和同节内与当前句开头匹配的唯一原句。若原句与光标两侧吻合，在本地补齐。默认关闭。',
-			'Can send the note name, section headings, and a uniquely matching sentence from the same section. If it fits both sides of the cursor, the gap is filled locally. Off by default.'))
+	new Setting(advanced).setName(tr('include-headings-and-related-text'))
+		.setDesc(tr('can-send-the-note-name-section-headings-and-a'))
 		.addToggle((toggle) => toggle.setValue(current().includeHeadingContext).onChange(async (includeHeadingContext) => {
 			if (!await save((value) => ({ ...value, includeHeadingContext }))) toggle.setValue(current().includeHeadingContext);
 		}));
 
-	const metrics = new Setting(advanced).setName(tr('最近补全', 'Recent completions'))
-		.setDesc(tr('还没有补全记录。', 'No completions yet.'));
+	const metrics = new Setting(advanced).setName(tr('recent-completions'))
+		.setDesc(tr('no-completions-yet'));
 	const paintMetrics = () => {
 		const { total, lengthShare, cacheHitRate, medianMs, p95Ms, discards } = plugin.services.completion.metrics();
 		if (!total) return;
 		const percent = (value: number) => Math.round(value * 100) + '%';
-		metrics.setDesc(tr(
-			`最近 ${total} 次：长度截断 ${percent(lengthShare)}，缓存命中 ${percent(cacheHitRate)}，中位 ${medianMs} 毫秒，P95 ${p95Ms} 毫秒。`
-			+ (discards.length ? '丢弃：' + discards.map(([reason, count]) => `${discardLabels[reason]} ${count}`).join('、') : ''),
-			`Last ${total}: length-capped ${percent(lengthShare)}, cache hit ${percent(cacheHitRate)}, median ${medianMs} ms, P95 ${p95Ms} ms.`
-			+ (discards.length ? ' Discarded: ' + discards.map(([reason, count]) => `${discardLabels[reason]} ${count}`).join(', ') : ''),
-		));
+		metrics.setDesc(tr('completion-metrics', {
+			total, lengthShare: percent(lengthShare), cacheHitRate: percent(cacheHitRate), medianMs, p95Ms,
+		}) + (discards.length ? tr('completion-metrics-discarded', {
+			counts: discards.map(([reason, count]) => `${discardLabels[reason]} ${count}`).join(tr('list-separator')),
+		}) : ''));
 	};
 	paintMetrics();
 	const unsubscribe = plugin.services.completion.subscribe(() => { if (!disposed) paintMetrics(); });

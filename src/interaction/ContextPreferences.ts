@@ -1,10 +1,10 @@
+import { tr } from './locales/translate';
 import { Modal, Notice, Setting } from 'obsidian';
 import type { FileSystemAdapter } from 'obsidian';
 import type ScribeAiPlugin from '../main';
 import { createHostDialogContainer, createHostDialogLayout } from '../ui/host/nativeControls';
 import { dialogClass, emptyStateClass } from '../ui/presentation';
 import { createLongTermMemory, type MemoryEntry, type MemoryRun } from '../orchestration/context/longTermMemory';
-import { tr } from './skills/dialog';
 
 function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntry, refresh: () => void) {
 	const modal = new Modal(plugin.app).setTitle(entry.topic);
@@ -12,13 +12,13 @@ function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntr
 	const { body, actions } = createHostDialogLayout(modal.contentEl);
 	let summary = entry.summary;
 	let content = entry.content;
-	new Setting(body).setName(tr('摘要', 'Summary')).addText((input) =>
+	new Setting(body).setName(tr('summary')).addText((input) =>
 		input.setValue(summary).onChange((value) => { summary = value; }));
-	new Setting(body).setName(tr('正文', 'Notes')).addTextArea((input) =>
+	new Setting(body).setName(tr('notes')).addTextArea((input) =>
 		input.setValue(content).onChange((value) => { content = value; }));
 	const error = body.createEl('p', { attr: { role: 'alert' } });
 	const controls = new Setting(actions);
-	controls.addButton((button) => button.setButtonText(tr('保存', 'Save')).setCta().onClick(async () => {
+	controls.addButton((button) => button.setButtonText(tr('save')).setCta().onClick(async () => {
 		button.setDisabled(true);
 		try {
 			await memory.save(entry.topic, summary, content, entry, true);
@@ -30,13 +30,13 @@ function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntr
 			button.setDisabled(false);
 		}
 	}));
-	controls.addButton((button) => button.setButtonText(tr('删除', 'Delete')).onClick(() => {
-		const confirm = new Modal(plugin.app).setTitle(tr('删除这条记忆？', 'Delete this memory?'));
+	controls.addButton((button) => button.setButtonText(tr('delete')).onClick(() => {
+		const confirm = new Modal(plugin.app).setTitle(tr('delete-this-memory'));
 		confirm.contentEl.addClass('scribe-memory-content');
 		const confirmActions = createHostDialogContainer(confirm.contentEl).createDiv({ cls: dialogClass('actions') });
 		const controls = new Setting(confirmActions);
-		controls.addButton((cancel) => cancel.setButtonText(tr('取消', 'Cancel')).onClick(() => confirm.close()));
-		controls.addButton((remove) => remove.setButtonText(tr('删除', 'Delete')).onClick(async () => {
+		controls.addButton((cancel) => cancel.setButtonText(tr('cancel')).onClick(() => confirm.close()));
+		controls.addButton((remove) => remove.setButtonText(tr('delete')).onClick(async () => {
 			remove.setDisabled(true);
 			try {
 				await memory.remove(entry.topic, entry, true);
@@ -54,25 +54,24 @@ function editMemory(plugin: ScribeAiPlugin, memory: MemoryRun, entry: MemoryEntr
 }
 
 function manageMemory(plugin: ScribeAiPlugin, memory: MemoryRun) {
-	const modal = new Modal(plugin.app).setTitle(tr('管理长期记忆', 'Manage long-term memory'));
+	const modal = new Modal(plugin.app).setTitle(tr('manage-long-term-memory'));
 	modal.contentEl.addClass('scribe-memory-content');
 	const body = createHostDialogContainer(modal.contentEl).createDiv({ cls: dialogClass('body') });
 	function refresh() {
 		body.empty();
 		void Promise.all([memory.list(), memory.hasLegacy()]).then(([entries, hasLegacy]) => {
 			if (!body.isConnected) return;
-			if (hasLegacy) new Setting(body).setName(tr('旧版长期记忆', 'Memories from the previous version'))
-				.setDesc(tr('合并旧版记忆，保留现有同名主题。导入后仍由你决定是否启用长期记忆。',
-					'Merge memories, keeping current topics with the same names. Long-term memory remains under your control.'))
-				.addButton((button) => button.setButtonText(tr('导入', 'Import')).onClick(async () => {
+			if (hasLegacy) new Setting(body).setName(tr('memories-from-the-previous-version'))
+				.setDesc(tr('merge-memories-keeping-current-topics-with-the-same-names'))
+				.addButton((button) => button.setButtonText(tr('import')).onClick(async () => {
 					button.setDisabled(true);
 					try { await memory.restoreLegacy(); refresh(); }
 					catch (error) { new Notice(error instanceof Error ? error.message : String(error)); button.setDisabled(false); }
 				}));
-			if (!entries.length) body.createEl('p', { cls: emptyStateClass(), text: tr('还没有已保存的记忆。', 'No memories saved yet.') });
+			if (!entries.length) body.createEl('p', { cls: emptyStateClass(), text: tr('no-memories-saved-yet') });
 			for (const { topic, summary, updatedAt } of entries) new Setting(body).setName(topic)
 				.setDesc(summary + ' · ' + updatedAt.slice(0, 10)).addButton((button) =>
-					button.setButtonText(tr('打开', 'Open')).onClick(async () => {
+					button.setButtonText(tr('open')).onClick(async () => {
 						try {
 							const entry = await memory.read(topic, true);
 							if (entry) editMemory(plugin, memory, entry, refresh);
@@ -94,20 +93,14 @@ export function renderContextPreferences(container: HTMLElement, plugin: ScribeA
 		new Setting(group).setName(name).setDesc(description).addToggle((input) =>
 			input.setValue(get()).onChange(async (enabled) => {
 				input.setDisabled(true);
-				try { await save(enabled); } catch { new Notice(tr('无法保存设置。', 'Could not save this setting.')); }
+				try { await save(enabled); } catch { new Notice(tr('could-not-save-this-setting')); }
 				finally { input.setValue(get()).setDisabled(false); }
 			}));
 	}
-	toggle(tr('信任目录规则', 'Trust folder instructions'), tr(
-		'允许将此库相关目录中的 AGENTS.md 随当前任务发送给所用模型。请先核对这些文件的来源。',
-		'Allow AGENTS.md files in relevant vault folders to be sent to the current model. Review the sources before enabling.',
-	), localState.directoryRulesTrusted, localState.saveDirectoryRulesTrust);
-	toggle(tr('长期记忆', 'Long-term memory'), tr(
-		'在此库保存经你确认的记忆。索引和按需读取的记忆会发给当前模型。文件随笔记库存放。',
-		'Save memories you approve in this vault. The index and requested entries are sent to the current model. Memory files are stored with the vault.',
-	), localState.memoryEnabled, localState.saveMemoryEnabled);
-	new Setting(group).setName(tr('已保存的记忆', 'Saved memories')).addButton((button) =>
-		button.setButtonText(tr('管理', 'Manage')).onClick(() => {
+	toggle(tr('trust-folder-instructions'), tr('allow-agents-md-files-in-relevant-vault-folders-to'), localState.directoryRulesTrusted, localState.saveDirectoryRulesTrust);
+	toggle(tr('long-term-memory'), tr('save-memories-you-approve-in-this-vault-the-index'), localState.memoryEnabled, localState.saveMemoryEnabled);
+	new Setting(group).setName(tr('saved-memories')).addButton((button) =>
+		button.setButtonText(tr('manage')).onClick(() => {
 			const root = (plugin.app.vault.adapter as FileSystemAdapter).getBasePath();
 			manageMemory(plugin, createLongTermMemory(root, localState));
 		}));

@@ -7,17 +7,25 @@
   /* Supply only the host inputs needed by these assertions. */
   body.theme-light {
     color-scheme: light;
+    --background-primary: #fff;
     --interactive-accent: #8056e8;
     --text-normal: #222;
+    --background-modifier-border: #ddd;
     --background-modifier-border-focus: #bdbdbd;
+    --input-radius: 6px;
   }
   body.theme-dark {
     color-scheme: dark;
+    --background-primary: #222;
     --interactive-accent: #a079ff;
     --text-normal: #ddd;
+    --background-modifier-border: #444;
     --background-modifier-border-focus: #555;
+    --input-radius: 6px;
   }
   * { transition: none !important; }
+  .modal { box-sizing: border-box; width: 340px; padding: 16px; }
+  #note-panel { --shadow-s: 0 1px 6px #888; }
   /* Expose the winning CSS color even when the browser supplies a forced palette. */
   .scribe-search-advanced { forced-color-adjust: none; }
 </style>
@@ -48,6 +56,35 @@
       <input class="scribe-ui-radio" type="radio" data-focus checked>
       <span id="web-search" class="scribe-ui-radio-text">截断</span>
     </label>
+  </div>
+  <div class="scribe-mcp-modal">
+    <div class="scribe-ui">
+      <label class="scribe-mcp-field">名称<input id="mcp-name" class="scribe-ui-input" type="text" data-size="md" value="Example"></label>
+      <label class="scribe-mcp-field">服务器地址<input id="mcp-url" class="scribe-ui-input" type="url" data-size="md" value="https://example.com/mcp"></label>
+      <div class="scribe-mcp-tools">
+        <div id="mcp-tool-list" class="scribe-mcp-list">
+          <div id="mcp-tool" class="scribe-mcp-tool">工具</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="scribe-ui scribe-mcp-page">
+    <div id="mcp-server-list" class="scribe-mcp-list">服务器</div>
+  </div>
+  <div class="scribe-note-dialog-container">
+    <div id="note-panel" class="modal scribe-note-dialog">
+      <div class="modal-content scribe-ui">
+        <div class="scribe-app" data-layout="conversation">
+          <div class="scribe-execution-view">
+            <div class="scribe-chat-scroll"><div class="scribe-chat-column"><p>答复正文</p></div></div>
+            <nav class="scribe-turn-navigator"><ol class="scribe-turn-nav-items"><li><button class="scribe-ui-button scribe-turn-marker"><span class="scribe-turn-tick"></span></button></li></ol></nav>
+            <nav class="scribe-turn-navigator" data-edge="end"><ol class="scribe-turn-nav-items"><li><button class="scribe-ui-button scribe-turn-marker"><span class="scribe-turn-tick"></span></button></li></ol></nav>
+          </div>
+          <div class="scribe-composer-capsules">用量</div>
+          <div class="scribe-task-input">输入框</div>
+        </div>
+      </div>
+    </div>
   </div>
 </body>
 </html>

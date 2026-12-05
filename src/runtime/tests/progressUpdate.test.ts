@@ -225,16 +225,49 @@ void test('progress reminder fires after 2 minutes of active work, strips remind
 			return emptyModelResponse('已核对两篇笔记。');
 		},
 	};
-	const runSummarizer = createRunSummarizer(ctx, mockSummaryService, () => true, async () => {});
-	await runSummarizer.summarize(finalState.messages, finalState.messages.length, 4_000, 16_000);
+	const runSummarizer = createRunSummarizer(ctx, async () => {});
+	await runSummarizer.summarize(finalState.messages, finalState.messages.length, 4_000);
 	const savedRun: SavedRun = { request: { ...task.request, instruction: '我们决定对比 a.md 和 b.md' }, model: ctx.model, state: finalState };
 	const historySummarizer = createHistorySummarizer([savedRun], ctx, mockSummaryService, async () => {});
-	await historySummarizer(new Set(finalState.messages), 4_000, 16_000);
+	const historySummary = await historySummarizer(new Set(finalState.messages), 4_000, 16_000);
 	await manualConversationSummary(reopened, mockSummaryService, ctx.model, 'compact', new AbortController().signal, async () => {}, () => {});
-	assert.equal(summaryInputs.length, 3);
-	for (const input of summaryInputs) {
+	assert.equal(summaryInputs.length, 1);
+	assert.ok(runSummarizer.summary && historySummary.text);
+	for (const input of [...summaryInputs, runSummarizer.summary.text, historySummary.text]) {
 		assert.equal(input.includes('接下来我准备读取 b.md'), false);
 	}
+});
+
+void test('semantic history fallback runs once and saves coverage even with no durable facts', async (t) => {
+	const { app, cwd } = await fixture(t);
+	const request = { conversationId: 'summary-fallback', instruction: '请读一下纪要。', refs: [] };
+	const task = createTask(request);
+	const ctx = await createRunContext(task, {
+		cwd, model: { providerId: 'fake', model: 'fake' }, signal: new AbortController().signal, observer: {},
+	}, app.vault.configDir);
+	const state = createRunState(ctx);
+	state.messages.push({ role: 'user', content: request.instruction }, {
+		role: 'tool', toolName: 'Read', isError: false, content: '纪要.md（第 1–1 行）\n是否安排待办，供讨论。',
+	});
+	const sent: ModelRequest[] = [];
+	const summaryService = {
+		async send(input: ModelRequest) {
+			sent.push(input);
+			return { ...emptyModelResponse('无'), id: 'semantic-request' };
+		},
+	};
+	const saved: import('../../types').HistorySummary[] = [];
+	const runs: SavedRun[] = [{ request, model: ctx.model, state }];
+	const dropped = new Set(state.messages);
+	const resumable = createHistorySummarizer(runs, ctx, summaryService, async (summary) => { saved.push(summary); });
+	assert.equal((await resumable(dropped, 4_000, 16_000)).status, 'saved');
+	assert.equal(sent[0]?.maxRetries, 0);
+	assert.ok(sent[0]?.signal && !sent[0].signal.aborted);
+	assert.deepEqual(sent[0].tools, []);
+	assert.deepEqual(saved, [{ throughTaskId: task.id, text: '', requestId: 'semantic-request' }]);
+	const reopened = createHistorySummarizer(runs, ctx, summaryService, async () => assert.fail('已处理的历史不应再保存'), saved[0]);
+	assert.equal((await reopened(dropped, 4_000, 16_000)).status, 'none');
+	assert.equal(sent.length, 1);
 });
 
 void test('human wait time does not trigger progress reminder, while voluntary text and final reply stay in context', async (t) => {

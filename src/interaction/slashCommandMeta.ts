@@ -1,7 +1,8 @@
+import type { Localized } from './uiLanguage';
 import type { SlashCommandName } from './slashCommands';
 
 // Display labels follow [English, Simplified Chinese, Traditional Chinese].
-export const slashCommandLabels: Record<SlashCommandName, readonly [string, string, string]> = {
+export const slashCommandLabels: Record<SlashCommandName, Localized<string>> = {
 	presets: ['Presets', '预设', '預設'],
 	approve: ['Approve', '批准', '批准'],
 	skills: ['Skills', '技能', '技能'],

@@ -1,18 +1,19 @@
+import { tr } from '../locales/translate';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute } from 'node:path';
 import { Menu, Notice, TFile } from 'obsidian';
 import type { App } from 'obsidian';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { DragEvent, MouseEventHandler, RefObject } from 'react';
+import type { MouseEventHandler, RefObject } from 'react';
 import { SIDE_CHAT_ICON } from '../../constants';
 import type { NoteRef, SkillRegistry, TaskRequest } from '../../types';
 import { composerShortcut } from '../composerKeyboard';
-import { tr } from '../skills/dialog';
 import { updateOverflowTitle } from '../overflowTitle';
 import { uiText } from '../uiText';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { ListItem } from '../../ui/ListItem';
+import { makeSortable } from '../../ui/host/sortable';
 import { setTooltip } from '../../ui/host/tooltip';
 import SkillTextArea from './SkillTextArea';
 import type { SkillDraft } from './skillMentionText';
@@ -22,6 +23,7 @@ interface QueuedMessagesProps {
 	skills: SkillRegistry;
 	rows: readonly { id: string; request: TaskRequest; pending?: boolean; failed?: boolean }[];
 	canSteer: boolean;
+	readOnly?: boolean;
 	onEdit: (id: string, draft: SkillDraft) => Promise<void>;
 	onDelete: (id: string) => Promise<void>;
 	onReorder: (ids: string[]) => Promise<void>;
@@ -119,7 +121,7 @@ function Action({ icon, label, reason, disabled, onClick, edit, sideChat }: {
 }
 
 export default function QueuedMessages({
-	app, skills, rows, canSteer, onEdit, onDelete, onReorder, onSteer, onSideChat, inputRef,
+	app, skills, rows, canSteer, onEdit, onDelete, onReorder, onSteer, onSideChat, inputRef, readOnly,
 }: QueuedMessagesProps) {
 	const text = uiText();
 	const listId = useId();
@@ -127,15 +129,15 @@ export default function QueuedMessages({
 	const working = useRef(new Set<string>());
 	const [editing, setEditing] = useState<{ id: string; draft: SkillDraft }>();
 	const [suggesting, setSuggesting] = useState(false);
-	const [dropTarget, setDropTarget] = useState<string>();
 	const editor = useRef<HTMLTextAreaElement>(null);
 	const editorSuggestions = useRef<HTMLDivElement>(null);
 	const editRow = useRef<HTMLElement | null>(null);
-	const dragged = useRef<string | undefined>(undefined);
+	const listElement = useRef<HTMLUListElement>(null);
+	const moveRow = useRef<(fromId: string, toId: string) => void>(() => {});
 	const reordering = useRef(false);
 	const activeMenu = useRef<Menu | undefined>(undefined);
-	const currentEdit = editing && rows.some(({ id }) => id === editing.id) ? editing : undefined;
-	const reorderable = rows.length > 1 && !currentEdit
+	const currentEdit = !readOnly && editing && rows.some(({ id }) => id === editing.id) ? editing : undefined;
+	const reorderable = !readOnly && rows.length > 1 && !currentEdit
 		&& !rows.some(({ id, pending, failed }) => pending || failed || work.has(id));
 	const capturePanel = useCallback((panel: HTMLDivElement | null) => {
 		if (!panel) return;
@@ -162,6 +164,16 @@ export default function QueuedMessages({
 			}
 		}
 	}, [currentEdit?.id]);
+
+	// 拖动排序：列表重绘时沿用同一个实例，换位仍走 move。
+	useLayoutEffect(() => { moveRow.current = move; });
+	useEffect(() => !readOnly && listElement.current ? makeSortable(listElement.current, {
+		item: '.scribe-queue-row', handle: '.scribe-queue-handle', keymap: app.keymap,
+		onReorder: (moved, target) => {
+			const from = moved.dataset.queueId, to = target.dataset.queueId;
+			if (from && to) moveRow.current(from, to);
+		},
+	}) : undefined, [app.keymap, readOnly]);
 
 	async function perform(id: string, failure: string | ((error: unknown) => string), operation: () => Promise<void>) {
 		if (working.current.has(id)) return;
@@ -226,57 +238,19 @@ export default function QueuedMessages({
 		menu.showAtPosition({ x: bounds.right, y: bounds.bottom }, anchor.ownerDocument);
 	}
 
-	function dragStart(event: DragEvent<HTMLButtonElement>, id: string) {
-		if (!reorderable) {
-			event.preventDefault();
-			return;
-		}
-		dragged.current = id;
-		if (event.dataTransfer) {
-			event.dataTransfer.effectAllowed = 'move';
-			event.dataTransfer.setData('text/plain', id);
-		}
-	}
-
-	function dragOver(event: DragEvent<HTMLElement>, id: string) {
-		if (!dragged.current || dragged.current === id) return;
-		event.preventDefault();
-		if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-		setDropTarget(id);
-	}
-
-	function dragLeave(event: DragEvent<HTMLElement>, id: string) {
-		if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-		setDropTarget((current) => current === id ? undefined : current);
-	}
-
-	function dragEnd() {
-		dragged.current = undefined;
-		setDropTarget(undefined);
-	}
-
 	if (!rows.length) return null;
 	const count = text.queueCount.replace('{n}', String(rows.length));
 	return <div ref={capturePanel} className="scribe-queued-messages">
-		<ul className="scribe-queue-list" id={listId} aria-label={count} data-suggesting={suggesting || undefined}>
+		<ul ref={listElement} className="scribe-queue-list" id={listId} aria-label={count} data-suggesting={suggesting || undefined}>
 			{rows.map(({ id, request, pending, failed }) => {
 				const edit = currentEdit?.id === id ? currentEdit : undefined;
 				const locked = work.has(id);
 				const status = failed ? text.queueSendFailed : pending ? text.queueSending : undefined;
 				const selectionUnavailable = request.selection ? text.queueSelectionUnavailable : undefined;
-				const targetUnavailable = request.target ? tr('请在主聊天中单独发送这条任务。', 'Send this as a separate task in the main chat.') : undefined;
+				const targetUnavailable = request.target ? tr('send-this-as-a-separate-task-in-the-main') : undefined;
 				const preview = request.instruction.replace(/\s+/gu, ' ').trim();
 				const attachments = request.selection ? [{ path: request.selection.path }] : request.refs;
-				return <ListItem className="scribe-queue-row" key={id} data-drop-target={dropTarget === id || undefined}
-					onDragOver={(event) => dragOver(event, id)}
-					onDragLeave={(event) => dragLeave(event, id)}
-					onDrop={(event) => {
-						const source = dragged.current;
-						dragEnd();
-						if (!source) return;
-						event.preventDefault();
-						move(source, id);
-					}}
+				return <ListItem className="scribe-queue-row" key={id} data-queue-id={id}
 					onKeyDown={(event) => {
 						if (!edit || composerShortcut(event.nativeEvent) !== 'escape') return;
 						event.preventDefault();
@@ -286,10 +260,9 @@ export default function QueuedMessages({
 							setEditing(undefined);
 						}
 					}}>
-					<IconButton icon="grip-vertical" variant="ghost" size="sm" className="scribe-queue-handle"
+					{!readOnly && <IconButton icon="grip-vertical" variant="ghost" size="sm" className="scribe-queue-handle"
 						aria-label={text.queueReorder} title={text.queueReorder} aria-disabled={!reorderable}
-						draggable={reorderable} onClick={(event) => openReorderMenu(event.currentTarget, id)}
-						onDragStart={(event) => dragStart(event, id)} onDragEnd={dragEnd} />
+						onClick={(event) => openReorderMenu(event.currentTarget, id)} />}
 					{attachments.length > 0 && <div className="scribe-queue-files">
 						{attachments.map((ref) => <QueueAttachment key={ref.path} app={app} attachment={ref} />)}
 					</div>}
@@ -298,7 +271,7 @@ export default function QueuedMessages({
 						draft={edit.draft} readOnly={locked} onSuggestionsChange={setSuggesting} onDraftChange={(draft) => setEditing({ id, draft })} />
 						: <span className="scribe-queue-preview">{request.target && <strong>{request.target.label} · </strong>}{preview}</span>}
 					{(status || selectionUnavailable) && <span className="scribe-queue-status" role="status">{status ?? selectionUnavailable}</span>}
-					<div className="scribe-queue-actions">
+					{!readOnly && <div className="scribe-queue-actions">
 						{edit ? <>
 							<Action icon="check" label={text.queueSave} disabled={locked || !edit.draft.instruction.trim()}
 								onClick={() => void perform(id, (cause) => cause instanceof Error ? cause.message : text.queueEditFailed, async () => {
@@ -329,7 +302,7 @@ export default function QueuedMessages({
 								void perform(id, (error) => error instanceof Error ? error.message : text.sideChatOpenFailed,
 									() => onSideChat(id, () => moveSideChatFocus(trigger)));
 							}} />}
-					</div>
+					</div>}
 				</ListItem>;
 			})}
 		</ul>

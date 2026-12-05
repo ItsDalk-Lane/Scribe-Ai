@@ -13,26 +13,26 @@ const products = [
 ] as const;
 
 const imageFields = [
-	{ key: 'size', label: ['图像尺寸（宽×高）', 'Image size (width × height)'], type: 'string' },
-	{ key: 'prompt_extend', label: ['提示词改写', 'Extend prompt'], type: 'boolean' },
-	{ key: 'watermark', label: ['添加水印', 'Watermark'], type: 'boolean' },
+	{ key: 'size', label: ['Image size (width × height)', '图像尺寸（宽×高）', '圖像尺寸（寬×高）'], type: 'string' },
+	{ key: 'prompt_extend', label: ['Extend prompt', '提示词改写', '提示詞改寫'], type: 'boolean' },
+	{ key: 'watermark', label: ['Watermark', '添加水印', '新增水印'], type: 'boolean' },
 ] satisfies MediaField[];
 const videoFields = [
-	{ key: 'resolution', label: ['分辨率', 'Resolution'], choices: ['480P', '720P', '1080P'] },
-	{ key: 'ratio', label: ['画面比例', 'Aspect ratio'], choices: ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] },
-	{ key: 'duration', label: ['时长（秒，-1 自动）', 'Duration (seconds, -1 automatic)'], type: 'number', min: -1, max: 30 },
-	{ key: 'audio', label: ['生成音轨', 'Generate audio'], type: 'boolean' },
-	{ key: 'prompt_extend', label: ['提示词改写', 'Extend prompt'], type: 'boolean' },
-	{ key: 'watermark', label: ['添加水印', 'Watermark'], type: 'boolean' },
+	{ key: 'resolution', label: ['Resolution', '分辨率', '解析度'], choices: ['480P', '720P', '1080P'] },
+	{ key: 'ratio', label: ['Aspect ratio', '画面比例', '畫面比例'], choices: ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] },
+	{ key: 'duration', label: ['Duration (seconds, -1 automatic)', '时长（秒，-1 自动）', '時長（秒，-1 自動）'], type: 'number', min: -1, max: 30 },
+	{ key: 'audio', label: ['Generate audio', '生成音轨', '生成音軌'], type: 'boolean' },
+	{ key: 'prompt_extend', label: ['Extend prompt', '提示词改写', '提示詞改寫'], type: 'boolean' },
+	{ key: 'watermark', label: ['Watermark', '添加水印', '新增水印'], type: 'boolean' },
 ] satisfies MediaField[];
 const ttsFields = [
-	{ key: 'voice', label: ['音色 ID', 'Voice ID'], type: 'string', default: 'longanhuan_v3.6', required: true },
-	{ key: 'format', label: ['输出格式', 'Output format'], choices: ['mp3', 'wav'], default: 'mp3' },
-	{ key: 'sample_rate', label: ['采样率', 'Sample rate'], choices: [8000, 16000, 22050, 24000, 44100, 48000], default: 22050 },
+	{ key: 'voice', label: ['Voice ID', '音色 ID', '音色 ID'], type: 'string', default: 'longanhuan_v3.6', required: true },
+	{ key: 'format', label: ['Output format', '输出格式', '輸出格式'], choices: ['mp3', 'wav'], default: 'mp3' },
+	{ key: 'sample_rate', label: ['Sample rate', '采样率', '取樣率'], choices: [8000, 16000, 22050, 24000, 44100, 48000], default: 22050 },
 ] satisfies MediaField[];
 const asrFields = [
-	{ key: 'language_hints', label: ['语言提示（最多四个，以逗号分隔）', 'Language hints (up to four, comma-separated)'], type: 'string' },
-	{ key: 'sample_rate', label: ['输入音频采样率', 'Input sample rate'], type: 'number', min: 8000, max: 48000 },
+	{ key: 'language_hints', label: ['Language hints (up to four, comma-separated)', '语言提示（最多四个，以逗号分隔）', '語言提示（最多四個，以逗號分隔）'], type: 'string' },
+	{ key: 'sample_rate', label: ['Input sample rate', '输入音频采样率', '輸入音訊取樣率'], type: 'number', min: 8000, max: 48000 },
 ] satisfies MediaField[];
 
 function paygOrigin({ baseUrl }: MediaRoute, fallback: string): string {
@@ -80,7 +80,7 @@ function videoSpec(providerId: string, endpoint: MediaAdapter['endpoint'], mode:
 	const maxDuration = wan && !beijingPlan ? 30 : 15;
 	const acceptedFields = videoFields.flatMap((field): MediaField[] => {
 		if (field.key === 'duration') return mode === 'happy-edit' ? [] : [{ ...field,
-			...(wan && !beijingPlan ? {} : { label: ['时长（秒）', 'Duration (seconds)'], min: 3, max: 15 }),
+			...(wan && !beijingPlan ? {} : { label: ['Duration (seconds)', '时长（秒）', '時長（秒）'], min: 3, max: 15 }),
 		}];
 		if (wan) return [field];
 		if (field.key === 'ratio' && (mode === 'happy-text' || mode === 'happy-reference')) return [{ ...field, choices: ['16:9', '9:16', '3:4', '4:3', '4:5', '5:4', '1:1', '9:21', '21:9'] }];

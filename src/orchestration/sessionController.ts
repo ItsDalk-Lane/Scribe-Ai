@@ -1,34 +1,42 @@
+import { checkWorkspace, prepareWorkspace, vaultWorkspace, withinWorkspace, type Workspace, type WorkspaceRecord } from './workspace';
+import { commandExecutionAvailable } from '../tools/external/shellTool';
+import { createProjectRules } from './context/projectRules';
 import { parseSkillReadReceipt } from '../skills/readReceipt';
 import { createSideRuntime } from './sideRuntime';
 import { createConversationActivity } from './conversationActivity';
 import { addressWithin, createConversationManagement } from './conversationManagement';
 import type { Delivery, ManagedRun, ReviewEvidence } from './conversationManagement';
-import { backupToolName, deleteToolName, restoreToolName } from '../tools/backupTools';
+import { createDialogAttachments } from './context/dialogAttachments';
+import { createDialogAttachmentAnalysis } from './context/dialogAttachmentAnalysis';
 import { createRunPromptContext } from './context/promptContext';
 import { createLongTermMemory } from './context/longTermMemory';
 import { createDirectoryRules } from './context/writingRules';
 import type { LocalState } from './storage/localState';
 import { guardModelConnection, queuedModelDestination, sameQueuedDestination, withPreparedModels } from './settings/modelConnection';
-import { confirmedGoalReport } from '../interaction/chatGoal';
+import { confirmedGoalReport, goalCommandCallPrefix, goalExitCommand, hasMechanicalGoalCriteria } from '../interaction/chatGoal';
+import { configuredShellTool } from '../tools/external/shellTool';
+import { FOREGROUND_WAIT_MS } from '../tools/external/shellJobs';
 import type { ChatGoal } from '../interaction/chatGoal';
 import { reviewGoalCompletion } from './context/goalReview';
 import { matchesApprovedPlan, submittedPlan } from '../interaction/chatPlan';
 import { connectPlanRun } from './context/planRun';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { chatTaskReadTools } from '../tools/chatTaskTools';
+import { isTestCleanupInstruction, isTestConversationTitle } from '../tools/conversationTools';
 import { isModelAvailable, isPdfAnalysisModelAvailable, isProviderEnabled, isTextModel, videoModelFor } from './settings/modelAvailability';
 import { createSkillRun } from './context/skillRun';
 import { bindSkillMentions, SkillSteeringError } from '../skills/mentions';
 import type { SkillRegistry } from './context/skills';
 import { readOnlySkillTools } from '../tools/skillTools';
-import { randomUUID } from 'node:crypto';
-import { isAbsolute } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { realpath } from 'node:fs/promises';
+import { isAbsolute, resolve } from 'node:path';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { logScope } from '../communication/diagnostics';
 import { createCredentialStore } from '../communication/credentials';
 import { meteredService } from './meteredService';
 import { checkQueuedFileDestination, createFileAnalysis } from './context/fileAnalysis';
-import { restoredReports } from './context/analysisReports';
+import { attachmentAnalysisScope, previousAttachmentVersions, restoredReports } from './context/analysisReports';
 import { checkQueuedPdfDestination, createPdfAnalysis } from './context/pdfAnalysis';
 import { pdfSources } from './context/pdfAttachments';
 import { fileAttachmentSources, imageAttachmentSources } from './context/fileAttachments';
@@ -40,9 +48,8 @@ import { createHistorySummarizer } from './context/historySummary';
 import { createRunSummarizer } from './context/runSummary';
 import { buildWritingRulesPrompt } from './context/writingRules';
 import { reviewToolApproval } from './policies/approvalReview';
-import { askUserQuestionName } from '../tools/askUserQuestion';
 import { createRunContext } from './runContext';
-import { canResumeRun, createResumeReview, pauseRun, ResumeThinkingUnavailable, wasSharedRef } from './runResume';
+import { canResumeRun, createResumeEvidence, createResumeReview, pauseRun, pendingNoteCreation, ResumeThinkingUnavailable, wasSharedRef } from './runResume';
 import { chatModelKey } from './settings/thinking';
 import { trackRun } from './storage/runTranscript';
 import { createTask } from './taskManager';
@@ -70,6 +77,7 @@ type RunModels = Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' | '
 const readOnlyTools = new Set([...readOnlySkillTools, ...chatTaskReadTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName, ...subagentToolNames]);
 
 interface Steering {
+	workspace?: Workspace;
 	accepting: boolean;
 	changed: AbortController;
 	destination?: QueuedModelDestination;
@@ -90,11 +98,42 @@ function rejectSteering(steering: Steering, ids: Iterable<string>, reason = '当
 	}
 }
 
+async function protectedConfig(app: App, vaultRoot: string, generic: boolean): Promise<string[]> {
+	if (!generic) return [];
+	const config = resolve(vaultRoot, app.vault.configDir);
+	return [config, await realpath(config).catch(() => config)];
+}
+
+function workspaceReceipt(record: WorkspaceRecord): string {
+	return 'v1:' + createHash('sha256').update(JSON.stringify([record.workspace.mode, record.workspace.path,
+		record.workspace.device, record.workspace.version])).digest('hex');
+}
+
+async function readWorkspace(store: ConversationStore, id: string, vaultRoot: string, state?: LocalState) {
+	const record = await store.workspaceRecord?.(id);
+	const receipt = state?.workspaceReceipt?.(id);
+	if (!record) {
+		if (receipt?.startsWith('v1:')) throw new Error('已确认的工作区记录缺失，请重新选择目录。');
+		return vaultWorkspace(vaultRoot);
+	}
+	if (record.workspace.mode === 'vault' && record.workspace.version === undefined && receipt === workspaceReceipt(record)) {
+		return vaultWorkspace(vaultRoot);
+	}
+	if (record.workspace.device !== state?.memoryScope) {
+		if (record.workspace.mode === 'vault' && !receipt?.startsWith('v1:')) return vaultWorkspace(vaultRoot);
+		throw new Error('此工作区由另一台设备选择。');
+	}
+	if (receipt !== workspaceReceipt(record)) throw new Error('工作区记录与本机确认不一致，请重新选择目录。');
+	return record.workspace;
+}
+
 function mainTask(request: TaskRequest, fromSaved = false): Task {
 	if (!request.instruction.trim()) throw new Error('请输入任务。');
 	if (request.intent && request.target) throw new Error('请在普通聊天中指定工具或子 Agent。');
+	if (request.conversationKind === 'dialog' && (request.intent || request.goalRound || request.approvedPlanTaskId
+		|| request.subagentNotice || request.target?.kind === 'agent')) throw new Error('对话模式只支持问答和资料查询。');
 	const task = createTask({ ...request, refs: fromSaved ? request.refs.filter(wasSharedRef) : request.refs,
-		approvalSource: undefined, subagentCallerTaskId: undefined, inheritedSkillIds: undefined, inheritedSkills: undefined });
+		workspace: undefined, approvalSource: undefined, subagentCallerTaskId: undefined, inheritedSkillIds: undefined, inheritedSkills: undefined });
 	for (const ref of task.request.refs) {
 		if (isAbsolute(ref.path)) ref.addedExternal = true;
 	}
@@ -121,12 +160,12 @@ async function runTask(
 	selection: RunContext['model'],
 	signal: AbortSignal,
 	observer: RunObserver,
-	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode }: {
+	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations }: {
 		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; sideSnapshot?: ConversationSnapshot;
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
 		executionMode?: ExecutionMode; models?: RunModels; subagents?: ReturnType<typeof createSubagentController>; child?: ChildRunOptions; skills?: SkillRegistry; goal?: ChatGoal; localState?: LocalState;
-		saveApprovalMode?: SaveApprovalMode;
+		saveApprovalMode?: SaveApprovalMode; annotations?: Pick<import('./annotations/service').AnnotationService, 'block'>;
 	} = {},
 ): Promise<RunState> {
 	const { providerId, model } = selection;
@@ -134,15 +173,10 @@ async function runTask(
 		?? models?.modelCapabilities?.(providerId, model).tools) !== false;
 	const toolsEnabledAtStart = toolsEnabled();
 	const { intent } = task.request;
+	const dialog = task.request.conversationKind === 'dialog';
 	let runMode = executionMode;
 	const target = task.request.target;
 	const directAgent = !restored && !child && !sideSnapshot && !intent && target?.kind === 'agent' ? target : undefined;
-	if (skills && intent !== 'review') {
-		const { refs } = task.request;
-		const activeNote = child || sideSnapshot || delivery ? '' : undefined;
-		task.request.skillScope ??= skills.scope(refs, activeNote);
-		task.request.skillNotePaths ??= skills.notePaths(refs, restored ? '' : activeNote);
-	}
 	const checkModel = guardModelConnection(settings, selection, models?.modelConnection, models?.modelType);
 	const route = queuedModelDestination(selection, models?.modelConnection);
 	if (steering) steering.destination = route;
@@ -220,6 +254,8 @@ async function runTask(
 		if (delivery && !sameQueuedDestination(delivery.route, route)) throw new Error('目标接收方已变化，请重新发起。');
 		const conversationId = task.request.conversationId;
 			const loaded = sideSnapshot ?? restored?.conversation ?? child?.snapshot ?? await conversations.load(conversationId);
+			if (!sideSnapshot && !child && loaded.kind !== task.request.conversationKind
+				&& (loaded.kind || loaded.runs.length)) throw new Error('这段聊天的会话类型已变化，请重新打开。');
 			const replaceAt = replaceFromTaskId === undefined ? undefined
 				: loaded.runs.findIndex((run) => run.state.taskId === replaceFromTaskId);
 			if (replaceAt === -1) throw new Error('对话中找不到这条消息。');
@@ -239,21 +275,62 @@ async function runTask(
 				|| previous.state.taskId !== revisesPlanTaskId) throw new Error('正在修改的计划已变化，请重新选择计划。');
 		}
 		if (!child && !sideSnapshot && rememberConversation) await conversations.setLastOpened(conversationId);
-		const cwd = (app.vault.adapter as FileSystemAdapter).getBasePath();
+		const vaultRoot = (app.vault.adapter as FileSystemAdapter).getBasePath();
+		const workspace = restored ? restored.run.request.workspace ?? vaultWorkspace(vaultRoot)
+			: child ? task.request.workspace ?? vaultWorkspace(vaultRoot)
+				: sideSnapshot ? sideSnapshot.workspace ?? vaultWorkspace(vaultRoot)
+					: await readWorkspace(conversations, conversationId, vaultRoot, localState);
+		const generic = workspace.mode === 'directory';
+		const planWorkspace = approvedPlanTaskId ? saved.runs.at(-1)?.request.workspace : undefined;
+		if (!restored && planWorkspace?.version && planWorkspace.version !== workspace.version) {
+			throw new Error('计划属于另一个工作区。请在当前工作区重新制定计划。');
+		}
+		const config = await protectedConfig(app, vaultRoot, generic);
+		const canLoadProjectPath = (path: string) => !config.some(root => withinWorkspace(root, path));
+		const check = generic ? async () => {
+			await checkWorkspace(workspace, localState?.memoryScope);
+			if (!commandExecutionAvailable(settings.shellPreference)) throw new Error('此环境不支持工作区命令执行。');
+			if (localState?.workspaceReceipt?.('version-' + workspace.version) !== workspaceReceipt({ workspace })) {
+				throw new Error('本轮工作区与本机确认不一致，请重新选择目录。');
+			}
+		} : undefined;
+		await check?.();
+		if (generic) {
+			task.request.imageSourcePath = undefined;
+			for (const ref of task.request.refs) {
+				if (ref.pastedImage) continue;
+				if (!isAbsolute(ref.path)) throw new Error('通用工作区的资料需要完整路径，请重新添加。');
+			}
+		}
+		if (generic && goal?.workspace?.version && goal.workspace.version !== workspace.version) {
+			throw new Error('目标属于另一个工作区。请在当前工作区新建目标。');
+		}
+		if (generic && intent === 'review') throw new Error('笔记检查在通用工作区不可用。');
+		const cwd = generic ? workspace.path : vaultRoot;
+		task.request.workspace = workspace;
+		if (steering) steering.workspace = workspace;
+		if (!dialog && skills && intent !== 'review') {
+			const activeNote = generic || child || sideSnapshot || delivery ? '' : undefined;
+			task.request.skillScope ??= skills.scope(task.request.refs, activeNote);
+			task.request.skillNotePaths = generic ? [] : task.request.skillNotePaths ?? skills.notePaths(task.request.refs, restored ? '' : activeNote);
+		}
+		if (queued?.message.request.workspace?.version !== undefined && queued.message.request.workspace.version !== workspace.version) {
+			throw new Error('排队消息属于另一个工作区。请在当前工作区重新发送。');
+		}
 		let ctx: RunContext | undefined;
 		let lastGoalRequest: { address: string; fingerprint: string; messages: RunState['messages'] } | undefined;
 		let directSkills: SkillMention[] = [];
 		try {
 			const { refs } = task.request;
 			if (directAgent && !toolsEnabledAtStart) throw new Error('当前模型已停用工具，无法启动选定的子 Agent。');
-			if (skills && (directAgent || queued || replaceFromTaskId !== undefined) && task.request.instruction.includes('$')) {
+			if (!dialog && skills && (directAgent || queued || replaceFromTaskId !== undefined) && task.request.instruction.includes('$')) {
 				directSkills = bindSkillMentions(task.request.instruction, task.request.skillMentions ?? [],
 					await skills.list(refs, '', task.request.skillScope));
 			}
-			const writingRulesCurrent = intent === 'review' ? undefined : () => buildWritingRulesPrompt(app.vault);
+			const writingRulesCurrent = generic || dialog || intent === 'review' ? undefined : () => buildWritingRulesPrompt(app.vault);
 			const writingRules = await writingRulesCurrent?.();
 			ctx = await createRunContext(task, {
-				cwd, model: selection, signal: runSignal, checkModel, observer: transcript.observed, writingRules,
+				cwd, vaultRoot, checkWorkspace: check, model: selection, signal: runSignal, checkModel, observer: transcript.observed, writingRules,
 				reviewTool: reviewModels ? async (operation, _signal, approvalId) => {
 					checkModel();
 					const received = steering?.evidence ?? (steering?.receivedDelivery ? undefined : delivery?.evidence);
@@ -275,9 +352,19 @@ async function runTask(
 					nextSteeringSignal: () => steering.changed.signal,
 					rejectSteering: (ids: string[], reason?: string) => rejectSteering(steering, ids, reason),
 				} : {}),
-				...(intent !== 'review' && conversationHistory(modelHistory, Boolean(side))),
+				...(intent !== 'review' && conversationHistory(modelHistory, Boolean(side), workspace, vaultRoot)),
 			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), () => runMode,
-			localState && ((commandCwd, command) => localState.isCommandApproved(commandCwd, command)));
+			localState && ((commandCwd, command) => localState.isCommandApproved(commandCwd, command, generic ? cwd : undefined)));
+			ctx.previousWorkspace = saved.runs.at(-1)?.request.workspace ?? (saved.runs.length ? vaultWorkspace(vaultRoot) : undefined);
+			if (!generic && annotations) ctx.annotations = (notePath, content, lines) => annotations.block(notePath, content, lines);
+			if (restored) ctx.resumeEvidence = await createResumeEvidence(ctx, app, restored.run.state.messages);
+			const savedCreation = !generic && restored && !sideSnapshot && runMode === 'ask' && observer.approve && pendingNoteCreation(restored.run);
+			if (savedCreation) {
+				const savedRules = restored.run.promptCheckpoints?.slice().reverse().find(({ key }) => key === 'rules')?.section;
+				if (writingRules === (savedRules?.tag === 'project-rules' ? savedRules.text : undefined)) {
+					ctx.resumeCreate = { ...savedCreation, commit: review?.commit ?? (() => Promise.resolve()) };
+				}
+			}
 			if (saveApprovalMode) ctx.commitApprovalMode = async (mode) => {
 				await saveApprovalMode(side?.parent ?? conversationId, task.id, mode);
 				return () => {
@@ -285,11 +372,23 @@ async function runTask(
 					if (managed) managed.mode = mode;
 				};
 			};
-			ctx.conversationTools = management?.(ctx, () => current, {
+			ctx.conversationTools = dialog ? undefined : management?.(ctx, () => current, {
 				sideParent: side?.parent, parentModel: side?.parentModel, resume: Boolean(restored), readOnly: child?.readOnly,
 				actualDestination: () => actualDestination,
 				sideHistory: side && (() => [...side.ownMessages(), ...(current?.messages ?? [])]),
 			});
+			if (!restored && !child && !sideSnapshot && !delivery && !target && !intent && !approvedPlanTaskId && !task.request.conversationSource
+				&& !task.request.goalRound && !task.request.subagentNotice && !task.request.refs.length && !task.request.chatQuotes?.length
+				&& toolsEnabledAtStart && ctx.conversationTools?.allows('DeleteConversation')
+				&& isTestCleanupInstruction(task.request.instruction)) {
+				if (managed) managed.accepts = false;
+				if (steering) steering.accepting = false;
+				ctx.testCleanup = async () => {
+					const rows = (await conversations.list()).filter(({ id }) => id.toLowerCase() !== conversationId.toLowerCase());
+					const targets = rows.filter(({ title }) => isTestConversationTitle(title));
+					return { targets, unmarked: rows.length - targets.length };
+				};
+			}
 			ctx.recordDestination = async (address, fingerprint) => {
 				if (actualDestination?.address === address && actualDestination.fingerprint === fingerprint) return;
 				const destination = { address, fingerprint, route };
@@ -325,7 +424,15 @@ async function runTask(
 			if (task.request.goalRound && goal) {
 				if (goal.status === 'active' && !child && !sideSnapshot && !intent) {
 					const criterionCount = goal.criteria?.length ?? 1;
-					ctx.goalReport = { criterionCount, recorded: () => Boolean(confirmedGoalReport(current?.messages ?? [], criterionCount)) };
+					if (hasMechanicalGoalCriteria(goal)) ctx.mechanicalGoal = true;
+					else ctx.goalReport = { criterionCount, recorded: () => Boolean(confirmedGoalReport(current?.messages ?? [], criterionCount)) };
+					// 只有用户本轮原样输入、同时构成唯一验收条件的命令可直接执行。
+					if (toolsEnabledAtStart && !dialog && !target && !delivery && !goal.plan && criterionCount === 1
+						&& task.request.instruction === goal.objective && (goal.criteria?.[0] ?? goal.objective) === goal.objective) {
+						const command = goalExitCommand(goal.objective);
+						if (command) ctx.goalCommand = { id: goalCommandCallPrefix + task.id, name: configuredShellTool(settings.shellPreference),
+							input: { command, cwd: '.', timeout: FOREGROUND_WAIT_MS, intent: '核对用户指定的命令退出码' } };
+					}
 				}
 				ctx.destinationCheck = (request, address, fingerprint) => {
 					lastGoalRequest = fingerprint ? { address, fingerprint, messages: request.messages } : undefined;
@@ -344,13 +451,16 @@ async function runTask(
 			}
 			ctx.writingRulesCurrent = writingRulesCurrent;
 			if ((!sideSnapshot || side) && intent !== 'review') {
-				const history = child ? [] : runsAfterManualCompaction(modelHistory);
+				const history = child || generic ? [] : runsAfterManualCompaction(modelHistory);
 				ctx.promptContext = createRunPromptContext(history, restored?.run, (checkpoint) => side ? Promise.resolve() : child
 					? child.append([{ type: 'prompt-context', taskId: task.id, checkpoint }])
 					: conversations.append(conversationId, [{ type: 'prompt-context', taskId: task.id, checkpoint }]));
-				if (localState) {
-					ctx.directoryRules = createDirectoryRules(app.vault, () => localState.directoryRulesTrusted());
-					if (!child) ctx.memory = createLongTermMemory(cwd, localState);
+				if (!dialog && localState) {
+					if (generic) {
+						ctx.projectRules = createProjectRules(cwd, runSignal, path => canLoadProjectPath(path) && ctx!.permissions.canRead(path));
+						if (ctx.goalCommand && await ctx.projectRules.include(cwd, true)) ctx.goalCommand = undefined;
+					} else ctx.directoryRules = createDirectoryRules(app.vault, () => localState.directoryRulesTrusted());
+					if (!child) ctx.memory = createLongTermMemory(vaultRoot, localState, workspace);
 				}
 			}
 			ctx.previewModelUsage = transcript.previewModelUsage;
@@ -405,7 +515,7 @@ async function runTask(
 			ctx.permissions = { ...runPermissions, get executionMode() { return runPermissions.executionMode; },
 				canCallTool: (tool) => runPermissions.canCallTool(tool)
 					&& (tool.name !== structuredOutputToolName || models?.modelCapabilities?.(providerId, model).structuredOutput === true) };
-			if (skills && intent !== 'review') ctx.skillRun = createSkillRun(skills, task.request,
+			if (!dialog && skills && intent !== 'review') ctx.skillRun = createSkillRun(skills, task.request,
 				models?.contextLimits?.(selection)?.contextWindow, runSignal, task.id, observer.onWork && ((active) => observer.onWork?.(task.id, active)), child?.agentId ?? conversationId);
 			if (child) {
 				ctx.subagentId = child.agentId;
@@ -421,32 +531,33 @@ async function runTask(
 				}
 			}
 			if ((!sideSnapshot || side) && intent !== 'review') {
-				const list = conversations.chatTasks;
-				const actor = () => ({ owner: child?.agentId ?? 'root', runId: task.id, planRunId: task.request.intent === 'plan' ? task.id : undefined });
-				ctx.chatTasks = {
-					list: () => side ? Promise.resolve(structuredClone(side.board().batches)) : list.list(conversationId),
-					get: (id) => side ? Promise.resolve(structuredClone(side.board().get(id).item)) : list.get(conversationId, id),
-					create: async (input) => side ? side.change((board) => board.create(actor(), input).item) : list.create(conversationId, actor(), input),
-					async update(input) {
-						const changed = side ? side.change((board) => board.update(actor(), input).item) : await list.update(conversationId, actor(), input);
-						if (changed.status === 'in_progress') claimedTask = true;
-						return changed;
-					},
-				};
-				if (!child) {
-					connectPlanRun(ctx, side?.store ?? conversations, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(),
-						() => !restored && !claimedTask && !subagents?.busy(conversationId), () => {
-							if (!steering) return;
-							steering.accepting = false;
-							rejectSteering(steering, steering.pending.keys());
-						}, saved.runs.at(-1), Boolean(side));
+				if (!dialog) {
+					const list = conversations.chatTasks;
+					const actor = () => ({ owner: child?.agentId ?? 'root', runId: task.id, planRunId: task.request.intent === 'plan' ? task.id : undefined });
+					ctx.chatTasks = {
+						list: () => side ? Promise.resolve(structuredClone(side.board().batches)) : list.list(conversationId),
+						get: (id) => side ? Promise.resolve(structuredClone(side.board().get(id).item)) : list.get(conversationId, id),
+						create: async (input) => side ? side.change((board) => board.create(actor(), input).item) : list.create(conversationId, actor(), input),
+						async update(input) {
+							const changed = side ? side.change((board) => board.update(actor(), input).item) : await list.update(conversationId, actor(), input);
+							if (changed.status === 'in_progress') claimedTask = true;
+							return changed;
+						},
+					};
+					if (!child) {
+						connectPlanRun(ctx, side?.store ?? conversations, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(),
+							() => !restored && !claimedTask && !subagents?.busy(conversationId), () => {
+								if (!steering) return;
+								steering.accepting = false;
+								rejectSteering(steering, steering.pending.keys());
+							}, saved.runs.at(-1), Boolean(side));
+					}
 				}
 				const summaryModels = sendingModels ? meteredService(sendingModels, 'summary', transcript.recordUsage, transcript.previewUsage,
 					side ? undefined : { taskId: task.id, conversationId: task.request.conversationId, record: recordRequestEntry, audit: recordAudit, runId: transcript.runId }) : undefined;
 				const save = (entries: Parameters<ChildRunOptions['append']>[0]) => side ? Promise.resolve() : child
 					? child.append(entries) : conversations.append(conversationId, entries);
-				// 续做再次整理当前任务前，先完成已有的内容和发送地址确认。
-				ctx.runCompaction = createRunSummarizer(ctx, summaryModels, () => !restored || review?.approved === true,
+				ctx.runCompaction = createRunSummarizer(ctx,
 					async (summary) => {
 						await save([{ type: 'run-summary', taskId: task.id, summary }]);
 						if (!child) await conversations.saveRunProgress(conversationId, task.id, summary).catch(() => {});
@@ -473,7 +584,7 @@ async function runTask(
 			if (side) side.board().approve(approvedPlanTaskId);
 			else await conversations.chatTasks.approvePlan(conversationId, approvedPlanTaskId);
 		}
-		if (ctx && subagents && !sideSnapshot && intent !== 'review') {
+		if (!dialog && ctx && subagents && !sideSnapshot && intent !== 'review') {
 			if (replaceFromTaskId) await subagents.reload(conversationId);
 			else await subagents.controls.load(conversationId);
 			if (directAgent) {
@@ -483,11 +594,15 @@ async function runTask(
 			await subagents.connect(ctx, () => current, child?.agentId, child?.readOnly, directAgent && { role: directAgent.id, skills: directSkills });
 			if (child?.instructions) ctx.subagentInstructions = child.instructions;
 		}
-			const prior = restored?.run ?? (replaceAt !== undefined ? loaded.runs[replaceAt] : saved.runs.at(-1));
-		const retryAttachments = prior && ['interrupted', 'failed', 'cancelled'].includes(prior.state.status) ? prior : undefined;
-		const savedFile = restored?.run.fileAnalysis;
+		const attachmentHistory = restored ? [restored.run] : runsAfterManualCompaction(modelHistory);
+		const savedFile = restored?.run.fileAnalysisKeys ? undefined : restored?.run.fileAnalysis;
 		const savedFileIncludesPdf = Boolean(restored?.run.fileAnalysisIncludesPdf);
 		const savedFileIncludesImages = Boolean(restored?.run.fileAnalysisIncludesImages);
+		let analysis: RunContext | undefined;
+		const attachmentCtx = () => {
+			ctx.attachmentReportChecks ??= [];
+			return analysis ??= attachmentAnalysisScope(ctx, restored ? 1 : 2);
+		};
 		if (ctx && savedFile) {
 				ctx.fileAnalysis = () => Promise.resolve(restoredReports(restored?.run.fileItems, restored?.run.fileAnalysisKeys, savedFile));
 		}
@@ -503,8 +618,8 @@ async function runTask(
 			ctx.credentials = createCredentialStore(app, settings.communication);
 			if (!sideSnapshot && !intent) {
 				if (pdfPaths.length && !savedFileIncludesPdf && pdfAvailable) {
-					ctx.pdfAnalysis = await createPdfAnalysis(ctx, settings, models, transcript.recordUsage,
-						{ previous: retryAttachments?.pdfItems, alreadySaved: Boolean(restored),
+					ctx.pdfAnalysis = await createPdfAnalysis(attachmentCtx(), settings, models, transcript.recordUsage,
+						{ previous: attachmentHistory.flatMap(({ pdfItems }) => pdfItems ?? []), alreadySaved: Boolean(restored),
 							save: (item) => conversations.append(conversationId, [{ type: 'pdf-item', taskId: task.id, item }]) },
 						{ confirmResume: restored ? observer.confirmResume : undefined, preview: transcript.previewUsage, queued: queued?.message });
 				}
@@ -516,8 +631,8 @@ async function runTask(
 					throw new Error('主模型不支持图片，且已保存的文件解析报告不含图片。请重新提交任务。');
 				}
 				if (filePaths.length) {
-					ctx.fileAnalysis = await createFileAnalysis(ctx, settings, models, transcript.recordUsage, filePaths,
-						{ previous: restored?.run.fileItems ?? retryAttachments?.fileItems, alreadySaved: Boolean(restored),
+					ctx.fileAnalysis = await createFileAnalysis(attachmentCtx(), settings, models, transcript.recordUsage, filePaths,
+						{ previous: attachmentHistory.flatMap(({ fileItems }) => fileItems ?? []), alreadySaved: Boolean(restored),
 							save: (item) => conversations.append(conversationId, [{ type: 'file-item', taskId: task.id, item }]) },
 						{ confirmResume: restored ? observer.confirmResume : undefined, preview: transcript.previewUsage, queued: queued?.message,
 							saveReport: (content, includesPdf, includesImages, keys) => conversations.append(conversationId,
@@ -527,17 +642,31 @@ async function runTask(
 				throw new Error('请在普通聊天中提交文档附件。');
 			}
 		}
-		const savedVideo = restored?.run.videoAnalysis;
-		if (ctx && savedVideo) {
+		const savedVideo = restored?.run.videoAnalysisKeys ? undefined : restored?.run.videoAnalysis;
+		if (ctx && restored && savedVideo) {
 			ctx.videoAnalysis = { sources: restored.run.videoAnalysisSources ?? ['file', 'link'],
 				read: () => Promise.resolve(restoredReports(restored.run.videoItems, restored.run.videoAnalysisKeys, savedVideo)) };
 		} else if (ctx && models && !sideSnapshot && !child && !intent) {
-			ctx.videoAnalysis = await createVideoAnalysis(ctx, settings, models, transcript.recordUsage,
+			const prior = attachmentHistory.at(-1);
+			const retryLinks = prior && ['interrupted', 'failed', 'cancelled'].includes(prior.state.status)
+				? new Set(prior.videoItems?.map(({ key }) => key)) : undefined;
+			ctx.videoAnalysis = await createVideoAnalysis(attachmentCtx(), settings, models, transcript.recordUsage,
 				(content, sources, keys) => conversations.append(task.request.conversationId, [{ type: 'video-analysis', taskId: task.id, content, sources, keys }]),
-				{ previous: retryAttachments?.videoItems, alreadySaved: Boolean(restored), save: (item) => conversations.append(task.request.conversationId, [{ type: 'video-item', taskId: task.id, item }]) },
+				{ previous: attachmentHistory.flatMap(({ videoItems }) => videoItems ?? []), alreadySaved: Boolean(restored), retryLinks,
+					save: (item) => conversations.append(task.request.conversationId, [{ type: 'video-item', taskId: task.id, item }]) },
 				restored ? observer.confirmResume : undefined, transcript.previewUsage);
 		}
-		if (ctx.pdfAnalysis || ctx.fileAnalysis || ctx.videoAnalysis) ctx.attachmentReports = new Map();
+		if (ctx.pdfAnalysis || ctx.fileAnalysis || ctx.videoAnalysis) {
+			ctx.attachmentReports = new Map();
+			const priorRuns = runsAfterManualCompaction(modelHistory);
+			const resumedAt = restored ? priorRuns.findIndex(({ state }) => state.taskId === restored.run.state.taskId) : -1;
+			ctx.previousAttachmentVersions = previousAttachmentVersions(resumedAt >= 0 ? priorRuns.slice(0, resumedAt) : priorRuns);
+		}
+		if (dialog && !child) {
+			const analyze = !sideSnapshot ? createDialogAttachmentAnalysis(ctx, settings, models, transcript.recordUsage,
+				transcript.previewUsage, restored ? observer.confirmResume : undefined) : undefined;
+			ctx.dialogAttachments = createDialogAttachments(ctx, app.vault.configDir, modelHistory.runs, analyze);
+		}
 		const agent = runtime.createAgent(ctx, restored?.run.state);
 		state = await agent.loop.run(ctx, agent.state);
 		if (task.request.goalRound && goal && !runSignal.aborted) {
@@ -561,7 +690,7 @@ async function runTask(
 			rejectSteering(steering, steering.pending.keys());
 		}
 	}
-	if (restored && review && !review.approved) {
+	if (restored && review && !review.committed) {
 		if (started) await transcript.end(runSignal.aborted ? 'interrupted' : 'failed', state.error);
 		if (runSignal.aborted) return restored.run.state;
 		throw new Error(state.error ?? '无法确认续做请求的发送地址。');
@@ -610,6 +739,8 @@ export function createSessionController(
 	onConversationDeleted?: (id: string) => Promise<void>,
 	localState?: LocalState,
 	mediaVideos?: Pick<import('./mediaVideoJobs').MediaVideoJobs, 'forget' | 'restore' | 'dispose' | 'markTemporary'>,
+	/** 笔记批注：引用笔记时把批注段落紧接在笔记原文之后。 */
+	annotations?: Pick<import('./annotations/service').AnnotationService, 'block'>,
 ): SessionController {
 	const activity = createConversationActivity();
 	const active = new Map<string, ManagedRun & { conversationId: string; controller: AbortController; steering: Steering }>();
@@ -692,11 +823,15 @@ export function createSessionController(
 	const subagents = createSubagentController(settings, conversations,
 		(task, model, signal, observer, executionMode, child) => logScope.run(task.request.conversationId.toLowerCase(),
 				() => runTask(task, app, settings, runtime, conversations, model, signal, observer, {
-					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, saveApprovalMode,
+					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, annotations, saveApprovalMode,
 					restored: child.restored && { run: child.restored, conversation: child.snapshot },
 				})), (model, restored) => restored ? restoredModel(modelChoice(model)) : selectedModel(model), models,
 		shellJobs && ((id, agents) => shellJobs.stopSubagents(id, agents)),
-		{ root: (request) => wakeConversation(request) });
+		{ root: (request) => wakeConversation(request), async workspace(id) {
+			const workspace = await projectLocation(id);
+			await checkWorkspace(workspace, localState?.memoryScope);
+			return workspace;
+		} });
 	/** 父对话空闲时用一条来稿新起一轮；忙碌时交给现有的一轮，不打断。 */
 	async function wakeConversation(request: TaskRequest): Promise<'started' | 'busy' | 'unavailable'> {
 		const key = request.conversationId.toLowerCase();
@@ -715,7 +850,7 @@ export function createSessionController(
 			try {
 				const run = launch(request.conversationId, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime,
 					conversations, selection, signal, activityObserver(bridge.observer, request.conversationId),
-					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, saveApprovalMode }));
+					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode }));
 				void run.result.then((state) => bridge.finish(state), () => bridge.finish());
 				return 'started';
 			} catch {
@@ -751,8 +886,9 @@ export function createSessionController(
 			activity.indexChanged();
 		} finally { archiving.delete(key); }
 	}
-	async function removeConversation(id: string) {
+	async function removeConversation(id: string, expected?: import('../types').ConversationSummary, signal?: AbortSignal) {
 		if (disposed) throw new Error('插件已关闭。');
+		signal?.throwIfAborted();
 		const key = id.toLowerCase();
 		if (conversationIsBusy(key) || subagents.busy(id)) throw new Error('请先停止这段对话中的任务。');
 		if (deleting.has(key)) throw new Error('对话正在删除。');
@@ -760,7 +896,7 @@ export function createSessionController(
 		try {
 			await shellJobs?.stopConversation(id);
 			mediaVideos?.forget(id);
-			try { await conversations.delete(id); }
+			try { await conversations.delete(id, expected, signal); }
 			catch (error) { mediaVideos?.restore(id); throw error; }
 			activity.forgetReply(id);
 			activity.indexChanged();
@@ -771,9 +907,24 @@ export function createSessionController(
 			deleting.delete(key);
 		}
 	}
+	async function forkFrom(id: string, taskId?: string) {
+		const branch = await conversations.fork(id, taskId);
+		const source = await conversations.workspaceRecord?.(id);
+		if (localState && conversations.saveWorkspace) {
+			const workspace = source?.workspace ?? vaultWorkspace(workspaceVault());
+			const inherited = { workspace, locked: true as const };
+			await conversations.saveWorkspace(branch.id, inherited, async () => () => {
+				if (!source || localState.workspaceReceipt(id) === workspaceReceipt(source)) {
+					localState.saveWorkspaceReceipt(branch.id, workspaceReceipt(inherited));
+				}
+			});
+			branch.workspace = workspace;
+		}
+		return branch;
+	}
 	const modelRoute = (model: RunContext['model']) => queuedModelDestination(model, models?.modelConnection);
 	const management = createConversationManagement({ store: conversations, activity, active: activeFor, mode: modeFor, saveMode, archive,
-		delete: removeConversation,
+		delete: removeConversation, fork: forkFrom,
 		selection: async (model, signal) => withPreparedModels(models, () => prepareSelection(initialSelection(model), signal)),
 		route: modelRoute, routed: Boolean(models?.modelConnection),
 		async deliver(delivery, sourceSignal) {
@@ -787,6 +938,7 @@ export function createSessionController(
 			if (deleting.has(key) || archiving.has(key) || summary?.archived || (!summary && !delivery.creation && !unsavedSideParent)) {
 				throw new Error('目标对话当前不可投递。');
 			}
+			if (!delivery.creation) await checkWorkspace(await projectLocation(target), localState?.memoryScope);
 			modelChoice(model);
 			if (!sameQueuedDestination(route, modelRoute(model))) throw new Error('目标接收方已变化，请重新发起。');
 			const running = activeFor(target);
@@ -817,7 +969,7 @@ export function createSessionController(
 			try {
 				const run = launch(target, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime, conversations, model,
 					signal, activityObserver(eventBridge.observer, target), { steering, managed, management, delivery, rememberConversation: false,
-						executionMode: mode, models, subagents, skills, localState, saveApprovalMode }));
+						executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode }));
 				void run.result.then(
 					(state) => eventBridge.finish(state),
 					() => eventBridge.finish(),
@@ -832,16 +984,75 @@ export function createSessionController(
 	});
 	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination']) {
 		return new Promise<void>((resolve, reject) => {
-			const request = forwarded || message.request.skillNotePaths || !skills ? message.request
-				: { ...message.request, skillNotePaths: skills.notePaths(message.request.refs, '') };
+			const request = steering.workspace?.mode === 'directory'
+				? { ...message.request, workspace: steering.workspace, imageSourcePath: undefined, skillNotePaths: [] }
+				: forwarded || message.request.skillNotePaths || !skills ? message.request
+					: { ...message.request, skillNotePaths: skills.notePaths(message.request.refs, '') };
 			steering.pending.set(message.id, { message, request, resolve, reject, forwarded, evidence, targetDestination });
 			const changed = steering.changed;
 			steering.changed = new AbortController();
 			changed.abort();
 		});
 	}
+	const workspaceVault = () => (app.vault.adapter as FileSystemAdapter).getBasePath();
+	const projectLocation = (id: string) => readWorkspace(conversations, id, workspaceVault(), localState);
 	return {
 		activity,
+		...(localState && conversations.workspaceRecord && conversations.saveWorkspace && {
+			async workspaceStatus(id: string) {
+				const [record, lockedBefore] = await Promise.all([conversations.workspaceRecord!(id).catch(() => undefined),
+					conversations.workspaceLocked?.(id).catch(() => false)]);
+				const snapshot = record ? undefined : await conversations.load(id);
+				const workspace = record?.workspace ?? snapshot?.runs.at(-1)?.request.workspace ?? vaultWorkspace(workspaceVault());
+				const status = { workspace, locked: Boolean(lockedBefore || record?.locked || snapshot?.runs.length || snapshot?.queue?.length || snapshot?.hasGoal || snapshot?.subagents?.length) };
+				try {
+					const current = await projectLocation(id);
+					await checkWorkspace(current, localState.memoryScope);
+					if (current.mode === 'directory' && !commandExecutionAvailable(settings.shellPreference)) throw new Error('此环境不支持工作区命令执行。');
+					return { ...status, workspace: current };
+				} catch (error) {
+					return { ...status, error: error instanceof Error ? error.message : String(error) };
+				}
+			},
+			...(commandExecutionAvailable(settings.shellPreference) && {
+				previewWorkspace: (path: string) => prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope),
+				async addWorkspace(path: string) {
+					const { workspace } = await prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope);
+					const existing = await conversations.list();
+					if (workspace.mode === 'vault' || localState.workspacePaths().includes(workspace.path)
+						|| existing.some(row => row.workspacePath === workspace.path)) {
+						throw new Error('此工作区已添加。');
+					}
+					await localState.addWorkspace(workspace.path);
+					activity.indexChanged();
+					return workspace;
+				},
+			}),
+			async changeWorkspace(id: string, workspace: Workspace, expectedVersion?: string) {
+				if (disposed || deleting.has(id.toLowerCase()) || conversationIsBusy(id.toLowerCase()) || subagents.busy(id)) {
+					throw new Error('请先停止此对话的运行。');
+				}
+				const record = { workspace };
+				await conversations.saveWorkspace!(id, record, async (previous, locked) => {
+					if (previous?.workspace.version !== expectedVersion || conversationIsBusy(id.toLowerCase())) {
+						throw new Error('对话状态已变化，请重新打开工作区选择。');
+					}
+					if (locked) throw new Error('工作区已锁定，请新建对话。');
+					if (previous?.workspace.mode === 'directory') {
+						await checkWorkspace(previous.workspace, localState.memoryScope).catch(() => { throw new Error('原工作区不可用，请新建对话。'); });
+					}
+					const verified = await prepareWorkspace(workspace.path, workspaceVault(), app.vault.configDir, localState.memoryScope);
+					if (verified.workspace.path !== workspace.path || verified.workspace.mode !== workspace.mode || workspace.device !== localState.memoryScope) {
+						throw new Error('目录实际位置已变化，请重新选择。');
+					}
+					return () => {
+						localState.saveWorkspaceReceipt('version-' + workspace.version, workspaceReceipt(record));
+						localState.saveWorkspaceReceipt(id, workspaceReceipt(record));
+					};
+				});
+				activity.indexChanged();
+			},
+		}),
 		setConversationArchived: archive,
 		subagents: subagents.controls,
 		async createConversation() {
@@ -858,6 +1069,7 @@ export function createSessionController(
 				if (!saved.runs.length && !saved.queue?.length && !saved.hasGoal && !saved.emptySaved) throw new MissingConversationError('对话不存在。');
 				await conversations.setLastOpened(id);
 			}
+			if (!saved.kind && this.workspaceStatus) saved.workspaceStatus = await this.workspaceStatus(selected);
 			return saved;
 		},
 		async forkConversation(id, taskId, rememberConversation = true) {
@@ -865,7 +1077,7 @@ export function createSessionController(
 			const key = id.toLowerCase();
 			if (conversationIsBusy(key)) throw new Error('请先停止正在运行的任务。');
 			if (deleting.has(key)) throw new Error('对话正在删除。');
-			const branch = await conversations.fork(id, taskId);
+			const branch = await forkFrom(id, taskId);
 			if (rememberConversation) await conversations.setLastOpened(branch.id);
 			return branch;
 		},
@@ -879,9 +1091,13 @@ export function createSessionController(
 			if (disposed) throw new Error('插件已关闭。');
 			const id = randomUUID();
 			const frozen = structuredClone(parentRuns);
+			// The parent may have moved since its latest saved turn. Capture the conversation's current choice when opening.
+			const openedWorkspace = projectLocation(options.parentId);
+			void openedWorkspace.catch(() => {});
 			const runs = [...frozen];
-			const sideSnapshot = { id, runs };
+			const sideSnapshot: ConversationSnapshot = { id, runs, workspace: options.workspace ?? frozen.at(-1)?.request.workspace };
 			const parent = frozen.at(-1)?.request;
+			const kind = options.kind ?? parent?.conversationKind;
 			const scoped = createSideRuntime(id, options.parentId, options.model);
 			let mode = options.mode;
 			const referenceCount = conversationHistory({ id, runs: frozen }, true).history?.length ?? 0;
@@ -915,6 +1131,8 @@ export function createSessionController(
 			closeSideChats.add(close);
 			return {
 				id,
+				kind,
+				get workspace() { return sideSnapshot.workspace; },
 				skillScope: parentScope,
 				executionMode: () => mode,
 				readPlanDraft: (taskId) => scoped.store.readPlanDraft(id, taskId),
@@ -932,9 +1150,10 @@ export function createSessionController(
 						}
 					};
 					if (!models?.prepareModel || draft.queued && !draft.queued.destination) checkDestination();
-					const allowedRefs = refs.filter((ref) => !isAbsolute(ref.path) || (ref.kind === 'file' && wasSharedRef(ref)));
+					const allowedRefs = refs.filter((ref) => !isAbsolute(ref.path) || (sideSnapshot.workspace?.mode === 'directory'
+						&& withinWorkspace(sideSnapshot.workspace.path, ref.path)) || (ref.kind === 'file' && wasSharedRef(ref)));
 					const notePaths = skills?.notePaths(allowedRefs, '');
-					const task = createTask({ conversationId: id, instruction, skillMentions, imageLinkEnd: draft.imageLinkEnd,
+					const task = createTask({ conversationId: id, conversationKind: kind, instruction, skillMentions, imageLinkEnd: draft.imageLinkEnd,
 						approvedPlanTaskId: draft.approvedPlanTaskId, approvedPlanRevision: draft.approvedPlanRevision, approvedPlanMode: draft.approvedPlanMode,
 						imageSourcePath,
 						skillScope: skillScope ?? (notePaths?.length ? skills?.scope(allowedRefs, '') : parentScope),
@@ -965,6 +1184,18 @@ export function createSessionController(
 					}) : undefined;
 					void prepared?.catch(() => {});
 					const result = logScope.run(logOwner, () => withPreparedModels(models, async () => {
+						const inherited = await openedWorkspace;
+						await checkWorkspace(inherited, localState?.memoryScope);
+						sideSnapshot.workspace = inherited;
+						request.workspace = inherited;
+						request.refs = refs.filter((ref) => !isAbsolute(ref.path) || (inherited.mode === 'directory'
+							&& withinWorkspace(inherited.path, ref.path)) || (ref.kind === 'file' && wasSharedRef(ref)));
+						if (queueId) {
+							const queued = (await conversations.getQueued(scoped.parent)).find(({ id }) => id === queueId);
+							if (queued?.request.workspace?.version && queued.request.workspace.version !== inherited.version) {
+								throw new Error('排队消息属于另一个工作区。请在当前工作区重新发送。');
+							}
+						}
 						if (models?.prepareModel) {
 							model.reasoning = (await prepareSelection(model, controller.signal)).reasoning;
 							checkDestination();
@@ -974,7 +1205,7 @@ export function createSessionController(
 						const side: SideRuntime = {
 							...scoped, referenceCount,
 							async recordFileChange(receipt) {
-								await conversations.append(scoped.parent, [{ type: 'side-file', recordId: randomUUID(), receipt }]);
+								await conversations.append(scoped.parent, [{ type: 'side-file', recordId: randomUUID(), receipt, workspace: sideSnapshot.workspace }]);
 								activity.indexChanged();
 							},
 							ownMessages: () => runs.slice(frozen.length).flatMap(({ state }) => state.messages),
@@ -993,7 +1224,7 @@ export function createSessionController(
 						};
 						return runTask(task, app, settings, runtime, conversations, model, controller.signal,
 							observer,
-							{ sideSnapshot, side, skills, models, localState, executionMode: mode, management,
+							{ sideSnapshot, side, skills, models, localState, annotations, executionMode: mode, management,
 								async saveApprovalMode(id, taskId, next) {
 									await saveApprovalMode(id, taskId, next);
 									mode = next;
@@ -1032,10 +1263,11 @@ export function createSessionController(
 			const task = mainTask(request, replaceFromTaskId !== undefined);
 			if (replaceFromTaskId && subagents.busy(request.conversationId)) throw new Error('请先停止这段对话的子任务。');
 			return launch(request.conversationId, task.id, async (signal, steering, managed) => {
+				await checkWorkspace(await projectLocation(request.conversationId), localState?.memoryScope);
 				const resolved = models?.prepareModel ? await prepareSelection(selection, signal) : selection;
 			return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), {
 				replaceFromTaskId, steering, managed, management, rememberConversation, executionMode: executionMode ?? savedMode(task.request.conversationId),
-				models, subagents, skills, goal, localState, saveApprovalMode,
+				models, subagents, skills, goal, localState, annotations, saveApprovalMode,
 			});
 			});
 		},
@@ -1043,6 +1275,11 @@ export function createSessionController(
 			const initial = initialSelection(model);
 			const task = mainTask(message.request, true);
 			return launch(message.request.conversationId, task.id, async (signal, steering, managed) => {
+				const current = await projectLocation(message.request.conversationId);
+				await checkWorkspace(current, localState?.memoryScope);
+				if (message.request.workspace?.version && message.request.workspace.version !== current.version) {
+					throw new Error('排队消息属于另一个工作区。请在当前工作区重新发送。');
+				}
 				const selection = models?.prepareModel ? await prepareSelection(initial, signal) : initial;
 				let address: string | undefined;
 				if (models?.modelConnection) {
@@ -1078,7 +1315,7 @@ export function createSessionController(
 				}
 				return runTask(task, app, settings, runtime, conversations, selection, signal, activityObserver(observer, task.request.conversationId), {
 					managed, management, queued: { message, address, onStarted }, steering, rememberConversation,
-					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, saveApprovalMode,
+					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode,
 				});
 			});
 		},
@@ -1087,38 +1324,49 @@ export function createSessionController(
 			return running?.conversationId === conversationId.toLowerCase()
 				&& running.steering.accepting && !running.controller.signal.aborted;
 		},
-	async steer(taskId, message) {
-		const { conversationId } = message.request;
+		async steer(taskId, message) {
+			const { conversationId } = message.request;
 			const running = active.get(taskId);
-		if (running && running.conversationId !== conversationId.toLowerCase() || running?.steering.pending.has(message.id)) {
-			throw new Error('当前任务无法接受这条插话。');
-		}
-		try {
-			if (message.request.selection) throw new Error('选区问答已停用，请新建普通提问。');
-			if (message.request.target || message.request.intent) throw new Error('这条消息需要单独发送。');
-			if (pdfSources(message.request).length || fileAttachmentSources(message.request, false).length) {
-				throw new Error('含文档附件的消息需作为独立任务重新发送。');
+			if (running && running.conversationId !== conversationId.toLowerCase() || running?.steering.pending.has(message.id)) {
+				throw new Error('当前任务无法接受这条插话。');
 			}
-			if (videoSources(message.request, transcodableVideo).some((source) => videoModelFor(settings, videoSourceKind(source)))) {
-				throw new Error('含视频的消息需作为独立任务重新发送。');
+			const workspace = running?.steering.workspace ?? (message.request.workspace?.version ? await projectLocation(conversationId) : undefined);
+			if (workspace?.mode === 'directory') await checkWorkspace(workspace, localState?.memoryScope);
+			if (message.request.workspace?.version && message.request.workspace.version !== workspace?.version) {
+				throw new Error('排队消息属于另一个工作区。请在当前工作区重新发送。');
 			}
-			if (!running || !running.steering.accepting || running.controller.signal.aborted) throw new Error('当前任务无法接受这条插话。');
-			if (models?.modelConnection && (!message.destination || !sameQueuedDestination(message.destination, running.steering.destination))) {
-				throw new Error('当前任务的接收方与排队记录不一致。请重新发送。');
-			}
-			await acceptSteering(running.steering, message);
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : String(error);
-			try { await conversations.rejectQueued(conversationId, message.id, reason); }
-			catch { throw new Error(reason + ' 无法保存队列变更。'); }
-			throw error;
+			try {
+				if (message.request.selection) throw new Error('选区问答已停用，请新建普通提问。');
+				if (message.request.target || message.request.intent) throw new Error('这条消息需要单独发送。');
+				if (pdfSources(message.request).length || fileAttachmentSources(message.request, false).length) {
+					throw new Error('含文档附件的消息需作为独立任务重新发送。');
+				}
+				if (videoSources(message.request, transcodableVideo).some((source) => videoModelFor(settings, videoSourceKind(source)))) {
+					throw new Error('含视频的消息需作为独立任务重新发送。');
+				}
+				if (!running || !running.steering.accepting || running.controller.signal.aborted) throw new Error('当前任务无法接受这条插话。');
+				if (models?.modelConnection && (!message.destination || !sameQueuedDestination(message.destination, running.steering.destination))) {
+					throw new Error('当前任务的接收方与排队记录不一致。请重新发送。');
+				}
+				if (workspace?.mode === 'directory' && message.request.refs.some(ref => !ref.pastedImage && !isAbsolute(ref.path))) {
+					throw new Error('通用工作区的资料需要完整路径，请重新添加。');
+				}
+				running.steering.workspace = workspace;
+				await acceptSteering(running.steering, message);
+			} catch (error) {
+				const reason = error instanceof Error ? error.message : String(error);
+				try { await conversations.rejectQueued(conversationId, message.id, reason); }
+				catch { throw new Error(reason + ' 无法保存队列变更。'); }
+				throw error;
 			}
 		},
 		resume(conversationId, taskId, observer = {}, { model, rememberConversation, executionMode } = {}) {
 			return launch(conversationId, taskId, async (signal, steering, managed) => {
+				await checkWorkspace(await projectLocation(conversationId), localState?.memoryScope);
 				const conversation = await conversations.load(conversationId);
 				const run = conversation.runs.at(-1);
 				if (!canResumeRun(run) || run.state.taskId !== taskId) throw new Error('无法从此处继续任务，请先核对已保存的进度。');
+				if (run.request.workspace) await checkWorkspace(run.request.workspace, localState?.memoryScope);
 				const selection = modelChoice(model);
 				if (selection.providerId !== run.model.providerId || selection.model !== run.model.model) {
 					throw new Error(`请先选择原任务使用的模型 ${run.model.model}。`);
@@ -1132,7 +1380,7 @@ export function createSessionController(
 				const task = { ...createTask({ ...run.request, refs }), id: taskId };
 				return runTask(task, app, settings, runtime, conversations, restoredModel(run.model), signal, activityObserver(observer, task.request.conversationId), {
 					managed, restored: { run, conversation }, steering, rememberConversation,
-					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, saveApprovalMode,
+					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode,
 				});
 			});
 		},

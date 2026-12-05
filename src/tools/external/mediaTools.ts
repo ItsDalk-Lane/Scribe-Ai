@@ -3,7 +3,7 @@ import { diagnosticFetch } from '../../communication/nodeFetch';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
-import { extname, isAbsolute, join } from 'node:path';
+import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import { parseCredential } from '../../communication/credentials';
 import { ARK_IMAGE_URL, ARK_VIDEO_URL, authorizedArkFetch, generateArkImage } from '../../communication/arkVisual';
 import type { ArkFetch } from '../../communication/arkVisual';
@@ -17,10 +17,10 @@ import type { MediaVideoJobs } from '../../orchestration/mediaVideoJobs';
 import { isCachedImagePath, isGeneratedMediaCachePath, isGeneratedMediaRef } from '../../orchestration/storage/paths';
 import { videoMime } from '../../communication/modelVideo';
 import type { ConversationStore, PreparedTool, ScribeSettings, ToolApproval, ToolContext, ToolDefinition } from '../../types';
-import { authorizedLineRange, openToolFile, resolveToolPath, recheckToolPath } from '../support/pathUtils';
+import { authorizedLineRange, openToolFile, resolveToolPath, recheckToolPath, toolAbsolutePath } from '../support/pathUtils';
 import { fileToolInput, requiredText } from '../support/fileAccess';
 import { imageContent, MAX_IMAGE_BYTES } from '../support/imageData';
-import { checkMediaDirectory, saveGeneratedMedia } from '../support/generatedMediaFiles';
+import { checkMediaDirectory, mediaResultPath, saveGeneratedMedia } from '../support/generatedMediaFiles';
 import type { MediaDestination } from '../support/generatedMediaFiles';
 
 const imageName = 'GenerateImage';
@@ -51,7 +51,7 @@ function prompt(input: Record<string, unknown>, name: string, limit: number) {
 }
 
 function destination(ctx: ToolContext, directory?: string): MediaDestination {
-	return { cwd: ctx.cwd, conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId, directory, configDir: ctx.app.vault.configDir };
+	return { cwd: ctx.vaultRoot ?? ctx.cwd, conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId, directory: ctx.task.request.workspace?.mode === 'directory' ? undefined : directory, configDir: ctx.app.vault.configDir };
 }
 
 function overrideValues(input: Record<string, unknown>, fields: string[]) {
@@ -73,17 +73,18 @@ function approved(ctx: ToolContext, title: string, endpoint: string, after: obje
 	return { approval, approvalIdentity: identity, run };
 }
 
-async function loadMediaInput(ctx: ToolContext, path: string, limit: number, generated = false) {
+async function loadMediaInput(ctx: ToolContext, path: string, limit: number, generated?: string) {
 	const attached = ctx.task.request.refs.find((ref) => ref.path === path && ref.kind !== 'folder' && !ref.lines);
-	if ((!attached && !generated) || isAbsolute(path) || path.includes('\\')) throw new Error('请明确附加本次要发送的笔记库文件。');
-	const cache = (attached?.pastedImage && isCachedImagePath(path)) || (generated && isGeneratedMediaCachePath(path));
-	const canonical = cache ? join(await realpath(ctx.cwd), path) : undefined;
+	if ((!attached && !generated) || (ctx.task.request.workspace?.mode !== 'directory' && (isAbsolute(path) || path.includes('\\')))) throw new Error(ctx.task.request.workspace?.mode === 'directory' ? '请明确附加本次要发送的文件。' : '请明确附加本次要发送的笔记库文件。');
+	const cache = attached?.pastedImage && isCachedImagePath(path) ? path
+		: generated && isGeneratedMediaCachePath(generated) ? generated : undefined;
+	const canonical = cache ? join(await realpath(ctx.vaultRoot ?? ctx.cwd), cache) : undefined;
 	const resolved = canonical ? {
 		absolutePath: canonical, requestedPath: canonical, displayPath: path, vaultPath: path,
 		stat: await stat(canonical), cacheOutput: true as const,
 	} : await resolveToolPath(ctx, path, 'read');
 	const configDir = ctx.app.vault.configDir.toLowerCase();
-	if (!resolved.vaultPath || resolved.vaultPath.toLowerCase().startsWith(configDir + '/')
+	if ((ctx.task.request.workspace?.mode !== 'directory' && (!resolved.vaultPath || resolved.vaultPath.toLowerCase().startsWith(configDir + '/')))
 		|| (!cache && authorizedLineRange(ctx, resolved))) throw new Error('本次任务未授权读取整个媒体文件。');
 	const check = async () => {
 		const current = canonical ? (await realpath(canonical) === canonical ? await stat(canonical) : undefined)
@@ -157,18 +158,35 @@ export function createMediaTools(options: {
 	conversations: Pick<ConversationStore, 'load'>;
 }) {
 	const { settings, secrets, fetcher, videos, conversations, recognize = recognizeSpeech, refreshRadiusLogin } = options;
-	const configured = createConfiguredMediaTools({ settings, secrets, fetcher, videos, loadMediaInput, refreshRadiusLogin });
+	const configured = createConfiguredMediaTools({ settings, secrets, fetcher, videos, refreshRadiusLogin,
+		loadMediaInput: (ctx, path, limit, image) => image && ctx.task.request.workspace?.mode === 'directory'
+			? loadImageInput(ctx, path) : loadMediaInput(ctx, path, limit) });
+
+	async function loadImageInput(ctx: ToolContext, path: string) {
+		let generated: string | undefined;
+		if (!ctx.subagentId && !ctx.task.request.refs.some((ref) => ref.path === path)) {
+			const { conversationId, workspace } = ctx.task.request;
+			const generic = workspace?.mode === 'directory';
+			const history = await conversations.load(conversationId);
+			const local = generic
+				? relative(await realpath(ctx.vaultRoot ?? ctx.cwd), toolAbsolutePath(ctx.cwd, path)).split(sep).join('/') : path;
+			for (const { state } of history.runs) {
+				for (const { generatedMedia } of state.messages) {
+					generated = generatedMedia?.find(media => isGeneratedMediaRef(media) && media.kind === 'image'
+						&& (!generic || isGeneratedMediaCachePath(media.path, conversationId))
+						&& (media.path === path || media.path === local))?.path;
+					if (generated) break;
+				}
+				if (generated) break;
+			}
+		}
+		return loadMediaInput(ctx, path, MAX_IMAGE_BYTES, generated);
+	}
 
 	async function reference(input: Record<string, unknown>, ctx: ToolContext) {
 		if (input.referenceImage === undefined) return;
 		const path = requiredText(input, 'referenceImage');
-		let generated = false;
-		if (!ctx.subagentId && !ctx.task.request.refs.some((ref) => ref.path === path)) {
-			const history = await conversations.load(ctx.task.request.conversationId);
-			generated = history.runs.some(({ state }) => state.messages.some(({ generatedMedia }) => generatedMedia?.some((media) =>
-				isGeneratedMediaRef(media) && media.kind === 'image' && media.path === path)));
-		}
-		const inputFile = await loadMediaInput(ctx, path, MAX_IMAGE_BYTES, generated);
+		const inputFile = await loadImageInput(ctx, path);
 		const image = imageContent(inputFile.data);
 		return { path, check: inputFile.check, alpha: hasPngAlpha(inputFile.data), uri: `data:${image.mimeType};base64,${image.data}` };
 	}
@@ -227,7 +245,7 @@ export function createMediaTools(options: {
 					description, parameters, asset?.uri, signal, ctx.diagnosticOwner ?? ctx.task.request.conversationId);
 					guarded.check();
 					const media = await saveGeneratedMedia(output, 'image', extension, bytes, signal);
-					return { content: `已生成图片并在聊天中展示。文件：${media.path}${tokens === undefined ? '' : `。生成用量：${tokens} token`}。`, generatedMedia: [media] };
+					return { content: `已生成图片并在聊天中展示。文件：${await mediaResultPath(ctx, media)}${tokens === undefined ? '' : `。生成用量：${tokens} token`}。`, generatedMedia: [media] };
 				});
 			},
 		};
@@ -297,7 +315,7 @@ export function createMediaTools(options: {
 						const { format, sampleRate } = synthesis;
 						const outputFormat = format === 'pcm' ? { extension: 'pcm' as const, sampleRate } : format === 'ogg_opus' ? 'ogg' : format;
 						const media = await saveGeneratedMedia(output, 'audio', outputFormat, bytes, ctx.signal);
-						return { content: `已合成语音并在聊天中提供播放器。文件：${media.path}。`, generatedMedia: [media] };
+						return { content: `已合成语音并在聊天中提供播放器。文件：${await mediaResultPath(ctx, media)}。`, generatedMedia: [media] };
 					});
 			},
 		};

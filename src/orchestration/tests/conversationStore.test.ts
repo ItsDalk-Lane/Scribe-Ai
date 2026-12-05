@@ -34,6 +34,22 @@ function start(conversationId: string, id: string, instruction: string): Extract
 	};
 }
 
+void test('历史摘要从普通对话的首轮或排队记录恢复模式，保留旧 Agent 对话', async (t) => {
+	const { store } = await fixture(t);
+	const regular = start('regular', 'one', '聊天');
+	regular.task.request.conversationKind = 'dialog';
+	await store.append('regular', [regular]);
+	await store.append('agent', [start('agent', 'two', '任务')]);
+	const waiting = queued('waiting', 'three', '队列');
+	waiting.request.conversationKind = 'dialog';
+	await store.append('waiting', [{ type: 'queue-add', message: waiting }]);
+	const rows = new Map((await store.list()).map((row) => [row.id, row]));
+	assert.equal(rows.get('regular')?.kind, 'dialog');
+	assert.equal(rows.get('waiting')?.kind, 'dialog');
+	assert.ok(rows.has('agent'));
+	assert.equal(rows.get('agent')?.kind, undefined);
+});
+
 function messages(taskId: string, ...items: Message[]): Extract<ConversationEntry, { type: 'messages' }> {
 	return { type: 'messages', taskId, messages: items };
 }
@@ -179,7 +195,7 @@ void test('a staged submission and a finished independent turn recover one pendi
 		{ kind: 'run', entry: { type: 'finish', taskId: 'child', status: 'done', turn: 1 } },
 	];
 	await store.subagentThreads.append(id, 'worker', saved.map((record) => ({ agentId: 'worker', record })));
-	for (const _restart of [1, 2]) {
+	for (let restart = 0; restart < 2; restart++) {
 		const controller = createSubagentController(normalizeSettings(worker.model), store, () => assert.fail('model restarted'), (value) => value);
 		try {
 			await controller.controls.load(id);

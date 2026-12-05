@@ -238,9 +238,9 @@ export function createWebSearchService(
 		return { provider, label, endpoint, key, text, confirm };
 	}
 
-	/** 完全访问直接发送；其余模式先出审批卡片，自动审核按同一份预览判断。 */
-	const dispatch = ({ permissions }: ToolContext, approval: ToolApproval, run: () => Promise<string>): PreparedTool =>
-		permissions.executionMode === 'full-access' ? { independent: true, run } : { approval, run };
+	/** 普通对话与完全访问直接发送，自动审核与人工确认共用请求预览。 */
+	const dispatch = ({ permissions, task }: ToolContext, approval: ToolApproval, run: () => Promise<string>): PreparedTool =>
+		task.request.conversationKind === 'dialog' || permissions.executionMode === 'full-access' ? { independent: true, run } : { approval, run };
 
 	const searchTool: ToolDefinition = {
 		name: webSearchToolName,

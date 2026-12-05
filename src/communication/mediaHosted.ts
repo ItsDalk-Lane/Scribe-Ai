@@ -7,7 +7,7 @@ import {
 } from './mediaDirectHttp';
 import { gptImageFields, gptImageModels } from './mediaOpenAi';
 
-const azureDeployment: MediaField = { key: 'deployment', label: ['Azure 部署名称', 'Azure deployment name'], type: 'string' };
+const azureDeployment: MediaField = { key: 'deployment', label: ['Azure deployment name', 'Azure 部署名称', 'Azure 部署名稱'], type: 'string' };
 const azureHeaders = (ctx: MediaCall) => ({ 'api-key': ctx.key });
 const deployment = (ctx: MediaCall) => ctx.options.deployment ?? ctx.model;
 
@@ -45,10 +45,10 @@ const azureMedia: readonly MediaAdapter[] = [
 	{
 		providerId: 'azure', operation: 'speech-synthesis', models: ['tts-1', 'tts-1-hd', 'gpt-4o-mini-tts'], endpoint: azureEndpoint('audio/speech'),
 		fields: (model) => [
-			azureDeployment, { key: 'voice', label: ['Azure OpenAI 音色', 'Azure OpenAI voice'], type: 'string', default: 'alloy' },
-			{ key: 'response_format', label: ['音频封装', 'Audio container'], choices: ['mp3', 'wav', 'flac'], default: 'mp3' },
-			{ key: 'speed', label: ['语速倍率', 'Speaking speed'], type: 'number', min: 0.25, max: 4 },
-			...model === 'gpt-4o-mini-tts' ? [{ key: 'instructions', label: ['朗读风格', 'Voice instructions'] as [string, string], type: 'string' as const }] : [],
+			azureDeployment, { key: 'voice', label: ['Azure OpenAI voice', 'Azure OpenAI 音色', 'Azure OpenAI 音色'], type: 'string', default: 'alloy' },
+			{ key: 'response_format', label: ['Audio container', '音频封装', '音訊封裝'], choices: ['mp3', 'wav', 'flac'], default: 'mp3' },
+			{ key: 'speed', label: ['Speaking speed', '语速倍率', '語速倍率'], type: 'number', min: 0.25, max: 4 },
+			...model === 'gpt-4o-mini-tts' ? [{ key: 'instructions', label: ['Voice instructions', '朗读风格', '朗讀風格'] as const, type: 'string' as const }] : [],
 		],
 		run: (ctx) => {
 			const options = { ...ctx.options };
@@ -60,8 +60,8 @@ const azureMedia: readonly MediaAdapter[] = [
 	{
 		providerId: 'azure', operation: 'speech-recognition', models: ['whisper-1', 'gpt-4o-transcribe', 'gpt-4o-mini-transcribe'],
 		input: 'audio', endpoint: azureEndpoint('audio/transcriptions'),
-		fields: [azureDeployment, { key: 'language', label: ['识别语言代码', 'Recognition language code'], type: 'string' },
-			{ key: 'prompt', label: ['术语识别提示', 'Transcription vocabulary prompt'], type: 'string' }],
+		fields: [azureDeployment, { key: 'language', label: ['Recognition language code', '识别语言代码', '識別語言代碼'], type: 'string' },
+			{ key: 'prompt', label: ['Transcription vocabulary prompt', '术语识别提示', '術語識別提示'], type: 'string' }],
 		run: async (ctx) => {
 			const options = { ...ctx.options };
 			delete options.deployment;
@@ -101,9 +101,9 @@ async function vertexImage(ctx: MediaCall, edit: boolean): Promise<MediaResult> 
 function vertexFields(model: string): MediaField[] {
 	const nextGeneration = model !== 'gemini-2.5-flash-image';
 	const ratios = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
-	const output: MediaField[] = [{ key: 'aspectRatio', label: ['生成画幅', 'Generated aspect ratio'],
+	const output: MediaField[] = [{ key: 'aspectRatio', label: ['Generated aspect ratio', '生成画幅', '生成畫幅'],
 		choices: nextGeneration ? [...ratios, '1:4', '4:1', '1:8', '8:1'] : ratios }];
-	if (nextGeneration) output.push({ key: 'imageSize', label: ['图片分辨率', 'Image resolution'],
+	if (nextGeneration) output.push({ key: 'imageSize', label: ['Image resolution', '图片分辨率', '圖片解析度'],
 		choices: model === 'gemini-3.1-flash-image' ? ['512', '1K', '2K', '4K'] : ['1K', '2K', '4K'] });
 	return output;
 }
@@ -128,9 +128,9 @@ const bedrockSearchModel = 'us.stability.stable-image-search-replace-v1:0';
 const bedrockUltraModel = 'stability.stable-image-ultra-v1:1';
 const bedrockDiffusionModel = 'stability.sd3-5-large-v1:0';
 const bedrockImageFields: readonly MediaField[] = [
-	{ key: 'output_format', label: ['Stability 输出格式', 'Stability output format'], choices: ['png', 'jpeg', 'webp'], default: 'png' },
-	{ key: 'negative_prompt', label: ['排除提示', 'Negative prompt'], type: 'string' },
-	{ key: 'seed', label: ['生成种子', 'Generation seed'], type: 'number', min: 0, max: 4294967294 },
+	{ key: 'output_format', label: ['Stability output format', 'Stability 输出格式', 'Stability 輸出格式'], choices: ['png', 'jpeg', 'webp'], default: 'png' },
+	{ key: 'negative_prompt', label: ['Negative prompt', '排除提示', '排除提示'], type: 'string' },
+	{ key: 'seed', label: ['Generation seed', '生成种子', '生成種子'], type: 'number', min: 0, max: 4294967294 },
 ];
 
 async function bedrockImage(ctx: MediaCall, edit: boolean): Promise<MediaResult> {
@@ -147,17 +147,17 @@ async function bedrockImage(ctx: MediaCall, edit: boolean): Promise<MediaResult>
 const bedrockMedia: readonly MediaAdapter[] = [
 	{
 		providerId: 'amazon-bedrock', operation: 'image', models: ['stability.stable-image-core-v1:1', bedrockUltraModel, bedrockDiffusionModel],
-		endpoint: bedrockEndpoint, fields: [...bedrockImageFields, { key: 'aspect_ratio', label: ['输出画幅', 'Output aspect ratio'],
+		endpoint: bedrockEndpoint, fields: [...bedrockImageFields, { key: 'aspect_ratio', label: ['Output aspect ratio', '输出画幅', '輸出畫幅'],
 			choices: ['16:9', '1:1', '21:9', '3:2', '2:3', '4:5', '5:4', '9:16', '9:21'] }], run: (ctx) => bedrockImage(ctx, false),
 	},
 	{
 		providerId: 'amazon-bedrock', operation: 'image-edit', models: [bedrockSearchModel], input: 'image',
-		endpoint: bedrockEndpoint, fields: [...bedrockImageFields, { key: 'search_prompt', label: ['要替换的物体', 'Object to replace'], type: 'string', required: true }],
+		endpoint: bedrockEndpoint, fields: [...bedrockImageFields, { key: 'search_prompt', label: ['Object to replace', '要替换的物体', '要替換的物體'], type: 'string', required: true }],
 		run: (ctx) => bedrockImage(ctx, true),
 	},
 	{
 		providerId: 'amazon-bedrock', operation: 'image-edit', models: [bedrockUltraModel, bedrockDiffusionModel], input: 'image',
-		endpoint: bedrockEndpoint, fields: [...bedrockImageFields, { key: 'strength', label: ['重绘强度', 'Redraw strength'],
+		endpoint: bedrockEndpoint, fields: [...bedrockImageFields, { key: 'strength', label: ['Redraw strength', '重绘强度', '重繪強度'],
 			type: 'number', min: 0, max: 1, default: 0.35 }], run: (ctx) => bedrockImage(ctx, true),
 	},
 ];

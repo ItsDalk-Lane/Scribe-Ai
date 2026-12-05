@@ -1,9 +1,9 @@
+import { tr } from './locales/translate';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Tab, TabList, TabPanel, Tabs } from '../ui/Tabs';
 import { createHostContentRoot } from '../ui/host/createHostContentRoot';
 import { setTooltip } from '../ui/host/tooltip';
-import { tr } from './skills/dialog';
 import { subagentSettingsText } from './subagentSettingsText';
 import { uiText } from './uiText';
 import { usageSettingsText } from './usage/usageSettingsText';
@@ -29,8 +29,8 @@ function SettingsTabButton({ value, selected, children }: {
 export function mountSettingsTabs(host: HTMLElement, initial: SettingsSection, navigate: (section: SettingsSection) => void) {
 	const root = createHostContentRoot(host);
 	const text = uiText();
-	const skillsTab = tr('技能', 'Skills');
-	const servicesTab = tr('服务', 'Services');
+	const skillsTab = tr('skills');
+	const servicesTab = tr('services');
 	const subagentsTab = subagentSettingsText().tab;
 	const usageTab = usageSettingsText().tab;
 	let selected = initial;
@@ -90,10 +90,10 @@ export function mountSettingsTabs(host: HTMLElement, initial: SettingsSection, n
 			if (!button?.isConnected || !label || button.classList.contains('has-skill-warning') === warned) return;
 			button.classList.toggle('has-skill-warning', warned);
 			// Obsidian uses aria-label for the tooltip. Keep the tab's full name in aria-labelledby.
-			label.setAttribute('aria-label', count ? skillsTab + ' · ' + tr('部分技能加载失败', 'Some skills failed to load') : skillsTab);
+			label.setAttribute('aria-label', count ? skillsTab + ' · ' + tr('some-skills-failed-to-load') : skillsTab);
 			if (warned) button.setAttribute('aria-labelledby', label.id);
 			else button.removeAttribute('aria-labelledby');
-			setTooltip(button, count ? tr('部分技能加载失败', 'Some skills failed to load') : '');
+			setTooltip(button, count ? tr('some-skills-failed-to-load') : '');
 		},
 		unmount: root.unmount,
 	};

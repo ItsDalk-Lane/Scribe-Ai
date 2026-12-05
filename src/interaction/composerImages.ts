@@ -1,3 +1,5 @@
+import { messages } from './locales/messages';
+import type { Localized } from './uiLanguage';
 import { Buffer } from 'node:buffer';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { userImageReferences } from '../orchestration/context/imageAttachments';
@@ -18,15 +20,16 @@ export function imageLinkSource(app: App, instruction: string, previous?: string
 	return previous ?? app.workspace.getActiveFile()?.path;
 }
 
-export async function saveClipboardImage(app: App, conversationId: string, file: File, current: () => boolean = () => true): Promise<NoteRef> {
-	if (file.size > MAX_IMAGE_BYTES) throw new Error('单张图片不能超过 5 MiB。');
+export async function saveClipboardImage(app: App, conversationId: string, file: File, current: () => boolean = () => true,
+	read = (copy: Localized<string>) => copy[1]): Promise<NoteRef> {
+	if (file.size > MAX_IMAGE_BYTES) throw new Error(read(messages['an-image-cannot-exceed-5-mib']));
 	const cwd = (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const bytes = Buffer.from(await file.arrayBuffer());
-	if (!current()) throw new Error('聊天窗口已关闭。');
+	if (!current()) throw new Error(read(messages['the-chat-window-was-closed']));
 	const path = await saveCachedImage(cwd, { cacheDirectory: scribeDataPaths(cwd).conversations, conversationId }, bytes, 'screenshot');
 	if (!current()) {
 		await discardUnattachedScreenshot(cwd, path);
-		throw new Error('聊天窗口已关闭。');
+		throw new Error(read(messages['the-chat-window-was-closed']));
 	}
 	return { path, kind: 'file', pastedImage: true };
 }

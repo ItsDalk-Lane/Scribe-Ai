@@ -1,5 +1,6 @@
 import { testWindow } from '../../ui/tests/domWindow';
 import { dispatchInDom, fireEvent } from '../../ui/tests/renderInDom';
+import { center, layoutGrid, pointer } from '../../ui/tests/sortableDom';
 import { waitFor, within } from '@testing-library/react/pure';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
@@ -434,14 +435,18 @@ void test('thinking levels can be reordered by dragging or from the grip menu, a
 		return named(modalHost, 'dialog');
 	};
 	let dialog = await open();
-	const levels = (root: HTMLElement) => Array.from(root.querySelectorAll('.scribe-thinking-chip > span'), span => span.textContent);
+	// 拖动进行中被拖的档位里挂着浮起的副本，读取顺序时把它排除。
+	const levels = (root: HTMLElement) => Array.from(root.querySelectorAll('.scribe-thinking-chip'))
+		.filter((chip) => !chip.closest('.scribe-sort-overlay'))
+		.map((chip) => chip.querySelector(':scope > span')?.textContent);
 	const grip = (level: string) => dialog.querySelector<HTMLButtonElement>(`.scribe-thinking-reorder[data-thinking-level="${level}"]`);
 	const chip = (level: string) => grip(level)!.closest<HTMLElement>('.scribe-thinking-chip')!;
 	const menu = within(modalHost.ownerDocument.body);
 	const menuItems = () => menu.getAllByRole('menuitem').map((item) => [item.textContent, (item as HTMLButtonElement).disabled]);
 	assert.deepEqual(levels(dialog), ['off', 'minimal', 'low', 'medium', 'high']);
 	assert.equal(grip('low')!.getAttribute('aria-haspopup'), 'menu');
-	assert.equal(grip('low')!.draggable, true);
+	assert.ok(!grip('low')!.draggable);
+	assert.equal(chip('low').parentElement?.dataset.sortHole, 'hidden');
 
 	// 手柄菜单：左右移动各一项，首尾对应的项禁用；移动后焦点回到这一档的手柄。
 	grip('low')!.click();
@@ -455,26 +460,23 @@ void test('thinking levels can be reordered by dragging or from the grip menu, a
 	assert.deepEqual(levels(dialog), ['low', 'off', 'minimal', 'medium', 'high']);
 	assert.ok(dialog.ownerDocument.activeElement === grip('off'), 'focus returns to the moved level after moving right');
 
-	// 拖动：把 high 拖到 minimal 上，落在 minimal 的位置。
-	const transfer = { effectAllowed: '', setData() {} };
-	const drag = (target: Element, type: string) => {
-		const event = new testWindow.Event(type, { bubbles: true, cancelable: true });
-		Object.defineProperty(event, 'dataTransfer', { value: transfer });
-		let notPrevented = true;
-		dispatchInDom(() => { notPrevented = fireEvent(target, event as unknown as Event); });
-		return notPrevented;
-	};
-	drag(grip('high')!, 'dragstart');
-	assert.equal(transfer.effectAllowed, 'move');
-	assert.equal(drag(chip('minimal'), 'dragover'), false);
-	assert.ok(chip('minimal').classList.contains('is-drop-target'));
-	drag(chip('minimal'), 'drop');
+	// 拖动：按住 high 的手柄拖到 off 与 minimal 之间，落在 minimal 的位置；落位后不留浮层，焦点跟着这一档。
+	const strip = chip('low').parentElement!;
+	const from = (level: string) => Array.from(strip.children).indexOf(chip(level));
+	t.after(layoutGrid('x'));
+	pointer.down(grip('high')!, center(from('high')), 10);
+	pointer.move(center(from('off')) + 20, 10);
 	assert.deepEqual(levels(dialog), ['low', 'off', 'high', 'minimal', 'medium']);
-	assert.ok(!dialog.querySelector('.is-drop-target'), 'the drop highlight is cleared after the drop');
+	assert(strip.hasAttribute('data-sorting'));
+	pointer.up(center(from('off')) + 20, 10);
+	assert.deepEqual(levels(dialog), ['low', 'off', 'high', 'minimal', 'medium']);
+	await wait(() => assert.ok(!strip.hasAttribute('data-sorting')));
+	assert.ok(strip.querySelector('.scribe-sort-overlay') === null);
 	assert.ok(dialog.ownerDocument.activeElement === grip('high'), 'focus follows the dragged level after the drop');
 	// 不是从手柄开始的拖动不改变顺序。
-	assert.equal(drag(chip('medium'), 'dragover'), true);
-	drag(chip('medium'), 'drop');
+	pointer.down(chip('medium').querySelector(':scope > span')!, center(from('medium')), 10);
+	pointer.move(center(0) - 5, 10);
+	pointer.up(center(0) - 5, 10);
 	assert.deepEqual(levels(dialog), ['low', 'off', 'high', 'minimal', 'medium']);
 
 	await save(dialog, text.save);

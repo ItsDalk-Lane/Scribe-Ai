@@ -10,6 +10,7 @@ import { assistantMessageId } from '../../runtime/runState';
 import { isThinkingLevel } from '../settings/thinking';
 import { createSubagentRecordIndex } from './subagentRecords';
 import { validNoteChange } from '../../tools/support/noteChange';
+import { validWorkspace } from '../workspace';
 import { isCachedImagePath, isFileBackupPath, isGeneratedMediaRef, isGeneratedVideoJobId } from './paths';
 import { isChatTaskEvent } from './chatTasks';
 
@@ -204,6 +205,10 @@ function validConversationSource(value: unknown): boolean {
 
 function request(value: unknown): value is TaskRequest {
 	return record(value) && text(value.conversationId) && text(value.instruction) && Array.isArray(value.refs)
+		&& (value.conversationKind === undefined || (value.conversationKind === 'dialog'
+			&& value.intent === undefined && !value.goalRound && !value.approvedPlanTaskId && !value.subagentNotice
+			&& (!record(value.target) || value.target.kind === 'mcp')))
+		&& (value.workspace === undefined || validWorkspace(value.workspace))
 		&& (value.imageSourcePath === undefined || text(value.imageSourcePath))
 		&& (value.imageLinkEnd === undefined || (count(value.imageLinkEnd) && Number(value.imageLinkEnd) <= value.instruction.length))
 		&& (value.intent === undefined || value.intent === 'plan' || value.intent === 'review')
@@ -385,6 +390,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 			const receipt = value.receipt;
 			return identifier(value.recordId) && record(receipt) && text(receipt.path) && Boolean(receipt.path)
 				&& receipt.path.length <= 4096 && !receipt.path.includes('\0')
+				&& (value.workspace === undefined || validWorkspace(value.workspace))
 				&& (receipt.operation === 'created' || receipt.operation === 'modified' || receipt.operation === 'deleted')
 				&& (receipt.change === undefined || validNoteChange(receipt.change))
 				&& (receipt.backup === undefined || (text(receipt.backup) && isFileBackupPath(receipt.backup)));
@@ -434,6 +440,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& (item.effects === undefined || (Array.isArray(item.effects) && item.effects.every((effect: unknown) =>
 					effect === 'network' || effect === 'outside-vault' || effect === 'subprocess' || effect === 'vault-write')))
 				&& (item.intent === undefined || text(item.intent))
+				&& (item.fileCreate === undefined || item.fileCreate === true)
 				&& (item.outcome === undefined || (typeof item.outcome === 'string' && outcomes.includes(item.outcome)))
 				&& (item.decidedBy === undefined || item.decidedBy === 'user' || item.decidedBy === 'auto-review' || item.decidedBy === 'rule' || item.decidedBy === 'runtime')
 				&& (item.instruction === undefined || text(item.instruction))
@@ -531,7 +538,10 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 		case 'pdf-item':
 		case 'file-item':
 			return record(value.item) && text(value.item.key) && /^[a-f0-9]{64}$/u.test(value.item.key)
+				&& (value.item.evidenceScopeKey === undefined || (text(value.item.evidenceScopeKey) && /^[a-f0-9]{64}$/u.test(value.item.evidenceScopeKey)))
 				&& (value.item.label === undefined || (text(value.item.label) && value.item.label.length <= 4_096))
+				&& (value.item.source === undefined || (record(value.item.source) && text(value.item.source.path)
+					&& value.item.source.path.length <= 4_096 && text(value.item.source.fingerprint) && /^[a-f0-9]{64}$/u.test(value.item.source.fingerprint)))
 				&& text(value.item.content) && Boolean(value.item.content.trim()) && Buffer.byteLength(value.item.content) <= 16_384;
 		case 'file-analysis':
 			return text(value.content) && Boolean(value.content.trim()) && Buffer.byteLength(value.content) <= 16_384
@@ -834,8 +844,11 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 	const subagentPositions: number[] = [];
 	let position = 0;
 	let header = false;
+	let kind: ConversationSnapshot['kind'];
 	for await (const item of entries) {
 		const at = position++;
+		if (item.type === 'start' && item.task.request.conversationKind === 'dialog'
+			|| item.type === 'queue-add' && item.message.request.conversationKind === 'dialog') kind = 'dialog';
 		index.observe(item);
 		if (item.type === 'truncate-from') {
 			const cut = startIndex.get(item.taskId);
@@ -946,11 +959,24 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 			case 'subagent-result':
 				// 旧版校验检查点只用于保证会话可读，正文和收件回执由各自的记录恢复。
 				break;
+			case 'approval': {
+				const { callId, phase, outcome, target, fileCreate } = item.approval;
+				if (!item.sideChatId) run.lastApproval = { callId, phase, outcome, target, fileCreate };
+				break;
+			}
 			case 'request':
+				// 旧报告没有来源版本。只取本轮明确选中的本地文档解析快照作为回放补充。
+				if (/^aux:(?:pdf|document):/u.test(item.snapshot.requestId)) {
+					for (const { path, fingerprint } of item.snapshot.inputs ?? []) {
+						if (fingerprint && run.request.refs.some((ref) => ref.path === path && ref.kind !== 'folder' && !ref.lines)) {
+							(run.legacyAttachmentVersions ??= new Map()).set(path, fingerprint);
+						}
+					}
+				}
+				break;
 			case 'failure':
 			case 'stream':
 			case 'boundary':
-			case 'approval':
 			case 'file-change':
 			case 'file-summary':
 			case 'rollback':
@@ -1048,6 +1074,6 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 		}
 	}
 	for (const run of runs.values()) restoreInterruptedDraft(run);
-	return { id, runs: [...runs.values()], ...(manualCompaction && { manualCompaction }), ...(queue.size ? { queue: [...queue.values()] } : {}),
+	return { id, ...(kind && { kind }), runs: [...runs.values()], ...(manualCompaction && { manualCompaction }), ...(queue.size ? { queue: [...queue.values()] } : {}),
 		...(subagents.length ? { subagents } : {}), ...(sideRecords.size ? { sideRecords: [...sideRecords.values()] } : {}) };
 }

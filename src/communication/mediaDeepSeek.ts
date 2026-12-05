@@ -7,9 +7,9 @@ export const deepSeekMedia: readonly MediaAdapter[] = [
 	{
 		providerId: 'deepseek', operation: 'speech-synthesis', models: ['deepseek-tts'], endpoint: () => toolsBase + '/tts',
 		fields: [
-			{ key: 'voice_id', label: ['音色', 'Voice'], choices: ['stella', 'tide'], default: 'stella' },
-			{ key: 'format', label: ['音频格式', 'Audio format'], choices: ['wav', 'pcm'], default: 'wav' },
-			{ key: 'filter_markdown', label: ['朗读前移除 Markdown 标记', 'Remove Markdown formatting before narration'], type: 'boolean', default: true },
+			{ key: 'voice_id', label: ['Voice', '音色', '音色'], choices: ['stella', 'tide'], default: 'stella' },
+			{ key: 'format', label: ['Audio format', '音频格式', '音訊格式'], choices: ['wav', 'pcm'], default: 'wav' },
+			{ key: 'filter_markdown', label: ['Remove Markdown formatting before narration', '朗读前移除 Markdown 标记', '朗讀前移除 Markdown 標記'], type: 'boolean', default: true },
 		],
 		async run(ctx) {
 			const { voice_id, filter_markdown } = ctx.options;

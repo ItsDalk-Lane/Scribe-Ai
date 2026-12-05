@@ -11,7 +11,8 @@ export function useOverlayHost() {
 }
 
 function createContainer(root: HTMLElement): HTMLElement {
-	return root.ownerDocument.body.createDiv({ cls: scopeClass });
+	const parent = root.closest<HTMLElement>('.scribe-note-dialog-container') ?? root.ownerDocument.body;
+	return parent.createDiv({ cls: scopeClass });
 }
 
 function bindRoot(root: HTMLElement) {

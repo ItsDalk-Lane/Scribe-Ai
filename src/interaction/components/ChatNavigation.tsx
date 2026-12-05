@@ -14,9 +14,12 @@ import { setTooltip } from '../../ui/host/tooltip';
 import { isImeComposing } from '../composerKeyboard';
 import { openSystemDirectory } from '../openSystemDirectory';
 import { updateOverflowTitle } from '../overflowTitle';
+import { tr } from '../locales/translate';
 import { uiText } from '../uiText';
+import { uiLanguage } from '../uiLanguage';
 import EditableConversation from './EditableConversation';
 import type { EditableConversationProps } from './EditableConversation';
+import type { WorkspaceItem } from './ConversationWorkspace';
 
 export interface HistoryTrigger {
 	button: HTMLElement;
@@ -28,10 +31,24 @@ interface ConversationListProps extends Omit<EditableConversationProps, 'convers
 	conversations: ConversationSummary[];
 	conversationId: string;
 	onSelect: (id: string) => void;
+	relativeTimes?: boolean;
 }
 
-export function ConversationList({ app, conversations, conversationId, disabled, onSelect, onRename, onArchive, onDelete }: ConversationListProps) {
+function chatTime(updatedAt: number, now: number, relative: Intl.RelativeTimeFormat | undefined): string {
+	if (relative) {
+		const minutes = Math.max(0, Math.floor((now - updatedAt) / 60_000));
+		if (minutes < 60) return relative.format(-minutes, 'minute');
+		const hours = Math.floor(minutes / 60);
+		if (hours < 24) return relative.format(-hours, 'hour');
+		if (hours < 168) return relative.format(-Math.floor(hours / 24), 'day');
+	}
+	return new Date(updatedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+}
+
+export function ConversationList({ app, conversations, conversationId, disabled, onSelect, onRename, onArchive, onDelete, relativeTimes }: ConversationListProps) {
 	const text = uiText();
+	const relativeTime = relativeTimes ? new Intl.RelativeTimeFormat(uiLanguage(), { style: 'short', numeric: 'auto' }) : undefined;
+	const now = Date.now();
 	const menu = useRef<Menu | null>(null);
 	const vaultRoot = () => (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const folderFor = (id: string, root: string) => conversationDirectory(scribeDataPaths(root).conversations, id);
@@ -84,12 +101,12 @@ export function ConversationList({ app, conversations, conversationId, disabled,
 						event.preventDefault();
 						showMenu(conversation, event.currentTarget);
 					}}>
-					<Icon name="message-circle" className="scribe-conversation-icon" />
+					<Icon name={conversation.kind === 'dialog' ? 'message-circle' : 'bot-message-square'} className="scribe-conversation-icon" />
 					<span key={conversation.title} className="scribe-conversation-title"
 						onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>
 						{conversation.title || text.chatUntitled}
 					</span>
-					<time>{new Date(conversation.updatedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}</time>
+					<time>{chatTime(conversation.updatedAt, now, relativeTime)}</time>
 				</Button>
 			</EditableConversation>
 		</ListItem>)}
@@ -98,18 +115,74 @@ export function ConversationList({ app, conversations, conversationId, disabled,
 
 interface HistoryProps extends ConversationListProps {
 	trigger: HistoryTrigger;
+	workspaceGroups?: WorkspaceGroups;
+	noteConversations?: readonly string[];
+	initiallyOpen?: boolean;
 	onRefresh: () => Promise<void>;
 }
 
+export interface WorkspaceGroups {
+	items: readonly WorkspaceItem[];
+	activePath: string;
+	onNew: (path: string) => void;
+}
+
+function WorkspaceGroup({ group, expanded, onNew, ...list }: ConversationListProps & {
+	group: WorkspaceItem;
+	expanded: boolean;
+	onNew: () => void;
+}) {
+	const [open, setOpen] = useState(expanded);
+	const [showAll, setShowAll] = useState(false);
+	const id = useId();
+	const newLabel = tr('workspace-new-conversation', { name: group.name });
+	return <section className="scribe-workspace-group">
+		<div className="scribe-workspace-group-heading">
+			<Button variant="ghost" size="sm" className="scribe-workspace-group-toggle"
+				aria-expanded={open} aria-controls={id} aria-labelledby={id + '-name'} onClick={() => setOpen(!open)}
+				ref={element => {
+					if (element) setTooltip(element, `${group.name}\n${group.path}`, { placement: 'right', classes: ['scribe-workspace-path-tooltip'] });
+				}}>
+				<Icon name={open ? 'folder-open' : 'folder'} size="sm" /><bdi id={id + '-name'}>{group.name}</bdi>
+			</Button>
+			<IconButton icon="message-square-plus" variant="ghost" size="sm" className="scribe-workspace-new-chat"
+				disabled={list.disabled} aria-label={newLabel} title={newLabel} onClick={onNew} />
+		</div>
+		<div className="scribe-workspace-group-chats" id={id} hidden={!open}>
+			{open && list.conversations.length > 0 && <>
+				<ConversationList {...list} relativeTimes conversations={showAll ? list.conversations : list.conversations.slice(0, 5)} />
+				{!showAll && list.conversations.length > 5 && <Button variant="ghost" size="sm" className="scribe-workspace-more"
+					onClick={() => setShowAll(true)}>{tr('workspace-show-more')}</Button>}
+			</>}
+		</div>
+	</section>;
+}
+
+export function WorkspaceConversationList({ groups, ...list }: ConversationListProps & { groups: WorkspaceGroups }) {
+	const rowsByPath = new Map<string, ConversationSummary[]>();
+	for (const row of list.conversations) {
+		const path = row.workspacePath ?? groups.items[0]?.path;
+		if (!path) continue;
+		const rows = rowsByPath.get(path);
+		if (rows) rows.push(row);
+		else rowsByPath.set(path, [row]);
+	}
+	return <div className="scribe-workspace-groups" key={groups.activePath}>
+		{groups.items.map(group => <WorkspaceGroup key={group.path} {...list} group={group}
+			conversations={rowsByPath.get(group.path) ?? []} expanded={group.path === groups.activePath}
+			onNew={() => groups.onNew(group.path)} />)}
+	</div>;
+}
+
 export default function ChatNavigation({ app, trigger, conversations, conversationId, disabled,
-	onSelect, onRename, onArchive, onDelete, onRefresh }: HistoryProps) {
+	onSelect, onRename, onArchive, onDelete, onRefresh, noteConversations, initiallyOpen, workspaceGroups }: HistoryProps) {
 	const text = uiText();
 	const panelId = useId();
 	const [panel, setPanel] = useState<HTMLDivElement | null>(null);
 	const { button } = trigger;
 	const anchor = button.closest<HTMLElement>('.view-header');
 	const content = useOverlayHost()?.root;
-	const [page, setPage] = useState<'history' | 'archived' | null>(null);
+	const [page, setPage] = useState<'history' | 'archived' | null>(initiallyOpen ? 'history' : null);
 	const open = page !== null;
 	const showArchived = page === 'archived';
 	const [refreshing, setRefreshing] = useState(false);
@@ -147,6 +220,12 @@ export default function ChatNavigation({ app, trigger, conversations, conversati
 	}, [open]);
 
 	const entries = open ? conversations.filter(({ archived }) => Boolean(archived) === showArchived) : [];
+
+	const noteIds = new Set(noteConversations);
+	const groups = noteConversations ? [
+		{ label: tr('this-note-chats'), rows: entries.filter(({ id }) => noteIds.has(id)) },
+		{ label: tr('other-chats'), rows: entries.filter(({ id }) => !noteIds.has(id)) },
+	] : [{ label: '', rows: entries }];
 
 	function passEscape(event: KeyboardEvent) {
 		const win = panel?.ownerDocument.defaultView;
@@ -201,12 +280,20 @@ export default function ChatNavigation({ app, trigger, conversations, conversati
 		</header> : <Button variant="ghost" className="scribe-history-archive-entry" onClick={() => setPage('archived')}>
 			<Icon name="archive" /><span>{text.chatArchived}</span><Icon name="chevron-right" />
 		</Button>}
-		{refreshing || !entries.length ? <p className="scribe-chat-loading" role="status">
+		{workspaceGroups ? <WorkspaceConversationList key={page} groups={{ ...workspaceGroups, onNew: path => {
+			close();
+			workspaceGroups.onNew(path);
+		} }} app={app} conversations={entries} conversationId={conversationId} disabled={disabled}
+			onRename={onRename} onArchive={onArchive} onDelete={onDelete} onSelect={id => { close(); onSelect(id); }} />
+		: refreshing || !entries.length ? <p className="scribe-chat-loading" role="status">
 			{refreshing ? text.chatLoadingHistory : showArchived ? text.chatNoArchivedConversations : text.chatNoSavedConversations}
-		</p> : <ConversationList app={app} conversations={entries} conversationId={conversationId} disabled={disabled}
-			onRename={onRename} onArchive={onArchive} onDelete={onDelete} onSelect={(id) => {
-				close();
-				onSelect(id);
-			}} />}
+		</p> : groups.filter(({ rows }) => rows.length).map(({ label, rows }) => <div key={label}>
+			{label && <h3 className="scribe-history-group">{label}</h3>}
+			<ConversationList app={app} conversations={rows} conversationId={conversationId} disabled={disabled}
+				onRename={onRename} onArchive={onArchive} onDelete={onDelete} onSelect={(id) => {
+					close();
+					onSelect(id);
+				}} />
+		</div>)}
 	</Popover>;
 }

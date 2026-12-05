@@ -90,7 +90,7 @@ void test('skill preferences preserve the native chooser, manual path validation
 	assert.ok(!path.classList.contains('scribe-ui-input') && !submit.classList.contains('scribe-ui-button'));
 	enter(path, notFolder);
 	await click(submit);
-	assert.equal(within(body).getByRole('alert').textContent, '路径必须指向所选类型的文件或文件夹。');
+	assert.equal(within(body).getByRole('alert').textContent, 'The path must point to a file or folder of the selected type.');
 	assert.ok(manual.isConnected);
 	assert.equal(path.value, notFolder);
 	assert.equal(sharedDirectory.mock.callCount(), 0);

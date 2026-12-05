@@ -1,0 +1,1007 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Scribe AI · 拖动排序（原型）</title>
+<style>
+/* ===== 1. 视觉变量：对应插件 token 区，取 Obsidian 默认主题的近似值 ===== */
+:root{
+  color-scheme:light dark;
+  --scribe-surface:light-dark(#ffffff,#1e1e1e);
+  --scribe-surface-raised:light-dark(#f6f7f8,#171717);
+  --scribe-surface-subtle:light-dark(#f2f3f5,#262626);
+  --scribe-field:light-dark(#ffffff,#1e1e1e);
+  --scribe-control:light-dark(#f2f3f5,#383838);
+  --scribe-control-hover:light-dark(#e3e5e8,#3f3f3f);
+  --scribe-border:light-dark(#e0e0e0,#363636);
+  --scribe-border-strong:light-dark(#c0c0c0,#404040);
+  --scribe-text:light-dark(#222222,#dadada);
+  --scribe-text-muted:light-dark(#5c5c5c,#9e9e9e);
+  --scribe-text-faint:light-dark(#999999,#585858);
+  --scribe-text-on-accent:#ffffff;
+  --scribe-accent:#7f6df2;
+  --scribe-accent-hover:light-dark(#7163d8,#8875ff);
+  --scribe-focus:light-dark(#c9c9c9,#5a5a5a);
+  --scribe-success:#2db872;
+  --scribe-warning:#e0ac00;
+  --scribe-danger:#e93147;
+  --scribe-hover:light-dark(rgb(34 34 34 / 10%),rgb(218 218 218 / 10%));
+  --scribe-canvas:light-dark(#f6f7f8,#1a1a1a);
+  --scribe-font:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+  --scribe-font-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --scribe-font-size-xs:12px;
+  --scribe-font-size-sm:13px;
+  --scribe-font-size-md:15px;
+  --scribe-radius-sm:4px;
+  --scribe-radius-md:6px;
+  --scribe-radius-lg:10px;
+  --scribe-radius-full:999px;
+  --scribe-control-sm:24px;
+  --scribe-control-md:30px;
+  --scribe-space-1:4px;
+  --scribe-space-2:8px;
+  --scribe-space-3:12px;
+  --scribe-space-4:16px;
+  --scribe-ease:cubic-bezier(.2,0,0,1);
+  --scribe-focus-ring:0 0 0 2px var(--scribe-focus);
+  --scribe-shadow-popover:0 2px 8px light-dark(rgb(0 0 0 / 12%),rgb(0 0 0 / 55%));
+  --scribe-shadow-host-input:inset 0 0 0 1px var(--scribe-border);
+
+  /* 拖动排序：这次拟新增的变量。阴影的几何不随主题变，只有颜色随主题变 */
+  --scribe-sort-duration:180ms;
+  --scribe-sort-land:150ms;
+  --scribe-sort-scale:1;
+  --scribe-sort-geometry:0 6px 16px;
+  --scribe-sort-lift:light-dark(rgb(0 0 0 / 12%),rgb(0 0 0 / 60%));
+  --scribe-sort-shadow:var(--scribe-sort-geometry) var(--scribe-sort-lift);
+  --scribe-sort-ring:0 0 0 1px light-dark(rgb(0 0 0 / 8%),rgb(255 255 255 / 14%));
+}
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark}
+html[data-motion="fast"]{--scribe-sort-duration:120ms}
+html[data-motion="soft"]{--scribe-sort-duration:240ms}
+html[data-lift="light"]{--scribe-sort-geometry:0 3px 10px;--scribe-sort-lift:light-dark(rgb(0 0 0 / 8%),rgb(0 0 0 / 45%))}
+html[data-lift="heavy"]{--scribe-sort-geometry:0 12px 28px;--scribe-sort-lift:light-dark(rgb(0 0 0 / 18%),rgb(0 0 0 / 72%))}
+html[data-scale="slight"]{--scribe-sort-scale:1.02}
+html[data-scale="clear"]{--scribe-sort-scale:1.05}
+@media (prefers-reduced-motion:reduce){
+  :root{--scribe-sort-duration:0ms;--scribe-sort-land:0ms}
+}
+
+/* ===== 2. 页面骨架 ===== */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+html.scribe-sorting,html.scribe-sorting *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+body{margin:0;background:var(--scribe-canvas);color:var(--scribe-text);font:14px/1.5 var(--scribe-font)}
+.page{--page-gutter:clamp(16px,3.2vw,32px);max-width:1160px;margin:0 auto;padding:0 var(--page-gutter) 48px}
+.page-head{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 calc(-1 * var(--page-gutter));padding:10px var(--page-gutter);background:var(--scribe-canvas);border-bottom:1px solid var(--scribe-border)}
+.page-head h1{margin:0;font-size:15px;font-weight:600;line-height:1.4;letter-spacing:.02em}
+.tweaks{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-left:auto}
+.tweak{display:flex;align-items:center;gap:6px}
+.tweak-name{color:var(--scribe-text-muted);font-size:12px;letter-spacing:.01em}
+.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.caption{margin:12px 0 16px;color:var(--scribe-text-muted);font-size:13px}
+
+/* 分段单选（主题、动画、投影、放大 与 MCP 状态筛选共用） */
+.segmented{display:inline-flex;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-md)}
+.segmented label{position:relative;display:inline-flex}
+.segmented label + label{border-inline-start:1px solid var(--scribe-border)}
+.segmented label:first-child span{border-start-start-radius:var(--scribe-radius-md);border-end-start-radius:var(--scribe-radius-md)}
+.segmented label:last-child span{border-start-end-radius:var(--scribe-radius-md);border-end-end-radius:var(--scribe-radius-md)}
+.segmented span{display:grid;place-items:center;min-height:24px;padding:2px 10px;color:var(--scribe-text-muted);font-size:12px;line-height:1.3;white-space:nowrap}
+.segmented input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.segmented input:checked + span{background:var(--scribe-hover);color:var(--scribe-text)}
+.segmented input:focus-visible + span{box-shadow:inset 0 0 0 2px var(--scribe-focus)}
+.mcp-toolbar .segmented span{min-height:var(--scribe-control-md);padding:4px 10px}
+
+/* 三态图解 */
+.states{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,212px),1fr));gap:16px;margin:4px 0 24px}
+.state{position:relative;min-width:0;margin:0;padding:12px 12px 14px;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface)}
+.state h2{margin:0 0 10px;font-size:13px;font-weight:600;line-height:1.4;letter-spacing:.02em}
+.state p{margin:10px 0 0;color:var(--scribe-text-muted);font-size:12px;line-height:1.6;letter-spacing:.01em}
+.state .scribe-sort-overlay{position:absolute;z-index:2}
+
+/* 四处列表 */
+.frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:20px}
+.frame{min-width:0;margin:0;padding:16px;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface)}
+.frame > h2{margin:0;font-size:15px;font-weight:600;line-height:1.4}
+.frame > .try{margin:2px 0 12px;color:var(--scribe-text-muted);font-size:13px}
+.sub{margin:16px 0 8px;color:var(--scribe-text-muted);font-size:12px;letter-spacing:.01em}
+.stack{display:grid;min-width:0;gap:20px;align-content:start}
+.field{display:grid;gap:6px}
+.field-name{font-size:var(--scribe-font-size-md);font-weight:500;line-height:1.35}
+.field-desc{color:var(--scribe-text-muted);font-size:var(--scribe-font-size-sm)}
+
+/* 回执 */
+.log{margin:0;padding:12px 16px;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface)}
+.log h2{margin:0;font-size:15px;font-weight:600;line-height:1.4}
+.log ol{display:grid;gap:4px;margin:8px 0 0;padding:0;list-style:none;color:var(--scribe-text-muted);font-size:13px}
+.log li::before{content:"·";margin-right:6px;color:var(--scribe-text-faint)}
+.log .empty::before{content:none}
+
+/* ===== 3. 共享原语（对应插件 src/ui） ===== */
+.scribe-ui .scribe-ui-button{display:inline-flex;align-items:center;justify-content:center;gap:var(--scribe-space-1);height:var(--scribe-control-md);min-height:0;margin:0;padding:0 var(--scribe-space-2);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-md);background:var(--scribe-control);color:var(--scribe-text);font:400 var(--scribe-font-size-sm)/1.3 var(--scribe-font);cursor:var(--cursor,default)}
+.scribe-ui .scribe-ui-button[data-size="sm"]{height:var(--scribe-control-sm)}
+.scribe-ui .scribe-ui-button[data-variant="ghost"]{background:transparent;border-color:transparent}
+.scribe-ui .scribe-ui-button[data-variant="primary"]{background:var(--scribe-accent);border-color:var(--scribe-accent);color:var(--scribe-text-on-accent)}
+.scribe-ui .scribe-ui-button:disabled{opacity:.6;cursor:default}
+.scribe-ui .scribe-ui-button:not(:disabled):is(:hover,[data-hover]){background:var(--scribe-control-hover)}
+.scribe-ui .scribe-ui-button[data-variant="ghost"]:not(:disabled):is(:hover,[data-hover]){background:var(--scribe-hover)}
+.scribe-ui .scribe-ui-button[data-variant="primary"]:not(:disabled):hover{background:var(--scribe-accent-hover)}
+.scribe-ui .scribe-ui-button:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring)}
+.scribe-ui .scribe-ui-icon-button{flex:none;width:var(--scribe-control-md);min-width:0;padding:0}
+.scribe-ui .scribe-ui-icon-button[data-size="sm"]{width:var(--scribe-control-sm)}
+.scribe-ui .scribe-ui-icon{display:inline-grid;place-items:center;flex:none;width:var(--scribe-icon-sm,16px);height:var(--scribe-icon-sm,16px)}
+.scribe-ui .scribe-ui-icon svg{display:block;width:100%;height:100%}
+.scribe-ui .scribe-ui-badge{display:inline-block;max-width:100%;padding:2px 4px;border-radius:var(--scribe-radius-sm);background:var(--scribe-surface-subtle);color:var(--scribe-text-muted);font:500 var(--scribe-font-size-xs)/1.3 var(--scribe-font)}
+.scribe-ui .scribe-ui-switch[role="switch"]{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:flex-start;flex:none;width:30px;min-width:0;height:17px;min-height:0;margin:0;padding:0 3px;border:1px solid var(--scribe-border-strong);border-radius:var(--scribe-radius-full);background:var(--scribe-field);color:var(--scribe-text-muted);cursor:var(--cursor,default)}
+.scribe-ui .scribe-ui-switch[role="switch"]::after{content:"";flex:none;width:9px;height:9px;border-radius:var(--scribe-radius-full);background:currentColor}
+.scribe-ui .scribe-ui-switch[role="switch"][aria-checked="true"],.scribe-ui .scribe-ui-switch[role="switch"]:checked{justify-content:flex-end;border-color:var(--scribe-accent);background:var(--scribe-accent);color:var(--scribe-text-on-accent)}
+.scribe-ui .scribe-ui-switch[role="switch"]:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring)}
+.scribe-ui .scribe-ui-list-item{min-width:0;padding:var(--scribe-space-1) var(--scribe-space-2);border-radius:var(--scribe-radius-md);color:var(--scribe-text);overflow-wrap:anywhere}
+
+/* ===== 4. 拖动排序（拟新增到共享层） ===== */
+[data-sorting] > *{transition:transform var(--scribe-sort-duration) var(--scribe-ease)}
+/* 被拖的行留在列表里占位：盖住内容，保留行自身的分隔线 */
+.scribe-sort-source > :not(.scribe-sort-overlay){visibility:hidden}
+[data-sort-hole="hidden"] > .scribe-sort-source{visibility:hidden}
+[data-sort-hole="hidden"] > .scribe-sort-source > .scribe-sort-overlay{visibility:visible}
+/* 浮起的副本：贴着鼠标走，带投影 */
+.scribe-sort-overlay{position:fixed;top:0;left:0;width:0;height:0;margin:0;z-index:70;pointer-events:none}
+.scribe-sort-overlay > *{visibility:visible;transform-origin:50% 50%;margin:0!important;border:0!important;border-radius:var(--scribe-radius-md)!important;background:var(--scribe-surface)!important;box-shadow:var(--scribe-sort-ring),var(--scribe-sort-shadow)!important;will-change:transform}
+.scribe-mcp-reorder,.scribe-queue-handle,.quick-drag,.scribe-thinking-reorder{touch-action:none;cursor:grab}
+.mini-grip{color:var(--scribe-text-muted)}
+
+/* 手柄菜单（上移/下移，与现有行为一致） */
+.scribe-menu{position:fixed;z-index:80;min-width:9rem;padding:var(--scribe-space-1);border:1px solid var(--scribe-border-strong);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface-raised);box-shadow:var(--scribe-shadow-popover)}
+.scribe-menu button{display:block;width:100%;margin:0;padding:var(--scribe-space-1) var(--scribe-space-2);border:0;border-radius:var(--scribe-radius-md);background:transparent;color:var(--scribe-text);font:400 var(--scribe-font-size-md)/1.4 var(--scribe-font);text-align:start;cursor:var(--cursor,default)}
+.scribe-menu button:disabled{color:var(--scribe-text-faint);cursor:default}
+.scribe-menu button:not(:disabled):hover,.scribe-menu button:not(:disabled):focus-visible{background:var(--scribe-hover);outline:none}
+
+/* ===== 5. MCP 服务列表 ===== */
+.scribe-mcp-page{display:flex;flex-direction:column;gap:8px}
+.scribe-mcp-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.scribe-mcp-toolbar .scribe-ui-button{gap:0;border:0;border-radius:var(--scribe-radius-md);box-shadow:var(--scribe-shadow-host-input);line-height:normal}
+.search{position:relative;flex:1 1 11rem;min-width:0}
+.search > svg{position:absolute;top:50%;left:9px;width:14px;height:14px;translate:0 -50%;color:var(--scribe-text-muted);pointer-events:none}
+.search input{width:100%;height:var(--scribe-control-md);margin:0;padding:var(--scribe-space-1) var(--scribe-space-2);padding-inline-start:30px;border:0;border-radius:var(--scribe-radius-full);background:var(--scribe-field);box-shadow:var(--scribe-shadow-host-input);color:var(--scribe-text);font:400 var(--scribe-font-size-sm)/1.3 var(--scribe-font)}
+.search input:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring)}
+.search input::placeholder{color:var(--scribe-text-muted)}
+.scribe-mcp-list{display:grid;min-width:0;gap:0;padding:0 12px;border:1px solid var(--scribe-border);border-radius:8px}
+.scribe-ui .scribe-ui-list-item.scribe-mcp-row{display:flex;align-items:center;gap:var(--scribe-space-2);padding:3px var(--scribe-space-2);border-bottom:1px solid var(--scribe-border);border-radius:0;font-size:var(--scribe-font-size-md);line-height:1.3}
+.scribe-ui .scribe-ui-list-item.scribe-mcp-row:last-child{border-bottom:0}
+.scribe-ui .scribe-ui-button.scribe-mcp-row-main{flex:1;justify-content:flex-start;height:auto;min-width:0;gap:6px;padding:var(--scribe-space-1) 0;text-align:start}
+.scribe-ui .scribe-ui-icon-button.scribe-mcp-reorder{color:var(--scribe-text-muted);flex:0 0 22px;width:22px}
+.scribe-ui .scribe-ui-icon-button.scribe-mcp-reorder:not(:disabled):active{color:var(--scribe-text)}
+.scribe-mcp-status-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--scribe-border-strong)}
+.scribe-mcp-status-dot[data-state="ready"]{background:var(--scribe-success)}
+.scribe-mcp-status-dot[data-state="connecting"],.scribe-mcp-status-dot[data-state="auth"]{background:var(--scribe-warning)}
+.scribe-mcp-status-dot[data-state="error"]{background:var(--scribe-danger)}
+.scribe-mcp-row-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scribe-mcp-version{min-width:0;max-width:25%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:1.3}
+.scribe-ui .scribe-ui-badge.scribe-mcp-row-type{flex:none;padding:2px 5px;border-radius:var(--scribe-radius-sm);background:transparent;font:400 var(--scribe-font-size-xs)/1.3 var(--scribe-font-mono)}
+.scribe-ui-empty-state{padding:calc(var(--scribe-space-4) + var(--scribe-space-2)) var(--scribe-space-3);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-md);line-height:1.3;text-align:center}
+.mini{display:grid;gap:0;padding:0 8px;border:1px solid var(--scribe-border);border-radius:8px}
+.scribe-ui .scribe-ui-list-item.mini-row{display:flex;align-items:center;gap:var(--scribe-space-2);padding:4px 4px 4px 0;border-bottom:1px solid var(--scribe-border);border-radius:0;font-size:var(--scribe-font-size-sm);line-height:1.3}
+.scribe-ui .scribe-ui-list-item.mini-row:last-child{border-bottom:0}
+.mini-row .scribe-ui-icon{width:22px;height:22px;border-radius:var(--scribe-radius-md)}
+.state .is-hover .scribe-ui-icon,.state .is-focus .scribe-ui-icon{background:var(--scribe-hover)}
+.state .is-focus .scribe-ui-icon{box-shadow:var(--scribe-focus-ring)}
+
+/* ===== 6. 聊天排队消息 ===== */
+.chat{width:100%;max-width:360px;margin:0 auto}
+.scribe-queued-messages{position:relative;margin:0 8px -8px;padding:0 0 8px;border:1px solid color-mix(in srgb,var(--scribe-border) 72%,transparent);border-radius:14px 14px 0 0;background:color-mix(in srgb,var(--scribe-surface) 65%,var(--scribe-canvas))}
+.scribe-queue-list{max-height:180px;margin:0;padding:0;overflow:hidden auto;overscroll-behavior:contain;list-style:none}
+.scribe-ui .scribe-ui-list-item.scribe-queue-row{display:flex;align-items:center;gap:6px;min-height:34px;padding:3px var(--scribe-space-1) 3px 10px;border-radius:0;font:400 var(--scribe-font-size-sm)/20px var(--scribe-font)}
+.scribe-queue-row + .scribe-queue-row{box-shadow:inset 0 1px var(--scribe-border)}
+.scribe-ui .scribe-ui-icon-button.scribe-queue-handle{color:var(--scribe-text-faint);width:var(--scribe-control-sm);height:var(--scribe-control-sm);border-radius:var(--scribe-radius-md)}
+.scribe-ui .scribe-ui-icon-button.scribe-queue-handle[aria-disabled="true"]{opacity:.45;cursor:default}
+.scribe-queue-files{display:flex;flex:0 1 auto;align-items:center;gap:var(--scribe-space-1);min-width:0;max-width:55%;overflow:hidden}
+.scribe-queue-file{display:inline-flex;flex:none;align-items:center;gap:3px;padding:1px var(--scribe-space-half,2px) 1px var(--scribe-space-1);border-radius:var(--scribe-radius-full);background:var(--scribe-surface-subtle);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);white-space:nowrap}
+.scribe-queue-preview{flex:1 1 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;user-select:none}
+.scribe-queue-actions{display:flex;flex:none;align-items:center;justify-content:flex-end}
+.scribe-ui .scribe-ui-button.scribe-queue-action{width:28px;height:28px;border-radius:var(--scribe-radius-md);color:var(--scribe-text-muted)}
+.scribe-ui .scribe-ui-button.scribe-queue-action[aria-disabled="true"]{cursor:default}
+.task-input{margin-top:8px;padding:var(--scribe-space-3) var(--scribe-space-3) var(--scribe-space-2);border:1px solid var(--scribe-border);border-radius:16px;background:var(--scribe-surface);color:var(--scribe-text-faint)}
+.task-input .ph{min-height:44px;font-size:var(--scribe-font-size-md);line-height:1.6}
+.task-input .bar{display:flex;align-items:center;gap:var(--scribe-space-2);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs)}
+.task-input .bar .model{flex:0 1 auto;min-width:0;overflow:hidden;padding:2px var(--scribe-space-2);border-radius:var(--scribe-radius-full);background:var(--scribe-surface-subtle);white-space:nowrap;text-overflow:ellipsis}
+.task-input .bar .send{display:inline-grid;place-items:center;width:28px;height:28px;margin-left:auto;border-radius:var(--scribe-radius-full);background:var(--scribe-text-faint);color:var(--scribe-surface)}
+
+/* ===== 7. 编辑器快捷操作设置 ===== */
+.scribe-settings-group{padding:0 12px;border:1px solid var(--scribe-border);border-radius:8px}
+.setting-item{display:flex;align-items:center;gap:8px;min-height:34px;margin:0;padding:8px 0;border:0;border-radius:0;background:transparent;box-shadow:none}
+.setting-item-info{flex:1 1 auto;min-width:0}
+.setting-item-name{display:flex;align-items:center;gap:5px;color:var(--scribe-text);font-size:var(--scribe-font-size-md);font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.setting-item-description{color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:1.5}
+.setting-item-control{display:flex;flex:none;align-items:center;gap:2px}
+.setting-item-control .scribe-ui-button[data-variant="primary"]{padding-inline:var(--scribe-space-3)}
+.clickable-icon{display:grid;place-items:center;flex:none;width:24px;height:24px;margin:0;padding:0;border:0;border-radius:var(--scribe-radius-sm);background:transparent;color:var(--scribe-text-muted);cursor:var(--cursor,default)}
+.clickable-icon svg{width:18px;height:18px}
+.clickable-icon:not(:disabled):is(:hover,:focus-visible){background:var(--scribe-hover);color:var(--scribe-text)}
+.clickable-icon:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring)}
+.scribe-ui-list-item.quick-row{padding:8px 0;border-radius:0}
+.quick-row.is-hidden{opacity:.6}
+.scribe-quick-settings-list .quick-drag{margin-inline-end:var(--scribe-space-2)}
+.scribe-quick-settings-children{padding-inline-start:var(--scribe-space-4)}
+
+/* ===== 8. 推理档位标签 ===== */
+.scribe-thinking-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.scribe-thinking-chips.narrow{max-width:280px}
+.scribe-ui .scribe-ui-badge.scribe-thinking-chip{display:inline-flex;align-items:center;gap:3px;min-width:0;padding:0 var(--scribe-space-1) 0 var(--scribe-space-2);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-md);background:var(--scribe-surface);color:var(--scribe-text);font:400 var(--scribe-font-size-sm)/1.3 var(--scribe-font)}
+.scribe-thinking-chip > span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scribe-ui .scribe-thinking-chip .scribe-ui-button{flex:none;width:20px;height:22px;padding:0;border:0;border-radius:var(--scribe-radius-sm);color:var(--scribe-text-muted)}
+.scribe-ui .scribe-thinking-chip .scribe-ui-button:focus-visible{box-shadow:var(--scribe-focus-ring)}
+.scribe-ui .scribe-ui-icon-button.scribe-thinking-add{flex:none;width:32px;height:32px;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-md);background:var(--scribe-surface);color:var(--scribe-text-muted)}
+</style>
+</head>
+<body class="scribe-ui">
+<div class="page">
+  <header class="page-head">
+    <h1>Scribe AI · 拖动排序原型</h1>
+    <div class="tweaks">
+      <div class="tweak"><span class="tweak-name" id="tweak-theme">主题</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="tweak-theme">
+          <label><input type="radio" name="theme" value="auto" checked><span>跟随系统</span></label>
+          <label><input type="radio" name="theme" value="light"><span>浅色</span></label>
+          <label><input type="radio" name="theme" value="dark"><span>深色</span></label>
+        </div>
+      </div>
+      <div class="tweak"><span class="tweak-name" id="tweak-motion">让位速度</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="tweak-motion">
+          <label><input type="radio" name="motion" value="fast"><span>较快</span></label>
+          <label><input type="radio" name="motion" value="standard" checked><span>标准</span></label>
+          <label><input type="radio" name="motion" value="soft"><span>柔和</span></label>
+        </div>
+      </div>
+      <div class="tweak"><span class="tweak-name" id="tweak-lift">投影</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="tweak-lift">
+          <label><input type="radio" name="lift" value="light"><span>轻</span></label>
+          <label><input type="radio" name="lift" value="standard" checked><span>标准</span></label>
+          <label><input type="radio" name="lift" value="heavy"><span>重</span></label>
+        </div>
+      </div>
+      <div class="tweak"><span class="tweak-name" id="tweak-scale">拖动时放大</span>
+        <div class="segmented" role="radiogroup" aria-labelledby="tweak-scale">
+          <label><input type="radio" name="scale" value="none" checked><span>不放大</span></label>
+          <label><input type="radio" name="scale" value="slight"><span>轻微</span></label>
+          <label><input type="radio" name="scale" value="clear"><span>明显</span></label>
+        </div>
+      </div>
+      <button type="button" class="scribe-ui-button" id="reset">恢复默认顺序</button>
+    </div>
+  </header>
+
+  <main>
+    <p class="caption">四处可排序列表的拖动反馈原型。按住任意手柄拖动即可体验；列表内容为演示数据。上方可以切换主题、让位速度、投影强度和放大幅度。</p>
+
+    <section class="states" aria-label="拖动的三个状态"></section>
+
+    <div class="frames">
+      <section class="frame scribe-mcp-page" aria-labelledby="h-mcp">
+        <h2 id="h-mcp">设置页 · MCP 服务列表</h2>
+        <p class="try">把第一行往下拖到窗口底部，页面会自动滚动。筛选或搜索后，仍可在剩下的行里排序。</p>
+        <div class="scribe-mcp-toolbar">
+          <div class="segmented" role="radiogroup" aria-label="按启用状态筛选" id="mcp-state">
+            <label><input type="radio" name="mcp-state" value="all" checked><span>全部</span></label>
+            <label><input type="radio" name="mcp-state" value="enabled"><span>已启用</span></label>
+            <label><input type="radio" name="mcp-state" value="disabled"><span>已停用</span></label>
+          </div>
+          <div class="search" id="mcp-search-box">
+            <input type="search" id="mcp-search" placeholder="搜索 MCP 服务器…" aria-label="搜索 MCP 服务器…">
+          </div>
+          <button type="button" class="scribe-ui-button" id="mcp-add" aria-haspopup="menu">添加服务器</button>
+        </div>
+        <div class="scribe-mcp-list" id="mcp-list" role="list" aria-label="MCP 服务器"></div>
+      </section>
+
+      <section class="frame" aria-labelledby="h-queue">
+        <h2 id="h-queue">聊天 · 输入框上方的排队消息</h2>
+        <p class="try">面板较窄，消息超过高度后列表内部滚动。试着把一行拖到列表的上沿或下沿。</p>
+        <div class="chat">
+          <div class="scribe-queued-messages">
+            <ul class="scribe-queue-list" id="queue-list" aria-label="排队消息"></ul>
+          </div>
+          <div class="task-input" aria-hidden="true">
+            <div class="ph">描述要完成的任务</div>
+            <div class="bar"><span class="model">DeepSeek / deepseek-chat</span><span class="send" id="composer-send"></span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="frame" aria-labelledby="h-quick">
+        <h2 id="h-quick">设置 · 编辑器快捷操作</h2>
+        <p class="try">分组展开后，组内成员只在本组内排序，顶层操作在顶层排序。拖动分组会连同它的成员一起移动。</p>
+        <div class="scribe-settings-group">
+          <div class="setting-item">
+            <div class="setting-item-info">
+              <div class="setting-item-name">启用快捷操作</div>
+              <div class="setting-item-description">在 Markdown 编辑器中选中文字时显示工具栏。</div>
+            </div>
+            <div class="setting-item-control"><input type="checkbox" role="switch" class="scribe-ui-switch" id="quick-enabled" checked aria-label="启用快捷操作"></div>
+          </div>
+          <div class="setting-item">
+            <div class="setting-item-info"><div class="setting-item-name">操作管理</div></div>
+            <div class="setting-item-control"><button type="button" class="scribe-ui-button" id="quick-add" data-variant="primary">添加操作</button></div>
+          </div>
+          <div class="scribe-quick-settings-list" id="quick-list" aria-label="快捷操作列表"></div>
+        </div>
+      </section>
+
+      <div class="stack">
+        <section class="frame" aria-labelledby="h-chips">
+          <h2 id="h-chips">模型配置弹窗 · 档位标签</h2>
+          <p class="try">横向标签，其余标签左右让位。加号固定在最右，不会被挤走。</p>
+          <div class="field">
+            <div class="field-name">推理档位</div>
+            <div class="field-desc">档位顺序决定聊天里滑块的顺序。</div>
+            <div class="scribe-thinking-chips" id="chips" aria-label="推理档位"></div>
+          </div>
+          <p class="sub" id="chips-narrow-label">窗口较窄、标签换行时</p>
+          <div class="scribe-thinking-chips narrow" id="chips-narrow" aria-labelledby="chips-narrow-label"></div>
+        </section>
+
+        <section class="log" aria-labelledby="h-log">
+          <h2 id="h-log">松手后插件实际做的事</h2>
+          <ol id="log" aria-live="polite"><li class="empty">还没有拖动。松手时才会保存一次新顺序；拖动途中不保存。</li></ol>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- 图标（Lucide 线条，与 Obsidian 内置图标同形） ---------- */
+  var ICONS = {
+    'grip-vertical': '<circle cx="9" cy="12" r="1"/><circle cx="9" cy="16" r="1"/><circle cx="9" cy="8" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="16" r="1"/><circle cx="15" cy="8" r="1"/>',
+    'plus': '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    'search': '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    'pencil': '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+    'trash-2': '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+    'send': '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+    'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+    'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+    'eye': '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+    'eye-off': '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.302 2.673"/><path d="m14.084 14.158 3.008 3.009"/><path d="M17.303 17.3a10.75 10.75 0 0 1-5.303 1.624 10.75 10.75 0 0 1-10.065-7.274 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.441-5.488"/><path d="m2 2 20 20"/>',
+    'file': '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
+    'messages-square': '<path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4c0-1.1.9-2 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/>',
+    'arrow-up': '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>'
+  };
+  function icon(name, size) {
+    var side = size || 16;
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="' + side + '" height="' + side + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + (ICONS[name] || '') + '</svg>';
+  }
+  function rect(el) { return el.getBoundingClientRect(); }
+  function slice(list) { return Array.prototype.slice.call(list); }
+  function byId(rows, id) { return rows.filter(function (row) { return row.id === id; })[0]; }
+
+  var root = document.documentElement;
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+  /* ---------- 回执 ---------- */
+  var logList = document.getElementById('log');
+  function log(text) {
+    var empty = logList.querySelector('.empty');
+    if (empty) empty.remove();
+    var item = document.createElement('li');
+    item.textContent = text;
+    logList.appendChild(item);
+    while (logList.children.length > 6) logList.removeChild(logList.firstChild);
+  }
+
+  /* ---------- 顶部可调项 ---------- */
+  function bind(name, attr, values) {
+    slice(document.querySelectorAll('input[name="' + name + '"]')).forEach(function (input) {
+      input.addEventListener('change', function () {
+        var value = values[input.value];
+        if (value === null) delete root.dataset[attr];
+        else root.dataset[attr] = value;
+      });
+    });
+  }
+  bind('theme', 'theme', { auto: null, light: 'light', dark: 'dark' });
+  bind('motion', 'motion', { fast: 'fast', standard: null, soft: 'soft' });
+  bind('lift', 'lift', { light: 'light', standard: null, heavy: 'heavy' });
+  bind('scale', 'scale', { none: null, slight: 'slight', clear: 'clear' });
+
+  /* ---------- 手柄菜单：上移 / 下移（现有行为保持不变） ---------- */
+  var menuEl = null, menuAnchor = null;
+  function closeMenu() {
+    if (!menuEl) return;
+    var menu = menuEl, anchor = menuAnchor;
+    menuEl = null;
+    menuAnchor = null;
+    menu.remove();
+    if (anchor && anchor.isConnected) anchor.focus();
+  }
+  function openMenu(anchor, items) {
+    closeMenu();
+    var menu = document.createElement('div');
+    menu.className = 'scribe-menu';
+    menu.setAttribute('role', 'menu');
+    menu.tabIndex = -1;
+    items.forEach(function (item) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('role', 'menuitem');
+      button.textContent = item.label;
+      button.disabled = !item.enabled;
+      button.addEventListener('click', function () { closeMenu(); item.run(); });
+      menu.appendChild(button);
+    });
+    var box = rect(anchor);
+    menu.style.left = box.left + 'px';
+    menu.style.top = box.bottom + 4 + 'px';
+    document.body.appendChild(menu);
+    menuEl = menu;
+    menuAnchor = anchor;
+    (menu.querySelector('button:not(:disabled)') || menu).focus();
+  }
+  window.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeMenu(); });
+  document.addEventListener('pointerdown', function (event) {
+    if (menuEl && !menuEl.contains(event.target)) closeMenu();
+  }, true);
+  /* 点手柄弹出菜单：移到相邻一项，走的仍是同一套换位逻辑 */
+  function menuFor(list, options, labels, move) {
+    list.addEventListener('click', function (event) {
+      var handle = event.target.closest(options.handle);
+      if (!handle || !list.contains(handle)) return;
+      var all = slice(list.children).filter(function (el) { return el.matches(options.item); });
+      var at = all.indexOf(handle.closest(options.item));
+      var to = function (step) { return all[at + step] ? function () { move(options.idOf(all[at]), options.idOf(all[at + step])); } : null; };
+      openMenu(handle, [{ label: labels[0], enabled: at > 0, run: to(-1) }, { label: labels[1], enabled: at < all.length - 1, run: to(1) }]);
+    });
+  }
+
+  /* ---------- 浮起的副本：挂在被拖行里面，沿用同一套祖先选择器的样式 ---------- */
+  function lift(row) {
+    var box = rect(row), wrapper = document.createElement('div'), clone = row.cloneNode(true);
+    slice(clone.querySelectorAll('[id]')).forEach(function (el) { el.removeAttribute('id'); });
+    clone.removeAttribute('id');
+    /* 原行此时带着"占位"标记：副本必须摘掉，否则内容会跟着被隐藏成一张空卡 */
+    clone.classList.remove('scribe-sort-source');
+    clone.setAttribute('aria-hidden', 'true');
+    clone.setAttribute('inert', '');
+    clone.style.width = box.width + 'px';
+    clone.style.height = box.height + 'px';
+      wrapper.className = 'scribe-sort-overlay';
+      /* 定位容器带上原行的尺寸：副本里的"最大宽度 100%"才有参照 */
+      wrapper.style.width = box.width + 'px';
+      wrapper.style.height = box.height + 'px';
+      wrapper.appendChild(clone);
+    row.appendChild(wrapper);
+    return { wrapper: wrapper, clone: clone };
+  }
+
+  /* ---------- 拖动排序：与插件里拟实现的逻辑一致 ---------- */
+  var settling = 0;
+  function makeSortable(list, options) {
+    var o = options;
+    list.setAttribute('data-sort-hole', o.hole || 'ghost');
+    var pending = null, drag = null, swallowClick = false;
+
+    function rows() { return slice(list.children).filter(function (el) { return el.matches(o.item); }); }
+    function tailOf(row) { var next = row.nextElementSibling; return o.tail && next && next.matches(o.tail) ? next : null; }
+    /* shortcut: 只处理纵向滚动，横向滚动的列表出现时再补 */
+    function findScroller() {
+      for (var el = list; el && el !== document.body; el = el.parentElement) {
+        if (/(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1) return el;
+      }
+      return null;
+    }
+
+    function begin(event) {
+      var source = pending.source, all = rows();
+      pending = null;
+      if (all.length < 2) return;
+      var box = rect(source), lifted = lift(source);
+      source.classList.add('scribe-sort-source');
+      list.setAttribute('data-sorting', '');
+      root.classList.add('scribe-sorting');
+      drag = {
+        id: event.pointerId, source: source, clone: lifted.clone, wrapper: lifted.wrapper,
+        original: all.slice(), from: all.indexOf(source), tail: tailOf(source), all: slice(list.children),
+        offsetX: event.clientX - box.left, offsetY: event.clientY - box.top,
+        x: event.clientX, y: event.clientY, scroller: findScroller(), scroll: '', raf: 0
+      };
+      swallowClick = true;
+      follow(drag);
+      update();
+      drag.raf = requestAnimationFrame(tick);
+    }
+
+    function follow(d) {
+      var origin = rect(d.wrapper);
+      d.clone.style.transform = 'translate(' + (d.x - d.offsetX - origin.left) + 'px,' + (d.y - d.offsetY - origin.top) + 'px) scale(var(--scribe-sort-scale))';
+    }
+
+    /* 横向：单行只看 x；换行后先按 y 找到所在行，再看落在行内哪个标签之后 */
+    function horizontal(boxes, x, y) {
+      var single = boxes.every(function (b) { return Math.abs(b.top - boxes[0].top) < 2; });
+      if (single) {
+        var at = -1;
+        boxes.forEach(function (b, k) { if (x > b.left + b.width / 2) at = k; });
+        return at;
+      }
+      var index = -1, start = 0;
+      for (var k = 0; k <= boxes.length; k++) {
+        if (k < boxes.length && Math.abs(boxes[k].top - boxes[start].top) < 2) continue;
+        var first = boxes[start];
+        if (y < first.top) break;
+        index = k - 1;
+        for (var j = start; j < k; j++) if (x < boxes[j].left + boxes[j].width / 2) { index = j - 1; break; }
+        if (y < first.top + first.height) break;
+        start = k;
+      }
+      return index;
+    }
+
+    function update() {
+      var d = drag, others = rows().filter(function (el) { return el !== d.source; });
+      if (!others.length) return;
+      var boxes = others.map(rect), at = -1;
+      if (o.axis === 'x') at = horizontal(boxes, d.x, d.y);
+      else boxes.forEach(function (b, k) { if (d.y > b.top + b.height / 2) at = k; });
+      if (rows().indexOf(d.source) === at + 1) return;
+      var ref = others[at + 1] || (o.end ? list.querySelector(o.end) : null);
+      flip(function () {
+        if (d.tail) list.insertBefore(d.tail, ref);
+        list.insertBefore(d.source, d.tail || ref);
+      });
+    }
+
+    /* 先记位置、再改顺序、再用变换倒回去，最后放回：其余条目平滑让位 */
+    function flip(mutate) {
+      var d = drag, units = slice(list.children), before = units.map(rect);
+      mutate();
+      var moved = [];
+      units.forEach(function (el, k) {
+        if (el === d.source) return;
+        var now = rect(el), dx = before[k].left - now.left, dy = before[k].top - now.top;
+        if (dx || dy) moved.push(el, dx, dy);
+      });
+      if (!moved.length) return;
+      for (var k = 0; k < moved.length; k += 3) {
+        moved[k].style.transition = 'none';
+        moved[k].style.transform = 'translate(' + moved[k + 1] + 'px,' + moved[k + 2] + 'px)';
+      }
+      void list.offsetWidth;
+      for (k = 0; k < moved.length; k += 3) { moved[k].style.transition = ''; moved[k].style.transform = ''; }
+    }
+
+    function autoScroll(d) {
+      var box = d.scroller ? rect(d.scroller) : { top: 0, bottom: root.clientHeight }, edge = 36, max = 14, delta = 0;
+      if (d.y < box.top + edge) delta = -Math.min(max, (box.top + edge - d.y) / 2);
+      else if (d.y > box.bottom - edge) delta = Math.min(max, (d.y - (box.bottom - edge)) / 2);
+      if (!delta) return;
+      if (d.scroller) d.scroller.scrollTop += delta;
+      else window.scrollBy(0, delta);
+    }
+    function tick() {
+      var d = drag;
+      if (!d) return;
+      autoScroll(d);
+      var key = (d.scroller ? d.scroller.scrollTop + ':' + d.scroller.scrollLeft : '') + '|' + window.scrollY + '|' + window.scrollX;
+      if (key !== d.scroll) { d.scroll = key; follow(d); update(); }
+      d.raf = requestAnimationFrame(tick);
+    }
+
+    function finish(cancelled) {
+      var d = drag;
+      drag = null;
+      cancelAnimationFrame(d.raf);
+      var position = rows().indexOf(d.source);
+      if (position < 0) { list.removeAttribute('data-sorting'); root.classList.remove('scribe-sorting'); return; }
+      var changed = !cancelled && position !== d.from;
+      var target = changed ? d.original[position] : null;
+      var units = slice(list.children), before = units.map(rect);
+      var alive = d.all.filter(function (el) { return el.parentNode === list; });
+      alive.forEach(function (el) { list.appendChild(el); });
+      var frozen = [];
+      if (alive.length === units.length) {
+        units.forEach(function (el, k) {
+          if (el === d.source) return;
+          var now = rect(el), dx = before[k].left - now.left, dy = before[k].top - now.top;
+          if (!dx && !dy) return;
+          el.style.transition = 'none';
+          el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+          frozen.push(el);
+        });
+      }
+      list.removeAttribute('data-sorting');
+      root.classList.remove('scribe-sorting');
+      if (!changed) { settle(); return; }
+      /* 画面钉在松手时的样子，等列表按新顺序重新渲染后再落位；超时则按现状落位 */
+      settling++;
+      var watcher = new MutationObserver(function () { watcher.disconnect(); clearTimeout(timer); settle(); });
+      var timer = setTimeout(function () { watcher.disconnect(); settle(); }, 400);
+      watcher.observe(list, { childList: true });
+      o.onReorder(o.idOf(d.source), o.idOf(target));
+
+      function settle() {
+        settling--;
+        clearTimeout(timer);
+        frozen.forEach(function (el) {
+          el.style.transition = 'transform var(--scribe-sort-duration) var(--scribe-ease)';
+          el.style.transform = '';
+        });
+        setTimeout(function () { frozen.forEach(function (el) { el.style.transition = ''; }); }, 320);
+        var home = d.source.parentNode === list ? d.source : rows()[position] || null;
+        var landed = function () { d.wrapper.remove(); if (home) home.classList.remove('scribe-sort-source'); };
+        if (!home) { landed(); return; }
+        if (d.source.parentNode !== list) {
+          home.classList.add('scribe-sort-source');
+          var again = lift(home);
+          d.wrapper = again.wrapper;
+          d.clone = again.clone;
+          follow(d);
+        }
+        if (reduce.matches) { landed(); return; }
+        var box = rect(home), origin = rect(d.wrapper);
+        d.clone.style.transition = 'transform var(--scribe-sort-land) var(--scribe-ease)';
+        d.clone.style.transform = 'translate(' + (box.left - origin.left) + 'px,' + (box.top - origin.top) + 'px) scale(1)';
+        setTimeout(landed, 190);
+      }
+    }
+
+    window.addEventListener('pointerdown', function () { swallowClick = false; });
+    list.addEventListener('pointerdown', function (event) {
+      if (drag || pending || settling || event.button !== 0) return;
+      var handle = event.target.closest(o.handle);
+      if (!handle || !list.contains(handle) || handle.disabled || handle.getAttribute('aria-disabled') === 'true') return;
+      var source = handle.closest(o.item);
+      /* 只认本列表的直接子项，嵌套的子列表由它自己的实例负责 */
+      if (!source || source.parentElement !== list) return;
+      pending = { id: event.pointerId, source: source, x: event.clientX, y: event.clientY };
+    });
+    window.addEventListener('pointermove', function (event) {
+      if (pending && event.pointerId === pending.id) {
+        if (Math.hypot(event.clientX - pending.x, event.clientY - pending.y) < 4) return;
+        begin(event);
+      }
+      if (drag && event.pointerId === drag.id) { drag.x = event.clientX; drag.y = event.clientY; follow(drag); update(); }
+    });
+    window.addEventListener('pointerup', function (event) {
+      if (pending && event.pointerId === pending.id) pending = null;
+      if (drag && event.pointerId === drag.id) finish(false);
+    });
+    window.addEventListener('pointercancel', function (event) {
+      if (pending && event.pointerId === pending.id) pending = null;
+      if (drag && event.pointerId === drag.id) finish(true);
+    });
+    window.addEventListener('keydown', function (event) {
+      if (drag && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(true); }
+    }, true);
+    /* 拖动结束后紧跟的那次点击不当作"点手柄" */
+    window.addEventListener('click', function (event) {
+      if (!swallowClick) return;
+      swallowClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+  }
+
+  /* ---------- 1. MCP 服务列表 ---------- */
+  var MCP_DEFAULT = [
+    { id: 'context7', name: 'Context7', version: '1.0.2', type: 'stdio', status: 'ready', on: true },
+    { id: 'fetch', name: 'Fetch', version: '2.1.0', type: 'http', status: 'ready', on: true },
+    { id: 'obsidian-cli', name: 'Obsidian CLI', version: '—', type: 'stdio', status: 'ready', on: true },
+    { id: 'playwright', name: 'Playwright', version: '0.0.38', type: 'stdio', status: 'connecting', on: true },
+    { id: 'brave', name: 'Brave Search', version: '1.0.0', type: 'http', status: 'auth', on: true },
+    { id: 'filesystem', name: 'Filesystem', version: '0.6.2', type: 'stdio', status: 'error', on: true },
+    { id: 'memory', name: 'Memory', version: '0.7.0', type: 'stdio', status: 'ready', on: false },
+    { id: 'github', name: 'GitHub', version: '3.1.0', type: 'http', status: 'ready', on: true },
+    { id: 'thinking', name: 'Sequential Thinking', version: '1.0.0', type: 'stdio', status: 'ready', on: false }
+  ];
+  var STATUS = { ready: '已连接', connecting: '连接中', auth: '待授权', error: '连接失败' };
+  var mcpRows = MCP_DEFAULT.slice(), mcpState = 'all', mcpQuery = '', mcpAdded = 0;
+  var mcpList = document.getElementById('mcp-list');
+  function renderMcp() {
+    var query = mcpQuery.toLowerCase();
+    var shown = mcpRows.filter(function (row) {
+      return (mcpState === 'all' || (mcpState === 'enabled') === row.on) && row.name.toLowerCase().includes(query);
+    });
+    mcpList.innerHTML = shown.length ? shown.map(function (row) {
+      return '<div class="scribe-ui-list-item scribe-mcp-row" role="listitem" data-id="' + row.id + '">' +
+        '<button type="button" class="scribe-ui-button scribe-ui-icon-button scribe-mcp-reorder" data-size="sm" data-variant="ghost" aria-label="调整 ' + row.name + ' 的顺序" aria-haspopup="menu">' + icon('grip-vertical') + '</button>' +
+        '<button type="button" class="scribe-ui-button scribe-mcp-row-main" data-variant="ghost" aria-label="' + row.name + ' · ' + STATUS[row.status] + '">' +
+          '<span class="scribe-mcp-status-dot" data-state="' + row.status + '"></span><span class="scribe-mcp-row-name">' + row.name + '</span></button>' +
+        '<span class="scribe-mcp-version">' + row.version + '</span>' +
+        '<span class="scribe-ui-badge scribe-mcp-row-type">' + row.type.toUpperCase() + '</span>' +
+        '<input type="checkbox" role="switch" class="scribe-ui-switch scribe-mcp-switch" aria-label="启用 ' + row.name + '"' + (row.on ? ' checked' : '') + '>' +
+        '</div>';
+    }).join('') : '<div class="scribe-ui-empty-state">没有符合筛选条件的服务器。</div>';
+  }
+  function moveMcp(fromId, toId) {
+    var from = mcpRows.indexOf(byId(mcpRows, fromId)), to = mcpRows.indexOf(byId(mcpRows, toId));
+    if (from < 0 || to < 0 || from === to) return;
+    var moved = mcpRows.splice(from, 1)[0];
+    mcpRows.splice(to, 0, moved);
+    renderMcp();
+    log('MCP 服务：已移动「' + moved.name + '」。');
+  }
+  var mcpOptions = { item: '.scribe-mcp-row', handle: '.scribe-mcp-reorder', idOf: function (el) { return el.dataset.id; }, onReorder: moveMcp };
+  makeSortable(mcpList, mcpOptions);
+  menuFor(mcpList, mcpOptions, ['上移', '下移'], moveMcp);
+  document.getElementById('mcp-state').addEventListener('change', function (event) { mcpState = event.target.value; renderMcp(); });
+  document.getElementById('mcp-search').addEventListener('input', function (event) { mcpQuery = event.target.value.trim(); renderMcp(); });
+  document.getElementById('mcp-add').addEventListener('click', function () {
+    mcpAdded++;
+    mcpRows.push({ id: 'new-' + mcpAdded, name: '新服务器 ' + mcpAdded, version: '—', type: 'stdio', status: 'ready', on: true });
+    renderMcp();
+    log('MCP 服务：添加了「新服务器 ' + mcpAdded + '」。');
+  });
+  mcpList.addEventListener('click', function (event) {
+    var toggle = event.target.closest('.scribe-mcp-switch');
+    if (toggle) { byId(mcpRows, toggle.closest('[data-id]').dataset.id).on = toggle.checked; renderMcp(); return; }
+    var main = event.target.closest('.scribe-mcp-row-main');
+    if (main) log('MCP 服务：打开「' + main.textContent.trim() + '」的编辑窗口（原型未实现）。');
+  });
+
+  /* ---------- 2. 聊天排队消息 ---------- */
+  var QUEUE_DEFAULT = [
+    { id: 'q1', text: '把第二节改写成要点', files: [] },
+    { id: 'q2', target: '子助手', text: '检查所有引用的格式', files: ['项目计划.md'] },
+    { id: 'q3', text: '总结今天的新笔记', files: ['2026-12-05.md', '周会记录.md'] },
+    { id: 'q4', text: '给这一段补两条反例', files: [] },
+    { id: 'q5', text: '把术语表整理成表格', files: ['术语表.md'] },
+    { id: 'q6', text: '列出待办并估算耗时', files: [] }
+  ];
+  var ROW_ACT = { edit: '编辑', steer: '立即发送', side: '转到侧聊' };
+  var queueRows = QUEUE_DEFAULT.slice();
+  var queueList = document.getElementById('queue-list');
+  function queueRow(row) {
+    var el = document.createElement('li');
+    el.className = 'scribe-ui-list-item scribe-queue-row';
+    el.dataset.id = row.id;
+    el.innerHTML =
+      '<button type="button" class="scribe-ui-button scribe-ui-icon-button scribe-queue-handle" data-size="sm" data-variant="ghost" aria-label="调整顺序" aria-haspopup="menu">' + icon('grip-vertical') + '</button>' +
+      (row.files.length ? '<div class="scribe-queue-files">' + row.files.map(function (file) {
+        return '<span class="scribe-queue-file">' + icon('file', 12) + file + '</span>';
+      }).join('') + '</div>' : '') +
+      '<span class="scribe-queue-preview" title="' + (row.target ? row.target + ' · ' : '') + row.text + '">' + (row.target ? '<strong>' + row.target + ' · </strong>' : '') + row.text + '</span>' +
+      '<div class="scribe-queue-actions">' + ['edit|pencil|编辑', 'delete|trash-2|删除', 'steer|send|' + ROW_ACT.steer, 'side|messages-square|' + ROW_ACT.side].map(function (item) {
+        var part = item.split('|');
+        return '<button type="button" class="scribe-ui-button scribe-ui-icon-button scribe-queue-action" data-variant="ghost" data-act="' + part[0] + '" aria-label="' + part[2] + '">' + icon(part[1]) + '</button>';
+      }).join('') + '</div>';
+    return el;
+  }
+  /* 像 React 一样按编号复用已有行，只调整先后 */
+  function renderQueue() {
+    var keep = {};
+    slice(queueList.children).forEach(function (el) { keep[el.dataset.id] = el; });
+    queueRows.forEach(function (row) {
+      var el = keep[row.id] || queueRow(row);
+      if (queueList.lastElementChild !== el) queueList.appendChild(el);
+    });
+    slice(queueList.children).forEach(function (el) {
+      if (!queueRows.some(function (row) { return row.id === el.dataset.id; })) el.remove();
+    });
+    slice(queueList.querySelectorAll('.scribe-queue-handle')).forEach(function (handle) {
+      if (queueRows.length > 1) handle.removeAttribute('aria-disabled');
+      else handle.setAttribute('aria-disabled', 'true');
+    });
+    queueList.setAttribute('aria-label', queueRows.length + ' 条排队消息');
+  }
+  function moveQueue(fromId, toId) {
+    var ids = queueRows.map(function (row) { return row.id; }), from = ids.indexOf(fromId), to = ids.indexOf(toId);
+    if (from < 0 || to < 0 || from === to) return;
+    var moved = queueRows.splice(from, 1)[0];
+    queueRows.splice(to, 0, moved);
+    renderQueue();
+    log('排队消息：「' + moved.text + '」移到第 ' + (to + 1) + ' 条，之后按新顺序发送。');
+  }
+  var queueOptions = { item: '.scribe-queue-row', handle: '.scribe-queue-handle', idOf: function (el) { return el.dataset.id; }, onReorder: moveQueue };
+  makeSortable(queueList, queueOptions);
+  menuFor(queueList, queueOptions, ['上移', '下移'], moveQueue);
+  queueList.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-act]');
+    if (!button) return;
+    var row = byId(queueRows, button.closest('[data-id]').dataset.id);
+    if (button.dataset.act === 'delete') { queueRows.splice(queueRows.indexOf(row), 1); renderQueue(); log('排队消息：已删除「' + row.text + '」。'); return; }
+    log('排队消息：' + ROW_ACT[button.dataset.act] + '「' + row.text + '」（原型未实现）。');
+  });
+
+  /* ---------- 3. 编辑器快捷操作 ---------- */
+  var QUICK_DEFAULT = [
+    { id: 'summary', kind: 'action', name: '总结要点', model: 'DeepSeek / deepseek-chat', visible: true },
+    { id: 'polish', kind: 'group', name: '润色与改写', visible: true, open: true, children: [
+      { id: 'smooth', kind: 'action', name: '润色', model: 'DeepSeek / deepseek-chat', visible: true },
+      { id: 'expand', kind: 'action', name: '扩写', model: '智谱 / glm-4.6', visible: true },
+      { id: 'tighten', kind: 'action', name: '精简', model: '智谱 / glm-4.6', visible: false }] },
+    { id: 'translate', kind: 'action', name: '翻译成英文', model: '智谱 / glm-4.6', visible: true },
+    { id: 'explain', kind: 'action', name: '解释代码', model: 'DeepSeek / deepseek-reasoner', visible: true },
+    { id: 'title', kind: 'action', name: '起标题', model: 'DeepSeek / deepseek-chat', visible: true }
+  ];
+  var quickData = JSON.parse(JSON.stringify(QUICK_DEFAULT)), quickAdded = 0;
+  var quickList = document.getElementById('quick-list');
+  function findQuick(entries, id) {
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].id === id) return { siblings: entries, index: i };
+      if (entries[i].children) { var found = findQuick(entries[i].children, id); if (found) return found; }
+    }
+    return null;
+  }
+  function renderQuickLevel(entries, container) {
+    entries.forEach(function (entry) {
+      var row = document.createElement('div');
+      row.className = 'setting-item scribe-ui-list-item quick-row';
+      row.dataset.id = entry.id;
+      row.innerHTML =
+        '<button type="button" class="clickable-icon quick-drag" aria-label="拖拽或用方向键排序" aria-haspopup="menu">' + icon('grip-vertical') + '</button>' +
+        '<div class="setting-item-info"><div class="setting-item-name">' + entry.name + '</div>' +
+          (entry.model ? '<div class="setting-item-description">模型：' + entry.model + '</div>' : '') + '</div>' +
+        '<div class="setting-item-control">' +
+          (entry.kind === 'group' ? '<button type="button" class="clickable-icon" data-act="toggle" aria-label="展开或收起组内操作">' + icon(entry.open ? 'chevron-down' : 'chevron-right') + '</button>' : '') +
+          '<button type="button" class="clickable-icon" data-act="visibility" aria-label="' + (entry.visible ? '从工具栏隐藏' : '显示在工具栏') + '">' + icon(entry.visible ? 'eye' : 'eye-off') + '</button>' +
+          '<button type="button" class="clickable-icon" data-act="edit" aria-label="编辑操作">' + icon('pencil') + '</button>' +
+          '<button type="button" class="clickable-icon" data-act="delete" aria-label="删除操作">' + icon('trash-2') + '</button>' +
+        '</div>';
+      container.appendChild(row);
+      if (entry.kind === 'group' && entry.open) {
+        var children = document.createElement('div');
+        children.className = 'scribe-quick-settings-children';
+        container.appendChild(children);
+        makeSortable(children, quickOptions);
+        renderQuickLevel(entry.children, children);
+      }
+    });
+  }
+  /* 换位后列表重建：把焦点还给同一行的手柄，方向键才能连按（与插件现有行为一致） */
+  var quickFocus = null;
+  function renderQuick() {
+    quickList.innerHTML = '';
+    renderQuickLevel(quickData, quickList);
+    if (!quickFocus) return;
+    var handle = quickList.querySelector('.quick-row[data-id="' + quickFocus + '"] .quick-drag');
+    quickFocus = null;
+    if (handle) handle.focus();
+  }
+  function moveQuick(fromId, toId) {
+    var source = findQuick(quickData, fromId), destination = findQuick(quickData, toId);
+    if (!source || !destination || source.siblings !== destination.siblings) return;
+    var index = destination.index;
+    var moved = source.siblings.splice(source.index, 1)[0];
+    source.siblings.splice(index, 0, moved);
+    renderQuick();
+    log('快捷操作：已移动「' + moved.name + '」。');
+  }
+  var quickOptions = { item: '.quick-row', handle: '.quick-drag', tail: '.scribe-quick-settings-children', idOf: function (el) { return el.dataset.id; }, onReorder: moveQuick };
+  makeSortable(quickList, quickOptions);
+  menuFor(quickList, quickOptions, ['上移', '下移'], moveQuick);
+  document.getElementById('quick-enabled').addEventListener('change', function (event) {
+    log('快捷操作：已' + (event.target.checked ? '启用' : '停用') + '编辑器里的选区工具栏。');
+  });
+  document.getElementById('quick-add').addEventListener('click', function () {
+    quickAdded++;
+    quickData.push({ id: 'new-' + quickAdded, kind: 'action', name: '新操作 ' + quickAdded, model: 'DeepSeek / deepseek-chat', visible: true });
+    renderQuick();
+    log('快捷操作：添加了「新操作 ' + quickAdded + '」。');
+  });
+  quickList.addEventListener('click', function (event) {
+    var button = event.target.closest('[data-act]');
+    if (!button) return;
+    var found = findQuick(quickData, button.closest('[data-id]').dataset.id), entry = found && found.siblings[found.index];
+    if (!entry) return;
+    var act = button.dataset.act;
+    if (act === 'toggle') { entry.open = !entry.open; renderQuick(); }
+    else if (act === 'visibility') { entry.visible = !entry.visible; renderQuick(); log('快捷操作：「' + entry.name + '」' + (entry.visible ? '显示在' : '已从') + '工具栏。'); }
+    else if (act === 'delete') {
+      found.siblings.splice(found.index, 1, ...(entry.children || []));
+      renderQuick();
+      log('快捷操作：已删除「' + entry.name + '」。');
+    } else log('快捷操作：编辑「' + entry.name + '」（原型未实现）。');
+  });
+  /* 键盘：手柄上按上下方向键移动（现有行为保持不变） */
+  quickList.addEventListener('keydown', function (event) {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    var handle = event.target.closest('.quick-drag');
+    if (!handle) return;
+    event.preventDefault();
+    var row = handle.closest('.quick-row');
+    var all = slice(row.parentElement.children).filter(function (el) { return el.matches('.quick-row'); });
+    var at = all.indexOf(row), step = event.key === 'ArrowUp' ? -1 : 1;
+    if (all[at + step]) { quickFocus = row.dataset.id; moveQuick(row.dataset.id, all[at + step].dataset.id); }
+  });
+
+  /* ---------- 4. 推理档位 ---------- */
+  var LEVELS = ['轻度', '中', '高', '极高', '最高'];
+  var PRESETS = ['关闭', '极低', '轻度', '中', '高', '极高', '最高'];
+  function thinkingChips(host) {
+    var levels = LEVELS.slice();
+    function render() {
+      host.innerHTML = levels.map(function (level) {
+        return '<span class="scribe-ui-badge scribe-thinking-chip" data-level="' + level + '">' +
+          '<button type="button" class="scribe-ui-button scribe-ui-icon-button scribe-thinking-reorder" data-size="sm" data-variant="ghost" aria-label="调整 ' + level + ' 的位置" aria-haspopup="menu">' + icon('grip-vertical') + '</button>' +
+          '<span>' + level + '</span>' +
+          '<button type="button" class="scribe-ui-button scribe-ui-icon-button" data-size="sm" data-variant="ghost" data-act="remove" aria-label="移除 ' + level + '"' + (levels.length < 2 ? ' disabled' : '') + '>' + icon('x') + '</button></span>';
+      }).join('') +
+        '<button type="button" class="scribe-ui-button scribe-ui-icon-button scribe-thinking-add" data-variant="default" aria-label="添加推理档位">' + icon('plus') + '</button>';
+    }
+    /* 与插件一致：目标是序号，取的是目标标签原来的位置 */
+    function move(level, to) {
+      if (levels.indexOf(level) === to) return;
+      var rest = levels.filter(function (item) { return item !== level; });
+      rest.splice(to, 0, level);
+      levels = rest;
+      render();
+      log('推理档位：已移动「' + level + '」。');
+    }
+    function add() {
+      var next = PRESETS.filter(function (level) { return levels.indexOf(level) < 0; })[0];
+      if (!next) { log('推理档位：内置档位都已添加。'); return; }
+      levels.push(next);
+      render();
+      log('推理档位：已添加「' + next + '」。');
+    }
+    var options = { item: '.scribe-thinking-chip', handle: '.scribe-thinking-reorder', axis: 'x', hole: 'hidden', end: '.scribe-thinking-add',
+      idOf: function (el) { return el.dataset.level; }, onReorder: function (from, to) { move(from, levels.indexOf(to)); } };
+    makeSortable(host, options);
+    menuFor(host, options, ['左移', '右移'], function (from, to) { move(from, levels.indexOf(to)); });
+    host.addEventListener('click', function (event) {
+      if (event.target.closest('.scribe-thinking-add')) { add(); return; }
+      var button = event.target.closest('[data-act="remove"]');
+      if (!button || button.disabled) return;
+      var level = button.closest('[data-level]').dataset.level;
+      levels.splice(levels.indexOf(level), 1);
+      render();
+      log('推理档位：已移除「' + level + '」。');
+    });
+    render();
+    return { reset: function () { levels = LEVELS.slice(); render(); } };
+  }
+  var chipsA = thinkingChips(document.getElementById('chips'));
+  var chipsB = thinkingChips(document.getElementById('chips-narrow'));
+
+  /* ---------- 三态图解 ---------- */
+  var MINI = ['Context7', 'Fetch', 'Obsidian CLI', 'Playwright', 'Memory'];
+  var STATE_TEXT = [
+    '手柄显示为可抓取。按住后鼠标移动超过 4 像素才开始拖动，轻点仍然是上移 / 下移菜单。',
+    '整行浮起、带投影，贴着鼠标走；其余行实时平滑让位，空出来的位置就是落点。没有高亮描边，也没有插入线。',
+    '松手后浮起的行落回空位，其余行归位，这时才保存一次新顺序。拖动途中按 Esc 取消，顺序不变。'
+  ];
+  function renderStates() {
+    var titles = ['① 按住手柄', '② 拖动中', '③ 松手落位'];
+    document.querySelector('.states').innerHTML = titles.map(function (title, i) {
+      var names = i === 1 ? [MINI[1], MINI[0], MINI[2], MINI[3], MINI[4]] : MINI;
+      var list = names.map(function (name, k) {
+        var state = i === 1 && k === 1 ? ' scribe-sort-source' : i === 0 && k === 0 ? ' is-hover' : i === 2 && k === 1 ? ' is-focus' : '';
+        return '<div class="scribe-ui-list-item scribe-mcp-row mini-row' + state + '"><span class="scribe-ui-icon mini-grip">' + icon('grip-vertical') + '</span><span class="scribe-mcp-row-name">' + name + '</span></div>';
+      }).join('');
+      return '<div class="state"><h2>' + title + '</h2><div class="mini">' + list + '</div><p>' + STATE_TEXT[i] + '</p></div>';
+    }).join('');
+    layoutStates();
+  }
+  function layoutStates() {
+    var panel = document.querySelector('.states .state:nth-child(2)'), source = panel.querySelector('.scribe-sort-source');
+    var old = source.querySelector('.scribe-sort-overlay');
+    if (old) old.remove();
+    var box = rect(source), lifted = lift(source), origin = rect(lifted.wrapper);
+    lifted.clone.style.transform = 'translate(' + (box.left - origin.left + 14) + 'px,' + (box.top - origin.top + 6) + 'px) scale(1)';
+  }
+  var statesFrame = 0;
+  window.addEventListener('resize', function () { cancelAnimationFrame(statesFrame); statesFrame = requestAnimationFrame(layoutStates); });
+
+  /* ---------- 恢复默认 ---------- */
+  document.getElementById('reset').addEventListener('click', function () {
+    mcpRows = MCP_DEFAULT.slice(); queueRows = QUEUE_DEFAULT.slice(); quickData = JSON.parse(JSON.stringify(QUICK_DEFAULT));
+    chipsA.reset(); chipsB.reset();
+    renderMcp(); renderQueue(); renderQuick();
+    log('已恢复默认顺序。');
+  });
+
+  document.getElementById('composer-send').innerHTML = icon('arrow-up', 16);
+  document.getElementById('mcp-search-box').insertAdjacentHTML('afterbegin', icon('search', 14));
+  renderStates();
+  renderMcp();
+  renderQueue();
+  renderQuick();
+})();
+</script>
+</body>
+</html>

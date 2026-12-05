@@ -11,15 +11,15 @@ const xai = 'grok-imagine-image-2.0';
 const google = 'gemini-nano-banana-2.1';
 
 const openAIFields: readonly MediaField[] = [
-	{ key: 'size', label: ['图片尺寸', 'Image size'], choices: ['auto', '1024x1024', '1536x1024', '1024x1536'] },
-	{ key: 'quality', label: ['质量', 'Quality'], choices: ['auto', 'low', 'medium', 'high'] },
-	{ key: 'output_format', label: ['输出格式', 'Output format'], choices: ['png', 'jpeg', 'webp'] },
+	{ key: 'size', label: ['Image size', '图片尺寸', '圖片尺寸'], choices: ['auto', '1024x1024', '1536x1024', '1024x1536'] },
+	{ key: 'quality', label: ['Quality', '质量', '品質'], choices: ['auto', 'low', 'medium', 'high'] },
+	{ key: 'output_format', label: ['Output format', '输出格式', '輸出格式'], choices: ['png', 'jpeg', 'webp'] },
 ];
 const xaiFields: readonly MediaField[] = [ratioField,
-	{ key: 'resolution', label: ['分辨率', 'Resolution'], choices: ['1k', '2k'] },
+	{ key: 'resolution', label: ['Resolution', '分辨率', '解析度'], choices: ['1k', '2k'] },
 ];
 const googleFields: readonly MediaField[] = [ratioField,
-	{ key: 'imageSize', label: ['图片尺寸', 'Image size'], choices: ['512', '1K', '2K', '4K'] },
+	{ key: 'imageSize', label: ['Image size', '图片尺寸', '圖片尺寸'], choices: ['512', '1K', '2K', '4K'] },
 ];
 
 async function openAIEdit(ctx: MediaCall) {

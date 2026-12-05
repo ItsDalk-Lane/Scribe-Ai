@@ -7,8 +7,8 @@ import {
 
 const metaHost = 'https://api.meta.ai/v1';
 const metaImageFields: readonly MediaField[] = [
-	{ key: 'size', label: ['输出画幅', 'Output shape'], choices: ['auto', '1024x1024', '1792x1024', '1024x1792'] },
-	{ key: 'output_format', label: ['图片格式', 'Image format'], choices: ['webp', 'png', 'jpeg'], default: 'webp' },
+	{ key: 'size', label: ['Output shape', '输出画幅', '輸出畫幅'], choices: ['auto', '1024x1024', '1792x1024', '1024x1792'] },
+	{ key: 'output_format', label: ['Image format', '图片格式', '圖片格式'], choices: ['webp', 'png', 'jpeg'], default: 'webp' },
 ];
 
 async function metaImage(ctx: MediaCall, edit: boolean) {
@@ -23,7 +23,7 @@ async function metaImage(ctx: MediaCall, edit: boolean) {
 const mistHost = 'https://api.mistral.ai/v1';
 const groqHost = 'https://api.groq.com/openai/v1';
 const museSparkModel = 'meta-models/muse-spark-open';
-const transcriptionLanguage: MediaField = { key: 'language', label: ['语音语言代码', 'Audio language code'], type: 'string' };
+const transcriptionLanguage: MediaField = { key: 'language', label: ['Audio language code', '语音语言代码', '語音語言代碼'], type: 'string' };
 
 async function standardTranscription(ctx: MediaCall) {
 	const form = new FormData();
@@ -79,21 +79,21 @@ export const partialMedia: readonly MediaAdapter[] = [
 	{
 		providerId: 'meta', operation: 'speech-recognition', models: ['muse-voice-transcribe-1.0'], input: 'audio',
 		endpoint: () => `${metaHost}/asr/transcribe`, run: metaTranscription,
-		fields: [{ key: 'mode', label: ['识别模式', 'Transcription mode'], choices: ['PUSH_TO_TALK', 'ENDPOINTING', 'DIARIZATION'] }],
+		fields: [{ key: 'mode', label: ['Transcription mode', '识别模式', '識別模式'], choices: ['PUSH_TO_TALK', 'ENDPOINTING', 'DIARIZATION'] }],
 	},
 	{
 		providerId: 'groq', operation: 'speech-recognition', models: ['whisper-large-v3', 'whisper-large-v3-turbo'], input: 'audio',
 		endpoint: () => `${groqHost}/audio/transcriptions`, run: standardTranscription,
 		fields: [
 			transcriptionLanguage,
-			{ key: 'prompt', label: ['语音术语提示', 'Audio vocabulary prompt'], type: 'string' },
-			{ key: 'temperature', label: ['采样温度', 'Temperature'], type: 'number', min: 0, max: 1 },
+			{ key: 'prompt', label: ['Audio vocabulary prompt', '语音术语提示', '語音術語提示'], type: 'string' },
+			{ key: 'temperature', label: ['Temperature', '采样温度', '採樣溫度'], type: 'number', min: 0, max: 1 },
 		],
 	},
 	{
 		providerId: 'groq', operation: 'speech-synthesis', models: ['canopylabs/orpheus-v1-english', 'canopylabs/orpheus-arabic-saudi'],
 		endpoint: () => `${groqHost}/audio/speech`,
-		fields: (model) => [{ key: 'voice', label: ['Orpheus 音色', 'Orpheus voice'],
+		fields: (model) => [{ key: 'voice', label: ['Orpheus voice', 'Orpheus 音色', 'Orpheus 音色'],
 			choices: model.endsWith('saudi') ? ['aisha', 'abdullah', 'noura', 'fahad', 'sultan', 'lulwa'] : ['autumn', 'diana', 'hannah', 'austin', 'daniel', 'troy'],
 			default: model.endsWith('saudi') ? 'aisha' : 'autumn' }],
 		run: (ctx) => directPostAudio(ctx, { model: ctx.model, input: ctx.prompt,
@@ -107,9 +107,9 @@ export const partialMedia: readonly MediaAdapter[] = [
 		providerId: 'mistral', operation: 'speech-synthesis', models: ['voxtral-mini-tts-3-0'],
 		endpoint: () => `${mistHost}/audio/speech`,
 		fields: [
-			{ key: 'voice_id', label: ['Voxtral 音色 ID', 'Voxtral voice ID'], type: 'string', default: 'gb_jane_neutral' },
-			{ key: 'response_format', label: ['输出格式', 'Output format'], choices: ['mp3', 'wav', 'flac', 'opus'], default: 'mp3' },
-			{ key: 'expressiveness', label: ['声音表现力', 'Expressiveness'], type: 'number', min: 1, max: 5 },
+			{ key: 'voice_id', label: ['Voxtral voice ID', 'Voxtral 音色 ID', 'Voxtral 音色 ID'], type: 'string', default: 'gb_jane_neutral' },
+			{ key: 'response_format', label: ['Output format', '输出格式', '輸出格式'], choices: ['mp3', 'wav', 'flac', 'opus'], default: 'mp3' },
+			{ key: 'expressiveness', label: ['Expressiveness', '声音表现力', '聲音表現力'], type: 'number', min: 1, max: 5 },
 		],
 		run: async (ctx) => {
 			const output = ctx.options.response_format;

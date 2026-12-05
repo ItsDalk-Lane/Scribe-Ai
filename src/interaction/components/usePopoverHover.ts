@@ -1,16 +1,8 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import { isInPopoverGap } from '../../ui/host/hoverBridge';
 
-type Bounds = Pick<DOMRectReadOnly, 'top' | 'right' | 'bottom' | 'left'>;
-
-export function isInPopoverGap(trigger: Bounds, panel: Bounds, x: number, y: number): boolean {
-	const [upper, lower] = trigger.bottom <= panel.top ? [trigger, panel] : [panel, trigger];
-	const gap = lower.top - upper.bottom;
-	if (gap <= 0 || y < upper.bottom || y > lower.top) return false;
-	const progress = (y - upper.bottom) / gap;
-	return x >= upper.left + (lower.left - upper.left) * progress
-		&& x <= upper.right + (lower.right - upper.right) * progress;
-}
+export { isInPopoverGap } from '../../ui/host/hoverBridge';
 
 export function usePopoverHover(trigger: RefObject<HTMLElement | null>, panel: HTMLElement | RefObject<HTMLElement | null> | null,
 	enabled: boolean, previewing: boolean, show: () => void, dismiss: () => void) {

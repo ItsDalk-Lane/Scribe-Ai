@@ -68,7 +68,7 @@ export function submittedPlan(run?: SavedRun): ChatPlan | undefined {
 	if (markdown === undefined) return;
 	const fields = parsePlanMarkdown(markdown);
 	if (!fields) return;
-	const refs = run.request.refs.filter(validGoalRef);
+	const refs = run.request.refs.filter(ref => validGoalRef(ref, run.request.workspace));
 	return { request: { ...run.request, refs }, taskId: run.state.taskId, markdown, revision: planRevision(markdown), ...fields };
 }
 

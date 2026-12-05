@@ -1,3 +1,4 @@
+import { tr } from './locales/translate';
 import { ItemView, WorkspaceLeaf } from 'obsidian';
 import type { IconName } from 'obsidian';
 import { createRoot } from 'react-dom/client';
@@ -45,7 +46,8 @@ export class ChatView extends ItemView {
 	) {
 		super(leaf);
 		const text = uiText();
-		this.addAction('message-square-plus', text.chatNewTab, () => { void this.openTab?.(); });
+		this.addAction('message-square-plus', tr('agent-chat'), () => { void this.openTab?.(); });
+		this.addAction('message-circle', tr('regular-chat'), () => { void this.openChatTab({ dialog: true }); });
 		const button = this.addAction('history', text.chatHistory, () => this.toggleHistory?.());
 		button.setAttribute('aria-haspopup', 'dialog');
 		button.setAttribute('aria-expanded', 'false');
@@ -75,7 +77,7 @@ export class ChatView extends ItemView {
 	override async onClose(): Promise<void> {
 		this.openTab = undefined;
 		this.toggleHistory = undefined;
-		for (const item of this.waiting.splice(0)) item.failed(new Error('聊天窗口已关闭。'));
+		for (const item of this.waiting.splice(0)) item.failed(new Error(tr('the-chat-window-was-closed')));
 		this.root?.unmount();
 		this.contentEl.classList.remove('scribe-ui');
 		this.root = null;

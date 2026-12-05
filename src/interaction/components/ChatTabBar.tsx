@@ -197,7 +197,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 									event.preventDefault();
 									contextMenu(tab, event.currentTarget, { x: event.clientX, y: event.clientY });
 								}}>
-								<Icon name={tab.status ? statusIcons[tab.status] : 'message-circle'} />
+								{tab.status && <Icon name={statusIcons[tab.status]} />}
 								<span id={`scribe-tab-label-${tab.id}`}>{title}</span>
 							</Tab>
 							<IconButton icon="x" size="sm" variant="ghost" className="scribe-chat-tab-close" title={text.chatCloseTab}
@@ -213,11 +213,14 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 				for (const tab of overflow) {
 					const title = tab.title || text.chatUntitled;
 					const description = tab.status && statuses[tab.status];
-					next.addItem((item) => item.setTitle(description ? `${title} · ${description}` : title)
-						.setIcon(tab.status ? statusIcons[tab.status] : 'message-circle').onClick(() => {
+					next.addItem((item) => {
+						item.setTitle(description ? `${title} · ${description}` : title);
+						if (tab.status) item.setIcon(statusIcons[tab.status]);
+						item.onClick(() => {
 							restoreFocus.current = tab.id;
 							onActivate(tab.id);
-						}));
+						});
+					});
 				}
 				showMenu(next, event.currentTarget);
 			}} />}

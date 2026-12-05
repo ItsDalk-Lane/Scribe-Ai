@@ -2,10 +2,16 @@ import { Buffer } from 'node:buffer';
 import { neutralizePromptTags } from '../../orchestration/context/promptXml';
 import { withToolIntent } from '../support/toolInput';
 import { mcpDigest } from './mcp';
+import type { McpToolInfo } from './mcpConnection';
 import type { McpLiveServer, McpManager } from './mcp';
 import type { ImageToolOutput, ToolDefinition, ToolSpec } from '../../types';
 
 const searchName = 'search_mcp_tools';
+
+export function isReadOnlyMcpTool(tool: McpToolInfo): boolean {
+	const { readOnlyHint, destructiveHint } = tool.annotations ?? {};
+	return readOnlyHint === true && (destructiveHint === undefined || destructiveHint === false);
+}
 
 function alias(server: McpLiveServer['server'], name: string, kind: string): string {
 	const slug = (value: string, length: number) => value.replace(/[^a-z0-9_-]/gi, '_').slice(0, length);
@@ -61,25 +67,28 @@ const discoveryJson = (value: unknown) => JSON.stringify(value).replaceAll('<', 
 
 function remoteTool(
 	live: McpLiveServer, kind: 'tool' | 'resource', name: string, definition: Omit<ToolSpec, 'name'>,
-	invoke: (args: Record<string, unknown>, signal: AbortSignal, diagnosticOwner: string) => Promise<McpOutput>, signature?: string,
+	invoke: (args: Record<string, unknown>, signal: AbortSignal, diagnosticOwner: string) => Promise<McpOutput>, signature?: string, readOnly = false,
+	dialogReadOnly = false,
 ): McpTool {
 	const label = live.server.name + ' / ' + name;
-	const binding = mcpDigest([live.generation, kind, name, signature]);
+	const binding = mcpDigest([live.generation, kind, name, signature, ...(dialogReadOnly ? [true] : [])]);
 	const tool: McpTool = {
 		name: alias(live.server, name, kind), ...definition,
-		isReadOnly: false,
-		mcp: { kind, binding, label, serverId: live.server.id, connectionKey: live.connectionKey, ...(kind === 'tool' && { remoteName: name }) },
+		isReadOnly: readOnly,
+		mcp: { kind, binding, label, serverId: live.server.id, connectionKey: live.connectionKey,
+			...(kind === 'tool' && { remoteName: name }), ...(dialogReadOnly && { dialogReadOnly: true }) },
 		maxResultSizeChars: 100_000,
 		prepare(input, { signal, permissions, task, diagnosticOwner }) {
 			const args = objectArgs(input ?? {});
 			const combined = AbortSignal.any([signal, live.signal]);
+			const dialog = task.request.conversationKind === 'dialog';
 			const run = async () => {
 				combined.throwIfAborted();
 				if (!permissions.canCallTool(tool)) throw new Error('MCP 工具的权限已变更。');
-				live.verify(signature, signature ? name : undefined);
+				live.verify(signature, signature ? name : undefined, dialog && dialogReadOnly);
 				return invoke(args, combined, diagnosticOwner ?? task.request.conversationId);
 			};
-			if (permissions.executionMode === 'full-access') return { independent: true, run };
+			if (permissions.executionMode === 'full-access' || (dialog && (readOnly || dialogReadOnly))) return { independent: true, run };
 			const details = live.connection.redact(JSON.stringify(args, null, 2));
 			// 审批内容必须完整可见，避免隐藏发送给外部服务的参数。
 			if (details.length > 65_536) throw new Error('MCP 调用参数过长，无法完整预览。请分批操作。');
@@ -115,10 +124,10 @@ export function createMcpTools(manager: McpManager, serverId?: string): McpTool[
 	if (!manager.settings().servers.some((server) => server.enabled && (serverId === undefined || server.id === serverId))) return [];
 	const tools = live.flatMap((entry) => {
 		const { connection, server } = entry;
-		const tools = entry.tools.map(({ tool, signature }) => remoteTool(entry, 'tool', tool.name, {
+		const tools = entry.tools.map(({ tool, signature, dialogReadOnly }) => remoteTool(entry, 'tool', tool.name, {
 			description: `[${server.name} / ${tool.name}]` + (tool.description ? ' ' + tool.description : ''),
 			inputSchema: tool.inputSchema,
-		}, (args, signal, owner) => connection.callTool(tool.name, args, signal, owner), signature));
+		}, (args, signal, owner) => connection.callTool(tool.name, args, signal, owner), signature, isReadOnlyMcpTool(tool), dialogReadOnly));
 		if (!entry.resources) return tools;
 		return [...tools,
 			remoteTool(entry, 'resource', 'list_resources', {
@@ -138,18 +147,21 @@ export function createMcpTools(manager: McpManager, serverId?: string): McpTool[
 	return tools;
 }
 
-export function createMcpRun(manager: McpManager, targetServerId?: string) {
+export function createMcpRun(manager: McpManager, targetServerId?: string, readOnly = false) {
 	let published: McpTool[] | undefined;
 	let offered = new Map<string, McpTool>();
 	const selected = new Map<string, string>();
 	const pending = new Map<string, string>();
 	let searchBudget = 0;
 	const target = () => targetServerId === undefined ? undefined : manager.settings().servers.find(({ id }) => id === targetServerId);
-	const currentTools = () => createMcpTools(manager, targetServerId);
-	const servers = () => manager.live().filter(({ server }) => targetServerId === undefined || server.id === targetServerId)
+	const currentTools = () => createMcpTools(manager, targetServerId).filter((tool) => !readOnly || tool.isReadOnly || tool.mcp.dialogReadOnly);
+	const servers = () => manager.live().filter(({ server, tools }) =>
+		(targetServerId === undefined || server.id === targetServerId)
+		&& (!readOnly || tools.some(({ tool, dialogReadOnly }) => dialogReadOnly || isReadOnlyMcpTool(tool))))
 		.map(({ server, connectionKey, generation, instructions, resources, tools }) => ({
 			id: server.id, name: server.name, key: connectionKey, instructions,
-			revision: mcpDigest([generation, server.name, instructions, resources, tools.map(({ signature }) => signature).sort()]),
+			revision: mcpDigest([generation, server.name, instructions, resources, tools.map(({ signature, dialogReadOnly }) =>
+				readOnly && dialogReadOnly ? `manual:${signature}` : signature).sort()]),
 		})).sort((a, b) => compare(a.id, b.id));
 	let initial: ReturnType<typeof servers> | undefined;
 	let projected: ReturnType<typeof servers> | undefined;
@@ -176,7 +188,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string) {
 	return {
 		targetName: () => target()?.name,
 		/** 有没有已启用的服务，决定按需通道是否值得常驻。 */
-		hasServers: () => manager.settings().servers.some((server) => server.enabled),
+		hasServers: () => readOnly ? servers().length > 0 : manager.settings().servers.some((server) => server.enabled),
 		canProject: (allowed: (tool: ToolDefinition) => boolean) => allowed(discovery),
 		async ready(allowed: (tool: ToolDefinition) => boolean, signal: AbortSignal) {
 			if (targetServerId !== undefined && !allowed(discovery)) {
@@ -184,13 +196,13 @@ export function createMcpRun(manager: McpManager, targetServerId?: string) {
 			}
 			if (initial) return;
 			if (targetServerId === undefined) {
-				if (allowed(discovery)) await manager.waitForRequired(signal);
+				if (!readOnly && allowed(discovery)) await manager.waitForRequired(signal);
 				return;
 			}
 			const server = target();
 			if (!server?.enabled) throw new Error('选中的 MCP 服务器已停用或移除。请在设置中检查服务器。');
 			await manager.waitForServer(targetServerId, signal);
-			const tools = createMcpTools(manager, targetServerId);
+			const tools = currentTools();
 			if (!manager.live().some(({ server }) => server.id === targetServerId)) {
 				throw new Error(`无法使用 MCP 服务器「${server.name}」。请在设置中检查连接状态。`);
 			}
@@ -223,6 +235,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string) {
 				const { name, mcp } = tool;
 				if (mcp.serverId === undefined) return true;
 				if (!definitionAllowed(tool)) return false;
+				if (readOnly && mcp.dialogReadOnly) return current.get(name)?.mcp.binding === mcp.binding;
 				return !projected?.some(({ id }) => id === mcp.serverId) || current.get(name)?.mcp.binding === mcp.binding;
 			});
 			offered = new Map(visible.map((tool) => [tool.name, tool]));

@@ -1,4 +1,4 @@
-import { getLanguage } from 'obsidian';
+import { selectUiText } from './uiLanguage';
 
 const en = {
 	title: 'Subagents',
@@ -175,7 +175,5 @@ const zhTw: typeof en = {
 };
 
 export function subagentUiText() {
-	const language = getLanguage().toLowerCase();
-	if (/^zh-(tw|hk|hant)/u.test(language)) return zhTw;
-	return language.startsWith('zh') ? zh : en;
+	return selectUiText([en, zh, zhTw]);
 }

@@ -1,4 +1,4 @@
-import { getLanguage } from 'obsidian';
+import { uiLanguage } from '../uiLanguage';
 import type { CSSProperties } from 'react';
 import { Icon } from '../../ui/Icon';
 import { ListItem } from '../../ui/ListItem';
@@ -9,7 +9,7 @@ import MetricPopover, { ContextRing } from './MetricPopover';
 
 export function ContextMetric({ context }: { context: ContextUsage }) {
 	const text = uiText();
-	const locale = getLanguage();
+	const locale = uiLanguage();
 	const compact = new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 });
 	const integer = new Intl.NumberFormat(locale);
 	const percent = new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });

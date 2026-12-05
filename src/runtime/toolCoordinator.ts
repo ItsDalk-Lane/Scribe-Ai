@@ -4,6 +4,7 @@ import { isDirectMcpToolName } from '../tools/support/toolInput';
 import { fallbackToolIntent, normalizeModelIntent } from './responseIntent';
 import { unwrapToolCall } from '../tools/deferredTools';
 import { approvalAllowed } from '../tools/support/approvalDecision';
+import { directoryWriteGuard } from '../orchestration/context/promptContext';
 import { ToolReviewDeniedError } from '../types';
 import type { ToolContext, ToolCoordinator, ToolExecutor, ToolCall, ToolResult, ToolReviewStatus } from '../types';
 
@@ -18,8 +19,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 		async *runCalls(state, ctx, approve, skip) {
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
 			const commitApprovalMode = ctx.commitApprovalMode;
-			const toolContext = { app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools,
-				memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks };
+			const toolContext = { app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools,
+				memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks, dialogAttachments: ctx.dialogAttachments };
 			const busy = () => ctx.collaboration?.pending().blocking;
 			let askedUser = false;
 			const input = ctx.subagentId ? undefined : observer.askUser;
@@ -44,12 +45,21 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				let applyMode: (() => void) | undefined;
 				let denied: ToolContext['retryApproval'];
 				const operation = subagentOperation(call);
+				const createOnlyPath = ctx.resumeCreate?.call.id === call.id ? ctx.resumeCreate.path : undefined;
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
 				work?.(task.id, true);
-				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
+				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
+					createOnlyPath,
+					beforeFileCommit: createOnlyPath ? async () => {
+						if (ctx.writingRulesCurrent && await ctx.writingRulesCurrent() !== ctx.writingRules) {
+							throw new Error('审批期间的项目规则已变化，请重新核对后再创建。');
+						}
+						const blocked = await directoryWriteGuard(ctx, call);
+						if (blocked) throw new Error(blocked);
+					} : undefined,
 					memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 					diagnosticOwner: ctx.diagnosticOwner,
-					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport, attachmentReports: ctx.attachmentReports,
+					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport, attachmentReports: ctx.attachmentReports, dialogAttachments: ctx.dialogAttachments,
 					saveApprovalMode: commitApprovalMode && (async (mode) => { applyMode = await commitApprovalMode(mode); }),
 					askUser: input && (async (questions) => {
 						signal.throwIfAborted();
@@ -104,7 +114,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 							retrySignal.throwIfAborted();
 							spent = true;
 							ctx.checkModel?.();
-							return executor.execute(retryCall, { app, task, signal: retrySignal, cwd, permissions, retryApproval,
+							return executor.execute(retryCall, { app, task, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval,
 								readFiles: new Map(), readDelivery, approve: async () => true, recordAudit: ctx.recordAudit,
 								recordApproval: ctx.recordApproval, recordFileChange: ctx.recordFileChange, recordRollback: ctx.recordRollback });
 						},

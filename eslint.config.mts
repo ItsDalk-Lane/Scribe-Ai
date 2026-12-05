@@ -54,6 +54,19 @@ export default defineConfig(
 	},
 	...obsidianmd.configs.recommended,
 	{
+		files: ['src/interaction/SettingsTab.ts'],
+		rules: {
+			'obsidianmd/ui/sentence-case': ['warn', { enforceCamelCaseLower: true, ignoreRegex: ['^PowerShell$'] }],
+		},
+	},
+	{
+		// These Node test modules intercept process fetch or install a DOM before any window exists.
+		files: ['src/communication/tests/communication.test.ts', 'src/ui/tests/domWindow.ts'],
+		rules: {
+			'obsidianmd/no-global-this': 'off',
+		},
+	},
+	{
 		files: ['src/**/*.{ts,tsx}'],
 		ignores: ['**/tests/**', '**/*.test.{ts,tsx}'],
 		rules: {

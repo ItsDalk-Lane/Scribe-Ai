@@ -1,3 +1,4 @@
+import { workspaceWording } from '../../orchestration/context/workspacePrompt';
 import { useRef } from 'react';
 import type { RefObject } from 'react';
 import type { ExecutionMode } from '../../types';
@@ -9,15 +10,16 @@ interface Props {
 	value: ExecutionMode;
 	disabled: boolean;
 	description?: string;
+	genericWorkspace?: boolean;
 	triggerRef?: RefObject<HTMLButtonElement | null>;
 	onChange: (mode: ExecutionMode, trigger: HTMLButtonElement) => void;
 }
 
-export default function ExecutionModePicker({ value, disabled, description, triggerRef, onChange }: Props) {
+export default function ExecutionModePicker({ value, disabled, description, genericWorkspace, triggerRef, onChange }: Props) {
 	const text = uiText();
 	const modes = {
 		ask: { label: text.chatModeAsk, description: text.chatModeAskDescription, icon: 'shield-question' },
-		'auto-review': { label: text.chatModeAutoReview, description: text.chatModeAutoReviewDescription, icon: 'shield-check' },
+		'auto-review': { label: text.chatModeAutoReview, description: genericWorkspace ? workspaceWording(text.chatModeAutoReviewDescription) : text.chatModeAutoReviewDescription, icon: 'shield-check' },
 		'full-access': { label: text.chatModeFullAccess, description: text.chatModeFullAccessDescription, icon: 'shield-alert' },
 	} satisfies Record<ExecutionMode, { label: string; description: string; icon: string }>;
 	const current = modes[value];

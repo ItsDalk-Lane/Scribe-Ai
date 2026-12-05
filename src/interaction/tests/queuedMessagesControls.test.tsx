@@ -1,4 +1,5 @@
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
+import { center, layoutGrid, pointer } from '../../ui/tests/sortableDom';
 import { testWindow } from '../../ui/tests/domWindow';
 import { Button } from '../../ui/Button';
 import { Textarea } from '../../ui/Textarea';
@@ -109,6 +110,7 @@ void test('queued attachments keep their names and the original actions keep foc
 			<Button>Outside the queue</Button>
 		</div>;
 	}
+	t.after(layoutGrid());
 	const view = renderInDom(t, <Fixture />);
 	const button = (scope: RoleQueries, name: string) => scope.getByRole<HTMLButtonElement>('button', { name });
 	const click = (node: HTMLElement) => flushSync(() => node.click());
@@ -200,7 +202,7 @@ void test('queued attachments keep their names and the original actions keep foc
 	const order = () => Array.from(list.children).map(item => item.querySelector('.scribe-queue-preview')?.textContent);
 	const handle = (scope: RoleQueries) => button(scope, 'Reorder queued message');
 	assert.equal(handle(media).getAttribute('aria-disabled'), 'false');
-	assert.equal(handle(media).getAttribute('draggable'), 'true');
+	assert(list.classList.contains('scribe-sortable'));
 	click(handle(plain));
 	const menuNode = doc.querySelector<HTMLElement>('.fixture-queue-menu');
 	assert.equal(menuNode?.className, 'fixture-queue-menu');
@@ -212,15 +214,17 @@ void test('queued attachments keep their names and the original actions keep foc
 	assert.deepEqual(reorder.mock.calls[0]?.arguments[0], ['media', 'first', 'third', 'last']);
 	assert.deepEqual(order(), ['Draft with attachments', 'Revised queued draft', 'Another queued draft', 'Last queued draft']);
 
-	const target = Array.from(list.children)[1] as HTMLElement;
-	dispatchInDom(() => {
-		fireEvent.dragStart(handle(last));
-		fireEvent.dragOver(target);
-		fireEvent.drop(target);
-	});
+	// 拖动：按住末条的手柄拖到首条中线下方，其余行实时让位；松手后按新顺序保存，落位后不留浮层。
+	pointer.down(handle(last), 10, center(3));
+	pointer.move(10, center(0) + 10);
+	assert.deepEqual(order(), ['Draft with attachments', 'Last queued draft', 'Revised queued draft', 'Another queued draft']);
+	assert(list.hasAttribute('data-sorting'));
+	pointer.up(10, center(0) + 10);
 	await waitFor(() => assert.equal(reorder.mock.callCount(), 2));
 	assert.deepEqual(reorder.mock.calls[1]?.arguments[0], ['media', 'last', 'first', 'third']);
 	assert.deepEqual(order(), ['Draft with attachments', 'Last queued draft', 'Revised queued draft', 'Another queued draft']);
+	await waitFor(() => assert.ok(!list.hasAttribute('data-sorting')));
+	assert.ok(list.querySelector('.scribe-sort-overlay') === null);
 	flushSync(() => changeRows(rows => {
 		const current = new Map(rows.map(item => [item.id, item]));
 		return ['first', 'media', 'third', 'last'].flatMap(id => current.has(id) ? [current.get(id)!] : []);

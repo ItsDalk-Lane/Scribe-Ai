@@ -19,12 +19,68 @@ export async function checkUiStates(send) {
 	const { root } = await send('DOM.getDocument', {});
 	const { nodeIds } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '[data-focus]' });
 	assert.equal(nodeIds.length, 4);
+	const { nodeIds: mcpFields } = await send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: '#mcp-name, #mcp-url' });
+	async function checkMcpStyles(label, pseudo, focused = false) {
+		for (const nodeId of mcpFields) await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: pseudo });
+		const actual = await evaluate(() => {
+			const style = id => getComputedStyle(document.getElementById(id));
+			const field = id => {
+				const css = style(id);
+				return [css.height, css.padding, css.borderWidth, css.borderRadius, css.font, css.borderColor, css.backgroundColor, css.boxShadow];
+			};
+			return {
+				name: field('mcp-name'), url: field('mcp-url'),
+				rowBorder: style('mcp-tool').borderWidth, listBorder: style('mcp-tool-list').borderWidth,
+				serverListBorder: style('mcp-server-list').borderWidth,
+			};
+		});
+		assert.deepEqual(actual.url, actual.name, label + ' / MCP 地址与名称输入');
+		if (focused) assert.notEqual(actual.url.at(-1), 'none', label + ' / MCP 输入焦点环');
+		assert.equal(actual.rowBorder, '1px', label + ' / MCP 工具行边框');
+		assert.equal(actual.listBorder, '0px', label + ' / MCP 工具列表边框');
+		assert.equal(actual.serverListBorder, '1px', label + ' / MCP 服务器列表边框');
+	}
 	for (const theme of ['light', 'dark']) {
 		await evaluate(theme => { document.body.className = 'theme-' + theme; }, theme);
 		for (const forced of ['none', 'active']) {
 			await send('Emulation.setEmulatedMedia', { features: [
 				{ name: 'prefers-color-scheme', value: theme }, { name: 'forced-colors', value: forced },
 			] });
+			if (forced === 'none') {
+				const panel = await evaluate(() => {
+					const modal = document.getElementById('note-panel');
+					const body = modal.querySelector('.scribe-execution-view');
+					const input = modal.querySelector('.scribe-task-input');
+					modal.scrollIntoView({ block: 'center' });
+					const ticks = Array.from(body.querySelectorAll('.scribe-turn-tick'), tick => {
+						const rect = tick.getBoundingClientRect();
+						const list = tick.closest('ol').getBoundingClientRect();
+						const text = body.querySelector('.scribe-chat-column').getBoundingClientRect();
+						const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+						return rect.width > 0 && rect.left >= list.left && rect.right <= list.right
+							&& (list.right <= text.left || list.left >= text.right) && tick.closest('button').contains(hit);
+					});
+					const background = getComputedStyle(modal).backgroundColor;
+					const box = modal.getBoundingClientRect(), composer = input.getBoundingClientRect();
+					const inset = Math.min(composer.left - box.left, box.right - composer.right, box.bottom - composer.bottom);
+					const shadow = getComputedStyle(input).boxShadow;
+					const edge = getComputedStyle(input, '::before');
+					const upperShadow = edge.boxShadow !== 'none' && edge.clipPath !== 'none';
+					const parent = body.parentElement;
+					body.remove();
+					const collapsed = [getComputedStyle(modal).backgroundColor, getComputedStyle(modal).padding];
+					parent.prepend(body);
+					return { ticks, background, inset, shadow, upperShadow, collapsed };
+				});
+				assert.deepEqual(panel.ticks, [true, true], theme + ' / 两侧短线完整可见且可点击');
+				assert.equal(panel.background, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(34, 34, 34)', theme + ' / 展开面板的连续底色');
+				assert.equal(panel.inset, 16, theme + ' / 展开后沿用宿主输入区留白');
+				assert.equal(panel.shadow, 'none', theme + ' / 输入框底部圆角的阴影');
+				assert.ok(panel.upperShadow, theme + ' / 输入框上沿保留原有阴影');
+				assert.deepEqual(panel.collapsed, ['rgba(0, 0, 0, 0)', '0px'], theme + ' / 初始仅显示输入框');
+			}
+			await checkMcpStyles([theme, forced, 'rest'].join(' / '), []);
+			await checkMcpStyles([theme, forced, 'hover'].join(' / '), ['hover']);
 			for (const hover of [false, true]) {
 				const pseudo = ['focus', 'focus-visible', ...(hover ? ['hover'] : [])];
 				for (const nodeId of nodeIds) await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: pseudo });
@@ -49,6 +105,7 @@ export async function checkUiStates(send) {
 				});
 				const label = [theme, forced, hover ? 'hover' : 'keyboard'].join(' / ');
 				const highContrast = forced === 'active';
+				await checkMcpStyles(label, pseudo, !highContrast);
 				assert.equal(actual.forced, highContrast, label);
 				assert.deepEqual(actual.disabled, ['0.5', 'default'], label + ' / 默认禁用');
 				assert.deepEqual(actual.queueAction, ['0.55', 'default'], label + ' / 排队操作');

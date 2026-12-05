@@ -1,4 +1,4 @@
-import { getLanguage } from 'obsidian';
+import { selectUiText, type UiLanguage } from '../uiLanguage';
 
 const EN = {
 	locale: 'en',
@@ -92,7 +92,8 @@ const EN = {
 	loadFailed: 'Could not read the usage ledger.',
 } as const;
 
-export type UsageText = { [K in keyof typeof EN]: typeof EN[K] extends readonly string[] ? readonly string[] : string };
+export type UsageText = { [K in keyof typeof EN]: K extends 'locale' ? UiLanguage
+	: typeof EN[K] extends readonly string[] ? readonly string[] : string };
 
 const ZH: UsageText = {
 	locale: 'zh-CN',
@@ -279,9 +280,7 @@ const ZH_TW: UsageText = {
 };
 
 export function usageSettingsText(): UsageText {
-	const language = getLanguage().toLowerCase();
-	if (language.startsWith('zh-tw') || language.startsWith('zh-hk') || language.startsWith('zh-hant')) return ZH_TW;
-	return language.startsWith('zh') ? ZH : EN;
+	return selectUiText([EN, ZH, ZH_TW]);
 }
 
 /** 把模板里的 {name} 换成给定值。 */

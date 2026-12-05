@@ -7,7 +7,7 @@ const commandNames = [
 ] as const;
 
 export type SlashCommandName = typeof commandNames[number];
-export type SlashCommandSurface = 'main' | 'side';
+export type SlashCommandSurface = 'main' | 'side' | 'dialog' | 'dialog-side';
 
 const aliases: Readonly<Record<string, SlashCommandName>> = {
 	btw: 'side',
@@ -17,6 +17,8 @@ const aliases: Readonly<Record<string, SlashCommandName>> = {
 const localizedNames = Object.fromEntries(commandNames.flatMap((name) =>
 	slashCommandLabels[name].map((label) => [label.toLowerCase(), name]))) as Readonly<Record<string, SlashCommandName>>;
 const sideCommands = new Set<SlashCommandName>(['skills', 'mcp', 'export', 'warnings']);
+const dialogCommands = new Set<SlashCommandName>(['presets', 'side', 'config', 'compact', 'recap', 'export', 'warnings', 'clear', 'mcp']);
+const dialogSideCommands = new Set<SlashCommandName>(['export', 'warnings']);
 const acceptsArgs = new Set<SlashCommandName>([
 	'review', 'plan', 'goal', 'side', 'export', 'clear',
 ]);
@@ -80,6 +82,8 @@ export function getSlashCommand(token: string): SlashCommandName | undefined {
 }
 
 export function slashCommandAllowed(name: SlashCommandName, surface: SlashCommandSurface): boolean {
+	if (surface === 'dialog') return dialogCommands.has(name);
+	if (surface === 'dialog-side') return dialogSideCommands.has(name);
 	return surface === 'main' || sideCommands.has(name);
 }
 

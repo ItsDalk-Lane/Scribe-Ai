@@ -1,8 +1,9 @@
 import { conversationPreview, latestConversationReply } from '../conversationReply';
 import { conversationDirectory, conversationIdPattern as idPattern, runProgressFilename } from './paths';
 import { assetPaths, copyConversationAssets, loadAssetPaths, projectAssetPaths, saveAssetPaths } from './conversationAssets';
-import { ensurePrivateStoredDirectory, storageStat } from './jsonFile';
+import { ensurePrivateStoredDirectory, openStoredFile, storageStat } from './jsonFile';
 import { readConversationDetail } from './conversationDetails';
+import { validWorkspace, type WorkspaceRecord } from '../workspace';
 import { randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { constants, lstatSync, realpathSync } from 'node:fs';
@@ -488,19 +489,26 @@ async function conversationSummary(paths: string[], id: string): Promise<Convers
 	try {
 		const queue = new Map<string, QueuedMessage>();
 		let latestReply: string | undefined;
+		let kind: ConversationSummary['kind'];
+		let workspacePath: string | undefined;
 		const summary = (instruction: string, status: ConversationSummary['status'] = 'idle') =>
-			({ id, title: instruction.trim().replace(/\s+/g, ' ').slice(0, 80), updatedAt: stat.mtimeMs, status, ...(latestReply && { latestReply }) });
+			({ id, ...(kind && { kind }), title: instruction.trim().replace(/\s+/g, ' ').slice(0, 80), updatedAt: stat.mtimeMs,
+				status, ...(workspacePath && !kind && { workspacePath }), ...(latestReply && { latestReply }) });
 		let firstTitle: string | undefined;
 		let hasSideRecords = false;
 		let hasRecords = false;
 		let lastStatus: ConversationSummary['status'] = 'idle';
 		for await (const entry of conversationRecords(read)) {
 			if (entry.type !== 'session' && entry.type !== 'segment') hasRecords = true;
+			if ((entry.type === 'start' && entry.task.request.conversationKind === 'dialog')
+				|| (entry.type === 'queue-add' && entry.message.request.conversationKind === 'dialog')) kind = 'dialog';
 			replayQueueEntry(id, queue, entry);
 			if (isQueueEntry(entry)) continue;
 			if (entry.type === 'start') {
 				firstTitle ??= entry.task.request.instruction;
 				lastStatus = 'interrupted';
+				const workspace = entry.task.request.workspace;
+				workspacePath = workspace?.mode === 'directory' ? workspace.path : undefined;
 			} else if (entry.type === 'messages') latestReply = latestConversationReply(entry.messages) ?? latestReply;
 			else if (entry.type === 'finish') {
 				lastStatus = entry.status;
@@ -509,6 +517,7 @@ async function conversationSummary(paths: string[], id: string): Promise<Convers
 			else if (entry.type === 'side-file' || entry.type === 'side-usage') hasSideRecords = true;
 		}
 		const first = queue.values().next().value;
+		if (firstTitle === undefined && first?.request.workspace?.mode === 'directory') workspacePath = first.request.workspace.path;
 		return firstTitle !== undefined ? summary(firstTitle, lastStatus) : first ? summary(first.request.instruction)
 			: !hasRecords || hasSideRecords ? summary('未命名对话') : undefined;
 	} catch (error) {
@@ -564,6 +573,29 @@ export function createConversationStore(directory: string, recordMigrationChange
 		checkId(id);
 		return join(directoryFor(id), `${id}.jsonl`);
 	};
+	const workspacePath = (id: string) => join(directoryFor(id), `${id}.workspace.json`);
+	async function readWorkspace(id: string): Promise<WorkspaceRecord | undefined> {
+		const path = workspacePath(id);
+		if (!await storageStat(path)) return;
+		const { file, stat } = await openStoredFile(path, true);
+		let record: WorkspaceRecord | null;
+		try {
+			if (stat.size > 128 * 1024) throw new Error('工作区记录超出大小限制。');
+			record = JSON.parse(await file.readFile('utf8')) as WorkspaceRecord | null;
+		} finally { await file.close(); }
+		if (!record || !validWorkspace(record.workspace) || (record.locked !== undefined && record.locked !== true)) {
+			throw new Error('工作区记录无效，请重新选择目录。');
+		}
+		return record;
+	}
+	async function workspaceLocked(id: string, path: string, record?: WorkspaceRecord): Promise<boolean> {
+		if (record?.locked || (await readGoal(id))?.goal) return true;
+		for await (const entry of conversationRecords(await segmentsFor(path))) {
+			if (entry.type === 'start' || entry.type === 'queue-add' || entry.type === 'subagent'
+				|| entry.type === 'plan-enter' || entry.type === 'chat-tasks') return true;
+		}
+		return false;
+	}
 	const threadDirectory = (id: string) => {
 		checkId(id);
 		const path = perConversation ? join(directoryFor(id), 'subagents') : join(root, 'subagents', id.toLowerCase());
@@ -769,6 +801,27 @@ export function createConversationStore(directory: string, recordMigrationChange
 		return item!;
 	}
 
+	async function listSummary(id: string): Promise<ConversationSummary | undefined> {
+		const names = new Set((await listDirectory(directoryFor(id))).filter((file) => file.isFile()).map(({ name }) => name));
+		let summary = await conversationSummary(await segmentsFor(logPath(id)), id);
+		if (!summary && names.has(`${id}${goalSuffix}`)) {
+			const saved = await readGoal(id).catch(() => undefined);
+			if (saved?.goal) summary = { id, title: saved.goal.objective.trim().replace(/\s+/g, ' ').slice(0, 80), updatedAt: saved.updatedAt,
+				workspacePath: saved.goal.workspace?.mode === 'directory' ? saved.goal.workspace.path : undefined };
+		}
+		if (!summary) return;
+		if (!summary.kind && names.has(`${id}.workspace.json`)) {
+			const workspace = (await readWorkspace(id).catch(() => undefined))?.workspace;
+			if (workspace) summary.workspacePath = workspace.mode === 'directory' ? workspace.path : undefined;
+		}
+		const title = await readSmallText(titlePath(id), titleLimit * 4).catch(() => undefined);
+		if (title && title.length <= titleLimit) summary.title = title;
+		if (names.has(archiveName(id))) summary.archived = true;
+		if (names.has(shellJobsName(id)) && await readShellJobs(id).then((jobs) => jobs.some((job) => job.unread)).catch(() => false)) {
+			summary.unreadResult = true;
+		}
+		return summary;
+	}
 	const store: ConversationStore = {
 		subagentThreads: {
 			async read(id, agentId, legacy = []) {
@@ -930,21 +983,8 @@ export function createConversationStore(directory: string, recordMigrationChange
 		async list() {
 			const chats: ConversationSummary[] = [];
 			for (const id of await identifiers()) {
-				const names = new Set((await listDirectory(directoryFor(id))).filter((file) => file.isFile()).map(({ name }) => name));
-				let summary = await conversationSummary(await segmentsFor(logPath(id)), id);
-				if (!summary && names.has(`${id}${goalSuffix}`)) {
-					const saved = await readGoal(id).catch(() => undefined);
-					if (saved?.goal) summary = { id, title: saved.goal.objective.trim().replace(/\s+/g, ' ').slice(0, 80), updatedAt: saved.updatedAt };
-				}
-				if (!summary) continue;
-				const [title, unreadResult] = await Promise.all([
-					readSmallText(titlePath(id), titleLimit * 4).catch(() => undefined),
-					names.has(shellJobsName(id)) && readShellJobs(id).then((jobs) => jobs.some((job) => job.unread)).catch(() => false),
-				]);
-				if (title && title.length <= titleLimit) summary.title = title;
-				if (unreadResult) summary.unreadResult = true;
-				if (names.has(archiveName(id))) summary.archived = true;
-				chats.push(summary);
+				const summary = await listSummary(id);
+				if (summary) chats.push(summary);
 			}
 			return chats.sort((left, right) => right.updatedAt - left.updatedAt || left.id.localeCompare(right.id));
 		},
@@ -1014,6 +1054,13 @@ export function createConversationStore(directory: string, recordMigrationChange
 			return write(id, async (path) => {
 				if (await openIfExists(archivePath(id)).then(async (opened) => { await opened?.file.close(); return Boolean(opened); })) {
 					throw new Error('请先恢复目标对话。');
+				}
+				const selected = (await readWorkspace(id))?.workspace;
+				if (selected?.mode === 'directory') {
+					if (message.request.workspace && message.request.workspace.version !== selected.version) {
+						throw new Error('对话工作区已变化，请重新核对排队消息。');
+					}
+					message = { ...message, request: { ...message.request, workspace: selected } };
 				}
 				const entry = parseConversationEntry(JSON.stringify({ type: 'queue-add', message }), 1);
 				const queue = await readQueued(await segmentsFor(path), id);
@@ -1192,6 +1239,36 @@ export function createConversationStore(directory: string, recordMigrationChange
 			});
 			changedTasks(path);
 		},
+		async workspaceRecord(id) {
+			const path = logPath(id);
+			await writeQueue.get(path.toLowerCase())?.catch(() => {});
+			return readWorkspace(id);
+		},
+		async workspaceLocked(id) {
+			const path = logPath(id);
+			await writeQueue.get(path.toLowerCase())?.catch(() => {});
+			return workspaceLocked(id, path, await readWorkspace(id));
+		},
+		async saveWorkspace(id, record, guarded) {
+			const path = logPath(id);
+			await enqueue(path, async () => {
+				if (deletedLogs.has(path.toLowerCase())) throw new MissingConversationError('对话已删除。');
+				const previous = await readWorkspace(id);
+				const segments = await segmentsFor(path);
+				const locked = await workspaceLocked(id, path, previous);
+				const commit = await guarded(previous, locked);
+				await ensureDirectory(id);
+				if (!segments.length) await appendRecords(path, [], () => sessionHeader(id), []);
+				const stored = { ...record, ...(locked && { locked: true }) };
+				await writeAtomically(workspacePath(id), JSON.stringify(stored));
+				try { commit(); }
+				catch (error) {
+					if (previous) await writeAtomically(workspacePath(id), JSON.stringify(previous));
+					else await unlinkIfExists(workspacePath(id));
+					throw error;
+				}
+			});
+		},
 		async createEmpty(id, title) {
 			const path = logPath(id);
 			await enqueue(path, async () => {
@@ -1235,12 +1312,18 @@ export function createConversationStore(directory: string, recordMigrationChange
 					at: Date.now(), throughTaskId: summary.throughTaskId, summary: summary.text, requestId: summary.requestId } }], undefined, await segmentsFor(path));
 			});
 		},
-		async delete(id) {
+		async delete(id, expected, signal) {
 			const path = logPath(id);
 			const referenced = !perConversation && cacheDirectory ? await savedImagePaths(store, id).catch(() => new Set<string>()) : new Set<string>();
 			if (!perConversation) for (const image of draftImagePaths(store, id)) referenced.add(image);
 			await enqueue(path, () => enqueue(pointer, async () => {
 				const selected = await readPointer(pointer);
+				if (expected) {
+					const current = await listSummary(id);
+					if (!current || current.title !== expected.title || current.updatedAt !== expected.updatedAt
+						|| current.archived !== expected.archived) throw new Error('待删除的对话在审批期间已变化，请重新核对。');
+				}
+				signal?.throwIfAborted();
 				await recordMigrationChange?.(id, null);
 				if (perConversation) {
 					if (await storageStat(directoryFor(id))) await ensurePrivateStoredDirectory(directoryFor(id));

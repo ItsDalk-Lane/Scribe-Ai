@@ -21,12 +21,14 @@ export function hasMacShellSandbox(): boolean {
 
 export async function macShellSandboxArgs(ctx: ToolContext, vaultWrite = false): Promise<string[]> {
 	const vault = await realpath(ctx.cwd);
-	const data = scribeDataPaths(vault);
+	const generic = ctx.task.request.workspace?.mode === 'directory';
+	const storage = await realpath(ctx.vaultRoot ?? ctx.cwd);
+	const data = scribeDataPaths(storage);
 	for (const path of [data.root, data.skills]) {
 		const entry = await storageStat(path);
 		if (entry && !entry.isDirectory()) throw new Error('插件数据目录位置已变化，无法启动受限终端。');
 	}
-	const protectedPaths = new Set([resolve(vault, ctx.app.vault.configDir)]);
+	const protectedPaths = new Set([resolve(storage, ctx.app.vault.configDir)]);
 	for (const ref of ctx.task.request.refs) {
 		const path = resolve(vault, ref.path);
 		if (ref.lines && ctx.permissions.readLines?.(path)) protectedPaths.add(path);
@@ -40,7 +42,7 @@ export async function macShellSandboxArgs(ctx: ToolContext, vaultWrite = false):
 		}
 	}));
 	for (const path of canonicalPaths) protectedPaths.add(path);
-	const skills = skillWriteLocations(vault);
+	const skills = skillWriteLocations(storage);
 	const restrictedWrites = [...skills.exact.map((path) => ({ scope: 'literal', path })), ...skills.trees.map((path) => ({ scope: 'subpath', path }))]
 		.map((entry, index) => ({ ...entry, key: 'SKILL_RO_' + index }));
 	const parameters = [...protectedPaths].map((path, index) => ({ key: `PROTECTED_${index}`, path }));
@@ -62,6 +64,7 @@ export async function macShellSandboxArgs(ctx: ToolContext, vaultWrite = false):
 		(deny file-write* ${restrictedWrites.map(({ scope, key }) => `(${scope} (param "${key}"))`).join(' ')})
 		(deny file-write* (require-all (subpath (param "VAULT")) (regex #"/[Aa][Gg][Ee][Nn][Tt][Ss][.][Mm][Dd]$")))
 		(deny file-read* file-write* ${parameters.map(({ key }) => `(subpath (param "${key}"))`).join(' ')})
+		${generic ? '(deny file-read* file-write* (require-all (subpath (param "VAULT")) (regex #"/[.]([sS][cC][rR][iI][bB][eE]-[aA][iI])(/|$)") (require-not (subpath (param "SCRIBE_DATA")))))' : ''}
 		(deny file-read* file-write* (require-all (subpath (param "SCRIBE_DATA"))
 			(require-not (subpath (param "SCRIBE_SKILLS")))))
 	`;

@@ -1,16 +1,17 @@
+import { tr } from './interaction/locales/translate';
 import { apiVersion, Notice, Plugin } from 'obsidian';
 import type { Menu, TAbstractFile } from 'obsidian';
 import { diagnostics } from './communication/diagnostics';
 import { CHAT_VIEW_ICON, CHAT_VIEW_TYPE, SIDE_CHAT_VIEW_TYPE, SUBAGENT_VIEW_TYPE } from './constants';
 import { openGithubSkillReview, openSkillDraftReview } from './interaction/skills/skillUi';
 import { skillNameTokens } from './skills/mentions';
+import { NoteDialogs } from './interaction/noteDialogs';
 import { ActiveNote } from './interaction/activeNote';
 import { ChatView } from './interaction/ChatView';
 import { SideChatView } from './interaction/SideChatView';
 import { SubagentView } from './interaction/SubagentView';
 import { ConversationViews } from './interaction/conversationViews';
 import { vaultItemsToReferences } from './interaction/droppedReferences';
-import { tr } from './interaction/skills/dialog';
 import { ScribeAiSettingTab } from './interaction/SettingsTab';
 import { uiText } from './interaction/uiText';
 import { isModelAvailable, isPdfAnalysisModelAvailable, reconcileDefaultModel, setProviderEnabled } from './orchestration/settings/modelAvailability';
@@ -23,6 +24,10 @@ import { sweepRetainedFiles } from './interaction/dataDirectorySettings';
 import type { McpSettings } from './tools/external/mcpConfig';
 import { normalizeWebSearchSettings, type WebSearchSettings } from './tools/external/webSearchSettings';
 import { completionExtension } from './interaction/completionEditor';
+import { annotationEditor } from './interaction/annotations/editor';
+import { annotationReadingView } from './interaction/annotations/reading';
+import { associateFoundNotes, openOrphanAnnotations } from './interaction/annotations/orphans';
+import { annotationSettings, normalizeAnnotationSettings, type AnnotationSettings } from './orchestration/annotations/settings';
 import { DEFAULT_COMPLETION_SETTINGS, normalizeCompletionSettings, type CompletionSettings } from './orchestration/completion/settings';
 import { normalizeQuickActions, type QuickActionSettings } from './orchestration/settings/quickActions';
 import { quickActionEditor } from './interaction/quickActions/editor';
@@ -34,6 +39,7 @@ declare const __SCRIBE_UI_GALLERY__: boolean;
 export default class ScribeAiPlugin extends Plugin {
 	services!: ScribeServices;
 	conversationViews = new ConversationViews(this.app.workspace);
+	readonly noteDialogs = new NoteDialogs(this);
 	readonly activeNote = new ActiveNote(this.app);
 	private settingsSave = Promise.resolve();
 	private settingsListeners = new Set<() => void>();
@@ -41,7 +47,7 @@ export default class ScribeAiPlugin extends Plugin {
 
 	async onload() {
 		const storage = await initializePluginStorage(this, apiVersion).catch((error: unknown) => {
-			new Notice('新存储位置打不开，已保留旧数据。');
+			new Notice(tr('the-new-storage-location-could-not-be-opened-existing'));
 			throw error;
 		});
 		const { settings, conversations, localState, cache } = storage;
@@ -50,7 +56,7 @@ export default class ScribeAiPlugin extends Plugin {
 			await storage.complete();
 		} catch (error) {
 			console.error('Scribe Ai 无法完成旧数据清理。', error);
-			new Notice('旧数据暂时无法清理，下次启动时会重试。');
+			new Notice(tr('old-data-could-not-be-cleaned-up-cleanup-will'));
 		}
 		this.services = createServices(this.app, settings, this.manifest, conversations, localState, cache, () => this.saveSettings(), {
 			draft: (...args) => openSkillDraftReview(this.app, ...args),
@@ -75,7 +81,7 @@ export default class ScribeAiPlugin extends Plugin {
 		this.app.workspace.onLayoutReady(() => {
 			const mcp = this.services?.tools.mcp;
 			void mcp?.migrateLegacyArguments().then(() => mcp.reconcile(), () => {
-				new Notice('无法迁移旧服务参数中的认证信息，请检查 Obsidian 密钥库。');
+				new Notice(tr('could-not-migrate-credentials-from-the-old-service-settings'));
 			});
 		});
 		const catalog = this.services.communication.modelCatalog;
@@ -119,6 +125,20 @@ export default class ScribeAiPlugin extends Plugin {
 		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。读已校验的设置，避免每次按键重新归一。
 		this.registerEditorExtension(completionExtension(this.services.completion,
 			() => this.services.settings.completion ?? DEFAULT_COMPLETION_SETTINGS));
+		this.noteDialogs.register();
+		this.registerEditorExtension(annotationEditor(this));
+		this.registerMarkdownPostProcessor(annotationReadingView(this));
+		const { annotations } = this.services;
+		this.registerEvent(this.app.vault.on('modify', ({ path }) => annotations.saved(path)));
+		this.registerEvent(this.app.vault.on('rename', ({ path }, oldPath) => { void annotations.rename(oldPath, path); }));
+		this.register(() => { void annotations.flush().catch(console.error).finally(annotations.dispose); });
+		// 批注文件第一次读到后，为找不到所属笔记的旧路径找候选笔记。
+		annotations.onLoaded(() => associateFoundNotes(this));
+		this.addCommand({
+			id: 'view-annotations-without-note',
+			name: tr('annotations-orphans-command'),
+			callback: () => openOrphanAnnotations(this),
+		});
 		this.registerEditorExtension(quickActionEditor(this));
 		if (typeof __SCRIBE_UI_GALLERY__ !== 'undefined' && __SCRIBE_UI_GALLERY__) {
 			const { registerGallery } = await import('../dev/gallery');
@@ -145,7 +165,7 @@ export default class ScribeAiPlugin extends Plugin {
 		const scope = skills.scope();
 		const entries = kind === 'repair' ? [] : await skills.list([], '', scope);
 		const item = entries.find((s) => s.id === (skillId ?? skills.creatorPath));
-		if (kind !== 'repair' && (!item || !item.enabled || !item.manual)) throw new Error('技能已变化，请刷新技能列表。');
+		if (kind !== 'repair' && (!item || !item.enabled || !item.manual)) throw new Error(tr('the-skill-has-changed-refresh-the-skill-list'));
 		const token = item && '$' + item.name;
 		const cleaned = item && (draft.trim() === '/' + item.name || draft.trim() === '$' + item.name) ? '' : draft;
 		const existing = item && skillNameTokens(cleaned).find((t) => t.name === item.name);
@@ -153,7 +173,7 @@ export default class ScribeAiPlugin extends Plugin {
 		const start = existing?.start ?? 0;
 		await this.activateChatView();
 		const view = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0]?.view;
-		if (!(view instanceof ChatView)) throw new Error('聊天窗口无法打开。');
+		if (!(view instanceof ChatView)) throw new Error(tr('the-chat-window-could-not-be-opened'));
 		await view.openSkillDraft({ instruction, skillScope: scope, skillMentions: item && token ? [{ id: item.id, name: item.name,
 			sourceLabel: item.sourceLabel, start, end: start + token.length }] : [] });
 	}
@@ -181,7 +201,7 @@ export default class ScribeAiPlugin extends Plugin {
 		const { refs, error } = vaultItemsToReferences(this.app, items);
 		if (!refs.length) return;
 		menu.addItem((item) => item
-			.setTitle(tr('添加到聊天', 'Add to chat'))
+			.setTitle(tr('add-to-chat'))
 			.setIcon(CHAT_VIEW_ICON)
 			.onClick(() => { void this.addVaultItemsToChat(refs, error); }));
 	}
@@ -209,7 +229,7 @@ export default class ScribeAiPlugin extends Plugin {
 		await this.activateChatView();
 		const opened = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0];
 		await opened?.loadIfDeferred?.();
-		if (!(opened?.view instanceof ChatView)) throw new Error('聊天窗口无法打开。');
+		if (!(opened?.view instanceof ChatView)) throw new Error(tr('the-chat-window-could-not-be-opened'));
 		await opened.view.openBlankWithReferences(refs);
 	}
 
@@ -328,13 +348,22 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 	}
 
+	async saveAnnotationSettings(update: (current: AnnotationSettings) => AnnotationSettings): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const annotations = normalizeAnnotationSettings(update(annotationSettings(settings)));
+			await this.writeSettings({ ...settings, annotations });
+			settings.annotations = annotations;
+		});
+	}
+
 	async saveVideoModel(source: VideoSourceKind, videoModel: ScribeSettings['videoModel']): Promise<void> {
 		await this.enqueueSettingsSave(async () => {
 			const { settings, communication } = this.services;
 			if (videoModel) {
 				const input = communication.models.modelCapabilities?.(videoModel.providerId, videoModel.model).videoAnalysis;
 				if (!isModelAvailable(settings, videoModel, communication.models.modelType) || !input || (source === 'file' && input !== 'file')) {
-					throw new Error('此模型连接无法用于所选的视频来源，请重新选择。');
+					throw new Error(tr('unsupported-video-model-source'));
 				}
 			}
 			const update = source === 'file' ? { videoModel } : { videoLinkModel: videoModel ?? null };
@@ -347,7 +376,7 @@ export default class ScribeAiPlugin extends Plugin {
 		await this.enqueueSettingsSave(async () => {
 			const { settings, communication } = this.services;
 			if (pdfModel && !isPdfAnalysisModelAvailable(settings, pdfModel, communication.models)) {
-				throw new Error('此模型连接无法用于 PDF 解析，请重新选择。');
+				throw new Error(tr('unsupported-pdf-model'));
 			}
 			await this.writeSettings({ ...settings, pdfModel });
 			settings.pdfModel = pdfModel;
@@ -372,7 +401,7 @@ export default class ScribeAiPlugin extends Plugin {
 				const target = path?.toLowerCase();
 				return target === config || target?.startsWith(`${config}/`);
 			})) {
-				throw new Error('媒体保存目录不能位于 Obsidian 配置文件夹内。');
+				throw new Error(tr('media-directory-in-obsidian-config'));
 			}
 			await this.writeSettings({ ...settings, media });
 			settings.media = media;

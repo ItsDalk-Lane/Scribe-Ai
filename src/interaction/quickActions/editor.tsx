@@ -1,19 +1,19 @@
-import { realpath, stat } from 'node:fs/promises';
-import { relative, resolve } from 'node:path';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
-import { editorInfoField, Notice, type FileSystemAdapter, type Modal, type TFile } from 'obsidian';
+import { editorInfoField, Notice, type Modal } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { mapQuickRange, quickReceiver } from '../../orchestration/quickAction';
 import { DEFAULT_QUICK_ACTIONS, visibleQuickEntries, type QuickAction } from '../../orchestration/settings/quickActions';
-import { isWithinPath, normalizeVaultRelativePath } from '../../tools/support/pathUtils';
 import { createHostContentRoot } from '../../ui/host/createHostContentRoot';
-import { errorText, tr } from '../skills/dialog';
+import { annotateSelection, saveSelectionAs } from '../annotations/editor';
+import { tr } from '../locales/translate';
+import { errorText } from '../skills/dialog';
 import { isPublicVaultItem } from '../vaultSuggestions';
+import { registerToolbarHold, selectionMatches, verifySelection, type QuickTarget } from './selection';
 import { openQuickResult } from './result';
 import { QuickToolbar } from './toolbar';
 
-interface Target { from: number; to: number; text: string; file: TFile; path: string; changed?: true }
+type Target = QuickTarget;
 
 export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 	let modal: Modal | undefined;
@@ -28,6 +28,7 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 		private shownSettings?: ReturnType<typeof settings>;
 		private tracked?: Target;
 		private dismissed = false;
+		private held = false;
 		private pointer?: number;
 		private win?: Window;
 		private dropListeners?: () => void;
@@ -39,7 +40,15 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 			this.bindWindow();
 			this.offMigration = view.dom.onWindowMigrated(() => this.bindWindow());
 			this.offSettings = plugin.subscribeSettings(this.schedule);
+			this.offHold = registerToolbarHold(view, this.hold);
 		}
+
+		private offHold: () => void = () => {};
+
+		private hold = () => {
+			this.held = true;
+			this.dismiss();
+		};
 
 		private bindWindow() {
 			this.dropListeners?.();
@@ -81,8 +90,7 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 		}
 
 		private get file() {
-			if (!this.view.dom.closest('.markdown-source-view')) return null;
-			return this.view.state.field(editorInfoField, false)?.file ?? null;
+			return this.view.dom.closest('.markdown-source-view') ? this.view.state.field(editorInfoField, false)?.file ?? null : null;
 		}
 
 		private get editable() {
@@ -90,23 +98,11 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 		}
 
 		private matches(target: Target): boolean {
-			return !this.destroyed && !target.changed && this.view.dom.isConnected && this.editable
-				&& this.file === target.file && target.file.path === target.path && plugin.app.vault.getFileByPath(target.path) === target.file
-				&& isPublicVaultItem(plugin.app.vault, target.file) && this.view.state.sliceDoc(target.from, target.to) === target.text;
+			return !this.destroyed && selectionMatches(plugin, this.view, target);
 		}
 
 		private async verify(target: Target): Promise<boolean> {
-			if (!this.matches(target)) return false;
-			try {
-				const relativePath = normalizeVaultRelativePath(target.path);
-				if (!relativePath) return false;
-				const root = await realpath((plugin.app.vault.adapter as FileSystemAdapter).getBasePath());
-				const requested = resolve(root, relativePath);
-				const actual = await realpath(requested);
-				if (!isWithinPath(root, actual) || relative(requested, actual)) return false;
-				const file = await stat(actual);
-				return file.isFile() && file.nlink === 1 && this.matches(target);
-			} catch { return false; }
+			return !this.destroyed && verifySelection(plugin, this.view, target);
 		}
 
 		update(update: ViewUpdate): void {
@@ -115,7 +111,7 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				if (mapped) Object.assign(this.tracked, mapped);
 				else this.tracked.changed = true;
 			}
-			if (update.selectionSet && !update.startState.selection.eq(update.state.selection) || update.docChanged) this.dismissed = false;
+			if (update.selectionSet && !update.startState.selection.eq(update.state.selection) || update.docChanged) { this.dismissed = false; this.held = false; }
 			if (update.selectionSet || update.docChanged || update.focusChanged || update.viewportChanged || update.geometryChanged) this.schedule();
 		}
 
@@ -144,7 +140,7 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 			const file = this.file;
 			const { main, ranges } = view.state.selection;
 			const text = view.state.sliceDoc(main.from, main.to);
-			if (!config.enabled || this.dismissed || modal || this.pointer !== undefined || !file || file.extension !== 'md' || !this.editable
+			if (!config.enabled || this.dismissed || this.held || modal || this.pointer !== undefined || !file || file.extension !== 'md' || !this.editable
 				|| !isPublicVaultItem(plugin.app.vault, file) || ranges.length !== 1 || !text.trim()
 				|| (!view.hasFocus && !this.inToolbar(view.dom.ownerDocument.activeElement))) {
 				this.hide();
@@ -166,8 +162,17 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				const win = view.dom.ownerDocument.defaultView;
 				return box && win ? new win.DOMRect(box.left, box.top, 1, box.bottom - box.top) : view.contentDOM.getBoundingClientRect();
 			} };
+			// Live Preview table cells have their own editor and scroller. Give the popup the note viewport.
+			const viewport = view.dom.closest('.markdown-source-view')
+				?.querySelector<HTMLElement>(':scope > .cm-editor > .cm-scroller');
 			this.root.render(<QuickToolbar anchor={anchor} owner={this.owner} entries={visibleQuickEntries(config.entries)} limit={config.limit}
-				dismiss={this.dismiss} copy={cut => void this.copy(target, cut)} action={entry => this.run(target, entry)} />);
+				collisionArea={viewport ? { root: viewport } : undefined}
+				dismiss={this.dismiss} dialog={() => {
+					if (!this.matches(target)) return;
+					this.dismiss();
+					plugin.noteDialogs.open(target.file, { text: target.text, verify: () => this.verify(target) });
+				}} copy={cut => void this.copy(target, cut)} action={entry => this.run(target, entry)}
+				annotate={kind => annotateSelection(this.view, kind)} />);
 		}
 
 		keyDown(event: KeyboardEvent) {
@@ -189,10 +194,10 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 			this.dismiss();
 			try {
 				const clipboard = this.view.dom.ownerDocument.defaultView?.navigator.clipboard;
-				if (!clipboard || !await this.verify(target)) throw new Error(tr('无法读取原选区。', 'The original selection is unavailable.'));
+				if (!clipboard || !await this.verify(target)) throw new Error(tr('the-original-selection-is-unavailable'));
 				await clipboard.writeText(target.text);
 				if (cut) {
-					if (!await this.verify(target)) throw new Error(tr('已复制，原选区变化后无法剪切。', 'Copied. The altered selection could not be cut.'));
+					if (!await this.verify(target)) throw new Error(tr('copied-the-altered-selection-could-not-be-cut'));
 					this.view.dispatch({ changes: { from: target.from, to: target.to, insert: '' }, userEvent: 'delete.cut' });
 				}
 			} catch (cause) { new Notice(errorText(cause)); }
@@ -209,6 +214,12 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				modal = openQuickResult(plugin, entry, {
 					text: target.text,
 					verify: () => this.verify(target),
+					// 保存为评论或备注后正文里随即出现标记，工具栏不再重新出现。
+					saveAs: async (kind, text) => {
+						const saved = await saveSelectionAs(this.view, kind, text);
+						if (saved) this.hold();
+						return saved;
+					},
 					write: async (text, mode) => {
 						if (!await this.verify(target)) return false;
 						const insert = mode === 'append' ? '\n\n' + text : text;
@@ -225,6 +236,7 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 
 		destroy() {
 			this.destroyed = true;
+			this.offHold();
 			this.dropListeners?.();
 			this.offMigration();
 			this.offSettings();

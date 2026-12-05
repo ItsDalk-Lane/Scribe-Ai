@@ -1,3 +1,5 @@
+import { tr } from '../locales/translate';
+import { selectUiText, type Localized } from '../uiLanguage';
 import { Modal, Notice } from 'obsidian';
 import type { App } from 'obsidian';
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
@@ -16,7 +18,6 @@ import {
 } from '../interactiveViewDocument';
 import { ViewHostError, type InteractiveViewHost, type PreparedInteractiveView, type ViewHostErrorCode } from '../interactiveViewHost';
 import type { InteractiveViewReference } from '../interactiveViewReferences';
-import { tr } from '../skills/dialog';
 
 export interface InteractiveViewContextValue {
 	host: InteractiveViewHost;
@@ -40,24 +41,24 @@ type ViewGuest = Omit<HTMLElement, 'addEventListener'> & {
 
 type CardStatus = 'ready' | 'unsupported' | 'failed' | 'crashed' | 'blocked' | ViewHostErrorCode;
 
-const statusText: Record<Exclude<CardStatus, 'ready'>, readonly [string, string]> = {
-	unsupported: ['当前环境不支持交互视图。', 'Interactive views are not supported here.'],
-	failed: ['无法加载交互视图。', 'The interactive view could not be loaded.'],
-	crashed: ['交互视图已崩溃。', 'The interactive view crashed.'],
-	blocked: ['页面试图离开沙箱，已停止显示。', 'The page tried to leave its sandbox and was stopped.'],
-	missing: ['找不到对应的视图文件。', 'The view file could not be found.'],
-	outside: ['视图文件路径超出当前对话允许的范围。', 'The view file path is outside this conversation.'],
-	'invalid-fragment': ['视图文件格式无效，仅支持 HTML 片段。', 'Invalid view file format; only HTML fragments are supported.'],
-	'too-large': ['视图文件超过 5 MB 上限，未运行。', 'The view file exceeds the 5 MB limit and was not run.'],
-	'missing-skill': ['需要安装 visualize 技能才能渲染交互视图。', 'Install the visualize skill to render interactive views.'],
-	'skill-assets': ['visualize 技能缺少所需的样式或运行文件。', 'The visualize skill is missing required style or runtime assets.'],
-	'server-failed': ['本机交互视图服务暂不可用。', 'The local interactive view server is unavailable.'],
-	unreadable: ['无法读取交互视图文件。', 'The interactive view file could not be read.'],
+const statusText: Record<Exclude<CardStatus, 'ready'>, Localized<string>> = {
+	unsupported: ['Interactive views are not supported here.', '当前环境不支持交互视图。', '目前環境不支援交互視圖。'],
+	failed: ['The interactive view could not be loaded.', '无法加载交互视图。', '無法載入交互視圖。'],
+	crashed: ['The interactive view crashed.', '交互视图已崩溃。', '交互視圖已崩潰。'],
+	blocked: ['The page tried to leave its sandbox and was stopped.', '页面试图离开沙箱，已停止显示。', '頁面試圖離開沙箱，已停止顯示。'],
+	missing: ['The view file could not be found.', '找不到对应的视图文件。', '找不到對應的視圖檔案。'],
+	outside: ['The view file path is outside this conversation.', '视图文件路径超出当前对话允许的范围。', '視圖檔案路徑超出目前對話允許的範圍。'],
+	'invalid-fragment': ['Invalid view file format; only HTML fragments are supported.', '视图文件格式无效，仅支持 HTML 片段。', '視圖檔案格式無效，僅支援 HTML 片段。'],
+	'too-large': ['The view file exceeds the 5 MB limit and was not run.', '视图文件超过 5 MB 上限，未运行。', '視圖檔案超過 5 MB 上限，未執行。'],
+	'missing-skill': ['Install the visualize skill to render interactive views.', '需要安装 visualize 技能才能渲染交互视图。', '需要安裝 visualize 技能才能渲染交互視圖。'],
+	'skill-assets': ['The visualize skill is missing required style or runtime assets.', 'visualize 技能缺少所需的样式或运行文件。', 'visualize 技能缺少所需的樣式或執行檔案。'],
+	'server-failed': ['The local interactive view server is unavailable.', '本机交互视图服务暂不可用。', '本機交互視圖服務暫不可用。'],
+	unreadable: ['The interactive view file could not be read.', '无法读取交互视图文件。', '無法讀取交互視圖檔案。'],
 };
 
 async function copyGuestImage(guest: ViewGuest | undefined): Promise<void> {
 	if (!guest || typeof guest.capturePage !== 'function') {
-		new Notice(tr('当前环境不支持复制页面图像。', 'Copying the view image is not supported here.'));
+		new Notice(tr('copying-the-view-image-is-not-supported-here'));
 		return;
 	}
 	try {
@@ -67,9 +68,9 @@ async function copyGuestImage(guest: ViewGuest | undefined): Promise<void> {
 			throw new Error('clipboard unavailable');
 		}
 		clipboard.writeImage(image);
-		new Notice(tr('已复制页面图像', 'Copied view image'));
+		new Notice(tr('copied-view-image'));
 	} catch {
-		new Notice(tr('无法复制页面图像。', 'Could not copy the view image.'));
+		new Notice(tr('could-not-copy-the-view-image'));
 	}
 }
 
@@ -88,8 +89,7 @@ function attachHardenedGuest({
 	onHeight?: (height: number) => void;
 	onStop: (reason: Exclude<CardStatus, 'ready'>) => void;
 }): ViewGuest | undefined {
-	// webview 是自定义元素，不在 Obsidian 元素助手的标签表里，只能直接用文档创建。
-	const guest = doc.createElement('webview') as ViewGuest;
+	const guest = doc.createElementNS('http://www.w3.org/1999/xhtml', 'webview') as ViewGuest;
 	if (typeof guest.executeJavaScript !== 'function') {
 		onStop('unsupported');
 		return;
@@ -191,11 +191,11 @@ function ExpandedInteractiveView({
 		<div className="scribe-view-expand-shell">
 			<div className="scribe-view-expand-bar" role="toolbar" aria-label={label}>
 				<IconButton icon="copy" size="sm" variant="ghost" disabled={status !== 'ready' || copying}
-					aria-label={tr('复制页面图像', 'Copy view image')} title={tr('复制页面图像', 'Copy view image')}
+					aria-label={tr('copy-view-image')} title={tr('copy-view-image')}
 					onClick={handleCopy} />
 			</div>
 			{status !== 'ready' ? (
-				<EmptyState className="scribe-view-status" role="status">{tr(statusText[status][0], statusText[status][1])}</EmptyState>
+				<EmptyState className="scribe-view-status" role="status">{selectUiText(statusText[status])}</EmptyState>
 			) : (
 				<div ref={stageRef} className="scribe-view-expand-stage" />
 			)}
@@ -282,7 +282,7 @@ export default function InteractiveViewCard({ app, reference }: { app: App; refe
 		};
 	}, [viewHost, conversationId, reference.path, theme]);
 
-	const label = reference.title?.trim() || tr('交互视图', 'Interactive view');
+	const label = reference.title?.trim() || tr('interactive-view');
 
 	const handleCopy = useCallback(() => {
 		if (copying) return;
@@ -314,10 +314,9 @@ export default function InteractiveViewCard({ app, reference }: { app: App; refe
 	}, [app, viewHost, conversationId, reference.path, theme, label]);
 
 	if (status !== 'ready') {
-		const [zh, en] = statusText[status];
 		return (
 			<div className="scribe-view scribe-view-error">
-				<EmptyState className="scribe-view-status" role="status">{tr(zh, en)}</EmptyState>
+				<EmptyState className="scribe-view-status" role="status">{selectUiText(statusText[status])}</EmptyState>
 			</div>
 		);
 	}
@@ -326,10 +325,10 @@ export default function InteractiveViewCard({ app, reference }: { app: App; refe
 			<div ref={frameRef} className="scribe-view-frame" />
 			<div className="scribe-view-toolbar" role="toolbar" aria-label={label}>
 				<IconButton icon="copy" size="sm" variant="ghost" disabled={copying}
-					aria-label={tr('复制页面图像', 'Copy view image')} title={tr('复制页面图像', 'Copy view image')}
+					aria-label={tr('copy-view-image')} title={tr('copy-view-image')}
 					onClick={handleCopy} />
 				<IconButton icon="maximize-2" size="sm" variant="ghost"
-					aria-label={tr('放大查看', 'Expand view')} title={tr('放大查看', 'Expand view')}
+					aria-label={tr('expand-view')} title={tr('expand-view')}
 					onClick={handleExpand} />
 			</div>
 		</div>

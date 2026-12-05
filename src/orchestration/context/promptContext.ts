@@ -14,6 +14,12 @@ export interface PromptCheckpoint {
 	section: PromptSection;
 }
 
+const selectedNoteKey = 'selected-note-receipt';
+
+export function isSelectedNoteReceipt({ key }: PromptCheckpoint): boolean {
+	return key === selectedNoteKey;
+}
+
 const projectTags = new Set(['project-context', 'project-rules', 'available-skills', 'available-subagents', 'mcp-context']);
 const sessionTags = new Set(['session-context', 'session-snapshot', 'memory-index']);
 const journalTags = new Set([...projectTags, ...sessionTags, 'system-reminder', 'skill-instructions', 'subagent-state', 'subagent-assignment', 'collaboration-update']);
@@ -98,13 +104,17 @@ export function createRunPromptContext(
 	history: SavedRun[], restored: SavedRun | undefined,
 	save: (checkpoint: PromptCheckpoint) => Promise<void>,
 ) {
-	const past = history.flatMap(({ promptCheckpoints }) => promptCheckpoints ?? []);
-	const committed = [...restored?.promptCheckpoints ?? []];
+	const noteReceipts = (run: SavedRun | undefined) => (run?.promptCheckpoints ?? [])
+		.filter(isSelectedNoteReceipt).flatMap(({ section }) => section.source?.kind === 'file' ? [section.source] : []);
+	const previousNotes = noteReceipts(restored ?? history.at(-1));
+	const past = history.flatMap(({ promptCheckpoints }) => promptCheckpoints ?? []).filter((item) => !isSelectedNoteReceipt(item));
+	const committed = (restored?.promptCheckpoints ?? []).filter((item) => !isSelectedNoteReceipt(item));
+	const sentNotes = new Set(noteReceipts(restored).map(({ path, fingerprint }) => JSON.stringify([path, fingerprint])));
+	const noteOffers = new WeakMap<Message, NonNullable<PromptSection['source']>[]>();
 	const versionOf = (section: PromptSection) => JSON.stringify(section);
 	const latest = new Map([...past, ...committed].map((checkpoint) => [checkpoint.key, versionOf(checkpoint.section)]));
 	const directories = new Set<string>();
 	const deliveredRules = new Map<string, string>();
-	const modelInput: { last?: { request: ModelRequest; address: string; fingerprint?: string } } = {};
 	const directoryKey = 'directory:';
 	const known = new Set([...past, ...committed].filter(({ key }) => key.startsWith(directoryKey)).map(({ key }) => key.slice(directoryKey.length)));
 
@@ -113,8 +123,19 @@ export function createRunPromptContext(
 		past,
 		directories,
 		deliveredRules,
-		modelInput,
 		known,
+		previousNotes,
+		offerNotes(message: Message, sources: NonNullable<PromptSection['source']>[]) {
+			if (sources.length) noteOffers.set(message, sources);
+		},
+		async acceptNotes(messages: Message[]) {
+			for (const message of messages) for (const source of noteOffers.get(message) ?? []) {
+				const entry = JSON.stringify([source.path, source.fingerprint]);
+				if (sentNotes.has(entry)) continue;
+				await save({ after: 0, key: selectedNoteKey, section: { tag: 'system-reminder', text: '', source } });
+				sentNotes.add(entry);
+			}
+		},
 		updates(values: PromptCheckpoint[]) {
 			return values.filter((item) => isPromptCheckpoint(item) && latest.get(item.key) !== versionOf(item.section));
 		},
@@ -158,6 +179,9 @@ interface CorePluginSettings {
 }
 
 export function environmentSnapshot(now: Date, app: App | undefined, ctx: RunContext, supplement = false): string {
+	if (ctx.task.request.workspace?.mode === 'directory') {
+		return `工作区 ${JSON.stringify(ctx.cwd)}。相对路径以此目录为基准。\n操作系统 ${platform()}。日期与时区 ${localCalendar(now)}。`;
+	}
 	const snapshot = supplement ? [`当前为${localWeekdayAndZone(now)}，每周从星期一开始。`]
 		: [`操作系统 ${platform()}，工作目录为库根（.）。`, `日期 ${localCalendar(now)}，每周从星期一开始。`];
 	if (!app) return snapshot.join('\n');
@@ -195,7 +219,6 @@ export function environmentSnapshot(now: Date, app: App | undefined, ctx: RunCon
 
 export function contextProgress(ctx: RunContext): string {
 	return [
-		ctx.chatTasks && '继续复杂任务前用 TaskList 核对当前清单与认领状态。',
 		ctx.task.request.approvedPlanTaskId && '当前任务已有用户批准的执行计划，以本任务开头的批准内容为准。',
 		ctx.readFiles.size && '已有读取记录；需要作出修改或精确引用时，用工具核对当前文件。',
 		!ctx.subagentId && ctx.runCompaction?.summary && `当前任务的交接记录已保存到 ${SCRIBE_DATA_DIRECTORY}/conversations/${runProgressFilename(ctx.task.request.conversationId, ctx.task.id)}，本次交接摘要载有相关进度。`,

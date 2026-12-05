@@ -1,15 +1,15 @@
-import { getLanguage } from 'obsidian';
+import { formatUiText, selectUiText, type Localized } from './uiLanguage';
 import { slashCommandLabels } from './slashCommandMeta';
 import type { slashGoalActions, SlashCommandName } from './slashCommands';
 
-const goalLabels: Record<typeof slashGoalActions[number], readonly [string, string, string]> = {
+const goalLabels: Record<typeof slashGoalActions[number], Localized<string>> = {
 	clear: ['Clear goal', '清除目标', '清除目標'],
 	edit: ['Edit goal', '编辑目标', '編輯目標'],
 	pause: ['Pause goal', '暂停目标', '暫停目標'],
 	resume: ['Resume goal', '继续目标', '繼續目標'],
 };
 
-const descriptions: Record<SlashCommandName, readonly [string, string, string]> = {
+const descriptions: Record<SlashCommandName, Localized<string>> = {
 	presets: ['Create, edit, or run reusable prompts and commands', '新建、编辑或运行常用提示词和命令', '建立、編輯或執行常用提示詞和命令'],
 	approve: ['Allow one retry of a recently denied operation', '允许重试一次最近被拦截的操作', '允許重試一次最近被攔截的操作'],
 	skills: ['Browse and choose skills', '浏览和选择技能', '瀏覽和選擇技能'],
@@ -42,33 +42,41 @@ export interface SlashCommandText {
 	mainOnly: (name: SlashCommandName) => string;
 }
 
+const menu = {
+	label: ['Slash commands', '斜杠命令', '斜線命令'],
+	newPreset: ['New preset', '新建预设', '新增預設'],
+	back: ['Back to commands', '返回命令菜单', '返回命令選單'],
+	close: ['Close', '关闭', '關閉'],
+	run: ['Run command', '运行命令', '執行命令'],
+	unknown: [
+		'Unknown command /{token}. Type / to see available commands.',
+		'找不到命令 /{token}。输入 / 可查看可用命令。',
+		'找不到命令 /{token}。輸入 / 可查看可用命令。',
+	],
+	noArgs: [
+		'Remove the text after /{name} and try again.',
+		'请移除 /{name} 后面的文字再试一次。',
+		'請移除 /{name} 後面的文字再試一次。',
+	],
+	mainOnly: [
+		'/{name} is available in the main chat.',
+		'请在主聊天使用 /{name}。',
+		'請在主聊天使用 /{name}。',
+	],
+} satisfies Record<string, Localized<string>>;
+
 export function slashCommandText(): SlashCommandText {
-	const language = getLanguage().toLowerCase();
-	const index = language.startsWith('zh') ? (/^zh-(?:tw|hk|hant)/u.test(language) ? 2 : 1) : 0;
-	const label = ['Slash commands', '斜杠命令', '斜線命令'][index]!;
 	return {
-		label,
-		commandLabel: (name: SlashCommandName) => slashCommandLabels[name][index],
-		goalActionLabel: (action) => goalLabels[action][index],
-		newPreset: ['New preset', '新建预设', '新增預設'][index]!,
-		back: ['Back to commands', '返回命令菜单', '返回命令選單'][index]!,
-		close: ['Close', '关闭', '關閉'][index]!,
-		run: ['Run command', '运行命令', '執行命令'][index]!,
-		describe: (name: SlashCommandName) => descriptions[name][index],
-		unknown: (token: string) => [
-			`Unknown command /${token}. Type / to see available commands.`,
-			`找不到命令 /${token}。输入 / 可查看可用命令。`,
-			`找不到命令 /${token}。輸入 / 可查看可用命令。`,
-		][index]!,
-		noArgs: (name: SlashCommandName) => [
-			`Remove the text after /${name} and try again.`,
-			`请移除 /${name} 后面的文字再试一次。`,
-			`請移除 /${name} 後面的文字再試一次。`,
-		][index]!,
-		mainOnly: (name: SlashCommandName) => [
-			`/${name} is available in the main chat.`,
-			`请在主聊天使用 /${name}。`,
-			`請在主聊天使用 /${name}。`,
-		][index]!,
+		label: selectUiText(menu.label),
+		commandLabel: (name) => selectUiText(slashCommandLabels[name]),
+		goalActionLabel: (action) => selectUiText(goalLabels[action]),
+		newPreset: selectUiText(menu.newPreset),
+		back: selectUiText(menu.back),
+		close: selectUiText(menu.close),
+		run: selectUiText(menu.run),
+		describe: (name) => selectUiText(descriptions[name]),
+		unknown: (token) => formatUiText(selectUiText(menu.unknown), { token }),
+		noArgs: (name) => formatUiText(selectUiText(menu.noArgs), { name }),
+		mainOnly: (name) => formatUiText(selectUiText(menu.mainOnly), { name }),
 	};
 }

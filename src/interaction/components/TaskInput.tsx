@@ -1,3 +1,5 @@
+import { tr } from '../locales/translate';
+import { selectUiText } from '../uiLanguage';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { SIDE_CHAT_ICON } from '../../constants';
@@ -14,7 +16,6 @@ import { parseSlashCommand, readSlashDraft, slashCommandAcceptsArgs, slashComman
 import type { SlashCommand, SlashCommandName, SlashCommandSurface, SlashSubcommand, SlashTargetChoice } from '../slashCommands';
 import type { SlashUi } from '../slashUi';
 import { slashCommandText } from '../slashCommandText';
-import { tr } from '../skills/dialog';
 import type { Preset } from '../slashPresets';
 import { uiText } from '../uiText';
 import type { ChatModelGroup } from '../useChatModel';
@@ -37,6 +38,7 @@ export interface SlashCommandUi {
 }
 
 interface TaskInputProps {
+	workspaceUnavailable?: boolean;
 	inputRef: RefObject<HTMLTextAreaElement | null>;
 	busy: boolean;
 	disabled: boolean;
@@ -45,6 +47,7 @@ interface TaskInputProps {
 	conversationId: string | null;
 	context: Omit<ContextPickerProps, 'disabled'>;
 	contextMetric?: ReactNode;
+	workspacePicker?: ReactNode;
 	executionMode?: {
 		value: ExecutionMode;
 		queuePending: boolean;
@@ -67,6 +70,7 @@ interface TaskInputProps {
 	instruction: string;
 	skillMentions: SkillMention[];
 	skills: SkillRegistry;
+	dialog?: boolean;
 	skillScope?: string[];
 	target?: TaskTarget;
 	onRemoveTarget?: () => void;
@@ -95,18 +99,18 @@ interface TaskInputProps {
 }
 
 export default function TaskInput({
-	inputRef, busy, disabled, suspended = false, visible = true, conversationId, context, contextMetric, executionMode, composerMode, vaultOnly, placeholder,
+	inputRef, busy, disabled, workspaceUnavailable = false, suspended = false, visible = true, conversationId, context, contextMetric, executionMode, workspacePicker, composerMode, vaultOnly, placeholder,
 	modelGroups, modelValue, modelSaving = false, modelSelecting = false, documentAnalysisSupported = false, pdfAnalysisModelLabel, fileAnalysisModelLabel,
 	imageAnalysisFallback = false,
-	thinking, error, instruction, skills, skillScope, skillMentions,
+	thinking, error, instruction, skills, skillScope, skillMentions, dialog,
 	target, onRemoveTarget, onChange, onModelChange, onThinkingChange, onSubmit, onStop, queueDuringRun = false,
 	onContinueQueue, queueContinuingDisabled, onClose, onResume, slashCommands,
 }: TaskInputProps) {
 	const text = uiText();
 	const slashText = slashCommandText();
 	const modeKind = composerMode?.kind;
-	const inputPlaceholder = placeholder ?? (modeKind === 'goal' ? tr('描述目标，以及怎样算完成…', 'Describe the goal and what counts as done…')
-		: modeKind === 'plan' ? tr('描述要规划的任务…', 'Describe the task to plan…') : text.taskPlaceholder);
+	const inputPlaceholder = placeholder ?? (modeKind === 'goal' ? tr('describe-the-goal-and-what-counts-as-done')
+		: modeKind === 'plan' ? tr('describe-the-task-to-plan') : text.taskPlaceholder);
 	const provider = modelGroups.find(({ models }) => models.some(({ value }) => value === modelValue))?.label;
 	const vision = modelGroups.flatMap(({ models }) => models).find(({ value }) => value === modelValue)?.vision;
 	const disclosure = provider
@@ -137,7 +141,7 @@ export default function TaskInput({
 	const draftLocked = suspended || checking || disabled || (busyWithoutQueue && !slashCommands);
 	const contextLocked = draftLocked || busyWithoutQueue;
 		const referencesDisabled = contextLocked || commandRunning;
-		const restrictToVault = Boolean(vaultOnly || modeKind === 'goal');
+		const restrictToVault = Boolean(!context.genericWorkspace && (vaultOnly || modeKind === 'goal'));
 		useEffect(() => {
 			if (referencesDisabled) {
 				setReferenceMenuOpen(false);
@@ -178,15 +182,13 @@ export default function TaskInput({
 	const hasPdf = context.refs.some(pdfAttachmentPath);
 	const hasFile = context.refs.some(fileAttachmentPath) || imageAnalysisFallback && attachedImages.length > 0;
 	const documentIssue = !hasPdf && !hasFile ? undefined : !documentAnalysisSupported || isSideCommand
-		? tr('请在普通聊天中发送文档附件。', 'Send document attachments in a regular chat.')
-		: hasFile && !fileAnalysisModelLabel ? tr('请先在「服务 → 文档解析」中关联文件解析的 DeepSeek API 密钥。',
-			'Link a DeepSeek API key for file parsing in Services → Document analysis first.')
-			: hasPdf && !pdfAnalysisModelLabel && !fileAnalysisModelLabel ? tr('请先在「服务 → 文档解析」中选择可用的 PDF 解析模型或关联文件解析密钥。',
-				'Select a PDF analysis model or link a file parsing key in Services → Document analysis first.') : undefined;
+		? tr('send-document-attachments-in-a-regular-chat')
+		: hasFile && !fileAnalysisModelLabel ? tr('link-a-deepseek-api-key-for-file-parsing-in')
+			: hasPdf && !pdfAnalysisModelLabel && !fileAnalysisModelLabel ? tr('select-a-pdf-analysis-model-or-link-a-file') : undefined;
 	const missingPrompt = !instruction.trim() && (modeKind === 'goal' || (!attachedImages.length && !hasPdf && !hasFile));
 	// 命令自身不可用时（例如空白聊天里的侧聊）发送按钮置灰并说明原因。
 	const sideIssue = isSideCommand ? commandUnavailable({ name: 'side', args: '', argsStart: 0 }) : undefined;
-	const blocked = disabled || commandRunning || pasting || Boolean(sideIssue)
+	const blocked = disabled || workspaceUnavailable || commandRunning || pasting || Boolean(sideIssue)
 		|| (slashDraft ? draftLocked : Boolean(documentIssue && !isSkillMenu)
 			|| (!isSideCommand && (contextLocked || (!isSkillMenu && (modelSaving || !modelValue || missingPrompt)))));
 	const actionLabel = busy ? text.chatStop : isSkillMenu ? skillMenuText().title : isSideCommand ? text.sideChatOpen : slashDraft ? slashText.run : text.submit;
@@ -197,7 +199,7 @@ export default function TaskInput({
 
 	function commandUnavailable({ name, args }: SlashCommand): string | undefined {
 		if (!slashCommands) return undefined;
-		if (!slashCommandAllowed(name, slashCommands.surface)) return slashText.mainOnly(name);
+		if (!slashCommandAllowed(name, slashCommands.surface)) return dialog ? tr('dialog-command-unavailable') : slashText.mainOnly(name);
 		if (args && !slashCommandAcceptsArgs(name)) return slashText.noArgs(name);
 		return slashCommands.unavailable?.(name, args);
 	}
@@ -270,25 +272,25 @@ export default function TaskInput({
 					.filter(({ exact }) => exact);
 				if (matches.length === 1 && matches[0]) selectSlashTarget(matches[0].choice.target, matches[0].tokenEnd);
 				else setSkillError(matches.length > 1
-					? tr('有多个同名选项，请从候选列表中选择。', 'Choose from the matching suggestions.')
+					? tr('choose-from-the-matching-suggestions')
 					: slashText.unknown(slashDraft.token));
 			}
 			return;
 		}
 		if (isSkillMenu) { menu.current?.(); onChange('', []); return; }
 		if (!isSideCommand && vision === false && userImageReferences({ instruction, refs: context.refs }).length) {
-			setSkillError(tr('当前模型连接未启用图片输入，请选择支持图片的模型。', 'Choose a model that supports image input.'));
+			setSkillError(tr('choose-a-model-that-supports-image-input'));
 			return;
 		}
 		pending.current = true;
 		setChecking(true);
 		setSkillError('');
 		try {
-			const scope = skillScope ?? skills.scope(context.refs);
-			const mentions = await prepareSkillMentions({ instruction, skillMentions }, skills, scope);
+			const scope = dialog ? [] : skillScope ?? skills.scope(context.refs);
+			const mentions = dialog ? [] : await prepareSkillMentions({ instruction, skillMentions }, skills, scope);
 			const prompt = instruction.trim() ? instruction : hasPdf ? (attachedImages.length
-				? tr('请分析这些附件。', 'Analyze these attachments.') : tr('请分析附件中的 PDF。', 'Analyze the attached PDF.'))
-				: tr('请查看这些图片。', 'Look at these images.');
+				? tr('analyze-these-attachments') : tr('analyze-the-attached-pdf'))
+				: tr('look-at-these-images');
 			if (mounted.current) await onSubmit(prompt, mentions, scope);
 		} catch (cause) {
 			if (mounted.current) setSkillError(cause instanceof Error ? cause.message : text.chatFailed);
@@ -319,7 +321,7 @@ export default function TaskInput({
 					event.preventDefault();
 					event.stopPropagation();
 					if (referencesDisabled || pending.current) {
-						setSkillError(tr('当前状态下无法添加参考资料。', 'References cannot be added right now.'));
+						setSkillError(tr('references-cannot-be-added-right-now'));
 						return;
 					}
 					if (dropPending.current) return;
@@ -348,11 +350,11 @@ export default function TaskInput({
 					disabled={contextLocked} onRemove={context.onRemove}
 					onRemoveQuotes={context.onRemoveQuotes} onFocusInput={focusInput} />
 				<SkillTextArea
-					inputRef={inputRef} menuRef={menu} closeMenuRef={closeMenu} registry={skills} refs={context.refs} scope={skillScope}
+					inputRef={inputRef} menuRef={menu} closeMenuRef={closeMenu} registry={skills} dialog={dialog} refs={context.refs} scope={skillScope}
 					panelUiRef={slashUi} target={target} onRemoveTarget={onRemoveTarget}
 					references={{ ...context, conversationId, disabled: referencesDisabled, vaultOnly }}
 					referenceLauncher={{ id: referenceMenuId, open: referenceMenuOpen, close: () => setReferenceMenuOpen(false) }}
-					slashLauncher={slashCommands?.surface === 'main' ? {
+					slashLauncher={(slashCommands?.surface === 'main' || slashCommands?.surface === 'dialog') ? {
 						id: slashMenuId, open: slashMenuOpen, close: () => setSlashMenuOpen(false), reopen: () => setSlashMenuOpen(true),
 					} : undefined}
 					slash={slashCommands && !commandRunning && !suspended ? {
@@ -380,7 +382,7 @@ export default function TaskInput({
 						event.preventDefault();
 						if (!conversationId || referencesDisabled || pending.current || pastePending.current) return;
 						if (files.length + attachedImages.length > MAX_IMAGES) {
-							setSkillError(tr('最多添加 12 张图片。', 'Attach up to 12 images.'));
+							setSkillError(tr('attach-up-to-12-images'));
 							return;
 						}
 						pastePending.current = true;
@@ -389,7 +391,7 @@ export default function TaskInput({
 						void (async () => {
 							for (const file of files) {
 								const ref = await saveClipboardImage(context.app, conversationId, file,
-									() => mounted.current && pasteConversation.current === conversationId);
+									() => mounted.current && pasteConversation.current === conversationId, selectUiText);
 								context.onAdd(ref);
 							}
 						})().catch((cause: unknown) => {
@@ -419,7 +421,7 @@ export default function TaskInput({
 							setReferenceMenuOpen(!referenceMenuOpen);
 							if (referenceMenuOpen) focusInput();
 						}} />
-					{slashCommands?.surface === 'main' && <IconButton icon="square-slash" variant="ghost" size="sm" className="scribe-compose-tool scribe-compose-slash"
+					{(slashCommands?.surface === 'main' || slashCommands?.surface === 'dialog') && <IconButton icon="square-slash" variant="ghost" size="sm" className="scribe-compose-tool scribe-compose-slash"
 						disabled={draftLocked || commandRunning} aria-label={slashText.label} aria-haspopup="listbox"
 						aria-expanded={slashMenuOpen} aria-controls={slashMenuOpen ? slashMenuId : undefined}
 						onMouseDown={(event) => event.preventDefault()} onClick={() => {
@@ -427,15 +429,16 @@ export default function TaskInput({
 							setSlashMenuOpen((open) => !open);
 							focusInput();
 						}} />}
-					{executionMode && <ExecutionModePicker value={executionMode.value} onChange={executionMode.onChange}
+					{executionMode && <ExecutionModePicker genericWorkspace={context.genericWorkspace} value={executionMode.value} onChange={executionMode.onChange}
 						triggerRef={permissionsTrigger}
 						disabled={locked || executionMode.queuePending}
 						description={busy || executionMode.queuePending ? text.chatModeLocked : undefined} />}
+					{workspacePicker}
 					{composerMode && <Button size="sm" className="scribe-compose-tool scribe-compose-mode" disabled={draftLocked || commandRunning}
-						aria-label={modeKind === 'goal' ? tr('关闭目标输入', 'Close goal draft') : tr('退出计划模式', 'Exit plan mode')}
+						aria-label={modeKind === 'goal' ? tr('close-goal-draft') : tr('exit-plan-mode')}
 						onClick={() => { composerMode.onClose(); focusInput(); }}>
 						<span className="scribe-compose-mode-icon"><Icon name={modeKind === 'goal' ? 'target' : 'lightbulb'} /><Icon name="x" /></span>
-						{modeKind === 'goal' ? tr('目标', 'Goal') : tr('计划', 'Plan')}
+						{modeKind === 'goal' ? tr('goal') : tr('plan')}
 					</Button>}
 					<div className="scribe-compose-submit">
 						{onClose && <IconButton icon="x" variant="ghost" size="sm" className="scribe-compose-tool" onClick={onClose}

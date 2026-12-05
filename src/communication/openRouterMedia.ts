@@ -6,16 +6,16 @@ import { imageResult, languageField, mediaReplyBytes, mediaSource, postMedia, se
 const api = 'https://openrouter.ai/api/v1';
 const imageModels = ['black-forest-labs/flux-3-image-klein', 'google/gemini-3.1-flash-image', 'openai/gpt-image-2.6-flare'];
 const videoModels = ['x-ai/grok-imagine-video', 'google/veo-3.1-fast', 'bytedance/seedance-2.0'];
-const outputFormat = (choices: readonly string[]): MediaField => ({ key: 'output_format', label: ['图片格式', 'Image format'], choices });
-const ratio = (choices: readonly string[]): MediaField => ({ key: 'aspect_ratio', label: ['宽高比', 'Aspect ratio'], choices });
-const resolution = (choices: readonly string[]): MediaField => ({ key: 'resolution', label: ['分辨率', 'Resolution'], choices });
+const outputFormat = (choices: readonly string[]): MediaField => ({ key: 'output_format', label: ['Image format', '图片格式', '圖片格式'], choices });
+const ratio = (choices: readonly string[]): MediaField => ({ key: 'aspect_ratio', label: ['Aspect ratio', '宽高比', '寬高比'], choices });
+const resolution = (choices: readonly string[]): MediaField => ({ key: 'resolution', label: ['Resolution', '分辨率', '解析度'], choices });
 
 // OpenRouter publishes an independent image model catalogue with fields specific to each model.
 function imageFields(model: string): readonly MediaField[] {
 	if (model.startsWith('google/')) return [resolution(['512', '1K', '2K', '4K']), ratio(['1:1', '1:4', '1:8', '2:3', '3:2', '3:4', '4:1', '4:3', '4:5', '5:4', '8:1', '9:16', '16:9', '21:9'])];
 	if (model.startsWith('openai/')) return [ratio(['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9']), outputFormat(['png', 'jpeg', 'webp']),
-		{ key: 'quality', label: ['质量', 'Quality'], choices: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'] },
-		{ key: 'background', label: ['背景', 'Background'], choices: ['auto', 'transparent', 'opaque'] }];
+		{ key: 'quality', label: ['Quality', '质量', '品質'], choices: ['auto', 'low', 'medium', 'high', 'xhigh', 'max'] },
+		{ key: 'background', label: ['Background', '背景', '背景'], choices: ['auto', 'transparent', 'opaque'] }];
 	return [resolution(['768', '1K', '1.5K', '2K', '4K']), ratio(['auto', '1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9']), outputFormat(['jpeg', 'png']), seedField];
 }
 
@@ -28,13 +28,13 @@ async function image(ctx: MediaCall) {
 }
 
 function videoFields(model: string): readonly MediaField[] {
-	const duration = (choices: readonly number[]): MediaField => ({ key: 'duration', label: ['时长（秒）', 'Duration (seconds)'], choices });
-	const sound: MediaField = { key: 'generate_audio', label: ['生成音轨', 'Generate audio'], type: 'boolean' };
+	const duration = (choices: readonly number[]): MediaField => ({ key: 'duration', label: ['Duration (seconds)', '时长（秒）', '時長（秒）'], choices });
+	const sound: MediaField = { key: 'generate_audio', label: ['Generate audio', '生成音轨', '生成音軌'], type: 'boolean' };
 	if (model.startsWith('google/')) return [resolution(['720p', '1080p', '4K']), ratio(['16:9', '9:16']), duration([4, 6, 8]), sound, seedField];
 	if (model.startsWith('bytedance/')) return [resolution(['480p', '720p', '1080p', '4K']), ratio(['1:1', '3:4', '9:16', '4:3', '16:9', '21:9', '9:21']),
-		{ key: 'duration', label: ['时长（秒）', 'Duration (seconds)'], type: 'number', min: 4, max: 15 }, sound, seedField];
+		{ key: 'duration', label: ['Duration (seconds)', '时长（秒）', '時長（秒）'], type: 'number', min: 4, max: 15 }, sound, seedField];
 	return [resolution(['480p', '720p']), ratio(['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3']),
-		{ key: 'duration', label: ['时长（秒）', 'Duration (seconds)'], type: 'number', min: 1, max: 15 }];
+		{ key: 'duration', label: ['Duration (seconds)', '时长（秒）', '時長（秒）'], type: 'number', min: 1, max: 15 }];
 }
 
 async function video(ctx: MediaCall, edit = false) {
@@ -61,8 +61,8 @@ async function poll(ctx: MediaCall, id: string): Promise<MediaPoll> {
 
 function speechFields(model: string): readonly MediaField[] {
 	return model.startsWith('x-ai/') ? [
-		{ key: 'voice', label: ['声音', 'Voice'], choices: ['eve', 'ara', 'rex', 'sal', 'leo'], default: 'eve' },
-	] : [{ key: 'voice', label: ['音色 ID', 'Voice ID'], type: 'string', default: 'en_paul_neutral' }];
+		{ key: 'voice', label: ['Voice', '声音', '聲音'], choices: ['eve', 'ara', 'rex', 'sal', 'leo'], default: 'eve' },
+	] : [{ key: 'voice', label: ['Voice ID', '音色 ID', '音色 ID'], type: 'string', default: 'en_paul_neutral' }];
 }
 
 async function speech(ctx: MediaCall) {

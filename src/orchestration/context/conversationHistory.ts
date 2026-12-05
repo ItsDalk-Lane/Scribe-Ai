@@ -69,7 +69,7 @@ function unavailableResult(run: SavedRun, call: ToolCall, inProgress: boolean): 
 }
 
 /** 恢复对话上下文，并从用户原始指令保留明确约定。 */
-export function conversationHistory(snapshot: ConversationSnapshot, preserveMaterials = false): Pick<RunContext, 'history' | 'historySources' | 'agreements' | 'manualSummary'> {
+export function conversationHistory(snapshot: ConversationSnapshot, preserveMaterials = false, activeWorkspace?: import('../../types').Workspace, vaultRoot?: string): Pick<RunContext, 'history' | 'historySources' | 'agreements' | 'manualSummary'> {
 	const agreements: string[] = [];
 	const historySources = new Map<Message, { source: CompactionSource; original?: Message }>();
 	const cutoff = preserveMaterials ? -1 : compactionIndex(snapshot);
@@ -78,7 +78,10 @@ export function conversationHistory(snapshot: ConversationSnapshot, preserveMate
 		if (run.request.selection && !preserveMaterials) return [];
 		// shortcut: 只保留开头明确表示长期约定的短句，需要支持隐含约定时再引入语义摘要。
 		const line = run.request.instruction.trim().split(/\r?\n/u, 1)[0] ?? '';
-		if (agreementStart.test(line) && Buffer.byteLength(line) <= 768) agreements.push(line);
+		const sourcePath = run.request.workspace?.path ?? vaultRoot;
+		const labelOrigin = Boolean(sourcePath && (activeWorkspace?.mode === 'directory' || run.request.workspace?.mode === 'directory'));
+		const origin = labelOrigin ? `此轮产生于工作区 ${JSON.stringify(sourcePath)}。本轮记录中的相对路径以此为准。` : undefined;
+		if (agreementStart.test(line) && Buffer.byteLength(line) <= 768) agreements.push(origin ? origin + '\n' + line : line);
 		if (index <= cutoff) return [];
 		const messages = [...run.state.messages];
 		if (run.request.goalContext && messages[0]?.role === 'user') {
@@ -103,8 +106,12 @@ export function conversationHistory(snapshot: ConversationSnapshot, preserveMate
 					: '上次任务已中断。尊重用户这次的新指令，基于已记录的结果继续。' }));
 		}
 		const projected = historicalMessages(messages, true, preserveMaterials);
+		const previousPath = snapshot.runs[index - 1]?.request.workspace?.path ?? vaultRoot;
+		const change = sourcePath !== previousPath ? '工作区已变更。' : '';
+		const olderRules = (run.promptCheckpoints ?? []).filter(({ key }) => !labelOrigin || !['rules', 'session', 'session-supplement'].includes(key));
 		const positions = new Map(projected.map((message, index) => [message, index]));
-		return insertPromptCheckpoints(projected, run.promptCheckpoints ?? [], ({ after }) => after > 0)
+		return [...(origin ? [promptMessage({ tag: 'reference-material', text: change + origin })] : []),
+			...insertPromptCheckpoints(projected, olderRules, ({ after }) => after > 0)]
 			.filter(({ subagentActivity }) => preserveMaterials || !subagentActivity)
 			.map((message, derivedIndex) => {
 				const position = positions.get(message);

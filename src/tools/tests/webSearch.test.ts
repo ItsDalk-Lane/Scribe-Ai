@@ -82,10 +82,10 @@ function fixture() {
 }
 
 async function runContext(executionMode: ExecutionMode, options: {
-	signal?: AbortSignal; tools?: boolean; sideChat?: boolean; intent?: 'plan'; instruction?: string; approvalSource?: string;
+	signal?: AbortSignal; tools?: boolean; sideChat?: boolean; intent?: 'plan'; dialog?: boolean; instruction?: string; approvalSource?: string;
 } = {}) {
 	return createRunContext(createTask({ conversationId: 'fixture', instruction: options.instruction ?? 'fixture', refs: [], intent: options.intent,
-		approvalSource: options.approvalSource }),
+		approvalSource: options.approvalSource, conversationKind: options.dialog ? 'dialog' : undefined }),
 		{ cwd: process.cwd(), model, signal: options.signal ?? new AbortController().signal, observer: {} },
 		'fixture-vault-config', () => options.tools !== false, options.sideChat, executionMode);
 }
@@ -408,4 +408,22 @@ void test('搜索结果个数、截断长度和本地化 IP 在旧配置缺失�
 	for (const invalid of ['203.0.113.7:80', 'example.com', ' 203.0.113.7', 42] as unknown[]) {
 		assert.equal(normalizeWebSearchSettings({ provider: 'deepseek', localization: invalid } as Partial<WebSearchSettings>).localization, '');
 	}
+});
+
+void test('对话与侧聊直接查询和抓取网页，仍拦截无效地址及停用工具', async () => {
+	const { select, calls, layer } = fixture();
+	select('deepseek');
+	const approve = async () => assert.fail('对话的网页查询不应请求审批');
+	for (const sideChat of [false, true]) {
+		const ctx = await runContext('ask', { dialog: true, sideChat });
+		assert.equal(ctx.permissions.executionMode, undefined);
+		assert.equal((await call(layer, 'web_search', { query }, ctx, approve)).isError, false);
+		assert.equal((await call(layer, 'web_fetch', { url: pageUrl + '#section' }, ctx, approve)).isError, false);
+		assert.equal((await call(layer, 'web_fetch', { url: 'http://127.0.0.1' }, ctx, approve)).isError, true);
+	}
+	assert.equal(calls.length, 4);
+	assert.deepEqual(calls.filter(({ destination }) => destination === fetchEndpoint).map(({ args }) => args), [{ url: pageUrl }, { url: pageUrl }]);
+	const disabled = await runContext('ask', { dialog: true, tools: false });
+	assert.equal((await call(layer, 'web_search', { query }, disabled, approve)).isError, true);
+	assert.equal(calls.length, 4);
 });

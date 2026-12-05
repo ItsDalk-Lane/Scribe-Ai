@@ -9,8 +9,8 @@ import { isImageFile, MAX_IMAGES, MAX_REQUEST_IMAGE_BYTES, readCachedImage, read
 import { normalizeVaultRelativePath, resolveToolPath } from '../../tools/support/pathUtils';
 import { publicImageUrl, readRemoteImage } from '../../tools/support/remoteImage';
 
-export function userImageReferences({ refs, instruction, imageSourcePath, imageLinkEnd, subagentCallerTaskId }: Pick<
-	TaskRequest, 'refs' | 'instruction' | 'imageSourcePath' | 'imageLinkEnd' | 'subagentCallerTaskId'
+export function userImageReferences({ refs, instruction, imageSourcePath, imageLinkEnd, subagentCallerTaskId, workspace }: Pick<
+	TaskRequest, 'refs' | 'instruction' | 'imageSourcePath' | 'imageLinkEnd' | 'subagentCallerTaskId' | 'workspace'
 >): ImageReference[] {
 	if (subagentCallerTaskId) return [];
 	const images = new Map<string, ImageReference>();
@@ -24,9 +24,9 @@ export function userImageReferences({ refs, instruction, imageSourcePath, imageL
 		const url = URL.parse(path);
 		if (url && (url.protocol === 'http:' || url.protocol === 'https:')) {
 			if (isImageFile(url.pathname) || (explicitImage && !videoMime(url.pathname))) add({ kind: 'url', path: url.href });
-		} else if (url?.protocol === 'obsidian:' && url.hostname === 'open') {
+		} else if (workspace?.mode !== 'directory' && url?.protocol === 'obsidian:' && url.hostname === 'open') {
 			if (isImageFile(url.searchParams.get('file') ?? '')) add({ kind: 'vault-link', path: url.href, sourcePath: imageSourcePath });
-		} else if (!url && isImageFile(path.split('#', 1)[0] ?? '')) {
+		} else if (workspace?.mode !== 'directory' && !url && isImageFile(path.split('#', 1)[0] ?? '')) {
 			add({ kind: 'vault-link', path, sourcePath: imageSourcePath });
 		}
 	};
@@ -116,9 +116,9 @@ export function createImageAttachments(app?: App, fetchRemote = readRemoteImage)
 	};
 
 	async function loadImage(ctx: RunContext, ref: ImageReference, signal: AbortSignal): Promise<{ image: ImageContent; path: string }> {
-		if (ref.kind === 'pasted') return { path: ref.path, image: await readCachedImage(ctx.cwd, ref.path, signal) };
+		if (ref.kind === 'pasted') return { path: ref.path, image: await readCachedImage(ctx.vaultRoot ?? ctx.cwd, ref.path, signal) };
 		if (ref.kind === 'tool') return { path: ref.path,
-			image: await readCachedImage(ctx.cwd, ref.path, signal, ctx.task.request.conversationId, ctx.subagentId) };
+			image: await readCachedImage(ctx.vaultRoot ?? ctx.cwd, ref.path, signal, ctx.task.request.conversationId, ctx.subagentId) };
 		if (ref.kind === 'url') {
 			const url = publicImageUrl(ref.path);
 			let cache = remoteCache.get(ctx.task);
@@ -130,6 +130,7 @@ export function createImageAttachments(app?: App, fetchRemote = readRemoteImage)
 				<= MAX_REQUEST_IMAGE_BYTES * 4 / 3 + MAX_IMAGES * 4) cache.set(url.href, image);
 			return { image, path: url.href };
 		}
+		if (ctx.task.request.workspace?.mode === 'directory' && ref.kind === 'vault-link') throw new Error('此工作区不解析笔记链接。');
 		const source = ref.kind === 'vault-link'
 			? ref.sourcePath ?? ctx.task.request.skillNotePaths?.[0] ?? app?.workspace?.getActiveFile()?.path ?? '' : '';
 		const path = ref.kind === 'vault-link' ? vaultLink(app, ref.path, source) : ref.path;
@@ -138,6 +139,6 @@ export function createImageAttachments(app?: App, fetchRemote = readRemoteImage)
 		const configDir = app?.vault.configDir;
 		if ((ref.kind === 'vault-link' && (!resolved.vaultPath || (configDir && resolved.vaultPath.startsWith(configDir + '/'))))
 			|| ctx.permissions.readLines?.(resolved.absolutePath)) throw new Error('本次任务未授权读取整张图片。');
-		return { image: await readImageFile(resolved, signal), path: resolved.vaultPath ?? resolved.absolutePath };
+		return { image: await readImageFile(resolved, signal), path: ctx.task.request.workspace?.mode === 'directory' ? resolved.absolutePath : resolved.vaultPath ?? resolved.absolutePath };
 	}
 }

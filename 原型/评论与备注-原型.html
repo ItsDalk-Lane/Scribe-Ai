@@ -1,0 +1,1140 @@
+<!doctype html>
+<html lang="zh-CN" data-zcode-design data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Scribe AI · 评论与备注（原型）</title>
+<style>
+/* ===== 1. 设计变量 ===== */
+/* 宿主取值：从本机 Obsidian 1.12.7 安装包里的默认主题读出；强调色取自测试库的 #c98782。
+   插件 token 逐条对应根样式表 token 区的映射关系。 */
+:root{
+  color-scheme:light dark;
+  --host-accent-h:4.23;--host-accent-s:39.66%;--host-accent-l:64.9%;
+  --host-base-00:light-dark(#ffffff,#1e1e1e);
+  --host-base-05:light-dark(#fcfcfc,#212121);
+  --host-base-10:light-dark(#fafafa,#242424);
+  --host-base-20:light-dark(#f6f6f6,#262626);
+  --host-base-25:light-dark(#e3e3e3,#2a2a2a);
+  --host-base-30:light-dark(#e0e0e0,#363636);
+  --host-base-35:light-dark(#d4d4d4,#3f3f3f);
+  --host-base-40:light-dark(#bdbdbd,#555555);
+  --host-base-50:light-dark(#ababab,#666666);
+  --host-base-70:light-dark(#5c5c5c,#b3b3b3);
+  --host-base-100:light-dark(#222222,#dadada);
+  --host-mono-hover:light-dark(rgb(0 0 0/6.7%),rgb(255 255 255/6.7%)); /* 宿主的黑白透明叠加，随主题取黑或白 */
+  --host-mono-ring:light-dark(rgb(0 0 0/15%),rgb(255 255 255/15%));
+  --host-accent-hsl:var(--host-accent-h) var(--host-accent-s) var(--host-accent-l);
+  --host-accent-1:light-dark(hsl(calc(var(--host-accent-h) - 1),calc(var(--host-accent-s)*1.01),calc(var(--host-accent-l)*1.075)),hsl(calc(var(--host-accent-h) - 3),calc(var(--host-accent-s)*1.02),calc(var(--host-accent-l)*1.15)));
+  --host-accent-2:light-dark(hsl(calc(var(--host-accent-h) - 3),calc(var(--host-accent-s)*1.02),calc(var(--host-accent-l)*1.15)),hsl(calc(var(--host-accent-h) - 5),calc(var(--host-accent-s)*1.05),calc(var(--host-accent-l)*1.29)));
+  --host-shadow-s:0 1px 2px light-dark(rgb(0 0 0/2.8%),rgb(0 0 0/12.1%)),0 3.4px 6.7px light-dark(rgb(0 0 0/4.2%),rgb(0 0 0/17.9%)),0 15px 30px light-dark(rgb(0 0 0/7%),rgb(0 0 0/30%));
+  --host-shadow-l:0 1.8px 7.3px rgb(0 0 0/7.1%),0 6.3px 24.7px rgb(0 0 0/11.2%),0 15px 30px light-dark(rgb(0 0 0/10%),rgb(0 0 0/0%)),0 30px 90px light-dark(rgb(0 0 0/0%),rgb(0 0 0/20%));
+  --host-input-shadow:inset 0 .5px .5px .5px light-dark(rgb(255 255 255/0%),rgb(255 255 255/9%)),inset 0 0 0 1px light-dark(rgb(0 0 0/12%),rgb(0 0 0/0%)),0 2px 3px 0 light-dark(rgb(0 0 0/5%),rgb(0 0 0/0%)),0 2px 4px 0 light-dark(rgb(0 0 0/0%),rgb(0 0 0/15%)),0 1px 1.5px 0 light-dark(rgb(0 0 0/3%),rgb(0 0 0/10%)),0 1px 2px 0 light-dark(rgb(0 0 0/4%),rgb(0 0 0/20%));
+  --host-line-width:700px;
+  --host-margin:32px;
+  /* 原生开关的尺寸取 macOS 上的真实值：Obsidian 按操作系统区分，不按主题区分。 */
+  --host-toggle-w:36px;--host-toggle-thumb-w:20px;--host-toggle-thumb-h:12px;--host-toggle-h:16px;--host-toggle-thumb-shift:14px;
+
+  /* ---------- 插件 token 区 → 宿主变量 ---------- */
+  --scribe-surface:var(--host-base-00);
+  --scribe-surface-subtle:var(--host-base-20);
+  --scribe-surface-raised:var(--host-base-10);
+  --scribe-field:light-dark(var(--host-base-00),var(--host-base-25));
+  --scribe-control:light-dark(var(--host-base-00),var(--host-base-30));
+  --scribe-control-hover:light-dark(var(--host-base-10),var(--host-base-35));
+  --scribe-surface-hover:var(--host-mono-hover);
+  --scribe-surface-pressed:var(--host-base-35);
+  --scribe-surface-selected:hsl(var(--host-accent-hsl)/10%);
+  --scribe-text:var(--host-base-100);
+  --scribe-text-muted:var(--host-base-70);
+  --scribe-text-faint:var(--host-base-50);
+  --scribe-text-on-accent:#fff;
+  --scribe-text-accent:light-dark(hsl(var(--host-accent-hsl)),var(--host-accent-1));
+  --scribe-border:var(--host-base-30);
+  --scribe-border-strong:var(--host-base-35);
+  --scribe-focus:var(--host-base-40);
+  --scribe-focus-ring:0 0 0 2px var(--scribe-focus);
+  --scribe-focus-ring-inset:inset 0 0 0 2px var(--scribe-focus); /* 滚动容器里的条目用，避免被裁掉 */
+  --scribe-accent:var(--host-accent-1);
+  --scribe-accent-hover:var(--host-accent-2);
+  --scribe-danger:light-dark(#e93147,#fb464c);
+  --scribe-warning:light-dark(#ec7500,#e9973f);
+  --scribe-success:light-dark(#08b94e,#44cf6e);
+  --scribe-font:ui-sans-serif,-apple-system,BlinkMacSystemFont,system-ui,"Segoe UI","Google Sans Flex",Roboto,"Inter Variable","Inter","Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --scribe-font-mono:ui-monospace,SFMono-Regular,"Cascadia Mono","Roboto Mono","DejaVu Sans Mono","Liberation Mono",Menlo,Monaco,"Consolas","Source Code Pro",monospace;
+  --scribe-font-text:var(--scribe-font);
+  --scribe-font-size-xs:12px;
+  --scribe-font-size-subtab:11px;
+  --scribe-font-size-sm:13px;
+  --scribe-font-size-md:15px;
+  --scribe-font-size-text:17px;
+  --scribe-weight-regular:400;
+  --scribe-weight-medium:500;
+  --scribe-weight-semibold:600;
+  --scribe-leading-tight:1.3;
+  --scribe-leading-normal:1.5;
+  --scribe-space-half:2px;
+  --scribe-space-1:4px;
+  --scribe-space-2:8px;
+  --scribe-space-3:12px;
+  --scribe-space-4:16px;
+  --scribe-space-6:24px;
+  --scribe-space-8:32px;
+  --scribe-radius-sm:4px;
+  --scribe-radius-md:6px;
+  --scribe-radius-lg:10px;
+  --scribe-radius-full:999px;
+  --scribe-radius-host-md:8px;
+  --scribe-radius-host-input:5px;
+  --scribe-control-sm:24px;
+  --scribe-control-md:30px;
+  --scribe-icon-sm:16px;
+  --scribe-icon-md:18px;
+  --scribe-quick-gap:.5px;
+  --scribe-shadow-popover:var(--host-shadow-s);
+  --scribe-shadow-dialog:var(--host-shadow-l);
+  --scribe-duration-fast:100ms;
+  --scribe-duration-base:150ms;
+  --scribe-duration-spin:800ms;
+  --scribe-ease:cubic-bezier(.2,0,0,1);
+
+  /* ---------- 本次拟新增的 token：批注 ---------- */
+  --scribe-annotation-comment-tone:#086ddd; /* 设置项“评论边框颜色”的默认值 */
+  --scribe-annotation-remark-tone:#ec7500;   /* 设置项“备注边框颜色”的默认值 */
+  --scribe-annotation-ring:1px;
+  --scribe-annotation-radius:2px;
+  --scribe-annotation-icon:16px;
+  --scribe-annotation-icon-gap:2px;
+  --scribe-annotation-card-width:300px;
+  --scribe-annotation-card-row:48px;
+  --scribe-annotation-card-rows:5;
+  --scribe-annotation-composer-width:320px;
+  --scribe-annotation-composer-min:64px;
+  --scribe-annotation-composer-max:180px;
+  --scribe-annotation-offset:6px;
+  --page-gutter:clamp(16px,3.2vw,32px);
+}
+html[data-theme="light"]{color-scheme:light}
+html[data-theme="dark"]{color-scheme:dark}
+@media (prefers-reduced-motion:reduce){
+  :root{--scribe-duration-fast:0ms;--scribe-duration-base:0ms}
+}
+
+/* ===== 2. 页面骨架 ===== */
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--scribe-surface-subtle);color:var(--scribe-text);font:var(--scribe-weight-regular) 14px/1.5 var(--scribe-font)}
+.page-head{position:sticky;top:0;z-index:30;border-bottom:1px solid var(--scribe-border);background:var(--scribe-surface-subtle)}
+.page-head-in{display:flex;flex-wrap:wrap;align-items:center;gap:var(--scribe-space-2) var(--scribe-space-6);max-width:1160px;margin:0 auto;padding:var(--scribe-space-2) var(--page-gutter)}
+.page{max-width:1160px;margin:0 auto;padding:0 var(--page-gutter) 64px}
+.page-head h1{margin:0;font-size:20px;font-weight:600;line-height:1.3}
+.page-head h1 small{margin-inline-start:var(--scribe-space-2);font-size:14px;font-weight:400;color:var(--scribe-text-muted)}
+.tweaks{display:flex;align-items:center;gap:var(--scribe-space-2);margin-inline-start:auto}
+.tweak-name{color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);letter-spacing:.01em}
+.segmented{display:inline-flex;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-md);background:var(--scribe-surface)}
+.segmented label{position:relative;display:inline-flex}
+.segmented label + label{border-inline-start:1px solid var(--scribe-border)}
+.segmented span{display:grid;place-items:center;min-height:24px;padding:var(--scribe-space-half) 10px;border-radius:var(--scribe-radius-md);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:var(--scribe-leading-tight);letter-spacing:.01em;white-space:nowrap;cursor:pointer}
+.segmented input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.segmented input:checked + span{background:var(--scribe-surface-hover);color:var(--scribe-text)}
+.segmented input:focus-visible + span{box-shadow:inset 0 0 0 2px var(--scribe-focus)}
+.lede{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:var(--scribe-space-2) var(--scribe-space-6);margin:var(--scribe-space-4) 0 0;padding:var(--scribe-space-3) var(--scribe-space-4);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface);color:var(--scribe-text-muted);font-size:14px;line-height:1.6}
+.lede p{margin:0}
+.lede strong{color:var(--scribe-text);font-weight:var(--scribe-weight-medium)}
+.index{display:flex;flex-wrap:wrap;align-items:center;gap:var(--scribe-space-1) var(--scribe-space-2);margin:var(--scribe-space-3) 0 0;font-size:var(--scribe-font-size-xs);letter-spacing:.01em}
+.index b{margin-inline-end:var(--scribe-space-1);color:var(--scribe-text-muted);font-weight:400}
+.index a{padding:2px 6px;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-full);color:var(--scribe-text);text-decoration:none}
+.index a:hover{background:var(--scribe-surface-hover);border-color:var(--scribe-border-strong)}
+.index a:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring)}
+.section{margin-top:var(--scribe-space-8)}
+.section > h2{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--scribe-space-2);margin:0 0 var(--scribe-space-1);font-size:17px;font-weight:600;line-height:1.5}
+.section > h2 span{color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);font-weight:400;letter-spacing:.01em}
+.section-lede{margin:0 0 var(--scribe-space-4);max-width:72ch;color:var(--scribe-text-muted);font-size:14px;line-height:1.6}
+.frames{display:grid;align-items:start;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:var(--scribe-space-4)}
+.frame{min-width:0;margin:0;padding:var(--scribe-space-4);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface)}
+.frame.is-wide{grid-column:1/-1}
+.frame-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--scribe-space-half) var(--scribe-space-2);margin-bottom:var(--scribe-space-3)}
+.frame-no{flex:none;color:var(--scribe-text-muted);font:var(--scribe-weight-medium) var(--scribe-font-size-xs)/1.5 var(--scribe-font-mono);letter-spacing:.02em}
+.frame-title{font-size:var(--scribe-font-size-md);font-weight:600;line-height:1.5}
+.frame-ref{flex:none;color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);letter-spacing:.01em}
+.frame-tags{display:flex;flex-wrap:wrap;gap:var(--scribe-space-1);margin-inline-start:auto}
+.tag{display:inline-flex;align-items:center;padding:0 var(--scribe-space-2);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-full);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:20px;letter-spacing:.01em;white-space:nowrap}
+.tag[data-source="section4"]{border-color:transparent;background:color-mix(in srgb,var(--scribe-accent) 16%,var(--scribe-surface));color:var(--scribe-text)}
+.tag[data-source="added"]{border-color:transparent;background:color-mix(in srgb,var(--scribe-warning) 18%,var(--scribe-surface));color:var(--scribe-text)}
+.frame-note{margin:var(--scribe-space-3) 0 0;color:var(--scribe-text-muted);font-size:14px;line-height:1.6}
+.frame-note b{color:var(--scribe-text);font-weight:var(--scribe-weight-medium)}
+.duo{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:var(--scribe-space-3)}
+.duo > figure,.duo > div{min-width:0}
+.duo-cap{margin:0 0 var(--scribe-space-2);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);letter-spacing:.01em}
+.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.checks{margin:0;padding:0;list-style:none;display:grid;gap:var(--scribe-space-2)}
+.checks li{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:var(--scribe-space-3);padding:var(--scribe-space-3) var(--scribe-space-4);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface);font-size:14px;line-height:1.6}
+.checks .where{color:var(--scribe-text-muted)}
+.checks .where a{color:var(--scribe-text);text-decoration:none;font-weight:var(--scribe-weight-medium)}
+.checks .where a:hover{text-decoration:underline}
+.checks .where a:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring);border-radius:var(--scribe-radius-sm)}
+.checks p{margin:0}
+.checks p + p{margin-top:var(--scribe-space-1);color:var(--scribe-text-muted)}
+
+/* ===== 3. 宿主外观（Obsidian 1.12.7 默认主题的真实取值） ===== */
+.host-window{position:relative;overflow:hidden;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface);color:var(--scribe-text)}
+.host-tabs{display:flex;align-items:stretch;height:40px;padding:0 var(--scribe-space-2);border-bottom:1px solid var(--scribe-border);background:var(--scribe-surface-subtle);font-size:var(--scribe-font-size-sm);line-height:var(--scribe-leading-tight)}
+.host-tab{display:flex;align-items:center;gap:var(--scribe-space-1);min-width:0;margin:6px 0 -1px 4px;padding:0 var(--scribe-space-2) 0 6px;border-radius:6px 6px 0 0;background:var(--scribe-surface);white-space:nowrap}
+.host-tab .scribe-ui-icon{width:14px;height:14px;color:var(--scribe-text-muted);opacity:.85}
+.host-header{display:flex;align-items:center;gap:var(--scribe-space-2);height:40px;padding:0 var(--scribe-space-3);font-size:var(--scribe-font-size-sm);line-height:var(--scribe-leading-tight)}
+.host-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;padding:0;border:0;border-radius:var(--scribe-radius-sm);background:none;color:var(--scribe-text-muted);opacity:.85}
+.host-icon .scribe-ui-icon{width:16px;height:16px}
+.host-icon .scribe-ui-icon svg{stroke-width:1.75px}
+.host-icon.is-on{color:var(--scribe-text-accent);opacity:1}
+.host-nav,.host-actions{display:flex;gap:var(--scribe-space-half)}
+.host-header-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre;text-align:center;color:var(--scribe-text-muted)}
+.host-view{position:relative;overflow:hidden;background:var(--scribe-surface)}
+.host-text{max-width:calc(var(--host-line-width) + 2*var(--host-margin));margin:0 auto;padding:var(--host-margin);font-family:var(--scribe-font-text);font-size:var(--scribe-font-size-text);line-height:var(--scribe-leading-normal);color:var(--scribe-text);overflow-wrap:break-word}
+.host-title{margin:0 0 .5em;font-size:1.618em;font-weight:700;line-height:var(--scribe-leading-tight)}
+.host-editor{display:flex;flex-direction:column;gap:1.5em;-webkit-user-select:text;user-select:text;cursor:text}
+.host-editor p{margin:0;min-height:1.5em}
+.host-reading p{margin:1em 0 0}
+.host-link{color:var(--scribe-text-accent)}
+.host-selection{background:light-dark(rgb(0 0 0/12%),rgb(255 255 255/22%));-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.host-editor ::selection{background:light-dark(rgb(0 0 0/12%),rgb(255 255 255/22%))}
+.host-veil{position:absolute;z-index:1;background:light-dark(rgb(0 0 0/12%),rgb(255 255 255/22%));pointer-events:none}
+.host-view > .ov{position:absolute;z-index:3;max-width:calc(100% - 12px)}
+.host-zoom{display:flex;flex-wrap:wrap;align-items:center;gap:var(--scribe-space-2) var(--scribe-space-6);margin:0;padding:var(--scribe-space-2) var(--scribe-space-3);border-top:1px solid var(--scribe-border);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:var(--scribe-leading-normal)}
+.host-zoom-sample{display:inline-flex;align-items:center;padding:0 .2em;font-size:34px;line-height:1.6;color:var(--scribe-text)}
+.host-zoom-sample .scribe-annotation-icon{width:32px;height:32px;margin-left:4px}
+.host-zoom-sample .scribe-annotation-icon-lost{width:40px;height:40px;margin-left:2px}
+.host-zoom-sample .scribe-annotation-icon-lost .scribe-ui-icon{width:24px;height:24px}
+.host-zoom-sample .scribe-annotation-icon-lost .scribe-annotation-lost-badge{top:-6px;right:-6px;width:18px;height:18px;box-shadow:0 0 0 4px var(--scribe-surface)}
+
+/* ===== 4. 共享原语（对应插件 src/ui，取值同根样式表） ===== */
+.scribe-ui-icon{display:inline-block;flex:none;width:var(--scribe-icon-sm);height:var(--scribe-icon-sm)}
+.scribe-ui-icon svg{display:block;width:100%;height:100%}
+.scribe-ui-button{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:var(--scribe-space-1);box-sizing:border-box;height:var(--scribe-control-md);min-height:0;margin:0;padding:0 var(--scribe-space-2);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-md);background:var(--scribe-control);color:var(--scribe-text);font:var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-tight) var(--scribe-font);line-height:var(--scribe-leading-tight);box-shadow:none;outline:none;cursor:pointer;transition:background-color var(--scribe-duration-fast) var(--scribe-ease)}
+.scribe-ui-button[data-size="sm"]{height:var(--scribe-control-sm)}
+.scribe-ui-button[data-variant="ghost"]{border-width:0;background:transparent}
+.scribe-ui-button[data-variant="primary"]{border-color:var(--scribe-accent);background:var(--scribe-accent);color:var(--scribe-text-on-accent)}
+.scribe-ui-button:not(:disabled):hover{background:var(--scribe-control-hover)}
+.scribe-ui-button[data-variant="ghost"]:not(:disabled):hover{background:var(--scribe-surface-hover)}
+.scribe-ui-button[data-variant="primary"]:not(:disabled):hover{background:var(--scribe-accent-hover)}
+.scribe-ui-button:disabled{opacity:.5;cursor:default}
+.scribe-ui-button:focus-visible{box-shadow:var(--scribe-focus-ring)}
+.scribe-ui-icon-button{width:var(--scribe-control-md);padding:0}
+.scribe-ui-icon-button[data-size="sm"]{width:var(--scribe-control-sm)}
+.scribe-ui-popover{box-sizing:border-box;min-width:0;max-width:100%;padding:var(--scribe-space-2);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-lg);background:var(--scribe-surface);color:var(--scribe-text);font:var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-normal) var(--scribe-font);box-shadow:var(--scribe-shadow-popover);overflow-wrap:anywhere}
+.scribe-quick-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--scribe-quick-gap);width:max-content;padding:1px var(--scribe-space-half);border-radius:var(--scribe-radius-md);-webkit-user-select:none;user-select:none}
+.scribe-quick-toolbar .scribe-ui-button{min-width:0;min-height:var(--scribe-control-sm);height:var(--scribe-control-sm);padding-inline:calc(var(--scribe-space-1) - var(--scribe-quick-gap));border-radius:var(--scribe-radius-sm)}
+.scribe-quick-toolbar .scribe-quick-clipboard{width:var(--scribe-control-sm);padding-inline:0}
+.scribe-quick-toolbar .scribe-ui-icon{width:16px;height:16px}
+.scribe-quick-divider{align-self:stretch;width:1px;margin:var(--scribe-space-1) 1px;background:var(--scribe-border)}
+.scribe-ui-spinner{box-sizing:border-box;display:inline-block;flex:none;width:var(--scribe-icon-sm);height:var(--scribe-icon-sm);border:var(--scribe-space-half) solid var(--scribe-border);border-top-color:currentColor;border-radius:var(--scribe-radius-full);color:var(--scribe-text-muted);vertical-align:middle;animation:scribe-ui-spin var(--scribe-duration-spin) linear infinite}
+@keyframes scribe-ui-spin{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.scribe-ui-spinner{animation:none}}
+
+/* ===== 5. 本次新增的控件 ===== */
+/* 正文中的标记：实线环做边框，跨行时每一行各有一圈；评论与备注并存时外圈评论、内圈备注 */
+.scribe-annotation{--scribe-annotation-tone:var(--scribe-annotation-comment-tone);border-radius:var(--scribe-annotation-radius);box-shadow:0 0 0 var(--scribe-annotation-ring) var(--scribe-annotation-tone);-webkit-box-decoration-break:slice;box-decoration-break:slice}
+.scribe-annotation-remark{--scribe-annotation-tone:var(--scribe-annotation-remark-tone)}
+.scribe-annotation-both{--scribe-annotation-tone:var(--scribe-annotation-remark-tone);box-shadow:0 0 0 var(--scribe-annotation-ring) var(--scribe-annotation-remark-tone),0 0 0 calc(var(--scribe-annotation-ring)*2) var(--scribe-annotation-comment-tone)}
+.scribe-annotation-icon{appearance:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:none;width:var(--scribe-annotation-icon);height:var(--scribe-annotation-icon);margin:0 0 0 var(--scribe-annotation-icon-gap);padding:0;border:0;border-radius:var(--scribe-radius-sm);background:none;color:var(--scribe-annotation-comment-tone);vertical-align:-3px;cursor:pointer;-webkit-user-select:none;user-select:none}
+.scribe-annotation-icon-remark{color:var(--scribe-annotation-remark-tone)}
+.scribe-annotation-icon .scribe-ui-icon{width:100%;height:100%}
+.scribe-annotation-icon:hover{background:var(--scribe-surface-hover)}
+.scribe-annotation-icon:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring)}
+/* 失联图标：虚线圈、缩小的类型图标、警示角标 */
+.scribe-annotation-icon-lost{position:relative;width:20px;height:20px;margin-left:1px;border:1px dashed currentColor;border-radius:50%;vertical-align:-4px}
+.scribe-annotation-icon-lost:hover{background:var(--scribe-surface-hover)}
+.scribe-annotation-icon-lost .scribe-ui-icon{width:12px;height:12px;opacity:.8}
+.scribe-annotation-lost-badge{position:absolute;top:-5px;right:-5px;width:11px;height:11px;border-radius:50%;background:var(--scribe-danger);box-shadow:0 0 0 2px var(--scribe-surface)}
+
+/* 悬浮卡片 */
+.scribe-annotation-card{width:min(var(--scribe-annotation-card-width),100%);padding:var(--scribe-space-2) var(--scribe-space-3) var(--scribe-space-3);overflow:hidden}
+.scribe-annotation-card-body{white-space:pre-wrap;overflow-wrap:anywhere}
+.scribe-annotation-card-quote{margin-top:var(--scribe-space-1);color:var(--scribe-text-muted)}
+.scribe-annotation-card-quote span{display:block;color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);letter-spacing:.01em}
+.scribe-annotation-card-foot{display:flex;align-items:center;gap:var(--scribe-space-2);margin-top:var(--scribe-space-1)}
+.scribe-annotation-card-time{color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:18px;letter-spacing:.01em;white-space:nowrap}
+.scribe-annotation-card-hint{display:flex;align-items:center;gap:var(--scribe-space-1);margin-top:var(--scribe-space-1);color:var(--scribe-text);font-size:var(--scribe-font-size-xs);line-height:18px}
+.scribe-annotation-card-hint .scribe-ui-icon{width:14px;height:14px;color:var(--scribe-warning)}
+.scribe-annotation-card-kind{display:inline-flex;align-items:center;gap:var(--scribe-space-half);margin-inline-start:auto;color:var(--scribe-text);font-size:var(--scribe-font-size-xs);line-height:18px;white-space:nowrap}
+.scribe-annotation-card-kind .scribe-ui-icon{width:14px;height:14px;color:var(--scribe-annotation-comment-tone)}
+.scribe-annotation-card-kind[data-kind="remark"] .scribe-ui-icon{color:var(--scribe-annotation-remark-tone)}
+.scribe-annotation-peers{margin:var(--scribe-space-2) calc(-1*var(--scribe-space-1)) calc(-1*var(--scribe-space-1));padding-top:var(--scribe-space-2);border-top:1px solid var(--scribe-border)}
+.scribe-annotation-peers-title{padding:0 var(--scribe-space-1);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:18px;letter-spacing:.01em}
+.scribe-annotation-peer-list{max-height:calc(var(--scribe-annotation-card-rows)*var(--scribe-annotation-card-row));margin-top:var(--scribe-space-1);overflow:auto}
+.scribe-annotation-peer-list::-webkit-scrollbar{width:6px}
+.scribe-annotation-peer-list::-webkit-scrollbar-thumb{border-radius:var(--scribe-radius-full);background:var(--scribe-text-muted)}
+.scribe-annotation-peer{appearance:none;display:block;box-sizing:border-box;width:100%;height:var(--scribe-annotation-card-row);margin:0;padding:5px var(--scribe-space-2);border:0;border-radius:var(--scribe-radius-md);background:none;color:var(--scribe-text);text-align:start;font:inherit;cursor:pointer}
+.scribe-annotation-peer:hover,.scribe-annotation-peer:focus-visible{background:var(--scribe-surface-hover);outline:none}
+.scribe-annotation-peer:focus-visible{box-shadow:var(--scribe-focus-ring-inset,var(--scribe-focus-ring))}
+.scribe-annotation-peer-head{display:flex;justify-content:space-between;gap:var(--scribe-space-2);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:18px}
+.scribe-annotation-peer-head :is(.scribe-annotation-peer-name,.scribe-annotation-peer-time){white-space:nowrap}
+.scribe-annotation-peer-name{display:inline-flex;align-items:center;gap:var(--scribe-space-1);min-width:0}
+.scribe-annotation-peer-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scribe-annotation-peer-name .scribe-ui-icon{width:12px;height:12px;color:var(--scribe-text-muted)}
+.scribe-annotation-peer-time{flex:none;color:var(--scribe-text-muted);letter-spacing:.01em}
+.scribe-annotation-peer-body{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:20px}
+
+/* 悬浮输入框：左边是文字和提示，右边一列小按钮（AI，编辑时下面还有删除）。滚动条只属于文字区，永远在按钮列左边；
+   没有滚动条时文字区占满，按钮位置不变，不留空白 */
+.scribe-annotation-composer{display:flex;align-items:stretch;min-height:calc(var(--scribe-annotation-composer-min) + 10px);width:min(var(--scribe-annotation-composer-width),100%);padding:var(--scribe-space-1) 6px 6px;overflow:hidden;transition:border-color var(--scribe-duration-fast) var(--scribe-ease)}
+.scribe-annotation-composer.is-focused{border-color:var(--scribe-border-strong)}
+.scribe-annotation-field{flex:1 1 auto;display:flex;flex-direction:column;min-width:0;min-height:0}
+.scribe-annotation-input::-webkit-scrollbar{width:6px}
+.scribe-annotation-input::-webkit-scrollbar-thumb{border-radius:var(--scribe-radius-full);background:var(--scribe-text-muted)}
+.scribe-annotation-input{flex:0 1 auto;box-sizing:border-box;width:100%;min-width:0;min-height:0;max-height:var(--scribe-annotation-composer-max);margin:0;padding:var(--scribe-space-1) 6px;border:0;border-radius:var(--scribe-radius-sm);background:transparent;color:var(--scribe-text);font:var(--scribe-weight-regular) var(--scribe-font-size-md)/var(--scribe-leading-normal) var(--scribe-font);resize:none;outline:none;overflow-y:auto;overflow-wrap:anywhere;white-space:pre-wrap}
+textarea.scribe-annotation-input{height:auto}
+.scribe-annotation-icon-comment{color:var(--scribe-annotation-comment-tone)}
+.scribe-annotation-icon.is-target{box-shadow:var(--scribe-focus-ring)}
+.scribe-annotation-input:empty::before,.scribe-annotation-input::placeholder{color:var(--scribe-text-muted)}
+.scribe-annotation-input:empty::before{content:attr(data-placeholder)}
+.scribe-annotation-tools{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;margin-left:2px;padding:2px 2px 0 0}
+.scribe-annotation-tool{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:var(--scribe-control-sm);height:var(--scribe-control-sm);padding:0;border:0;border-radius:var(--scribe-radius-sm);background:none;color:var(--scribe-text-muted);cursor:pointer}
+.scribe-annotation-tool:not(:disabled):hover{background:var(--scribe-surface-hover);color:var(--scribe-text)}
+.scribe-annotation-tool:disabled{opacity:.5;cursor:default}
+.scribe-annotation-tool:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring)}
+.scribe-annotation-delete:not(:disabled):hover{color:var(--scribe-danger)}
+.scribe-annotation-tool .scribe-ui-icon{width:16px;height:16px}
+.scribe-annotation-ai .scribe-ui-spinner{width:14px;height:14px;border-width:2px;color:var(--scribe-text)}
+.scribe-annotation-status{margin:0 0 0 6px;color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:18px;letter-spacing:.01em}
+.scribe-annotation-status[data-tone="error"] .scribe-ui-icon{color:var(--scribe-danger)}
+.scribe-annotation-status[data-tone="warning"]{color:var(--scribe-text)}
+.scribe-annotation-status .scribe-ui-icon{width:14px;height:14px;margin-right:var(--scribe-space-1);vertical-align:-2px;color:var(--scribe-warning)}
+.scribe-annotation-foot{display:flex;justify-content:flex-end;align-items:center;gap:var(--scribe-space-2);margin:var(--scribe-space-1) 0 0 0;padding-right:var(--scribe-space-1)}
+.scribe-annotation-foot:empty{display:none}
+/* 重新选择原文时，选区旁的确认条 */
+.scribe-annotation-confirm{display:flex;align-items:center;gap:var(--scribe-space-2);padding:var(--scribe-space-1) var(--scribe-space-1) var(--scribe-space-1) var(--scribe-space-3);white-space:nowrap}
+
+/* 宿主提示与弹窗 */
+.host-notice{position:absolute;left:50%;bottom:14px;z-index:5;display:flex;flex-direction:column;gap:var(--scribe-space-2);box-sizing:border-box;width:max-content;max-width:min(300px,calc(100% - 24px));margin:0;padding:.75em 1em;transform:translateX(-50%);border-radius:var(--scribe-radius-host-md);background:rgb(0 0 0/90%);box-shadow:0 2px 8px light-dark(rgb(0 0 0/10%),rgb(0 0 0/30%));color:#fafafa;font:var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-tight) var(--scribe-font);white-space:pre-wrap;overflow-wrap:anywhere}
+.host-modal-layer{position:relative;display:grid;place-items:center;min-height:360px;padding:var(--scribe-space-6) var(--scribe-space-4);background:light-dark(rgb(220 220 220/40%),rgb(10 10 10/40%))}
+.host-modal{position:relative;display:flex;flex-direction:column;box-sizing:border-box;width:min(560px,100%);max-height:85vh;padding:var(--scribe-space-4);overflow:auto;border:1px solid var(--host-base-40);border-radius:12px;background:var(--scribe-surface);box-shadow:var(--scribe-shadow-dialog);color:var(--scribe-text);font:var(--scribe-weight-regular) var(--scribe-font-size-md)/var(--scribe-leading-normal) var(--scribe-font)}
+.host-modal.is-wide{width:min(720px,100%)}
+.host-modal-title{margin:0;font-size:20px;font-weight:600;line-height:var(--scribe-leading-tight);text-align:start}
+.host-modal-body{margin-top:var(--scribe-space-3)}
+.host-modal-body p{margin:0}
+.host-button{appearance:none;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:var(--scribe-control-md);margin:0;padding:var(--scribe-space-1) var(--scribe-space-3);border:0;border-radius:var(--scribe-radius-host-input);background:var(--scribe-control);box-shadow:var(--host-input-shadow);color:var(--scribe-text);font:var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-tight) var(--scribe-font);cursor:pointer}
+.host-button.mod-warning{color:var(--scribe-danger)}
+.host-button:focus-visible{outline:none;box-shadow:var(--host-input-shadow),0 0 0 2px var(--scribe-focus)}
+.host-modal-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:var(--scribe-space-2);margin-top:var(--scribe-space-4);padding-inline:var(--scribe-space-2)}
+/* AI 快捷操作的结果弹窗（现有界面，只启用两个按钮） */
+.scribe-quick-result-head{display:flex;align-items:center;gap:var(--scribe-space-2);margin:calc(-1*var(--scribe-space-4)) calc(-1*var(--scribe-space-4)) 0;padding:var(--scribe-space-2) var(--scribe-space-4);border-bottom:1px solid var(--scribe-border)}
+.scribe-quick-result-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:20px;font-weight:600;line-height:var(--scribe-leading-tight)}
+.scribe-quick-result-model{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:var(--scribe-leading-normal)}
+.scribe-quick-close{appearance:none;display:inline-flex;align-items:center;justify-content:center;flex:none;width:var(--scribe-control-md);height:var(--scribe-control-md);margin:0;padding:0;border:0;border-radius:var(--scribe-radius-md);background:transparent;color:var(--scribe-text-muted);cursor:pointer}
+.scribe-quick-close:hover{background:var(--scribe-surface-hover);color:var(--scribe-text)}
+.scribe-quick-close:focus-visible{outline:none;box-shadow:var(--scribe-focus-ring)}
+.scribe-quick-draft{box-sizing:border-box;min-height:90px;max-height:50vh;margin-top:var(--scribe-space-2);padding:var(--scribe-space-half);overflow:auto;font-family:var(--scribe-font-text);font-size:var(--scribe-font-size-text);line-height:var(--scribe-leading-normal);outline:none}
+.scribe-quick-draft p{margin:0}
+.scribe-quick-draft p + p{margin-top:1em}
+.scribe-quick-result-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--scribe-space-1);margin-top:var(--scribe-space-3);padding-top:var(--scribe-space-2);border-top:1px solid var(--scribe-border)}
+.scribe-quick-result-apply{display:flex;flex-wrap:wrap;align-items:center;gap:var(--scribe-space-1)}
+/* 找不到所属笔记的批注 */
+.orphan-group{margin-top:var(--scribe-space-3)}
+.orphan-head{display:flex;align-items:center;gap:var(--scribe-space-2);padding-bottom:var(--scribe-space-1);border-bottom:1px solid var(--scribe-border)}
+.orphan-path{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--scribe-font-mono);font-size:var(--scribe-font-size-sm)}
+.orphan-count{flex:none;color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs)}
+.orphan-list{list-style:none;margin:0;padding:0}
+.orphan-item{display:grid;grid-template-columns:var(--scribe-icon-sm) minmax(0,1fr) auto;gap:var(--scribe-space-2);align-items:start;padding:var(--scribe-space-2) 0;border-bottom:1px solid var(--scribe-border)}
+.orphan-item:last-child{border-bottom:0}
+.orphan-item > .scribe-ui-icon{margin-top:3px}
+.orphan-body{font-size:var(--scribe-font-size-sm);line-height:1.5}
+.orphan-quote{margin-top:2px;color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs)}
+.orphan-time{color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:20px;white-space:nowrap}
+.orphan-empty{display:grid;place-items:center;min-height:160px;margin:0;color:var(--scribe-text-muted);text-align:center}
+/* 宿主的笔记选择器 */
+.host-prompt{overflow:hidden;width:min(560px,100%);border:1px solid var(--host-base-40);border-radius:12px;background:var(--scribe-surface);box-shadow:var(--scribe-shadow-dialog);color:var(--scribe-text);font-size:var(--scribe-font-size-md)}
+.host-prompt-input{display:flex;align-items:center;gap:var(--scribe-space-2);height:44px;padding:0 var(--scribe-space-4);border-bottom:1px solid var(--scribe-border);color:var(--scribe-text-muted)}
+.host-prompt-input input{flex:1 1 auto;min-width:0;height:100%;border:0;background:none;color:var(--scribe-text);font:inherit;outline:none}
+.host-prompt-input input::placeholder{color:var(--scribe-text-muted)}
+.host-prompt-input kbd{padding:0 5px;border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-sm);color:var(--scribe-text-muted);font:400 11px/16px var(--scribe-font-mono)}
+.host-suggestion{display:flex;align-items:center;gap:var(--scribe-space-2);padding:var(--scribe-space-2) var(--scribe-space-4);line-height:1.4}
+.host-suggestion .scribe-ui-icon{color:var(--scribe-text-muted)}
+.host-suggestion small{color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs)}
+.host-suggestion.is-selected{background:var(--scribe-text-accent);color:var(--scribe-text-on-accent)}
+.host-suggestion.is-selected :is(.scribe-ui-icon,small){color:inherit}
+
+/* ===== 6. 设置页 ===== */
+.host-settings{background:var(--scribe-surface)}
+.host-settings-top{display:flex;flex-wrap:wrap;gap:2px;padding:0 var(--scribe-space-4);border-bottom:1px solid var(--scribe-border);font-size:var(--scribe-font-size-md);line-height:1.3}
+.host-settings-top span{margin-bottom:-1px;padding:var(--scribe-space-2) var(--scribe-space-3);border-bottom:2px solid transparent;color:var(--scribe-text-muted);white-space:nowrap}
+.host-settings-top .is-active{border-color:var(--scribe-text);color:var(--scribe-text)}
+.host-settings-body{padding:var(--scribe-space-4) var(--scribe-space-4) var(--scribe-space-6)}
+.scribe-settings-panel{display:flex;flex-direction:column;gap:var(--scribe-space-2)}
+.scribe-settings-subtabs{display:flex;flex-wrap:wrap;gap:var(--scribe-space-1);font-size:var(--scribe-font-size-subtab);line-height:var(--scribe-leading-tight)}
+.scribe-settings-tab{padding:var(--scribe-space-1) var(--scribe-space-2);border-bottom:2px solid transparent;color:var(--scribe-text-muted);white-space:nowrap}
+.scribe-settings-tab.is-active{border-color:var(--scribe-accent);color:var(--scribe-text)}
+.scribe-settings-description{margin:0 0 var(--scribe-space-2);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:1.6}
+.scribe-settings-group{padding:0 var(--scribe-space-3);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-host-md)}
+.setting-item{display:flex;align-items:center;gap:var(--scribe-space-2);min-height:34px;padding:var(--scribe-space-2) 0}
+.setting-item-info{flex:1 1 auto;min-width:0}
+.setting-item-name{display:flex;align-items:center;gap:5px;color:var(--scribe-text);font-size:var(--scribe-font-size-md);line-height:1.35}
+.setting-item-control{display:flex;justify-content:flex-end;align-items:center;gap:var(--scribe-space-2)}
+.scribe-setting-help{display:inline-flex;align-items:center;color:var(--scribe-text-muted);cursor:help}
+.scribe-setting-help .scribe-ui-icon{width:14px;height:14px}
+.host-swatch{display:inline-block;box-sizing:border-box;width:26px;height:26px;padding:2px;border:0;background:none;cursor:pointer}
+.host-swatch i{display:block;width:22px;height:22px;border-radius:14px;background:var(--swatch);box-shadow:inset 0 0 0 1px var(--host-mono-ring)}
+.host-swatch:focus-visible{outline:none;box-shadow:0 0 0 2px var(--scribe-focus);border-radius:var(--scribe-radius-sm)}
+.host-select{display:inline-flex;align-items:center;justify-content:space-between;gap:var(--scribe-space-3);box-sizing:border-box;max-width:100%;height:26px;min-height:26px;padding:2px 6px 2px 11px;border-radius:var(--scribe-radius-host-input);background:var(--scribe-control);box-shadow:var(--host-input-shadow);color:var(--scribe-text);font-size:var(--scribe-font-size-sm);line-height:var(--scribe-leading-tight);white-space:nowrap}
+.host-select .scribe-ui-icon{width:12px;height:12px;margin-right:5px;color:var(--scribe-text-muted)}
+.host-toggle{position:relative;display:inline-block;flex:none;width:var(--host-toggle-w);height:var(--host-toggle-h);border-radius:24px;background:var(--scribe-border-strong);box-shadow:inset 0 4px 10px rgb(0 0 0/7%),inset 0 0 1px rgb(0 0 0/21%);vertical-align:middle;transition:background-color var(--scribe-duration-base) ease-in-out}
+.host-toggle::after{content:"";position:absolute;left:0;top:2px;width:var(--host-toggle-thumb-w);height:var(--host-toggle-thumb-h);margin-left:2px;border-radius:24px;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/15%);transform:translateX(2px);transition:transform var(--scribe-duration-base) ease-in-out}
+.host-toggle.is-on{background:var(--scribe-accent)}
+.host-toggle.is-on::after{transform:translateX(var(--host-toggle-thumb-shift))}
+@media (prefers-reduced-motion:reduce){.host-toggle,.host-toggle::after{transition:none}}
+
+/* ===== 图 0：可操作的闭环 ===== */
+.loop{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:var(--scribe-space-4);align-items:start}
+@media (max-width:900px){.loop{grid-template-columns:minmax(0,1fr)}}
+.loop .host-view{min-height:600px}
+.loop-steps{display:grid;gap:var(--scribe-space-1);margin:0;padding:0;list-style:none;counter-reset:step}
+.loop-steps li{position:relative;padding:var(--scribe-space-2) var(--scribe-space-2) var(--scribe-space-2) 34px;border:1px solid transparent;border-radius:var(--scribe-radius-md);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-sm);line-height:1.5}
+.loop-steps li::before{counter-increment:step;content:counter(step);position:absolute;left:var(--scribe-space-2);top:var(--scribe-space-2);display:grid;place-items:center;width:20px;height:20px;border:1px solid var(--scribe-border-strong);border-radius:var(--scribe-radius-full);font-size:var(--scribe-font-size-xs);line-height:1}
+.loop-steps li.is-done{color:var(--scribe-text)}
+.loop-steps li.is-done::before{background:var(--scribe-border-strong)}
+.loop-steps li.is-now{border-color:var(--scribe-border);background:var(--scribe-surface-hover);color:var(--scribe-text)}
+.loop-steps li.is-now::before{border-color:var(--scribe-accent);background:var(--scribe-accent);color:var(--scribe-text-on-accent)}
+.loop-log{min-height:96px;margin:var(--scribe-space-3) 0 0;padding:var(--scribe-space-2) var(--scribe-space-3);border:1px solid var(--scribe-border);border-radius:var(--scribe-radius-md);background:var(--scribe-surface);color:var(--scribe-text-muted);font-size:var(--scribe-font-size-xs);line-height:1.6}
+.loop-log p{margin:0}
+.loop-log p + p{margin-top:2px}
+.loop-log p.is-new{color:var(--scribe-text)}
+.loop-reset{margin-top:var(--scribe-space-3)}
+@media (max-width:600px){.loop .host-view{min-height:520px}.frame{padding:var(--scribe-space-3)}}
+</style>
+</head>
+<body>
+<header class="page-head">
+  <div class="page-head-in">
+    <h1>评论与备注<small>界面原型</small></h1>
+    <div class="tweaks" role="group" aria-label="主题">
+      <span class="tweak-name" id="theme-name">主题</span>
+      <div class="segmented" aria-labelledby="theme-name">
+        <label><input type="radio" name="theme" value="auto" checked><span>跟随系统</span></label>
+        <label><input type="radio" name="theme" value="light"><span>浅色</span></label>
+        <label><input type="radio" name="theme" value="dark"><span>深色</span></label>
+      </div>
+    </div>
+  </div>
+</header>
+<main class="page">
+  <div class="lede">
+    <p><strong>怎么读。</strong>下面是一个可操作的闭环（图 0）和 28 张状态图（图 1–28）。每张图标出对应的需求条款和来源：灰色是需求已定，强调色底是需求第 4 节的细节，橙色底是我补充的细节。你过目后提出的三处修改已经并入，页面末尾有清单。</p>
+    <p><strong>还原依据。</strong>宿主外观取自本机 Obsidian 1.12.7 默认主题的真实取值；控件取自插件根样式表的真实尺寸；强调色 <code>#c98782</code> 和正文字号 17 取自测试库。笔记正文和批注内容是演示数据，三个新图标是 Lucide 的真实图形。</p>
+  </div>
+  <nav class="index" aria-label="图号索引"><b>图号</b><a href="#fig-0">0 闭环</a><a href="#fig-1">1 工具栏</a><a href="#fig-2">2–11 输入框</a><a href="#fig-12">12–15 正文标记</a><a href="#fig-16">16–19 卡片</a><a href="#fig-20">20–21 重新附着</a><a href="#fig-22">22 阅读视图</a><a href="#fig-23">23–27 提示与弹窗</a><a href="#fig-28">28 设置</a><a href="#confirm">已定细节</a></nav>
+
+  <section class="section" id="fig-0" aria-labelledby="loop-heading">
+    <h2 id="loop-heading">图 0 完整闭环 <span>可操作：在下面的正文里真实选中一段文字开始</span></h2>
+    <p class="section-lede">从创建到删除走一遍。旁边列出每一步，下面记录这一步插件实际做的事。正文里已有一条评论、一条备注和一个失联图标，可以直接悬停、点开，也可以点失联图标试试「重新选择原文」。</p>
+    <div class="loop" id="loop"></div>
+  </section>
+
+  <section class="section" aria-labelledby="s-a">
+    <h2 id="s-a">A 入口</h2>
+    <div class="frames" id="frames-a"></div>
+  </section>
+  <section class="section" aria-labelledby="s-b">
+    <h2 id="s-b">B 悬浮输入框</h2>
+    <p class="section-lede">创建和编辑是同一个界面：多行纯文本输入框，右上角是 AI 按钮，必要时有一行状态文字。</p>
+    <div class="frames" id="frames-b"></div>
+  </section>
+  <section class="section" aria-labelledby="s-c">
+    <h2 id="s-c">C 正文中的标记</h2>
+    <p class="section-lede">被批注的文字加一圈 1 像素实线边框，不加底色；原文末尾紧跟类型图标。图 12、14、15 下方有放大 2 倍的样例，便于看清结构；界面缩放时边框厚度不变。</p>
+    <div class="frames" id="frames-c"></div>
+  </section>
+  <section class="section" aria-labelledby="s-d">
+    <h2 id="s-d">D 悬浮卡片</h2>
+    <div class="frames" id="frames-d"></div>
+  </section>
+  <section class="section" aria-labelledby="s-e">
+    <h2 id="s-e">E 重新附着</h2>
+    <div class="frames" id="frames-e"></div>
+  </section>
+  <section class="section" aria-labelledby="s-f">
+    <h2 id="s-f">F 阅读视图</h2>
+    <div class="frames" id="frames-f"></div>
+  </section>
+  <section class="section" aria-labelledby="s-g">
+    <h2 id="s-g">G 提示与弹窗</h2>
+    <div class="frames" id="frames-g"></div>
+  </section>
+  <section class="section" aria-labelledby="s-h">
+    <h2 id="s-h">H 设置</h2>
+    <div class="frames" id="frames-h"></div>
+  </section>
+  <section class="section" id="confirm" aria-labelledby="confirm-heading">
+    <h2 id="confirm-heading">已定下来的细节</h2>
+    <p class="section-lede">需求没写到、原型里给出方案的地方，你已经过目。标「按你的意见」的三条是过目后改的。</p>
+    <ul class="checks" id="confirm-list"></ul>
+  </section>
+</main>
+
+<script>
+'use strict';
+/* ---------- 图标：Lucide 的真实图形数据（ISC） ---------- */
+const ICONS = {
+	'message-circle': '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/>',
+	'message-circle-more': '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/><path d="M8 12h.01"/><path d="M12 12h.01"/><path d="M16 12h.01"/>',
+	'message-circle-exclamation-point': '<path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+	sparkles: '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/>',
+	copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+	scissors: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+	'ellipsis-vertical': '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+	'chevron-left': '<path d="m15 18-6-6 6-6"/>',
+	'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+	'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+	x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+	'circle-help': '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>',
+	'circle-alert': '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+	'book-open': '<path d="M12 5v16"/><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/>',
+	'file-text': '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+	'trash-2': '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+};
+const svg = (name, cls = 'scribe-ui-icon') => `<span class="${cls}" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg></span>`;
+const BADGE = '<svg class="scribe-annotation-lost-badge" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 3v3.6" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/><circle cx="6" cy="9" r=".9" fill="#fff"/></svg>';
+
+/* ---------- 小工具 ---------- */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const KIND = { c: 'comment', r: 'remark' };
+const KIND_LABEL = { comment: '评论', remark: '备注' };
+const KIND_ICON = { comment: 'message-circle-more', remark: 'message-circle-exclamation-point' };
+let keySeq = 0;
+const newKey = () => 'k' + (++keySeq);
+/* 需求 3.7.3：月和日不补零，时分秒补零，本地时区 */
+const pad = n => String(n).padStart(2, '0');
+const stamp = d => `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+/* ---------- 正文标记的写法：把一段文字里的引文包成批注 ---------- */
+const C = (body, time, text, key = newKey()) => ({ t: 'c', body, time, text, key });
+const R = (body, time, text, key = newKey()) => ({ t: 'r', body, time, text, key });
+const B = (cb, rb, time, text, key = newKey()) => ({ t: 'b', cb, rb, time, text, key });
+const LC = (body, time, quote, key = newKey()) => ({ t: 'c', lost: true, body, time, quote, key });
+const LR = (body, time, quote, key = newKey()) => ({ t: 'r', lost: true, body, time, quote, key });
+const sel = q => ({ q, wrap: inner => [{ t: 'sel', parts: [inner] }] });
+
+function seg(text, ...items) {
+	const store = [];
+	let out = text;
+	items.forEach((item, n) => {
+		const at = out.indexOf(item.q);
+		if (at < 0) throw new Error('找不到引文：' + item.q);
+		store.push(item);
+		out = out.slice(0, at) + `\uE000${n}\uE001` + out.slice(at + item.q.length);
+	});
+	return out.split(/(\uE000\d+\uE001)/).filter(Boolean).map(part => {
+		const m = /^\uE000(\d+)\uE001$/.exec(part);
+		return m ? store[+m[1]].wrap(store[+m[1]].q) : part;
+	}).flat();
+}
+const md = text => esc(text)
+	.replace(/\*\*(.+?)\*\*/gs, '<strong>$1</strong>')
+	.replace(/\[\[(.+?)\]\]/g, '<span class="host-link">$1</span>');
+
+function iconButton(kind, body, key, lost = false, target = false) {
+	return `<button type="button" class="scribe-annotation-icon scribe-annotation-icon-${kind}${lost ? ' scribe-annotation-icon-lost' : ''}${target ? ' is-target' : ''}" data-key="${key}" data-kind="${kind}" data-body="${esc(body)}" aria-label="${lost ? '失联的' : ''}${KIND_LABEL[kind]}：${esc(body)}">${svg(KIND_ICON[kind])}${lost ? BADGE : ''}</button>`;
+}
+function inline(parts) {
+	return parts.map(p => {
+		if (typeof p === 'string') return md(p);
+		if (p.t === 'sel') return `<span class="host-selection">${inline(p.parts)}</span>`;
+		if (p.lost) return iconButton(KIND[p.t], p.body, p.key, true, p.target);
+		const cls = p.t === 'b' ? 'scribe-annotation scribe-annotation-both' : `scribe-annotation scribe-annotation-${KIND[p.t]}`;
+		const icons = (p.t !== 'r' ? iconButton('comment', p.cb ?? p.body, p.key + '-c') : '')
+			+ (p.t !== 'c' ? iconButton('remark', p.rb ?? p.body, p.key + '-r') : '');
+		return `<span class="${cls}" data-key="${p.key}">${md(p.text)}</span>${icons}`;
+	}).join('');
+}
+
+/* ---------- 仿 Obsidian 窗格 ---------- */
+const hostIcon = (name, on = false) => `<span class="host-icon${on ? ' is-on' : ''}" aria-hidden="true">${svg(name)}</span>`;
+function chrome({ reading = false, title = '产品复盘' } = {}) {
+	return `<div class="host-tabs"><div class="host-tab">${svg('file-text')}${esc(title)}</div></div>
+	<div class="host-header"><span class="host-nav">${hostIcon('chevron-left')}${hostIcon('chevron-right')}</span><span class="host-header-title">${esc(title)}</span><span class="host-actions">${hostIcon('book-open', reading)}${hostIcon('ellipsis-vertical')}</span></div>`;
+}
+function note(paragraphs, { reading = false, title = '产品复盘', lineWidth } = {}) {
+	return `<div class="host-text ${reading ? 'host-reading' : 'host-editor'}"${lineWidth ? ` style="--host-line-width:${lineWidth}"` : ''}><div class="host-title">${esc(title)}</div>${paragraphs.map(p => `<p>${inline(Array.isArray(p) ? p : [p])}</p>`).join('')}</div>`;
+}
+const layer = inner => `<div class="host-modal-layer">${inner}</div>`;
+
+/* ---------- 浮层：定位规则与真实实现一致 ---------- */
+/* 优先出现在锚点下方；下方放不下就翻到上方；两边都不足时留在空间较大的一侧，
+   贴近视口边缘并限制高度，内部滚动。上下都相对锚点留出间隙，所以不会盖住锚点。 */
+function place(el, a, vb, { side = 'bottom', gap = 6, pad = 6 } = {}) {
+	el.style.maxHeight = '';
+	const w = el.offsetWidth, h = el.offsetHeight;
+	const below = vb.bottom - pad - (a.bottom + gap);
+	const above = a.top - gap - (vb.top + pad);
+	const up = side === 'top' ? above >= h || above >= below : below < h && above > below;
+	const max = Math.max(72, Math.floor(up ? above : below));
+	el.style.maxHeight = max + 'px';
+	const shown = Math.min(h, max);
+	let top = up ? a.top - gap - shown : a.bottom + gap;
+	top = Math.max(vb.top + pad, Math.min(top, vb.bottom - pad - shown));
+	let left = a.left;
+	left = Math.max(vb.left + pad, Math.min(left, vb.right - pad - w));
+	el.style.top = top - vb.top + 'px';
+	el.style.left = left - vb.left + 'px';
+	el.dataset.placed = up ? 'top' : 'bottom';
+}
+const union = rects => {
+	const rs = [...rects].filter(r => r.width || r.height);
+	return rs.length ? { left: Math.min(...rs.map(r => r.left)), right: Math.max(...rs.map(r => r.right)), top: Math.min(...rs.map(r => r.top)), bottom: Math.max(...rs.map(r => r.bottom)) } : null;
+};
+function layout(root = document) {
+	for (const ov of root.querySelectorAll('.host-view > .ov[data-at]')) {
+		const view = ov.parentElement;
+		const at = ov.dataset.at;
+		const targets = at === 'sel' ? [...view.querySelectorAll('.host-selection')] : [view.querySelector(`[data-key="${at}"]`)];
+		const a = union(targets.flatMap(el => el ? [...el.getClientRects()] : []));
+		if (!a) continue;
+		place(ov, a, view.getBoundingClientRect(), { side: ov.dataset.side || 'bottom', gap: Number(ov.dataset.gap || 6) });
+	}
+}
+
+/* ---------- 各个浮层 ---------- */
+const fixedBtn = (name, label) => `<button type="button" class="scribe-ui-button scribe-ui-icon-button scribe-quick-clipboard" data-variant="ghost" data-size="sm" aria-label="${label}">${svg(name)}</button>`;
+const OV = {
+	toolbar: (at = 'sel', actions = ['润色选区', '扩写选区']) => ({
+		html: `<div class="ov scribe-ui-popover scribe-quick-toolbar" role="group" aria-label="选区快捷操作" data-at="${at}" data-side="top" data-gap="7">${fixedBtn('message-circle', '对话')}${fixedBtn('message-circle-more', '评论')}${fixedBtn('message-circle-exclamation-point', '备注')}${fixedBtn('copy', '复制')}${fixedBtn('scissors', '剪切')}<span class="scribe-quick-divider" aria-hidden="true"></span>${actions.map(a => `<button type="button" class="scribe-ui-button" data-variant="ghost">${a}</button>`).join('')}<button type="button" class="scribe-ui-button scribe-ui-icon-button scribe-quick-clipboard" data-variant="ghost" data-size="sm" aria-label="更多">${svg('ellipsis-vertical')}</button></div>` }),
+	composer: (at, { kind = 'comment', value = '', ai = 'auto', status = '', tone = '', lost = false, edit = false } = {}) => {
+		const state = ai === 'auto' ? (value.trim() ? 'on' : 'off') : ai;
+		const label = KIND_LABEL[kind];
+		return { html: `<div class="ov scribe-ui-popover scribe-annotation-composer is-focused" role="group" aria-label="${label}输入框" data-at="${at}" data-side="bottom" data-gap="6"><div class="scribe-annotation-field"><div class="scribe-annotation-input" role="textbox" aria-readonly="true" aria-label="写${label}" data-placeholder="写${label}…">${esc(value)}</div>${status ? `<p class="scribe-annotation-status" role="status" data-tone="${tone}">${lost || tone === 'error' ? svg('circle-alert') : ''}${esc(status)}</p>` : ''}${lost ? `<div class="scribe-annotation-foot"><button type="button" class="scribe-ui-button" data-size="sm">重新选择原文</button></div>` : ''}</div><div class="scribe-annotation-tools"><button type="button" class="scribe-annotation-tool scribe-annotation-ai" aria-label="用 AI 生成${label}"${state === 'off' ? ' disabled' : ''}>${state === 'busy' ? '<span class="scribe-ui-spinner" aria-hidden="true"></span>' : svg('sparkles')}</button>${edit || lost ? `<button type="button" class="scribe-annotation-tool scribe-annotation-delete" aria-label="删除这条${label}">${svg('trash-2')}</button>` : ''}</div></div>` };
+	},
+	card: (at, { body, time, quote = '', hint = false, peers, kind = '' } = {}) => ({
+		html: `<div class="ov scribe-ui-popover scribe-annotation-card" role="group" aria-label="批注卡片" data-at="${at}" data-side="bottom" data-gap="4"><div class="scribe-annotation-card-body">${esc(body)}</div>${quote ? `<div class="scribe-annotation-card-quote"><span>原文</span>${esc(quote)}</div>` : ''}${hint ? `<p class="scribe-annotation-card-hint">${svg('circle-alert')}原文已删除或修改</p>` : ''}<div class="scribe-annotation-card-foot"><span class="scribe-annotation-card-time">${esc(time)}</span>${kind ? `<span class="scribe-annotation-card-kind" data-kind="${kind}">${svg(KIND_ICON[kind])}${KIND_LABEL[kind]}</span>` : ''}</div>${peers ? OV.peers(peers) : ''}</div>` }),
+	peers: peers => `<div class="scribe-annotation-peers"><div class="scribe-annotation-peers-title">其他笔记里的同文批注 · ${peers.length}</div><div class="scribe-annotation-peer-list"${peers.length > 5 ? ' tabindex="0" aria-label="同文批注列表，可滚动"' : ''}>${peers.map(p => `<button type="button" class="scribe-annotation-peer" aria-label="在新标签页打开 ${esc(p.note)}：${esc(p.body)}"><span class="scribe-annotation-peer-head"><span class="scribe-annotation-peer-name">${svg('file-text')}<span class="scribe-annotation-peer-note">${esc(p.note)}</span></span><span class="scribe-annotation-peer-time">${esc(p.time)}</span></span><span class="scribe-annotation-peer-body">${esc(p.body)}</span></button>`).join('')}</div></div>`,
+	confirm: (at = 'sel', kind = 'comment') => ({
+		html: `<div class="ov scribe-ui-popover scribe-annotation-confirm" role="group" aria-label="确认新的原文" data-at="${at}" data-side="bottom" data-gap="6"><span>作为这条${KIND_LABEL[kind]}的原文？</span><button type="button" class="scribe-ui-button" data-variant="ghost" data-size="sm">取消</button><button type="button" class="scribe-ui-button" data-variant="primary" data-size="sm">确认</button></div>` }),
+};
+
+/* ---------- 图框 ---------- */
+const TAG = { fixed: '需求已定', section4: '需求第 4 节', added: '我补充' };
+function win(spec) {
+	const zoom = spec.zoom ? `<div class="host-zoom"><span>放大 2 倍</span>${spec.zoom.map(z => `<span class="host-zoom-sample">${inline(Array.isArray(z) ? z : [z])}</span>`).join('')}</div>` : '';
+	const height = spec.viewHeight ? ` style="${spec.fixed ? 'height' : 'min-height'}:${spec.viewHeight}px"` : '';
+	const notices = (spec.notices || []).map(n => `<div class="host-notice" role="status">${esc(n)}</div>`).join('');
+	const overlays = (spec.overlays || []).map(o => o.html).join('');
+	if (spec.full) return `<div class="host-window">${spec.full}</div>`;
+	const inner = spec.modal ? layer(spec.modal) : `${spec.body}${overlays}`;
+	return `<div class="host-window">${spec.modal ? '' : chrome({ reading: spec.reading, title: spec.noteName || '产品复盘' })}<div class="host-view"${height}>${inner}</div>${zoom}${notices}</div>`;
+}
+function figure(spec) {
+	const wins = (spec.wins || [spec]).map(w => `<div>${w.cap ? `<p class="duo-cap">${esc(w.cap)}</p>` : ''}${win(w)}</div>`).join('');
+	const sources = (spec.sources || ['fixed']).map(s => `<span class="tag" data-source="${s}">${TAG[s]}</span>`).join('');
+	return `<figure class="frame${spec.wide === false ? '' : ' is-wide'}" id="fig-${spec.id}"><figcaption class="frame-head"><span class="frame-no">图 ${spec.id}</span><span class="frame-title">${spec.title}</span><span class="frame-ref">需求 ${spec.ref}</span><span class="frame-tags">${sources}</span></figcaption><div class="duo">${wins}</div>${spec.note ? `<p class="frame-note">${spec.note}</p>` : ''}</figure>`;
+}
+const render = (id, specs) => { document.getElementById(id).innerHTML = specs.map(figure).join(''); };
+
+/* ---------- 演示数据（笔记正文与批注内容均为虚构） ---------- */
+const N1 = '这次改版把发布流程从五步压缩到两步，上线后的第一周，新建笔记的完成率提升了三成。不过这个数字只统计了桌面端，移动端的样本还不够，暂时不能下结论。';
+const N2 = '下一步打算把模板库按使用场景重新分类，并在新建菜单里直接露出最近用过的三个模板。具体上线时间见 [[季度计划]]。';
+const N3 = '风险方面，旧的配置迁移脚本还没有覆盖团队库，需要在灰度前补一轮回归。';
+const NARROW = '这次改版把发布流程从五步压缩到两步，上线后的第一周新建笔记的完成率提升了三成。';
+const D = {
+	cThree: '这里的“三成”建议补充统计口径：是相对提升还是绝对提升？只统计了桌面端的话，结论要写清楚适用范围。',
+	rWait: '口径待确认：移动端样本预计 12 月中补齐，届时回来更新这段结论。',
+	cTpl: '这条改动和季度计划里的目标有重合，先对齐再动手。',
+	rTpl: '三个模板是按使用频率还是最近使用时间取，等模板重构方案定了一起改。',
+	rFlow: '“第一周”是从灰度开始算还是全量之后？写清楚统计区间。',
+	cMig: '“补一轮回归”缺负责人和时间点。',
+	rMig: '团队库指共享给整个团队的那几个库，不是个人库。',
+	lost: '这段后来被整段改写了，原评论保留在这里，可以重新选择原文。',
+	lostQuote: '旧版流程需要手动勾选三个确认框，容易漏选。',
+	lostR: '原文里的交付时间已经改过，这条备注需要重新对应。',
+	lostQuoteR: '交付时间定在 12 月 15 日。',
+	bothC: '论据不够，见备注。',
+	bothR: '等移动端数据补齐后再确认。',
+	ask: '帮我写一条评论，指出这里的论据不够充分',
+	partial: '这里的“三成”缺少统计口径，',
+	gen: '这段用“三成”说明改版效果，但没有交代统计口径，也没说明只统计了桌面端。建议补上数据来源和适用范围，否则读者会高估结论的可靠性。',
+	long: '这段交代了改版的直接效果，但读者还不知道五步和两步分别是什么。\n建议先各用一句话说明改动前后的流程，再给完成率的数字。\n另外“三成”是相对提升还是绝对提升，需要写清楚。\n如果只统计了桌面端，结论的适用范围也要一并说明。\n最后可以补一句移动端的计划，让读者知道结论还会更新。\n这样这段读起来才站得住。',
+};
+const TM = { a: '2026/12/5 10:15:36', b: '2026/11/28 9:02:10', c: '2026/12/1 18:40:05', d: '2026/11/3 9:12:40', e: '2026/12/3 21:30:08', f: '2026/11/9 14:05:52' };
+const FAIL = '请求失败：模型服务暂时不可用（503）。可再次点击 AI 按钮。';
+const PEERS = [
+	['季度计划.md', '这条和 Q1 的目标重了，确认是不是同一件事。', TM.d],
+	['周会纪要 2026-11-27.md', '会上说先做分类，露出模板的事推后。', TM.b],
+	['模板重构方案.md', '分类维度用使用场景还是主题，还没定。', TM.e],
+	['新人上手指南.md', '分类之后要同步改这一节里的路径。', TM.c],
+	['2026-12-01.md', '今天和产品对了分类的初稿，共 9 类。', TM.a],
+	['移动端复盘.md', '移动端也要露出模板，不能只做桌面端。', TM.f],
+	['发布清单.md', '模板库重分类要写进发布说明。', '2026/11/30 8:45:19'],
+].map(([note, body, time]) => ({ note, body, time }));
+
+const pFlowSel = () => seg(N1, sel('把发布流程从五步压缩到两步'));
+const pMarked = () => seg(N1, { q: '提升了三成', wrap: q => C(D.cThree, TM.a, q, 'c1') }, { q: '暂时不能下结论', wrap: q => R(D.rWait, TM.b, q, 'r1') });
+const pBoth = () => seg(N1, { q: '提升了三成', wrap: q => B(D.bothC, D.bothR, TM.a, q, 'b1') });
+const pLost = target => seg(N1, { q: '，移动端的样本还不够', wrap: q => [{ ...LC(D.lost, TM.c, D.lostQuote, 'l1'), target }, q] });
+
+/* ---------- 弹窗与设置页 ---------- */
+const quickResult = () => `<div class="host-modal" role="dialog" aria-label="润色选区的结果"><div class="scribe-quick-result-head"><span class="scribe-quick-result-title">润色选区</span><span class="scribe-quick-result-model">DeepSeek / deepseek-chat</span><button type="button" class="scribe-quick-close" aria-label="关闭结果">${svg('x')}</button></div><div class="scribe-quick-draft" role="textbox" aria-multiline="true" aria-label="生成结果" aria-readonly="true"><p>这次改版把发布流程从五步压缩到两步。上线后的第一周，新建笔记的完成率提升了三成；这一数字只统计了桌面端。</p></div><div class="scribe-quick-result-actions"><button type="button" class="scribe-ui-button">重新生成</button><div class="scribe-quick-result-apply"><button type="button" class="scribe-ui-button" data-variant="ghost">保存为评论</button><button type="button" class="scribe-ui-button" data-variant="ghost">保存为备注</button><button type="button" class="scribe-ui-button" data-variant="ghost">复制</button><button type="button" class="scribe-ui-button">追加</button><button type="button" class="scribe-ui-button" data-variant="primary">替换</button></div></div></div>`;
+
+const confirmHtml = () => `<div class="host-modal" role="dialog" aria-labelledby="associate-title"><h2 class="host-modal-title" id="associate-title">关联到找到的笔记？</h2><div class="host-modal-body"><p>「项目/旧目录/方案.md」已经不存在。「项目/方案 v2.md」里有 4 条批注的原文，其中 3 条可以定位。要把这些批注关联到这篇笔记吗？</p></div><div class="host-modal-actions"><button type="button" class="host-button">取消</button><button type="button" class="host-button mod-warning">关联</button></div></div>`;
+
+const orphanGroup = (path, items) => `<section class="orphan-group" aria-label="${esc(path)}"><div class="orphan-head"><span class="orphan-path">${esc(path)}</span><span class="orphan-count">${items.length} 条</span><button type="button" class="scribe-ui-button" data-size="sm">指定笔记…</button></div><ul class="orphan-list">${items.map(([kind, body, quote, time]) => `<li class="orphan-item">${svg(KIND_ICON[kind], 'scribe-ui-icon scribe-annotation-icon-' + KIND[kind])}<div><div class="orphan-body">${esc(body)}</div><div class="orphan-quote">原文：${esc(quote)}</div></div><span class="orphan-time">${esc(time)}</span></li>`).join('')}</ul></section>`;
+const orphansHtml = empty => `<div class="host-modal${empty ? '' : ' is-wide'}" role="dialog" aria-labelledby="orphans-title"><h2 class="host-modal-title" id="orphans-title">找不到所属笔记的批注</h2>${empty ? '<p class="orphan-empty">没有找不到所属笔记的批注。</p>' : `<div class="host-modal-body">${orphanGroup('项目/旧目录/方案.md', [['c', '这里的论据不够充分，建议补上调研数据。', '综上所述，现有方案在成本上明显优于旧方案。', TM.d], ['c', '待补数据来源。', '成本预计下降三成。', '2026/11/5 21:02:10'], ['r', '口径待确认：三成是环比还是同比。', '三成', '2026/11/5 21:05:44']])}${orphanGroup('日记/2026/周记.md', [['r', '下周三交付前再核对一遍。', '下周三交付', '2026/11/8 8:40:02']])}</div>`}<div class="host-modal-actions"><button type="button" class="scribe-ui-button">关闭</button></div></div>`;
+
+const pickerHtml = () => `<div class="host-prompt" role="dialog" aria-label="指定笔记"><div class="host-prompt-input">${svg('file-text')}<input type="text" value="方案" aria-label="搜索笔记"><kbd>Esc</kbd></div>${[['方案 v2', '项目', true], ['方案-旧', '归档', false], ['方案对比', '项目/调研', false], ['方案模板', '模板', false]].map(([name, parent, on]) => `<div class="host-suggestion${on ? ' is-selected' : ''}">${svg('file-text')}<span>${name}</span><small>${parent}</small></div>`).join('')}</div>`;
+
+const settingRow = (name, control) => `<div class="setting-item"><div class="setting-item-info"><div class="setting-item-name">${name}</div></div><div class="setting-item-control">${control}</div></div>`;
+const settingsPage = () => `<div class="host-settings"><div class="host-settings-top" role="tablist" aria-label="Scribe Ai 设置">${['通用', '个性化', '模型', '服务', '技能', '子助手', 'MCP', '用量', '高级'].map(t => `<span role="tab" aria-selected="${t === '服务'}"${t === '服务' ? ' class="is-active"' : ''}>${t}</span>`).join('')}</div><div class="host-settings-body"><div class="scribe-settings-subtabs" role="tablist" aria-label="服务设置分类">${['媒体配置', '文档解析', '网络搜索', '自动补全', '快捷操作', '评论与备注'].map(t => `<span class="scribe-settings-tab${t === '评论与备注' ? ' is-active' : ''}" role="tab" aria-selected="${t === '评论与备注'}">${t}</span>`).join('')}</div><div class="scribe-settings-panel"><p class="scribe-settings-description">在正文里选中文字，点工具栏上的「评论」或「备注」。批注保存在当前库，不改动笔记正文。</p><div class="scribe-settings-group">${settingRow('评论边框颜色', '<button type="button" class="host-swatch" aria-label="评论边框颜色，当前 #086ddd" style="--swatch:#086ddd"><i></i></button>')}${settingRow('备注边框颜色', '<button type="button" class="host-swatch" aria-label="备注边框颜色，当前 #ec7500" style="--swatch:#ec7500"><i></i></button>')}${settingRow('AI 模型', `<span class="host-select">跟随聊天模型${svg('chevron-down')}</span>`)}<p class="scribe-settings-description">点击输入框里的 AI 按钮时，会把输入框内容、选中的文字和笔记原文发送给这里选择的模型。笔记超过 8 KB 时只发送选区所在的小节。</p>${settingRow('随引用的笔记发送批注', '<span class="host-toggle is-on" role="switch" aria-checked="true" aria-label="随引用的笔记发送批注"></span>')}<p class="scribe-settings-description">聊天里引用笔记时，把这篇笔记的评论和备注（类型、原文、内容）一并发送给模型，帮助它理解你对笔记的意见。批注不会写进笔记。</p></div></div></div></div>`;
+
+/* ---------- 图 1–28 ---------- */
+render('frames-a', [
+	{ id: 1, title: '工具栏：五个固定按钮在前，你自己配置的 AI 操作在后', ref: '3.1', viewHeight: 400,
+		body: note([pFlowSel(), N2, N3]), overlays: [OV.toolbar()],
+		note: '从左到右是<b>对话、评论、备注、复制、剪切</b>，分隔线之后是用户配置的 AI 操作和「更多」。显示条件不变；关闭「启用快捷操作」后整条工具栏隐藏，评论、备注的创建入口也随之消失。' },
+]);
+
+render('frames-b', [
+	{ id: 2, title: '新建评论：输入框为空，AI 按钮置灰', ref: '3.3', wide: false, viewHeight: 440, sources: ['fixed', 'added'],
+		body: note([pFlowSel(), N2, N3]), overlays: [OV.composer('sel', { kind: 'comment' })],
+		note: '点「评论」后工具栏立即隐藏，输入框出现在选区下方，焦点进入输入框。空着点外部不创建任何数据。占位文字「写评论…」是我补充的。' },
+	{ id: 3, title: '新建备注：有内容后 AI 按钮可点', ref: '3.3–3.4', wide: false, viewHeight: 440, sources: ['fixed', 'added'],
+		body: note([pFlowSel(), N2, N3]), overlays: [OV.composer('sel', { kind: 'remark', value: '口径待确认：这里的“两步”是否包含审核环节？' })],
+		note: '回车换行，不用回车保存。' },
+	{ id: 4, title: '生成中：AI 按钮显示进行中，结果流式写入', ref: '3.4', wide: false, viewHeight: 440, sources: ['fixed', 'added'],
+		body: note([pFlowSel(), N2, N3]), overlays: [OV.composer('sel', { kind: 'comment', ai: 'busy', value: D.gen.slice(0, 22), status: '正在生成…' })],
+		note: '生成期间再点 AI 按钮无效，点外部既不保存也不收起，Esc 停止生成并保留已生成的内容。发送的是输入框文字、选中的文字和整篇笔记。' },
+	{ id: 5, title: '生成失败，一个字都没生成：恢复原输入', ref: '3.4', wide: false, viewHeight: 440, sources: ['section4', 'added'],
+		body: note([pFlowSel(), N2, N3]), overlays: [OV.composer('sel', { kind: 'comment', ai: 'on', value: D.ask, status: FAIL, tone: 'error' })],
+		note: '失败原因写在状态行，可以再次点 AI 按钮。' },
+	{ id: 6, title: '生成失败，已生成一部分：保留已生成内容', ref: '3.4', wide: false, viewHeight: 440, sources: ['section4', 'added'],
+		body: note([pFlowSel(), N2, N3]), overlays: [OV.composer('sel', { kind: 'comment', ai: 'on', value: D.partial, status: FAIL, tone: 'error' })] },
+	{ id: 7, title: '位置：下方放不下，翻到选区上方', ref: '3.3', wide: false, fixed: true, viewHeight: 310,
+		body: note([N1, seg(N2, sel('最近用过的三个模板'))]), overlays: [OV.composer('sel', { kind: 'remark', value: '口径待确认。' })] },
+	{ id: 8, title: '位置：两边都放不下，贴近视口边缘并在内部滚动', ref: '3.3', wide: false, viewHeight: 250, sources: ['section4', 'added'],
+		body: note([pFlowSel()]), overlays: [OV.composer('sel', { kind: 'comment', ai: 'on', value: D.long })],
+		note: '高度被限制在可用空间里，超出部分在文字区滚动；滚动条在按钮列左边，不和 AI 按钮重合。上下都留了间隙，不会盖住选中的文字。窗口边缘的实际观感待人工确认。' },
+	{ id: 9, title: '长内容：长到上限后在输入框内部滚动', ref: '3.3', wide: false, viewHeight: 540,
+		body: note([pFlowSel(), N2, N3]), overlays: [OV.composer('sel', { kind: 'remark', ai: 'on', value: D.long })] },
+	{ id: 10, title: '编辑已有批注：同一个输入框，AI 按钮可用，右下角可以删除', ref: '3.5', wide: false, viewHeight: 440,
+		body: note([pMarked(), N2, N3]), overlays: [OV.composer('c1', { kind: 'comment', ai: 'on', value: D.cThree, edit: true })],
+		note: '点尾部图标或点悬浮卡片进入编辑。点外部保存；内容没变就不写盘。删除有两种：点右下角的删除按钮直接删除，清空后点外部也删除，都不弹确认。' },
+	{ id: 11, title: '失联批注的编辑：多一个「重新选择原文」，同样可以删除', ref: '3.10', wide: false, viewHeight: 440, sources: ['section4', 'added'],
+		body: note([pLost(), N2, N3]), overlays: [OV.composer('l1', { kind: 'comment', ai: 'on', value: D.lost, status: '原文已删除或修改', tone: 'warning', lost: true })],
+		note: '输入框锚定在失联图标上。改内容后点外部即保存；清空后点外部或点删除按钮即删除。' },
+]);
+
+render('frames-c', [
+	{ id: 12, title: '正文中的标记：评论蓝框、备注橙框，图标在原文末尾', ref: '3.6',
+		body: note([pMarked(), seg(N2, { q: '按使用场景重新分类', wrap: q => R(D.rTpl, TM.c, q, 'r2') }), seg(N3, { q: '配置迁移脚本', wrap: q => C(D.cMig, TM.e, q, 'c3') }, { q: '还没有覆盖团队库', wrap: q => R(D.rMig, TM.f, q, 'r3') })]),
+		zoom: [['评论 ', C('示例', TM.a, '被评论的文字')], ['备注 ', R('示例', TM.a, '被备注的文字')], ['相邻的两条 ', C('示例', TM.a, '评论的文字'), R('示例', TM.a, '备注的文字')]] },
+	{ id: 13, title: '跨行：每一行分别加边框，图标在末尾', ref: '3.6',
+		body: note([seg(NARROW, { q: '把发布流程从五步压缩到两步，上线后的第一周新建笔记', wrap: q => R(D.rFlow, TM.b, q, 'r4') })], { lineWidth: '22em' }) },
+	{ id: 14, title: '评论与备注并存：外圈评论、内圈备注，图标评论在前', ref: '3.6', wide: false, sources: ['section4'],
+		body: note([pBoth(), N2, N3]),
+		zoom: [['并存 ', B('评论', '备注', TM.a, '同一段文字')]] },
+	{ id: 15, title: '失联图标：与正常图标明显区分', ref: '3.10', wide: false, sources: ['section4', 'added'],
+		body: note([pLost(), seg(N2, { q: '最近用过的三个模板', wrap: q => [q, LR(D.lostR, TM.b, '最近用过的三个模板', 'l2')] })]),
+		zoom: [['正常 ', C('示例', TM.a, '有原文')], ['失联 ', LC('示例', TM.a, '原来的文字')], ['正常 ', R('示例', TM.a, '有原文')], ['失联 ', LR('示例', TM.a, '原来的文字')]],
+		note: '方案是虚线圈、缩小的类型图标和右上角的红色角标。笔记还在但原文找不到时，图标留在这条批注最后一次已知的位置。' },
+]);
+
+render('frames-d', [
+	{ id: 16, title: '悬浮卡片：上部是批注正文，左下是创建时间，右下是类型', ref: '3.7', sources: ['section4', 'fixed'],
+		wins: [
+			{ cap: '评论', viewHeight: 400, body: note([seg(N1, { q: '提升了三成', wrap: q => C(D.cThree, TM.a, q, 'c1') })]), overlays: [OV.card('c1-c', { body: D.cThree, time: TM.a, kind: 'comment' })] },
+			{ cap: '备注', viewHeight: 400, body: note([seg(N1, { q: '暂时不能下结论', wrap: q => R(D.rWait, TM.b, q, 'r1') })]), overlays: [OV.card('r1-r', { body: D.rWait, time: TM.b, kind: 'remark' })] },
+		],
+		note: '鼠标停在图标上出现，离开图标和卡片后延迟一小会儿消失，让鼠标能从图标移到卡片上。点卡片任意位置进入编辑，编辑界面替换卡片。卡片上没有按钮，右下角标明是评论还是备注。时间是创建时间，编辑后不变；月、日不补零，时分秒补零。' },
+	{ id: 17, title: '跨笔记同文：卡片下方列出其他笔记里原文相同的批注', ref: '3.8', viewHeight: 430,
+		body: note([seg(N2, { q: '按使用场景重新分类', wrap: q => C(D.cTpl, TM.c, q, 'c2') }), N3]), overlays: [OV.card('c2-c', { body: D.cTpl, time: TM.c, kind: 'comment', peers: PEERS.slice(0, 3) })],
+		note: '每条显示笔记名称、批注正文和创建时间。只列能在自己笔记里定位到的批注，本笔记里的不列。点一条就在新标签页打开那篇笔记并跳到原文，不进入编辑。' },
+	{ id: 18, title: '同文批注超过 5 条：卡片内部滚动', ref: '3.8', wide: false, viewHeight: 580, sources: ['section4', 'added'],
+		body: note([seg(N2, { q: '按使用场景重新分类', wrap: q => C(D.cTpl, TM.c, q, 'c2') })]), overlays: [OV.card('c2-c', { body: D.cTpl, time: TM.c, kind: 'comment', peers: PEERS })] },
+	{ id: 19, title: '失联批注的卡片：原正文、原原文、创建时间和提示', ref: '3.10', wide: false, viewHeight: 430,
+		body: note([pLost()]), overlays: [OV.card('l1', { body: D.lost, time: TM.c, quote: D.lostQuote, hint: true, kind: 'comment' })] },
+]);
+
+render('frames-e', [
+	{ id: 20, title: '重新附着：等你选中新文字，选区旁出现确认条', ref: '3.10', sources: ['section4', 'added'],
+		wins: [
+			{ cap: '点了「重新选择原文」之后', viewHeight: 400, body: note([pLost(true), N2, N3]), notices: ['请在正文中选中一段文字（Esc 取消）'] },
+			{ cap: '选中一段文字之后', viewHeight: 400, body: note([pLost(true), seg(N2, sel('在新建菜单里直接露出最近用过的三个模板')), N3]), overlays: [OV.confirm('sel', 'comment')] },
+		],
+		note: '点「确认」即附着到新选区，Esc 取消并保持失联。带焦点环的失联图标表示正在重新选择的是这一条。' },
+	{ id: 21, title: '重新选择时，选中的文字与同类型的批注重叠：不出确认条，直接提示', ref: '3.10', viewHeight: 400, sources: ['fixed', 'added'],
+		body: note([['这次改版把发布流程从五步压缩到两步，上线后的第一周，新建笔记的', { t: 'sel', parts: ['完成率', C(D.cThree, TM.a, '提升了三成', 'c1'), '。不过'] }, '这个数字只统计了桌面端，移动端的样本还不够，暂时不能下结论。'], N2, N3]),
+		notices: ['选中的文字与已有的评论重叠，请换一段文字。'],
+		note: '选中的当下就提示，换一段再选。从工具栏进入时规则相同：选区与同类型的已有批注有任何重叠，不新建，直接打开那一条的编辑（可在图 0 里试）。' },
+]);
+
+render('frames-f', [
+	{ id: 22, title: '阅读视图：同样的边框、图标和卡片，可编辑，不能创建', ref: '3.9',
+		wins: [
+			{ cap: '查看', reading: true, viewHeight: 400, body: note([pMarked(), N2, N3], { reading: true }), overlays: [OV.card('c1-c', { body: D.cThree, time: TM.a, kind: 'comment' })] },
+			{ cap: '点了图标之后：输入框锚定在被点击的图标上', reading: true, viewHeight: 450, body: note([pMarked(), N2, N3], { reading: true }), overlays: [OV.composer('c1-c', { kind: 'comment', ai: 'on', value: D.cThree })] },
+		],
+		note: '阅读视图没有工具栏，所以不能新建。悬停预览、嵌入和导出 PDF 里不显示批注。' },
+]);
+
+render('frames-g', [
+	{ id: 23, title: '三种提示', ref: '3.3、3.4、3.15', sources: ['fixed', 'added'],
+		wins: [
+			{ cap: '保存被拒', fixed: true, viewHeight: 272, body: note([N3]), notices: ['选中的文字与已有的评论重叠，没有保存。'] },
+			{ cap: '关闭或切换笔记时原文已无效', fixed: true, viewHeight: 272, body: note([N3]), notices: ['原文已找不到，这条评论没有保存。'] },
+			{ cap: '生成期间选区变了', fixed: true, viewHeight: 272, body: note([N3]), notices: ['选区已变化，已停止生成。'] },
+		],
+		note: '用的是 Obsidian 自带的提示，文案是我补充的。' },
+	{ id: 24, title: 'AI 快捷操作的结果弹窗：「保存为评论」「保存为备注」启用', ref: '3.15', modal: quickResult(),
+		note: '结果生成完、可以编辑之后两个按钮可点。点后把当前结果的纯文字存为选区的对应类型并关闭弹窗，正文里随即出现边框和图标；选区与同类型批注重叠时拒绝、提示、不关闭。' },
+	{ id: 25, title: '确认框：笔记改名或移动后找到唯一候选', ref: '3.12', sources: ['section4', 'added'], modal: confirmHtml(),
+		note: '插件没运行时笔记被移动或改名，重启后按旧路径打包查找。只有一个候选且大多数原文能命中才弹这个框，同意后才关联。' },
+	{ id: 26, title: '命令「查看找不到所属笔记的批注」', ref: '3.12', sources: ['added'],
+		wins: [
+			{ cap: '有这类批注', modal: orphansHtml(false) },
+			{ cap: '没有时', modal: orphansHtml(true) },
+		],
+		note: '按你选的方案：按旧路径分组，每组一个「指定笔记…」，数据在此之前保持原样。' },
+	{ id: 27, title: '「指定笔记…」：用 Obsidian 自带的笔记选择器选一篇', ref: '3.12', sources: ['added'], modal: pickerHtml(),
+		note: '选定后整组改归属到这篇笔记，再按现有规则重新定位；定位不上的显示为失联图标，可以用「重新选择原文」接回。' },
+]);
+
+render('frames-h', [
+	{ id: 28, title: '服务设置新增子标签「评论与备注」，排在「快捷操作」之后', ref: '3.13', sources: ['fixed', 'added'], full: settingsPage(),
+		note: '原生设置行：两个颜色选择器（点色块打开系统取色面板）、一个模型下拉（首项「跟随聊天模型」，只列可用的文本模型）、一个开关。两段说明直接可见；页面开头那行用法说明可去掉。读取时校验，不合法的值回落到默认值。' },
+]);
+
+/* ---------- 细节清单 ---------- */
+const CONFIRM = [
+	{ figs: [1], title: '关闭「启用快捷操作」后，工具栏连同评论、备注入口一起隐藏', text: '需求写“工具栏的显示条件不变”，现有条件包含这个开关。已有批注仍显示、可编辑，只是不能再新建。' },
+	{ figs: [2, 3], title: '输入框用占位文字「写评论…」「写备注…」区分类型', text: '需求只写了输入框、AI 按钮和状态行，没写怎么看出当前是评论还是备注。按你的意见：输入框沿用占位文字，悬浮卡片在右下角标类型（见图 16）。' },
+	{ figs: [4], title: '生成中 AI 按钮显示加载圈', text: '需求要求“显示进行中且不可再次点击”，没定样式。' },
+	{ figs: [5, 6], title: '生成失败时的状态行文案', text: '需求第 4 节：没有输出就恢复原输入，有部分输出就保留，原因写在状态行。' },
+	{ figs: [8, 9], title: '滚动条只有一条，在按钮列左边', text: '按你的意见：文字区自己滚动，滚动条不和 AI 按钮重合；没有滚动条时文字区占满，按钮位置不变、不留空白。原型按同一条定位规则算出位置，窗口边缘的实际观感待人工确认。Obsidian 的滚动条平时隐藏、滚动时才出现，原型里画成常显，便于看出可以滚动。' },
+	{ figs: [10, 11], title: '编辑时右下角有删除按钮', text: '按你的意见：在 AI 按钮正下方，中心点对齐，点一下直接删除这条批注，不弹确认。清空后点外部仍然可以删除。新建时没有这个按钮。' },
+	{ figs: [11], title: '「重新选择原文」排在左下，上方一行提示「原文已删除或修改」', text: '需求第 4 节只写了有这个按钮。它紧挨着右下角的删除按钮。' },
+	{ figs: [12, 14], title: '边框带 2 像素圆角，图标 16 像素、紧贴原文末尾', text: '需求只定了 1 像素实线和图标位置。' },
+	{ figs: [15], title: '失联图标的造型', text: '需求第 4 节只要求与正常图标明显区分。方案：虚线圈、缩小的类型图标、右上角红色警示角标。' },
+	{ figs: [16], title: '卡片右下角标明类型', text: '按你的意见：需求第 4 节说卡片上没有按钮；卡片除了正文和创建时间，右下角用类型图标和「评论」「备注」标明类型。' },
+	{ figs: [17, 18], title: '跨笔记条目的排布，以及一条例外', text: '每条两行：笔记名和时间、批注正文。点条目是跳转，不进入编辑，这是“点击卡片任意位置进入编辑”的例外。列表上方加了一行小标题说明这些是什么；超过 5 条时卡片内部滚动。' },
+	{ figs: [20, 21], title: '重新附着的操作流程', text: '需求第 4 节。我补充了三样：进入等待状态时的一条提示，选区旁的确认条（「取消」「确认」），新选区与同类型批注重叠时的提示。' },
+	{ figs: [23], title: '三条提示的文案', text: '分别对应：保存被拒、切换笔记时未保存、生成被停止。' },
+	{ figs: [25], title: '关联确认框的文案', text: '需求第 4 节：唯一高比例候选时弹确认框。' },
+	{ figs: [26, 27], title: '「查看找不到所属笔记的批注」弹窗的排布', text: '按你选的“查看并指定笔记”：按旧路径分组，每组一个「指定笔记…」，用 Obsidian 自带的笔记选择器选一篇。指定后整组改归属，定位不上的显示为失联图标。' },
+	{ figs: [28], title: '设置页的两段说明直接可见，而不藏进帮助图标', text: '项目现有做法是把每行说明藏进名称旁的帮助图标；需求要求设置页“写明”会发送什么，所以这里画成直接可见。' },
+	{ figs: [], title: '浅色主题下，备注的默认橙色对比度略低', text: '#ec7500 对白底约 2.95:1（我按 WCAG 公式估算），略低于非文字对比 3:1 的门槛；深色主题下两种颜色都够。默认值仍按需求，可以在设置里改，也可以把默认值调深一点。' },
+];
+document.getElementById('confirm-list').innerHTML = CONFIRM.map(item => `<li><span class="where">${item.figs.length ? item.figs.map(f => `<a href="#fig-${f}">图 ${f}</a>`).join('、') : '整体观感'}</span><div><p><b>${esc(item.title)}</b></p><p>${esc(item.text)}</p></div></li>`).join('');
+
+/* ---------- 图 0：可操作的闭环（只在页面内模拟，不发请求、不写文件） ---------- */
+function initLoop() {
+	const root = document.getElementById('loop');
+	const GEN = { comment: D.gen, remark: '口径待确认：这里的“两步”是否包含审核环节。等流程文档更新后回来核对这段结论。' };
+	const STEPS = ['在正文里选中一段文字', '点工具栏上的「评论」或「备注」', '写内容，或点 AI 按钮生成', '点输入框以外的位置保存', '鼠标停在尾部图标上看卡片', '点图标进入编辑；点右下角的删除按钮即删除', '进阶：点失联图标，重新选择原文'];
+	const START_TIME = { comment: TM.a, remark: TM.b };
+	const initialParas = () => `<p>${inline(seg(N1, { q: '提升了三成', wrap: q => C(D.cThree, TM.a, q, 'Lc1') }, { q: '暂时不能下结论', wrap: q => R(D.rWait, TM.b, q, 'Lr1') }))}</p><p>${md(N2)}</p><p>${inline(seg(N3, { q: '需要在灰度前', wrap: q => [LR(D.lostR, TM.b, '还没有覆盖团队库', 'Ll1'), q] }))}</p>`;
+	root.innerHTML = `<div class="host-window" id="loop-window">${chrome({})}<div class="host-view"><div class="host-text host-editor" id="loop-text"><div class="host-title">产品复盘</div>${initialParas()}</div></div></div><aside aria-label="操作步骤"><ol class="loop-steps">${STEPS.map((s, i) => `<li data-step="${i + 1}">${s}</li>`).join('')}</ol><div class="loop-log" id="loop-log" role="status" aria-live="polite"><p class="is-new">还没有操作。在正文里拖选一段文字试试。</p></div><button type="button" class="scribe-ui-button loop-reset" id="loop-reset">重置演示</button></aside>`;
+
+	const win = root.querySelector('#loop-window'), view = win.querySelector('.host-view'), text = root.querySelector('#loop-text');
+	const logEl = root.querySelector('#loop-log'), stepEls = [...root.querySelectorAll('[data-step]')];
+	const initial = text.innerHTML;
+	let composer = null, toolbar = null, card = null, bar = null, generating = null, waiting = null, showTimer = 0, hideTimer = 0, pending = false;
+	const KIND_KEY = { comment: 'c', remark: 'r' };
+	const doc = view.ownerDocument;
+	const maxInput = () => parseFloat(getComputedStyle(text).getPropertyValue('--scribe-annotation-composer-max')) || 180;
+
+	const say = html => {
+		const p = doc.createElement('p'); p.className = 'is-new'; p.innerHTML = html;
+		[...logEl.children].forEach(n => n.classList.remove('is-new'));
+		logEl.prepend(p);
+		while (logEl.children.length > 5) logEl.lastChild.remove();
+	};
+	const at = n => stepEls.forEach(el => { const k = +el.dataset.step; el.classList.toggle('is-done', k < n); el.classList.toggle('is-now', k === n); });
+	const done = () => stepEls.forEach(el => { el.classList.add('is-done'); el.classList.remove('is-now'); });
+	const notice = message => { const n = doc.createElement('div'); n.className = 'host-notice'; n.setAttribute('role', 'status'); n.textContent = message; win.append(n); setTimeout(() => n.remove(), 4200); };
+	const clearSelection = () => doc.getSelection()?.removeAllRanges();
+	const selection = () => {
+		const s = doc.getSelection();
+		if (!s || !s.rangeCount || s.isCollapsed) return null;
+		const r = s.getRangeAt(0);
+		return text.contains(r.commonAncestorContainer) ? r : null;
+	};
+	const viewRect = () => view.getBoundingClientRect();
+	function mount(html) {
+		const t = doc.createElement('template'); t.innerHTML = html;
+		const el = t.content.firstElementChild;
+		['data-at', 'data-side', 'data-gap'].forEach(a => el.removeAttribute(a));
+		view.append(el);
+		return el;
+	}
+
+	/* 标记的读取与重画：边框和它后面的图标总是一起处理 */
+	const marksOf = kind => [...text.querySelectorAll('.scribe-annotation')].filter(el => readMark(el).some(e => e.kind === kind));
+	/* 首尾刚好相接不算重叠。按正文字符位置比较，不用 compareBoundaryPoints 的跨端比较：它的方向与名字相反 */
+	const whole = doc.createRange(); whole.selectNodeContents(text);
+	const offsetOf = (n, o) => { const rr = whole.cloneRange(); rr.setEnd(n, o); return rr.toString().length; };
+	const bounds = r => [offsetOf(r.startContainer, r.startOffset), offsetOf(r.endContainer, r.endOffset)];
+	const overlaps = (r, el) => { const x = doc.createRange(); x.selectNodeContents(el); const [a, b] = bounds(x), [s, e] = bounds(r); return s < b && a < e; };
+	/* 一段文字后面跟着它的图标按钮：并存的批注有两个，评论在前 */
+	const iconsOf = span => { const out = []; for (let n = span.nextElementSibling; n && n.classList.contains('scribe-annotation-icon'); n = n.nextElementSibling) out.push(n); return out; };
+	const markOf = btn => { let n = btn.previousElementSibling; while (n && n.classList.contains('scribe-annotation-icon')) n = n.previousElementSibling; return n && n.classList.contains('scribe-annotation') ? n : null; };
+	const dropIcons = span => iconsOf(span).forEach(n => n.remove());
+	function readMark(span) {
+		return iconsOf(span).map(n => ({ kind: KIND_KEY[n.dataset.kind], body: n.dataset.body, time: n.dataset.time }));
+	}
+	function paintMark(span, entries) {
+		dropIcons(span);
+		if (!entries.length) { span.replaceWith(...[...span.childNodes]); return; }
+		const next = doc.createElement('span');
+		next.className = entries.length > 1 ? 'scribe-annotation scribe-annotation-both' : `scribe-annotation scribe-annotation-${KIND[entries[0].kind]}`;
+		while (span.firstChild) next.append(span.firstChild);
+		span.replaceWith(next);
+		let last = next;
+		for (const e of [...entries].sort((a, b) => (a.kind === 'r') - (b.kind === 'r'))) {
+			const btn = makeIcon(KIND[e.kind], e.body); btn.dataset.time = e.time; last.after(btn); last = btn;
+		}
+	}
+	function makeIcon(kind, body, lost = false) {
+		const t = doc.createElement('template'); t.innerHTML = iconButton(kind, body, newKey(), lost);
+		const btn = t.content.firstElementChild; bindIcon(btn); return btn;
+	}
+	function bindIcon(btn) {
+		btn.addEventListener('click', () => { if (waiting) return; openComposer(btn.classList.contains('scribe-annotation-icon-lost')
+			? { kind: btn.dataset.kind, value: btn.dataset.body, lost: true, mark: { btn } }
+			: { kind: btn.dataset.kind, value: btn.dataset.body, mark: { span: markOf(btn), btn } }); });
+		btn.addEventListener('pointerenter', () => { clearTimeout(hideTimer); clearTimeout(showTimer); showTimer = setTimeout(() => showCard(btn), 150); });
+		btn.addEventListener('pointerleave', () => { clearTimeout(showTimer); clearTimeout(hideTimer); hideTimer = setTimeout(hideCard, 180); });
+		btn.addEventListener('focus', () => showCard(btn));
+		btn.addEventListener('blur', () => setTimeout(hideCard, 120));
+	}
+	const bindAll = () => text.querySelectorAll('.scribe-annotation-icon').forEach(btn => {
+		btn.dataset.time ??= START_TIME[btn.dataset.kind];
+		if (btn.classList.contains('scribe-annotation-icon-lost')) btn.dataset.quote = btn.dataset.kind === 'remark' ? D.lostQuoteR : D.lostQuote;
+		bindIcon(btn);
+	});
+
+	/* 悬浮卡片 */
+	function hideCard() { clearTimeout(showTimer); card?.remove(); card = null; }
+	function showCard(btn) {
+		if (composer || waiting) return;
+		hideCard();
+		const lost = btn.classList.contains('scribe-annotation-icon-lost');
+		card = mount(OV.card('', { body: btn.dataset.body, time: btn.dataset.time || '', quote: lost ? btn.dataset.quote || '' : '', hint: lost, kind: btn.dataset.kind }).html);
+		card.addEventListener('pointerenter', () => clearTimeout(hideTimer));
+		card.addEventListener('pointerleave', () => { hideTimer = setTimeout(hideCard, 120); });
+		card.addEventListener('click', () => { hideCard(); btn.click(); });
+		place(card, btn.getBoundingClientRect(), viewRect(), { side: 'bottom', gap: 4 });
+		if (!lost) at(6);
+	}
+
+	/* 悬浮输入框 */
+	function setStatus(message, tone = '') {
+		let line = composer.el.querySelector('.scribe-annotation-status');
+		if (!message) { line?.remove(); return; }
+		if (!line) { line = doc.createElement('p'); line.className = 'scribe-annotation-status'; line.setAttribute('role', 'status'); composer.el.querySelector('.scribe-annotation-field').append(line); }
+		line.innerHTML = tone ? svg('circle-alert') + esc(message) : esc(message); line.dataset.tone = tone;
+	}
+	const anchor = () => union(composer.range ? [...composer.range.getClientRects()]
+		: composer.lost ? [composer.mark.btn.getBoundingClientRect()] : [...composer.mark.span.getClientRects()]) || viewRect();
+	const reposition = () => { if (composer) place(composer.el, anchor(), viewRect(), { side: 'bottom', gap: 6 }); };
+	function autosize() {
+		const ta = composer.ta; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, maxInput()) + 'px'; reposition();
+	}
+	const updateAi = () => { composer.el.querySelector('.scribe-annotation-ai').disabled = Boolean(generating) || !composer.ta.value.trim(); };
+	function openComposer(o) {
+		hideToolbar(); hideCard();
+		const box = mount(OV.composer('', { kind: o.kind, value: o.value ?? '', ai: 'on', status: o.lost ? '原文已删除或修改' : '', tone: o.lost ? 'warning' : '', lost: o.lost, edit: !o.range }).html);
+		const ta = doc.createElement('textarea');
+		ta.className = 'scribe-annotation-input'; ta.rows = 1; ta.value = o.value ?? '';
+		ta.setAttribute('aria-label', '写' + KIND_LABEL[o.kind]); ta.placeholder = '写' + KIND_LABEL[o.kind] + '…';
+		box.querySelector('.scribe-annotation-input').replaceWith(ta);
+		composer = { el: box, ta, kind: o.kind, original: o.value ?? '', mark: o.mark, lost: Boolean(o.lost), range: o.range || null, veil: [] };
+		if (o.range) {
+			const vb = viewRect();
+			composer.veil = [...o.range.getClientRects()].map(r => {
+				const v = doc.createElement('div'); v.className = 'host-veil';
+				Object.assign(v.style, { left: r.left - vb.left + 'px', top: r.top - vb.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+				view.append(v); return v;
+			});
+		}
+		autosize(); updateAi(); at(o.range ? 3 : 6);
+		ta.addEventListener('input', () => { autosize(); updateAi(); if (!generating) setStatus(''); });
+		ta.addEventListener('keydown', e => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); if (generating) stopGenerating('已停止'); else commit(); } });
+		const ai = box.querySelector('.scribe-annotation-ai');
+		ai.addEventListener('pointerdown', e => e.preventDefault()); // 保住输入框的焦点
+		ai.addEventListener('click', startGenerating);
+		box.querySelector('.scribe-annotation-foot button')?.addEventListener('click', startWaiting);
+		box.querySelector('.scribe-annotation-delete')?.addEventListener('click', removeAnnotation);
+		ta.focus();
+	}
+	const closeComposer = () => { composer.veil.forEach(v => v.remove()); composer.el.remove(); composer = null; };
+	/* 删除按钮：点一下直接删除，不弹确认 */
+	function removeAnnotation() {
+		const c = composer; if (!c || c.range) return;
+		if (generating) stopGenerating('');
+		const label = KIND_LABEL[c.kind];
+		if (c.lost) c.mark.btn.remove();
+		else paintMark(c.mark.span, readMark(c.mark.span).filter(e => e.kind !== KIND_KEY[c.kind]));
+		closeComposer(); hideCard();
+		say(`已删除这条${c.lost ? '失联的' : ''}${label}，边框和图标消失。`); done();
+	}
+	function commit() {
+		if (!composer || generating) return;
+		const c = composer, value = c.ta.value, label = KIND_LABEL[c.kind];
+		if (c.range) {
+			if (!value.trim()) { closeComposer(); say('输入框为空：不创建任何数据，界面直接收起。'); return; }
+			createMark(c, value.trim()); closeComposer(); at(5);
+			say(`保存 1 条${label}，正文里出现边框和图标。等笔记保存后才写入 <b>.scribe-ai/annotations.json</b>。`);
+		} else if (c.lost) {
+			if (!value.trim()) { c.mark.btn.remove(); say(`已删除这条失联的${label}。`); done(); }
+			else if (value !== c.original) { c.mark.btn.dataset.body = value.trim(); c.mark.btn.setAttribute('aria-label', `失联的${label}：${value.trim()}`); say('内容有变化，已保存；等笔记保存后写盘。'); }
+			else say('内容没有变化，不写盘。');
+			closeComposer();
+		} else {
+			const key = KIND_KEY[c.kind], mine = e => e.kind === key, before = readMark(c.mark.span);
+			if (!value.trim()) { paintMark(c.mark.span, before.filter(e => !mine(e))); closeComposer(); say(`清空后点击外部：这条${label}已删除，边框和图标消失。`); done(); return; }
+			const changed = value.trim() !== c.original.trim();
+			if (changed) paintMark(c.mark.span, before.map(e => mine(e) ? { ...e, body: value.trim() } : e));
+			closeComposer();
+			say(changed ? '内容有变化，已保存；等笔记保存后写盘。' : '内容没有变化，不写盘。');
+		}
+	}
+	/* 新建：选区只与另一类型的批注重叠时照常新建，重叠的部分合成“并存” */
+	function createMark(c, body) {
+		const r = c.range, otherKey = c.kind === 'comment' ? 'r' : 'c';
+		const entries = [{ kind: KIND_KEY[c.kind], body, time: stamp(new Date()) }];
+		const merged = r.cloneRange(), mergedMarks = [];
+		for (const el of text.querySelectorAll('.scribe-annotation')) {
+			if (!readMark(el).some(e => e.kind === otherKey) || !overlaps(merged, el)) continue;
+			const or = doc.createRange(); or.selectNodeContents(el);
+			if (merged.compareBoundaryPoints(Range.START_TO_START, or) > 0) merged.setStart(or.startContainer, or.startOffset);
+			if (merged.compareBoundaryPoints(Range.END_TO_END, or) < 0) merged.setEnd(or.endContainer, or.endOffset);
+			entries.unshift(...readMark(el));
+			dropIcons(el);
+			mergedMarks.push(el);
+		}
+		const span = doc.createElement('span'); span.append(merged.extractContents()); merged.insertNode(span);
+		mergedMarks.forEach(el => el.replaceWith(...el.childNodes)); // 内容已并入新范围，旧标记只可能包着新范围或已是空壳
+		span.querySelectorAll('.scribe-annotation').forEach(inner => inner.replaceWith(...inner.childNodes));
+		paintMark(span, entries);
+	}
+
+	/* AI 生成 */
+	function startGenerating() {
+		const c = composer;
+		if (!c || generating || !c.ta.value.trim()) return;
+		generating = { full: GEN[c.kind], n: 0, before: c.ta.value, timer: 0 };
+		const ai = c.el.querySelector('.scribe-annotation-ai'); ai.innerHTML = '<span class="scribe-ui-spinner" aria-hidden="true"></span>'; ai.disabled = true;
+		setStatus('正在生成…');
+		say('发送输入框内容、选中的文字和整篇笔记原文给所选模型（原型只演示，不发真实请求）。请求计入「快捷操作」用量。');
+		generating.timer = setInterval(() => {
+			generating.n = Math.min(generating.full.length, generating.n + 2);
+			c.ta.value = generating.full.slice(0, generating.n); autosize();
+			if (generating.n >= generating.full.length) { stopGenerating(''); say('AI 生成完成，原有输入已被替换。'); }
+		}, 36);
+	}
+	function stopGenerating(message) {
+		const c = composer;
+		clearInterval(generating.timer); generating = null;
+		const ai = c.el.querySelector('.scribe-annotation-ai'); ai.innerHTML = svg('sparkles'); updateAi();
+		setStatus(message, message === '已停止' ? '' : 'error');
+		if (message) notice(message);
+	}
+
+	/* 重新附着 */
+	let lastRefusal = 0;
+	function refuse() { if (Date.now() - lastRefusal < 1500) return; lastRefusal = Date.now(); notice(`选中的文字与已有的${KIND_LABEL[waiting.kind]}重叠，请换一段文字。`); }
+	function startWaiting() {
+		const c = composer; if (!c || generating) return;
+		const btn = c.mark.btn, body = c.ta.value.trim() || c.original;
+		btn.dataset.body = body; btn.setAttribute('aria-label', `失联的${KIND_LABEL[c.kind]}：${body}`);
+		closeComposer(); hideToolbar();
+		waiting = { kind: c.kind, body, btn }; btn.classList.add('is-target');
+		notice('请在正文中选中一段文字（Esc 取消）');
+		say('已收起输入框，等待你在正文里选中一段文字。这条批注的数据保持不变。');
+	}
+	const hideBar = () => { bar?.remove(); bar = null; };
+	function cancelWaiting() {
+		if (!waiting) return;
+		waiting.btn.classList.remove('is-target'); waiting = null; hideBar(); clearSelection();
+		say('已取消重新选择，这条批注保持失联，数据不变。');
+	}
+	function attach() {
+		const r = selection(); if (!r || !waiting) return;
+		if (marksOf(KIND_KEY[waiting.kind]).some(el => overlaps(r, el))) { hideBar(); refuse(); return; }
+		const span = doc.createElement('span'); span.append(r.extractContents()); r.insertNode(span);
+		paintMark(span, [{ kind: KIND_KEY[waiting.kind], body: waiting.body, time: waiting.btn.dataset.time }]);
+		waiting.btn.remove(); waiting = null; hideBar(); clearSelection();
+		say('已重新附着到新的原文，边框和图标恢复正常。'); done();
+	}
+
+	/* 工具栏 */
+	const hideToolbar = () => { toolbar?.remove(); toolbar = null; };
+	function showToolbar(r) {
+		hideToolbar();
+		const a = union([...r.getClientRects()]); if (!a) return;
+		toolbar = mount(OV.toolbar().html);
+		toolbar.addEventListener('pointerdown', e => { if (e.button === 0) e.preventDefault(); });
+		toolbar.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+			const act = b.getAttribute('aria-label') || b.textContent.trim();
+			if (act === '评论' || act === '备注') pick(act === '评论' ? 'comment' : 'remark');
+			else say(`「${act}」沿用现有功能，原型不演示。`);
+		}));
+		place(toolbar, a, viewRect(), { side: 'top', gap: 7 });
+		at(2);
+	}
+	function pick(kind) {
+		const r = selection(); if (!r) return;
+		const hit = marksOf(KIND_KEY[kind]).find(el => overlaps(r, el));
+		if (hit) {
+			const btn = iconsOf(hit).find(b => b.dataset.kind === kind);
+			openComposer({ kind, value: btn.dataset.body, mark: { span: hit, btn } });
+			say(`选中的文字与已有的${KIND_LABEL[kind]}重叠：没有新建，直接进入那一条的编辑。`);
+			return;
+		}
+		openComposer({ kind, range: r.cloneRange() });
+		say(`工具栏已隐藏，打开${KIND_LABEL[kind]}输入框。`);
+	}
+	function onSelection() {
+		if (generating) { if (selection()) stopGenerating('选区已变化，已停止生成。'); return; }
+		if (composer) return;
+		const r = selection();
+		if (waiting) {
+			if (!r) { hideBar(); return; }
+			// 与同类型的批注重叠时不给确认条：给了也只会被拒
+			if (marksOf(KIND_KEY[waiting.kind]).some(el => overlaps(r, el))) { hideBar(); refuse(); return; }
+			showBar(r); return;
+		}
+		if (!r) { hideToolbar(); return; }
+		showToolbar(r);
+	}
+	function showBar(r) {
+		hideBar();
+		bar = mount(OV.confirm('', waiting.kind).html);
+		bar.querySelector('[data-variant="ghost"]').addEventListener('click', cancelWaiting);
+		bar.querySelector('[data-variant="primary"]').addEventListener('click', attach);
+		bar.addEventListener('pointerdown', e => { if (e.button === 0) e.preventDefault(); });
+		const a = union([...r.getClientRects()]); if (a) place(bar, a, viewRect(), { side: 'bottom', gap: 6 });
+	}
+
+	doc.addEventListener('selectionchange', () => { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; onSelection(); }); });
+	doc.addEventListener('pointerdown', e => { if (composer && !composer.el.contains(e.target)) commit(); }, true);
+	doc.addEventListener('keydown', e => {
+		if (e.key !== 'Escape' || e.isComposing) return;
+		if (waiting) { e.preventDefault(); cancelWaiting(); }
+		else if (toolbar && !composer && selection()) { hideToolbar(); clearSelection(); }
+	}, true);
+	root.querySelector('#loop-reset').addEventListener('click', () => {
+		if (generating) stopGenerating('');
+		if (composer) closeComposer();
+		hideToolbar(); hideCard(); hideBar(); waiting = null;
+		text.innerHTML = initial; bindAll(); clearSelection();
+		logEl.innerHTML = '<p class="is-new">已重置。</p>'; at(1);
+	});
+	bindAll(); at(1);
+	return { resize() { hideToolbar(); hideCard(); if (composer) reposition(); } };
+}
+
+document.querySelectorAll('input[name="theme"]').forEach(input => input.addEventListener('change', () => { document.documentElement.dataset.theme = input.value; }));
+const loop = initLoop();
+const relayout = () => { layout(); loop.resize(); };
+requestAnimationFrame(() => layout());
+addEventListener('load', () => layout());
+addEventListener('resize', relayout);
+</script>
+</body>
+</html>

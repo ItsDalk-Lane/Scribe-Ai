@@ -8,6 +8,7 @@ import { Combobox } from '@base-ui/react/combobox';
 import { useId, useRef, useState } from 'react';
 import { isImeComposing } from '../src/interaction/composerKeyboard';
 import { IconButton } from '../src/ui/IconButton';
+import { AnnotationCard, AnnotationComposer } from '../src/ui/AnnotationCard';
 import { Button } from '../src/ui/Button';
 import { PrimitiveSamples } from './PrimitiveSamples';
 import { Input } from '../src/ui/Input';
@@ -115,6 +116,19 @@ function QuestionSample({ report }: { report: (message: string) => void }) {
 	</section>;
 }
 
+function AnnotationSample() {
+	const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+	const [open, setOpen] = useState(false);
+	const [value, setValue] = useState('补充本段数据的出处。');
+	return <section>
+		<h3>笔记批注</h3>
+		<AnnotationCard kind="comment" kindLabel="评论" body={value} time="2026/12/5 10:15:36" onClick={() => setOpen(true)}/>
+		<Button ref={setAnchor} aria-expanded={open} onClick={() => setOpen(!open)}>编辑评论示例</Button>
+		{open && anchor && <AnnotationComposer anchor={anchor} aria-label="评论输入框" placeholder="写评论" aiLabel="生成评论"
+			value={value} onChange={setValue} onGenerate={() => setValue('建议添加原始数据链接。')} onDismiss={() => setOpen(false)}/>}
+	</section>;
+}
+
 function ConversationSamples({ report }: { report: (message: string) => void }) {
 	const [shown, setShown] = useState(false);
 	const [status, setStatus] = useState<'available' | 'archived' | 'deleted'>('available');
@@ -207,6 +221,7 @@ export function GalleryContent({ app, mountNative }: { app?: App; mountNative?: 
 				<Menu disabled trigger={<Button>禁用菜单</Button>}><MenuItem>示例操作</MenuItem></Menu>
 			</section>
 			<QuestionSample report={report}/>
+			<AnnotationSample/>
 			<ConversationSamples report={report}/>
 			<PrimitiveSamples report={report} mountNative={mountNative}/>
 			{app && <section><h4>聊天图片缩略图</h4>

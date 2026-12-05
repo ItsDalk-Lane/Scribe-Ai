@@ -1,9 +1,10 @@
+import { tr } from './locales/translate';
 import { AbstractInputSuggest, Setting } from 'obsidian';
 import type { App, TFolder } from 'obsidian';
 import type ScribeAiPlugin from '../main';
 import { SCRIBE_DATA_DIRECTORY } from '../orchestration/storage/paths';
 import { availableMediaSelections, selectedMedia, AGENT_PLAN_PROVIDER_ID, type MediaSelection, type MediaSettings } from '../orchestration/settings/mediaSettings';
-import { errorText, tr } from './skills/dialog';
+import { errorText } from './skills/dialog';
 
 type SaveMedia = (update: (current: MediaSettings) => MediaSettings) => Promise<boolean>;
 
@@ -98,12 +99,12 @@ export function renderMediaSettings(group: HTMLElement, plugin: ScribeAiPlugin):
 	const status = group.createDiv({ cls: 'scribe-settings-description', attr: { role: 'status' } });
 	const save = saveWithStatus(plugin, status);
 	for (const [kind, name] of [
-		['image', tr('图片生成模型', 'Image generation model')],
-		['video', tr('视频生成模型', 'Video generation model')],
-		['speech-synthesis', tr('语音合成模型', 'Speech synthesis model')],
-		['speech-recognition', tr('语音识别模型', 'Speech recognition model')],
-		['image-edit', tr('图片编辑模型', 'Image editing model')],
-		['video-edit', tr('视频编辑模型', 'Video editing model')],
+		['image', tr('image-generation-model')],
+		['video', tr('video-generation-model')],
+		['speech-synthesis', tr('speech-synthesis-model')],
+		['speech-recognition', tr('speech-recognition-model')],
+		['image-edit', tr('image-editing-model')],
+		['video-edit', tr('video-editing-model')],
 	] as const) {
 		const key = ({ providerId, model }: MediaSelection) => providerId === AGENT_PLAN_PROVIDER_ID ? model : JSON.stringify([providerId, model]);
 		const choices = new Map(availableMediaSelections(settings, kind).map((entry) => [key(entry), entry]));
@@ -117,8 +118,8 @@ export function renderMediaSettings(group: HTMLElement, plugin: ScribeAiPlugin):
 				const label = settings.communication?.providerNames[providerId] ?? providers.get(providerId) ?? providerId;
 				input.addOption(value, `${label} / ${model}`);
 			}
-			if (selection() && !choices.has(selection())) input.addOption(selection(), tr('已选模型不可用', 'Saved model unavailable'));
-			else if (!choices.size) input.addOption('', tr('请先在模型设置中添加', 'Add a model in model settings'));
+			if (selection() && !choices.has(selection())) input.addOption(selection(), tr('saved-model-unavailable'));
+			else if (!choices.size) input.addOption('', tr('add-a-model-in-model-settings'));
 			if (!choices.size) input.setDisabled(true);
 			input.setValue(selection()).onChange(async (selected) => {
 				const choice = choices.get(selected);
@@ -137,15 +138,15 @@ export function renderMediaSettings(group: HTMLElement, plugin: ScribeAiPlugin):
 
 export function renderMediaDirectorySettings(panel: HTMLElement, plugin: ScribeAiPlugin): void {
 	const group = panel.createDiv({ cls: 'scribe-settings-group' });
-	group.createDiv({ cls: 'scribe-settings-group-title', text: tr('媒体文件保存位置', 'Media output folders') });
+	group.createDiv({ cls: 'scribe-settings-group-title', text: tr('media-output-folders') });
 	const status = group.createDiv({ cls: 'scribe-settings-description', attr: { role: 'status' } });
 	const save = saveWithStatus(plugin, status);
-	for (const [field, name] of [['imageDirectory', tr('图片保存目录', 'Image output folder')],
-		['videoDirectory', tr('视频保存目录', 'Video output folder')],
-		['speechDirectory', tr('生成语音保存目录', 'Generated speech output folder')]] as const) {
+	for (const [field, name] of [['imageDirectory', tr('image-output-folder')],
+		['videoDirectory', tr('video-output-folder')],
+		['speechDirectory', tr('generated-speech-output-folder')]] as const) {
 		textValue(plugin, new Setting(group).setName(name)
-			.setDesc(tr('填写库内文件夹的相对路径。留空时，产物保存在对话的私有缓存。', 'Enter a vault-relative folder path. Leave blank to keep outputs in the conversation’s private cache.')),
+			.setDesc(tr('enter-a-vault-relative-folder-path-leave-blank-to')),
 			() => plugin.services.settings.media?.[field] ?? '', (value) => save((media) => ({ ...media, [field]: value })),
-			tr('素材', 'Media'));
+			tr('media'));
 	}
 }

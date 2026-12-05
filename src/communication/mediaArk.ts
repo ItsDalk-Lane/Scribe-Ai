@@ -11,15 +11,15 @@ const videos = ['doubao-seedance-2-5-260628', 'doubao-seedance-2-5-flash-261115'
 const planVideos = ['doubao-seedance-2.5', 'doubao-seedance-2.5-flash', 'doubao-seedance-2.0', 'doubao-seedance-2.0-fast', 'doubao-seedance-2.0-mini'];
 
 function imageFields(model: string): MediaField[] {
-	return [{ key: 'size', label: ['尺寸档位或像素宽×高', 'Size preset or pixel width × height'] },
-		{ key: 'output_format', label: ['输出格式', 'Output format'], choices: ['png', 'jpeg'] },
+	return [{ key: 'size', label: ['Size preset or pixel width × height', '尺寸档位或像素宽×高', '尺寸檔位或像素寬×高'] },
+		{ key: 'output_format', label: ['Output format', '输出格式', '輸出格式'], choices: ['png', 'jpeg'] },
 		...(model.includes('5.5') || model.includes('5-5') ? [{
-			key: 'background', label: ['背景透明度', 'Background transparency'] as const, choices: ['auto', 'opaque', 'transparent'],
+			key: 'background', label: ['Background transparency', '背景透明度', '背景透明度'] as const, choices: ['auto', 'opaque', 'transparent'],
 		}] : [])];
 }
 
 function videoFields(model: string): MediaField[] {
-	return [{ key: 'resolution', label: ['视频分辨率', 'Resolution'],
+	return [{ key: 'resolution', label: ['Resolution', '视频分辨率', '影片解析度'],
 		choices: model.includes('flash') || model.includes('fast') || model.includes('mini') ? ['480p', '720p'] : ['480p', '720p', '1080p', '4k'] }];
 }
 
@@ -60,10 +60,10 @@ function videoAdapter(providerId: string, operation: 'video' | 'video-edit', mod
 		endpoint: () => providerId === plan ? ARK_VIDEO_URL : ARK_VIDEO_URL.replace('/plan/', '/'),
 		fields: (model) => [
 			...videoFields(model),
-			...(!edit ? [{ key: 'ratio', label: ['视频宽高比', 'Aspect ratio'] as const, choices: ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', 'adaptive'] },
-				{ key: 'duration', label: ['视频时长（秒）', 'Duration (seconds)'] as const,
+			...(!edit ? [{ key: 'ratio', label: ['Aspect ratio', '视频宽高比', '影片寬高比'] as const, choices: ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', 'adaptive'] },
+				{ key: 'duration', label: ['Duration (seconds)', '视频时长（秒）', '影片時長（秒）'] as const,
 					choices: [-1, ...Array.from({ length: /2[.-]5/u.test(model) ? 27 : 12 }, (_, index) => index + 4)] }] : []),
-			{ key: 'generate_audio', label: ['生成声音', 'Generate audio'], type: 'boolean' },
+			{ key: 'generate_audio', label: ['Generate audio', '生成声音', '生成聲音'], type: 'boolean' },
 		],
 		async run(ctx) {
 			const result = await mediaJson<{ id?: string }>(ctx, ctx.endpoint, {

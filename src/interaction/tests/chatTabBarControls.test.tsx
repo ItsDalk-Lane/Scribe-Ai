@@ -25,10 +25,12 @@ void test('chat tabs navigate overflow, keep panes mounted and retain the host r
 				exports.setTooltip = (element, text) => element.setAttribute('aria-label', text);
 				exports.Menu = class {
 					items = new Map();
+					icons = new Map();
 					addItem(build) {
 						let title;
-						const item = { setTitle(value) { title = value; return item; }, setIcon() { return item; },
-							onClick: (handler) => this.items.set(title, handler) };
+						let icon;
+						const item = { setTitle(value) { title = value; return item; }, setIcon(value) { icon = value; return item; },
+							onClick: (handler) => { this.items.set(title, handler); this.icons.set(title, icon); } };
 						build(item);
 						return this;
 					}
@@ -40,7 +42,7 @@ void test('chat tabs navigate overflow, keep panes mounted and retain the host r
 	});
 	t.after(() => mock.deregister());
 	const NativeMenu = (await import('obsidian')).Menu as typeof HostMenu & {
-		last: { items: Map<string, () => void>; document: Document; hide: () => void };
+		last: { items: Map<string, () => void>; icons: Map<string, string | undefined>; document: Document; hide: () => void };
 	};
 	const { default: ChatTabBar } = await import('../components/ChatTabBar');
 	const { Tabs, Tab, TabList, TabPanel } = await import('../../ui/Tabs');
@@ -101,6 +103,7 @@ void test('chat tabs navigate overflow, keep panes mounted and retain the host r
 		flushSync(() => { action(); NativeMenu.last.hide(); });
 	};
 	const first = getTab('First chat');
+	assert.equal(first.querySelector('.scribe-ui-icon'), null);
 	const draft = view.getByRole<HTMLTextAreaElement>('textbox', { name: 'one draft' });
 	const panel = view.getByRole<HTMLElement>('tabpanel', { name: 'First chat' });
 	assert.equal(first.getAttribute('aria-controls'), panel.id);
@@ -124,12 +127,15 @@ void test('chat tabs navigate overflow, keep panes mounted and retain the host r
 	assert.equal(middle.getAttribute('aria-description'), 'Needs attention');
 	assert.equal(middle.getAttribute('aria-label'), 'Middle chat · Needs attention');
 	assert.equal(middle.getAttribute('title'), null);
+	assert(middle.querySelector('.scribe-ui-icon'));
 	flushSync(() => setMiddleStatus.current?.());
 	assert.equal(middle.getAttribute('aria-label'), null);
 	assert.equal(middle.getAttribute('aria-description'), null);
+	assert.equal(middle.querySelector('.scribe-ui-icon'), null);
 	assert.equal(getTab('Middle chat'), middle);
 	flushSync(() => setMiddleStatus.current?.('attention'));
 	assert.equal(middle.getAttribute('aria-label'), 'Middle chat · Needs attention');
+	assert(middle.querySelector('.scribe-ui-icon'));
 	assert.equal(middle.ownerDocument.activeElement, middle);
 	assert(panel.hidden && draft.isConnected);
 	press(middle, 'End');
@@ -144,6 +150,8 @@ void test('chat tabs navigate overflow, keep panes mounted and retain the host r
 	const more = view.getByRole('button', { name: 'More tabs' });
 	dispatchInDom(() => fireEvent.click(more));
 	assert.deepEqual([...NativeMenu.last.items.keys()], ['Middle chat · Needs attention', 'Last chat']);
+	assert.equal(NativeMenu.last.icons.get('Middle chat · Needs attention'), 'bell-dot');
+	assert.equal(NativeMenu.last.icons.get('Last chat'), undefined);
 	pick('Middle chat · Needs attention', more);
 	const active = getTab('Middle chat');
 	press(active, 'F10', { shiftKey: true });

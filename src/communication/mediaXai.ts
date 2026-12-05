@@ -8,9 +8,9 @@ const imageModels = ['grok-imagine-image-2.0', 'grok-imagine-image', 'grok-imagi
 const videoModel = 'grok-imagine-video';
 
 const imageFields = (model: string): MediaField[] => [
-	{ key: 'aspect_ratio', label: ['图片宽高比', 'Image aspect ratio'], choices: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2:1', '1:2', '19.5:9', '9:19.5', '20:9', '9:20', 'auto'] },
-	{ key: 'resolution', label: ['图片分辨率', 'Image resolution'], choices: ['1k', '2k'] },
-	...(model === 'grok-imagine-image-2.0' ? [{ key: 'quality', label: ['图像质量', 'Image quality'] as [string, string], choices: ['auto', 'low', 'medium'] }] : []),
+	{ key: 'aspect_ratio', label: ['Image aspect ratio', '图片宽高比', '圖片寬高比'], choices: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2:1', '1:2', '19.5:9', '9:19.5', '20:9', '9:20', 'auto'] },
+	{ key: 'resolution', label: ['Image resolution', '图片分辨率', '圖片解析度'], choices: ['1k', '2k'] },
+	...(model === 'grok-imagine-image-2.0' ? [{ key: 'quality', label: ['Image quality', '图像质量', '圖像品質'] as const, choices: ['auto', 'low', 'medium'] }] : []),
 ];
 
 const poll: NonNullable<MediaAdapter['poll']> = async (ctx, id) => {
@@ -49,9 +49,9 @@ export const xaiMedia: readonly MediaAdapter[] = [
 		providerId: 'xai', operation: 'video', models: [videoModel, 'grok-imagine-video-1.5', 'grok-imagine-video-1.5-lite'], input: 'image',
 		endpoint: () => `${host}/videos/generations`,
 		fields: (model) => [
-			{ key: 'duration', label: ['视频秒数', 'Video duration'], choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
-			{ key: 'aspect_ratio', label: ['视频宽高比', 'Video aspect ratio'], choices: ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9', '5:2'] },
-			{ key: 'resolution', label: ['视频分辨率', 'Video resolution'], choices: model === videoModel ? ['480p', '720p'] : ['480p', '720p', '1080p'] },
+			{ key: 'duration', label: ['Video duration', '视频秒数', '影片秒數'], choices: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+			{ key: 'aspect_ratio', label: ['Video aspect ratio', '视频宽高比', '影片寬高比'], choices: ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9', '5:2'] },
+			{ key: 'resolution', label: ['Video resolution', '视频分辨率', '影片解析度'], choices: model === videoModel ? ['480p', '720p'] : ['480p', '720p', '1080p'] },
 		],
 		run: (ctx) => xaiVideo(ctx, false), poll,
 	},
@@ -62,10 +62,10 @@ export const xaiMedia: readonly MediaAdapter[] = [
 	{
 		providerId: 'xai', operation: 'speech-synthesis', models: ['grok-voice-tts'], endpoint: () => `${host}/tts`,
 		fields: [
-			{ key: 'voice_id', label: ['音色 ID', 'Voice ID'], type: 'string', default: 'eve' },
-			{ key: 'language', label: ['语言代码', 'Language code'], type: 'string', default: 'auto' },
-			{ key: 'codec', label: ['音频编码', 'Audio codec'], choices: ['mp3', 'wav', 'pcm'], default: 'mp3' },
-			{ key: 'sample_rate', label: ['采样率（Hz）', 'Sample rate (Hz)'], choices: [16000, 22050, 24000, 32000, 44100, 48000], default: 24000 },
+			{ key: 'voice_id', label: ['Voice ID', '音色 ID', '音色 ID'], type: 'string', default: 'eve' },
+			{ key: 'language', label: ['Language code', '语言代码', '語言代碼'], type: 'string', default: 'auto' },
+			{ key: 'codec', label: ['Audio codec', '音频编码', '音訊編碼'], choices: ['mp3', 'wav', 'pcm'], default: 'mp3' },
+			{ key: 'sample_rate', label: ['Sample rate (Hz)', '采样率（Hz）', '取樣率（Hz）'], choices: [16000, 22050, 24000, 32000, 44100, 48000], default: 24000 },
 		],
 		run: (ctx) => {
 			const { voice_id, language, codec, sample_rate } = ctx.options;
@@ -78,9 +78,9 @@ export const xaiMedia: readonly MediaAdapter[] = [
 	{
 		providerId: 'xai', operation: 'speech-recognition', models: ['grok-voice-transcribe-2.0'], input: 'audio', endpoint: () => `${host}/stt`,
 		fields: [
-			{ key: 'language', label: ['语言代码', 'Language code'], type: 'string' },
-			{ key: 'format', label: ['规范化数字和单位', 'Normalize numbers and units'], type: 'boolean' },
-			{ key: 'diarize', label: ['区分说话人', 'Speaker diarization'], type: 'boolean' },
+			{ key: 'language', label: ['Language code', '语言代码', '語言代碼'], type: 'string' },
+			{ key: 'format', label: ['Normalize numbers and units', '规范化数字和单位', '規範化數字和單位'], type: 'boolean' },
+			{ key: 'diarize', label: ['Speaker diarization', '区分说话人', '區分說話人'], type: 'boolean' },
 		],
 		run: async (ctx) => {
 			const form = new FormData();

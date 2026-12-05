@@ -64,7 +64,7 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 	useLayoutEffect(() => {
 		const container = nav.current?.closest('.scribe-app');
 		const win = container?.ownerDocument.defaultView;
-		if (!container || !win) return;
+		if (!container || !win || container.closest('.scribe-note-dialog')) return;
 		const touch = win.matchMedia('(hover: none)');
 		const measure = () => {
 			if (container.ownerDocument !== win.document) return;

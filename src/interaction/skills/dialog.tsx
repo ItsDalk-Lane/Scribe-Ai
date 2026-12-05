@@ -1,4 +1,6 @@
-import { getLanguage, Modal } from 'obsidian';
+import { skillDiagnostic } from './skillDiagnostics';
+import { tr } from '../locales/translate';
+import { Modal } from 'obsidian';
 import type { App } from 'obsidian';
 import { useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -11,8 +13,7 @@ import { Textarea } from '../../ui/Textarea';
 import { createModalContentRoot } from '../../ui/host/createModalContentRoot';
 import { useOverlayHost } from '../../ui/host/PortalProvider';
 
-export const tr = (zh: string, en: string): string => getLanguage().toLowerCase().startsWith('zh') ? zh : en;
-export const errorText = (cause: unknown): string => cause instanceof Error ? cause.message : String(cause);
+export const errorText = (cause: unknown): string => skillDiagnostic(cause instanceof Error ? cause.message : String(cause));
 
 export function IconButton({ name, label, disabled, onClick }: {
 	name: string; label: string; disabled?: boolean; onClick: () => void;
@@ -54,7 +55,7 @@ export function confirmSkill(app: App, title: string, content: ReactNode, label:
 	return openSkillDialog(app, title, (done) => <DialogLayout className="scribe-skill-confirm">
 		<DialogBody className="scribe-skill-dialog-body">{content}</DialogBody>
 		<DialogActions>
-			<Button onClick={() => done()}>{tr('取消', 'Cancel')}</Button>
+			<Button onClick={() => done()}>{tr('cancel')}</Button>
 			<Button variant="primary" onClick={() => done(true)}>{label}</Button>
 		</DialogActions>
 	</DialogLayout>, signal);
@@ -68,7 +69,7 @@ export function SaveReview({ initialContent, sharedDirectories, children, label,
 	const [target, setTarget] = useState('');
 	const targetId = useId();
 	const targetLabelId = targetId + '-label';
-	const currentVault = tr('当前库', 'Current vault');
+	const currentVault = tr('current-vault');
 	const destinations = ['', ...(sharedDirectories ?? [])];
 	const destination = useRef<HTMLDivElement>(null);
 	const modalContent = useOverlayHost()?.root;
@@ -121,11 +122,11 @@ export function SaveReview({ initialContent, sharedDirectories, children, label,
 			{children}
 			{initialContent !== undefined && <div className="scribe-skill-draft">
 				<div className="scribe-skill-draft-name">SKILL.md</div>
-				<Textarea className="scribe-skill-draft-editor" aria-label={tr('完整技能草稿', 'Complete skill draft')}
+				<Textarea className="scribe-skill-draft-editor" aria-label={tr('complete-skill-draft')}
 					spellCheck={false} value={content} disabled={busy} onChange={(event) => setContent(event.currentTarget.value)} />
 			</div>}
 			{destinations.length > 1 && <div className="scribe-skill-field">
-				<label id={targetLabelId} htmlFor={targetId}>{tr('保存位置', 'Save in')}</label>
+				<label id={targetLabelId} htmlFor={targetId}>{tr('save-in')}</label>
 				<div className="scribe-skill-review-destination" ref={destination}>
 					<div aria-hidden="true" className="scribe-skill-review-destination-width">
 						{destinations.map((path) => <span key={path}>{path || currentVault}</span>)}
@@ -154,9 +155,9 @@ export function SaveReview({ initialContent, sharedDirectories, children, label,
 			{error && <p role="alert" className="scribe-skill-error">{error}</p>}
 		</DialogBody>
 		<DialogActions className="scribe-skill-review-actions">
-			<Button disabled={busy} onClick={() => done()}>{tr('取消', 'Cancel')}</Button>
+			<Button disabled={busy} onClick={() => done()}>{tr('cancel')}</Button>
 			<Button variant="primary" disabled={busy || (disabled && !target) || (initialContent !== undefined && !content.trim())} onClick={() => void save()}>
-				{busy ? tr('正在保存…', 'Saving…') : label}
+				{busy ? tr('saving') : label}
 			</Button>
 		</DialogActions>
 	</DialogLayout>;

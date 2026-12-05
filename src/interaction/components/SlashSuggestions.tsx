@@ -1,3 +1,4 @@
+import { skillSourceLabel } from '../skills/skillLabels';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { Button } from '../../ui/Button';
@@ -199,7 +200,7 @@ function argumentKey(command: SlashCommand, prefix: string) {
 
 function suggestions(instruction: string, caret: number, options: SlashSuggestionOptions, text: SlashCommandText,
 	skills: readonly SkillInfo[], onChooseSkill: (item: SkillInfo, tokenEnd: number) => void) {
-	const namedTargets = options.surface === 'main' && caret > 1 && instruction.startsWith('/')
+	const namedTargets = (options.surface === 'main' || options.surface === 'dialog') && caret > 1 && instruction.startsWith('/')
 		? slashTargetMatches(instruction, caret, options.getTargets?.() ?? []) : [];
 	const targets = namedTargets.map(({ choice: { target, description, reason }, tokenEnd, exact }): Choice & { rank: number } => {
 		const name = slashTargetCommand(target);
@@ -239,12 +240,12 @@ function suggestions(instruction: string, caret: number, options: SlashSuggestio
 				if (!match) continue;
 				choices.push({
 					label: item.displayName || item.name, rank: match === 2 ? 3 : 1,
-					description: `${text.commandLabel('skills')} · ${item.sourceLabel}`,
+					description: `${text.commandLabel('skills')} · ${skillSourceLabel(item)}`,
 					icon: slashCommandIcons.skills, reason, apply: () => onChooseSkill(item, tokenEnd),
 				});
 			}
 		}
-		if (prefix && !args.args && options.surface === 'main') {
+		if (prefix && !args.args && (options.surface === 'main' || options.surface === 'dialog')) {
 			const add = (command: SlashCommand, label: string, keywords: readonly string[] = [], complete?: Choice['complete']) => {
 				const match = slashSearchMatch(prefix, label, ...keywords);
 				if (!match) return;

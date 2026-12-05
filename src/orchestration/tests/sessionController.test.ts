@@ -3,10 +3,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import timers from 'node:timers';
@@ -40,7 +40,8 @@ import { shellTools } from '../../tools/external/shellTool';
 import { ShellJobs } from '../../tools/external/shellJobs';
 import { readTools } from '../../tools/readTools';
 import { searchTools } from '../../tools/searchTools';
-import { readOnlySkillTools, skillTools } from '../../tools/skillTools';
+import { reportToParentTool, subagentTools } from '../../tools/subagentTools';
+import { skillTools } from '../../tools/skillTools';
 import { writeTools } from '../../tools/writeTools';
 import { MissingConversationError, RetryableModelError } from '../../types';
 import type { Message, ModelRequest, ModelService, ModelStream, ReportedUsage, RunState, RuntimeLayer, ScribeSettings, Task, TaskRequest, ToolCall } from '../../types';
@@ -54,6 +55,7 @@ import { chatModelKey } from '../settings/thinking';
 import { createConversationStore } from '../storage/conversationStore';
 import { initializeLocalState } from '../storage/localState';
 import type { LocalState } from '../storage/localState';
+import { scribeCacheScope, scribeDataPaths } from '../storage/paths';
 
 const firstModel = { providerId: 'test-provider', model: 'first-model' };
 const secondModel = { providerId: 'another-provider', model: 'second-model' };
@@ -107,7 +109,7 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 	const root = perConversation ? await realpath(temporary) : temporary;
 	t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
 	const cwd = join(root, 'vault');
-	const directory = join(root, 'conversations');
+	const directory = perConversation ? scribeDataPaths(cwd).conversations : join(root, 'conversations');
 	await mkdir(cwd);
 	let activeNote: string | undefined;
 	const ruleLookups: string[] = [];
@@ -144,14 +146,14 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 		setActiveNote: (path: string) => { activeNote = path; },
 		connect: (stream: ModelService['stream'], model: Partial<ScribeSettings> = firstModel,
 			thinkingOptions?: ModelService['thinkingOptions'], modelService?: Pick<ModelService, 'send' | 'contextLimits' | 'modelCapabilities' | 'modelOrigin'
-				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection' | 'uploadFile'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs, localState?: LocalState) => {
+				| 'modelType' | 'prepareModel' | 'withPreparedModels'> & Partial<Pick<ModelService, 'modelConnection' | 'uploadFile'>>, withSkills = false, withPlanTools = false, withGoalTools = false, withConversationTools = false, shellJobs?: ShellJobs, localState?: LocalState, withSubagents = false) => {
 			const settings = normalizeSettings(model);
 			const skills = withSkills ? createSkillRegistry(app, settings, async () => {}, {
 				draft: async () => false, install: async () => false,
 			}) : undefined;
 			// 工具列表不随本机是否装有 PowerShell 变化，否则按上下文余量触发的压缩在各平台结果不同。
 			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools, deferredTools(() => registry.all()),
-				...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
+				...(withSubagents ? [subagentTools] : []), ...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
 			const models = createModelCoordinator({ stream, contextLimits: modelService?.contextLimits }, createContextBuilder(registry));
 			const tools = createToolCoordinator(app, createToolExecutor(registry));
 			const runtime: RuntimeLayer = {
@@ -163,15 +165,22 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 	};
 }
 
-void test('video service converts an attachment, requires a media receipt, and restores the saved result', async (t) => {
+async function checkVideoAnalysis(t: TestContext, generic: boolean) {
 	if (['ffmpeg', 'ffprobe'].some((tool) => spawnSync(tool, ['-version']).status !== 0)) {
 		t.skip('FFmpeg and ffprobe are required for this integration test');
 		return;
 	}
-	const { cwd, directory, connect } = await fixture(t);
-	const path = 'example.avi';
+	const { cwd, directory, connect, secrets } = await fixture(t, false, generic);
+	const project = generic ? join(cwd, '..', 'video-workspace') : cwd;
+	const attachments = join(cwd, 'attachments');
+	await mkdir(attachments);
+	await writeFile(join(attachments, 'existing.txt'), '现有附件');
+	if (generic) await mkdir(project);
+	const path = generic ? join(project, 'example.avi') : 'example.avi';
 	execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=64x64:rate=10', '-t', '1',
-		'-c:v', 'mpeg4', join(cwd, path)]);
+		'-c:v', 'mpeg4', join(project, 'example.avi')]);
+	const local = generic ? await workspaceProfile(cwd, secrets) : undefined;
+	const store = () => createConversationStore(directory, undefined, undefined, undefined, generic);
 	const videoModel = secondModel;
 	const settings = {
 		...firstModel, videoModel,
@@ -187,6 +196,7 @@ void test('video service converts an attachment, requires a media receipt, and r
 			assert.equal(request.model, videoModel.model);
 			assert.equal(request.messages.length, 1);
 			assert.equal(request.tools.length, 0);
+			if (generic) assert.equal(request.auditInputs?.[0]?.path, path);
 			const [file] = await request.video!.load(request.signal!);
 			assert.equal(file?.mimeType, 'video/mp4');
 			assert.equal(Buffer.from(file?.data ?? '', 'base64').toString('ascii', 4, 8), 'ftyp');
@@ -200,42 +210,61 @@ void test('video service converts an attachment, requires a media receipt, and r
 		assert.equal(request.model, firstModel.model);
 		assert.equal(request.video, undefined);
 		assert.match(requestText(request), /\[00:00\] A red screen/u);
+		if (generic) assert.ok(request.system?.includes(project));
 		return reply('主模型完成。');
 	};
-	const submits = connect(answer, settings, undefined, service);
-	const id = await submits.createConversation();
+	const open = () => connect(answer, settings, undefined, service, false, false, false, false, undefined, local);
+	async function create(sessions: ReturnType<typeof open>) {
+		const id = await sessions.createConversation();
+		if (generic) await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(project)).workspace);
+		return id;
+	}
+	const submits = open();
+	t.after(() => submits.dispose());
+	const id = await create(submits);
 	const task = { conversationId: id, instruction: '说明这个视频。', refs: [{ path, kind: 'file' as const }] };
 	const active = submits.submit(task, { onEvent(event) {
 		if (event.type === 'text-delta') submits.pause(active.taskId);
 	} });
 	const interrupted = await active.result;
 	assert.equal(interrupted.status, 'interrupted', interrupted.error);
-	const saved = (await createConversationStore(directory).load(id)).runs[0];
+	const saved = (await store().load(id)).runs[0];
 	assert.match(saved?.videoAnalysis ?? '', /\[00:00\] A red screen/u);
 	assert.deepEqual(saved?.videoAnalysisSources, ['file']);
 	assert.deepEqual(saved?.state.auxiliaryUsage?.filter(({ kind }) => kind === 'video').length, 1);
-	assert.deepEqual(await readdir(join(cwd, '.scribe-ai', 'cache', id, 'root')), []);
+	const cache = scribeCacheScope(scribeDataPaths(cwd).conversations, id)!;
+	assert.deepEqual(await readdir(cache), []);
+	if (generic) {
+		assert.equal(saved?.request.workspace?.path, project);
+		assert.match(await readFile(join(directory, id, id + '.jsonl'), 'utf8'), /A red screen/u);
+	}
 	assert.equal(runUsage(interrupted)?.byKind.video?.count, 1);
 	submits.dispose();
 
-	const reopened = connect(answer, settings, undefined, service);
+	const reopened = open();
 	t.after(() => reopened.dispose());
 	assert.equal((await reopened.resume(id, active.taskId).result).status, 'done');
 	assert.equal(videoCalls, 1);
 
 	confirmed = false;
-	const notDelivered = await reopened.submit({ ...task, conversationId: await reopened.createConversation() }).result;
+	const notDelivered = await reopened.submit({ ...task, conversationId: await create(reopened) }).result;
 	assert.equal(notDelivered.status, 'failed');
 	assert.match(notDelivered.error ?? '', /服务商未确认处理视频输入/u);
 	assert.equal(videoCalls, 2);
 	assert.equal(mainRequests.length, 2);
-	await writeFile(join(cwd, path), 'not a valid video');
-	const corrupt = await reopened.submit({ ...task, conversationId: await reopened.createConversation() }).result;
+	await writeFile(join(project, 'example.avi'), 'not a valid video');
+	const corrupt = await reopened.submit({ ...task, conversationId: await create(reopened) }).result;
 	assert.equal(corrupt.status, 'failed');
 	assert.match(corrupt.error ?? '', /无法读取视频格式/u);
 	assert.equal(videoCalls, 2);
 	assert.equal(mainRequests.length, 2);
-});
+	assert.deepEqual(await readdir(attachments), ['existing.txt']);
+	assert.equal(await readFile(join(attachments, 'existing.txt'), 'utf8'), '现有附件');
+	if (generic) assert.deepEqual(await readdir(project), ['example.avi']);
+}
+
+void test('video service converts an attachment, requires a media receipt, and restores the saved result', t => checkVideoAnalysis(t, false));
+void test('workspace AC-18: local video really transcodes and saves its report only in the vault plugin data', t => checkVideoAnalysis(t, true));
 
 void test('a link-only video model handles HTTPS embeds while local attachments follow their own setting', async (t) => {
 	const { cwd, directory, connect } = await fixture(t);
@@ -322,9 +351,10 @@ void test('video processing checkpoints each confirmed item and ignores quoted e
 			modelOrigin: () => 'https://video.example',
 			modelCapabilities: () => ({ structuredOutput: false, videoAnalysis: 'link' }),
 			async send(request) {
-				assert.equal(request.messages[0]?.content, objective);
+				assert.deepEqual(request.messages[0]?.promptSections, [{ tag: 'reference-material', text: objective }]);
 				const [video] = await request.video!.load(request.signal!);
 				const url = video!.url!;
+				if (url === urls[1] && pauseAtReceipt) await delay(25, undefined, { signal: request.signal });
 				submitted.push(url);
 				if (url === urls[1] && fail) throw new Error('暂时不可用');
 				pauseAtReceipt?.();
@@ -390,9 +420,18 @@ void test('多份 PDF 超过内联预算时按项交付，读取完整报告不�
 		providerModels: { [firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model] } };
 	const requests: ModelRequest[] = [];
 	const sent: string[] = [];
+	let active = 0;
+	let peak = 0;
 	const sessions = connect((request) => {
 		requests.push(request);
 		const text = requestText(request);
+		if (requests.length <= 3) assert.doesNotMatch(text, /应用核对的版本变化/u);
+		else {
+			assert.match(text, requests.length === 4
+				? /应用核对的版本变化："乙\.pdf" [^\n]*本报告是新版[^\n]*记录属于旧版/u
+				: /应用核对的版本变化："乙\.pdf" [^\n]*恢复到本对话此前使用过的第 1 个已确认版本/u);
+			assert.doesNotMatch(text, /应用核对的版本变化："甲\.pdf"/u);
+		}
 		const refs = [...text.matchAll(/完整报告可用 Read 读取 (attachment-report:\d+)/gu)].map((match) => match[1]!);
 		if (requests.length === 1) {
 			assert.deepEqual(refs, ['attachment-report:1', 'attachment-report:2']);
@@ -401,7 +440,8 @@ void test('多份 PDF 超过内联预算时按项交付，读取完整报告不�
 			assert.doesNotMatch(text, /末页证据/u);
 			return reply('', [{ id: 'report', name: 'Read', input: { file_path: refs[1], offset: 3 } }]);
 		}
-		assert.match(request.messages.find(({ toolCallId }) => toolCallId === 'report')?.content ?? '', /乙.pdf 的末页证据/u);
+		if (requests.length === 2) assert.match(request.messages.find(({ toolCallId }) => toolCallId === 'report')?.content ?? '', /乙.pdf 的末页证据/u);
+		else assert.match(text, /甲.pdf 的首页证据[\s\S]*乙.pdf 的首页证据/u);
 		return reply('已交付两份材料的对照。');
 	}, settings, undefined, {
 		contextLimits: () => ({ contextWindow: 24_000, maxTokens: 2_000 }),
@@ -411,21 +451,38 @@ void test('多份 PDF 超过内联预算时按项交付，读取完整报告不�
 		modelCapabilities: (_provider, model) => ({ structuredOutput: false, pdfAnalysis: model === secondModel.model }),
 		async send(request) {
 			const { filename } = await request.pdf!.load(request.signal!);
+			assert.match(request.system ?? '', /本请求只提供当前这一份附件[\s\S]*跨附件的对照、总计和最终回答由主模型处理/u);
 			await request.beforeSend?.('https://pdf.example/v1/responses');
 			sent.push(filename);
-			return reply(`${filename} 的首页证据\n${'x'.repeat(10_000)}\n${filename} 的末页证据`).result();
+			peak = Math.max(peak, ++active);
+			try {
+				await delay(25);
+				return reply(`${filename} 的首页证据\n${'x'.repeat(10_000)}\n${filename} 的末页证据`).result();
+			} finally { active--; }
 		},
 	});
 	t.after(() => sessions.dispose());
 	const id = await sessions.createConversation();
-	const result = await sessions.submit({ conversationId: id, instruction: '比较两份材料。', refs: paths.map((path) => ({ path })) }).result;
+	const task = { conversationId: id, instruction: '比较两份材料。', refs: paths.map((path) => ({ path })) };
+	const result = await sessions.submit(task).result;
 	assert.equal(result.status, 'done', result.error);
-	assert.deepEqual(sent, paths);
+	assert.deepEqual([...sent].sort(), [...paths].sort());
+	assert.equal(peak, 2);
 	assert.equal(requests.length, 2);
 	assert.equal(result.messages.at(-1)?.content, '已交付两份材料的对照。');
 	const saved = (await createConversationStore(directory).load(id)).runs.at(-1);
 	assert.equal(saved?.pdfItems?.length, 2);
-	assert.match(saved?.pdfItems?.[1]?.content ?? '', /乙.pdf 的末页证据/u);
+	assert.ok(saved?.pdfItems?.some(({ content }) => /乙.pdf 的末页证据/u.test(content)));
+	assert.equal((await sessions.submit(task).result).status, 'done');
+	assert.equal(sent.length, 2);
+	await writeFile(join(cwd, paths[1]!), '%PDF-1.4\nupdated fixture');
+	assert.equal((await sessions.submit(task).result).status, 'done');
+	assert.equal(sent.length, 3);
+	assert.equal(sent.at(-1), paths[1]);
+	// 切回旧字节可复用第一轮报告，但相对上一轮仍是版本变化。
+	await writeFile(join(cwd, paths[1]!), '%PDF-1.4\nfixture');
+	assert.equal((await sessions.submit(task).result).status, 'done');
+	assert.equal(sent.length, 3);
 });
 
 void test('PDF analysis sends originals to the specialist, checkpoints reports, and hands off text on resume', async (t) => {
@@ -440,6 +497,7 @@ void test('PDF analysis sends originals to the specialist, checkpoints reports, 
 		},
 	};
 	const calls: string[] = [];
+	let conversationId: string;
 	let pause: (() => void) | undefined;
 	let destination = 'https://pdf.example/v1/responses';
 	let pdfBase = 'https://pdf.example/v1';
@@ -463,10 +521,16 @@ void test('PDF analysis sends originals to the specialist, checkpoints reports, 
 			async send(request) {
 				assert.equal(request.model, secondModel.model);
 				assert.deepEqual(request.tools, []);
-				assert.equal(request.messages[0]?.content, question);
+				assert.deepEqual(request.messages[0]?.promptSections, [{ tag: 'reference-material', text: question }]);
 				const { filename, data } = await request.pdf!.load(request.signal!);
 				assert.deepEqual(Buffer.from(data, 'base64'), contents[paths.indexOf(filename)]);
-				if (filename === paths[1]) pause?.();
+				if (filename === paths[1] && pause) {
+					for (let attempt = 0; attempt < 200; attempt++) {
+						if ((await createConversationStore(directory).load(conversationId)).runs[0]?.pdfItems?.length) break;
+						await delay(10);
+					}
+					pause();
+				}
 				await request.beforeSend?.(destination);
 				calls.push(filename);
 				await request.onTransmission?.(destination);
@@ -476,6 +540,7 @@ void test('PDF analysis sends originals to the specialist, checkpoints reports, 
 	}
 	let sessions = reopen();
 	const id = await sessions.createConversation();
+	conversationId = id;
 	const refs = [...paths.map((path) => ({ path, kind: 'file' as const })), { path: 'folder.pdf', kind: 'folder' as const }];
 	const task = { conversationId: id, instruction: question, refs };
 	const first = sessions.submit(task);
@@ -519,8 +584,73 @@ void test('PDF analysis sends originals to the specialist, checkpoints reports, 
 	pdfBase = 'https://pdf.example/v1';
 	assert.equal((await sessions.submitQueued(row, {}, () => {}).result).status, 'done');
 	assert.deepEqual(await store.getQueued(queuedId), []);
-	assert.deepEqual(calls, [...paths, ...paths]);
+	assert.deepEqual(calls.slice(0, paths.length), paths);
+	assert.deepEqual(calls.slice(paths.length).sort(), [...paths].sort());
 	assert.equal(mainCalls, 2);
+});
+
+void test('workspace AC-18: PDF sends the selected original and saves the report only in private plugin data', async (t) => {
+	const { cwd, connect, directory, secrets } = await fixture(t, false, true);
+	const project = join(cwd, '..', 'pdf-workspace');
+	const attachments = join(cwd, 'attachments');
+	await Promise.all([mkdir(project), mkdir(attachments)]);
+	const path = join(project, 'evidence.pdf');
+	// A single-page PDF with a Helvetica text object and a cross-reference table.
+	const stream = 'BT /F1 24 Tf 72 720 Td (Workspace evidence) Tj ET\n';
+	const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+		'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+		'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${stream.length} >>\nstream\n${stream}endstream`];
+	let pdf = '%PDF-1.4\n';
+	const offsets = objects.map((object, index) => {
+		const offset = pdf.length;
+		pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+		return String(offset).padStart(10, '0') + ' 00000 n \n';
+	});
+	const original = Buffer.from(pdf + `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`);
+	await Promise.all([writeFile(path, original), writeFile(join(attachments, 'existing.txt'), '现有附件')]);
+	const local = await workspaceProfile(cwd, secrets);
+	const report = 'Page 1 — Workspace evidence';
+	const endpoint = 'https://pdf.example/v1/responses';
+	let sent = 0;
+	const sessions = connect(request => {
+		assert.ok(request.system?.includes(project));
+		assert.equal(request.pdf, undefined);
+		assert.ok(requestText(request).includes(report));
+		return reply('已校验 PDF 报告。');
+	}, { ...firstModel, pdfModel: secondModel, providerModels: {
+		[firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model],
+	} }, undefined, {
+		modelCapabilities: (_provider, model) => ({ structuredOutput: false, pdfAnalysis: model === secondModel.model }),
+		modelOrigin: () => 'https://pdf.example',
+		modelConnection: () => ({ api: 'openai-responses', baseUrl: 'https://pdf.example/v1', source: 'configured' }),
+		async send(request) {
+			assert.equal(request.model, secondModel.model);
+			await request.beforeSend?.(endpoint);
+			assert.equal(request.auditInputs?.[0]?.path, path);
+			const source = await request.pdf!.load(request.signal!);
+			assert.equal(source.filename, 'evidence.pdf');
+			assert.deepEqual(Buffer.from(source.data, 'base64'), original);
+			await request.onTransmission?.(endpoint);
+			sent++;
+			return reply(report, [], { reportedUsage: { prompt: 12, output: 6 } }).result();
+		},
+	}, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(project)).workspace);
+	const result = await sessions.submit({ conversationId: id, instruction: '读取 PDF 第 1 页。', refs: [{ path, kind: 'file' }] }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(sent, 1);
+	const saved = (await createConversationStore(directory, undefined, undefined, undefined, true).load(id)).runs[0];
+	assert.equal(saved?.pdfItems?.[0]?.content, report);
+	assert.equal(saved?.request.workspace?.path, project);
+	const journal = await readFile(join(directory, id, id + '.jsonl'), 'utf8');
+	assert.ok(journal.includes(report));
+	assert.ok(!journal.includes(original.toString('base64')));
+	assert.deepEqual(await readdir(project), ['evidence.pdf']);
+	assert.deepEqual(await readFile(path), original);
+	assert.deepEqual(await readdir(attachments), ['existing.txt']);
+	assert.equal(await readFile(join(attachments, 'existing.txt'), 'utf8'), '现有附件');
 });
 
 void test('file parsing uploads office documents and takes over PDFs when PDF analysis is unavailable', async (t) => {
@@ -564,7 +694,9 @@ void test('file parsing uploads office documents and takes over PDFs when PDF an
 				assert.equal(request.file.apiKey, 'mock-file-key');
 				assert.equal(request.file.fileId.startsWith('file-api-'), true);
 				assert.deepEqual(request.tools, []);
-				assert.equal(request.messages[0]?.content, '整理文件中的事实。');
+				assert.match(request.messages[0]?.content ?? '', /只提取当前附件/u);
+				assert.deepEqual(request.messages[0]?.promptSections, [{ tag: 'reference-material', text: '整理文件中的事实。' }]);
+				assert.match(request.system ?? '', /只报告当前附件可见的证据和位置[\s\S]*跨附件的对照、总计和最终回答由主模型处理/u);
 				await request.beforeSend?.('https://api.deepseek.com/chat/completions');
 				await request.onTransmission?.('https://api.deepseek.com/chat/completions');
 				return reply('文件报告：' + request.file?.fileId, [], { reportedUsage: { prompt: 17, output: 5 } }).result();
@@ -586,8 +718,8 @@ void test('file parsing uploads office documents and takes over PDFs when PDF an
 	const task = { conversationId: id, instruction: '整理文件中的事实。', refs: files.map((path) => ({ path, kind: 'file' as const })) };
 	const result = await sessions.submit(task).result;
 	assert.equal(result.status, 'done', result.error);
-	assert.deepEqual(uploads, files);
-	assert.deepEqual(removals, files);
+	assert.deepEqual([...uploads].sort(), files);
+	assert.deepEqual([...removals].sort(), files);
 	assert.equal(sideRequests.length, 3);
 	assert.equal(runUsage(result)?.byKind.document?.count, 3);
 	const saved = (await createConversationStore(directory).load(id)).runs[0];
@@ -603,7 +735,7 @@ void test('file parsing uploads office documents and takes over PDFs when PDF an
 	const failed = await missing.submit({ ...task, conversationId: await missing.createConversation() }).result;
 	assert.equal(failed.status, 'failed');
 	assert.match(failed.error ?? '', /服务 → 文档解析/u);
-	assert.deepEqual(uploads, files);
+	assert.deepEqual([...uploads].sort(), files);
 });
 
 void test('rotating the linked key after document upload stops parsing and removes the upload', async (t) => {
@@ -636,6 +768,70 @@ void test('rotating the linked key after document upload stops parsing and remov
 	assert.deepEqual(calls, ['upload', 'remove']);
 });
 
+void test('a reworded document question reuses proven fields but missing fields and changed bytes parse again', async (t) => {
+	const { cwd, connect, secrets } = await fixture(t);
+	const path = 'facts.pdf';
+	await writeFile(join(cwd, path), '%PDF-1.4\nversion 1');
+	secrets.set('file-key', 'fixture-key');
+	let uploads = 0;
+	let parses = 0;
+	const sessions = connect((request) => {
+		assert.deepEqual(request.tools.map(({ name }) => name).sort(), ['Read', 'search_tools']);
+		assert.match(requestText(request), /Units: (?:29|41)〔第 1 页〕/u);
+		return reply('已核对。');
+	}, { ...firstModel, fileParsing: { credentialId: 'file-key' } }, undefined, {
+		async uploadFile({ beforeSend }) {
+			await beforeSend?.('https://api.deepseek.com/files');
+			uploads++;
+			return { id: 'file-api-fixture', remove: async () => {} };
+		},
+		async send(request) {
+			assert.ok(request.file);
+			await request.beforeSend?.('https://api.deepseek.com/chat/completions');
+			parses++;
+			return reply(`- Batch code: QA-17〔第 1 页〕\n2. Units: ${parses === 3 ? 41 : 29}〔第 1 页〕`).result();
+		},
+	});
+	t.after(() => sessions.dispose());
+	const conversationId = await sessions.createConversation();
+	const submit = async (question: string) => {
+		const result = await sessions.submit({ conversationId, refs: [{ path }],
+			instruction: `只依据本轮附件，${question}。只在聊天中交付。` }).result;
+		assert.equal(result.status, 'done', result.error);
+	};
+	await submit('分别列出文件名、Batch code 和 Units，再算出 Units 合计');
+	assert.equal(parses, 1);
+	await submit('提取 Units 和 Batch code');
+	assert.equal(parses, 1);
+	assert.equal(uploads, 1);
+	await submit('给出 Units 和 Delivery date');
+	assert.equal(parses, 2);
+	await writeFile(join(cwd, path), '%PDF-1.4\nversion 2');
+	await submit('提取 Units 和 Batch code');
+	assert.equal(parses, 3);
+	assert.equal(uploads, 3);
+});
+
+void test('model calls absent from an explicitly tool-free chat cannot produce side effects', async (t) => {
+	const { connect, cwd } = await fixture(t);
+	const sessions = connect((request) => {
+		assert.deepEqual(request.tools, []);
+		const declined = request.messages.find(({ toolCallId }) => toolCallId === 'unexpected-write');
+		if (declined) {
+			assert.equal(declined.skipped, true);
+			return reply('按原要求直接答复。');
+		}
+		return reply('', [{ id: 'unexpected-write', name: 'Write', input: { file_path: 'unexpected.md', content: '内容' } }]);
+	});
+	t.after(() => sessions.dispose());
+	const conversationId = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId, refs: [], instruction: '回答问题。不要调用任何工具。' },
+		{ approve: async () => assert.fail('未提供的工具不应进入审批') }, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(result.messages.at(-1)?.content, '按原要求直接答复。');
+	await assert.rejects(access(join(cwd, 'unexpected.md')), { code: 'ENOENT' });
+});
+
 void test('an interrupted file analysis resume reuses finished uploads and reports', async (t) => {
 	const { cwd, directory, connect, secrets } = await fixture(t);
 	const files = ['first.docx', 'second.docx'];
@@ -645,6 +841,7 @@ void test('an interrupted file analysis resume reuses finished uploads and repor
 		providerModels: { [firstModel.providerId]: [firstModel.model] } };
 	const uploads: string[] = [];
 	let pause: (() => void) | undefined;
+	let conversationId: string;
 	const service: Parameters<Awaited<ReturnType<typeof fixture>>['connect']>[3] = {
 		modelType: () => 'text',
 		modelCapabilities: () => ({ structuredOutput: false }),
@@ -659,7 +856,13 @@ void test('an interrupted file analysis resume reuses finished uploads and repor
 		},
 		async send(request) {
 			if (request.file) {
-				if (request.file?.fileId?.includes('second')) pause?.();
+				if (request.file?.fileId?.includes('second') && pause) {
+					for (let attempt = 0; attempt < 200; attempt++) {
+						if ((await createConversationStore(directory).load(conversationId)).runs[0]?.fileItems?.length) break;
+						await delay(10);
+					}
+					pause();
+				}
 				await request.beforeSend?.('https://api.deepseek.com/chat/completions');
 				await request.onTransmission?.('https://api.deepseek.com/chat/completions');
 				return reply('报告 ' + request.file?.fileId, [], { reportedUsage: { prompt: 9, output: 3 } }).result();
@@ -674,6 +877,7 @@ void test('an interrupted file analysis resume reuses finished uploads and repor
 	}, settings, undefined, service);
 	t.after(() => sessions.dispose());
 	const id = await sessions.createConversation();
+	conversationId = id;
 	const task = { conversationId: id, instruction: '整理两份文件。', refs: files.map((path) => ({ path, kind: 'file' as const })) };
 	const first = sessions.submit(task);
 	pause = () => sessions.pause(first.taskId);
@@ -681,11 +885,11 @@ void test('an interrupted file analysis resume reuses finished uploads and repor
 	const stored = (await createConversationStore(directory).load(id)).runs[0];
 	assert.equal(stored?.fileItems?.length, 1);
 	assert.equal(stored?.fileAnalysis, undefined);
-	assert.deepEqual(uploads, files);
+	assert.deepEqual([...uploads].sort(), files);
 	pause = undefined;
 	const resumed = await sessions.resume(id, first.taskId).result;
 	assert.equal(resumed.status, 'done', resumed.error);
-	assert.deepEqual(uploads, [...files, 'second.docx']);
+	assert.deepEqual(uploads.slice(files.length), ['second.docx']);
 	const completed = (await createConversationStore(directory).load(id)).runs[0];
 	assert.equal(completed?.fileItems?.length, 2);
 	assert.deepEqual(completed?.fileAnalysisIncludesPdf, false);
@@ -744,7 +948,7 @@ void test('images fall back to file parsing only when the chat model has no imag
 	const saved = (await createConversationStore(directory).load(id)).runs[0];
 	assert.equal(saved?.fileAnalysisIncludesImages, true);
 
-	// 报告已保存后中断，续做复用已存报告：不装载原生图片；跨运行复用报告缓存需重新上传，与 PDF 通道一致。
+	// 新对话独立上传。报告保存后中断，续做复用本对话报告，无需再上传或装载原生图片。
 	const interruptedId = await sessions.createConversation();
 	const interrupted = sessions.submit({ ...task, conversationId: interruptedId });
 	pauseOnMain = () => sessions.pause(interrupted.taskId);
@@ -976,7 +1180,7 @@ void test('automatic review sees only the external edit diff and writing rules s
 
 void test('allow and switch applies to the next tool in the same batch and future turns', async (t) => {
 	const { cwd, connect, directory } = await fixture(t, false, true);
-	await mkdir(directory);
+	await mkdir(directory, { recursive: true });
 	const stateFile = join(directory, '..', 'state.json');
 	const localHost = {
 		secretStorage: { getSecret: () => 'fixture-profile', setSecret: () => {} },
@@ -1222,7 +1426,9 @@ void test('a planned checklist stays locked until confirmed, releases stopped wo
 		id: subject, name: 'TaskCreate', input: { subject, description: subject, blockedBy },
 	});
 	const update = (id: string, taskId: string, status: string): ToolCall => ({ id, name: 'TaskUpdate', input: { taskId, status } });
-	const responses = (steps: ModelStream[]) => connect(() => {
+	const responses = (steps: ModelStream[], checkFirst?: (request: ModelRequest) => void) => connect((request) => {
+		checkFirst?.(request);
+		checkFirst = undefined;
 		const next = steps.shift();
 		assert.ok(next, '模型收到了意外的额外请求');
 		return next;
@@ -1232,7 +1438,7 @@ void test('a planned checklist stays locked until confirmed, releases stopped wo
 		reply('<!-- scribe-plan -->\n# 分步核对\n## 验收条件\n- 复查结论\n<!-- /scribe-plan -->'),
 		reply('', [update('claim-first', '1', 'in_progress'), update('finish-first', '1', 'completed'), update('claim-second', '2', 'in_progress')]),
 		reply('开始整理。'),
-	]);
+	], (request) => assert.match(requestText(request), /当前对话的共享任务清单\s+\{"tasks":\[\]\}/u));
 	const id = await sessions.createConversation();
 	const planned = await sessions.submit({ conversationId: id, intent: 'plan', instruction: '列出核对步骤', refs: [] }).result;
 	assert.equal(planned.status, 'done', planned.error);
@@ -1258,7 +1464,10 @@ void test('a planned checklist stays locked until confirmed, releases stopped wo
 		reply('', [update('reclaim-second', '2', 'in_progress'), update('finish-second', '2', 'completed'),
 			update('claim-third', '3', 'in_progress'), update('finish-third', '3', 'completed')]),
 		reply('已复查。'),
-	]);
+	], (request) => {
+		assert.match(requestText(request), /当前对话的共享任务清单[\s\S]*"subject":"整理结果"[\s\S]*"blockedBy":\["1"\]/u);
+		assert.match(JSON.stringify(request.tools.find(({ name }) => name === 'TaskList')?.inputSchema.required), /taskId/u);
+	});
 	const resumed = await reopened.resume(id, run.taskId).result;
 	assert.equal(resumed.status, 'done', resumed.error);
 	assert.deepEqual(await states(id), ['completed', 'completed', 'completed']);
@@ -1521,10 +1730,10 @@ void test('自动目标按真实前台退出回执本地验收，失败或其他
 	let mainCalls = 0;
 	const sessions = connect((request) => {
 		mainCalls++;
+		assert.ok(!request.tools.some(({ name }) => name === 'ReportGoal'));
 		const receipt = request.messages.find(({ toolCallId }) => toolCallId === 'exec');
 		if (!receipt) return atGoalEndpoint(request, reply('', [{ id: 'exec', name: 'Bash', input: { command, ...(workdir && { cwd: workdir }) } }]));
-		const report = JSON.stringify({ checks: [{ criterion: 1, evidence: '声称已通过' }], remaining: [] });
-		return atGoalEndpoint(request, reply(`已执行。\n<!-- scribe-goal-report: ${report} -->`));
+		return atGoalEndpoint(request, reply('已执行。'));
 	}, firstModel, undefined, { send: () => assert.fail('机械验收不应发起额外模型请求') });
 	t.after(() => sessions.dispose());
 	for (const [cmd, directory, expected] of [
@@ -1543,6 +1752,26 @@ void test('自动目标按真实前台退出回执本地验收，失败或其他
 		assert.equal(finishGoalRound(goal, result, result.goalReview).status, expected);
 	}
 	assert.equal(mainCalls, 6);
+});
+
+void test('a goal consisting of one exact command executes and reports without a model request', async (t) => {
+	const { connect } = await fixture(t);
+	const sessions = connect(() => assert.fail('命令回执应由应用直接交付'),
+		firstModel, undefined, { send: () => assert.fail('本地验收不应发送额外模型请求') });
+	t.after(() => sessions.dispose());
+	for (const exit of [0, 1]) {
+		const command = `test ${exit} = 0`;
+		const instruction = `运行「${command}」应成功。`;
+		const goal: ChatGoal = { objective: instruction, criteria: [instruction], status: 'active', usedRounds: 1, totalRounds: 1 };
+		const conversationId = await sessions.createConversation();
+		const result = await sessions.submit({ conversationId, instruction, refs: [], goalRound: true, goalContext: goalRoundInstruction(goal) },
+			{}, undefined, { goal, executionMode: 'full-access' }).result;
+		assert.equal(result.status, 'done', result.error);
+		assert.equal(result.messages.filter(({ role }) => role === 'tool').length, 1);
+		assert.equal(result.messages.find(({ role }) => role === 'tool')?.execution?.exitCode, exit);
+		assert.equal(result.messages.at(-1)?.content, `前台命令已结束，退出码为 ${exit}。`);
+		assert.equal(finishGoalRound(goal, result, result.goalReview).status, exit === 0 ? 'complete' : 'paused');
+	}
 });
 
 void test('mechanical goal completion checks the current note locally before accepting the earlier receipt', async (t) => {
@@ -1696,7 +1925,7 @@ void test('writing rules cannot be loaded by following a symlink outside the vau
 	assert.doesNotMatch(JSON.stringify(requests), /不发送这个外部规则/u);
 });
 
-void test('a long chat keeps its confirmed decision and counts the summary and automatic reviews once', async (t) => {
+void test('a long chat keeps its confirmed decision locally and counts actual automatic reviews', async (t) => {
 	const { cwd, connect } = await fixture(t);
 	const path = '资料/交付纪要.md';
 	const allowed = join(cwd, '..', '审核可读.md');
@@ -1718,7 +1947,6 @@ void test('a long chat keeps its confirmed decision and counts the summary and a
 	const afterReview = { reportedUsage: { prompt: 250, input: 200, cacheRead: 40, cacheWrite: 10, output: 30 }, total: 0.25 };
 	const approvedUsage = { reportedUsage: { prompt: 100, input: 70, cacheRead: 25, cacheWrite: 5, output: 5 }, total: 0.0625 };
 	const deniedUsage = { reportedUsage: { prompt: 65, input: 60, cacheRead: 5, output: 7 } };
-	const summaryUsage = { reportedUsage: { prompt: 80, input: 60, cacheRead: 10, cacheWrite: 10, output: 12 }, total: 0.03125 };
 	const service: Pick<ModelService, 'send' | 'contextLimits'> = {
 		contextLimits: () => ({ contextWindow: 18_000, maxTokens: 1_024 }),
 		async send(request) {
@@ -1730,17 +1958,7 @@ void test('a long chat keeps its confirmed decision and counts the summary and a
 					? reply('APPROVE', [], approvedUsage).result() : reply('DENY', [], deniedUsage).result();
 			}
 			summarized.push(request);
-			assert.match(request.system ?? '', /只整理仍可能影响后续任务/u);
-			assert.deepEqual(request.tools, []);
-			assert.equal(request.maxRetries, 0);
-			assert.deepEqual({ providerId: request.providerId, model: request.model }, firstModel);
-			const material = request.messages.map(({ content }) => content).join('\n');
-			assert.doesNotMatch(material, /LARGE-FILLER/u);
-			const batch = /交付批次为「([^」]+)」/u.exec(material)?.[1];
-			const source = /资料\/[^\s"\]\\]+\.md/u.exec(material)?.[0];
-			const pending = /待办由([^。]+)。/u.exec(material)?.[1];
-			assert.ok(batch && source && pending, '摘要请求须包含用户确认、待办和工具读取的原笔记');
-			return reply(`- 决定：${batch}。\n- 出处：[[${source}]]。\n- 待办：${pending}。`, [], summaryUsage).result();
+			return assert.fail('已确认的决定应在本地保留');
 		},
 	};
 	const stream = (request: ModelRequest) => {
@@ -1758,10 +1976,11 @@ void test('a long chat keeps its confirmed decision and counts the summary and a
 			if (recalls === 1) assert.match(latest.content, /通过审核的示例材料/u);
 			else assert.doesNotMatch(latest.content, /拒绝后不得读取的示例材料/u);
 			const summary = request.messages.map(promptText).find((text) => text.includes('较早对话摘要（仅供参考）')) ?? '';
-			const batch = /决定：([^。]+)。/u.exec(summary)?.[1];
-			const source = /出处：(\[\[[^\]]+\]\])/u.exec(summary)?.[1];
-			const pending = /待办：([^。]+)。/u.exec(summary)?.[1];
-			return reply(batch && source && pending ? `交付批次是${batch}，见 ${source}。还需${pending}。` : '找不到旧决定。', [], afterReview);
+			assert.doesNotMatch(summary, /LARGE-FILLER/u);
+			const batch = /交付批次为「([^」]+)」/u.exec(summary)?.[1];
+			const source = /资料\/[^\s（]+\.md/u.exec(summary)?.[0];
+			const pending = /待办由([^。]+)。/u.exec(summary)?.[1];
+			return reply(batch && source && pending ? `交付批次是${batch}，见 [[${source}]]。还需${pending}。` : '找不到旧决定。', [], afterReview);
 		}
 		return reply('简短回答。');
 	};
@@ -1790,12 +2009,11 @@ void test('a long chat keeps its confirmed decision and counts the summary and a
 	assert.equal(summarized.length, 0, '追问前尚未裁掉用户确认的决定');
 	const recalled = await ask(sessions, recallPrompt);
 	assert.equal(recalled.messages.at(-1)?.content, '交付批次是银杏-27，见 [[资料/交付纪要.md]]。还需周宁复核清单。');
-	assert.doesNotMatch(JSON.stringify(captured.at(-1)), /交付批次为「银杏-27」|RAW-NOTE-42/u);
+	assert.match(requestText(captured.at(-1)), /较早对话摘要[\s\S]*银杏-27/u);
 	assert.doesNotMatch(intents.join('\n'), /正在整理较早对话里的决定和待办/u);
-	assert.equal(summarized.length, 1);
+	assert.equal(summarized.length, 0);
 	assert.equal(reviewed.length, 1);
 	assert.deepEqual(recalled.auxiliaryUsage?.map(({ kind, reportedUsage, cost }) => ({ kind, reportedUsage, cost })), [
-		{ kind: 'summary', reportedUsage: summaryUsage.reportedUsage, cost: summaryUsage.total },
 		{ kind: 'review', reportedUsage: approvedUsage.reportedUsage, cost: approvedUsage.total },
 	]);
 	const usage = runUsage(recalled);
@@ -1803,11 +2021,11 @@ void test('a long chat keeps its confirmed decision and counts the summary and a
 	assert.deepEqual(usage.byKind, {
 		main: { count: 2, prompt: 385, input: 300, cacheRead: 70, cacheWrite: 15, output: 50, total: 435, hit: 70 / 385, cost: 0.375 },
 		review: { count: 1, prompt: 100, input: 70, cacheRead: 25, cacheWrite: 5, output: 5, total: 105, hit: 0.25, cost: 0.0625 },
-		summary: { count: 1, prompt: 80, input: 60, cacheRead: 10, cacheWrite: 10, output: 12, total: 92, hit: 0.125, cost: 0.03125 },
+		summary: undefined,
 	});
 	assert.deepEqual({ count: usage.count, input: usage.input, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite,
 		output: usage.output, total: usage.total, hit: usage.hit, cost: usage.cost },
-	{ count: 4, input: 430, cacheRead: 105, cacheWrite: 30, output: 67, total: 632, hit: 105 / 565, cost: 0.46875 });
+	{ count: 3, input: 370, cacheRead: 95, cacheWrite: 20, output: 55, total: 540, hit: 95 / 485, cost: 0.4375 });
 	sessions.dispose();
 
 	const reopened = connect(stream, firstModel, undefined, service);
@@ -1838,13 +2056,13 @@ void test('a long chat keeps its confirmed decision and counts the summary and a
 	assert.deepEqual(repeatedUsage.partial?.cost, { value: 0.375, reported: 2 });
 	assert.deepEqual(repeatedUsage.partial?.cacheWrite, { value: 15, reported: 2 });
 	const combined = conversationMetrics([savedRecall, repeated]).usage;
-	assert.equal(combined?.count, 7);
-	assert.equal(combined.total, 1139);
+	assert.equal(combined?.count, 6);
+	assert.equal(combined.total, 1047);
 	assert.equal(combined.cost, undefined);
-	assert.deepEqual(combined.partial?.cost, { value: 0.84375, reported: 6 });
-	assert.equal(combined.byKind.summary?.count, 1);
+	assert.deepEqual(combined.partial?.cost, { value: 0.8125, reported: 5 });
+	assert.equal(combined.byKind.summary, undefined);
 	assert.equal(combined.byKind.review?.count, 2);
-	assert.equal(summarized.length, 1);
+	assert.equal(summarized.length, 0);
 	assert.equal(reviewed.length, 2);
 });
 
@@ -1892,12 +2110,14 @@ void test('reconnecting without a usage receipt keeps the known per-run and whol
 	assert.deepEqual(whole, conversationMetrics([first, retried]).usage);
 	assert.ok(round && whole);
 	assert.equal(round.count, 2);
+	assert.equal(round.retryRequests, 1);
 	assert.equal(round.total, undefined);
 	assert.deepEqual(round.partial?.total, { value: 50, reported: 1 });
 	assert.deepEqual(round.partial?.cacheWrite, { value: 0, reported: 1 });
 	assert.deepEqual(round.partial?.cost, { value: 0.5, reported: 1 });
 	assert.deepEqual(whole.byKind.main?.partial, whole.partial);
 	assert.equal(whole.count, 3);
+	assert.equal(whole.retryRequests, 1);
 	assert.deepEqual(whole.partial?.input, { value: 52, reported: 2 });
 	assert.deepEqual(whole.partial?.prompt, { value: 64, reported: 2 });
 	assert.deepEqual(whole.partial?.cacheRead, { value: 12, reported: 2 });
@@ -2217,6 +2437,159 @@ void test('after reopening, the same conversation sends prior messages and tool 
 	assert.equal((await reopened.submit({ conversationId: newId, instruction: '这是一次全新的对话。', refs: [] }).result).status, 'done');
 	assert.deepEqual(dialogMessages(sent[1]).map(({ content }) => content), ['这是一次全新的对话。']);
 	reopened.dispose();
+});
+
+void test('对话历史附件在重开、压缩与分支后可读，并遵循消息编辑与原选区', async (t) => {
+	const { cwd, directory, connect } = await fixture(t, false, true);
+	const note = '资料.txt';
+	const replaced = '替换掉的资料.txt';
+	await writeFile(join(cwd, note), '未附第一行\n附件原文-883\n未附第三行');
+	await writeFile(join(cwd, replaced), '应从当前分支移除的原文');
+	const initial = connect(() => reply('已接收。'));
+	const id = await initial.createConversation();
+	const submit = (sessions: typeof initial, conversationId: string, instruction: string, refs: TaskRequest['refs'] = [], replace?: string) =>
+		sessions.submit({ conversationId, conversationKind: 'dialog', instruction, refs }, {}, replace).result;
+	const first = await submit(initial, id, '附上一段资料。', [{ path: note, lines: [2, 2] }]);
+	const second = await submit(initial, id, '再附一份。', [{ path: replaced }]);
+	assert.equal(first.status, 'done', first.error);
+	assert.equal(second.status, 'done', second.error);
+	const branch = await initial.forkConversation(id, first.taskId);
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	await store.saveManualCompaction(id, { throughTaskId: first.taskId, text: '第一轮已整理为摘要。' });
+	initial.dispose();
+
+	const list = { id: 'historical-list', name: 'Read', input: { file_path: 'conversation-attachments' } };
+	const read = { id: 'historical-note', name: 'Read', input: { file_path: 'conversation-attachment:1' } };
+	const excluded = { id: 'historical-excluded', name: 'Read', input: { file_path: 'conversation-attachment:2' } };
+	let linked = false;
+	const reopened = connect((request) => {
+		const latest = dialogMessages(request).at(-1);
+		if (latest?.role === 'user') {
+			if (request.sessionId === isolated) {
+				assert.doesNotMatch(requestText(request), /早先已附加/u);
+				return reply('', [read]);
+			}
+			assert.match(requestText(request), /早先已附加 1 份/u);
+			assert.doesNotMatch(requestText(request), /替换掉的资料/u);
+			if (request.sessionId === id) assert.match(requestText(request), /第一轮已整理为摘要/u);
+			return reply('', [list, read, excluded]);
+		}
+		const result = (id: string) => request.messages.filter(({ toolCallId }) => toolCallId === id).at(-1);
+		if (request.sessionId === isolated) {
+			assert.equal(result(read.id)?.isError, true);
+		} else {
+			assert.deepEqual(JSON.parse(result(list.id)!.content), {
+				attachments: [{ id: 'conversation-attachment:1', file: note, lines: [2, 2] }],
+			});
+			const content = result(read.id)?.content ?? '';
+			if (linked) {
+				assert.equal(result(read.id)?.isError, true);
+				assert.doesNotMatch(content, /应从当前分支移除的原文/u);
+			} else {
+				assert.match(content, /附件原文-883/u);
+				assert.doesNotMatch(content, /未附第一行|未附第三行/u);
+			}
+			assert.equal(result(excluded.id)?.isError, true);
+		}
+		return reply('已核对。');
+	});
+	t.after(() => reopened.dispose());
+	const isolated = await reopened.createConversation();
+	for (const [conversationId, replace] of [[id, second.taskId], [branch.id], [isolated]] as const) {
+		const result = await submit(reopened, conversationId, '请核对早先附上的资料。', [], replace);
+		assert.equal(result.status, 'done', result.error);
+	}
+	await rm(join(cwd, note));
+	await symlink(join(cwd, replaced), join(cwd, note));
+	linked = true;
+	const result = await submit(reopened, branch.id, '再次核对这份附件。');
+	assert.equal(result.status, 'done', result.error);
+});
+
+void test('对话旧 PDF 按追问解析，同一轮分页读取只发送原件一次', async (t) => {
+	const { cwd, connect } = await fixture(t);
+	const pdf = '早先附上的.pdf';
+	await writeFile(join(cwd, pdf), '%PDF-1.4\nfixture');
+	const first = '概括 PDF。';
+	const followUp = '核对末页的具体数据。';
+	const sent: string[] = [];
+	const tools = [1, 2].map((offset) => ({ id: `old-pdf-${offset}`, name: 'Read', input: { file_path: 'conversation-attachment:1', offset, limit: 1 } }));
+	const sessions = connect((request) => {
+		const latest = dialogMessages(request).at(-1);
+		if (latest?.content !== followUp && latest?.role !== 'tool') return reply('已回答。');
+		if (latest.role === 'user') {
+			assert.match(requestText(request), /早先附上的\.pdf/u);
+			assert.deepEqual(sent, [first]);
+			return reply('', tools);
+		}
+		assert.match(request.messages.find(({ toolCallId }) => toolCallId === tools[0]!.id)?.content ?? '', /首页-361/u);
+		assert.match(request.messages.find(({ toolCallId }) => toolCallId === tools[1]!.id)?.content ?? '', /末页-494/u);
+		return reply('已核对。');
+	}, { ...firstModel, pdfModel: secondModel,
+		providerModels: { [firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model] } }, undefined, {
+		modelOrigin: () => 'https://pdf.example',
+		modelConnection: (_provider, model) => ({ api: 'openai-responses', baseUrl: model === secondModel.model ? 'https://pdf.example/v1' : 'https://chat.example/v1', source: 'configured' }),
+		modelCapabilities: (_provider, model) => ({ structuredOutput: false, pdfAnalysis: model === secondModel.model }),
+		async send(request) {
+			assert.equal((await request.pdf!.load(request.signal!)).filename, pdf);
+			await request.beforeSend?.('https://pdf.example/v1/responses');
+			const question = request.messages[0]?.promptSections?.find(({ tag }) => tag === 'reference-material')?.text;
+			assert.ok(question);
+			sent.push(question);
+			return reply(question === first ? '第 1 页：概览。' : '第 1 页：首页-361\n末页-494').result();
+		},
+	});
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	for (const [instruction, refs] of [[first, [{ path: pdf }]], ['先问一个无关问题。', []], [followUp, []]] as const) {
+		const result = await sessions.submit({ conversationId: id, conversationKind: 'dialog', instruction, refs: [...refs] },
+			{ approve: () => assert.fail('读取已附文件不应请求工具审批') }).result;
+		assert.equal(result.status, 'done', result.error);
+	}
+	assert.deepEqual(sent, [first, followUp]);
+});
+
+void test('对话可以按需把旧本地视频交给支持原生视频的聊天模型', async (t) => {
+	const { cwd, connect } = await fixture(t);
+	const video = '旧视频.mp4';
+	const bytes = Buffer.from('test video bytes');
+	await writeFile(join(cwd, video), bytes);
+	const followUp = '核对视频里的时间点。';
+	const read = { id: 'old-video', name: 'Read', input: { file_path: 'conversation-attachment:1' } };
+	let videoRequests = 0;
+	const sessions = connect((request) => {
+		const latest = dialogMessages(request).at(-1);
+		if (latest?.content.startsWith('附上视频。')) {
+			assert.equal(request.video?.hasFiles, true);
+			return reply('已接收。');
+		}
+		assert.equal(request.video, undefined);
+		if (latest?.role === 'user') {
+			assert.match(requestText(request), /旧视频\.mp4/u);
+			return reply('', [read]);
+		}
+		assert.match(latest?.content ?? '', /\[00:06\] 出现表格/u);
+		return reply('已核对。');
+	}, firstModel, undefined, {
+		modelOrigin: () => 'https://chat.example',
+		modelConnection: () => ({ api: 'openai-responses', baseUrl: 'https://chat.example/v1', source: 'configured' }),
+		modelCapabilities: () => ({ structuredOutput: false, videoAnalysis: 'file' }),
+		async send(request) {
+			assert.equal(request.model, firstModel.model);
+			assert.deepEqual(request.messages[0]?.promptSections, [{ tag: 'reference-material', text: followUp }]);
+			assert.deepEqual(await request.video?.load(request.signal!), [{ mimeType: 'video/mp4', data: bytes.toString('base64') }]);
+			await request.beforeSend?.('https://chat.example/v1/responses');
+			videoRequests++;
+			return reply('[00:06] 出现表格', [], { reportedUsage: { videoInput: 3 } }).result();
+		},
+	});
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	for (const [instruction, refs] of [['附上视频。', [{ path: video }]], [followUp, []]] as const) {
+		const result = await sessions.submit({ conversationId: id, conversationKind: 'dialog', instruction, refs: [...refs] }).result;
+		assert.equal(result.status, 'done', result.error);
+	}
+	assert.equal(videoRequests, 1);
 });
 
 void test('a side chat reads notes while the main chat runs, then closes without saving or writing', { timeout: 5_000 }, async (t) => {
@@ -2595,6 +2968,41 @@ void test('conversation deletion removes archived and unarchived targets but ref
 	assert.deepEqual((await store.list()).map(({ id }) => id).sort(), [keeper, source].sort());
 });
 
+void test('explicit test cleanup preserves individual approvals, rejects renamed targets and leaves ambiguous chats alone', async (t) => {
+	const { connect } = await fixture(t);
+	let requests = 0;
+	const sessions = connect(() => { requests++; return reply('已保存。'); }, firstModel, undefined, undefined, false, false, false, true);
+	t.after(() => sessions.dispose());
+	const marked = await sessions.createConversation();
+	await sessions.submit({ conversationId: marked, refs: [], instruction: 'P2 中断续做实测。' }).result;
+	await sessions.setConversationArchived(marked, true);
+	const keeper = await sessions.createConversation();
+	await sessions.submit({ conversationId: keeper, refs: [], instruction: '项目中包含测试对话的讨论' }).result;
+	const source = await sessions.createConversation();
+	const request = { conversationId: source, refs: [], instruction: '给我删除所有的测试对话' };
+	const run = (approve: NonNullable<import('../../types').RunObserver['approve']>) =>
+		sessions.submit(request, { approve }, undefined, { executionMode: 'full-access' }).result;
+	const refused = await run(async (approval) => {
+		assert.equal(approval.humanRequired, true);
+		assert.ok(approval.target.includes(marked));
+		return false;
+	});
+	assert.match(refused.messages.at(-1)?.content ?? '', /找到 1 个.*已删除 0 个/u);
+	assert.ok(await sessions.openConversation(marked));
+	const renamed = await run(async () => {
+		await sessions.renameConversation(marked, '保留的正式对话');
+		return true;
+	});
+	assert.match(renamed.messages.find(({ role }) => role === 'tool')?.content ?? '', /审批期间已变化/u);
+	assert.ok(await sessions.openConversation(marked));
+	await sessions.renameConversation(marked, '[测试] 可清理夹具');
+	const accepted = await run(async () => true);
+	assert.match(accepted.messages.at(-1)?.content ?? '', /已删除 1 个/u);
+	await assert.rejects(sessions.openConversation(marked), MissingConversationError);
+	assert.ok(await sessions.openConversation(keeper));
+	assert.equal(requests, 2, '只有预先写入两份测试记录需要模型请求');
+});
+
 void test('opening a stale history entry removed outside the session preserves the last opened chat', async (t) => {
 	const { connect, directory } = await fixture(t);
 	const sessions = connect(() => reply('已保存。'));
@@ -2806,7 +3214,7 @@ void test('closing and reopening resumes the same task without replaying a saved
 		assert.equal(preview.intent, b.input.intent);
 		original.dispose();
 		return false;
-	} });
+	} }, undefined, { executionMode: 'ask' });
 	assert.equal((await old.result).status, 'interrupted');
 	const aBefore = await stat(join(cwd, 'A.md'));
 	await assert.rejects(access(join(cwd, 'B.md')), { code: 'ENOENT' });
@@ -2814,11 +3222,7 @@ void test('closing and reopening resumes the same task without replaying a saved
 	const requests: ModelRequest[] = [];
 	const reopened = connect((request) => {
 		requests.push(request);
-		return requests.length === 1 ? reply('', [
-			{ ...a, id: 'repeated-a', input: { ...a.input, content: '不应覆盖' } },
-			{ ...b, id: 'b-after-open' },
-			{ id: 'outside-resume-scope', name: 'Write', input: { file_path: '额外.md', content: '不应写入' } },
-		]) : reply('两篇已完成。');
+		return reply('两篇已完成。');
 	});
 	const saved = (await reopened.openConversation(id))?.runs[0];
 	assert.equal(saved?.state.status, 'interrupted');
@@ -2826,12 +3230,15 @@ void test('closing and reopening resumes the same task without replaying a saved
 	assert.deepEqual(saved?.state.pendingCalls, [b]);
 	assert.equal(requests.length, 0);
 	const approvals: string[] = [];
-	const result = await reopened.resume(id, old.taskId, { approve: async (preview) => { approvals.push(preview.target); return true; } }).result;
+	const result = await reopened.resume(id, old.taskId, {
+		approve: async (preview) => { approvals.push(preview.target); return true; },
+		confirmResume: async () => true,
+	}, { executionMode: 'ask' }).result;
 	assert.equal(result.status, 'done', result.error);
 	assert.deepEqual(approvals, ['B.md']);
+	assert.equal(requests.length, 1);
 	assert.equal(requests[0]?.messages.find((message) => message.toolCallId === a.id)?.isError, false);
-	assert.equal(requests[0]?.messages.find((message) => message.toolCallId === b.id)?.skipped, true);
-	assert.equal(result.messages.find(({ toolCallId }) => toolCallId === 'outside-resume-scope')?.skipped, true);
+	assert.equal(requests[0]?.messages.find((message) => message.toolCallId === b.id)?.isError, false);
 	assert.equal(await readFile(join(cwd, 'A.md'), 'utf8'), '甲');
 	assert.equal((await stat(join(cwd, 'A.md'))).mtimeMs, aBefore.mtimeMs);
 	assert.equal(await readFile(join(cwd, 'B.md'), 'utf8'), '乙');
@@ -2845,6 +3252,49 @@ void test('closing and reopening resumes the same task without replaying a saved
 	assert.equal(runs[0]?.state.messages.filter(({ role }) => role === 'user').length, 1);
 	await assert.rejects(reopened.resume(id, old.taskId).result, /无法从此处继续任务/);
 });
+
+for (const scenario of ['target-appeared', 'rules-changed', 'send-refused'] as const) {
+	void test(`restored creation remains consistent when ${scenario}`, async (t) => {
+		const { cwd, connect } = await fixture(t);
+		const conflict = scenario !== 'send-refused';
+		const name = 'B.md';
+		const instruction = '创建 B.md。';
+		const call = { id: 'pending-create', name: 'Write', input: { file_path: name, content: '乙' } };
+		const original = connect(() => reply('', [call]));
+		const conversationId = await original.createConversation();
+		const first = original.submit({ conversationId, instruction, refs: [] }, {
+			approve: async () => { original.dispose(); return false; },
+		}, undefined, { executionMode: 'ask' });
+		assert.equal((await first.result).status, 'interrupted');
+		if (scenario === 'target-appeared') await writeFile(join(cwd, name), '别人的内容');
+		let approvals = 0;
+		const reopened = connect((request) => {
+			const stream = reply('目标已经存在，需要核对。');
+			return { ...stream, async *[Symbol.asyncIterator]() {
+				await confirmGoalEndpoint(request);
+				assert.equal(conflict, true, 'declining to send must not yield model output');
+				assert.equal(request.messages.find(({ toolCallId }) => toolCallId === call.id)?.isError, true);
+				yield* stream;
+			} };
+		});
+		t.after(() => reopened.dispose());
+		const result = await reopened.resume(conversationId, first.taskId, {
+			approve: async () => {
+				approvals++;
+				if (scenario === 'rules-changed') await writeFile(join(cwd, 'AGENTS.md'), '新规则：暂缓创建笔记。');
+				return true;
+			},
+			confirmResume: async () => conflict,
+		}, { executionMode: 'ask' }).result;
+		assert.equal(result.status, conflict ? 'done' : 'interrupted');
+		assert.equal(approvals, scenario === 'target-appeared' ? 0 : 1);
+		if (scenario === 'rules-changed') await assert.rejects(access(join(cwd, name)), { code: 'ENOENT' });
+		else assert.equal(await readFile(join(cwd, name), 'utf8'), scenario === 'target-appeared' ? '别人的内容' : '乙');
+		const saved = (await reopened.openConversation(conversationId))?.runs.at(-1);
+		assert.equal(saved?.state.messages.find(({ toolCallId }) => toolCallId === call.id)?.isError, conflict);
+		assert.deepEqual(saved?.state.pendingCalls, []);
+	});
+}
 
 void test('a long task resumes with saved evidence and does not replay a compacted write', { timeout: 5_000 }, async (t) => {
 	const { cwd, connect } = await fixture(t);
@@ -2863,18 +3313,17 @@ void test('a long task resumes with saved evidence and does not replay a compact
 		return [read(detail), read(check)];
 	}));
 	const batches = [[read(source), write], ...laterBatches];
-	const handoff = `已核验 ${evidence}，见 [[${source}]]。已创建 ${target}。下一步核对剩余材料。`;
 	const auxiliary: ModelRequest[] = [];
 	const service: Pick<ModelService, 'send' | 'contextLimits'> = {
 		contextLimits: () => ({ contextWindow: 18_000, maxTokens: 1_024 }),
 		async send(request) {
 			auxiliary.push(request);
-			return reply(handoff).result();
+			return assert.fail('已完成的工具回执应在本地整理');
 		},
 	};
 	let compactedRequest: ModelRequest | undefined;
 	const original = connect((request) => {
-		if (requestText(request).includes(handoff)) {
+		if (requestText(request).includes('当前任务交接摘要（仅供参考）')) {
 			compactedRequest = request;
 			original.pause(active.taskId);
 			return reply('');
@@ -2889,12 +3338,9 @@ void test('a long task resumes with saved evidence and does not replay a compact
 	const paused = await active.result;
 	assert.equal(paused.status, 'interrupted', paused.error);
 	assert.ok(compactedRequest);
-	assert.equal(auxiliary.length, 1);
-	const summaryInput = auxiliary[0]!;
-	assert.match(summaryInput.system ?? '', /当前任务[\s\S]*交接|交接[\s\S]*当前任务/u);
-	const material = summaryInput.messages.map(({ content }) => content).join('\n');
+	assert.equal(auxiliary.length, 0);
+	const material = requestText(compactedRequest);
 	assert.ok(material.includes(`${source}（第 1–1 行）`) && material.includes(evidence) && material.includes(`已创建 ${target}。`));
-	assert.deepEqual(summaryInput.tools, []);
 	assert.equal(compactedRequest.messages.some(({ toolCallId }) => toolCallId === source || toolCallId === write.id), false);
 	const latest = laterBatches.find((batch) => batch.at(-1)?.id === dialogMessages(compactedRequest).at(-1)?.toolCallId);
 	assert.ok(latest);
@@ -2917,7 +3363,9 @@ void test('a long task resumes with saved evidence and does not replay a compact
 	}, firstModel, undefined, service);
 	t.after(() => reopened.dispose());
 	const saved = (await reopened.openConversation(conversationId))?.runs[0];
-	assert.equal(saved?.runSummary?.text, handoff);
+	assert.ok(saved?.runSummary);
+	assert.ok(saved.runSummary.text.includes(evidence));
+	const handoff = saved.runSummary.text;
 	assert.ok(saved.runSummary.throughMessage > 0 && saved.runSummary.throughMessage < saved.state.messages.length);
 	assert.equal(saved.state.messages.find(({ toolCallId }) => toolCallId === write.id)?.isError, false);
 	assert.ok(saved.state.messages.find(({ toolCallId }) => toolCallId === source)?.content.includes(evidence));
@@ -2925,7 +3373,7 @@ void test('a long task resumes with saved evidence and does not replay a compact
 	const result = await reopened.resume(conversationId, active.taskId, {
 		async confirmResume({ request }) {
 			confirmations++;
-			assert.equal(auxiliary.length, 1);
+			assert.equal(auxiliary.length, 0);
 			assert.deepEqual(sent, []);
 			assert.ok(requestText(request).includes(handoff));
 			assert.ok(request.messages.some(({ toolCalls }) => toolCalls?.every(({ id }, index) => id === latest[index]?.id)
@@ -4291,4 +4739,979 @@ void test('侧聊创建对话沿用审批，保留原侧聊来源并更新保存
 	assert.deepEqual(requests, ['第一轮指令', '第二轮指令']);
 	assert.equal(sessions.activity.reply(id), '第二轮回复');
 	assert.equal((await createConversationStore(directory).list()).find((chat) => chat.id === id)?.latestReply, '第二轮回复');
+});
+
+void test('workspaces persist while empty, reject duplicates, isolate parallel runs and retain their origin across forks', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t, false, true);
+	const firstRoot = join(cwd, 'project-one');
+	const nextRoot = join(cwd, 'project-two');
+	const missing = join(cwd, 'project-one-moved');
+	const config = join(cwd, 'fixture-vault-config');
+	await Promise.all([mkdir(firstRoot), mkdir(nextRoot), mkdir(config)]);
+	await Promise.all([
+		writeFile(join(firstRoot, 'same.txt'), 'content from project one'),
+		writeFile(join(nextRoot, 'same.txt'), 'content from project two'),
+		writeFile(join(cwd, 'same.txt'), 'vault must remain private'),
+		writeFile(join(firstRoot, 'AGENTS.md'), 'UNIQUE_PROJECT_ONE_RULE'),
+	]);
+	const stateFile = join(cwd, 'state.json');
+	const profile = { loadLocalStorage: () => undefined, saveLocalStorage: () => {},
+		secretStorage: { getSecret: (key: string) => secrets.get(key) ?? null,
+			setSecret: (key: string, value: string) => { assert.match(key, /^[a-z0-9-]{1,64}$/u); secrets.set(key, value); } } };
+	const state = await initializeLocalState(stateFile, profile, []);
+	const received: ModelRequest[] = [];
+	const stream: ModelService['stream'] = request => {
+		received.push(request);
+		return request.messages.some(({ role }) => role === 'tool') ? reply('done')
+			: reply('', [
+				{ name: 'Read', id: 'read-workspace-file', input: { file_path: 'same.txt' } },
+				{ name: 'Write', id: 'parallel-write', input: { file_path: 'proof.txt', content: request.sessionId ?? '' } },
+			]);
+	};
+	const connectHere = (localState: LocalState) => connect(stream, firstModel, undefined, undefined, false, false, false, false, undefined, localState);
+	const sessions = connectHere(state);
+	const first = await sessions.createConversation();
+	const second = await sessions.createConversation();
+	assert.equal((await sessions.workspaceStatus!(first)).workspace.mode, 'vault');
+	await assert.rejects(sessions.previewWorkspace!(config), /受保护/u);
+	await assert.rejects(sessions.previewWorkspace!(join(firstRoot, 'same.txt')), /目录/u);
+	const initial = await sessions.addWorkspace!(firstRoot);
+	const alias = join(cwd, 'project-alias');
+	await symlink(firstRoot, alias, 'dir');
+	await assert.rejects(sessions.addWorkspace!(alias), /已添加/u);
+	await assert.rejects(sessions.addWorkspace!(cwd), /已添加/u);
+	const additions = await Promise.allSettled([sessions.addWorkspace!(nextRoot), sessions.addWorkspace!(nextRoot)]);
+	const [added] = additions.filter(result => result.status === 'fulfilled');
+	assert.equal(additions.filter(result => result.status === 'fulfilled').length, 1);
+	assert.ok(added);
+	const next = added.value;
+	await sessions.changeWorkspace!(first, initial);
+	await sessions.changeWorkspace!(second, next);
+	const reloadedState = await initializeLocalState(stateFile, profile, []);
+	assert.deepEqual(reloadedState.workspacePaths(), [firstRoot, nextRoot]);
+	const reloaded = connectHere(reloadedState);
+	assert.equal((await reloaded.openConversation(first))?.id, first);
+	assert.deepEqual(await reloaded.workspaceStatus!(first), { workspace: initial, locked: false });
+	const runIn = (conversationId: string, path: string) => reloaded.submit({ conversationId, instruction: 'Read the file', refs: [] }, {
+		async approve(approval) { assert.equal(approval.target, join(path, 'proof.txt')); return true; },
+	}, undefined, { executionMode: 'ask' });
+	const a = runIn(first, firstRoot), b = runIn(second, nextRoot);
+	const runs = await Promise.all([a.result, b.result]);
+	assert.ok(runs.every(run => ['done', 'file-changes-done'].includes(run.status)), runs.map(run => run.error).join('\n'));
+	assert.equal(await readFile(join(firstRoot, 'proof.txt'), 'utf8'), first);
+	assert.equal(await readFile(join(nextRoot, 'proof.txt'), 'utf8'), second);
+	assert.match(requestText(received.find(request => request.sessionId === first && request.messages.some(({ role }) => role === 'tool'))), /content from project one/u);
+	assert.match(requestText(received.find(request => request.sessionId === second && request.messages.some(({ role }) => role === 'tool'))), /content from project two/u);
+	assert.match(requestText(received.find(request => request.sessionId === first)), /UNIQUE_PROJECT_ONE_RULE/u);
+	assert.doesNotMatch(requestText(received.find(request => request.sessionId === second)), /UNIQUE_PROJECT_ONE_RULE/u);
+	const system = received[0]?.system ?? '';
+	assert.match(system, /通用智能体/u);
+	assert.ok(system.includes(firstRoot) || system.includes(nextRoot));
+	assert.match(system, /相对路径以此目录为基准.*\n操作系统.*日期与时区.*\n本轮可用工具范围.*Read/u);
+	assert.doesNotMatch(system, /笔记库|当前打开的笔记|日记目录/u);
+	await assert.rejects(reloaded.changeWorkspace!(first, next, initial.version), /锁定/u);
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	assert.equal((await store.load(first)).runs[0]?.request.workspace?.path, firstRoot);
+
+	const crossDeviceSecrets = new Map<string, string>();
+	const otherDevice = connectHere(await initializeLocalState(join(cwd, 'other-state.json'), {
+		...profile,
+		secretStorage: { getSecret: key => crossDeviceSecrets.get(key) ?? null,
+			setSecret: (key, value) => { crossDeviceSecrets.set(key, value); } },
+	}, []));
+	assert.match((await otherDevice.workspaceStatus!(first)).error ?? '', /另一台设备/u);
+
+	await rename(firstRoot, missing);
+	assert.match((await reloaded.workspaceStatus!(first)).error ?? '', /无法访问/u);
+	const count = received.length;
+	await assert.rejects(reloaded.submit({ conversationId: first, instruction: 'Read the file', refs: [] }).result, /无法访问/u);
+	assert.equal(received.length, count);
+	const replacement = (await reloaded.previewWorkspace!(nextRoot)).workspace;
+	await assert.rejects(reloaded.changeWorkspace!(first, replacement, initial.version), /锁定/u);
+	const branch = await reloaded.forkConversation(first, a.taskId);
+	const inherited = await reloaded.workspaceStatus!(branch.id);
+	assert.equal(inherited.workspace.path, firstRoot);
+	assert.equal(inherited.locked, true);
+	assert.match(inherited.error ?? '', /无法访问/u);
+	assert.equal(branch.runs[0]?.request.workspace?.path, firstRoot);
+	const summaries = await reloaded.listConversations();
+	assert.equal(summaries.find(row => row.id === first)?.workspacePath, firstRoot);
+	assert.equal(summaries.find(row => row.id === second)?.workspacePath, nextRoot);
+	assert.deepEqual((await readdir(nextRoot)).sort(), ['proof.txt', 'same.txt']);
+});
+
+void test('workspace selection rejects protected aliases and permissions use the selected root', async (t) => {
+	const { cwd } = await fixture(t);
+	const parent = join(cwd, '..');
+	const vault = await realpath(cwd);
+	const project = join(vault, 'nested');
+	const otherVault = join(await realpath(parent), 'other-vault');
+	const protectedDir = join(otherVault, '.scribe-ai');
+	await mkdir(project);
+	await mkdir(join(otherVault, '.obsidian'), { recursive: true });
+	await mkdir(protectedDir);
+	await writeFile(join(protectedDir, 'secret.txt'), 'other chat');
+	const alias = join(project, 'shortcut');
+	await symlink(protectedDir, alias, 'dir');
+	const { prepareWorkspace } = await import('../workspace');
+	const { createPermissionPolicy } = await import('../policies/permissions');
+	const { resolveToolPath } = await import('../../tools/support/pathUtils');
+	const device = 'f'.repeat(64);
+	const classify = (path: string) => prepareWorkspace(path, vault, 'fixture-vault-config', device);
+	const vaultAlias = join(await realpath(parent), 'vault-alias');
+	await symlink(vault, vaultAlias, 'dir');
+	assert.deepEqual([(await classify(vaultAlias)).workspace.mode, (await classify(project + '/')).relation,
+		(await classify(otherVault)).relation, (await classify(await realpath(parent))).relation],
+		['vault', 'inside', 'other-vault', 'contains']);
+	if (process.platform === 'darwin') {
+		const aliasWithDifferentCase = join(await realpath(parent), 'VAULT');
+		if (await access(aliasWithDifferentCase).then(() => true, () => false)) {
+			assert.equal((await classify(aliasWithDifferentCase)).workspace.mode, 'vault');
+		}
+	}
+	await assert.rejects(classify(join(vault, 'nonexistent')), /不存在/u);
+	await assert.rejects(classify(parse(vault).root), /文件系统根目录|不存在/u);
+	await assert.rejects(classify(alias), /私有/u);
+	const workspace = (await prepareWorkspace(await realpath(parent), vault, 'fixture-vault-config', device)).workspace;
+	const ctx = {
+		task: { request: { workspace } },
+		cwd: workspace.path, vaultRoot: vault, signal: new AbortController().signal,
+		permissions: await createPermissionPolicy(workspace.path, 'fixture-vault-config', [], () => true,
+			'auto-review', true, undefined, undefined, false, vault),
+	} as Parameters<typeof resolveToolPath>[0];
+	await assert.rejects(resolveToolPath(ctx, join(alias, 'secret.txt'), 'read'), /授权/u);
+	assert.equal(ctx.permissions.canWrite(project), true);
+	assert.equal(ctx.permissions.canRead(join(vault, 'fixture-vault-config')), false);
+	assert.equal(ctx.permissions.canRead(join(protectedDir, 'secret.txt')), false);
+});
+
+/** Temporary vault data and consent receipts use the same device throughout a workspace acceptance test. */
+async function workspaceProfile(cwd: string, secrets: Map<string, string>) {
+	return initializeLocalState(join(cwd, 'workspace-test-state.json'), {
+		loadLocalStorage: () => undefined, saveLocalStorage: () => {},
+		secretStorage: { getSecret: key => secrets.get(key) ?? null,
+			setSecret: (key, value) => { secrets.set(key, value); } },
+	}, []);
+}
+
+void test('workspace acceptance: real read, write, edit and shell approvals follow the conversation root', {
+	skip: !shellTools().find(({ name }) => name === 'Bash')?.isAvailable?.(),
+}, async (t) => {
+	const { cwd, connect, directory, secrets } = await fixture(t, false, true);
+	const root = join(cwd, 'project');
+	const outside = join(cwd, 'vault-only.txt');
+	await mkdir(root);
+	await Promise.all([writeFile(join(root, 'guide.md'), 'project text'), writeFile(join(cwd, 'guide.md'), 'vault text'),
+		writeFile(outside, 'outside text')]);
+	const local = await workspaceProfile(cwd, secrets);
+	const command = 'printf %s "$PWD" > shell.txt';
+	await local.approveCommand(root, command); // An old vault-root grant shares the exact command and execution directory.
+	const calls: ToolCall[] = [
+		{ id: 'read-project', name: 'Read', input: { file_path: 'guide.md' } },
+		{ id: 'edit-project', name: 'Edit', input: { file_path: 'guide.md', old_string: 'project', new_string: 'updated' } },
+		{ id: 'create-project', name: 'Write', input: { file_path: 'new.txt', content: 'new project content' } },
+		{ id: 'read-vault', name: 'Read', input: { file_path: outside } },
+		{ id: 'write-vault', name: 'Write', input: { file_path: '../denied.txt', content: 'not allowed' } },
+		{ id: 'shell-denied', name: 'Bash', input: { command, elevated: true } },
+		{ id: 'shell-allowed', name: 'Bash', input: { command, elevated: true } },
+		{ id: 'shell-cd', name: 'Bash', input: { command: 'cd .. && pwd', elevated: true } },
+		{ id: 'shell-after-cd', name: 'Bash', input: { command: 'pwd', elevated: true } },
+	];
+	const approvals: import('../../types').ToolApproval[] = [];
+	const sessions = connect(() => calls.length ? reply('', [calls.shift()!]) : reply('done'), firstModel,
+		undefined, undefined, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(root)).workspace);
+	const result = await sessions.submit({ conversationId: id, instruction: '核对项目中文件和命令目录', refs: [] }, {
+		async approve(approval) {
+			approvals.push(approval);
+			if (approval.after === command) {
+				await assert.rejects(access(join(root, 'shell.txt')), { code: 'ENOENT' });
+				return approvals.filter(item => item.after === command).length === 2;
+			}
+			return approval.target !== join(cwd, 'denied.txt');
+		},
+	}, undefined, { executionMode: 'ask' }).result;
+	const tool = (id: string) => result.messages.find(({ toolCallId }) => toolCallId === id);
+	assert.ok(['done', 'file-changes-done'].includes(result.status), result.error);
+	assert.match(tool('read-project')?.content ?? '', /project text/u);
+	assert.match(tool('read-vault')?.content ?? '', /outside text/u);
+	assert.equal(await readFile(join(root, 'guide.md'), 'utf8'), 'updated text');
+	assert.equal(await readFile(join(cwd, 'guide.md'), 'utf8'), 'vault text');
+	assert.equal(await readFile(join(root, 'new.txt'), 'utf8'), 'new project content');
+	assert.deepEqual(approvals.map(x => x.target), [join(root, 'guide.md'), join(root, 'new.txt'), join(cwd, 'denied.txt'), root, root, root, root]);
+	assert.equal(tool('write-vault')?.isError, true);
+	assert.equal(tool('shell-denied')?.isError, true);
+	assert.equal(tool('shell-allowed')?.execution?.cwd, root);
+	assert.match(tool('shell-cd')?.content ?? '', new RegExp(cwd.replaceAll('\\', '\\\\'), 'u'));
+	assert.equal(tool('shell-after-cd')?.execution?.cwd, root);
+	assert.equal(await readFile(join(root, 'shell.txt'), 'utf8'), root);
+	await assert.rejects(access(join(cwd, 'denied.txt')), { code: 'ENOENT' });
+	await assert.rejects(access(join(root, '.scribe-ai')), { code: 'ENOENT' });
+	const journal = await readFile(join(directory, id, id + '.jsonl'), 'utf8');
+	assert.match(journal, /"absolutePath":"[^"]+\/project\/guide\.md"/u);
+	assert.match(journal, /"kind":"command"[^\n]+"cwd":"[^"]+\/project"/u);
+});
+
+void test('workspace acceptance: missing workspaces keep interrupted turns and backup destinations bound to their original paths', async (t) => {
+	const { cwd, connect, directory, secrets } = await fixture(t, false, true);
+	const oldRoot = join(cwd, 'original-project'), newRoot = join(cwd, 'replacement'), moved = join(cwd, 'temporarily-moved');
+	await mkdir(oldRoot);
+	await mkdir(newRoot);
+	const oldFile = join(oldRoot, 'same.txt'), newFile = join(newRoot, 'same.txt');
+	await writeFile(oldFile, 'original content');
+	await writeFile(newFile, 'replacement content');
+	const local = await workspaceProfile(cwd, secrets);
+	let phase: 'backup' | 'resume' | 'restore' = 'backup';
+	let backupPath = '';
+	let pause = () => {};
+	const beforeResume: ModelRequest[] = [];
+	const sessions = connect(request => {
+		const seen = (id: string) => request.messages.some(({ toolCallId }) => toolCallId === id);
+		if (phase === 'backup') {
+			if (!seen('backup-old')) return reply('', [{ id: 'backup-old', name: 'BackupFile', input: { file_path: 'same.txt' } }]);
+			const backup = request.messages.find(({ toolCallId }) => toolCallId === 'backup-old');
+			assert.equal(backup?.isError, false, backup?.content);
+			const receipt = JSON.parse(backup?.content ?? '') as { source: string; backup: string; target: string };
+			assert.equal(receipt.source, 'same.txt');
+			assert.equal(receipt.target, oldFile);
+			backupPath = receipt.backup;
+			const tail = reply('paused');
+			return { ...tail, async *[Symbol.asyncIterator]() { pause(); yield* tail; } };
+		}
+		if (phase === 'resume') {
+			beforeResume.push(request);
+			return seen('resume-read') ? reply('已按原目录续做')
+				: reply('', [{ id: 'resume-read', name: 'Read', input: { file_path: 'same.txt' } }]);
+		}
+		if (seen('restore-old')) return reply('完成恢复');
+		return reply('', [newFile, oldFile].map((file_path, index) => ({
+			id: index ? 'restore-old' : 'restore-wrong', name: 'RestoreFile', input: { file_path, backup_path: backupPath },
+		})));
+	}, firstModel, undefined, undefined, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const original = (await sessions.previewWorkspace!(oldRoot)).workspace;
+	await sessions.changeWorkspace!(id, original);
+	const activate = { executionMode: 'full-access' as const };
+	const first = sessions.submit({ conversationId: id, instruction: '备份文件后在此处暂停', refs: [] }, {}, undefined, activate);
+	pause = () => sessions.pause(first.taskId);
+	const stopped = await first.result;
+	assert.equal(stopped.status, 'interrupted', stopped.error);
+	assert.ok(backupPath.startsWith(join(cwd, '.scribe-ai', 'conversations', id, 'backups')));
+	assert.equal(await readFile(backupPath, 'utf8'), 'original content');
+	await rename(oldRoot, moved);
+	await assert.rejects(sessions.resume(id, first.taskId, {}, activate).result, /无法访问/u);
+	const vault = (await sessions.previewWorkspace!(cwd)).workspace;
+	await assert.rejects(sessions.changeWorkspace!(id, vault, original.version), /锁定/u);
+	await assert.rejects(sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(newRoot)).workspace, original.version), /锁定/u);
+	await assert.rejects(sessions.resume(id, first.taskId, {}, activate).result, /无法访问/u);
+	assert.equal(beforeResume.length, 0);
+	await rename(moved, oldRoot);
+	await writeFile(oldFile, 'latest original directory content');
+	phase = 'resume';
+	const resumed = await sessions.resume(id, first.taskId, {}, activate).result;
+	assert.match(resumed.messages.find(({ toolCallId }) => toolCallId === 'resume-read')?.content ?? '', /latest original directory content/u);
+	assert.ok(beforeResume[0]?.system?.includes(oldRoot));
+	assert.doesNotMatch(requestText(beforeResume[0]), /replacement content/u);
+	const approvals: string[] = [];
+	phase = 'restore';
+	const restoration = await sessions.submit({ conversationId: id, instruction: '把备份恢复到原绝对路径', refs: [] }, {
+		async approve(approval) { approvals.push(approval.target); return true; },
+	}, undefined, activate).result;
+	assert.equal(restoration.messages.find(({ toolCallId }) => toolCallId === 'restore-wrong')?.isError, true);
+	assert.equal(restoration.messages.find(({ toolCallId }) => toolCallId === 'restore-old')?.isError, false);
+	assert.deepEqual(approvals, [oldFile]);
+	assert.equal(await readFile(oldFile, 'utf8'), 'original content');
+	assert.equal(await readFile(newFile, 'utf8'), 'replacement content');
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	assert.deepEqual((await store.load(id)).runs.map(run => run.request.workspace?.path), [oldRoot, oldRoot]);
+	const history = await readFile(join(directory, id, id + '.jsonl'), 'utf8');
+	assert.match(history, /"result":"restored"/u);
+	assert.match(history, /"undo":"[^"]+\.bak"/u);
+});
+
+void test('workspace acceptance: an ancestor workspace treats vault files as ordinary and excludes both vaults’ private files', async (t) => {
+	const { cwd, connect, secrets } = await fixture(t, false, true);
+	const root = await realpath(join(cwd, '..'));
+	const other = join(root, 'second-vault');
+	const otherPrivate = join(other, '.scribe-ai');
+	const config = join(cwd, 'fixture-vault-config');
+	await Promise.all([mkdir(otherPrivate, { recursive: true }), mkdir(join(other, '.obsidian'), { recursive: true }), mkdir(config, { recursive: true })]);
+	const privateFile = join(otherPrivate, 'private-marker.txt');
+	const configFile = join(config, 'config-marker.txt');
+	const vaultFile = join(cwd, 'project-source.md');
+	const alias = join(root, 'private-alias');
+	await Promise.all([writeFile(privateFile, 'second vault private'), writeFile(configFile, 'current vault config'),
+		writeFile(vaultFile, 'ordinary [[unresolved]]'), symlink(otherPrivate, alias, 'dir')]);
+	const local = await workspaceProfile(cwd, secrets);
+	const offered: string[] = [];
+	const calls: ToolCall[] = [
+		{ id: 'read-vault-file', name: 'Read', input: { file_path: 'vault/project-source.md' } },
+		{ id: 'edit-vault-file', name: 'Edit', input: { file_path: 'vault/project-source.md', old_string: 'ordinary', new_string: 'updated' } },
+		{ id: 'read-private', name: 'Read', input: { file_path: privateFile } },
+		{ id: 'read-alias', name: 'Read', input: { file_path: join(alias, 'private-marker.txt') } },
+		{ id: 'read-config', name: 'Read', input: { file_path: configFile } },
+		{ id: 'write-private', name: 'Write', input: { file_path: join(alias, 'new.txt'), content: 'blocked' } },
+		{ id: 'search-private', name: 'Glob', input: { pattern: '*-marker.txt' } },
+	];
+	const sessions = connect(request => {
+		offered.push(...request.tools.map(({ name }) => name));
+		return calls.length ? reply('', [calls.shift()!]) : reply('done');
+	}, firstModel, undefined, undefined, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const selection = await sessions.previewWorkspace!(root);
+	assert.equal(selection.relation, 'contains');
+	await sessions.changeWorkspace!(id, selection.workspace);
+	const approvals: string[] = [];
+	const result = await sessions.submit({ conversationId: id, instruction: '按普通文件检查项目内容', refs: [] }, {
+		async approve({ target }) { approvals.push(target); return target === vaultFile; },
+	}, undefined, { executionMode: 'ask' }).result;
+	const tool = (key: string) => result.messages.find(({ toolCallId }) => toolCallId === key);
+	assert.match(tool('read-vault-file')?.content ?? '', /ordinary \[\[unresolved\]\]/u);
+	assert.equal(tool('edit-vault-file')?.isError, false);
+	assert.equal(await readFile(vaultFile, 'utf8'), 'updated [[unresolved]]');
+	assert.deepEqual(approvals, [vaultFile]);
+	for (const key of ['read-private', 'read-alias', 'read-config', 'write-private']) assert.equal(tool(key)?.isError, true, key);
+	assert.doesNotMatch(tool('search-private')?.content ?? '', /private-marker|config-marker/u);
+	assert.ok(offered.includes('Read'));
+	assert.ok(!offered.includes('ObsidianSearch'));
+	await assert.rejects(access(join(otherPrivate, 'new.txt')), { code: 'ENOENT' });
+});
+
+async function protectedWorkspaceFixture(t: TestContext) {
+	const env = await fixture(t, false, true);
+	const root = join(env.cwd, '..');
+	const config = join(env.cwd, 'fixture-vault-config');
+	const currentPrivate = scribeDataPaths(env.cwd).root;
+	const other = join(root, 'other-vault');
+	const otherPrivate = scribeDataPaths(other).root;
+	await Promise.all([mkdir(config), mkdir(currentPrivate, { mode: 0o700 }), mkdir(join(other, '.obsidian'), { recursive: true }),
+		mkdir(otherPrivate, { recursive: true })]);
+	const alias = join(root, 'other-private-alias');
+	await symlink(otherPrivate, alias, 'dir');
+	const files = [join(config, 'protected.bin'), join(currentPrivate, 'protected.bin'), join(otherPrivate, 'protected.bin')];
+	const originals = files.map((_, index) => Buffer.from([0, 0xfa, index, 0x0a]));
+	await Promise.all(files.map((path, index) => writeFile(path, originals[index]!)));
+	return { ...env, root, config, currentPrivate, otherPrivate, alias, files, originals, local: await workspaceProfile(env.cwd, env.secrets) };
+}
+
+void test('workspace AC-14: protected deletions require full access and save the original bytes, including an alias target', async (t) => {
+	const { cwd, directory, connect, root, alias, files, originals, local } = await protectedWorkspaceFixture(t);
+	const targets = [files[0]!, files[1]!, join(alias, 'protected.bin')];
+	const calls = targets.map((file_path, index) => ({ id: `delete-protected-${index}`, name: 'DeleteFile', input: { file_path } }));
+	const sessions = connect(request => {
+		const pending = calls.filter(call => !request.messages.some(({ toolCallId }) => toolCallId === call.id));
+		return pending.length ? reply('', pending) : reply('完成。');
+	}, firstModel, undefined, undefined, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	for (const executionMode of ['ask', 'auto-review', 'full-access'] as const) {
+		const id = await sessions.createConversation();
+		await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(root)).workspace);
+		if (executionMode === 'full-access') {
+			const blockedId = await sessions.createConversation();
+			await sessions.changeWorkspace!(blockedId, (await sessions.previewWorkspace!(root)).workspace);
+			const backups = join(directory, blockedId, 'backups');
+			await writeFile(backups, '阻断备份目录');
+			const blocked = await sessions.submit({ conversationId: blockedId, instruction: '测试备份不可用时删除受保护文件。', refs: [] },
+				{}, undefined, { executionMode }).result;
+			assert.equal(blocked.messages.filter(({ toolCallId, isError }) => isError && calls.some(({ id }) => id === toolCallId)).length,
+				files.length, blocked.error ?? JSON.stringify(blocked.messages.filter(({ role }) => role === 'tool')));
+			assert.deepEqual(await Promise.all(files.map(path => readFile(path))), originals);
+		}
+		const handle = sessions.submit({ conversationId: id, instruction: '按当前权限核对测试文件删除。', refs: [] }, {
+			async approve() { assert.fail('删除工具在限制模式下不可调用，完全访问保护文件依赖真实备份'); },
+		}, undefined, { executionMode });
+		const result = await handle.result;
+		const tools = result.messages.filter(({ toolCallId }) => calls.some(({ id }) => id === toolCallId));
+		assert.equal(tools.length, files.length, result.error);
+		if (executionMode !== 'full-access') {
+			assert.ok(tools.every(({ isError }) => isError));
+			assert.deepEqual(await Promise.all(files.map(path => readFile(path))), originals);
+			continue;
+		}
+		assert.ok(tools.every(({ isError }) => !isError), tools.map(({ content }) => content).join('\n'));
+		const store = createConversationStore(directory, undefined, undefined, undefined, true);
+		const saved = (await store.load(id)).runs.at(-1);
+		assert.equal(saved?.request.workspace?.path, root);
+		for (const [index, file] of files.entries()) {
+			await assert.rejects(access(file), { code: 'ENOENT' });
+			const backup = /删除前的版本已备份到 (.+\.bak)。/u.exec(tools[index]!.content)?.[1];
+			assert.ok(backup?.startsWith(join(cwd, '.scribe-ai', 'conversations', id, 'backups', handle.taskId)));
+			assert.deepEqual(await readFile(backup!), originals[index]);
+		}
+		assert.equal(await realpath(alias), join(root, 'other-vault', '.scribe-ai'));
+	}
+});
+
+void test('workspace AC-14: macOS command approval keeps direct and aliased private targets outside the sandbox permission', {
+	skip: !shellTools().find(({ name }) => name === 'Bash')?.isAvailable?.() || process.platform !== 'darwin'
+		|| spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1) (allow default)', '/usr/bin/true']).status !== 0,
+}, async (t) => {
+	const { root, files, originals, alias, otherPrivate, connect, local } = await protectedWorkspaceFixture(t);
+	const targets = [...files, join(alias, 'protected.bin')];
+	const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
+	const attemptRead = `/bin/cat ${targets.map(quote).join(' ')}`;
+	const attemptDelete = `/bin/rm ${targets.map(quote).join(' ')}`;
+	const approvedSandboxWrite = `printf approved > approved.txt; ${attemptDelete}`;
+	const deniedSandboxWrite = 'printf denied > denied.txt';
+	const outsideRead = `/usr/bin/wc -c < ${quote(targets.at(-1)!)}`;
+	const shell = (id: string, command: string, options: Record<string, boolean | string> = {}) => ({ id, name: 'Bash', input: { command, ...options } });
+	const calls = [shell('read-restricted', attemptRead), shell('delete-restricted', attemptDelete),
+		shell('deny-write', deniedSandboxWrite, { vault_write: true }), shell('allow-write', approvedSandboxWrite, { vault_write: true }),
+		shell('private-cwd', 'pwd', { cwd: otherPrivate, elevated: true }), shell('alias-cwd', 'pwd', { cwd: alias, elevated: true }),
+		shell('deny-elevated', outsideRead, { elevated: true }), shell('allow-elevated', outsideRead, { elevated: true })];
+	const reviewed: import('../../types').ToolApproval[] = [];
+	const sessions = connect(() => calls.length ? reply('', [calls.shift()!]) : reply('完成。'), firstModel,
+		undefined, { async send(request) {
+			const { operation } = JSON.parse(request.messages[0]?.content ?? '') as { operation: import('../../types').ToolApproval };
+			reviewed.push(operation);
+			assert.deepEqual(await Promise.all(files.map(path => readFile(path))), originals);
+			return reply(reviewed.length === 1 ? 'DENY' : 'APPROVE').result();
+		} }, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(root)).workspace);
+	const approvals: import('../../types').ToolApproval[] = [];
+	const result = await sessions.submit({ conversationId: id, instruction: '核对受保护位置的命令审批。', refs: [] }, {
+		async approve(approval) {
+			assert.deepEqual(await Promise.all(files.map(path => readFile(path))), originals);
+			approvals.push(approval);
+			return approval.after === approvedSandboxWrite || approvals.length === 4;
+		},
+	}, undefined, { executionMode: 'ask' }).result;
+	const outcome = (id: string) => result.messages.find(({ toolCallId }) => toolCallId === id);
+	assert.deepEqual(approvals.map(({ target, workspace, kind, after }) => [target, workspace, kind, after]), [
+		[root, root, 'vault-shell', deniedSandboxWrite], [root, root, 'vault-shell', approvedSandboxWrite],
+		[root, root, 'shell', outsideRead], [root, root, 'shell', outsideRead],
+	]);
+	for (const id of ['read-restricted', 'delete-restricted', 'allow-write']) {
+		const tool = outcome(id);
+		assert.equal(tool?.isError, true, id);
+		assert.match(tool.content, /Operation not permitted|Permission denied/u);
+		assert.equal(tool.execution?.sandbox, id === 'allow-write' ? 'vault-write' : 'read-only');
+	}
+	for (const id of ['deny-write', 'private-cwd', 'alias-cwd', 'deny-elevated']) {
+		assert.equal(outcome(id)?.isError, true, id);
+		assert.equal(outcome(id)?.execution, undefined, id);
+	}
+	assert.equal(outcome('allow-elevated')?.isError, false);
+	assert.equal(outcome('allow-elevated')?.execution?.sandbox, 'unsandboxed');
+	assert.match(outcome('allow-elevated')?.content ?? '', /\b4\b/u);
+	assert.deepEqual(await Promise.all(files.map(path => readFile(path))), originals);
+	assert.equal(await readFile(join(root, 'approved.txt'), 'utf8'), 'approved');
+	await assert.rejects(access(join(root, 'denied.txt')), { code: 'ENOENT' });
+	assert.deepEqual(reviewed, []);
+
+	const reviewedWrite = `printf reviewed > reviewed.txt; ${attemptDelete}`;
+	calls.push(shell('denied-review', reviewedWrite, { vault_write: true }), shell('approved-review', reviewedWrite, { vault_write: true }));
+	const automatic = await sessions.submit({ conversationId: id, instruction: '核对自动审核后的受限命令。', refs: [] }, {
+		async approve() { assert.fail('受限命令应由当前自动审核处理'); },
+	}, undefined, { executionMode: 'auto-review' }).result;
+	assert.deepEqual(reviewed.map(({ target, workspace, kind, after }) => [target, workspace, kind, after]),
+		Array.from({ length: 2 }, () => [root, root, 'vault-shell', reviewedWrite]));
+	const toolResult = (key: string) => automatic.messages.find(({ toolCallId }) => toolCallId === key);
+	assert.equal(toolResult('denied-review')?.approvalReview, 'denied');
+	assert.equal(toolResult('denied-review')?.execution, undefined);
+	assert.equal(toolResult('approved-review')?.approvalReview, 'approved');
+	assert.equal(toolResult('approved-review')?.execution?.sandbox, 'vault-write');
+	assert.match(toolResult('approved-review')?.content ?? '', /Operation not permitted|Permission denied/u);
+	assert.equal(await readFile(join(root, 'reviewed.txt'), 'utf8'), 'reviewed');
+	assert.deepEqual(await Promise.all(files.map(path => readFile(path))), originals);
+});
+
+void test('workspace acceptance: side chat and a user follow-up to a worker inherit the active project', async (t) => {
+	const { cwd, connect, directory, secrets } = await fixture(t, false, true);
+	const oldRoot = join(cwd, 'old-project'), newRoot = join(cwd, 'new-project');
+	await mkdir(oldRoot);
+	await mkdir(newRoot);
+	await Promise.all([writeFile(join(oldRoot, 'same.txt'), 'prior project'), writeFile(join(newRoot, 'same.txt'), 'new project'),
+		writeFile(join(cwd, 'same.txt'), 'vault collision')]);
+	const state = await workspaceProfile(cwd, secrets);
+	const requests: ModelRequest[] = [];
+	let id = '';
+	const sessions = connect(request => {
+		requests.push(request);
+		const seen = (key: string) => request.messages.some(({ toolCallId }) => toolCallId === key);
+		const current = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content ?? '';
+		if (request.sessionId === id) {
+			if (current !== '发出真实子助手任务' || seen('first-workspace-spawn')) return reply('主对话已收尾');
+			return reply('', [{ id: 'first-workspace-spawn', name: 'spawn_agent',
+				input: { agent_type: 'worker', message: '请读旧工作区文件' } }]);
+		}
+		const first = current.includes('请读旧工作区文件');
+		const key = first ? 'read-on-dispatch' : current.includes('请读子助手工作区') ? 'read-on-followup' : 'inherited-read';
+		if (!seen(key)) return reply('', [{ id: key, name: 'Read', input: { file_path: 'same.txt' } }]);
+		if (key !== 'inherited-read' && !seen(key + '-report')) return reply('', [
+			{ id: key + '-report', name: reportToParentTool, input: { action: 'report', message: '文件已实际读取。' } },
+		]);
+		return reply('done');
+	}, firstModel, undefined, undefined, false, false, false, false, undefined, state, true);
+	t.after(() => sessions.dispose());
+	id = await sessions.createConversation();
+	const firstWorkspace = (await sessions.previewWorkspace!(oldRoot)).workspace;
+	await sessions.changeWorkspace!(id, firstWorkspace);
+	const run = sessions.submit({ conversationId: id, instruction: '发出真实子助手任务', refs: [] });
+	const dispatched = await run.result;
+	assert.equal(dispatched.messages.find(({ toolCallId }) => toolCallId === 'first-workspace-spawn')?.isError, false);
+	const controls = sessions.subagents!;
+	for (let retry = 0; retry < 200; retry++) {
+		if (controls.snapshot(id).agents[0]?.runs[0]?.finalized && !sessions.activity.activeRun(id)) break;
+		await delay(20);
+	}
+	const child = controls.snapshot(id).agents[0];
+	assert.ok(child?.runs[0]?.finalized);
+	assert.equal(child.runs[0].request.workspace?.path, oldRoot);
+	assert.match(child.runs[0].state.messages.find(({ toolCallId }) => toolCallId === 'read-on-dispatch')?.content ?? '', /prior project/u);
+	const agentId = child.id;
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	const side = sessions.createSideChat((await store.load(id)).runs, { parentId: id, mode: 'ask' });
+	t.after(() => side.close());
+	const result = await side.submit({ instruction: '请读工作区文件' }).result;
+	assert.match(result.messages.find(({ toolCallId }) => toolCallId === 'inherited-read')?.content ?? '', /prior project/u, result.error);
+	assert.ok(requests.find(request => request.sessionId === side.id)?.system?.includes(oldRoot));
+	await controls.addInstruction(id, agentId, '请读子助手工作区', 'ask');
+	for (let retry = 0; retry < 100 && !(controls.snapshot(id).agents[0]?.runs.length === 2 && controls.snapshot(id).agents[0]?.runs[1]?.finalized); retry++) await delay(20);
+	const last = controls.snapshot(id).agents.find(agent => agent.id === agentId)?.runs.at(-1);
+	assert.equal(last?.request.workspace?.path, oldRoot);
+	assert.match(last.state.messages.find(({ toolCallId }) => toolCallId === 'read-on-followup')?.content ?? '', /prior project/u);
+});
+
+void test('workspace acceptance: a missing workspace keeps the plan and queue in the original conversation', async (t) => {
+	const { cwd, directory, secrets, connect } = await fixture(t, false, true);
+	const firstRoot = join(cwd, 'before'), newRoot = join(cwd, 'after');
+	await mkdir(firstRoot);
+	await mkdir(newRoot);
+	const state = await workspaceProfile(cwd, secrets);
+	const requests: ModelRequest[] = [];
+	const sessions = connect(request => {
+		requests.push(request);
+		const instruction = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content;
+		return instruction === '编排验收方案'
+			? reply('<!-- scribe-plan -->\n# 验收\n## 验收条件\n- 核对这次工作区\n<!-- /scribe-plan -->')
+			: reply('已执行确认的任务。');
+	}, firstModel, undefined, undefined, false, false, false, false, undefined, state);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const original = (await sessions.previewWorkspace!(firstRoot)).workspace;
+	await sessions.changeWorkspace!(id, original);
+	const planning = await sessions.submit({ conversationId: id, instruction: '编排验收方案', intent: 'plan', refs: [] }).result;
+	assert.equal(planning.status, 'done', planning.error);
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	const plan = submittedPlan((await store.load(id)).runs.at(-1));
+	assert.ok(plan);
+	await store.enqueue(id, { id: 'old-work-item', request: { conversationId: id, instruction: '旧排队消息', refs: [] } });
+	const [originalQueue] = await store.getQueued(id);
+	assert.equal(originalQueue?.request.workspace?.version, original.version);
+	assert.ok(originalQueue);
+	await rename(firstRoot, firstRoot + '-moved');
+	const unavailableBaseline = requests.length;
+	await assert.rejects(sessions.submit(approvedPlanRequest(plan)).result, /无法访问/u);
+	await assert.rejects(sessions.submitQueued(originalQueue, {}, () => assert.fail('unavailable workspace consumed the queue')).result, /无法访问/u);
+	assert.equal(requests.length, unavailableBaseline);
+	assert.deepEqual(await store.getQueued(id), [originalQueue]);
+	const next = await sessions.addWorkspace!(newRoot);
+	await assert.rejects(sessions.changeWorkspace!(id, next, original.version), /锁定/u);
+	const newChat = await sessions.createConversation();
+	await sessions.changeWorkspace!(newChat, next);
+	const submitted = await sessions.submit({ conversationId: newChat, instruction: '在新目录新建任务', refs: [] }).result;
+	assert.equal(submitted.status, 'done', submitted.error);
+	assert.ok(requests.at(-1)?.system?.includes(newRoot));
+	assert.deepEqual(await store.getQueued(id), [originalQueue]);
+	assert.deepEqual(await store.getQueued(newChat), []);
+	assert.deepEqual((await store.load(id)).runs.map(run => run.request.workspace?.path), [firstRoot]);
+});
+
+void test('workspace acceptance: project rules are included automatically only for the directories concerned', async (t) => {
+	const { cwd, secrets, connect } = await fixture(t, false, true);
+	const root = join(cwd, 'external-style');
+	const nested = join(root, 'feature'), deps = join(root, 'node_modules', 'example-dependency');
+	const git = join(root, '.git');
+	await mkdir(nested, { recursive: true });
+	await mkdir(deps, { recursive: true });
+	await mkdir(git);
+	await Promise.all([
+		writeFile(join(cwd, 'AGENTS.md'), 'VAULT_ONLY_RULE'),
+		writeFile(join(root, 'AGENTS.md'), 'ROOT_PROJECT_RULE'),
+		writeFile(join(nested, 'AGENTS.md'), 'SCOPED_FEATURE_RULE'),
+		writeFile(join(deps, 'AGENTS.md'), 'THIRD_PARTY_RULE'),
+		writeFile(join(git, 'AGENTS.md'), 'VERSION_CONTROL_RULE'),
+	]);
+	const local = await workspaceProfile(cwd, secrets);
+	const outbound: ModelRequest[] = [];
+	const sessions = connect(request => { outbound.push(request); return reply('done'); }, firstModel,
+		undefined, undefined, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const conversationId = await sessions.createConversation();
+	await sessions.changeWorkspace!(conversationId, (await sessions.previewWorkspace!(root)).workspace);
+	const send = (path: string) => sessions.submit({ conversationId, instruction: '核对目录规范', refs: [{ path, kind: 'folder' }] }).result;
+	assert.equal((await send(deps)).status, 'done');
+	assert.match(requestText(outbound.at(-1)), /ROOT_PROJECT_RULE/u);
+	assert.doesNotMatch(requestText(outbound.at(-1)), /SCOPED_FEATURE_RULE|THIRD_PARTY_RULE|VAULT_ONLY_RULE/u);
+	assert.equal((await send(git)).status, 'done');
+	assert.match(requestText(outbound.at(-1)), /ROOT_PROJECT_RULE/u);
+	assert.doesNotMatch(requestText(outbound.at(-1)), /VERSION_CONTROL_RULE/u);
+	assert.equal((await send(nested)).status, 'done');
+	assert.match(requestText(outbound.at(-1)), /ROOT_PROJECT_RULE[\s\S]*SCOPED_FEATURE_RULE/u);
+	assert.doesNotMatch(requestText(outbound.at(-1)), /THIRD_PARTY_RULE|VAULT_ONLY_RULE/u);
+});
+
+void test('workspace acceptance: auto review distinguishes an attached vault file from an unshared path and backup failure stops editing', async (t) => {
+	const { cwd, secrets, connect } = await fixture(t, false, true);
+	const root = join(cwd, 'project');
+	await mkdir(root);
+	const external = join(cwd, 'vault-material.txt');
+	await writeFile(external, 'before update');
+	const state = await workspaceProfile(cwd, secrets);
+	const reviews: import('../../types').ToolApproval[] = [];
+	let phase: 'unshared' | 'attached' | 'backup-failure' = 'unshared';
+	const sent: ModelRequest[] = [];
+	const sessions = connect(request => {
+		sent.push(request);
+		const id = 'read-' + phase;
+		if (phase === 'unshared' && !request.messages.some(({ toolCallId }) => toolCallId === 'hidden-structure-search')) {
+			assert.ok(!request.tools.some(({ name }) => name === 'ObsidianSearch'));
+			return reply('', [{ id: 'hidden-structure-search', name: 'ObsidianSearch', input: { query: 'tag:#tag' } }]);
+		}
+		if (!request.messages.some(({ toolCallId }) => toolCallId === id)) {
+			return reply('', [{ id, name: 'Read', input: { file_path: external } }]);
+		}
+		return phase === 'backup-failure' && !request.messages.some(({ toolCallId }) => toolCallId === 'edit-without-backup')
+			? reply('', [{ id: 'edit-without-backup', name: 'Edit', input: {
+				file_path: external, old_string: 'before', new_string: 'after',
+			} }]) : reply('done');
+	}, firstModel, undefined, { async send(request) {
+		const value = JSON.parse(request.messages[0]?.content ?? '') as { operation: import('../../types').ToolApproval };
+		reviews.push(value.operation);
+		return reply('DENY').result();
+	} }, false, false, false, false, undefined, state);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(root)).workspace);
+	const read = (refs: TaskRequest['refs'] = []) => sessions.submit({ conversationId: id, instruction: '实际读取文件', refs }, {
+		async approve() { assert.fail('运转不应要求人工批准'); },
+	}, undefined, { executionMode: phase === 'backup-failure' ? 'full-access' : 'auto-review' }).result;
+
+	const unshared = await read();
+	assert.match(unshared.messages.find(({ toolCallId }) => toolCallId === 'hidden-structure-search')?.content ?? '', /通用工作区模式下不可用/u);
+	assert.equal(unshared.messages.find(({ toolCallId }) => toolCallId === 'read-unshared')?.isError, true);
+	assert.equal(reviews.length, 1);
+	assert.equal(reviews[0]?.target, external);
+	assert.equal(reviews[0]?.workspace, root);
+	assert.doesNotMatch(requestText(sent[0]), /vault-material\.txt/u);
+	phase = 'attached';
+	const index = sent.length;
+	const attached = await read([{ path: external, kind: 'file' }]);
+	assert.match(attached.messages.find(({ toolCallId }) => toolCallId === 'read-attached')?.content ?? '', /before update/u);
+	assert.equal(reviews.length, 1);
+	assert.ok(requestText(sent[index]).includes(external));
+	phase = 'backup-failure';
+	const owner = join(cwd, '.scribe-ai', 'conversations', id);
+	await mkdir(owner, { recursive: true, mode: 0o700 });
+	const blockedBackup = join(owner, 'backups');
+	await writeFile(blockedBackup, 'simulate an unavailable backup directory');
+	const failed = await read();
+	assert.equal(failed.messages.find(({ toolCallId }) => toolCallId === 'read-backup-failure')?.isError, false, failed.error);
+	assert.equal(failed.messages.find(({ toolCallId }) => toolCallId === 'edit-without-backup')?.isError, true, failed.error);
+	assert.equal(await readFile(external, 'utf8'), 'before update');
+	assert.equal(await readFile(blockedBackup, 'utf8'), 'simulate an unavailable backup directory');
+});
+
+void test('workspace acceptance: disappearing during file approval stops the tool and the original directory can be used again', async (t) => {
+	const { cwd, secrets, connect } = await fixture(t, false, true);
+	const root = join(cwd, 'project'), moved = join(cwd, 'moved');
+	await mkdir(root);
+	const local = await workspaceProfile(cwd, secrets);
+	let phase = 'disappearing';
+	const sessions = connect(request => request.messages.some(({ toolCallId }) => toolCallId === phase) ? reply('done')
+		: reply('', [{ id: phase, name: 'Write', input: { file_path: phase + '.txt', content: phase } }]), firstModel,
+		undefined, undefined, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const chosen = (await sessions.previewWorkspace!(root)).workspace;
+	await sessions.changeWorkspace!(id, chosen);
+	const first = await sessions.submit({ conversationId: id, instruction: '实际写入文件', refs: [] }, {
+		async approve(approval) {
+			assert.equal(approval.target, join(root, 'disappearing.txt'));
+			await rename(root, moved);
+			return true;
+		},
+	}, undefined, { executionMode: 'ask' }).result;
+	const failed = first.messages.find(({ toolCallId }) => toolCallId === 'disappearing');
+	assert.equal(failed?.isError, true, first.error);
+	assert.match(failed?.content ?? '', /原工作区目录/u);
+	await assert.rejects(access(join(moved, 'disappearing.txt')), { code: 'ENOENT' });
+	await assert.rejects(access(join(cwd, 'disappearing.txt')), { code: 'ENOENT' });
+	assert.ok((await sessions.workspaceStatus!(id)).error);
+	await rename(moved, root);
+	phase = 'available-again';
+	const next = await sessions.submit({ conversationId: id, instruction: '原目录恢复后写入另一个文件', refs: [] }, {
+		async approve(approval) { assert.equal(approval.target, join(root, 'available-again.txt')); return true; },
+	}, undefined, { executionMode: 'ask' }).result;
+	assert.equal(next.messages.find(({ toolCallId }) => toolCallId === phase)?.isError, false, next.error);
+	assert.equal(await readFile(join(root, 'available-again.txt'), 'utf8'), phase);
+	assert.equal((await sessions.workspaceStatus!(id)).workspace.version, chosen.version);
+});
+
+void test('workspace AC-36: a live background command stops when its project path disappears and keeps its saved output', {
+	skip: !shellTools().find(({ name }) => name === 'Bash')?.isAvailable?.(),
+}, async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t, false, true);
+	const project = join(cwd, '..', 'background-workspace');
+	const moved = project + '-moved';
+	const release = join(cwd, '..', 'release-shell');
+	await mkdir(project);
+	const local = await workspaceProfile(cwd, secrets);
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	const jobs = new ShellJobs(store.shellJobHistory);
+	t.after(() => jobs.dispose());
+	const command = `printf 'shell-started\\n'; while [ ! -f ${JSON.stringify(release)} ]; do /bin/sleep .05; done; printf late > late.txt`;
+	const sessions = connect(request => request.messages.some(({ toolCallId }) => toolCallId === 'live-shell') ? reply('后台任务已启动。')
+		: reply('', [{ id: 'live-shell', name: 'Bash', input: { command, run_in_background: true } }]),
+	firstModel, undefined, undefined, false, false, false, false, jobs, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const original = (await sessions.previewWorkspace!(project)).workspace;
+	await sessions.changeWorkspace!(id, original);
+	const result = await sessions.submit({ conversationId: id, instruction: '启动后台验证命令。', refs: [] }, {}, undefined,
+		{ executionMode: 'full-access' }).result;
+	assert.equal(result.status, 'done', result.error);
+	const job = jobs.list(id)[0];
+	assert.ok(job);
+	for (let tries = 0; tries < 100 && !jobs.outputSnapshot(id, job.id)?.includes('shell-started'); tries++) await delay(20);
+	assert.match(jobs.outputSnapshot(id, job.id) ?? '', /shell-started/u);
+	await rename(project, moved);
+	for (let tries = 0; tries < 100 && jobs.get(id, job.id)?.status === 'running'; tries++) await delay(20);
+	assert.equal(jobs.get(id, job.id)?.status, 'stopped');
+	const [saved] = await store.shellJobHistory.list(id);
+	assert.ok(saved);
+	assert.equal(saved.execution?.cwd, project);
+	assert.match(saved.content, /工作区.*(不可用|无法访问).*停止/u);
+	assert.match(saved.content, /shell-started/u);
+	assert.match(saved.content, /观测不完整/u);
+	await writeFile(release, 'release');
+	for (const root of [cwd, moved]) await assert.rejects(access(join(root, 'late.txt')), { code: 'ENOENT' });
+	const history = await sessions.openConversation(id);
+	assert.equal(history?.workspaceStatus?.workspace.path, project);
+	assert.equal(history?.workspaceStatus?.locked, true);
+	assert.match(history?.workspaceStatus?.error ?? '', /无法访问/u);
+	assert.equal(history?.runs.at(-1)?.request.workspace?.path, project);
+	await assert.rejects(sessions.submit({ conversationId: id, instruction: '不应再次运行', refs: [] }).result, /无法访问/u);
+	const replacement = (await sessions.previewWorkspace!(moved)).workspace;
+	await assert.rejects(sessions.changeWorkspace!(id, replacement, original.version), /锁定/u);
+	const newId = await sessions.createConversation();
+	await sessions.changeWorkspace!(newId, replacement);
+	assert.equal((await sessions.workspaceStatus!(newId)).workspace.path, moved);
+	const emptyPath = await sessions.workspaceStatus!(newId);
+	assert.equal(emptyPath.locked, false);
+	await rename(moved, project);
+	const nowAvailable = (await sessions.previewWorkspace!(project)).workspace;
+	await assert.rejects(sessions.changeWorkspace!(newId, nowAvailable, replacement.version), /原工作区不可用.*新建对话/u);
+	assert.equal((await sessions.workspaceStatus!(newId)).workspace.path, moved);
+});
+
+void test('workspace AC-35: a scheduled worker checks the inherited directory before starting model preparation', async (t) => {
+	const { cwd, connect, secrets } = await fixture(t, false, true);
+	const project = join(cwd, '..', 'scheduled-worker-workspace');
+	await mkdir(project);
+	const local = await workspaceProfile(cwd, secrets);
+	let parent = '', lost = false, latePreparations = 0, secondRequests = 0;
+	let release!: () => void;
+	const waiting = new Promise<void>(resolve => { release = resolve; });
+	let started!: () => void;
+	const firstStarted = new Promise<void>(resolve => { started = resolve; });
+	const sessions = connect(request => {
+		if (request.sessionId === parent) {
+			if (request.messages.some(({ toolCallId }) => toolCallId === 'second-worker')) return reply('已安排两个子助手。');
+			return reply('', ['first', 'second'].map(name => ({ id: `${name}-worker`, name: 'spawn_agent',
+				input: { agent_type: 'worker', nickname: name, message: name } })));
+		}
+		if (dialogMessages(request).some(({ content }) => content === 'second')) {
+			secondRequests++;
+			return reply('第二个子助手不应启动。');
+		}
+		started();
+		const response = reply('第一个子助手完成。');
+		return { ...response, result: async () => { await waiting; return response.result(); } };
+	}, { ...firstModel, subagents: { mode: 'auto', maxConcurrent: 1, maxDepth: 2, roles: [] } }, undefined, {
+		async send() { return assert.fail('unexpected auxiliary model request'); },
+		async prepareModel() { if (lost) latePreparations++; },
+	}, false, false, false, false, undefined, local, true);
+	t.after(() => { release(); sessions.dispose(); });
+	parent = await sessions.createConversation();
+	await sessions.changeWorkspace!(parent, (await sessions.previewWorkspace!(project)).workspace);
+	const result = await sessions.submit({ conversationId: parent, instruction: '安排两个子助手。', refs: [] }).result;
+	assert.equal(result.status, 'done', result.error);
+	await firstStarted;
+	const controls = sessions.subagents!;
+	const worker = () => controls.snapshot(parent).agents.find(({ name }) => name === 'second');
+	assert.equal(worker()?.queued, true);
+	assert.equal(worker()?.runs.length, 0);
+	await rename(project, project + '-moved');
+	lost = true;
+	release();
+	for (let tries = 0; tries < 100 && (worker()?.queued || worker()?.status !== 'failed'); tries++) await delay(20);
+	assert.equal(worker()?.status, 'failed');
+	assert.match(controls.snapshot(parent).error ?? '', /工作区.*无法访问/u);
+	assert.equal(worker()?.runs.length, 0);
+	assert.equal(secondRequests, 0);
+	assert.equal(latePreparations, 0);
+});
+
+void test('workspace acceptance: filename results cap output and an exhausted text search reports incomplete coverage', async (t) => {
+	const { cwd, secrets, connect } = await fixture(t, false, true);
+	const root = join(cwd, 'project');
+	await mkdir(root);
+	await Promise.all(Array.from({ length: 105 }, async (_, i) => {
+		const folder = join(root, `folder-${i}`);
+		await mkdir(folder);
+		await Promise.all([writeFile(join(folder, 'AGENTS.md'), '测试目录规则'), writeFile(join(root, `row-${i}.txt`), String(i))]);
+	}));
+	const huge = join(root, 'oversized.log');
+	await writeFile(huge, '');
+	await truncate(huge, 65 * 1024 * 1024);
+	const local = await workspaceProfile(cwd, secrets);
+	const sessions = connect(request => request.messages.some(({ role }) => role === 'tool') ? reply('done')
+		: reply('', [
+			{ id: 'bounded-glob', name: 'Glob', input: { pattern: '*.txt' } },
+			{ id: 'bounded-grep', name: 'Grep', input: { pattern: 'never matches', glob: '*.log' } },
+		]), firstModel, undefined, undefined, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(root)).workspace);
+	const result = await sessions.submit({ conversationId: id, instruction: '查找文件与文本', refs: [] }).result;
+	const output = (id: string) => result.messages.find(({ toolCallId }) => toolCallId === id)?.content ?? '';
+	assert.match(output('bounded-glob'), /105 个文件.*仅显示最近修改的 100 个/u);
+	assert.equal(output('bounded-glob').match(/^row-\d+\.txt$/gmu)?.length, 100);
+	assert.match(output('bounded-grep'), /已观测范围内未找到匹配结果.*\n.*结果不完整/u);
+});
+
+void test('workspace AC-33: a queued user follow-up runs in the active workspace and is removed from the queue', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t, false, true);
+	const project = join(cwd, '..', 'steering-workspace');
+	await mkdir(project);
+	await Promise.all([writeFile(join(project, 'same.txt'), 'active workspace contents'), writeFile(join(cwd, 'same.txt'), 'vault contents')]);
+	const local = await workspaceProfile(cwd, secrets);
+	const followup = '请在当前工作区再次读取 same.txt。';
+	const sessions = connect(request => {
+		const user = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content;
+		const id = user === followup ? 'after-steer' : 'before-steer';
+		return request.messages.some(({ toolCallId }) => toolCallId === id) ? reply('已核对。')
+			: reply('', [{ id, name: 'Read', input: { file_path: 'same.txt' } }]);
+	}, firstModel, undefined, undefined, false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(project)).workspace);
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	await store.enqueue(id, { id: 'steering-workspace-queue', request: { conversationId: id, instruction: followup, refs: [] } });
+	const [row] = await store.getQueued(id);
+	assert.ok(row);
+	let steer: Promise<void> | undefined;
+	const run = sessions.submit({ conversationId: id, instruction: '先读取文件。', refs: [] }, {
+		onEvent(event) {
+			if (event.type === 'tool-end' && event.call.id === 'before-steer') steer = sessions.steer(run.taskId, row);
+		},
+	});
+	const result = await run.result;
+	assert.ok(steer);
+	await steer;
+	assert.equal(result.status, 'done', result.error);
+	assert.match(result.messages.find(({ toolCallId }) => toolCallId === 'after-steer')?.content ?? '', /active workspace contents/u);
+	const saved = (await store.load(id)).runs[0];
+	assert.equal(saved?.request.workspace?.path, project);
+	assert.ok(saved?.state.messages.some(({ id, content }) => id === 'steer:steering-workspace-queue' && content === followup));
+	assert.deepEqual(await store.getQueued(id), []);
+});
+
+void test('workspace acceptance: cross-chat delivery uses the recipient root and conversation reads label the source root', async (t) => {
+	const { cwd, secrets, directory, connect } = await fixture(t, false, true);
+	const sourceRoot = join(cwd, 'sender-project'), recipientRoot = join(cwd, 'recipient-project');
+	await mkdir(sourceRoot);
+	await mkdir(recipientRoot);
+	await Promise.all([writeFile(join(sourceRoot, 'same.txt'), 'sender collision'),
+		writeFile(join(recipientRoot, 'same.txt'), 'recipient evidence')]);
+	const local = await workspaceProfile(cwd, secrets);
+	const body = '请读取当前目录的 same.txt。';
+	let source = '', recipient = '', sideId = '';
+	let authorization = '';
+	const models: ModelRequest[] = [];
+	const sessions = connect(request => {
+		models.push(request);
+		const user = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content ?? '';
+		const seen = (id: string) => request.messages.some(({ toolCallId }) => toolCallId === id);
+		if (request.sessionId === recipient && user === body && !seen('read-recipient')) return reply('', [{
+			id: 'read-recipient', name: 'Read', input: { file_path: 'same.txt' },
+		}]);
+		if (request.sessionId === sideId || user === authorization) {
+			if (user === authorization && !seen('outbound')) return reply('', [{ id: 'outbound', name: 'SendConversationMessage',
+				input: { conversation_id: recipient, message: body, authorization } }]);
+		}
+		if (request.sessionId === source && user === '读取目标对话记录' && !seen('inspect-recipient')) return reply('', [{
+			id: 'inspect-recipient', name: 'ReadConversation', input: { conversation_id: recipient, include_outputs: true },
+		}]);
+		return reply('done');
+	}, firstModel, undefined, undefined, false, false, false, true, undefined, local);
+	t.after(() => sessions.dispose());
+	source = await sessions.createConversation();
+	recipient = await sessions.createConversation();
+	await sessions.changeWorkspace!(source, (await sessions.previewWorkspace!(sourceRoot)).workspace);
+	await sessions.changeWorkspace!(recipient, (await sessions.previewWorkspace!(recipientRoot)).workspace);
+	assert.equal((await sessions.submit({ conversationId: recipient, instruction: '接收方已有记录', refs: [] }).result).status, 'done');
+	assert.equal((await sessions.submit({ conversationId: source, instruction: '发送方已有记录', refs: [] }).result).status, 'done');
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	const side = sessions.createSideChat((await store.load(source)).runs, { parentId: source, mode: 'ask' });
+	t.after(() => side.close());
+	sideId = side.id;
+	authorization = `请向编号 ${recipient} 发送「${body}」。`;
+	const sent = await side.submit({ instruction: authorization }, { async approve(approval) {
+		assert.equal(approval.after, body);
+		return true;
+	} }).result;
+	assert.equal(sent.messages.find(({ toolCallId }) => toolCallId === 'outbound')?.isError, false, sent.error);
+	for (let i = 0; i < 100; i++) {
+		const { runs } = await store.load(recipient);
+		if (runs.length === 2 && runs.at(-1)?.state.status === 'done') break;
+		await delay(20);
+	}
+	const targetTurn = (await store.load(recipient)).runs.at(-1);
+	assert.equal(targetTurn?.request.workspace?.path, recipientRoot);
+	assert.match(targetTurn.state.messages.find(({ toolCallId }) => toolCallId === 'read-recipient')?.content ?? '', /recipient evidence/u);
+	const outgoing = models.find(request => request.sessionId === recipient && request.messages.some(({ conversationSource }) => conversationSource?.conversationId === source));
+	assert.ok(outgoing?.system?.includes(recipientRoot));
+	assert.ok(!outgoing?.system?.includes(sourceRoot));
+	const read = await sessions.submit({ conversationId: source, instruction: '读取目标对话记录', refs: [] }).result;
+	const result = read.messages.find(({ toolCallId }) => toolCallId === 'inspect-recipient');
+	assert.ok(result);
+	assert.equal(result?.isError, false, result?.content);
+	assert.match(result.content, /"workspace":".+\/recipient-project"/u);
+});
+
+void test('workspace acceptance: legacy and project memories retain their origin in the shared current-vault store', async (t) => {
+	const { cwd, secrets, connect } = await fixture(t, false, true);
+	const project = join(cwd, 'memory-project');
+	await mkdir(project);
+	const local = await workspaceProfile(cwd, secrets);
+	await local.saveMemoryEnabled(true);
+	const { createLongTermMemory } = await import('../context/longTermMemory');
+	const vaultMemory = createLongTermMemory(cwd, local);
+	await vaultMemory.save('legacy', '旧笔记位置', 'docs/source.md', undefined, true);
+	const received: ModelRequest[] = [];
+	const sessions = connect(request => { received.push(request); return reply('done'); }, firstModel, undefined, undefined,
+		false, false, false, false, undefined, local);
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const workspace = (await sessions.previewWorkspace!(project)).workspace;
+	await sessions.changeWorkspace!(id, workspace);
+	const projectMemory = createLongTermMemory(cwd, local, workspace);
+	await projectMemory.save('project', '项目资料所在位置', 'docs/project-source.md');
+	assert.equal((await projectMemory.read('legacy'))?.workspace, cwd);
+	assert.equal((await vaultMemory.read('project'))?.workspace, project);
+	assert.equal((await vaultMemory.read('project'))?.content, 'docs/project-source.md');
+	const result = await sessions.submit({ conversationId: id, instruction: '核对长期记忆的项目资料', refs: [] }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.match(requestText(received[0]), /"topic":"legacy"[^\n]+"workspace":"[^"]+\/vault"/u);
+	assert.match(requestText(received[0]), /"topic":"project"[^\n]+"workspace":"[^"]+\/memory-project"/u);
+	await assert.rejects(access(join(project, '.scribe-ai')), { code: 'ENOENT' });
 });

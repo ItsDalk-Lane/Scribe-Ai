@@ -1,8 +1,8 @@
+import { tr } from '../locales/translate';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { QueuedMessage, ScribeServices, SessionController, TaskRequest } from '../../types';
 import type { ChatPlan } from '../chatPlan';
 import type { DisplayedRun } from '../context';
-import { tr } from '../skills/dialog';
 import type { UiText } from '../uiText';
 import type { useChatGoal } from '../useChatGoal';
 import type { useMessageQueue } from '../useMessageQueue';
@@ -31,18 +31,19 @@ interface ChatComposerStatusProps {
 	sessions: SessionController;
 	askSideChat: (request: TaskRequest, prompt: string, queued: Pick<QueuedMessage, 'destination' | 'id'>) => Promise<void>;
 	goal: ReturnType<typeof useChatGoal>;
+	readOnly?: boolean;
 }
 
 export default function ChatComposerStatus({
 	composerMode, plan, eligiblePlan, services, planDraftRun, setComposerMode, setInstruction, input, conversationId, setHistory, confirmPlan,
-	queue, canSteer, queuedMessage, active, text, sessions, askSideChat, goal,
+	queue, canSteer, queuedMessage, active, text, sessions, askSideChat, goal, readOnly,
 }: ChatComposerStatusProps) {
 	return <>
 		{composerMode !== 'goal' && plan && <ChatPlanCard key={plan.taskId} app={services.app} plan={plan} disabled={!eligiblePlan}
 			onRevise={() => {
 				planDraftRun.current = plan.taskId;
 				setComposerMode('plan');
-				setInstruction(tr('请调整上面的计划：', 'Revise the plan above: '));
+				setInstruction(tr('revise-the-plan-above'));
 				input.current?.focus();
 			}}
 			onSave={async (markdown, revision) => {
@@ -50,7 +51,7 @@ export default function ChatComposerStatus({
 				setHistory((runs) => runs.map((run) => run.state.taskId === plan.taskId ? { ...run, planDraft: draft } : run));
 			}}
 			onExecute={confirmPlan} />}
-		<QueuedMessages app={services.app} skills={services.orchestration.skills} rows={queue.rows} canSteer={canSteer} inputRef={input}
+		<QueuedMessages app={services.app} skills={services.orchestration.skills} rows={queue.rows} canSteer={canSteer} inputRef={input} readOnly={readOnly}
 			onEdit={async (id, draft) => {
 				const message = queuedMessage(id);
 				const registry = services.orchestration.skills;
@@ -71,6 +72,6 @@ export default function ChatComposerStatus({
 				await queue.delete(message, { ask: () => askSideChat(message.request, message.request.instruction, { destination: message.destination, id: message.id }), beforeRemove });
 			}}
 		/>
-		<ChatGoalStatus goal={goal} hide={Boolean(composerMode)} />
+		<ChatGoalStatus goal={goal} hide={Boolean(composerMode)} readOnly={readOnly} />
 	</>;
 }

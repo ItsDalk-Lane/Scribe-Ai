@@ -1,4 +1,4 @@
-import { getLanguage } from 'obsidian';
+import { selectUiText } from './uiLanguage';
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { isBuiltInThinkingLevel } from '../orchestration/settings/thinking';
 import type { ConfiguredModelType, ContextCompaction, ModelConnectionIssue, ShellStatus, ToolReviewStatus } from '../types';
@@ -476,6 +476,10 @@ export interface UiText {
 	chatCacheWrite: string;
 	chatOutputTokens: string;
 	chatUsageRequests: string;
+	chatMainRequests: string;
+	chatReviewRequests: string;
+	chatSummaryRequests: string;
+	chatRetryRequests: string;
 	chatContextUsed: string;
 	chatContextStats: string;
 	chatContextCategories: Record<ContextRowKind, string>;
@@ -978,6 +982,10 @@ const EN: UiText = {
 	chatCacheWrite: 'Cache write',
 	chatOutputTokens: 'Output',
 	chatUsageRequests: 'Model requests',
+	chatMainRequests: 'Working model requests',
+	chatReviewRequests: 'Review requests',
+	chatSummaryRequests: 'Summary requests',
+	chatRetryRequests: 'Retries (included above)',
 	chatContextUsed: '{n}%',
 	chatContextStats: 'Context {n}% used',
 	chatContextCategories: {
@@ -1484,6 +1492,10 @@ const ZH_CN: UiText = {
 	chatCacheWrite: '缓存写入',
 	chatOutputTokens: '输出',
 	chatUsageRequests: '模型请求次数',
+	chatMainRequests: '工作模型请求',
+	chatReviewRequests: '审核请求',
+	chatSummaryRequests: '摘要请求',
+	chatRetryRequests: '其中重试',
 	chatContextUsed: '{n}%',
 	chatContextStats: '上下文已用 {n}%',
 	chatContextCategories: {
@@ -1990,6 +2002,10 @@ const ZH_TW: UiText = {
 	chatCacheWrite: '快取寫入',
 	chatOutputTokens: '輸出',
 	chatUsageRequests: '模型請求次數',
+	chatMainRequests: '工作模型請求',
+	chatReviewRequests: '審核請求',
+	chatSummaryRequests: '摘要請求',
+	chatRetryRequests: '其中重試',
 	chatContextUsed: '{n}%',
 	chatContextStats: '上下文已用 {n}%',
 	chatContextCategories: {
@@ -2017,11 +2033,7 @@ const ZH_TW: UiText = {
 };
 
 export function uiText(): UiText {
-	const language = getLanguage().toLowerCase();
-	if (language.startsWith('zh-tw') || language.startsWith('zh-hk') || language.startsWith('zh-hant')) {
-		return ZH_TW;
-	}
-	return language.startsWith('zh') ? ZH_CN : EN;
+	return selectUiText([EN, ZH_CN, ZH_TW]);
 }
 
 export function thinkingLabel(text: UiText, level: string): string {

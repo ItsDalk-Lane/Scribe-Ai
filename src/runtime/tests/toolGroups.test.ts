@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createToolRegistry } from '../../tools';
 import { createToolExecutor } from '../../tools/executor';
 import { readTools } from '../../tools/readTools';
@@ -103,7 +104,7 @@ async function notes(t: import('node:test').TestContext, count: number, wait?: (
 			activity.starts.push(path);
 			activity.peak = Math.max(activity.peak, ++activity.current);
 			try {
-				await (wait ? wait(path) : new Promise((resolve) => setTimeout(resolve, 5)));
+				await (wait ? wait(path) : delay(5));
 				return await readFile(join(cwd, path));
 			} finally { activity.finishes.push(path); activity.current--; }
 		},
@@ -120,12 +121,13 @@ async function runContext(t: import('node:test').TestContext, app: import('obsid
 void test('并发上限来自插件设置：1 全串行，慢头不阻塞补位', { timeout: 8000 }, async (t) => {
 	let releaseHead!: () => void;
 	const head = new Promise<void>((resolve) => { releaseHead = resolve; });
-	let secondDone!: () => void;
-	const second = new Promise<void>((resolve) => { secondDone = resolve; });
+	t.after(releaseHead);
+	let thirdStarted!: () => void;
+	const third = new Promise<void>((resolve) => { thirdStarted = resolve; });
 	const { app, files, activity } = await notes(t, 4, async (path) => {
 		if (path === '0.md') return head;
-		if (path === '1.md') secondDone();
-		await new Promise((resolve) => setTimeout(resolve, 2));
+		if (path === '2.md') thirdStarted();
+		await delay(2);
 	});
 	const registry = createToolRegistry([readTools]);
 	const executor = createToolExecutor(registry);
@@ -147,8 +149,7 @@ void test('并发上限来自插件设置：1 全串行，慢头不阻塞补位'
 			collected.push(call.id);
 		}
 	})();
-	await second;
-	await new Promise((resolve) => setTimeout(resolve, 10));
+	await third;
 	assert.ok(activity.starts.includes('2.md'), '慢头未交付时就应补位第三项');
 	assert.ok(!activity.finishes.includes('0.md'));
 	releaseHead();

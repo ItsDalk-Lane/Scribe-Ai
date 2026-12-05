@@ -7,12 +7,12 @@ const root = 'https://api.fireworks.ai/inference/v1/image_generation';
 const sdxl = 'accounts/fireworks/models/stable-diffusion-xl-1024-v1-0';
 const playground = 'accounts/fireworks/models/playground-v2-1024px-aesthetic';
 const common: readonly MediaField[] = [
-	{ key: 'size', label: ['输出尺寸（像素）', 'Dimensions (pixels)'],
+	{ key: 'size', label: ['Dimensions (pixels)', '输出尺寸（像素）', '輸出尺寸（像素）'],
 		choices: ['1024x1024', '1152x896', '896x1152', '1216x832', '832x1216', '1344x768', '768x1344', '1536x640', '640x1536'] },
-	{ key: 'format', label: ['输出格式', 'Output format'], choices: ['png', 'jpeg'], default: 'png' },
-	{ key: 'cfg_scale', label: ['提示词引导强度', 'Guidance scale'], type: 'number', min: 0, max: 35 },
-	{ key: 'steps', label: ['采样步数', 'Sampling steps'], type: 'number', min: 1, max: 150 },
-	{ key: 'negative_prompt', label: ['负向提示词', 'Negative prompt'], type: 'string' }, seedField,
+	{ key: 'format', label: ['Output format', '输出格式', '輸出格式'], choices: ['png', 'jpeg'], default: 'png' },
+	{ key: 'cfg_scale', label: ['Guidance scale', '提示词引导强度', '提示詞引導強度'], type: 'number', min: 0, max: 35 },
+	{ key: 'steps', label: ['Sampling steps', '采样步数', '採樣步數'], type: 'number', min: 1, max: 150 },
+	{ key: 'negative_prompt', label: ['Negative prompt', '负向提示词', '負向提示詞'], type: 'string' }, seedField,
 ];
 
 async function image(ctx: MediaCall, edit = false) {
@@ -39,6 +39,6 @@ async function image(ctx: MediaCall, edit = false) {
 export const fireworksMedia: readonly MediaAdapter[] = [
 	{ providerId: 'fireworks', operation: 'image', models: [sdxl, playground], endpoint: ({ model }) => `${root}/${model}`, fields: common, run: image },
 	{ providerId: 'fireworks', operation: 'image-edit', models: [sdxl], endpoint: ({ model }) => `${root}/${model}/image_to_image`,
-		fields: [...common, { key: 'image_strength', label: ['原图保留强度', 'Source image strength'], type: 'number', min: 0, max: 1, default: 0.35 }],
+		fields: [...common, { key: 'image_strength', label: ['Source image strength', '原图保留强度', '原圖保留強度'], type: 'number', min: 0, max: 1, default: 0.35 }],
 		input: 'image', run: (ctx) => image(ctx, true) },
 ];

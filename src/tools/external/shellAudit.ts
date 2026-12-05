@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fsyncSync, openSync, writeSync } from 'node:fs';
-import { lstat, readdir, realpath } from 'node:fs/promises';
+import { lstat, opendir, readdir, realpath } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
+import { excludedProjectDirectory } from '../../orchestration/context/projectRules';
+import { privateProjectPath, withinWorkspace } from '../../orchestration/workspace';
 import { TextDecoder } from 'node:util';
 import { SCRIBE_DATA_DIRECTORY, scribeDataPaths } from '../../orchestration/storage/paths';
 import { openStoredFile } from '../../orchestration/storage/jsonFile';
@@ -39,22 +42,47 @@ async function inspectFile(path: string, keepText: boolean): Promise<FileState> 
 }
 
 export async function snapshotShellVault(ctx: ToolContext, root = ctx.cwd, maxFiles = Number.POSITIVE_INFINITY): Promise<VaultState> {
-	const base = await realpath(root);
+	const generic = ctx.task?.request.workspace?.mode === 'directory';
+	const actual = await realpath(root).catch((error: unknown) => {
+		if (generic) return undefined;
+		throw error;
+	});
+	if (!actual || (generic && actual !== root)) return { files: new Map(), incomplete: true, unreadableFolders: [''] };
+	const base = actual;
+	const deadline = performance.now() + 2_000;
+	let bytesLeft = 64 * 1024 * 1024;
+	let entriesLeft = 20_000;
+	const protectedPaths = generic ? [join(ctx.vaultRoot ?? ctx.cwd, ctx.app.vault.configDir), scribeDataPaths(ctx.vaultRoot ?? ctx.cwd).root] : [];
 	const files: VaultState['files'] = new Map();
 	const unreadableFolders: string[] = [];
 	let incomplete = false;
 	let stopped = false;
-	async function walk(folder: string) {
+	async function walk(folder: string, depth = 0) {
 		if (stopped) return;
 		try {
 			if (await realpath(folder) !== folder) throw new Error('目录位置在核对时变化。');
-			for (const entry of await readdir(folder, { withFileTypes: true })) {
+			for await (const entry of generic ? await opendir(folder) : await readdir(folder, { withFileTypes: true })) {
+				if (generic && (--entriesLeft < 0 || performance.now() > deadline || ctx.signal.aborted)) {
+					incomplete = true; stopped = true; unreadableFolders.push(''); return;
+				}
+				if (generic && entriesLeft % 128 === 0) await setImmediate();
 				// 库外目录可能极大；超预算就整体记为不确定，宁可不计也不误报删除。
 				if (files.size > maxFiles) { incomplete = true; stopped = true; unreadableFolders.push(''); return; }
 				if (folder === base && entry.name.toLowerCase() === SCRIBE_DATA_DIRECTORY) continue;
 				const path = join(folder, entry.name);
 				const name = relative(base, path).split(sep).join('/');
-				if (entry.isDirectory()) { await walk(path); if (stopped) return; continue; }
+				if (generic && (protectedPaths.some(target => withinWorkspace(target, path))
+					|| privateProjectPath(path))) continue;
+				if (entry.isDirectory()) {
+					if (generic && (depth >= 48 || excludedProjectDirectory(entry.name))) {
+						incomplete = true;
+						unreadableFolders.push(name);
+						continue;
+					}
+					await walk(path, depth + 1);
+					if (stopped) return;
+					continue;
+				}
 				if (entry.isSymbolicLink()) { incomplete = true; files.set(name, undefined); continue; }
 				if (!entry.isFile()) continue;
 				files.set(name, undefined);
@@ -66,7 +94,9 @@ export async function snapshotShellVault(ctx: ToolContext, root = ctx.cwd, maxFi
 					const stat = await lstat(path);
 					if (!stat.isFile() || stat.nlink !== 1) { incomplete = true; continue; }
 					const config = ctx.app.vault.configDir.toLowerCase();
-					const keepText = name.toLowerCase().endsWith('.md') && !name.toLowerCase().startsWith(config + '/');
+					if (generic && (stat.size > bytesLeft || stat.size > 8 * 1024 * 1024)) { incomplete = true; continue; }
+					if (generic) bytesLeft -= stat.size;
+					const keepText = !generic && name.toLowerCase().endsWith('.md') && !name.toLowerCase().startsWith(config + '/');
 					files.set(name, await inspectFile(path, keepText));
 				} catch { incomplete = true; }
 			}
@@ -103,7 +133,7 @@ export function shellVaultChanges(before: VaultState, after: VaultState, tool: s
 
 export function saveShellStreams(ctx: ToolContext, output: ShellOutputCapture) {
 	type Channel = keyof ShellOutputPreview;
-	const cacheDirectory = scribeDataPaths(ctx.cwd).conversations;
+	const cacheDirectory = scribeDataPaths(ctx.vaultRoot ?? ctx.cwd).conversations;
 	const descriptors: Partial<Record<Channel, number>> = {};
 	const paths: Partial<Record<Channel, string>> = {};
 	let directory: string | undefined;

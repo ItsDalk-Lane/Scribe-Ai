@@ -50,7 +50,7 @@ export async function readToolFile(ctx: ToolContext, path: ResolvedToolPath): Pr
 	if (!path.stat?.isFile()) throw new Error('请选择一个文件。');
 	if (path.stat.size > MAX_TEXT_BYTES) throw new Error('文件超过 2 MB 的文本处理限制。');
 	ctx.signal.throwIfAborted();
-	const file = !path.cacheOutput && path.vaultPath && !isSensitiveFile(ctx, path) ? ctx.app.vault.getFileByPath(path.vaultPath) : null;
+	const file = !path.cacheOutput && ctx.task.request.workspace?.mode !== 'directory' && path.vaultPath && !isSensitiveFile(ctx, path) ? ctx.app.vault.getFileByPath(path.vaultPath) : null;
 	const bytes = file
 		? await ctx.app.vault.readBinary(file)
 		: await readDiskFile(ctx, path);
@@ -67,7 +67,14 @@ export async function prepareFileChange(
 	options: { allowMissing?: boolean } = {},
 ): Promise<PreparedTool> {
 	const path = await resolveToolPath(ctx, input, 'write', { ...options, requestApproval: true });
+	const generic = ctx.task.request.workspace?.mode === 'directory';
+	if (await ctx.projectRules?.include(path.absolutePath)) {
+		throw new Error('已发现适用的项目规则。请核对下一次请求中提供的规则，再提交这项修改。');
+	}
 	if (authorizedLineRange(ctx, path)) throw new Error('本次仅授权了部分行，请选择整个文件后再修改。');
+	if (ctx.createOnlyPath && (path.stat || path.vaultPath !== ctx.createOnlyPath || isSensitiveFile(ctx, path) || !/\.md$/iu.test(path.vaultPath))) {
+		throw new Error('待恢复的创建操作已不再对应库内的新笔记，请重新核对。');
+	}
 	let before: string | undefined;
 	if (path.stat) {
 		const readPath = await recheckToolPath(ctx, path, 'read');
@@ -90,20 +97,22 @@ export async function prepareFileChange(
 	const mode = ctx.permissions.executionMode;
 	const external = path.vaultPath === undefined;
 	const writingRule = path.vaultPath && posix.basename(path.vaultPath).toLowerCase() === WRITING_RULE_FILENAME.toLowerCase();
-	const direct = mode === 'full-access' && !writingRule;
+	const direct = mode === 'full-access' && !writingRule && !ctx.createOnlyPath;
 	const reason = writingRule ? '可信的写作规则会影响此目录后续的聊天任务。'
-		: external ? '此操作将写入当前笔记库以外的文件。' : undefined;
+		: external ? (generic ? '此操作将写入工作区以外的文件。' : '此操作将写入当前笔记库以外的文件。') : undefined;
 	return {
 		...(direct ? { independent: true } : {
-			approval: { title: before === undefined ? '创建文件' : '修改文件', target: path.displayPath, before, after,
-				...(reason && { reason }), ...(writingRule && { humanRequired: true }) },
+			approval: { title: before === undefined ? '创建文件' : '修改文件', target: generic ? path.absolutePath : path.displayPath, before, after,
+				...(reason && { reason }), ...((writingRule || ctx.createOnlyPath) && { humanRequired: true }),
+				...(!generic && before === undefined && path.vaultPath && !isSensitiveFile(ctx, path) && /\.md$/iu.test(path.vaultPath) && { fileCreate: true as const }) },
 		}),
 		run: () => withFileCommit(path, async () => {
+			await ctx.beforeFileCommit?.();
 			const current = await recheckToolPath(ctx, path, 'write', options);
 			ctx.signal.throwIfAborted();
 			// 隐藏目录（如 .scribe-ai 和配置目录）不在 Obsidian 索引里，vault.create 会返回空；与读取通道一致改走磁盘原子写入。
 			const guarded = isSensitiveFile(ctx, current);
-			const vaultPath = guarded ? undefined : current.vaultPath;
+			const vaultPath = generic || guarded ? undefined : current.vaultPath;
 			const file = vaultPath ? ctx.app.vault.getFileByPath(vaultPath) : null;
 			let backup: string | undefined;
 			if (!current.stat) {
@@ -122,19 +131,21 @@ export async function prepareFileChange(
 					return after;
 				});
 			} else {
-				backup = await replaceDiskFile(ctx, current, before, after);
+				backup = await replaceDiskFile(ctx, current, before, after, !generic || guarded);
 			}
 			ctx.readFiles.set(current.absolutePath, fileFingerprint(after));
 			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`
+				+ (ctx.toolName === 'Write' ? '\n应用已成功保存本次提交的正文。若此操作即最后一步，可直接交付。' : '')
+				+ (ctx.toolName === 'Edit' ? '\n应用已核对改动前的版本并提交准确替换，其余内容按原样保留。' : '')
 				+ (backup ? `\n改动前的版本已备份到 ${backup}。` : '');
 			const noteChange = vaultPath && !guarded ? captureNoteChange(vaultPath, before, after) : undefined;
 			// 没记全文就要说明原因；敏感文件按约定只留元数据。
 			const omittedReason = noteChange && !('omitted' in noteChange) ? undefined
 				: guarded ? '敏感文件只记元数据，不记内容。'
-				: !vaultPath ? '库外或非库内文件只记元数据，不记内容。'
+				: generic ? '文件变更回执仅保存元数据。' : !vaultPath ? '库外或非库内文件只记元数据，不记内容。'
 				: noteChange && 'omitted' in noteChange ? '前后全文超过快照上限。'
 				: '非库内 Markdown 文件只记元数据，不记内容。';
-			await ctx.recordFileChange?.({ path: current.displayPath, operation: before === undefined ? 'created' : 'modified', change: noteChange, backup,
+			await ctx.recordFileChange?.({ path: current.displayPath, ...(generic && { absolutePath: current.absolutePath }), operation: before === undefined ? 'created' : 'modified', change: noteChange, backup,
 				bytes: { ...(before !== undefined && { before: Buffer.byteLength(before) }), after: Buffer.byteLength(after) },
 				...(omittedReason && { omittedReason }), ...(ctx.toolName && { tool: ctx.toolName }) });
 			return noteChange ? { content, noteChange } : content;
@@ -147,14 +158,15 @@ async function replaceDiskFile(
 	path: ResolvedToolPath,
 	before: string | undefined,
 	after: string,
-): Promise<string> {
+	keepBackup = true,
+): Promise<string | undefined> {
 	const staging = await mkdtemp(join(dirname(path.absolutePath), '.scribe-ai-'));
 	try {
 		const temp = join(staging, 'content');
 		await writeFile(temp, after, { mode: 0o600 });
 		await chmod(temp, (path.stat?.mode ?? 0o600) & 0o777);
 		// 受保护位置在提交前自动留存当前字节，模型不必先单独备份。
-		const { backup } = await saveFileBackup(ctx, path);
+		const backup = keepBackup ? (await saveFileBackup(ctx, path)).backup : undefined;
 		const current = await recheckToolPath(ctx, path, 'write');
 		if (await readToolFile(ctx, current) !== before) throw new Error('文件已变化，请重新读取和确认。');
 		ctx.signal.throwIfAborted();

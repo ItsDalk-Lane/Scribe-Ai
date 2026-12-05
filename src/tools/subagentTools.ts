@@ -11,7 +11,7 @@ export const manageSubagentsTool = 'manage_subagents';
 export function subagentSubmissionInstruction(textOnly: boolean): string {
 	return textOnly
 		? '用独立一行 [SCRIBE_SUBMISSION] 开头、独立一行 [/SCRIBE_SUBMISSION] 结尾，在两行之间提交完整最终稿。'
-		: `用 ${reportToParentTool} 的 report 操作提交包含结论和证据的完整最终稿，然后结束本轮。`;
+		: `用 ${reportToParentTool} 的 report 操作提交包含结论和证据的完整最终稿，由应用结束本轮并交给派发方。`;
 }
 
 type Action = {

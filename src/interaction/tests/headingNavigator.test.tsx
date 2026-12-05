@@ -87,8 +87,8 @@ const components = () => cached ??= (async () => ({
 	PortalProvider: (await import('../../ui/host/PortalProvider')).PortalProvider,
 }))();
 
-function Scene({ appended, editing, onAppend, onEdit, ExecutionView, PortalProvider }: {
-	appended: boolean; editing?: string; onAppend: () => void; onEdit: () => void;
+function Scene({ noteDialog, appended, editing, onAppend, onEdit, ExecutionView, PortalProvider }: {
+	noteDialog: boolean; appended: boolean; editing?: string; onAppend: () => void; onEdit: () => void;
 	ExecutionView: typeof import('../components/ExecutionView').default;
 	PortalProvider: typeof import('../../ui/host/PortalProvider').PortalProvider;
 }) {
@@ -97,7 +97,7 @@ function Scene({ appended, editing, onAppend, onEdit, ExecutionView, PortalProvi
 		workspace: { getActiveFile: () => null },
 		vault: { adapter: { getBasePath: () => '/vault' }, getFileByPath: () => null },
 	} as unknown as App;
-	return <div ref={setRoot}><PortalProvider root={root}>
+	return <div className={noteDialog ? 'scribe-note-dialog' : undefined} ref={setRoot}><PortalProvider root={root}>
 		<div className="scribe-app">
 			<ExecutionView app={app} skills={{} as SkillRegistry} execution={{ state: null, turn: 0, items: [] }} loading={false}
 				conversationId="headings" editingId={editing} history={[
@@ -115,7 +115,7 @@ function place(element: Element, top: number) {
 	Object.defineProperty(element, 'offsetTop', { get: () => top, configurable: true });
 }
 
-async function open(t: TestContext, wide: boolean) {
+async function open(t: TestContext, wide: boolean, noteDialog = false) {
 	mockHost(t);
 	const { ExecutionView, PortalProvider } = await components();
 	// 宽面板显示短线轨道；不足 600 像素时收成按钮。测试窗口原本对任何元素都返回全零矩形。
@@ -130,7 +130,7 @@ async function open(t: TestContext, wide: boolean) {
 	function Host() {
 		const [, redraw] = useState(0);
 		rerender = () => redraw((count) => count + 1);
-		return <Scene appended={appended} editing={editing} onAppend={controls.append} onEdit={controls.edit}
+		return <Scene noteDialog={noteDialog} appended={appended} editing={editing} onAppend={controls.append} onEdit={controls.edit}
 			ExecutionView={ExecutionView} PortalProvider={PortalProvider} />;
 	}
 	const view = renderInDom(t, <Host />);
@@ -229,4 +229,17 @@ void test('the compact rail becomes a bottom-right button with an indented headi
 	// 宿主内核会让被聚焦的标题变为可聚焦，键盘与读屏用户落在跳到的章节。
 	assert(doc.activeElement === scene.reply[2]);
 	assert(scene.view.getByRole('button', { name: 'Jump to latest' }), 'the jump left the followed bottom');
+});
+
+void test('narrow floating note conversations keep both rails and focus the chosen reply heading', async t => {
+	const scene = await open(t, false, true);
+	scene.scroll(0);
+	await waitFor(() => assert(scene.rail()));
+	const rails = Array.from(scene.view.container.querySelectorAll('.scribe-turn-navigator'));
+	assert.equal(rails.length, 2);
+	assert(rails.every((rail) => !rail.hasAttribute('data-compact')));
+	dispatchInDom(() => { fireEvent.click(scene.ticks()[2]!); });
+	assert.equal(scene.scroller.scrollTop, 500);
+	assert.equal(scene.reply[2]?.getAttribute('tabindex'), '-1');
+	assert.ok(doc.activeElement === scene.reply[2]);
 });

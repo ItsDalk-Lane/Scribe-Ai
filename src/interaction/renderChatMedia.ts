@@ -1,18 +1,18 @@
+import { tr } from './locales/translate';
 import { parseLinktext } from 'obsidian';
 import type { App, Component } from 'obsidian';
 import { isAbsolute, win32 } from 'node:path';
 import { bareChatMedia, chatMediaKind, remoteChatMedia } from './chatMedia';
 import type { ChatMediaKind } from './chatMedia';
 import { imagePreviewLabel, openImagePreview } from './imagePreview';
-import { tr } from './skills/dialog';
 
 const ignored = 'pre, code, .internal-embed, script, style';
 const zoomable = 'img.scribe-chat-zoomable';
 
 function mediaAction(kind: ChatMediaKind) {
 	if (kind === 'image') return imagePreviewLabel();
-	if (kind === 'video') return tr('播放视频', 'Play video');
-	return tr('播放音频', 'Play audio');
+	if (kind === 'video') return tr('play-video');
+	return tr('play-audio');
 }
 
 function fileLabel(source: string) {
@@ -21,9 +21,9 @@ function fileLabel(source: string) {
 }
 
 function statusForMediaError(code: number | undefined) {
-	if (code === 3) return tr('媒体无法解码。', 'The media could not be decoded.');
-	if (code === 4) return tr('媒体地址已失效或格式无法播放。', 'The media is unavailable or its format is unsupported.');
-	return tr('媒体加载失败，请打开原链接查看。', 'Could not load the media. Open the original link.');
+	if (code === 3) return tr('the-media-could-not-be-decoded');
+	if (code === 4) return tr('the-media-is-unavailable-or-its-format-is-unsupported');
+	return tr('could-not-load-the-media-open-the-original-link');
 }
 
 function addPlayer(link: HTMLAnchorElement, kind: 'audio' | 'video', source: string, play: boolean, host: Component) {
@@ -140,7 +140,7 @@ export function renderChatMedia(app: App, root: HTMLElement, sourcePath: string,
 			const status = win.createSpan();
 			status.className = 'scribe-chat-media-error';
 			status.setAttribute('role', 'status');
-			status.textContent = tr('图片无法加载。', 'Could not load the image.');
+			status.textContent = tr('could-not-load-the-image');
 			link.after(status);
 		});
 		link.replaceWith(image);

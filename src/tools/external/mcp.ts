@@ -18,7 +18,7 @@ export interface McpServerView {
 	error?: string;
 	signedIn?: boolean;
 	prompts?: boolean;
-	tools: (McpToolInfo & { enabled: boolean })[];
+	tools: (McpToolInfo & { enabled: boolean; readOnlyMark?: { signature: string; active: boolean } })[];
 }
 
 interface ConnectionEntry {
@@ -68,6 +68,10 @@ function toolSignature(entry: ConnectionEntry, tool: McpToolInfo): string {
 	return mcpDigest([entry.key, tool.name, tool.description, tool.inputSchema, tool.annotations]);
 }
 
+function canMarkReadOnly(tool: McpToolInfo): boolean {
+	return tool.annotations?.readOnlyHint === undefined && tool.annotations?.destructiveHint !== true;
+}
+
 async function waitForConnections(entries: readonly ConnectionEntry[], signal: AbortSignal): Promise<void> {
 	signal.throwIfAborted();
 	const pending = entries.flatMap(({ state, pending }) => state === 'connecting' && pending ? [pending] : []);
@@ -95,8 +99,8 @@ export interface McpLiveServer {
 	signal: AbortSignal;
 	resources: boolean;
 	instructions?: string;
-	tools: { tool: McpToolInfo; signature: string }[];
-	verify(signature?: string, toolName?: string): void;
+	tools: { tool: McpToolInfo; signature: string; dialogReadOnly: boolean }[];
+	verify(signature?: string, toolName?: string, requireReadOnlyMark?: boolean): void;
 }
 
 export function createMcpManager(options: ManagerOptions) {
@@ -110,6 +114,24 @@ export function createMcpManager(options: ManagerOptions) {
 	const connect = options.connect ?? createMcpConnection;
 	const notify = () => listeners.forEach((listener) => listener());
 	const erase = (key: string | undefined) => { if (key) options.storage.setSecret(key, ''); };
+	const readOnlyKey = (id: string) => 'scribe-ai-mcp-read-only-' + mcpDigest([options.cwd, id]).slice(0, 32);
+	function readOnlyMarks(id: string): Map<string, string> {
+		try {
+			const raw: unknown = JSON.parse(options.storage.getSecret(readOnlyKey(id)) || '[]');
+			return new Map(Array.isArray(raw) ? raw.filter((pair: unknown): pair is [string, string] =>
+				Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' && typeof pair[1] === 'string') : []);
+		} catch { return new Map(); }
+	}
+	function saveReadOnlyMarks(id: string, marks: Map<string, string>) {
+		options.storage.setSecret(readOnlyKey(id), marks.size ? JSON.stringify([...marks]) : '');
+	}
+	function checkReadOnlyMarks(id: string, entry: ConnectionEntry) {
+		const marks = readOnlyMarks(id);
+		if (!marks.size || !entry.catalog) return;
+		const valid = new Map(entry.catalog.tools.filter(canMarkReadOnly).map((tool) => [tool.name, toolSignature(entry, tool)]));
+		const remaining = new Map([...marks].filter(([name, signature]) => valid.get(name) === signature));
+		if (remaining.size !== marks.size) saveReadOnlyMarks(id, remaining);
+	}
 	const secretInUse = (key: string) => settings().servers.some((server) => server.secretKey === key || usesMcpSecret(server.secretRefs, key));
 	const draft = (id: string): McpServerDraft | undefined => {
 		const server = lookup(id);
@@ -173,6 +195,7 @@ export function createMcpManager(options: ManagerOptions) {
 					const tools = await connection.listTools(controller.signal);
 					if (!current() || !entry.catalog) return;
 					entry.catalog = { ...entry.catalog, tools };
+					checkReadOnlyMarks(id, entry);
 					notify();
 				} while (entry.refreshAgain);
 			})().catch((error: unknown) => {
@@ -204,6 +227,7 @@ export function createMcpManager(options: ManagerOptions) {
 			const catalog = await (login ? connection.login() : connection.start());
 			if (!current() || entry.state !== 'connecting') return;
 			entry.catalog = catalog;
+			checkReadOnlyMarks(id, entry);
 			entry.state = 'ready';
 		}).catch((error: unknown) => {
 			if (current()) fail(entry, error);
@@ -246,6 +270,9 @@ export function createMcpManager(options: ManagerOptions) {
 			}
 			if (server.secretKey && server.secretKey !== updated?.secretKey && !secretInUse(server.secretKey)) erase(server.secretKey);
 			if (!updated || oauthKey(server) !== oauthKey(updated)) erase(oauthKey(server));
+			if ((!updated || connectionKey(server) !== connectionKey(updated)) && options.storage.getSecret(readOnlyKey(server.id))) {
+				erase(readOnlyKey(server.id));
+			}
 		}
 	}
 
@@ -301,15 +328,19 @@ export function createMcpManager(options: ManagerOptions) {
 	const ready = (server: McpServer, entry: ConnectionEntry): McpLiveServer | undefined => {
 		const { catalog, connection } = entry;
 		if (!catalog || !connection || entry.refreshing || entry.state !== 'ready' || !server.enabled || connectionKey(server) !== entry.key) return;
+		const marks = readOnlyMarks(server.id);
 		return {
 			server, connectionKey: entry.key, generation: entry.generation, connection, signal: entry.controller.signal,
 			resources: catalog.resources, instructions: catalog.instructions,
-			tools: catalog.tools.filter(({ name }) => toolEnabled(server, name))
-				.map((tool) => ({ tool, signature: toolSignature(entry, tool) })),
-			verify(signature, name) {
+			tools: catalog.tools.filter(({ name }) => toolEnabled(server, name)).map((tool) => {
+				const signature = toolSignature(entry, tool);
+				return { tool, signature, dialogReadOnly: canMarkReadOnly(tool) && marks.get(tool.name) === signature };
+			}),
+			verify(signature, name, requireReadOnlyMark) {
 				const now = lookup(server.id);
 				const live = now && entries.get(server.id) === entry ? ready(now, entry) : undefined;
-				if (!live || (name && !live.tools.some((item) => item.tool.name === name && item.signature === signature))) {
+				if (!live || (name && !live.tools.some((item) => item.tool.name === name && item.signature === signature
+					&& (!requireReadOnlyMark || item.dialogReadOnly)))) {
 					throw new Error('MCP 连接或工具已变化，请重新发起调用。');
 				}
 			},
@@ -331,9 +362,14 @@ export function createMcpManager(options: ManagerOptions) {
 				const catalog = entry?.catalog;
 				const raw = options.storage.getSecret(oauthKey(server));
 				const enabled = server.enabled && localApproved(server);
+				const marks = readOnlyMarks(server.id);
 				return { server: enabled === server.enabled ? server : { ...server, enabled }, state: enabled ? entry?.state ?? 'connecting' : 'disabled',
 					error: entry?.error, version: catalog?.version, prompts: catalog?.prompts, signedIn: Boolean(raw && /"access_token"\s*:/.test(raw)),
-					tools: catalog ? catalog.tools.map((tool) => ({ ...tool, enabled: toolEnabled(server, tool.name) })) : [] };
+					tools: entry && catalog ? catalog.tools.map((tool) => {
+						const signature = toolSignature(entry, tool);
+						const readOnlyMark = canMarkReadOnly(tool) ? { signature, active: marks.get(tool.name) === signature } : undefined;
+						return { ...tool, enabled: toolEnabled(server, tool.name), readOnlyMark };
+					}) : [] };
 			});
 		},
 		save: (value: McpServerDraft, reconnect = false) => saveMany([value], false, reconnect ? value.id : undefined),
@@ -376,6 +412,19 @@ export function createMcpManager(options: ManagerOptions) {
 			enabledTools: enabled && server.enabledTools ? [...new Set([...server.enabledTools, tool])] : server.enabledTools,
 			disabledTools: enabled ? server.disabledTools?.filter((name) => name !== tool) : [...new Set([...server.disabledTools ?? [], tool])],
 		})),
+		setToolReadOnly: (id: string, name: string, signature: string, enabled: boolean) => serialize(() => {
+			const server = lookup(id);
+			const entry = entries.get(id);
+			const item = server && entry && ready(server, entry)?.tools.find(({ tool }) => tool.name === name);
+			if (!item || item.signature !== signature || !canMarkReadOnly(item.tool)) {
+				throw new Error('MCP 工具已变化或不能手动标记为只读，请重新核对。');
+			}
+			const marks = readOnlyMarks(id);
+			if (enabled) marks.set(name, signature);
+			else marks.delete(name);
+			saveReadOnlyMarks(id, marks);
+			notify();
+		}),
 		async retry(id: string) {
 			const server = lookup(id);
 			if (disposed || !server?.enabled) return;

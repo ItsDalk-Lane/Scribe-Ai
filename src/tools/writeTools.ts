@@ -28,7 +28,7 @@ export const writeTools = (app?: App): ToolDefinition[] => [{
 	},
 }, {
 	name: 'Edit',
-	description: 'Replace an exact text fragment. Read the file first. The fragment must occur exactly once unless replace_all is true. The selected execution mode determines whether approval is needed.',
+	description: 'Replace an exact text fragment. Use the complete current note already supplied in the request, or read it before editing. The fragment must occur exactly once unless replace_all is true. The selected execution mode determines whether approval is needed.',
 	inputSchema: {
 		type: 'object',
 		properties: {

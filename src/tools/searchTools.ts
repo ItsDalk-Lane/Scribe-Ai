@@ -1,7 +1,8 @@
-import { readdir } from 'node:fs/promises';
+import { opendir, readdir } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { RE2JS } from 're2js';
+import { excludedProjectDirectory } from '../orchestration/context/projectRules';
 import type { PreparedTool, ToolContext, ToolModule } from '../types';
 import { cacheLineBatches } from './support/cacheLines';
 import { fileToolInput, MAX_TEXT_BYTES, readToolFile, requiredText, TEXT_LINE_BREAK } from './support/fileAccess';
@@ -51,27 +52,45 @@ async function* searchFiles(
 	target: ResolvedToolPath | undefined,
 	matches: PathMatcher,
 	omit: () => void,
+	limitReached: () => void,
+	readContents = false,
 ): AsyncGenerator<ResolvedToolPath> {
 	const seen = new Set<string>();
-	const scopes = target ? [target.requestedPath] : [ctx.cwd, ...ctx.task.request.refs.map((ref) => ref.path)];
+	const generic = ctx.task.request.workspace?.mode === 'directory';
+	const deadline = performance.now() + 2_000;
+	let entriesLeft = 20_000;
+	let bytesLeft = 64 * 1024 * 1024;
+	let stopped = false;
+	const consume = (bytes = 0) => {
+		if (!generic || (!stopped && --entriesLeft >= 0 && (bytesLeft -= bytes) >= 0 && performance.now() <= deadline)) return true;
+		if (!stopped) limitReached();
+		stopped = true;
+		return false;
+	};
+	const refs = ctx.task.request.refs.map((ref) => ref.path);
+	const scopes = target ? [target.requestedPath] : ctx.task.request.conversationKind === 'dialog' ? refs : [ctx.cwd, ...refs];
 	const approvedRoot = target?.requiresApproval ? target.absolutePath : undefined;
 
-	async function* walk(directory: ResolvedToolPath, base: string): AsyncGenerator<ResolvedToolPath> {
-		if (seen.has(directory.absolutePath)) return;
+	async function* walk(directory: ResolvedToolPath, base: string, depth = 0): AsyncGenerator<ResolvedToolPath> {
+		if (stopped || seen.has(directory.absolutePath)) return;
+		if (generic && depth > 48) { limitReached(); return; }
 		seen.add(directory.absolutePath);
-		const entries = await readdir(directory.absolutePath, { withFileTypes: true });
-		entries.sort((a, b) => a.name.localeCompare(b.name));
-		for (const entry of entries) {
+		const entries = generic ? await opendir(directory.absolutePath)
+			: (await readdir(directory.absolutePath, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+		for await (const entry of entries) {
+			if (!consume()) return;
+			if (generic && entriesLeft % 128 === 0) await setImmediate();
 			ctx.signal.throwIfAborted();
 			const childPath = join(directory.absolutePath, entry.name);
 			const isDirectory = entry.isDirectory();
-			if (isDirectory ? VCS_DIRECTORIES.has(entry.name) : !entry.isFile() || !matches(relative(base, childPath).split(sep).join('/'))) continue;
+			if (isDirectory ? (generic ? excludedProjectDirectory(entry.name) : VCS_DIRECTORIES.has(entry.name)) : !entry.isFile() || !matches(relative(base, childPath).split(sep).join('/'))) continue;
 			if (!ctx.permissions.canRead(childPath) && !(approvedRoot && ctx.permissions.canRequestPath?.(childPath, 'read'))) continue;
 			try {
 				const child = await resolveToolPath(ctx, childPath, 'read', { approvedRoot });
 				if (approvedRoot && !isWithinPath(approvedRoot, child.absolutePath)) continue;
-				if (isDirectory && child.stat?.isDirectory()) yield* walk(child, base);
+				if (isDirectory && child.stat?.isDirectory()) yield* walk(child, base, depth + 1);
 				else if (child.stat?.isFile() && !seen.has(child.absolutePath)) {
+					if (!consume(readContents ? child.stat.size : 0)) return;
 					seen.add(child.absolutePath);
 					yield child;
 				}
@@ -83,10 +102,12 @@ async function* searchFiles(
 	}
 
 	for (const scope of scopes) {
+		if (stopped) return;
 		try {
 			const root = target ? await recheckToolPath(ctx, target, 'read') : await resolveToolPath(ctx, scope, 'read');
 			if (root.stat?.isDirectory()) yield* walk(root, root.absolutePath);
 			else if (root.stat?.isFile() && !seen.has(root.absolutePath) && matches(basename(root.absolutePath))) {
+				if (!consume(readContents ? root.stat.size : 0)) return;
 				seen.add(root.absolutePath);
 				yield root;
 			}
@@ -102,14 +123,16 @@ async function globSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 	const results: ResolvedToolPath[] = [];
 	let found = 0;
 	let omitted = 0;
-	for await (const file of searchFiles(ctx, target, matches, () => omitted++)) {
+	let incomplete = false;
+	for await (const file of searchFiles(ctx, target, matches, () => omitted++, () => { incomplete = true; })) {
 		found++;
 		results.push(file);
 		results.sort((a, b) => (b.stat?.mtimeMs ?? 0) - (a.stat?.mtimeMs ?? 0) || a.displayPath.localeCompare(b.displayPath));
 		if (results.length > MATCHING_FILES_LIMIT) results.pop();
 	}
 	return [
-		found ? `找到 ${found} 个文件${found > results.length ? `，仅显示最近修改的 ${results.length} 个` : ''}。` : '未找到匹配文件。',
+		found ? `${incomplete ? '已观测到' : '找到'} ${found} 个文件${found > results.length ? `，仅显示最近修改的 ${results.length} 个` : ''}。` : (incomplete ? '已观测范围内未找到匹配文件。' : '未找到匹配文件。'),
+		...(incomplete ? ['搜索范围超出遍历量、读取量或时间上限，结果不完整。请缩小搜索目录。'] : []),
 		...results.map((file) => file.displayPath),
 		...(omitted ? [`跳过 ${omitted} 个无法访问的位置。`] : []),
 	].join('\n');
@@ -165,7 +188,8 @@ async function grepSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 	let offset = options.offset;
 	let length = 0;
 	let truncated = false;
-	search: for await (const file of searchFiles(ctx, target, options.fileMatches, () => omitted++)) {
+	let incomplete = false;
+	search: for await (const file of searchFiles(ctx, target, options.fileMatches, () => omitted++, () => { incomplete = true; }, true)) {
 		try {
 			for await (const row of grepFile(ctx, file, options, () => longLines++)) {
 				if (offset > 0) {
@@ -187,7 +211,8 @@ async function grepSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 		}
 	}
 	return [
-		...(results.length ? results : ['未找到匹配结果。']),
+		...(results.length ? results : [incomplete ? '已观测范围内未找到匹配结果。' : '未找到匹配结果。']),
+		...(incomplete ? ['搜索范围超出遍历量、读取量或时间上限，结果不完整。请缩小搜索目录。'] : []),
 		...(truncated ? [`还有匹配结果，可用 offset=${options.offset + results.length} 继续查看。`] : []),
 		...(longLines ? [`跳过 ${longLines} 行过长的输出，这些行未参与匹配。`] : []),
 		...(omitted ? [`跳过 ${omitted} 个无法读取的位置、过大的文件或非文本文件。`] : []),
@@ -206,9 +231,15 @@ async function prepareSearch(
 	const target = path === undefined ? undefined : await resolveToolPath(ctx, path, 'read', { requestApproval: true, readCache: true });
 	return {
 		approval: target?.requiresApproval ? {
-			kind: 'access', title, target: target.absolutePath, reason: `${title}。匹配模式为 ${JSON.stringify(pattern)}。`,
+			kind: 'access', ...(ctx.task.request.workspace?.mode === 'directory' && { workspace: ctx.cwd }), title: ctx.task.request.workspace?.mode === 'directory' ? title.replace('库外', '工作区外') : title, target: target.absolutePath, reason: `${ctx.task.request.workspace?.mode === 'directory' ? title.replace('库外', '工作区外') : title}。匹配模式为 ${JSON.stringify(pattern)}。`,
 		} : undefined,
-		run: () => run(target),
+		async run() {
+			if (target && ctx.projectRules) {
+				const current = await recheckToolPath(ctx, target, 'read');
+				await ctx.projectRules.include(current.absolutePath, current.stat?.isDirectory());
+			}
+			return run(target);
+		},
 	};
 }
 

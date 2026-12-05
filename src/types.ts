@@ -205,7 +205,11 @@ export interface TaskTarget {
 	label: string;
 }
 
+export type Workspace = import('./orchestration/workspace').Workspace;
+
 export interface TaskRequest {
+	workspace?: Workspace;
+	conversationKind?: 'dialog';
 	conversationSource?: ConversationMessageSource;
 	imageSourcePath?: string;
 	/** Limit image link extraction to the user's portion of a generated request. */
@@ -366,6 +370,7 @@ export interface RunChatTasks {
 
 export interface FileChangeReceipt {
 	path: string;
+	absolutePath?: string;
 	callId?: string;
 	beforeHash?: string;
 	afterHash?: string;
@@ -400,6 +405,10 @@ export type ConversationAudit =
 	| { kind: 'checkpoint'; at: number; id: string; path: string; backup: string };
 
 export interface ToolContext {
+	vaultRoot?: string;
+	checkWorkspace?: () => Promise<void>;
+	projectRules?: RunContext['projectRules'];
+	dialogAttachments?: RunContext['dialogAttachments'];
 	attachmentReports?: ReadonlyMap<string, string>;
 	recordRequest?: RunContext['recordRequest'];
 	recordAudit?: (audit: ConversationAudit) => Promise<void>;
@@ -420,6 +429,8 @@ export interface ToolContext {
 	subagentId?: string;
 	toolCallId?: string;
 	toolName?: string;
+	createOnlyPath?: string;
+	beforeFileCommit?: () => Promise<void>;
 	task: Task;
 	app: App;
 	signal: AbortSignal;
@@ -436,12 +447,14 @@ export interface ToolContext {
 export type ToolEffect = 'network' | 'outside-vault' | 'subprocess' | 'vault-write';
 
 export interface ToolApproval {
+	workspace?: string;
 	effects?: ToolEffect[];
 	title: string;
 	target: string;
 	intent?: string;
 	before?: string;
 	after?: string;
+	fileCreate?: true;
 	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-fetch' | 'web-image' | 'media';
 	reason?: string;
 	/** 随搜索发给服务方的用户原始问题，供审批卡片展示并交给自动审核。 */
@@ -486,7 +499,7 @@ export interface PreparedTool {
 }
 
 export interface ToolDefinition extends ToolSpec {
-	mcp?: { kind: 'tool' | 'resource' | 'search' | 'invoke'; binding: string; label: string };
+	mcp?: { kind: 'tool' | 'resource' | 'search' | 'invoke'; binding: string; label: string; dialogReadOnly?: true };
 	isReadOnly: boolean;
 	/** 可能造成不可逆后果（删除、任意命令）。只读工具一律为假。 */
 	destructive?: boolean;
@@ -502,6 +515,7 @@ export interface ToolDefinition extends ToolSpec {
 /* ───────────── 模型 ───────────── */
 
 export interface ModelRequest {
+	focusedTools?: true;
 	/** Local bookkeeping carried through SDK callbacks in the Electron renderer. */
 	diagnosticOwner?: string;
 	requestCapture?: import('./communication/diagnostics').RequestCapture;
@@ -633,6 +647,7 @@ export interface ApprovalRecord {
 	intent?: string;
 	background?: boolean;
 	humanRequired?: boolean;
+	fileCreate?: true;
 	/** 模型提交的实际参数。 */
 	input?: unknown;
 	outcome?: 'allow-once' | 'always-allow' | 'allow-switch-mode' | 'deny' | 'aborted'
@@ -1100,6 +1115,9 @@ export interface ToolLayer {
 export class MissingConversationError extends Error {}
 
 export interface ConversationStore {
+	workspaceLocked?(id: string): Promise<boolean>;
+	workspaceRecord?(id: string): Promise<import('./orchestration/workspace').WorkspaceRecord | undefined>;
+	saveWorkspace?(id: string, record: import('./orchestration/workspace').WorkspaceRecord, guarded: (previous: import('./orchestration/workspace').WorkspaceRecord | undefined, locked: boolean) => Promise<() => void>): Promise<void>;
 	subagentThreads: {
 		read(rootId: string, agentId: string, legacy?: SavedSubagentEntry[]): Promise<SavedSubagentEntry[]>;
 		append(rootId: string, agentId: string, records: SavedSubagentEntry[]): Promise<void>;
@@ -1120,7 +1138,7 @@ export interface ConversationStore {
 	rename(id: string, title: string): Promise<void>;
 	setArchived(id: string, archived: boolean): Promise<void>;
 	saveManualCompaction(id: string, summary: HistorySummary): Promise<void>;
-	delete(id: string): Promise<void>;
+	delete(id: string, expected?: ConversationSummary, signal?: AbortSignal): Promise<void>;
 	/** 超过保留期没有新写入的对话压缩归档；0 表示永久保留明文。 */
 	archiveInactive(retentionDays: number, now?: number): Promise<void>;
 	lastOpened(): Promise<string | undefined>;
@@ -1185,7 +1203,7 @@ export type ConversationEntry = (MainConversationEntry
 	| SessionHeader) & RecordEnvelope;
 
 export type SideRecord =
-	| { type: 'side-file'; recordId: string; receipt: FileChangeReceipt }
+	| { type: 'side-file'; recordId: string; receipt: FileChangeReceipt; workspace?: Workspace }
 	| { type: 'side-usage'; recordId: string; messages: Message[]; auxiliaryUsage?: AuxiliaryUsage[] };
 
 export type MainConversationEntry =
@@ -1236,10 +1254,17 @@ export interface RunSummary {
 	text: string;
 }
 
+export interface AttachmentVersion {
+	path: string;
+	fingerprint: string;
+}
+
 export interface SavedMediaAnalysisItem {
 	key: string;
 	content: string;
 	label?: string;
+	source?: AttachmentVersion;
+	evidenceScopeKey?: string;
 }
 
 export interface SavedRun {
@@ -1252,6 +1277,7 @@ export interface SavedRun {
 	model: RunContext['model'];
 	state: RunState;
 	step?: RunStep;
+	lastApproval?: Pick<ApprovalRecord, 'callId' | 'phase' | 'outcome' | 'target' | 'fileCreate'>;
 	subagentReport?: SubagentReport;
 	partial?: string;
 	finalized?: boolean;
@@ -1269,6 +1295,7 @@ export interface SavedRun {
 	fileAnalysisKeys?: string[];
 	fileAnalysisIncludesPdf?: boolean;
 	fileAnalysisIncludesImages?: boolean;
+	legacyAttachmentVersions?: Map<string, string>;
 }
 
 export interface SubagentRole {
@@ -1394,6 +1421,9 @@ export interface SubagentToolAccess {
 }
 
 export interface ConversationSnapshot {
+	workspaceStatus?: import('./orchestration/workspace').WorkspaceStatus;
+	workspace?: Workspace;
+	kind?: TaskRequest['conversationKind'];
 	hasGoal?: true;
 	emptySaved?: true;
 	sideRecords?: SideRecord[];
@@ -1405,7 +1435,9 @@ export interface ConversationSnapshot {
 }
 
 export interface ConversationSummary {
+	kind?: TaskRequest['conversationKind'];
 	id: string;
+	workspacePath?: string;
 	latestReply?: string;
 	title: string;
 	updatedAt: number;
@@ -1423,6 +1455,10 @@ export interface SessionRunOptions {
 }
 
 export interface SessionController {
+	workspaceStatus?(id: string): Promise<import('./orchestration/workspace').WorkspaceStatus>;
+	previewWorkspace?(path: string): Promise<import('./orchestration/workspace').WorkspaceChoice>;
+	addWorkspace?(path: string): Promise<Workspace>;
+	changeWorkspace?(id: string, workspace: Workspace, expectedVersion?: string): Promise<void>;
 	activity: import('./orchestration/conversationActivity').ConversationActivity;
 	setConversationArchived(id: string, archived: boolean): Promise<void>;
 	subagents?: SubagentController;
@@ -1433,7 +1469,8 @@ export interface SessionController {
 	renameConversation(id: string, title: string): Promise<void>;
 	deleteConversation(id: string): Promise<void>;
 	createSideChat(parentRuns: SavedRun[], options: {
-		parentId: string; mode: ExecutionMode; model?: RunContext['model'];
+		kind?: TaskRequest['conversationKind'];
+		parentId: string; mode: ExecutionMode; model?: RunContext['model']; workspace?: Workspace;
 	}): SideChat;
 	submit(request: TaskRequest, observer?: RunObserver, replaceFromTaskId?: string, options?: SessionRunOptions): { taskId: string; result: Promise<RunState> };
 	submitQueued(message: QueuedMessage, observer: RunObserver, onStarted: () => void, options?: SessionRunOptions): { taskId: string; result: Promise<RunState> };
@@ -1446,7 +1483,9 @@ export interface SessionController {
 }
 
 export interface SideChat {
+	workspace?: Workspace;
 	id: string;
+	kind?: TaskRequest['conversationKind'];
 	readPlanDraft(taskId: string): Promise<SavedRun['planDraft']>;
 	skillScope?: string[];
 	submit(draft: Pick<TaskRequest, 'instruction' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'skillNotePaths' | 'imageSourcePath' | 'imageLinkEnd' | 'approvedPlanTaskId' | 'approvedPlanRevision' | 'approvedPlanMode'> & {
@@ -1465,6 +1504,7 @@ export interface SkillInfo {
 	name: string;
 	description: string;
 	sourceLabel: string;
+	sourceKind?: 'builtin' | 'agent' | 'system' | 'local' | 'github' | 'vault' | 'installer';
 	displayName?: string;
 	defaultPrompt?: string;
 	enabled: boolean;
@@ -1490,18 +1530,31 @@ export interface PermissionPolicy {
 }
 
 export interface RunContext {
+	previousWorkspace?: Workspace;
+	vaultRoot?: string;
+	checkWorkspace?: () => Promise<void>;
+	projectRules?: import('./orchestration/context/projectRules').ProjectRules;
+	dialogAttachments?: import('./orchestration/context/dialogAttachments').DialogAttachmentAccess;
 	diagnosticOwner?: string;
 	recordFileChange?: ToolContext['recordFileChange'];
 	recordRollback?: ToolContext['recordRollback'];
 	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
 	chatTasks?: RunChatTasks;
 	goalReport?: { criterionCount: number; recorded(): boolean };
+	mechanicalGoal?: true;
+	goalCommand?: ToolCall;
+	testCleanup?: () => Promise<{ targets: ConversationSummary[]; unmarked: number }>;
 	plan?: import('./tools/planTools').RunPlanTools;
 	mcpRun?: McpRun;
 	videoAnalysis?: { sources: readonly VideoSourceKind[]; read(previewBytes: number): Promise<import('./orchestration/context/analysisReports').AnalysisReport[]> };
 	pdfAnalysis?: (previewBytes: number) => Promise<import('./orchestration/context/analysisReports').AnalysisReport[]>;
 	fileAnalysis?: (previewBytes: number) => Promise<import('./orchestration/context/analysisReports').AnalysisReport[]>;
+	/** 引用笔记时附带的批注段落；没有批注或设置关闭时返回空 */
+	annotations?: (path: string, content: string, lines?: [number, number]) => Promise<string | undefined>;
 	attachmentReports?: Map<string, string>;
+	previousAttachmentVersions?: ReadonlyMap<string, import('./orchestration/context/analysisReports').AttachmentVersionHistory>;
+	attachmentReportChecks?: (() => Promise<void>)[];
+	scheduleAttachment?: <T>(work: () => Promise<T>) => Promise<T>;
 	/** 已交给文件解析的图片路径；构建模型请求时不再按原生图片发送。 */
 	fileAnalysisImages?: ReadonlySet<string>;
 	/** 独立服务的密钥读取入口；文件解析按槽位直取，不经服务商映射。 */
@@ -1519,7 +1572,8 @@ export interface RunContext {
 	inbox?: () => readonly SubagentNote[];
 	acceptInbox?: (ids: string[]) => Promise<void>;
 	collaboration?: {
-		pending(): { blocking: boolean; questions: boolean; actionable: boolean };
+		pending(deliveredResults?: ReadonlySet<string>): { blocking: boolean; questions: boolean; actionable: boolean };
+		resultStatus?(id: string): SubagentNote['review'];
 		waitForProgress(signal: AbortSignal): Promise<void>;
 	};
 	waitInMailbox?: <T>(wait: (signal: AbortSignal) => Promise<T>) => Promise<T | undefined>;
@@ -1541,6 +1595,8 @@ export interface RunContext {
 	reviewTool?: (approval: ToolApproval, signal: AbortSignal, approvalId?: string) => Promise<boolean>;
 	commitApprovalMode?: (mode: ExecutionMode) => Promise<() => void>;
 	resumeReview?: ResumeReview;
+	resumeCreate?: { call: ToolCall; path: string; commit(): Promise<void> };
+	resumeEvidence?: Awaited<ReturnType<typeof import('./orchestration/runResume').createResumeEvidence>>;
 	takeSteering?: () => readonly QueuedMessage[];
 	nextSteeringSignal?: () => AbortSignal;
 	rejectSteering?: (ids: string[], reason?: string) => void;
@@ -1558,7 +1614,7 @@ export interface RunContext {
 	}>;
 	runCompaction?: {
 		summary?: RunSummary;
-		summarize(messages: Message[], throughMessage: number, room: number, maxBytes: number): Promise<ContextCompaction['summary']>;
+		summarize(messages: Message[], throughMessage: number, room: number): Promise<ContextCompaction['summary']>;
 	};
 	writingRules?: string;
 	writingRulesCurrent?: () => Promise<string | undefined>;
@@ -1604,7 +1660,11 @@ export interface OrchestrationLayer {
 /* ───────────── 第三层：核心循环层接口 ───────────── */
 
 export interface ModelCoordinator {
-	nextTurn(state: RunState, ctx: RunContext): Promise<ModelResponse & { goalReportRequired?: true }>;
+	nextTurn(state: RunState, ctx: RunContext): Promise<ModelResponse & {
+		goalReportRequired?: true;
+		deliveredResults?: ReadonlySet<string>;
+		offeredTools?: ReadonlySet<string>;
+	}>;
 }
 
 export interface ToolCoordinator {
@@ -1660,6 +1720,8 @@ export interface ScribeSettings {
 	/** 编辑器自动补全（DeepSeek 中间填充通道）的配置。 */
 	completion?: import('./orchestration/completion/settings').CompletionSettings;
 	quickActions?: import('./orchestration/settings/quickActions').QuickActionSettings;
+	/** 评论与备注：边框颜色、生成批注的模型、是否随引用的笔记发送批注 */
+	annotations?: import('./orchestration/annotations/settings').AnnotationSettings;
 	media?: import('./orchestration/settings/mediaSettings').MediaSettings;
 	videoModel?: Pick<ModelRequest, 'providerId' | 'model'>;
 	videoLinkModel?: ScribeSettings['videoModel'] | null;
@@ -1716,6 +1778,8 @@ export interface ScribeServices {
 	webSearch: WebSearchService;
 	/** 编辑器自动补全管线，独立于聊天的消息组装与工具循环。 */
 	completion: import('./orchestration/completion/pipeline').CompletionService;
+	/** 笔记批注（评论与备注）的读写入口，数据保存在库内数据目录 */
+	annotations: import('./orchestration/annotations/service').AnnotationService;
 	/** 交互视图的本机回环临时服务，负责页面组装与技能自带库分发。 */
 	interactiveViews: import('./interaction/interactiveViewHost').InteractiveViewHost;
 	orchestration: OrchestrationLayer;

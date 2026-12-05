@@ -24,6 +24,16 @@ export function mockModalHost(t: TestContext) {
 					for (const [key, value] of Object.entries(attr ?? {})) node.setAttribute(key, value);
 					return parent.appendChild(node);
 				}
+				// 宿主的全局创建函数：产出尚未挂到页面上的元素。
+				function detach(tag, { cls, text, attr } = {}) {
+					const node = document.createElement(tag);
+					if (cls) node.className = cls;
+					if (text !== undefined) node.textContent = text;
+					for (const [key, value] of Object.entries(attr ?? {})) node.setAttribute(key, value);
+					return node;
+				}
+				Object.assign(global, { createEl: (tag, options) => detach(tag, options), createDiv: options => detach('div', options),
+					createSpan: options => detach('span', options) });
 				Object.assign(window.HTMLElement.prototype, {
 					createEl(tag, options) { return append(this, tag, options); },
 					createDiv(options) { return append(this, 'div', options); },
@@ -116,19 +126,25 @@ export function mockModalHost(t: TestContext) {
 					open() { this.parent.appendChild(this.modalEl); this.onOpen?.(); }
 					close() { if (this.modalEl.isConnected) { this.modalEl.remove(); this.onClose?.(); } }
 				};
-				exports.ButtonComponent = class {
-					constructor(parent) { this.buttonEl = parent.createEl('button', { type: 'button' }); }
-					setButtonText(text) { this.buttonEl.setText(text); return this; }
-					setClass(name) { this.buttonEl.addClass(name); return this; }
-					setCta() { return this.setClass('mod-cta'); }
-					setIcon() { return this; }
-					setTooltip(text) { this.buttonEl.setAttribute('title', text); return this; }
-					setDisabled(disabled) { this.buttonEl.disabled = disabled; return this; }
-					onClick(callback) {
-						this.buttonEl.addEventListener('click', event => { this.buttonEl.clickResult = callback(event); });
-						return this;
-					}
-				};
+					exports.ButtonComponent = class {
+						constructor(parent) { this.buttonEl = parent.createEl('button', { type: 'button' }); }
+						setButtonText(text) { this.buttonEl.setText(text); return this; }
+						setClass(name) { this.buttonEl.addClass(name); return this; }
+						setCta() { return this.setClass('mod-cta'); }
+						setIcon() { return this; }
+						setTooltip(text) { this.buttonEl.setAttribute('title', text); return this; }
+						setDisabled(disabled) { this.buttonEl.disabled = disabled; return this; }
+						onClick(callback) {
+							this.buttonEl.addEventListener('click', event => { this.buttonEl.clickResult = callback(event); });
+							return this;
+						}
+					};
+					exports.ExtraButtonComponent = class {
+						constructor(parent) { this.extraSettingsEl = parent.createEl('div', { cls: 'extra-setting-button' }); }
+						setIcon() { return this; }
+						setTooltip(text) { this.extraSettingsEl.setAttribute('aria-label', text); return this; }
+						onClick(callback) { this.extraSettingsEl.addEventListener('click', callback); return this; }
+					};
 				exports.SecretComponent = class {
 					constructor(_app, parent) { this.buttonEl = parent.createEl('button', { type: 'button' }); }
 					setValue(value) { this.buttonEl.value = value; return this; }
@@ -200,9 +216,20 @@ export function mockModalHost(t: TestContext) {
 							onChange(callback) { inputEl.addEventListener('change', () => { inputEl.changeResult = callback(inputEl.checked); }); return this; } });
 						return this;
 					}
+					addColorPicker(build) {
+						const inputEl = this.controlEl.createEl('input', { type: 'color' });
+						build({ setValue(value) { inputEl.value = value; return this; },
+							onChange(callback) { inputEl.addEventListener('input', () => { inputEl.changeResult = callback(inputEl.value); }); return this; } });
+						return this;
+					}
 					addButton(build) { build(new exports.ButtonComponent(this.controlEl)); return this; }
 					addExtraButton(build) { return this.addButton(build); }
 				};
+				exports.MarkdownRenderChild = class {
+					constructor(containerEl) { this.containerEl = containerEl; }
+					register(cleanup) { this.cleanup = cleanup; }
+				};
+				exports.editorInfoField = {};
 			`,
 		} : next(url, context),
 	});

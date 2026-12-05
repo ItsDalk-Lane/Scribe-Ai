@@ -39,9 +39,9 @@ export async function openVideoAttachment(ctx: RunContext, path: string, signal:
 	return openToolFile(resolved);
 }
 
-export function videoAttachments(ctx: RunContext, messageIndex: number): ModelRequest['video'] {
+export function videoAttachments(ctx: RunContext, messageIndex: number, selected?: VideoSource[]): ModelRequest['video'] {
 	if (ctx.sideChat || ctx.subagentId || ctx.task.request.intent || messageIndex < 0) return;
-	const sources = videoSources(ctx.task.request).filter((source) => !ctx.videoAnalysis?.sources.includes(videoSourceKind(source)));
+	const sources = selected ?? videoSources(ctx.task.request).filter((source) => !ctx.videoAnalysis?.sources.includes(videoSourceKind(source)));
 	if (!sources.length) return;
 	return {
 		messageIndex, hasFiles: sources.some(({ path }) => path !== undefined),

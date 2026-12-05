@@ -133,6 +133,7 @@ export default function ExecutionView({
 		const element = scroll.current;
 		const column = content.current;
 		if (!element || !column || !target?.isConnected) return;
+		if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
 		target.focus({ preventScroll: true });
 		element.scrollTop = topWithin(target, column);
 		jumpedTop.current = element.scrollTop;

@@ -65,6 +65,7 @@ void test('失败与重试链结构化落盘：错误码、可重试性、等待
 	const sessions = sessionsFor(app, {
 		stream(request) {
 			calls++;
+			assert.equal(request.maxRetries, 0, '运行时统一控制重连次数');
 			void captureRequest(request.requestCapture, {
 				providerId: request.providerId, model: request.model, api: 'anthropic-messages',
 				baseUrl: 'https://example.test', address: 'https://example.test/v1/messages', method: 'POST',

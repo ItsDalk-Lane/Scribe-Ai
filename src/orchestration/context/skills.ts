@@ -60,14 +60,14 @@ export function createSkillRegistry(app: App, settings: ScribeSettings, save: ()
 		for (const skill of managed) if (skill.error) issues.push({ path: skill.path, reason: skill.error });
 		const labels = { builtin: '内置', agent: 'Agent 创建', system: '系统导入', local: '本地', github: 'GitHub' };
 		const local: DiscoveredSkill[] = managed.filter((item) => !item.error).map((s) => ({
-			id: s.path, name: s.name, managed: s.name, description: s.description, sourceLabel: labels[s.source.kind],
+			id: s.path, name: s.name, managed: s.name, description: s.description, sourceLabel: labels[s.source.kind], sourceKind: s.source.kind,
 			displayName: s.displayName, defaultPrompt: s.defaultPrompt,
 			enabled: s.enabled, manual: s.userInvocable, implicit: s.allowImplicit, paths: s.paths, dependencies: s.dependencies,
 		}));
 		const ids = new Set(local.map((item) => item.id));
 		const items: DiscoveredSkill[] = [...local, ...live.filter((item) => !ids.has(item.id)), {
 			id: INSTALLER_ID, name: 'skill-installer', description: '从官方精选列表或公开 GitHub 仓库安装技能。',
-			sourceLabel: '聊天安装入口', enabled: true, manual: true, implicit: false,
+			sourceLabel: '聊天安装入口', sourceKind: 'installer', enabled: true, manual: true, implicit: false,
 		}];
 		return { items, issues };
 	}

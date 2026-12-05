@@ -29,6 +29,7 @@ interface ChatConversationBodyProps {
 	subagentNames: Map<string, string>;
 	receivedSubmissions: Set<string>;
 	managingHistory: boolean;
+	readOnly?: boolean;
 	addQuote: (quote: string) => void;
 	askSideChatQuote: (quote: string) => Promise<void>;
 	busy: boolean;
@@ -46,7 +47,7 @@ interface ChatConversationBodyProps {
 export default function ChatConversationBody({
 	landing, text, services, conversationId, shownExecution, liveRequest, liveModel, shownHistory, agentSnapshot, loading, editing,
 	automaticReview, openAgent, subagentNames, receivedSubmissions, managingHistory, addQuote, askSideChatQuote, busy, hasActiveAgents,
-	editTurn, forkTurn, selected, open, subagents, executionMode, metrics, questionVisible,
+	editTurn, forkTurn, selected, open, subagents, executionMode, metrics, questionVisible, readOnly,
 }: ChatConversationBodyProps) {
 	return <>
 		{landing ? <h1 className="scribe-chat-hero">
@@ -62,18 +63,19 @@ export default function ChatConversationBody({
 			automaticReview={automaticReview} questionVisible={questionVisible}
 				submissions={agentSnapshot.submissions} inspectSubagent={openAgent} subagentNames={subagentNames}
 			renderActivity={(taskId) => renderSubagentsActivity({ taskId, agents: agentSnapshot.agents, onSelect: openAgent, received: receivedSubmissions })}
-			onQuoteSelection={loading || managingHistory ? undefined : addQuote}
-			onSideChatSelection={loading || managingHistory ? undefined : (quote) => void askSideChatQuote(quote)}
+			onQuoteSelection={readOnly || loading || managingHistory ? undefined : addQuote}
+			onSideChatSelection={readOnly || loading || managingHistory ? undefined : (quote) => void askSideChatQuote(quote)}
 			trailingActivity={<UnlinkedGeneratedVideoJobs app={services.app} linkedJobIds={new Set([
 				...shownHistory.flatMap(({ state }) => state.messages), ...(shownExecution.state?.messages ?? []),
 			].flatMap(({ generatedVideoJobId }) => generatedVideoJobId ? [generatedVideoJobId] : []))} />}
-			onEdit={busy || loading || hasActiveAgents ? undefined : editTurn} onFork={busy || loading ? undefined : (id) => void forkTurn(id)}
-			onSteerEdit={busy || loading || hasActiveAgents ? undefined : editTurn} />
+			onEdit={readOnly || busy || loading || hasActiveAgents ? undefined : editTurn}
+			onFork={readOnly || busy || loading ? undefined : (id) => void forkTurn(id)}
+			onSteerEdit={readOnly || busy || loading || hasActiveAgents ? undefined : editTurn} />
 		</GeneratedVideoJobsProvider>}
 		<div className="scribe-composer-capsules" key={`${conversationId}:capsules`}>
 			{selected && open && <ChatTaskProgress store={services.orchestration.conversations.chatTasks} conversationId={conversationId} />}
 			{!landing && <BackgroundShellJobs jobs={services.tools.shellJobs} conversationId={conversationId} />}
-			{selected && <SubagentsPanel controller={subagents} conversationId={conversationId} snapshot={agentSnapshot}
+			{selected && <SubagentsPanel controller={readOnly ? undefined : subagents} conversationId={conversationId} snapshot={agentSnapshot}
 				executionMode={executionMode} onSelect={openAgent} />}
 			{!landing && !loading && <>
 				<ActivityMetric metrics={metrics} busy={busy || hasActiveAgents} />

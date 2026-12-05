@@ -1,11 +1,22 @@
-import { conversationToolNames } from './conversationTools';
+import { conversationSearch, conversationToolNames } from './conversationTools';
 import { isDeepStrictEqual } from 'node:util';
 import { toolExecutionInput } from './support/toolInput';
+import { obsidianSearchToolName } from './workspaceTools';
 import { sceneTools } from './toolVisibility';
 import type { ToolContext, ToolDefinition, ToolModule } from '../types';
 
 export const deferredSearchName = 'search_tools';
 export const deferredInvokeName = 'call_tool';
+
+interface ToolSearchPage {
+	tools: unknown[];
+	offset?: number;
+	nextOffset?: number;
+}
+
+function searchJson(page: ToolSearchPage): string {
+	return JSON.stringify(page).replaceAll('<', '\\u003c');
+}
 
 /** 低频内置工具不进常驻集合，按需搜索后调用。 */
 export const deferredToolNames: ReadonlySet<string> = new Set([...conversationToolNames, 'list_skills']);
@@ -33,7 +44,7 @@ export function replayDeferredSearch(content: string, builtins: readonly ToolDef
 	if (!content.startsWith('{')) return content;
 	const unavailable = '按需工具定义已变更或不再获准。需要时请重新搜索。';
 	try {
-		const page = JSON.parse(content) as { tools?: unknown[]; nextOffset?: number };
+		const page = JSON.parse(content) as ToolSearchPage;
 		if (!Array.isArray(page.tools)) return unavailable;
 		const tools = page.tools.filter((entry): boolean => {
 			if (!entry || typeof entry !== 'object' || !('name' in entry) || typeof entry.name !== 'string') return false;
@@ -42,7 +53,8 @@ export function replayDeferredSearch(content: string, builtins: readonly ToolDef
 			return Boolean(builtin && allowed(builtin) && isDeepStrictEqual(entry, definition(builtin)));
 		});
 		if (tools.length === page.tools.length) return content;
-		return tools.length ? JSON.stringify({ tools, nextOffset: page.nextOffset }).replaceAll('<', '\\u003c') : unavailable;
+		// 筛掉条目后，原始续页位置仍保留，但剩余条目不再对应连续偏移。
+		return tools.length || page.nextOffset !== undefined ? searchJson({ tools, nextOffset: page.nextOffset }) : unavailable;
 	} catch {
 		return unavailable;
 	}
@@ -51,7 +63,7 @@ export function replayDeferredSearch(content: string, builtins: readonly ToolDef
 export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule {
 	return () => [{
 		name: deferredSearchName,
-		description: '按名称或用途搜索按需提供的工具（对话管理、技能清单、MCP），取得参数定义后用 call_tool 调用。可用 offset 查下一页。',
+		description: '按名称或用途搜索按需提供的工具（对话管理、技能清单、MCP），取得参数定义后用 call_tool 调用。翻页时沿用 query，把 nextOffset 填入 offset。',
 		inputSchema: { type: 'object', properties: { query: { type: 'string' }, offset: { type: 'integer', minimum: 0 } },
 			required: ['query'], additionalProperties: false },
 		isReadOnly: true,
@@ -61,20 +73,28 @@ export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule 
 			const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
 			const offset = typeof args.offset === 'number' && Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0;
 			const words = query.split(/\s+/).filter(Boolean);
+			const conversations = conversationSearch(query);
 			return { run: () => {
 				const allowed = (tool: ToolDefinition) => ctx.permissions.canCallTool(tool);
-				const matching = candidates(all(), ctx).filter((tool) =>
-					words.every((word) => (tool.name + ' ' + tool.description).toLowerCase().includes(word)));
+				const matching = candidates(all(), ctx).filter((tool) => {
+					if (words.includes(tool.name.toLowerCase())) return true;
+					if (conversations && conversationToolNames.has(tool.name)) return conversations.has(tool.name);
+					const text = (tool.name + ' ' + tool.description).toLowerCase();
+					return words.every((word) => text.includes(word));
+				});
 				const batch = matching.slice(offset, offset + 5).map(definition);
-				const mcp = ctx.mcpRun?.search({ query, offset }, allowed);
-				let remote: unknown[] = [];
-				if (mcp?.startsWith('{')) {
-					try { remote = (JSON.parse(mcp) as { tools?: unknown[] }).tools ?? []; } catch { remote = []; }
+				if (offset + batch.length < matching.length) {
+					return searchJson({ tools: batch, offset, nextOffset: offset + batch.length });
 				}
-				const tools = [...batch, ...remote];
-				if (!tools.length) return '没有更多匹配的按需工具。';
-				return JSON.stringify({ tools, ...(offset + batch.length < matching.length && { nextOffset: offset + batch.length }) })
-					.replaceAll('<', '\\u003c');
+				// 统一偏移先经过内置候选，再进入 MCP 目录。MCP 的页长可能还受参数预算限制。
+				const mcp = ctx.mcpRun?.search({ query, offset: Math.max(0, offset - matching.length) }, allowed);
+				if (mcp?.startsWith('{')) {
+					const remote = JSON.parse(mcp) as ToolSearchPage;
+					return searchJson({ tools: [...batch, ...remote.tools], offset,
+						nextOffset: remote.nextOffset === undefined ? undefined : matching.length + remote.nextOffset });
+				}
+				if (batch.length) return searchJson({ tools: batch, offset });
+				return mcp ?? '没有更多匹配的按需工具。';
 			} };
 		},
 	}, {
@@ -89,6 +109,9 @@ export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule 
 		async prepare(input, ctx) {
 			const args = objectArgs(input);
 			if (typeof args.name !== 'string') throw new Error('请提供要调用的工具名。');
+			if (args.name === obsidianSearchToolName && ctx.task.request.workspace?.mode === 'directory') {
+				throw new Error('该能力在通用工作区模式下不可用。');
+			}
 			const builtin = candidates(all(), ctx).find((tool) => tool.name === args.name);
 			if (builtin) {
 				if (!ctx.permissions.canCallTool(builtin)) throw new Error('当前任务无法调用这个工具。');

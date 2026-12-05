@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { RunState, SavedRun } from '../../types';
-import type { ConversationMetrics, UsageMetric, UsageTotals } from '../chatMetrics';
+import type { ConversationMetrics, UsageBreakdown, UsageMetric, UsageTotals } from '../chatMetrics';
 import { abbreviatedNumber, conversationMetrics } from '../chatMetrics';
 import { uiText } from '../uiText';
 import MetricPopover, { MetricRows } from './MetricPopover';
@@ -24,7 +24,7 @@ function cachePercent(hit: number, turn: boolean) {
 }
 
 export function UsagePopover({ usage, model, turn = false, title }: {
-	usage: UsageTotals; model?: SavedRun['model']; turn?: boolean; title?: string;
+	usage: UsageTotals & Partial<UsageBreakdown>; model?: SavedRun['model']; turn?: boolean; title?: string;
 }) {
 	const text = uiText();
 	const heading = title ?? (turn ? text.chatRunUsage : text.chatSessionUsage);
@@ -45,7 +45,9 @@ export function UsagePopover({ usage, model, turn = false, title }: {
 		!turn && total !== undefined && hit ? hit : undefined].filter(Boolean).join(' · ');
 	return <MetricPopover icon="database" label={label} heading={heading} value={total} wrapValues hover={!turn}>
 		<MetricRows rows={[[text.chatProviderModel, model && `${model.providerId} / ${model.model}`],
-			[text.chatUsageRequests, usage.count.toLocaleString()], ...rows]} />
+			[text.chatUsageRequests, usage.count.toLocaleString()], [text.chatMainRequests, usage.byKind?.main?.count.toLocaleString()],
+			[text.chatReviewRequests, usage.byKind?.review?.count.toLocaleString()], [text.chatSummaryRequests, usage.byKind?.summary?.count.toLocaleString()],
+			[text.chatRetryRequests, usage.retryRequests?.toLocaleString()], ...rows]} />
 	</MetricPopover>;
 }
 

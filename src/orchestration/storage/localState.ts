@@ -1,5 +1,5 @@
 import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { App } from 'obsidian';
 import { restoreChatGoal } from '../../interaction/chatGoal';
@@ -23,8 +23,21 @@ export const executionModeKey = (id?: string) => id ? `scribe-ai:execution-mode:
 const globalLegacyKeys = [executionModeKey(), expansionKey, oauthDeviceIdKey];
 
 export interface ApprovedCommand {
+	workspace?: string;
 	cwd: string;
 	command: string;
+}
+
+export interface NoteDialogSize {
+	width: number;
+	composerHeight: number;
+}
+
+function noteDialogSize(value: unknown): NoteDialogSize | undefined {
+	const { width, composerHeight } = record(value);
+	return typeof width === 'number' && Number.isSafeInteger(width) && width > 0
+		&& typeof composerHeight === 'number' && Number.isSafeInteger(composerHeight) && composerHeight > 0
+		? { width, composerHeight } : undefined;
 }
 
 interface StoredState {
@@ -32,9 +45,12 @@ interface StoredState {
 	contextScope?: string;
 	legacyMemoryScope?: string;
 	trustDirectoryRules?: true;
+	workspacePaths?: string[];
 	longTermMemory?: true;
 	lastExecutionMode: ExecutionMode;
 	conversationModes: Record<string, ExecutionMode>;
+	noteDialogs?: Record<string, string[]>;
+	noteDialogSize?: NoteDialogSize;
 	timelineExpanded: string[];
 	oauthDeviceId?: string;
 	approvedCommands: ApprovedCommand[];
@@ -59,7 +75,7 @@ function approvedCommands(value: unknown): ApprovedCommand[] {
 	return value.flatMap((item) => {
 		const entry = record(item);
 		return typeof entry.cwd === 'string' && typeof entry.command === 'string' && entry.command.trim()
-			? [{ cwd: entry.cwd, command: entry.command }] : [];
+			? [{ cwd: entry.cwd, command: entry.command, ...(typeof entry.workspace === 'string' && { workspace: entry.workspace }) }] : [];
 	}).slice(-MAX_APPROVED_COMMANDS);
 }
 
@@ -87,6 +103,7 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		app.secretStorage.setSecret(localProfileKey, device);
 	}
 	const contextScope = createHash('sha256').update(JSON.stringify([device, path])).digest('hex');
+	const workspaceKey = (id: string) => 'scribe-ws-' + createHash('sha256').update(JSON.stringify([contextScope, id])).digest('hex').slice(0, 48);
 	const saved = record(await readStoredJson(path));
 	const sameContext = saved.device === device && saved.contextScope === contextScope;
 	const legacyScope = sameContext ? saved.legacyMemoryScope
@@ -99,6 +116,8 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		device,
 		contextScope,
 		...(legacyMemoryScope && { legacyMemoryScope }),
+		...(sameContext && Array.isArray(saved.workspacePaths) && { workspacePaths: [...new Set(saved.workspacePaths.filter(
+			(value): value is string => typeof value === 'string' && isAbsolute(value) && value.length <= 32768 && !value.includes('\0')))] }),
 		...(sameContext && saved.trustDirectoryRules === true && { trustDirectoryRules: true as const }),
 		...(sameContext && saved.longTermMemory === true && { longTermMemory: true as const }),
 		lastExecutionMode: (sameContext ? executionMode(saved.lastExecutionMode) : oldMode()) ?? 'ask',
@@ -109,6 +128,12 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		timelineExpanded: [...restoredTimelineExpansion(sameContext ? saved.timelineExpanded : legacyValue(app, expansionKey))],
 		oauthDeviceId: deviceId(sameContext ? saved.oauthDeviceId : legacyValue(app, oauthDeviceIdKey)),
 		approvedCommands: sameContext ? approvedCommands(saved.approvedCommands) : [],
+		...(sameContext && 'noteDialogs' in saved && { noteDialogs: Object.fromEntries(Object.entries(record(saved.noteDialogs))
+			.flatMap(([path, value]) => {
+				const ids = (Array.isArray(value) ? value : [value]).filter((id): id is string => typeof id === 'string' && conversationIdPattern.test(id));
+				return ids.length ? [[path, [...new Set(ids)]]] : [];
+			})) }),
+		...(sameContext && { noteDialogSize: noteDialogSize(saved.noteDialogSize) }),
 	};
 	const storageValue = (value: StoredState) => {
 		if (!conversationRoot) return value;
@@ -177,6 +202,13 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 	};
 	return {
 		memoryScope: contextScope,
+		workspaceReceipt: (id: string) => app.secretStorage.getSecret(workspaceKey(id)),
+		saveWorkspaceReceipt: (id: string, record: string) => app.secretStorage.setSecret(workspaceKey(id), record),
+		workspacePaths: () => persisted.workspacePaths ?? [],
+		async addWorkspace(path: string) {
+			if (state.workspacePaths?.includes(path)) throw new Error('此工作区已添加。');
+			await save(current => ({ ...current, workspacePaths: [...current.workspacePaths ?? [], path] }));
+		},
 		legacyMemoryScope: () => state.legacyMemoryScope,
 		clearLegacyMemoryScope: () => save((current) => current.legacyMemoryScope
 			? { ...current, legacyMemoryScope: undefined } : current),
@@ -188,6 +220,22 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		loadExecutionMode(id?: string): ExecutionMode {
 			return id ? executionMode(state.conversationModes[id]) ?? 'ask' : state.lastExecutionMode;
 		},
+		noteDialogIds: (path: string): readonly string[] => state.noteDialogs?.[path] ?? [],
+		linkNoteDialog: (path: string, id: string) => save((current) => {
+			const ids = current.noteDialogs?.[path] ?? [];
+			return ids.includes(id) ? current : { ...current, noteDialogs: { ...current.noteDialogs, [path]: [...ids, id] } };
+		}),
+		noteDialogSize: () => state.noteDialogSize,
+		saveNoteDialogSize: (size: NoteDialogSize) => save((current) => ({ ...current, noteDialogSize: size })),
+		moveNoteDialogs: (oldPath: string, newPath?: string) => save((current) => {
+			const entries = Object.entries(current.noteDialogs ?? {});
+			const affected = (path: string) => path === oldPath || path.startsWith(oldPath + '/');
+			if (!entries.some(([path]) => affected(path))) return current;
+			return { ...current, noteDialogs: Object.fromEntries([
+				...entries.filter(([path]) => !affected(path)),
+				...entries.flatMap(([path, id]) => affected(path) && newPath ? [[newPath + path.slice(oldPath.length), id] as const] : []),
+			]) };
+		}),
 		savedExecutionMode: (id: string) => executionMode(persisted.conversationModes[id]),
 		saveExecutionMode(mode: ExecutionMode, id?: string, rememberLast = true): Promise<void> {
 			return save((current) => {
@@ -201,19 +249,23 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 			await save((current) => {
 				const conversationModes = { ...current.conversationModes };
 				delete conversationModes[id];
-				return { ...current, conversationModes };
+				const noteDialogs = current.noteDialogs && Object.fromEntries(Object.entries(current.noteDialogs).flatMap(([path, linked]) => {
+					const remaining = linked.filter((item) => item !== id);
+					return remaining.length ? [[path, remaining]] : [];
+				}));
+				return { ...current, conversationModes, noteDialogs };
 			});
 			clear(executionModeKey(id));
 			clear(goalKey(id));
 		},
 		approvedCommands: () => state.approvedCommands.slice(),
-		isCommandApproved(cwd: string, command: string): boolean {
-			return state.approvedCommands.some((entry) => entry.cwd === cwd && entry.command === command);
+		isCommandApproved(cwd: string, command: string, workspace?: string): boolean {
+			return state.approvedCommands.some((entry) => entry.cwd === cwd && entry.command === command && entry.workspace === workspace);
 		},
-		approveCommand(cwd: string, command: string): Promise<void> {
-			return save((current) => current.approvedCommands.some((entry) => entry.cwd === cwd && entry.command === command)
+		approveCommand(cwd: string, command: string, workspace?: string): Promise<void> {
+			return save((current) => current.approvedCommands.some((entry) => entry.cwd === cwd && entry.command === command && entry.workspace === workspace)
 				? current
-				: { ...current, approvedCommands: [...current.approvedCommands, { cwd, command }].slice(-MAX_APPROVED_COMMANDS) });
+				: { ...current, approvedCommands: [...current.approvedCommands, { cwd, command, ...(workspace && { workspace }) }].slice(-MAX_APPROVED_COMMANDS) });
 		},
 		removeApprovedCommand(cwd: string, command: string): Promise<void> {
 			return save((current) => {

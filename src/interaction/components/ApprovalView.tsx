@@ -1,9 +1,10 @@
+import { workspaceWording } from '../../orchestration/context/workspacePrompt';
+import { tr } from '../locales/translate';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { ChatApproval } from '../context';
 import type { ApprovalResult, ExecutionMode } from '../../types';
 import { isImeComposing } from '../composerKeyboard';
-import { tr } from '../skills/dialog';
 import { uiText } from '../uiText';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
@@ -46,7 +47,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const webFetch = approval.kind === 'web-fetch';
 	const media = approval.kind === 'media';
 	const command = shell && approval.after !== undefined;
-	const title = access ? text.chatApprovalAccess : approval.title === '创建文件' ? text.chatApprovalCreate
+	const title = access ? approval.workspace ? workspaceWording(text.chatApprovalAccess) : text.chatApprovalAccess : approval.title === '创建文件' ? text.chatApprovalCreate
 		: approval.title === '修改文件' ? text.chatApprovalEdit : approval.title;
 	const modeLabel = mode === 'full-access' ? text.chatModeFullAccess : text.chatModeAutoReview;
 	const options: Option[] = [
@@ -134,16 +135,16 @@ export default function ApprovalView({ approval, source, executionMode }: {
 				<div className="scribe-chat-path" dir="auto">{approval.target}</div>
 				{approval.destination && <p className="scribe-chat-path" dir="auto">{approval.destination}</p>}
 				{approval.reason && <p className="scribe-chat-disclosure">{approval.reason}</p>}
-				{approval.kind === 'shell' && <p className="scribe-chat-disclosure">{text.chatShellDisclosure}</p>}
+				{approval.kind === 'shell' && <p className="scribe-chat-disclosure">{approval.workspace ? workspaceWording(text.chatShellDisclosure) : text.chatShellDisclosure}</p>}
 				{shell && approval.background && <p className="scribe-chat-disclosure">{text.chatBackgroundApproval}</p>}
 				{access && <p className="scribe-chat-disclosure">{text.chatApprovalPathDisclosure}</p>}
 				{approval.after !== undefined && (shell || mcp || webSearch || webFetch || media
 					? <div className="scribe-approval-content" data-kind={shell ? 'command' : 'parameters'}>
-						{!shell && <strong>{webSearch ? tr('将发送的搜索词', 'Search query to send')
-							: webFetch ? tr('将抓取的链接', 'Link to fetch') : tr('操作参数', 'Operation parameters')}</strong>}
+						{!shell && <strong>{webSearch ? tr('search-query-to-send')
+							: webFetch ? tr('link-to-fetch') : tr('operation-parameters')}</strong>}
 						<pre className="scribe-chat-pre" tabIndex={0} dir="auto">{approval.after}</pre>
 						{webSearch && approval.originalQuestion && <>
-							<strong>{tr('随搜索发送的原始问题', 'Original question sent with the search')}</strong>
+							<strong>{tr('original-question-sent-with-the-search')}</strong>
 							<pre className="scribe-chat-pre" tabIndex={0} dir="auto">{approval.originalQuestion}</pre>
 						</>}
 					</div>
@@ -162,14 +163,14 @@ export default function ApprovalView({ approval, source, executionMode }: {
 							{option.id === 'switch' && <span className="scribe-approval-interactive"
 								onClick={stopInteraction} onPointerDown={stopInteraction}>
 								<Select value={mode} className="scribe-approval-mode-trigger" side="top" sideOffset={4}
-									popupLabel={tr('选择执行模式', 'Choose execution mode')} onItemSelect={(next) => {
+									popupLabel={tr('choose-execution-mode')} onItemSelect={(next) => {
 										if (next === 'auto-review' || next === 'full-access') setMode(next);
 									}}
 								trigger={<Button size="sm" variant="ghost" className="scribe-approval-mode"
 									aria-label={`${option.label} · ${modeLabel}`}><Icon name={
 										mode === 'full-access' ? 'shield-alert' : 'shield-check'} />
 									<span>{modeLabel}</span><Icon name="chevron-down" /></Button>}>
-									<SelectOption value="auto-review" icon="shield-check" description={text.chatModeAutoReviewDescription}>
+									<SelectOption value="auto-review" icon="shield-check" description={approval.workspace ? workspaceWording(text.chatModeAutoReviewDescription) : text.chatModeAutoReviewDescription}>
 										{text.chatModeAutoReview}
 									</SelectOption>
 									<SelectOption value="full-access" icon="shield-alert" description={text.chatModeFullAccessDescription}>

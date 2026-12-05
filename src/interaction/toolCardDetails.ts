@@ -2,7 +2,8 @@ import { askUserQuestionName, parseUserQuestions } from '../tools/askUserQuestio
 import { webFetchToolName } from '../tools/external/webTools';
 import { toolExecutionInput } from '../tools/support/toolInput';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { withinWorkspace } from '../orchestration/workspace';
 import type { ToolCall } from '../types';
 
 export type ToolKind = 'read' | 'search' | 'write' | 'edit' | 'notebook' | 'terminal' | 'generic';
@@ -59,7 +60,7 @@ export function actionTarget(call: ToolCall): string | undefined {
 	return toolTarget(call)?.value;
 }
 
-export function toolHeadingTarget(call: ToolCall, vaultPath: string): string | undefined {
+export function toolHeadingTarget(call: ToolCall, base: string, generic = false): string | undefined {
 	if (call.name === 'web_search') return toolTextField(call.input, 'query');
 	if (call.name === webFetchToolName) return toolTextField(call.input, 'url');
 	const kind = toolKind(call.name);
@@ -68,10 +69,11 @@ export function toolHeadingTarget(call: ToolCall, vaultPath: string): string | u
 		if (typeof command === 'string' && command.trim()) return command;
 	}
 	const path = actionTarget(call);
-	const fullPath = path && (isAbsolute(path) ? path : resolve(vaultPath, path));
-	if (kind !== 'search') return fullPath;
+	const fullPath = path && (isAbsolute(path) && !generic ? path : resolve(base, path));
+	const displayPath = generic && fullPath && withinWorkspace(base, fullPath) ? relative(base, fullPath).split(sep).join('/') || '.' : fullPath;
+	if (kind !== 'search') return displayPath;
 	const pattern = field(call.input, 'pattern');
-	return [typeof pattern === 'string' && pattern.trim() ? pattern : undefined, fullPath].filter(Boolean).join(' · ') || undefined;
+	return [typeof pattern === 'string' && pattern.trim() ? pattern : undefined, displayPath].filter(Boolean).join(' · ') || undefined;
 }
 
 function serializeInput(input: unknown): string {

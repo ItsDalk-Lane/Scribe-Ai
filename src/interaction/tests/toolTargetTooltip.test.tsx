@@ -38,4 +38,20 @@ void test('tool note links keep their name, selectable arguments and current not
 	available = false;
 	dispatchInDom(() => fireEvent.click(link));
 	assert.equal(openFile.mock.callCount(), 1);
+
+	available = true;
+	const historicalRoot = '/original-project';
+	const history = renderInDom(t, <>
+		<ToolActivityRow app={app} call={{ id: 'project-read', name: 'Read', input }} workspaceRoot={historicalRoot}
+			status="done" statusLabel="Done" expanded onToggle={() => {}} />
+		<ToolActivityRow app={app} call={{ id: 'outside-read', name: 'Read', input: { file_path: '../fixtures/notes/长标题.md' } }} workspaceRoot={historicalRoot}
+			status="done" statusLabel="Done" expanded onToggle={() => {}} />
+		<ToolActivityRow app={app} call={{ id: 'past-command', name: 'Bash', input: { command: 'pwd' } }} workspaceRoot={historicalRoot}
+			result={{ callId: 'past-command', isError: false, shellStatus: 'success', content: historicalRoot, execution: { cwd: historicalRoot, readOnly: true } }}
+			status="done" statusLabel="Done" expanded onToggle={() => {}} />
+	</>);
+	assert.equal(history.queryAllByRole('link').length, 0);
+	assert.ok(history.getByRole('button', { name: /Read · notes\/长标题\.md/u }));
+	assert.ok(history.getByRole('button', { name: /Read · \/fixtures\/notes\/长标题\.md/u }));
+	assert.match(history.getByRole('region', { name: 'Working directory' }).textContent ?? '', /\/original-project/u);
 });

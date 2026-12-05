@@ -4,9 +4,9 @@ import { mediaJson, responseBytes, type MediaAdapter, type MediaCall, type Media
 const root = 'https://api.ant-ling.com/v1';
 const providerId = 'ant-ling';
 const imageFields = [
-	{ key: 'size', label: ['图片尺寸（auto 或宽×高）', 'Image size (auto or width × height)'], type: 'string' },
-	{ key: 'output_format', label: ['图片格式', 'Image format'], choices: ['png', 'jpeg'], default: 'png' },
-	{ key: 'watermark', label: ['添加水印', 'Watermark'], type: 'boolean' },
+	{ key: 'size', label: ['Image size (auto or width × height)', '图片尺寸（auto 或宽×高）', '圖片尺寸（auto 或寬×高）'], type: 'string' },
+	{ key: 'output_format', label: ['Image format', '图片格式', '圖片格式'], choices: ['png', 'jpeg'], default: 'png' },
+	{ key: 'watermark', label: ['Watermark', '添加水印', '新增水印'], type: 'boolean' },
 ] satisfies MediaField[];
 
 function authenticatedPost(ctx: MediaCall, body: FormData | object) {
@@ -50,8 +50,8 @@ const antTranscribe: MediaAdapter = {
 	providerId, operation: 'speech-recognition', models: ['Ming-3.0-asr-tiny'],
 	endpoint: () => root + '/audio/transcriptions', input: 'audio',
 	fields: [
-		{ key: 'language', label: ['识别语言代码', 'Recognition language'], type: 'string' },
-		{ key: 'prompt', label: ['转写上下文', 'Transcription context'], type: 'string' },
+		{ key: 'language', label: ['Recognition language', '识别语言代码', '識別語言代碼'], type: 'string' },
+		{ key: 'prompt', label: ['Transcription context', '转写上下文', '轉寫上下文'], type: 'string' },
 	],
 	async run(ctx) {
 		const source = ctx.source;
@@ -71,12 +71,12 @@ const antSpeech: MediaAdapter = {
 	providerId, operation: 'speech-synthesis', models: ['Ming-3.0-tts-0.5B'],
 	endpoint: () => root + '/audio/speech',
 	fields: [
-		{ key: 'voice', label: ['音色 ID', 'Voice ID'], type: 'string' },
-		{ key: 'response_format', label: ['输出编码', 'Audio encoding'], choices: ['pcm', 'mp3', 'wav', 'aac'], default: 'pcm' },
-		{ key: 'sample_rate', label: ['采样率', 'Sample rate'], choices: [8000, 16000, 22050, 24000, 44100, 48000], default: 44100 },
-		{ key: 'speed', label: ['语速倍数', 'Speaking speed'], type: 'number', min: 0.25, max: 4 },
-		{ key: 'volume', label: ['音量倍数', 'Voice volume'], type: 'number', min: 0.5, max: 2 },
-		{ key: 'pitch', label: ['音高倍数', 'Pitch'], type: 'number', min: 0.5, max: 2 },
+		{ key: 'voice', label: ['Voice ID', '音色 ID', '音色 ID'], type: 'string' },
+		{ key: 'response_format', label: ['Audio encoding', '输出编码', '輸出編碼'], choices: ['pcm', 'mp3', 'wav', 'aac'], default: 'pcm' },
+		{ key: 'sample_rate', label: ['Sample rate', '采样率', '取樣率'], choices: [8000, 16000, 22050, 24000, 44100, 48000], default: 44100 },
+		{ key: 'speed', label: ['Speaking speed', '语速倍数', '語速倍數'], type: 'number', min: 0.25, max: 4 },
+		{ key: 'volume', label: ['Voice volume', '音量倍数', '音量倍數'], type: 'number', min: 0.5, max: 2 },
+		{ key: 'pitch', label: ['Pitch', '音高倍数', '音高倍數'], type: 'number', min: 0.5, max: 2 },
 	],
 	async run(ctx) {
 		const setting = ctx.options.response_format;

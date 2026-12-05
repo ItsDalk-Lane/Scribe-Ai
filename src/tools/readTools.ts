@@ -1,4 +1,5 @@
-import type { ToolDefinition, ToolModule } from '../types';
+import { dialogAttachmentLabel, dialogAttachmentList } from '../orchestration/context/dialogAttachments';
+import type { PreparedTool, ToolContext, ToolDefinition, ToolModule } from '../types';
 import { cacheLineBatches } from './support/cacheLines';
 import { fileFingerprint, fileToolInput, readToolFile, requiredText, TEXT_LINE_BREAK } from './support/fileAccess';
 import { isImageFile, readCachedImage, readImageFile } from './support/imageData';
@@ -23,11 +24,33 @@ export const readTool = {
 	isReadOnly: true,
 	concurrentSafe: true,
 	maxResultSizeChars: MAX_READ_RESULT_CHARS,
-	async prepare(input, ctx, localReadOnly = false) {
+	async prepare(input: unknown, ctx: ToolContext, localReadOnly = false): Promise<PreparedTool> {
 		const args = fileToolInput(input, ['file_path', 'offset', 'limit']);
 		const file = requiredText(args, 'file_path');
 		const offset = positiveInteger(args.offset, 'offset', 0) ?? 1;
 		const limit = positiveInteger(args.limit, 'limit', 1);
+		const history = ctx.dialogAttachments;
+		if (history && file === dialogAttachmentList) {
+			const start = Math.max(1, offset);
+			const page = [...history.entries].slice(start - 1, start - 1 + Math.min(limit ?? 25, 25));
+			return { run: () => JSON.stringify({
+				attachments: page.map(([id, ref]) => ({ id, file: dialogAttachmentLabel(ref), ...(ref.lines && { lines: ref.lines }) })),
+				...(start - 1 + page.length < history.entries.size && { nextOffset: start + page.length }),
+			}) };
+		}
+		const historical = history?.entries.get(file);
+		if (history && historical) {
+			// Only the serial execution path may open or send old attachments.
+			if (localReadOnly) throw new Error('历史附件需要单独读取。');
+			return { async run(): Promise<Awaited<ReturnType<PreparedTool['run']>>> {
+				const scope = await history.open(historical, ctx.signal);
+				const report = await history.analyze?.(scope, historical);
+				if (report !== undefined) return (await formatLines(file, [report.split(TEXT_LINE_BREAK)], Math.max(1, offset),
+					limit === undefined ? Infinity : Math.max(1, offset) + limit - 1)).content;
+				const prepared = await readTool.prepare({ ...args, file_path: historical.path }, { ...ctx, ...scope, dialogAttachments: undefined });
+				return prepared.run();
+			} };
+		}
 		if (/^attachment-report:\d+$/u.test(file)) {
 			return { async run() {
 				ctx.signal.throwIfAborted();
@@ -39,7 +62,7 @@ export const readTool = {
 		}
 		if (ctx.task.request.refs.some((ref) => ref.pastedImage && !ref.lines && ref.path === file)) {
 			if (args.offset !== undefined || args.limit !== undefined) throw new Error('读取图片时不要指定行号。');
-			return { run: async () => ({ content: '已读取任务附带的截图。', images: [await readCachedImage(ctx.cwd, file, ctx.signal)] }) };
+			return { run: async () => ({ content: '已读取任务附带的截图。', images: [await readCachedImage(ctx.vaultRoot ?? ctx.cwd, file, ctx.signal)] }) };
 		}
 		if (/^https?:\/\//iu.test(file)) {
 			const { permissions, signal } = ctx;
@@ -63,12 +86,14 @@ export const readTool = {
 			parallelReadKey: localReadOnly && target.stat?.isFile() && target.stat.nlink === 1 && target.stat.ino > 0
 				&& target.vaultPath?.toLowerCase().endsWith('.md') ? `${target.stat.dev}/${target.stat.ino}` : undefined,
 			approval: target.requiresApproval ? {
-				kind: 'access', title: '读取库外文件', target: target.absolutePath,
-				reason: image ? '读取整张库外图片并将其交给当前模型。'
+				kind: 'access', ...(ctx.task.request.workspace?.mode === 'directory' && { workspace: ctx.cwd }), title: ctx.task.request.workspace?.mode === 'directory' ? '读取工作区外文件' : '读取库外文件', target: target.absolutePath,
+				reason: ctx.task.request.workspace?.mode === 'directory' ? '读取工作区外的文件并将所请求内容交给当前模型。'
+					: image ? '读取整张库外图片并将其交给当前模型。'
 					: `读取库外文件，从第 ${Math.max(offset, 1)} 行开始${limit === undefined ? '。' : `，最多读取 ${limit} 行。`}`,
 			} : undefined,
 			async run() {
 				const path = await recheckToolPath(ctx, target, 'read');
+				if (!path.cacheOutput) await ctx.projectRules?.include(path.absolutePath);
 				const selection = authorizedLineRange(ctx, path);
 				if (image) {
 					if (selection || args.offset !== undefined || args.limit !== undefined) throw new Error('读取图片需要整份文件的授权，请勿指定行号。');

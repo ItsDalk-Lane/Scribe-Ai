@@ -15,12 +15,12 @@ export function UsageMetrics({ summary, metric, onMetric }: { summary: UsageSumm
 	const hover = useUsageHover();
 	const peakAt = summary.peakDay ? localTime(summary.peakDay, '00:00') : undefined;
 	const cards: Card[] = [
-		{ metric: 'tokens', title: text.totalTokens, value: compactTokens(summary.tokens, f.chinese), help: text.totalTokensHelp,
+		{ metric: 'tokens', title: text.totalTokens, value: compactTokens(summary.tokens, f.language), help: text.totalTokensHelp,
 			tip: { title: text.tokensTip, rows: [{ label: text.tokens, value: exactNumber(summary.tokens), dot: 'chart' },
 				...(summary.unreported ? [{ label: fill(text.unreported, { count: summary.unreported }) }] : [])] } },
 		{ metric: 'requests', title: text.totalRequests, value: exactNumber(summary.requests),
 			tip: { title: text.requestsTip, rows: [{ label: text.requests, value: fill(text.times, { count: exactNumber(summary.requests) }), dot: 'chart' }] } },
-		{ metric: 'peak', title: text.peakDay, value: summary.peakTokens > 0 ? compactTokens(summary.peakTokens, f.chinese) : '0', help: text.peakDayHelp,
+		{ metric: 'peak', title: text.peakDay, value: summary.peakTokens > 0 ? compactTokens(summary.peakTokens, f.language) : '0', help: text.peakDayHelp,
 			...(peakAt !== undefined && { sub: f.date(peakAt) }), tip: { title: text.peakTip, rows: [
 				{ label: text.peakTokens, value: exactNumber(summary.peakTokens), dot: 'chart' },
 				...(peakAt !== undefined ? [{ label: text.peakDate, value: f.long(peakAt) }] : [])] } },

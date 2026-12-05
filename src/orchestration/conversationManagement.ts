@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { approvedPlanContent } from '../interaction/chatPlan';
+import { isTestConversationTitle } from '../tools/conversationTools';
 import { fileToolInput, requiredText } from '../tools/support/fileAccess';
 import type { ConversationToolAccess, ConversationToolName } from '../tools/conversationTools';
 import type { ConversationActivity } from './conversationActivity';
@@ -32,12 +33,13 @@ export interface Delivery {
 
 interface Host {
 	store: ConversationStore;
+	fork?(id: string, taskId?: string): Promise<ConversationSnapshot>;
 	activity: ConversationActivity;
 	active(id: string): ManagedRun | undefined;
 	mode(id: string): ExecutionMode;
 	saveMode(id: string, mode: ExecutionMode): Promise<void>;
 	archive(id: string, archived: boolean): Promise<void>;
-	delete(id: string): Promise<void>;
+	delete(id: string, expected?: ConversationSummary, signal?: AbortSignal): Promise<void>;
 	selection(model: Model, signal: AbortSignal): Promise<Model>;
 	route(model: Model): QueuedModelDestination | undefined;
 	routed: boolean;
@@ -229,20 +231,25 @@ export function createConversationManagement(host: Host) {
 			async prepare(name: ConversationToolName, input: unknown): Promise<PreparedTool> {
 				check(name);
 				if (name === 'ListConversations') {
-					const args = fileToolInput(input, ['limit', 'cursor', 'archived']);
+					const args = fileToolInput(input, ['limit', 'cursor', 'archived', 'test_candidates']);
 					const limit = count(args.limit, 1, 50, 10);
 					if (args.archived !== undefined && typeof args.archived !== 'boolean') throw new Error('归档筛选必须为布尔值。');
-					const archived = args.archived === true;
-					// 游标带上归档筛选，避免把一份清单的页码用到另一份上。
-					const scope = name + '/' + archived;
+					if (args.test_candidates !== undefined && typeof args.test_candidates !== 'boolean') throw new Error('测试对话筛选必须为布尔值。');
+					const tests = args.test_candidates === true;
+					const archived = tests && args.archived === undefined ? undefined : args.archived === true;
+					const scope = name + '/' + (tests ? 'test/' : '') + (archived ?? 'all');
 					const offset = cursor(args.cursor, scope);
 					return independent(async () => {
-						const rows = (await store.list()).filter((row) => Boolean(row.archived) === archived);
+						const rows = (await store.list()).filter((row) => (archived === undefined || Boolean(row.archived) === archived)
+							&& (!tests || (row.id.toLowerCase() !== source.toLowerCase() && isTestConversationTitle(row.title))));
 						const items = rows.slice(offset, offset + limit).map((row) => ({
 							id: row.id, title: row.title, updatedAt: row.updatedAt,
+							...(tests && { archived: Boolean(row.archived) }),
 							status: host.active(row.id)?.state?.status ?? (host.active(row.id) ? 'running' : row.status ?? 'idle'),
 						}));
-						return reference({ conversations: items, nextCursor: offset + items.length < rows.length ? nextCursor(scope, offset + items.length) : undefined });
+						return reference({ conversations: items, ...(tests && { totalCandidates: rows.length,
+							candidateBasis: '标题中的明确测试标记。未标记的对话不在本清单内。' }),
+							nextCursor: offset + items.length < rows.length ? nextCursor(scope, offset + items.length) : undefined });
 					});
 				}
 				if (name === 'ReadConversation') {
@@ -273,7 +280,10 @@ export function createConversationManagement(host: Host) {
 							}
 							const found = await target(targetId, source);
 							const runs = withLiveRun([...found.snapshot.runs], found.active?.state);
-							return reference({ id: targetId, detailId: locator, ...readMessageDetail(runs, key, start, max) });
+							const run = runs.find(({ state }) => state.taskId === key.split('/')[1]);
+							const workspace = ctx.task.request.workspace?.mode === 'directory' || run?.request.workspace?.mode === 'directory'
+								? run?.request.workspace?.path ?? ctx.vaultRoot ?? ctx.cwd : undefined;
+							return reference({ id: targetId, detailId: locator, workspace, ...readMessageDetail(runs, key, start, max) });
 						});
 					}
 					if (args.offset !== undefined) throw new Error('offset 需要与详情编号一起使用。');
@@ -311,6 +321,8 @@ export function createConversationManagement(host: Host) {
 							}
 							if (!page.length && end && turns.length) break;
 							turns.push({ id: run.state.taskId, status: run.state.status, messages: page,
+								...(ctx.task.request.workspace?.mode === 'directory' || run.request.workspace?.mode === 'directory'
+									? { workspace: run.request.workspace?.path ?? ctx.vaultRoot ?? ctx.cwd } : {}),
 								nextItemCursor: end > page.length ? nextCursor(scope + '/' + run.state.taskId, itemOffset + page.length) : undefined });
 							if (remaining < 1000) break;
 						}
@@ -362,12 +374,15 @@ export function createConversationManagement(host: Host) {
 					if (ctx.subagentId) throw new Error('子助手不能删除对话。');
 					if (targetId.toLowerCase() === source.toLowerCase()) throw new Error('无法删除当前对话。');
 					const found = await target(targetId, source);
+					if (!found.summary) throw new Error('找不到可以核对的待删除对话。');
+					const expected = found.summary;
+					if (ctx.testCleanup && !isTestConversationTitle(found.title)) throw new Error('此对话已没有明确的测试标记。');
 					return {
 						approval: { title: '删除对话', target: `${found.title} · ${targetId}`, humanRequired: true,
 							reason: '将永久删除这段对话的全部消息、分支、子助手、计划和备份，无法撤销。' },
 						run: async () => {
 							check(name);
-							await host.delete(targetId);
+							await host.delete(targetId, expected, ctx.signal);
 							return reference({ id: targetId, deleted: true });
 						},
 					};
@@ -402,7 +417,7 @@ export function createConversationManagement(host: Host) {
 					return delegate({ title: '分叉对话', target: `${found.title} · ${targetId}`, destination: '当前笔记库',
 						after: boundary ? `复制截至轮次 ${boundary.state.taskId} 的记录` : '创建空白分叉' }, async () => {
 						check(name);
-						const fork = await store.fork(targetId, boundary?.state.taskId);
+						const fork = await (host.fork ? host.fork(targetId, boundary?.state.taskId) : store.fork(targetId, boundary?.state.taskId));
 						await host.saveMode(fork.id, host.mode(targetId));
 						activity.indexChanged();
 						return reference({ id: fork.id, source: targetId, status: 'idle', throughTurnId: boundary?.state.taskId });

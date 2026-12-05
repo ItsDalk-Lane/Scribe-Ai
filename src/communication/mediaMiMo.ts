@@ -8,9 +8,9 @@ const mimoProducts = [
 	['xiaomi-token-plan-ams', 'token-plan-ams.xiaomimimo.com'],
 ] as const;
 
-const formatField: MediaField = { key: 'format', label: ['音频格式', 'Audio format'], choices: ['wav', 'mp3'], default: 'wav' };
-const styleField: MediaField = { key: 'style', label: ['朗读风格', 'Speaking style'], type: 'string' };
-const voiceField: MediaField = { key: 'voice', label: ['内置音色', 'Built-in voice'],
+const formatField: MediaField = { key: 'format', label: ['Audio format', '音频格式', '音訊格式'], choices: ['wav', 'mp3'], default: 'wav' };
+const styleField: MediaField = { key: 'style', label: ['Speaking style', '朗读风格', '朗讀風格'], type: 'string' };
+const voiceField: MediaField = { key: 'voice', label: ['Built-in voice', '内置音色', '內建音色'],
 	choices: ['mimo_default', '冰糖', '茉莉', '苏打', '白桦', 'Mia', 'Chloe', 'Milo', 'Dean'], default: 'mimo_default' };
 
 interface MimoReply {
@@ -24,7 +24,7 @@ export const mimoMedia: readonly MediaAdapter[] = mimoProducts.flatMap(([provide
 		models: [mode === 'design' ? 'mimo-v2.5-tts-voicedesign' : mode === 'clone' ? 'mimo-v2.5-tts-voiceclone' : 'mimo-v2.5-tts'],
 		input: mode === 'clone' ? 'audio' : undefined,
 		fields: mode === 'basic' ? [formatField, voiceField, styleField] : mode === 'design'
-			? [formatField, { ...styleField, label: ['音色设计描述', 'Voice design description'], required: true }] : [formatField],
+			? [formatField, { ...styleField, label: ['Voice design description', '音色设计描述', '音色設計描述'], required: true }] : [formatField],
 		async run(ctx) {
 			const { voice = 'mimo_default', style } = ctx.options;
 			const format = ctx.options.format === 'mp3' ? 'mp3' : 'wav';
@@ -47,7 +47,7 @@ export const mimoMedia: readonly MediaAdapter[] = mimoProducts.flatMap(([provide
 	});
 	const recognize: MediaAdapter = {
 		providerId, operation: 'speech-recognition', models: ['mimo-v2.5-asr'], input: 'audio', endpoint,
-		fields: [{ key: 'language', label: ['识别语种', 'Recognition language'], choices: ['auto', 'zh', 'en'], default: 'auto' }],
+		fields: [{ key: 'language', label: ['Recognition language', '识别语种', '識別語種'], choices: ['auto', 'zh', 'en'], default: 'auto' }],
 		async run(ctx) {
 			const source = ctx.source;
 			if (!source || !/\.(?:wav|mp3)$/iu.test(source.filename) || source.bytes.length > 7_500_000) {

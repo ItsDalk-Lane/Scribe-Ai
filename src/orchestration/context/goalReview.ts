@@ -3,7 +3,7 @@ import { systemXml } from './promptXml';
 import { Buffer } from 'node:buffer';
 import { realpath } from 'node:fs/promises';
 import type { App } from 'obsidian';
-import { goalCompletionEvidence, stripGoalReport } from '../../interaction/chatGoal';
+import { goalCompletionEvidence, goalExitCommand, hasMechanicalGoalCriteria, stripGoalReport } from '../../interaction/chatGoal';
 import type { ChatGoal, GoalCheck } from '../../interaction/chatGoal';
 import { goalNoteObservations } from '../../interaction/goalNoteEvidence';
 import { readToolFile, TEXT_LINE_BREAK } from '../../tools/support/fileAccess';
@@ -47,11 +47,6 @@ function citedExcerpts(page: Excerpt, checks: GoalCheck[]): Excerpt[] | undefine
 
 function namesCommand(criterion: string, command: string): boolean {
 	return criterion.trim() === command || criterion.includes('`' + command + '`') || criterion.includes('「' + command + '」');
-}
-
-function exitCriterion(criterion: string): string | undefined {
-	const match = /^(?:在库根目录\s*)?(?:运行|执行|run|execute)\s*(?:`([^`\r\n]+)`|「([^」\r\n]+)」)\s*(?:，?\s*(?:应|必须)?(?:成功(?:退出)?|通过|返回(?:退出码)?\s*0|退出码(?:为|等于)\s*0)|(?:must\s+)?(?:succeed|pass|exit\s+(?:with\s+code\s+)?0))[。.]?$/iu.exec(criterion.trim());
-	return match?.[1] ?? match?.[2];
 }
 
 function foregroundExitCodes(result: RunState, cwd: string): Map<string, number | null> {
@@ -99,19 +94,19 @@ export async function reviewGoalCompletion(ctx: RunContext, app: App, result: Ru
 	models: Pick<ModelService, 'send' | 'contextLimits' | 'tracksDispatch'> | undefined,
 	record: UsageRecord, preview?: UsagePreview): Promise<RunState['goalReview']> {
 	const evidence = goalCompletionEvidence(goal, result);
-	if (!evidence) return;
+	if (!evidence) return result.status === 'done' && hasMechanicalGoalCriteria(goal) ? 'needs-evidence' : undefined;
 	const { local } = evidence;
 	const signal = AbortSignal.any([ctx.signal, AbortSignal.timeout(45_000)]);
 	const toolContext = { ...ctx, app, signal };
 	const mechanical = evidence.checks.flatMap(({ criterion }) => {
-		const command = exitCriterion(criterion);
+		const command = goalExitCommand(criterion);
 		return command ? [command] : [];
 	});
 	if (mechanical.length) {
 		const exits = foregroundExitCodes(result, await realpath(ctx.cwd));
 		if (mechanical.some((command) => exits.get(command) !== 0)) return 'needs-evidence';
 	}
-	const checks = evidence.checks.filter(({ criterion }) => !exitCriterion(criterion));
+	const checks = evidence.checks.filter(({ criterion }) => !goalExitCommand(criterion));
 	const paths = new Set(checks.flatMap((check) => check.notePaths ?? []));
 	// 写入回执的改后快照可能含有未交给模型的原文。它只让此前的读取过期。
 	const receipts = (lastRequest?.messages ?? []).map((m) => m.noteChange ? { ...m, noteChange: { path: m.noteChange.path, omitted: true as const } } : m);

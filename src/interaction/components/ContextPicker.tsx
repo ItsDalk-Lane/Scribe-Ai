@@ -1,6 +1,7 @@
+import { tr } from '../locales/translate';
 import { basename, isAbsolute } from 'node:path';
 import { Platform } from 'obsidian';
-import type { App } from 'obsidian';
+import type { App, FileSystemAdapter } from 'obsidian';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, RefObject } from 'react';
 import { Badge } from '../../ui/Badge';
@@ -25,6 +26,7 @@ import { isVaultFolder, vaultSuggestions } from '../vaultSuggestions';
 import PastedImageThumbnail from './PastedImageThumbnail';
 
 export interface ContextPickerProps {
+	genericWorkspace?: boolean;
 	app: App;
 	conversationStore: Pick<ConversationStore, 'list' | 'load'>;
 	conversationIndex?: ConversationSummary[];
@@ -103,7 +105,7 @@ export function ContextChips({ app, refs, quotes, disabled, onRemove, onRemoveQu
 }
 
 export interface ReferenceSuggestionOptions extends Pick<ContextPickerProps,
-	'app' | 'conversationStore' | 'conversationIndex' | 'onAdd' | 'onAddQuote' | 'disabled' | 'activeNote'> {
+	'app' | 'conversationStore' | 'conversationIndex' | 'onAdd' | 'onAddQuote' | 'disabled' | 'activeNote' | 'genericWorkspace'> {
 	conversationId: string | null;
 	vaultOnly?: boolean;
 }
@@ -146,9 +148,9 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 	onComplete: (instruction: string, caret: number) => void;
 }) {
 	const text = uiText();
-	const { app, conversationStore, conversationIndex, conversationId, onAdd, onAddQuote, vaultOnly, activeNote } = options ?? {};
+	const { app, conversationStore, conversationIndex, conversationId, onAdd, onAddQuote, vaultOnly, activeNote, genericWorkspace } = options ?? {};
 	const manual = launcher?.open === true;
-	const range = !manual && caret !== null ? referenceQuery(instruction, caret) : undefined;
+	const range = !genericWorkspace && !manual && caret !== null ? referenceQuery(instruction, caret) : undefined;
 	const search = useRef<HTMLInputElement>(null);
 	const [popover, setPopover] = useState<HTMLDivElement | null>(null);
 	const startTabPosition = useRef<HTMLSpanElement>(null);
@@ -232,7 +234,8 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 		try {
 			const snapshot = await conversationStore.load(conversation.id);
 			if (pending.current !== token) return;
-			const quote = conversationReference(conversation.title || text.chatUntitled, snapshot.runs);
+			const root = genericWorkspace ? (app?.vault.adapter as FileSystemAdapter | undefined)?.getBasePath() : undefined;
+			const quote = conversationReference(conversation.title || text.chatUntitled, snapshot.runs, root);
 			if (!quote) {
 				setSelectionError(text.chatNoReferenceText);
 				return;
@@ -257,7 +260,7 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 		setBusy(true);
 		let ref: NoteRef | null;
 		try {
-			ref = await pickExternalReference(document, mode, title);
+			ref = await pickExternalReference(document, mode, title, tr);
 		} catch {
 			if (pending.current === token) {
 				pending.current = null;
@@ -280,23 +283,23 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 	const chats = conversationIndex ?? history;
 	const choices: ReferenceChoice[] = [];
 	if (menuOpen && !outside) {
-		if (browsing && app) {
+		if (browsing && app && !genericWorkspace) {
 			for (const item of vaultItems) {
 				const kind = isVaultFolder(item) ? 'folder' : 'file';
 				choices.push({ key: item.path, label: item.name, detail: item.path !== item.name ? item.path : undefined,
 					icon: kind === 'folder' ? 'folder' : 'file-text', select: () => complete({ path: item.path, kind }) });
 			}
 		} else if (!browsing) {
-			choices.push({ key: 'vault', label: text.chatVaultReference, icon: 'folder-open', select: () => changeCategory('vault') });
+			if (!genericWorkspace) choices.push({ key: 'vault', label: text.chatVaultReference, icon: 'folder-open', select: () => changeCategory('vault') });
 			const note = inputRef.current ? activeNote?.(inputRef.current) : null;
-			if (note) choices.push({ key: 'active-note', label: text.chatAddActiveNote, detail: note, icon: 'file-text',
+			if (!genericWorkspace && note) choices.push({ key: 'active-note', label: text.chatAddActiveNote, detail: note, icon: 'file-text',
 				select: () => complete({ path: note, kind: 'file' }) });
 			if (!vaultOnly) {
 				const external = (mode: ExternalReferenceMode, label: string, icon: string) => ({
 					key: mode, label, icon, select: () => void pickOutside(mode, label),
 				});
-				if (Platform.isMacOS) choices.push(external('path', text.chatAddExternalPath, 'folder-plus'));
-				else choices.push(external('file', text.chatPickExternalFile, 'file-text'), external('folder', text.chatPickExternalFolder, 'folder'));
+				if (Platform.isMacOS) choices.push(external('path', genericWorkspace ? tr('workspace-add-path') : text.chatAddExternalPath, 'folder-plus'));
+				else choices.push(external('file', genericWorkspace ? tr('workspace-add-file') : text.chatPickExternalFile, 'file-text'), external('folder', genericWorkspace ? tr('workspace-add-folder') : text.chatPickExternalFolder, 'folder'));
 			}
 		}
 		if (category === 'all') {
@@ -442,7 +445,7 @@ function ExternalPathFallback({ mode, onAdd }: Pick<ContextPickerProps, 'onAdd'>
 			? entered.slice(1, -1)
 			: entered;
 		try {
-			const ref = await externalReferenceAt(fullPath, mode);
+			const ref = await externalReferenceAt(fullPath, mode, tr);
 			if (pathInput.current === input && input.value.trim() === entered) onAdd(ref);
 		} catch {
 			if (pathInput.current === input && input.value.trim() === entered) setInvalidPath(true);

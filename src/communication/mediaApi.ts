@@ -1,3 +1,4 @@
+import type { Localized } from '../interaction/uiLanguage';
 import { Buffer } from 'node:buffer';
 import { boundedMedia } from './arkVisual';
 
@@ -7,7 +8,7 @@ export type MediaExtension = 'png' | 'jpg' | 'webp' | 'mp4' | 'mp3' | 'wav' | 'o
 export type MediaValues = Record<string, string | number | boolean>;
 export interface MediaField {
 	key: string;
-	label: readonly [zh: string, en: string] | string;
+	label: Localized<string>;
 	choices?: readonly (string | number)[];
 	type?: 'string' | 'number' | 'boolean';
 	min?: number;

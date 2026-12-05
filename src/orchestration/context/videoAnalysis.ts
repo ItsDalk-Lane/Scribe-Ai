@@ -1,34 +1,41 @@
 import type { AnalysisReport } from './analysisReports';
-import { savedAnalysisPreview } from './analysisReports';
+import { analyzeAttachmentItems, attachmentEvidenceKey, attachmentEvidenceMessage, attachmentEvidenceScope, savedAnalysisPreview } from './analysisReports';
 import { systemXml } from './promptXml';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import { videoMime } from '../../communication/modelVideo';
-import type { ModelRequest, ModelService, RunContext, RunObserver, SavedMediaAnalysisItem, ScribeSettings, VideoSourceKind } from '../../types';
+import type { ModelRequest, ModelService, ModelVideo, RunContext, RunObserver, SavedMediaAnalysisItem, ScribeSettings, VideoSourceKind } from '../../types';
 import { meteredService, type UsagePreview, type UsageRecord } from '../meteredService';
 import { isModelAvailable, videoModelFor } from '../settings/modelAvailability';
 import { guardModelConnection } from '../settings/modelConnection';
 import { prepareVideo, transcodableVideo } from './videoEncoding';
-import { videoSourceKind, videoSources } from './videoAttachments';
+import { videoAttachments, videoSourceKind, videoSources, type VideoSource } from './videoAttachments';
+import { resolveToolPath } from '../../tools/support/pathUtils';
 
 type VideoModels = Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' | 'modelCapabilities' | 'modelType' | 'prepareModel'>
 	& Partial<Pick<ModelService, 'modelConnection'>>;
 
 export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSettings, models: VideoModels,
 	record: UsageRecord, save: (content: string, kinds: VideoSourceKind[], keys: string[]) => Promise<void>,
-	items: { previous?: readonly SavedMediaAnalysisItem[]; alreadySaved: boolean; save(item: SavedMediaAnalysisItem): Promise<void> },
-	confirmResume?: RunObserver['confirmResume'], preview?: UsagePreview): Promise<RunContext['videoAnalysis']> {
+	items: { previous?: readonly SavedMediaAnalysisItem[]; alreadySaved: boolean; retryLinks?: ReadonlySet<string>; save(item: SavedMediaAnalysisItem): Promise<void> },
+	confirmResume?: RunObserver['confirmResume'], preview?: UsagePreview,
+	historicalFile?: { path: string; mimeType: string; nativeMime?: string }): Promise<RunContext['videoAnalysis']> {
 	const { task, observer, signal } = ctx;
-	const selected = videoSources(task.request, transcodableVideo).flatMap((source) => {
+	const currentModel = () => historicalFile?.nativeMime
+		&& models.modelCapabilities?.(ctx.model.providerId, ctx.model.model).videoAnalysis === 'file' ? ctx.model : undefined;
+	const modelFor = (kind: VideoSourceKind) => videoModelFor(settings, kind) ?? (kind === 'file' ? currentModel() : undefined);
+	const files: VideoSource[] = historicalFile ? [{ path: historicalFile.path, mimeType: historicalFile.mimeType }]
+		: videoSources(task.request, transcodableVideo);
+	const selected = files.flatMap((source) => {
 		const kind = videoSourceKind(source);
-		const choice = videoModelFor(settings, kind);
+		const choice = modelFor(kind);
 		return choice ? [{ source, kind, choice }] : [];
 	});
 	if (!selected.length) return;
 	if (models.prepareModel && ctx.permissions.canSendOutbound()) {
 		for (const [kind, choice] of new Map(selected.map(({ kind, choice }) => [kind, choice] as const))) {
-			if (videoModelFor(settings, kind) === choice && isModelAvailable(settings, choice, models.modelType)) {
+			if (modelFor(kind) === choice && isModelAvailable(settings, choice, models.modelType)) {
 				await models.prepareModel(choice, signal);
 			}
 		}
@@ -39,7 +46,7 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 		const guard = guardModelConnection(settings, choice, models.modelConnection, models.modelType);
 		const check = () => {
 			const input = models.modelCapabilities?.(choice.providerId, choice.model).videoAnalysis;
-			if (videoModelFor(settings, kind) !== choice || !isModelAvailable(settings, choice, models.modelType) || !input
+			if (modelFor(kind) !== choice || !isModelAvailable(settings, choice, models.modelType) || !input
 				|| (kind === 'file' && input !== 'file')) {
 				throw new Error('视频解析模型已停用或连接已变更，请在「服务」中重新选择后提交。');
 			}
@@ -59,30 +66,48 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 
 	async function analyze(previewBytes: number) {
 		observer.onEvent?.({ type: 'model-intent', intent: '正在准备并解析视频' });
-		const reports: (AnalysisReport & { key: string })[] = [];
-		for (const [index, { source, choice, origin, check }] of sources.entries()) {
+		const reports = await analyzeAttachmentItems(ctx, sources, async ({ source, choice, origin, check }, index) => {
 			const label = '视频 ' + (index + 1) + '（' + basename(source.path ?? new URL(source.url).pathname) + '）';
 			try {
 				signal.throwIfAborted();
 				const input = check();
-				let video;
+				const file = source.path && await resolveToolPath(ctx, source.path, 'read');
+				const recheck = async () => {
+					check();
+					if (!file || !source.path) return;
+					const current = await resolveToolPath(ctx, source.path, 'read');
+					if (ctx.permissions.readLines?.(current.absolutePath) || current.absolutePath !== file.absolutePath
+						|| current.stat?.ino !== file.stat?.ino || current.stat?.dev !== file.stat?.dev
+						|| current.stat?.size !== file.stat?.size || current.stat?.mtimeMs !== file.stat?.mtimeMs
+						|| current.stat?.ctimeMs !== file.stat?.ctimeMs) {
+						throw new Error('视频附件已变化，请重新选择后发送。');
+					}
+				};
+				let video: (ModelVideo & { sourceFingerprint?: string }) | undefined;
 				if (input === 'link') {
 					const mimeType = source.url && videoMime(new URL(source.url).pathname);
 					if (!source.url || !mimeType || mimeType === 'video/webm') {
 						throw new Error('所选视频连接需要 MP4、MOV 或 MKV 的 HTTPS 直链，请更换视频链接。');
 					}
 					video = { mimeType, url: source.url };
+				} else if (historicalFile?.nativeMime && !videoModelFor(settings, 'file')) {
+					const native = videoAttachments(ctx, 0, [{ path: historicalFile.path, mimeType: historicalFile.nativeMime }]);
+					video = (await native?.load(signal))?.[0];
+					if (!video) throw new Error('当前模型无法读取历史视频。');
 				} else video = await prepareVideo(ctx, source, signal);
-				check();
+				await recheck();
+				ctx.attachmentReportChecks?.push(recheck);
+				const version = source.path && video.sourceFingerprint ? { path: source.path, fingerprint: video.sourceFingerprint } : undefined;
+				const inputFingerprint = video.data === undefined ? undefined : createHash('sha256').update(video.data, 'base64').digest('hex');
 				const route = models.modelConnection?.(choice.providerId, choice.model);
-				const key = createHash('sha256').update(JSON.stringify([choice.providerId, choice.model, route?.api, route?.baseUrl, origin,
-					settings.communication.credentialIds[choice.providerId], question, source, video.data
-						? createHash('sha256').update(video.data, 'base64').digest('hex') : video.url])).digest('hex');
-				const previous = completed.get(key);
+				const oldKey = createHash('sha256').update(JSON.stringify([choice.providerId, choice.model, route?.api, route?.baseUrl, origin,
+					settings.communication.credentialIds[choice.providerId], question, source, inputFingerprint ?? video.url])).digest('hex');
+				const key = attachmentEvidenceKey(oldKey, items.alreadySaved && completed.has(oldKey));
+				// 可变的远程视频直链只复用已经开始的同一次解析。
+				const previous = video.data !== undefined || items.alreadySaved || items.retryLinks?.has(key) ? completed.get(key) : undefined;
 				if (previous) {
-					if (!saved.has(key) || !previous.label) { await items.save({ key, content: previous.content, label }); saved.add(key); }
-					reports.push({ label, content: previous.content, key });
-					continue;
+					if (!saved.has(key) || !previous.label) { await items.save({ key, content: previous.content, label, source: version }); saved.add(key); }
+					return { label, content: previous.content, key, source: version };
 				}
 				const checkAddress = (address: string) => {
 					check();
@@ -90,11 +115,11 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 				};
 				const request: ModelRequest = {
 					...choice,
-					system: systemXml({ task: '你负责分析一个视频。按照用户问题提取有用的事实。每行以 [MM:SS] 或 [HH:MM:SS] 开头，描述对应时刻的画面、文字或声音。不要添加无时间戳的标题；无法确认的细节应明确标注。'
+					system: systemXml({ task: attachmentEvidenceScope + '每行以 [MM:SS] 或 [HH:MM:SS] 开头，描述对应时刻的画面、文字或声音。不要添加无时间戳的标题；无法确认的细节应明确标注。'
 						+ `首包预算约 ${previewBytes} 字节，先给出带时间戳的关键证据，再补充其他时间点。` }),
-					messages: [{ role: 'user', content: question || '概述这段视频的主要内容。' }],
+					messages: [attachmentEvidenceMessage(question)],
 					auditInputs: [{ kind: 'video', messageIndex: 0, path: source.path ?? source.url,
-						fingerprint: video.data ? createHash('sha256').update(video.data, 'base64').digest('hex') : undefined }],
+						fingerprint: inputFingerprint }],
 					tools: [], signal, maxTokens: 2_000, reasoning: null,
 					video: { messageIndex: 0, hasFiles: video.data !== undefined, load: (active) => {
 						active.throwIfAborted();
@@ -102,6 +127,7 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 					} },
 					async beforeSend(address) {
 						checkAddress(address);
+						await recheck();
 						const key = JSON.stringify([address, choice.providerId, choice.model]);
 						if (confirmResume && !approved.has(key)) {
 							observer.onWork?.(task.id, false);
@@ -111,6 +137,7 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 							approved.add(key);
 							observer.onWork?.(task.id, true);
 							checkAddress(address);
+							await recheck();
 						}
 					},
 				};
@@ -124,16 +151,17 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 				}
 				const content = lines.join('\n');
 				if (Buffer.byteLength(content) > 16_384) throw new Error('视频解析结果过长。');
-				await items.save({ key, content, label });
-				completed.set(key, { key, content, label });
+				const item = { key, content, label, source: version };
+				await items.save(item);
+				completed.set(key, item);
 				saved.add(key);
 				signal.throwIfAborted();
-				reports.push({ label, content, key });
+				return { label, content, key, source: version };
 			} catch (error) {
 				signal.throwIfAborted();
 				throw Object.assign(new Error(label + '解析失败。' + (error instanceof Error ? error.message : String(error))), { cause: error });
 			}
-		}
+		});
 		await save(savedAnalysisPreview(reports), kinds, reports.map(({ key }) => key));
 		observer.onEvent?.({ type: 'model-intent', intent: '视频已送达，正在交接解析结果' });
 		return reports;

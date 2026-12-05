@@ -1,7 +1,9 @@
+import type { UiLanguage } from '../uiLanguage';
 import type { UsageText } from './usageSettingsText';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 const clock = /^([01]?\d|2[0-3]):([0-5]\d)$/u;
+const chineseUnits = { 'zh-CN': ['万', '亿'], 'zh-TW': ['萬', '億'] } as const;
 const dayKey = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
 /** 千分位分隔的阿拉伯数字。 */
@@ -17,17 +19,18 @@ function trim(value: number, digits: number): string {
  * Token 数的简写。中文在一万以内用阿拉伯数字，之上用万和亿；
  * 英文在一百万以内用阿拉伯数字，之上用 M 和 B。
  */
-export function compactTokens(value: number, chinese: boolean): string {
+export function compactTokens(value: number, language: UiLanguage): string {
 	const rounded = Math.round(value);
-	if (chinese) {
+	if (language !== 'en') {
+		const [wanUnit, yiUnit] = chineseUnits[language];
 		if (rounded < 10_000) return exactNumber(rounded);
 		// 四舍五入后会进位到“10000 万”的数值直接用亿表示。
 		if (rounded < 99_950_000) {
 			const wan = rounded / 10_000;
-			return trim(wan, wan >= 100 ? 1 : 2) + ' 万';
+			return trim(wan, wan >= 100 ? 1 : 2) + ' ' + wanUnit;
 		}
 		const yi = rounded / 100_000_000;
-		return trim(yi, yi >= 100 ? 1 : 2) + ' 亿';
+		return trim(yi, yi >= 100 ? 1 : 2) + ' ' + yiUnit;
 	}
 	if (rounded < 1_000_000) return exactNumber(rounded);
 	if (rounded < 999_500_000) return trim(rounded / 1_000_000, 1) + 'M';
@@ -39,12 +42,13 @@ export function percent(ratio: number | undefined): string {
 }
 
 /** 纵轴刻度的简写：只保留一位小数。 */
-export function axisNumber(value: number, chinese: boolean): string {
+export function axisNumber(value: number, language: UiLanguage): string {
 	if (value <= 0) return '0';
-	if (chinese) {
+	if (language !== 'en') {
+		const [wanUnit, yiUnit] = chineseUnits[language];
 		if (value < 10_000) return exactNumber(value);
-		if (value < 100_000_000) return trim(value / 10_000, 1) + '万';
-		return trim(value / 100_000_000, 1) + '亿';
+		if (value < 100_000_000) return trim(value / 10_000, 1) + wanUnit;
+		return trim(value / 100_000_000, 1) + yiUnit;
 	}
 	if (value < 1_000_000) return exactNumber(value);
 	if (value < 1_000_000_000) return trim(value / 1_000_000, 1) + 'M';
@@ -65,7 +69,7 @@ export function localTime(day: string, time: string): number | undefined {
 }
 
 export interface UsageFormatters {
-	chinese: boolean;
+	language: UiLanguage;
 	/** 2026/11/03 */
 	date: (at: number) => string;
 	/** 2026年11月3日 */
@@ -90,7 +94,7 @@ export function usageFormatters(text: UsageText): UsageFormatters {
 		return (at: number) => formatter.format(at);
 	};
 	return {
-		chinese: text.locale.startsWith('zh'),
+		language: text.locale,
 		date: format({ year: 'numeric', month: '2-digit', day: '2-digit' }),
 		long: format({ year: 'numeric', month: 'long', day: 'numeric' }),
 		month: format({ year: 'numeric', month: 'long' }),

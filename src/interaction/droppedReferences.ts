@@ -1,10 +1,10 @@
+import { tr } from './locales/translate';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { App, FileSystemAdapter, TAbstractFile } from 'obsidian';
 import type { NoteRef } from '../types';
 import { isWithinPath } from '../tools/support/pathUtils';
-import { tr } from './skills/dialog';
 import { droppedPath } from './skills/importDialogs';
 import { isPublicVaultItem, isVaultFolder } from './vaultSuggestions';
 
@@ -20,8 +20,8 @@ export interface ResolvedReferences {
 	error?: string;
 }
 
-const privateItemError = () => tr('配置目录和插件私有目录不能作为聊天资料添加。', 'Configuration and plugin data folders cannot be added to chat.');
-const rootItemError = () => tr('不能直接添加整个笔记库根目录。', 'The vault root folder cannot be added directly.');
+const privateItemError = () => tr('configuration-and-plugin-data-folders-cannot-be-added-to');
+const rootItemError = () => tr('the-vault-root-folder-cannot-be-added-directly');
 
 function obsidianDraggedItems(app: App): TAbstractFile[] {
 	const draggable = (app as App & { dragManager?: { draggable?: ObsidianDraggable | null } }).dragManager?.draggable;
@@ -69,7 +69,7 @@ export async function resolveDroppedReferences(
 			const path = droppedPath(file, doc);
 			if (path && !paths.includes(path)) paths.push(path);
 		}
-		if (!paths.length) errors.add(tr('无法读取拖入项目的本地路径。', 'Unable to read the local path for the dropped item.'));
+		if (!paths.length) errors.add(tr('unable-to-read-the-local-path-for-the-dropped'));
 	} else if (dataTransfer) {
 		for (const line of dataTransfer.getData('text/uri-list').split(/\r?\n/u)) {
 			const uri = line.trim();
@@ -82,13 +82,13 @@ export async function resolveDroppedReferences(
 	const root = basePath ? await realpath(basePath).catch(() => basePath) : undefined;
 	for (const path of paths) {
 		if (!isAbsolute(path)) {
-			errors.add(tr('无法读取拖入项目的完整路径。', 'Unable to read the full path for the dropped item.'));
+			errors.add(tr('unable-to-read-the-full-path-for-the-dropped'));
 			continue;
 		}
 		const info = await stat(path).catch(() => undefined);
 		const kind = !info ? undefined : info.isDirectory() ? 'folder' : info.isFile() ? 'file' : undefined;
 		if (!kind) {
-			errors.add(tr('无法访问拖入的文件或文件夹，或它不是普通文件。', 'The dropped item cannot be read, or it is not a regular file or folder.'));
+			errors.add(tr('the-dropped-item-cannot-be-read-or-it-is'));
 			continue;
 		}
 		// 桌面拖入的路径可能就在当前笔记库内，按真实位置归一为库内路径。
@@ -104,7 +104,7 @@ export async function resolveDroppedReferences(
 			continue;
 		}
 		if (!inside && options.vaultOnly) {
-			errors.add(tr('当前模式只支持添加库内资料，无法添加库外文件或文件夹。', 'Only files and folders inside the vault can be added here.'));
+			errors.add(tr('only-files-and-folders-inside-the-vault-can-be'));
 			continue;
 		}
 		const refPath = inside ? app.vault.getAbstractFileByPath?.(vaultPath)?.path ?? vaultPath : path;
@@ -112,6 +112,6 @@ export async function resolveDroppedReferences(
 			refs.push(inside ? { path: refPath, kind } : { path: refPath, kind, addedExternal: true });
 		}
 	}
-	if (!refs.length && !errors.size) errors.add(tr('拖入的内容不是文件或文件夹。', 'The dropped item is not a file or folder.'));
+	if (!refs.length && !errors.size) errors.add(tr('the-dropped-item-is-not-a-file-or-folder'));
 	return { refs, error: errors.size ? [...errors].join(' ') : undefined };
 }

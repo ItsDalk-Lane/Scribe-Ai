@@ -9,7 +9,7 @@ export { fireEvent } from '@testing-library/react/pure';
 
 export function renderInDom(t: TestContext, content: ReactNode) {
 	const document = testWindow.document;
-	const container = document.body.appendChild(document.createElement('section')) as unknown as HTMLElement;
+	const container = document.body.appendChild(document.createElementNS(document.body.namespaceURI, 'section')) as unknown as HTMLElement;
 	const root = createRoot(container);
 	const unmount = () => root.unmount();
 	t.after(() => {

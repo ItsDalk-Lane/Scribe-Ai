@@ -1,3 +1,4 @@
+import { tr } from './locales/translate';
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type { SettingDefinitionItem, SettingDefinitionRender } from 'obsidian';
 import type ScribeAiPlugin from '../main';
@@ -12,7 +13,6 @@ import { CustomInstructionsEditor, renderWritingRulesSettings } from './WritingR
 import { renderContextPreferences } from './ContextPreferences';
 import { subagentSettingsText } from './subagentSettingsText';
 import { uiText } from './uiText';
-import { tr } from './skills/dialog';
 import { renderSkillSettings } from './skills/skillUi';
 import type { SkillPageHandle } from './skills/skillUi';
 import { watchSettingDescriptions } from './settingsHelp';
@@ -51,14 +51,14 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 			name: this.plugin.manifest.name,
 			aliases: [
 				text.generalTab, text.chatLocation, text.confirmChatRemoval,
-				text.personalizationTab, text.customInstructions, tr('长期记忆', 'Long-term memory'),
-				text.modelsTab, text.models, tr('模型服务商', 'Model providers'),
-				tr('服务', 'Services'), tr('媒体配置', 'Media settings'), tr('文档解析', 'Document analysis'), tr('文件解析', 'File analysis'),
-				tr('视频解析', 'Video analysis'), tr('PDF 解析', 'PDF analysis'), tr('网络搜索 / 网页搜索', 'Web search'), tr('上下文压缩', 'Context compression'),
-				tr('媒体生成与语音', 'Media generation and speech'), tr('媒体文件保存位置', 'Media output folders'),
-				tr('技能', 'Skills'), subagents.tab, subagents.roles, 'MCP', usageSettingsText().tab,
+				text.personalizationTab, text.customInstructions, tr('long-term-memory'),
+				text.modelsTab, text.models, tr('model-providers'),
+				tr('services'), tr('media-settings'), tr('document-analysis'), tr('file-analysis'),
+				tr('video-analysis'), tr('pdf-analysis'), tr('web-search'), tr('context-compression'),
+				tr('media-generation-and-speech'), tr('media-output-folders'),
+				tr('skills'), subagents.tab, subagents.roles, 'MCP', usageSettingsText().tab,
 				text.advancedTab, text.proxyUrl, text.dataDirectory, text.clearCache,
-				tr('当前插件版本', 'Current plugin version'),
+				tr('current-plugin-version'),
 			],
 			render: ({ settingEl, controlEl }) => {
 				settingEl.addClass('scribe-settings-host');
@@ -153,26 +153,26 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 		const renderAdvanced = () => {
 			const panel = panels.advanced;
 			const network = panel.createDiv({ cls: 'scribe-settings-group' });
-			network.createDiv({ cls: 'scribe-settings-group-title', text: tr('网络连接', 'Network') });
+			network.createDiv({ cls: 'scribe-settings-group-title', text: tr('network') });
 			let proxyInput: HTMLInputElement;
 			const saveProxy = async (forget = false) => {
 				try {
 					await this.plugin.saveProxy(forget ? settings.communication.proxyUrl : proxyInput.value, forget);
 					proxyInput.value = settings.communication.proxyUrl;
-					new Notice(tr('代理设置已保存。', 'Proxy settings saved.'));
+					new Notice(tr('proxy-settings-saved'));
 				} catch {
-					new Notice(tr('无法保存代理设置，请检查地址或 Obsidian 密钥库。', 'Could not save the proxy. Check the address or Obsidian Secret Storage.'));
+					new Notice(tr('could-not-save-the-proxy-check-the-address-or'));
 				}
 			};
 			new Setting(network)
 				.setName(text.proxyUrl)
 				.setDesc(text.proxyDescription)
 				.addText((input) => { proxyInput = input.setValue(settings.communication.proxyUrl).inputEl; })
-				.addButton((button) => button.setButtonText(tr('保存代理', 'Save proxy')).onClick(() => saveProxy()))
-				.addButton((button) => button.setButtonText(tr('解除代理认证关联', 'Unlink proxy credentials')).onClick(() => saveProxy(true)));
+				.addButton((button) => button.setButtonText(tr('save-proxy')).onClick(() => saveProxy()))
+				.addButton((button) => button.setButtonText(tr('unlink-proxy-credentials')).onClick(() => saveProxy(true)));
 
 			const permissions = panel.createDiv({ cls: 'scribe-settings-group' });
-			permissions.createDiv({ cls: 'scribe-settings-group-title', text: tr('命令授权', 'Command permissions') });
+			permissions.createDiv({ cls: 'scribe-settings-group-title', text: tr('command-permissions') });
 			const approvedRows = permissions.createDiv();
 			const localState = this.plugin.services.localState;
 			const renderApprovedCommands = () => {
@@ -180,14 +180,14 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				const approved = localState?.approvedCommands?.() ?? [];
 				if (!approved.length) {
 					new Setting(approvedRows)
-						.setName(tr('没有已允许的命令', 'No allowed commands'))
-						.setDesc(tr('在审批卡片中选择“始终允许此命令”后，完整命令会出现在这里。', 'Choose “Always allow this command” on an approval card to list the full command here.'));
+						.setName(tr('no-allowed-commands'))
+						.setDesc(tr('choose-always-allow-this-command-on-an-approval-card'));
 					return;
 				}
 				new Setting(approvedRows)
-					.setName(tr('已允许的命令', 'Allowed commands'))
-					.setDesc(tr('这些完整命令只在记录时的工作目录中自动放行。', 'These full commands are auto-approved only in the working folder recorded with them.'))
-					.addButton((button) => button.setButtonText(tr('清除全部', 'Clear all')).onClick(async () => {
+					.setName(tr('allowed-commands'))
+					.setDesc(tr('these-full-commands-are-auto-approved-only-in-the'))
+					.addButton((button) => button.setButtonText(tr('clear-all')).onClick(async () => {
 						await localState?.clearApprovedCommands();
 						renderApprovedCommands();
 					}));
@@ -195,7 +195,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 					new Setting(approvedRows)
 						.setName(entry.command)
 						.setDesc(entry.cwd)
-						.addButton((button) => button.setButtonText(tr('移除', 'Remove')).onClick(async () => {
+						.addButton((button) => button.setButtonText(tr('remove')).onClick(async () => {
 							await localState?.removeApprovedCommand(entry.cwd, entry.command);
 							renderApprovedCommands();
 						}));
@@ -206,7 +206,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 			const data = panel.createDiv({ cls: 'scribe-settings-group' });
 			renderDataDirectorySettings(data, this.plugin);
 			new Setting(data)
-				.setName(tr('当前插件版本', 'Current plugin version'))
+				.setName(tr('current-plugin-version'))
 				.controlEl.createSpan({ text: this.plugin.manifest.version });
 		};
 

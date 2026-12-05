@@ -60,3 +60,24 @@ void test('external snapshot over the file budget is incomplete and never invent
 	assert.ok(changes.every((change) => change.operation === 'modified'));
 	assert.equal(changes.some((change) => change.path.endsWith('f5.txt')), false);
 });
+void test('bounded command observation in a general workspace excludes private trees and records incomplete coverage', async (t) => {
+	const { vault, outside, ctx } = await fixture(t);
+	const dependencies = join(outside, 'node_modules');
+	await mkdir(dependencies);
+	await writeFile(join(dependencies, 'dependency.txt'), 'old dependency');
+	await writeFile(join(outside, 'observed.txt'), 'first');
+	await writeFile(join(vault, 'vault-only.txt'), 'outside the command workspace');
+	const general = {
+		...ctx, cwd: outside, vaultRoot: vault, signal: new AbortController().signal,
+		task: { request: { workspace: { mode: 'directory', path: outside } } } as ToolContext['task'],
+	};
+	const before = await snapshotShellVault(general);
+	await writeFile(join(dependencies, 'dependency.txt'), 'new dependency');
+	await writeFile(join(outside, 'observed.txt'), 'second');
+	const after = await snapshotShellVault(general);
+	assert.equal(before.incomplete, true);
+	assert.equal(after.incomplete, true);
+	assert.ok(after.unreadableFolders.includes('node_modules'));
+	assert.deepEqual(shellVaultChanges(before, after, 'Bash').map(({ path, operation }) => [path, operation]),
+		[['observed.txt', 'modified']]);
+});

@@ -1,14 +1,103 @@
 import { Switch } from '../src/ui/Switch';
 import { SegmentedRadio, SegmentedRadioGroup } from '../src/ui/SegmentedRadio';
-import { useId, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Calendar } from '../src/ui/Calendar';
 import { DiscreteSlider } from '../src/ui/DiscreteSlider';
 import { Checkbox } from '../src/ui/Checkbox';
+import { IconButton } from '../src/ui/IconButton';
+import { ListItem } from '../src/ui/ListItem';
+import { makeSortable } from '../src/ui/host/sortable';
 
 const levels = ['低', '中', '高'] as const;
+const steps = ['读取资料', '整理要点', '核对来源', '写出总结'];
 
 function mixed(node: HTMLInputElement | null) {
 	if (node) node.indeterminate = true;
+}
+
+function SortableSample() {
+	const [order, setOrder] = useState(steps);
+	const list = useRef<HTMLUListElement>(null);
+	useEffect(() => list.current ? makeSortable(list.current, { item: 'li', handle: 'button',
+		onReorder: (moved, target) => setOrder((current) => {
+			const next = current.filter((step) => step !== moved.dataset.sortId);
+			next.splice(next.indexOf(target.dataset.sortId ?? ''), 0, moved.dataset.sortId ?? '');
+			return next;
+		}),
+	}) : undefined, []);
+	return <>
+		<h4>拖动排序</h4>
+		<ul ref={list} className="scribe-ui" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+			{order.map((step) => <ListItem key={step} data-sort-id={step}>
+				<IconButton icon="grip-vertical" variant="ghost" size="sm" aria-label={'调整“' + step + '”的顺序'}/>{step}
+			</ListItem>)}
+		</ul>
+		<output aria-live="polite">当前顺序：{order.join('、')}</output>
+	</>;
+}
+
+const sampleListNames = ['顶层', '整理'] as const;
+type SampleListName = typeof sampleListNames[number];
+type SampleLists = Record<SampleListName, string[]>;
+
+function SortableTreeSample() {
+	const [lists, setLists] = useState<SampleLists>({ 顶层: ['读取资料', '整理', '写出总结'], 整理: ['要点', '来源'] });
+	const root = useRef<HTMLUListElement>(null);
+	const ownerOf = (current: SampleLists, id: string) => sampleListNames.find((name) => current[name].includes(id));
+	const take = (current: SampleLists, owner: SampleListName, id: string): SampleLists =>
+		({ ...current, [owner]: current[owner].filter((item) => item !== id) });
+	useEffect(() => {
+		const list = root.current;
+		if (!list) return;
+		const disposables: (() => void)[] = [];
+		const wire = (container: HTMLElement) => disposables.push(makeSortable(container, {
+			item: 'li', handle: 'button', tail: 'ul', inside: '[data-group]', exclude: 'ul',
+			onReorder: (moved, target) => setLists(current => {
+				const id = moved.dataset.sortId;
+				const to = target.dataset.sortId;
+				if (!id || !to) return current;
+				const owner = ownerOf(current, id);
+				if (!owner || ownerOf(current, to) !== owner) return current;
+				const next = take(current, owner, id);
+				next[owner].splice(current[owner].indexOf(to), 0, id);
+				return next;
+			}),
+			onInside: (moved, target) => setLists(current => {
+				const id = moved.dataset.sortId;
+				if (!id || id === '整理' || target.dataset.sortId !== '整理') return current;
+				const owner = ownerOf(current, id);
+				if (!owner) return current;
+				const next = take(current, owner, id);
+				next.整理 = [...next.整理, id];
+				return next;
+			}),
+			onOutside: moved => setLists(current => {
+				const id = moved.dataset.sortId;
+				if (!id) return current;
+				const owner = ownerOf(current, id);
+				if (!owner) return current;
+				const next = take(current, owner, id);
+				next.顶层 = [...next.顶层, id];
+				return next;
+			}),
+		}));
+		wire(list);
+		for (const child of Array.from(list.querySelectorAll<HTMLElement>(':scope > ul'))) wire(child);
+		return () => { for (const dispose of disposables) dispose(); };
+	}, [lists]);
+	const grip = (id: string) => <IconButton icon="grip-vertical" variant="ghost" size="sm" aria-label={'调整“' + id + '”的顺序'}/>;
+	return <>
+		<h4>跨层拖动（拖入组／拖出到顶层）</h4>
+		<ul ref={root} className="scribe-ui" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+			{lists.顶层.map(id => <Fragment key={id}>
+				<ListItem data-sort-id={id} data-group={id === '整理' ? '' : undefined}>{grip(id)}{id}</ListItem>
+				{id === '整理' && <ul className="scribe-ui" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+					{lists.整理.map(child => <ListItem key={child} data-sort-id={child}>{grip(child)}{child}</ListItem>)}
+				</ul>}
+			</Fragment>)}
+		</ul>
+		<output aria-live="polite">当前结构：{lists.顶层.map(id => id === '整理' ? id + '（' + lists.整理.join('、') + '）' : id).join('、')}</output>
+	</>;
 }
 
 export function ControlSamples({ report }: { report: (message: string) => void }) {
@@ -49,5 +138,7 @@ export function ControlSamples({ report }: { report: (message: string) => void }
 			value={range} max="2026-11-30" onMonthChange={(year, month) => setMonth({ year, month })}
 			onSelect={(day) => setRange((current) => current.start !== undefined && current.end === current.start ? { start: current.start, end: day } : { start: day, end: day })}/>
 		<output aria-live="polite">已选范围：{range.start ?? '无'} 至 {range.end ?? '无'}</output>
+		<SortableSample/>
+		<SortableTreeSample/>
 	</>;
 }

@@ -14,7 +14,7 @@ import { createTask } from '../../orchestration/taskManager';
 import type { App } from 'obsidian';
 import type { ToolContext } from '../../types';
 
-const configDir = '.obsidian';
+const configDir = 'fixture-vault-config';
 
 async function workspace(t: import('node:test').TestContext) {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-shared-read-')));

@@ -1,10 +1,10 @@
+import { tr } from '../locales/translate';
 import { Button } from '../../ui/Button';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { useEffect, useRef, useState } from 'react';
 import { readGeneratedPcmAsWave, resolveGeneratedMediaPath } from '../../orchestration/storage/generatedMedia';
 import type { GeneratedMediaRef } from '../../types';
 import { imagePreviewLabel, openImagePreview } from '../imagePreview';
-import { tr } from '../skills/dialog';
 
 function MediaPlayer({ kind, source, label, onError }: {
 	kind: 'video' | 'audio'; source: string; label: string; onError: () => void;
@@ -55,7 +55,7 @@ function MediaPreview({ app, kind, path, sampleRate }: GeneratedMediaRef & { app
 	if (source === undefined) return null;
 	const label = path.split('/').at(-1) ?? path;
 	if (!source) return <span className="scribe-chat-media-error" role="status">
-		{tr(`无法打开媒体文件 ${label}。`, `Could not open media file ${label}.`)}
+		{tr('could-not-open-media-file-label', { label })}
 	</span>;
 	if (kind !== 'image') return <MediaPlayer kind={kind} source={source} label={label} onError={() => setSource(null)} />;
 	return <Button variant="ghost" className="scribe-generated-image-preview" aria-label={`${imagePreviewLabel()} · ${label}`}

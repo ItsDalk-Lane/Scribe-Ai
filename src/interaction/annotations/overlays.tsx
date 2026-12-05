@@ -1,0 +1,239 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AnnotationFailure, annotationTime, type Annotation, type AnnotationKind } from '../../orchestration/annotations/model';
+import type { AnnotationPeer } from '../../orchestration/annotations/service';
+import { AnnotationCard, AnnotationComposer, type AnnotationPeerItem } from '../../ui/AnnotationCard';
+import { createHostContentRoot } from '../../ui/host/createHostContentRoot';
+import { watchHoverLeave } from '../../ui/host/hoverBridge';
+import { fitPopupToAvailableSpace, type PopupCollisionArea } from '../../ui/host/usePopupBoundary';
+import { Button } from '../../ui/Button';
+import { Popover } from '../../ui/Popover';
+import type { QuickTarget } from '../quickActions/selection';
+import { tr } from '../locales/translate';
+import { errorText } from '../skills/dialog';
+
+/** 一次编辑：新建时只有选区，没有记录；编辑已有批注时记录一定有。 */
+export interface EditSession {
+	kind: AnnotationKind;
+	record?: Annotation;
+	/** 新建时的选区；生成期间选区变化要停止生成 */
+	target?: QuickTarget;
+	anchor: AnnotationAnchor;
+	/** 当前输入的内容，由编辑界面随输入更新，离开笔记时据此保存 */
+	value: string;
+	/** 返回提示文字表示保存被拒、界面保持打开；其余情况由这里收起 */
+	save: (value: string) => Promise<string | undefined>;
+	generate: (input: string, signal: AbortSignal, onText: (text: string) => void) => Promise<void>;
+	remove: () => void;
+	reattach?: () => void;
+	/** 生成期间原文变化或笔记关闭时由宿主调用；返回是否真的停止了一次生成 */
+	interrupt?: () => boolean;
+}
+
+export type AnnotationAnchor = HTMLElement | { contextElement: HTMLElement; getBoundingClientRect(): DOMRect };
+
+export type OverlayState =
+	| { mode: 'card'; anchor: HTMLElement; record: Annotation }
+	| { mode: 'edit'; session: EditSession }
+	| { mode: 'confirm'; anchor: AnnotationAnchor; record: Annotation; confirm(): void; cancel(): void };
+
+/** 鼠标停在图标上多久后出卡片 */
+const hoverDelayMs = 150;
+
+export const annotationKindLabel = (kind: AnnotationKind) => tr(kind === 'comment' ? 'annotation-comment' : 'annotation-remark');
+
+/** 带文案键的失败按当前语言显示，其余沿用现有的错误说明。 */
+export function annotationErrorText(cause: unknown): string {
+	return cause instanceof AnnotationFailure ? tr(cause.key) : errorText(cause);
+}
+
+interface OverlayProps {
+	state: OverlayState;
+	collisionArea?: PopupCollisionArea;
+	peers: (record: Annotation) => Promise<AnnotationPeer[]>;
+	openPeer: (record: Annotation) => void;
+	onEdit: (record: Annotation, anchor: HTMLElement) => void;
+	onClose: (reason: string) => void;
+}
+
+function CardOverlay({ anchor, record, collisionArea, peers, openPeer, onEdit, onClose }: Omit<OverlayProps, 'state'> & { anchor: HTMLElement; record: Annotation }) {
+	const [items, setItems] = useState<AnnotationPeer[]>([]);
+	const popup = useRef<HTMLDivElement>(null);
+	const lost = Boolean(record.lost);
+	const lostHint = tr('annotation-original-lost');
+	useEffect(() => {
+		let alive = true;
+		// 只列出能在所属笔记中定位的批注；失联的批注本身不参与跨笔记显示。
+		if (!lost) void peers(record).then(found => { if (alive) setItems(found); });
+		return () => { alive = false; };
+	}, [record, lost, peers]);
+	// 鼠标离开图标和卡片区域后消失；从图标移到卡片上时穿过间隙不算离开。
+	useLayoutEffect(() => popup.current ? watchHoverLeave(anchor, popup.current, () => onClose('hover')) : undefined, [anchor, onClose]);
+	const kindLabel = annotationKindLabel(record.kind);
+	return <Popover open anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={6} collisionArea={collisionArea}
+		initialFocus={false} finalFocus={false} onOpenChange={(open, detail) => { if (!open) onClose(detail.reason); }}
+		ref={fitPopupToAvailableSpace} className="scribe-annotation-card" role="group" aria-label={tr('annotation-card')}>
+		<div ref={popup}>
+			<AnnotationCard body={record.body} time={annotationTime(record.createdAt)} kind={record.kind} kindLabel={kindLabel}
+				{...(lost && { quote: { label: tr('annotation-original'), text: record.original }, lostHint })}
+				{...(!lost && { peers: { title: tr('annotation-peers', { count: items.length }),
+					items: items.map((peer): AnnotationPeerItem => ({ id: peer.record.id, note: peer.note, body: peer.record.body,
+						time: annotationTime(peer.record.createdAt), onOpen: () => openPeer(peer.record) })) } })}
+				onClick={() => onEdit(record, anchor)} />
+		</div>
+	</Popover>;
+}
+
+function EditOverlay({ session, collisionArea, onClose }: { session: EditSession; collisionArea?: PopupCollisionArea; onClose: (reason: string) => void }) {
+	const [value, setValue] = useState(session.value);
+	const [busy, setBusy] = useState(false);
+	const [status, setStatus] = useState<{ text: string; tone?: 'error' | 'warning' } | undefined>(
+		session.record?.lost ? { text: tr('annotation-original-lost'), tone: 'warning' } : undefined);
+	const active = useRef<AbortController | null>(null);
+	const mounted = useRef(true);
+	const kind = session.kind;
+	useEffect(() => {
+		session.interrupt = () => {
+			if (!active.current) return false;
+			active.current.abort();
+			return true;
+		};
+		return () => { mounted.current = false; session.interrupt = undefined; active.current?.abort(); };
+	}, [session]);
+
+	async function generate() {
+		if (active.current || !value.trim()) return;
+		const controller = new AbortController();
+		active.current = controller;
+		// 生成开始前保留原输入的副本：失败且一个字都没生成时恢复原输入。
+		const draft = value;
+		let produced = false;
+		setBusy(true);
+		setStatus({ text: tr('generating') });
+		try {
+			await session.generate(draft, controller.signal, text => { if (mounted.current) { produced = true; setValue(text); } });
+			if (mounted.current) setStatus(undefined);
+		} catch (cause) {
+			if (mounted.current) setStatus(controller.signal.aborted ? { text: tr('stopped') }
+				: { text: tr('annotation-generation-failed', { reason: annotationErrorText(cause) }), tone: 'error' });
+		} finally {
+			if (mounted.current) {
+				if (!produced) setValue(draft);
+				setBusy(false);
+			}
+			active.current = null;
+		}
+	}
+	return <AnnotationComposer anchor={session.anchor} aria-label={tr(kind === 'comment' ? 'annotation-comment-editor' : 'annotation-remark-editor')}
+		placeholder={tr(kind === 'comment' ? 'annotation-write-comment' : 'annotation-write-remark')}
+		aiLabel={tr(kind === 'comment' ? 'annotation-generate-comment' : 'annotation-generate-remark')}
+		deleteLabel={session.record ? tr(kind === 'comment' ? 'annotation-delete-comment' : 'annotation-delete-remark') : undefined}
+		reattachLabel={session.record?.lost && session.reattach ? tr('annotation-choose-again') : undefined}
+		value={value} busy={busy} status={status} collisionArea={collisionArea}
+		onChange={text => { setValue(text); session.value = text; }}
+		onGenerate={() => void generate()} onStop={() => active.current?.abort()}
+		onDelete={() => { session.remove(); onClose('button'); }} onReattach={() => { session.reattach?.(); onClose('button'); }}
+		onDismiss={reason => { void session.save(value).then(problem => {
+			if (problem && mounted.current) setStatus({ text: problem, tone: 'error' });
+			else onClose(reason);
+		}); }} />;
+}
+
+function ConfirmOverlay({ anchor, record, confirm, cancel, collisionArea }: { anchor: AnnotationAnchor; record: Annotation; confirm: () => void; cancel: () => void; collisionArea?: PopupCollisionArea }) {
+	return <Popover open anchor={anchor} side="bottom" align="start" sideOffset={6} collisionPadding={6} collisionArea={collisionArea}
+		initialFocus={false} finalFocus={false} onOpenChange={cancel} className="scribe-annotation-confirm" role="group" aria-label={tr('annotation-confirm-title')}>
+		<span>{tr('annotation-confirm-new-original', { kind: annotationKindLabel(record.kind) })}</span>
+		<Button size="sm" variant="ghost" onClick={cancel}>{tr('cancel')}</Button>
+		<Button size="sm" variant="primary" onClick={confirm}>{tr('annotation-confirm')}</Button>
+	</Popover>;
+}
+
+export function AnnotationOverlays({ state, collisionArea, peers, openPeer, onEdit, onClose }: OverlayProps) {
+	if (state.mode === 'card') return <CardOverlay {...state} collisionArea={collisionArea} peers={peers} openPeer={openPeer} onEdit={onEdit} onClose={onClose} />;
+	if (state.mode === 'edit') return <EditOverlay session={state.session} collisionArea={collisionArea} onClose={onClose} />;
+	return <ConfirmOverlay {...state} collisionArea={collisionArea} />;
+}
+
+/** 每个编辑器或阅读视图一份：承载悬浮卡片、悬浮输入框和确认条，并处理悬停延迟。 */
+export class AnnotationOverlayHost {
+	private state: OverlayState | null = null;
+	private root: ReturnType<typeof createHostContentRoot> | undefined;
+	private host: HTMLElement | undefined;
+	private timer: number | undefined;
+	private hovered: HTMLElement | undefined;
+	private peers: (record: Annotation) => Promise<AnnotationPeer[]>;
+	private openPeer: (record: Annotation) => void;
+
+	constructor(private readonly options: { root: HTMLElement; collisionArea?: PopupCollisionArea; edit: (record: Annotation, anchor: HTMLElement) => void;
+		focus: () => void }, hooks: { peers: (record: Annotation) => Promise<AnnotationPeer[]>; openPeer: (record: Annotation) => void }) {
+		this.peers = hooks.peers;
+		this.openPeer = hooks.openPeer;
+	}
+
+	get current() { return this.state; }
+
+	hover(icon: HTMLElement, record: Annotation) {
+		this.unhover();
+		const win = this.options.root.ownerDocument.defaultView;
+		if (!win) return;
+		this.hovered = icon;
+		// 计时器挂在元素所在的窗口上，独立窗口关闭时一并清掉。
+		this.timer = win.setTimeout(() => {
+			this.timer = undefined;
+			if (this.hovered === icon && !this.state) this.show({ mode: 'card', anchor: icon, record });
+		}, hoverDelayMs);
+	}
+
+	/** 指针离开图标；卡片已经出现时由卡片一侧判断是否真的离开。 */
+	unhover() {
+		if (this.timer !== undefined) this.options.root.ownerDocument.defaultView?.clearTimeout(this.timer);
+		this.timer = undefined;
+		this.hovered = undefined;
+	}
+
+	show(state: OverlayState) {
+		this.unhover();
+		this.state = state;
+		this.render();
+	}
+
+	/** 撤下当前界面，不触发收起后的回调（重新选择原文时切换确认条用）。 */
+	clear() {
+		if (!this.state) return;
+		this.state = null;
+		this.render();
+	}
+
+	close(reason = 'button') {
+		if (!this.state) return;
+		this.state = null;
+		this.render();
+		// 点击外部收起时焦点留在用户点到的位置；切换或关闭笔记时不再抢焦点。
+		if (reason !== 'outside-press' && reason !== 'leave') this.options.focus();
+	}
+
+	/** 生成期间原文变化或笔记关闭：停止生成，返回是否真的停止了一次生成。 */
+	stopGeneration(): boolean {
+		const session = this.state?.mode === 'edit' ? this.state.session : undefined;
+		return session?.interrupt?.() ?? false;
+	}
+
+	private render() {
+		if (this.state) {
+			if (!this.root) {
+				this.host = this.options.root.createDiv({ cls: 'scribe-annotation-layer' });
+				this.options.root.append(this.host);
+				this.root = createHostContentRoot(this.host, { root: this.host });
+			}
+			this.root.render(<AnnotationOverlays state={this.state} collisionArea={this.options.collisionArea} peers={this.peers}
+				openPeer={this.openPeer} onEdit={this.options.edit} onClose={reason => this.close(reason)} />);
+		} else this.root?.render(null);
+	}
+
+	destroy() {
+		this.unhover();
+		this.state = null;
+		this.root?.unmount();
+		this.host?.remove();
+		this.root = this.host = undefined;
+	}
+}

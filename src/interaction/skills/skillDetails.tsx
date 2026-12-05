@@ -1,3 +1,5 @@
+import { skillDiagnostic } from './skillDiagnostics';
+import { tr } from '../locales/translate';
 import { Component, MarkdownRenderer } from 'obsidian';
 import type { App } from 'obsidian';
 import { useEffect, useRef, useState } from 'react';
@@ -8,7 +10,7 @@ import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { Switch } from '../../ui/Switch';
-import { IconButton, errorText, tr } from './dialog';
+import { IconButton, errorText } from './dialog';
 
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n([\s\S]*))?$/u;
 
@@ -21,10 +23,10 @@ export interface DetailActions {
 
 export function sourceLabel(kind: LibrarySkill['source']['kind']) {
 	return {
-		builtin: tr('内置', 'Built-in'),
-		agent: tr('Agent 创建', 'Agent created'),
-		local: tr('本地', 'Local'),
-		system: tr('系统导入', 'System imported'),
+		builtin: tr('built-in'),
+		agent: tr('agent-created'),
+		local: tr('local'),
+		system: tr('system-imported'),
 		github: 'GitHub',
 	}[kind];
 }
@@ -42,7 +44,7 @@ export function SkillIcon({ library, skill }: { library: ManagedSkillLibrary; sk
 
 export function SkillSwitch({ skill, busy, onToggle }: { skill: LibrarySkill; busy: boolean; onToggle: (enabled: boolean) => void }) {
 	return <Switch checked={skill.enabled && !skill.error}
-		aria-label={tr('启用', 'Enable') + ' ' + skill.name} disabled={busy || Boolean(skill.error)} onCheckedChange={onToggle} />;
+		aria-label={tr('enable-name', { name: skill.name })} disabled={busy || Boolean(skill.error)} onCheckedChange={onToggle} />;
 }
 
 interface FrontmatterEntry {
@@ -109,8 +111,8 @@ function FrontmatterValue({ value }: { value: unknown }) {
 function FrontmatterSection({ entries, raw }: { entries?: FrontmatterEntry[]; raw?: string }) {
 	if (!entries?.length && !raw?.trim()) return null;
 	return (
-		<section className="scribe-skill-frontmatter" aria-label={tr('前置属性', 'Frontmatter')}>
-			<strong className="scribe-skill-frontmatter-title">{tr('前置属性', 'Frontmatter')}</strong>
+		<section className="scribe-skill-frontmatter" aria-label={tr('frontmatter')}>
+			<strong className="scribe-skill-frontmatter-title">{tr('frontmatter')}</strong>
 			{entries?.length ? (
 				<dl className="scribe-skill-frontmatter-list">
 					{entries.map(({ key, value }) => (
@@ -152,21 +154,21 @@ function Dependencies({ skill, library }: { skill: LibrarySkill; library: Manage
 		return () => { live = false; };
 	}, [skill.name, library, version]);
 	return (
-		<section className="scribe-skill-dependencies" aria-label={tr('技能依赖', 'Skill dependencies')}>
+		<section className="scribe-skill-dependencies" aria-label={tr('skill-dependencies')}>
 			<div className="scribe-skill-dependency-head">
-				<strong>{tr('技能依赖', 'Skill dependencies')}</strong>
-				<Button onClick={() => setVersion(version + 1)}><Icon name="refresh-cw" />{tr('重新检测依赖', 'Recheck dependencies')}</Button>
+				<strong>{tr('skill-dependencies')}</strong>
+				<Button onClick={() => setVersion(version + 1)}><Icon name="refresh-cw" />{tr('recheck-dependencies')}</Button>
 			</div>
-			{!result && !error && <p role="status">{tr('正在检测依赖…', 'Checking dependencies…')}</p>}
+			{!result && !error && <p role="status">{tr('checking-dependencies')}</p>}
 			{error && <p role="alert">{error}</p>}
 			{result?.map((item, i) => (
 				<p key={i} className="scribe-skill-dependency">
-					<span aria-label={item.ready ? tr('就绪', 'Ready') : tr('未就绪', 'Not ready')} className={item.ready ? 'is-ready' : 'is-missing'} />
+					<span aria-label={item.ready ? tr('ready') : tr('not-ready')} className={item.ready ? 'is-ready' : 'is-missing'} />
 					<strong>{item.name}</strong> <small>({item.detail}) {!item.ready && ({
-						command: tr('请先自行安装该命令行工具，再使用此技能。', 'Install this command-line tool yourself before using the skill.'),
-						'obsidian-plugin': tr('请自行从 Obsidian 设置安装该社区插件。', 'Install this community plugin from Obsidian settings yourself.'),
-						'python-package': tr('请先自行安装该 Python 包，再使用此技能。', 'Install this Python package yourself before using the skill.'),
-						mcp: tr('此技能需要连接相应的工具服务。', 'This skill needs the corresponding tool service.'),
+						command: tr('install-this-command-line-tool-yourself-before-using-the'),
+						'obsidian-plugin': tr('install-this-community-plugin-from-obsidian-settings-yourself'),
+						'python-package': tr('install-this-python-package-yourself-before-using-the-skill'),
+						mcp: tr('this-skill-needs-the-corresponding-tool-service'),
 					})[skill.dependencies[i]?.type ?? 'command']}</small>
 				</p>
 			))}
@@ -220,14 +222,14 @@ export function SkillDetails({ app, library, skill, busy, actions }: {
 						<Badge>{sourceLabel(skill.source.kind)}</Badge>
 					</div>
 					{(skill.source.displayPath || skill.source.origin) && (
-						<p className="scribe-skill-meta">{tr('导入来源', 'Imported from')} · {skill.source.displayPath || skill.source.origin}</p>
+						<p className="scribe-skill-meta">{tr('imported-from')} · {skill.source.displayPath || skill.source.origin}</p>
 					)}
 				</div>
 				<div className="scribe-skill-inline scribe-skill-detail-actions">
 					<Button variant="ghost" disabled={busy || !valid || !skill.userInvocable} onClick={() => void actions.use(skill.name)}>
-						<Icon name="play" />{tr('立即使用', 'Use now')}
+						<Icon name="play" />{tr('use-now')}
 					</Button>
-					<IconButton name="trash-2" label={tr('卸载', 'Uninstall') + ' ' + skill.name} disabled={busy} onClick={() => void actions.remove(skill.name)} />
+					<IconButton name="trash-2" label={tr('uninstall-skill-by-name', { name: skill.name })} disabled={busy} onClick={() => void actions.remove(skill.name)} />
 				</div>
 			</header>
 
@@ -235,13 +237,13 @@ export function SkillDetails({ app, library, skill, busy, actions }: {
 
 			{(!valid || loadError) ? (
 				<div className="scribe-skill-detail-error">
-					<p role="alert" className="scribe-skill-error">{skill.error || loadError}</p>
+					<p role="alert" className="scribe-skill-error">{skill.error ? skillDiagnostic(skill.error) : loadError}</p>
 					<Button onClick={() => builtin ? actions.restore() : void actions.repair()}>
-						{builtin ? tr('添加内置技能', 'Add built-in skills') : tr('让 Agent 修复', 'Ask Agent to repair')}
+						{builtin ? tr('add-built-in-skills') : tr('ask-agent-to-repair')}
 					</Button>
 				</div>
 			) : loading ? (
-				<p role="status">{tr('正在读取…', 'Loading…')}</p>
+				<p role="status">{tr('loading')}</p>
 			) : parsed && (
 				<div className="scribe-skill-detail-document">
 					<FrontmatterSection entries={parsed.entries} raw={parsed.frontmatterRaw} />

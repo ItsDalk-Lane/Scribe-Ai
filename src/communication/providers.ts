@@ -3,6 +3,7 @@ import { recordAuxiliaryStream } from './auxiliaryStreamAudit';
 import type { OutgoingRequest, TransmissionObserver } from './requestSnapshot';
 import { randomUUID } from 'node:crypto';
 import { access } from 'node:fs/promises';
+import { clearTimeout, setTimeout } from 'node:timers';
 import type {
 	AnyModel,
 	AssistantMessage,
@@ -62,7 +63,6 @@ import { isBuiltInThinkingLevel, isThinkingLevel } from '../orchestration/settin
 import type {
 	ConfiguredModelType,
 	CredentialStore,
-	FileUploadRequest,
 	Message,
 	CustomProviderDef,
 	ModelCatalogDetails,

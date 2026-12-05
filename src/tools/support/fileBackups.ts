@@ -1,18 +1,29 @@
 import type { Buffer } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
-import type { Stats } from 'node:fs';
+import { realpathSync, type Stats } from 'node:fs';
 import { open, realpath, rename, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { join, posix, relative, sep } from 'node:path';
+import { join, posix, relative, resolve, sep } from 'node:path';
 import { ensureStoredDirectory, storageStat } from '../../orchestration/storage/jsonFile';
 import { conversationDirectory, SCRIBE_DATA_DIRECTORY, scribeDataPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
+import { privateProjectPath, withinWorkspace } from '../../orchestration/workspace';
 import { hasFileErrorCode, openToolFile, recheckToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
 
 const missingBackup = '备份目录在保存期间发生变化，请重试。';
 
 export function isSensitiveFile(ctx: ToolContext, path: ResolvedToolPath): boolean {
+	if (ctx.task.request.workspace?.mode === 'directory') {
+		const vault = ctx.vaultRoot ?? ctx.cwd;
+		const protectedRoots = [resolve(vault, SCRIBE_DATA_DIRECTORY), resolve(vault, ctx.app.vault.configDir)]
+			.flatMap(root => {
+				try { return [root, realpathSync.native(root)]; }
+				catch { return [root]; }
+			});
+		return [path.absolutePath, path.requestedPath].some((candidate) => !withinWorkspace(ctx.cwd, candidate)
+			|| protectedRoots.some((root) => withinWorkspace(root, candidate)) || privateProjectPath(candidate));
+	}
 	const roots = [SCRIBE_DATA_DIRECTORY, ctx.app.vault.configDir.toLowerCase()];
 	return [path.requestedVaultPath, path.vaultPath].some((name) => {
 		if (name === undefined) return true;
@@ -50,7 +61,7 @@ export async function sourceFingerprint(ctx: ToolContext, path: ResolvedToolPath
 
 async function backupDirectory(ctx: ToolContext, create = false) {
 	if (!/^[a-z0-9][a-z0-9-]{0,95}$/iu.test(ctx.task.id)) throw new Error('备份任务编号无效。');
-	const vault = await realpath(ctx.cwd);
+	const vault = await realpath(ctx.vaultRoot ?? ctx.cwd);
 	const paths = scribeDataPaths(vault);
 	const conversation = conversationDirectory(paths.conversations, ctx.diagnosticOwner ?? ctx.task.request.conversationId);
 	const backups = join(conversation, 'backups');
@@ -86,7 +97,8 @@ export async function saveFileBackup(ctx: ToolContext, path: ResolvedToolPath) {
 		if ((await backupDirectory(ctx)).directory !== directory) throw new Error(missingBackup);
 		const backup = join(directory, backupFilename(path, fingerprint));
 		await rename(temporary, backup);
-		return { source: path.displayPath, backup: relative(vault, backup).split(sep).join('/') };
+		return { source: path.displayPath, ...(ctx.task.request.workspace?.mode === 'directory' && { target: path.absolutePath }), backup: ctx.task.request.workspace?.mode === 'directory'
+			? backup : relative(vault, backup).split(sep).join('/') };
 	} finally {
 		await unlink(temporary).catch((error: unknown) => {
 			if (!hasFileErrorCode(error, 'ENOENT')) throw error;

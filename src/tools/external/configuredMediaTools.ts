@@ -14,7 +14,7 @@ import type { MediaVideoJobs } from '../../orchestration/mediaVideoJobs';
 import type { ScribeSettings, ToolContext, ToolDefinition } from '../../types';
 import { fileToolInput, requiredText } from '../support/fileAccess';
 import { imageContent, MAX_IMAGE_BYTES } from '../support/imageData';
-import { checkMediaDirectory, publishMediaOutput } from '../support/generatedMediaFiles';
+import { checkMediaDirectory, mediaResultPath, publishMediaOutput } from '../support/generatedMediaFiles';
 import { publicImageUrl } from '../support/remoteImage';
 
 const toolNames: Record<MediaOperation, string> = {
@@ -57,7 +57,7 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 	secrets: ToolContext['app']['secretStorage'];
 	fetcher: ArkFetch;
 	videos?: MediaVideoJobs;
-	loadMediaInput: (ctx: ToolContext, path: string, limit: number) => Promise<{ data: Buffer; check: () => Promise<void> }>;
+	loadMediaInput: (ctx: ToolContext, path: string, limit: number, image: boolean) => Promise<{ data: Buffer; check: () => Promise<void> }>;
 	refreshRadiusLogin?: (signal: AbortSignal) => Promise<void>;
 }) {
 	return (operation: MediaOperation): ToolDefinition | undefined => {
@@ -113,7 +113,8 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 					if (url.protocol !== 'https:' || !authorized) throw new Error('请在本轮消息中明确提供素材的公开 HTTPS 链接。');
 					sourceUrl = url.href;
 				} else if (path) {
-					const { data, check } = await loadMediaInput(ctx, path, adapter.input === 'image' ? MAX_IMAGE_BYTES : 32 * 1024 * 1024);
+					const image = adapter.input === 'image';
+					const { data, check } = await loadMediaInput(ctx, path, image ? MAX_IMAGE_BYTES : 32 * 1024 * 1024, image);
 					const mimeType = adapter.input === 'image' ? imageContent(data).mimeType
 						: adapter.input === 'video' ? videoMime(path) : audioTypes[extname(path).toLowerCase()];
 					if (!mimeType) throw new Error('所选媒体文件类型无效。');
@@ -123,8 +124,8 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 				const directoryField = operation.startsWith('image') ? 'imageDirectory'
 					: operation.startsWith('video') ? 'videoDirectory' : 'speechDirectory';
 				const directory = settings.media?.[directoryField];
-				const destination = { cwd: ctx.cwd, configDir: ctx.app.vault.configDir,
-					conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId, directory };
+				const destination = { cwd: ctx.vaultRoot ?? ctx.cwd, configDir: ctx.app.vault.configDir,
+					conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId, directory: ctx.task.request.workspace?.mode === 'directory' ? undefined : directory };
 				const confirm = () => {
 					ctx.signal.throwIfAborted();
 					const current = selectedMedia(settings, operation);
@@ -178,7 +179,7 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 					if ('id' in result) throw new Error('当前媒体连接未提供任务查询接口。');
 					const kind = operation.startsWith('image') ? 'image' : operation.startsWith('video') ? 'video' : 'audio';
 					const media = await publishMediaOutput(destination, kind, result, signal, () => { confirm(); return Promise.resolve(); });
-					return { content: `媒体已保存并在聊天中展示。文件：${media.path}。`, generatedMedia: [media] };
+					return { content: `媒体已保存并在聊天中展示。文件：${await mediaResultPath(ctx, media)}。`, generatedMedia: [media] };
 				};
 				const safeRun = async () => {
 					try { return await run(); }
@@ -190,7 +191,7 @@ export function createConfiguredMediaTools({ settings, secrets, fetcher, videos,
 				};
 				return ctx.permissions.executionMode === 'full-access' ? { independent: true, run: safeRun } : {
 					approval: { kind: 'media', title: `批准${descriptions[operation].split('。')[0]}`, target: connection.endpoint,
-						after: JSON.stringify({ model, prompt: promptText, ...options, source: path, directory: directory ?? '聊天媒体缓存' }, null, 2),
+						after: JSON.stringify({ model, prompt: promptText, ...options, source: path, directory: destination.directory ?? '聊天媒体缓存' }, null, 2),
 						reason: `提示词和所列素材将发送给 ${settings.communication.providerNames[providerId] ?? providerId}，可能消耗额度。` },
 					approvalIdentity: connection.identity, run: safeRun,
 				};

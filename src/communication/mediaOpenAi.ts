@@ -16,19 +16,19 @@ export function gptImageFields(model: string, edit = false): MediaField[] {
 	const image2 = /^gpt-image-2/u.test(model);
 	const sunburstOrFlare = /-(?:sunburst|flare)(?:-|$)/u.test(model);
 	return [
-		{ key: 'size', label: ['图片尺寸', 'Image size'], choices: ['auto', '1024x1024', '1536x1024', '1024x1536', ...image2 ? ['2048x2048', '3840x2160', '2160x3840'] : []] },
-		{ key: 'quality', label: ['渲染质量', 'Render quality'], choices: ['auto', 'low', 'medium', 'high', ...sunburstOrFlare ? ['xhigh', 'max'] : []] },
-		{ key: 'output_format', label: ['输出格式', 'Output format'], choices: ['png', 'jpeg', 'webp'], default: 'png' },
-		...(!image2 || sunburstOrFlare) ? [{ key: 'background', label: ['背景透明度', 'Background transparency'] as [string, string], choices: ['auto', 'transparent', 'opaque'] }] : [],
-		...edit && model === 'gpt-image-1.5' ? [{ key: 'input_fidelity', label: ['输入图保真度', 'Source fidelity'] as [string, string], choices: ['low', 'high'] }] : [],
+		{ key: 'size', label: ['Image size', '图片尺寸', '圖片尺寸'], choices: ['auto', '1024x1024', '1536x1024', '1024x1536', ...image2 ? ['2048x2048', '3840x2160', '2160x3840'] : []] },
+		{ key: 'quality', label: ['Render quality', '渲染质量', '渲染品質'], choices: ['auto', 'low', 'medium', 'high', ...sunburstOrFlare ? ['xhigh', 'max'] : []] },
+		{ key: 'output_format', label: ['Output format', '输出格式', '輸出格式'], choices: ['png', 'jpeg', 'webp'], default: 'png' },
+		...(!image2 || sunburstOrFlare) ? [{ key: 'background', label: ['Background transparency', '背景透明度', '背景透明度'] as const, choices: ['auto', 'transparent', 'opaque'] }] : [],
+		...edit && model === 'gpt-image-1.5' ? [{ key: 'input_fidelity', label: ['Source fidelity', '输入图保真度', '輸入圖保真度'] as const, choices: ['low', 'high'] }] : [],
 	];
 }
 
 const speechFields = (model: string): MediaField[] => [
-	{ key: 'voice', label: ['音色', 'Voice'], choices: model.startsWith('tts-') ? ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'] : voiceIds, default: 'alloy' },
-	{ key: 'response_format', label: ['音频格式', 'Audio format'], choices: ['mp3', 'opus', 'aac', 'flac', 'wav', 'pcm'], default: 'mp3' },
-	{ key: 'speed', label: ['语速倍率', 'Speaking speed'], type: 'number', min: 0.25, max: 4 },
-	...!model.startsWith('tts-') ? [{ key: 'instructions', label: ['朗读风格', 'Voice instructions'] as [string, string], type: 'string' as const }] : [],
+	{ key: 'voice', label: ['Voice', '音色', '音色'], choices: model.startsWith('tts-') ? ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'] : voiceIds, default: 'alloy' },
+	{ key: 'response_format', label: ['Audio format', '音频格式', '音訊格式'], choices: ['mp3', 'opus', 'aac', 'flac', 'wav', 'pcm'], default: 'mp3' },
+	{ key: 'speed', label: ['Speaking speed', '语速倍率', '語速倍率'], type: 'number', min: 0.25, max: 4 },
+	...!model.startsWith('tts-') ? [{ key: 'instructions', label: ['Voice instructions', '朗读风格', '朗讀風格'] as const, type: 'string' as const }] : [],
 ];
 
 function imageExtension(output: unknown) {
@@ -72,9 +72,9 @@ export const openAiMedia: readonly MediaAdapter[] = [
 		providerId: 'openai', operation: 'speech-recognition', models: recognitionModels, input: 'audio',
 		endpoint: () => `${host}/audio/transcriptions`,
 		fields: (model) => [
-			{ key: 'language', label: ['语言代码', 'Language code'], type: 'string' },
-			...model !== 'gpt-4o-transcribe-diarize' ? [{ key: 'prompt', label: ['转写提示', 'Transcription prompt'] as [string, string], type: 'string' as const }] : [],
-			...model === 'whisper-1' ? [{ key: 'temperature', label: ['采样温度', 'Temperature'] as [string, string], type: 'number' as const, min: 0, max: 1 }] : [],
+			{ key: 'language', label: ['Language code', '语言代码', '語言代碼'], type: 'string' },
+			...model !== 'gpt-4o-transcribe-diarize' ? [{ key: 'prompt', label: ['Transcription prompt', '转写提示', '轉寫提示'] as const, type: 'string' as const }] : [],
+			...model === 'whisper-1' ? [{ key: 'temperature', label: ['Temperature', '采样温度', '採樣溫度'] as const, type: 'number' as const, min: 0, max: 1 }] : [],
 		],
 		run: async (ctx) => {
 			const diarize = ctx.model === 'gpt-4o-transcribe-diarize';

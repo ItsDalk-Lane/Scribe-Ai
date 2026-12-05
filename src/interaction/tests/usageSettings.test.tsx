@@ -192,7 +192,7 @@ void test('an oversized heatmap selection keeps the heatmap and shows the exact 
 	assert.equal(Boolean(tip()), false);
 	records.push(entry(at(3, 15), 123_456));
 	notify();
-	for (let i = 0; tokens.textContent !== compactTokens(943_456, false) && i < 50; i++) await tick();
+	for (let i = 0; tokens.textContent !== compactTokens(943_456, 'en') && i < 50; i++) await tick();
 	assert.deepEqual(values.map(node => node.textContent), ['943,456', '42', '163,456', '—']);
 });
 

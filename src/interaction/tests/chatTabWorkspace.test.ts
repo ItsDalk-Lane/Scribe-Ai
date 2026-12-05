@@ -174,3 +174,32 @@ void test('已允许的命令只在本机同一工作目录按完整命令放行
 	assert.deepEqual(reopened.approvedCommands(), []);
 	assert.equal((await initializeLocalState(path, app, [])).approvedCommands().length, 0);
 });
+
+void test('笔记对话随文件夹移动和重开保留，对话或笔记删除后清除关联', async (t) => {
+	const directory = await mkdtemp(join(tmpdir(), 'scribe-note-dialog-test-'));
+	t.after(() => rm(directory, { force: true, recursive: true }));
+	const path = join(directory, 'state.json');
+	const app = { secretStorage: testSecretStorage(), loadLocalStorage: () => undefined, saveLocalStorage: () => {} };
+	const a = 'a2345678-1234-4234-8234-123456789012';
+	const b = 'b2345678-1234-4234-8234-123456789012';
+	await initializeLocalState(path, app, []);
+	// 旧版只保存一个编号，更新后与同一篇笔记的新对话一起保留。
+	const old = JSON.parse(await fs.readFile(path, 'utf8')) as Record<string, unknown>;
+	await fs.writeFile(path, JSON.stringify({ ...old, noteDialogs: { 'Drafts/Notes.md': a } }));
+	const migrated = await initializeLocalState(path, app, []);
+	await migrated.linkNoteDialog('Drafts/Notes.md', b);
+	await migrated.linkNoteDialog('Drafts/Notes.md', a);
+	await migrated.linkNoteDialog('Archive/Notes.md', b);
+	await migrated.saveNoteDialogSize({ width: 718, composerHeight: 183 });
+	await migrated.moveNoteDialogs('Drafts', 'Current');
+	const reopened = await initializeLocalState(path, app, []);
+	assert.deepEqual(reopened.noteDialogIds('Current/Notes.md'), [a, b]);
+	assert.deepEqual(reopened.noteDialogIds('Drafts/Notes.md'), []);
+	assert.deepEqual(reopened.noteDialogIds('Archive/Notes.md'), [b]);
+	assert.deepEqual(reopened.noteDialogSize(), { width: 718, composerHeight: 183 });
+	await reopened.forgetConversation(a);
+	assert.deepEqual(reopened.noteDialogIds('Current/Notes.md'), [b]);
+	await reopened.moveNoteDialogs('Current/Notes.md');
+	assert.deepEqual(reopened.noteDialogIds('Current/Notes.md'), []);
+	assert.deepEqual(reopened.noteDialogIds('Archive/Notes.md'), [b]);
+});

@@ -44,7 +44,9 @@ test('patches the SDK behind the Windows separators esbuild hands to plugins', a
 	for (const [name, source, expected] of cases) {
 		const file = sdkFile(t, name, source);
 		assert.ok(filter.test(file), `${name} must reach the plugin`);
-		assert.ok((await load({ path: file })).contents.includes(expected), `${name} must be patched`);
+		const { contents } = await load({ path: file });
+		assert.ok(contents.includes(expected), `${name} must be patched`);
+		if (name.includes('bedrock-converse-stream')) assert.match(contents, /maxAttempts: options\.maxRetries \+ 1/u);
 	}
 	finish();
 });

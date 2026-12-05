@@ -18,7 +18,8 @@ void test('MCP editor retains searches and details while applying tool changes a
 	let view: McpServerView = {
 		server: { id: 'remote', name: 'Remote fixture', type: 'http', url: 'https://mcp.invalid/mcp', enabled: true },
 		state: 'ready', version: '2.3.4', tools: [
-			{ name: 'Alpha', description: 'Read entries', inputSchema: { type: 'object' }, enabled: true },
+			{ name: 'Alpha', description: 'Read entries', inputSchema: { type: 'object' }, enabled: true,
+				readOnlyMark: { signature: 'alpha-definition', active: false } },
 			{ name: 'Beta', description: 'Check results', inputSchema: { type: 'object' }, enabled: false },
 		],
 	};
@@ -37,12 +38,16 @@ void test('MCP editor retains searches and details while applying tool changes a
 		publish();
 	});
 	const setEnabled = t.mock.fn<McpSettingsManager['setEnabled']>(async () => {});
+	const setToolReadOnly = t.mock.fn<McpSettingsManager['setToolReadOnly']>(async (_id, name, signature, active) => {
+		view = { ...view, tools: view.tools.map(tool => tool.name === name ? { ...tool, readOnlyMark: { signature, active } } : tool) };
+		publish();
+	});
 	const mcp = {
 		settings: (): McpSettings => ({ loading: 'auto', threshold: 4000, servers: [view.server] }),
 		snapshot: () => [view],
 		draft: () => view.server,
 		subscribe: (observer: () => void) => { observers.add(observer); return () => { observers.delete(observer); }; },
-		setToolEnabled, save, setEnabled,
+		setToolEnabled, setToolReadOnly, save, setEnabled,
 	};
 	const plugin = { app: { modalHost }, services: { tools: { mcp } } } as unknown as ScribeAiPlugin;
 	const dispose = renderMcpSettings(panel, plugin);
@@ -70,8 +75,15 @@ void test('MCP editor retains searches and details while applying tool changes a
 	assert.equal(editor.getByRole<HTMLButtonElement>('button', { name: 'Delete' }).dataset.variant, 'danger');
 
 	click(editor.getByRole('radio', { name: 'Tools (2)' }));
+	assert.equal(editor.queryByRole('switch', { name: 'Treat as read-only · Beta' }), null);
+	const readOnlySwitch = () => editor.getByRole('switch', { name: 'Treat as read-only · Alpha' });
+	assert.equal(readOnlySwitch().getAttribute('aria-checked'), 'false');
+	click(readOnlySwitch());
+	await waitFor(() => assert.equal(readOnlySwitch().getAttribute('aria-checked'), 'true'));
+	assert.deepEqual(setToolReadOnly.mock.calls.map(({ arguments: args }) => args), [['remote', 'Alpha', 'alpha-definition', true]]);
 	const search = editor.getByRole<HTMLInputElement>('searchbox', { name: 'Search tools…' });
 	assert.ok(search.classList.contains('scribe-ui-input'));
+	assert.equal(editor.queryByText(/Confirm a tool is read-only/u), null);
 	const fill = (value: string) => dispatchInDom(() => fireEvent.input(search, { target: { value } }));
 	fill('missing');
 	assert.ok(editor.getByText('No matching tools.').classList.contains('scribe-ui-empty-state'));

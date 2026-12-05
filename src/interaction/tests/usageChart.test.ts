@@ -9,13 +9,14 @@ const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, 
 const record = (time: number, total: number): UsageRecord => ({ at: time, providerId: 'p', model: 'm', kind: 'main', total });
 
 void test('token counts stay numeric below ten thousand and then use 万 and 亿, with the exact number a hover away', () => {
-	const zh = (value: number) => compactTokens(value, true);
+	const zh = (value: number) => compactTokens(value, 'zh-CN');
 	assert.deepEqual([999, 9_999, 10_000, 12_345, 999_999, 1_234_567, 99_949_999, 99_950_000, 123_456_789, 12_345_678_901].map(zh),
 		['999', '9,999', '1 万', '1.23 万', '100 万', '123.5 万', '9995 万', '1 亿', '1.23 亿', '123.5 亿']);
-	assert.deepEqual([999_999, 1_000_000, 1_234_567, 999_499_999, 999_500_000].map(value => compactTokens(value, false)),
+	assert.deepEqual([999_999, 1_000_000, 1_234_567, 999_499_999, 999_500_000].map(value => compactTokens(value, 'en')),
 		['999,999', '1M', '1.2M', '999.5M', '1B']);
+	assert.deepEqual([compactTokens(10_000, 'zh-TW'), axisNumber(100_000_000, 'zh-TW')], ['1 萬', '1億']);
 	assert.equal(exactNumber(12_345_678.4), '12,345,678');
-	assert.deepEqual([0, 9_999, 10_000, 123_456_789, 1_234_567_890].map(value => axisNumber(value, true)), ['0', '9,999', '1万', '1.2亿', '12.3亿']);
+	assert.deepEqual([0, 9_999, 10_000, 123_456_789, 1_234_567_890].map(value => axisNumber(value, 'zh-CN')), ['0', '9,999', '1万', '1.2亿', '12.3亿']);
 	assert.equal(percent(0.8625), '86.3%');
 	assert.equal(percent(undefined), '—');
 });

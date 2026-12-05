@@ -5,6 +5,7 @@ import type ScribeAiPlugin from '../../main';
 import type { McpSettings } from '../../tools/external/mcpConfig';
 import { testWindow } from '../../ui/tests/domWindow';
 import { dispatchInDom, fireEvent } from '../../ui/tests/renderInDom';
+import { center, layoutGrid, pointer } from '../../ui/tests/sortableDom';
 import type { McpSettingsManager, McpServerView } from '../mcpSettingsControls';
 import { mockModalHost } from './modalHost';
 
@@ -45,6 +46,7 @@ void test('MCP settings filter and reorder server rows while keeping loading and
 		subscribe: (callback: () => void) => { observer = callback; return unsubscribe; },
 	};
 	const plugin = { app: { modalHost }, services: { tools: { mcp } } } as unknown as ScribeAiPlugin;
+	t.after(layoutGrid());
 	const dispose = renderMcpSettings(panel, plugin);
 	t.after(() => { if (observer) dispose(); root.remove(); });
 	const ui = within(panel);
@@ -104,7 +106,8 @@ void test('MCP settings filter and reorder server rows while keeping loading and
 	assert.deepEqual(rows(), ['local', 'http']);
 
 	const handle = ui.getByRole<HTMLButtonElement>('button', { name: 'Reorder Remote notes' });
-	assert.ok(handle.draggable && handle.classList.contains('scribe-ui-icon-button'));
+	assert.ok(handle.classList.contains('scribe-ui-icon-button') && !handle.draggable);
+	assert.ok(handle.closest('[role="list"]')?.classList.contains('scribe-sortable'));
 	handle.focus();
 	click(handle);
 	assert.ok(host.getByRole<HTMLButtonElement>('menuitem', { name: 'Move down' }).disabled);
@@ -113,6 +116,24 @@ void test('MCP settings filter and reorder server rows while keeping loading and
 	assert.deepEqual(rows(), ['http', 'local']);
 	assert.equal(document.activeElement, ui.getByRole('button', { name: 'Reorder Remote notes' }));
 	await waitFor(() => assert.equal(ui.getByRole('status').textContent, 'Moved Remote notes.'));
+
+	// 拖动：按住第二台的手柄拖到首台中线上方，其余行实时让位；松手后换位保存，落位后焦点回到同一台的手柄上。
+	const list = ui.getByRole('list');
+	const local = ui.getByRole<HTMLButtonElement>('button', { name: 'Reorder Local notes' });
+	local.focus();
+	pointer.down(local, 10, center(1));
+	pointer.move(10, center(0) - 5);
+	assert.deepEqual(rows(), ['local', 'http']);
+	assert(list.hasAttribute('data-sorting'));
+	pointer.up(10, center(0) - 5);
+	await waitFor(() => assert.deepEqual(reorder.mock.calls.map(call => call.arguments), [['http', 'local'], ['local', 'http']]));
+	assert.deepEqual(rows(), ['local', 'http']);
+	await waitFor(() => assert.equal(ui.getByRole('status').textContent, 'Moved Local notes.'));
+	// 元素之间用严格相等比较：断言失败时不对界面元素生成差异，那会遍历整棵带循环引用的页面树。
+	await waitFor(() => assert.ok(document.activeElement === ui.getByRole('button', { name: 'Reorder Local notes' }),
+		'focus returns to the handle of the dragged server'));
+	await waitFor(() => assert.ok(!list.hasAttribute('data-sorting')));
+	assert.ok(list.querySelector('.scribe-sort-overlay') === null);
 
 	const threshold = ui.getByRole<HTMLInputElement>('spinbutton', { name: 'Character threshold' });
 	dispatchInDom(() => fireEvent.change(threshold, { target: { value: '2.5' } }));

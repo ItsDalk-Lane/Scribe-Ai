@@ -1,3 +1,4 @@
+import { tr } from './locales/translate';
 import { randomUUID } from 'node:crypto';
 import { Notice } from 'obsidian';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -9,7 +10,6 @@ import App from './App';
 import { replaceActiveTabPane } from './chatTabWorkspace';
 import type { HistoryTrigger } from './components/ChatNavigation';
 import ChatTabBar from './components/ChatTabBar';
-import { tr } from './skills/dialog';
 import { uiText } from './uiText';
 import type { SkillDraft } from './components/skillMentionText';
 
@@ -45,7 +45,7 @@ function newPane(executionMode: ExecutionMode, conversation: ConversationSnapsho
 	return { conversation, executionMode, open: true, hasDraft: false, openedAt: Date.now() };
 }
 
-export type ChatTabRequest = SkillDraft | { conversationId: string } | { refs: NoteRef[]; blank?: boolean };
+export type ChatTabRequest = SkillDraft | { conversationId: string } | { dialog: true } | { refs: NoteRef[]; blank?: boolean };
 export type OpenChatTab = (request?: ChatTabRequest) => void | Promise<void>;
 
 export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: {
@@ -97,6 +97,12 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 		if (!activeMode) return;
 		registerTabOpener((draft) => {
 			if (draft && 'conversationId' in draft) return openHistory(draft.conversationId);
+			if (draft && 'dialog' in draft) {
+				const pane = newPane(activeMode, { id: randomUUID(), kind: 'dialog', runs: [] });
+				unopenedPane.current = pane.conversation.id;
+				show(pane);
+				return;
+			}
 			if (draft && 'refs' in draft) {
 				if (draft.blank) {
 					const pane = newPane(activeMode);
@@ -110,9 +116,9 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 				const currentActiveId = latestWorkspace.current?.activeId;
 				const result = currentActiveId ? referenceAdders.current.get(currentActiveId)?.(draft.refs) : undefined;
 				if (result === 'deferred') {
-					new Notice(tr('已添加到当前聊天草稿，完成当前确认后可见。', 'Added to the current chat draft. It will appear after you finish the current prompt.'));
+					new Notice(tr('added-to-the-current-chat-draft-it-will-appear'));
 				} else if (!result || result === 'busy') {
-					new Notice(tr('当前聊天暂时无法添加资料，请稍后再试。', 'Cannot add references to this chat right now.'));
+					new Notice(tr('cannot-add-references-to-this-chat-right-now'));
 				}
 				return undefined;
 			}
@@ -130,9 +136,9 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 	}, [activeMode, registerTabOpener]);
 	const hasSavedConversation = Boolean(active && (active.title || active.conversation.runs.length || active.conversation.queue?.length || active.conversation.hasGoal || active.conversation.emptySaved));
 	useLayoutEffect(() => {
-		if (!activeId || !activeMode) return;
+		if (!activeId || !activeMode || active?.conversation.kind === 'dialog') return;
 		void localState.saveExecutionMode(activeMode, hasSavedConversation ? activeId : undefined).catch(() => new Notice(text.saveFailed));
-	}, [activeId, activeMode, localState, hasSavedConversation, text.saveFailed]);
+	}, [activeId, activeMode, active?.conversation.kind, localState, hasSavedConversation, text.saveFailed]);
 	const remember = activeId !== unopenedPane.current || Boolean(active?.status || active?.title);
 	useEffect(() => {
 		if (activeId && remember) void conversations.setLastOpened(activeId).catch(() => {
@@ -169,7 +175,7 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 	}
 
 	function titledPane(title?: string) {
-		const pane = newPane(activeMode ?? localState.loadExecutionMode());
+		const pane = newPane(activeMode ?? localState.loadExecutionMode(), { id: randomUUID(), kind: active?.conversation.kind, runs: [] });
 		if (title) {
 			pane.customTitle = title;
 			pendingTitles.current.set(pane.conversation.id, title);
@@ -182,6 +188,23 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 		selection.current++;
 		const pane = titledPane(title);
 		setWorkspace((current) => current && replaceActiveTabPane(current, pane, pendingTitles.current));
+	}
+
+	async function openWorkspaceChat(path: string, isVault: boolean) {
+		const pane = newPane(activeMode ?? localState.loadExecutionMode());
+		const version = ++selection.current;
+		try {
+			if (!isVault) {
+				const result = await sessions.previewWorkspace?.(path);
+				if (!result || !sessions.changeWorkspace || !mounted.current || version !== selection.current) return;
+				if (result.workspace.path !== path || result.workspace.mode !== 'directory') throw new Error(tr('workspace-new-chat-unavailable'));
+				await sessions.changeWorkspace(pane.conversation.id, result.workspace);
+				pane.conversation.workspaceStatus = { workspace: result.workspace, locked: false };
+			}
+			if (mounted.current) show(pane, version === selection.current);
+		} catch (cause) {
+			if (mounted.current) new Notice(cause instanceof Error ? cause.message : text.chatHistoryError);
+		}
 	}
 
 	async function openHistory(id: string) {
@@ -288,7 +311,8 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 	const all = index.concat(workspace.panes.flatMap((pane) => {
 		const { id } = pane.conversation;
 		if (saved.has(id) || (pane.open && !pane.status) || !(pane.hasDraft || pane.status || pane.title || pane.customTitle)) return [];
-		return [{ id, title: pane.customTitle ?? pane.title ?? text.chatUntitled, updatedAt: pane.openedAt }];
+		return [{ id, kind: pane.conversation.kind, title: pane.customTitle ?? pane.title ?? text.chatUntitled, updatedAt: pane.openedAt,
+			workspacePath: pane.conversation.workspaceStatus?.workspace.mode === 'directory' ? pane.conversation.workspaceStatus.workspace.path : undefined }];
 	}));
 	const tabs = workspace.panes.filter((pane) => pane.open).map((pane) => ({
 		id: pane.conversation.id,
@@ -310,6 +334,7 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 					onModeChange={(mode) => setWorkspace((current) => current && { ...current, panes: current.panes.map((pane) =>
 						pane.conversation.id === conversation.id ? { ...pane, executionMode: mode } : pane) })}
 					onNew={newConversationInActiveTab} onArchive={setArchived}
+					onNewInWorkspace={(path, isVault) => void openWorkspaceChat(path, isVault)}
 					onOpen={openHistory} onRename={rename} onDelete={remove} onRefresh={refresh}
 					onFork={(snapshot) => show(newPane(executionMode, snapshot),
 						latestWorkspace.current?.activeId === conversation.id)} onActivity={updateActivity} />

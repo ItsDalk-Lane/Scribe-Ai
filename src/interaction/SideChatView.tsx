@@ -1,4 +1,7 @@
-import { ItemView, Notice } from 'obsidian';
+import { isAbsolute, resolve } from 'node:path';
+import { workspaceLabel } from './components/ConversationWorkspace';
+import { tr } from './locales/translate';
+import { ItemView, Notice, type FileSystemAdapter } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -9,11 +12,10 @@ import { SIDE_CHAT_ICON, SIDE_CHAT_VIEW_TYPE } from '../constants';
 import type ScribeAiPlugin from '../main';
 import { isModelAvailable } from '../orchestration/settings/modelAvailability';
 import { chatModelKey, chatReasoningForRequest } from '../orchestration/settings/thinking';
-import type { ApprovalResult, ExecutionMode, NoteRef, QueuedMessage, RunContext, SavedRun, SideChat, SkillMention, ToolApproval } from '../types';
+import type { ApprovalResult, ExecutionMode, NoteRef, QueuedMessage, RunContext, SavedRun, SideChat, SkillMention, TaskRequest, ToolApproval, Workspace } from '../types';
 import { confirmAction } from './ConfirmModal';
 import { composerShortcut } from './composerKeyboard';
 import { exportSlash, showSlashMcp, showSlashWarnings } from './slashActions';
-import { tr } from './skills/dialog';
 import ExecutionView from './components/ExecutionView';
 import FileBackupsCapsule from './components/FileBackupsCapsule';
 import { chatStatusBarSpace } from './components/chatStatusBarSpace';
@@ -104,7 +106,7 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 		const decision = typeof result === 'boolean' ? { allow: result } : result;
 		if (!decision.allow) return decision;
 		if (decision.remember && (approval.kind === 'shell' || approval.kind === 'vault-shell') && approval.after) {
-			try { await plugin.services.localState.approveCommand(approval.target, approval.after); }
+			try { await plugin.services.localState.approveCommand(approval.target, approval.after, approval.workspace); }
 			catch { /* 保存失败时仍保留这次允许，下次会再次询问。 */ }
 		}
 		if (decision.switchMode === 'full-access') {
@@ -133,8 +135,8 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 		}, {
 			askUser: questionRequest.observer,
 			confirmResume: (preview, signal) => confirmResume(plugin.app, preview, signal, {
-				title: tr('确认发送侧聊上下文', 'Confirm side chat context'),
-				disclosure: tr('此接收地址将获得侧聊的请求和继承的主聊资料。', 'This destination will receive the side chat request and inherited main chat context.'),
+				title: tr('confirm-side-chat-context'),
+				disclosure: tr('this-destination-will-receive-the-side-chat-request-and'),
 			}),
 			approve: (review, signal) => new Promise((resolve) => {
 				if (signal.aborted || !mounted.current) { resolve({ allow: false }); return; }
@@ -242,15 +244,18 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 							if (mounted.current) setError(cause instanceof Error ? cause.message : text.chatFailed);
 						}); }
 					catch (cause) { setError(cause instanceof Error ? cause.message : text.chatFailed); }
-				}}>{tr('批准并执行侧聊计划', 'Approve and run side chat plan')}</Button>
+				}}>{tr('approve-and-run-side-chat-plan')}</Button>
+			</div>}
+			{chat.workspace && <div className="scribe-conversation-workspace">
+				<bdi title={chat.workspace.path}>{workspaceLabel(chat.workspace)} · {chat.workspace.path}</bdi>
 			</div>}
 			<div className="scribe-composer-capsules">
 				<FileBackupsCapsule app={plugin.app} history={history} current={execution.state} />
 			</div>
 			{approval ? <ApprovalView key={`${approval.title}:${approval.target}`} approval={approval}
 				executionMode={chat.executionMode()} /> : <><TaskInput inputRef={input} suspended={Boolean(questionRequest.pending)} busy={Boolean(live)} disabled={false} conversationId={chat.id}
-				slashCommands={{ surface: 'side', unavailable: (name) => running.current && ['export', 'skills'].includes(name)
-					? tr('侧聊回答结束后可用。', 'Available after the side conversation finishes.') : undefined,
+				slashCommands={{ surface: chat.kind ? 'dialog-side' : 'side', unavailable: (name) => running.current && ['export', 'skills'].includes(name)
+					? tr('available-after-the-side-conversation-finishes') : undefined,
 					run: async ({ name, args }, controls) => {
 						switch (name) {
 							case 'skills': return controls.openSkills();
@@ -261,13 +266,17 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 						}
 					},
 				}}
-				skills={skills} skillScope={draftScope} skillMentions={skillMentions}
+				dialog={Boolean(chat.kind)} skills={skills} skillScope={draftScope} skillMentions={skillMentions}
 				vaultOnly placeholder={text.sideChatPlaceholder} modelGroups={modelOptions.groups} modelValue={value} thinking={thinking}
 				context={{
-					app: plugin.app, refs, quotes, activeNote: plugin.activeNote.note,
+					app: plugin.app, refs, quotes, genericWorkspace: chat.workspace?.mode === 'directory',
+					activeNote: chat.workspace?.mode === 'directory' ? undefined : plugin.activeNote.note,
 					conversationStore: plugin.services.orchestration.conversations,
-					onAdd: (ref) => {
+					onAdd: (inputRef) => {
 						if (running.current) return;
+						const ref = chat.workspace?.mode === 'directory' && !inputRef.pastedImage && !isAbsolute(inputRef.path)
+							? { ...inputRef, path: resolve((plugin.app.vault.adapter as FileSystemAdapter).getBasePath(), inputRef.path), addedExternal: true as const }
+							: inputRef;
 						setRefs((previous) => previous.some(({ path }) => path === ref.path) ? previous : [...previous, ref]);
 					},
 					onAddQuote: (quote) => {
@@ -344,8 +353,8 @@ export class SideChatView extends ItemView {
 		async addReferences(refs: readonly NoteRef[]) {
 			await this.app.workspace.revealLeaf(this.leaf);
 			const result = this.handoff.current?.addRefs(refs);
-			if (result === 'busy') new Notice(tr('侧聊正在回答中，请稍后再添加资料。', 'Side chat is busy. Add references after it finishes.'));
-			else if (result === 'deferred') new Notice(tr('已添加到侧聊草稿，完成当前确认后可见。', 'Added to the side chat draft. It will appear after you finish the current prompt.'));
+			if (result === 'busy') new Notice(tr('side-chat-is-busy-add-references-after-it-finishes'));
+			else if (result === 'deferred') new Notice(tr('added-to-the-side-chat-draft-it-will-appear'));
 			else if (!result) new Notice(uiText().sideChatOpenFailed);
 		}
 
@@ -364,7 +373,7 @@ export class SideChatView extends ItemView {
 	}
 }
 
-export async function openSideChat(plugin: ScribeAiPlugin, parentId: string, parentRuns: SavedRun[], opening: SideChatOpening, model?: RunContext['model'], mode: ExecutionMode = 'ask') {
+export async function openSideChat(plugin: ScribeAiPlugin, parentId: string, parentRuns: SavedRun[], opening: SideChatOpening, model?: RunContext['model'], mode: ExecutionMode = 'ask', kind?: TaskRequest['conversationKind'], selectedWorkspace?: Workspace) {
 	const workspace = plugin.app.workspace;
 	const { sideChatParents } = plugin.conversationViews;
 	const existing = [...sideChatParents].find(([, id]) => id === parentId)?.[0];
@@ -375,7 +384,7 @@ export async function openSideChat(plugin: ScribeAiPlugin, parentId: string, par
 	}
 	const leaf = workspace.getRightLeaf(false);
 	if (!leaf) throw new Error(uiText().sideChatOpenFailed);
-	const chat = plugin.services.orchestration.sessions.createSideChat(parentRuns, { parentId, mode, model });
+	const chat = plugin.services.orchestration.sessions.createSideChat(parentRuns, { parentId, mode, model, kind, workspace: selectedWorkspace });
 	sideChatParents.set(leaf, parentId);
 	try {
 		await leaf.setViewState({ type: SIDE_CHAT_VIEW_TYPE, active: true });

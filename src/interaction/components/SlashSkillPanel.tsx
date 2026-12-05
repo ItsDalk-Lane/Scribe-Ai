@@ -1,3 +1,5 @@
+import { skillDiagnostic } from '../skills/skillDiagnostics';
+import { skillDescription, skillSourceLabel } from '../skills/skillLabels';
 import { useEffect, useId, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { EmptyState } from '../../ui/EmptyState';
@@ -60,7 +62,7 @@ export default function SlashSkillPanel({ registry, scope, onChoose }: {
 
 	const term = search.toLowerCase();
 	const matches = items?.filter((item) =>
-		[item.name, item.displayName, item.description, item.sourceLabel].some((part) => part?.toLowerCase().includes(term))) ?? [];
+		[item.name, item.displayName, skillDescription(item), skillSourceLabel(item)].some((part) => part?.toLowerCase().includes(term))) ?? [];
 
 	return <>
 		<Input className="scribe-skill-command-search" type="search" autoFocus aria-label={text.search} placeholder={text.search}
@@ -72,7 +74,7 @@ export default function SlashSkillPanel({ registry, scope, onChoose }: {
 		{issues.length > 0 && <details className="scribe-skill-scan-notices">
 			<summary>{text.issues} ({issues.length})</summary>
 			<ul>{issues.map((issue) => <ListItem className="scribe-skill-command-notice" key={issue.path}>
-				<strong>{issue.path}</strong><div>{issue.reason}</div>
+				<strong>{issue.path}</strong><div>{skillDiagnostic(issue.reason)}</div>
 			</ListItem>)}</ul>
 		</details>}
 		<span id={listLabel} hidden aria-label={text.choose} />

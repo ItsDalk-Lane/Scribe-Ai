@@ -2,7 +2,7 @@ import { promptText } from '../context/promptXml';
 import { createRunPromptContext, isPromptCheckpoint, type PromptCheckpoint } from '../context/promptContext';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
-import { readdir, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import test from 'node:test';
@@ -18,8 +18,10 @@ import { createToolExecutor } from '../../tools/executor';
 import { readTools } from '../../tools/readTools';
 import { createContextBuilder, inputBytes, taskMessage } from '../context/contextBuilder';
 import { conversationHistory } from '../context/conversationHistory';
+import { createRunSummarizer } from '../context/runSummary';
+import { createResumeEvidence } from '../runResume';
 import { chatSystemPrompt } from '../context/systemPrompt';
-import { shrinkToolResults } from '../context/toolResultBudget';
+import { shrinkToolResults, toolResultPreview } from '../context/toolResultBudget';
 import { createPermissionPolicy } from '../policies/permissions';
 import { createConversationStore } from '../storage/conversationStore';
 import { scribeDataPaths } from '../storage/paths';
@@ -404,6 +406,74 @@ void test('the total tool budget shortens old results first while preserving sou
 	assert.match(tight.current[1]?.content ?? '', /^命令退出状态 7。[\s\S]*中间已缩短[\s\S]*最后一行报错：超时。$/u);
 	assert.doesNotMatch(note.content, /已缩短/u);
 	assert.doesNotMatch(failed.content, /中间已缩短/u);
+});
+
+void test('shortened Read results and a tight task handoff preserve requested identifiers with their sources', async () => {
+	const ctx = runContext();
+	const instruction = '逐个读取资料/记录1.md 到资料/记录5.md。最后汇报记录 1 和 5 的核验编号和出处。';
+	ctx.task.request.instruction = instruction;
+	const notes = [1, 2, 3, 4, 5, 12].map((index): Message => ({
+		role: 'tool', toolName: 'Read', isError: false, toolCallId: `read-${index}`,
+		content: `资料/记录${index}.md（第 1–18 行）\n2\t${'普通条目 '.repeat(160)}\n15\t核验编号：ID-${index}-CHECK。`,
+	}));
+	const short = toolResultPreview(notes[0]!, instruction).render(0);
+	assert.match(short, /资料\/记录1\.md（第 1–18 行）\n15\t核验编号：ID-1-CHECK。/u);
+	assert.doesNotMatch(short, /普通条目|重新读取/u);
+	assert.doesNotMatch(toolResultPreview(notes.at(-1)!, instruction).render(0), /ID-12-CHECK/u);
+	const write: Message = { role: 'tool', toolName: 'Write', isError: false, content: '已创建交接清单.md。' };
+	const messages = [taskMessage(ctx.task.request), write, ...notes];
+	const compact = createRunSummarizer(ctx, async () => {});
+	assert.equal(await compact.summarize(messages, messages.length, 768), 'saved');
+	const text = compact.summary?.text ?? '';
+	assert.ok(Buffer.byteLength(text) <= 448);
+	assert.match(text, /已创建交接清单\.md。/u);
+	assert.match(text, /资料\/记录1\.md（第 1–18 行）\n15\t核验编号：ID-1-CHECK。/u);
+	assert.match(text, /资料\/记录5\.md（第 1–18 行）\n15\t核验编号：ID-5-CHECK。/u);
+	assert.doesNotMatch(text, /普通条目/u);
+});
+
+void test('resume suppresses a repeated evidence read only after delivery and while that version remains authorized', async (t) => {
+	const cwd = await mkdtemp(join(tmpdir(), 'scribe-resume-proof-'));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const ctx = runContext();
+	ctx.cwd = cwd;
+	let readable = true;
+	ctx.permissions.canRead = () => readable;
+	ctx.task.request.instruction = '汇报记录2的核验编号。';
+	const name = '记录2.md';
+	const path = join(cwd, name);
+	const body = '核验编号：ID-2\n其余内容';
+	await writeFile(path, body);
+	const saved: Message = { role: 'tool', toolName: 'Read', isError: false, toolCallId: 'read',
+		content: `${name}（第 1–1 行）\n1\t核验编号：ID-2`, fileRead: { path: await realpath(path),
+			fingerprint: createHash('sha256').update(body).digest('hex'), start: 0, end: 1, lineCount: 2 } };
+	const app = { vault: { configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
+	const resume = await createResumeEvidence(ctx, app, [saved]);
+	ctx.resumeEvidence = resume;
+	const written: Message = { role: 'tool', toolName: 'Write', isError: false, toolCallId: 'new-write',
+		content: '已创建汇总.md。', noteChange: { path: '汇总.md', after: 'ID-2' } };
+	const messages = [taskMessage(ctx.task.request),
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'read', name: 'Read', input: { file_path: name } }] }, saved,
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'new-write', name: 'Write', input: { file_path: '汇总.md', content: 'ID-2' } }] }, written] satisfies Message[];
+	const request = await context.build(ctx, messages, dialogBudget(4_000));
+	const progress = request.messages.map(promptText).join('\n');
+	assert.match(progress, /中断前成功读取 1 次、写入 0 次/u);
+	assert.match(progress, /沿用中断前的记录/u);
+	assert.match(progress, /续做后新增成功读取 0 次、写入 1 次。已写入 "汇总\.md"/u);
+	assert.match(resume.progress([...messages.slice(0, -1), { ...written, isError: true, skipped: true }]) ?? '', /续做后新增成功读取 0 次、写入 0 次/u);
+	const call = { id: 'again', name: 'Read', input: { file_path: name, limit: 1 } };
+	assert.equal(await resume.skipRead(call), undefined);
+	assert.equal((await resume.versions()).get('read'), true);
+	resume.accept([saved]);
+	assert.match(await resume.skipRead(call) ?? '', /版本一致/u);
+	assert.equal(await resume.skipRead({ ...call, input: { file_path: name } }), undefined);
+	readable = false;
+	assert.equal(await resume.skipRead(call), undefined);
+	assert.doesNotMatch(resume.project(saved, await resume.versions()).content, /ID-2/u);
+	readable = true;
+	await writeFile(path, '核验编号：NEW-ID\n其余内容');
+	assert.equal(await resume.skipRead(call), undefined);
+	assert.equal((await resume.versions()).get('read'), false);
 });
 
 void test('trimming aggregate tool output avoids a summary when the whole task then fits', async () => {

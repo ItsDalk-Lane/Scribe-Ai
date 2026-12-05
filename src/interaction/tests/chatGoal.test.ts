@@ -259,3 +259,11 @@ void test('a general research goal can advance on a newly read source identified
 	assert.equal(next.status, 'active');
 	assert.equal(finishGoalRound(next, reportedRound([read], [], ['重新比较 资料/论文.md'])).reason, 'stalled');
 });
+void test('旧通用工作区的前台命令证据按原工作区恢复显示', () => {
+	const criterion = '运行「true」应成功。';
+	const saved = { objective: criterion, criteria: [criterion], status: 'complete', usedRounds: 1, totalRounds: 1,
+		workspace: { mode: 'directory', path: '/fixture/project', version: 'a'.repeat(36), device: 'b'.repeat(64) },
+		progress: { checks: [{ criterion, evidence: '库根目录的实际前台退出码为 0。' }], remaining: [] } };
+	assert.equal(restoreChatGoal(saved)?.progress?.checks[0]?.evidence, '工作区根目录的实际前台退出码为 0。');
+	assert.equal(restoreChatGoal({ ...saved, workspace: undefined })?.progress?.checks[0]?.evidence, saved.progress.checks[0]!.evidence);
+});

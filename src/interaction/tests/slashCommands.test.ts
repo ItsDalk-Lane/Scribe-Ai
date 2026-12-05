@@ -5,8 +5,11 @@ import {
 	slashCommandMatches, slashCommandQuery, slashSearchMatch, slashTargetMatches,
 } from '../slashCommands';
 import { editSkillText, insertSkill, sliceSkillMentions } from '../components/skillMentionText';
+import { messages } from '../locales/messages';
 import { clearLegacyPresets, readLegacyPresets, showSlashPresets } from '../slashPresets';
 import type { Preset } from '../slashPresets';
+
+const tr: typeof import('../locales/translate').tr = (key, ..._args) => messages[key][1];
 
 void test('slash commands recognize aliases and keep the original argument offsets', () => {
 	const input = '/btw  先看 📓\n$edit ';
@@ -61,7 +64,6 @@ void test('the preset menu offers a clear first action and reopens saved presets
 		},
 		confirm: async () => false,
 	};
-	const tr = (zh: string) => zh;
 	assert.equal(await showSlashPresets(storage, ui, tr), true);
 	assert.equal(await showSlashPresets(storage, ui, tr), '请总结这篇笔记。');
 	assert.deepEqual(menus, [['新建预设'], ['新建预设', '1 · 已有命令', '2 · 总结笔记'], ['运行', '编辑', '删除']]);
@@ -84,7 +86,6 @@ void test('the direct new preset shortcut opens its form and uses the latest fre
 		},
 		confirm: async () => false,
 	};
-	const tr = (zh: string) => zh;
 	assert.equal(await showSlashPresets(storage, ui, tr, true), true);
 	assert.deepEqual(stored.slice(0, 3), [existing, concurrent, { label: '整理内容', content: '请整理这段内容。' }]);
 	stored = Array.from({ length: 10 }, () => existing);

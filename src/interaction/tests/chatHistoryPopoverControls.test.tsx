@@ -30,7 +30,7 @@ void test('the history title action owns one popover with separate page and edit
 				};
 				window.HTMLElement.prototype.onWindowMigrated = () => () => {};
 				exports.getLanguage = () => 'en';
-				exports.setIcon = () => {};
+				exports.setIcon = (el, icon) => el.dataset.icon = icon;
 				exports.setTooltip = () => {};
 				exports.Scope = class {
 					register(_modifiers, _key, handle) { this.handle = handle; return handle; }
@@ -74,9 +74,10 @@ void test('the history title action owns one popover with separate page and edit
 					<MetricPopover label="Usage" heading="Usage detail" icon="database" hover>Count</MetricPopover>
 				</div></MetricPopoverProvider>
 				{trigger && <ChatNavigation app={{ vault: { adapter: { getBasePath: () => '/vault' } } } as unknown as App} trigger={trigger} conversations={[
-					{ id: 'saved', title: 'Saved chat', updatedAt: 1 },
+					{ id: 'other', title: 'Recent agent', updatedAt: 3 },
+					{ id: 'saved', kind: 'dialog', title: 'Saved chat', updatedAt: 1 },
 					{ id: 'archived', title: 'Archived chat', updatedAt: 0, archived: true },
-				]} conversationId="saved" disabled={false} onRefresh={onRefresh} onSelect={onSelect}
+				]} noteConversations={['saved']} conversationId="saved" disabled={false} onRefresh={onRefresh} onSelect={onSelect}
 					onRename={async () => true} onArchive={() => {}} onDelete={() => {}} />}
 			</PortalProvider></div>
 		</>;
@@ -98,6 +99,8 @@ void test('the history title action owns one popover with separate page and edit
 	const first = panel();
 	assert(first && first.classList.contains('scribe-ui-popover'));
 	assert.equal(first.getAttribute('aria-label'), 'Chat history');
+	assert.deepEqual(Array.from(first.querySelectorAll('.scribe-history-group')).map((el) => el.textContent), ['This note', 'Other conversations']);
+	assert.deepEqual(Array.from(first.querySelectorAll<HTMLElement>('.scribe-conversation-icon')).map((el) => el.dataset.icon), ['message-circle', 'bot-message-square']);
 	assert.equal(doc.activeElement, first);
 	assert.equal(onRefresh.mock.callCount(), 1);
 	const [scope] = scopes;
@@ -131,12 +134,13 @@ void test('the history title action owns one popover with separate page and edit
 	assert.equal(panel(), first);
 	assert.equal(first.querySelector('.scribe-conversation-editor'), null);
 	assert.equal(doc.activeElement, action('button[aria-label^="Rename chat"]'));
-	const last = action('button[aria-label^="Delete chat"]');
+	const last = Array.from(first.querySelectorAll<HTMLButtonElement>('button[aria-label^="Delete chat"]')).at(-1);
+	assert(last);
 	last.focus();
 	const host = view.container.querySelector('[data-history-host]');
 	assert(host);
 	dispatchInDom(() => { assert.equal(fireEvent.keyDown(last, { key: 'Tab' }), true); });
-	assert.equal(doc.activeElement, host);
+	assert.ok(doc.activeElement === host, 'Tab moves to the content host');
 	assert.equal(host.getAttribute('tabindex'), null);
 	draft.focus();
 	await Promise.resolve();
@@ -146,7 +150,7 @@ void test('the history title action owns one popover with separate page and edit
 	for (const start of [first, action('.scribe-history-archive-entry')]) {
 		start.focus();
 		dispatchInDom(() => { assert.equal(fireEvent.keyDown(start, { key: 'Tab', shiftKey: true }), true); });
-		assert.equal(doc.activeElement, host);
+		assert.ok(doc.activeElement === host, 'Tab moves to the content host');
 		assert.equal(host.getAttribute('tabindex'), null);
 		assert.equal(panel(), first);
 	}

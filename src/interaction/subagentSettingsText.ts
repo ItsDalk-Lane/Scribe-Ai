@@ -1,4 +1,4 @@
-import { getLanguage } from 'obsidian';
+import { selectUiText } from './uiLanguage';
 
 const EN = {
 	tab: 'Subagents',
@@ -90,7 +90,5 @@ const ZH_TW: SubagentSettingsText = {
 };
 
 export function subagentSettingsText(): SubagentSettingsText {
-	const language = getLanguage().toLowerCase();
-	if (language.startsWith('zh-tw') || language.startsWith('zh-hk') || language.startsWith('zh-hant')) return ZH_TW;
-	return language.startsWith('zh') ? ZH : EN;
+	return selectUiText([EN, ZH, ZH_TW]);
 }

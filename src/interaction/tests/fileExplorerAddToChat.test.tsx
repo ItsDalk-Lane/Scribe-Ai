@@ -5,7 +5,7 @@ import { configure, getConfig, waitFor } from '@testing-library/react/pure';
 import type { App, TAbstractFile, Workspace, WorkspaceLeaf } from 'obsidian';
 import { createConversationActivity } from '../../orchestration/conversationActivity';
 import { CHAT_VIEW_TYPE, SIDE_CHAT_VIEW_TYPE } from '../../constants';
-import type { NoteRef, ScribeServices } from '../../types';
+import type { ScribeServices } from '../../types';
 import { createHostButton } from '../../ui/host/nativeControls';
 import { PortalProvider } from '../../ui/host/PortalProvider';
 import { testWindow } from '../../ui/tests/domWindow';

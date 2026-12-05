@@ -1,5 +1,5 @@
+import { tr } from '../locales/translate';
 import { askUserQuestionName } from '../../tools/askUserQuestion';
-import { tr } from '../skills/dialog';
 import { Button } from '../../ui/Button';
 import { setTooltip } from '../../ui/host/tooltip';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
@@ -55,7 +55,7 @@ export function ToolActivityGroup({
 		notebook: text.chatToolGroupEdit,
 		terminal: text.chatToolGroupRun,
 		generic: text.chatToolGroupGeneric,
-	}[kind].replace('{count}', count.toLocaleString()).replace('{name}', () => question ? tr('向用户提问', 'Ask the user') : call.label ?? call.name);
+	}[kind].replace('{count}', count.toLocaleString()).replace('{name}', () => question ? tr('ask-the-user') : call.label ?? call.name);
 	return (
 		<ActivityDisclosure className="scribe-tool-group" label={label} expanded={expanded} onToggle={onToggle}
 			plain={count === 1} keepMounted preview={shellOutput && <ShellPreview output={shellOutput} />}>
@@ -65,10 +65,10 @@ export function ToolActivityGroup({
 }
 
 export const ToolActivityRow = memo(function ToolActivityRow({
-	app, call, result, shellOutput, skipped, resolved, status, statusLabel, expanded, onToggle,
+	app, call, result, shellOutput, skipped, resolved, status, statusLabel, expanded, onToggle, workspaceRoot,
 }: {
 	app: App; call: ToolCall; result?: ToolResult; skipped?: boolean; resolved?: boolean; status: RunStatus; statusLabel: string;
-	shellOutput?: ShellOutputPreview; expanded: boolean; onToggle: () => void;
+	shellOutput?: ShellOutputPreview; expanded: boolean; onToggle: () => void; workspaceRoot?: string;
 }) {
 	const text = uiText();
 	const kind = toolKind(call.name);
@@ -87,8 +87,8 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 		: resolved ? text.chatResolved : skipped ? text.chatToolSkipped
 		: result ? (result.isError ? text.phaseError : text.phaseDone) : statusLabel;
 	const outcome = reviewLabel ? `${reviewLabel} · ${label}` : label;
-	const target = toolHeadingTarget(call, (app.vault.adapter as FileSystemAdapter).getBasePath());
-	const name = question ? tr('向用户提问', 'Ask the user') : call.label ?? call.name;
+	const target = toolHeadingTarget(call, workspaceRoot ?? (app.vault.adapter as FileSystemAdapter).getBasePath(), workspaceRoot !== undefined);
+	const name = question ? tr('ask-the-user') : call.label ?? call.name;
 	const title = [name, target, outcome].filter(Boolean).join(' · ');
 	return (
 		<ActivityDisclosure className="scribe-tool-card" state={state} icon={toolIcons[kind]} label={name}
@@ -101,7 +101,10 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 				<Icon name={toolStatusIcons[state]} />{reviewLabel ? outcome : executionLabel}
 			</span>}>
 			<div className="scribe-tool-body">
-				<ToolInput app={app} call={call} />
+				<ToolInput app={app} call={call} generic={workspaceRoot !== undefined} />
+				{workspaceRoot && result?.execution?.cwd && <section aria-label={tr('working-directory')}>
+					<div className="scribe-chat-path" dir="auto">{tr('working-directory')} · {result.execution.cwd}</div>
+				</section>}
 				{result && <ToolOutput content={question && !result.isError ? questionOutput(result.content) : result.content} terminal={kind === 'terminal'} />}
 			</div>
 		</ActivityDisclosure>
@@ -123,10 +126,10 @@ function ShellPreview({ output }: { output: ShellOutputPreview }) {
 	);
 }
 
-function ToolInput({ app, call }: { app: App; call: ToolCall }) {
+function ToolInput({ app, call, generic }: { app: App; call: ToolCall; generic: boolean }) {
 	const text = uiText();
 	const targetNameId = useId();
-	const multiSelectLabel = tr('多选', 'Multi-select');
+	const multiSelectLabel = tr('multi-select');
 	const value = useMemo(() => formatToolInput(call, multiSelectLabel), [call, multiSelectLabel]);
 	const command = toolKind(call.name) === 'terminal';
 	const target = command ? undefined : toolTarget(call);
@@ -136,7 +139,7 @@ function ToolInput({ app, call }: { app: App; call: ToolCall }) {
 		const field = `\n  ${JSON.stringify(target.field)}: `;
 		const literal = JSON.stringify(target.value);
 		const start = value.indexOf(field + literal);
-		const note = start < 0 ? null : findToolNote(app, target.value);
+		const note = generic || start < 0 ? null : findToolNote(app, target.value);
 		if (note) {
 			const offset = start + field.length;
 			const href = `obsidian://open?vault=${encodeURIComponent(app.vault.getName())}&file=${encodeURIComponent(note.path)}`;
@@ -172,9 +175,9 @@ function questionOutput(content: string): string {
 			status?: unknown;
 			answers?: { questionIndex: number; value?: string; values?: unknown }[];
 		};
-		if (status === 'ignored') return tr('用户忽略本次提问。', 'The user ignored the questions.');
+		if (status === 'ignored') return tr('the-user-ignored-the-questions');
 		if (status === 'answered' && Array.isArray(answers)) {
-			const separator = tr('、', ', ');
+			const separator = tr('separator');
 			return answers.flatMap(({ questionIndex, value, values }) => {
 				const list = Array.isArray(values)
 					? values.filter((item): item is string => typeof item === 'string' && item.length > 0)
@@ -182,7 +185,7 @@ function questionOutput(content: string): string {
 				const display = list.length ? list.join(separator) : typeof value === 'string' ? value : '';
 				return display ? [`${questionIndex}. ${display}`] : [];
 			}).join('\n')
-				|| tr('用户跳过了所有问题。', 'The user skipped all questions.');
+				|| tr('the-user-skipped-all-questions');
 		}
 	} catch { /* Show the original output if it cannot be read as an answer. */ }
 	return content;

@@ -1,14 +1,15 @@
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
-import { accessSync, constants } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import { accessSync, constants, watch, type FSWatcher, type Stats } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import type { Readable } from 'node:stream';
-import { clearTimeout, setTimeout } from 'node:timers';
-import type { PreparedTool, ShellStatus, ToolDefinition } from '../../types';
+import { clearInterval, clearTimeout, setInterval, setTimeout } from 'node:timers';
+import type { PreparedTool, ShellStatus, ToolContext, ToolDefinition } from '../../types';
 import { fileToolInput, requiredText } from '../support/fileAccess';
 import { resolveToolPath } from '../support/pathUtils';
+import { workspaceWording } from '../../orchestration/context/workspacePrompt';
 import { hasMacShellSandbox, macSandboxExecutable, macShellSandboxArgs } from './macosShellSandbox';
 import { saveShellStreams, shellVaultChanges, snapshotShellVault } from './shellAudit';
 import { captureShellOutput } from './shellOutput';
@@ -194,6 +195,36 @@ function hidesCommandText(command: string): boolean {
 	});
 }
 
+function monitorCommandWorkspace(ctx: ToolContext, original: Stats, lost: AbortController) {
+	let pending: Promise<void> | undefined;
+	let closed = false;
+	function verify() {
+		if (closed || lost.signal.aborted) return;
+		return pending ??= (async () => {
+			try {
+				await ctx.checkWorkspace?.();
+				const current = await stat(ctx.cwd);
+				if (current.dev !== original.dev || current.ino !== original.ino) throw new Error();
+			} catch {
+				lost.abort();
+			}
+		})().finally(() => { pending = undefined; });
+	}
+	let watcher: FSWatcher | undefined;
+	try {
+		watcher = watch(ctx.cwd, { persistent: false }, event => { if (event === 'rename') void verify(); });
+		watcher.on('error', () => { watcher?.close(); void verify(); });
+	} catch { /* A periodic check also covers filesystems without native notifications. */ }
+	const timer = setInterval(() => void verify(), 500).unref();
+	void verify();
+	return async () => {
+		clearInterval(timer);
+		watcher?.close();
+		await verify();
+		closed = true;
+	};
+}
+
 function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 	return {
 		name,
@@ -256,11 +287,15 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 				},
 			} : ctx;
 			const cwd = await resolveToolPath(cwdContext, requestedCwd, 'read');
+			const generic = ctx.task.request.workspace?.mode === 'directory';
+			if (await ctx.projectRules?.include(cwd.absolutePath, true)) {
+				throw new Error('已发现命令目录适用的项目规则。请核对下一次请求中提供的规则，再提交命令。');
+			}
 			if (!cwd.stat?.isDirectory()) throw new Error('命令工作目录必须是文件夹。');
 			const inVault = cwd.vaultPath !== undefined && permissions.canRead(cwd.requestedPath) && permissions.canRead(cwd.absolutePath);
 			const restricted = limited && inVault && !args.elevated && name === 'Bash' && hasMacShellSandbox();
 			const vaultWrite = mode !== 'full-access' && args.vault_write === true;
-			if (vaultWrite && !restricted) throw new Error('当前命令无法限制在笔记库内。请使用文件编辑工具，或另行申请解除限制。');
+			if (vaultWrite && !restricted) throw new Error(generic ? '当前命令无法限制在工作区内。请使用文件编辑工具，或另行申请解除限制。' : '当前命令无法限制在笔记库内。请使用文件编辑工具，或另行申请解除限制。');
 			const reason = restricted && vaultWrite ? '此命令可修改或删除库内笔记。执行范围限于当前笔记库，网络仍关闭。'
 				: (!inVault || args.elevated
 					? '此命令申请访问库外资料或联网。'
@@ -269,9 +304,10 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 			const permission: Pick<PreparedTool, 'approval' | 'independent'> = mode === 'full-access' || !beyondReadOnly
 				? { independent: true }
 				: { approval: { title: name, target: cwd.absolutePath, after: command, kind: restricted ? 'vault-shell' : 'shell',
+					...(generic && { workspace: ctx.cwd }),
 					effects: restricted ? (vaultWrite ? ['subprocess', 'vault-write'] as const : ['subprocess'] as const)
 						: ['subprocess', 'outside-vault', 'network'] as const,
-					...(mode !== 'auto-review' && { humanRequired: true }), ...(background && { background: true }), reason,
+					...(mode !== 'auto-review' && { humanRequired: true }), ...(background && { background: true }), reason: generic ? workspaceWording(reason) : reason,
 				} };
 			return {
 				...permission,
@@ -287,36 +323,57 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 					const output = captureShellOutput(background ? undefined : ctx.onShellOutput);
 					const readOnly = restricted && !vaultWrite;
 					const observe = !readOnly && Boolean(ctx.recordFileChange);
+					const workspaceDirectory = generic ? await stat(ctx.cwd) : undefined;
 					// 命令在库外目录运行时，也对该目录做前后比对，库外改动用绝对路径计入。
 					const externalBase = observe && current.vaultPath === undefined ? await realpath(current.absolutePath) : undefined;
-					const before = observe ? await snapshotShellVault(ctx) : undefined;
+					const before = observe ? await snapshotShellVault(ctx, ctx.cwd, generic ? EXTERNAL_FILE_LIMIT : undefined) : undefined;
 					const beforeExt = externalBase ? await snapshotShellVault(ctx, externalBase, EXTERNAL_FILE_LIMIT) : undefined;
 					ctx.signal.throwIfAborted();
+					await ctx.checkWorkspace?.();
+					if (workspaceDirectory) {
+						const [checkedWorkspace, checkedCwd] = await Promise.all([stat(ctx.cwd), stat(current.absolutePath)]);
+						if (checkedWorkspace.dev !== workspaceDirectory.dev || checkedWorkspace.ino !== workspaceDirectory.ino
+							|| checkedCwd.dev !== current.stat.dev || checkedCwd.ino !== current.stat.ino) {
+							throw new Error('工作区或命令工作目录已变化，请重新确认命令。');
+						}
+					}
 					const run = (signal: AbortSignal, deadline?: number) => {
 						const startedAt = Date.now();
 						const finishOutput = ctx.recordAudit ? saveShellStreams(ctx, output) : undefined;
-						const execution = runShell(name, binary, command, signal, current.absolutePath, deadline, output, sandboxArgs);
+						const lost = workspaceDirectory && new AbortController();
+						const commandSignal = lost ? AbortSignal.any([signal, lost.signal]) : signal;
+						const execution = runShell(name, binary, command, commandSignal, current.absolutePath, deadline, output, sandboxArgs);
+						const stopMonitoring = workspaceDirectory && lost && monitorCommandWorkspace(ctx, workspaceDirectory, lost);
 						return { ...execution, result: execution.result.then(async (result) => {
+							await stopMonitoring?.();
+							const unavailable = lost?.signal.aborted;
+							const status = unavailable ? 'stopped' : result.shellStatus;
 							const external = finishOutput?.();
 							const facts = { exitCode: result.exitCode ?? null, ...output.facts(), ...external, cwd: current.absolutePath,
 								readOnly, destructive: !readOnly,
 								sandbox: restricted ? (vaultWrite ? 'vault-write' : 'read-only') : mode === 'full-access' ? 'none' : 'unsandboxed' };
-							const after = before && await snapshotShellVault(ctx);
-							const afterExt = beforeExt && externalBase !== undefined
+							const after = !unavailable && before && await snapshotShellVault(ctx, ctx.cwd, generic ? EXTERNAL_FILE_LIMIT : undefined);
+							const afterExt = !unavailable && beforeExt && externalBase !== undefined
 								? await snapshotShellVault(ctx, externalBase, EXTERNAL_FILE_LIMIT) : undefined;
+							const complete = Boolean(before && after && !before.incomplete && !after.incomplete && !beforeExt?.incomplete && !afterExt?.incomplete);
 							const changes = [
 								...(before && after ? shellVaultChanges(before, after, name, ctx.toolCallId) : []),
 								...(beforeExt && afterExt && externalBase ? shellVaultChanges(beforeExt, afterExt, name, ctx.toolCallId, externalBase) : []),
 							];
 							if (ctx.toolCallId) await ctx.recordAudit?.({
 								kind: 'command', callId: ctx.toolCallId, tool: name, command, startedAt, at: Date.now(),
-								status: result.shellStatus, facts, changedPaths: changes.map(({ path }) => path),
-								observation: readOnly ? 'read-only'
-									: before && after && !before.incomplete && !after.incomplete && !beforeExt?.incomplete && !afterExt?.incomplete
+								status, facts, changedPaths: changes.map(({ path }) => path),
+								observation: readOnly && !unavailable ? 'read-only'
+									: complete
 										? 'compared' : 'incomplete',
 							});
 							for (const change of changes) await ctx.recordFileChange?.(change);
-							return { ...result, execution: facts, ...(changes.length && { changedPaths: changes.map(({ path }) => path) }) };
+							const content = unavailable ? `原工作区不可用，命令已停止。文件变更观测不完整。\n${result.content}` : generic && !readOnly
+								? result.content + '\n' + (complete
+									? (changes.length ? `已观测到 ${changes.length} 项文件变更。` : '已核对范围内没有文件变更。')
+									: `文件变更观测不完整，已确认 ${changes.length} 项变更。`)
+								: result.content;
+							return { ...result, shellStatus: status, content, execution: facts, ...(changes.length && { changedPaths: changes.map(({ path }) => path) }) };
 						}) };
 					};
 					const owner = ctx.task.request.conversationId;
@@ -337,10 +394,17 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 	};
 }
 
-export function shellTools(jobs?: ShellJobs, preference?: 'bash' | 'powershell'): ToolDefinition[] {
+export function configuredShellTool(preference?: 'bash' | 'powershell'): ShellName {
 	// 每个会话只注册一个命令行工具：非 Windows 用 Bash，Windows 按用户指定，否则按可用性挑。
 	const order: ShellName[] = process.platform === 'win32' && preference !== 'bash'
 		? ['PowerShell', 'Bash'] : ['Bash', 'PowerShell'];
-	const chosen = order.find((name) => executable(name) !== undefined) ?? order[0]!;
-	return [shellTool(chosen, jobs)];
+	return order.find((name) => executable(name) !== undefined) ?? order[0]!;
+}
+
+export function commandExecutionAvailable(preference?: 'bash' | 'powershell'): boolean {
+	return Boolean(executable(configuredShellTool(preference)));
+}
+
+export function shellTools(jobs?: ShellJobs, preference?: 'bash' | 'powershell'): ToolDefinition[] {
+	return [shellTool(configuredShellTool(preference), jobs)];
 }

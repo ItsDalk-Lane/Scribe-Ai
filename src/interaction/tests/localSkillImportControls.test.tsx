@@ -91,7 +91,7 @@ void test('local skill import keeps native selection, drop, manual submit, and c
 	remote.dialog = undefined;
 	click(button(manual.modal, 'Import folder'));
 	const input = await within(manual.modal).findByRole<HTMLInputElement>('textbox', { name: 'Full local path' });
-	assert.equal((await within(manual.modal).findByRole('alert')).textContent, '系统选择窗口不可用。');
+	assert.equal((await within(manual.modal).findByRole('alert')).textContent, 'The system file picker is unavailable.');
 	assert.ok(input.classList.contains('scribe-ui-input'));
 	const preview = button(manual.modal, 'Preview');
 	assert.ok(preview.disabled && preview.type === 'submit' && preview.form === input.form);

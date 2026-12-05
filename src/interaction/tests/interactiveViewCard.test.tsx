@@ -26,13 +26,16 @@ Object.assign(testWindow.HTMLElement.prototype, {
 	},
 });
 
-testWindow.document.createElement = ((tag: string) => {
-	if (tag !== 'webview') return element(tag);
-	const created = element<FakeView>(tag);
-	if (supported) created.executeJavaScript = async () => undefined;
-	views.push(created);
+const createElementNS = testWindow.document.createElementNS.bind(testWindow.document);
+testWindow.document.createElementNS = (...args: Parameters<typeof createElementNS>) => {
+	const created = createElementNS(...args);
+	if (args[0] === 'http://www.w3.org/1999/xhtml' && args[1] === 'webview') {
+		const view = created as unknown as FakeView;
+		if (supported) view.executeJavaScript = async () => undefined;
+		views.push(view);
+	}
 	return created;
-}) as unknown as typeof testWindow.document.createElement;
+};
 
 const emit = (target: EventTarget, type: string, init: object = {}) => {
 	const event = Object.assign(new testWindow.Event(type, { cancelable: true }), init);

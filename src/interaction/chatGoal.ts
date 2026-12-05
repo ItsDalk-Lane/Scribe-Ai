@@ -1,3 +1,5 @@
+import { withinWorkspace, validWorkspace, type Workspace } from '../orchestration/workspace';
+import { isAbsolute } from 'node:path';
 import { TOOL_NOT_APPROVED } from '../types';
 import { isToolNotApproved } from '../tools/support/approvalDecision';
 import { goalNoteObservations, localNoteCondition, noteConditionMet } from './goalNoteEvidence';
@@ -15,6 +17,8 @@ const maxNotePaths = 100;
 const maxObservationDigests = 256;
 const reportStart = '<!-- scribe-goal-report: ';
 const reportEnd = ' -->';
+const vaultCommandEvidence = '库根目录的实际前台退出码为 0。';
+const workspaceCommandEvidence = '工作区根目录的实际前台退出码为 0。';
 export const reportGoalToolName = 'ReportGoal';
 
 export type GoalPause = 'manual' | 'plan' | 'closed' | 'stalled' | 'failed' | 'blocked' | 'verification';
@@ -37,6 +41,7 @@ interface NumberedGoalReport extends Omit<GoalProgress, 'checks' | 'observations
 }
 
 export interface ChatGoal {
+	workspace?: Workspace;
 	objective: string;
 	status: 'active' | 'paused' | 'complete';
 	usedRounds: number;
@@ -94,10 +99,12 @@ function notePaths(value: unknown): value is string[] {
 	return Array.isArray(value) && value.length <= maxNotePaths && value.every(notePath);
 }
 
-export function validGoalRef(ref: unknown): ref is NoteRef {
-	return record(ref) && vaultPath(ref.path)
-		&& (ref.kind === undefined || ref.kind === 'file' || ref.kind === 'folder') && ref.addedExternal === undefined
-		&& (ref.pastedImage === undefined || (ref.pastedImage === true && isCachedImagePath(ref.path)))
+export function validGoalRef(ref: unknown, workspace?: Workspace): ref is NoteRef {
+	const local = record(ref) && workspace?.mode === 'directory' && typeof ref.path === 'string'
+		&& isAbsolute(ref.path) && !ref.path.includes('\0') && withinWorkspace(workspace.path, ref.path);
+	return record(ref) && (vaultPath(ref.path) || local)
+		&& (ref.kind === undefined || ref.kind === 'file' || ref.kind === 'folder') && (ref.addedExternal === undefined || (local && ref.addedExternal === true))
+		&& (ref.pastedImage === undefined || (ref.pastedImage === true && typeof ref.path === 'string' && isCachedImagePath(ref.path)))
 		&& (ref.lines === undefined || (Array.isArray(ref.lines) && ref.lines.length === 2
 			&& count(ref.lines[0]) && count(ref.lines[1]) && ref.lines[0] >= 1 && ref.lines[0] <= ref.lines[1]));
 }
@@ -135,12 +142,13 @@ function goalSkillMentions(value: unknown, objective: string): value is SkillMen
 export function parseChatGoal(value: unknown): ChatGoal | undefined {
 	if (!record(value)) return;
 	const { objective, usedRounds, totalRounds, workedMs, status, reason, evidence, criteria,
-		refs, imageSourcePath, chatQuotes, skillMentions, skillScope, skillNotePaths, plan, progress } = value;
+		refs, imageSourcePath, chatQuotes, skillMentions, skillScope, skillNotePaths, plan, progress, workspace } = value;
 	if (!text(objective, MAX_GOAL_LENGTH) || !count(totalRounds) || !count(usedRounds)
 		|| (workedMs !== undefined && !count(workedMs))
 		|| (status !== 'active' && status !== 'paused' && status !== 'complete')
 		|| (criteria !== undefined && !validGoalCriteria(criteria))
-		|| (refs !== undefined && (!Array.isArray(refs) || !refs.every(validGoalRef)))
+		|| (workspace !== undefined && !validWorkspace(workspace))
+		|| (refs !== undefined && (!Array.isArray(refs) || !refs.every(ref => validGoalRef(ref, validWorkspace(workspace) ? workspace : undefined))))
 		|| (imageSourcePath !== undefined && !vaultPath(imageSourcePath))
 		|| (chatQuotes !== undefined && !textList(chatQuotes, 100, MAX_GOAL_PLAN_LENGTH))
 		|| (skillMentions !== undefined && !goalSkillMentions(skillMentions, objective))
@@ -150,16 +158,22 @@ export function parseChatGoal(value: unknown): ChatGoal | undefined {
 			|| !skillNotePaths.every((path: unknown): path is string => text(path, 4_096) && safeResourcePath(path.replace(/\/$/u, '')))))
 		|| (plan !== undefined && !text(plan, MAX_GOAL_PLAN_LENGTH))
 		|| (progress !== undefined && !savedProgress(progress, criteria ?? [objective]))) return;
+	const savedWorkspace = validWorkspace(workspace) ? workspace : undefined;
+	const savedChecks = progress && savedWorkspace?.mode === 'directory' ? {
+		...progress,
+		checks: progress.checks.map(check => check.evidence === vaultCommandEvidence && goalExitCommand(check.criterion)
+			? { ...check, evidence: workspaceCommandEvidence } : check),
+	} : progress;
 	return {
 		objective, usedRounds, totalRounds, status,
 		...(workedMs !== undefined && { workedMs }),
 		...(reason === 'limit' ? { reason: 'manual' } :
 			(reason === 'manual' || reason === 'plan' || reason === 'closed' || reason === 'stalled' || reason === 'failed' || reason === 'blocked' || reason === 'verification') && { reason }),
 		...(typeof evidence === 'string' && { evidence: evidence.slice(0, maxEvidenceLength) }),
-		...(criteria && { criteria }), ...(refs && { refs }), ...(chatQuotes && { chatQuotes }),
+		...(savedWorkspace && { workspace: savedWorkspace }), ...(criteria && { criteria }), ...(refs && { refs }), ...(chatQuotes && { chatQuotes }),
 		...(imageSourcePath && { imageSourcePath }),
 		...(skillMentions && { skillMentions }), ...(skillScope && { skillScope }), ...(skillNotePaths && { skillNotePaths }),
-		...(plan && { plan }), ...(progress && { progress }),
+		...(plan && { plan }), ...(savedChecks && { progress: savedChecks }),
 	};
 }
 
@@ -168,11 +182,23 @@ export function restoreChatGoal(value: unknown): ChatGoal | undefined {
 	return saved?.status === 'active' ? { ...saved, status: 'paused', reason: 'closed' } : saved;
 }
 
+export function goalExitCommand(criterion: string): string | undefined {
+	const match = /^(?:在(?:库根目录|工作区(?:根目录)?)\s*)?(?:运行|执行|run|execute)\s*(?:`([^`\r\n]+)`|「([^」\r\n]+)」)\s*(?:，?\s*(?:应|必须)?(?:成功(?:退出)?|通过|返回(?:退出码)?\s*0|退出码(?:为|等于)\s*0)|(?:must\s+)?(?:succeed|pass|exit\s+(?:with\s+code\s+)?0))[。.]?$/iu.exec(criterion.trim());
+	return match?.[1] ?? match?.[2];
+}
+
+export const goalCommandCallPrefix = 'goal-command:';
+
+export function hasMechanicalGoalCriteria(goal: ChatGoal): boolean {
+	const criteria = goal.criteria ?? [goal.objective];
+	return criteria.length > 0 && criteria.every((criterion) => Boolean(goalExitCommand(criterion) || localNoteCondition(criterion)));
+}
+
 export function goalRoundInstruction(goal: ChatGoal): string {
 	const criteria = (goal.criteria ?? [goal.objective]).map((criterion, index) => `${index + 1}. ${criterion}`);
 	const progress = goal.progress;
 	return [
-		['验收条件（报告按编号对应）', ...criteria].join('\n'),
+		[hasMechanicalGoalCriteria(goal) ? '验收条件（由应用核对实际回执）' : '验收条件（报告按编号对应）', ...criteria].join('\n'),
 		goal.plan && ['已确认的计划（执行参考，以当前目标与验收条件为准）', goal.plan].join('\n'),
 		progress?.checks.length && ['上轮已核对（如结果有变，重新检查）',
 			...progress.checks.map(({ criterion, evidence }) => `- ${criterion}：${evidence}`)].join('\n'),
@@ -309,7 +335,12 @@ export function finishGoalRound(goal: ChatGoal, result: RunState | undefined, re
 		? answer.content.trimEnd().split('\n').at(-1) : undefined;
 	const structured = lastLine !== undefined && result ? confirmedGoalReport(result.messages, criteria.length) : undefined;
 	const legacy = answer && !answer.goalReportRequired && !structured;
-	const report = structured ? goalProgress(structured, criteria) : legacy ? readLegacyReport(lastLine, criteria, !goal.criteria && !goal.progress) : undefined;
+	const mechanical = hasMechanicalGoalCriteria(goal);
+	const commandEvidence = goal.workspace?.mode === 'directory' ? workspaceCommandEvidence : vaultCommandEvidence;
+	const report: GoalProgress | undefined = mechanical && successful && review === 'passed' ? {
+		checks: criteria.map((criterion) => ({ criterion, evidence: goalExitCommand(criterion) ? commandEvidence : '应用核对了当前笔记中的指定内容。' })),
+		remaining: [],
+	} : structured ? goalProgress(structured, criteria) : legacy ? readLegacyReport(lastLine, criteria, !goal.criteria && !goal.progress) : undefined;
 	const denied = result?.messages.some(({ role, content, approvalReview }) => role === 'tool'
 		&& (isToolNotApproved(content) || approvalReview === 'denied'));
 	const next = goal.criteria || goal.progress || report ? { ...goal, progress: settleProgress(goal, answer ? answer.content : '', successful && !denied ? report : undefined, notes) } : goal;
@@ -322,6 +353,9 @@ export function finishGoalRound(goal: ChatGoal, result: RunState | undefined, re
 	}
 	if (answer && answer.toolCalls?.length) return { ...next, status: 'paused', reason: 'failed' };
 	if (report?.blocked || (legacy && lastLine === '<!-- scribe-goal-blocked -->')) return { ...next, status: 'paused', reason: 'blocked' };
+	if (mechanical && review === 'needs-evidence') {
+		return { ...next, status: 'paused', reason: 'verification', progress: { ...next.progress, checks: [], remaining: criteria } };
+	}
 	if (report && next.progress?.remaining.length === 0 && report.remaining.length === 0) {
 		const semantic = next.progress.checks.filter((check) => !localNoteCondition(check.criterion));
 		if (review === 'needs-evidence' || (semantic.length && review !== 'passed')) {

@@ -1,7 +1,9 @@
+import { tr } from './locales/translate';
 import { guardModelConnection, queuedModelDestination } from '../orchestration/settings/modelConnection';
+import { ConversationWorkspace, workspaceItem } from './components/ConversationWorkspace';
+import type { WorkspaceStatus } from '../orchestration/workspace';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
-import { Notice } from 'obsidian';
 import type { FileSystemAdapter, TFile } from 'obsidian';
 import { MAX_REVIEW_MATERIAL_BYTES } from '../constants';
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -13,6 +15,7 @@ import { pdfAttachmentPath } from '../orchestration/context/pdfAttachments';
 import { fileAttachmentPath, fileAttachmentSources, imageAttachmentPath } from '../orchestration/context/fileAttachments';
 import { isPdfAnalysisModelAvailable } from '../orchestration/settings/modelAvailability';
 import { fileParsingDestination, isFileParsingConfigured } from '../orchestration/settings/fileParsing';
+import { confirmHistoryAction } from './confirmHistoryAction';
 import { confirmAction } from './ConfirmModal';
 import { logScope } from '../communication/diagnostics';
 import { approvedPlanRequest, submittedPlan } from './chatPlan';
@@ -24,7 +27,7 @@ import ChatConversationBody from './components/ChatConversationBody';
 import { chatStatusBarSpace } from './components/chatStatusBarSpace';
 import { useChatMetrics } from './components/ChatMetrics';
 import { ContextMetric } from './components/ContextMetric';
-import ChatNavigation, { ConversationList } from './components/ChatNavigation';
+import ChatNavigation, { ConversationList, WorkspaceConversationList } from './components/ChatNavigation';
 import type { HistoryTrigger } from './components/ChatNavigation';
 import { MetricPopoverProvider } from './components/MetricPopover';
 import type { ChatRequestContent, ParentPrompt } from './components/SubagentRequests';
@@ -47,13 +50,12 @@ import { useMessageQueue } from './useMessageQueue';
 import { useVisibleChatHistory } from './useVisibleChatHistory';
 import { imageLinkSource } from './composerImages';
 import { isImageFile } from '../tools/support/imageData';
-import { chooseSlashAgent, chooseSlashMcp, exportSlash, getSlashTargets, openSlashSettings, reviewChanges,
+import { chooseSlashAgent, chooseSlashMcp, exportSlash, getSlashTargets, readOnlyMcpTargets, openSlashSettings, reviewChanges,
 	showSlashDiff, showSlashSummary, showSlashWarnings, slashNoteChanges } from './slashActions';
-import { parseSlashCommand, readSlashDraft, slashCommandAcceptsArgs, slashGoalActions } from './slashCommands';
+import { parseSlashCommand, readSlashDraft, slashCommandAcceptsArgs, slashCommandAllowed, slashGoalActions } from './slashCommands';
 import type { SlashCommand, SlashCommandName, SlashSubcommand } from './slashCommands';
 import type { SlashUi } from './slashUi';
 import { readPresets, showSlashPresets } from './slashPresets';
-import { tr } from './skills/dialog';
 import { useChatGoal } from './useChatGoal';
 import type { ChatInitialDraft, ChatReferenceAddResult, ChatTabActivity } from './ChatTabs';
 import type ScribeAiPlugin from '../main';
@@ -63,7 +65,7 @@ import { approvalAllowed } from '../tools/support/approvalDecision';
 import { useConversationActivity } from './components/ConversationActivity';
 import { ConversationLinks } from './components/ConversationCards';
 import { InteractiveViewContext } from './components/InteractiveViewCard';
-import type { AutoReviewDenial, AuxiliaryUsage, ConversationSnapshot, ConversationSummary, ExecutionMode, NoteRef, QueuedMessage, RunObserver, SessionRunOptions,
+import type { AutoReviewDenial, AuxiliaryUsage, ConversationSnapshot, ConversationSummary, ExecutionMode, NoteRef, QueuedMessage, RunObserver, SessionRunOptions, Workspace,
 	RunEvent, RunState, SavedRun, SkillMention, SubagentSnapshot, TaskRequest, TaskTarget } from '../types';
 
 interface ActiveSubmission {
@@ -111,7 +113,7 @@ function vaultRefs(refs: NoteRef[]): NoteRef[] {
 
 interface ChatPaneProps {
 	plugin: ScribeAiPlugin;
-	historyTrigger: HistoryTrigger;
+	historyTrigger?: HistoryTrigger;
 	conversation: ConversationSnapshot;
 	mode: ExecutionMode;
 	onModeChange: (mode: ExecutionMode) => void;
@@ -120,8 +122,16 @@ interface ChatPaneProps {
 	conversations: ConversationSummary[];
 	initialError: string;
 	initialDraft?: ChatInitialDraft;
+	noteDialog?: {
+		path: string;
+		attachNote: boolean;
+		quote?: string;
+		onSend(): Promise<void>;
+		verify(refs: readonly NoteRef[], quotes: readonly string[]): Promise<void>;
+	};
 	registerReferenceAdder?: (id: string, add?: (refs: readonly NoteRef[]) => ChatReferenceAddResult) => void;
 	onNew: (title?: string) => void;
+	onNewInWorkspace?: (path: string, isVault: boolean) => void;
 	onArchive: (id: string, archived: boolean) => Promise<void>;
 	onOpen: (id: string) => Promise<void>;
 	onRename: (id: string, title: string) => Promise<boolean>;
@@ -131,22 +141,68 @@ interface ChatPaneProps {
 	onActivity: (id: string, activity: ChatTabActivity) => void;
 }
 
-export default function App({ plugin, historyTrigger, conversation, mode, onModeChange, selected, open, conversations, initialError, initialDraft,
-	registerReferenceAdder, onNew, onArchive, onOpen, onRename, onDelete, onRefresh, onFork, onActivity }: ChatPaneProps) {
+export default function App({ plugin, historyTrigger, conversation, mode, onModeChange, selected, open, conversations, initialError, initialDraft, noteDialog,
+	registerReferenceAdder, onNew, onNewInWorkspace, onArchive, onOpen, onRename, onDelete, onRefresh, onFork, onActivity }: ChatPaneProps) {
 	const text = uiText();
 	const services = plugin.services;
 	const sessions = services.orchestration.sessions;
 	const conversationId = conversation.id;
-	const subagents = sessions.subagents;
+	const dialog = conversation.kind === 'dialog';
+	const subagents = dialog ? undefined : sessions.subagents;
 	const activity = sessions.activity;
 	useConversationActivity(activity);
-	const background = activity.activeRun(conversationId);
+	const [location, setLocation] = useState<WorkspaceStatus | undefined>(conversation.workspaceStatus);
+	const [workspaceSelecting, setWorkspaceSelecting] = useState(false);
+	const changingWorkspace = useRef(false);
+	const workspaceRevision = useRef(0);
+	const genericWorkspace = location?.workspace.mode === 'directory';
+	const workspaceReadOnly = Boolean(location?.error);
+	const refreshWorkspace = useCallback(async () => {
+		const revision = ++workspaceRevision.current;
+		const status = await sessions.workspaceStatus?.(conversationId);
+		if (revision === workspaceRevision.current) setLocation(previous => previous && status
+			&& previous.error === status.error && previous.locked === status.locked
+			&& previous.workspace.version === status.workspace.version && previous.workspace.path === status.workspace.path
+			&& previous.workspace.mode === status.workspace.mode ? previous : status);
+		return status;
+	}, [sessions, conversationId]);
+	useEffect(() => {
+		if (dialog || !open || !sessions.workspaceStatus) return;
+		void refreshWorkspace().catch(() => {});
+		const win = activeWindow;
+		const refresh = () => { void refreshWorkspace().catch(() => {}); };
+		win.addEventListener('focus', refresh);
+		return () => win.removeEventListener('focus', refresh);
+	}, [dialog, open, sessions, refreshWorkspace]);
+	useEffect(() => {
+		if (!selected || !open || !genericWorkspace) return;
+		let stopped = false;
+		let timeout: ReturnType<Window['setTimeout']>;
+		const poll = () => {
+			if (!stopped) timeout = window.setTimeout(() => { void refreshWorkspace().catch(() => {}).finally(poll); }, 3000);
+		};
+		poll();
+		return () => { stopped = true; window.clearTimeout(timeout); };
+	}, [genericWorkspace, selected, open, refreshWorkspace]);
+	const [localBusy, setBusy] = useState(false);
+	const background = dialog && localBusy ? undefined : activity.activeRun(conversationId);
 	useEffect(() => open ? activity.present(conversationId) : undefined, [activity, conversationId, open]);
+	const [, refreshMcp] = useState(0);
+	useEffect(() => dialog ? services.tools.mcp?.subscribe(() => refreshMcp((value) => value + 1)) : undefined, [dialog, services]);
 	const subscribeSlashTargets = useCallback((listener: () => void) => services.tools.mcp?.subscribe(listener), [services]);
 	const chatModel = useChatModel(plugin, conversation.runs.at(-1)?.model, true);
-	const [refs, setRefs] = useState<NoteRef[]>(() => initialDraft?.refs?.length
-		? [...initialDraft.refs]
-		: vaultRefs(conversation.runs.at(-1)?.request.refs ?? []));
+	const selectedModel = chatModel.choice;
+	const modelTools = selectedModel && (services.settings.modelOverrides[selectedModel.providerId]?.[selectedModel.model]?.capabilities?.tools
+		?? services.communication.models.modelCapabilities?.(selectedModel.providerId, selectedModel.model).tools);
+	const availableMcp = dialog && selectedModel && modelTools !== false ? readOnlyMcpTargets(plugin) : [];
+	const [refs, setRefs] = useState<NoteRef[]>(() => {
+		const saved = vaultRefs(conversation.runs.at(-1)?.request.refs ?? []);
+		if (noteDialog?.attachNote) return [
+			{ path: noteDialog.path, kind: 'file' },
+			...saved.filter(({ path }) => path !== noteDialog.path && plugin.app.vault.getAbstractFileByPath(path)),
+		];
+		return initialDraft?.refs?.length ? [...initialDraft.refs] : saved;
+	});
 	const pdfModel = services.settings.pdfModel;
 	const pdfAvailable = Boolean(pdfModel && isPdfAnalysisModelAvailable(services.settings, pdfModel, services.communication.models));
 	const pdfAnalysisModelLabel = pdfModel && refs.some(pdfAttachmentPath) && pdfAvailable
@@ -159,7 +215,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const fileAnalysisModelLabel = fileKeyConfigured
 		&& (refs.some(fileAttachmentPath) || imageFallback || (refs.some(pdfAttachmentPath) && !pdfAvailable))
 		? 'DeepSeek' : undefined;
-	const [quotes, setQuotes] = useState<string[]>([]);
+	const [quotes, setQuotes] = useState<string[]>(() => noteDialog?.quote ? [noteDialog.quote] : []);
 	const [history, setHistory] = useState<DisplayedRun[]>(conversation.runs);
 	const [sideRecords, setSideRecords] = useState(conversation.sideRecords);
 	const activityIndex = activity.indexRevision();
@@ -182,7 +238,6 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const [editing, setEditing] = useState<EditDraft>();
 	const [parentPrompt, setParentPrompt] = useState<ParentPrompt>();
 	const [error, setError] = useState(initialError);
-	const [localBusy, setBusy] = useState(false);
 	const busy = localBusy || Boolean(background);
 	const [composerMode, setComposerMode] = useState<'plan' | 'goal'>();
 	const planned = composerMode === 'plan';
@@ -221,8 +276,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const denials = useRef<AutoReviewDenial[]>([]);
 	const input = useRef<HTMLTextAreaElement>(null);
 	useEffect(() => {
-		if (initialDraft) input.current?.focus({ preventScroll: true });
-	}, [initialDraft]);
+		if (initialDraft || noteDialog) input.current?.focus({ preventScroll: true });
+	}, [initialDraft, noteDialog]);
 	const lastRun = history.at(-1);
 	const resumable = canResumeRun(lastRun) ? lastRun : undefined;
 	const liveTaskId = execution.state?.taskId;
@@ -274,12 +329,16 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const displayedQuestion = question.pending && (!displayedPrompt || question.pending.createdAt < displayedPrompt.createdAt)
 		? question.pending : undefined;
 	const receiveIncomingRefs = useEffectEvent((incoming: readonly NoteRef[]): ChatReferenceAddResult => {
+		if (workspaceReadOnly || changingWorkspace.current) return 'busy';
 		if (navigating.current || loading || managingHistory) return 'busy';
 		if (incoming.length) {
 			setSkillScope(undefined);
 			setRefs((previous) => {
 				const merged = new Map(previous.map((ref) => [ref.path, ref]));
-				for (const ref of incoming) merged.set(ref.path, ref);
+				for (const raw of incoming) {
+					const ref = projectReference(raw);
+					merged.set(ref.path, ref);
+				}
 				return [...merged.values()];
 			});
 		}
@@ -294,10 +353,17 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const { visibleHistory, shownHistory, receivedSubmissions } = useVisibleChatHistory({
 		editIndex, liveTaskId, history, historyWithUsage, agentRuns, execution,
 	});
-	const landing = !loading && !history.length && !execution.state && !queue.rows.length;
+	const liveDisplay = background?.execution ?? shownExecution;
+	const noteRunError = noteDialog && (liveDisplay.state ?? lastRun?.state)?.status === 'failed'
+		? (liveDisplay.state ?? lastRun?.state)?.error : undefined;
+	const noteVisible = !noteDialog || !dialog || conversation.runs.length > 0 || shownHistory.some(({ state, partial }) => partial?.trim()
+		|| state.messages.some(({ role, content, thinkingBlocks }) => role === 'assistant' && (content.trim() || thinkingBlocks?.length)))
+		|| liveDisplay.items.some((item) => (item.kind === 'text' || item.kind === 'thinking') && item.content.trim())
+		|| Boolean(liveDisplay.answerMessage?.content.trim());
+	const landing = !noteDialog && !loading && !history.length && !execution.state && !queue.rows.length;
 	// 侧聊要求当前聊天已有消息气泡，空白聊天不提供入口。
-	const sideChatReady = history.length > 0 || Boolean((background?.execution ?? execution).state);
-	const sideChatEmpty = tr('先发送一条消息，再打开侧聊。', 'Send a message before opening a side chat.');
+	const sideChatReady = !workspaceReadOnly && (history.length > 0 || Boolean((background?.execution ?? execution).state));
+	const sideChatEmpty = tr('send-a-message-before-opening-a-side-chat');
 	const referenceShape = (refs: NoteRef[]) => JSON.stringify(refs.map(({ path, kind, lines }) => [path, kind, lines]));
 	const expectedRefs = vaultRefs((liveTaskId ? liveRequest : lastRun?.request)?.refs ?? []);
 	const dirty = Boolean(instruction.trim() || target || quotes.length || referenceShape(refs) !== referenceShape(expectedRefs));
@@ -307,7 +373,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const tabHasDraft = dirty || Boolean(composerMode) || Boolean(editing) || Boolean(queue.rows.length);
 	const goal = useChatGoal({
 		app: services.app, store: services.orchestration.conversations, localState: services.localState, conversationId, isOpen: open,
-		canContinue: open && !busy && !loading && !managingHistory && !editing && !instruction.trim() && !target
+		canContinue: open && !location?.error && !busy && !loading && !managingHistory && !editing && !instruction.trim() && !target
 			&& !refs.some(({ path, kind }) => kind !== 'folder' && isImageFile(path))
 			&& !queue.rows.length && !hasActiveAgents && !chatModel.saving && !chatModel.selecting && Boolean(chatModel.choice) && !composerMode,
 		start: (value) => perform(undefined, undefined, undefined, {
@@ -321,11 +387,12 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	});
 	const tabTitle = (history[0]?.request.instruction ?? liveRequest?.instruction ?? goal.value?.objective)?.replace(/\s+/gu, ' ').trim().slice(0, 120);
 	const plan = useMemo(() => submittedPlan(lastRun), [lastRun]);
-	const eligiblePlan = composerMode !== 'goal' && selected && open && !busy && !loading && !managingHistory && !editing && !instruction.trim()
-		&& !queue.rows.length && !hasActiveAgents && !chatModel.saving && !chatModel.selecting && Boolean(chatModel.choice) && goal.ready ? plan : undefined;
+	const queueBlocksPlan = queue.rows.some(row => !location?.workspace.version || row.request.workspace?.version === location.workspace.version);
+	const eligiblePlan = !location?.error && composerMode !== 'goal' && selected && open && !busy && !loading && !managingHistory && !editing && !instruction.trim()
+		&& !queueBlocksPlan && !hasActiveAgents && !chatModel.saving && !chatModel.selecting && Boolean(chatModel.choice) && goal.ready ? plan : undefined;
 	const planToConfirm = useRef(eligiblePlan);
 	useChatPaneLifecycle({
-		planToConfirm, eligiblePlan, onActivity, conversationId, tabStatus, tabTitle, tabHasDraft, visible, selected,
+		dialog, planToConfirm, eligiblePlan, onActivity, conversationId, tabStatus, tabTitle, tabHasDraft, visible, selected,
 		subagents, text, agentSnapshot, history, services, setHistory, setError, mounted, auxiliary, active, sessions, pending, open, question: question.current,
 		stopQuestion: () => { if (active.current?.goal) void goal.pause('closed'); else stop(); },
 	});
@@ -388,41 +455,11 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		}
 	}
 
-	function setConfirmChatRemoval(enabled: boolean) {
-		services.settings.confirmChatRemoval = enabled;
-		void plugin.saveSettings().catch(() => new Notice(text.saveFailed));
-	}
-
-	function removalPrompt(execute: () => void | Promise<void>) {
-		// 勾选只在点确认时生效，取消不会改变设置。
-		let neverAsk = false;
-		return {
-			checkbox: {
-				label: text.chatRemovalNeverAsk,
-				checked: false,
-				onChange: (checked: boolean) => { neverAsk = checked; },
-			},
-			onConfirm: async () => {
-				if (neverAsk) setConfirmChatRemoval(false);
-				await execute();
-			},
-		};
-	}
-
 	function confirmDeleteConversation(conversation: ConversationSummary, trigger: HTMLButtonElement) {
 		if (navigating.current) return;
-		if (!services.settings.confirmChatRemoval) {
-			void manageConversation(conversation.id);
-			return;
-		}
-		confirmAction(services.app, {
-			title: text.chatDeleteConversation,
-			message: text.chatDeleteConfirm.replace('{title}', () => conversation.title || text.chatUntitled),
-			confirmText: text.chatDeleteConversation,
-			cancelText: text.cancel,
-			...removalPrompt(async () => { if (mounted.current) await manageConversation(conversation.id); }),
-			onClose: restoreHistoryFocus(trigger),
-		});
+		confirmHistoryAction(plugin, conversation, 'delete', async () => {
+			if (mounted.current) await manageConversation(conversation.id);
+		}, restoreHistoryFocus(trigger));
 	}
 
 	function restoreHistoryFocus(trigger: HTMLButtonElement) {
@@ -430,7 +467,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		return () => trigger.ownerDocument.defaultView?.requestAnimationFrame(() => {
 			if (!mounted.current || !visible.current) return;
 			const target = trigger.isConnected && !trigger.disabled ? trigger
-				: historyPanel ? (historyPanel.isConnected ? historyPanel : historyTrigger.button) : input.current;
+				: historyPanel ? (historyPanel.isConnected ? historyPanel : historyTrigger?.button) : input.current;
 			target?.focus({ preventScroll: true });
 		});
 	}
@@ -452,24 +489,11 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 
 	function confirmArchiveConversation(conversation: ConversationSummary, trigger: HTMLButtonElement) {
 		if (navigating.current) return;
-		const archive = !conversation.archived;
-		if (!services.settings.confirmChatRemoval) {
-			void applyArchive(conversation, archive);
-			return;
-		}
-		const action = archive ? text.chatArchiveConversation : text.chatUnarchiveConversation;
-		confirmAction(services.app, {
-			title: action,
-			message: conversation.title || text.chatUntitled,
-			confirmText: action,
-			cancelText: text.cancel,
-			...removalPrompt(() => applyArchive(conversation, archive)),
-			onClose: restoreHistoryFocus(trigger),
-		});
+		confirmHistoryAction(plugin, conversation, 'archive', () => applyArchive(conversation, !conversation.archived), restoreHistoryFocus(trigger));
 	}
 
 	function editTurn(taskId: string, steer?: SteerRow) {
-		if (active.current || navigating.current || getAgents().agents.some(subagentIsActive)) return;
+		if (workspaceReadOnly || busy || active.current || navigating.current || getAgents().agents.some(subagentIsActive)) return;
 		if (editing?.taskId === taskId && editing.steerId === steer?.id) {
 			setInstruction(editing.original.instruction);
 			setSkillMentions(editing.original.skillMentions ?? []);
@@ -506,7 +530,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	async function forkTurn(taskId: string) {
-		if (active.current || auxiliary.current || navigating.current) return false;
+		if (workspaceReadOnly || active.current || auxiliary.current || navigating.current) return false;
 		navigating.current = true;
 		setLoading(true);
 		setError('');
@@ -540,9 +564,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (request.selection) throw new SideChatHandoffError(text.queueSelectionUnavailable);
 		if (request.refs.some(pdfAttachmentPath) || fileAttachmentSources(request, false).length
 			|| imageFallback && request.refs.some(imageAttachmentPath)) {
-			throw new SideChatHandoffError(tr('请在普通聊天中发送文档附件。', 'Send document attachments in a regular chat.'));
+			throw new SideChatHandoffError(tr('send-document-attachments-in-a-regular-chat'));
 		}
-		if (request.target) throw new SideChatHandoffError(tr('这条任务已指定服务或子 Agent，请在主聊天中发送。', 'Send this targeted task in the main chat.'));
+		if (request.target) throw new SideChatHandoffError(tr('send-this-targeted-task-in-the-main-chat'));
 		if (navigating.current) throw new SideChatHandoffError(text.sideChatOpenFailed);
 		if (openingSideChat.current) throw new SideChatHandoffError(text.sideChatBusy);
 		if (request.refs.some(({ path, kind }) => isAbsolute(path) && kind !== 'file')) {
@@ -564,6 +588,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			else parentRuns[previous] = current;
 		}
 		try {
+			if (noteDialog) await noteDialog.verify(request.refs, request.chatQuotes ?? []);
 			const start = prompt === request.instruction ? 0 : Math.max(0, request.instruction.trimEnd().length - prompt.length);
 			await openSideChat(plugin, conversationId, parentRuns, {
 				prompt,
@@ -574,7 +599,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				skillMentions: sliceSkillMentions(request, start, start + prompt.length),
 				refs: request.refs,
 				quotes: request.chatQuotes ?? [],
-			}, activeModel ?? chatModel.choice, active.current?.executionMode ?? mode);
+			}, activeModel ?? chatModel.choice, active.current?.executionMode ?? mode, conversation.kind, location?.workspace);
 		} catch (cause) {
 			if (cause instanceof SideChatHandoffError) throw cause;
 			throw new SideChatHandoffError(text.sideChatOpenFailed);
@@ -585,7 +610,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 
 	async function askSideChatQuote(quote: string) {
 		try {
-			await askSideChat({ conversationId, instruction: '', refs: [], chatQuotes: [quote] }, '');
+			await askSideChat({ conversationId, instruction: '', refs: dialog ? vaultRefs(refs) : [], chatQuotes: [quote] }, '');
 			if (mounted.current) setError('');
 		} catch (cause) {
 			if (mounted.current) setError(cause instanceof SideChatHandoffError ? cause.message : text.sideChatOpenFailed);
@@ -638,7 +663,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (details.kind !== 'approval' || !decision.allow) return decision;
 		const { approval } = details;
 		if (decision.remember && (approval.kind === 'shell' || approval.kind === 'vault-shell') && approval.after) {
-			try { await services.localState.approveCommand(approval.target, approval.after); }
+			try { await services.localState.approveCommand(approval.target, approval.after, approval.workspace); }
 			catch { /* 保存失败时仍保留这次允许，下次会再次询问。 */ }
 		}
 		if (decision.switchMode === 'full-access' && !await confirmFullAccessFromApproval()) return { allow: false };
@@ -660,7 +685,11 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 
 	async function perform(draft?: ComposerDraft, resume?: DisplayedRun, queued?: QueuedMessage,
 		command?: { request: TaskRequest; goal?: ChatGoal }, confirmQueue = false): Promise<RunState | undefined> {
-		if (background || active.current || auxiliary.current || navigating.current || chatModel.isSaving()) return;
+		if (workspaceReadOnly || changingWorkspace.current || activity.activeRun(conversationId) || active.current || auxiliary.current || navigating.current || chatModel.isSaving()) return;
+		if (!dialog && (resume || queued || command) && sessions.workspaceStatus) {
+			const status = await refreshWorkspace();
+			if (status?.error) { setError(status.error); if (queued) queue.pause(); return; }
+		}
 		if (planned && ((resume && !resume.request.intent) || (queued && !queued.request.intent) || command?.goal)) return;
 		const choice = chatModel.choice;
 		if (!choice) {
@@ -682,8 +711,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (!queued && !queue.rows.length && queue.paused) queue.resume(Promise.resolve(conversationId));
 		const replaceFrom = draft ? editing?.taskId : undefined;
 		let acceptedDraft = false;
+		let shared: ReturnType<typeof activity.start> | undefined;
 		let displayed = resume ? restoreExecution(resume) : emptyExecution;
 		const onEvent = (event: RunEvent) => {
+			shared?.observer.onEvent?.(event);
 			if (active.current !== submission) return;
 			displayed = updateExecution(displayed, event);
 			setExecution(displayed);
@@ -714,21 +745,27 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			};
 			setExecution(displayed);
 			const edited = replaceFrom ? history.find(({ state }) => state.taskId === replaceFrom)?.request : undefined;
-			const request = resume?.request ?? queued?.request ?? command?.request ??
+			let request = resume?.request ?? queued?.request ?? command?.request ??
 				(draft && draftRequest(draft, conversationId, planned ? 'plan' : edited?.intent,
 					replaceFrom ? edited?.revisesPlanTaskId : planDraftRun.current));
 			if (!request) return;
-			if (draft) request.skillNotePaths ??= services.orchestration.skills.notePaths(draft.refs);
+			if (!resume && genericWorkspace) request = { ...request, workspace: location?.workspace };
+			if (dialog) request.conversationKind = 'dialog';
+			else if (draft) request.skillNotePaths ??= services.orchestration.skills.notePaths(draft.refs);
+			if (noteDialog) {
+				await noteDialog.verify(request.refs, request.chatQuotes ?? []);
+				if (mounted.current && active.current === submission && !submission.stopped) await noteDialog.onSend();
+			}
+			if (!mounted.current || active.current !== submission || submission.stopped) return;
 			const options: SessionRunOptions = { model: choice, rememberConversation: false, executionMode: submission.executionMode, goal: command?.goal };
 			if (queued && confirmQueue) options.confirmQueuedDestination = (previous, current, signal) => new Promise((resolve) => {
 				signal.throwIfAborted();
 				let accepted = false;
-				const old = previous ? `${previous.providerId} / ${previous.model}\n${previous.baseUrl}` : tr('旧记录没有接收方', 'No destination saved');
+				const old = previous ? `${previous.providerId} / ${previous.model}\n${previous.baseUrl}` : tr('no-destination-saved');
 				const close = confirmAction(services.app, {
-					title: tr('确认排队消息的接收方', 'Confirm queued message destination'),
-					message: tr(`原接收方\n${old}\n\n将发送给\n${current.providerId} / ${current.model}\n${current.baseUrl}\n\n这条消息、相关聊天历史和附件将交给新接收方。`,
-						`Previous destination\n${old}\n\nSend to\n${current.providerId} / ${current.model}\n${current.baseUrl}\n\nThis message, related chat history, and attachments will be shared with this destination.`),
-					confirmText: tr('确认发送', 'Confirm send'), cancelText: text.cancel,
+					title: tr('confirm-queued-message-destination'),
+					message: tr('previous-destination-old-send-to-providerid-model-baseurl-this', { old, providerId: current.providerId, model: current.model, baseUrl: current.baseUrl }),
+					confirmText: tr('confirm-send'), cancelText: text.cancel,
 					onConfirm: () => { accepted = mounted.current && active.current === submission && !submission.stopped; },
 					onClose: () => {
 						signal.removeEventListener('abort', close);
@@ -745,11 +782,15 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				}, options)
 					: sessions.submit(request, observer, replaceFrom, options);
 			submission.taskId = run.taskId;
+			if (dialog) shared = activity.start(conversationId, conversationId, currentTitle, request, resume?.model ?? choice, run.taskId);
 			if (request.intent === 'plan') planDraftRun.current = run.taskId;
 			setLiveRequest(request);
 			setLiveModel(resume?.model ?? choice);
 			const result = await run.result;
 			onEvent({ type: 'state', state: result });
+			if (mounted.current && noteDialog && result.status === 'failed' && !displayed.items.some(({ kind }) => kind === 'text')) {
+				setError(result.error ?? text.chatFailed);
+			}
 			if (active.current !== submission) return;
 			if (replaceFrom) {
 				setHistory((previous) => previous.slice(0, editIndex));
@@ -784,6 +825,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			return result;
 		} catch (cause) {
 			if (active.current === submission) {
+				if (genericWorkspace) void refreshWorkspace().catch(() => {});
 				if (resume || replaceFrom || queued || draft && !acceptedDraft) {
 					setExecution(emptyExecution);
 					setLiveRequest(undefined);
@@ -804,6 +846,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				active.current = null;
 				setBusy(false);
 			}
+			shared?.finish();
 			settle();
 		}
 	}
@@ -812,7 +855,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (auxiliary.current) { auxiliary.current.abort(); return; }
 		const submission = active.current;
 		if (!submission) {
-			const taskId = background?.execution.state?.taskId;
+			const taskId = background?.taskId ?? background?.execution.state?.taskId;
 			if (taskId) void sessions.cancel(taskId).catch(() => {});
 			return;
 		}
@@ -826,8 +869,15 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		}
 	}
 
-	function addRef(ref: NoteRef) {
+	function projectReference(ref: NoteRef): NoteRef {
+		if (!genericWorkspace || ref.pastedImage) return ref;
+		const root = (services.app.vault.adapter as FileSystemAdapter).getBasePath();
+		return { ...ref, path: resolve(root, ref.path), addedExternal: true };
+	}
+
+	function addRef(inputRef: NoteRef) {
 		if (navigating.current) return;
+		const ref = projectReference(inputRef);
 		setSkillScope(undefined);
 		setRefs((previous) => previous.some((existing) => existing.path === ref.path)
 			? previous.map((existing) => existing.path === ref.path ? ref : existing)
@@ -856,12 +906,12 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 
 	async function createGoal(draft: ComposerDraft) {
 		if (!chatModel.choice) throw new Error(text.chatModelMissing);
-		if (draft.target) throw new Error(tr('请先移除已选的服务或子 Agent。', 'Remove the selected service or subagent first.'));
-		if (!draft.refs.every(validGoalRef)) throw new Error(tr('目标只支持添加库内资料，请移除库外文件。', 'Remove external files before starting the goal.'));
+		if (draft.target) throw new Error(tr('remove-the-selected-service-or-subagent-first'));
+		if (!draft.refs.every(ref => validGoalRef(ref, location?.workspace))) throw new Error(tr('remove-external-files-before-starting-the-goal'));
 		const objective = draft.instruction.trim();
 		const start = draft.instruction.length - draft.instruction.trimStart().length;
 		const created = await goal.create(objective, {
-			refs: draft.refs, chatQuotes: draft.quotes, skillScope: draft.skillScope,
+			refs: draft.refs, chatQuotes: draft.quotes, skillScope: draft.skillScope, workspace: genericWorkspace ? location?.workspace : undefined,
 			imageSourcePath: draft.imageSourcePath,
 			skillNotePaths: services.orchestration.skills.notePaths(draft.refs),
 			skillMentions: sliceSkillMentions(draft, start, start + objective.length),
@@ -871,7 +921,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	async function submitDraft(value: string, mentions: SkillMention[], scope: string[]) {
-		if (navigating.current) return;
+		if (location?.error || changingWorkspace.current || navigating.current) return;
 		const imageSourcePath = imageLinkSource(services.app, value,
 			editing ? history.find(({ state }) => state.taskId === editing.taskId)?.request.imageSourcePath : undefined);
 		const draft = { instruction: value, refs, quotes, skillMentions: mentions, skillScope: scope, target, imageSourcePath };
@@ -889,12 +939,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				const hasFile = refs.some(fileAttachmentPath) || imageFallback;
 				const pdfUsable = Boolean(pdfModel && isPdfAnalysisModelAvailable(services.settings, pdfModel, models));
 				const fileUsable = fileKeyConfigured;
-				const missingPdfModel = () => new Error(tr('请先在「服务 → 文档解析」中选择可用的 PDF 解析模型。',
-					'Select an available PDF analysis model in Services → Document analysis first.'));
-				const missingFileModel = () => new Error(tr('请先在「服务 → 文档解析」中关联文件解析的 DeepSeek API 密钥。',
-					'Link a DeepSeek API key for file parsing in Services → Document analysis first.'));
-				const missingAnyModel = () => new Error(tr('请先在「服务 → 文档解析」中选择可用的 PDF 解析模型或关联文件解析密钥。',
-					'Select a PDF analysis model or link a file parsing key in Services → Document analysis first.'));
+				const missingPdfModel = () => new Error(tr('select-an-available-pdf-analysis-model-in-services-document'));
+				const missingFileModel = () => new Error(tr('link-a-deepseek-api-key-for-file-parsing-in'));
+				const missingAnyModel = () => new Error(tr('select-a-pdf-analysis-model-or-link-a-file'));
 				const resolveDestination = async () => {
 					if (!choice) return;
 					await models.prepareModel?.(choice);
@@ -930,11 +977,18 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				}
 				if (!mounted.current || !visible.current || navigating.current) return;
 				if (!destinations?.destination) {
-					setError(tr('请先为当前模型配置明确的接收地址，再添加排队消息。', 'Set an explicit endpoint for this model before queuing a message.'));
+					setError(tr('set-an-explicit-endpoint-for-this-model-before-queuing'));
 					return;
 				}
 				const request = draftRequest(draft, conversationId, planned ? 'plan' : undefined, planDraftRun.current);
-				request.skillNotePaths = services.orchestration.skills.notePaths(refs);
+				if (dialog) request.conversationKind = 'dialog';
+				else if (genericWorkspace) request.workspace = location?.workspace;
+				else request.skillNotePaths = services.orchestration.skills.notePaths(refs);
+				if (noteDialog) {
+					await noteDialog.verify(request.refs, request.chatQuotes ?? []);
+					await noteDialog.onSend();
+					if (!mounted.current || !visible.current) return;
+				}
 				queue.add(request, Promise.resolve(conversationId), destinations.destination, destinations.pdfDestination, destinations.fileDestination);
 				clearDraft(draft);
 				setError('');
@@ -945,41 +999,45 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	function slashUnavailable(name: SlashCommandName, args: string): string | undefined {
+		if (workspaceReadOnly) return tr('workspace-chat-read-only');
+		if (genericWorkspace && (name === 'review' || name === 'diff')) return tr('workspace-note-unavailable');
 		if (!selected || navigating.current) return text.chatLoadingHistory;
+		if (dialog && !slashCommandAllowed(name, 'dialog')) return tr('dialog-command-unavailable');
+		if (dialog && name === 'mcp' && (!availableMcp.length || !readOnlyMcpTargets(plugin).length)) return tr('dialog-no-readonly-mcp');
 		if (name === 'side' && !sideChatReady) return sideChatEmpty;
 		if (name === 'plan' && args && (refs.some(pdfAttachmentPath) || refs.some(fileAttachmentPath) || imageFallback)) {
-			return tr('请在普通聊天中发送文档附件。', 'Send document attachments in a regular chat.');
+			return tr('send-document-attachments-in-a-regular-chat');
 		}
 		const goalAction = name === 'goal' && slashGoalActions.some((action) => action === args.toLowerCase());
 		const switchingDuringWork = (name === 'plan' || (name === 'goal' && !goalAction)) && busy && !active.current?.goal;
 		if (switchingDuringWork || (busy && ['clear', 'review', 'compact', 'recap', 'approve', 'presets', 'export'].includes(name))) {
-			return tr('当前任务结束后可用。', 'Available after the current task finishes.');
+			return tr('available-after-the-current-task-finishes');
 		}
 		if (editing && ['plan', 'review', 'compact', 'recap', 'goal'].includes(name)) {
-			return tr('请先完成或退出消息编辑。', 'Finish or cancel editing this message first.');
+			return tr('finish-or-cancel-editing-this-message-first');
 		}
 		if (['review', 'compact', 'recap'].includes(name) || (name === 'plan' && args)) {
 			if (!chatModel.choice) return text.chatModelMissing;
-			if (chatModel.isSaving()) return tr('正在保存模型选择。', 'The model selection is being saved.');
+			if (chatModel.isSaving()) return tr('the-model-selection-is-being-saved');
 		}
-		if (composerMode && (name === 'mcp' || name === 'agents')) return tr('请先关闭计划或目标标签。', 'Close the Plan or Goal label first.');
+		if (composerMode && (name === 'mcp' || name === 'agents')) return tr('close-the-plan-or-goal-label-first');
 		if ((name === 'plan' || (name === 'goal' && !goalAction)) && target) {
-			return tr('请先移除已选的服务或子 Agent。', 'Remove the selected service or subagent first.');
+			return tr('remove-the-selected-service-or-subagent-first');
 		}
 		if (name === 'approve' && (mode !== 'auto-review' || planned || !denials.current.length)) {
-			return tr('没有可重试的自动审核操作。', 'There is no denied auto-review action to retry.');
+			return tr('there-is-no-denied-auto-review-action-to-retry');
 		}
 		if (name === 'goal' && (args.toLowerCase() === 'resume' || args && !goalAction)) {
 			if (!chatModel.choice) return text.chatModelMissing;
 		}
 		if (name === 'goal' && args.toLowerCase() === 'resume' && composerMode) {
-			return tr('请先关闭计划或目标标签。', 'Close the Plan or Goal label first.');
+			return tr('close-the-plan-or-goal-label-first');
 		}
 		if ((name === 'goal' || name === 'plan') && !goal.ready) return goal.error || text.chatLoadingHistory;
 		return undefined;
 	}
 
-	function confirmPlan(mode: NonNullable<TaskRequest['approvedPlanMode']>) {
+	async function confirmPlan(mode: NonNullable<TaskRequest['approvedPlanMode']>) {
 		if (!plan || !mounted.current || !visible.current || planToConfirm.current !== plan
 			|| active.current || auxiliary.current || navigating.current) return;
 		planToConfirm.current = undefined;
@@ -998,7 +1056,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	async function runAuxiliary<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-		if (auxiliary.current || active.current) throw new Error(tr('当前任务正在运行。', 'A task is already running.'));
+		if (auxiliary.current || active.current) throw new Error(tr('a-task-is-already-running'));
 		const controller = new AbortController();
 		auxiliary.current = controller;
 		setBusy(true);
@@ -1031,13 +1089,13 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	function reviewTargets(hasChanges: boolean) {
 		const current = app.workspace.getActiveFile();
 		return [
-			...(hasChanges ? [{ kind: 'changes' as const, id: 'changes', label: tr('本次聊天的改动', 'Changes in this chat'),
-				searchLabel: tr('审查本次聊天的改动', 'Review changes in this chat'), keywords: ['review-changes', tr('改动', 'Changes')] }] : []),
+			...(hasChanges ? [{ kind: 'changes' as const, id: 'changes', label: tr('changes-in-this-chat'),
+				searchLabel: tr('review-changes-in-this-chat'), keywords: ['review-changes', tr('changes')] }] : []),
 			...(current?.extension === 'md' && reviewablePath(current.path) ? [{ kind: 'file' as const,
 				id: `file:${current.path}`, label: current.path, file: current,
-				searchLabel: tr('审查当前笔记', 'Review current note'), keywords: ['review-current-note', current.basename, current.path] }] : []),
-			{ kind: 'pick' as const, id: 'pick', label: tr('选择笔记', 'Choose a note'),
-				searchLabel: tr('审查其他笔记', 'Review another note'), keywords: ['review-note', tr('选择笔记', 'Choose a note')] },
+				searchLabel: tr('review-current-note'), keywords: ['review-current-note', current.basename, current.path] }] : []),
+			{ kind: 'pick' as const, id: 'pick', label: tr('choose-a-note'),
+				searchLabel: tr('review-another-note'), keywords: ['review-note', tr('choose-a-note')] },
 		];
 	}
 
@@ -1046,6 +1104,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	function getSlashSubcommands(): SlashSubcommand[] {
+		if (dialog) return [];
 		const hasChanges = execution.state?.messages.some(({ noteChange }) => noteChange)
 			|| visibleHistory.some(({ state }) => state.messages.some(({ noteChange }) => noteChange))
 			|| agentRuns.some(({ state }) => state.messages.some(({ noteChange }) => noteChange))
@@ -1057,7 +1116,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			for (const denial of [...denials.current].reverse()) {
 				const { id, approval } = denial;
 				rows.push({ name: 'approve', subcommand: id, label: approvalLabel(denial),
-					keywords: ['approve', tr('批准', 'Approve'), approval.title, approval.target ?? ''] });
+					keywords: ['approve', tr('approve'), approval.title, approval.target ?? ''] });
 			}
 		}
 		return rows;
@@ -1069,7 +1128,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		const targets = reviewTargets(changed.length > 0);
 		const target = subcommand ? targets.find(({ id }) => id === subcommand)
 			: inline && changed.length ? targets[0]
-				: await controls.ui.choose(tr('选择要检查的内容', 'Choose what to review'), targets, ({ label }) => label);
+				: await controls.ui.choose(tr('choose-what-to-review'), targets, ({ label }) => label);
 		if (!target) return false;
 		const file = target.kind === 'file' ? target.file : target.kind === 'pick' ? await controls.ui.choose(target.label,
 			(query) => vaultSuggestions(app, query, (item): item is TFile => 'extension' in item && item.extension === 'md'
@@ -1079,19 +1138,16 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			const root = await realpath((app.vault.adapter as FileSystemAdapter).getBasePath());
 			const expected = resolve(root, file.path);
 			if (await realpath(expected) !== expected || file.stat.size > MAX_REVIEW_MATERIAL_BYTES) {
-				throw new Error(tr('请选择库内的普通 Markdown 笔记。', 'Choose a regular Markdown note within the vault.'));
+				throw new Error(tr('choose-a-regular-markdown-note-within-the-vault'));
 			}
 		}
 		const material = target.kind === 'changes' ? reviewChanges(changed) : `${file!.path}\n\n${await app.vault.cachedRead(file!)}`;
-		if (new TextEncoder().encode(material).length > MAX_REVIEW_MATERIAL_BYTES) throw new Error(tr(
-			'检查内容过长，请选择较短的笔记。', 'The review material is too long. Choose a shorter note.'));
+		if (new TextEncoder().encode(material).length > MAX_REVIEW_MATERIAL_BYTES) throw new Error(tr('the-review-material-is-too-long-choose-a-shorter'));
 		const title = file?.path ?? target.label;
-		const send = await controls.ui.confirm(tr('检查笔记', 'Review notes'), tr(
-			`检查对象：${title}。内容会发给模型：${chatModel.choice?.model ?? ''}。`,
-			`Review ${title} with ${chatModel.choice?.model ?? ''}. Its content will be sent to the model.`), tr('开始检查', 'Start review'));
+		const send = await controls.ui.confirm(tr('review-notes'), tr('review-title-with-value2-its-content-will-be-sent', { title, value2: chatModel.choice?.model ?? '' }), tr('start-review'));
 		if (!send || !mounted.current || !visible.current) return false;
 		void perform(undefined, undefined, undefined, {
-			request: { conversationId, instruction: inline || tr(`检查 ${title}`, `Review ${title}`), refs: [], intent: 'review', reviewMaterial: material },
+			request: { conversationId, instruction: inline || tr('review-title', { title }), refs: [], intent: 'review', reviewMaterial: material },
 		});
 		return true;
 	}
@@ -1102,18 +1158,20 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	};
 	async function runSlash(command: SlashCommand, controls: CommandUi, inputText = instruction): Promise<boolean> {
 		const { name, args, subcommand } = command;
-		if (args && !slashCommandAcceptsArgs(name)) throw new Error(tr('这条命令不接受额外文字。', 'This command does not accept arguments.'));
+		if (args && !slashCommandAcceptsArgs(name)) throw new Error(tr('this-command-does-not-accept-arguments'));
 		const unavailable = slashUnavailable(name, args);
 		if (unavailable) throw new Error(unavailable);
 		if (name === 'clear' && args.length > 120) {
-			throw new Error(tr('对话名称最多 120 个字符。', 'Chat names can be up to 120 characters.'));
+			throw new Error(tr('chat-names-can-be-up-to-120-characters'));
 		}
 		switch (name) {
 			case 'clear': onNew(args || undefined); return true;
 			case 'skills': return controls.openSkills();
 			case 'mcp':
 			case 'agents': {
-				const choice = await (name === 'mcp' ? chooseSlashMcp(plugin, controls.ui, runAuxiliary) : chooseSlashAgent(plugin, controls.ui));
+				const choice = dialog
+					? (await controls.ui.choose(tr('dialog-mcp-services'), readOnlyMcpTargets(plugin), ({ target }) => target.label))?.target
+					: await (name === 'mcp' ? chooseSlashMcp(plugin, controls.ui, runAuxiliary) : chooseSlashAgent(plugin, controls.ui));
 				if (!choice || !mounted.current || !visible.current) return false;
 				if ('prompt' in choice) {
 					setInstruction((current) => !current.trim() || parseSlashCommand(current)?.name === 'mcp'
@@ -1127,7 +1185,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				if (openingSideChat.current) throw new Error(text.sideChatBusy);
 				const draft = slashDraft(command, inputText);
 				draft.skillScope ??= services.orchestration.skills.scope(refs);
-				const mentions = await prepareSkillMentions(draft, services.orchestration.skills, draft.skillScope);
+				const mentions = dialog ? [] : await prepareSkillMentions(draft, services.orchestration.skills, draft.skillScope);
 				return sendSideCommand({ ...draft, skillMentions: mentions }, args);
 			}
 			case 'export': return exportSlash(app, visibleHistory, args, currentTitle, controls.ui);
@@ -1135,15 +1193,15 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			case 'config': return openSlashSettings(plugin);
 			case 'approve': {
 				const denial = subcommand ? denials.current.find(({ id }) => id === subcommand)
-					: await controls.ui.choose(tr('选择要重试的操作', 'Choose an action to retry'), [...denials.current].reverse(), approvalLabel);
+					: await controls.ui.choose(tr('choose-an-action-to-retry'), [...denials.current].reverse(), approvalLabel);
 				if (!denial) return false;
-				if (!await controls.ui.confirm(tr('仅批准这一次重试', 'Approve one retry'),
-					[denial.approval.title, denial.approval.target, denial.approval.after].filter(Boolean).join('\n'), tr('批准并重试', 'Approve and retry'))) return false;
+				if (!await controls.ui.confirm(tr('approve-one-retry'),
+					[denial.approval.title, denial.approval.target, denial.approval.after].filter(Boolean).join('\n'), tr('approve-and-retry'))) return false;
 				if (!visible.current || !denials.current.includes(denial) || slashUnavailable('approve', '')) return false;
 				denials.current = denials.current.filter(({ id }) => id !== denial.id);
 				const result = await runAuxiliary((signal) => denial.retry(signal));
 				if (result.isError) throw new Error(result.content);
-				return controls.ui.show(tr('重试结果', 'Retry result'), [result.content]);
+				return controls.ui.show(tr('retry-result'), [result.content]);
 			}
 			case 'presets': {
 				const result = command.presetIndex === undefined ? await showSlashPresets({
@@ -1157,9 +1215,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					if (preset.name === 'presets') return false;
 					return runSlash(preset, controls, result);
 				}
-				if (readSlashDraft(result)) throw new Error(tr('预设中的命令无法识别。', 'The preset contains an unknown command.'));
-				const scope = skillScope ?? services.orchestration.skills.scope(refs);
-				const mentions = await prepareSkillMentions({ instruction: result }, services.orchestration.skills, scope);
+				if (readSlashDraft(result)) throw new Error(tr('the-preset-contains-an-unknown-command'));
+				const scope = dialog ? [] : skillScope ?? services.orchestration.skills.scope(refs);
+				const mentions = dialog ? [] : await prepareSkillMentions({ instruction: result }, services.orchestration.skills, scope);
 				await submitDraft(result, mentions, scope);
 				return true;
 			}
@@ -1218,15 +1276,15 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					return output;
 				});
 				return showSlashSummary(app, controls.ui,
-					name === 'recap' ? tr('进展小结', 'Conversation recap') : tr('已整理聊天上下文', 'Chat context compacted'), summary);
+					name === 'recap' ? tr('conversation-recap') : tr('chat-context-compacted'), summary);
 			}
 			case 'diff': return showSlashDiff(noteChanges(), controls.ui);
 			case 'review': return reviewNotes(args, controls, subcommand);
 		}
 	}
 
-	function continueQueue() {
-		if (active.current || navigating.current || queue.isUpdating() || queue.rows.some(({ pending }) => pending)) return;
+	async function continueQueue() {
+		if (location?.error || active.current || navigating.current || queue.isUpdating() || queue.rows.some(({ pending }) => pending)) return;
 		setError('');
 		const next = queue.rows[0];
 		if (!next) return;
@@ -1238,11 +1296,40 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (!queue.isUpdating() && !queue.sentToSide(next.id)) void perform(undefined, undefined, next);
 	});
 	const head = queue.rows[0];
+	const workspaceLocked = Boolean(location?.locked || history.length || queue.rows.length || goal.value || hasActiveAgents);
+	async function selectWorkspace(path: string, prepared?: Workspace) {
+		if (!location || workspaceReadOnly || !sessions.changeWorkspace || path === currentWorkspace?.path || !visible.current
+			|| changingWorkspace.current || workspaceLocked || active.current || navigating.current) return;
+		changingWorkspace.current = true;
+		setWorkspaceSelecting(true);
+		try {
+			const next = prepared ?? (await sessions.previewWorkspace?.(path))?.workspace;
+			if (!next || !mounted.current || !visible.current) return;
+			if (next.mode === 'directory' && next.path !== path) throw new Error(tr('workspace-new-chat-unavailable'));
+			await sessions.changeWorkspace(conversationId, next, location.workspace.version);
+			if (!mounted.current) return;
+			workspaceRevision.current++;
+			setLocation({ workspace: next, locked: false });
+			setRefs([]);
+			setQuotes([]);
+			setSkillScope(undefined);
+			setError('');
+		} finally {
+			changingWorkspace.current = false;
+			if (mounted.current) setWorkspaceSelecting(false);
+		}
+	}
 	useEffect(() => {
-		if (busy || loading || managingHistory || chatModel.saving || chatModel.selecting || queue.paused || queue.updating
+		if (!dialog && workspaceLocked && !location?.locked && sessions.workspaceStatus) {
+			void refreshWorkspace().catch(() => {});
+		}
+	}, [dialog, workspaceLocked, location?.locked, sessions, refreshWorkspace]);
+	const oldWorkspaceQueue = Boolean(head?.request.workspace?.version && location && head.request.workspace.version !== location.workspace.version);
+	useEffect(() => {
+		if (location?.error || oldWorkspaceQueue || busy || loading || managingHistory || chatModel.saving || chatModel.selecting || queue.paused || queue.updating
 			|| !head || head.pending || head.failed || head.request.selection || (planned && !head.request.intent)) return;
 		startNext(head);
-	}, [busy, loading, managingHistory, chatModel.saving, chatModel.selecting, queue.paused, queue.updating, head, planned]);
+	}, [busy, loading, managingHistory, chatModel.saving, chatModel.selecting, queue.paused, queue.updating, head, planned, location?.error, oldWorkspaceQueue]);
 
 	function queuedMessage(id: string) {
 		const message = queue.rows.find((row) => row.id === id && !row.pending && !row.failed);
@@ -1256,11 +1343,35 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		&& !loading && !managingHistory && busy && Boolean(activeTaskId
 		&& !liveRequest?.intent && sessions.canSteer(conversationId, activeTaskId));
 
-	const historyNavigation = selected && <ChatNavigation app={plugin.app} trigger={historyTrigger} conversations={conversations} conversationId={conversationId}
+	const rootPath = sessions.workspaceStatus
+		? (services.app.vault.adapter as FileSystemAdapter).getBasePath()
+		: undefined;
+	const rootWorkspace = rootPath ? { ...workspaceItem(rootPath), name: services.app.vault.getName?.() ?? workspaceItem(rootPath).name } : undefined;
+	const activeDirectory = location?.workspace ?? conversation.workspace;
+	const currentWorkspace = activeDirectory?.mode === 'directory' ? workspaceItem(activeDirectory.path) : rootWorkspace;
+	const workspaceItems = rootWorkspace ? [
+		rootWorkspace,
+		...[...new Set([
+			...services.localState.workspacePaths(),
+			...conversations.flatMap(row => row.workspacePath ? [row.workspacePath] : []),
+			...(activeDirectory?.mode === 'directory' ? [activeDirectory.path] : []),
+		])].filter(path => path !== rootPath).map(workspaceItem),
+	] : [];
+	const workspaceGroups = currentWorkspace && onNewInWorkspace ? {
+		items: workspaceItems, activePath: currentWorkspace.path,
+		onNew: (path: string) => onNewInWorkspace(path, path === rootPath),
+	} : undefined;
+	const recentList = {
+		app: plugin.app, conversations: conversations.filter(({ archived }) => !archived), conversationId, disabled: managingHistory,
+		onSelect: (id: string) => void switchConversation(id), onRename: manageConversation,
+		onArchive: confirmArchiveConversation, onDelete: confirmDeleteConversation,
+	};
+
+	const historyNavigation = selected && historyTrigger && <ChatNavigation app={plugin.app} trigger={historyTrigger} conversations={conversations} conversationId={conversationId}
 		disabled={loading || managingHistory}
 		onRename={manageConversation}
 		onArchive={confirmArchiveConversation} onDelete={confirmDeleteConversation}
-		onSelect={(id) => void switchConversation(id)} onRefresh={refreshConversations} />;
+		onSelect={(id) => void switchConversation(id)} onRefresh={refreshConversations} workspaceGroups={workspaceGroups} />;
 
 	const interactiveViewContext = useMemo(
 		() => conversationId ? { host: services.interactiveViews, conversationId } : undefined,
@@ -1268,7 +1379,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	);
 
 	return <MetricPopoverProvider>
-		<div ref={chatStatusBarSpace} className="scribe-app" data-layout={landing ? 'landing' : 'conversation'} onKeyDown={(event) => {
+		<div ref={noteDialog ? undefined : chatStatusBarSpace} className="scribe-app" data-layout={landing ? 'landing' : 'conversation'} onKeyDown={(event) => {
 			if (!busy || event.defaultPrevented || composerShortcut(event.nativeEvent) !== 'escape'
 				|| !(event.target instanceof Element) || !event.currentTarget.contains(event.target)
 				|| event.target.closest('select, [role="dialog"], .scribe-subagents-panel')) return;
@@ -1280,42 +1391,48 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			<ConversationLinks.Provider value={{ activity, sourceId: conversationId, conversations,
 				open: (link) => { void plugin.openLinkedConversation(link); } }}>
 			<InteractiveViewContext.Provider value={interactiveViewContext}>
-			<ChatConversationBody landing={landing} text={text} services={services} conversationId={conversationId}
+			{noteVisible && <ChatConversationBody landing={landing} text={text} services={services} conversationId={conversationId}
 				shownExecution={background?.execution ?? shownExecution} liveRequest={background?.request ?? liveRequest} liveModel={background?.model ?? liveModel}
 				shownHistory={background?.execution.state ? shownHistory.filter(({ state }) => state.taskId !== background.execution.state?.taskId) : shownHistory}
 				agentSnapshot={agentSnapshot} loading={loading} editing={editing}
 				automaticReview={!landing && active.current?.executionMode === 'auto-review'}
 				openAgent={openAgent} subagentNames={subagentNames} receivedSubmissions={receivedSubmissions}
 				managingHistory={managingHistory} addQuote={addQuote} askSideChatQuote={askSideChatQuote}
-				busy={busy} hasActiveAgents={hasActiveAgents} editTurn={editTurn} forkTurn={forkTurn}
+				busy={busy} hasActiveAgents={hasActiveAgents} editTurn={editTurn} forkTurn={forkTurn} readOnly={workspaceReadOnly}
 				selected={selected} open={open} subagents={subagents} questionVisible={Boolean(displayedQuestion)}
-				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics} />
+				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics} />}
 			</InteractiveViewContext.Provider>
 			</ConversationLinks.Provider>
 			<ChatComposerStatus composerMode={composerMode} plan={plan} eligiblePlan={eligiblePlan} services={services}
 				planDraftRun={planDraftRun} setComposerMode={setComposerMode} setInstruction={setInstruction} input={input}
-				conversationId={conversationId} setHistory={setHistory} confirmPlan={confirmPlan} queue={queue} canSteer={canSteer}
+				conversationId={conversationId} setHistory={setHistory} confirmPlan={mode => void confirmPlan(mode)} queue={queue} canSteer={canSteer}
 				queuedMessage={queuedMessage} active={active} text={text} sessions={sessions}
-				askSideChat={askSideChat} goal={goal} />
+				askSideChat={askSideChat} goal={goal} readOnly={workspaceReadOnly} />
 			{displayedPrompt && !displayedQuestion && <SubagentRequests app={services.app} prompt={displayedPrompt} selected={selected} onInspect={openAgent}
 				executionMode={active.current?.executionMode ?? mode} />}
 			{(!displayedPrompt || question.pending) && <TaskInput
 				inputRef={input} suspended={Boolean(question.pending)} visible={selected && open}
 				busy={busy}
-				disabled={loading || managingHistory}
+				disabled={loading || managingHistory || workspaceSelecting || workspaceReadOnly}
+				workspaceUnavailable={Boolean(location?.error)}
+				workspacePicker={!dialog && currentWorkspace && <ConversationWorkspace app={services.app} sessions={sessions}
+					current={currentWorkspace} paths={workspaceItems} locked={workspaceLocked || workspaceReadOnly || busy}
+					disabled={!selected || !open || !location || loading || managingHistory || workspaceSelecting || !sessions.previewWorkspace}
+					onSelect={selectWorkspace} onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
 				conversationId={conversationId}
-				skills={services.orchestration.skills} skillScope={skillScope} skillMentions={skillMentions}
+				dialog={dialog} skills={services.orchestration.skills} skillScope={skillScope} skillMentions={skillMentions}
 				target={target} onRemoveTarget={() => setTarget(undefined)}
 				context={{
-					app: services.app, refs, quotes, onAdd: addRef, onAddQuote: addQuote, activeNote: plugin.activeNote.note,
+					app: services.app, refs, quotes, onAdd: addRef, onAddQuote: addQuote, genericWorkspace,
+					activeNote: genericWorkspace ? undefined : noteDialog ? () => noteDialog.path : plugin.activeNote.note,
 					conversationStore: services.orchestration.conversations, conversationIndex: conversations,
 					onRemove: (path) => { setSkillScope(undefined); setRefs((previous) => previous.filter((ref) => ref.path !== path)); },
 					onRemoveQuotes: (removed) => setQuotes((previous) => previous.filter((quote) => !removed.includes(quote))),
 				}}
 				contextMetric={!loading && metrics.context && <ContextMetric context={metrics.context} />}
-				executionMode={selected ? { value: active.current?.executionMode ?? mode, queuePending: Boolean(queue.rows.length) || hasActiveAgents,
+				executionMode={!dialog && selected ? { value: active.current?.executionMode ?? mode, queuePending: Boolean(queue.rows.length) || hasActiveAgents,
 					onChange: changeExecutionMode } : undefined}
-				composerMode={composerMode ? { kind: composerMode, onClose: () => setComposerMode(undefined) } : undefined}
+				composerMode={composerMode && !workspaceReadOnly ? { kind: composerMode, onClose: () => setComposerMode(undefined) } : undefined}
 				modelGroups={chatModel.groups}
 				modelValue={chatModel.value}
 				modelSaving={chatModel.saving}
@@ -1327,32 +1444,30 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				thinking={chatModel.thinking}
 				onModelChange={changeModel}
 				onThinkingChange={(level) => void changeThinking(level)}
-				error={error}
+				error={workspaceReadOnly ? tr('workspace-chat-read-only') : location?.error || error || (!noteVisible && noteRunError) || ''}
 				instruction={instruction}
-				slashCommands={{ surface: 'main', goalActions: Boolean(goal.value), getSubcommands: getSlashSubcommands,
-					hiddenCommands: sideChatReady ? undefined : ['side'],
+				slashCommands={{ surface: dialog ? 'dialog' : 'main', goalActions: Boolean(goal.value), getSubcommands: getSlashSubcommands,
+					hiddenCommands: [...(!sideChatReady ? ['side' as const] : []), ...(genericWorkspace ? ['review' as const, 'diff' as const] : []), ...(dialog && !availableMcp.length ? ['mcp' as const] : [])],
 					getPresets: () => readPresets(services.settings.slashPresets),
-					getTargets: () => getSlashTargets(plugin), subscribeTargets: subscribeSlashTargets, selectTarget: setTarget, unavailable: slashUnavailable, run: runSlash }}
+					getTargets: () => dialog ? availableMcp : getSlashTargets(plugin), subscribeTargets: subscribeSlashTargets, selectTarget: setTarget, unavailable: slashUnavailable, run: runSlash }}
 				onChange={(value, mentions, scope) => {
 					setInstruction(value); setSkillMentions(mentions);
 					if (scope || !value) setSkillScope(scope);
 				}}
 				onSubmit={submitDraft}
-				queueDuringRun
-				onContinueQueue={queue.paused && head && !head.request.selection ? continueQueue : undefined}
+				queueDuringRun={!dialog || !background}
+				onContinueQueue={!location?.error && !oldWorkspaceQueue && queue.paused && head && !head.request.selection ? () => void continueQueue() : undefined}
 				queueContinuingDisabled={queue.rows.some(({ pending }) => pending)}
-				onResume={!busy && !loading && !editing && !quotes.length && resumable && !resumable.request.goalRound
+				onResume={!location?.error && !busy && !loading && !editing && !quotes.length && resumable && !resumable.request.goalRound
 					&& (composerMode === undefined || planned && resumable.request.intent === 'plan')
 					? () => void perform(undefined, resumable) : undefined}
 				onStop={() => { if (active.current?.goal) void goal.pause('manual'); else stop(); }}
 			/>}
 			{question.pending && <QuestionCard key={question.pending.id} questions={question.pending.questions}
 				respond={question.pending.respond} selected={selected} hidden={!displayedQuestion} />}
-			{landing && conversations.some(({ archived }) => !archived) && <section className="scribe-chat-recents" aria-label={text.chatRecentConversations}>
+			{landing && (workspaceGroups || recentList.conversations.length > 0) && <section className="scribe-chat-recents" aria-label={text.chatRecentConversations}>
 				<h2>{text.chatRecentConversations}</h2>
-				<ConversationList app={plugin.app} conversations={conversations.filter(({ archived }) => !archived)} conversationId={conversationId} disabled={managingHistory}
-					onSelect={(id) => void switchConversation(id)} onRename={manageConversation}
-					onArchive={confirmArchiveConversation} onDelete={confirmDeleteConversation} />
+				{workspaceGroups ? <WorkspaceConversationList {...recentList} groups={workspaceGroups} /> : <ConversationList {...recentList} />}
 			</section>}
 			{historyNavigation}
 		</div>

@@ -43,6 +43,11 @@ function taskInfo(task: ChatTask, full: boolean) {
 		...(full && { description: task.description, activeForm: task.activeForm }) };
 }
 
+export async function latestTaskList(store: NonNullable<ToolContext['chatTasks']>) {
+	const batch = (await store.list()).at(-1);
+	return { batch: batch?.id, tasks: batch?.tasks.map((task) => taskInfo(task, false)) ?? [] };
+}
+
 const definitions: ToolDefinition[] = [{
 	name: 'TaskList', concurrentSafe: true, description: '查看本聊天当前一批任务的状态、负责人和依赖。带 taskId 时改为返回该任务的完整要求。', isReadOnly: true,
 	inputSchema: schema({ taskId }, []),
@@ -53,10 +58,7 @@ const definitions: ToolDefinition[] = [{
 			const id = requiredText(args, 'taskId');
 			return { run: async () => JSON.stringify(taskInfo(await store.get(id), true)) };
 		}
-		return { run: async () => {
-			const batch = (await store.list()).at(-1);
-			return JSON.stringify({ batch: batch?.id, tasks: batch?.tasks.map((task) => taskInfo(task, false)) ?? [] });
-		} };
+		return { run: async () => JSON.stringify(await latestTaskList(store)) };
 	},
 }, {
 	name: 'TaskCreate', description: '在本聊天清单中新增待办。可用已有编号设置先后依赖。', isReadOnly: false,

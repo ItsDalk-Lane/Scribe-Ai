@@ -11,7 +11,7 @@ import type { App } from 'obsidian';
 import type { ConversationToolAccess } from '../conversationTools';
 import type { PreparedTool, ToolContext } from '../../types';
 
-const app = { vault: { configDir: '.obsidian' } } as unknown as App;
+const app = { vault: { configDir: 'fixture-vault-config' } } as unknown as App;
 
 function fixture(intent?: 'plan') {
 	const asked: string[] = [];
@@ -28,7 +28,7 @@ function fixture(intent?: 'plan') {
 		const ctx = await createRunContext({ id: 'run', createdAt: 0, updatedAt: 0, status: 'running',
 			request: { conversationId: 'chat', instruction: '整理对话', refs: [], ...(intent && { intent }) } },
 		{ cwd: process.cwd(), model: { providerId: 'p', model: 'm' }, signal: new AbortController().signal, observer: {} },
-		'.obsidian', () => true, false, 'ask');
+		app.vault.configDir, () => true, false, 'ask');
 		return { ...ctx, app, conversationTools: access, readDelivery: createReadDelivery() } as ToolContext;
 	};
 	return { registry, executor, run, asked };

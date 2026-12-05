@@ -1,4 +1,6 @@
-import { getLanguage } from 'obsidian';
+import { skillDiagnostic } from '../skills/skillDiagnostics';
+import { skillDescription, skillSourceLabel } from '../skills/skillLabels';
+import { selectUiText } from '../uiLanguage';
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject, TextareaHTMLAttributes } from 'react';
 import { Badge } from '../../ui/Badge';
@@ -35,6 +37,7 @@ interface Props extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onCha
 	target?: TaskTarget;
 	onRemoveTarget?: () => void;
 	registry: SkillRegistry;
+	dialog?: boolean;
 	refs: NoteRef[];
 	scope?: string[];
 	slash?: SlashSuggestionOptions;
@@ -47,11 +50,11 @@ interface Props extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onCha
 }
 
 export function skillMenuText() {
-	const lang = getLanguage().toLowerCase();
-	if (lang.startsWith('zh')) return /tw|hk|hant/u.test(lang)
-		? { title: '技能', search: '搜尋技能', empty: '沒有符合的技能', loading: '正在讀取技能…', enable: '啟用', disable: '停用', close: '關閉', choose: '選擇技能', fail: '讀取技能失敗', manual: '僅限自動使用', retry: '重試', issues: '掃描提示' }
-		: { title: '技能', search: '搜索技能', empty: '没有符合的技能', loading: '正在读取技能…', enable: '启用', disable: '停用', close: '关闭', choose: '选择技能', fail: '读取技能失败', manual: '仅限自动使用', retry: '重试', issues: '扫描提示' };
-	return { title: 'Skills', search: 'Search skills', empty: 'No matching skills', loading: 'Loading skills…', enable: 'Enable', disable: 'Disable', close: 'Close', choose: 'Choose a skill', fail: 'Could not load skills', manual: 'Automatic use only', retry: 'Retry', issues: 'Scan notices' };
+	return selectUiText([
+		{ title: 'Skills', search: 'Search skills', empty: 'No matching skills', loading: 'Loading skills…', enable: 'Enable', disable: 'Disable', close: 'Close', choose: 'Choose a skill', fail: 'Could not load skills', manual: 'Automatic use only', retry: 'Retry', issues: 'Scan notices' },
+		{ title: '技能', search: '搜索技能', empty: '没有符合的技能', loading: '正在读取技能…', enable: '启用', disable: '停用', close: '关闭', choose: '选择技能', fail: '读取技能失败', manual: '仅限自动使用', retry: '重试', issues: '扫描提示' },
+		{ title: '技能', search: '搜尋技能', empty: '沒有符合的技能', loading: '正在讀取技能…', enable: '啟用', disable: '停用', close: '關閉', choose: '選擇技能', fail: '讀取技能失敗', manual: '僅限自動使用', retry: '重試', issues: '掃描提示' },
+	]);
 }
 
 type SkillMenuCopy = ReturnType<typeof skillMenuText>;
@@ -72,29 +75,31 @@ export function SkillMenuRow({ item, text, id, selected, toggle, choosing, tabIn
 	choosing: boolean; tabIndex?: number; onChoose: (item: SkillInfo) => void; onToggle: (item: SkillInfo) => void;
 }) {
 	const label = useId();
-	const choiceTooltip = useSkillTooltip([item.manual ? item.description : text.manual, item.sourceLabel, item.id].join('\n'));
+	const description = skillDescription(item);
+	const source = skillSourceLabel(item);
+	const choiceTooltip = useSkillTooltip([item.manual ? description : text.manual, source, item.id].join('\n'));
 	const switchTooltip = useSkillTooltip(item.enabled ? text.disable : text.enable);
 	return <ListItem as="div" className="scribe-skill-menu-row" role="presentation">
 		<Button {...choiceTooltip} tabIndex={tabIndex} variant="ghost" id={id} role={id ? 'option' : undefined} aria-selected={id ? Boolean(selected) : undefined}
-			disabled={!item.enabled || !item.manual} aria-labelledby={`${label}-name ${label}-source${item.description ? ` ${label}-description` : ''}`}
+			disabled={!item.enabled || !item.manual} aria-labelledby={`${label}-name ${label}-source${description ? ` ${label}-description` : ''}`}
 			onMouseDown={(event) => event.preventDefault()} onClick={() => onChoose(item)}>
 			<span className="scribe-skill-menu-name" id={`${label}-name`}>{item.displayName || item.name}</span>
-			<Badge className="scribe-skill-badge" id={`${label}-source`}>{item.sourceLabel}</Badge>
-			{item.description && <span className="scribe-skill-menu-description" id={`${label}-description`}>{item.description}</span>}
+			<Badge className="scribe-skill-badge" id={`${label}-source`}>{source}</Badge>
+			{description && <span className="scribe-skill-menu-description" id={`${label}-description`}>{description}</span>}
 		</Button>
 		{toggle && item.id !== INSTALLER_ID && <>
 			<Switch {...switchTooltip} tabIndex={tabIndex} checked={item.enabled} disabled={choosing} aria-labelledby={`${label}-switch`}
 				onCheckedChange={() => onToggle(item)}>
 				<Icon name={item.enabled ? 'toggle-right' : 'toggle-left'} />
 			</Switch>
-			<SkillMenuLabel id={`${label}-switch`} aria-label={`${item.name} · ${item.sourceLabel}`} />
+			<SkillMenuLabel id={`${label}-switch`} aria-label={`${item.name} · ${source}`} />
 		</>}
 	</ListItem>;
 }
 
 const skillTabStops = 'input:not(:disabled), button:not(:disabled), summary';
 
-export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, closeMenuRef, registry, refs, scope, slash, slashLauncher,
+export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, closeMenuRef, registry, dialog, refs, scope, slash, slashLauncher,
 	references, referenceLauncher, panelUiRef, draft, target, onRemoveTarget, onDraftChange, onSuggestionsChange, readOnly, onKeyDown, ...input }: Props) {
 	const text = skillMenuText();
 	const id = useId();
@@ -157,10 +162,10 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 		inputRef, anchor: field, instruction: draft.instruction, caret, launcher: referenceLauncher,
 		options: manage || readOnly || slashLauncher?.open ? undefined : references, onComplete: completeText,
 	});
-	const mentionQuery = caret === null || manage || readOnly || context.visible ? undefined : skillQuery(draft.instruction, caret);
+	const mentionQuery = dialog || caret === null || manage || readOnly || context.visible ? undefined : skillQuery(draft.instruction, caret);
 	const slashQuery = caret === null || manage || readOnly || context.visible || !slash || slashLauncher?.open
 		? undefined : slashCommandQuery(draft.instruction, caret);
-	const scopeKey = !readOnly && (manage || mentionQuery || slashQuery?.prefix)
+	const scopeKey = !dialog && !readOnly && (manage || mentionQuery || slashQuery?.prefix)
 		? JSON.stringify(scope ?? registry.scope(refs)) : '';
 	const items = catalog?.scopeKey === scopeKey ? catalog.items : undefined;
 	const commands = useSlashSuggestions({
@@ -174,7 +179,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 	const parts = chipped ? skillMentionParts(draft.instruction, draft.skillMentions) : [];
 	const term = (manage ? search : query?.query ?? '').toLowerCase();
 	const matches = items?.filter((item) => (manage || (item.enabled && item.manual))
-		&& [item.name, item.displayName, item.description, item.sourceLabel].some((part) => part?.toLowerCase().includes(term))) ?? [];
+		&& [item.name, item.displayName, skillDescription(item), skillSourceLabel(item)].some((part) => part?.toLowerCase().includes(term))) ?? [];
 	const chosen = matches[active];
 
 	useEffect(() => {
@@ -444,7 +449,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 				{error && <p role="alert">{error} <Button tabIndex={popupTabIndex} onClick={() => setRefresh((n) => n + 1)}>{text.retry}</Button></p>}
 				{manage && issues.length > 0 && <details className="scribe-skill-scan-notices">
 					<summary tabIndex={popupTabIndex}>{text.issues} ({issues.length})</summary>
-					<ul>{issues.map((issue) => <ListItem key={issue.path}><strong>{issue.path}</strong><div>{issue.reason}</div></ListItem>)}</ul>
+					<ul>{issues.map((issue) => <ListItem key={issue.path}><strong>{issue.path}</strong><div>{skillDiagnostic(issue.reason)}</div></ListItem>)}</ul>
 				</details>}
 				{!error && !items && <p role="status">{text.loading}</p>}
 				{!error && items && !matches.length && <EmptyState role="status">{text.empty}</EmptyState>}

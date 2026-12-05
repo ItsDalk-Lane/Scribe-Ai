@@ -12,34 +12,34 @@ const h3Image = ['MiniMax-H3-Image', 'MiniMax-H3-Image-Highspeed'];
 const h3Video = ['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite'];
 
 const h3ImageFields = [
-	{ key: 'size', label: ['输出尺寸（auto 或宽×高）', 'Output size (auto or width × height)'], type: 'string' },
-	{ key: 'aspect_ratio', label: ['画面比例（自动尺寸）', 'Aspect ratio (automatic size)'], choices: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'] },
-	{ key: 'area', label: ['图像面积（自动尺寸）', 'Image area (automatic size)'], choices: ['1K', '2K', '4K'] },
-	{ key: 'output_format', label: ['图片编码格式', 'Image encoding'], choices: ['jpeg', 'png', 'webp'], default: 'jpeg' },
+	{ key: 'size', label: ['Output size (auto or width × height)', '输出尺寸（auto 或宽×高）', '輸出尺寸（auto 或寬×高）'], type: 'string' },
+	{ key: 'aspect_ratio', label: ['Aspect ratio (automatic size)', '画面比例（自动尺寸）', '畫面比例（自動尺寸）'], choices: ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '21:9'] },
+	{ key: 'area', label: ['Image area (automatic size)', '图像面积（自动尺寸）', '圖像面積（自動尺寸）'], choices: ['1K', '2K', '4K'] },
+	{ key: 'output_format', label: ['Image encoding', '图片编码格式', '圖片編碼格式'], choices: ['jpeg', 'png', 'webp'], default: 'jpeg' },
 ] satisfies MediaField[];
 
 function h3Fields(model: string, edit: boolean): MediaField[] {
 	return [
-		{ key: 'resolution', label: ['视频清晰度', 'Video resolution'], choices: model === 'MiniMax-H3' ? ['480P', '768P', '2K'] : ['480P', '768P'], default: '768P' },
-		{ key: 'duration', label: ['视频长度（秒）', 'Video length (seconds)'], type: 'number', min: 4, max: 15, default: 5 },
-		{ key: 'ratio', label: ['视频比例', 'Video aspect ratio'], choices: [...(edit && model !== 'MiniMax-H3-Lite' ? ['adaptive'] : []), '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] },
-		{ key: 'generate_audio', label: ['生成视频声音', 'Generate video audio'], type: 'boolean' },
+		{ key: 'resolution', label: ['Video resolution', '视频清晰度', '影片清晰度'], choices: model === 'MiniMax-H3' ? ['480P', '768P', '2K'] : ['480P', '768P'], default: '768P' },
+		{ key: 'duration', label: ['Video length (seconds)', '视频长度（秒）', '影片長度（秒）'], type: 'number', min: 4, max: 15, default: 5 },
+		{ key: 'ratio', label: ['Video aspect ratio', '视频比例', '影片比例'], choices: [...(edit && model !== 'MiniMax-H3-Lite' ? ['adaptive'] : []), '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] },
+		{ key: 'generate_audio', label: ['Generate video audio', '生成视频声音', '生成影片聲音'], type: 'boolean' },
 	];
 }
 
 const speechFields = [
-	{ key: 'voice_id', label: ['音色 ID', 'Voice ID'], type: 'string', default: 'female-shaonv', required: true },
-	{ key: 'speed', label: ['语速倍数', 'Speaking speed'], type: 'number', min: 0.5, max: 2, default: 1 },
-	{ key: 'vol', label: ['音量倍数', 'Voice volume'], type: 'number', min: 0.01, max: 10, default: 1 },
-	{ key: 'pitch', label: ['音高（半音）', 'Pitch (semitones)'], type: 'number', min: -12, max: 12, default: 0 },
-	{ key: 'emotion', label: ['声音情绪', 'Emotion'], choices: ['happy', 'sad', 'angry', 'fearful', 'disgusted', 'surprised', 'neutral', 'fluent', 'whisper'] },
-	{ key: 'format', label: ['音频格式', 'Audio format'], choices: ['mp3', 'wav', 'flac'], default: 'mp3' },
-	{ key: 'sample_rate', label: ['音频采样率', 'Audio sample rate'], choices: [8000, 16000, 22050, 24000, 32000, 44100], default: 32000 },
+	{ key: 'voice_id', label: ['Voice ID', '音色 ID', '音色 ID'], type: 'string', default: 'female-shaonv', required: true },
+	{ key: 'speed', label: ['Speaking speed', '语速倍数', '語速倍數'], type: 'number', min: 0.5, max: 2, default: 1 },
+	{ key: 'vol', label: ['Voice volume', '音量倍数', '音量倍數'], type: 'number', min: 0.01, max: 10, default: 1 },
+	{ key: 'pitch', label: ['Pitch (semitones)', '音高（半音）', '音高（半音）'], type: 'number', min: -12, max: 12, default: 0 },
+	{ key: 'emotion', label: ['Emotion', '声音情绪', '聲音情緒'], choices: ['happy', 'sad', 'angry', 'fearful', 'disgusted', 'surprised', 'neutral', 'fluent', 'whisper'] },
+	{ key: 'format', label: ['Audio format', '音频格式', '音訊格式'], choices: ['mp3', 'wav', 'flac'], default: 'mp3' },
+	{ key: 'sample_rate', label: ['Audio sample rate', '音频采样率', '音訊取樣率'], choices: [8000, 16000, 22050, 24000, 32000, 44100], default: 32000 },
 ] satisfies MediaField[];
 
 const recognizeFields = [
-	{ key: 'language', label: ['主要口语语言代码', 'Primary spoken language code'], choices: ['zh', 'yue', 'en', 'ja', 'ko', 'th', 'vi', 'id', 'ms', 'fil', 'ar', 'tr', 'fr', 'de', 'es', 'it', 'pt', 'pl', 'ru', 'uk'] },
-	{ key: 'timestamp_level', label: ['时间戳粒度', 'Timestamp granularity'], choices: ['off', 'segment', 'word'], default: 'off' },
+	{ key: 'language', label: ['Primary spoken language code', '主要口语语言代码', '主要口語語言代碼'], choices: ['zh', 'yue', 'en', 'ja', 'ko', 'th', 'vi', 'id', 'ms', 'fil', 'ar', 'tr', 'fr', 'de', 'es', 'it', 'pt', 'pl', 'ru', 'uk'] },
+	{ key: 'timestamp_level', label: ['Timestamp granularity', '时间戳粒度', '時間戳粒度'], choices: ['off', 'segment', 'word'], default: 'off' },
 ] satisfies MediaField[];
 
 function stringResult(value: unknown, message: string): string {

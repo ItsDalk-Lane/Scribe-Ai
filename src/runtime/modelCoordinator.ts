@@ -18,6 +18,7 @@ const reconnectDelays = [1_000, 3_000, 8_000];
 export class InitialContextBudgetError extends ContextBudgetError {}
 
 export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'contextLimits' | 'tracksDispatch'>, context: ContextBuilder): ModelCoordinator {
+	const verifiedBudgets = new WeakMap<Parameters<ModelCoordinator['nextTurn']>[1]['task'], { model: string; budget: number }>();
 	return {
 		nextTurn: async (state, ctx) => {
 			ctx.signal.throwIfAborted();
@@ -29,7 +30,9 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 			// shortcut: 按字节保守估算输入量，服务商有可用的计数接口时改用精确计数。
 			const maxBytes = Math.floor((window * 0.85 - output) * 2);
 			const reserved = Math.ceil(window - (window * 0.85 - output));
-			let budget = maxBytes;
+			const model = JSON.stringify(ctx.model);
+			const verified = verifiedBudgets.get(ctx.task);
+			let budget = verified?.model === model ? Math.min(maxBytes, verified.budget) : maxBytes;
 			let shortened = false;
 			const build = async (first: boolean) => {
 				try { return await context.build(ctx, state.messages, budget, shortened ? 'overflow' : 'budget'); } catch (error) {
@@ -38,12 +41,23 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					throw error;
 				}
 			};
-			let request = await build(true);
+			let request: ModelRequest;
+			try {
+				request = await build(true);
+			} catch (error) {
+				if (budget === maxBytes || !(error instanceof InitialContextBudgetError)) throw error;
+				// 后续步骤可能新增无法缩短的规则或工具定义，先重新核对本地最低预算。
+				budget = maxBytes;
+				request = await build(true);
+			}
 			let visibleText = false;
 			let visibleThinking = false;
-			let attempts = 0;
+			let retries = 0;
+			let reconnects = 0;
+			let confirmedReconnect = false;
 			let requested = 0;
 			let transmitted = false;
+			let sentNow = false;
 			let accessRetries = 0;
 			let capture: RequestCapture | undefined;
 			let retry: Pick<Extract<import('../types').ConversationAudit, { kind: 'retry' }>, 'previousRequestId' | 'policy' | 'waitMs'> | undefined;
@@ -51,6 +65,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 			const query = async (input: ModelRequest, messageId: string) => {
 				ctx.signal.throwIfAborted();
 				ctx.checkModel?.();
+				await ctx.checkWorkspace?.();
 				const review = ctx.resumeReview;
 				review?.prepare(input);
 				const started = performance.now();
@@ -81,10 +96,10 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					},
 					onDispatch: async (address, send) => {
 						await usage.transmitted(address, ctx.signal, send);
-						transmitted = true;
+						sentNow = transmitted = true;
 						await input.onDispatch?.(address, send);
 					},
-					...(attempts === 0 ? {} : { maxRetries: 0 }),
+					maxRetries: 0,
 					beforeSend: async (address: string, destinationFingerprint?: string) => {
 						actualFingerprint = destinationFingerprint;
 						const waitingAt = performance.now();
@@ -95,14 +110,12 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 							await review?.beforeSend(address);
 							await ctx.destinationCheck?.(input, address, destinationFingerprint);
 							await input.beforeSend?.(address, destinationFingerprint);
-							if (ctx.promptContext && !input.video && !input.images && !input.responseSchema) {
-								ctx.promptContext.modelInput.last = { request: input, address, fingerprint: destinationFingerprint };
-							} else if (ctx.promptContext) delete ctx.promptContext.modelInput.last;
 							ctx.checkModel?.();
+							await ctx.checkWorkspace?.();
 							ctx.signal.throwIfAborted();
 							if (!service.tracksDispatch) {
 								await usage.transmitted(address, ctx.signal);
-								transmitted = true;
+								sentNow = transmitted = true;
 							}
 						} finally {
 							reviewMs += performance.now() - waitingAt;
@@ -275,19 +288,35 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 				}
 				visibleText = false;
 				visibleThinking = false;
+				sentNow = false;
 				try {
 					work(true);
 					const response = await query(request, messageId).finally(() => work(false));
 					ctx.signal.throwIfAborted();
+					if (shortened) verifiedBudgets.set(ctx.task, { model, budget });
 					ctx.readDelivery.accept(request.messages);
+					ctx.resumeEvidence?.accept(request.messages);
+					await ctx.promptContext?.acceptNotes(request.messages);
 					await ctx.skillRun?.accept(request.messages);
+					const deliveredResults = new Set((ctx.inbox?.() ?? []).flatMap((note) => {
+						if (note.kind !== 'result' || note.review?.status !== 'passed') return [];
+						const text = '协作资料\n' + JSON.stringify([note]);
+						return request.messages.some(({ promptSections }) => promptSections?.some((section) =>
+							section.tag === 'collaboration-update' && section.text === text)) ? [note.id] : [];
+					}));
 					return { ...response, id: messageId, attempt: requested - 1, send: capture?.lastDispatch?.send ?? Math.max(0, (capture?.sends ?? 1) - 1),
+						deliveredResults,
+						...(request.focusedTools && { offeredTools: new Set(request.tools.map(({ name }) => name)) }),
 						goalReportRequired: request.tools.some(({ name }) => name === reportGoalToolName) ? true : undefined };
 				} catch (error) {
-					const retryable = !ctx.signal.aborted && (error instanceof RetryableModelError
-						|| (error instanceof ContextOverflowError && !visibleText && !shortened)
-						|| (error instanceof SkillAccessChangedError && !visibleText && !visibleThinking && accessRetries < 3));
-					const waitMs = error instanceof RetryableModelError ? reconnectDelays[attempts] : undefined;
+					const budgetLeft = !confirmedReconnect && retries < reconnectDelays.length;
+					const access = error instanceof SkillAccessChangedError && !visibleText && !visibleThinking && accessRetries < 3
+						&& (!sentNow || budgetLeft);
+					const overflow = error instanceof ContextOverflowError && !visibleText && !shortened && budgetLeft;
+					const network = error instanceof RetryableModelError && !confirmedReconnect;
+					const waitMs = network && budgetLeft ? reconnectDelays[reconnects] : undefined;
+					const confirm = network && !budgetLeft ? ctx.observer.retryConnection : undefined;
+					const retryable = !ctx.signal.aborted && (access || overflow || waitMs !== undefined || Boolean(confirm));
 					// 失败先结构化落盘，再决定重试；错误码、状态与等待时长都留证。
 					const rawCode = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
 					await ctx.recordFailure?.({
@@ -301,13 +330,15 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						retryLimit: reconnectDelays.length,
 					});
 					ctx.signal.throwIfAborted();
-					if (error instanceof SkillAccessChangedError && !visibleText && !visibleThinking && accessRetries++ < 3) {
+					if (access) {
+						accessRetries++;
+						if (sentNow) retries++;
 						if (transmitted) ctx.skillRun?.rememberTransmission();
 						request = await build(!transmitted);
 						retry = { previousRequestId: messageId, policy: 'skill-access', waitMs: 0 };
 						continue;
 					}
-					if (error instanceof ContextOverflowError && !visibleText && !shortened) {
+					if (overflow) {
 						ctx.checkModel?.();
 						const size = inputBytes(request);
 						const fixed = inputBytes({ ...request, messages: [] });
@@ -316,6 +347,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						shortened = true;
 						const smaller = await build(false);
 						if (inputBytes(smaller) >= size) throw error;
+						retries++;
 						request = smaller;
 						retry = { previousRequestId: messageId, policy: 'context', waitMs: 0 };
 						if (visibleThinking) ctx.observer.onEvent?.({ type: 'model-retry', messageId, waiting: false, reason: 'context' });
@@ -324,20 +356,21 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					if (!(error instanceof RetryableModelError)) throw error;
 					transmitted = true;
 					// 同一轮只重新请求模型，前面已经保存的工具结果继续作为输入。
-					const pause = reconnectDelays[attempts++];
-					if (pause !== undefined) {
+					if (waitMs !== undefined) {
+						retries++;
+						reconnects++;
 						ctx.observer.onEvent?.({ type: 'model-retry', messageId, waiting: false });
 						const waitingAt = performance.now();
-						await delay(pause, undefined, { signal: ctx.signal });
+						await delay(waitMs, undefined, { signal: ctx.signal });
 						retry = { previousRequestId: messageId, policy: 'reconnect', waitMs: Math.round(performance.now() - waitingAt) };
 					} else {
-						if (!ctx.observer.retryConnection) throw new Error('模型服务多次重连未成功。已保留本次任务的进度。');
+						if (!confirm) throw new Error('模型服务多次重连未成功。已保留本次任务的进度。');
 						ctx.observer.onEvent?.({ type: 'model-retry', messageId, waiting: true });
 						const waitingAt = performance.now();
-						await ctx.observer.retryConnection(ctx.signal);
+						await confirm(ctx.signal);
 						retry = { previousRequestId: messageId, policy: 'confirmed', waitMs: Math.round(performance.now() - waitingAt) };
 						ctx.observer.onEvent?.({ type: 'model-retry', messageId, waiting: false });
-						attempts = 0;
+						confirmedReconnect = true;
 					}
 					if (ctx.skillRun) { ctx.skillRun.rememberTransmission(); request = await build(false); }
 				}

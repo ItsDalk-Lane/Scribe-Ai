@@ -1,18 +1,22 @@
+import { tr } from '../locales/translate';
 import { ButtonComponent, Component, htmlToMarkdown, MarkdownRenderer, Modal, Notice, setTooltip } from 'obsidian';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type ScribeAiPlugin from '../../main';
 import { streamQuickAction, type QuickReceiver } from '../../orchestration/quickAction';
+import type { AnnotationKind } from '../../orchestration/annotations/model';
 import type { QuickAction } from '../../orchestration/settings/quickActions';
 import { Button } from '../../ui/Button';
 import { createModalContentRoot } from '../../ui/host/createModalContentRoot';
 import { deferChatMediaEmbeds, maskMarkdownLiterals } from '../chatMedia';
-import { errorText, tr } from '../skills/dialog';
+import { errorText } from '../skills/dialog';
 import { quickModelLabel } from './actionEditor';
 
 interface ResultTarget {
 	text: string;
 	verify: () => Promise<boolean>;
 	write: (text: string, mode: 'replace' | 'append') => Promise<boolean>;
+	/** 把结果的可见文字保存为选区的评论或备注；返回 false 表示被拒绝，弹窗不关闭 */
+	saveAs?: (kind: AnnotationKind, text: string) => Promise<boolean>;
 }
 
 // Keep ordinary Markdown, including fenced examples, while deferring external and vault embeds.
@@ -40,24 +44,16 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 	const draft = useRef('');
 	const writingNow = useRef(false);
 	const mounted = useRef(false);
-	const comment = useRef<HTMLSpanElement>(null);
-	const remark = useRef<HTMLSpanElement>(null);
-	const commentHint = tr('评论功能尚未开放', 'Comments are not available yet');
-	const remarkHint = tr('备注功能尚未开放', 'Remarks are not available yet');
 	useEffect(() => {
 		mounted.current = true;
 		return () => { mounted.current = false; };
 	}, []);
-	useLayoutEffect(() => {
-		if (comment.current) setTooltip(comment.current, commentHint);
-		if (remark.current) setTooltip(remark.current, remarkHint);
-	}, [commentHint, remarkHint]);
 
 	useEffect(() => {
 		const controller = new AbortController();
 		active.current = controller;
 		let latest = '';
-		setStatus(tr('正在生成…', 'Generating…'));
+		setStatus(tr('generating'));
 		void streamQuickAction({
 			action, receiver, selection: target.text, settings: plugin.services.settings, models: plugin.services.communication.models,
 			signal: controller.signal, verifySelection: target.verify, onText: text => {
@@ -106,7 +102,7 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 		active.current?.abort();
 		active.current = null;
 		setRunning(false);
-		setStatus(tr('已停止', 'Stopped'));
+		setStatus(tr('stopped'));
 	}
 	function regenerate() {
 		setValue('');
@@ -123,9 +119,9 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 	async function copy() {
 		try {
 			const clipboard = output.current?.ownerDocument.defaultView?.navigator.clipboard;
-			if (!clipboard) throw new Error(tr('剪贴板不可用。', 'Clipboard unavailable.'));
+			if (!clipboard) throw new Error(tr('clipboard-unavailable'));
 			await clipboard.writeText(draft.current);
-			if (mounted.current) setStatus(tr('已复制', 'Copied'));
+			if (mounted.current) setStatus(tr('copied'));
 		} catch (cause) { if (mounted.current) setStatus(errorText(cause)); }
 	}
 	async function write(mode: 'replace' | 'append') {
@@ -134,7 +130,7 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 		setWriting(true);
 		try {
 			if (!await target.write(draft.current, mode)) {
-				if (mounted.current) setStatus(tr('原选区已变化或笔记已关闭。可复制当前结果。', 'The original selection changed or the note closed. You can copy the result.'));
+				if (mounted.current) setStatus(tr('the-original-selection-changed-or-the-note-closed-you'));
 				return;
 			}
 			if (mounted.current) close();
@@ -144,10 +140,24 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 			if (mounted.current) setWriting(false);
 		}
 	}
+	/** 把当前结果的可见文字保存为选区的评论或备注。 */
+	async function saveAs(kind: AnnotationKind) {
+		if (writingNow.current || !draft.current.trim()) return;
+		writingNow.current = true;
+		setWriting(true);
+		try {
+			// 以渲染后的可见文字为准，编辑到一半的内容也在里面。
+			const saved = await target.saveAs?.(kind, (output.current?.innerText ?? draft.current).replace(/\s+$/gu, ''));
+			if (saved && mounted.current) close();
+		} finally {
+			writingNow.current = false;
+			if (mounted.current) setWriting(false);
+		}
+	}
 	return <>
 		<div className="scribe-quick-draft markdown-rendered" data-streaming={running || undefined} ref={output}
 			contentEditable={editable && !running && !writing} suppressContentEditableWarning role="textbox" aria-multiline="true"
-			aria-readonly={!editable || running || writing} aria-label={tr('生成结果', 'Generated result')}
+			aria-readonly={!editable || running || writing} aria-label={tr('generated-result')}
 			onInput={edited} onClick={event => {
 				if (event.target instanceof event.currentTarget.ownerDocument.defaultView!.Element
 					&& event.target.closest('a, input')) { event.preventDefault(); event.stopPropagation(); }
@@ -180,18 +190,16 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 			}} />
 		{status && <div className="scribe-quick-result-status" role="status">{status}</div>}
 		<div className="scribe-quick-result-actions">
-			{running ? <Button onClick={stop}>{tr('停止', 'Stop')}</Button>
-				: <Button onClick={regenerate} disabled={writing}>{tr('重新生成', 'Regenerate')}</Button>}
+			{running ? <Button onClick={stop}>{tr('stop')}</Button>
+				: <Button onClick={regenerate} disabled={writing}>{tr('regenerate')}</Button>}
 			<div className="scribe-quick-result-apply">
-				<span ref={comment}>
-					<Button variant="ghost" disabled aria-description={commentHint}>{tr('保存为评论', 'Save as comment')}</Button>
-				</span>
-				<span ref={remark}>
-					<Button variant="ghost" disabled aria-description={remarkHint}>{tr('保存为备注', 'Save as remark')}</Button>
-				</span>
-				<Button variant="ghost" disabled={!hasDraft || !editable || writing} onClick={() => void copy()}>{tr('复制', 'Copy')}</Button>
-				<Button disabled={!hasDraft || !editable || writing} onClick={() => void write('append')}>{tr('追加', 'Append')}</Button>
-				<Button variant="primary" disabled={!hasDraft || !editable || writing} onClick={() => void write('replace')}>{tr('替换', 'Replace')}</Button>
+				{target.saveAs && (['comment', 'remark'] as const).map(kind => <Button key={kind} variant="ghost" data-annotation={kind}
+					disabled={!hasDraft || !editable || writing} onClick={() => void saveAs(kind)}>
+					{tr(kind === 'comment' ? 'save-as-comment' : 'save-as-remark')}
+				</Button>)}
+				<Button variant="ghost" disabled={!hasDraft || !editable || writing} onClick={() => void copy()}>{tr('copy')}</Button>
+				<Button disabled={!hasDraft || !editable || writing} onClick={() => void write('append')}>{tr('append')}</Button>
+				<Button variant="primary" disabled={!hasDraft || !editable || writing} onClick={() => void write('replace')}>{tr('replace')}</Button>
 			</div>
 		</div>
 	</>;
@@ -210,7 +218,7 @@ export function openQuickResult(plugin: ScribeAiPlugin, action: QuickAction, tar
 		const model = modal.titleEl.createSpan({ cls: 'scribe-quick-result-model', text: label });
 		setTooltip(title, action.name);
 		setTooltip(model, label);
-		const closeLabel = tr('关闭结果', 'Close result');
+		const closeLabel = tr('close-result');
 		const button = new ButtonComponent(modal.titleEl).setIcon('x').setClass('scribe-quick-close').setTooltip(closeLabel).onClick(close);
 		button.buttonEl.setAttribute('aria-label', closeLabel);
 		root.render(<QuickResult plugin={plugin} action={action} target={target} receiver={receiver} close={close} />);

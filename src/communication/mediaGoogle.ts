@@ -25,9 +25,9 @@ const aspectRatios = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '
 
 function imageFields(model: string): MediaField[] {
 	return [
-		{ key: 'aspect_ratio', label: ['画幅比例', 'Aspect ratio'], choices: aspectRatios },
-		...model !== 'gemini-2.5-flash-image' ? [{ key: 'image_size', label: ['生成像素档位', 'Image resolution tier'] as [string, string], choices: ['1K', '2K', '4K'] }] : [],
-		{ key: 'mime_type', label: ['图片编码', 'Image encoding'], choices: ['image/png', 'image/jpeg'], default: 'image/png' },
+		{ key: 'aspect_ratio', label: ['Aspect ratio', '画幅比例', '畫幅比例'], choices: aspectRatios },
+		...model !== 'gemini-2.5-flash-image' ? [{ key: 'image_size', label: ['Image resolution tier', '生成像素档位', '生成像素檔位'] as const, choices: ['1K', '2K', '4K'] }] : [],
+		{ key: 'mime_type', label: ['Image encoding', '图片编码', '圖片編碼'], choices: ['image/png', 'image/jpeg'], default: 'image/png' },
 	];
 }
 
@@ -81,9 +81,9 @@ async function googleUpload(ctx: MediaCall, source: MediaSource) {
 }
 
 const videoFields: readonly MediaField[] = [
-	{ key: 'aspect_ratio', label: ['视频画幅', 'Video aspect ratio'], choices: ['16:9', '9:16'] },
-	{ key: 'resolution', label: ['输出分辨率', 'Output resolution'], choices: ['360p', '720p', '1080p', '4k'] },
-	{ key: 'duration', label: ['时长（秒）', 'Duration (s)'], choices: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
+	{ key: 'aspect_ratio', label: ['Video aspect ratio', '视频画幅', '影片畫幅'], choices: ['16:9', '9:16'] },
+	{ key: 'resolution', label: ['Output resolution', '输出分辨率', '輸出解析度'], choices: ['360p', '720p', '1080p', '4k'] },
+	{ key: 'duration', label: ['Duration (s)', '时长（秒）', '時長（秒）'], choices: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] },
 ];
 
 async function googleVideo(ctx: MediaCall, edit: boolean): Promise<MediaResult> {
@@ -119,8 +119,8 @@ export const googleMedia: readonly MediaAdapter[] = [
 		run: (ctx) => googleVideo(ctx, true), poll: pollGoogleVideo },
 	{
 		providerId: 'google', operation: 'speech-synthesis', models: voiceModels, endpoint: () => interactions,
-		fields: (model) => [{ key: 'voice', label: ['Gemini 音色', 'Gemini voice'], choices: spokenVoices, default: 'Kore' },
-			...model.startsWith('gemini-3.8-') ? [{ key: 'style', label: ['朗读风格', 'Speech style'] as [string, string], type: 'string' as const }] : []],
+		fields: (model) => [{ key: 'voice', label: ['Gemini voice', 'Gemini 音色', 'Gemini 音色'], choices: spokenVoices, default: 'Kore' },
+			...model.startsWith('gemini-3.8-') ? [{ key: 'style', label: ['Speech style', '朗读风格', '朗讀風格'] as const, type: 'string' as const }] : []],
 		run: async (ctx) => {
 			const { voice, style } = ctx.options;
 			const reply = await mediaJson(ctx, ctx.endpoint, {
@@ -136,9 +136,9 @@ export const googleMedia: readonly MediaAdapter[] = [
 	{
 		providerId: 'google', operation: 'speech-recognition', models: ['gemini-3.5-transcribe'], input: 'audio', endpoint: () => interactions,
 		fields: [
-			{ key: 'language', label: ['语言代码（BCP 47）', 'Language code (BCP 47)'], type: 'string' },
-			{ key: 'mode', label: ['转写模式', 'Transcription mode'], choices: ['verbatim', 'smart'], default: 'verbatim' },
-			{ key: 'vocabulary', label: ['词汇提示（逗号分隔）', 'Vocabulary hints (comma-separated)'], type: 'string' },
+			{ key: 'language', label: ['Language code (BCP 47)', '语言代码（BCP 47）', '語言代碼（BCP 47）'], type: 'string' },
+			{ key: 'mode', label: ['Transcription mode', '转写模式', '轉寫模式'], choices: ['verbatim', 'smart'], default: 'verbatim' },
+			{ key: 'vocabulary', label: ['Vocabulary hints (comma-separated)', '词汇提示（逗号分隔）', '詞彙提示（逗號分隔）'], type: 'string' },
 		],
 		run: async (ctx) => {
 			const { language, mode, vocabulary } = ctx.options;

@@ -244,7 +244,8 @@ async function channelRound(t: TestContext, intent?: 'plan') {
 			const { tools: [tool] } = JSON.parse(result?.content ?? '') as { tools: ModelRequest['tools'] };
 			assert.ok(tool);
 			assert.deepEqual(tool.inputSchema, {
-				type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 }, cursor: { type: 'string' }, archived: { type: 'boolean' } },
+				type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 }, cursor: { type: 'string' }, archived: { type: 'boolean' },
+					test_candidates: { type: 'boolean', description: '筛选测试对话候选，排除当前对话。省略 archived 时覆盖未归档和已归档。' } },
 				required: [], additionalProperties: false,
 			});
 			return calls([{ id: 'use', name: 'call_tool', input: { name: tool.name, arguments: { limit: 1 } } }]);
@@ -269,15 +270,70 @@ void test('按需通道从真实主聊入口可搜到也可调用', async (t) =>
 	assert.match(used?.content ?? '', /referenceOnly/u);
 });
 
-void test('聊天首包交付已选短笔记及指定行，后续可直接编辑仍选中的笔记', async (t) => {
+for (const query of ['对话管理 列出 删除 会话', 'conversation list delete chat threads']) {
+	void test(`主聊用实际搜索词一次找到两个对话工具，拒绝删除后保留原记录（${query}）`, async (t) => {
+		let conversationId = '';
+		let targetId = '';
+		let archivedId = '';
+		let approvals = 0;
+		const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
+			if (request.sessionId !== conversationId) return emptyModelResponse('测试记录。');
+			const resultFor = (id: string) => request.messages.find(({ toolCallId }) => toolCallId === id);
+			if (!resultFor('find')) return calls([{ id: 'find', name: 'search_tools', input: { query } }]);
+			const found = JSON.parse(resultFor('find')?.content ?? '') as { tools: ModelRequest['tools'] };
+			const [list, remove] = found.tools;
+			assert.deepEqual(found.tools.map(({ name }) => name), ['ListConversations', 'DeleteConversation']);
+			assert.deepEqual(remove?.inputSchema, {
+				type: 'object', properties: { conversation_id: { type: 'string' } }, required: ['conversation_id'], additionalProperties: false,
+			});
+			if (!resultFor('list')) return calls([{ id: 'list', name: 'call_tool', input: { name: list?.name, arguments: { test_candidates: true, limit: 50 } } }]);
+			const result = JSON.parse(resultFor('list')?.content ?? '') as { totalCandidates: number; conversations: { id: string; archived: boolean }[] };
+			assert.equal(result.totalCandidates, 2);
+			assert.deepEqual(new Map(result.conversations.map(({ id, archived }) => [id, archived])), new Map([[targetId, false], [archivedId, true]]));
+			const target = result.conversations.find(({ id }) => id === targetId);
+			assert.ok(target);
+			if (!resultFor('remove')) {
+				return calls([{ id: 'remove', name: 'call_tool', input: { name: remove?.name, arguments: { conversation_id: target.id } } }]);
+			}
+			assert.equal(resultFor('remove')?.isError, true);
+			return emptyModelResponse('删除未获批准，已保留测试对话。');
+		});
+		const { sessions } = await assembly(t, stream);
+		const seed = async (instruction: string) => {
+			const id = await sessions.createConversation();
+			await sessions.submit({ conversationId: id, instruction, refs: [] }, asking).result;
+			return id;
+		};
+		targetId = await seed('【测试】待清理');
+		archivedId = await seed('QA_CASE_OLD 已归档');
+		await sessions.setConversationArchived(archivedId, true);
+		await seed('复盘测试对话管理问题');
+		conversationId = await seed('[test] 清理发起方');
+		const before = requests.length;
+		const state = await sessions.submit({ conversationId, instruction: '给我删除所有的测试对话，先按工具目录查找。', refs: [] }, {
+			...asking, approve: async ({ humanRequired, target }) => {
+				approvals++;
+				assert.equal(humanRequired, true);
+				assert.ok(target.includes(targetId));
+				return false;
+			},
+		}, undefined, { executionMode: 'full-access' }).result;
+		assert.equal(state.status, 'done', state.error);
+		assert.equal(state.messages.at(-1)?.content, '删除未获批准，已保留测试对话。');
+		assert.equal(approvals, 1);
+		assert.equal(requests.length - before, 4);
+		assert.ok((await sessions.listConversations()).some(({ id }) => id === targetId));
+	});
+}
+
+void test('首包交付已选短笔记，追问无需重选即可编辑同一版本', async (t) => {
 	let approvals = 0;
 	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
 		const text = request.messages.map(promptText).join('\n');
-		assert.match(text, requests.length <= 2
-			? /<selected-material>\n笔记\.md（已附完整原文）\n旧标题/u
-			: /<selected-material>\n笔记\.md（已附完整原文）\n新标题/u);
+		if (requests.length <= 2) assert.match(text, /<selected-material>\n笔记\.md（已附完整原文）\n旧标题/u);
+		else assert.doesNotMatch(text, /笔记\.md（已附完整原文）\n旧标题/u);
 		if (requests.length === 1) {
-			assert.match(request.system ?? '', /直接用它核对、引用或撰写交付内容/u);
+			assert.match(request.system ?? '', /已附完整原文时，可据此发起局部编辑/u);
 			assert.match(text, /选区\.md（已附第 2–2 行原文）\n可见段/u);
 			assert.doesNotMatch(text, /未授权段|未选择正文|过长正文|配置正文/u);
 			return emptyModelResponse('已核对旧标题和可见段。');
@@ -308,7 +364,7 @@ void test('聊天首包交付已选短笔记及指定行，后续可直接编辑
 		{ path: '过长.md' }, { path: 'fixture-vault-config/配置.md' }]);
 	assert.equal(first.messages.at(-1)?.content, '已核对旧标题和可见段。');
 	assert.equal(requests.length, 1);
-	const edited = await submit('改一下那篇笔记的标题。', [{ path: '笔记.md' }]);
+	const edited = await submit('改一下那篇笔记的标题。', []);
 	assert.equal(edited.status, 'done', edited.error);
 	assert.deepEqual(edited.messages.filter(({ role }) => role === 'tool').map(({ toolName, isError }) => [toolName, isError]), [['Edit', false]]);
 	assert.equal(approvals, 1);

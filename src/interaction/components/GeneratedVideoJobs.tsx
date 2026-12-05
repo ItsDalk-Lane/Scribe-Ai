@@ -1,9 +1,9 @@
+import { tr } from '../locales/translate';
 import { Button } from '../../ui/Button';
 import type { App } from 'obsidian';
 import { createContext, useContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SavedVideoJob } from '../../orchestration/storage/mediaVideoRecords';
-import { tr } from '../skills/dialog';
 import GeneratedMedia from './GeneratedMedia';
 
 interface VideoJobService {
@@ -45,24 +45,24 @@ export function GeneratedVideoJobCard({ app, id }: { app: App; id: string }) {
 	const [failed, setFailed] = useState(false);
 	const job = context?.jobs?.find((candidate) => candidate.id === id);
 	if (!job) return context?.jobs ? <p className="scribe-chat-media-error" role="status">
-		{tr('未找到这项视频任务的记录。', 'The saved video job could not be found.')}
+		{tr('the-saved-video-job-could-not-be-found')}
 	</p> : null;
 	const label = {
-		submitting: tr('正在提交视频任务', 'Submitting video job'),
-		queued: tr('视频生成排队中', 'Video generation queued'),
-		running: tr('正在生成视频', 'Generating video'),
-		downloading: tr('正在下载视频', 'Downloading video'),
-		ready: tr('视频已生成', 'Video generated'),
-		failed: tr('视频生成失败', 'Video generation failed'),
-		unknown: tr('未能确认视频任务是否已提交', 'Could not confirm whether the video job was submitted'),
-		paused: tr('视频任务查询已暂停', 'Video job checks paused'),
+		submitting: tr('submitting-video-job'),
+		queued: tr('video-generation-queued'),
+		running: tr('generating-video'),
+		downloading: tr('downloading-video'),
+		ready: tr('video-generated'),
+		failed: tr('video-generation-failed'),
+		unknown: tr('could-not-confirm-whether-the-video-job-was-submitted'),
+		paused: tr('video-job-checks-paused'),
 	}[job.state];
 	const canRecover = job.state === 'paused' && Boolean(job.remoteId);
 	return <section className="scribe-generated-video-job" aria-label={label}>
 		<div role="status">
 			<strong>{label}</strong>
 			{(job.error || job.detail) && <div>{job.error || job.detail}</div>}
-			{canRecover && failed && <div>{tr('暂时无法查询视频任务。', 'Could not check the video job.')}</div>}
+			{canRecover && failed && <div>{tr('could-not-check-the-video-job')}</div>}
 		</div>
 		{job.media && <GeneratedMedia app={app} media={[job.media]} />}
 		{canRecover && <Button size="sm" disabled={checking} onClick={() => {
@@ -70,7 +70,7 @@ export function GeneratedVideoJobCard({ app, id }: { app: App; id: string }) {
 			setChecking(true);
 			setFailed(false);
 			void context.recover().catch(() => setFailed(true)).finally(() => setChecking(false));
-		}}>{tr('继续查询', 'Resume checking')}</Button>}
+		}}>{tr('resume-checking')}</Button>}
 	</section>;
 }
 

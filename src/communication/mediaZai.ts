@@ -5,24 +5,24 @@ const endpoints = {
 	'zai-payg-cn': 'https://open.bigmodel.cn/api/paas/v4',
 };
 const videoFields = [
-	{ key: 'quality', label: ['生成模式', 'Generation mode'], choices: ['speed', 'quality'], default: 'speed' },
-	{ key: 'size', label: ['视频分辨率', 'Video resolution'], choices: ['1280x720', '720x1280', '1024x1024', '1920x1080', '1080x1920', '2048x1080', '3840x2160'] },
-	{ key: 'fps', label: ['帧率', 'Frame rate'], choices: [30, 60], default: 30 },
-	{ key: 'duration', label: ['时长（秒）', 'Duration (seconds)'], choices: [5, 10], default: 5 },
-	{ key: 'with_audio', label: ['生成视频配音', 'Generate video audio'], type: 'boolean', default: false },
+	{ key: 'quality', label: ['Generation mode', '生成模式', '生成模式'], choices: ['speed', 'quality'], default: 'speed' },
+	{ key: 'size', label: ['Video resolution', '视频分辨率', '影片解析度'], choices: ['1280x720', '720x1280', '1024x1024', '1920x1080', '1080x1920', '2048x1080', '3840x2160'] },
+	{ key: 'fps', label: ['Frame rate', '帧率', '影格率'], choices: [30, 60], default: 30 },
+	{ key: 'duration', label: ['Duration (seconds)', '时长（秒）', '時長（秒）'], choices: [5, 10], default: 5 },
+	{ key: 'with_audio', label: ['Generate video audio', '生成视频配音', '生成影片配音'], type: 'boolean', default: false },
 ] satisfies MediaField[];
 
 const imageFields = [
-	{ key: 'size', label: ['图片尺寸（宽x高）', 'Image size (width x height)'], type: 'string', default: '1280x1280' },
-	{ key: 'quality', label: ['画质', 'Quality'], choices: ['hd', 'standard'], default: 'hd' },
+	{ key: 'size', label: ['Image size (width x height)', '图片尺寸（宽x高）', '圖片尺寸（寬x高）'], type: 'string', default: '1280x1280' },
+	{ key: 'quality', label: ['Quality', '画质', '畫質'], choices: ['hd', 'standard'], default: 'hd' },
 ] satisfies MediaField[];
 
 const speechFields = [
-	{ key: 'voice', label: ['音色 ID', 'Voice ID'], type: 'string', default: 'tongtong' },
-	{ key: 'response_format', label: ['音频格式', 'Audio format'], choices: ['wav', 'pcm'], default: 'wav' },
-	{ key: 'speed', label: ['语速倍数', 'Speaking speed'], type: 'number', min: 0.5, max: 2, default: 1 },
-	{ key: 'volume', label: ['音量倍数', 'Voice volume'], type: 'number', min: 0.01, max: 10, default: 1 },
-	{ key: 'watermark_enabled', label: ['添加音频水印', 'Add an audio watermark'], type: 'boolean', default: true },
+	{ key: 'voice', label: ['Voice ID', '音色 ID', '音色 ID'], type: 'string', default: 'tongtong' },
+	{ key: 'response_format', label: ['Audio format', '音频格式', '音訊格式'], choices: ['wav', 'pcm'], default: 'wav' },
+	{ key: 'speed', label: ['Speaking speed', '语速倍数', '語速倍數'], type: 'number', min: 0.5, max: 2, default: 1 },
+	{ key: 'volume', label: ['Voice volume', '音量倍数', '音量倍數'], type: 'number', min: 0.01, max: 10, default: 1 },
+	{ key: 'watermark_enabled', label: ['Add an audio watermark', '添加音频水印', '新增音訊水印'], type: 'boolean', default: true },
 ] satisfies MediaField[];
 
 export const zaiMedia: readonly MediaAdapter[] = Object.entries(endpoints).flatMap(([providerId, base]) => {
@@ -81,7 +81,7 @@ export const zaiMedia: readonly MediaAdapter[] = Object.entries(endpoints).flatM
 		...(providerId === 'zai-payg-cn' ? [speech] : []),
 		{
 			providerId, operation: 'speech-recognition', models: ['glm-asr-2512'], input: 'audio', endpoint: () => base + '/audio/transcriptions',
-			fields: [{ key: 'prompt', label: ['转写参考上下文', 'Transcription reference context'], type: 'string' }],
+			fields: [{ key: 'prompt', label: ['Transcription reference context', '转写参考上下文', '轉寫參考上下文'], type: 'string' }],
 			async run(ctx): Promise<MediaResult> {
 				const { source } = ctx;
 				if (!source || !['audio/wav', 'audio/mpeg'].includes(source.mimeType) || source.bytes.byteLength > 25_000_000) {

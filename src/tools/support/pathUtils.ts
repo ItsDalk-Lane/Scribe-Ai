@@ -44,30 +44,34 @@ export function toolAbsolutePath(cwd: string, input: string): string {
 
 /** 同时检查传入路径和实际地址，避免链接把操作带出授权范围。 */
 export async function resolveToolPath(
-	ctx: Pick<ToolContext, 'cwd' | 'signal' | 'permissions' | 'task' | 'subagentId'>,
+	ctx: Pick<ToolContext, 'cwd' | 'signal' | 'permissions' | 'task' | 'subagentId' | 'vaultRoot' | 'checkWorkspace'>,
 	input: string,
 	operation: 'read' | 'write',
 	options?: { allowMissing?: boolean; requestApproval?: boolean; approvedRoot?: string; readCache?: boolean },
 ): Promise<ResolvedToolPath> {
 	ctx.signal.throwIfAborted();
+	await ctx.checkWorkspace?.();
 	const requestedPath = toolAbsolutePath(ctx.cwd, input);
 	const canonicalVault = await realpath(ctx.cwd);
+	const generic = ctx.task.request.workspace?.mode === 'directory';
+	const storage = ctx.vaultRoot ?? ctx.cwd;
+	const actualStorage = generic ? await realpath(storage) : canonicalVault;
 	const cacheVault = operation === 'read' && options?.readCache && !ctx.task.request.intent
-		&& ctx.permissions.executionMode !== 'full-access'
-		? [ctx.cwd, canonicalVault].find((root) => [scribeDataPaths(root).conversations, scribeDataPaths(root).cache].some((cache) =>
+		&& ctx.task.request.conversationKind !== 'dialog' && ctx.permissions.executionMode !== 'full-access'
+		? [storage, actualStorage].find((root) => [scribeDataPaths(root).conversations, scribeDataPaths(root).cache].some((cache) =>
 			isScribeCacheOutput(cache, requestedPath, ctx.task.request.conversationId, ctx.subagentId)))
 		: undefined;
 	// 缓存只按当前对话显示的完整文件路径读取，不授予整个目录的访问权限。
-	const cachePath = cacheVault && resolve(canonicalVault, relative(cacheVault, requestedPath));
+	const cachePath = cacheVault && resolve(actualStorage, relative(cacheVault, requestedPath));
 	const vaultRelative = (path: string) => {
 		const root = [canonicalVault, ctx.cwd].find((root) => isWithinPath(root, path));
 		return root === undefined ? undefined : relative(root, path).split(sep).join('/');
 	};
 	const requestedVaultPath = vaultRelative(requestedPath);
-	const limited = ctx.permissions.executionMode === 'ask' || ctx.permissions.executionMode === 'auto-review';
+	const limited = ctx.task.request.conversationKind === 'dialog' || ctx.permissions.executionMode === 'ask' || ctx.permissions.executionMode === 'auto-review';
 	const checkLinkScope = (target: string) => {
 		if (limited && (requestedVaultPath === undefined) !== (vaultRelative(target) === undefined)) {
-			throw new Error('链接不能跨越笔记库边界。请直接指定目标路径。');
+			throw new Error(generic ? '链接不能跨越工作区边界。请直接指定目标路径。' : '链接不能跨越笔记库边界。请直接指定目标路径。');
 		}
 	};
 	let requiresApproval = false;

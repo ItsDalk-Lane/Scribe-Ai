@@ -88,7 +88,7 @@ void test('reopened chats display saved automatic backups from successful file c
 	const backup = '.scribe-ai/conversations/conversation/backups/task/' + 'a'.repeat(64) + '.bak';
 	const nested = '.scribe-ai/conversations/conversation/backups/task/' + 'b'.repeat(64) + '.bak';
 	const edit: Message = { role: 'tool', toolName: 'Edit', isError: false, toolCallId: 'edited',
-		content: `已更新 /external/draft.md。\n改动前的版本已备份到 ${backup}。` };
+		content: `已更新 /external/draft.md。\n应用已核对改动前的版本并提交准确替换，其余内容按原样保留。\n改动前的版本已备份到 ${backup}。` };
 	const deleted: Message = { role: 'tool', toolName: 'DeleteFile', isError: false, toolCallId: 'removed',
 		content: `已删除 /external/removed.md。\n删除前的版本已备份到 ${nested}。` };
 	const history = saved([edit, deleted, { ...edit, toolCallId: 'duplicate' },
@@ -694,4 +694,13 @@ void test('shows tool records without adding a reply or a completion notice when
 		assert.equal(copyText.trim(), '', status);
 		assert.ok(rows.length > 0 && rows.every(({ kind }) => kind === 'tool' || kind === 'tool-group'), status);
 	}
+});
+void test('reopened tool cards retain the originally confirmed command execution directory', () => {
+	const call = { id: 'old-command', name: 'Bash', input: { command: 'pwd', cwd: '.' } };
+	const execution = { cwd: '/original-project', exitCode: 0, sandbox: 'read-only' as const, readOnly: true };
+	const history = saved([{ role: 'assistant', content: '', toolCalls: [call] },
+		{ role: 'tool', toolCallId: call.id, toolName: call.name, content: 'finished', shellStatus: 'success', execution }]);
+	const item = restoreExecution(history).items.find(row => row.kind === 'tool');
+	assert.ok(item?.kind === 'tool');
+	assert.deepEqual(item.result?.execution, execution);
 });

@@ -30,6 +30,8 @@ export function scribeDataPaths(vaultRoot: string) {
 		memory: join(root, 'memory'),
 		// 独立维护的模型用量账本，按月追加；不随对话删除。
 		usage: join(root, 'usage'),
+		// 笔记的评论与备注，集中保存，不改动笔记正文。
+		annotations: join(root, 'annotations.json'),
 		cache: join(root, 'cache'),
 		backups: join(root, 'backups'),
 		skills: join(vaultRoot, SKILL_LIBRARY),
@@ -67,7 +69,15 @@ export function fileBackupParts(path: string) {
 }
 
 export function isFileBackupPath(path: string): boolean {
-	return fileBackupParts(path) !== undefined;
+	const normalized = path.replaceAll('\\', '/');
+	const marker = '/' + SCRIBE_DATA_DIRECTORY + '/';
+	return fileBackupParts(path) !== undefined || (isAbsolute(path) && !normalized.split('/').includes('..')
+		&& normalized.includes(marker) && fileBackupParts(normalized.slice(normalized.lastIndexOf(marker) + 1)) !== undefined);
+}
+
+export function localBackupPath(vault: string, path: string): string | undefined {
+	const local = isAbsolute(path) ? relative(vault, path).split(sep).join('/') : path;
+	return fileBackupParts(local) ? local : undefined;
 }
 
 export function scribeCacheScope(cacheRoot: string, conversationId: string | undefined, subagentId?: string): string | undefined {

@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
 import { readFile, rm, stat } from 'node:fs/promises';
@@ -59,26 +60,28 @@ async function probe(path: string, signal: AbortSignal) {
 	};
 }
 
-async function* boundedSource(input: AsyncIterable<Buffer>, signal: AbortSignal) {
+async function* boundedSource(input: AsyncIterable<Buffer>, signal: AbortSignal, fingerprint?: ReturnType<typeof createHash>) {
 	let bytes = 0;
 	for await (const chunk of input) {
 		signal.throwIfAborted();
 		bytes += chunk.length;
 		if (bytes > MAX_SOURCE_BYTES) throw new Error('原始视频不能超过 128 MiB。');
+		fingerprint?.update(chunk);
 		yield chunk;
 	}
 	if (!bytes) throw new Error('视频文件为空。');
 }
 
-export async function prepareVideo(ctx: RunContext, source: VideoSource, signal: AbortSignal): Promise<ModelVideo> {
+export async function prepareVideo(ctx: RunContext, source: VideoSource, signal: AbortSignal): Promise<ModelVideo & { sourceFingerprint?: string }> {
 	const directory = createSpillDirectory({
-		cacheDirectory: scribeDataPaths(ctx.cwd).conversations, conversationId: ctx.task.request.conversationId,
+		cacheDirectory: scribeDataPaths(ctx.vaultRoot ?? ctx.cwd).conversations, conversationId: ctx.task.request.conversationId,
 	}, VIDEO_CACHE_PREFIX);
 	if (!directory) throw new Error('无法创建视频处理所需的库内缓存目录。');
 	const input = join(directory, 'source');
 	const output = join(directory, 'converted.mp4');
+	const fingerprint = source.path === undefined ? undefined : createHash('sha256');
 	const save = (stream: AsyncIterable<Buffer>) => pipeline(
-		boundedSource(stream, signal), createWriteStream(input, { flags: 'wx', mode: 0o600 }), { signal });
+		boundedSource(stream, signal, fingerprint), createWriteStream(input, { flags: 'wx', mode: 0o600 }), { signal });
 	try {
 		if (source.path !== undefined) {
 			const { file, size } = await openVideoAttachment(ctx, source.path, signal);
@@ -117,7 +120,7 @@ export async function prepareVideo(ctx: RunContext, source: VideoSource, signal:
 			}
 			prepared = output;
 		}
-		return { mimeType: 'video/mp4', data: (await readFile(prepared, { signal })).toString('base64') };
+		return { mimeType: 'video/mp4', data: (await readFile(prepared, { signal })).toString('base64'), sourceFingerprint: fingerprint?.digest('hex') };
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

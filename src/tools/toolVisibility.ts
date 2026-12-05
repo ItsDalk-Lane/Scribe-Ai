@@ -1,3 +1,5 @@
+import { obsidianSearchToolName } from './workspaceTools';
+import { workspaceToolDescription } from '../orchestration/context/workspacePrompt';
 import { reportGoalToolName } from '../interaction/chatGoal';
 import { chatTaskToolNames } from './chatTaskTools';
 import { conversationToolNames } from './conversationTools';
@@ -16,6 +18,7 @@ export type ToolScene = Pick<ToolContext, 'task' | 'permissions' | 'skillRun' | 
 export function sceneTools(all: readonly ToolDefinition[], ctx: ToolScene): ToolDefinition[] {
 	return all.filter((tool) => {
 		const { name } = tool;
+		if (name === obsidianSearchToolName && ctx.task?.request.workspace?.mode === 'directory') return false;
 		if (skillToolNames.has(name) && !ctx.skillRun?.canUse(name)) return false;
 		if (chatTaskToolNames.has(name) && !ctx.chatTasks) return false;
 		if (planToolNames.has(name) && !ctx.plan) return false;
@@ -28,5 +31,5 @@ export function sceneTools(all: readonly ToolDefinition[], ctx: ToolScene): Tool
 		const allowed = ctx.canDescribeTool ? ctx.canDescribeTool(tool) : ctx.permissions.canCallTool(tool);
 		if (!allowed || !subagentToolVisible(name, ctx.subagents)) return false;
 		return tool.isVisible?.(ctx) ?? true;
-	});
+	}).map(tool => ctx.task?.request.workspace?.mode === 'directory' ? workspaceToolDescription(tool) : tool);
 }

@@ -15,7 +15,7 @@ void test('history and recent rows keep the current marker, independent actions 
 		} : next(url, context),
 	});
 	t.after(() => mock.deregister());
-	const { ConversationList } = await import('../components/ChatNavigation');
+	const { ConversationList, WorkspaceConversationList } = await import('../components/ChatNavigation');
 	const note: ConversationSummary = { id: 'conversation', title: 'An existing long title', updatedAt: Date.UTC(2025, 1, 1) };
 	const archived: ConversationSummary = { id: 'older', title: '', updatedAt: 0, archived: true };
 	const onSelect = t.mock.fn((id: string) => id);
@@ -51,4 +51,20 @@ void test('history and recent rows keep the current marker, independent actions 
 	assert(disabled.disabled);
 	dispatchInDom(() => disabled.click());
 	assert.equal(onSelect.mock.callCount(), 1);
+
+	const onNew = t.mock.fn((path: string) => path);
+	const grouped = renderInDom(t, <WorkspaceConversationList {...props} conversations={[
+		note, { ...archived, title: 'Project chat', workspacePath: '/project' },
+	]} groups={{ activePath: '/project', onNew, items: [
+		{ name: 'Vault', path: '/vault' }, { name: 'Project', path: '/project' }, { name: 'Empty', path: '/empty' },
+	] }} />);
+	assert.equal(grouped.getByRole('button', { name: 'Project' }).getAttribute('aria-expanded'), 'true');
+	assert.equal(grouped.getByRole('button', { name: 'Vault' }).getAttribute('aria-expanded'), 'false');
+	assert.equal(grouped.getByRole('button', { name: 'Empty' }).getAttribute('aria-expanded'), 'false');
+	assert.equal(grouped.queryByText(note.title), null);
+	assert.ok(grouped.getByText('Project chat'));
+	dispatchInDom(() => fireEvent.click(grouped.getByRole('button', { name: 'Vault' })));
+	assert.ok(grouped.getByText(note.title));
+	dispatchInDom(() => fireEvent.click(grouped.getByRole('button', { name: 'New chat in Empty' })));
+	assert.deepEqual(onNew.mock.calls.map(({ result }) => result), ['/empty']);
 });

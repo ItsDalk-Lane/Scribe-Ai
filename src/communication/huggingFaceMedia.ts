@@ -13,10 +13,10 @@ const wan = 'Wan-AI/Wan2.2-TI2V-5B';
 const chatterbox = 'ResembleAI/chatterbox';
 
 const sizeFields: readonly MediaField[] = [
-	{ key: 'width', label: ['像素宽度', 'Width in pixels'], choices: [512, 768, 1024, 1280, 1536] },
-	{ key: 'height', label: ['像素高度', 'Height in pixels'], choices: [512, 768, 1024, 1280, 1536] },
+	{ key: 'width', label: ['Width in pixels', '像素宽度', '像素寬度'], choices: [512, 768, 1024, 1280, 1536] },
+	{ key: 'height', label: ['Height in pixels', '像素高度', '像素高度'], choices: [512, 768, 1024, 1280, 1536] },
 ];
-const formatField: MediaField = { key: 'output_format', label: ['输出格式', 'Output format'], choices: ['jpeg', 'png', 'webp'] };
+const formatField: MediaField = { key: 'output_format', label: ['Output format', '输出格式', '輸出格式'], choices: ['jpeg', 'png', 'webp'] };
 
 function nativeEndpoint({ model }: { model: string }) { return `${router}/hf-inference/models/${model}`; }
 
@@ -94,20 +94,20 @@ async function speakFal(ctx: MediaCall) {
 
 export const huggingFaceMedia: readonly MediaAdapter[] = [
 	{ providerId, operation: 'image', models: [diffusion], endpoint: nativeEndpoint, run: nativeImage, fields: [
-		...sizeFields, { key: 'guidance_scale', label: ['提示词引导强度', 'Guidance scale'], type: 'number', min: 0, max: 30 },
-		{ key: 'negative_prompt', label: ['负向提示词', 'Negative prompt'], type: 'string' }, seedField,
+		...sizeFields, { key: 'guidance_scale', label: ['Guidance scale', '提示词引导强度', '提示詞引導強度'], type: 'number', min: 0, max: 30 },
+		{ key: 'negative_prompt', label: ['Negative prompt', '负向提示词', '負向提示詞'], type: 'string' }, seedField,
 	] },
 	{ providerId, operation: 'image-edit', models: [flux], endpoint: () => falRoute('fal-ai/flux-2/edit'),
 		input: 'image', fields: [formatField, seedField], run: editFlux },
 	{ providerId, operation: 'video', models: [wan], endpoint: () => falRoute(falWanPath, true),
 		fields: [
-			{ key: 'resolution', label: ['分辨率', 'Resolution'], choices: ['580p', '720p'] },
-			{ key: 'aspect_ratio', label: ['宽高比', 'Aspect ratio'], choices: ['16:9', '9:16', '1:1'] },
-			{ key: 'num_frames', label: ['帧数', 'Frame count'], type: 'number', min: 17, max: 161 },
-			{ key: 'frames_per_second', label: ['每秒帧数', 'Frames per second'], type: 'number', min: 4, max: 60 }, seedField,
+			{ key: 'resolution', label: ['Resolution', '分辨率', '解析度'], choices: ['580p', '720p'] },
+			{ key: 'aspect_ratio', label: ['Aspect ratio', '宽高比', '寬高比'], choices: ['16:9', '9:16', '1:1'] },
+			{ key: 'num_frames', label: ['Frame count', '帧数', '影格數'], type: 'number', min: 17, max: 161 },
+			{ key: 'frames_per_second', label: ['Frames per second', '每秒帧数', '每秒影格數'], type: 'number', min: 4, max: 60 }, seedField,
 		], run: submitWan, poll: pollWan },
 	{ providerId, operation: 'speech-synthesis', models: [chatterbox], endpoint: () => falRoute('fal-ai/chatterbox/text-to-speech'),
-		fields: [{ key: 'exaggeration', label: ['语气表现强度', 'Expressiveness'], type: 'number', min: 0, max: 1 }, seedField], run: speakFal },
+		fields: [{ key: 'exaggeration', label: ['Expressiveness', '语气表现强度', '語氣表現強度'], type: 'number', min: 0, max: 1 }, seedField], run: speakFal },
 	{ providerId, operation: 'speech-recognition', models: ['openai/whisper-large-v3', 'openai/whisper-large-v3-turbo'],
 		endpoint: nativeEndpoint, input: 'audio', run: nativeTranscribe },
 ];

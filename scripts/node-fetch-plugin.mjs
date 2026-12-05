@@ -25,6 +25,7 @@ export function createNodeFetchPlugin() {
 				if (file.endsWith('/@earendil-works/pi-ai/dist/api/bedrock-converse-stream.js')) {
 					const client = 'const client = new BedrockRuntimeClient(config);';
 					bedrockPatches += source.split(client).length - 1;
+					const configuredClient = 'const client = new BedrockRuntimeClient(options.maxRetries === undefined ? config : { ...config, maxAttempts: options.maxRetries + 1 });';
 					const middleware = `client.middlewareStack.add((next) => async (args) => {
 						const observe = await __scribeConfirmBedrock(args.request, options.signal);
 						try {
@@ -43,7 +44,7 @@ export function createNodeFetchPlugin() {
 						}
 					}, { step: 'finalizeRequest', priority: 'low', name: 'scribeConfirmDestination' });`;
 					return {
-						contents: `import { confirmBedrockRequest as __scribeConfirmBedrock } from ${JSON.stringify(confirmationPath)};\n${source.replace(client, `${client}\n${middleware}`)}`,
+						contents: `import { confirmBedrockRequest as __scribeConfirmBedrock } from ${JSON.stringify(confirmationPath)};\n${source.replace(client, `${configuredClient}\n${middleware}`)}`,
 						loader: 'js',
 					};
 				}

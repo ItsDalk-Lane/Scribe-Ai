@@ -1,3 +1,4 @@
+import { tr } from '../locales/translate';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { QuestionDraft, QuestionResponse, UserQuestion } from '../../tools/askUserQuestion';
@@ -7,7 +8,6 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Textarea } from '../../ui/Textarea';
 import { isImeComposing } from '../composerKeyboard';
-import { tr } from '../skills/dialog';
 
 export function QuestionCard({
 	questions, respond, selected = true, hidden = false,
@@ -33,9 +33,9 @@ export function QuestionCard({
 		const selectedIndices = answer && 'optionIndices' in answer ? answer.optionIndices : [];
 		const customText = answer && 'text' in answer && typeof answer.text === 'string' ? answer.text : '';
 		const customSelected = customText.trim().length > 0;
-		const previous = tr('上一题', 'Previous question');
-		const next = tr('下一题', 'Next question');
-		const custom = tr('输入你的回答...', 'Enter your answer...');
+		const previous = tr('previous-question');
+		const next = tr('next-question');
+		const custom = tr('enter-your-answer');
 		const first = page === 0;
 		const last = page === questions.length - 1;
 
@@ -142,7 +142,7 @@ export function QuestionCard({
 				<div className="scribe-question-header">
 					<h2 id={titleId}>
 						<Badge className="scribe-question-label">{question.header}</Badge>
-						{multiSelect && <Badge className="scribe-question-label">{tr('多选', 'Multi-select')}</Badge>}
+						{multiSelect && <Badge className="scribe-question-label">{tr('multi-select')}</Badge>}
 						{' '}{question.question}
 					</h2>
 					<div className="scribe-question-pages">
@@ -179,12 +179,12 @@ export function QuestionCard({
 			</div>
 			<footer className="scribe-question-footer">
 				<span id={hintId}><Icon name="info" size="sm" />{multiSelect
-					? tr('使用 Tab / 上下键移动，回车或空格勾选', 'Use Tab or ↑/↓ to move, Enter or Space to toggle')
-					: tr('使用 Tab / 上下键选择，回车或空格选中', 'Use Tab or ↑/↓ to move, Enter or Space to select')}</span>
+					? tr('use-tab-or-to-move-enter-or-space-to')
+					: tr('question-card-use-tab-or-to-move-enter-or-space-to')}</span>
 				<div>
-					<Button size="sm" onClick={() => finish({ status: 'ignored' })}>{tr('忽略', 'Ignore')}</Button>
+					<Button size="sm" onClick={() => finish({ status: 'ignored' })}>{tr('ignore')}</Button>
 					<Button size="sm" variant="primary" className="scribe-question-continue"
-						onClick={() => last ? finish({ status: 'answered', answers: drafts }) : move(page + 1)}>{tr('继续', 'Continue')}</Button>
+						onClick={() => last ? finish({ status: 'answered', answers: drafts }) : move(page + 1)}>{tr('continue')}</Button>
 				</div>
 			</footer>
 	</section>;

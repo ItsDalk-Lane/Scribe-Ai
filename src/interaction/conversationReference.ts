@@ -15,10 +15,12 @@ function userText({ content, skillInputLength }: Message): string {
 		.trim();
 }
 
-function* recentMessages(runs: readonly SavedRun[]) {
+function* recentMessages(runs: readonly SavedRun[], vaultRoot?: string) {
 	for (let index = runs.length - 1; index >= 0; index--) {
 		const { request, state: { messages } } = runs[index]!;
 		const instruction = request.instruction.trim();
+		const workspace = request.workspace?.mode === 'directory' ? request.workspace.path : vaultRoot;
+		const origin = workspace ? `来源工作区 ${workspace}\n` : '';
 		const firstUser = messages.findIndex((message) => message.role === 'user' && !message.subagentActivity
 			&& !message.local && !isSteeringMessage(message));
 		for (let position = messages.length - 1; position >= 0; position--) {
@@ -28,9 +30,9 @@ function* recentMessages(runs: readonly SavedRun[]) {
 			if (position === firstUser && request.goalContext) continue;
 			const body = role === 'user' ? userText(message)
 				: stripPlanMarkers(stripGoalReport(content)).trim();
-			if (body && !(position === firstUser && body === instruction)) yield { role, body };
+			if (body && !(position === firstUser && body === instruction)) yield { role, body: origin + body };
 		}
-		if (instruction) yield { role: 'user' as const, body: instruction };
+		if (instruction) yield { role: 'user' as const, body: origin + instruction };
 	}
 }
 
@@ -43,13 +45,13 @@ function tail(text: string, limit: number): string {
 	return bytes.toString('utf8', start);
 }
 
-export function conversationReference(title: string, runs: readonly SavedRun[]): string | undefined {
+export function conversationReference(title: string, runs: readonly SavedRun[], vaultRoot?: string): string | undefined {
 	const name = title.replace(/\s+/gu, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/u, '');
 	const prefix = `${heading}${name || '未命名对话'}\n\n`;
 	const blocks: string[] = [];
 	let remaining = maxBytes - Buffer.byteLength(prefix + omitted);
 	let truncated = false;
-	for (const { role, body } of recentMessages(runs)) {
+	for (const { role, body } of recentMessages(runs, vaultRoot)) {
 		const label = role === 'user' ? '用户：' : '助手：';
 		const gap = blocks.length ? 2 : 0;
 		const size = Buffer.byteLength(label + body) + gap;

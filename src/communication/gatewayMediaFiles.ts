@@ -81,6 +81,6 @@ export async function mediaReplyBytes(response: Response, extension: MediaExtens
 	return { bytes: await readMediaReply(response, 32 * 1024 * 1024, signal), extension };
 }
 
-export const ratioField: MediaField = { key: 'aspect_ratio', label: ['宽高比', 'Aspect ratio'], choices: ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16'] };
-export const seedField: MediaField = { key: 'seed', label: ['随机种子', 'Seed'], type: 'number', min: 0, max: 2_147_483_647 };
-export const languageField: MediaField = { key: 'language', label: ['语言代码', 'Language code'], type: 'string' };
+export const ratioField: MediaField = { key: 'aspect_ratio', label: ['Aspect ratio', '宽高比', '寬高比'], choices: ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16'] };
+export const seedField: MediaField = { key: 'seed', label: ['Seed', '随机种子', '隨機種子'], type: 'number', min: 0, max: 2_147_483_647 };
+export const languageField: MediaField = { key: 'language', label: ['Language code', '语言代码', '語言代碼'], type: 'string' };

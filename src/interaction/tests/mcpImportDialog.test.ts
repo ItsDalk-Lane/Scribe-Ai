@@ -59,7 +59,7 @@ void test('MCP import previews without writing, retries safely, and keeps a reop
 
 	const first = open();
 	fill(first.input, '{ invalid');
-	assert.ok(first.submit.disabled && first.dialog.getByText('无法读取 JSON 配置。'));
+	assert.ok(first.submit.disabled && first.dialog.getByText('Could not read the JSON configuration.'));
 	fill(first.input, '[mcp_servers.toml_fixture]\ncommand = "fixture-program"');
 	assert.ok(!first.submit.disabled && first.dialog.getByText('1 servers ready to import: toml_fixture'));
 	click(first.cancel);
@@ -74,7 +74,7 @@ void test('MCP import previews without writing, retries safely, and keeps a reop
 		'Remote fixture': { url: 'https://mcp.invalid/mcp', headers: { Authorization: 'Bearer ' + fixtureKey } },
 	} });
 	fill(second.input, configuration);
-	assert.ok(second.dialog.getByText('existing：已存在同名服务器，已跳过。'));
+	assert.ok(second.dialog.getByText('existing: A server with the same name exists and this entry was skipped.'));
 	assert.ok(second.dialog.getByText('1 servers ready to import: Remote fixture'));
 	assert.equal(secrets.size, 0);
 	click(second.submit);

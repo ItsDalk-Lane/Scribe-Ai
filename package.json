@@ -1,6 +1,6 @@
 {
 	"name": "scribe-ai",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"description": "Run AI agent tasks in Obsidian with your configured model: read, search and edit notes, run commands, and use skills, web search and MCP servers.",
 	"main": "main.js",
 	"type": "module",
@@ -26,6 +26,7 @@
 		"node": ">=22.19.0"
 	},
 	"devDependencies": {
+		"@codemirror/language": "^6.13.1",
 		"@eslint/js": "^9.39.4",
 		"@testing-library/react": "16.3.3",
 		"@types/node": "^22.15.17",

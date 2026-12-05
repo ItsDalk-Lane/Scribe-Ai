@@ -1,9 +1,9 @@
+import { tr } from '../locales/translate';
 import { useEffect, useMemo, useState } from 'react';
 import { parseSkillReadReceipt, skillReadName } from '../../skills/readReceipt';
 import type { SkillReadReceipt } from '../../skills/readReceipt';
 import type { RunStatus, ToolCall, ToolResult } from '../../types';
 import { toolTextField } from '../toolCardDetails';
-import { tr } from '../skills/dialog';
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
 import { Icon } from '../../ui/Icon';
@@ -59,7 +59,7 @@ export function SkillActivityRow({
 		running: text.chatSkillReading, waiting: text.chatSkillReading,
 		error: text.chatSkillFailed, skipped: text.chatToolSkipped, stopped: text.chatInterrupted,
 		success: continued
-			? tr(`已续读技能 ${skillName}`, `Continued skill ${skillName}`)
+			? tr('continued-skill-skillname', { skillName })
 			: (resource ? text.chatSkillResourceRead : text.chatSkillLoaded).replace('{name}', () => skillName),
 	};
 	const label = labels[state];

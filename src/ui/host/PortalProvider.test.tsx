@@ -20,6 +20,9 @@ class TestElement {
 	constructor(public ownerDocument: TestDocument) {}
 	get element() { return this as unknown as HTMLElement; }
 	addEventListener() {}
+	closest(selector: string): TestElement | null {
+		return this.classes.has(selector.slice(1)) ? this : this.parent?.closest(selector) ?? null;
+	}
 	createDiv({ cls }: { cls: string }) {
 		const element = this.ownerDocument.createElement();
 		element.classList.add(cls);
@@ -113,4 +116,16 @@ void test('views and modals acquire local portal containers and release the last
 	assert.equal(main.body.children.size, 0);
 	assert.equal(modal.listeners.size, 0);
 	assert(modal.classes.has('scribe-ui'));
+});
+
+void test('note conversation previews stay inside the active Obsidian modal', () => {
+	const doc = new TestDocument();
+	const dialog = doc.body.createDiv({ cls: 'scribe-note-dialog-container' });
+	const content = dialog.createDiv({ cls: 'modal-content' });
+	const root = createRoot(content.element);
+	let portal: HTMLElement | null = null;
+	flushSync(() => root.render(<PortalProvider root={content.element}><Probe record={node => { portal = node; }} /></PortalProvider>));
+	assert.ok(Array.from(dialog.children).some((element) => element.element === portal));
+	root.unmount();
+	assert.equal(dialog.children.size, 1);
 });

@@ -28,8 +28,8 @@ function gatewayHeaders(ctx: MediaCall): Record<string, string> {
 }
 
 function pixels(min: number, max: number): readonly MediaField[] {
-	return [{ key: 'width', label: ['宽度（像素）', 'Width (pixels)'], type: 'number', min, max },
-		{ key: 'height', label: ['高度（像素）', 'Height (pixels)'], type: 'number', min, max }];
+	return [{ key: 'width', label: ['Width (pixels)', '宽度（像素）', '寬度（像素）'], type: 'number', min, max },
+		{ key: 'height', label: ['Height (pixels)', '高度（像素）', '高度（像素）'], type: 'number', min, max }];
 }
 
 async function fluxImage(ctx: MediaCall) {
@@ -76,22 +76,22 @@ export const cloudflareMedia: readonly MediaAdapter[] = [
 	...([gateway, workers].flatMap((providerId): MediaAdapter[] => [
 		...(['image', 'image-edit'] as const).map((operation): MediaAdapter => ({
 			providerId, operation, models: ['@cf/black-forest-labs/flux-2-klein-4b', '@cf/black-forest-labs/flux-2-klein-9b'], endpoint: workersRoute,
-			fields: [...pixels(256, 1920), { key: 'guidance', label: ['提示词引导强度', 'Guidance scale'], type: 'number' }, seedField],
+			fields: [...pixels(256, 1920), { key: 'guidance', label: ['Guidance scale', '提示词引导强度', '提示詞引導強度'], type: 'number' }, seedField],
 			...(operation === 'image-edit' && { input: 'image' }), run: fluxImage,
 		})),
 		{ providerId, operation: 'speech-recognition', models: ['@cf/openai/whisper-large-v3-turbo'], endpoint: workersRoute, input: 'audio',
-			fields: [languageField, { key: 'vad_filter', label: ['跳过静音', 'Filter silence'], type: 'boolean' },
-				{ key: 'beam_size', label: ['解码候选数', 'Beam size'], type: 'number', min: 1, max: 10 }], run: transcribe },
+			fields: [languageField, { key: 'vad_filter', label: ['Filter silence', '跳过静音', '跳過靜音'], type: 'boolean' },
+				{ key: 'beam_size', label: ['Beam size', '解码候选数', '解碼候選數'], type: 'number', min: 1, max: 10 }], run: transcribe },
 		{ providerId, operation: 'speech-synthesis', models: ['@cf/deepgram/aura-2-en'], endpoint: workersRoute,
-			fields: [{ key: 'speaker', label: ['说话人', 'Speaker'], choices: ['luna', 'athena', 'orion', 'asteria', 'zeus', 'pandora'], default: 'luna' }], run: speech },
+			fields: [{ key: 'speaker', label: ['Speaker', '说话人', '說話人'], choices: ['luna', 'athena', 'orion', 'asteria', 'zeus', 'pandora'], default: 'luna' }], run: speech },
 	])),
 	...(['image', 'image-edit'] as const).map((operation): MediaAdapter => ({
 		providerId: gateway, operation, models: ['black-forest-labs/flux-2-pro-preview'], endpoint: accountRoute,
-		fields: [...pixels(64, 4096), seedField, { key: 'output_format', label: ['图片格式', 'Image format'], choices: ['png', 'jpeg', 'webp'] }],
+		fields: [...pixels(64, 4096), seedField, { key: 'output_format', label: ['Image format', '图片格式', '圖片格式'], choices: ['png', 'jpeg', 'webp'] }],
 		...(operation === 'image-edit' && { input: 'image' }), run: gatewayImage,
 	})),
 	{ providerId: gateway, operation: 'video', models: ['runwayml/gen-4.5'], endpoint: accountRoute,
-		fields: [{ key: 'ratio', label: ['视频尺寸', 'Video size'], choices: ['1280:720', '720:1280', '1104:832', '960:960', '832:1104', '1584:672'], default: '1280:720' },
-			{ key: 'duration', label: ['时长（秒）', 'Duration (seconds)'], type: 'number', min: 2, max: 10, default: 5 }, seedField], run: video },
+		fields: [{ key: 'ratio', label: ['Video size', '视频尺寸', '影片尺寸'], choices: ['1280:720', '720:1280', '1104:832', '960:960', '832:1104', '1584:672'], default: '1280:720' },
+			{ key: 'duration', label: ['Duration (seconds)', '时长（秒）', '時長（秒）'], type: 'number', min: 2, max: 10, default: 5 }, seedField], run: video },
 	{ providerId: gateway, operation: 'video-edit', models: ['runwayml/aleph-2'], endpoint: accountRoute, input: 'video', fields: [seedField], run: (ctx) => video(ctx, true) },
 ];

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import type { App } from 'obsidian';
-import { createContextBuilder } from '../../orchestration/context/contextBuilder';
+import { createContextBuilder, inputBytes } from '../../orchestration/context/contextBuilder';
+import { toolDirectoryPreview } from '../../orchestration/context/toolResultBudget';
 import { createRunContext } from '../../orchestration/runContext';
 import { createTask } from '../../orchestration/taskManager';
 import { createAgentLoop } from '../../runtime/agentLoop';
@@ -31,7 +32,12 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	let saveFailure = false;
 	const secrets = new Map<string, string>();
 	const schema = { type: 'object', properties: { i: { type: 'string' }, intent: { type: 'string' } }, required: ['i'], additionalProperties: false };
-	let listing: McpToolInfo[] = [{ name: 'record', description: 'save test record', inputSchema: schema }];
+	const reportSchema = { type: 'object', properties: { i: { type: 'string', description: 'x'.repeat(350) } },
+		required: ['i'], additionalProperties: false };
+	let listing: McpToolInfo[] = [
+		{ name: 'record', description: 'save test record', inputSchema: schema },
+		...Array.from({ length: 7 }, (_, index) => ({ name: 'report' + index, description: 'save report', inputSchema: reportSchema })),
+	];
 	const manager = createMcpManager({
 		settings: () => settings,
 		commit(next) {
@@ -40,7 +46,10 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 			return Promise.resolve();
 		},
 		cwd: process.cwd(), clientInfo: { name: 'fixture', version: '0.1' }, openBrowser: () => {},
-		storage: { getSecret: (key) => secrets.get(key) ?? null, setSecret: (key, value) => { secrets.set(key, value); } },
+		storage: { getSecret: (key) => secrets.get(key) ?? null, setSecret: (key, value) => {
+			assert.match(key, /^[a-z0-9-]{1,64}$/u, 'Obsidian keychain identifiers are limited to 64 characters');
+			secrets.set(key, value);
+		} },
 		connect: ((options) => {
 			change = options.onToolsChanged;
 			const load = () => Promise.resolve({ tools: listing, resources: true, version: '1', instructions: 'fixture server instructions' });
@@ -134,6 +143,38 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	assert.equal(receipt.content, 'ok');
 	assert.deepEqual(lastArguments, remoteArgs);
 
+	type Page = { tools: { name: string; inputSchema: unknown }[]; offset: number; nextOffset?: number };
+	const mixedFirst = JSON.parse(mixed) as Page;
+	assert.equal(mixedFirst.nextOffset, 6);
+	const mixedNext = JSON.parse((await invoke('search_tools', { query: '', offset: mixedFirst.nextOffset })).content) as Page;
+	assert.equal(mixedNext.tools.length, 5); // 3 个远端工具及 2 个资源入口。
+	assert.equal(mixedNext.nextOffset, undefined);
+	assert.equal(new Set([...mixedFirst.tools, ...mixedNext.tools].map(({ name }) => name)).size, 11);
+
+	const query = 'save report';
+	const firstPage = (await invoke('search_tools', { query })).content;
+	assert.equal((JSON.parse(firstPage) as Page).nextOffset, 5);
+	const directory = toolDirectoryPreview({ role: 'tool', toolName: 'search_tools', content: firstPage });
+	assert.ok(directory);
+	const noRoom = JSON.parse(directory.render(0)) as Page;
+	assert.deepEqual(noRoom.tools, []);
+	assert.equal(noRoom.nextOffset, 5);
+	const tight = await context.build(run, [
+		{ role: 'user', content: 'fixture' },
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'page', name: 'search_tools', input: { query } }] },
+		{ role: 'tool', toolCallId: 'page', toolName: 'search_tools', content: firstPage },
+	], inputBytes(request) + 1_200);
+	const delivered = JSON.parse(tight.messages.find(({ toolCallId }) => toolCallId === 'page')!.content) as Page;
+	assert.ok(delivered.tools.length > 0 && delivered.tools.length < 5);
+	assert.equal(delivered.nextOffset, delivered.tools.length);
+	const [shown] = delivered.tools;
+	assert.ok(shown);
+	assert.deepEqual(shown.inputSchema, reportSchema);
+	assert.equal((await proxy(shown.name, { i: 'from model request' }, async () => true)).content, 'ok');
+	await prepare();
+	const next = JSON.parse((await invoke('search_tools', { query, offset: delivered.nextOffset })).content) as Page;
+	assert.equal(next.tools[0]?.name, (JSON.parse(firstPage) as Page).tools[delivered.tools.length]?.name);
+
 	assert.equal((await proxy(alias, { i: 'needs-approval-again' })).isError, true);
 	listing = [{ ...listing[0]!, description: 'new definition' }];
 	change();
@@ -155,7 +196,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 		return true;
 	});
 	assert.equal(blocked.isError, true);
-	assert.equal(calls, 2);
+	assert.equal(calls, 3);
 	assert.equal(closing, 1);
 	assert.equal(manager.isConnected('Example'), false);
 	run.conversationTools = undefined;
@@ -224,6 +265,100 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	await invoke('search_tools', { query: 'list_resources' });
 	await prepare();
 	assert.equal((await proxy(resource.name, {}, async () => true)).content, 'resource template');
+
+	listing = [
+		{ name: 'query', inputSchema: schema, annotations: { readOnlyHint: true } },
+		{ name: 'update', inputSchema: schema, annotations: { readOnlyHint: true, destructiveHint: true } },
+		{ name: 'write', inputSchema: schema, annotations: { readOnlyHint: false } },
+		{ name: 'unknown', inputSchema: schema },
+	];
+	change();
+	await setImmediate();
+	await manager.setLoading('deferred', 4000);
+	const dialog = await createRunContext(createTask({ ...task.request, conversationKind: 'dialog' }),
+		{ cwd: process.cwd(), model: run.model, signal, observer: {} }, 'fixture-vault-config', () => true, false, 'full-access');
+	dialog.mcpRun = createMcpRun(manager, undefined, true);
+	const assemble = () => context.build(dialog, [{ role: 'user', content: 'fixture' }], 40_000);
+	const callDialog = (name: string, input: unknown) => executor.execute({ id: 'dialog-mcp', name, input }, {
+		...dialog, app, approve: async () => assert.fail('只读 MCP 不应请求审批'),
+	});
+	await assemble();
+	const foundDialog = JSON.parse((await callDialog('search_tools', { query: '' })).content) as { tools: { name: string; tool: string }[] };
+	assert.deepEqual(foundDialog.tools.map(({ tool }) => tool), ['Example / query']);
+	const queryAlias = foundDialog.tools[0]?.name;
+	assert.ok(queryAlias);
+	await assemble();
+	const queryInput = { name: queryAlias, arguments: { i: 'read-only' } };
+	const beforeDialog: number = calls;
+	assert.equal((await callDialog('call_tool', queryInput)).isError, false);
+	const updateAlias = createMcpTools(manager).find((tool) => tool.name.includes('__update_'))!.name;
+	assert.equal((await callDialog('call_tool', { ...queryInput, name: updateAlias })).isError, true);
+	listing[0] = { name: 'query', inputSchema: schema };
+	change();
+	await setImmediate();
+	assert.equal((await callDialog('call_tool', queryInput)).isError, true);
+	assert.equal(calls - beforeDialog, 1);
+
+	const markFor = (name: string) => manager.snapshot()[0]?.tools.find((tool) => tool.name === name)?.readOnlyMark;
+	const rejected = manager.live()[0]!.tools.filter(({ tool }) => tool.name === 'update' || tool.name === 'write');
+	assert.equal(rejected.length, 2);
+	for (const { tool, signature } of rejected) {
+		assert.equal(markFor(tool.name), undefined);
+		await assert.rejects(manager.setToolReadOnly(server.id, tool.name, signature, true), /不能手动标记/u);
+	}
+	const mark = markFor('unknown');
+	assert.ok(mark && !mark.active);
+	await manager.setToolReadOnly(server.id, 'unknown', mark.signature, true);
+	await manager.retry(server.id);
+	assert.equal(markFor('unknown')?.active, true);
+	assert.doesNotMatch(JSON.stringify(settings), new RegExp(mark.signature, 'u'));
+	await manager.setLoading('direct', 4000);
+	dialog.mcpRun = createMcpRun(manager, undefined, true);
+	const unknown = createMcpTools(manager).find(({ mcp }) => mcp.remoteName === 'unknown')!;
+	const direct = await assemble();
+	assert.deepEqual(direct.tools.filter(({ name }) => name.startsWith('mcp__')).map(({ name }) => name), [unknown.name]);
+	const callCount = (): number => calls;
+	const beforeManual = callCount();
+	const marked = await callDialog(unknown.name, { i: 'manual' });
+	assert.equal(marked.isError, false, marked.content);
+	assert.equal(marked.execution?.readOnly, true);
+	assert.equal(callCount(), beforeManual + 1);
+	assert.deepEqual(lastArguments, { i: 'manual' });
+
+	run.mcpRun = createMcpRun(manager);
+	await prepare();
+	let normalApprovals = 0;
+	assert.equal((await invoke(unknown.name, { i: 'agent' }, async () => { normalApprovals++; return false; })).isError, true);
+	assert.equal(normalApprovals, 1);
+	assert.equal(callCount(), beforeManual + 1);
+
+	const revoked = await executor.execute({ id: 'revoked-mark', name: unknown.name, input: { i: 'revoked' } }, {
+		...dialog, app, approve: async () => assert.fail('撤销后应停止调用'),
+		async recordAudit(event) {
+			if (event.kind === 'tool' && event.phase === 'start') await manager.setToolReadOnly(server.id, 'unknown', mark.signature, false);
+		},
+	});
+	assert.equal(revoked.isError, true);
+	assert.equal(callCount(), beforeManual + 1);
+	assert.throws(() => dialog.mcpRun?.beforeSend(), /已变化/u);
+	assert.equal((await assemble()).tools.some(({ name }) => name === unknown.name), false);
+
+	await manager.setToolReadOnly(server.id, 'unknown', mark.signature, true);
+	await manager.setLoading('deferred', 4000);
+	dialog.mcpRun = createMcpRun(manager, undefined, true);
+	await assemble();
+	const foundManual = await callDialog('search_tools', { query: 'unknown' });
+	assert.match(foundManual.content, /Example \/ unknown/u);
+	await assemble();
+	const deferred = { name: unknown.name, arguments: { i: 'deferred' } };
+	assert.equal((await callDialog('call_tool', deferred)).isError, false);
+	listing = listing.map((tool) => tool.name === 'unknown' ? { ...tool, description: 'Revised tool' } : tool);
+	change();
+	await setImmediate();
+	assert.equal(markFor('unknown')?.active, false);
+	await assert.rejects(manager.setToolReadOnly(server.id, 'unknown', mark.signature, true), /工具已变化/u);
+	assert.equal((await callDialog('call_tool', deferred)).isError, true);
+	assert.equal(callCount(), beforeManual + 2);
 });
 
 void test('点选 MCP 后仅公开该服务器的工具，溢出搜索、审批和工具开关仍生效', async (t) => {

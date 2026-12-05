@@ -1,7 +1,7 @@
+import { tr } from '../locales/translate';
 import { useEffect, useState } from 'react';
 import type { ChatTask, ChatTaskBatch, ChatTaskStore } from '../../orchestration/storage/chatTasks';
 import { taskProgress, watchChatTaskBatch } from '../chatTaskProgress';
-import { tr } from '../skills/dialog';
 import { Icon } from '../../ui/Icon';
 import { ListItem } from '../../ui/ListItem';
 import { Spinner } from '../../ui/Spinner';
@@ -9,10 +9,10 @@ import MetricPopover from './MetricPopover';
 
 function statusLabel(status: ChatTask['status']) {
 	switch (status) {
-		case 'pending': return tr('待办', 'Pending');
-		case 'in_progress': return tr('进行中', 'In progress');
-		case 'stopped': return tr('已停止', 'Stopped');
-		case 'completed': return tr('已完成', 'Completed');
+		case 'pending': return tr('pending');
+		case 'in_progress': return tr('in-progress');
+		case 'stopped': return tr('stopped');
+		case 'completed': return tr('completed');
 	}
 }
 
@@ -30,10 +30,10 @@ export default function ChatTaskProgress({ conversationId, store }: { conversati
 		setBatch(latest);
 		setFailed(false);
 	}, () => setFailed(true)), [conversationId, store]);
-	if (failed) return <span role="status">{tr('无法读取任务清单', 'Could not load the task list')}</span>;
+	if (failed) return <span role="status">{tr('could-not-load-the-task-list')}</span>;
 	if (!batch?.tasks.length) return null;
 	const { status, completed } = taskProgress(batch.tasks);
-	const heading = tr('任务清单', 'Task list');
+	const heading = tr('task-list');
 	const label = <span aria-live="polite"><span className="scribe-working-announcement">{heading} · </span>
 		{statusLabel(status)} <span className="scribe-chat-task-count">{completed}/{batch.tasks.length}</span></span>;
 	return <MetricPopover label={label} icon={<TaskMark status={status} />} heading={heading} showHeading={false}>

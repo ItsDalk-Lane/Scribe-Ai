@@ -1,5 +1,6 @@
 import { backupToolName, deleteToolName, restoreToolName } from '../../tools/backupTools';
 import { skillWriteProtected } from '../../skills/library/writeProtection';
+import { privateProjectPath } from '../workspace';
 import { realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { ExecutionMode, NoteRef, PermissionPolicy } from '../../types';
@@ -30,12 +31,15 @@ export async function createPermissionPolicy(
 	mode?: ExecutionMode | (() => ExecutionMode | undefined), allowConfigReferences = true,
 	approvedCommand?: (cwd: string, command: string) => boolean,
 	viewsDirectory?: string,
+	referencesOnly = false,
+	storageRoot?: string,
 ): Promise<PermissionPolicy> {
-	const vaultRoot = await realpath(cwd);
-	const roots = [cwd, vaultRoot];
-	const protectedRoots = roots.map((root) => resolve(root, configDir));
+	const vaultRoot = await realpath(storageRoot ?? cwd);
+	const roots = [cwd, await realpath(cwd)];
+	const vaultRoots = [storageRoot ?? cwd, vaultRoot];
+	const protectedRoots = vaultRoots.map((root) => resolve(root, configDir));
 	protectedRoots.push(await canonicalPath(resolve(vaultRoot, configDir)));
-	const privateRoots = roots.map((root) => scribeDataPaths(root).root);
+	const privateRoots = vaultRoots.map((root) => scribeDataPaths(root).root);
 	const actualPrivateRoot = await canonicalPath(scribeDataPaths(vaultRoot).root);
 	if (!includesPath(actualPrivateRoot, vaultRoot)) privateRoots.push(actualPrivateRoot);
 	const allowedViewRoots = viewsDirectory
@@ -59,7 +63,8 @@ export async function createPermissionPolicy(
 	const pathKey = (path: string) => process.platform === 'darwin' || process.platform === 'win32' ? path.toLowerCase() : path;
 	const isProtected = (path: string) => protectedRoots.some((root) => includesPath(pathKey(root), pathKey(path)));
 	const isAllowedViewPath = (path: string) => allowedViewRoots.some((root) => includesPath(pathKey(root), pathKey(path)));
-	const isScribePrivate = (path: string, forWrite = false) => privateRoots.some((root) => {
+	const isScribePrivate = (path: string, forWrite = false) => Boolean(storageRoot && privateProjectPath(path)
+		&& !privateRoots.some((root) => includesPath(root, path))) || privateRoots.some((root) => {
 		const target = pathKey(path);
 		const base = pathKey(root);
 		if (target === base) return forWrite;
@@ -70,9 +75,11 @@ export async function createPermissionPolicy(
 		const executionMode = currentMode();
 		if (executionMode !== 'full-access' && isScribePrivate(path, forWrite)) return false;
 		if (!allowConfigReferences && isProtected(path)) return false;
-		if (forWrite && executionMode !== 'full-access' && roots.some((root) =>
+		if (forWrite && executionMode !== 'full-access' && vaultRoots.some((root) =>
 			includesPath(root, path) && skillWriteProtected(vaultRoot, resolve(vaultRoot, relative(root, path))))) return false;
 		const matches = matchingReferences(path);
+		if (referencesOnly) return !forWrite && !isProtected(path)
+			&& !privateRoots.some((root) => includesPath(pathKey(root), pathKey(path))) && matches.length > 0;
 		if (matches.some(({ ref, paths }) => !ref.lines && (
 				executionMode === 'full-access' || !isProtected(path) || paths.some(isProtected)
 		))) return true;

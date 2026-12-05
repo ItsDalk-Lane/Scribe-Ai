@@ -71,7 +71,7 @@ function incoming(request: ModelRequest): SubagentNote[] {
 	const successfulCalls = new Set(request.messages.filter(({ role, isError }) => role === 'tool' && !isError).map(({ toolCallId }) => toolCallId));
 	const handled = new Set(request.messages.flatMap(({ toolCalls }) => toolCalls ?? []).flatMap(({ id, name, input }) => {
 		if (!successfulCalls.has(id)) return [];
-		const { result_id, action, question_id } = input as { result_id?: string; action?: string; question_id?: string };
+		const { result_id, question_id } = input as { result_id?: string; question_id?: string };
 		return name === 'review_subagent_result' ? [result_id] : name === contactSubagentTool ? [question_id] : [];
 	}));
 	const notes = new Map<string, SubagentNote>();
@@ -297,10 +297,7 @@ for (const interrupted of [false, true]) {
 				const ready = interrupted ? Promise.all([beforeSend, gate]).then(() => {}) : beforeSend;
 				return reply(interrupted ? '' : draft, [], ready, request.signal);
 			}
-			if (request.messages.some(({ toolCallId }) => toolCallId === 'submit')) {
-				assert.equal(request.messages.find(({ toolCallId }) => toolCallId === 'submit')?.isError, false);
-				return reply('交稿成功。', [], beforeSend);
-			}
+			assert.ok(!request.messages.some(({ toolCallId }) => toolCallId === 'submit'), '子助手交稿后无需再请求模型确认');
 			if (interrupted) assert.ok(recovered);
 			else assert.match(text, /最终稿仍在本线程。用 report_to_parent 的 report 操作/u);
 			const tool = /用 (\w+) 的 (\w+) 操作提交包含结论和证据/u.exec(text);
@@ -354,6 +351,9 @@ void test('a parent ends its turn and is woken by a submitted result', { timeout
 			return reply('', [{ id: 'spawn', name: 'spawn_agent', input: { message: '慢任务', nickname: 'slow' } }]);
 		}
 		const reviews = acceptPending(request);
+		if (noticeRequest(request) && reviews.length) {
+			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('当前来稿待验收')));
+		}
 		return reply(reviews.length ? '' : '先结束本轮', reviews);
 	});
 	conversationId = await sessions.createConversation();
@@ -375,6 +375,33 @@ void test('a parent ends its turn and is woken by a submitted result', { timeout
 	assert.equal(saved.runs.length, 2);
 	const submission = Object.values(controls.snapshot(conversationId).submissions ?? {})[0];
 	assert.equal(submission?.review?.status, 'passed');
+});
+
+void test('a delivered and accepted child result permits the first final answer and replaces the pending handoff', { timeout: 8_000 }, async (t) => {
+	let conversationId: string;
+	let calls = 0;
+	const { sessions } = await collaborationFixture(t, (request) => {
+		if (request.sessionId !== conversationId) return report(request, '实际结果是 323。');
+		calls++;
+		if (calls === 1) return reply('', [{ id: 'spawn', name: 'spawn_agent', input: { message: '核算乘积。' } }]);
+		if (calls === 2) return reply('', [{ id: 'wait', name: 'wait_agent', input: {} }]);
+		if (calls === 3) {
+			const reviews = acceptPending(request);
+			assert.equal(reviews.length, 1);
+			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('直接用 review_subagent_result')));
+			return reply('', reviews);
+		}
+		assert.equal(calls, 4);
+		const notes = incoming(request).filter(({ kind }) => kind === 'result');
+		assert.deepEqual(notes.map(({ review, text }) => [review?.status, text]), [['passed', '实际结果是 323。']]);
+		assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('正文只给结论')));
+		return reply('323');
+	});
+	conversationId = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId, instruction: '派一位子助手核算乘积，只汇报结论。', refs: [] }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(calls, 4);
+	assert.equal(result.messages.at(-1)?.content, '323');
 });
 
 void test('steering wakes an explicit subagent wait and preserves the child and the original round', { timeout: 6_000 }, async (t) => {
@@ -481,7 +508,7 @@ void test('stopping the root leaves its child alive and a letter to an idle thre
 	const gate = new Promise<void>((resolve) => { release = resolve; });
 	t.after(release);
 	const workerCalls = new Map<string, number>();
-	const { sessions, store } = await collaborationFixture(t, (request) => {
+	const { sessions } = await collaborationFixture(t, (request) => {
 		if (request.sessionId !== conversationId) {
 			const id = request.sessionId!;
 			workerCalls.set(id, (workerCalls.get(id) ?? 0) + 1);

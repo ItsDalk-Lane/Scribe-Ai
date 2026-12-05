@@ -1,3 +1,4 @@
+import { workspaceWording } from './workspacePrompt';
 import { systemXml } from './promptXml';
 import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
@@ -34,11 +35,14 @@ export async function manualConversationSummary(
 	const context = models.contextLimits?.(model)?.contextWindow ?? 8_192;
 	const batchBytes = Math.max(1_024, Math.min(24_000, context * 2 - 4_096));
 	let summary = mode === 'compact' ? current.manualCompaction?.text ?? '' : '';
-	const system = mode === 'compact'
+	const generic = runs.some(({ request }) => request.workspace?.mode === 'directory');
+	const instructions = mode === 'compact'
 		? `${sharedPrompt}为以后继续工作保留目标、用户已确认的约定、关键事实、已完成的工作和未结事项，必要时合并已有摘要。`
 		: `${sharedPrompt}给用户一份简短的进展小结，概述目标、结果、障碍和下一步，必要时合并已有摘要。`;
+	const system = generic ? workspaceWording(instructions) + ' 保留每项资料原来的工作区。相对路径只能在对应工作区解释。' : instructions;
 	const requestIds: string[] = [];
 	const material = runs.flatMap(({ request, state, subagentReport }) => [
+		...(generic ? [`来源工作区 ${request.workspace?.path ?? runs.find(run => run.request.workspace?.mode === 'vault')?.request.workspace?.path ?? '当时的库根目录'}`] : []),
 		`用户\n${request.instruction}`,
 		...state.messages.flatMap(({ role, content, local, incomplete, subagentActivity, progressUpdate }, index) =>
 			content.trim() && !local && !incomplete && !subagentActivity && !progressUpdate && (role === 'assistant' || (role === 'user' && index > 0))

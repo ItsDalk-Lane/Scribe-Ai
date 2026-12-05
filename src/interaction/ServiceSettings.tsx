@@ -1,3 +1,4 @@
+import { tr } from './locales/translate';
 import { Setting } from 'obsidian';
 import { flushSync } from 'react-dom';
 import type ScribeAiPlugin from '../main';
@@ -10,13 +11,14 @@ import { Tab, TabList, TabPanel, Tabs } from '../ui/Tabs';
 import { createHostContentRoot } from '../ui/host/createHostContentRoot';
 import { renderCredentialLink } from './credentialLink';
 import { renderCompletionSettings } from './completionSettingsUi';
+import { renderAnnotationSettings } from './annotationSettingsUi';
 import { renderQuickActionSettings } from './quickActions/settings';
 import { renderMediaSettings } from './mediaSettingsUi';
 import { mcpSegments } from './mcpSettingsControls';
-import { errorText, tr } from './skills/dialog';
+import { errorText } from './skills/dialog';
 import { uiText } from './uiText';
 
-const serviceTabs = ['media', 'documents', 'search', 'completion', 'quick-actions'] as const;
+const serviceTabs = ['media', 'documents', 'search', 'completion', 'quick-actions', 'annotations'] as const;
 type ServiceTab = typeof serviceTabs[number];
 const navigationKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 const tabId = (tab: ServiceTab) => 'scribe-ai-service-tab-' + tab;
@@ -30,11 +32,12 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 	let selected = activeTab;
 	let navigationKey: KeyboardEvent | undefined;
 	const tabLabels: Record<ServiceTab, string> = {
-		media: tr('媒体配置', 'Media'),
-		documents: tr('文档解析', 'Document analysis'),
-		search: tr('网络搜索', 'Web search'),
-		completion: tr('自动补全', 'Auto-completion'),
-		'quick-actions': tr('快捷操作', 'Quick actions'),
+		media: tr('service-settings-media'),
+		documents: tr('document-analysis'),
+		search: tr('service-settings-web-search'),
+		completion: tr('auto-completion'),
+		'quick-actions': tr('quick-actions'),
+		annotations: tr('annotations-settings-tab'),
 	};
 	const render = () => root.render(
 		<Tabs value={selected} onValueChange={(value: ServiceTab, details) => {
@@ -92,15 +95,15 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 		};
 		new Setting(mediaGroup).setName(name).setDesc(description).addDropdown((dropdown) => {
 			const options = new Map<string, NonNullable<typeof settings.videoModel>>();
-			dropdown.addOption('', tr('使用聊天模型', 'Use chat model'));
+			dropdown.addOption('', tr('use-chat-model'));
 			for (const { choice, input, label } of videoOptions) {
 				if (kind === 'file' && input === 'link') continue;
 				const key = chatModelKey(choice.providerId, choice.model);
 				options.set(key, choice);
-				dropdown.addOption(key, input === 'link' ? label + tr('（仅 HTTPS 直链）', ' (HTTPS link only)') : label);
+				dropdown.addOption(key, input === 'link' ? label + tr('https-link-only') : label);
 			}
 			const saved = selection();
-			if (saved && !options.has(saved)) dropdown.addOption(saved, tr('已选模型不可用', 'Saved model unavailable'));
+			if (saved && !options.has(saved)) dropdown.addOption(saved, tr('saved-model-unavailable'));
 			dropdown.setValue(saved).onChange(async (key) => {
 				if (key && !options.has(key)) return;
 				dropdown.setDisabled(true);
@@ -116,12 +119,10 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 			});
 		});
 	};
-	renderVideoPicker('file', tr('本地视频解析模型', 'Local video analysis model'),
-		tr('先用 FFmpeg 检查和转码，再发送视频和当前问题。收到视频回执后，把带时间戳的结果交给聊天模型。',
-			'Checks and converts local videos with FFmpeg, then sends the video and current question. Hands timestamped results to chat after video confirmation.'));
-	renderVideoPicker('link', tr('链接视频解析模型', 'Linked video analysis model'),
-		tr('把公开 HTTPS 视频链接交给专用模型。只收直链的连接打开原链接；其他连接会下载并按需转码。收到回执后才交接结果。',
-			'Analyzes public HTTPS video links. Link-only connections open the URL directly. Other connections download and convert as needed. Results require video confirmation.'));
+	renderVideoPicker('file', tr('local-video-analysis-model'),
+		tr('checks-and-converts-local-videos-with-ffmpeg-then-sends'));
+	renderVideoPicker('link', tr('linked-video-analysis-model'),
+		tr('analyzes-public-https-video-links-link-only-connections-open'));
 
 	const documentGroup = panels.documents.createDiv({ cls: 'scribe-settings-group' });
 	const renderAnalysisPicker = (name: string, description: string, selection: () => string,
@@ -132,7 +133,7 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 			.addDropdown((dropdown) => {
 				const options = new Map<string, { providerId: string; model: string }>();
 				dropdown.selectEl.setAttribute('aria-label', name);
-				dropdown.addOption('', tr('未配置', 'Not configured'));
+				dropdown.addOption('', tr('not-configured'));
 				for (const [providerId, ids] of Object.entries(settings.providerModels)) {
 					const provider = settings.communication.providerNames[providerId] ?? providerLabels.get(providerId) ?? providerId;
 					for (const model of ids) {
@@ -144,7 +145,7 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 					}
 				}
 				const saved = selection();
-				if (saved && !options.has(saved)) dropdown.addOption(saved, tr('已选模型不可用', 'Saved model unavailable'));
+				if (saved && !options.has(saved)) dropdown.addOption(saved, tr('saved-model-unavailable'));
 				dropdown.setValue(saved).onChange(async (key) => {
 					if (key === selection() || (key && !options.has(key))) return;
 					dropdown.setDisabled(true);
@@ -161,22 +162,19 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 			});
 	};
 	const pdfStatus = documentGroup.createDiv({ cls: 'scribe-settings-description', attr: { role: 'status' } });
-	renderAnalysisPicker(tr('PDF 解析模型', 'PDF analysis model'),
-		tr('发送本轮附加的 PDF 原件和当前问题给选定模型，解析结果交给聊天模型。',
-			'Sends the attached PDF and current question to this model, then passes its analysis to the chat model.'),
+	renderAnalysisPicker(tr('pdf-analysis-model'),
+		tr('sends-the-attached-pdf-and-current-question-to-this'),
 		() => settings.pdfModel ? chatModelKey(settings.pdfModel.providerId, settings.pdfModel.model) : '',
 		(choice) => isPdfAnalysisModelAvailable(settings, choice, models),
 		(choice) => plugin.savePdfModel(choice), pdfStatus);
 	const fileStatus = documentGroup.createDiv({ cls: 'scribe-settings-description', attr: { role: 'status' } });
-	const fileCredential = new Setting(documentGroup).setName(tr('文件解析密钥', 'File parsing API key'))
-		.setDesc(tr('上传 PDF、Word、PowerPoint 或图片到 DeepSeek 文件解析并生成资料报告；PDF 解析不可用时也接管 PDF，主模型不支持图片时接管图片。上传解析可能按页计费。',
-			'Uploads PDFs, Word, PowerPoint or images to DeepSeek file parsing and hands the report to chat. Takes over PDFs when PDF analysis is unavailable and images when the chat model has no vision. Upload parsing may be billed per page.'));
+	const fileCredential = new Setting(documentGroup).setName(tr('file-parsing-api-key'))
+		.setDesc(tr('uploads-pdfs-word-powerpoint-or-images-to-deepseek-file'));
 	const fileKeyLinked = () => isFileParsingConfigured(settings, plugin.app.secretStorage);
 	const describeFileCredential = () => {
 		const reuse = settings.fileParsing?.credentialId === undefined && Boolean(settings.communication.credentialIds.deepseek);
-		fileCredential.setDesc(tr('上传 PDF、Word、PowerPoint 或图片到 DeepSeek 文件解析并生成资料报告；PDF 解析不可用时也接管 PDF，主模型不支持图片时接管图片。上传解析可能按页计费。',
-			'Uploads PDFs, Word, PowerPoint or images to DeepSeek file parsing and hands the report to chat. Takes over PDFs when PDF analysis is unavailable and images when the chat model has no vision. Upload parsing may be billed per page.')
-			+ (reuse ? ' ' + tr('正在使用模型设置中关联的 DeepSeek 密钥。', 'Uses the DeepSeek key linked in model settings.') : ''));
+		fileCredential.setDesc(tr('uploads-pdfs-word-powerpoint-or-images-to-deepseek-file')
+			+ (reuse ? ' ' + tr('uses-the-deepseek-key-linked-in-model-settings') : ''));
 	};
 	renderCredentialLink(plugin.app, fileCredential.controlEl, fileCredential.nameEl, {
 		text: uiText(),
@@ -209,13 +207,12 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 		}
 	};
 
-	new Setting(searchGroup).setName(tr('启用网页搜索', 'Enable web search'))
-		.setDesc(tr('允许支持工具调用的 Agent 根据任务自行搜索。搜索沿用聊天的权限模式。',
-			'Let agents with tool access search when needed. Searches follow the chat permission mode.'))
+	new Setting(searchGroup).setName(tr('enable-web-search'))
+		.setDesc(tr('let-agents-with-tool-access-search-when-needed-searches'))
 		.addToggle((toggle) => toggle.setValue(current().enabled).onChange(async (enabled) => {
 			if (!await save((value) => ({ ...value, enabled }))) toggle.setValue(current().enabled);
 		}));
-	new Setting(searchGroup).setName(tr('搜索服务商', 'Search provider'))
+	new Setting(searchGroup).setName(tr('search-provider'))
 		.addDropdown((dropdown) => {
 			for (const [id, { label }] of Object.entries(WEB_SEARCH_PROVIDERS)) dropdown.addOption(id, label);
 			dropdown.setValue(current().provider).onChange(async (selected) => {
@@ -240,10 +237,10 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 		const { provider } = current();
 
 		if (provider !== 'exa') {
-			const credential = new Setting(providerDetails).setName(tr('搜索 API 密钥', 'Search API key'));
+			const credential = new Setting(providerDetails).setName(tr('search-api-key'));
 			const describeCredential = () => {
 				const reuse = current().credentialIds[provider] === undefined && webSearch.isConfigured(provider);
-				credential.setDesc(reuse ? tr('正在使用模型设置中关联的密钥。', 'Uses the key linked in model settings.') : '');
+				credential.setDesc(reuse ? tr('uses-the-key-linked-in-model-settings') : '');
 			};
 			renderCredentialLink(plugin.app, credential.controlEl, credential.nameEl, {
 				text: uiText(),
@@ -259,9 +256,8 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 			describeCredential();
 		}
 		if (provider === 'deepseek') {
-			new Setting(providerDetails).setName(tr('本地化 IP', 'Localization IP'))
-				.setDesc(tr('随每次搜索发送给 DeepSeek，用于优先返回本地化的结果。留空则不发送。',
-					'Sent with each search so DeepSeek favors localized results. Leave blank to omit.'))
+			new Setting(providerDetails).setName(tr('localization-ip'))
+				.setDesc(tr('sent-with-each-search-so-deepseek-favors-localized-results'))
 				.addText((entry) => {
 					entry.setValue(current().localization);
 					entry.inputEl.addEventListener('change', () => {
@@ -269,7 +265,7 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 						const value = localizationIp(typed);
 						status.empty();
 						// 地址不合法时保留输入并提示，不改动已保存的值。
-						if (value !== typed) { status.setText(tr('请输入 IPv4 或 IPv6 地址。', 'Enter an IPv4 or IPv6 address.')); return; }
+						if (value !== typed) { status.setText(tr('enter-an-ipv4-or-ipv6-address')); return; }
 						if (value === current().localization) { entry.setValue(value); return; }
 						void save((config) => ({ ...config, localization: value })).then((saved) => {
 							if (!disposed) entry.setValue(saved ? current().localization : value);
@@ -278,17 +274,17 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 				});
 		}
 
-		new Setting(providerDetails).setName(tr('测试搜索', 'Test search'))
-			.setDesc(tr('发送一次关于 Obsidian 开发文档的公开查询，可能消耗额度。', 'Sends one public query about Obsidian developer docs and may use quota.'))
-			.addButton((button) => button.setButtonText(tr('测试', 'Test')).onClick(async () => {
+		new Setting(providerDetails).setName(tr('test-search'))
+			.setDesc(tr('sends-one-public-query-about-obsidian-developer-docs-and'))
+			.addButton((button) => button.setButtonText(tr('test')).onClick(async () => {
 				const controller = probe = new AbortController();
 				button.setDisabled(true);
-				status.setText(tr('正在搜索…', 'Searching…'));
+				status.setText(tr('searching'));
 				try {
 					const results = await webSearch.test(provider, controller.signal);
 					if (!controller.signal.aborted) status.setText(results.length
-						? tr(`成功返回 ${results.length} 条结果。`, `Received ${results.length} results.`)
-						: tr('服务已响应，未找到结果。', 'The service responded with no results.'));
+						? tr('received-length-results', { length: results.length })
+						: tr('the-service-responded-with-no-results'));
 				} catch (error) {
 					if (!controller.signal.aborted) status.setText(errorText(error));
 				} finally {
@@ -317,21 +313,20 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 		});
 		return row;
 	};
-	numberRow(tr('搜索结果个数', 'Results per search'), 20, () => current().maxResults,
+	numberRow(tr('results-per-search'), 20, () => current().maxResults,
 		(value) => void save((config) => ({ ...config, maxResults: value })));
-	const method = new Setting(fields).setName(tr('压缩方法', 'Summary method'));
-	const limitRow = numberRow(tr('截断长度', 'Truncate length'), 20_000, () => limit, (value) => {
+	const method = new Setting(fields).setName(tr('summary-method'));
+	const limitRow = numberRow(tr('truncate-length'), 20_000, () => limit, (value) => {
 		limit = value;
 		void save((config) => ({ ...config, summaryLimit: value }));
 	});
-	limitRow.setDesc(tr('每条摘要保留的字符数，超出部分会标注已截断。',
-		'Characters kept in each summary; longer ones are marked as truncated.'));
+	limitRow.setDesc(tr('characters-kept-in-each-summary-longer-ones-are-marked'));
 	const applyMode = (truncate: boolean) => {
 		setMode(truncate ? 'truncate' : 'none');
 		limitRow.settingEl.style.display = truncate ? '' : 'none';
 	};
-	const { setValue: setMode } = mcpSegments(method.controlEl, tr('压缩方法', 'Summary method'),
-		[['none', tr('不压缩', 'Keep full')], ['truncate', tr('截断', 'Truncate')]] as const, (value) => {
+	const { setValue: setMode } = mcpSegments(method.controlEl, tr('summary-method'),
+		[['none', tr('keep-full')], ['truncate', tr('truncate')]] as const, (value) => {
 			const truncate = value === 'truncate';
 			void save((config) => ({ ...config, summaryLimit: truncate ? limit : 0 })).then((saved) => {
 				if (saved && !disposed) applyMode(truncate);
@@ -340,11 +335,13 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 	applyMode(current().summaryLimit > 0);
 	const disposeCompletion = renderCompletionSettings(panels.completion, plugin);
 	const disposeQuickActions = renderQuickActionSettings(panels['quick-actions'], plugin);
+	const disposeAnnotations = renderAnnotationSettings(panels.annotations, plugin);
 	return () => {
 		disposed = true;
 		probe?.abort();
 		disposeCompletion();
 		disposeQuickActions();
+		disposeAnnotations();
 		root.unmount();
 		host.remove();
 	};

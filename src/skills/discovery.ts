@@ -200,26 +200,27 @@ export async function discoverLiveSkills(cwd: string, configDir: string, scope: 
 	const note = (path: string, message: string) => {
 		if (issues && !issuePaths.has(path)) { issues.push({ path, reason: message }); issuePaths.add(path); }
 	};
-	const candidates = new Map<string, { label: string; shared: boolean }>();
+	type SkillRoot = { label: string; vaultRoot?: boolean };
+	const candidates = new Map<string, SkillRoot & { shared: boolean }>();
 	const folders = new Set(['']);
 	for (const leaf of scope) {
 		if (!safeResourcePath(leaf) || protectedPath(join(vault, leaf))) continue;
 		for (let dir = leaf; dir !== '.'; dir = posix.dirname(dir)) folders.add(dir);
 	}
-	for (const dir of folders) candidates.set(join(vault, dir, '.agents', 'skills'), { label: dir || '笔记库', shared: false });
+	for (const dir of folders) candidates.set(join(vault, dir, '.agents', 'skills'), { label: dir || '笔记库', vaultRoot: !dir, shared: false });
 	for (const path of shared) {
 		if (!isAbsolute(path) || protectedPath(resolve(path))) { note(path, '共享路径无效或属于 Obsidian 配置目录。'); continue; }
 		candidates.set(resolve(path), { label: path, shared: true });
 	}
-	const roots = new Map<string, string>();
-	const linked: { path: string; actual: string; label: string }[] = [];
+	const roots = new Map<string, SkillRoot>();
+	const linked: { path: string; actual: string; source: SkillRoot }[] = [];
 	for (const [path, source] of candidates) {
 		try {
 			const actual = await realpath(path);
 			if (protectedPath(actual)) { note(path, '已略过 Obsidian 配置目录。'); continue; }
-			if (actual !== path) { linked.push({ path, actual, label: source.label }); continue; }
+			if (actual !== path) { linked.push({ path, actual, source }); continue; }
 			await verifyDirectory(actual);
-			roots.set(actual, source.label);
+			roots.set(actual, source);
 		} catch (error) {
 			if (source.shared || !missing(error)) note(path, reason(error));
 			else if (await lstat(path).then((file) => file.isSymbolicLink(), () => false)) note(path, '技能目录链接指向了不存在的位置。');
@@ -230,10 +231,10 @@ export async function discoverLiveSkills(cwd: string, configDir: string, scope: 
 	const allowed = (p: string) => !protectedPath(p) && allowedRoots.some((root) => isWithinPath(root, p));
 	for (const link of linked) {
 		if (!allowed(link.actual)) note(link.path, '链接目标不在本轮已授权的技能目录中。');
-		else if (!roots.has(link.actual)) roots.set(link.actual, link.label);
+		else if (!roots.has(link.actual)) roots.set(link.actual, link.source);
 	}
 	const found = new Map<string, DiscoveredSkill>();
-	for (const [base, label] of roots) {
+	for (const [base, { label, vaultRoot }] of roots) {
 		const queue = [{ path: base, depth: 0 }], seen = new Set<string>();
 		let remaining = maxEntries, clipped = false;
 		for (let i = 0; i < queue.length; i++) {
@@ -256,7 +257,8 @@ export async function discoverLiveSkills(cwd: string, configDir: string, scope: 
 						const entry = await loadMetadata(dir, cache);
 						if ('error' in entry) { note(id, entry.error); continue; }
 						const { value, warning } = entry;
-						found.set(id, { ...value, id, sourceLabel: label + ' · ' + (relative(base, item.path) || basename(dir)), enabled: !disabled.has(id) });
+						found.set(id, { ...value, id, sourceLabel: label + ' · ' + (relative(base, item.path) || basename(dir)),
+							...(vaultRoot && { sourceKind: 'vault' }), enabled: !disabled.has(id) });
 						if (warning) note(join(dir, 'agents/openai.yaml'), warning);
 					} catch (error) { note(id, reason(error)); }
 					continue;

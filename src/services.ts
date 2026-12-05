@@ -15,6 +15,7 @@ import { createSessionController } from './orchestration/sessionController';
 import { isTextModel, reconcileDefaultModel } from './orchestration/settings/modelAvailability';
 import { createRuntimeModelCatalog } from './orchestration/settings/runtimeModelCatalog';
 import { createMediaVideoJobs } from './orchestration/mediaVideoJobs';
+import { createAnnotations } from './orchestration/annotations/service';
 import { mediaConnection } from './orchestration/settings/mediaConnection';
 import type { LocalState } from './orchestration/storage/localState';
 import { createModelCatalogStore } from './orchestration/storage/modelCatalogStore';
@@ -140,9 +141,11 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 
 	const skills = createSkillRegistry(app, settings, saveSettings, skillReview, mcp.isConnected);
 	const interactiveViews = createInteractiveViewHost(cwd, skills);
+	const annotations = createAnnotations(app, settings, paths.annotations);
 	const orchestration: OrchestrationLayer = {
 		sessions: createSessionController(
 			app, settings, runtime, conversations, communication.models.thinkingOptions, communication.models, tools.shellJobs, skills, onConversationDeleted, localState, mediaVideos,
+			annotations,
 		),
 		context,
 		skills,
@@ -150,5 +153,5 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	};
 
 	return { app, settings, paths: { data: paths.root, logs: paths.logs, cache: paths.conversations }, logs,
-		localState, communication, tools, webSearch, completion, interactiveViews, mediaVideos, orchestration, runtime, usageLedger };
+		localState, communication, tools, webSearch, completion, interactiveViews, mediaVideos, orchestration, runtime, usageLedger, annotations };
 }

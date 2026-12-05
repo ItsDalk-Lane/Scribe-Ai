@@ -11,6 +11,7 @@ import type { LocalState } from '../storage/localState';
 import { scribeDataPaths } from '../storage/paths';
 
 export interface MemoryIndexEntry {
+	workspace?: string;
 	topic: string;
 	summary: string;
 	updatedAt: string;
@@ -66,10 +67,11 @@ function readHeader(line: string, topic: string): MemoryIndexEntry {
 		|| typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt))) {
 		throw new Error('记忆文件格式无效。');
 	}
-	return { topic, summary: value.summary, updatedAt: value.updatedAt };
+	return { topic, summary: value.summary, updatedAt: value.updatedAt,
+		...(typeof value.workspace === 'string' && { workspace: value.workspace }) };
 }
 
-export function createLongTermMemory(vaultRoot: string, localState: LocalState) {
+export function createLongTermMemory(vaultRoot: string, localState: LocalState, workspace?: import('../../types').Workspace) {
 	let slot = slots.get(localState);
 	if (!slot) {
 		slot = { revision: 0, queue: Promise.resolve() };
@@ -134,11 +136,14 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState) 
 	}
 	async function checkExpected(scope: string, topic: string, expected: MemoryEntry | null | undefined) {
 		const current = await read(scope, topic, true);
-		if (expected !== undefined && JSON.stringify(current ?? null) !== JSON.stringify(expected)) {
+		if (expected !== undefined && JSON.stringify(current ?? null) !== JSON.stringify(expected)
+			&& JSON.stringify(current && projectSource(current)) !== JSON.stringify(expected)) {
 			throw new Error('这条记忆已变化，请重新读取后再修改。');
 		}
 		return current;
 	}
+	const projectSource = <T extends MemoryIndexEntry>(entry: T): T => workspace?.mode === 'directory' && !entry.workspace
+		? { ...entry, workspace: vaultRoot } : entry;
 	const run = {
 		enabled, version,
 		list: () => queue(list),
@@ -168,7 +173,7 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState) 
 			if (!enabled()) return;
 			let index = '';
 			for (const entry of await list()) {
-				const line = JSON.stringify(entry) + '\n';
+				const line = JSON.stringify(projectSource(entry)) + '\n';
 				if (Buffer.byteLength(index + line) > indexLimit) break;
 				index += line;
 			}
@@ -179,7 +184,7 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState) 
 			const words = terms(query);
 			const entries = (await list()).map((entry) => ({ entry, score: words.filter((word) =>
 				`${entry.topic} ${entry.summary}`.toLowerCase().includes(word)).length }));
-			return enabled() ? entries.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 8).map(({ entry }) => entry) : [];
+			return enabled() ? entries.filter(({ score }) => score > 0).sort((a, b) => b.score - a.score).slice(0, 8).map(({ entry }) => projectSource(entry)) : [];
 		}),
 		read: (topic: string, manage = false) => queue(async () => {
 			if (!manage) ensureEnabled();
@@ -187,7 +192,7 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState) 
 			const scope = await directory();
 			const entry = scope ? await read(scope, topic, true) : undefined;
 			if (!manage) ensureEnabled();
-			return entry;
+			return entry && !manage ? projectSource(entry) : entry;
 		}),
 		save: (topic: string, summary: string, content: string, expected?: MemoryEntry | null, manage = false) => queue(async () => {
 			if (!manage) ensureEnabled();
@@ -196,7 +201,9 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState) 
 			const scope = (await directory(true))!;
 			const previous = await checkExpected(scope, topic, expected);
 			if (!previous && (await topics(scope)).length >= limit) throw new Error('已经保存 100 个主题，请更新或移除现有记忆。');
-			const entry = { topic, summary: text.summary, updatedAt: new Date().toISOString() };
+			const entry = { topic, summary: text.summary, updatedAt: new Date().toISOString(),
+				...(manage && previous?.workspace ? { workspace: previous.workspace }
+					: workspace?.mode === 'directory' ? { workspace: workspace.path } : previous?.workspace ? { workspace: vaultRoot } : {}) };
 			const header = JSON.stringify(entry) + '\n';
 			if (Buffer.byteLength(header) > headerLimit) throw new Error('记忆摘要过长。');
 			if (!manage) ensureEnabled();

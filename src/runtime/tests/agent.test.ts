@@ -308,6 +308,76 @@ void test('oversized steering retries the original turn only when no provider re
 	}
 });
 
+void test('context overflow and reconnects share one automatic budget and one confirmed send', { timeout: 20_000 }, async (t) => {
+	const { cwd, app } = await fixture(t);
+	const model = { providerId: 'fake', model: 'fake' };
+	let confirmations = 0;
+	const ctx = await createRunContext(createTask({ conversationId: 'shared-retries', instruction: '检查记录', refs: [] }), {
+		cwd, model, signal: new AbortController().signal, observer: { async retryConnection() { confirmations++; } },
+	}, app.vault.configDir);
+	let sends = 0;
+	const audits: string[] = [];
+	const waits: number[] = [];
+	ctx.recordAudit = async (entry) => { if (entry.kind === 'retry') audits.push(entry.policy); };
+	ctx.recordFailure = async ({ retryDelayMs }) => { if (retryDelayMs !== undefined) waits.push(retryDelayMs); };
+	const models = createModelCoordinator({
+		tracksDispatch: true,
+		stream(input) {
+			assert.equal(input.maxRetries, 0);
+			const failure = ++sends === 1 ? new ContextOverflowError('Input too long') : new RetryableModelError('断线');
+			const stream = fakeStream(emptyModelResponse(''), input.signal);
+			return {
+				...stream,
+				async *[Symbol.asyncIterator]() {
+					await input.onDispatch?.('https://fixture.test/chat', 0);
+					yield* stream;
+				},
+				result: () => Promise.reject(failure),
+			};
+		},
+	}, {
+		async build(_, __, ___, reason) {
+			return { ...model, tools: [], messages: [{ role: 'user', content: '检查记录' + (reason === 'overflow' ? '' : '。较早上下文'.repeat(500)) }] };
+		},
+	});
+	await assert.rejects(models.nextTurn(createRunState(ctx), ctx), /多次重连未成功/u);
+	assert.equal(sends, 5);
+	assert.equal(confirmations, 1);
+	assert.deepEqual(audits, ['context', 'reconnect', 'reconnect', 'confirmed']);
+	assert.deepEqual(waits, [1_000, 3_000]);
+});
+
+void test('an accepted overflow budget carries into the next tool step only for that task', async (t) => {
+	const { cwd, app } = await fixture(t);
+	const model = { providerId: 'fake', model: 'fake' };
+	const task = createTask({ conversationId: 'accepted-budget', instruction: '核对记录', refs: [] });
+	const ctx = await createRunContext(task, {
+		cwd, model, signal: new AbortController().signal, observer: {},
+	}, app.vault.configDir);
+	const budgets: number[] = [];
+	let sends = 0;
+	const coordinator = createModelCoordinator({
+		contextLimits: () => ({ contextWindow: 12_000, maxTokens: 750 }),
+		stream(input) {
+			if (++sends !== 1) return fakeStream(emptyModelResponse('完成。'), input.signal);
+			return { async *[Symbol.asyncIterator]() {}, result: () => Promise.reject(new ContextOverflowError('Input too long')), cancel() {} };
+		},
+	}, {
+		async build(_, __, budget, reason) {
+			budgets.push(budget);
+			return { ...model, tools: [], messages: [{ role: 'user', content: reason === 'overflow' ? '新进度' : '旧记录'.repeat(500) }] };
+		},
+	});
+	const state = createRunState(ctx);
+	await coordinator.nextTurn(state, ctx);
+	await coordinator.nextTurn({ ...state, turn: state.turn + 1 }, { ...ctx });
+	await coordinator.nextTurn(state, { ...ctx, task: createTask(task.request) });
+	assert.equal(sends, 4);
+	assert.ok(budgets[1]! < budgets[0]!);
+	assert.equal(budgets[2], budgets[1]);
+	assert.equal(budgets[3], budgets[0]);
+});
+
 void test('thinking arrives before the reply completes and keeps its id and duration after reopening', async (t) => {
 	const { app } = await fixture(t);
 	const response = emptyModelResponse('回答');

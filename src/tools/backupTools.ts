@@ -55,12 +55,14 @@ export const backupTools: ToolModule = () => [{
 	isReadOnly: false,
 	async prepare(input, ctx) {
 		const path = await prepareTarget(input, ctx);
+		const generic = ctx.task.request.workspace?.mode === 'directory';
+		if (await ctx.projectRules?.include(path.absolutePath)) throw new Error('已发现适用的项目规则，请核对后重新提交删除。');
 		const sensitive = isSensitiveFile(ctx, path);
 		const reading = ctx.readFiles.get(path.absolutePath);
-		if (!reading && !sensitive) throw new Error('删除库内普通文件前，请使用 Read 读取其最新内容。');
+		if (!reading && !sensitive) throw new Error(generic ? '删除工作区内文件前，请使用 Read 读取其最新内容。' : '删除库内普通文件前，请使用 Read 读取其最新内容。');
 		const writingRule = path.vaultPath && posix.basename(path.vaultPath).toLowerCase() === WRITING_RULE_FILENAME.toLowerCase();
 		return {
-			...(writingRule ? { approval: { title: '删除文件', target: path.displayPath, humanRequired: true,
+			...(writingRule ? { approval: { title: '删除文件', target: generic ? path.absolutePath : path.displayPath, humanRequired: true,
 				reason: '可信的写作规则会影响此目录后续的聊天任务。' } } : { independent: true }),
 			run: () => withFileCommit(path, async () => {
 				const current = await recheckToolPath(ctx, path, 'write');
@@ -72,11 +74,11 @@ export const backupTools: ToolModule = () => [{
 				if (current.stat?.mtimeMs !== latest.stat?.mtimeMs || current.stat?.ctimeMs !== latest.stat?.ctimeMs
 					|| current.stat?.size !== latest.stat?.size) throw new Error('文件已变化，请重新读取。');
 				ctx.signal.throwIfAborted();
-				const change = ctx.recordFileChange && !sensitive && latest.vaultPath?.toLowerCase().endsWith('.md')
+				const change = ctx.recordFileChange && !generic && !sensitive && latest.vaultPath?.toLowerCase().endsWith('.md')
 					? captureNoteChange(latest.vaultPath, await readToolFile(ctx, latest), '') : undefined;
 				ctx.signal.throwIfAborted();
 				await unlink(latest.absolutePath);
-				await ctx.recordFileChange?.({ path: latest.displayPath, operation: 'deleted', change, backup, ...(ctx.toolName && { tool: ctx.toolName }) });
+				await ctx.recordFileChange?.({ path: latest.displayPath, ...(generic && { absolutePath: latest.absolutePath }), operation: 'deleted', change, backup, ...(ctx.toolName && { tool: ctx.toolName }) });
 				ctx.readFiles.delete(latest.absolutePath);
 				return `已删除 ${path.displayPath}。` + (backup ? `\n删除前的版本已备份到 ${backup}。` : '');
 			}),
@@ -96,11 +98,12 @@ export const backupTools: ToolModule = () => [{
 		const path = await resolveToolPath(ctx, requiredText(fields, 'file_path'), 'write', { allowMissing: true });
 		if (path.stat && !path.stat.isFile()) throw new Error('请选择一个普通文件。');
 		if (authorizedLineRange(ctx, path)) throw new Error('本次仅授权了部分行，请选择整个文件。');
+		if (await ctx.projectRules?.include(path.absolutePath)) throw new Error('已发现适用的项目规则，请核对后重新提交恢复。');
 		const backup = await readBackup(ctx, backupPath, path);
 		return {
-			approval: { title: '恢复文件', target: path.displayPath, humanRequired: true,
+			approval: { title: '恢复文件', target: ctx.task.request.workspace?.mode === 'directory' ? path.absolutePath : path.displayPath, humanRequired: true,
 				reason: `将用备份覆盖当前内容（${backup.bytes.length} 字节）。覆盖前会先备份当前版本。` },
-			async run() {
+			run: () => withFileCommit(path, async () => {
 				const at = Date.now();
 				const outcome = await restoreBackup(ctx, path, backup).catch(async (error: unknown) => {
 					const message = error instanceof Error ? error.message : String(error);
@@ -111,13 +114,13 @@ export const backupTools: ToolModule = () => [{
 				await ctx.recordRollback?.({ checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath,
 					result: outcome.result, at, bytes: outcome.bytes, ...(outcome.undo && { undo: outcome.undo }) });
 				if (outcome.result === 'unchanged') return `${path.displayPath} 与该备份内容相同，未改动文件。`;
-				await ctx.recordFileChange?.({ path: path.displayPath, operation: outcome.undo ? 'modified' : 'created',
+				await ctx.recordFileChange?.({ path: path.displayPath, ...(ctx.task.request.workspace?.mode === 'directory' && { absolutePath: path.absolutePath }), operation: outcome.undo ? 'modified' : 'created',
 					backup: backupPath, bytes: { before: outcome.previousBytes, after: outcome.bytes },
 					beforeHash: outcome.previousHash, afterHash: backup.fingerprint,
 					omittedReason: '回退按字节恢复，前后全文见备份。', tool: ctx.toolName, callId: ctx.toolCallId });
 				return `已把 ${path.displayPath} 恢复为备份 ${backupPath} 的内容（${outcome.bytes} 字节）。`
 					+ (outcome.undo ? `\n恢复前的版本已备份到 ${outcome.undo}。` : '');
-			},
+			}),
 		};
 	},
 }];

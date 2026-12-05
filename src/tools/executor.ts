@@ -8,12 +8,13 @@ import { isDirectMcpToolName, toolExecutionInput } from './support/toolInput';
 import { conversationToolNames } from './conversationTools';
 import { isChatTaskMutation } from './chatTaskTools';
 import { isPlanMutation } from './planTools';
+import { webFetchToolName, webSearchToolName } from './external/webTools';
 import { approvalAllowed, approvalEffects, approvalOutcome, deniedToolContent } from './support/approvalDecision';
 import { randomUUID } from 'node:crypto';
 import { ToolReviewDeniedError } from '../types';
 import type { ApprovalResult, ImageReference, PreparedTool, ToolCall, ToolContext, ToolExecutor, ToolRegistry, ToolResult } from '../types';
+import { obsidianSearchToolName } from './workspaceTools';
 import { readTool } from './readTools';
-import { isWithinPath, toolAbsolutePath } from './support/pathUtils';
 
 /** 执行前校验、取得授权，再返回可直接配对的工具结果。 */
 export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: string): ToolExecutor {
@@ -35,6 +36,10 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 			};
 			try {
 				signal.throwIfAborted();
+				await ctx.checkWorkspace?.();
+				if (ctx.task?.request.workspace?.mode === 'directory' && call.name === obsidianSearchToolName) {
+					return failure('该能力在通用工作区模式下不可用。', 'tool-unavailable');
+				}
 				const tool = registry.find(call.name);
 				if (!tool || (ready && !tool.concurrentSafe)) return failure(`工具不可用：${call.name}`, 'tool-unavailable');
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
@@ -48,7 +53,10 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					|| JSON.stringify(prepared.approval) !== JSON.stringify(retryApproval.approval))) {
 					return failure('操作预览或工作目录已变化，请重新提交任务。', 'approval-target-changed');
 				}
-				const needsPreview = !effective.isReadOnly && !(prepared.independent && (permissions.executionMode || isChatTaskMutation(effective) || isPlanMutation(effective) || conversationToolNames.has(effective.name)));
+				const directQuery = (effective.name === webSearchToolName || effective.name === webFetchToolName)
+					&& ctx.task.request.conversationKind === 'dialog';
+				const readOnly = effective.isReadOnly || (effective.mcp?.dialogReadOnly === true && ctx.task.request.conversationKind === 'dialog');
+				const needsPreview = !readOnly && !(prepared.independent && (directQuery || permissions.executionMode || isChatTaskMutation(effective) || isPlanMutation(effective) || conversationToolNames.has(effective.name)));
 				if (needsPreview && !prepared.approval) {
 					return failure('工具未提供操作预览，无法批准。', 'approval-preview-missing');
 				}
@@ -62,6 +70,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 						...(preview.kind && { kind: preview.kind }), ...(approvalEffects(preview) && { effects: approvalEffects(preview) }),
 						...(preview.reason && { reason: preview.reason }),
 						...(preview.intent && { intent: preview.intent }), ...(preview.background && { background: true }),
+						...(preview.fileCreate && { fileCreate: true as const }),
 						...(preview.humanRequired && { humanRequired: true }), input: call.input,
 					};
 					await ctx.recordApproval?.({ ...base, phase: 'request' });
@@ -89,25 +98,26 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				}
 				signal.throwIfAborted();
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
-				const protection = { readOnly: effective.isReadOnly, destructive: Boolean(effective.destructive) };
+				const protection = { readOnly, destructive: Boolean(effective.destructive) };
 				await ctx.recordAudit?.({ kind: 'tool', phase: 'start', at: Date.now(), callId: call.id,
 					tool: effective.name, input, approvalId, ...protection });
 				execution = protection;
 				signal.throwIfAborted();
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
+				await ctx.checkWorkspace?.();
 				const output = await prepared.run();
 				let text = typeof output === 'string' ? output : output.content;
 				const imageRefs: ImageReference[] = [];
 				if (typeof output !== 'string' && 'images' in output && output.images?.length && !output.isError) {
 					signal.throwIfAborted();
-					const location = { cacheDirectory: cacheDirectory ?? scribeDataPaths(ctx.cwd).conversations,
+					const location = { cacheDirectory: cacheDirectory ?? scribeDataPaths(ctx.vaultRoot ?? ctx.cwd).conversations,
 						conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId };
 					let available = MAX_REQUEST_IMAGE_BYTES;
 					for (const image of output.images.slice(0, MAX_IMAGES)) {
 						const size = Buffer.byteLength(image.data, 'base64');
 						if (size > available) break;
 						try {
-							const path = await saveCachedImage(ctx.cwd, location, Buffer.from(image.data, 'base64'), 'image');
+							const path = await saveCachedImage(ctx.vaultRoot ?? ctx.cwd, location, Buffer.from(image.data, 'base64'), 'image');
 							imageRefs.push({ kind: 'tool', path });
 							available -= size;
 						} catch { /* Keep the text result even if an image cannot be cached. */ }
@@ -121,7 +131,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				const content = bounded.content;
 				// 截断与外置从散文改成结构化事实；模型看到的正文不变。
 				const spill = {
-					readOnly: effective.isReadOnly, ...(effective.destructive && { destructive: true }), ...(content !== text && { truncated: true }),
+					readOnly, ...(effective.destructive && { destructive: true }), ...(content !== text && { truncated: true }),
 					...(bounded.spill && { spillPath: bounded.spill.path, spillBytes: bounded.spill.totalBytes }),
 					...(bounded.spillFailed && { spillFailed: true }),
 				};
@@ -136,7 +146,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				const generatedMedia = !isError && typeof output !== 'string' && 'generatedMedia' in output ? output.generatedMedia : undefined;
 				if (generatedMedia?.length) {
 					for (const media of generatedMedia) {
-						await resolveGeneratedMediaPath(ctx.cwd, ctx.app.vault.configDir, media);
+						await resolveGeneratedMediaPath(ctx.vaultRoot ?? ctx.cwd, ctx.app.vault.configDir, media);
 						if (isGeneratedMediaCachePath(media.path)
 							&& !isGeneratedMediaCachePath(media.path, ctx.task.request.conversationId, ctx.subagentId)) {
 								throw new Error('生成文件不属于当前任务。');

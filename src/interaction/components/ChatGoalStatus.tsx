@@ -1,6 +1,6 @@
+import { tr } from '../locales/translate';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { formatWorkingElapsed } from '../formatWorkingElapsed';
-import { tr } from '../skills/dialog';
 import { uiText } from '../uiText';
 import { goalText } from '../useChatGoal';
 import type { useChatGoal } from '../useChatGoal';
@@ -24,7 +24,7 @@ function GoalClock({ elapsedMs, workStartedAt }: { elapsedMs: number; workStarte
 	}, [workStartedAt]);
 	const elapsed = elapsedMs + (workStartedAt === undefined ? 0 : Math.max(0, now - workStartedAt));
 	const duration = formatWorkingElapsed(elapsed, uiText());
-	const label = tr('AI 工作时间', 'AI work time');
+	const label = tr('ai-work-time');
 	useLayoutEffect(() => {
 		if (element.current) setTooltip(element.current, label);
 	}, [label, duration]);
@@ -34,7 +34,7 @@ function GoalClock({ elapsedMs, workStartedAt }: { elapsedMs: number; workStarte
 	</time>;
 }
 
-export default function ChatGoalStatus({ goal, hide = false }: { goal: ReturnType<typeof useChatGoal>; hide?: boolean }) {
+export default function ChatGoalStatus({ goal, hide = false, readOnly }: { goal: ReturnType<typeof useChatGoal>; hide?: boolean; readOnly?: boolean }) {
 	const text = goalText();
 	const detailsId = useId();
 	const value = goal.value;
@@ -55,7 +55,7 @@ export default function ChatGoalStatus({ goal, hide = false }: { goal: ReturnTyp
 					<span className="scribe-goal-status-chevron"><Icon name="chevron-down" /></span>
 				</Button>
 				<GoalClock elapsedMs={goal.elapsedMs} workStartedAt={goal.workStartedAt} />
-				<div className="scribe-goal-status-actions">
+				{!readOnly && <div className="scribe-goal-status-actions">
 					<IconButton size="sm" variant="ghost" icon="square-pen" aria-label={text.edit} title={text.edit}
 						onClick={() => control('edit')} />
 					<IconButton size="sm" variant="ghost" icon="trash-2" aria-label={text.clear} title={text.clear}
@@ -64,7 +64,7 @@ export default function ChatGoalStatus({ goal, hide = false }: { goal: ReturnTyp
 						onClick={() => control('pause')} />}
 					{value.status === 'paused' && <IconButton size="sm" variant="ghost" icon="circle-play" aria-label={text.resume} title={text.resume}
 						onClick={() => control('resume')} />}
-				</div>
+				</div>}
 			</div>
 			<div id={detailsId} hidden={!goal.opened} className="scribe-goal-status-details">
 				<p>{value.objective}</p>

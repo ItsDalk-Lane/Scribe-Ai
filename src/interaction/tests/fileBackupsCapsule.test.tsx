@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire, registerHooks } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { configure, getConfig, waitFor, within } from '@testing-library/react/pure';
 import type { App } from 'obsidian';
@@ -28,7 +28,7 @@ void test('the backup capsule opens a saved copy’s folder and rejects a redire
 	const { default: FileBackupsCapsule } = await import('../components/FileBackupsCapsule');
 	const { MetricPopoverProvider } = await import('../components/MetricPopover');
 	const { PortalProvider } = await import('../../ui/host/PortalProvider');
-	const root = await mkdtemp(join(tmpdir(), 'scribe-backup-capsule-'));
+	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-backup-capsule-')));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const directory = join(root, '.scribe-ai', 'backups', 'saved-run');
 	const diverted = join(root, '.scribe-ai', 'backups', 'redirected');
@@ -39,15 +39,16 @@ void test('the backup capsule opens a saved copy’s folder and rejects a redire
 	const windowsSource = String.raw`C:\External\preferences.tsx`;
 	await writeFile(join(root, backup), 'backup fixture');
 	const state: RunState = { taskId: 'saved-run', turn: 1, status: 'done', pendingCalls: [],
-		messages: [[backup, '/external/settings.json'], [redirected, windowsSource]].map(([file, source]) => ({
+		messages: [[join(root, backup), '/external/settings.json'], [redirected, windowsSource]].map(([file, source]) => ({
 			role: 'tool', toolName: 'BackupFile', isError: false, content: JSON.stringify({ backup: file, source }),
 		})),
 	};
 	const app = { vault: { adapter: { getBasePath: () => root } } } as unknown as App;
+	const request = { conversationId: 'saved-history', instruction: '历史备份', refs: [], workspace: { mode: 'directory' as const, path: dirname(root) } };
 	function Fixture() {
 		const [host, setHost] = useState<HTMLDivElement | null>(null);
 		return <div ref={setHost}><PortalProvider root={host}><MetricPopoverProvider>
-			<div className="scribe-app"><div className="scribe-composer-capsules"><FileBackupsCapsule app={app} history={[{ state }]} /></div></div>
+			<div className="scribe-app"><div className="scribe-composer-capsules"><FileBackupsCapsule app={app} history={[{ state, request }]} /></div></div>
 		</MetricPopoverProvider></PortalProvider></div>;
 	}
 	const view = renderInDom(t, <Fixture />);
@@ -61,7 +62,7 @@ void test('the backup capsule opens a saved copy’s folder and rejects a redire
 	const rows = list.getAllByRole<HTMLElement>('listitem');
 	assert.deepEqual(rows.map(row => row.textContent), ['settings.json', 'preferences.tsx']);
 	assert.deepEqual(rows.map(row => row.querySelector('bdi')?.getAttribute('data-test-tooltip')),
-		[`/external/settings.json\n${backup}`, `${windowsSource}\n${redirected}`]);
+		[`/external/settings.json\n${basename(root)}/${backup}`, `${windowsSource}\n${redirected}`]);
 	click(list.getByRole('button', { name: 'Open folder · /external/settings.json' }));
 	await waitFor(() => assert.equal(openPath.mock.callCount(), 1));
 	// The temporary directory can itself be reached through a platform symlink.

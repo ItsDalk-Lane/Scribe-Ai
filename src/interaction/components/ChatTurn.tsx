@@ -1,3 +1,4 @@
+import { savedSkillSourceLabel } from '../skills/skillLabels';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
@@ -26,7 +27,8 @@ import { actionTarget } from '../toolCardDetails';
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
 import AnswerContent from './AnswerContent';
-import ChatMarkdown from './ChatMarkdown';
+import ChatMarkdown, { WorkspaceMarkdown } from './ChatMarkdown';
+import { workspaceLabel } from './ConversationWorkspace';
 import CollaborationActivity from './CollaborationActivity';
 import GeneratedMedia from './GeneratedMedia';
 import { GeneratedVideoJobCard } from './GeneratedVideoJobs';
@@ -37,7 +39,7 @@ import { SkillActivityRow } from './SkillActivityRow';
 import { ToolActivityGroup, ToolActivityRow } from './ToolActivityRow';
 import WorkingRow from './WorkingRow';
 
-type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'conversationSource' | 'subagentNotice'>;
+type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'conversationSource' | 'subagentNotice' | 'workspace'>;
 
 function markOpenContext({ currentTarget }: ToggleEvent<HTMLDetailsElement>) {
 	currentTarget.parentElement?.classList.toggle('is-open', currentTarget.open);
@@ -120,7 +122,7 @@ export function UserMessage({ app, content, request, source = request?.conversat
 					<ul className="scribe-message-context" aria-label={text.chatContextLabel}>
 						{skills.map((skill) => <Badge as="li" className="scribe-message-chip" key={skill.id}
 							ref={node => { if (node) setTooltip(node, skill.id); }}>
-							<Icon name="book-open" /><span>${skill.name} · {skill.sourceLabel ?? skill.id}</span>
+							<Icon name="book-open" /><span>${skill.name} · {skill.sourceLabel === undefined ? skill.id : savedSkillSourceLabel(skill.sourceLabel)}</span>
 						</Badge>)}
 						{quotes.length > 0 && <ListItem>
 							<details className="scribe-message-selection" onToggle={markOpenContext}>
@@ -294,8 +296,8 @@ export default memo(function ChatTurn({
 			|| !isToolNotApproved(content) && approvalReview !== 'denied' && approvalReview !== 'incomplete');
 	}).length, [execution.items]);
 	// 成功的文件工具（含删除、恢复、库外）与命令观测到的改动都计入，按绝对位置去重。
-	const changedFiles = useMemo(() => turnChangedFiles(execution.items,
-		(app.vault.adapter as FileSystemAdapter).getBasePath()), [execution.items, app]);
+	const turnRoot = request?.workspace?.path ?? (app.vault.adapter as FileSystemAdapter).getBasePath();
+	const changedFiles = useMemo(() => turnChangedFiles(execution.items, turnRoot), [execution.items, turnRoot]);
 	const counts = [
 		failedTools > 0 && text.chatProcessFailed.replace('{failed}', abbreviatedNumber(failedTools)),
 		changedFiles > 0 && text.chatProcessFiles.replace('{files}', abbreviatedNumber(changedFiles)),
@@ -376,7 +378,7 @@ export default memo(function ChatTurn({
 					<ToolActivityGroup key={first.id} call={first.call} count={members.length}
 						shellOutput={showShellOutput && !showRows ? members.at(-1)?.shellOutput : undefined}
 						expanded={groupExpanded} onToggle={() => toggleExpanded(row.id)}>
-						{members.map((item) => <ToolActivityRow key={item.id} app={app}
+						{members.map((item) => <ToolActivityRow key={item.id} app={app} workspaceRoot={request?.workspace?.mode === 'directory' ? turnRoot : undefined}
 							call={item.call} result={item.result} skipped={item.skipped} resolved={item.resolved}
 								shellOutput={showShellOutput && showRows ? item.shellOutput : undefined}
 							status={status} statusLabel={running ? statusLabel : text.chatInterrupted}
@@ -399,7 +401,11 @@ export default memo(function ChatTurn({
 
 	const notice = request?.subagentNotice;
 	return (
+		<WorkspaceMarkdown.Provider value={request?.workspace?.mode === 'directory'}>
 		<article className="scribe-chat-run" data-task-id={state?.taskId} tabIndex={-1}>
+			{request?.workspace?.mode === 'directory' && <div className="scribe-conversation-workspace">
+				<bdi title={request.workspace.path}>{workspaceLabel(request.workspace)} · {request.workspace.path}</bdi>
+			</div>}
 			{notice
 				? <SubagentNoticeRow app={app} content={request?.instruction ?? ''} notice={notice}
 					expanded={expanded.has(`notice:${notice.id}`)}
@@ -437,5 +443,6 @@ export default memo(function ChatTurn({
 				</div>
 			</div>}
 		</article>
+		</WorkspaceMarkdown.Provider>
 	);
 });

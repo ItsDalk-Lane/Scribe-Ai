@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { ARK_ASR_URL, ARK_TTS_URL } from '../../communication/arkSpeech';
 import type { recognizeSpeech } from '../../communication/arkSpeech';
 import { ARK_IMAGE_URL, ARK_VIDEO_URL } from '../../communication/arkVisual';
@@ -15,6 +16,7 @@ import { AGENT_PLAN_PROVIDER_ID, resolveSpeechRecognitionOptions, resolveSpeechS
 import { createConversationStore } from '../../orchestration/storage/conversationStore';
 import { isGeneratedMediaCachePath, scribeDataPaths } from '../../orchestration/storage/paths';
 import { createTask } from '../../orchestration/taskManager';
+import { prepareWorkspace, type Workspace } from '../../orchestration/workspace';
 import { TOOL_NOT_APPROVED, type NoteRef, type ToolContext } from '../../types';
 import { createToolRegistry } from '..';
 import { createToolExecutor } from '../executor';
@@ -28,6 +30,7 @@ const videoModel = 'doubao-seedance-2.5-flash';
 const voice = 'zh_female_gaolengyujie_uranus_bigtts';
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64');
 const mp3 = Buffer.from([0xff, 0xfb, 0x90, 0xc4, 0x10, 0x20, 0x30, 0x40]);
+const mp4 = Buffer.from('000000146674797069736f6d0000020069736f6d', 'hex');
 
 async function fixture(t: TestContext, speech: { output?: Buffer; recognize?: typeof recognizeSpeech } = {},
 	refreshRadiusLogin?: (credentials: Map<string, string>) => Promise<void>) {
@@ -50,10 +53,26 @@ async function fixture(t: TestContext, speech: { output?: Buffer; recognize?: ty
 	const paths = scribeDataPaths(cwd);
 	const conversations = createConversationStore(paths.conversations, undefined, paths.cache);
 	assert.ok(conversations.mediaVideoHistory);
-	const videos = createMediaVideoJobs({ history: conversations.mediaVideoHistory, cwd, configDir: app.vault.configDir,
-		connection: () => arkPlanConnection(settings, app.secretStorage), fetcher: () => assert.fail('unexpected video request') });
-	t.after(() => videos.dispose());
 	const transport: { requests: Request[]; beforeSend?: () => void } = { requests: [] };
+	const videos = createMediaVideoJobs({ history: conversations.mediaVideoHistory, cwd, configDir: app.vault.configDir,
+		connection: () => arkPlanConnection(settings, app.secretStorage), async fetcher(input, init, confirm) {
+			const request = new Request(input, init);
+			const url = new URL(request.url);
+			assert.ok(confirm);
+			await confirm(url);
+			if (request.method === 'POST') {
+				assert.equal(url.href, ARK_VIDEO_URL);
+				transport.requests.push(request);
+				return Response.json({ id: 'fixture-job' });
+			}
+			assert.equal(url.href, ARK_VIDEO_URL + '/fixture-job');
+			assert.equal(request.method, 'GET');
+			return Response.json({ id: 'fixture-job', status: 'succeeded', content: { video_url: 'https://fixture.example/video.mp4' } });
+		}, async download(url) {
+			assert.equal(url, 'https://fixture.example/video.mp4');
+			return { body: new Response(mp4).body!, limit: 1024 };
+		} });
+	t.after(() => videos.dispose());
 	const mediaTools = createMediaTools({ settings, secrets: app.secretStorage, conversations, videos,
 		recognize: speech.recognize,
 		refreshRadiusLogin: refreshRadiusLogin && (() => refreshRadiusLogin(credentials)),
@@ -73,12 +92,82 @@ async function fixture(t: TestContext, speech: { output?: Buffer; recognize?: ty
 	const registry = createToolRegistry([mediaTools]);
 	const executor = createToolExecutor(registry, paths.cache);
 	const model = { providerId: 'fixture', model: 'fixture' };
-	const createRun = (refs: NoteRef[] = [], toolsEnabled = true) => createRunContext(createTask({ conversationId, instruction: '生成媒体', refs }),
-		{ cwd, signal: new AbortController().signal, model, observer: {} }, app.vault.configDir, () => toolsEnabled, false, 'ask');
-	const execute = async (name: string, input: unknown, approve?: ToolContext['approve'], refs?: NoteRef[]) =>
-		executor.execute({ id: 'fixture-call', name, input }, { ...await createRun(refs), app, approve });
-	return { cwd, settings, credentials, transport, registry, createRun, execute };
+	const createRun = (refs: NoteRef[] = [], toolsEnabled = true, workspace?: Workspace) => createRunContext(
+		createTask({ conversationId, instruction: '生成媒体', refs, workspace }),
+		{ cwd: workspace?.path ?? cwd, ...(workspace && { vaultRoot: cwd }), signal: new AbortController().signal, model, observer: {} },
+		app.vault.configDir, () => toolsEnabled, false, 'ask');
+	const execute = async (name: string, input: unknown, approve?: ToolContext['approve'], refs?: NoteRef[], workspace?: Workspace) =>
+		executor.execute({ id: 'fixture-call', name, input }, { ...await createRun(refs, true, workspace), app, approve });
+	return { cwd, settings, credentials, transport, registry, createRun, execute, videos, conversations };
 }
+
+void test('workspace AC-18: real image, speech and remote video artifacts stay in private plugin data', async (t) => {
+	const { cwd, settings, credentials, transport, execute, videos, conversations } = await fixture(t);
+	const project = await realpath(await mkdtemp(join(tmpdir(), 'scribe-media-workspace-')));
+	t.after(() => rm(project, { recursive: true, force: true }));
+	const { workspace } = await prepareWorkspace(project, cwd, 'vault-configuration', 'a'.repeat(64));
+	const task = createTask({ conversationId, instruction: '生成媒体', refs: [], workspace });
+	await conversations.append(conversationId, [{ type: 'start', task,
+		model: { providerId: 'fixture', model: 'fixture' } }]);
+	const attachments = join(cwd, 'attachments');
+	await mkdir(attachments);
+	await writeFile(join(attachments, 'existing.txt'), '现有附件');
+	settings.media = { ...settings.media, imageDirectory: 'attachments/image', videoDirectory: 'attachments/video', speechDirectory: 'attachments/speech' };
+	const source = join(project, 'reference.png');
+	await writeFile(source, png);
+	const approve: NonNullable<ToolContext['approve']> = async (approval) => {
+		assert.equal(approval.kind, 'media');
+		assert.equal((JSON.parse(approval.after!) as { directory: string }).directory, '聊天媒体缓存');
+		return true;
+	};
+	const inputs: NoteRef[] = [{ path: source, kind: 'file' }];
+	const image = await execute('GenerateImage', { prompt: '生成一张图片', source }, approve, inputs, workspace);
+	assert.equal(image.isError, false, image.content);
+	assert.ok(image.generatedMedia?.[0]);
+	await conversations.append(conversationId, [{ type: 'messages', taskId: task.id, messages: [{ role: 'tool', toolCallId: 'image-from-history',
+		content: image.content, toolName: 'GenerateImage', generatedMedia: image.generatedMedia }] }]);
+	const savedImage = (await conversations.load(conversationId)).runs[0]?.state.messages.find(({ toolCallId }) => toolCallId === 'image-from-history');
+	assert.deepEqual(savedImage?.generatedMedia, image.generatedMedia);
+	const generatedPath = join(cwd, image.generatedMedia[0].path);
+	const reused = await execute('GenerateImage', { prompt: '复用本次聊天生成的图片', source: generatedPath }, approve, undefined, workspace);
+	const denied = await execute('GenerateImage', { prompt: '尚未授权的文件', source }, approve, undefined, workspace);
+	assert.equal(denied.isError, true);
+	const speech = await execute('SynthesizeSpeech', { text: '测试语音' }, approve, undefined, workspace);
+	const video = await execute('GenerateVideo', { prompt: '生成一个视频' }, approve, undefined, workspace);
+	assert.equal(video.isError, false, video.content);
+	assert.ok(video.generatedVideoJobId);
+	let [job] = await videos.list(conversationId);
+	for (let attempt = 0; attempt < 100 && ['submitting', 'queued', 'running', 'downloading'].includes(job?.state ?? ''); attempt++) {
+		await delay(20);
+		[job] = await videos.list(conversationId);
+	}
+	assert.equal(job?.state, 'ready', job?.error);
+	assert.equal(job?.id, video.generatedVideoJobId);
+	assert.equal(job.directory, undefined);
+	const provider = 'volcengine-doubao';
+	const model = 'doubao-seedream-5-5-261028';
+	settings.providerModels[provider] = [model];
+	settings.communication.credentialIds[provider] = 'fixture-other-key';
+	credentials.set('fixture-other-key', 'fixture-other-credential');
+	settings.media.selections = { image: { providerId: provider, model } };
+	const configured = await execute('GenerateImage', { prompt: '从另一个配置生成图片' }, approve, undefined, workspace);
+	for (const result of [image, reused, speech, configured]) {
+		assert.equal(result.isError, false, result.content);
+		assert.ok(result.generatedMedia?.[0]);
+		assert.ok(result.content.includes(join(cwd, result.generatedMedia[0].path)), result.content);
+	}
+	assert.equal(transport.requests.length, 5);
+	assert.equal((await transport.requests[1]?.json() as { image?: string }).image, 'data:image/png;base64,' + png.toString('base64'));
+	for (const [media, bytes] of [[image.generatedMedia?.[0], png], [speech.generatedMedia?.[0], mp3],
+		[configured.generatedMedia?.[0], png], [job.media, mp4]] as const) {
+		assert.ok(media && isGeneratedMediaCachePath(media.path, conversationId));
+		assert.deepEqual(await readFile(join(cwd, media.path)), bytes);
+	}
+	assert.deepEqual(await readdir(attachments), ['existing.txt']);
+	assert.equal(await readFile(join(attachments, 'existing.txt'), 'utf8'), '现有附件');
+	assert.deepEqual(await readdir(project), ['reference.png']);
+	assert.deepEqual(await readFile(source), png);
+});
 
 void test('Radius image uses the linked login, refreshes expiry, and stops after a credential change at approval', async (t) => {
 	const login = (access: string, expires: number) => JSON.stringify({ type: 'oauth', access, refresh: 'test-refresh', expires });

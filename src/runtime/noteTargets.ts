@@ -34,14 +34,26 @@ export function explicitWritingTargets(instruction: string, cwd: string) {
 	const files = new Set(explicitNoteTargets(instruction, cwd).values());
 	const folders = new Set<string>();
 	const prose = instruction.replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/gu, '');
-	const output = /(?:保存到|写入到?|输出到|放到|save to|write to)\s*(?<folder>目录\s*|文件夹\s*|folder\s+)?(?:`(?<code>[^`]+)`|“(?<quoted>[^”]+)”|「(?<corner>[^」]+)」|"(?<english>[^"]+)"|(?<plain>[\p{L}\p{N}_./-]+))\s*$/iu;
+	const destination = /(?<folder>目录\s*|文件夹\s*|folder\s+)?(?:`(?<code>[^`]+)`|“(?<quoted>[^”]+)”|「(?<corner>[^」]+)」|"(?<english>[^"]+)"|\[\[(?<link>[^\]|#]+)\]\]|(?<plain>[\p{L}\p{N}\p{M}_./-]+))(?=$|[，,、\s]|的)/iu.source;
+	const output = new RegExp('(?:保存到|写入到?|输出到|放到|save to|write to)\\s*' + destination, 'giu');
+	const directEdit = new RegExp(destination, 'iyu');
 	const folderFirst = /(?:在|in\s+)(?:(?:目录|文件夹|folder)\s*)?(?:`(?<code>[^`]+)`|“(?<quoted>[^”]+)”|「(?<corner>[^」]+)」|"(?<english>[^"]+)")\s*(?:目录|文件夹)?(?:下|内|中)?\s*(?:新建|创建|写入|保存|输出|create\s|write\s)/iu;
 	for (const clause of prose.split(/[\r\n。；;！!？?]/u)) {
-		const direct = output.exec(clause)?.groups;
-		const target = direct ?? folderFirst.exec(clause)?.groups;
-		const path = target?.code ?? target?.quoted ?? target?.corner ?? target?.english ?? target?.plain;
-		if (path && (target?.folder || !direct || path.endsWith('/'))) folders.add(path.replace(/\/$/u, ''));
-		else if (path && /\.md$/iu.test(path)) files.add(path);
+		const prefix = writeStart.exec(clause)?.[0];
+		directEdit.lastIndex = prefix?.length ?? 0;
+		const namedFile = prefix ? directEdit.exec(clause)?.groups : undefined;
+		const destinations = [...clause.matchAll(output)].map(({ groups }) => groups);
+		for (const target of destinations) {
+			const path = target?.code ?? target?.quoted ?? target?.corner ?? target?.english ?? target?.link ?? target?.plain;
+			if (!path) continue;
+			if (!target?.folder && /\.md$/iu.test(path)) files.add(path);
+			else folders.add(path.replace(/\/$/u, ''));
+		}
+		const file = namedFile?.code ?? namedFile?.quoted ?? namedFile?.corner ?? namedFile?.english ?? namedFile?.link ?? namedFile?.plain;
+		if (file && /\.md$/iu.test(file)) files.add(file);
+		const inFolder = folderFirst.exec(clause)?.groups;
+		const folder = inFolder?.code ?? inFolder?.quoted ?? inFolder?.corner ?? inFolder?.english;
+		if (folder) folders.add(folder.replace(/\/$/u, ''));
 	}
 	return { files, folders };
 }

@@ -1,15 +1,15 @@
+import { tr } from './locales/translate';
 import type { Modal } from 'obsidian';
 import type { McpTransport } from '../tools/external/mcpConfig';
 import { Select, SelectOption } from '../ui/Select';
 import { createModalContentRoot } from '../ui/host/createModalContentRoot';
-import { tr } from './skills/dialog';
 
 export function mountMcpTransportSelect(modal: Modal, host: HTMLElement, label: HTMLLabelElement,
 	initial: McpTransport, change: (transport: McpTransport) => void): () => void {
 	const options = [
-		['stdio', tr('本地命令（STDIO）', 'Local command (STDIO)')],
-		['http', tr('流式 HTTP（远程连接推荐）', 'Streamable HTTP (recommended for remote servers)')],
-		['sse', tr('服务器推送（旧版 SSE）', 'Server-sent events (legacy SSE)')],
+		['stdio', tr('local-command-stdio')],
+		['http', tr('streamable-http-recommended-for-remote-servers')],
+		['sse', tr('server-sent-events-legacy-sse')],
 	] as const;
 	const root = createModalContentRoot(modal, modal.app.keymap, host);
 	let selected = initial;

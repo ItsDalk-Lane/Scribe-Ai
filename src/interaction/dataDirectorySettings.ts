@@ -1,3 +1,4 @@
+import { tr } from './locales/translate';
 import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { Notice, Setting } from 'obsidian';
@@ -51,7 +52,7 @@ function openDirectory(data: string, selected: string): void {
 		if (!lstatSync(path, { throwIfNoEntry: false })) mkdirSync(path, { mode: 0o700 });
 		if (!lstatSync(path).isDirectory() || realpathSync(path) !== path) throw new Error();
 	} catch {
-		new Notice('数据目录位置不可用，请检查笔记库。');
+		new Notice(tr('the-data-directory-is-unavailable-check-the-vault'));
 		return;
 	}
 	void openSystemDirectory(path).catch(() => {});

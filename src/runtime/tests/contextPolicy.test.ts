@@ -132,12 +132,16 @@ for (const explicitFolder of [false, true]) {
 			const text = request.messages.map(promptText).join('\n');
 			assert.match(text, /<project-rules>\s+drafts\/AGENTS\.md[\s\S]*目录初稿/u);
 			assert.doesNotMatch(text, /不适用于输出的来源规则/u);
-			if (requests === 1) return emptyModelResponse('', [{ id: 'write', name: 'Write',
-				input: { file_path: 'drafts/new.md', content: '目录初稿\n正文' } }]);
+			if (requests === 1) {
+				const instruction = request.messages.find(({ content }) => content.startsWith('把总结保存到'));
+				assert.ok(instruction);
+				assert.match(promptText(instruction), /无需搜索目录或重读规则文件[\s\S]*<project-rules>\s+drafts\/AGENTS\.md/u);
+				return emptyModelResponse('', [{ id: 'write', name: 'Write', input: { file_path: 'drafts/new.md', content: '目录初稿\n正文' } }]);
+			}
 			assert.equal(await readFile(path, 'utf8'), '目录初稿\n正文');
 			return emptyModelResponse('已保存。');
 		}), [writeTools], undefined, undefined, state);
-		const result = await sessions.submit({ instruction: explicitFolder ? '把总结保存到目录 `drafts`。' : '把总结保存到 `drafts/new.md`。',
+		const result = await sessions.submit({ instruction: explicitFolder ? '把总结保存到目录 `drafts`，正文只写两行。' : '把总结保存到「drafts/new.md」，保留标题。',
 			conversationId: 'explicit-output', refs: [{ path: 'sources', kind: 'folder' }] },
 		{ approve: async () => { await assert.rejects(readFile(path), { code: 'ENOENT' }); approved++; return true; } },
 		undefined, { executionMode: 'ask' }).result;

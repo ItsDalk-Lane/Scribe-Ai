@@ -5,6 +5,7 @@ import {
 	createHostSegmentedRadio, createHostSegmentedRadioGroup,
 } from '../ui/host/nativeControls';
 import { setTooltip } from '../ui/host/tooltip';
+import { makeSortable } from '../ui/host/sortable';
 import { dialogClass } from '../ui/presentation';
 import { createCredentialStore } from '../communication/credentials';
 import { isOpenCodeProvider } from '../communication/openCodeModels';
@@ -83,6 +84,7 @@ export class ScribeModelConfigModal extends Modal {
 	private testController: AbortController | null = null;
 	private testCatalog?: ModelCatalogResult;
 	private thinkingMenu?: Menu;
+	private disposeThinking?: () => void;
 	private unsubscribeProtocols?: () => void;
 	private readonly closeForSettings = () => this.close();
 
@@ -169,6 +171,8 @@ export class ScribeModelConfigModal extends Modal {
 		this.options.catalog = undefined;
 		this.unsubscribeProtocols?.();
 		this.unsubscribeProtocols = undefined;
+		this.disposeThinking?.();
+		this.disposeThinking = undefined;
 		this.contentEl.empty();
 	}
 
@@ -590,7 +594,6 @@ export class ScribeModelConfigModal extends Modal {
 			setOpen(false);
 			trigger.focus();
 		};
-		let dragged: string | undefined;
 		/** 档位顺序决定聊天里滑块的顺序：落到目标档的位置上，向左在目标之前，向右在目标之后。 */
 		const move = (level: string, index: number) => {
 			if (this.configuration.thinkingLevels.indexOf(level) === index) return;
@@ -599,6 +602,17 @@ export class ScribeModelConfigModal extends Modal {
 			setLevels(levels);
 			chips.querySelector<HTMLElement>(`.scribe-thinking-reorder[data-thinking-level="${level}"]`)?.focus();
 		};
+		// 拖动排序：横向标签，空位整枚不可见；松手且位置变化时，把被拖的档位移到落点上原来那一档的位置。
+		const levelOf = (element: HTMLElement) => element.querySelector<HTMLElement>('.scribe-thinking-reorder')?.dataset.thinkingLevel;
+		this.disposeThinking?.();
+		this.disposeThinking = makeSortable(chips, {
+			item: '.scribe-thinking-chip', handle: '.scribe-thinking-reorder', axis: 'x', hole: 'hidden', end: '.scribe-thinking-add',
+			keymap: this.app.keymap,
+			onReorder: (moved, target) => {
+				const level = levelOf(moved), index = this.configuration.thinkingLevels.indexOf(levelOf(target) ?? '');
+				if (level && index >= 0) move(level, index);
+			},
+		});
 		let rendered = '';
 		const sync = () => {
 			const levels = this.configuration.thinkingLevels;
@@ -617,7 +631,6 @@ export class ScribeModelConfigModal extends Modal {
 					drawIcon, 'scribe-thinking-reorder', 'sm');
 				grip.setAttribute('aria-haspopup', 'menu');
 				grip.dataset.thinkingLevel = level;
-				grip.draggable = true;
 				grip.disabled = single;
 				grip.addEventListener('click', () => {
 					this.thinkingMenu?.hide();
@@ -630,32 +643,6 @@ export class ScribeModelConfigModal extends Modal {
 					menu.onHide(() => { if (this.thinkingMenu === menu) this.thinkingMenu = undefined; });
 					const bounds = grip.getBoundingClientRect();
 					menu.showAtPosition({ x: bounds.left, y: bounds.bottom }, grip.ownerDocument);
-				});
-				grip.addEventListener('dragstart', (event) => {
-					if (!event.dataTransfer || grip.disabled) return;
-					dragged = level;
-					event.dataTransfer.effectAllowed = 'move';
-					event.dataTransfer.setData('text/plain', 'scribe-thinking');
-				});
-				grip.addEventListener('dragend', () => {
-					dragged = undefined;
-					chips.querySelector('.is-drop-target')?.toggleClass('is-drop-target', false);
-				});
-				chip.addEventListener('dragover', (event) => {
-					if (!dragged || dragged === level) return;
-					event.preventDefault();
-					chip.toggleClass('is-drop-target', true);
-				});
-				chip.addEventListener('dragleave', (event) => {
-					if (!chip.contains(event.relatedTarget as Node | null)) chip.toggleClass('is-drop-target', false);
-				});
-				chip.addEventListener('drop', (event) => {
-					if (!dragged) return;
-					event.preventDefault();
-					const moved = dragged;
-					dragged = undefined;
-					chip.toggleClass('is-drop-target', false);
-					if (moved !== level) move(moved, index);
 				});
 				chip.createSpan({ text: level });
 				const label = this.text.removeThinkingLevel.replace('{level}', () => level);

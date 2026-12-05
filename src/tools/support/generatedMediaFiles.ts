@@ -6,7 +6,8 @@ import { join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { GENERATED_MEDIA_CACHE_PREFIX, isGeneratedMediaRef, scribeDataPaths } from '../../orchestration/storage/paths';
 import { normalizeMediaDirectory } from '../../orchestration/settings/mediaSettings';
-import type { GeneratedMediaRef } from '../../types';
+import { withinWorkspace } from '../../orchestration/workspace';
+import type { GeneratedMediaRef, ToolContext } from '../../types';
 import { hasFileErrorCode } from './pathUtils';
 import { createSpillDirectory } from './resultSpill';
 import type { MediaExtension } from '../../communication/mediaApi';
@@ -20,6 +21,12 @@ export interface MediaDestination {
 	subagentId?: string;
 	directory?: string;
 	configDir: string;
+}
+
+export async function mediaResultPath(ctx: ToolContext, media: GeneratedMediaRef): Promise<string> {
+	if (ctx.task.request.workspace?.mode !== 'directory') return media.path;
+	const absolute = join(await realpath(ctx.vaultRoot ?? ctx.cwd), media.path);
+	return withinWorkspace(ctx.cwd, absolute) ? relative(ctx.cwd, absolute).split(sep).join('/') : absolute;
 }
 
 export async function publishMediaOutput(destination: MediaDestination, kind: GeneratedMediaRef['kind'], output: MediaOutput,

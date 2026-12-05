@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { open, realpath, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { openStoredFile } from '../../orchestration/storage/jsonFile';
-import { fileBackupParts, scribeDataPaths } from '../../orchestration/storage/paths';
+import { fileBackupParts, localBackupPath, scribeDataPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
 import { hasFileErrorCode, recheckToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
@@ -22,12 +22,13 @@ export interface BackupContent {
 
 /** 读取并校验一份备份：路径形状、归属文件、内容完整性都要对得上。 */
 export async function readBackup(ctx: ToolContext, backupPath: string, target: ResolvedToolPath): Promise<BackupContent> {
-	const parts = fileBackupParts(backupPath);
+	const root = await realpath(ctx.vaultRoot ?? ctx.cwd);
+	const localPath = localBackupPath(root, backupPath);
+	const parts = localPath && fileBackupParts(localPath);
 	const owner = ctx.diagnosticOwner ?? ctx.task.request.conversationId;
-	if (!parts || (parts.conversation && parts.conversation !== owner)) throw new Error('备份路径无效，请使用 BackupFile 生成的路径。');
+	if (!localPath || !parts || (parts.conversation && parts.conversation !== owner)) throw new Error('备份路径无效，请使用 BackupFile 生成的路径。');
 	const checkpoint = parts.task;
-	const root = await realpath(ctx.cwd);
-	const actual = parts.conversation ? join(root, backupPath)
+	const actual = parts.conversation ? join(root, localPath)
 		: join(scribeDataPaths(root).conversations, owner, 'backups', parts.task, parts.file);
 	if (await realpath(actual) !== actual) throw new Error('备份路径已变化。');
 	const { file, stat } = await openStoredFile(actual, true);

@@ -48,21 +48,16 @@ export function quickReceiver(action: QuickAction, settings: ScribeSettings, mod
 			settings.communication.credentialIds[providerId]]) };
 }
 
-export async function streamQuickAction(options: {
-	action: QuickAction; selection: string; receiver: QuickReceiver; settings: ScribeSettings; models: ModelService;
-	signal: AbortSignal; verifySelection: () => Promise<boolean>; onText: (text: string) => void;
+/** 共用的发送流程：发送前复核，流式输出，取消与失败处理；用量归入快捷操作。 */
+export async function streamAssistantText(options: {
+	receiver: QuickReceiver; system: string; content: string; models: ModelService;
+	signal: AbortSignal; verify: () => Promise<void>; onText: (text: string) => void;
 }): Promise<string> {
-	const { action, selection, receiver, settings, models, signal, verifySelection, onText } = options;
-	const verify = async () => {
-		signal.throwIfAborted();
-		if (!await verifySelection() || settings.quickActions?.enabled === false) throw new Error('原选区已变化或快捷操作已关闭，请重新选中文字。');
-		signal.throwIfAborted();
-		if (quickReceiver(action, settings, models).fingerprint !== receiver.fingerprint) throw new Error('模型接收方已变化，请重新执行快捷操作。');
-	};
+	const { receiver, system, content, models, signal, verify, onText } = options;
 	await verify();
 	const stream = models.stream({
 		...receiver.choice, signal, system, tools: [], reasoning: receiver.reasoning, usageKind: 'quick-action',
-		messages: [{ role: 'user', content: quickPrompt(action.prompt, selection) }],
+		messages: [{ role: 'user', content }],
 		beforeSend: async address => {
 			await verify();
 			if (!receiver.addressFromAuth && URL.parse(receiver.baseUrl)?.origin !== URL.parse(address)?.origin) {
@@ -88,4 +83,18 @@ export async function streamQuickAction(options: {
 		stream.cancel(cause);
 		throw cause;
 	}
+}
+
+export async function streamQuickAction(options: {
+	action: QuickAction; selection: string; receiver: QuickReceiver; settings: ScribeSettings; models: ModelService;
+	signal: AbortSignal; verifySelection: () => Promise<boolean>; onText: (text: string) => void;
+}): Promise<string> {
+	const { action, selection, receiver, settings, models, signal, verifySelection, onText } = options;
+	return streamAssistantText({ receiver, models, signal, onText, system, content: quickPrompt(action.prompt, selection),
+		verify: async () => {
+			signal.throwIfAborted();
+			if (!await verifySelection() || settings.quickActions?.enabled === false) throw new Error('原选区已变化或快捷操作已关闭，请重新选中文字。');
+			signal.throwIfAborted();
+			if (quickReceiver(action, settings, models).fingerprint !== receiver.fingerprint) throw new Error('模型接收方已变化，请重新执行快捷操作。');
+		} });
 }

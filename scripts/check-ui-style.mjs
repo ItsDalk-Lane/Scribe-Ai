@@ -7,6 +7,7 @@ import { scanSource } from './ui-style-source.mjs';
 import { checkGalleryCoverage } from './ui-gallery-coverage.mjs';
 import { checkFrozenPaths } from './ui-frozen-paths.mjs';
 import { checkCopy } from './ui-copy.mjs';
+import { checkUiLocalization } from './check-ui-localization.mjs';
 import { baselinePath, evaluateStyleBaseline, rules, writeStyleBaseline } from './ui-style-baseline.mjs';
 
 const repository = fileURLToPath(new URL('..', import.meta.url));
@@ -59,9 +60,8 @@ export async function runUiCheck(root, { updateBaseline = false, auditRefactor =
 		output.log(file + '  ' + differences.map(({ rule, old, current, delta }) =>
 			rule + ' ' + (delta > 0 ? '+' : '') + delta + ' (' + old + ' → ' + current + ')').join('  '));
 	}
-	const errors = auditRefactor
-		? [...evaluation.errors, ...galleryErrors, ...await checkCopy(root), ...await checkFrozenPaths(root)]
-		: [...evaluation.errors, ...galleryErrors];
+	const errors = [...evaluation.errors, ...galleryErrors, ...await checkUiLocalization(root)];
+	if (auditRefactor) errors.push(...await checkCopy(root), ...await checkFrozenPaths(root));
 	for (const error of errors) output.error(error);
 	if (errors.length) return false;
 	if (updateBaseline) {

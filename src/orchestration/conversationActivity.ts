@@ -9,6 +9,7 @@ export interface BackgroundConversation {
 	id: string;
 	source: string;
 	title: string;
+	taskId?: string;
 	request: TaskRequest;
 	model: SavedRun['model'];
 	execution: ChatExecution;
@@ -105,8 +106,8 @@ export function createConversationActivity() {
 				item.reason = error instanceof Error ? error.message : String(error);
 			}).finally(changed);
 		},
-		start(id: string, source: string, title: string, request: TaskRequest, model: SavedRun['model']) {
-			const run: BackgroundConversation = { id, source, title, request, model, execution: emptyExecution };
+		start(id: string, source: string, title: string, request: TaskRequest, model: SavedRun['model'], taskId?: string) {
+			const run: BackgroundConversation = { id, source, title, request, model, taskId, execution: emptyExecution };
 			background.set(id, run);
 			changed();
 			const onEvent = (event: RunEvent) => {

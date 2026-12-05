@@ -90,6 +90,7 @@ export function createSubagentController(
 	wake?: {
 		/** 父对话空闲时用一条来稿新起一轮；忙碌时不打断。 */
 		root(request: TaskRequest): Promise<'started' | 'busy' | 'unavailable'>;
+		workspace?(conversationId: string): Promise<TaskRequest['workspace']>;
 	},
 ) {
 	const groups = new Map<string, Group>();
@@ -604,6 +605,8 @@ export function createSubagentController(
 		};
 		const done = Promise.resolve().then(async () => {
 			await acquire(group, active, signal);
+			if (task.request.workspace?.mode === 'directory') await wake?.workspace?.(group.id);
+			signal.throwIfAborted();
 			await touch(group, agent);
 			const { view, create } = agent;
 			evict(group, true, agent);
@@ -740,8 +743,9 @@ export function createSubagentController(
 		const target = caller?.task.request.target ?? source?.target;
 		const planning = caller?.task.request.intent === 'plan' || source?.intent === 'plan';
 		const refs = source?.refs ?? [];
-		return createTask({ conversationId: group.id, instruction, refs: planning ? refs.filter(validGoalRef) : refs,
+		return createTask({ conversationId: group.id, instruction, refs: planning ? refs.filter(ref => validGoalRef(ref, source?.workspace)) : refs,
 			...(planning && { intent: 'plan' as const }),
+			...(source?.workspace && { workspace: source.workspace }),
 			...(source?.skillScope && { skillScope: source.skillScope }),
 				...(source?.skillNotePaths && { skillNotePaths: source.skillNotePaths }),
 			...(source && { approvalSource: source.approvalSource ?? source.instruction,
@@ -895,14 +899,20 @@ export function createSubagentController(
 		const canSpawn = ancestry() < options.maxDepth;
 		const userSelectedAgent = !agentId && caller.task.request.target?.kind === 'agent';
 		const canModelSpawn = options.mode !== 'off' && canSpawn && !userSelectedAgent;
-		const pending = () => {
-			const inbox = scopedInbox();
+		const pending = (deliveredResults?: ReadonlySet<string>) => {
+			const inbox = scopedInbox().filter(({ id, kind, review }) =>
+				kind !== 'result' || review?.status !== 'passed' || !deliveredResults?.has(id));
 			const questions = inbox.some((note) => note.kind === 'question');
 			const actionable = inbox.length > 0;
 			return { blocking: actionable || group.delivering.has(actor), questions, actionable };
 		};
 		ctx.collaboration = {
 			pending,
+			resultStatus(id) {
+				const item = group.notes.get(id);
+				return item?.note.to === actor && item.note.kind === 'result' && canExplore(group.agents.get(item.agentId))
+					? item.note.review : undefined;
+			},
 			waitForProgress: async (signal) => {
 				// Steering can cancel the wait without cancelling the worker's turn.
 				const turnSignal = self?.active?.controller.signal ?? signal;
@@ -1135,7 +1145,11 @@ export function createSubagentController(
 			if (!instruction) throw new Error('请输入补充指令。');
 			await touch(group, agent);
 			if (agent.active?.started) await addNote(group, agentId, { id: randomUUID(), from: 'user', to: agentId, text: instruction, kind: 'message' });
-			else await launch(group, agent, taskFor(group, instruction), mode);
+			else {
+				const task = taskFor(group, instruction);
+				task.request.workspace = await wake?.workspace?.(id);
+				await launch(group, agent, task, mode);
+			}
 		},
 		async stop(id, agentId) { await stop(groupFor(id), agentId); },
 		async close(id, agentId) {
@@ -1158,6 +1172,7 @@ export function createSubagentController(
 			const run = agent.view.runs.at(-1);
 			if (agent.active || agent.view.status !== 'interrupted') throw new Error('这个子 Agent 无法继续。');
 			if (!canResumeRun(run)) throw new Error('请先核对已保存的子任务进度，再补充指令。');
+			await wake?.workspace?.(id);
 			const task = { ...createTask({ ...run.request, refs: run.request.refs.filter(wasSharedRef) }), id: run.state.taskId };
 			await launch(group, agent, task, mode, { restored: run });
 		},

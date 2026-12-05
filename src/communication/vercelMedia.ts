@@ -19,11 +19,11 @@ function headers(ctx: MediaCall, modelKind: string) {
 
 function imageFields(model: string): readonly MediaField[] {
 	if (model.startsWith('openai/')) return [
-		{ key: 'size', label: ['图片尺寸', 'Image size'], choices: ['1024x1024', '1536x1024', '1024x1536'] },
-		{ key: 'quality', label: ['质量', 'Quality'], choices: ['low', 'medium', 'high', 'xhigh', 'max'] },
-		{ key: 'background', label: ['背景', 'Background'], choices: ['auto', 'transparent', 'opaque'] },
+		{ key: 'size', label: ['Image size', '图片尺寸', '圖片尺寸'], choices: ['1024x1024', '1536x1024', '1024x1536'] },
+		{ key: 'quality', label: ['Quality', '质量', '品質'], choices: ['low', 'medium', 'high', 'xhigh', 'max'] },
+		{ key: 'background', label: ['Background', '背景', '背景'], choices: ['auto', 'transparent', 'opaque'] },
 	];
-	return [{ key: 'aspectRatio', label: ['宽高比', 'Aspect ratio'], choices: ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'] }, seedField];
+	return [{ key: 'aspectRatio', label: ['Aspect ratio', '宽高比', '寬高比'], choices: ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9'] }, seedField];
 }
 
 function imageOptions(ctx: MediaCall) {
@@ -40,10 +40,10 @@ async function image(ctx: MediaCall) {
 
 function videoFields(model: string): readonly MediaField[] {
 	return [
-		{ key: 'duration', label: ['时长（秒）', 'Duration (seconds)'], type: 'number', min: 1, max: 15 },
-		{ key: 'resolution', label: ['分辨率', 'Resolution'], choices: model === videoLite ? ['854x480', '1280x720', '1920x1080'] : ['480p', '720p'] },
-		{ key: 'aspectRatio', label: ['宽高比', 'Aspect ratio'], choices: ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16'] },
-		...(model === videoLite ? [{ key: 'generateAudio', label: ['生成音轨', 'Generate audio'] as const, type: 'boolean' as const }] : []),
+		{ key: 'duration', label: ['Duration (seconds)', '时长（秒）', '時長（秒）'], type: 'number', min: 1, max: 15 },
+		{ key: 'resolution', label: ['Resolution', '分辨率', '解析度'], choices: model === videoLite ? ['854x480', '1280x720', '1920x1080'] : ['480p', '720p'] },
+		{ key: 'aspectRatio', label: ['Aspect ratio', '宽高比', '寬高比'], choices: ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16'] },
+		...(model === videoLite ? [{ key: 'generateAudio', label: ['Generate audio', '生成音轨', '生成音軌'] as const, type: 'boolean' as const }] : []),
 	];
 }
 
@@ -106,5 +106,5 @@ export const vercelMedia: readonly MediaAdapter[] = [
 	{ providerId, operation: 'speech-recognition', models: ['openai/whisper-1', 'openai/gpt-4o-transcribe', 'openai/gpt-4o-mini-transcribe'],
 		endpoint: () => `${api}/transcription-model`, input: 'audio', run: transcribe },
 	{ providerId, operation: 'speech-synthesis', models: ['mistral/voxtral-mini-tts-3'], endpoint: () => `${api}/speech-model`,
-		fields: [{ key: 'voice', label: ['音色 ID', 'Voice ID'], type: 'string', default: 'en_paul_neutral' }], run: speech },
+		fields: [{ key: 'voice', label: ['Voice ID', '音色 ID', '音色 ID'], type: 'string', default: 'en_paul_neutral' }], run: speech },
 ];

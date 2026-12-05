@@ -51,6 +51,7 @@ export interface UsageTotals extends Partial<Record<UsageMetric, number>> {
 
 export interface UsageBreakdown extends UsageTotals {
 	byKind: Record<'main' | 'review' | 'summary', UsageTotals | undefined> & { video?: UsageTotals; pdf?: UsageTotals; document?: UsageTotals };
+	retryRequests?: number;
 }
 
 export interface ContextUsage {
@@ -131,13 +132,23 @@ function usageTotals(entries: RequestUsage[]): UsageTotals | undefined {
 
 function usageBreakdown(messages: readonly Message[], auxiliary: readonly AuxiliaryUsage[]): UsageBreakdown | undefined {
 	const main = messages.map(messageUsage);
+	const sent = new Set<string>();
+	let retryRequests = 0;
+	const countAttempt = (id?: string) => {
+		if (!id) return;
+		const step = id.replace(/^(assistant:.*):retry:\d+$/u, '$1');
+		if (sent.has(step)) retryRequests++;
+		else sent.add(step);
+	};
+	for (const { id } of messages) countAttempt(id?.startsWith('assistant:') ? id : undefined);
 	const review: RequestUsage[] = [];
 	const summary: RequestUsage[] = [];
 	const video: RequestUsage[] = [];
 	const pdf: RequestUsage[] = [];
 	const document: RequestUsage[] = [];
 	const requests = { review, 'goal-review': review, summary, video, pdf, document, 'main-attempt': main };
-	for (const { kind, reportedUsage, estimatedUsage, cost, usageStatus } of auxiliary) {
+	for (const { kind, reportedUsage, estimatedUsage, cost, usageStatus, requestId, messageId } of auxiliary) {
+		countAttempt(kind === 'main-attempt' ? messageId ?? requestId : requestId);
 		const provisional = usageStatus === 'provisional' || (kind === 'main-attempt' && usageStatus === undefined);
 		requests[kind].push({ ...normalizeUsage(reportedUsage, cost, estimatedUsage), provisional });
 	}
@@ -145,7 +156,7 @@ function usageBreakdown(messages: readonly Message[], auxiliary: readonly Auxili
 	const videoUsage = usageTotals(video);
 	const pdfUsage = usageTotals(pdf);
 	const documentUsage = usageTotals(document);
-	return total && { ...total, byKind: { main: usageTotals(main), review: usageTotals(review), summary: usageTotals(summary),
+	return total && { ...total, ...(retryRequests && { retryRequests }), byKind: { main: usageTotals(main), review: usageTotals(review), summary: usageTotals(summary),
 		...(videoUsage && { video: videoUsage }), ...(pdfUsage && { pdf: pdfUsage }), ...(documentUsage && { document: documentUsage }) } };
 }
 

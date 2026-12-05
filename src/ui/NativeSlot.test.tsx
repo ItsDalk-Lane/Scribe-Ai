@@ -12,7 +12,7 @@ void test('native mount owns an empty container and each replacement cleans up t
 		return (slot: HTMLDivElement) => {
 			assert.equal(slot.childElementCount, 0);
 			events.push('mount ' + version);
-			const control = slot.appendChild(slot.ownerDocument.createElement('button'));
+			const control = slot.appendChild(slot.ownerDocument.createElementNS(slot.namespaceURI, 'button'));
 			control.textContent = version;
 			const click = () => events.push('click ' + version);
 			control.addEventListener('click', click);

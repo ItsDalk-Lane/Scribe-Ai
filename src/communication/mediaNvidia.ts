@@ -7,16 +7,16 @@ const imageProfile = 'nvidia/cosmos3-nano-image';
 const videoProfile = 'nvidia/cosmos3-nano-video';
 
 const sampling: readonly MediaField[] = [
-	{ key: 'resolution', label: ['分辨率和画幅', 'Resolution and aspect ratio'],
+	{ key: 'resolution', label: ['Resolution and aspect ratio', '分辨率和画幅', '解析度和畫幅'],
 		choices: ['256', '480', '720'].flatMap((tier) => ['16_9', '1_1', '9_16', '4_3', '3_4'].map((ratio) => `${tier}_${ratio}`)) },
-	{ key: 'negative_prompt', label: ['排除提示', 'Negative prompt'], type: 'string' },
-	{ key: 'seed', label: ['生成种子', 'Generation seed'], type: 'number', min: 0, max: 4294967295 },
-	{ key: 'guidance_scale', label: ['提示词引导强度', 'Prompt guidance scale'], type: 'number', min: 1, max: 7 },
-	{ key: 'num_inference_steps', label: ['推理步数', 'Inference steps'], type: 'number', min: 1, max: 100 },
+	{ key: 'negative_prompt', label: ['Negative prompt', '排除提示', '排除提示'], type: 'string' },
+	{ key: 'seed', label: ['Generation seed', '生成种子', '生成種子'], type: 'number', min: 0, max: 4294967295 },
+	{ key: 'guidance_scale', label: ['Prompt guidance scale', '提示词引导强度', '提示詞引導強度'], type: 'number', min: 1, max: 7 },
+	{ key: 'num_inference_steps', label: ['Inference steps', '推理步数', '推理步數'], type: 'number', min: 1, max: 100 },
 ];
 const videoFields: readonly MediaField[] = [...sampling,
-	{ key: 'num_frames', label: ['输出帧数', 'Output frame count'], type: 'number', min: 25, max: 397 },
-	{ key: 'fps', label: ['每秒帧数', 'Frames per second'], type: 'number', min: 1, max: 60 },
+	{ key: 'num_frames', label: ['Output frame count', '输出帧数', '輸出影格數'], type: 'number', min: 25, max: 397 },
+	{ key: 'fps', label: ['Frames per second', '每秒帧数', '每秒影格數'], type: 'number', min: 1, max: 60 },
 ];
 
 async function cosmos(ctx: MediaCall, mode: 'text2image' | 'text2video' | 'image2video' | 'video2video') {
@@ -44,6 +44,6 @@ export const nvidiaMedia: readonly MediaAdapter[] = [
 	{ providerId: 'nvidia', operation: 'video', models: [videoProfile], input: 'image', endpoint, fields: videoFields,
 		run: (ctx) => cosmos(ctx, ctx.source ? 'image2video' : 'text2video') },
 	{ providerId: 'nvidia', operation: 'video-edit', models: [videoProfile], input: 'video', endpoint,
-		fields: [...videoFields, { key: 'condition_video_keep', label: ['保留原视频片段', 'Keep source video portion'], choices: ['first', 'last'] }],
+		fields: [...videoFields, { key: 'condition_video_keep', label: ['Keep source video portion', '保留原视频片段', '保留原影片片段'], choices: ['first', 'last'] }],
 		run: (ctx) => cosmos(ctx, 'video2video') },
 ];

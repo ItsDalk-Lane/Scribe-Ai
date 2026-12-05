@@ -75,7 +75,7 @@ export function UsageBarChart({ buckets, granularity, metric }: { buckets: reado
 	};
 	const leave = () => { setHovered(null); hover.hide(); };
 	const meta = metric === 'peak' && peakIndex >= 0 && peakValue > 0
-		? fill(text.barPeak, { value: compactTokens(peakValue, f.chinese), label: full(buckets[peakIndex]!) }) : '';
+		? fill(text.barPeak, { value: compactTokens(peakValue, f.language), label: full(buckets[peakIndex]!) }) : '';
 
 	return <div className="scribe-usage-bars">
 		<div className="scribe-usage-bars-top">
@@ -87,7 +87,7 @@ export function UsageBarChart({ buckets, granularity, metric }: { buckets: reado
 				{axis.ticks.map((tick) => <g key={tick}>
 					<line className="scribe-usage-grid" x1={left} x2={width - right} y1={Math.round(y(tick)) + 0.5} y2={Math.round(y(tick)) + 0.5} />
 					<text className="scribe-usage-axis" x={left - 10} y={y(tick) + 4} textAnchor="end">
-						{metric === 'cacheRate' ? `${tick}%` : metric === 'requests' ? exactNumber(tick) : axisNumber(tick, f.chinese)}</text>
+						{metric === 'cacheRate' ? `${tick}%` : metric === 'requests' ? exactNumber(tick) : axisNumber(tick, f.language)}</text>
 				</g>)}
 				{metric === 'peak' && peakIndex >= 0 && peakValue > 0 && <line className="scribe-usage-peak-line" x1={left} x2={width - right}
 					y1={Math.round(y(peakValue)) + 0.5} y2={Math.round(y(peakValue)) + 0.5} strokeDasharray="4 4" />}
@@ -157,11 +157,11 @@ export function UsageHeatmap({ full, shown, metric, start, end, selection, onSel
 		<div className="scribe-usage-summary">
 			<span className="scribe-usage-range">{f.long(ordered ? usageDayTime(ordered.start) : start)} – {f.long(ordered ? usageDayTime(ordered.end) : end)}</span>
 			<span className="scribe-usage-stats">
-				{stat(fill(text.summaryTokens, { value: compactTokens(shown.tokens, f.chinese) }), fill(text.exactTokens, { value: exactNumber(shown.tokens) }))}
+				{stat(fill(text.summaryTokens, { value: compactTokens(shown.tokens, f.language) }), fill(text.exactTokens, { value: exactNumber(shown.tokens) }))}
 				<span>·</span>
 				{stat(fill(text.summaryRequests, { value: exactNumber(shown.requests) }), fill(text.exactRequests, { value: exactNumber(shown.requests) }))}
 				<span>·</span>
-				{stat(fill(text.summaryPeak, { value: compactTokens(shown.peakTokens, f.chinese) }),
+				{stat(fill(text.summaryPeak, { value: compactTokens(shown.peakTokens, f.language) }),
 					fill(text.exactPeak, { value: exactNumber(shown.peakTokens), date: f.date(shown.peakDay ? usageDayTime(shown.peakDay) : 0) }))}
 				<span>·</span>
 				<span>{fill(text.summaryCache, { value: percent(shown.cacheRate) })}</span>

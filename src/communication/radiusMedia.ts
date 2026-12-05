@@ -10,9 +10,9 @@ const models = ['gemini-nano-banana-2.1', 'gemini-3-pro-image', 'gemini-3.1-flas
 
 function fields(model: string): readonly MediaField[] {
 	return model.startsWith('gemini-') ? [
-		{ key: 'aspectRatio', label: ['宽高比', 'Aspect ratio'], choices: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] },
-		{ key: 'size', label: ['图片分辨率', 'Image resolution'], choices: ['1K', '2K', '4K'] },
-	] : [{ key: 'size', label: ['图片尺寸', 'Image size'], choices: ['1024x1024', '1024x1536', '1536x1024'] }];
+		{ key: 'aspectRatio', label: ['Aspect ratio', '宽高比', '寬高比'], choices: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'] },
+		{ key: 'size', label: ['Image resolution', '图片分辨率', '圖片解析度'], choices: ['1K', '2K', '4K'] },
+	] : [{ key: 'size', label: ['Image size', '图片尺寸', '圖片尺寸'], choices: ['1024x1024', '1024x1536', '1536x1024'] }];
 }
 
 async function image(ctx: MediaCall) {
