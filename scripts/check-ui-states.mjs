@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const chrome = (process.env.CHROME_PATH ? [process.env.CHROME_PATH] : [
 	'google-chrome', 'chromium',
 	'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-]).find(executable => spawnSync(executable, ['--version'], { timeout: 3000 }).status === 0);
+]).find(executable => spawnSync(executable, ['--version'], { timeout: 15_000 }).status === 0);
 if (!chrome) throw Error('界面状态检查需要 Chrome 或 Chromium，可用 CHROME_PATH 指定浏览器路径');
 
 const fixture = new URL('./ui-state-fixture.html', import.meta.url);
