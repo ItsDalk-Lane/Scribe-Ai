@@ -22,7 +22,7 @@
 
 ![Agent 根据两篇笔记拟定计划，申请创建文件，获准后打开生成的执行清单](docs/readme/zh-CN/agent-plan.gif)
 
-[观看中文版完整实录（1 分 07 秒，MP4）](docs/readme/zh-CN/agent-plan.mp4)
+[下载中文版完整实录（1 分 07 秒，MP4）](docs/readme/zh-CN/agent-plan.mp4?raw=true)
 
 ## 给笔记加批注，让 AI 一起读
 

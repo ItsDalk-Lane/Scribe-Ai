@@ -22,7 +22,7 @@ Open **Agent chat** from the Scribe Ai icon in the left ribbon. Add your notes, 
 
 ![Agent chat turns two notes into a plan, asks for permission to create a file, and opens the finished checklist](docs/readme/en/agent-plan.gif)
 
-[Watch the full walkthrough (1:07, Chinese interface, MP4)](docs/readme/zh-CN/agent-plan.mp4)
+[Download the full walkthrough (1:07, Chinese interface, MP4)](docs/readme/zh-CN/agent-plan.mp4?raw=true)
 
 ## Annotate a note and discuss it with AI
 
