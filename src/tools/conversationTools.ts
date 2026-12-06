@@ -29,7 +29,9 @@ const specs = [
 	}, ['message', 'authorization'], false],
 	['ForkConversation', '分叉至指定轮次。不启动新对话。省略目标时分叉当前轮之前的记录。', { ...target, through_turn_id: string }, [], false],
 	['UpdateConversation', '重命名或归档对话，至少提供一项改动。省略目标时改当前对话。归档要求目标空闲且无排队消息，且不能是当前对话。', { ...target, title: string, archived: boolean }, [], false],
-	['DeleteConversation', '永久删除指定对话及其全部消息、分支、子助手、计划和备份，无法撤销。仅当用户明确要求删除该对话时调用；不能删除当前对话。归档不能代替删除。', target, ['conversation_id'], false],
+	['DeleteConversation', '永久删除当前库中的指定对话及其记录和备份。仅在用户明确要求时调用。把本次要删除的所有对话编号一次提交，整批按当前权限模式执行。不能删除当前对话。', {
+		conversation_ids: { type: 'array', items: string, minItems: 1, uniqueItems: true },
+	}, ['conversation_ids'], false],
 ] as const;
 
 export type ConversationToolName = typeof specs[number][0];

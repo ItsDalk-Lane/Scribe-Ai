@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { flushSync } from 'react-dom';
 import { configure, within } from '@testing-library/react/pure';
+import type { Modal, WorkspaceLeaf } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import type { UsageRecord } from '../../orchestration/storage/usageLedger';
 import { compactTokens } from '../usage/usageFormat';
@@ -20,23 +21,30 @@ const closed = async (selector: string) => {
 	assert.equal(Boolean(document.querySelector(selector)), false, selector + ' is closed');
 };
 
-async function openUsage(t: TestContext, records: UsageRecord[], labels: Record<string, string> = {}, options: { host?: HTMLElement; app?: object } = {}) {
+async function openUsage(t: TestContext, records: UsageRecord[], labels: Record<string, string> = {}, modal = false) {
 	// 页面把“现在”当作滚动窗口的终点，固定它才能对照预设范围。
 	t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 3, 16, 30) });
 	mockModalHost(t);
 	// 查询失败时只报告要找的角色和名称：整页节点转成文字在这份页面上会崩溃，而且极慢。
 	configure({ getElementError: (message) => new Error(message ?? 'element not found') });
-	const { renderUsageSettings } = await import('../usage/UsageSettings');
-	const host = options.host ?? document.body.createDiv();
-	const panel = host.createDiv();
+	const { UsageView, openUsageModal } = await import('../usage/UsageView');
+	const host = document.body.createDiv();
+	let panel: HTMLElement = host;
+	let dialog: Modal | undefined;
 	const listeners = new Set<() => void>();
-	const plugin = { app: options.app ?? {}, services: {
+	const plugin = { app: { modalHost: host, keymap: { pushScope() {}, popScope() {} } }, services: {
 		usageLedger: { load: async () => records, subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); } },
 		settings: { communication: { providerNames: labels }, customProviders: {} },
 		communication: { models: { providers: () => [] } },
 	} } as unknown as ScribeAiPlugin;
-	let dispose = () => {};
-	flushSync(() => { dispose = renderUsageSettings(panel, plugin); });
+	const view = new UsageView({ contentEl: host } as unknown as WorkspaceLeaf, plugin);
+	const dispose = () => { if (dialog) dialog.close(); else void view.onClose(); };
+	flushSync(() => {
+		if (modal) {
+			dialog = openUsageModal(plugin, () => {});
+			panel = dialog.contentEl;
+		} else void view.onOpen();
+	});
 	t.after(() => { dispose(); host.remove(); });
 	const click = (element: Element, shiftKey = false) => dispatchInDom(() => fireEvent.click(element, { shiftKey }));
 	const cell = (title: string) => {
@@ -48,7 +56,7 @@ async function openUsage(t: TestContext, records: UsageRecord[], labels: Record<
 	const value = (title: string) => cell(title).querySelector('.scribe-usage-metric-value')?.textContent;
 	const chartTitle = () => panel.querySelector('.scribe-usage-bars-title')?.textContent;
 	const trigger = (name: RegExp) => within(panel).getByRole('button', { name });
-	return { panel, host, click, cell, value, chartTitle, trigger, page: within(document.body), dispose: () => dispose(),
+	return { panel, click, cell, value, chartTitle, trigger, page: within(document.body), dispose, listeners,
 		notify: () => { for (const listener of listeners) listener(); } };
 }
 
@@ -196,15 +204,17 @@ void test('an oversized heatmap selection keeps the heatmap and shows the exact 
 	assert.deepEqual(values.map(node => node.textContent), ['943,456', '42', '163,456', '—']);
 });
 
-void test('usage popups take the settings window as their boundary, so a short page does not squeeze them', async t => {
-	// 没有记录时页面只剩筛选按钮和一行说明；弹层的边界是外层的设置内容区，而不是这一小块。
-	const content = document.body.createDiv();
-	const { host, panel, click, trigger, page, dispose } = await openUsage(t, [], {}, { host: content, app: { setting: { contentEl: content } } });
+void test('the usage dialog owns the filters and releases the ledger subscription and popups on close', async t => {
+	const { panel, click, trigger, page, dispose, listeners } = await openUsage(t, [], {}, true);
 	await closed('.scribe-usage-loading');
-	assert.equal(host.classList.contains('scribe-ui'), true);
-	assert.equal(panel.classList.contains('scribe-ui'), false);
+	const dialog = page.getByRole('dialog', { name: 'Usage' });
+	assert.equal(dialog.querySelector('.modal-title')?.textContent, '');
+	assert.equal(panel.classList.contains('scribe-ui'), true);
+	assert.equal(listeners.size, 1);
 	click(trigger(/^Date range: All$/));
 	assert.ok(page.getByRole('dialog', { name: 'Choose a time range' }), 'the date popover opens');
 	dispose();
-	assert.equal(host.classList.contains('scribe-ui'), false);
+	assert.equal(listeners.size, 0);
+	assert.equal(panel.classList.contains('scribe-ui'), false);
+	assert.equal(page.queryByRole('dialog', { name: 'Choose a time range' }), null);
 });

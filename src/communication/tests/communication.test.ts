@@ -15,7 +15,7 @@ import { createCredentialStore } from '../credentials';
 import { diagnostics } from '../diagnostics';
 import { createNodeFetch, modelNodeFetch, nodeFetch } from '../nodeFetch';
 import { createModelService } from '../providers';
-import { readProviderCatalog } from '../modelCatalog';
+import { fetchModelList } from '../modelCatalog';
 import { createModelCatalogStore, rememberModelDetails, type ModelCatalogStore } from '../../orchestration/storage/modelCatalogStore';
 import { conversationMetrics } from '../../interaction/chatMetrics';
 import { meteredService } from '../../orchestration/meteredService';
@@ -322,7 +322,6 @@ const credentials: CredentialStore = {
 const transport: Transport = {
 	fetch: nodeFetch,
 	configure: () => {},
-	onStatus: () => () => {},
 	logs: () => [],
 };
 
@@ -1319,13 +1318,13 @@ void test('OpenCode Go discovers matching Pi routes without keeping them in the 
 	assert.deepEqual(service.providers().find(({ id }) => id === 'opencode-go')?.models, before);
 });
 
-void test('catalog rows ignore web search fields while retaining supported input and function tools', () => {
-	const catalog = readProviderCatalog({ data: [
+void test('catalog rows ignore web search fields while retaining supported input and function tools', async () => {
+	const catalog = await fetchModelList(async () => Response.json({ data: [
 		{ id: 'native', capabilities: { server_tools: { web_search: { supported: true } } }, input_modalities: ['text', 'audio', 'video'] },
 		{ id: 'flag', capabilities: { native_web_search: true }, native_web_search: true },
 		{ id: 'gateway', supported_parameters: ['tools', 'web_search_options', 'structured_outputs'] },
 		{ id: 'web-fetch', capabilities: { server_tools: { web_fetch: { supported: true }, supported: true } } },
-	] });
+	] }), new URL('https://fixture.invalid/v1/models'), {}, new AbortController().signal);
 	assert.deepEqual(catalog.details?.get('native'), { inputModalities: ['text', 'audio', 'video'] });
 	assert.deepEqual(catalog.details?.get('flag'), {});
 	assert.deepEqual(catalog.details?.get('gateway'), { tools: true, structuredOutput: true });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { App } from 'obsidian';
 import { createModelService } from '../../communication/providers';
@@ -78,7 +78,7 @@ function recorder(service: Pick<ModelService, 'modelOrigin'>, decide: (request: 
 }
 
 /** 生产装配的等价搭建：全量工具层、真实模型资料、真实技能与本机状态。 */
-async function assembly(t: TestContext, stream: ModelService['stream'], configured = false) {
+async function assembly(t: TestContext, stream: ModelService['stream'], configured = false, vaultExtensions: string[] = []) {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-tool-surface-')));
 	t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
 	const cwd = join(root, 'vault');
@@ -98,6 +98,7 @@ async function assembly(t: TestContext, stream: ModelService['stream'], configur
 			} },
 			configDir: 'fixture-vault-config',
 			getFileByPath: () => null,
+			getFiles: () => vaultExtensions.map(extension => ({ extension })),
 			create: (path: string, content: string) => writeFile(join(cwd, path), content, { flag: 'wx' }),
 		},
 	} as unknown as App;
@@ -110,7 +111,7 @@ async function assembly(t: TestContext, stream: ModelService['stream'], configur
 	const credentials: CredentialStore = {
 		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
 	};
-	const transport: Transport = { configure() {}, onStatus: () => () => {}, logs: () => [],
+	const transport: Transport = { configure() {}, logs: () => [],
 		fetch: () => assert.fail('量测不应发起真实网络请求') };
 	const service = createModelService(credentials, transport, {});
 	const store = createConversationStore(directory, undefined, directory, undefined, true);
@@ -172,6 +173,30 @@ void test('工具面基线：主对话（ask）', async (t) => {
 
 void test('工具面基线：主对话（完全访问）', async (t) => {
 	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 21, maxChars: 12_600 });
+});
+
+void test('NotebookEdit follows the chat workspace instead of the vault index alone', async (t) => {
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => emptyModelResponse('已核对。'));
+	const vaultExtensions: string[] = [];
+	const { sessions, cwd } = await assembly(t, stream, false, vaultExtensions);
+	if (!sessions.previewWorkspace) return t.skip('当前平台不支持通用工作区');
+	const project = join(dirname(cwd), 'project');
+	await mkdir(project);
+	await writeFile(join(project, 'lab.ipynb'), '{"cells":[],"metadata":{},"nbformat":4,"nbformat_minor":5}');
+
+	const run = async (conversationId: string) => {
+		const state = await sessions.submit({ conversationId, instruction: '检查工具清单。', refs: [] }, asking,
+			undefined, { executionMode: 'ask' }).result;
+		assert.equal(state.status, 'done', state.error);
+		return requests.at(-1)?.tools.some(tool => tool.name === 'NotebookEdit');
+	};
+	assert.equal(await run(await sessions.createConversation()), false);
+	const externalId = await sessions.createConversation();
+	const { workspace } = await sessions.previewWorkspace(project);
+	await sessions.changeWorkspace!(externalId, workspace);
+	assert.equal(await run(externalId), true);
+	vaultExtensions.push('ipynb');
+	assert.equal(await run(await sessions.createConversation()), true);
 });
 
 void test('工具面基线：侧聊', async (t) => {
@@ -284,7 +309,8 @@ for (const query of ['对话管理 列出 删除 会话', 'conversation list del
 			const [list, remove] = found.tools;
 			assert.deepEqual(found.tools.map(({ name }) => name), ['ListConversations', 'DeleteConversation']);
 			assert.deepEqual(remove?.inputSchema, {
-				type: 'object', properties: { conversation_id: { type: 'string' } }, required: ['conversation_id'], additionalProperties: false,
+				type: 'object', properties: { conversation_ids: { type: 'array', items: { type: 'string' }, minItems: 1, uniqueItems: true } },
+				required: ['conversation_ids'], additionalProperties: false,
 			});
 			if (!resultFor('list')) return calls([{ id: 'list', name: 'call_tool', input: { name: list?.name, arguments: { test_candidates: true, limit: 50 } } }]);
 			const result = JSON.parse(resultFor('list')?.content ?? '') as { totalCandidates: number; conversations: { id: string; archived: boolean }[] };
@@ -293,7 +319,7 @@ for (const query of ['对话管理 列出 删除 会话', 'conversation list del
 			const target = result.conversations.find(({ id }) => id === targetId);
 			assert.ok(target);
 			if (!resultFor('remove')) {
-				return calls([{ id: 'remove', name: 'call_tool', input: { name: remove?.name, arguments: { conversation_id: target.id } } }]);
+				return calls([{ id: 'remove', name: 'call_tool', input: { name: remove?.name, arguments: { conversation_ids: [target.id, archivedId] } } }]);
 			}
 			assert.equal(resultFor('remove')?.isError, true);
 			return emptyModelResponse('删除未获批准，已保留测试对话。');
@@ -313,16 +339,18 @@ for (const query of ['对话管理 列出 删除 会话', 'conversation list del
 		const state = await sessions.submit({ conversationId, instruction: '给我删除所有的测试对话，先按工具目录查找。', refs: [] }, {
 			...asking, approve: async ({ humanRequired, target }) => {
 				approvals++;
-				assert.equal(humanRequired, true);
+				assert.equal(humanRequired, undefined);
 				assert.ok(target.includes(targetId));
+				assert.ok(target.includes(archivedId));
 				return false;
 			},
-		}, undefined, { executionMode: 'full-access' }).result;
+		}, undefined, { executionMode: 'ask' }).result;
 		assert.equal(state.status, 'done', state.error);
 		assert.equal(state.messages.at(-1)?.content, '删除未获批准，已保留测试对话。');
 		assert.equal(approvals, 1);
 		assert.equal(requests.length - before, 4);
 		assert.ok((await sessions.listConversations()).some(({ id }) => id === targetId));
+		assert.ok((await sessions.listConversations()).some(({ id }) => id === archivedId));
 	});
 }
 

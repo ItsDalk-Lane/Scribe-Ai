@@ -6,7 +6,11 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { App, TFile } from 'obsidian';
-import type { Message, ToolApproval, ToolContext } from '../../types';
+import type { Message, ModelService, ModelResponse, ToolApproval, ToolContext } from '../../types';
+import { contextOf } from '../../orchestration/annotations/locate';
+import { createAnnotations } from '../../orchestration/annotations/service';
+import { reviewToolApproval } from '../../orchestration/policies/approvalReview';
+import { normalizeSettings } from '../../orchestration/settings/defaults';
 import { createPermissionPolicy } from '../../orchestration/policies/permissions';
 import { scribeDataPaths } from '../../orchestration/storage/paths';
 import { createReadDelivery } from '../../runtime/readDelivery';
@@ -71,6 +75,60 @@ async function fileToolsFixture(testContext: TestContext) {
 	};
 	return { directory, cwd, outside, usedVaultApi, context, prepare, run };
 }
+
+void test('自动审核收到当前引用的单条批注和实际改动，并在发送前复核批注', async t => {
+	const { directory, cwd, context, run, prepare } = await fileToolsFixture(t);
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'auto-review');
+	const path = 'note.md', quote = '阶段目标待确认。', body = '将这里的阶段目标改为“周五提交复盘”。';
+	const doc = ['## 乙组', quote, '## 丙组', quote, '无关的存档正文'].join('\n');
+	await writeFile(join(cwd, path), doc);
+	const service = createAnnotations(context.app, normalizeSettings(null), join(directory, 'annotations.json'));
+	t.after(() => service.dispose());
+	await service.load();
+	const from = doc.lastIndexOf(quote), to = from + quote.length;
+	const comment = service.create({ path, kind: 'comment', from, to, quote, original: quote, plain: quote, body, ...contextOf(doc, from, to) });
+	service.create({ ...comment, kind: 'remark', body: '无关的私人备注' });
+	context.prepareAnnotationEdit = (...args) => service.prepareEdit(...args);
+	context.checkUnboundAnnotationEdit = (...args) => service.checkUnboundEdit(...args);
+	context.task.request.instruction = '只落实所附笔记中的待处理评论。';
+	context.task.request.refs = [{ path }];
+	await run('Read', { file_path: path });
+	const shared = (await service.block(path, doc))!;
+	const key = /"annotation_key":"([^"]+)"/u.exec(shared)![1]!;
+	const edit = { file_path: path, old_string: quote, new_string: '周五提交复盘。', annotation_key: key };
+	// 原句唯一时普通替换本可成功。遗漏标识须在进入自动审核前提示，显式独立编辑仍然可用。
+	const heading = '## 丙组', start = doc.indexOf(heading), end = start + heading.length;
+	service.create({ path, kind: 'comment', from: start, to: end, quote: heading, plain: heading, original: heading,
+		body: '无关的标题评论', ...contextOf(doc, start, end) });
+	const independent = { file_path: path, old_string: heading, new_string: '## 第三组' };
+	await assert.rejects(prepare('Edit', independent), /annotation_key/u);
+	const explicit = await prepare('Edit', { ...independent, annotation_key: null });
+	assert.equal(explicit.approval?.annotationReview, undefined);
+	const prepared = await prepare('Edit', edit);
+	const sent: string[] = [];
+	const reviewer: Pick<ModelService, 'send'> = { async send(request) {
+		await request.beforeSend?.('https://model.example');
+		sent.push(request.messages[0]!.content);
+		return { content: 'APPROVE', toolCalls: [], stopReason: 'end' } as unknown as ModelResponse;
+	} };
+	const review = (approval: ToolApproval) => reviewToolApproval(reviewer, { providerId: 'p', model: 'm' }, context.task.request, approval, context.signal);
+	await review(prepared.approval!);
+	const payload = JSON.parse(sent[0]!) as { instruction: string; operation: { annotation: object; replacement: string; changes: unknown; reason: string } };
+	assert.equal(payload.instruction, context.task.request.instruction);
+	assert.deepEqual(payload.operation.annotation, { id: comment.id, kind: 'comment', body, quote, lines: [4, 4], column: 1, headings: ['丙组'] });
+	assert.match(payload.operation.reason, /丙组 · 第 4 行/u);
+	assert.equal(payload.operation.replacement, edit.new_string);
+	assert.match(JSON.stringify(payload.operation.changes), /周五提交复盘/u);
+	assert.doesNotMatch(sent[0]!, /无关的存档正文|无关的私人备注|无关的标题评论|乙组/u);
+	service.save(comment, '这条评论已经改过');
+	await assert.rejects(review(prepared.approval!), /停止|变化/u);
+	assert.equal(sent.length, 1);
+	assert.equal(await readFile(join(cwd, path), 'utf8'), doc);
+	const ordinary = await prepare('Edit', { file_path: path, old_string: '## 乙组', new_string: '## 第二组' });
+	await review(ordinary.approval!);
+	const plain = JSON.parse(sent[1]!) as { operation: { annotation?: unknown } };
+	assert.equal(plain.operation.annotation, undefined);
+});
 
 void test('ask mode reads external paths directly and backs up an external edit only after approval', async (t) => {
 	const { cwd, outside, context } = await fileToolsFixture(t);

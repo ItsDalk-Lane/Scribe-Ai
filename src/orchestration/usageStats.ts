@@ -1,7 +1,8 @@
 import type { UsageRecord } from './storage/usageLedger';
 
-/** 用量页的时间粒度：单个自然日按小时分桶，其余按自然日分桶。 */
+/** 用量页的时间粒度。小时按实际经过的时长，天按本地日历。 */
 export type UsageGranularity = 'hour' | 'day';
+const hourMs = 3_600_000;
 
 export interface UsageFilter {
 	/** 统计窗口的起止时刻（毫秒），两端都包含。 */
@@ -87,32 +88,10 @@ export function usageChartKind(window: { start: number; end: number }): 'bar' | 
 	return usageDaySpan(window.start, window.end) <= 30 ? 'bar' : 'heatmap';
 }
 
-function bucketKey(at: number, granularity: UsageGranularity): string {
-	const day = usageDayKey(at);
-	return granularity === 'hour' ? `${day}:${new Date(at).getHours()}` : day;
-}
-
-/** 下一格的起点：按本地时间字段推进，跨夏令时的日子仍按实际小时划分。 */
-function nextBoundary(at: number, granularity: UsageGranularity): number {
+/** 下一自然日的本地零点。 */
+export function nextUsageDayStart(at: number): number {
 	const date = new Date(at);
-	const time = granularity === 'hour'
-		? new Date(date.getFullYear(), date.getMonth(), date.getDate(), date.getHours() + 1)
-		: new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
-	return time.getTime();
-}
-
-function bucketStarts(start: number, end: number, granularity: UsageGranularity): number[] {
-	const first = new Date(start);
-	const year = first.getFullYear();
-	const month = first.getMonth();
-	const day = first.getDate();
-	const hour = first.getHours();
-	const starts: number[] = [];
-	for (let index = 0; ; index++) {
-		const at = (granularity === 'hour' ? new Date(year, month, day, hour + index) : new Date(year, month, day + index)).getTime();
-		if (at > end) return starts;
-		starts.push(at);
-	}
+	return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime();
 }
 
 /** 窗口内各供应商与模型的请求数，按请求数从多到少排列，供筛选菜单展示。 */
@@ -134,9 +113,16 @@ export function usageProviders(records: readonly UsageRecord[], window: Pick<Usa
 
 /** 把账本记录按筛选窗口和粒度汇总。命中率沿用会话用量面板的口径：分子与分母必须来自同一组请求。 */
 export function summarizeUsage(records: readonly UsageRecord[], filter: UsageFilter, granularity: UsageGranularity): UsageSummary {
-	const buckets: UsageBucket[] = bucketStarts(filter.start, filter.end, granularity)
-		.map((start) => ({ start, end: nextBoundary(start, granularity), requests: 0, tokens: 0, prompt: 0, cacheRead: 0 }));
-	const index = new Map(buckets.map((bucket) => [bucketKey(bucket.start, granularity), bucket]));
+	const first = new Date(filter.start);
+	const firstHour = filter.start - (first.getMinutes() * 60 + first.getSeconds()) * 1000 - first.getMilliseconds();
+	const hourly = granularity === 'hour';
+	const bucketStart = (at: number) => hourly ? firstHour + Math.floor((at - firstHour) / hourMs) * hourMs : usageDayStart(at);
+	const index = new Map<number, UsageBucket>();
+	for (let start = bucketStart(filter.start); start <= filter.end;) {
+		const end = hourly ? start + hourMs : nextUsageDayStart(start);
+		index.set(start, { start, end, requests: 0, tokens: 0, prompt: 0, cacheRead: 0 });
+		start = end;
+	}
 	const days = new Map<string, number>();
 	let tokens = 0;
 	let requests = 0;
@@ -155,7 +141,7 @@ export function summarizeUsage(records: readonly UsageRecord[], filter: UsageFil
 			const day = usageDayKey(record.at);
 			days.set(day, (days.get(day) ?? 0) + total);
 		}
-		const bucket = index.get(bucketKey(record.at, granularity));
+		const bucket = index.get(bucketStart(record.at));
 		if (bucket) {
 			bucket.requests++;
 			if (total !== undefined) bucket.tokens += total;
@@ -179,5 +165,5 @@ export function summarizeUsage(records: readonly UsageRecord[], filter: UsageFil
 		}
 	}
 	return { tokens, requests, unreported, peakTokens, peakDay,
-		cacheRate: pairedPrompt > 0 ? pairedCacheRead / pairedPrompt : undefined, pairedPrompt, pairedCacheRead, buckets };
+		cacheRate: pairedPrompt > 0 ? pairedCacheRead / pairedPrompt : undefined, pairedPrompt, pairedCacheRead, buckets: [...index.values()] };
 }

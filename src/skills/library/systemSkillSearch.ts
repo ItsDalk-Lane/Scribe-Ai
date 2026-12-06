@@ -23,7 +23,6 @@ export interface SystemSkillSearchOptions {
   signal?: AbortSignal;
 }
 
-export const SYSTEM_SKILL_SOURCE_VERSION = 1;
 export const SYSTEM_SKILL_SEARCH_MAX_DIRECTORIES = 10000;
 const MAX_DEPTH = 10;
 const ROOT_HIDDEN_ALLOWLIST = new Set([".agents", ".claude", ".gemini"]);

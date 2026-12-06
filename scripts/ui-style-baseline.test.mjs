@@ -23,20 +23,16 @@ async function fixture(t) {
 	const read = file => readFile(path.join(root, file), 'utf8');
 	const digest = async () => createHash('sha256').update(await read(baselinePath)).digest('hex');
 	await Promise.all(['scripts','src/ui','docs/ui'].map(dir => mkdir(path.join(root,dir), { recursive:true })));
-	await write('manifest.json', '{"version":"1.0.4"}\n');
-	await write('versions.json', '{"1.0.4":"1.11.4"}\n');
-	git('add','manifest.json','versions.json');
-	git('commit','--quiet','-m','fixture branch base');
-	await write('docs/ui/frozen-paths.txt',git('rev-parse','HEAD').toString()+'manifest.json\nversions.json\n');
-	git('add','docs/ui/frozen-paths.txt');
-	git('commit','--quiet','-m','approved list');
-	await write('scripts/ui-copy-baseline.txt','');
+	await write('manifest.json', '{"minAppVersion":"1.11.4"}\n');
+	await write('docs/ui/obsidian-vars.txt', '# Obsidian 1.11.4\n--known\n');
 	await write('styles.css',css());
 	await write('src/view.tsx','const a = <button/>;');
-	const run = async (updateBaseline = false, auditRefactor = false) => {
+	git('add','styles.css','src/view.tsx');
+	git('commit','--quiet','-m','fixture branch base');
+	const run = async (updateBaseline = false) => {
 		const lines = [];
 		const record = message => lines.push(message);
-		const ok = await runUiCheck(root, { updateBaseline, auditRefactor, output:{log:record,warn:record,error:record} });
+		const ok = await runUiCheck(root, { updateBaseline, output:{log:record,warn:record,error:record} });
 		return { ok, text:lines.join('\n') };
 	};
 	return { root, write, read, digest, git, run };
@@ -140,7 +136,6 @@ test('primitive CSS, shared source and token violations fail both checks and wri
 	const f = await fixture(t);
 	await f.run(true);
 	const hash = await f.digest();
-	await f.write('docs/ui/obsidian-vars.txt','--known\n');
 	await f.write('styles.css',css('body { --scribe-x:var(--unknown); }','.scribe-ui {color:red;}'));
 	await f.write('src/ui/control.tsx','const a = <button style={{color:"red"}}/>;');
 	await f.write('src/view.tsx','');
@@ -280,22 +275,5 @@ test('a shallow clone cannot establish either a check or an update ceiling', asy
 	for (const update of [false, true]) {
 		await assert.rejects(evaluateStyleBaseline(clone, [], update), /浅克隆.*完整历史/);
 		assert.equal(await readFile(path.join(clone, baselinePath), 'utf8'), original);
-	}
-});
-
-test('release version changes pass the UI gate and fail the refactor audit without writing a reduced baseline', async t => {
-	const f = await fixture(t);
-	assert.equal((await f.run(true)).ok, true);
-	await f.write('src/view.tsx', '');
-	await f.write('manifest.json', '{"version":"1.0.5"}\n');
-	await f.write('versions.json', '{"1.0.4":"1.11.4","1.0.5":"1.11.4"}\n');
-	assert.equal((await f.run()).ok, true);
-	const hash = await f.digest();
-	for (const update of [false, true]) {
-		const audit = await f.run(update, true);
-		assert.equal(audit.ok, false);
-		assert.match(audit.text, /禁改路径发生变化 manifest\.json/);
-		assert.match(audit.text, /禁改路径发生变化 versions\.json/);
-		assert.equal(await f.digest(), hash);
 	}
 });

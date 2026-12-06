@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse, posix, relative, resolve, sep, win32 } from 'node:path';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
-import { SCRIBE_DATA_DIRECTORY } from './storage/paths';
+import { SCRIBE_DATA_DIRECTORY, scribeDataPaths } from './storage/paths';
 
 const realpath = promisify(fileRealpath.native);
 
@@ -32,20 +32,40 @@ export interface WorkspaceRecord {
 	locked?: true;
 }
 
+export interface WorkspaceGroup {
+	id: string;
+	folders: string[];
+	previousFolders?: string[];
+	pinned?: true;
+}
+
+export const workspaceGroupPaths = (group: WorkspaceGroup) => [...group.folders, ...group.previousFolders ?? []];
+
+export function collectWorkspaceGroups(root: string, saved: readonly WorkspaceGroup[], paths: Iterable<string>): WorkspaceGroup[] {
+	const groups = [saved.find(group => group.id === root) ?? { id: root, folders: [root] }, ...saved.filter(group => group.id !== root)];
+	const known = new Set(groups.flatMap(workspaceGroupPaths));
+	for (const path of paths) {
+		if (known.has(path)) continue;
+		known.add(path);
+		groups.push({ id: path, folders: [path] });
+	}
+	return groups;
+}
+
 export function withinWorkspace(root: string, path: string): boolean {
 	const suffix = relative(root, path);
 	return !isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith('..' + sep);
 }
 
-function hasVaultMarker(path: string): boolean {
-	// Other vaults may have their own settings directory. The current vault is checked separately.
-	return existsSync(join(path, '.obsidian')) || existsSync(join(path, SCRIBE_DATA_DIRECTORY, 'settings.json'));
+function hasVaultMarker(path: string, configDir: string): boolean {
+	return existsSync(join(path, configDir)) || existsSync(scribeDataPaths(path).settings);
 }
 
 export function privateProjectPath(path: string): boolean {
 	let current = path;
 	while (dirname(current) !== current) {
-		if (parse(current).base.toLowerCase() === SCRIBE_DATA_DIRECTORY && hasVaultMarker(dirname(current))) return true;
+		// Scribe's private directory stays reserved even when another vault's settings are unavailable.
+		if (parse(current).base.toLowerCase() === SCRIBE_DATA_DIRECTORY) return true;
 		current = dirname(current);
 	}
 	return false;
@@ -84,7 +104,7 @@ export async function prepareWorkspace(input: string, vaultRoot: string, configD
 	}
 	if (privateProjectPath(resolve(input)) || privateProjectPath(path)) throw new Error('不能选择插件私有目录。');
 	const relation = path === vault ? 'same' : withinWorkspace(vault, path) ? 'inside'
-		: withinWorkspace(path, vault) ? 'contains' : hasVaultMarker(path) ? 'other-vault' : 'unrelated';
+		: withinWorkspace(path, vault) ? 'contains' : hasVaultMarker(path, configDir) ? 'other-vault' : 'unrelated';
 	const home = path === await realpath(homedir()).catch(() => homedir());
 	return { workspace: { mode: relation === 'same' ? 'vault' : 'directory', path, device, version: randomUUID() }, relation, home };
 }

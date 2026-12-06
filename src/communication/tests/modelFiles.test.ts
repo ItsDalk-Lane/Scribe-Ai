@@ -1,29 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CredentialStore, ModelRequest, Transport } from '../../types';
-import { applyModelFileRef, fileReferenceFormat } from '../modelFiles';
+import { applyModelFileRef } from '../modelFiles';
 import { createModelService } from '../providers';
 
 const baseUrl = 'https://api.deepseek.com';
 
-void test('file references are limited to the official DeepSeek document endpoints and payload shapes', () => {
-	assert.equal(fileReferenceFormat({ api: 'openai-completions', baseUrl, source: 'configured' }), 'chat');
-	assert.equal(fileReferenceFormat({ api: 'openai-responses', baseUrl: baseUrl + '/v1', source: 'configured' }), 'responses');
-	assert.equal(fileReferenceFormat({ api: 'anthropic-messages', baseUrl, source: 'configured' }), undefined);
-	assert.equal(fileReferenceFormat({ api: 'openai-completions', baseUrl: 'https://api.deepseek.com/anthropic/v1', source: 'configured' }), undefined);
-	assert.equal(fileReferenceFormat({ api: 'openai-completions', baseUrl: 'https://other.example', source: 'configured' }), undefined);
-
-	const chat = applyModelFileRef({ messages: [{ role: 'user', content: 'Read the file' }] }, 'chat', 'file-api-fixture');
+void test('document references use the DeepSeek Chat Completions user message shape', () => {
+	const chat = applyModelFileRef({ messages: [{ role: 'user', content: 'Read the file' }] }, 'file-api-fixture');
 	assert.deepEqual(chat, { messages: [{ role: 'user', content: [
 		{ type: 'file', file_id: 'file-api-fixture' }, { type: 'text', text: 'Read the file' },
 	] }] });
-	const responses = applyModelFileRef({ input: [{ role: 'user', content: [{ type: 'input_text', text: 'Read the file' }] }] },
-		'responses', 'file-api-fixture');
-	assert.deepEqual(responses, { input: [{ role: 'user', content: [
-		{ type: 'input_file', file_id: 'file-api-fixture' }, { type: 'input_text', text: 'Read the file' },
-	] }] });
-	assert.throws(() => applyModelFileRef({ messages: [] }, 'chat', 'file-api-fixture'), /无法定位/u);
-	assert.throws(() => applyModelFileRef({ messages: [{ role: 'user', content: 'x' }] }, 'chat', 'not-a-file-id'), /无效的 file_id/u);
+	const parts = applyModelFileRef({ messages: [{ role: 'user', content: [{ type: 'text', text: 'Read the file' }] }] },
+		'file-api-fixture');
+	assert.deepEqual(parts, chat);
+	assert.throws(() => applyModelFileRef({ messages: [] }, 'file-api-fixture'), /无法定位/u);
+	assert.throws(() => applyModelFileRef({ messages: [{ role: 'user', content: 'x' }] }, 'not-a-file-id'), /无效的 file_id/u);
 });
 
 void test('DeepSeek uploads, parses and removes a document independently of chat connection overrides', async () => {
@@ -34,7 +26,7 @@ void test('DeepSeek uploads, parses and removes a document independently of chat
 	const requests: string[] = [];
 	let uploaded: Blob | undefined;
 	const transport: Transport = {
-		configure() {}, onStatus: () => () => {}, logs: () => [],
+		configure() {}, logs: () => [],
 		async fetch(input, init) {
 			const request = new Request(input, init);
 			requests.push(request.method + ' ' + request.url);

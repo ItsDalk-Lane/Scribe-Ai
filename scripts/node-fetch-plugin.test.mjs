@@ -9,6 +9,9 @@ import { createNodeFetchPlugin } from './node-fetch-plugin.mjs';
 const cases = [
 	['@earendil-works\\pi-ai\\dist\\api\\bedrock-converse-stream.js', 'const client = new BedrockRuntimeClient(config);\n', 'await __scribeConfirmBedrock(args.request, options.signal);'],
 	['@earendil-works\\pi-ai\\dist\\utils\\provider-env.js', 'export function getProviderEnvValue(name, env) {\n}\n', 'if (!/^(?:https?|all|no)_proxy$/i.test(name)) return env?.[name] || undefined;'],
+	['@earendil-works\\pi-ai\\dist\\env-api-keys.js',
+		'const dynamicImport = (specifier) => import(__rewriteRelativeImportExtension(specifier));',
+		'const dynamicImport = (specifier) => Promise.resolve().then(() => require(specifier));'],
 	['@earendil-works\\pi-ai\\dist\\api\\openai-completions.js', 'return fetch(url);\n', 'return __scribeNodeFetch(url);'],
 	['@earendil-works\\pi-ai\\dist\\utils\\provider-retry.js',
 		'await abortableSleep(getRetryDelayMs(error, retryIndex, options.maxRetryDelayMs), options.signal);',

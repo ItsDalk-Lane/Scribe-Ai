@@ -3,6 +3,13 @@ import { isModelAvailable } from '../settings/modelAvailability';
 import type { QuickActionModel } from '../settings/quickActions';
 import { chatModelKey } from '../settings/thinking';
 
+export const annotationDisplays = ['gallery', 'list', 'table'] as const;
+export type AnnotationDisplay = typeof annotationDisplays[number];
+
+export function normalizeAnnotationDisplay(value: unknown): AnnotationDisplay {
+	return value === 'list' || value === 'table' ? value : 'gallery';
+}
+
 export interface AnnotationSettings {
 	/** 边框颜色，#rrggbb */
 	commentColor: string;

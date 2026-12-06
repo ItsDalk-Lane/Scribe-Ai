@@ -466,21 +466,6 @@ export class ModelCatalogHttpError extends Error {
 	}
 }
 
-export function readProviderCatalog(json: unknown): ModelCatalogResult {
-	const page = json as CatalogPage | null;
-	const rows = catalogRows(page);
-	const details = new Map<string, ModelCatalogDetails>();
-	const models = new Set<string>();
-	for (const row of rows) {
-		const id = catalogId(row);
-		if (!id) continue;
-		const chat = isChatModel(row, id, '');
-		if (chat) models.add(id);
-		if (chat || catalogModelType(row) !== undefined) addCatalogRow(details, id, row);
-	}
-	return { models: [...models], source: 'provider', details };
-}
-
 function catalogRows(page: CatalogPage | null, providerId = ''): CatalogRow[] {
 	const keyedModels = page?.models && !Array.isArray(page.models) && typeof page.models === 'object'
 		&& (providerId === 'openai-codex' || providerId === 'radius') ? Object.entries(page.models).map(([id, model]) => ({ ...model, id: catalogId(model) || id })) : undefined;

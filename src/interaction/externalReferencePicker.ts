@@ -38,12 +38,6 @@ export async function externalReferenceAt(path: string, mode: ExternalReferenceM
 	return { path, kind, addedExternal: true };
 }
 
-export function canPickExternalReference(document: Document): boolean {
-	const window = document.defaultView as DesktopWindow | null;
-	return Boolean(window?.electron?.remote?.dialog?.showOpenDialog
-		&& (window.electronWindow || window.electron.remote.getCurrentWindow));
-}
-
 export async function pickExternalReference(document: Document, mode: ExternalReferenceMode, title: string, tr = defaultPickerText): Promise<NoteRef | null> {
 	const window = document.defaultView as DesktopWindow | null;
 	const remote = window?.electron?.remote;

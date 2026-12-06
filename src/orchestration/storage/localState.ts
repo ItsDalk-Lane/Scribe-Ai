@@ -5,6 +5,7 @@ import type { App } from 'obsidian';
 import { restoreChatGoal } from '../../interaction/chatGoal';
 import { restoredTimelineExpansion } from '../../interaction/chatTimeline';
 import type { ConversationStore, ExecutionMode } from '../../types';
+import type { WorkspaceGroup } from '../workspace';
 import { ensurePrivateStoredDirectory, readStoredJson, storageStat, writeStoredJson } from './jsonFile';
 
 import { conversationDirectory, conversationIdPattern } from './paths';
@@ -45,7 +46,7 @@ interface StoredState {
 	contextScope?: string;
 	legacyMemoryScope?: string;
 	trustDirectoryRules?: true;
-	workspacePaths?: string[];
+	workspaceGroups?: WorkspaceGroup[];
 	longTermMemory?: true;
 	lastExecutionMode: ExecutionMode;
 	conversationModes: Record<string, ExecutionMode>;
@@ -58,6 +59,27 @@ interface StoredState {
 
 function record(value: unknown): Record<string, unknown> {
 	return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function storedWorkspaceGroups(saved: Record<string, unknown>): WorkspaceGroup[] {
+	const validPath = (value: unknown): value is string => typeof value === 'string' && isAbsolute(value)
+		&& value.length <= 32768 && !value.includes('\0');
+	const paths = (value: unknown) => Array.isArray(value) ? [...new Set(value.filter(validPath))] : [];
+	const groups: WorkspaceGroup[] = Array.isArray(saved.workspaceGroups)
+		? saved.workspaceGroups.flatMap(value => {
+			const { id, folders, previousFolders, pinned } = record(value);
+			const current = paths(folders);
+			const previous = paths(previousFolders).filter(path => !current.includes(path));
+			return validPath(id) && current.length ? [{ id, folders: current,
+				...(previous.length && { previousFolders: previous }), ...(pinned === true && { pinned: true as const }) }] : [];
+		}) : paths(saved.workspacePaths).map(path => ({ id: path, folders: [path] }));
+	const used = new Set<string>();
+	return groups.filter(group => {
+		const keys = [group.id, ...group.folders, ...group.previousFolders ?? []];
+		if (keys.some(key => used.has(key))) return false;
+		for (const key of keys) used.add(key);
+		return true;
+	});
 }
 
 function executionMode(value: unknown): ExecutionMode | undefined {
@@ -116,8 +138,7 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		device,
 		contextScope,
 		...(legacyMemoryScope && { legacyMemoryScope }),
-		...(sameContext && Array.isArray(saved.workspacePaths) && { workspacePaths: [...new Set(saved.workspacePaths.filter(
-			(value): value is string => typeof value === 'string' && isAbsolute(value) && value.length <= 32768 && !value.includes('\0')))] }),
+		...(sameContext && (Array.isArray(saved.workspaceGroups) || Array.isArray(saved.workspacePaths)) && { workspaceGroups: storedWorkspaceGroups(saved) }),
 		...(sameContext && saved.trustDirectoryRules === true && { trustDirectoryRules: true as const }),
 		...(sameContext && saved.longTermMemory === true && { longTermMemory: true as const }),
 		lastExecutionMode: (sameContext ? executionMode(saved.lastExecutionMode) : oldMode()) ?? 'ask',
@@ -204,11 +225,15 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		memoryScope: contextScope,
 		workspaceReceipt: (id: string) => app.secretStorage.getSecret(workspaceKey(id)),
 		saveWorkspaceReceipt: (id: string, record: string) => app.secretStorage.setSecret(workspaceKey(id), record),
-		workspacePaths: () => persisted.workspacePaths ?? [],
-		async addWorkspace(path: string) {
-			if (state.workspacePaths?.includes(path)) throw new Error('此工作区已添加。');
-			await save(current => ({ ...current, workspacePaths: [...current.workspacePaths ?? [], path] }));
-		},
+		workspaceGroups: () => persisted.workspaceGroups ?? [],
+		setWorkspaceGroup: (id: string, group?: WorkspaceGroup) => save(current => {
+			const groups = current.workspaceGroups ?? [];
+			const index = groups.findIndex(item => item.id === id);
+			if (index < 0 && !group) return current;
+			const next = groups.slice();
+			next.splice(index < 0 ? next.length : index, index < 0 ? 0 : 1, ...(group ? [group] : []));
+			return { ...current, workspaceGroups: next };
+		}),
 		legacyMemoryScope: () => state.legacyMemoryScope,
 		clearLegacyMemoryScope: () => save((current) => current.legacyMemoryScope
 			? { ...current, legacyMemoryScope: undefined } : current),

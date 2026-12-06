@@ -13,6 +13,8 @@ test('release gate checks stripped identifiers and emitted development bytes sep
 	await Promise.all([
 		cp(path.join(root, 'src'), path.join(dir, 'src'), { recursive: true }), mkdir(path.join(dir, 'dev')),
 		copyFile(path.join(root, 'esbuild.config.mjs'), path.join(dir, 'esbuild.config.mjs')),
+		mkdir(path.join(dir, 'docs', 'brand'), { recursive: true })
+			.then(() => copyFile(path.join(root, 'docs', 'brand', 'scribe-ribbon.png'), path.join(dir, 'docs', 'brand', 'scribe-ribbon.png'))),
 		symlink(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'junction'),
 		symlink(path.join(root, 'scripts'), path.join(dir, 'scripts'), 'junction'),
 		copyFile(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(dir, 'THIRD_PARTY_NOTICES.md')),

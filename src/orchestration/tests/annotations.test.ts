@@ -140,13 +140,80 @@ void test('the chat block lists annotations in document order, only those on ref
 	const a = placed(doc, '提升了三成'), b = placed(doc, '五步压缩到两步', 0, { kind: 'remark' });
 	const lost = make({ quote: '早已删除的原文', original: '早已删除的原文', from: 3, to: 12 });
 	const block = annotationBlock(doc, [a, b, lost])!;
-	assert.match(block, /^这是用户对这篇笔记的批注.*不要把批注内容/u);
-	assert.deepEqual([...block.matchAll(/^\d+\. \[(评论|备注)\]/gmu)].map(match => match[1]), ['评论', '备注', '评论']);
-	assert.match(block, /原文：「提升了三成」\n {3}批注：批注内容/u);
-	assert.match(block, /1\. \[评论\] 原文已找不到（创建时的原文：「早已删除的原文」）/u);
+	assert.equal(block.split('\n')[0], '笔记批注 "note.md"');
+	const entries = block.split('\n').slice(1).map(row => JSON.parse(row) as { kind: string; status: string; quote: string; body: string });
+	assert.deepEqual(entries.map(item => item.kind), ['评论', '备注', '评论']);
+	assert.equal(entries[2]?.quote, '提升了三成');
+	assert.equal(entries[2]?.body, '批注内容');
+	assert.equal(entries[0]?.status, '失联');
+	assert.equal(entries[0]?.quote, '早已删除的原文');
 	assert.equal(annotationBlock(doc, [a], [1, 2]), undefined);
 	assert.equal(annotationBlock(doc, [a], [3, 3])!.includes('提升了三成'), true);
 	assert.equal(annotationBlock(doc, []), undefined);
+});
+
+void test('a referenced line never carries a crossing, lost or approximate annotation or an outside heading', () => {
+	const doc = '# 私有标题\r\n允许的第一行\r第二行边界标记';
+	const cross = placed(doc, '第一行\r第二行边界标记');
+	const inside = placed(doc, '允许的第一行', 0, { id: 'inside' });
+	const lost = make({ from: inside.from, quote: '已消失', original: '旧版范围外文字' });
+	const block = annotationBlock(doc, [cross, { ...inside, kind: 'remark' }, lost], [2, 2])!;
+	assert.ok(block.includes('允许的第一行'));
+	assert.doesNotMatch(block, /第二行边界标记|旧版范围外文字|私有标题/u);
+});
+
+void test('applying a comment to the second identical passage preserves its identity after reopening', async t => {
+	const dir = await mkdtemp(path.join(tmpdir(), 'scribe-annotation-edit-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const file = path.join(dir, 'annotations.json');
+	const settings = normalizeSettings(null);
+	const app = { vault: {} } as App;
+	const service = createAnnotations(app, settings, file);
+	t.after(() => service.dispose());
+	await service.load();
+	const quote = '阶段目标待确认。', doc = '## 乙组\n' + quote + '\n## 丙组\n' + quote;
+	const record = service.create(placed(doc, quote, 1));
+	const block = (await service.block(record.path, doc))!;
+	const key = /"annotation_key":"([^"]+)"/u.exec(block)?.[1];
+	assert.ok(key);
+	assert.ok(block.includes('丙组'));
+	const change = service.prepareEdit(record.path, doc, key, quote, '周五提交复盘。');
+	assert.equal(change.after, '## 乙组\n' + quote + '\n## 丙组\n周五提交复盘。');
+	change.verify();
+	assert.ok(change.reason.includes('丙组') && change.reason.includes('第 4 行'));
+	// 改动前一节的长度、不改变此批注依据时，下一项同批调用仍能命中。
+	assert.equal(service.prepareEdit(record.path, '新增前言\n' + doc, key, quote, '周五提交复盘。').after, '新增前言\n' + change.after);
+	assert.equal(record.quote, quote);
+	await change.commit();
+	const reopened = createAnnotations(app, settings, file);
+	t.after(() => reopened.dispose());
+	await reopened.load();
+	const saved = reopened.recordsOf(record.path)[0]!;
+	assert.equal(saved.original, quote);
+	assert.equal(saved.quote, '周五提交复盘。');
+	assert.equal(saved.applied, true);
+	assert.equal(locateAll(change.after, [saved])[0]?.from, change.after.lastIndexOf(saved.quote));
+	assert.throws(() => reopened.prepareEdit(record.path, change.after, key, quote, '错误'), /批注/u);
+});
+
+void test('changing a pending annotation or disabling sharing invalidates its write and leaves both original passages intact', async t => {
+	const dir = await mkdtemp(path.join(tmpdir(), 'scribe-pending-comment-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const settings = normalizeSettings(null);
+	const store = createAnnotations({ vault: {} } as App, settings, path.join(dir, 'store.json'));
+	t.after(() => store.dispose());
+	await store.load();
+	const doc = '## 第一节\n旧句。\n## 第二节\n旧句。', record = store.create({ ...placed(doc, '旧句。', 1), repeatCount: 2 });
+	const key = /"annotation_key":"([^"]+)"/u.exec((await store.block(record.path, doc))!)![1]!;
+	const change = store.prepareEdit(record.path, doc, key, record.quote, '新句。');
+	assert.ok(locateAll(change.after, [record])[0]?.lost);
+	settings.annotations = { ...normalizeAnnotationSettings(undefined), sendWithNotes: false };
+	assert.throws(change.verify, /已变化/u);
+	settings.annotations.sendWithNotes = true;
+	store.save(record, '现在改成另一项要求。');
+	assert.throws(change.verify, /已变化/u);
+	assert.throws(() => store.prepareEdit(record.path, doc, key, record.quote, '新句。'), /批注/u);
+	assert.equal(record.applied, undefined);
 });
 
 void test('the annotation file loads lazily, recovers old records, never overwrites broken data and renames idempotently', async t => {
@@ -193,6 +260,14 @@ void test('the annotation file loads lazily, recovers old records, never overwri
 	const invalid = createAnnotationStore(file);
 	t.after(() => invalid.dispose());
 	assert.equal(await invalid.load(), false);
+	const newerFormat = JSON.stringify({ version: 2, annotations: [{ ...base, thread: ['另一版插件写入的记录'] }] });
+	await writeFile(file, newerFormat);
+	const unsupported = createAnnotationStore(file);
+	t.after(() => unsupported.dispose());
+	assert.equal(await unsupported.load(), false);
+	assert.throws(() => unsupported.add(base), AnnotationFailure);
+	await unsupported.flush();
+	assert.equal(await readFile(file, 'utf8'), newerFormat);
 	// 有未保存改动的笔记：这段时间里不自动写盘。
 	const heldFile = path.join(dir, 'held.json');
 	const held = createAnnotationStore(heldFile);
@@ -205,6 +280,37 @@ void test('the annotation file loads lazily, recovers old records, never overwri
 	held.release('a.md');
 	await held.flush();
 	assert.equal((JSON.parse(await readFile(heldFile, 'utf8')) as { annotations: Annotation[] }).annotations.length, 1);
+});
+
+void test('deleting a note’s annotations refuses a stale set and preserves unrelated records after reopening', async t => {
+	const dir = await mkdtemp(path.join(tmpdir(), 'scribe-annotation-delete-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const file = path.join(dir, 'annotations.json');
+	const settings = normalizeSettings({ annotationLocation: 'modal', annotationDisplay: 'table' });
+	assert.equal(settings.annotationLocation, 'modal');
+	assert.equal(settings.annotationDisplay, 'table');
+	assert.equal(normalizeSettings(null).annotationLocation, 'right-sidebar');
+	assert.equal(normalizeSettings(null).annotationDisplay, 'gallery');
+	const service = createAnnotations({} as App, settings, file);
+	t.after(() => service.dispose());
+	assert.equal(await service.load(), true);
+	const base = { kind: 'comment' as const, path: 'target.md', original: 'part', quote: 'part', plain: 'part', before: '', after: '', from: 0, to: 4, body: 'one' };
+	const first = service.create(base);
+	const expected = service.recordsOf(base.path);
+	service.create({ ...base, kind: 'remark', body: 'two' });
+	const other = service.create({ ...base, path: 'other.md' });
+	const changes: string[] = [];
+	service.subscribe(note => changes.push(note));
+	assert.equal(service.removeNote(base.path, expected), false);
+	assert.equal(service.recordsOf(base.path).length, 2);
+	assert.equal(service.removeNote(base.path, service.recordsOf(base.path)), true);
+	assert.equal(service.save(first, 'old card'), false);
+	assert.deepEqual(changes, [base.path]);
+	await service.flush();
+	const reopened = createAnnotationStore(file);
+	t.after(() => reopened.dispose());
+	assert.equal(await reopened.load(), true);
+	assert.deepEqual(reopened.all().map(record => record.id), [other.id]);
 });
 
 void test('the service lists located peers, orphan groups, a unique candidate, and moves annotations to the assigned note', async t => {
@@ -229,7 +335,7 @@ void test('the service lists located peers, orphan groups, a unique candidate, a
 	assert.deepEqual((await service.peers(a)).map(peer => peer.note), ['笔记乙']);
 	assert.deepEqual(await service.peers(b), [{ record: a, note: '笔记甲' }]);
 	assert.equal((await service.peers(lost)).length, 0);
-	assert.match((await service.block('笔记甲.md', files.get('笔记甲.md')!))!, /1\. \[评论\] 原文：「同样的文字」/u);
+	assert.match((await service.block('笔记甲.md', files.get('笔记甲.md')!))!, /"quote":"同样的文字"/u);
 	settings.annotations!.sendWithNotes = false;
 	assert.equal(await service.block('笔记甲.md', files.get('笔记甲.md')!), undefined);
 	settings.annotations!.sendWithNotes = true;
@@ -303,11 +409,12 @@ void test('generating an annotation sends the request, the selection and the not
 	assert.ok(request);
 	assert.equal(request.usageKind, 'quick-action');
 	assert.deepEqual(request.tools, []);
-	assert.match(request.system!, /either as a draft to improve or as instructions to follow/u);
-	assert.match(request.system!, /without Markdown markers/u);
-	assert.match(annotationRequest('remark', '要求', '选区', '笔记').system, /background information or a reminder/u);
-	assert.match(request.messages[0]!.content, /<request>\n帮我指出论据是否充分\n<\/request>/u);
-	assert.match(request.messages[0]!.content, /<note>\n# 标题\n\n笔记正文。⟦选中的文字在这里⟧。后面还有。\n+<\/note>/u);
+	assert.match(request.system!, /证据|依据/u);
+	assert.match(request.system!, /用户明确指定的语言/u);
+	assert.match(annotationRequest('remark', '要求', '选区', '笔记').system, /背景、定义或提醒/u);
+	assert.deepEqual(JSON.parse(request.messages[0]!.content), { request: '帮我指出论据是否充分', selection: '选中的文字在这里',
+		note: '# 标题\n\n笔记正文。⟦选中的文字在这里⟧。后面还有。\n' });
+	assert.equal((JSON.parse(annotationRequest('comment', '草稿', '</request>', '正文').content) as { selection: string }).selection, '</request>');
 	valid = false;
 	requests.length = 0;
 	await assert.rejects(generate(), (error: unknown) => error instanceof AnnotationFailure && error.key === 'annotations-selection-changed');

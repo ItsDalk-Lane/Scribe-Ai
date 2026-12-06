@@ -12,11 +12,13 @@ const maxNoteBytes = 8 * 1024;
 export const maxSelectedNoteBytes = 16 * 1024;
 
 export interface SelectedNote {
+	path: string;
 	section: PromptSection;
 	/** 紧接在笔记原文之后的批注段落，独立成段，不改动原文那一段 */
 	annotations?: PromptSection;
+	annotationCount?: number;
 	page?: FileReadPage;
-	beforeSend(): Promise<void>;
+	beforeSend(this: void): Promise<void>;
 }
 
 export async function* selectedNotes(ctx: RunContext, app: App): AsyncGenerator<SelectedNote> {
@@ -55,9 +57,23 @@ export async function* selectedNotes(ctx: RunContext, app: App): AsyncGenerator<
 			if (allLines.at(-1) === '' && allLines.length > 1) allLines.pop();
 			const lines = range && allLines.slice(range[0] - 1, range[1]);
 			if (lines && !lines.length) continue;
-			const annotations = ctx.annotations && await ctx.annotations(path, content, range && lines ? [range[0], range[0] + lines.length - 1] : undefined);
-			if (Buffer.byteLength(content) > maxNoteBytes) {
-				if (annotations) yield { section: { tag: 'selected-material', text: annotations }, beforeSend: async () => {} };
+			const selectedLines: [number, number] | undefined = range && lines ? [range[0], range[0] + lines.length - 1] : undefined;
+			const annotations = await ctx.annotations?.(path, content, selectedLines);
+			const annotationCount = annotations ? annotations.split('\n').length - 1 : 0;
+			const beforeSend = async () => {
+				try {
+					const current = await recheckToolPath(toolContext, target, 'read');
+					if (current.stat?.nlink === 1
+						&& JSON.stringify(authorizedLineRange(toolContext, current) ?? ref.lines) === JSON.stringify(range)
+						&& fileFingerprint(await readToolFile(toolContext, current)) === fingerprint
+						&& (!annotations || await ctx.annotations?.(path, content, selectedLines) === annotations)) return;
+				} catch {
+					ctx.signal.throwIfAborted();
+				}
+				throw new SkillAccessChangedError('发送前所选笔记的授权、位置或内容已变化。');
+			};
+			if (Buffer.byteLength(content) > maxNoteBytes && (!lines || Buffer.byteLength(lines.join('\n')) > maxNoteBytes)) {
+				if (annotations) yield { section: { tag: 'selected-material', text: annotations }, path, annotationCount, beforeSend };
 				continue;
 			}
 			const body = lines ? lines.join('\n') : content;
@@ -68,17 +84,7 @@ export async function* selectedNotes(ctx: RunContext, app: App): AsyncGenerator<
 				source: { kind: 'file', path, fingerprint: fileFingerprint(body) } };
 			const lineCount = allLines.length;
 			const page: FileReadPage | undefined = range ? undefined : { path: target.absolutePath, fingerprint, start: 0, end: lineCount, lineCount };
-			yield { section, page, ...(annotations && { annotations: { tag: 'selected-material', text: annotations } }), async beforeSend() {
-				try {
-					const current = await recheckToolPath(toolContext, target, 'read');
-					if (current.stat?.nlink === 1
-						&& JSON.stringify(authorizedLineRange(toolContext, current) ?? ref.lines) === JSON.stringify(range)
-						&& fileFingerprint(await readToolFile(toolContext, current)) === fingerprint) return;
-				} catch {
-					ctx.signal.throwIfAborted();
-				}
-				throw new SkillAccessChangedError('发送前所选笔记的授权、位置或内容已变化。');
-			} };
+			yield { section, page, path, annotationCount, ...(annotations && { annotations: { tag: 'selected-material', text: annotations } }), beforeSend };
 		} catch {
 			ctx.signal.throwIfAborted();
 		}

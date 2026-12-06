@@ -64,7 +64,7 @@ export async function prepareFileChange(
 	ctx: ToolContext,
 	input: string,
 	update: (before: string | undefined, requireFullRead: () => void) => string,
-	options: { allowMissing?: boolean } = {},
+	options: { allowMissing?: boolean; unboundQuote?: string; annotation?: { key: string; oldText: string; newText: string } } = {},
 ): Promise<PreparedTool> {
 	const path = await resolveToolPath(ctx, input, 'write', { ...options, requestApproval: true });
 	const generic = ctx.task.request.workspace?.mode === 'directory';
@@ -91,7 +91,15 @@ export async function prepareFileChange(
 			throw new Error('整篇覆盖前，请用 Read 读取同一版本的全部内容。结果被截短时请减小每次读取的行数；只修改部分内容时可用 Edit。');
 		}
 	};
-	const after = update(before, requireFullRead);
+	const request = options.annotation;
+	if (options.unboundQuote && before !== undefined && path.vaultPath && !generic && ctx.permissions.executionMode === 'auto-review') {
+		ctx.checkUnboundAnnotationEdit?.(path.vaultPath, before, options.unboundQuote);
+	}
+	if (request && (before === undefined || generic || !path.vaultPath || isSensitiveFile(ctx, path) || !ctx.prepareAnnotationEdit)) {
+		throw new Error('当前文件没有可用的批注编辑授权。');
+	}
+	const annotation = request && ctx.prepareAnnotationEdit!(path.vaultPath!, before!, request.key, request.oldText, request.newText);
+	const after = annotation ? annotation.after : update(before, requireFullRead);
 	checkTextSize(after);
 	if (before === after) throw new Error('文件内容没有变化。');
 	const mode = ctx.permissions.executionMode;
@@ -103,7 +111,18 @@ export async function prepareFileChange(
 	return {
 		...(direct ? { independent: true } : {
 			approval: { title: before === undefined ? '创建文件' : '修改文件', target: generic ? path.absolutePath : path.displayPath, before, after,
-				...(reason && { reason }), ...((writingRule || ctx.createOnlyPath) && { humanRequired: true }),
+				...(annotation && mode === 'auto-review' && !writingRule && { annotationReview: {
+					evidence: annotation.evidence,
+					replacement: annotation.replacement,
+					async verify() {
+						const current = await recheckToolPath(ctx, path, 'read');
+						if (authorizedLineRange(ctx, current) || await readToolFile(ctx, current) !== before) {
+							throw new Error('发送审核前，批注对应笔记或读取范围已变化。');
+						}
+						annotation.verify();
+					},
+				} }),
+				...((annotation || reason) && { reason: [reason, annotation?.reason].filter(Boolean).join('\n') }), ...((writingRule || ctx.createOnlyPath) && { humanRequired: true }),
 				...(!generic && before === undefined && path.vaultPath && !isSensitiveFile(ctx, path) && /\.md$/iu.test(path.vaultPath) && { fileCreate: true as const }) },
 		}),
 		run: () => withFileCommit(path, async () => {
@@ -122,21 +141,30 @@ export async function prepareFileChange(
 				await ctx.app.vault.process(file, (source) => {
 					ctx.signal.throwIfAborted();
 					if (file.path !== current.vaultPath || source !== before) throw new Error('文件已变化，请重新读取和确认。');
+					annotation?.verify();
 					return after;
 				});
 			} else if (vaultPath) {
 				await ctx.app.vault.adapter.process(vaultPath, (source) => {
 					ctx.signal.throwIfAborted();
 					if (source !== before) throw new Error('文件已变化，请重新读取和确认。');
+					annotation?.verify();
 					return after;
 				});
 			} else {
 				backup = await replaceDiskFile(ctx, current, before, after, !generic || guarded);
 			}
+			let annotationReceipt = '';
+			if (annotation) {
+				try {
+					annotationReceipt = await annotation.commit() ? '批注已处理，替换位置已保存。' : '正文已改，批注已被重新编辑，处理状态未登记。';
+				} catch { annotationReceipt = '正文已改，批注状态写盘失败。请复核批注，勿重复编辑正文。'; }
+			}
 			ctx.readFiles.set(current.absolutePath, fileFingerprint(after));
 			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`
 				+ (ctx.toolName === 'Write' ? '\n应用已成功保存本次提交的正文。若此操作即最后一步，可直接交付。' : '')
 				+ (ctx.toolName === 'Edit' ? '\n应用已核对改动前的版本并提交准确替换，其余内容按原样保留。' : '')
+				+ (annotationReceipt ? '\n' + annotationReceipt : '')
 				+ (backup ? `\n改动前的版本已备份到 ${backup}。` : '');
 			const noteChange = vaultPath && !guarded ? captureNoteChange(vaultPath, before, after) : undefined;
 			// 没记全文就要说明原因；敏感文件按约定只留元数据。

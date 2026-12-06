@@ -11,8 +11,13 @@ import { ChatView } from './interaction/ChatView';
 import { SideChatView } from './interaction/SideChatView';
 import { SubagentView } from './interaction/SubagentView';
 import { ConversationViews } from './interaction/conversationViews';
+import { PositionedView } from './interaction/positionedView';
+import { USAGE_VIEW, USAGE_VIEW_ICON, UsageView, openUsageModal, usageViewTitle } from './interaction/usage/UsageView';
 import { vaultItemsToReferences } from './interaction/droppedReferences';
 import { ScribeAiSettingTab } from './interaction/SettingsTab';
+import { registerRibbonMenu } from './interaction/ribbonMenu';
+import { openScribeSettings } from './interaction/slashActions';
+import { slashCommandText } from './interaction/slashCommandText';
 import { uiText } from './interaction/uiText';
 import { isModelAvailable, isPdfAnalysisModelAvailable, reconcileDefaultModel, setProviderEnabled } from './orchestration/settings/modelAvailability';
 import { normalizeMediaSettings, type MediaSettings } from './orchestration/settings/mediaSettings';
@@ -26,13 +31,16 @@ import { normalizeWebSearchSettings, type WebSearchSettings } from './tools/exte
 import { completionExtension } from './interaction/completionEditor';
 import { annotationEditor } from './interaction/annotations/editor';
 import { annotationReadingView } from './interaction/annotations/reading';
+import { ANNOTATION_VIEW, ANNOTATION_VIEW_ICON, AnnotationView, openAnnotationModal } from './interaction/annotations/AnnotationView';
 import { associateFoundNotes, openOrphanAnnotations } from './interaction/annotations/orphans';
 import { annotationSettings, normalizeAnnotationSettings, type AnnotationSettings } from './orchestration/annotations/settings';
+import { normalizePanelLocation } from './orchestration/settings/panelLocation';
 import { DEFAULT_COMPLETION_SETTINGS, normalizeCompletionSettings, type CompletionSettings } from './orchestration/completion/settings';
 import { normalizeQuickActions, type QuickActionSettings } from './orchestration/settings/quickActions';
 import { quickActionEditor } from './interaction/quickActions/editor';
 import { MissingConversationError } from './types';
 import type { ConversationMessageSource, NoteRef, ScribeServices, ScribeSettings, VideoSourceKind } from './types';
+import { onPluginLayoutReady } from './ui/host/pluginLayout';
 
 declare const __SCRIBE_UI_GALLERY__: boolean;
 
@@ -44,6 +52,8 @@ export default class ScribeAiPlugin extends Plugin {
 	private settingsSave = Promise.resolve();
 	private settingsListeners = new Set<() => void>();
 	private writeSettings!: (settings: ScribeSettings) => Promise<void>;
+	private readonly annotationView = new PositionedView(this.app.workspace, ANNOTATION_VIEW, close => openAnnotationModal(this, close));
+	private readonly usageView = new PositionedView(this.app.workspace, USAGE_VIEW, close => openUsageModal(this, close));
 
 	async onload() {
 		const storage = await initializePluginStorage(this, apiVersion).catch((error: unknown) => {
@@ -78,16 +88,18 @@ export default class ScribeAiPlugin extends Plugin {
 				skills: enabled === false ? [] : (await this.services.orchestration.skills.list([], '')).filter(({ enabled }) => enabled).map(({ id }) => id),
 			};
 		});
-		this.app.workspace.onLayoutReady(() => {
+		onPluginLayoutReady(this, isActive => {
 			const mcp = this.services?.tools.mcp;
-			void mcp?.migrateLegacyArguments().then(() => mcp.reconcile(), () => {
-				new Notice(tr('could-not-migrate-credentials-from-the-old-service-settings'));
+			void mcp?.migrateLegacyArguments().then(() => {
+				if (isActive()) mcp.reconcile();
+			}, () => {
+				if (isActive()) new Notice(tr('could-not-migrate-credentials-from-the-old-service-settings'));
 			});
 		});
 		const catalog = this.services.communication.modelCatalog;
-		this.app.workspace.onLayoutReady(() => { void this.services?.mediaVideos?.recoverAll().catch(() => {}); });
+		onPluginLayoutReady(this, () => { void this.services?.mediaVideos?.recoverAll().catch(() => {}); });
 		const { workspace } = this.app;
-		workspace.onLayoutReady(() => {
+		onPluginLayoutReady(this, () => {
 			this.activeNote.seed();
 			this.conversationViews.seedActiveChat();
 			this.registerEvent(workspace.on('active-leaf-change', (leaf) => {
@@ -107,12 +119,25 @@ export default class ScribeAiPlugin extends Plugin {
 		this.registerView(CHAT_VIEW_TYPE, (leaf) => new ChatView(leaf, this));
 		this.registerView(SIDE_CHAT_VIEW_TYPE, (leaf) => new SideChatView(leaf, this));
 		this.registerView(SUBAGENT_VIEW_TYPE, (leaf) => new SubagentView(leaf, this));
-		this.app.workspace.onLayoutReady(() => this.app.workspace.detachLeavesOfType(SIDE_CHAT_VIEW_TYPE));
+		this.registerView(ANNOTATION_VIEW, (leaf) => new AnnotationView(leaf, this));
+		this.registerView(USAGE_VIEW, (leaf) => new UsageView(leaf, this));
+		onPluginLayoutReady(this, () => workspace.detachLeavesOfType(SIDE_CHAT_VIEW_TYPE));
 		this.register(() => this.app.workspace.detachLeavesOfType(SIDE_CHAT_VIEW_TYPE));
 
-		this.addRibbonIcon(CHAT_VIEW_ICON, uiText().openChatCommand, () => {
-			void this.activateChatView();
-		});
+		registerRibbonMenu(this, [
+			{ icon: CHAT_VIEW_ICON, label: uiText().openChatCommand, run: () => { void this.activateChatView(); } },
+			{ icon: ANNOTATION_VIEW_ICON, label: tr('annotations-settings-tab'), run: () => {
+				void this.annotationView.open(normalizePanelLocation(settings.annotationLocation))
+					.catch(() => new Notice(tr('annotations-view-failed')));
+			} },
+			{ icon: USAGE_VIEW_ICON, label: usageViewTitle(), run: () => {
+				void this.usageView.open(normalizePanelLocation(settings.usageLocation))
+					.catch(() => new Notice(tr('usage-view-failed')));
+			} },
+			{ icon: 'settings', label: slashCommandText().describe('config'), run: () => {
+				void openScribeSettings(this).catch(() => new Notice(tr('open-scribe-ai-from-obsidian-settings')));
+			} },
+		]);
 
 		this.addCommand({
 			id: 'open-chat',
@@ -121,7 +146,6 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 
 		this.addSettingTab(new ScribeAiSettingTab(this.app, this));
-		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。
 		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。读已校验的设置，避免每次按键重新归一。
 		this.registerEditorExtension(completionExtension(this.services.completion,
 			() => this.services.settings.completion ?? DEFAULT_COMPLETION_SETTINGS));
@@ -133,7 +157,7 @@ export default class ScribeAiPlugin extends Plugin {
 		this.registerEvent(this.app.vault.on('rename', ({ path }, oldPath) => { void annotations.rename(oldPath, path); }));
 		this.register(() => { void annotations.flush().catch(console.error).finally(annotations.dispose); });
 		// 批注文件第一次读到后，为找不到所属笔记的旧路径找候选笔记。
-		annotations.onLoaded(() => associateFoundNotes(this));
+		this.register(annotations.onLoaded(() => associateFoundNotes(this)));
 		this.addCommand({
 			id: 'view-annotations-without-note',
 			name: tr('annotations-orphans-command'),
@@ -147,6 +171,8 @@ export default class ScribeAiPlugin extends Plugin {
 	}
 
 	onunload() {
+		this.annotationView.dispose();
+		this.usageView.dispose();
 		diagnostics.useSink(undefined);
 		this.services?.orchestration.sessions.dispose();
 		this.services?.tools.mcp?.dispose();
@@ -354,6 +380,14 @@ export default class ScribeAiPlugin extends Plugin {
 			const annotations = normalizeAnnotationSettings(update(annotationSettings(settings)));
 			await this.writeSettings({ ...settings, annotations });
 			settings.annotations = annotations;
+		});
+	}
+
+	async savePanelSettings(update: Pick<ScribeSettings, 'annotationLocation' | 'annotationDisplay' | 'usageLocation'>): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			await this.writeSettings({ ...settings, ...update });
+			Object.assign(settings, update);
 		});
 	}
 

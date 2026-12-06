@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ChangeDesc } from '@codemirror/state';
 import type { Annotation } from './model';
 
@@ -16,7 +17,7 @@ const kindOrder = { comment: 0, remark: 1 };
 export interface TextRange { from: number; to: number }
 export interface Placement extends TextRange { record: Annotation; lost?: true; fuzzy?: true }
 interface Match extends TextRange { how: 'position' | 'search' | 'fuzzy'; score: number }
-type Locator = Pick<Annotation, 'quote' | 'before' | 'after' | 'from' | 'to'>;
+type Locator = Pick<Annotation, 'quote' | 'before' | 'after' | 'from' | 'to' | 'repeatCount'>;
 
 export function overlaps(a: TextRange, b: TextRange): boolean {
 	return a.from < b.to && b.from < a.to;
@@ -74,6 +75,12 @@ function occurrences(text: string, quote: string): number[] | undefined {
 		found.push(at);
 	}
 	return found;
+}
+
+export function repeatedQuote(doc: string, quote: string): number | undefined {
+	if (!quote) return undefined;
+	const count = occurrences(doc, quote)?.length ?? 201;
+	return count > 1 ? count : undefined;
 }
 
 /** 前文取末尾、后文取开头各一段来比较，两侧取一样长；没有存下这一侧时不参与判断。 */
@@ -171,9 +178,11 @@ function locateExact(text: string, record: Locator): Match | undefined {
 
 /** 找回顺序 1、2、4，第 3 步的一对一校验由 locateAll 统一做。引文一处都没有时才做模糊匹配；有引文但分不清或前后文对不上的，直接算失联。 */
 export function locateRecord(doc: string, record: Locator): Match | undefined {
+	if (!record.quote) return undefined;
+	if (record.repeatCount && repeatedQuote(doc.replace(/\r\n?/gu, '\n'), record.quote.replace(/\r\n?/gu, '\n')) !== record.repeatCount) return undefined;
 	const first = locateExact(doc, record);
 	if (first || doc.includes(record.quote)) return first;
-	if (doc.includes('\r')) {
+	if (doc.includes('\r') || record.quote.includes('\r')) {
 		const normalize = (value: string) => value.replace(/\r\n?/gu, '\n');
 		const original = [0];
 		for (let i = 0; i < doc.length; i++) {
@@ -223,11 +232,6 @@ export function placementOf(record: Annotation): Placement {
 		: { record, from, to, ...(record.fuzzy && { fuzzy: true }) };
 }
 
-export function currentText(doc: string, placement: Placement): string {
-	if (placement.lost) return '';
-	return doc.slice(placement.from, placement.to);
-}
-
 /** 编辑器里的实时跟踪：把一次文档变化映射到一条批注。返回 false 表示对不上，需要整体重新定位。 */
 export function followsEdit(record: Annotation, doc: string, changes: ChangeDesc): boolean {
 	const known = record.fuzzy ?? record;
@@ -238,7 +242,7 @@ export function followsEdit(record: Annotation, doc: string, changes: ChangeDesc
 	changes.iterChangedRanges((start, end) => { if (start < known.to && end > known.from) touched = true; });
 	if (text !== quote && (!touched || !text.trim() || similarity(quote, text) < followAt)) return false;
 	if (record.fuzzy) record.fuzzy = { from, to, quote: text };
-	else Object.assign(record, { quote: text, from, to, ...contextOf(doc, from, to) });
+	else Object.assign(record, { quote: text, plain: markdownPlain(text), from, to, repeatCount: repeatedQuote(doc, text), ...contextOf(doc, from, to) });
 	record.lost = undefined;
 	return true;
 }
@@ -255,7 +259,7 @@ export function markdownPlain(source: string): string {
 
 export function lineOffsets(doc: string): number[] {
 	const offsets = [0];
-	for (let at = doc.indexOf('\n'); at >= 0; at = doc.indexOf('\n', at + 1)) offsets.push(at + 1);
+	for (const match of doc.matchAll(/\r\n|[\n\r]/gu)) offsets.push(match.index + match[0].length);
 	return offsets;
 }
 
@@ -265,14 +269,57 @@ export function inLines(range: TextRange, lines: [number, number], offsets: numb
 	return range.from === range.to ? range.from >= from && range.from < to : range.from < to && range.to > from;
 }
 
-/** 发给聊天模型的批注段落：按原文在文中的顺序编号，失联的也列出并注明。 */
+function lineNumber(offsets: number[], position: number): number {
+	let low = 0, high = offsets.length;
+	while (low + 1 < high) {
+		const mid = Math.floor((low + high) / 2);
+		if (offsets[mid]! <= position) low = mid;
+		else high = mid;
+	}
+	return low + 1;
+}
+
+export function annotationLocation(doc: string, item: TextRange, offsets = lineOffsets(doc), includeHeading = true) {
+	const start = lineNumber(offsets, item.from), end = lineNumber(offsets, Math.max(item.from, item.to - 1));
+	const headings: { depth: number; text: string }[] = [];
+	if (includeHeading) {
+		let fence: string | undefined;
+		for (const line of doc.slice(0, offsets[start - 1]).split(/\r\n|[\r\n]/u)) {
+			const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];
+			if (marker) {
+				if (!fence) fence = marker;
+				else if (marker.startsWith(fence) && line.trim() === marker) fence = undefined;
+			}
+			const match = !fence && /^ {0,3}(#{1,6})[ \t]+(.+)/u.exec(line);
+			if (!match) continue;
+			const depth = match[1]!.length;
+			while (headings.length && headings.at(-1)!.depth >= depth) headings.pop();
+			headings.push({ depth, text: match[2]!.trim() });
+		}
+	}
+	return { lines: [start, end], column: item.from - offsets[start - 1]! + 1, ...(headings.length && { headings: headings.map(h => h.text) }) };
+}
+
+/** 编号稳定；写入凭据另绑定当前批注内容和本次定位。 */
+export function annotationKey(item: Placement, doc: string, headings = annotationLocation(doc, item).headings) {
+	const { record } = item;
+	const quote = doc.slice(item.from, item.to);
+	const occurrence = quote ? doc.slice(0, item.from).split(quote).length : 0;
+	const version = createHash('sha256').update(JSON.stringify([record.path, record.body, quote, record.updatedAt, headings, occurrence])).digest('hex').slice(0, 20);
+	return record.id + '.' + version;
+}
+
 export function annotationBlock(doc: string, records: readonly Annotation[], lines?: [number, number]): string | undefined {
-	const offsets = lines ? lineOffsets(doc) : undefined;
-	const items = locateAll(doc, records).filter(item => !lines || inLines(item, lines, offsets!));
-	if (!items.length) return undefined;
-	const label = { comment: '评论', remark: '备注' };
-	return ['这是用户对这篇笔记的批注（评论与备注），代表用户对相应文字的看法、修改意见或补充说明，供理解用户意图和按批注修改笔记。不要把批注内容、批注编号或任何批注标记写进笔记。',
-		...items.map((item, index) => item.lost
-			? `${index + 1}. [${label[item.record.kind]}] 原文已找不到（创建时的原文：「${item.record.original}」）。修改笔记时不必处理这一条。\n   批注：${item.record.body}`
-			: `${index + 1}. [${label[item.record.kind]}] 原文：「${item.fuzzy ? item.record.fuzzy?.quote : item.record.quote}」\n   批注：${item.record.body}`)].join('\n');
+	const offsets = lineOffsets(doc);
+	const entries = locateAll(doc, records).flatMap(item => {
+		const { record } = item;
+		const location = annotationLocation(doc, item, offsets, !lines);
+		if (lines && (item.lost || item.fuzzy || location.lines[0]! < lines[0] || location.lines[1]! > lines[1])) return [];
+		const status = record.applied ? '已处理' : item.lost ? '失联' : item.fuzzy ? '近似定位' : '待处理';
+		return [{ id: record.id, kind: record.kind === 'comment' ? '评论' : '备注', status,
+			...(!item.lost && location), quote: item.lost ? record.original : doc.slice(item.from, item.to),
+			body: record.body, ...(!lines && !item.lost && !item.fuzzy && !record.applied && { annotation_key: annotationKey(item, doc, location.headings) }) }];
+	});
+	if (!entries.length) return undefined;
+	return '笔记批注 ' + JSON.stringify(records[0]!.path) + '\n' + entries.map(entry => JSON.stringify(entry)).join('\n');
 }

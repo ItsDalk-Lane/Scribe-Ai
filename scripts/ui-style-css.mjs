@@ -181,7 +181,7 @@ function unapprovedValue(property, parts, values) {
 	return values.some((node) => property === 'box-shadow' && node.value.toLowerCase() === 'inset' ? false : rawSize(node));
 }
 
-export function scanCss(css, { hostVariables, runtimeVariables = new Set() } = {}) {
+export function scanCss(css, { hostVariables, optionalHostVariables = new Set(), runtimeVariables = new Set() } = {}) {
 	const tree = tokenize(css), seen = tree.filter((node) => node.marker).map(({ marker }) => marker);
 	const top = trim(tree);
 	if (seen.join() !== markers.join() || top[0]?.marker !== markers[0] || top.at(-1)?.marker !== markers.at(-1)) {
@@ -206,7 +206,10 @@ export function scanCss(css, { hostVariables, runtimeVariables = new Set() } = {
 				if (!name?.startsWith('--')) continue;
 				if (pluginName(name)) references.push({ rule: 'S7', line: node.line, message: name, zone, site });
 				else if (zone === 'tokens') {
-					if (hostVariables && !hostVariables.has(name)) add('S7', node, '宿主清单未定义 ' + name, site);
+					if (hostVariables && !hostVariables.has(name)) {
+						if (!optionalHostVariables.has(name)) add('S7', node, '宿主清单未定义 ' + name, site);
+						else if (!trim(variableFallback(node)).length) add('S7', node, '条件宿主变量缺少回退值 ' + name, site);
+					}
 					if (!hostVariables) warnings.push({ rule: 'S7', line: node.line, message: '未提供宿主变量清单，待核实 ' + name, zone });
 				} else if (!bodyOnly) add('S2', node, '直接引用宿主变量 ' + name, site);
 			}

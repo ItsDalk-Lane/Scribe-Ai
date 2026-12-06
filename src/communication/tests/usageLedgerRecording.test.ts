@@ -30,7 +30,7 @@ async function settled(events: ModelUsageEvent[], count: number) {
 }
 
 function fixture(fetch: Transport['fetch'], events: ModelUsageEvent[]) {
-	const transport: Transport = { fetch, configure() {}, onStatus: () => () => {}, logs: () => [] };
+	const transport: Transport = { fetch, configure() {}, logs: () => [] };
 	return createModelService(credentials, transport, { customProviders: () => [provider], recordUsage: async (event) => { events.push(event); } });
 }
 
@@ -113,7 +113,7 @@ void test('同源重定向的跳转不另算一次请求', async (t) => {
 	const address = server.address();
 	const base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
 	const events: ModelUsageEvent[] = [];
-	const service = createModelService(credentials, { fetch: nodeFetch, configure() {}, onStatus: () => () => {}, logs: () => [] },
+	const service = createModelService(credentials, { fetch: nodeFetch, configure() {}, logs: () => [] },
 		{ baseUrls: () => ({ anthropic: `${base}/anthropic` }), recordUsage: async (event) => { events.push(event); } });
 	const model = service.providers().find((entry) => entry.id === 'anthropic')?.models[0];
 	assert.ok(model);

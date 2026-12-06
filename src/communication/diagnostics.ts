@@ -1,10 +1,10 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
-import type { CommunicationLogEntry, ConnectionPhase, ConversationAudit, ModelRequestSnapshot, StreamBatch } from '../types';
+import { AsyncScope } from '../runtime/asyncScope';
+import type { CommunicationLogEntry, ConversationAudit, ModelRequestSnapshot, StreamBatch } from '../types';
 
 const MAX_ENTRIES = 100;
 
 /** 当前任务所属对话，日志据此归档到对应文件。 */
-export const logScope = new AsyncLocalStorage<string>();
+export const logScope = new AsyncScope<string>();
 
 /** 本次模型请求的归属与落盘入口；发送层据此把完整请求体交回会话记录。 */
 export interface RequestCapture {
@@ -35,7 +35,6 @@ export type LogSink = (scope: string | undefined, entry: CommunicationLogEntry) 
 
 export class CommunicationDiagnostics {
 	private entries: CommunicationLogEntry[] = [];
-	private listeners = new Set<(entry: CommunicationLogEntry) => void>();
 	private sink?: LogSink;
 
 	/** 接入持久化；未接入时只保留最近的内存记录。 */
@@ -46,25 +45,11 @@ export class CommunicationDiagnostics {
 	record(entry: CommunicationLogEntry, owner?: string): void {
 		this.entries = [...this.entries, entry].slice(-MAX_ENTRIES);
 		this.sink?.(owner?.toLowerCase() ?? logScope.getStore(), entry);
-		for (const listener of this.listeners) listener(entry);
 	}
 
 	list(): CommunicationLogEntry[] {
 		return [...this.entries];
 	}
-
-	subscribe(listener: (entry: CommunicationLogEntry) => void): () => void {
-		this.listeners.add(listener);
-		return () => this.listeners.delete(listener);
-	}
-}
-
-export function connectionLog(
-	requestId: string,
-	phase: ConnectionPhase,
-	at = Date.now(),
-): CommunicationLogEntry {
-	return { requestId, phase, at };
 }
 
 export const diagnostics = new CommunicationDiagnostics();

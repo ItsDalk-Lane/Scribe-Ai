@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-/** Patch only dependency-local fetch calls; Obsidian's global fetch is never changed. */
+/** Adapt pi-ai networking and Node built-ins to the Obsidian plugin host. */
 export function createNodeFetchPlugin() {
 	const nodeFetchPath = path.resolve('src/communication/nodeFetch.ts');
 	const confirmationPath = path.resolve('src/communication/modelRequestConfirmation.ts');
@@ -15,6 +15,13 @@ export function createNodeFetchPlugin() {
 				const source = await readFile(args.path, 'utf8');
 				// esbuild hands plugins native separators, which are backslashes on Windows.
 				const file = args.path.replaceAll('\\', '/');
+				if (file.endsWith('/@earendil-works/pi-ai/dist/env-api-keys.js')) {
+					// The renderer routes import() through Chromium, while the plugin's require loads Node built-ins.
+					const dynamicImport = 'const dynamicImport = (specifier) => import(__rewriteRelativeImportExtension(specifier));';
+					if (source.split(dynamicImport).length !== 2) throw new Error('Review Node built-in loading after upgrading pi-ai.');
+					return { contents: source.replace(dynamicImport,
+						'const dynamicImport = (specifier) => Promise.resolve().then(() => require(specifier));'), loader: 'js' };
+				}
 				// The SDK also reads model URLs and keys directly during payload preparation.
 				if (file.endsWith('/@earendil-works/pi-ai/dist/utils/provider-env.js')) {
 					const signature = 'export function getProviderEnvValue(name, env) {';

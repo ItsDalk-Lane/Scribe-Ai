@@ -49,7 +49,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
 				work?.(task.id, true);
 				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
-					createOnlyPath,
+					createOnlyPath, readNoteAnnotations: ctx.readNoteAnnotations, prepareAnnotationEdit: ctx.prepareAnnotationEdit,
+					checkUnboundAnnotationEdit: ctx.checkUnboundAnnotationEdit,
 					beforeFileCommit: createOnlyPath ? async () => {
 						if (ctx.writingRulesCurrent && await ctx.writingRulesCurrent() !== ctx.writingRules) {
 							throw new Error('审批期间的项目规则已变化，请重新核对后再创建。');

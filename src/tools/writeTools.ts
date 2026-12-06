@@ -28,7 +28,7 @@ export const writeTools = (app?: App): ToolDefinition[] => [{
 	},
 }, {
 	name: 'Edit',
-	description: 'Replace an exact text fragment. Use the complete current note already supplied in the request, or read it before editing. The fragment must occur exactly once unless replace_all is true. The selected execution mode determines whether approval is needed.',
+	description: 'Replace exact text in a supplied or previously read file. For every edit applying a shared annotation, include its annotation_key and entire quote as old_string, even for unique text. Use null for an independent edit to an annotated quote. Ordinary replacements require unique text unless replace_all is true. The execution mode determines approval.',
 	inputSchema: {
 		type: 'object',
 		properties: {
@@ -36,24 +36,29 @@ export const writeTools = (app?: App): ToolDefinition[] => [{
 			old_string: stringProperty,
 			new_string: stringProperty,
 			replace_all: { type: 'boolean', default: false },
+			annotation_key: { type: ['string', 'null'] },
 		},
 		required: ['file_path', 'old_string', 'new_string'],
 		additionalProperties: false,
 	},
 	isReadOnly: false,
 	prepare(input, ctx) {
-		const args = fileToolInput(input, ['file_path', 'old_string', 'new_string', 'replace_all']);
+		const args = fileToolInput(input, ['file_path', 'old_string', 'new_string', 'replace_all', 'annotation_key']);
 		const path = requiredText(args, 'file_path');
 		const oldText = requiredText(args, 'old_string', true);
 		const newText = requiredText(args, 'new_string', true);
 		if (args.replace_all !== undefined && typeof args.replace_all !== 'boolean') throw new Error('参数 replace_all 必须是布尔值。');
+		const key = args.annotation_key == null ? undefined : requiredText(args, 'annotation_key');
+		if (key && args.replace_all) throw new Error('按批注修改只能替换对应的一处引文。');
 		return prepareFileChange(ctx, path, (before, requireFullRead) =>
-			editText(before ?? '', oldText, newText, args.replace_all === true, requireFullRead), { allowMissing: oldText === '' });
+			editText(before ?? '', oldText, newText, args.replace_all === true, requireFullRead), { allowMissing: !key && oldText === '',
+				...(args.annotation_key === undefined && { unboundQuote: oldText }), ...(key && { annotation: { key, oldText, newText } }) });
 	},
 }, {
 	name: 'NotebookEdit',
-	// 库内没有笔记本时不注册，避免为用不上的能力占一个工具定义。
-	isAvailable: () => Boolean(app?.vault.getFiles?.().some((file) => file.extension === 'ipynb')),
+	// 通用工作区由模型按需查找，避免为生成工具清单扫描目录。
+	isVisible: (ctx) => ctx.task?.request.workspace?.mode === 'directory'
+		|| Boolean(app?.vault.getFiles?.().some((file) => file.extension.toLowerCase() === 'ipynb')),
 	description: 'Replace, insert, or delete a Jupyter notebook cell. Read the notebook first. Use its cell ID or cell-N for legacy cells without IDs, where N is a zero-based position. Insertion without an ID goes at the beginning. The selected execution mode determines whether approval is needed.',
 	inputSchema: {
 		type: 'object',

@@ -1,5 +1,5 @@
 import { observeOutbound } from '../../communication/outboundLog';
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { AsyncScope } from '../../runtime/asyncScope';
 import { Buffer } from 'node:buffer';
 import { delimiter, resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -189,7 +189,7 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 	const { server, cwd, clientInfo, oauth, openBrowser, onClose, onToolsChanged } = options;
 	const controller = new AbortController();
 	const lifetime = AbortSignal.any([options.signal, controller.signal]);
-	const requests = new AsyncLocalStorage<AbortSignal>();
+	const requests = new AsyncScope<AbortSignal>();
 	let issuing: RequestScope | undefined;
 	function dispatch<T>(scope: RequestScope, send: () => Promise<T>) {
 		const previous = issuing;

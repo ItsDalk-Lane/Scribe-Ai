@@ -5,7 +5,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { editorInfoField, Notice, type TFile } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { annotationReceiver, streamAnnotation } from '../../orchestration/annotations/generate';
-import { contextOf, markdownPlain, overlaps, trimRange, type Placement, type TextRange } from '../../orchestration/annotations/locate';
+import { contextOf, locateAll, markdownPlain, overlaps, repeatedQuote, trimRange, type Placement, type TextRange } from '../../orchestration/annotations/locate';
 import type { Annotation, AnnotationKind } from '../../orchestration/annotations/model';
 import { annotationSettings } from '../../orchestration/annotations/settings';
 import { mapQuickRange } from '../../orchestration/quickAction';
@@ -127,7 +127,11 @@ class AnnotationEditor {
 		view.contentDOM.addEventListener('pointerover', this.onOver);
 		view.contentDOM.addEventListener('pointerout', this.onOut);
 		view.contentDOM.addEventListener('click', this.onClick);
-		this.offStore = this.service.subscribe(path => { if (path === this.file?.path) this.reconcile(); });
+		this.offStore = this.service.subscribe(path => {
+			if (path !== this.file?.path) return;
+			this.overlays.closeIfRemoved(this.service.recordsOf(path));
+			this.reconcile();
+		});
 		this.offSettings = plugin.subscribeSettings(this.paintTones);
 		this.reconcile();
 	}
@@ -139,7 +143,7 @@ class AnnotationEditor {
 
 	update(update: ViewUpdate) {
 		const session = this.overlays.current?.mode === 'edit' ? this.overlays.current.session : undefined;
-		if (session?.target && update.docChanged && !session.target.changed) {
+		if (session?.target && this.currentFile === session.target.file && update.docChanged && !session.target.changed) {
 			const mapped = mapQuickRange(session.target, update.changes);
 			if (mapped) Object.assign(session.target, mapped);
 			else session.target.changed = true;
@@ -276,15 +280,23 @@ class AnnotationEditor {
 		return this.placements.some(item => !item.lost && item.record !== except && item.record.kind === kind && overlaps(item, range));
 	}
 
-	private async create(kind: AnnotationKind, target: QuickTarget, body: string): Promise<{ outcome: 'saved' | 'overlap' | 'gone' | 'error'; cause?: unknown }> {
+	private async create(kind: AnnotationKind, target: QuickTarget, body: string, leavingDoc?: string): Promise<{ outcome: 'saved' | 'overlap' | 'gone' | 'error'; cause?: unknown }> {
 		// 保存前复核选区没有变化；与同类型批注重叠时拒绝，不覆盖已有批注。
 		if (!this.service.store.settled) await this.service.load();
-		if (!await verifySelection(this.plugin, this.view, target)) return { outcome: 'gone' };
-		if (this.overlaps(kind, target)) return { outcome: 'overlap' };
+		let doc: string;
+		if (await verifySelection(this.plugin, this.view, target)) doc = this.view.state.doc.toString();
+		else {
+			const { file, path } = target;
+			if (leavingDoc === undefined || target.changed || file.path !== path || this.plugin.app.vault.getFileByPath(path) !== file
+				|| !isPublicVaultItem(this.plugin.app.vault, file) || !await verifyNote(this.plugin, path)) return { outcome: 'gone' };
+			doc = (await this.plugin.app.vault.read(file)).replace(/\r\n?/gu, '\n');
+			if (doc !== leavingDoc || doc.slice(target.from, target.to) !== target.text) return { outcome: 'gone' };
+		}
+		const placed = locateAll(doc, this.service.recordsOf(target.path));
+		if (placed.some(item => !item.lost && item.record.kind === kind && overlaps(item, target))) return { outcome: 'overlap' };
 		try {
-			const doc = this.view.state.doc.toString();
 			const { from, to, text, path } = target;
-			this.service.create({ kind, path, original: text, quote: text, plain: markdownPlain(text), body, from, to, ...contextOf(doc, from, to) });
+			this.service.create({ kind, path, original: text, quote: text, plain: markdownPlain(text), body, from, to, repeatCount: repeatedQuote(doc, text), ...contextOf(doc, from, to) });
 		} catch (cause) { return { outcome: 'error', cause }; }
 		this.reconcile();
 		return { outcome: 'saved' };
@@ -292,11 +304,12 @@ class AnnotationEditor {
 
 	private newSession(kind: AnnotationKind, target: QuickTarget): EditSession {
 		const name = annotationLabel(kind);
+		const originalDoc = this.view.state.doc.toString();
 		return {
 			kind, target, value: '', anchor: this.rangeAnchor(() => rangeRect(this.view, target.from, target.to)),
-			save: async value => {
+			save: async (value, leaving) => {
 				if (!value.trim()) return undefined;
-				const { outcome, cause } = await this.create(kind, target, value);
+				const { outcome, cause } = await this.create(kind, target, value, leaving ? originalDoc : undefined);
 				if (outcome === 'gone') new Notice(tr('annotation-original-gone', { kind: name }));
 				else if (outcome === 'overlap') new Notice(tr('annotation-overlap-saved', { kind: name }));
 				else if (outcome === 'error') return annotationErrorText(cause);
@@ -395,7 +408,7 @@ class AnnotationEditor {
 		this.overlays.stopGeneration();
 		this.cancelWaiting();
 		this.overlays.close('leave');
-		if (session?.value.trim()) void session.save(session.value).then(problem => {
+		if (session && (session.record || session.value.trim())) void session.save(session.value, true).then(problem => {
 			if (problem) new Notice(problem);
 			// 插件可能随即卸载，不再等防抖，直接写盘。
 			return this.service.flush();

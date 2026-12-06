@@ -3,11 +3,13 @@ import { relative } from 'node:path';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Menu, Notice, type App, type FileSystemAdapter } from 'obsidian';
 import { conversationDirectory, scribeDataPaths } from '../../orchestration/storage/paths';
-import type { ConversationSummary } from '../../types';
+import { workspaceGroupPaths, type WorkspaceGroup as SavedWorkspaceGroup } from '../../orchestration/workspace';
+import type { ConversationSummary, SessionController } from '../../types';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { ListItem } from '../../ui/ListItem';
+import { Menu as PopupMenu, MenuItem } from '../../ui/Menu';
 import { Popover } from '../../ui/Popover';
 import { useOverlayHost } from '../../ui/host/PortalProvider';
 import { setTooltip } from '../../ui/host/tooltip';
@@ -17,9 +19,10 @@ import { updateOverflowTitle } from '../overflowTitle';
 import { tr } from '../locales/translate';
 import { uiText } from '../uiText';
 import { uiLanguage } from '../uiLanguage';
+import { confirmAction } from '../ConfirmModal';
 import EditableConversation from './EditableConversation';
 import type { EditableConversationProps } from './EditableConversation';
-import type { WorkspaceItem } from './ConversationWorkspace';
+import { openWorkspaceEditor, setWorkspacePathTooltip, workspaceItem } from './ConversationWorkspace';
 
 export interface HistoryTrigger {
 	button: HTMLElement;
@@ -122,31 +125,92 @@ interface HistoryProps extends ConversationListProps {
 }
 
 export interface WorkspaceGroups {
-	items: readonly WorkspaceItem[];
+	items: readonly SavedWorkspaceGroup[];
+	rootName?: string;
 	activePath: string;
+	sessions?: SessionController;
 	onNew: (path: string) => void;
 }
 
-function WorkspaceGroup({ group, expanded, onNew, ...list }: ConversationListProps & {
-	group: WorkspaceItem;
+function WorkspaceGroup({ group, name, expanded, onNew, groups, ...list }: ConversationListProps & {
+	group: SavedWorkspaceGroup;
+	name: string;
 	expanded: boolean;
-	onNew: () => void;
+	onNew: (path: string) => void;
+	groups: WorkspaceGroups;
 }) {
 	const [open, setOpen] = useState(expanded);
 	const [showAll, setShowAll] = useState(false);
+	const [busy, setBusy] = useState(false);
+	const menuTrigger = useRef<HTMLButtonElement>(null);
 	const id = useId();
-	const newLabel = tr('workspace-new-conversation', { name: group.name });
+	const { sessions } = groups;
+	const vault = group.id === groups.items[0]?.id;
+	const newLabel = tr('workspace-new-conversation', { name });
+	const actionsLabel = tr('workspace-actions', { name });
+	const disabled = list.disabled || busy;
+	const restoreFocus = () => {
+		if (menuTrigger.current?.isConnected) menuTrigger.current.focus({ preventScroll: true });
+	};
+	const report = (cause: unknown) => new Notice(cause instanceof Error ? cause.message : String(cause));
+
+	function edit() {
+		if (!sessions?.editWorkspaceGroup) return;
+		openWorkspaceEditor({ app: list.app, sessions, edit: group, restoreFocus,
+			paths: groups.items.filter(item => item.id !== group.id).flatMap(workspaceGroupPaths) });
+	}
+
+	async function remove() {
+		if (!sessions?.workspaceConversations || !sessions.deleteWorkspaceGroup || busy) return;
+		setBusy(true);
+		try {
+			const targets = await sessions.workspaceConversations(group);
+			if (!menuTrigger.current?.isConnected) { setBusy(false); return; }
+			const title = tr('workspace-delete');
+			const untitled = uiText().chatUntitled;
+			confirmAction(list.app, {
+				title, confirmText: title, cancelText: tr('cancel'),
+				message: tr('workspace-delete-confirm', { name, count: targets.length }),
+				items: { label: tr('workspace-delete-chat-list'), entries: targets.map((chat) => {
+					const chatTitle = chat.title || untitled;
+					return chat.archived ? tr('workspace-delete-archived-chat', { title: chatTitle }) : chatTitle;
+				}) },
+				onConfirm: async () => { await sessions.deleteWorkspaceGroup!(group, targets).catch(report); },
+				onClose: () => { setBusy(false); menuTrigger.current?.ownerDocument.defaultView?.requestAnimationFrame(restoreFocus); },
+			});
+		} catch (cause) { setBusy(false); report(cause); }
+	}
+
+	function pin() {
+		setBusy(true);
+		void sessions?.pinWorkspaceGroup?.(group).catch(report).finally(() => setBusy(false));
+	}
+	const newButton = <IconButton icon="message-square-plus" variant="ghost" size="sm" className="scribe-workspace-new-chat"
+		disabled={disabled} aria-label={newLabel} title={newLabel}
+		onClick={group.folders.length === 1 ? () => onNew(group.folders[0]!) : undefined} />;
 	return <section className="scribe-workspace-group">
 		<div className="scribe-workspace-group-heading">
 			<Button variant="ghost" size="sm" className="scribe-workspace-group-toggle"
 				aria-expanded={open} aria-controls={id} aria-labelledby={id + '-name'} onClick={() => setOpen(!open)}
 				ref={element => {
-					if (element) setTooltip(element, `${group.name}\n${group.path}`, { placement: 'right', classes: ['scribe-workspace-path-tooltip'] });
+					if (element) setWorkspacePathTooltip(element, name, group.folders);
 				}}>
-				<Icon name={open ? 'folder-open' : 'folder'} size="sm" /><bdi id={id + '-name'}>{group.name}</bdi>
+				<Icon name={open ? 'folder-open' : 'folder'} size="sm" /><bdi id={id + '-name'}>{name}</bdi>
 			</Button>
-			<IconButton icon="message-square-plus" variant="ghost" size="sm" className="scribe-workspace-new-chat"
-				disabled={list.disabled} aria-label={newLabel} title={newLabel} onClick={onNew} />
+			{sessions?.pinWorkspaceGroup && <PopupMenu align="end" sideOffset={4} finalFocus={false}
+				className="scribe-workspace-actions-menu"
+				trigger={<IconButton ref={menuTrigger} icon="ellipsis" variant="ghost" size="sm" className="scribe-workspace-actions"
+					disabled={disabled} aria-label={actionsLabel} title={actionsLabel} />}
+				onOpenChange={(next, detail) => { if (!next && detail.reason === 'escape-key') restoreFocus(); }}>
+				<MenuItem disabled={vault || !sessions.editWorkspaceGroup} onClick={edit}><Icon name="folder-cog" size="sm" />{tr('workspace-edit')}</MenuItem>
+				<MenuItem onClick={pin}><Icon name={group.pinned ? 'pin-off' : 'pin'} size="sm" />{tr(group.pinned ? 'workspace-unpin' : 'workspace-pin')}</MenuItem>
+				<MenuItem disabled={vault || !sessions.deleteWorkspaceGroup} onClick={() => void remove()}><Icon name="trash-2" size="sm" />{tr('workspace-delete')}</MenuItem>
+			</PopupMenu>}
+			{group.folders.length > 1 ? <PopupMenu align="end" sideOffset={4} trigger={newButton}>
+				{group.folders.map(path => <MenuItem key={path} onClick={() => onNew(path)} title={path}>
+					<Icon name="folder" size="sm" />{workspaceItem(path).name}
+				</MenuItem>)}
+			</PopupMenu> : newButton}
 		</div>
 		<div className="scribe-workspace-group-chats" id={id} hidden={!open}>
 			{open && list.conversations.length > 0 && <>
@@ -159,18 +223,28 @@ function WorkspaceGroup({ group, expanded, onNew, ...list }: ConversationListPro
 }
 
 export function WorkspaceConversationList({ groups, ...list }: ConversationListProps & { groups: WorkspaceGroups }) {
-	const rowsByPath = new Map<string, ConversationSummary[]>();
+	const byPath = new Map(groups.items.flatMap(group => workspaceGroupPaths(group).map(path => [path, group.id] as const)));
+	const root = groups.items[0]?.id;
+	const rowsByGroup = new Map<string, ConversationSummary[]>();
 	for (const row of list.conversations) {
-		const path = row.workspacePath ?? groups.items[0]?.path;
-		if (!path) continue;
-		const rows = rowsByPath.get(path);
+		const id = row.workspacePath ? byPath.get(row.workspacePath) : root;
+		if (!id) continue;
+		const rows = rowsByGroup.get(id);
 		if (rows) rows.push(row);
-		else rowsByPath.set(path, [row]);
+		else rowsByGroup.set(id, [row]);
 	}
-	return <div className="scribe-workspace-groups" key={groups.activePath}>
-		{groups.items.map(group => <WorkspaceGroup key={group.path} {...list} group={group}
-			conversations={rowsByPath.get(group.path) ?? []} expanded={group.path === groups.activePath}
-			onNew={() => groups.onNew(group.path)} />)}
+	const activeGroup = byPath.get(groups.activePath);
+	const pinned = groups.items.filter(group => group.pinned);
+	const pinnedLabel = useId();
+	const renderGroup = (group: SavedWorkspaceGroup) => <WorkspaceGroup key={group.id} {...list} group={group} groups={groups}
+		name={(group.id === root ? groups.rootName : undefined) ?? workspaceItem(group.folders[0]!).name}
+		conversations={rowsByGroup.get(group.id) ?? []} expanded={group.id === activeGroup} onNew={groups.onNew} />;
+	return <div className="scribe-workspace-groups" key={activeGroup}>
+		{pinned.length > 0 && <section className="scribe-workspace-pinned" aria-labelledby={pinnedLabel}>
+			<h3 className="scribe-history-group" id={pinnedLabel}>{tr('workspace-pinned')}</h3>
+			{pinned.map(renderGroup)}
+		</section>}
+		{groups.items.filter(group => !group.pinned).map(renderGroup)}
 	</div>;
 }
 

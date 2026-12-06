@@ -288,8 +288,9 @@ void test('full access bypasses the native sandbox with no per-command approval'
 });
 
 void test('Bash without a native vault boundary requires approval before running', {
-	skip: !available('Bash') || hasMacShellSandbox(),
+	skip: process.platform !== 'linux' && (!available('Bash') || hasMacShellSandbox()),
 }, async (t) => {
+	assert.ok(available('Bash'), 'The Bash approval test requires Bash on Linux.');
 	const { ctx } = await fixture(t);
 	ctx.permissions = { ...ctx.permissions, executionMode: 'ask' };
 	const approvals: ToolApproval[] = [];

@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import type { App } from 'obsidian';
 import type { SessionController, Workspace } from '../../types';
+import type { WorkspaceGroup } from '../../orchestration/workspace';
 import { PortalProvider } from '../../ui/host/PortalProvider';
 import { mockModalHost } from './modalHost';
 
@@ -46,4 +47,56 @@ void test('dropping a workspace folder stages it in the dialog until Create work
 	await waitFor(() => assert.ok(!modal.queryByRole('dialog'), 'the dialog should close after creation'));
 	assert.deepEqual(add.mock.calls.map(({ arguments: args }) => args), [[folder]]);
 	assert.deepEqual(select.mock.calls.map(({ arguments: args }) => args), [[folder, workspace]]);
+});
+
+void test('工作区菜单用同一个编辑弹窗增补目录，并在删除确认前把归档计入范围', async t => {
+	mockModalHost(t);
+	const { WorkspaceConversationList } = await import('../components/ChatNavigation');
+	const { container: modalHost } = renderInDom(t, null);
+	const parent = await realpath(await mkdtemp(join(tmpdir(), 'scribe-edit-workspace-')));
+	t.after(() => rm(parent, { recursive: true, force: true }));
+	const vault = join(parent, 'Vault');
+	const extra = join(parent, 'Second folder');
+	await Promise.all([mkdir(vault), mkdir(extra)]);
+	const group = { id: join(parent, 'First folder'), folders: [join(parent, 'First folder')] };
+	const rows = [{ id: 'archived', title: 'Archived chat', updatedAt: 1, workspacePath: group.id, archived: true as const }];
+	const edit = t.mock.fn(async (_group: WorkspaceGroup, _paths: string[]) => {});
+	const remove = t.mock.fn(async () => {});
+	const app = { modalHost, keymap: {}, vault: { adapter: { getBasePath: () => vault } } } as unknown as App;
+	const sessions = {
+		previewWorkspace: async (path: string) => ({ workspace: { mode: 'directory', path } }),
+		editWorkspaceGroup: edit, pinWorkspaceGroup: async () => {}, workspaceConversations: async () => rows, deleteWorkspaceGroup: remove,
+	} as unknown as SessionController;
+	const view = renderInDom(t, <PortalProvider root={modalHost}><WorkspaceConversationList app={app} conversations={[]}
+		conversationId="" disabled={false} onSelect={() => {}} onArchive={() => {}} onRename={async () => true} onDelete={() => {}}
+		groups={{ items: [{ id: vault, folders: [vault] }, group], activePath: group.id, sessions, onNew: () => {} }} /></PortalProvider>);
+	const modal = within(modalHost);
+	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
+	async function choose(name: string) {
+		const button = view.getByRole('button', { name: 'Workspace actions for First folder' });
+		button.focus();
+		click(button);
+		const item = await waitFor(() => {
+			const items = Array.from(view.container.ownerDocument.querySelectorAll<HTMLElement>('.scribe-workspace-actions-menu [role="menuitem"]'));
+			const target = items.find(element => element.textContent === name);
+			assert.ok(target, `Workspace menu should contain ${name}`);
+			return target;
+		});
+		item.focus();
+		click(item);
+	}
+	await choose('Edit workspace');
+	assert.ok(await modal.findByText('First folder'));
+	const body = modalHost.querySelector('.scribe-workspace-create-body');
+	assert.ok(body);
+	dispatchInDom(() => fireEvent.drop(body, { dataTransfer: { files: [], getData: () => pathToFileURL(extra).href } }));
+	assert.ok(await modal.findByText('Second folder'));
+	assert.equal(edit.mock.callCount(), 0);
+	click(modal.getByRole('button', { name: 'Save' }));
+	await waitFor(() => assert.ok(!modal.queryByRole('dialog'), modalHost.textContent ?? 'The editor should close'));
+	assert.deepEqual(edit.mock.calls[0]?.arguments, [group, [...group.folders, extra]]);
+	await choose('Delete workspace');
+	assert.ok(await modal.findByText(/1, including archived chats/u));
+	click(modal.getByRole('button', { name: 'Cancel' }));
+	assert.equal(remove.mock.callCount(), 0);
 });

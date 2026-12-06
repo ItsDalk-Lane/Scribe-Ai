@@ -102,7 +102,9 @@ export function mockModalHost(t: TestContext) {
 					unregister() { this.handle = undefined; }
 				};
 				exports.Component = class {};
-				exports.ItemView = class {};
+				exports.ItemView = class {
+					constructor(leaf) { this.contentEl = leaf?.contentEl; }
+				};
 				exports.Platform = { isDesktopApp: true };
 				exports.AbstractInputSuggest = class {
 					constructor(_app, inputEl) { inputEl.suggest = this; }

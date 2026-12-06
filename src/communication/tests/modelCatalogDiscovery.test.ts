@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fetchModelList, mergeModelCatalogDetails, readModelsDevCatalog, readPiModelCatalog, readProviderCatalog,
+import { fetchModelList, mergeModelCatalogDetails, readModelsDevCatalog, readPiModelCatalog,
 	sourceModelCatalogDetails, thinkingOffOf } from '../modelCatalog';
 import { fetchAccountModelCatalog } from '../modelCatalogAccounts';
 import { fetchOfficialModelCatalog } from '../modelCatalogProviders';
@@ -8,14 +8,14 @@ import type { CredentialStore, Transport } from '../../types';
 
 const signal = new AbortController().signal;
 
-void test('catalog type uses explicit model data without mistaking input modalities or a generic object kind for the model type', () => {
-	const catalog = readProviderCatalog({ data: [
+void test('catalog type uses explicit model data without mistaking input modalities or a generic object kind for the model type', async () => {
+	const catalog = await fetchModelList(async () => Response.json({ data: [
 		{ id: 'vision-chat', model_type: 'text', input_modalities: ['text', 'image'] },
 		{ id: 'voice', type: 'audio', model_type: 'text to speech' },
 		{ id: 'transcriber', type: 'model', model_type: 'ASR', domain: 'audio' },
 		{ id: 'unclassified-audio', type: 'audio' },
 		{ id: 'opaque', type: 'constructor' },
-	] });
+	] }), new URL('https://fixture.invalid/v1/models'), {}, signal);
 	assert.deepEqual(catalog.models, ['vision-chat', 'opaque']);
 	assert.equal(catalog.details?.get('vision-chat')?.type, 'text');
 	assert.equal(catalog.details?.get('voice')?.type, 'speech-synthesis');
@@ -61,7 +61,7 @@ void test('field conflicts are explicit and model protocol changes discard previ
 	assert.equal(rerouted?.contextWindow, 5000);
 });
 
-void test('only an explicit statement confirms that reasoning can be turned off, and the off value leaves the literal levels', () => {
+void test('only an explicit statement confirms that reasoning can be turned off, and the off value leaves the literal levels', async () => {
 	const piModel = { type: 'chat', api: 'openai-completions', provider: 'fixture', baseUrl: 'https://fixture.invalid/v1', reasoning: true };
 	const pi = readPiModelCatalog({
 		locked: { ...piModel, id: 'locked', thinkingLevelMap: { off: null, low: 'low' } },
@@ -75,7 +75,7 @@ void test('only an explicit statement confirms that reasoning can be turned off,
 	assert.deepEqual(pi.details?.get('none')?.reportedThinkingLevels, ['off', 'low']);
 	assert.equal(pi.details?.get('optional')?.reportedThinkingLevels, undefined);
 
-	const catalog = readProviderCatalog({ data: [
+	const catalog = await fetchModelList(async () => Response.json({ data: [
 		{ id: 'toggle', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'toggle' }, { type: 'effort', values: ['low', 'high'] }] },
 		{ id: 'effort-none', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['low', 'high', 'none'] }] },
 		{ id: 'effort-none-first', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['none', 'low'] }] },
@@ -83,7 +83,7 @@ void test('only an explicit statement confirms that reasoning can be turned off,
 		{ id: 'router-mandatory', model_type: 'text', supported_parameters: ['reasoning'], reasoning: { mandatory: true } },
 		{ id: 'silent', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['low', 'medium', 'high'] }] },
 		{ id: 'always-on', model_type: 'text', reasoning: true, reasoning_options: [] },
-	]});
+	] }), new URL('https://fixture.invalid/v1/models'), {}, signal);
 	assert.deepEqual([...catalog.details ?? []].map(([id, { thinkingOff }]) => [id, thinkingOff]), [
 		['toggle', true], ['effort-none', 'none'], ['effort-none-first', 'none'], ['router-optional', 'none'],
 		['router-mandatory', false], ['silent', undefined], ['always-on', undefined],

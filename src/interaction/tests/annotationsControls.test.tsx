@@ -7,7 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { useState, type ReactNode } from 'react';
-import { waitFor } from '@testing-library/react/pure';
+import { waitFor, within } from '@testing-library/react/pure';
 import type { App, MarkdownPostProcessorContext } from 'obsidian';
 import { contextOf } from '../../orchestration/annotations/locate';
 import { annotationTime, type Annotation, type AnnotationKind } from '../../orchestration/annotations/model';
@@ -19,6 +19,105 @@ import { mockModalHost } from './modalHost';
 
 const record = (id: string, kind: AnnotationKind, extra: Partial<Annotation> = {}): Annotation => ({
 	id, kind, path: 'a.md', original: '', quote: '', plain: '', before: '', after: '', from: 0, to: 0, body: '', createdAt: 0, updatedAt: 0, ...extra,
+});
+
+void test('批注索引切换三种展示，筛选笔记和类型，并分开原文关联、失联和删除入口', async t => {
+	mockModalHost(t);
+	const { AnnotationIndex } = await import('../annotations/AnnotationView');
+	const { entriesInAnnotationNote } = await import('../annotations/catalog');
+	type Display = import('../../orchestration/annotations/settings').AnnotationDisplay;
+	const first = record('a', 'comment', { path: '决策.md', body: '补充对比数据', original: '现有方案', plain: '现有方案' });
+	const text = '实验数据在前，后面也写着实验数据';
+	const second = record('b', 'remark', { path: '项目/纪要.md', body: '等待复核', original: '实验数据', quote: '实验数据', plain: '实验数据', from: 0, to: 4 });
+	const same = { ...second, kind: 'comment' as const, id: 'c', body: '补上误差范围' };
+	const separate = { ...second, id: 'd', body: '后面这一处也要核对', from: text.lastIndexOf('实验数据'), to: text.length };
+	const missingText = { ...second, id: 'e', quote: '已完全删除的说明', body: '失联原文的备注' };
+	const missingNote = { ...first, id: 'f', path: '旧笔记.md', body: '丢失笔记的评论' };
+	const onOpen = t.mock.fn((_record: Annotation) => {});
+	const remove = t.mock.fn((_record: Annotation) => {});
+	const removeNote = t.mock.fn((_path: string) => {});
+	function Fixture() {
+		const [display, setDisplay] = useState<Display>('gallery');
+		return <AnnotationIndex entries={[{ record: first, status: 'located', from: 0, to: 4 },
+			...entriesInAnnotationNote(text, [second, same, separate, missingText]), { record: missingNote, status: 'missing-note' }]}
+			display={display} onDisplay={setDisplay} onOpen={onOpen} onRemove={remove} onRemoveNote={removeNote} onAssign={() => {}} />;
+	}
+	const view = renderInDom(t, <Fixture />);
+	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
+	assert.ok(view.getByText(first.body));
+	click(view.getByRole('button', { name: '纪要 3' }));
+	assert.ok(!view.queryByText(first.body));
+	click(view.getByRole('button', { name: /^Comment$/u }));
+	assert.ok(!view.queryByText(second.body));
+	click(view.getByRole('button', { name: 'Related (2)' }));
+	const relations = view.getByRole('region', { name: 'Annotations on the same passage' });
+	assert.match(relations.textContent ?? '', /等待复核/u);
+	assert.match(relations.textContent ?? '', /补上误差范围/u);
+	assert.doesNotMatch(relations.textContent ?? '', /后面这一处|失联/u);
+	click(view.getByRole('button', { name: 'Close' }));
+	click(view.getByRole('button', { name: 'Table' }));
+	assert.equal(view.getByRole('table').querySelectorAll('tbody tr').length, 1);
+	click(view.getByRole('button', { name: 'Delete Comment' }));
+	assert.equal(remove.mock.calls[0]?.arguments[0], same);
+	click(view.getByRole('button', { name: 'Delete all annotations in 纪要' }));
+	assert.equal(removeNote.mock.calls[0]?.arguments[0], second.path);
+	click(view.getByRole('button', { name: /^List$/u }));
+	assert.ok(view.container.querySelector('[data-display="list"]'));
+	click(view.getByRole('button', { name: /^All$/u }));
+	dispatchInDom(() => fireEvent.change(view.getByRole('searchbox'), { target: { value: '实验数据' } }));
+	assert.ok(!view.queryByText(first.body));
+	const secondRow = view.getByText(second.body).closest('li');
+	assert.ok(secondRow);
+	click(within(secondRow).getByRole('button', { name: 'Go to quote: 实验数据' }));
+	assert.equal(onOpen.mock.calls[0]?.arguments[0], second);
+	dispatchInDom(() => fireEvent.change(view.getByRole('searchbox'), { target: { value: '' } }));
+	click(view.getByRole('button', { name: 'Missing annotation targets 2' }));
+	assert.ok(view.getByText(missingText.body));
+	assert.ok(view.getByText(missingNote.body));
+	assert.ok(!view.queryByText(second.body));
+	assert.ok(!view.queryByRole('button', { name: /^Go to quote/u }));
+});
+
+void test('批注模态框按实际文件定位，并在整篇删除时包含筛选隐藏的批注', async t => {
+	mockModalHost(t);
+	const { createAnnotations } = await import('../../orchestration/annotations/service');
+	const { openAnnotationModal } = await import('../annotations/AnnotationView');
+	const { container: modalHost } = renderInDom(t, null);
+	const dir = await mkdtemp(path.join(tmpdir(), 'scribe-annotation-panel-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const file = { path: 'source.md', extension: 'md' };
+	const app = {
+		modalHost, keymap: {},
+		vault: { configDir: 'vault-config', getFileByPath: (note: string) => note === file.path ? file : null,
+			cachedRead: async () => '原文位置', on: () => ({}), offref() {} },
+		workspace: { getLeavesOfType: () => [], on: () => ({}), offref() {} },
+	} as unknown as App;
+	const settings = normalizeSettings(null);
+	const annotations = createAnnotations(app, settings, path.join(dir, 'annotations.json'));
+	t.after(() => annotations.dispose());
+	await annotations.load();
+	annotations.create(record('captured', 'comment', { path: file.path, original: '原文位置', quote: '原文位置', from: 0, to: 4, body: '有原文的评论' }));
+	annotations.create(record('lost', 'remark', { path: file.path, original: '已移除的独立段落', quote: '已移除的独立段落', body: '原文失联的备注' }));
+	annotations.create(record('missing', 'comment', { path: 'missing.md', original: '丢失文件的原文', body: '缺失文件的评论' }));
+	const plugin = { app, services: { annotations, settings } } as unknown as Parameters<typeof openAnnotationModal>[0];
+	const open = openAnnotationModal(plugin, () => {});
+	t.after(() => open.close());
+	const panel = within(open.contentEl);
+	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
+	assert.ok(await panel.findByText('有原文的评论'));
+	const missingGroup = open.contentEl.querySelector<HTMLButtonElement>('.scribe-annotations-missing-group > button');
+	assert.ok(missingGroup);
+	assert.equal(missingGroup.querySelector('small')?.textContent, '2', open.contentEl.textContent);
+	click(missingGroup);
+	assert.ok(panel.getByText('原文失联的备注') && panel.getByText('缺失文件的评论'));
+	click(panel.getByRole('button', { name: /^Comment$/u }));
+	click(panel.getByRole('button', { name: 'Delete all annotations in source' }));
+	const confirmation = within(modalHost).getByText('Delete all annotations in “source.md” (2)?').closest<HTMLElement>('[role="dialog"]');
+	assert.ok(confirmation);
+	click(within(confirmation).getByRole('button', { name: 'Delete' }));
+	await waitFor(() => assert.equal(annotations.recordsOf(file.path).length, 0));
+	assert.equal(annotations.recordsOf('missing.md').length, 1);
+	await waitFor(() => assert.ok(!panel.queryByText('有原文的评论')));
 });
 /** 宿主把“按下并松开都在弹层之外”当作一次点击外部。 */
 const outsidePress = (target: HTMLElement) => dispatchInDom(() => {
@@ -113,6 +212,46 @@ void test('批注输入框：出现后焦点进入输入框；空内容时 AI �
 	await waitFor(() => assert.deepEqual(calls, ['generate', 'dismiss:outside-press']));
 });
 
+void test('AI 输出同步到切换笔记时读取的编辑会话', async t => {
+	mockModalHost(t);
+	const { AnnotationOverlays } = await import('../annotations/overlays');
+	const anchor = (testWindow.document as unknown as Document).body.createDiv();
+	t.after(() => anchor.remove());
+	const session = { kind: 'remark' as const, anchor: anchor as unknown as HTMLElement, value: '写一句提醒',
+		save: async () => undefined, remove() {}, generate: async (_draft: string, _signal: AbortSignal, publish: (value: string) => void) => {
+			publish('发布日期'); publish('发布日期待确认。');
+		} };
+	const popup = await mountComposer(t, <AnnotationOverlays state={{ mode: 'edit', session }} peers={async () => []}
+		openPeer={() => {}} onEdit={() => {}} onClose={() => {}} />);
+	dispatchInDom(() => fireEvent.click(popup.querySelector('button.scribe-annotation-ai')!));
+	await waitFor(() => assert.equal(popup.querySelector('textarea')?.value, '发布日期待确认。'));
+	assert.equal(session.value, '发布日期待确认。');
+});
+
+void test('生成尚无正文时，指令留在输入框供重试，离开笔记只保存原有正文', async t => {
+	mockModalHost(t);
+	const { AnnotationOverlays } = await import('../annotations/overlays');
+	const anchor = (testWindow.document as unknown as Document).body.createDiv();
+	t.after(() => anchor.remove());
+	const saved: string[] = [];
+	let fail!: () => void;
+	const session = { kind: 'remark' as const, anchor: anchor as unknown as HTMLElement, value: '原有备注',
+		record: record('old', 'remark', { body: '原有备注' }), remove() {},
+		save: async (text: string) => { saved.push(text); return undefined; },
+		generate: () => new Promise<void>((_ok, reject) => { fail = () => reject(new Error('测试中断')); }) };
+	const popup = await mountComposer(t, <AnnotationOverlays state={{ mode: 'edit', session }} peers={async () => []}
+		openPeer={() => {}} onEdit={() => {}} onClose={() => {}} />);
+	const input = popup.querySelector('textarea')!;
+	dispatchInDom(() => fireEvent.change(input, { target: { value: '请用中文生成提醒' } }));
+	dispatchInDom(() => fireEvent.click(popup.querySelector('button.scribe-annotation-ai')!));
+	assert.equal(session.value, '原有备注');
+	fail();
+	await waitFor(() => assert.equal(input.readOnly, false));
+	assert.equal(input.value, '请用中文生成提醒');
+	outsidePress(anchor);
+	await waitFor(() => assert.deepEqual(saved, ['原有备注']));
+});
+
 void test('批注输入框：生成中点击外部既不保存也不收起，按 Esc 停止并保留已生成的内容；编辑已有批注时 AI 按钮下方是删除按钮，点一下即删除', async t => {
 	mockModalHost(t);
 	const { AnnotationComposer } = await import('../../ui/AnnotationCard');
@@ -195,6 +334,43 @@ void test('批注输入框：失联批注多一个「重新选择原文」按钮
 	assert.equal(reattach.textContent, '重新选择原文');
 	dispatchInDom(() => fireEvent.click(reattach));
 	assert.deepEqual(calls, ['reattach']);
+});
+
+void test('鼠标可从批注标记进入卡片边缘再返回，移出两者后自动收起并保留原焦点', async t => {
+	mockModalHost(t);
+	const { AnnotationOverlayHost } = await import('../annotations/overlays');
+	const { createAnnotationIcon } = await import('../../ui/annotationMark');
+	const doc = testWindow.document as unknown as Document;
+	const root = doc.body.createDiv();
+	const icon = root.appendChild(createAnnotationIcon({ id: 'hover', kind: 'comment', label: '评论' }));
+	const focus = t.mock.fn();
+	const host = new AnnotationOverlayHost({ root, focus, edit() {} }, { peers: async () => [], openPeer() {} });
+	t.after(() => { host.destroy(); root.remove(); });
+	const move = (target: HTMLElement, type: string) => dispatchInDom(() => {
+		target.dispatchEvent(new testWindow.PointerEvent(type, { pointerType: 'mouse', clientX: 500, clientY: 300, bubbles: type === 'pointermove' }) as unknown as PointerEvent);
+	});
+	const pause = () => new Promise<void>(resolve => setTimeout(resolve, 220));
+	host.hover(icon, record('hover', 'comment', { body: '悬停即可查看' }));
+	const card = await waitFor(() => {
+		const el = doc.querySelector<HTMLElement>('.scribe-annotation-card');
+		assert.ok(el);
+		return el;
+	});
+	move(icon, 'pointerleave');
+	move(card, 'pointerenter');
+	move(card, 'pointermove');
+	await pause();
+	assert.equal(card.isConnected, true);
+	move(card, 'pointerleave');
+	move(icon, 'pointerenter');
+	move(icon, 'pointermove');
+	await pause();
+	assert.equal(card.isConnected, true);
+	move(icon, 'pointerleave');
+	move(doc.body, 'pointermove');
+	await pause();
+	assert.equal(card.isConnected, false);
+	assert.equal(focus.mock.callCount(), 0);
 });
 
 void test('批注卡片：正文、时间、底部右侧的类型和失联原文都在；其他笔记的同文超过五条可滚动，点条目是跳转而不是进入编辑', async t => {
@@ -357,6 +533,13 @@ void test('阅读视图：按渲染出的文字包上标记并在末尾放图标
 	const embedded = embed.createEl('p', { text: '第一段里有加粗的引文。' });
 	await render(embedded, section([1, 1]));
 	assert.equal(embedded.querySelector('.scribe-annotation, .scribe-annotation-icon'), null);
+	service.remove(shared[0]!);
+	assert(firstIcon.parentElement === null && secondIcon.parentElement === first);
+	assert(mark.classList.contains('scribe-annotation-remark') && !mark.classList.contains('scribe-annotation-comment'));
+	assert.equal(service.removeNote(file.path, service.recordsOf(file.path)), true);
+	assert.equal(root.querySelectorAll('.scribe-annotation, .scribe-annotation-icon').length, 0);
+	assert.equal(bold.textContent, '加粗的引文');
+	assert.equal(link.getAttribute('href'), 'https://example.com');
 });
 
 void test('找不到所属笔记的批注：按旧路径分组并带条数，指定笔记交给调用方，没有时显示空状态', async t => {

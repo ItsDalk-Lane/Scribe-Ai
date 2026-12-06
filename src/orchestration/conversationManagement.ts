@@ -39,7 +39,8 @@ interface Host {
 	mode(id: string): ExecutionMode;
 	saveMode(id: string, mode: ExecutionMode): Promise<void>;
 	archive(id: string, archived: boolean): Promise<void>;
-	delete(id: string, expected?: ConversationSummary, signal?: AbortSignal): Promise<void>;
+	deleteBatch(targets: ConversationSummary[], signal: AbortSignal): Promise<{ deletedIds: string[]; failure?: string }>;
+	rename(id: string, title: string): Promise<void>;
 	selection(model: Model, signal: AbortSignal): Promise<Model>;
 	route(model: Model): QueuedModelDestination | undefined;
 	routed: boolean;
@@ -217,7 +218,8 @@ export function createConversationManagement(host: Host) {
 	}): ConversationToolAccess => {
 		const source = options.sideParent ?? ctx.task.request.conversationId;
 		const allowed = (name: string) => !ctx.task.request.intent && !options.resume && !options.readOnly
-			&& (!options.sideParent || name === 'SendConversationMessage' || name === 'CreateConversation');
+			&& (!options.sideParent || name === 'SendConversationMessage' || name === 'CreateConversation')
+			&& (name !== 'DeleteConversation' || (!ctx.subagentId && !ctx.task.request.conversationSource && !ctx.task.request.subagentNotice));
 		const independent = (run: PreparedTool['run']): PreparedTool => ({ independent: true, run });
 		function delegate(approval: ToolApproval, run: PreparedTool['run']): PreparedTool {
 			return { ...(ctx.permissions.executionMode === 'full-access' ? { independent: true } : { approval }), run };
@@ -369,23 +371,34 @@ export function createConversationManagement(host: Host) {
 					});
 				}
 				if (name === 'DeleteConversation') {
-					const args = fileToolInput(input, ['conversation_id']);
-					const targetId = id(requiredText(args, 'conversation_id'));
-					if (ctx.subagentId) throw new Error('子助手不能删除对话。');
-					if (targetId.toLowerCase() === source.toLowerCase()) throw new Error('无法删除当前对话。');
-					const found = await target(targetId, source);
-					if (!found.summary) throw new Error('找不到可以核对的待删除对话。');
-					const expected = found.summary;
-					if (ctx.testCleanup && !isTestConversationTitle(found.title)) throw new Error('此对话已没有明确的测试标记。');
-					return {
-						approval: { title: '删除对话', target: `${found.title} · ${targetId}`, humanRequired: true,
-							reason: '将永久删除这段对话的全部消息、分支、子助手、计划和备份，无法撤销。' },
-						run: async () => {
-							check(name);
-							await host.delete(targetId, expected, ctx.signal);
-							return reference({ id: targetId, deleted: true });
-						},
-					};
+					const args = fileToolInput(input, ['conversation_ids', 'conversation_id']);
+					const legacy = args.conversation_ids === undefined;
+					const values = legacy ? [requiredText(args, 'conversation_id')] : args.conversation_ids;
+					if (!Array.isArray(values) || !values.length || (!legacy && args.conversation_id !== undefined)) {
+						throw new Error('请一次提交一份非空的待删除对话编号清单。');
+					}
+					const ids = Array.from(values, (value: unknown) => {
+						if (typeof value !== 'string') throw new Error('对话编号必须为字符串。');
+						return id(value);
+					});
+					const keys = new Set(ids.map((value) => value.toLowerCase()));
+					if (keys.has(source.toLowerCase())) throw new Error('无法删除当前对话。');
+					if (keys.size !== ids.length) throw new Error('待删除清单包含重复的对话编号。');
+					const rows = new Map((await store.list()).map((row) => [row.id, row]));
+					const targets = ids.map((key) => {
+						const row = rows.get(key);
+						if (!row) throw new Error(`当前笔记库中找不到待删除对话 ${key}。`);
+						if (ctx.testCleanup && !isTestConversationTitle(row.title)) throw new Error('待删除清单中有对话已没有明确的测试标记。');
+						return row;
+					});
+					return delegate({ title: targets.length === 1 ? '删除对话' : `删除 ${targets.length} 段对话`,
+						target: targets.map((row) => `${JSON.stringify(row.title)} · ${row.id}${row.archived ? '（已归档）' : ''}`).join('\n'),
+						effects: ['vault-write'], reason: '将永久删除清单中对话的全部消息、子助手、计划和备份，无法撤销。' }, async () => {
+						check(name);
+						const { deletedIds, failure } = await host.deleteBatch(targets, ctx.signal);
+						if (failure) return { content: reference({ deletedIds, failure }), isError: true };
+						return legacy ? reference({ id: ids[0], deleted: true }) : reference({ deletedIds });
+					});
 				}
 				if (name === 'UpdateConversation') {
 					const args = fileToolInput(input, ['conversation_id', 'title', 'archived']);
@@ -395,13 +408,19 @@ export function createConversationManagement(host: Host) {
 					const archive = args.archived;
 					if (archive !== undefined && typeof archive !== 'boolean') throw new Error('归档状态必须为布尔值。');
 					if (archive === true && targetId.toLowerCase() === source.toLowerCase()) throw new Error('无法归档当前对话。');
-					return independent(async () => {
-						// 归档会因目标忙碌失败，先做它，避免改名已生效却归档失败。
-						if (archive !== undefined) await host.archive(targetId, archive);
-						if (nextTitle !== undefined) {
-							await store.rename(targetId, nextTitle);
-							activity.indexChanged();
+					const { summary, title: currentTitle } = await target(targetId, source);
+					return delegate({ title: '更新对话', target: `${JSON.stringify(currentTitle)} · ${targetId}`,
+						after: [nextTitle === undefined ? '' : `新标题 ${JSON.stringify(nextTitle)}`,
+							archive === undefined ? '' : archive ? '归档对话' : '恢复归档对话'].filter(Boolean).join('\n'), effects: ['vault-write'] }, async () => {
+						check(name);
+						if (summary) {
+							const latest = (await store.list()).find(row => row.id === targetId);
+							if (!latest || latest.title !== summary.title || latest.archived !== summary.archived) {
+								throw new Error('待更新的对话在审批期间已变化，请重新核对。');
+							}
 						}
+						if (archive !== undefined) await host.archive(targetId, archive);
+						if (nextTitle !== undefined) await host.rename(targetId, nextTitle);
 						return reference({ id: targetId, ...(nextTitle !== undefined && { title: nextTitle }),
 							...(archive !== undefined && { archived: archive }) });
 					});

@@ -6,6 +6,7 @@ import type ScribeAiPlugin from '../main';
 import type { ConversationSnapshot, NoteRef } from '../types';
 import { isWithinPath, normalizeVaultRelativePath } from '../tools/support/pathUtils';
 import { createModalContentRoot } from '../ui/host/createModalContentRoot';
+import { onPluginLayoutReady } from '../ui/host/pluginLayout';
 import App from './App';
 import { openNoteHistory } from './noteHistory';
 import { installNoteDialogResize } from './noteDialogResize';
@@ -36,7 +37,7 @@ export class NoteDialogs {
 		this.plugin.registerEvent(app.workspace.on('layout-change', this.refreshHeaders));
 		this.plugin.registerEvent(app.workspace.on('active-leaf-change', this.refreshHeaders));
 		this.plugin.registerEvent(app.workspace.on('file-open', this.refreshHeaders));
-		app.workspace.onLayoutReady(this.refreshHeaders);
+		onPluginLayoutReady(this.plugin, this.refreshHeaders);
 		this.plugin.register(() => {
 			this.modal?.close();
 			for (const view of this.buttons.keys()) this.removeHeader(view);

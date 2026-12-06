@@ -16,17 +16,29 @@ export function watchHoverLeave(trigger: HTMLElement, panel: HTMLElement, leave:
 	const win = doc.defaultView;
 	if (!win || panel.ownerDocument !== doc) return () => {};
 	const dismissHere = () => { if (trigger.ownerDocument === doc) leave(); };
-	const track = (event: PointerEvent) => {
-		if (event.pointerType !== 'mouse') return;
-		const path = event.composedPath();
-		if (path.includes(trigger) || path.includes(panel)) return;
-		if (!isInPopoverGap(trigger.getBoundingClientRect(), panel.getBoundingClientRect(), event.clientX, event.clientY)) dismissHere();
+	let timer: number | undefined;
+	const cancel = () => win.clearTimeout(timer);
+	const schedule = () => {
+		cancel();
+		// 留出穿过两者间隙的时间，也让停在间隙里的卡片自行关闭。
+		timer = win.setTimeout(dismissHere, 120);
 	};
-	doc.addEventListener('pointermove', track, true);
+	const enter = (event: PointerEvent) => { if (event.pointerType === 'mouse') cancel(); };
+	const exit = (event: PointerEvent) => { if (event.pointerType === 'mouse') schedule(); };
+	const surfaces = [trigger, panel];
+	for (const surface of surfaces) {
+		surface.addEventListener('pointerenter', enter);
+		surface.addEventListener('pointerleave', exit);
+	}
+	if (!surfaces.some(surface => surface.matches(':hover'))) schedule();
 	doc.documentElement.addEventListener('pointerleave', dismissHere);
 	win.addEventListener('blur', dismissHere);
 	return () => {
-		doc.removeEventListener('pointermove', track, true);
+		cancel();
+		for (const surface of surfaces) {
+			surface.removeEventListener('pointerenter', enter);
+			surface.removeEventListener('pointerleave', exit);
+		}
 		doc.documentElement.removeEventListener('pointerleave', dismissHere);
 		win.removeEventListener('blur', dismissHere);
 	};

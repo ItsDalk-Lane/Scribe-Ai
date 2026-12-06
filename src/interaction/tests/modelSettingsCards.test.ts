@@ -48,6 +48,7 @@ void test('model settings keep the disclosure and native actions independent acr
 	});
 	const plugin = {
 		register() {}, manifest: { name: 'Fixture' }, saveSettings, saveProviderAvailability,
+		async savePanelSettings(update: { annotationLocation: typeof settings.annotationLocation }) { Object.assign(settings, update); },
 		services: {
 			settings, orchestration: { skills: { library: { list: async () => [] } } },
 			communication: {
@@ -78,6 +79,14 @@ void test('model settings keep the disclosure and native actions independent acr
 	const panel = () => doc.getElementById('scribe-ai-settings-models')!;
 	const modals = within(modalHost);
 	const button = (parent: HTMLElement, name: string | RegExp) => within(parent).getByRole<HTMLButtonElement>('button', { name });
+	const locationRow = within(settingsHost).getByText('Comments and remarks location').closest('.setting-item');
+	const annotationLocation = locationRow?.querySelector('select');
+	assert.ok(annotationLocation);
+	assert.equal(locationRow?.previousElementSibling?.querySelector('.setting-item-name')?.textContent, text.chatLocation);
+	assert.deepEqual(Array.from(annotationLocation.options).map(option => option.value), ['right-sidebar', 'left-sidebar', 'editor-tab', 'modal']);
+	annotationLocation.value = 'modal';
+	annotationLocation.dispatchEvent(new testWindow.Event('change') as unknown as Event);
+	assert.equal(settings.annotationLocation, 'modal');
 	navigate(text.modelsTab);
 	const add = button(panel(), text.addProvider);
 	const emptyList = within(panel()).getByText(text.noProvidersYet);

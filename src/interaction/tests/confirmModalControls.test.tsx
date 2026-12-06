@@ -90,8 +90,11 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	const failure = new Error('Fixture failure');
 	const onClose = t.mock.fn();
 	const close = confirmAction(app, { title: 'Other action', message: 'Other prompt', cancelText: 'Cancel', confirmText: 'Confirm',
+		items: { label: 'Chats to delete', entries: ['Current chat', 'Older chat (archived)'] },
 		onConfirm: () => Promise.reject(failure), onClose });
 	assert.equal(dialogs.queryByRole('checkbox'), null);
+	const list = dialogs.getByRole('list', { name: 'Chats to delete' });
+	assert.deepEqual(within(list).getAllByRole('listitem').map(item => item.textContent), ['Current chat', 'Older chat (archived)']);
 	const retry = dialogs.getByRole<HostButton>('button', { name: 'Confirm' });
 	retry.click();
 	assert.equal(retry.disabled, true);

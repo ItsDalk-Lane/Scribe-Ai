@@ -10,7 +10,7 @@ import { captureRequest } from '../requestSnapshot';
 import { createModelService } from '../providers';
 import type { ConversationAudit, CredentialStore, ModelRequestSnapshot, StreamBatch, Transport } from '../../types';
 
-const transport: Transport = { fetch: nodeFetch, configure: () => {}, onStatus: () => () => {}, logs: () => [] };
+const transport: Transport = { fetch: nodeFetch, configure: () => {}, logs: () => [] };
 const credentials: CredentialStore = {
 	read: async () => ({ type: 'api_key', key: 'sk-should-never-be-recorded' }), readSecret: async () => ({ type: 'api_key', key: 'sk-should-never-be-recorded' }),
 	list: async () => [],

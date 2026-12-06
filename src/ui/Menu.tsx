@@ -1,27 +1,32 @@
 import { Menu as Parts } from '@base-ui/react/menu';
 import { cloneElement, useId, type ComponentPropsWithRef, type ReactElement } from 'react';
 import { keepComposition } from './host/popupKeyboard';
-import { fitPositionerToAvailableSpace, PopupBoundary } from './host/usePopupBoundary';
+import { fitPositionerToAvailableSpace, PopupBoundary, type PopupCollisionArea } from './host/usePopupBoundary';
 import { usePopupHost } from './host/usePopupHost';
 
 export interface MenuProps extends ComponentPropsWithRef<'div'>,
 	Pick<Parts.Root.Props, 'open' | 'defaultOpen' | 'onOpenChange' | 'disabled'>,
+	Pick<Parts.Trigger.Props, 'openOnHover' | 'delay' | 'closeDelay'>,
 	Pick<Parts.Popup.Props, 'finalFocus'>, Pick<Parts.Positioner.Props, 'side' | 'align' | 'sideOffset'> {
 	trigger: ReactElement<{ id?: string; disabled?: boolean }>;
 	nativeButton?: boolean;
+	collisionArea?: PopupCollisionArea;
+	onAnchorHidden?: () => void;
 }
 
 function MenuLayer({ nested = false, trigger, nativeButton, open, defaultOpen = false, onOpenChange, disabled,
-	side, align, sideOffset, children, ref, className, onKeyDown, onKeyUp, ...surface }: MenuProps & { nested?: boolean }) {
+	openOnHover, delay, closeDelay, collisionArea, onAnchorHidden, side, align, sideOffset, children,
+	ref, className, onKeyDown, onKeyUp, ...surface }: MenuProps & { nested?: boolean }) {
 	const generatedId = useId();
 	const triggerId = trigger.props.id ?? generatedId;
 	const inactive = disabled || trigger.props.disabled;
 	// The rendered element takes precedence over Base UI's props, even for an explicit false.
 	const renderedTrigger = disabled && trigger.props.disabled === false ? cloneElement(trigger, { disabled: true }) : trigger;
-	const host = usePopupHost({ open, defaultOpen, onOpenChange, disabled: inactive });
+	const host = usePopupHost({ open, defaultOpen, onOpenChange, disabled: inactive, collisionArea, onAnchorHidden });
 	const Trigger = nested ? Parts.SubmenuTrigger : Parts.Trigger;
 	const content = <>
 		<Trigger render={renderedTrigger} ref={host.setTrigger} id={triggerId} nativeButton={nativeButton} disabled={inactive}
+			openOnHover={openOnHover} delay={delay} closeDelay={closeDelay}
 			className={nested ? 'scribe-ui-popup-item' : undefined} onKeyDown={keepComposition} onKeyUp={keepComposition}/>
 		{host.root.open && <PopupBoundary.Provider value={host.boundary}>
 			<Parts.Portal container={host.container}>

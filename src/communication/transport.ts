@@ -13,7 +13,6 @@ export function createTransport(settings: CommunicationSettings, secrets: App['s
 	return {
 		fetch: nodeFetch,
 		configure,
-		onStatus: (listener) => diagnostics.subscribe(listener),
 		logs: () => diagnostics.list(),
 	};
 }

@@ -1121,7 +1121,7 @@ void test('the provider adapter sends literal XML and pairs a file result even w
 		})}\n\n`).join('');
 		return new Response(`${data}data: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
 	};
-	const transport: Transport = { fetch: fakeFetch, configure() {}, logs: () => [], onStatus: () => () => {} };
+	const transport: Transport = { fetch: fakeFetch, configure() {}, logs: () => [] };
 	const credentials: CredentialStore = {
 		read: async () => ({ type: 'api_key', key: 'test-key' }), readSecret: async () => ({ type: 'api_key', key: 'test-key' }),
 		list: async () => [], modify: async () => undefined, delete: async () => {},

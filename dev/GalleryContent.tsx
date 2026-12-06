@@ -15,6 +15,7 @@ import { Input } from '../src/ui/Input';
 import { keepComposition } from '../src/ui/host/popupKeyboard';
 import { Menu, MenuItem, Submenu } from '../src/ui/Menu';
 import { Popover } from '../src/ui/Popover';
+import { RibbonMenu } from '../src/ui/RibbonMenu';
 import { Select, SelectOption } from '../src/ui/Select';
 import { SuggestionList, SuggestionPopover, SuggestionSearch } from '../src/ui/Suggestions';
 
@@ -219,6 +220,14 @@ export function GalleryContent({ app, mountNative }: { app?: App; mountNative?: 
 					</Submenu>
 				</Menu>{' '}
 				<Menu disabled trigger={<Button>禁用菜单</Button>}><MenuItem>示例操作</MenuItem></Menu>
+			</section>
+			<section><h3>功能区快捷菜单</h3>
+				<RibbonMenu icon="panel-left" label="Scribe Ai 菜单示例" actions={[
+					{ icon: 'bot-message-square', label: '打开 Agent 对话', run: () => report('打开 Agent 对话') },
+					{ icon: 'pencil', label: '评论与备注', run: () => report('评论与备注') },
+					{ icon: 'chart-bar', label: '用量', run: () => report('用量') },
+					{ icon: 'settings', label: '设置', run: () => report('设置') },
+				]}/>
 			</section>
 			<QuestionSample report={report}/>
 			<AnnotationSample/>

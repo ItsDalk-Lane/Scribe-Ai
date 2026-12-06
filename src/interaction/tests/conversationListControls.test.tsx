@@ -11,7 +11,10 @@ void test('history and recent rows keep the current marker, independent actions 
 			? { url: 'test:conversation-list-host', format: 'commonjs', shortCircuit: true } : next(id, context),
 		load: (url, context, next) => url === 'test:conversation-list-host' ? {
 			format: 'commonjs', shortCircuit: true, source: `exports.getLanguage = () => 'en'; exports.setIcon = () => {};
-				exports.setTooltip = (element, label) => element.setAttribute('aria-label', label);`,
+				exports.setTooltip = (element, label, options) => {
+					element.setAttribute('aria-label', label);
+					if (options?.placement) element.dataset.tooltipPlacement = options.placement;
+				};`,
 		} : next(url, context),
 	});
 	t.after(() => mock.deregister());
@@ -54,11 +57,16 @@ void test('history and recent rows keep the current marker, independent actions 
 
 	const onNew = t.mock.fn((path: string) => path);
 	const grouped = renderInDom(t, <WorkspaceConversationList {...props} conversations={[
-		note, { ...archived, title: 'Project chat', workspacePath: '/project' },
-	]} groups={{ activePath: '/project', onNew, items: [
-		{ name: 'Vault', path: '/vault' }, { name: 'Project', path: '/project' }, { name: 'Empty', path: '/empty' },
+		note, { ...archived, title: 'Project chat', workspacePath: '/old-project' },
+	]} groups={{ rootName: 'Vault', activePath: '/old-project', onNew, items: [
+		{ id: '/vault', folders: ['/vault'] }, { id: '/old-project', folders: ['/Project'], previousFolders: ['/old-project'], pinned: true },
+		{ id: '/Empty', folders: ['/Empty'] },
 	] }} />);
+	assert.equal(grouped.container.querySelector('.scribe-workspace-groups')?.firstElementChild?.getAttribute('class'), 'scribe-workspace-pinned');
 	assert.equal(grouped.getByRole('button', { name: 'Project' }).getAttribute('aria-expanded'), 'true');
+	const project = grouped.getByRole<HTMLElement>('button', { name: 'Project' });
+	assert.equal(project.dataset.tooltipPlacement, 'bottom');
+	assert.equal(project.getAttribute('aria-label'), 'Project\n/Project');
 	assert.equal(grouped.getByRole('button', { name: 'Vault' }).getAttribute('aria-expanded'), 'false');
 	assert.equal(grouped.getByRole('button', { name: 'Empty' }).getAttribute('aria-expanded'), 'false');
 	assert.equal(grouped.queryByText(note.title), null);
@@ -66,5 +74,5 @@ void test('history and recent rows keep the current marker, independent actions 
 	dispatchInDom(() => fireEvent.click(grouped.getByRole('button', { name: 'Vault' })));
 	assert.ok(grouped.getByText(note.title));
 	dispatchInDom(() => fireEvent.click(grouped.getByRole('button', { name: 'New chat in Empty' })));
-	assert.deepEqual(onNew.mock.calls.map(({ result }) => result), ['/empty']);
+	assert.deepEqual(onNew.mock.calls.map(({ result }) => result), ['/Empty']);
 });

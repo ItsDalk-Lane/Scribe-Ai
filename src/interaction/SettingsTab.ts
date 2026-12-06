@@ -3,6 +3,7 @@ import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type { SettingDefinitionItem, SettingDefinitionRender } from 'obsidian';
 import type ScribeAiPlugin from '../main';
 import type { ChatLocation } from '../types';
+import { normalizePanelLocation } from '../orchestration/settings/panelLocation';
 import { renderDataDirectorySettings } from './dataDirectorySettings';
 import { renderModelSettings } from './ModelSettings';
 import { renderMcpSettings } from './McpSettings';
@@ -17,8 +18,6 @@ import { renderSkillSettings } from './skills/skillUi';
 import type { SkillPageHandle } from './skills/skillUi';
 import { watchSettingDescriptions } from './settingsHelp';
 import { mountSettingsTabs, type SettingsSection } from './settingsTabs';
-import { renderUsageSettings } from './usage/UsageSettings';
-import { usageSettingsText } from './usage/usageSettingsText';
 
 /** 设置界面：通用、模型配置与高级网络/诊断分开，避免主配置页过载 */
 export class ScribeAiSettingTab extends PluginSettingTab {
@@ -26,7 +25,6 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 	private skillPage?: SkillPageHandle;
 	private instructionsEditor?: CustomInstructionsEditor;
 	private mcpDispose?: () => void;
-	private usageDispose?: () => void;
 	private modelsController?: AbortController;
 	private servicesDispose?: () => void;
 	private settingsContainer?: HTMLElement;
@@ -50,13 +48,13 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 		const settingsPage: SettingDefinitionRender = {
 			name: this.plugin.manifest.name,
 			aliases: [
-				text.generalTab, text.chatLocation, text.confirmChatRemoval,
+				text.generalTab, text.chatLocation, tr('annotations-view-location'), tr('usage-view-location'), text.confirmChatRemoval,
 				text.personalizationTab, text.customInstructions, tr('long-term-memory'),
 				text.modelsTab, text.models, tr('model-providers'),
 				tr('services'), tr('media-settings'), tr('document-analysis'), tr('file-analysis'),
 				tr('video-analysis'), tr('pdf-analysis'), tr('web-search'), tr('context-compression'),
 				tr('media-generation-and-speech'), tr('media-output-folders'),
-				tr('skills'), subagents.tab, subagents.roles, 'MCP', usageSettingsText().tab,
+				tr('skills'), subagents.tab, subagents.roles, 'MCP',
 				text.advancedTab, text.proxyUrl, text.dataDirectory, text.clearCache,
 				tr('current-plugin-version'),
 			],
@@ -109,6 +107,21 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 							await this.plugin.saveSettings();
 						}),
 				);
+			const addPanelLocation = (field: 'annotationLocation' | 'usageLocation', name: string, description: string) => new Setting(generalGroup)
+				.setName(name)
+				.setDesc(description)
+				.addDropdown((dropdown) => dropdown
+					.addOption('right-sidebar', text.rightSidebar)
+					.addOption('left-sidebar', text.leftSidebar)
+					.addOption('editor-tab', text.editorTab)
+					.addOption('modal', tr('annotations-view-modal'))
+					.setValue(normalizePanelLocation(settings[field]))
+					.onChange(async value => {
+						try { await this.plugin.savePanelSettings({ [field]: normalizePanelLocation(value) }); }
+						catch { dropdown.setValue(normalizePanelLocation(settings[field])); new Notice(text.saveFailed); }
+					}));
+			addPanelLocation('annotationLocation', tr('annotations-view-location'), tr('annotations-view-location-description'));
+			addPanelLocation('usageLocation', tr('usage-view-location'), tr('usage-view-location-description'));
 
 			if (process.platform === 'win32') {
 				new Setting(generalGroup)
@@ -224,12 +237,6 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				panels.services.empty();
 				rendered.delete('services');
 			}
-			if (this.activeSection === 'usage' && section !== 'usage') {
-				this.usageDispose?.();
-				this.usageDispose = undefined;
-				panels.usage.empty();
-				rendered.delete('usage');
-			}
 			this.activeSection = section;
 			if (!rendered.has(section)) {
 				if (section === 'general') renderGeneral();
@@ -242,7 +249,6 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				else if (section === 'skills') this.skillPage = renderSkillSettings(this.plugin, panels.skills, updateSkillWarning);
 				else if (section === 'subagents') renderSubagentSettings(panels.subagents, this.plugin, text);
 				else if (section === 'mcp') this.mcpDispose = renderMcpSettings(panels.mcp, this.plugin);
-				else if (section === 'usage') this.usageDispose = renderUsageSettings(panels.usage, this.plugin);
 				else renderAdvanced();
 				rendered.add(section);
 			}
@@ -267,8 +273,6 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 		this.skillPage = undefined;
 		this.mcpDispose?.();
 		this.mcpDispose = undefined;
-		this.usageDispose?.();
-		this.usageDispose = undefined;
 		this.disposeModels();
 		this.servicesDispose?.();
 		this.servicesDispose = undefined;

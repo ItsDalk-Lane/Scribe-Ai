@@ -1,5 +1,5 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { isOpenCodeProvider, openCodeConnection } from '../../communication/openCodeModels';
+import { AsyncScope } from '../../runtime/asyncScope';
 import type { ModelCatalogDetails, ModelProviderInfo, ModelService, ScribeSettings } from '../../types';
 import { catalogConnection, catalogConnectionKey, queryCatalog } from '../storage/modelCatalogStore';
 
@@ -7,7 +7,7 @@ export function createRuntimeModelCatalog(settings: ScribeSettings, models: () =
 	type Selection = { providerId: string; model: string };
 	type Prepared = { provider: ModelProviderInfo; connection: string; details?: ModelCatalogDetails; protocol?: string };
 	type Scope = { prepared: Map<string, Prepared>; pending: Map<string, Promise<void>>; users: number };
-	const scope = new AsyncLocalStorage<Scope>();
+	const scope = new AsyncScope<Scope>();
 	const key = ({ providerId, model }: Selection) => JSON.stringify([providerId, model]);
 
 	function lookup(providerId: string, model: string, baseUrl?: string, checkBase = false): Prepared | undefined {

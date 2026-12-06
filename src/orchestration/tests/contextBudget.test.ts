@@ -57,6 +57,25 @@ const current: Message[] = [
 	{ role: 'tool', content: 'LATEST-RESULT', toolCallId: 'call_last', toolName: 'Read' },
 ];
 
+void test('mixed attachment reports and their retrieval numbers follow the selected file order', async () => {
+	const ctx = runContext();
+	const paths = ['first.docx', 'second.pdf', 'third.docx', 'fourth.mp4'];
+	ctx.task.request.refs = paths.map(path => ({ path, kind: 'file' }));
+	ctx.permissions = { ...ctx.permissions, canCallTool: () => true };
+	ctx.attachmentReports = new Map();
+	const report = (path: string) => ({ label: path, content: `Evidence from ${path}\n${'x'.repeat(5_000)}`,
+		source: { path, fingerprint: 'fixture-version' } });
+	ctx.videoAnalysis = { sources: ['file'], read: async () => [report(paths[3]!)] };
+	ctx.pdfAnalysis = async () => [report(paths[1]!)];
+	ctx.fileAnalysis = async () => [report(paths[0]!), report(paths[2]!)];
+	const read = readTools()[0]!;
+	const builder = createContextBuilder({ all: () => [read], find: () => read });
+	const request = await builder.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(22_000));
+	const body = request.messages.map(promptText).join('\n');
+	assert.deepEqual([...body.matchAll(/^Evidence from (.+)$/gmu)].map(([, path]) => path), paths);
+	assert.deepEqual([...ctx.attachmentReports.entries()], paths.map((path, index) => [`attachment-report:${index + 1}`, report(path).content]));
+});
+
 void test('explicit video attachments reach the selected native wire format at the right user message', async (t) => {
 	const cwd = await mkdtemp(join(tmpdir(), 'scribe-video-'));
 	t.after(() => rm(cwd, { recursive: true, force: true }));
@@ -74,7 +93,7 @@ void test('explicit video attachments reach the selected native wire format at t
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const transport: Transport = {
-		configure() {}, onStatus: () => () => {}, logs: () => [],
+		configure() {}, logs: () => [],
 		async fetch(input, init) {
 			const req = new Request(input, init);
 			seen.push({ url: req.url, body: await req.json() as Record<string, unknown> });
@@ -166,7 +185,7 @@ void test('attached, pasted, linked and tool images reach the vision API after r
 	const credentials: CredentialStore = { read: async () => ({ type: 'api_key', key: 'fixture' }), readSecret: async () => ({ type: 'api_key', key: 'fixture' }),
 		list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {} };
 	const transport: Transport = {
-		configure() {}, onStatus: () => () => {}, logs: () => [],
+		configure() {}, logs: () => [],
 		async fetch(input, init) {
 			bodies.push(await new Request(input, init).text());
 			return new Response('data: {"id":"images","choices":[{"index":0,"delta":{"content":"seen"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
@@ -327,7 +346,7 @@ void test('an explicit provider overflow retries once with less history and no l
 			};
 			return new Response(`data: ${JSON.stringify(data)}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
 		},
-		configure() {}, logs: () => [], onStatus: () => () => {},
+		configure() {}, logs: () => [],
 	};
 	const credentials: CredentialStore = {
 		read: async () => ({ type: 'api_key', key: 'test-key' }), readSecret: async () => ({ type: 'api_key', key: 'test-key' }), list: async () => [],

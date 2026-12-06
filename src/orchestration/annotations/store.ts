@@ -20,6 +20,8 @@ function storedAnnotation(value: unknown): Annotation {
 	if ((kind !== 'comment' && kind !== 'remark') || !path || original === undefined) throw broken();
 	return {
 		id: text('id') || randomUUID(), kind, path, original,
+		...(raw.applied === true && { applied: true }),
+		...(count('repeatCount') > 1 && { repeatCount: count('repeatCount') }),
 		quote: text('quote') ?? original, plain: text('plain') ?? '',
 		before: text('before') ?? '', after: text('after') ?? '',
 		from: count('from'), to: count('to'), body: text('body') ?? '',
@@ -40,7 +42,11 @@ export function createAnnotationStore(path: string) {
 
 	const index = () => {
 		byPath.clear();
-		for (const record of records) byPath.set(record.path, [...byPath.get(record.path) ?? [], record]);
+		for (const record of records) {
+			const group = byPath.get(record.path);
+			if (group) group.push(record);
+			else byPath.set(record.path, [record]);
+		}
 	};
 	const serialized = () => JSON.stringify({ version: 1, annotations: records.map(({ lost, fuzzy, ...stored }) => stored) });
 	const writable = () => { if (state !== 'ready') throw broken(); };
@@ -50,9 +56,9 @@ export function createAnnotationStore(path: string) {
 			const data = await readStoredJson(path);
 			if (data === undefined) state = 'ready';
 			else {
-				const list = data && typeof data === 'object' && 'annotations' in data ? (data as { annotations?: unknown }).annotations : undefined;
-				if (!data || typeof data !== 'object' || !Array.isArray(list)) throw broken();
-				records = list.map(storedAnnotation);
+				const stored = data && typeof data === 'object' ? data as { version?: unknown; annotations?: unknown } : undefined;
+				if (!stored || (stored.version !== undefined && stored.version !== 1) || !Array.isArray(stored.annotations)) throw broken();
+				records = stored.annotations.map(storedAnnotation);
 				state = 'ready';
 			}
 			index();
@@ -65,16 +71,20 @@ export function createAnnotationStore(path: string) {
 		return state === 'ready';
 	})();
 
-	const flush = (): Promise<void> => writes = writes.then(async () => {
-		if (!dirty || state !== 'ready') return;
-		const data = { version: 1, annotations: records.map(({ lost, fuzzy, ...stored }) => stored) };
-		const text = JSON.stringify(data);
-		if (text !== persisted) {
-			await writeStoredJson(path, data);
+	function flush(): Promise<void> {
+		const result = writes.then(async () => {
+			if (!dirty || state !== 'ready') return;
+			const data = { version: 1, annotations: records.map(({ lost, fuzzy, ...stored }) => stored) };
+			const text = JSON.stringify(data);
+			dirty = false;
+			if (text === persisted) return;
+			try { await writeStoredJson(path, data); }
+			catch (error) { dirty = true; throw error; }
 			persisted = text;
-		}
-		dirty = false;
-	});
+		});
+		writes = result.catch(() => {});
+		return result;
+	}
 
 	const commit = () => {
 		writable();
@@ -119,10 +129,14 @@ export function createAnnotationStore(path: string) {
 			commit();
 			return added;
 		},
-		remove(record: Annotation) {
+		remove(removed: Annotation | readonly Annotation[]) {
 			writable();
-			records = records.filter(item => item !== record);
+			const targets = new Set('id' in removed ? [removed] : removed);
+			const remaining = records.filter(item => !targets.has(item));
+			if (remaining.length === records.length) return false;
+			records = remaining;
 			commit();
+			return true;
 		},
 		/** 按旧路径或旧目录前缀整组改路径；文件夹移动时每个子项都会再通知一次，重复执行结果相同。 */
 		rename(oldPath: string, newPath: string): boolean {

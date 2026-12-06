@@ -74,7 +74,7 @@ void test('dedicated analysis exposes all adapted video connections with their a
 		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_id, update) => update(undefined), delete: async () => {},
 	};
 	const transport: Transport = {
-		configure() {}, onStatus: () => () => {}, logs: () => [], fetch: () => assert.fail('Catalog capability should be local'),
+		configure() {}, logs: () => [], fetch: () => assert.fail('Catalog capability should be local'),
 	};
 	const service = createModelService(credentials, transport, {
 		customProviders: () => entries,
@@ -167,7 +167,7 @@ void test('catalog capability reaches the selected connection and only explicit 
 	const endpoint = 'https://original.test/v1';
 	let reply = '{"ok":true}';
 	const transport: Transport = {
-		configure() {}, onStatus: () => () => {}, logs: () => [],
+		configure() {}, logs: () => [],
 		async fetch(input, init) {
 			const req = new Request(input, init);
 			const body = await req.json() as Record<string, unknown>;
@@ -254,7 +254,7 @@ void test('Groq sends strict schema without API streaming and hands the complete
 		list: async () => [], modify: async () => undefined, delete: async () => {},
 	};
 	const transport: Transport = {
-		configure() {}, onStatus: () => () => {}, logs: () => [],
+		configure() {}, logs: () => [],
 		async fetch(input, init) {
 			const request = new Request(input, init);
 			assert.equal(request.url, 'https://api.groq.com/openai/v1/chat/completions');

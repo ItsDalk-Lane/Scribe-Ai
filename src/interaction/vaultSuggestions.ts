@@ -6,6 +6,10 @@ export function isVaultFolder(item: TAbstractFile): item is TFolder {
 
 /** 配置目录和插件私有存储里的文件不作为聊天资料。 */
 export function isPublicVaultItem(vault: Pick<Vault, 'configDir'>, { path }: TAbstractFile): boolean {
+	return isPublicVaultPath(vault, path);
+}
+
+export function isPublicVaultPath(vault: Pick<Vault, 'configDir'>, path: string): boolean {
 	const folded = path.toLowerCase();
 	return ![vault.configDir.toLowerCase(), '.scribe-ai'].some((root) => folded === root || folded.startsWith(`${root}/`));
 }

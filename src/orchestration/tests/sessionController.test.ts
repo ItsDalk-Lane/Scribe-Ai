@@ -138,6 +138,7 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 		create: (path: string, content: string) => writeFile(join(cwd, path), content, { flag: 'wx' }),
 	} } as unknown as App;
 	return {
+		app,
 		cwd,
 		directory,
 		ruleLookups,
@@ -2152,7 +2153,7 @@ void test('streamed usage estimates input at transmission and keeps per-attempt 
 	const model = createModelService({
 		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_provider, fn) => fn(undefined), delete: async () => {},
 	}, {
-		configure() {}, onStatus: () => () => {}, logs: () => [],
+		configure() {}, logs: () => [],
 		fetch: async () => {
 			const attempt = attempts[requests++];
 			assert.ok(attempt, 'unexpected model request');
@@ -2922,85 +2923,123 @@ void test('deleting a saved conversation rejects an active run and prevents stal
 	assert.deepEqual(await connect(() => reply('')).openConversation(), { id: next, runs: [] });
 });
 
-void test('conversation deletion removes archived and unarchived targets but refuses the current chat', { timeout: 10_000 }, async (t) => {
+void test('one approval deletes a batch and switches the next deletion in the same turn to full access', { timeout: 10_000 }, async (t) => {
 	const { directory, connect } = await fixture(t);
 	const store = createConversationStore(directory);
-	const call = (id: string, conversation_id: string): ToolCall => ({ id, name: 'DeleteConversation', input: { conversation_id } });
+	const call = (id: string, ...conversation_ids: string[]): ToolCall => ({ id, name: 'DeleteConversation', input: { conversation_ids } });
 	let unarchived = '';
 	let archived = '';
+	let followup = '';
 	let keeper = '';
 	const sessions = connect((request) => {
 		const user = dialogMessages(request).filter(({ role }) => role === 'user').at(-1)?.content;
 		if (user === '删除指定对话') {
 			const tool = dialogMessages(request).at(-1)?.role === 'tool';
 			if (tool) return reply('删除完成。');
-			return reply('', [call('remove-unarchived', unarchived), call('remove-archived', archived), call('remove-current', request.sessionId!)]);
+			return reply('', [call('remove-invalid', keeper, request.sessionId!), call('remove-batch', unarchived, archived), call('remove-followup', followup)]);
 		}
 		return reply('已保存。');
 	}, firstModel, undefined, undefined, false, false, false, true);
 	t.after(() => sessions.dispose());
 	unarchived = await sessions.createConversation();
 	archived = await sessions.createConversation();
+	followup = await sessions.createConversation();
 	keeper = await sessions.createConversation();
 	assert.equal((await sessions.submit({ conversationId: unarchived, instruction: '普通对话', refs: [] }).result).status, 'done');
 	assert.equal((await sessions.submit({ conversationId: archived, instruction: '准备归档的对话', refs: [] }).result).status, 'done');
+	assert.equal((await sessions.submit({ conversationId: followup, instruction: '随后删除的对话', refs: [] }).result).status, 'done');
 	assert.equal((await sessions.submit({ conversationId: keeper, instruction: '保留的对话', refs: [] }).result).status, 'done');
 	await sessions.setConversationArchived(archived, true);
-	const approvals: { title: string; humanRequired?: true }[] = [];
+	const approvals: string[] = [];
 	const source = await sessions.createConversation();
+	const forwarded = await sessions.submit({ conversationId: source, instruction: '删除指定对话', refs: [],
+		conversationSource: { conversationId: keeper, title: '另一段对话' },
+	}, {}, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(forwarded.messages.filter(({ role, isError }) => role === 'tool' && isError).length, 3);
+	assert.ok(await sessions.openConversation(unarchived));
+	assert.ok(await sessions.openConversation(archived));
+	assert.ok(await sessions.openConversation(followup));
 	const deleted = await sessions.submit({ conversationId: source, instruction: '删除指定对话', refs: [] }, {
-		approve: async (approval) => { approvals.push(approval); return true; },
+		approve: async (approval) => {
+			approvals.push(approval.title);
+			assert.equal(approval.humanRequired, undefined);
+			assert.deepEqual(approval.target.split('\n').map(line => line.split(' · ').at(-1)), [unarchived, archived + '（已归档）']);
+			return { allow: true, switchMode: 'full-access' };
+		},
 	}, undefined, { executionMode: 'ask' }).result;
 	assert.equal(deleted.status, 'done', deleted.error);
-	assert.deepEqual(approvals.map(({ title, humanRequired }) => [title, humanRequired]),
-		[['删除对话', true], ['删除对话', true]]);
+	assert.deepEqual(approvals, ['删除 2 段对话']);
 	const results = new Map(deleted.messages.filter(({ role }) => role === 'tool').map(({ toolCallId, isError, content }) => [toolCallId, { isError, content }]));
-	assert.equal(results.get('remove-unarchived')?.isError, false);
-	assert.equal(results.get('remove-archived')?.isError, false);
-	assert.equal(results.get('remove-current')?.isError, true);
-	assert.match(results.get('remove-current')?.content ?? '', /无法删除当前对话/u);
+	assert.deepEqual(JSON.parse(results.get('remove-batch')!.content) as unknown, { referenceOnly: true, deletedIds: [unarchived, archived] });
+	assert.deepEqual(JSON.parse(results.get('remove-followup')!.content) as unknown, { referenceOnly: true, deletedIds: [followup] });
+	assert.equal(results.get('remove-invalid')?.isError, true);
+	assert.match(results.get('remove-invalid')?.content ?? '', /无法删除当前对话/u);
 	assert.equal((await store.load(unarchived)).runs.length, 0);
 	assert.equal((await store.load(archived)).runs.length, 0);
 	await assert.rejects(sessions.openConversation(unarchived), MissingConversationError);
 	await assert.rejects(sessions.openConversation(archived), MissingConversationError);
 	assert.equal((await store.load(keeper)).runs.length, 1);
-	assert.equal((await store.load(source)).runs.length, 1);
+	assert.equal((await store.load(source)).runs.length, 2);
 	assert.deepEqual((await store.list()).map(({ id }) => id).sort(), [keeper, source].sort());
 });
 
-void test('explicit test cleanup preserves individual approvals, rejects renamed targets and leaves ambiguous chats alone', async (t) => {
+void test('local test cleanup uses one approval per batch and revalidates the full list before deleting', async (t) => {
 	const { connect } = await fixture(t);
 	let requests = 0;
-	const sessions = connect(() => { requests++; return reply('已保存。'); }, firstModel, undefined, undefined, false, false, false, true);
+	const reviewed: string[] = [];
+	let reviewDecision = 'DENY';
+	const sessions = connect(() => { requests++; return reply('已保存。'); }, firstModel, undefined, { async send(request) {
+		const { operation, instruction } = JSON.parse(request.messages[0]!.content) as { operation: { target: string }; instruction: string };
+		assert.equal(instruction, '给我删除所有的测试对话');
+		reviewed.push(operation.target);
+		return reply(reviewDecision).result();
+	} }, false, false, false, true);
 	t.after(() => sessions.dispose());
 	const marked = await sessions.createConversation();
 	await sessions.submit({ conversationId: marked, refs: [], instruction: 'P2 中断续做实测。' }).result;
 	await sessions.setConversationArchived(marked, true);
+	const second = await sessions.createConversation();
+	await sessions.submit({ conversationId: second, instruction: '[测试] 另一段对话', refs: [] }).result;
 	const keeper = await sessions.createConversation();
 	await sessions.submit({ conversationId: keeper, refs: [], instruction: '项目中包含测试对话的讨论' }).result;
 	const source = await sessions.createConversation();
 	const request = { conversationId: source, refs: [], instruction: '给我删除所有的测试对话' };
-	const run = (approve: NonNullable<import('../../types').RunObserver['approve']>) =>
-		sessions.submit(request, { approve }, undefined, { executionMode: 'full-access' }).result;
-	const refused = await run(async (approval) => {
-		assert.equal(approval.humanRequired, true);
+	const noHumanApproval = async () => assert.fail('此模式不应请求人工确认');
+	const run = (executionMode: import('../../types').ExecutionMode, approve = noHumanApproval as NonNullable<import('../../types').RunObserver['approve']>) =>
+		sessions.submit(request, { approve }, undefined, { executionMode }).result;
+	let manualApprovals = 0;
+	const refused = await run('ask', async (approval) => {
+		manualApprovals++;
 		assert.ok(approval.target.includes(marked));
+		assert.ok(approval.target.includes(second));
 		return false;
 	});
-	assert.match(refused.messages.at(-1)?.content ?? '', /找到 1 个.*已删除 0 个/u);
+	assert.equal(manualApprovals, 1);
+	assert.match(refused.messages.at(-1)?.content ?? '', /找到 2 个.*已删除 0 个/u);
 	assert.ok(await sessions.openConversation(marked));
-	const renamed = await run(async () => {
+	const renamed = await run('ask', async () => {
 		await sessions.renameConversation(marked, '保留的正式对话');
 		return true;
 	});
 	assert.match(renamed.messages.find(({ role }) => role === 'tool')?.content ?? '', /审批期间已变化/u);
 	assert.ok(await sessions.openConversation(marked));
+	assert.ok(await sessions.openConversation(second));
 	await sessions.renameConversation(marked, '[测试] 可清理夹具');
-	const accepted = await run(async () => true);
-	assert.match(accepted.messages.at(-1)?.content ?? '', /已删除 1 个/u);
+	assert.match((await run('auto-review')).messages.at(-1)?.content ?? '', /已删除 0 个/u);
+	assert.ok(await sessions.openConversation(second));
+	assert.equal(reviewed.length, 1);
+	assert.ok(reviewed[0]?.includes(marked) && reviewed[0]?.includes(second));
+	reviewDecision = 'APPROVE';
+	const accepted = await run('auto-review');
+	assert.match(accepted.messages.at(-1)?.content ?? '', /已删除 2 个/u);
+	assert.equal(reviewed.length, 2);
 	await assert.rejects(sessions.openConversation(marked), MissingConversationError);
-	assert.ok(await sessions.openConversation(keeper));
-	assert.equal(requests, 2, '只有预先写入两份测试记录需要模型请求');
+	await assert.rejects(sessions.openConversation(second), MissingConversationError);
+	await sessions.renameConversation(keeper, '【测试】完全访问直接删除');
+	assert.match((await run('full-access')).messages.at(-1)?.content ?? '', /已删除 1 个/u);
+	assert.equal(reviewed.length, 2);
+	await assert.rejects(sessions.openConversation(keeper), MissingConversationError);
+	assert.equal(requests, 3, '只有预先写入记录需要工作模型请求');
 });
 
 void test('opening a stale history entry removed outside the session preserves the last opened chat', async (t) => {
@@ -3986,8 +4025,11 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 	assert.deepEqual(saved?.request.refs, []);
 	assert.ok(requests.filter((request) => requestText(request).includes('后台任务正文')).some((request) =>
 		!requestText(request).includes('不应投递的引用')));
-	const second = await sessions.submit({ conversationId: source, instruction: '管理已有对话', refs: [] }, {},
-		undefined, { executionMode: 'full-access' }).result;
+	const managementApprovals: string[] = [];
+	const second = await sessions.submit({ conversationId: source, instruction: '管理已有对话', refs: [] }, {
+		approve: async ({ title }) => { managementApprovals.push(title); return true; },
+	}, undefined, { executionMode: 'ask' }).result;
+	assert.deepEqual(managementApprovals, ['更新对话', '分叉对话', '更新对话', '更新对话', '更新对话', '更新对话']);
 	const results = second.messages.filter(({ role }) => role === 'tool');
 	assert.deepEqual(results.map(({ isError, content }) => isError ? content : false),
 		[false, false, false, false, false, false, '请指定要更改的对话字段。', false, false]);
@@ -4788,7 +4830,7 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	await sessions.changeWorkspace!(first, initial);
 	await sessions.changeWorkspace!(second, next);
 	const reloadedState = await initializeLocalState(stateFile, profile, []);
-	assert.deepEqual(reloadedState.workspacePaths(), [firstRoot, nextRoot]);
+	assert.deepEqual(reloadedState.workspaceGroups().flatMap(group => group.folders), [firstRoot, nextRoot]);
 	const reloaded = connectHere(reloadedState);
 	assert.equal((await reloaded.openConversation(first))?.id, first);
 	assert.deepEqual(await reloaded.workspaceStatus!(first), { workspace: initial, locked: false });
@@ -4838,18 +4880,46 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	assert.equal(summaries.find(row => row.id === first)?.workspacePath, firstRoot);
 	assert.equal(summaries.find(row => row.id === second)?.workspacePath, nextRoot);
 	assert.deepEqual((await readdir(nextRoot)).sort(), ['proof.txt', 'same.txt']);
+
+	const [originalGroup] = reloadedState.workspaceGroups();
+	assert.ok(originalGroup);
+	const extra = join(cwd, 'extra-project');
+	await mkdir(extra);
+	await assert.rejects(reloaded.editWorkspaceGroup!(originalGroup, [nextRoot]), /其他工作区/u);
+	await reloaded.editWorkspaceGroup!(originalGroup, [missing, extra]);
+	const [edited] = reloadedState.workspaceGroups();
+	assert.ok(edited);
+	await reloaded.pinWorkspaceGroup!(edited);
+	const reopenedState = await initializeLocalState(stateFile, profile, []);
+	const [pinned] = reopenedState.workspaceGroups();
+	assert.deepEqual(pinned, { id: firstRoot, folders: [missing, extra], previousFolders: [firstRoot], pinned: true });
+	assert.ok(pinned);
+	const workspaceSessions = connectHere(reopenedState);
+	const third = await workspaceSessions.createConversation();
+	await workspaceSessions.changeWorkspace!(third, (await workspaceSessions.previewWorkspace!(extra)).workspace);
+	await workspaceSessions.setConversationArchived(branch.id, true);
+	const targets = await workspaceSessions.workspaceConversations!(pinned);
+	assert.deepEqual(new Set(targets.map(row => row.id)), new Set([first, branch.id, third]));
+	await workspaceSessions.renameConversation(first, 'Renamed after confirmation');
+	await assert.rejects(workspaceSessions.deleteWorkspaceGroup!(pinned, targets), /已变化/u);
+	assert.equal((await workspaceSessions.workspaceConversations!(pinned)).length, 3);
+	await workspaceSessions.deleteWorkspaceGroup!(pinned, await workspaceSessions.workspaceConversations!(pinned));
+	assert.deepEqual((await workspaceSessions.listConversations()).map(row => row.id), [second]);
+	assert.deepEqual((await initializeLocalState(stateFile, profile, [])).workspaceGroups().map(group => group.id), [nextRoot]);
+	assert.equal(await readFile(join(missing, 'proof.txt'), 'utf8'), first);
 });
 
 void test('workspace selection rejects protected aliases and permissions use the selected root', async (t) => {
-	const { cwd } = await fixture(t);
+	const { app, cwd } = await fixture(t);
 	const parent = join(cwd, '..');
 	const vault = await realpath(cwd);
 	const project = join(vault, 'nested');
 	const otherVault = join(await realpath(parent), 'other-vault');
-	const protectedDir = join(otherVault, '.scribe-ai');
-	await mkdir(project);
-	await mkdir(join(otherVault, '.obsidian'), { recursive: true });
-	await mkdir(protectedDir);
+	const otherData = scribeDataPaths(otherVault);
+	const protectedDir = otherData.root;
+	const config = join(vault, app.vault.configDir);
+	await Promise.all([mkdir(project), mkdir(config), mkdir(protectedDir, { recursive: true })]);
+	await writeFile(otherData.settings, '{}');
 	await writeFile(join(protectedDir, 'secret.txt'), 'other chat');
 	const alias = join(project, 'shortcut');
 	await symlink(protectedDir, alias, 'dir');
@@ -4857,7 +4927,7 @@ void test('workspace selection rejects protected aliases and permissions use the
 	const { createPermissionPolicy } = await import('../policies/permissions');
 	const { resolveToolPath } = await import('../../tools/support/pathUtils');
 	const device = 'f'.repeat(64);
-	const classify = (path: string) => prepareWorkspace(path, vault, 'fixture-vault-config', device);
+	const classify = (path: string) => prepareWorkspace(path, vault, app.vault.configDir, device);
 	const vaultAlias = join(await realpath(parent), 'vault-alias');
 	await symlink(vault, vaultAlias, 'dir');
 	assert.deepEqual([(await classify(vaultAlias)).workspace.mode, (await classify(project + '/')).relation,
@@ -4871,17 +4941,21 @@ void test('workspace selection rejects protected aliases and permissions use the
 	}
 	await assert.rejects(classify(join(vault, 'nonexistent')), /不存在/u);
 	await assert.rejects(classify(parse(vault).root), /文件系统根目录|不存在/u);
+	await assert.rejects(classify(config), /受保护/u);
+	// Private data remains protected if an external vault's settings disappear.
+	await rm(otherData.settings);
+	await assert.rejects(classify(protectedDir), /私有/u);
 	await assert.rejects(classify(alias), /私有/u);
-	const workspace = (await prepareWorkspace(await realpath(parent), vault, 'fixture-vault-config', device)).workspace;
+	const workspace = (await classify(await realpath(parent))).workspace;
 	const ctx = {
 		task: { request: { workspace } },
 		cwd: workspace.path, vaultRoot: vault, signal: new AbortController().signal,
-		permissions: await createPermissionPolicy(workspace.path, 'fixture-vault-config', [], () => true,
+		permissions: await createPermissionPolicy(workspace.path, app.vault.configDir, [], () => true,
 			'auto-review', true, undefined, undefined, false, vault),
 	} as Parameters<typeof resolveToolPath>[0];
 	await assert.rejects(resolveToolPath(ctx, join(alias, 'secret.txt'), 'read'), /授权/u);
 	assert.equal(ctx.permissions.canWrite(project), true);
-	assert.equal(ctx.permissions.canRead(join(vault, 'fixture-vault-config')), false);
+	assert.equal(ctx.permissions.canRead(config), false);
 	assert.equal(ctx.permissions.canRead(join(protectedDir, 'secret.txt')), false);
 });
 
@@ -5022,7 +5096,7 @@ void test('workspace acceptance: missing workspaces keep interrupted turns and b
 	}, undefined, activate).result;
 	assert.equal(restoration.messages.find(({ toolCallId }) => toolCallId === 'restore-wrong')?.isError, true);
 	assert.equal(restoration.messages.find(({ toolCallId }) => toolCallId === 'restore-old')?.isError, false);
-	assert.deepEqual(approvals, [oldFile]);
+	assert.deepEqual(approvals, []);
 	assert.equal(await readFile(oldFile, 'utf8'), 'original content');
 	assert.equal(await readFile(newFile, 'utf8'), 'replacement content');
 	const store = createConversationStore(directory, undefined, undefined, undefined, true);
@@ -5033,17 +5107,17 @@ void test('workspace acceptance: missing workspaces keep interrupted turns and b
 });
 
 void test('workspace acceptance: an ancestor workspace treats vault files as ordinary and excludes both vaults’ private files', async (t) => {
-	const { cwd, connect, secrets } = await fixture(t, false, true);
+	const { app, cwd, connect, secrets } = await fixture(t, false, true);
 	const root = await realpath(join(cwd, '..'));
-	const other = join(root, 'second-vault');
-	const otherPrivate = join(other, '.scribe-ai');
-	const config = join(cwd, 'fixture-vault-config');
-	await Promise.all([mkdir(otherPrivate, { recursive: true }), mkdir(join(other, '.obsidian'), { recursive: true }), mkdir(config, { recursive: true })]);
+	const otherData = scribeDataPaths(join(root, 'second-vault'));
+	const otherPrivate = otherData.root;
+	const config = join(cwd, app.vault.configDir);
+	await Promise.all([mkdir(otherPrivate, { recursive: true }), mkdir(config, { recursive: true })]);
 	const privateFile = join(otherPrivate, 'private-marker.txt');
 	const configFile = join(config, 'config-marker.txt');
 	const vaultFile = join(cwd, 'project-source.md');
 	const alias = join(root, 'private-alias');
-	await Promise.all([writeFile(privateFile, 'second vault private'), writeFile(configFile, 'current vault config'),
+	await Promise.all([writeFile(otherData.settings, '{}'), writeFile(privateFile, 'second vault private'), writeFile(configFile, 'current vault config'),
 		writeFile(vaultFile, 'ordinary [[unresolved]]'), symlink(otherPrivate, alias, 'dir')]);
 	const local = await workspaceProfile(cwd, secrets);
 	const offered: string[] = [];
@@ -5084,12 +5158,12 @@ void test('workspace acceptance: an ancestor workspace treats vault files as ord
 async function protectedWorkspaceFixture(t: TestContext) {
 	const env = await fixture(t, false, true);
 	const root = join(env.cwd, '..');
-	const config = join(env.cwd, 'fixture-vault-config');
+	const config = join(env.cwd, env.app.vault.configDir);
 	const currentPrivate = scribeDataPaths(env.cwd).root;
-	const other = join(root, 'other-vault');
-	const otherPrivate = scribeDataPaths(other).root;
-	await Promise.all([mkdir(config), mkdir(currentPrivate, { mode: 0o700 }), mkdir(join(other, '.obsidian'), { recursive: true }),
-		mkdir(otherPrivate, { recursive: true })]);
+	const otherData = scribeDataPaths(join(root, 'other-vault'));
+	const otherPrivate = otherData.root;
+	await Promise.all([mkdir(config), mkdir(currentPrivate, { mode: 0o700 }), mkdir(otherPrivate, { recursive: true })]);
+	await writeFile(otherData.settings, '{}');
 	const alias = join(root, 'other-private-alias');
 	await symlink(otherPrivate, alias, 'dir');
 	const files = [join(config, 'protected.bin'), join(currentPrivate, 'protected.bin'), join(otherPrivate, 'protected.bin')];

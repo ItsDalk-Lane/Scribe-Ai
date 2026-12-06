@@ -9,6 +9,7 @@ import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import { createModalContentRoot } from '../../ui/host/createModalContentRoot';
 import { createHostDialogLayout } from '../../ui/host/nativeControls';
+import { onPluginLayoutReady } from '../../ui/host/pluginLayout';
 import { tr } from '../locales/translate';
 import { isPublicVaultItem } from '../vaultSuggestions';
 import { confirmAction } from '../ConfirmModal';
@@ -29,6 +30,23 @@ function chooseNote(plugin: ScribeAiPlugin): Promise<TFile | undefined> {
 		suggest.setPlaceholder(tr('annotations-assign-title'));
 		suggest.open();
 	});
+}
+
+export async function assignAnnotationNote(plugin: ScribeAiPlugin, oldPath: string): Promise<boolean> {
+	try {
+		const file = await chooseNote(plugin);
+		const { vault } = plugin.app;
+		if (!file || vault.getFileByPath(oldPath) || vault.getFileByPath(file.path) !== file || !isPublicVaultItem(vault, file)) return false;
+		const service = plugin.services.annotations;
+		const count = service.recordsOf(oldPath).length;
+		if (!count) return false;
+		service.reassign(oldPath, file.path);
+		new Notice(tr('annotations-assigned', { count, note: file.basename }));
+		return true;
+	} catch (cause) {
+		new Notice(annotationErrorText(cause));
+		return false;
+	}
 }
 
 /** 按旧路径分组列出找不到所属笔记的批注；没有时显示空状态。 */
@@ -58,16 +76,9 @@ function OrphanList({ plugin, service }: { plugin: ScribeAiPlugin; service: Anno
 	const [busy, setBusy] = useState(false);
 	async function assign(oldPath: string) {
 		if (busy) return;
-		const file = await chooseNote(plugin);
-		if (!file || file.path === oldPath) return;
 		setBusy(true);
 		try {
-			const count = service.recordsOf(oldPath).length;
-			service.reassign(oldPath, file.path);
-			setGroups(new Map(service.orphans()));
-			new Notice(tr('annotations-assigned', { count, note: file.basename }));
-		} catch (cause) {
-			new Notice(annotationErrorText(cause));
+			if (await assignAnnotationNote(plugin, oldPath)) setGroups(new Map(service.orphans()));
 		} finally {
 			setBusy(false);
 		}
@@ -102,26 +113,31 @@ export function openOrphanAnnotations(plugin: ScribeAiPlugin): void {
 
 /** 第一次读到批注后：为找不到所属笔记的旧路径找候选笔记，候选唯一时请用户确认关联；其余留给上面的命令。 */
 export function associateFoundNotes(plugin: ScribeAiPlugin): void {
-	const run = async () => {
+	let closeConfirmation: (() => void) | undefined;
+	plugin.register(() => closeConfirmation?.());
+	const run = async (isActive: () => boolean) => {
 		const service = plugin.services.annotations;
 		for (const [oldPath, group] of service.orphans()) {
+			if (!isActive()) return;
 			const found = await service.candidate(group);
+			if (!isActive()) return;
 			if (!found) continue;
 			await new Promise<void>((resolve) => {
-				confirmAction(plugin.app, {
+				closeConfirmation = confirmAction(plugin.app, {
 					title: tr('annotations-associate-title'),
 					message: tr('annotations-associate-message', { old: oldPath, note: noteName(found.path), found: found.found, total: group.length }),
 					confirmText: tr('annotations-associate'), cancelText: tr('cancel'),
 					onConfirm: () => {
+						if (!isActive()) return;
 						try { service.reassign(oldPath, found.path); }
 						catch (cause) { new Notice(annotationErrorText(cause)); }
 					},
 					onClose: resolve,
 				});
 			});
+			closeConfirmation = undefined;
 		}
 	};
 	// 索引还没建好时文件都像不存在，等布局就绪再找。
-	if (plugin.app.workspace.layoutReady) void run();
-	else plugin.app.workspace.onLayoutReady(() => { void run(); });
+	onPluginLayoutReady(plugin, isActive => { void run(isActive); });
 }

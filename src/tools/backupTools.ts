@@ -100,9 +100,10 @@ export const backupTools: ToolModule = () => [{
 		if (authorizedLineRange(ctx, path)) throw new Error('本次仅授权了部分行，请选择整个文件。');
 		if (await ctx.projectRules?.include(path.absolutePath)) throw new Error('已发现适用的项目规则，请核对后重新提交恢复。');
 		const backup = await readBackup(ctx, backupPath, path);
+		const writingRule = path.vaultPath && posix.basename(path.vaultPath).toLowerCase() === WRITING_RULE_FILENAME.toLowerCase();
 		return {
-			approval: { title: '恢复文件', target: ctx.task.request.workspace?.mode === 'directory' ? path.absolutePath : path.displayPath, humanRequired: true,
-				reason: `将用备份覆盖当前内容（${backup.bytes.length} 字节）。覆盖前会先备份当前版本。` },
+			...(writingRule ? { approval: { title: '恢复写作规则', target: path.displayPath, humanRequired: true,
+				reason: '将用备份恢复这份写作规则。它会影响此目录后续的聊天任务。' } } : { independent: true }),
 			run: () => withFileCommit(path, async () => {
 				const at = Date.now();
 				const outcome = await restoreBackup(ctx, path, backup).catch(async (error: unknown) => {

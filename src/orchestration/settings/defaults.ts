@@ -2,7 +2,8 @@ import type { ConfiguredModelType, CustomProviderSettings, LegacyWritingRules, M
 	ProviderModelDetails, ScribeSettings, SkillSettings } from '../../types';
 import { normalizeMcpSettings } from '../../tools/external/mcpConfig';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
-import { normalizeAnnotationSettings } from '../annotations/settings';
+import { normalizeAnnotationDisplay, normalizeAnnotationSettings } from '../annotations/settings';
+import { normalizePanelLocation } from './panelLocation';
 import { normalizeCompletionSettings } from '../completion/settings';
 import { normalizeQuickActions } from './quickActions';
 import { normalizeVaultRelativePath } from '../../tools/support/pathUtils';
@@ -47,6 +48,9 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 	completion: normalizeCompletionSettings(),
 	quickActions: normalizeQuickActions(),
 	annotations: normalizeAnnotationSettings(),
+	annotationLocation: normalizePanelLocation(undefined),
+	annotationDisplay: normalizeAnnotationDisplay(undefined),
+	usageLocation: normalizePanelLocation(undefined),
 	videoLinkModel: null,
 	communication: { credentialIds: {}, proxyUrl: '', providerNames: {}, baseUrls: {}, protocols: {} },
 };
@@ -236,6 +240,9 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 		completion: normalizeCompletionSettings(stored.completion),
 		quickActions: normalizeQuickActions(stored.quickActions, providerId && model ? { providerId, model } : undefined),
 		annotations: normalizeAnnotationSettings(stored.annotations),
+		annotationLocation: normalizePanelLocation(stored.annotationLocation),
+		annotationDisplay: normalizeAnnotationDisplay(stored.annotationDisplay),
+		usageLocation: normalizePanelLocation(stored.usageLocation),
 		...(stored.media !== undefined && { media: normalizeMediaSettings(stored.media, false, modelOverrides) }),
 		...(videoModel && { videoModel }),
 		videoLinkModel: (stored.videoLinkModel === undefined ? videoModel : validAnalysisModel(stored.videoLinkModel)) ?? null,

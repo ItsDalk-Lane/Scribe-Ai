@@ -120,7 +120,7 @@ void test('a cold OpenCode model resolves its official protocol and limits only 
 		return Response.json({});
 	};
 	const runtime = createRuntimeModelCatalog(settings, () => service);
-	const service = createModelService(credentials, { fetch, configure: () => {}, onStatus: () => () => {}, logs: () => [] }, {
+	const service = createModelService(credentials, { fetch, configure: () => {}, logs: () => [] }, {
 		modelOverrides: () => settings.modelOverrides,
 		catalogProtocol: runtime.protocol, catalogDetails: runtime.details,
 	});

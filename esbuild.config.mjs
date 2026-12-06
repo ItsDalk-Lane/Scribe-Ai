@@ -24,6 +24,7 @@ const options = {
 	},
 	entryPoints: ['src/main.ts'],
 	bundle: true,
+	loader: { '.png': 'dataurl' },
 	platform: 'node',
 	define: { 'process.env.NODE_ENV': '"production"', __SCRIBE_UI_GALLERY__: String(!prod) },
 	plugins: [createNodeFetchPlugin(), createReactDomPlugin(), createMcpValidationPlugin(), createAnthropicResourcesPlugin()],

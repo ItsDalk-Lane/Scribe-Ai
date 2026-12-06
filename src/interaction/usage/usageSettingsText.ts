@@ -2,7 +2,7 @@ import { selectUiText, type UiLanguage } from '../uiLanguage';
 
 const EN = {
 	locale: 'en',
-	tab: 'Usage',
+	title: 'Usage',
 	filters: 'Usage filters',
 	dateTrigger: 'Date range',
 	dateDialog: 'Choose a time range',
@@ -97,7 +97,7 @@ export type UsageText = { [K in keyof typeof EN]: K extends 'locale' ? UiLanguag
 
 const ZH: UsageText = {
 	locale: 'zh-CN',
-	tab: '用量',
+	title: '用量',
 	filters: '用量筛选条件',
 	dateTrigger: '日期与时间范围',
 	dateDialog: '选择时间范围',
@@ -189,7 +189,7 @@ const ZH: UsageText = {
 
 const ZH_TW: UsageText = {
 	locale: 'zh-TW',
-	tab: '用量',
+	title: '用量',
 	filters: '用量篩選條件',
 	dateTrigger: '日期與時間範圍',
 	dateDialog: '選擇時間範圍',

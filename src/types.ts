@@ -19,18 +19,6 @@ import type { WebSearchSettings } from './tools/external/webSearchSettings';
 import type { ShellJobHistory, ShellJobs } from './tools/external/shellJobs';
 import type { ChatTask, ChatTaskBatch, ChatTaskCreate, ChatTaskEvent, ChatTaskStore, ChatTaskUpdate } from './orchestration/storage/chatTasks';
 
-/** 占位骨架期各层尚未实现的统一信号 */
-export class NotImplementedError extends Error {
-	constructor(feature: string) {
-		super(`scribe-ai: ${feature} 尚未实现`);
-	}
-}
-
-/** 占位实现：函数体异常退出，保证类型契约可用而行为明确为空 */
-export function notImplemented(feature: string): never {
-	throw new NotImplementedError(feature);
-}
-
 /* ───────────── 对话与任务 ───────────── */
 
 export type MessageRole = 'system' | 'user' | 'assistant' | 'tool';
@@ -414,6 +402,9 @@ export interface ToolContext {
 	recordAudit?: (audit: ConversationAudit) => Promise<void>;
 	diagnosticOwner?: string;
 	askUser?: (questions: readonly import('./tools/askUserQuestion').UserQuestion[]) => Promise<import('./tools/askUserQuestion').QuestionResponse>;
+	readNoteAnnotations?: (path: string, doc: string, lines?: [number, number]) => Promise<string | undefined>;
+	checkUnboundAnnotationEdit?: (path: string, doc: string, quote: string) => void;
+	prepareAnnotationEdit?: import('./orchestration/annotations/service').AnnotationService['prepareEdit'];
 	recordFileChange?: (receipt: FileChangeReceipt) => Promise<void>;
 	recordApproval?: (record: ApprovalRecord) => Promise<void>;
 	saveApprovalMode?: (mode: ExecutionMode) => Promise<void>;
@@ -455,6 +446,13 @@ export interface ToolApproval {
 	before?: string;
 	after?: string;
 	fileCreate?: true;
+	/** 当前任务共享且已精确定位的单条批注，仅在该笔记编辑的自动审核中使用。 */
+	annotationReview?: {
+		evidence: Pick<import('./orchestration/annotations/model').Annotation, 'id' | 'kind' | 'body' | 'quote'>
+			& { lines: number[]; column: number; headings?: string[] };
+		replacement: string;
+		verify(): Promise<void>;
+	};
 	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-fetch' | 'web-image' | 'media';
 	reason?: string;
 	/** 随搜索发给服务方的用户原始问题，供审批卡片展示并交给自动审核。 */
@@ -1062,7 +1060,6 @@ export interface CommunicationLogEntry {
 export interface Transport {
 	fetch: typeof fetch;
 	configure(settings: CommunicationSettings): void;
-	onStatus(listener: (entry: CommunicationLogEntry) => void): () => void;
 	logs(): CommunicationLogEntry[];
 }
 
@@ -1458,6 +1455,10 @@ export interface SessionController {
 	workspaceStatus?(id: string): Promise<import('./orchestration/workspace').WorkspaceStatus>;
 	previewWorkspace?(path: string): Promise<import('./orchestration/workspace').WorkspaceChoice>;
 	addWorkspace?(path: string): Promise<Workspace>;
+	editWorkspaceGroup?(group: import('./orchestration/workspace').WorkspaceGroup, folders: string[]): Promise<void>;
+	pinWorkspaceGroup?(group: import('./orchestration/workspace').WorkspaceGroup): Promise<void>;
+	workspaceConversations?(group: import('./orchestration/workspace').WorkspaceGroup): Promise<ConversationSummary[]>;
+	deleteWorkspaceGroup?(group: import('./orchestration/workspace').WorkspaceGroup, expected: ConversationSummary[]): Promise<void>;
 	changeWorkspace?(id: string, workspace: Workspace, expectedVersion?: string): Promise<void>;
 	activity: import('./orchestration/conversationActivity').ConversationActivity;
 	setConversationArchived(id: string, archived: boolean): Promise<void>;
@@ -1550,6 +1551,9 @@ export interface RunContext {
 	pdfAnalysis?: (previewBytes: number) => Promise<import('./orchestration/context/analysisReports').AnalysisReport[]>;
 	fileAnalysis?: (previewBytes: number) => Promise<import('./orchestration/context/analysisReports').AnalysisReport[]>;
 	/** 引用笔记时附带的批注段落；没有批注或设置关闭时返回空 */
+	readNoteAnnotations?: ToolContext['readNoteAnnotations'];
+	checkUnboundAnnotationEdit?: ToolContext['checkUnboundAnnotationEdit'];
+	prepareAnnotationEdit?: ToolContext['prepareAnnotationEdit'];
 	annotations?: (path: string, content: string, lines?: [number, number]) => Promise<string | undefined>;
 	attachmentReports?: Map<string, string>;
 	previousAttachmentVersions?: ReadonlyMap<string, import('./orchestration/context/analysisReports').AttachmentVersionHistory>;
@@ -1722,6 +1726,9 @@ export interface ScribeSettings {
 	quickActions?: import('./orchestration/settings/quickActions').QuickActionSettings;
 	/** 评论与备注：边框颜色、生成批注的模型、是否随引用的笔记发送批注 */
 	annotations?: import('./orchestration/annotations/settings').AnnotationSettings;
+	annotationLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
+	annotationDisplay?: import('./orchestration/annotations/settings').AnnotationDisplay;
+	usageLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
 	media?: import('./orchestration/settings/mediaSettings').MediaSettings;
 	videoModel?: Pick<ModelRequest, 'providerId' | 'model'>;
 	videoLinkModel?: ScribeSettings['videoModel'] | null;

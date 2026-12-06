@@ -28,7 +28,7 @@ import type { UiText } from './uiText';
 
 const CONTEXT_PRESETS = [128000, 200000, 256000, 400000, 512000, 1000000];
 const OUTPUT_PRESETS = [16000, 32000, 64000, 128000, 256000];
-const INPUT_CHOICES = [['image', 'eye'], ['audio', 'ear'], ['video', 'video'], ['pdf', 'file-text']] as const;
+const INPUT_CHOICES = [['image', 'eye'], ['video', 'video'], ['pdf', 'file-text']] as const;
 const MANUAL_MODEL_TYPES = [['text', 'type'], ['image', 'image'], ['video', 'video'], ['speech-synthesis', 'audio-lines'],
 	['speech-recognition', 'mic'], ['embedding', 'boxes'], ['rerank', 'arrow-up-down']] as const;
 const MODEL_TYPE_CHOICES = [...MANUAL_MODEL_TYPES, ['audio', 'audio-lines'], ['other', 'box']] as const;

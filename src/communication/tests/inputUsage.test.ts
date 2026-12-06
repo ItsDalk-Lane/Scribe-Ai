@@ -9,7 +9,7 @@ void test('prompt estimation includes history, tool results and declarations in 
 		read: async () => ({ type: 'api_key', key: 'test-key' }), readSecret: async () => ({ type: 'api_key', key: 'test-key' }), list: async () => [],
 		modify: async (_id, update) => update(undefined), delete: async () => {},
 	}, {
-		configure() {}, onStatus: () => () => {}, logs: () => [],
+		configure() {}, logs: () => [],
 		async fetch(input, init) {
 			sent = await new Request(input, init).json() as Record<string, unknown>;
 			const chunk = { id: 'id', object: 'chat.completion.chunk', model: 'chat', created: 1,

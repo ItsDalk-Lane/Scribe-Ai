@@ -21,6 +21,7 @@ export function createConversationActivity() {
 	const listeners = new Set<Listener>();
 	const replyListeners = new Set<Listener>();
 	const modeListeners = new Set<ModeListener>();
+	const deletionListeners = new Set<(id: string) => void>();
 	const viewers = new Map<string, number>();
 	const background = new Map<string, BackgroundConversation>();
 	const receipts = new Map<string, Receipt[]>();
@@ -44,6 +45,15 @@ export function createConversationActivity() {
 			return () => { modeListeners.delete(listener); };
 		},
 		indexChanged() { indexVersion++; changed(); },
+		subscribeDeletions(listener: (id: string) => void) {
+			deletionListeners.add(listener);
+			return () => { deletionListeners.delete(listener); };
+		},
+		conversationDeleted(id: string) {
+			for (const listener of deletionListeners) listener(id);
+			indexVersion++;
+			changed();
+		},
 		indexRevision: () => indexVersion,
 		reply: (id: string) => {
 			const item = replies.get(id);

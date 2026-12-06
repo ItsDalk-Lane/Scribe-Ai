@@ -368,13 +368,15 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 				if (ctx.testCleanup && !resuming) {
 					const { targets, unmarked } = await ctx.testCleanup();
 					let deleted = 0;
-					for (const { id } of targets) {
-						signal.throwIfAborted();
+					if (targets.length) {
 						await update({ turn: state.turn + 1 });
-						const result = await runLocalCall({ id: `test-cleanup:${task.id}:${id}`, name: 'DeleteConversation',
-							input: { conversation_id: id } });
-						if (!result || result.isError) break;
-						deleted++;
+						const result = await runLocalCall({ id: `test-cleanup:${task.id}`, name: 'DeleteConversation',
+							input: { conversation_ids: targets.map(({ id }) => id) } });
+						if (result && !result.isError) deleted = targets.length;
+						else if (result?.content.startsWith('{')) {
+							try { deleted = (JSON.parse(result.content) as { deletedIds?: string[] }).deletedIds?.length ?? 0; }
+							catch { /* 未收到完整的删除回执。 */ }
+						}
 					}
 					await finishLocal(`找到 ${targets.length} 个明确标记的测试对话，已删除 ${deleted} 个。`
 						+ (deleted < targets.length ? ' 遇到拒绝或执行失败，已停止，剩余候选未处理。具体结果见操作记录。' : '')

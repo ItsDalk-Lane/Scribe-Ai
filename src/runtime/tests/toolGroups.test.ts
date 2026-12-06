@@ -46,7 +46,14 @@ void test('混合批次在写入两侧各自并发，写入独占且交付顺序
 });
 
 void test('只读段混入搜索工具仍整段并发，不再退回串行', { timeout: 8000 }, async (t) => {
-	const { app, files, activity } = await notes(t, 2);
+	let releaseReads = () => {};
+	const bothReading = new Promise<void>(resolve => { releaseReads = resolve; });
+	t.after(releaseReads);
+	let started = 0;
+	const { app, files, activity } = await notes(t, 2, () => {
+		if (++started === 2) releaseReads();
+		return bothReading;
+	});
 	const calls = [read(files[0]!), glob, read(files[1]!)];
 	const batches = [calls];
 	const sessions = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('核对', batches.shift())) },

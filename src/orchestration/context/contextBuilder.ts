@@ -827,7 +827,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					['视频模型的带时间戳解析', videoReports],
 					['PDF 解析模型的资料报告', pdfReports],
 					['文件解析模型的资料报告', fileReports],
-					], budget, tools.some(({ name }) => name === 'Read') ? ctx.attachmentReports : undefined, ctx.previousAttachmentVersions);
+					], budget, ctx.task.request.refs.map(({ path }) => path),
+					tools.some(({ name }) => name === 'Read') ? ctx.attachmentReports : undefined, ctx.previousAttachmentVersions);
 				if (reports.length) {
 					const updated = { ...instruction, promptSections: [...instruction.promptSections ?? [], ...reports] };
 					attachmentRoom -= messageBytes(updated) - messageBytes(instruction);
@@ -838,11 +839,19 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				for await (const note of selectedNotes(ctx, app)) {
 					const first = outgoing[0]!;
 					// 批注段落紧接在这篇笔记的原文之后，作为独立的一段。
-					const updated = { ...first, promptSections: [...first.promptSections ?? [], note.section, ...note.annotations ? [note.annotations] : []] };
-					const cost = messageBytes(updated) - messageBytes(first);
+					let delivered = note;
+					let updated = { ...first, promptSections: [...first.promptSections ?? [], note.section, ...note.annotations ? [note.annotations] : []] };
+					let cost = messageBytes(updated) - messageBytes(first);
+					if (cost > attachmentRoom && note.annotationCount) {
+						const hint = tools.some(tool => tool.name === 'Read') ? '用 Read 指定此路径和 annotations_only=true，按 offset、limit 分页取回。' : '请缩小引用范围后核对。';
+						const summary: PromptSection = { tag: 'selected-material', text: JSON.stringify(note.path) + ' 有 ' + note.annotationCount + ' 条批注超出本轮内联预算。' + hint };
+						updated = { ...first, promptSections: [...first.promptSections ?? [], summary] };
+						cost = messageBytes(updated) - messageBytes(first);
+						delivered = { path: note.path, section: summary, beforeSend: note.beforeSend };
+					}
 					if (cost > attachmentRoom) continue;
 					attachmentRoom -= cost;
-					attachedNotes.push(note);
+					attachedNotes.push(delivered);
 					outgoing[0] = updated;
 				}
 			}

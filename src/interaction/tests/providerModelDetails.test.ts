@@ -74,7 +74,7 @@ void test('Bailian account IDs receive capabilities from the matching plan and k
 			+ `<thead><tr><th>模型 ID（Model ID）</th><th>模型能力</th></tr></thead><tbody>${rows.join('')}</tbody></table></Tab>\n## 其他信息`,
 		{ headers: { 'content-type': 'text/markdown;charset=UTF-8' } });
 	};
-	const transport: Transport = { fetch, configure() {}, onStatus: () => () => {}, logs: () => [] };
+	const transport: Transport = { fetch, configure() {}, logs: () => [] };
 	const launch = (settings: ScribeSettings) => {
 		let modelCatalog!: ModelCatalogStore;
 		const models = createModelService(credentials, transport, { catalogDetails: (id, model, base) => modelCatalog.details(id, model, base) });
@@ -162,7 +162,7 @@ void test('a provider lists only text models and integrated specialised models, 
 	t.after(() => host.remove());
 	const fetch: Transport['fetch'] = async (input) => new Request(input).url === `${base}/v1/models`
 		? Response.json({ data: directory }) : Response.json({});
-	const transport: Transport = { fetch, configure() {}, onStatus: () => () => {}, logs: () => [] };
+	const transport: Transport = { fetch, configure() {}, logs: () => [] };
 	const credentials: CredentialStore = {
 		read: async () => undefined, readSecret: async () => undefined, list: async () => [], modify: async (_id, change) => change(undefined), delete: async () => {},
 	};

@@ -724,7 +724,7 @@ export function createModelService(
 				if (pdf && features.pdfFormat && pdfMarker) {
 					return applyModelPdf(fields, features.pdfFormat, pdfMarker, await pdf.load(controller.signal));
 				}
-				if (file) return applyModelFileRef(fields, 'chat', file.fileId);
+				if (file) return applyModelFileRef(fields, file.fileId);
 				return video && videoFormat && videoMarker
 					? applyModelVideo(fields, videoFormat, videoMarker, await video.load(controller.signal))
 					: fields;

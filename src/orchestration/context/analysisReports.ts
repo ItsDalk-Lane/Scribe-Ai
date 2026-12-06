@@ -157,10 +157,14 @@ function excerpt(text: string, bytes: number): string {
 	return text.slice(0, end < text.length && newline >= end / 2 ? newline : end).trimEnd();
 }
 
-export function analysisReportSections(groups: [string, AnalysisReport[] | undefined][], budget: number,
+export function analysisReportSections(groups: [string, AnalysisReport[] | undefined][], budget: number, paths: readonly string[],
 	readable?: Map<string, string>, previous?: ReadonlyMap<string, AttachmentVersionHistory>): PromptSection[] {
 	const rows = groups.flatMap(([title, reports]) => (reports ?? []).map((report) => ({ title, ...report })));
-	const sections = new Map<string, string[]>();
+	const order = new Map(paths.map((path, index) => [path, index]));
+	// 正文里的视频链接沿用原有顺序。带路径的报告按输入框里的附件次序交付。
+	const position = ({ source }: AnalysisReport) => source ? order.get(source.path) ?? -1 : -1;
+	rows.sort((a, b) => position(a) - position(b));
+	const sections: { title: string; parts: string[] }[] = [];
 	const indexNotice = `本次有 ${rows.length} 份解析报告。用 Read 按附件顺序读取 attachment-report:1 至 attachment-report:${rows.length} 的完整正文。`;
 	const reserve = readable ? Buffer.byteLength(indexNotice) + 56 : 0;
 	const canIndex = budget >= reserve && readable;
@@ -193,12 +197,13 @@ export function analysisReportSections(groups: [string, AnalysisReport[] | undef
 			}
 			if (readable) readable.set(reference, content);
 		}
-		const parts = sections.get(title) ?? [];
-		parts.push(heading + '\n' + body);
-		sections.set(title, parts);
+		const last = sections.at(-1);
+		const part = heading + '\n' + body;
+		if (last?.title === title) last.parts.push(part);
+		else sections.push({ title, parts: [part] });
 		budget -= size(body);
 	}
-	const result = Array.from(sections, ([title, parts]): PromptSection => ({ tag: 'reference-material', text: `${title}\n${parts.join('\n\n')}` }));
+	const result = sections.map(({ title, parts }): PromptSection => ({ tag: 'reference-material', text: `${title}\n${parts.join('\n\n')}` }));
 	if (omitted && canIndex) {
 		rows.forEach(({ content }, index) => readable.set(`attachment-report:${index + 1}`, content));
 		result.push({ tag: 'reference-material', text: indexNotice });

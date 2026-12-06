@@ -1,6 +1,7 @@
 import { dialogAttachmentLabel, dialogAttachmentList } from '../orchestration/context/dialogAttachments';
 import type { PreparedTool, ToolContext, ToolDefinition, ToolModule } from '../types';
 import { cacheLineBatches } from './support/cacheLines';
+import { isSensitiveFile } from './support/fileBackups';
 import { fileFingerprint, fileToolInput, readToolFile, requiredText, TEXT_LINE_BREAK } from './support/fileAccess';
 import { isImageFile, readCachedImage, readImageFile } from './support/imageData';
 import { authorizedLineRange, recheckToolPath, resolveToolPath } from './support/pathUtils';
@@ -10,11 +11,12 @@ const MAX_READ_RESULT_CHARS = 100_000;
 
 export const readTool = {
 	name: 'Read',
-	description: 'Read a UTF-8 text file with line numbers, or view a PNG, JPEG, GIF or WebP file or direct public HTTP(S) image URL, including links returned by tools. Relative paths start in the vault. External files and URLs may require approval. Use offset and limit only for text. A Jupyter notebook is returned as JSON; cells without an ID can be addressed as cell-0, cell-1, and so on.',
+	description: 'Read numbered UTF-8 lines, or view PNG/JPEG/GIF/WebP files and public HTTP(S) image URLs. Paths are vault-relative. External reads may require approval. For shared note annotations set annotations_only=true. Page text or annotations with offset and limit. Notebook JSON uses cell-N for missing cell IDs.',
 	inputSchema: {
 		type: 'object',
 		properties: {
 			file_path: { type: 'string', description: 'Path to the file.' },
+			annotations_only: { type: 'boolean' },
 			offset: { type: 'integer', minimum: 0, description: 'First line number, starting from 1. Zero also starts at the first line.' },
 			limit: { type: 'integer', minimum: 1, description: 'Number of lines to return.' },
 		},
@@ -25,10 +27,24 @@ export const readTool = {
 	concurrentSafe: true,
 	maxResultSizeChars: MAX_READ_RESULT_CHARS,
 	async prepare(input: unknown, ctx: ToolContext, localReadOnly = false): Promise<PreparedTool> {
-		const args = fileToolInput(input, ['file_path', 'offset', 'limit']);
+		const args = fileToolInput(input, ['file_path', 'offset', 'limit', 'annotations_only']);
 		const file = requiredText(args, 'file_path');
 		const offset = positiveInteger(args.offset, 'offset', 0) ?? 1;
 		const limit = positiveInteger(args.limit, 'limit', 1);
+		if (args.annotations_only !== undefined && typeof args.annotations_only !== 'boolean') throw new Error('annotations_only 必须是布尔值。');
+		if (args.annotations_only) {
+			if (!ctx.readNoteAnnotations || !/\.md$/iu.test(file)) throw new Error('本次任务没有可读取的笔记批注。');
+			const target = await resolveToolPath(ctx, file, 'read');
+			return { async run() {
+				const current = await recheckToolPath(ctx, target, 'read');
+				if (!current.vaultPath || current.stat?.nlink !== 1 || isSensitiveFile(ctx, current)) throw new Error('当前路径无法读取批注。');
+				const content = await readToolFile(ctx, current);
+				const block = await ctx.readNoteAnnotations!(current.vaultPath, content, authorizedLineRange(ctx, current));
+				const rows = block?.split('\n').slice(1) ?? [];
+				const start = Math.max(1, offset), end = start + Math.min(limit ?? 10, 50) - 1;
+				return (await formatLines(current.vaultPath + '（共 ' + rows.length + ' 条批注）', [rows], start, end)).content;
+			} };
+		}
 		const history = ctx.dialogAttachments;
 		if (history && file === dialogAttachmentList) {
 			const start = Math.max(1, offset);

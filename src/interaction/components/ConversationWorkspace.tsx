@@ -2,6 +2,7 @@ import { basename, resolve } from 'node:path';
 import { Modal, type App, type FileSystemAdapter } from 'obsidian';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { SessionController, Workspace } from '../../types';
+import type { WorkspaceGroup } from '../../orchestration/workspace';
 import { Button } from '../../ui/Button';
 import { DialogActions, DialogBody, DialogLayout } from '../../ui/DialogLayout';
 import { Icon } from '../../ui/Icon';
@@ -27,21 +28,27 @@ export function workspaceItem(path: string): WorkspaceItem {
 	return { path, name: basename(path) || path };
 }
 
-function CreateWorkspace({ app, paths, sessions, onCreated, close }: {
+export function setWorkspacePathTooltip(element: HTMLElement, name: string, paths: readonly string[]) {
+	// Obsidian only clamps the horizontal position of top and bottom tooltips.
+	setTooltip(element, [name, ...paths].join('\n'), { placement: 'bottom', classes: ['scribe-workspace-path-tooltip'] });
+}
+
+function WorkspaceEditor({ app, paths, sessions, edit, onCreated, close }: {
 	app: App;
-	paths: readonly WorkspaceItem[];
+	paths: readonly string[];
 	sessions: SessionController;
-	onCreated: (workspace: Workspace) => Promise<void>;
+	edit?: WorkspaceGroup;
+	onCreated?: (workspace: Workspace) => Promise<void>;
 	close: () => void;
 }) {
-	const [folder, setFolder] = useState<WorkspaceItem>();
+	const [folders, setFolders] = useState(() => edit?.folders.map(workspaceItem) ?? []);
 	const [pending, setPending] = useState(false);
 	const [dragging, setDragging] = useState(false);
 	const [error, setError] = useState('');
 	const active = useRef(true);
 	useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
 
-	async function stage(getPath: () => Promise<string | undefined>) {
+	async function stage(getPath: () => Promise<string | undefined>, replace: number) {
 		if (pending) return;
 		setPending(true);
 		setError('');
@@ -50,10 +57,13 @@ function CreateWorkspace({ app, paths, sessions, onCreated, close }: {
 			if (!path || !active.current) return;
 			const choice = await sessions.previewWorkspace?.(path);
 			if (!choice || !active.current) return;
-			if (choice.workspace.mode === 'vault' || paths.some(item => item.path === choice.workspace.path)) {
+			if (choice.workspace.mode === 'vault' || paths.includes(choice.workspace.path)
+				|| folders.some((item, index) => index !== replace && item.path === choice.workspace.path)) {
 				throw new Error(tr('workspace-duplicate'));
 			}
-			setFolder(workspaceItem(choice.workspace.path));
+			const next = folders.slice();
+			next.splice(replace, 1, workspaceItem(choice.workspace.path));
+			setFolders(next);
 		} catch (cause) {
 			if (active.current) setError(String(cause instanceof Error ? cause.message : cause));
 		} finally {
@@ -61,14 +71,16 @@ function CreateWorkspace({ app, paths, sessions, onCreated, close }: {
 		}
 	}
 
-	async function create() {
-		if (!folder || pending || !sessions.addWorkspace) return;
+	async function save() {
+		if (!folders.length || pending) return;
 		setPending(true);
 		setError('');
 		try {
-			const workspace = await sessions.addWorkspace(folder.path);
-			if (!active.current) return;
-			await onCreated(workspace);
+			if (edit) await sessions.editWorkspaceGroup?.(edit, folders.map(folder => folder.path));
+			else if (sessions.addWorkspace && folders[0]) {
+				const workspace = await sessions.addWorkspace(folders[0].path);
+				if (active.current) await onCreated?.(workspace);
+			}
 			if (active.current) close();
 		} catch (cause) {
 			if (active.current) setError(String(cause instanceof Error ? cause.message : cause));
@@ -77,12 +89,12 @@ function CreateWorkspace({ app, paths, sessions, onCreated, close }: {
 		}
 	}
 
-	function pick(document: Document) {
-		return stage(async () => (await pickExternalReference(document, 'folder', tr('workspace-choose-folder'), tr))?.path);
+	function pick(document: Document, replace: number) {
+		return stage(async () => (await pickExternalReference(document, 'folder', tr('workspace-choose-folder'), tr))?.path, replace);
 	}
 
 	return <DialogLayout className="scribe-workspace-create-layout">
-		<DialogBody className="scribe-workspace-create-body" data-dragging={dragging || undefined} data-staged={Boolean(folder)}
+		<DialogBody className="scribe-workspace-create-body" data-dragging={dragging || undefined} data-staged={Boolean(folders.length)}
 			onDragOver={event => {
 				if (!hasDroppableReferences(app, event.dataTransfer)) return;
 				event.preventDefault();
@@ -101,37 +113,56 @@ function CreateWorkspace({ app, paths, sessions, onCreated, close }: {
 					const [ref] = result.refs;
 					if (result.error || result.refs.length !== 1 || ref?.kind !== 'folder') throw new Error(tr('workspace-drop-one-folder'));
 					return ref.addedExternal ? ref.path : resolve((app.vault.adapter as FileSystemAdapter).getBasePath(), ref.path);
-				});
+				}, edit ? folders.length : 0);
 			}}>
-			{folder ? <div className="scribe-workspace-staged">
-				<div className="scribe-workspace-staged-row">
+			{folders.length ? <div className="scribe-workspace-staged">
+				{folders.map((folder, index) => <div className="scribe-workspace-staged-row" key={folder.path}>
 					<Icon name="folder" size="sm" />
 					<bdi ref={element => { if (element) setTooltip(element, folder.path); }}>{folder.name}</bdi>
-					<IconButton icon="x" variant="ghost" size="sm" disabled={pending} aria-label={tr('remove-folder')}
-						onClick={() => { setFolder(undefined); setError(''); }} />
-				</div>
+					{edit && <IconButton icon="folder-sync" variant="ghost" size="sm" disabled={pending}
+						aria-label={`${tr('workspace-change-folder')} · ${folder.name}`}
+						onClick={event => void pick(event.currentTarget.ownerDocument, index)} />}
+					<IconButton icon="x" variant="ghost" size="sm" disabled={pending}
+						aria-label={edit ? `${tr('remove-folder')} · ${folder.name}` : tr('remove-folder')}
+						onClick={() => { setFolders(folders.filter(item => item !== folder)); setError(''); }} />
+				</div>)}
 				<Button variant="ghost" className="scribe-workspace-replace" disabled={pending}
-					onClick={event => void pick(event.currentTarget.ownerDocument)}><Icon name="folder-plus" size="sm" />{tr('workspace-change-folder')}</Button>
+					onClick={event => void pick(event.currentTarget.ownerDocument, edit ? folders.length : 0)}>
+					<Icon name="folder-plus" size="sm" />{tr(edit ? 'workspace-add-folder' : 'workspace-change-folder')}
+				</Button>
 			</div> : <Button variant="ghost" className="scribe-workspace-drop-target" disabled={pending}
-				onClick={event => void pick(event.currentTarget.ownerDocument)}>
+				onClick={event => void pick(event.currentTarget.ownerDocument, 0)}>
 				<span className="scribe-workspace-drop-icon"><Icon name="folder-plus" /></span>
 				<span>{tr('workspace-choose-folder')}</span>
 				<small>{tr('workspace-drop-folder')}</small>
 			</Button>}
 		</DialogBody>
+		{edit && <p className="scribe-workspace-edit-note">{tr('workspace-edit-existing-chats')}</p>}
 		{error && <p className="scribe-workspace-error" role="alert">{error}</p>}
 		<DialogActions>
 			<Button variant="ghost" onClick={close}>{tr('cancel')}</Button>
-			<Button variant="primary" disabled={!folder || pending} onClick={() => void create()}>{tr('workspace-create')}</Button>
+			<Button variant="primary" disabled={!folders.length || pending} onClick={() => void save()}>{tr(edit ? 'save' : 'workspace-create')}</Button>
 		</DialogActions>
 	</DialogLayout>;
 }
 
-export function ConversationWorkspace({ app, sessions, current, paths, disabled, locked, onSelect, onError }: {
+export function openWorkspaceEditor({ restoreFocus, ...props }: Omit<Parameters<typeof WorkspaceEditor>[0], 'close'> & { restoreFocus: () => void }) {
+	const modal = new Modal(props.app);
+	modal.modalEl.addClass('scribe-workspace-create');
+	modal.setTitle(tr(props.edit ? 'workspace-edit' : 'workspace-create'));
+	const root = createModalContentRoot(modal, props.app.keymap);
+	modal.onClose = () => queueMicrotask(() => { root.unmount(); restoreFocus(); });
+	modal.open();
+	root.render(<WorkspaceEditor {...props} close={() => modal.close()} />);
+	return modal;
+}
+
+export function ConversationWorkspace({ app, sessions, current, paths, reservedPaths, disabled, locked, onSelect, onError }: {
 	app: App;
 	sessions: SessionController;
 	current: WorkspaceItem;
 	paths: readonly WorkspaceItem[];
+	reservedPaths?: readonly string[];
 	disabled: boolean;
 	locked: boolean;
 	onSelect: (path: string, prepared?: Workspace) => Promise<void>;
@@ -151,22 +182,12 @@ export function ConversationWorkspace({ app, sessions, current, paths, disabled,
 
 	function create() {
 		if (creating.current) return;
-		const modal = new Modal(app);
-		modal.modalEl.addClass('scribe-workspace-create');
-		modal.setTitle(tr('workspace-create'));
-		const root = createModalContentRoot(modal, app.keymap);
-		creating.current = modal;
-		modal.onClose = () => {
-			creating.current = null;
-			queueMicrotask(() => {
-				root.unmount();
-				if (trigger.current?.isConnected && !trigger.current.disabled) trigger.current.focus({ preventScroll: true });
-			});
-		};
 		setOpen(false);
-		modal.open();
-		root.render(<CreateWorkspace app={app} sessions={sessions} paths={paths} close={() => modal.close()}
-			onCreated={workspace => creating.current === modal ? onSelect(workspace.path, workspace).catch(onError) : Promise.resolve()} />);
+		creating.current = openWorkspaceEditor({ app, sessions, paths: reservedPaths ?? paths.map(item => item.path),
+			restoreFocus: () => {
+				creating.current = null;
+				if (trigger.current?.isConnected && !trigger.current.disabled) trigger.current.focus({ preventScroll: true });
+			}, onCreated: workspace => creating.current ? onSelect(workspace.path, workspace).catch(onError) : Promise.resolve() });
 	}
 
 	function select(path: string) {
@@ -196,7 +217,7 @@ export function ConversationWorkspace({ app, sessions, current, paths, disabled,
 			{rows.map(({ path, name }, index) => <Button key={path} variant="ghost" size="sm" className="scribe-workspace-option"
 				aria-labelledby={`${optionId}-${index}`}
 				aria-current={path === current.path || undefined} ref={element => {
-					if (element) setTooltip(element, `${name}\n${path}`, { placement: 'right', classes: ['scribe-workspace-path-tooltip'] });
+					if (element) setWorkspacePathTooltip(element, name, [path]);
 				}}
 				onClick={() => select(path)}>
 				<Icon name="folder" size="sm" /><bdi id={`${optionId}-${index}`}>{name}</bdi>{path === current.path && <Icon name="check" size="sm" />}

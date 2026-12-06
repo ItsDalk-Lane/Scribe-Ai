@@ -48,7 +48,7 @@ export async function showSlashSummary(app: App, ui: SlashUi, title: string, sum
 	return ui.panel(title, (host) => mountSlashContent(host, () => <ChatMarkdown app={app} content={summary} />), 'reading');
 }
 
-export async function openSlashSettings(plugin: ScribeAiPlugin): Promise<boolean> {
+export async function openScribeSettings(plugin: ScribeAiPlugin): Promise<boolean> {
 	// Obsidian 的插件设置页使用宿主的设置管理器打开。
 	const { setting } = plugin.app as App & {
 		setting?: { open?: () => unknown; openTabById?: (id: string) => unknown };

@@ -1,7 +1,7 @@
 import { tr } from './locales/translate';
 import { guardModelConnection, queuedModelDestination } from '../orchestration/settings/modelConnection';
 import { ConversationWorkspace, workspaceItem } from './components/ConversationWorkspace';
-import type { WorkspaceStatus } from '../orchestration/workspace';
+import { collectWorkspaceGroups, workspaceGroupPaths, type WorkspaceStatus } from '../orchestration/workspace';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import type { FileSystemAdapter, TFile } from 'obsidian';
@@ -50,7 +50,7 @@ import { useMessageQueue } from './useMessageQueue';
 import { useVisibleChatHistory } from './useVisibleChatHistory';
 import { imageLinkSource } from './composerImages';
 import { isImageFile } from '../tools/support/imageData';
-import { chooseSlashAgent, chooseSlashMcp, exportSlash, getSlashTargets, readOnlyMcpTargets, openSlashSettings, reviewChanges,
+import { chooseSlashAgent, chooseSlashMcp, exportSlash, getSlashTargets, readOnlyMcpTargets, openScribeSettings, reviewChanges,
 	showSlashDiff, showSlashSummary, showSlashWarnings, slashNoteChanges } from './slashActions';
 import { parseSlashCommand, readSlashDraft, slashCommandAcceptsArgs, slashCommandAllowed, slashGoalActions } from './slashCommands';
 import type { SlashCommand, SlashCommandName, SlashSubcommand } from './slashCommands';
@@ -1190,7 +1190,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			}
 			case 'export': return exportSlash(app, visibleHistory, args, currentTitle, controls.ui);
 			case 'warnings': return showSlashWarnings(plugin, controls.ui);
-			case 'config': return openSlashSettings(plugin);
+			case 'config': return openScribeSettings(plugin);
 			case 'approve': {
 				const denial = subcommand ? denials.current.find(({ id }) => id === subcommand)
 					: await controls.ui.choose(tr('choose-an-action-to-retry'), [...denials.current].reverse(), approvalLabel);
@@ -1349,16 +1349,13 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const rootWorkspace = rootPath ? { ...workspaceItem(rootPath), name: services.app.vault.getName?.() ?? workspaceItem(rootPath).name } : undefined;
 	const activeDirectory = location?.workspace ?? conversation.workspace;
 	const currentWorkspace = activeDirectory?.mode === 'directory' ? workspaceItem(activeDirectory.path) : rootWorkspace;
-	const workspaceItems = rootWorkspace ? [
-		rootWorkspace,
-		...[...new Set([
-			...services.localState.workspacePaths(),
-			...conversations.flatMap(row => row.workspacePath ? [row.workspacePath] : []),
-			...(activeDirectory?.mode === 'directory' ? [activeDirectory.path] : []),
-		])].filter(path => path !== rootPath).map(workspaceItem),
-	] : [];
+	const groups = rootWorkspace ? collectWorkspaceGroups(rootWorkspace.path, services.localState.workspaceGroups(), [
+		...conversations.flatMap(row => row.workspacePath ? [row.workspacePath] : []),
+		...(activeDirectory?.mode === 'directory' ? [activeDirectory.path] : []),
+	]) : [];
+	const workspaceItems = groups.flatMap(group => group.folders.map(path => path === rootWorkspace?.path ? rootWorkspace : workspaceItem(path)));
 	const workspaceGroups = currentWorkspace && onNewInWorkspace ? {
-		items: workspaceItems, activePath: currentWorkspace.path,
+		items: groups, rootName: rootWorkspace?.name, activePath: currentWorkspace.path, sessions,
 		onNew: (path: string) => onNewInWorkspace(path, path === rootPath),
 	} : undefined;
 	const recentList = {
@@ -1416,7 +1413,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				disabled={loading || managingHistory || workspaceSelecting || workspaceReadOnly}
 				workspaceUnavailable={Boolean(location?.error)}
 				workspacePicker={!dialog && currentWorkspace && <ConversationWorkspace app={services.app} sessions={sessions}
-					current={currentWorkspace} paths={workspaceItems} locked={workspaceLocked || workspaceReadOnly || busy}
+					current={currentWorkspace} paths={workspaceItems} reservedPaths={groups.flatMap(workspaceGroupPaths)} locked={workspaceLocked || workspaceReadOnly || busy}
 					disabled={!selected || !open || !location || loading || managingHistory || workspaceSelecting || !sessions.previewWorkspace}
 					onSelect={selectWorkspace} onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
 				conversationId={conversationId}

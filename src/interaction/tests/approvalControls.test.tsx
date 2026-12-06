@@ -76,6 +76,24 @@ void test('vault-shell permission shows the vault sandbox scope without the unco
 	assert.equal(view.getAllByRole('radio').length, 5);
 });
 
+void test('a batch deletion card focuses the scrollable preview and confirms the full list once', async t => {
+	const mock = hostMock();
+	t.after(() => mock.deregister());
+	const { default: ApprovalView } = await import('../components/ApprovalView');
+	const { uiText } = await import('../uiText');
+	const decisions: ApprovalResult[] = [];
+	const target = 'First chat · 123\nArchived chat · 456';
+	const view = renderInDom(t, <ApprovalView approval={{ title: 'Delete 2 chats', target,
+		decide: (decision) => decisions.push(decision),
+	}} executionMode="ask" />);
+	const preview = view.container.querySelector('.scribe-approval-body');
+	assert.equal(preview?.querySelector('.scribe-chat-path')?.textContent, target);
+	assert.equal(preview?.getAttribute('tabindex'), '0');
+	assert.equal(preview?.ownerDocument.activeElement, preview);
+	dispatchInDom(() => fireEvent.click(view.getByText(uiText().chatApprovalAllow)));
+	assert.deepEqual(decisions, [{ allow: true }]);
+});
+
 void test('web cards name everything that leaves the device: the search query with its original question, or the link to fetch', async t => {
 	const mock = hostMock();
 	t.after(() => mock.deregister());

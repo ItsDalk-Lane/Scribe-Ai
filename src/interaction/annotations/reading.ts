@@ -98,16 +98,48 @@ class ReadingAnnotations {
 	private placements: Placement[] = [];
 	private source: string | undefined;
 	private path: string | undefined;
+	private marked = new WeakMap<HTMLElement, Annotation[]>();
+	private unsubscribe: () => void;
 
 	constructor(private plugin: ScribeAiPlugin, private root: HTMLElement) {
 		this.overlays = new AnnotationOverlayHost({
-			root, collisionArea: { root }, edit: (record, anchor) => this.open(record, anchor), focus: () => root.focus(),
+			root,
+			// 阅读段落可能先在文档外渲染，等显示卡片时再取整块阅读区。
+			get collisionArea() { return { root: root.closest<HTMLElement>('.markdown-preview-view') ?? root }; },
+			edit: (record, anchor) => this.open(record, anchor), focus: () => root.focus(),
 		}, { peers: record => this.plugin.services.annotations.peers(record), openPeer: record => void openAnnotation(this.plugin, record) });
 		const settings = annotationSettings(plugin.services.settings);
 		applyAnnotationTones(root.ownerDocument.body, settings.commentColor, settings.remarkColor);
 		root.addEventListener('pointerover', this.onOver);
 		root.addEventListener('pointerout', this.onOut);
 		root.addEventListener('click', this.onClick);
+		this.unsubscribe = plugin.services.annotations.subscribe(path => {
+			if (path === this.path) this.refreshRecords(path);
+		});
+	}
+
+	private refreshRecords(path: string) {
+		const next = this.plugin.services.annotations.recordsOf(path);
+		const retained = new Set(next);
+		const removed = new Set(this.records.filter(record => !retained.has(record)).map(record => record.id));
+		this.records = next;
+		this.placements = this.placements.filter(item => retained.has(item.record));
+		if (!removed.size) return;
+		this.overlays.closeIfRemoved(next);
+		this.root.querySelectorAll<HTMLElement>('.scribe-annotation-icon').forEach(icon => {
+			if (removed.has(icon.dataset.scribeAnnotation ?? '')) icon.remove();
+		});
+		this.root.querySelectorAll<HTMLElement>('.scribe-annotation').forEach(span => {
+			const records = this.marked.get(span);
+			if (!records?.some(record => removed.has(record.id))) return;
+			const remaining = records.filter(record => retained.has(record));
+			if (!remaining.length) span.replaceWith(...Array.from(span.childNodes));
+			else {
+				this.marked.set(span, remaining);
+				span.dataset.scribeAnnotation = remaining[0]?.id;
+				for (const { kind } of records) span.classList.toggle(`scribe-annotation-${kind}`, remaining.some(record => record.kind === kind));
+			}
+		});
 	}
 
 	/** 打开或切换笔记：换了一篇时收起正在编辑的界面，内容非空就保存。 */
@@ -115,7 +147,7 @@ class ReadingAnnotations {
 		if (this.path !== path) {
 			const session = this.overlays.current?.mode === 'edit' ? this.overlays.current.session : undefined;
 			this.overlays.close('leave');
-			if (session?.value.trim()) void session.save(session.value);
+			if (session) void session.save(session.value);
 			this.path = path;
 			this.source = undefined;
 		}
@@ -153,6 +185,7 @@ class ReadingAnnotations {
 			const shared = done.find(entry => entry.from === item.from && entry.to === item.to);
 			if (shared) {
 				shared.span.classList.add(`scribe-annotation-${kind}`);
+				this.marked.get(shared.span)?.push(record);
 				let last: Node = shared.top;
 				while (last.nextSibling?.nodeName === 'BUTTON') last = last.nextSibling;
 				last.parentNode?.insertBefore(icon(), last.nextSibling);
@@ -167,6 +200,7 @@ class ReadingAnnotations {
 			// 跨出所在段落的文字（比如引了两个列表项）没法用一个标记包住，阅读视图里不画。
 			if (blockOf(start.node) !== blockOf(end.node)) continue;
 			const span = createAnnotationMark(kind);
+			this.marked.set(span, [record]);
 			span.dataset.scribeAnnotation = record.id;
 			wrapText(doc, span, start, end);
 			// 图标排在最外层的包装之后，不落进链接或加粗里面：包装里除了这个标记没有别的有效内容时继续向外走。
@@ -218,47 +252,39 @@ class ReadingAnnotations {
 	}
 
 	private session(record: Annotation, anchor: HTMLElement): EditSession {
-		const { plugin, records, placements } = this;
+		const { plugin } = this;
 		const service = plugin.services.annotations;
-		const forget = () => {
-			records.splice(records.indexOf(record), 1);
-			const item = placements.find(placement => placement.record === record);
-			if (item) placements.splice(placements.indexOf(item), 1);
-			this.root.querySelectorAll(`.scribe-annotation-icon[data-scribe-annotation="${record.id}"]`).forEach(icon => icon.remove());
-			this.root.querySelectorAll(`.scribe-annotation[data-scribe-annotation="${record.id}"]`).forEach(span => {
-				const other = span.classList.contains('scribe-annotation-comment') && span.classList.contains('scribe-annotation-remark');
-				if (other) span.classList.remove(`scribe-annotation-${record.kind}`);
-				else span.replaceWith(...Array.from(span.childNodes));
-			});
-		};
 		return {
 			kind: record.kind, record, anchor, value: record.body,
 			save: async value => {
 				try { service.save(record, value); }
 				catch (cause) { return annotationErrorText(cause); }
-				if (!value.trim()) forget();
 				return undefined;
 			},
 			remove: () => {
 				try { service.remove(record); }
 				catch (cause) { new Notice(annotationErrorText(cause)); return; }
-				forget();
 			},
 			generate: async (input, signal, onText) => {
 				const file = plugin.app.vault.getFileByPath(record.path);
 				if (!file) throw new AnnotationFailure('annotations-selection-changed');
 				const source = await plugin.app.vault.read(file);
-				const item = placements.find(placement => placement.record === record && !placement.lost);
+				const item = locateAll(source, service.recordsOf(record.path)).find(placement => placement.record === record && !placement.lost);
 				const { settings, communication: { models } } = plugin.services;
 				const receiver = annotationReceiver(settings, models);
 				await streamAnnotation({ kind: record.kind, input, selection: item ? source.slice(item.from, item.to) : record.original,
 					note: source, from: item?.from ?? -1, to: item?.to ?? -1, receiver, settings, models, signal, onText,
-					verifySelection: async () => Boolean(plugin.app.vault.getFileByPath(record.path)) && verifyNote(plugin, record.path) });
+					verifySelection: async () => plugin.app.vault.getFileByPath(record.path) === file && await verifyNote(plugin, record.path)
+						&& service.recordsOf(record.path).includes(record) && await plugin.app.vault.read(file) === source });
 			},
 		};
 	}
 
 	destroy() {
+		const state = this.overlays.current;
+		this.overlays.stopGeneration();
+		if (state?.mode === 'edit') void state.session.save(state.session.value);
+		this.unsubscribe();
 		this.root.removeEventListener('pointerover', this.onOver);
 		this.root.removeEventListener('pointerout', this.onOut);
 		this.root.removeEventListener('click', this.onClick);

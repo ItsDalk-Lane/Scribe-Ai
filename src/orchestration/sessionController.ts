@@ -1,4 +1,4 @@
-import { checkWorkspace, prepareWorkspace, vaultWorkspace, withinWorkspace, type Workspace, type WorkspaceRecord } from './workspace';
+import { checkWorkspace, collectWorkspaceGroups, prepareWorkspace, vaultWorkspace, withinWorkspace, workspaceGroupPaths, type Workspace, type WorkspaceGroup, type WorkspaceRecord } from './workspace';
 import { commandExecutionAvailable } from '../tools/external/shellTool';
 import { createProjectRules } from './context/projectRules';
 import { parseSkillReadReceipt } from '../skills/readReceipt';
@@ -62,7 +62,7 @@ import { MissingConversationError } from '../types';
 import type { ModelRequestSnapshot } from '../types';
 import { createFileTally } from './context/fileTally';
 import type {
-	ConversationSnapshot, ConversationStore, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
+	ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
 } from '../types';
 
 type SideRuntime = ReturnType<typeof createSideRuntime> & {
@@ -165,7 +165,7 @@ async function runTask(
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
 		executionMode?: ExecutionMode; models?: RunModels; subagents?: ReturnType<typeof createSubagentController>; child?: ChildRunOptions; skills?: SkillRegistry; goal?: ChatGoal; localState?: LocalState;
-		saveApprovalMode?: SaveApprovalMode; annotations?: Pick<import('./annotations/service').AnnotationService, 'block'>;
+		saveApprovalMode?: SaveApprovalMode; annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>;
 	} = {},
 ): Promise<RunState> {
 	const { providerId, model } = selection;
@@ -356,7 +356,28 @@ async function runTask(
 			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), () => runMode,
 			localState && ((commandCwd, command) => localState.isCommandApproved(commandCwd, command, generic ? cwd : undefined)));
 			ctx.previousWorkspace = saved.runs.at(-1)?.request.workspace ?? (saved.runs.length ? vaultWorkspace(vaultRoot) : undefined);
-			if (!generic && annotations) ctx.annotations = (notePath, content, lines) => annotations.block(notePath, content, lines);
+			if (!generic && annotations) {
+				const sharedNotes = new Map<string, [number, number] | undefined>();
+				ctx.annotations = async (path, content, lines) => {
+					const block = await annotations.block(path, content, lines);
+					if (block) sharedNotes.set(path, lines);
+					return block;
+				};
+				ctx.readNoteAnnotations = async (path, doc, lines) => {
+					if (!sharedNotes.has(path)) throw new Error('当前任务没有共享这篇笔记的批注。');
+					const shared = sharedNotes.get(path);
+					const range: [number, number] | undefined = shared && lines
+						? [Math.max(shared[0], lines[0]), Math.min(shared[1], lines[1])] : shared ?? lines;
+					return annotations.block(path, doc, range);
+				};
+				ctx.prepareAnnotationEdit = (path, doc, key, quote, replacement) => {
+					if (!sharedNotes.has(path) || sharedNotes.get(path)) throw new Error('请先在当前任务中引用整篇笔记及其批注。');
+					return annotations.prepareEdit(path, doc, key, quote, replacement);
+				};
+				ctx.checkUnboundAnnotationEdit = (path, doc, quote) => {
+					if (sharedNotes.has(path) && !sharedNotes.get(path)) annotations.checkUnboundEdit(path, doc, quote);
+				};
+			}
 			if (restored) ctx.resumeEvidence = await createResumeEvidence(ctx, app, restored.run.state.messages);
 			const savedCreation = !generic && restored && !sideSnapshot && runMode === 'ask' && observer.approve && pendingNoteCreation(restored.run);
 			if (savedCreation) {
@@ -740,7 +761,7 @@ export function createSessionController(
 	localState?: LocalState,
 	mediaVideos?: Pick<import('./mediaVideoJobs').MediaVideoJobs, 'forget' | 'restore' | 'dispose' | 'markTemporary'>,
 	/** 笔记批注：引用笔记时把批注段落紧接在笔记原文之后。 */
-	annotations?: Pick<import('./annotations/service').AnnotationService, 'block'>,
+	annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>,
 ): SessionController {
 	const activity = createConversationActivity();
 	const active = new Map<string, ManagedRun & { conversationId: string; controller: AbortController; steering: Steering }>();
@@ -886,45 +907,92 @@ export function createSessionController(
 			activity.indexChanged();
 		} finally { archiving.delete(key); }
 	}
-	async function removeConversation(id: string, expected?: import('../types').ConversationSummary, signal?: AbortSignal) {
-		if (disposed) throw new Error('插件已关闭。');
+	async function renameConversation(id: string, title: string) {
+		if (disposed || deleting.has(id.toLowerCase())) throw new Error('对话当前不可用。');
+		await conversations.rename(id, title);
+		activity.indexChanged();
+	}
+	async function deleteLockedConversation(id: string, expected?: ConversationSummary, signal?: AbortSignal) {
 		signal?.throwIfAborted();
+		await shellJobs?.stopConversation(id);
+		mediaVideos?.forget(id);
+		try { await conversations.delete(id, expected, signal); }
+		catch (error) { mediaVideos?.restore(id); throw error; }
+		activity.forgetReply(id);
+		activity.conversationDeleted(id);
+		subagents.forget(id);
+		shellJobs?.forgetConversation(id);
+		await onConversationDeleted?.(id);
+	}
+	async function removeConversation(id: string) {
+		if (disposed) throw new Error('插件已关闭。');
 		const key = id.toLowerCase();
 		if (conversationIsBusy(key) || subagents.busy(id)) throw new Error('请先停止这段对话中的任务。');
-		if (deleting.has(key)) throw new Error('对话正在删除。');
+		if (deleting.has(key) || archiving.has(key)) throw new Error('对话正在删除或归档。');
 		deleting.add(key);
 		try {
-			await shellJobs?.stopConversation(id);
-			mediaVideos?.forget(id);
-			try { await conversations.delete(id, expected, signal); }
-			catch (error) { mediaVideos?.restore(id); throw error; }
-			activity.forgetReply(id);
-			activity.indexChanged();
-			subagents.forget(id);
-			shellJobs?.forgetConversation(id);
-			await onConversationDeleted?.(id);
+			await deleteLockedConversation(id);
 		} finally {
 			deleting.delete(key);
 		}
 	}
-	async function forkFrom(id: string, taskId?: string) {
-		const branch = await conversations.fork(id, taskId);
-		const source = await conversations.workspaceRecord?.(id);
-		if (localState && conversations.saveWorkspace) {
-			const workspace = source?.workspace ?? vaultWorkspace(workspaceVault());
-			const inherited = { workspace, locked: true as const };
-			await conversations.saveWorkspace(branch.id, inherited, async () => () => {
-				if (!source || localState.workspaceReceipt(id) === workspaceReceipt(source)) {
-					localState.saveWorkspaceReceipt(branch.id, workspaceReceipt(inherited));
+	function matchesConversation(current: ConversationSummary | undefined, expected: ConversationSummary) {
+		return current && current.updatedAt === expected.updatedAt && current.title === expected.title
+			&& current.archived === expected.archived && current.workspacePath === expected.workspacePath;
+	}
+	async function removeConversationBatch(targets: ConversationSummary[], signal: AbortSignal) {
+		if (disposed) throw new Error('插件已关闭。');
+		signal.throwIfAborted();
+		const keys = targets.map(({ id }) => id.toLowerCase());
+		if (keys.some(key => deleting.has(key) || archiving.has(key))) throw new Error('待删除清单中有对话正在删除或归档。');
+		keys.forEach(key => deleting.add(key));
+		const deletedIds: string[] = [];
+		try {
+			for (const { id } of targets) await subagents.controls.load(id);
+			if (targets.some(({ id }) => conversationIsBusy(id.toLowerCase()) || subagents.busy(id))) {
+				throw new Error('待删除清单中有对话正在运行，请先停止任务。');
+			}
+			const current = new Map((await conversations.list()).map(row => [row.id, row]));
+			if (targets.some(row => !matchesConversation(current.get(row.id), row))) {
+				throw new Error('待删除的对话在审批期间已变化，请重新核对整批清单。');
+			}
+			for (const row of targets) {
+				try {
+					await deleteLockedConversation(row.id, row, signal);
+					deletedIds.push(row.id);
+				} catch (error) {
+					return { deletedIds, failure: `${row.id}: ${error instanceof Error ? error.message : String(error)}` };
 				}
-			});
-			branch.workspace = workspace;
+			}
+			return { deletedIds };
+		} finally {
+			keys.forEach(key => deleting.delete(key));
 		}
-		return branch;
+	}
+	async function forkFrom(id: string, taskId?: string) {
+		if (removingWorkspace || deleting.has(id.toLowerCase())) throw new Error('工作区或对话正在删除。');
+		workspaceChanges++;
+		try {
+			const branch = await conversations.fork(id, taskId);
+			const source = await conversations.workspaceRecord?.(id);
+			if (localState && conversations.saveWorkspace) {
+				const workspace = source?.workspace ?? vaultWorkspace(workspaceVault());
+				const inherited = { workspace, locked: true as const };
+				await conversations.saveWorkspace(branch.id, inherited, async () => () => {
+					if (!source || localState.workspaceReceipt(id) === workspaceReceipt(source)) {
+						localState.saveWorkspaceReceipt(branch.id, workspaceReceipt(inherited));
+					}
+				});
+				branch.workspace = workspace;
+			}
+			return branch;
+		} finally {
+			workspaceChanges--;
+		}
 	}
 	const modelRoute = (model: RunContext['model']) => queuedModelDestination(model, models?.modelConnection);
 	const management = createConversationManagement({ store: conversations, activity, active: activeFor, mode: modeFor, saveMode, archive,
-		delete: removeConversation, fork: forkFrom,
+		deleteBatch: removeConversationBatch, rename: renameConversation, fork: forkFrom,
 		selection: async (model, signal) => withPreparedModels(models, () => prepareSelection(initialSelection(model), signal)),
 		route: modelRoute, routed: Boolean(models?.modelConnection),
 		async deliver(delivery, sourceSignal) {
@@ -996,6 +1064,31 @@ export function createSessionController(
 	}
 	const workspaceVault = () => (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const projectLocation = (id: string) => readWorkspace(conversations, id, workspaceVault(), localState);
+	let workspaceWrites = Promise.resolve();
+	let workspaceChanges = 0;
+	let removingWorkspace = false;
+	function manageWorkspace<T>(change: () => Promise<T>): Promise<T> {
+		const next = workspaceWrites.then(() => {
+			if (disposed) throw new Error('插件已关闭。');
+			return change();
+		});
+		workspaceWrites = next.then(() => {}, () => {});
+		return next;
+	}
+	const groupChanged = () => new Error('工作区或对话已变化，请重新打开菜单核对。');
+	const groupCatalog = (rows: readonly import('../types').ConversationSummary[]) => collectWorkspaceGroups(workspaceVault(),
+		localState?.workspaceGroups() ?? [], rows.flatMap(row => row.workspacePath ? [row.workspacePath] : []));
+	function currentGroup(expected: WorkspaceGroup, rows: readonly import('../types').ConversationSummary[]) {
+		const group = groupCatalog(rows).find(item => item.id === expected.id);
+		if (!group || group.pinned !== expected.pinned || JSON.stringify(group.folders) !== JSON.stringify(expected.folders)
+			|| JSON.stringify(group.previousFolders) !== JSON.stringify(expected.previousFolders)) throw groupChanged();
+		return group;
+	}
+	function groupConversations(group: WorkspaceGroup, rows: import('../types').ConversationSummary[]) {
+		if (group.id === workspaceVault()) throw new Error('库根工作区为内置工作区。');
+		const paths = new Set(workspaceGroupPaths(currentGroup(group, rows)));
+		return rows.filter(row => row.workspacePath && paths.has(row.workspacePath));
+	}
 	return {
 		activity,
 		...(localState && conversations.workspaceRecord && conversations.saveWorkspace && {
@@ -1016,23 +1109,74 @@ export function createSessionController(
 			},
 			...(commandExecutionAvailable(settings.shellPreference) && {
 				previewWorkspace: (path: string) => prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope),
-				async addWorkspace(path: string) {
+				addWorkspace: (path: string) => manageWorkspace(async () => {
 					const { workspace } = await prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope);
-					const existing = await conversations.list();
-					if (workspace.mode === 'vault' || localState.workspacePaths().includes(workspace.path)
-						|| existing.some(row => row.workspacePath === workspace.path)) {
+					const groups = groupCatalog(await conversations.list());
+					if (workspace.mode === 'vault' || groups.some(group => workspaceGroupPaths(group).includes(workspace.path))) {
 						throw new Error('此工作区已添加。');
 					}
-					await localState.addWorkspace(workspace.path);
+					await localState.setWorkspaceGroup(workspace.path, { id: workspace.path, folders: [workspace.path] });
 					activity.indexChanged();
 					return workspace;
-				},
+				}),
+				editWorkspaceGroup: (expected: WorkspaceGroup, folders: string[]) => manageWorkspace(async () => {
+					if (expected.id === workspaceVault() || !folders.length || new Set(folders).size !== folders.length) throw groupChanged();
+					const rows = await conversations.list();
+					const group = currentGroup(expected, rows);
+					const reserved = new Set(groupCatalog(rows).filter(other => other.id !== group.id).flatMap(workspaceGroupPaths));
+					for (const path of folders) {
+						if (group.folders.includes(path)) continue;
+						const { workspace } = await prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope);
+						if (workspace.mode !== 'directory' || reserved.has(workspace.path)) throw new Error('此文件夹已属于其他工作区。');
+						if (workspace.path !== path) throw new Error('目录实际位置已变化，请重新选择。');
+					}
+					const previousFolders = workspaceGroupPaths(group).filter(path => !folders.includes(path));
+					await localState.setWorkspaceGroup(group.id, { ...group, folders: [...folders], previousFolders: previousFolders.length ? previousFolders : undefined });
+					activity.indexChanged();
+				}),
+			}),
+			pinWorkspaceGroup: (expected: WorkspaceGroup) => manageWorkspace(async () => {
+				const group = currentGroup(expected, await conversations.list());
+				await localState.setWorkspaceGroup(group.id, { ...group, pinned: group.pinned ? undefined : true });
+				activity.indexChanged();
+			}),
+			workspaceConversations: async (group: WorkspaceGroup) => groupConversations(group, await conversations.list()),
+			deleteWorkspaceGroup: (group: WorkspaceGroup, expected: import('../types').ConversationSummary[]) => manageWorkspace(async () => {
+				if (workspaceChanges) throw groupChanged();
+				removingWorkspace = true;
+				const locked: string[] = [];
+				try {
+					const targets = new Map(expected.map(row => [row.id, row]));
+					const verify = async () => {
+						const rows = groupConversations(group, await conversations.list());
+						if (rows.length !== targets.size || rows.some(row => !matchesConversation(targets.get(row.id), row))) throw groupChanged();
+						return rows;
+					};
+					const rows = await verify();
+					for (const row of rows) {
+						const key = row.id.toLowerCase();
+						if (deleting.has(key) || archiving.has(key)) throw groupChanged();
+						locked.push(key);
+						deleting.add(key);
+					}
+					for (const { id } of rows) await subagents.controls.load(id);
+					if (locked.some(key => conversationIsBusy(key) || subagents.busy(key))) throw new Error('请先停止该工作区中正在运行的任务。');
+					await verify();
+					for (const row of rows) await deleteLockedConversation(row.id, row);
+					await localState.setWorkspaceGroup(group.id);
+					activity.indexChanged();
+				} finally {
+					for (const key of locked) deleting.delete(key);
+					removingWorkspace = false;
+				}
 			}),
 			async changeWorkspace(id: string, workspace: Workspace, expectedVersion?: string) {
+				if (removingWorkspace) throw groupChanged();
 				if (disposed || deleting.has(id.toLowerCase()) || conversationIsBusy(id.toLowerCase()) || subagents.busy(id)) {
 					throw new Error('请先停止此对话的运行。');
 				}
 				const record = { workspace };
+				workspaceChanges++;
 				await conversations.saveWorkspace!(id, record, async (previous, locked) => {
 					if (previous?.workspace.version !== expectedVersion || conversationIsBusy(id.toLowerCase())) {
 						throw new Error('对话状态已变化，请重新打开工作区选择。');
@@ -1049,7 +1193,7 @@ export function createSessionController(
 						localState.saveWorkspaceReceipt('version-' + workspace.version, workspaceReceipt(record));
 						localState.saveWorkspaceReceipt(id, workspaceReceipt(record));
 					};
-				});
+				}).finally(() => { workspaceChanges--; });
 				activity.indexChanged();
 			},
 		}),
@@ -1081,11 +1225,7 @@ export function createSessionController(
 			if (rememberConversation) await conversations.setLastOpened(branch.id);
 			return branch;
 		},
-		async renameConversation(id, title) {
-			if (disposed) throw new Error('插件已关闭。');
-			await conversations.rename(id, title);
-			activity.indexChanged();
-		},
+		renameConversation,
 		deleteConversation: removeConversation,
 		createSideChat(parentRuns, options) {
 			if (disposed) throw new Error('插件已关闭。');

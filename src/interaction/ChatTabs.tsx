@@ -223,7 +223,8 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 		show(newPane(localState.loadExecutionMode(id), snapshot));
 	}
 
-	function close(id: string, remove = false) {
+	const close = useCallback((id: string, remove = false) => {
+		if (!latestWorkspace.current?.panes.some(pane => pane.conversation.id === id)) return;
 		selection.current++;
 		const fallback = newPane(activeMode ?? localState.loadExecutionMode());
 		setWorkspace((current) => {
@@ -248,7 +249,7 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 			}
 			return { activeId: selected, panes };
 		});
-	}
+	}, [activeMode, localState]);
 
 	const updateActivity = useCallback((id: string, activity: ChatTabActivity) => {
 		setWorkspace((current) => {
@@ -286,13 +287,13 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 		}
 	}
 
-	async function remove(id: string) {
-		await sessions.deleteConversation(id);
+	const forgetConversation = useCallback((id: string) => {
 		pendingTitles.current.delete(id);
 		refreshVersion.current++;
 		setIndex((previous) => previous.filter((row) => row.id !== id));
 		close(id, true);
-	}
+	}, [close]);
+	useLayoutEffect(() => sessions.activity.subscribeDeletions(forgetConversation), [sessions, forgetConversation]);
 
 	async function setArchived(id: string, archived: boolean) {
 		await sessions.setConversationArchived(id, archived);
@@ -335,7 +336,7 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 						pane.conversation.id === conversation.id ? { ...pane, executionMode: mode } : pane) })}
 					onNew={newConversationInActiveTab} onArchive={setArchived}
 					onNewInWorkspace={(path, isVault) => void openWorkspaceChat(path, isVault)}
-					onOpen={openHistory} onRename={rename} onDelete={remove} onRefresh={refresh}
+					onOpen={openHistory} onRename={rename} onDelete={id => sessions.deleteConversation(id)} onRefresh={refresh}
 					onFork={(snapshot) => show(newPane(executionMode, snapshot),
 						latestWorkspace.current?.activeId === conversation.id)} onActivity={updateActivity} />
 			</TabPanel>;

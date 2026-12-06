@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { UsageRecord } from '../storage/usageLedger';
 import { summarizeUsage, usageChartKind, usageDayKey, usageDaySpan, usageProviders } from '../usageStats';
-import { resolveUsageRange, type UsageRangeState } from '../usageRange';
+import { resolveUsageRange, usageSelectionWindow, type UsageRangeState } from '../usageRange';
 
 const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
 const record = (time: number, total?: number, extra: Partial<UsageRecord> = {}): UsageRecord =>
@@ -62,17 +62,27 @@ void test('a rolling 24 hour window spans 25 local hours', () => {
 	assert.equal(summarizeUsage(records, resolved, resolved.granularity).buckets.length, 25);
 });
 
-void test('presets resolve to day boundaries and custom ranges pick the granularity from the days touched', () => {
+void test('ranges no longer than 24 hours use hourly buckets even across midnight', () => {
 	const now = at(3, 16, 30);
 	assert.deepEqual(resolveUsageRange(range('today'), now), { start: at(3), end: now, granularity: 'hour' });
 	assert.deepEqual(resolveUsageRange(range('30d'), now), { start: new Date(2026, 10, 4).getTime(), end: now, granularity: 'day' });
 	assert.deepEqual(resolveUsageRange(range('all'), now, at(1, 9)), { start: at(1), end: now, granularity: 'day' });
-	assert.deepEqual(resolveUsageRange(range('all'), now), { start: at(3), end: now, granularity: 'day' });
+	assert.deepEqual(resolveUsageRange(range('all'), now), { start: at(3), end: now, granularity: 'hour' });
 	assert.deepEqual(resolveUsageRange(range('custom', { start: at(2, 12), end: 0, followNow: true }), now),
 		{ start: at(2, 12), end: now, granularity: 'day' });
 	assert.deepEqual(resolveUsageRange(range('custom', { start: at(3, 8), end: at(3, 20) }), now), { start: at(3, 8), end: at(3, 20), granularity: 'hour' });
 	assert.deepEqual(resolveUsageRange(range('custom', { start: at(3, 8), end: at(4, 9), followNow: true }), now),
 		{ start: at(3, 8), end: now, granularity: 'hour' });
+	assert.deepEqual(resolveUsageRange(range('custom', { start: at(2, 23), end: at(3, 6) }), now),
+		{ start: at(2, 23), end: at(3, 6), granularity: 'hour' });
+});
+
+void test('a heatmap selection keeps the original time cutoffs on its first and last days', () => {
+	const partial = { start: at(2, 23), end: at(3, 12) };
+	assert.deepEqual(usageSelectionWindow(partial, { start: '2026-12-03', end: '2026-12-02' }), partial);
+	const selected = usageSelectionWindow(partial, { start: '2026-12-03', end: '2026-12-03' });
+	assert.deepEqual(selected, { start: at(3), end: partial.end });
+	assert.equal(summarizeUsage(records, selected, 'day').tokens, 4000);
 });
 
 void test('the chart switches from bars to the heatmap after 30 days', () => {
@@ -93,4 +103,10 @@ void test('preset ranges count calendar days across a daylight saving change', t
 	const now = new Date(2026, 2, 9, 12).getTime();
 	assert.equal(resolveUsageRange(range('7d'), now).start, new Date(2026, 2, 3).getTime());
 	assert.equal(usageDaySpan(new Date(2026, 2, 3).getTime(), now), 7);
+	const earlier = new Date('2026-11-01T01:15:00-04:00').getTime();
+	const later = new Date('2026-11-01T01:15:00-05:00').getTime();
+	const autumn = { start: new Date(2026, 10, 1).getTime(), end: new Date(2026, 10, 1, 3).getTime() };
+	const { buckets } = summarizeUsage([record(earlier, 5), record(later, 20)], autumn, 'hour');
+	assert.equal(buckets.length, 5);
+	assert.deepEqual(buckets.map(({ tokens }) => tokens), [0, 5, 20, 0, 0]);
 });

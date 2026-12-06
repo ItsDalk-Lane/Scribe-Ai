@@ -47,7 +47,7 @@ void test('dedicated Gemini request sends the original PDF through the selected 
 	let rejectedByProvider = false;
 	const sent: unknown[] = [];
 	const transport: Transport = {
-		configure() {}, onStatus: () => () => {}, logs: () => [],
+		configure() {}, logs: () => [],
 		async fetch(input, init) {
 			const req = new Request(input, init);
 			assert.equal(confirmed, true);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnnotationFailure, annotationTime, type Annotation, type AnnotationKind } from '../../orchestration/annotations/model';
 import type { AnnotationPeer } from '../../orchestration/annotations/service';
 import { AnnotationCard, AnnotationComposer, type AnnotationPeerItem } from '../../ui/AnnotationCard';
@@ -18,10 +18,10 @@ export interface EditSession {
 	/** 新建时的选区；生成期间选区变化要停止生成 */
 	target?: QuickTarget;
 	anchor: AnnotationAnchor;
-	/** 当前输入的内容，由编辑界面随输入更新，离开笔记时据此保存 */
+	/** 可保存的批注正文。提交给 AI 的指令在输入框中单独保留。 */
 	value: string;
 	/** 返回提示文字表示保存被拒、界面保持打开；其余情况由这里收起 */
-	save: (value: string) => Promise<string | undefined>;
+	save: (value: string, leaving?: boolean) => Promise<string | undefined>;
 	generate: (input: string, signal: AbortSignal, onText: (text: string) => void) => Promise<void>;
 	remove: () => void;
 	reattach?: () => void;
@@ -57,7 +57,6 @@ interface OverlayProps {
 
 function CardOverlay({ anchor, record, collisionArea, peers, openPeer, onEdit, onClose }: Omit<OverlayProps, 'state'> & { anchor: HTMLElement; record: Annotation }) {
 	const [items, setItems] = useState<AnnotationPeer[]>([]);
-	const popup = useRef<HTMLDivElement>(null);
 	const lost = Boolean(record.lost);
 	const lostHint = tr('annotation-original-lost');
 	useEffect(() => {
@@ -66,20 +65,23 @@ function CardOverlay({ anchor, record, collisionArea, peers, openPeer, onEdit, o
 		if (!lost) void peers(record).then(found => { if (alive) setItems(found); });
 		return () => { alive = false; };
 	}, [record, lost, peers]);
-	// 鼠标离开图标和卡片区域后消失；从图标移到卡片上时穿过间隙不算离开。
-	useLayoutEffect(() => popup.current ? watchHoverLeave(anchor, popup.current, () => onClose('hover')) : undefined, [anchor, onClose]);
+	// 弹层容器可能稍后才就绪，随卡片表面实际挂载和卸载绑定监听。
+	const bindCard = useCallback((panel: HTMLDivElement | null) => {
+		if (!panel) return;
+		const stopSizing = fitPopupToAvailableSpace(panel);
+		const stopHover = watchHoverLeave(anchor, panel, () => onClose('hover'));
+		return () => { stopHover(); stopSizing?.(); };
+	}, [anchor, onClose]);
 	const kindLabel = annotationKindLabel(record.kind);
 	return <Popover open anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={6} collisionArea={collisionArea}
 		initialFocus={false} finalFocus={false} onOpenChange={(open, detail) => { if (!open) onClose(detail.reason); }}
-		ref={fitPopupToAvailableSpace} className="scribe-annotation-card" role="group" aria-label={tr('annotation-card')}>
-		<div ref={popup}>
-			<AnnotationCard body={record.body} time={annotationTime(record.createdAt)} kind={record.kind} kindLabel={kindLabel}
-				{...(lost && { quote: { label: tr('annotation-original'), text: record.original }, lostHint })}
-				{...(!lost && { peers: { title: tr('annotation-peers', { count: items.length }),
-					items: items.map((peer): AnnotationPeerItem => ({ id: peer.record.id, note: peer.note, body: peer.record.body,
-						time: annotationTime(peer.record.createdAt), onOpen: () => openPeer(peer.record) })) } })}
-				onClick={() => onEdit(record, anchor)} />
-		</div>
+		ref={bindCard} onAnchorHidden={() => onClose('hover')} className="scribe-annotation-card" role="group" aria-label={tr('annotation-card')}>
+		<AnnotationCard body={record.body} time={annotationTime(record.createdAt)} kind={record.kind} kindLabel={kindLabel}
+			{...(lost && { quote: { label: tr('annotation-original'), text: record.original }, lostHint })}
+			{...(!lost && { peers: { title: tr('annotation-peers', { count: items.length }),
+				items: items.map((peer): AnnotationPeerItem => ({ id: peer.record.id, note: peer.note, body: peer.record.body,
+					time: annotationTime(peer.record.createdAt), onOpen: () => openPeer(peer.record) })) } })}
+			onClick={() => onEdit(record, anchor)} />
 	</Popover>;
 }
 
@@ -89,9 +91,11 @@ function EditOverlay({ session, collisionArea, onClose }: { session: EditSession
 	const [status, setStatus] = useState<{ text: string; tone?: 'error' | 'warning' } | undefined>(
 		session.record?.lost ? { text: tr('annotation-original-lost'), tone: 'warning' } : undefined);
 	const active = useRef<AbortController | null>(null);
+	const previousBody = useRef(session.record?.body ?? '');
 	const mounted = useRef(true);
 	const kind = session.kind;
 	useEffect(() => {
+		mounted.current = true;
 		session.interrupt = () => {
 			if (!active.current) return false;
 			active.current.abort();
@@ -100,26 +104,32 @@ function EditOverlay({ session, collisionArea, onClose }: { session: EditSession
 		return () => { mounted.current = false; session.interrupt = undefined; active.current?.abort(); };
 	}, [session]);
 
+	function updateDraft(text: string) {
+		session.value = text;
+		setValue(text);
+	}
+
 	async function generate() {
 		if (active.current || !value.trim()) return;
 		const controller = new AbortController();
 		active.current = controller;
-		// 生成开始前保留原输入的副本：失败且一个字都没生成时恢复原输入。
+		// 第一个正文片段到达前，切换笔记仍保存原批注；输入框保留指令供重试。
 		const draft = value;
-		let produced = false;
+		session.value = previousBody.current;
 		setBusy(true);
 		setStatus({ text: tr('generating') });
 		try {
-			await session.generate(draft, controller.signal, text => { if (mounted.current) { produced = true; setValue(text); } });
+			await session.generate(draft, controller.signal, text => {
+				if (!mounted.current || controller.signal.aborted || !text.trim()) return;
+				previousBody.current = text;
+				updateDraft(text);
+			});
 			if (mounted.current) setStatus(undefined);
 		} catch (cause) {
 			if (mounted.current) setStatus(controller.signal.aborted ? { text: tr('stopped') }
 				: { text: tr('annotation-generation-failed', { reason: annotationErrorText(cause) }), tone: 'error' });
 		} finally {
-			if (mounted.current) {
-				if (!produced) setValue(draft);
-				setBusy(false);
-			}
+			if (mounted.current) setBusy(false);
 			active.current = null;
 		}
 	}
@@ -129,10 +139,10 @@ function EditOverlay({ session, collisionArea, onClose }: { session: EditSession
 		deleteLabel={session.record ? tr(kind === 'comment' ? 'annotation-delete-comment' : 'annotation-delete-remark') : undefined}
 		reattachLabel={session.record?.lost && session.reattach ? tr('annotation-choose-again') : undefined}
 		value={value} busy={busy} status={status} collisionArea={collisionArea}
-		onChange={text => { setValue(text); session.value = text; }}
+		onChange={updateDraft}
 		onGenerate={() => void generate()} onStop={() => active.current?.abort()}
 		onDelete={() => { session.remove(); onClose('button'); }} onReattach={() => { session.reattach?.(); onClose('button'); }}
-		onDismiss={reason => { void session.save(value).then(problem => {
+		onDismiss={reason => { void session.save(session.value).then(problem => {
 			if (problem && mounted.current) setStatus({ text: problem, tone: 'error' });
 			else onClose(reason);
 		}); }} />;
@@ -179,7 +189,7 @@ export class AnnotationOverlayHost {
 		// 计时器挂在元素所在的窗口上，独立窗口关闭时一并清掉。
 		this.timer = win.setTimeout(() => {
 			this.timer = undefined;
-			if (this.hovered === icon && !this.state) this.show({ mode: 'card', anchor: icon, record });
+			if (this.hovered === icon && icon.isConnected && !this.state) this.show({ mode: 'card', anchor: icon, record });
 		}, hoverDelayMs);
 	}
 
@@ -208,7 +218,15 @@ export class AnnotationOverlayHost {
 		this.state = null;
 		this.render();
 		// 点击外部收起时焦点留在用户点到的位置；切换或关闭笔记时不再抢焦点。
-		if (reason !== 'outside-press' && reason !== 'leave') this.options.focus();
+		if (reason !== 'outside-press' && reason !== 'leave' && reason !== 'hover') this.options.focus();
+	}
+
+	closeIfRemoved(records: readonly Annotation[]) {
+		const state = this.state;
+		const record = state?.mode === 'edit' ? state.session.record : state?.record;
+		if (!record || records.includes(record)) return;
+		// A delete inside the editor can close normally and restore its focus before this runs.
+		queueMicrotask(() => { if (this.state === state) this.close('leave'); });
 	}
 
 	/** 生成期间原文变化或笔记关闭：停止生成，返回是否真的停止了一次生成。 */

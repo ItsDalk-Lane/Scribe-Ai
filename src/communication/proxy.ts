@@ -126,10 +126,6 @@ async function resolveProxy(target: URL): Promise<{ proxy?: URL; source: ProxySo
 	return system ? { proxy: parseProxyUrl(system), source: 'system' } : { source: 'direct' };
 }
 
-export async function resolveProxyUrl(target: URL): Promise<URL | undefined> {
-	return (await resolveProxy(target)).proxy;
-}
-
 async function createAgent(target: URL, proxy: URL): Promise<Agent> {
 	const key = `${target.protocol}|${proxy.href}`;
 	const cached = agents.get(key);

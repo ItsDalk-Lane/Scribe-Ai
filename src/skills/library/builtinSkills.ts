@@ -3,7 +3,6 @@ import { gunzipSync } from "node:zlib";
 import builtinSkillAssets from "./builtinSkillAssets";
 import type { SkillPackage } from "./contracts";
 
-export const SKILL_CREATOR_SKILL_NAME = "skill-creator";
 
 export const BUILTIN_SKILL_PROVENANCE = Object.freeze(
   builtinSkillAssets.map(({ name, repository, revision, upstreamPath, license, adaptedFiles }) =>

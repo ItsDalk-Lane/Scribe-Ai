@@ -245,6 +245,7 @@ void test('the model settings entry preserves keyboard edits, offline failures, 
 	assert.equal(max.value, '32000');
 
 	const modalities = named(modal, 'group', text.inputModality);
+	assert.equal(Array.from(modalities.querySelectorAll('button')).some(item => item.textContent === text.modelCapabilityLabels.ear), false);
 	const firstModality = button(modalities, text.modelCapabilityLabels.eye);
 	const secondModality = button(modalities, text.modelCapabilityLabels['file-text']);
 	firstModality.click();

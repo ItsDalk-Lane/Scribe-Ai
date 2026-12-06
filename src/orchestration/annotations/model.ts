@@ -1,7 +1,5 @@
 export type AnnotationKind = 'comment' | 'remark';
 
-export const annotationKinds: readonly AnnotationKind[] = ['comment', 'remark'];
-
 export interface Annotation {
 	id: string;
 	kind: AnnotationKind;
@@ -23,13 +21,17 @@ export interface Annotation {
 	body: string;
 	createdAt: number;
 	updatedAt: number;
+	/** 成功按本条批注写入后标记。编辑批注或重新选取原文时重新待处理。 */
+	applied?: true;
+	/** 创建或跟踪时引文在正文中的重复次数。次数改变时不得盲选剩余同文。 */
+	repeatCount?: number;
 	/** 以下两项只在内存里。失联：笔记还在，但原文找不到。 */
 	lost?: true;
 	/** 按模糊匹配跟随到的位置，不回写文件 */
 	fuzzy?: { from: number; to: number; quote: string };
 }
 
-export type NewAnnotation = Pick<Annotation, 'kind' | 'path' | 'original' | 'quote' | 'plain' | 'before' | 'after' | 'from' | 'to' | 'body'>;
+export type NewAnnotation = Pick<Annotation, 'kind' | 'path' | 'original' | 'quote' | 'plain' | 'before' | 'after' | 'from' | 'to' | 'body' | 'repeatCount'>;
 
 export type AnnotationFailureKey = 'annotations-unavailable' | 'annotations-model-unavailable'
 	| 'annotations-model-incomplete' | 'annotations-model-changed' | 'annotations-selection-changed';

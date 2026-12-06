@@ -1321,7 +1321,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 				if (expected) {
 					const current = await listSummary(id);
 					if (!current || current.title !== expected.title || current.updatedAt !== expected.updatedAt
-						|| current.archived !== expected.archived) throw new Error('待删除的对话在审批期间已变化，请重新核对。');
+						|| current.archived !== expected.archived || current.workspacePath !== expected.workspacePath) throw new Error('待删除的对话在审批期间已变化，请重新核对。');
 				}
 				signal?.throwIfAborted();
 				await recordMigrationChange?.(id, null);

@@ -33,6 +33,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const headingId = useId();
 	const warningId = useId();
 	const text = uiText();
+	const preview = useRef<HTMLDivElement>(null);
 	const list = useRef<HTMLDivElement>(null);
 	const instructionBox = useRef<HTMLTextAreaElement>(null);
 	const [selected, setSelected] = useState(0);
@@ -40,6 +41,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const [telling, setTelling] = useState(false);
 	const [instruction, setInstruction] = useState('');
 	if (!approval) return null;
+	const multiline = approval.target.includes('\n');
 	const shell = approval.kind === 'shell' || approval.kind === 'vault-shell';
 	const access = approval.kind === 'access';
 	const mcp = approval.kind === 'mcp';
@@ -60,7 +62,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const current = options[Math.min(selected, options.length - 1)]!;
 
 	useEffect(() => {
-		list.current?.focus({ preventScroll: true });
+		(preview.current ?? list.current)?.focus({ preventScroll: true });
 	}, []);
 
 	const stopInteraction = (event: ReactPointerEvent | ReactMouseEvent) => event.stopPropagation();
@@ -128,7 +130,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 				<span>{text.chatApprovalHeading}</span>
 				{source}
 			</div>
-			<div className="scribe-approval-body">
+			<div className="scribe-approval-body" ref={multiline ? preview : undefined} tabIndex={multiline ? 0 : undefined}>
 				<h3 id={headingId}>{title}</h3>
 				{approval.intent && <p className="scribe-chat-disclosure" dir="auto">{approval.intent}</p>}
 				{shell && <div>{text.chatWorkingFolder}</div>}

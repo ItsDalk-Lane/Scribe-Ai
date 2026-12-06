@@ -12,11 +12,10 @@ import { chatModelKey } from '../../orchestration/settings/thinking';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
 import type { ScribeSettings } from '../../types';
 import type { LibrarySkill, ManagedSkillLibrary } from '../../skills/library/contracts';
-import type { UsageRecord } from '../../orchestration/storage/usageLedger';
 import type { SkillPageHandle } from '../skills/skillUi';
 import { mockModalHost } from './modalHost';
 
-const sections = ['general', 'personalization', 'models', 'services', 'skills', 'subagents', 'mcp', 'usage', 'advanced'];
+const sections = ['general', 'personalization', 'models', 'services', 'skills', 'subagents', 'mcp', 'advanced'];
 const mediaFolders = [['Image output folder', 'imageDirectory'], ['Video output folder', 'videoDirectory'],
 	['Generated speech output folder', 'speechDirectory']] as const;
 const document = testWindow.document as unknown as Document;
@@ -50,6 +49,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 	let saved = 0;
 	let clearedModelCatalogs = 0;
 	let rejectPdfSave = false;
+	let rejectPanelSave = false;
 	const unload: Array<() => void> = [];
 	const host = document.body.createDiv();
 	t.after(() => host.remove());
@@ -58,13 +58,15 @@ void test('both settings entries use the same Base UI navigation and native sett
 	let probe = deferred<[]>();
 	let warning = deferred<LibrarySkill[]>();
 	let nextWarning: typeof warning | undefined = warning;
-	const usage: UsageRecord[] = [{ at: Date.now() - 60_000, providerId: 'pc', model: 'reads-pdf', kind: 'main', total: 9999, prompt: 5000, cacheRead: 2500 }];
-
 	const plugin = {
 		app,
 		subscribeSettings: () => () => {},
 		register(dispose: () => void) { unload.push(dispose); },
 		saveSettings() { saved++; },
+		async savePanelSettings(update: Partial<ScribeSettings>) {
+			if (rejectPanelSave) throw new Error('Save failed');
+			Object.assign(settings, update);
+		},
 		saveMediaSettings(update: (current: MediaSettings) => MediaSettings) {
 			settings.media = update(settings.media ?? {});
 			return Promise.resolve();
@@ -80,7 +82,6 @@ void test('both settings entries use the same Base UI navigation and native sett
 		},
 		manifest: { name: 'Scribe Ai', version: '1.0.2' },
 		services: { settings, paths: { cache: '', data: '', logs: '' }, logs: { size: () => 0 },
-			usageLedger: { load: async () => usage, subscribe: () => () => {}, firstAt: () => usage[0]?.at },
 			communication: { models: { providers: () => [],
 				modelCapabilities: (_provider: string, model: string) => ({ pdfAnalysis: model !== 'text-only' }),
 				modelType: (_provider: string, model: string) => model === 'image-model' ? 'image' : 'text' },
@@ -114,7 +115,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 			const [definition] = group.items ?? [];
 			assert.ok(definition && 'render' in definition && definition.render);
 			assert.equal(definition.name, 'Scribe Ai');
-			for (const alias of ['Proxy URL', 'Web search', 'PDF analysis', 'Media output folders']) {
+			for (const alias of ['Proxy URL', 'Web search', 'PDF analysis', 'Media output folders', 'Usage view location']) {
 				assert.ok(definition.aliases?.includes(alias));
 			}
 			const shell = new SettingStub(host);
@@ -143,7 +144,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 			assert.ok(keyEvent.defaultPrevented);
 		};
 		assert.deepEqual(tabs().map(el => el.id), sections.map(key => 'scribe-ai-settings-tab-' + key));
-		assert.deepEqual(tabs().map(el => el.textContent), ['General', 'Personalization', 'Models', 'Services', 'Skills', 'Subagents', 'MCP', 'Usage', 'Advanced']);
+		assert.deepEqual(tabs().map(el => el.textContent), ['General', 'Personalization', 'Models', 'Services', 'Skills', 'Subagents', 'MCP', 'Advanced']);
 		for (const key of sections) {
 			assert.equal(button(key).getAttribute('aria-controls'), panel(key).id);
 			assert.equal(panel(key).getAttribute('aria-labelledby'), button(key).id);
@@ -154,6 +155,17 @@ void test('both settings entries use the same Base UI navigation and native sett
 		const location = general.querySelector('select')!;
 		await set(location, native ? 'editor-tab' : 'left-sidebar');
 		assert.equal(settings.chatLocation, native ? 'editor-tab' : 'left-sidebar');
+		const usageLocation = rowFor(general, 'Usage view location')?.querySelector('select');
+		assert.ok(usageLocation);
+		assert.deepEqual(Array.from(usageLocation.options).map(option => option.value), ['right-sidebar', 'left-sidebar', 'editor-tab', 'modal']);
+		assert.equal(usageLocation.value, native ? 'modal' : 'right-sidebar');
+		await set(usageLocation, native ? 'editor-tab' : 'modal');
+		assert.equal(settings.usageLocation, native ? 'editor-tab' : 'modal');
+		assert.equal(settings.annotationLocation, 'right-sidebar');
+		rejectPanelSave = true;
+		await set(usageLocation, 'left-sidebar');
+		assert.equal(usageLocation.value, settings.usageLocation);
+		rejectPanelSave = false;
 		for (const [label, key] of mediaFolders) {
 			const input = rowFor(general, label)?.querySelector('input');
 			assert.ok(input, `${label} is rendered in General`);
@@ -237,19 +249,6 @@ void test('both settings entries use the same Base UI navigation and native sett
 		click('advanced');
 		assert.equal(clearedModelCatalogs, clearedBefore + 1);
 		assert.equal(panel('models').childElementCount, 0);
-
-		// 用量页从设置入口挂载：读账本后显示汇总，离开后卸载。
-		click('usage');
-		current('usage');
-		const usagePanel = panel('usage');
-		assert.ok(usagePanel.querySelector('[role="status"]'));
-		await new Promise<void>(resolve => setImmediate(resolve));
-		assert.ok(usagePanel.querySelector('.scribe-usage-metrics'));
-		assert.equal(usagePanel.querySelector('.scribe-usage-metric-value')?.textContent, '9,999');
-		assert.equal(within(usagePanel).getByRole('tab', { name: /Cache hit rate/ }).querySelector('.scribe-usage-metric-value')?.textContent, '50.0%');
-		assert.ok(usagePanel.querySelector('.scribe-usage-bars'));
-		click('advanced');
-		assert.equal(usagePanel.childElementCount, 0);
 
 		// A late warning and a rejected leave stay local to the current settings instance.
 		warning.resolve([{ error: 'synthetic failure' } as LibrarySkill]);

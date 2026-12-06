@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 import type { ChangeDesc } from '@codemirror/state';
 import { isPublicVaultItem } from '../../interaction/vaultSuggestions';
 import type { ScribeSettings } from '../../types';
-import { annotationBlock, contextOf, followsEdit, locateAll, markdownPlain, placementOf, type Placement } from './locate';
+import { annotationBlock, annotationKey, annotationLocation, contextOf, followsEdit, locateAll, markdownPlain, placementOf, repeatedQuote, type Placement } from './locate';
 import type { Annotation, AnnotationKind, NewAnnotation } from './model';
 import { annotationSettings } from './settings';
 import { createAnnotationStore } from './store';
@@ -14,7 +14,8 @@ export interface AnnotationPeer {
 
 const consistent = (record: Annotation, doc: string) => record.fuzzy
 	? doc.slice(record.fuzzy.from, record.fuzzy.to) === record.fuzzy.quote
-	: doc.slice(record.from, record.to) === record.quote;
+	: Boolean(record.quote) && doc.slice(record.from, record.to) === record.quote
+		&& (!record.repeatCount || record.repeatCount === repeatedQuote(doc, record.quote));
 
 /** 批注的读写入口：文件只在第一次用到时读取，之后都在内存里定位、跟踪和查询。 */
 export function createAnnotations(app: App, settings: ScribeSettings, path: string) {
@@ -38,20 +39,23 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 		catch { return undefined; }
 	};
 	const remove = (record: Annotation) => {
-		store.remove(record);
-		notify(record.path);
+		if (store.remove(record)) notify(record.path);
 	};
 
 	return {
 		store,
 		load,
+		list: () => store.all(),
 		recordsOf: (notePath: string) => store.recordsOf(notePath),
 		subscribe(listener: (notePath: string) => void) {
 			listeners.add(listener);
 			return () => { listeners.delete(listener); };
 		},
 		/** 第一次读取成功后各调用一次：留给旧路径候选的确认框。 */
-		onLoaded(listener: () => void) { loaded.add(listener); },
+		onLoaded(listener: () => void) {
+			loaded.add(listener);
+			return () => { loaded.delete(listener); };
+		},
 
 		/** 编辑器用：把一次编辑映射到各条批注，对不上的按找回顺序整体定位；第 1、2 步采用后回写位置。 */
 		resolve(notePath: string, doc: string, changes?: ChangeDesc): Placement[] {
@@ -59,11 +63,21 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 			if (!records.length) return [];
 			let written = false, relocate = false;
 			for (const record of records) {
-				if (consistent(record, doc)) { record.lost = undefined; continue; }
+				if (consistent(record, doc)) {
+					record.lost = undefined;
+					if (!record.repeatCount && !record.fuzzy) {
+						const count = repeatedQuote(doc, record.quote);
+						if (count) { record.repeatCount = count; written = true; }
+					}
+					continue;
+				}
 				if (changes && !record.lost && followsEdit(record, doc, changes)) written = true;
 				else relocate = true;
 			}
-			if (!relocate) return records.map(placementOf);
+			if (!relocate) {
+				if (written) store.commit();
+				return records.map(placementOf);
+			}
 			const placements = locateAll(doc, records);
 			for (const item of placements) {
 				const { record } = item;
@@ -88,19 +102,29 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 		},
 		/** 返回是否产生了改动。清空即删除；内容没变不写盘。 */
 		save(record: Annotation, body: string): boolean {
+			if (!store.recordsOf(record.path).includes(record)) return false;
 			if (!body.trim()) { remove(record); return true; }
 			if (body === record.body) return false;
 			record.body = body;
+			record.applied = undefined;
 			record.updatedAt = Date.now();
 			store.commit();
+			notify(record.path);
 			return true;
 		},
 		remove,
+		/** 删除确认时核对过的整组记录，一次更新存储和视图。 */
+		removeNote(notePath: string, expected: readonly Annotation[]): boolean {
+			const current = store.recordsOf(notePath);
+			if (current.length !== expected.length || current.some((record, index) => record !== expected[index])) return false;
+			if (store.remove(current)) notify(notePath);
+			return true;
+		},
 		/** 重新附着到新选区；原始引文保留。 */
 		attach(record: Annotation, from: number, to: number, doc: string) {
 			const quote = doc.slice(from, to);
 			Object.assign(record, { quote, plain: markdownPlain(quote), from, to, ...contextOf(doc, from, to),
-				lost: undefined, fuzzy: undefined, updatedAt: Date.now() });
+				lost: undefined, fuzzy: undefined, applied: undefined, repeatCount: repeatedQuote(doc, quote), updatedAt: Date.now() });
 			store.commit();
 			notify(record.path);
 		},
@@ -124,6 +148,55 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 			if (!annotationSettings(settings).sendWithNotes || !await load()) return undefined;
 			const records = store.recordsOf(notePath);
 			return records.length ? annotationBlock(content, records, lines) : undefined;
+		},
+
+		/** 原文恰好命中待处理批注时，自动审核前先区分按批注改稿和独立编辑。 */
+		checkUnboundEdit(notePath: string, doc: string, quote: string) {
+			const records = store.recordsOf(notePath);
+			if (!records.length || !annotationSettings(settings).sendWithNotes) return;
+			const normalized = quote.replace(/\r\n?/gu, '\n');
+			if (locateAll(doc, records).some(p => !p.lost && !p.fuzzy && !p.record.applied
+				&& doc.slice(p.from, p.to).replace(/\r\n?/gu, '\n') === normalized)) {
+				throw new Error('目标原文有本轮共享的待处理批注。落实批注请用该条完整 annotation_key 重新提交，即使原句只出现一次。只有独立于批注的普通编辑才显式传 null。');
+			}
+		},
+		/** 只允许替换当前批注精确绑定的引文。返回的提交动作由文件写入成功回执触发。 */
+		prepareEdit(notePath: string, doc: string, key: string, oldText: string, replacement: string) {
+			const id = key.slice(0, key.lastIndexOf('.'));
+			const entries = store.recordsOf(notePath);
+			const item = locateAll(doc, entries).find(p => p.record.id === id && !p.lost && !p.fuzzy && !p.record.applied && annotationKey(p, doc) === key);
+			const normalize = (v: string) => v.replace(/\r\n?/gu, '\n');
+			if (!annotationSettings(settings).sendWithNotes || !item || !oldText || normalize(doc.slice(item.from, item.to)) !== normalize(oldText)) {
+				throw new Error('批注已变化、已处理或与目标原文不符。请重新引用笔记核对批注。');
+			}
+			const { record, from, to } = item;
+			const newline = doc.match(/\r\n|[\n\r]/u)?.[0] ?? '\n';
+			const inserted = normalize(replacement).replaceAll('\n', newline);
+			const after = doc.slice(0, from) + inserted + doc.slice(to);
+			const location = annotationLocation(doc, item);
+			const originalFrom = record.from, originalTo = record.to, revision = record.updatedAt;
+			const verify = () => {
+				if (!annotationSettings(settings).sendWithNotes || !store.recordsOf(notePath).includes(record)
+					|| record.applied || annotationKey(item, doc, location.headings) !== key || record.from !== originalFrom || record.to !== originalTo) {
+					throw new Error('审批期间批注已变化，请重新核对。');
+				}
+			};
+			const [start, end] = location.lines;
+			const line = start === end ? `第 ${start} 行` : `第 ${start}–${end} 行`;
+			const reason = ['批注目标', ...(location.headings ?? []), line + '，第 ' + location.column + ' 列'].join(' · ');
+			const evidence = { id: record.id, kind: record.kind, body: record.body, quote: doc.slice(from, to), ...location };
+			return { after, reason, evidence, replacement: inserted, verify,
+				async commit() {
+					// 宿主可先通知编辑器重新定位。只更新同一条仍未被用户编辑或重挂的批注。
+					if (!store.recordsOf(notePath).includes(record) || record.updatedAt !== revision) return false;
+					Object.assign(record, { quote: inserted, plain: markdownPlain(inserted), from, to: from + inserted.length,
+						...contextOf(after, from, from + inserted.length), repeatCount: repeatedQuote(after, inserted),
+						applied: true, lost: inserted ? undefined : true, fuzzy: undefined });
+					store.commit();
+					await store.flush();
+					notify(notePath);
+					return true;
+				} };
 		},
 
 		async rename(oldPath: string, newPath: string) {
