@@ -15,6 +15,7 @@ import { PositionedView } from './interaction/positionedView';
 import { USAGE_VIEW, USAGE_VIEW_ICON, UsageView, openUsageModal, usageViewTitle } from './interaction/usage/UsageView';
 import { vaultItemsToReferences } from './interaction/droppedReferences';
 import { ScribeAiSettingTab } from './interaction/SettingsTab';
+import { registerSmoothCaret } from './interaction/smoothCaret';
 import { registerRibbonMenu } from './interaction/ribbonMenu';
 import { openScribeSettings } from './interaction/slashActions';
 import { slashCommandText } from './interaction/slashCommandText';
@@ -146,6 +147,7 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 
 		this.addSettingTab(new ScribeAiSettingTab(this.app, this));
+		registerSmoothCaret(this);
 		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。读已校验的设置，避免每次按键重新归一。
 		this.registerEditorExtension(completionExtension(this.services.completion,
 			() => this.services.settings.completion ?? DEFAULT_COMPLETION_SETTINGS));

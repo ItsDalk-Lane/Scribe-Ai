@@ -229,6 +229,15 @@ body {
   --scribe-annotation-pad: 6px; /* 悬浮输入框的内边距 */
   --scribe-annotation-scrollbar: 6px; /* 输入框与条目列表的滚动条 */
 
+  /* ---------- 平滑光标：竖条滑行与呼吸，颜色由光标所在行的文字色在运行时覆盖 ---------- */
+  --scribe-caret-tone: var(--text-normal);
+  --scribe-caret-width: 2px;
+  --scribe-caret-radius: 1px;
+  --scribe-caret-glide: 180ms cubic-bezier(0.16, 1, 0.3, 1); /* 移动时滑行 */
+  --scribe-caret-fade: 120ms ease; /* 出现与隐藏 */
+  --scribe-caret-breathe: scribe-caret-breathe 2s ease-in-out infinite; /* 停下后呼吸 */
+  --scribe-caret-layer: calc(var(--scribe-layer-tooltip) + 1); /* 批注输入框在弹层里，光标须高于弹层与提示，否则被浮层盖住 */
+
   /* ---------- 光标：跟随宿主习惯 ---------- */
   --scribe-cursor: var(--cursor, default);
 }
@@ -11430,6 +11439,65 @@ button.scribe-annotation-icon:focus-visible {
 .scribe-annotation-orphan-time {
 	flex: none;
 	white-space: nowrap;
+}
+
+/* ---------- 平滑光标：移动时滑行，停下后呼吸 ---------- */
+/* 宿主的 .markdown-source-view.mod-cm6 .cm-content 是三个类，这里四个类压住它，不用 !important。 */
+body.scribe-caret-on .cm-editor .cm-scroller .cm-content {
+	caret-color: transparent;
+}
+
+/* 聊天与批注输入框各自的 caret-color 规则带四个类，这里五个类压住它们。选择器与 smoothCaret.ts 的 CARET_FIELDS 对应。 */
+body.scribe-caret-on .scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-input,
+body.scribe-caret-on .scribe-ui .scribe-ui-popover.scribe-annotation-composer .scribe-annotation-input {
+	caret-color: transparent;
+}
+
+.scribe-caret {
+	position: fixed;
+	z-index: var(--scribe-caret-layer);
+	left: 0;
+	top: 0;
+	width: var(--scribe-caret-width);
+	border-radius: var(--scribe-caret-radius);
+	background: var(--scribe-caret-tone);
+	pointer-events: none;
+	opacity: 0;
+	transform: translate3d(-9999px, -9999px, 0);
+	transition: transform var(--scribe-caret-glide), opacity var(--scribe-caret-fade);
+	will-change: transform;
+}
+
+.scribe-caret-visible {
+	opacity: 1;
+	animation: var(--scribe-caret-breathe);
+}
+
+/* 重新落点：只有这一帧不滑行。 */
+.scribe-caret-jump {
+	transition: none;
+}
+
+@keyframes scribe-caret-breathe {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.1; }
+}
+
+/* 只用来量输入框里的光标坐标：不可见，也不参与页面布局。 */
+.scribe-caret-mirror {
+	position: absolute;
+	top: 0;
+	left: -9999px;
+	visibility: hidden;
+	pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.scribe-caret {
+		--scribe-caret-glide: 0s;
+		--scribe-caret-fade: 0s;
+		--scribe-caret-breathe: none;
+	}
 }
 
 /* @scribe-ui:end */
