@@ -29,3 +29,21 @@ selectUiText([en, zh, tw]);
 	assert.match(errors, /nested\.title.*缺少 zh-TW/u);
 	assert.match(errors, /nested\.content.*占位符不一致/u);
 });
+
+await test('path-scoped rules compare forward-slash paths on every platform', async t => {
+	const root = await mkdtemp(path.join(tmpdir(), 'scribe-language-paths-'));
+	t.after(() => rm(root, { recursive: true, force: true }));
+	const readsLanguage = "import { getLanguage } from 'obsidian';\nexport const language = getLanguage();\n";
+	const put = (file, text) => writeFile(path.join(root, file), text);
+	for (const folder of ['interaction', 'ui/tests', 'communication']) await mkdir(path.join(root, 'src', folder), { recursive: true });
+	await put('src/interaction/uiLanguage.ts', readsLanguage);
+	await put('src/ui/tests/helper.ts', readsLanguage);
+	assert.deepEqual(await checkUiLocalization(root), []);
+	await put('src/communication/fields.ts', "const field = { label: ['Title'] };\n");
+	await put('src/other.ts', readsLanguage);
+	assert.deepEqual(await checkUiLocalization(root), [
+		'src/communication/fields.ts:1 界面文案「媒体字段标签」必须有英文、简体中文和繁体中文三项',
+		'src/other.ts:1 界面语言只能由统一入口读取 Obsidian 设置',
+		'src/other.ts:2 界面语言只能由统一入口读取 Obsidian 设置',
+	]);
+});

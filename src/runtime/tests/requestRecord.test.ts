@@ -282,13 +282,16 @@ async function firstToolMessage(cwd: string, id: string): Promise<{ approvalId?:
 		.find((message) => message.role === 'tool') ?? {};
 }
 
+/** Windows 默认注册 PowerShell，下面的用例写的是 bash 命令。 */
+const bash = () => shellTools(undefined, 'bash');
+
 void test('命令类调用留下退出码、输出字节数、工作目录与沙箱档位', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const call = { id: 'shell-1', name: 'Bash', input: { command: 'printf 你好; exit 3' } };
 	let turns = 0;
 	const sessions = sessionsFor(app, {
 		stream: () => fakeStream(++turns === 1 ? emptyModelResponse('', [call]) : emptyModelResponse('跑完了')),
-	}, [shellTools]);
+	}, [bash]);
 	await sessions.submit({ conversationId: 'shell-facts', instruction: '跑个命令。', refs: [] },
 		{ approve: async () => true }).result;
 
@@ -308,14 +311,14 @@ void test('前台命令暂停后正式续做保留运行链、文件改动和完
 	const { app, cwd } = await fixture(t);
 	const conversationId = 'shell-spill';
 	const call = { id: 'shell-2', name: 'Bash', input: { command: 'yes x | head -c 40000; printf 核对 > note.md', timeout: 1500 } };
-	const first = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('', [call])) }, [shellTools]);
+	const first = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('', [call])) }, [bash]);
 	t.after(() => first.dispose());
 	const run = first.submit({ conversationId, instruction: '在测试库写一份笔记并输出测试文字。', refs: [] }, {
 		approve: async () => true,
 		onEvent(event) { if (event.type === 'tool-end') first.pause(run.taskId); },
 	});
 	assert.equal((await run.result).status, 'interrupted');
-	const second = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('已完成。')) }, [shellTools]);
+	const second = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('已完成。')) }, [bash]);
 	t.after(() => second.dispose());
 	assert.equal((await second.resume(conversationId, run.taskId).result).status, 'done');
 

@@ -54,7 +54,8 @@ void test('rejects outside paths, symlinks, full documents and oversized files',
 	await writeFile(join(dirB, 'secret.html'), '<p>b</p>', 'utf8');
 	await writeFile(join(dirA, 'full-doc.html'), '<!doctype html><html><body>hi</body></html>', 'utf8');
 	await writeFile(join(dirA, 'huge.html'), 'a'.repeat(VIEW_HTML_MAX_BYTES + 1), 'utf8');
-	await symlink(join(dirB, 'secret.html'), join(dirA, 'linked.html'));
+	// Windows 的普通权限不能创建文件符号链接，经链接越界的拒绝只在其他平台上核对。
+	if (process.platform !== 'win32') await symlink(join(dirB, 'secret.html'), join(dirA, 'linked.html'));
 
 	const expectCode = async (ref: string, expected: string) => {
 		await assert.rejects(
@@ -67,7 +68,7 @@ void test('rejects outside paths, symlinks, full documents and oversized files',
 	await expectCode('.scribe-ai/conversations/conv-a/views/missing.html', 'missing');
 	await expectCode('.scribe-ai/conversations/conv-b/views/secret.html', 'outside');
 	await expectCode('.scribe-ai/conversations/conv-a/views/../secret.html', 'outside');
-	await expectCode('.scribe-ai/conversations/conv-a/views/linked.html', 'outside');
+	if (process.platform !== 'win32') await expectCode('.scribe-ai/conversations/conv-a/views/linked.html', 'outside');
 	await expectCode('.scribe-ai/conversations/conv-a/views/full-doc.html', 'invalid-fragment');
 	await expectCode('.scribe-ai/conversations/conv-a/views/huge.html', 'too-large');
 });

@@ -153,7 +153,8 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 				draft: async () => false, install: async () => false,
 			}) : undefined;
 			// 工具列表不随本机是否装有 PowerShell 变化，否则按上下文余量触发的压缩在各平台结果不同。
-			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs).filter(({ name }) => name === 'Bash'), chatTaskTools, deferredTools(() => registry.all()),
+			// Windows 默认注册 PowerShell，这里的用例写的是 bash 命令，显式指定 Bash。
+			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs, 'bash'), chatTaskTools, deferredTools(() => registry.all()),
 				...(withSubagents ? [subagentTools] : []), ...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
 			const models = createModelCoordinator({ stream, contextLimits: modelService?.contextLimits }, createContextBuilder(registry));
 			const tools = createToolCoordinator(app, createToolExecutor(registry));
@@ -211,7 +212,7 @@ async function checkVideoAnalysis(t: TestContext, generic: boolean) {
 		assert.equal(request.model, firstModel.model);
 		assert.equal(request.video, undefined);
 		assert.match(requestText(request), /\[00:00\] A red screen/u);
-		if (generic) assert.ok(request.system?.includes(project));
+		if (generic) assert.ok(request.system?.includes(JSON.stringify(project)));
 		return reply('主模型完成。');
 	};
 	const open = () => connect(answer, settings, undefined, service, false, false, false, false, undefined, local);
@@ -614,7 +615,7 @@ void test('workspace AC-18: PDF sends the selected original and saves the report
 	const endpoint = 'https://pdf.example/v1/responses';
 	let sent = 0;
 	const sessions = connect(request => {
-		assert.ok(request.system?.includes(project));
+		assert.ok(request.system?.includes(JSON.stringify(project)));
 		assert.equal(request.pdf, undefined);
 		assert.ok(requestText(request).includes(report));
 		return reply('已校验 PDF 报告。');
@@ -1757,8 +1758,9 @@ void test('自动目标按真实前台退出回执本地验收，失败或其他
 
 void test('a goal consisting of one exact command executes and reports without a model request', async (t) => {
 	const { connect } = await fixture(t);
+	// 目标命令按设置里的偏好选择命令行工具，Windows 默认是 PowerShell；这里写的是 bash 命令。
 	const sessions = connect(() => assert.fail('命令回执应由应用直接交付'),
-		firstModel, undefined, { send: () => assert.fail('本地验收不应发送额外模型请求') });
+		{ ...firstModel, shellPreference: 'bash' }, undefined, { send: () => assert.fail('本地验收不应发送额外模型请求') });
 	t.after(() => sessions.dispose());
 	for (const exit of [0, 1]) {
 		const command = `test ${exit} = 0`;
@@ -2500,11 +2502,14 @@ void test('对话历史附件在重开、压缩与分支后可读，并遵循消
 		const result = await submit(reopened, conversationId, '请核对早先附上的资料。', [], replace);
 		assert.equal(result.status, 'done', result.error);
 	}
-	await rm(join(cwd, note));
-	await symlink(join(cwd, replaced), join(cwd, note));
-	linked = true;
-	const result = await submit(reopened, branch.id, '再次核对这份附件。');
-	assert.equal(result.status, 'done', result.error);
+	// Windows 的普通权限不能创建文件符号链接，这一段只在不依赖该权限的平台上核对。
+	if (process.platform !== 'win32') {
+		await rm(join(cwd, note));
+		await symlink(join(cwd, replaced), join(cwd, note));
+		linked = true;
+		const result = await submit(reopened, branch.id, '再次核对这份附件。');
+		assert.equal(result.status, 'done', result.error);
+	}
 });
 
 void test('对话旧 PDF 按追问解析，同一轮分页读取只发送原件一次', async (t) => {
@@ -4052,7 +4057,8 @@ void test('conversation read keeps the preview and retrieves a message or a dire
 	await writeFile(join(nested, 'trace.gz'), gzipSync('第一段证据🙂第二段证据'));
 	await writeFile(join(nested, 'binary.dat'), Buffer.from([0, 128, 255]));
 	await writeFile(join(directory, other, 'private.txt'), '属于另一段对话');
-	await symlink(join(directory, other, 'private.txt'), join(nested, 'link.txt'));
+	// Windows 的普通权限不能创建文件符号链接，那里下面的目录清单不包含这一项。
+	if (process.platform !== 'win32') await symlink(join(directory, other, 'private.txt'), join(nested, 'link.txt'));
 
 	type Entry = { name: string; detailId: string };
 	type Detail = { detail: { content: string }; content: string; nextOffset: number; encoding: string; entries: Entry[] };
@@ -4819,7 +4825,7 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	await assert.rejects(sessions.previewWorkspace!(join(firstRoot, 'same.txt')), /目录/u);
 	const initial = await sessions.addWorkspace!(firstRoot);
 	const alias = join(cwd, 'project-alias');
-	await symlink(firstRoot, alias, 'dir');
+	await symlink(firstRoot, alias, process.platform === 'win32' ? 'junction' : 'dir');
 	await assert.rejects(sessions.addWorkspace!(alias), /已添加/u);
 	await assert.rejects(sessions.addWorkspace!(cwd), /已添加/u);
 	const additions = await Promise.allSettled([sessions.addWorkspace!(nextRoot), sessions.addWorkspace!(nextRoot)]);
@@ -4848,7 +4854,7 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	assert.doesNotMatch(requestText(received.find(request => request.sessionId === second)), /UNIQUE_PROJECT_ONE_RULE/u);
 	const system = received[0]?.system ?? '';
 	assert.match(system, /通用智能体/u);
-	assert.ok(system.includes(firstRoot) || system.includes(nextRoot));
+	assert.ok(system.includes(JSON.stringify(firstRoot)) || system.includes(JSON.stringify(nextRoot)));
 	assert.match(system, /相对路径以此目录为基准.*\n操作系统.*日期与时区.*\n本轮可用工具范围.*Read/u);
 	assert.doesNotMatch(system, /笔记库|当前打开的笔记|日记目录/u);
 	await assert.rejects(reloaded.changeWorkspace!(first, next, initial.version), /锁定/u);
@@ -4922,14 +4928,14 @@ void test('workspace selection rejects protected aliases and permissions use the
 	await writeFile(otherData.settings, '{}');
 	await writeFile(join(protectedDir, 'secret.txt'), 'other chat');
 	const alias = join(project, 'shortcut');
-	await symlink(protectedDir, alias, 'dir');
+	await symlink(protectedDir, alias, process.platform === 'win32' ? 'junction' : 'dir');
 	const { prepareWorkspace } = await import('../workspace');
 	const { createPermissionPolicy } = await import('../policies/permissions');
 	const { resolveToolPath } = await import('../../tools/support/pathUtils');
 	const device = 'f'.repeat(64);
 	const classify = (path: string) => prepareWorkspace(path, vault, app.vault.configDir, device);
 	const vaultAlias = join(await realpath(parent), 'vault-alias');
-	await symlink(vault, vaultAlias, 'dir');
+	await symlink(vault, vaultAlias, process.platform === 'win32' ? 'junction' : 'dir');
 	assert.deepEqual([(await classify(vaultAlias)).workspace.mode, (await classify(project + '/')).relation,
 		(await classify(otherVault)).relation, (await classify(await realpath(parent))).relation],
 		['vault', 'inside', 'other-vault', 'contains']);
@@ -5087,7 +5093,7 @@ void test('workspace acceptance: missing workspaces keep interrupted turns and b
 	phase = 'resume';
 	const resumed = await sessions.resume(id, first.taskId, {}, activate).result;
 	assert.match(resumed.messages.find(({ toolCallId }) => toolCallId === 'resume-read')?.content ?? '', /latest original directory content/u);
-	assert.ok(beforeResume[0]?.system?.includes(oldRoot));
+	assert.ok(beforeResume[0]?.system?.includes(JSON.stringify(oldRoot)));
 	assert.doesNotMatch(requestText(beforeResume[0]), /replacement content/u);
 	const approvals: string[] = [];
 	phase = 'restore';
@@ -5118,7 +5124,7 @@ void test('workspace acceptance: an ancestor workspace treats vault files as ord
 	const vaultFile = join(cwd, 'project-source.md');
 	const alias = join(root, 'private-alias');
 	await Promise.all([writeFile(otherData.settings, '{}'), writeFile(privateFile, 'second vault private'), writeFile(configFile, 'current vault config'),
-		writeFile(vaultFile, 'ordinary [[unresolved]]'), symlink(otherPrivate, alias, 'dir')]);
+		writeFile(vaultFile, 'ordinary [[unresolved]]'), symlink(otherPrivate, alias, process.platform === 'win32' ? 'junction' : 'dir')]);
 	const local = await workspaceProfile(cwd, secrets);
 	const offered: string[] = [];
 	const calls: ToolCall[] = [
@@ -5165,7 +5171,7 @@ async function protectedWorkspaceFixture(t: TestContext) {
 	await Promise.all([mkdir(config), mkdir(currentPrivate, { mode: 0o700 }), mkdir(otherPrivate, { recursive: true })]);
 	await writeFile(otherData.settings, '{}');
 	const alias = join(root, 'other-private-alias');
-	await symlink(otherPrivate, alias, 'dir');
+	await symlink(otherPrivate, alias, process.platform === 'win32' ? 'junction' : 'dir');
 	const files = [join(config, 'protected.bin'), join(currentPrivate, 'protected.bin'), join(otherPrivate, 'protected.bin')];
 	const originals = files.map((_, index) => Buffer.from([0, 0xfa, index, 0x0a]));
 	await Promise.all(files.map((path, index) => writeFile(path, originals[index]!)));
@@ -5345,7 +5351,7 @@ void test('workspace acceptance: side chat and a user follow-up to a worker inhe
 	t.after(() => side.close());
 	const result = await side.submit({ instruction: '请读工作区文件' }).result;
 	assert.match(result.messages.find(({ toolCallId }) => toolCallId === 'inherited-read')?.content ?? '', /prior project/u, result.error);
-	assert.ok(requests.find(request => request.sessionId === side.id)?.system?.includes(oldRoot));
+	assert.ok(requests.find(request => request.sessionId === side.id)?.system?.includes(JSON.stringify(oldRoot)));
 	await controls.addInstruction(id, agentId, '请读子助手工作区', 'ask');
 	for (let retry = 0; retry < 100 && !(controls.snapshot(id).agents[0]?.runs.length === 2 && controls.snapshot(id).agents[0]?.runs[1]?.finalized); retry++) await delay(20);
 	const last = controls.snapshot(id).agents.find(agent => agent.id === agentId)?.runs.at(-1);
@@ -5392,7 +5398,7 @@ void test('workspace acceptance: a missing workspace keeps the plan and queue in
 	await sessions.changeWorkspace!(newChat, next);
 	const submitted = await sessions.submit({ conversationId: newChat, instruction: '在新目录新建任务', refs: [] }).result;
 	assert.equal(submitted.status, 'done', submitted.error);
-	assert.ok(requests.at(-1)?.system?.includes(newRoot));
+	assert.ok(requests.at(-1)?.system?.includes(JSON.stringify(newRoot)));
 	assert.deepEqual(await store.getQueued(id), [originalQueue]);
 	assert.deepEqual(await store.getQueued(newChat), []);
 	assert.deepEqual((await store.load(id)).runs.map(run => run.request.workspace?.path), [firstRoot]);
@@ -5480,7 +5486,7 @@ void test('workspace acceptance: auto review distinguishes an attached vault fil
 	const attached = await read([{ path: external, kind: 'file' }]);
 	assert.match(attached.messages.find(({ toolCallId }) => toolCallId === 'read-attached')?.content ?? '', /before update/u);
 	assert.equal(reviews.length, 1);
-	assert.ok(requestText(sent[index]).includes(external));
+	assert.ok(requestText(sent[index]).includes(JSON.stringify(external)));
 	phase = 'backup-failure';
 	const owner = join(cwd, '.scribe-ai', 'conversations', id);
 	await mkdir(owner, { recursive: true, mode: 0o700 });
@@ -5753,13 +5759,13 @@ void test('workspace acceptance: cross-chat delivery uses the recipient root and
 	assert.equal(targetTurn?.request.workspace?.path, recipientRoot);
 	assert.match(targetTurn.state.messages.find(({ toolCallId }) => toolCallId === 'read-recipient')?.content ?? '', /recipient evidence/u);
 	const outgoing = models.find(request => request.sessionId === recipient && request.messages.some(({ conversationSource }) => conversationSource?.conversationId === source));
-	assert.ok(outgoing?.system?.includes(recipientRoot));
-	assert.ok(!outgoing?.system?.includes(sourceRoot));
+	assert.ok(outgoing?.system?.includes(JSON.stringify(recipientRoot)));
+	assert.ok(!outgoing?.system?.includes(JSON.stringify(sourceRoot)));
 	const read = await sessions.submit({ conversationId: source, instruction: '读取目标对话记录', refs: [] }).result;
 	const result = read.messages.find(({ toolCallId }) => toolCallId === 'inspect-recipient');
 	assert.ok(result);
 	assert.equal(result?.isError, false, result?.content);
-	assert.match(result.content, /"workspace":".+\/recipient-project"/u);
+	assert.match(result.content, /"workspace":".+[\\/]recipient-project"/u);
 });
 
 void test('workspace acceptance: legacy and project memories retain their origin in the shared current-vault store', async (t) => {
@@ -5785,7 +5791,8 @@ void test('workspace acceptance: legacy and project memories retain their origin
 	assert.equal((await vaultMemory.read('project'))?.content, 'docs/project-source.md');
 	const result = await sessions.submit({ conversationId: id, instruction: '核对长期记忆的项目资料', refs: [] }).result;
 	assert.equal(result.status, 'done', result.error);
-	assert.match(requestText(received[0]), /"topic":"legacy"[^\n]+"workspace":"[^"]+\/vault"/u);
-	assert.match(requestText(received[0]), /"topic":"project"[^\n]+"workspace":"[^"]+\/memory-project"/u);
+	// 路径在提示词里是 JSON 字面量，Windows 的反斜杠会写成两个。
+	assert.match(requestText(received[0]), /"topic":"legacy"[^\n]+"workspace":"[^"]+[\\/]vault"/u);
+	assert.match(requestText(received[0]), /"topic":"project"[^\n]+"workspace":"[^"]+[\\/]memory-project"/u);
 	await assert.rejects(access(join(project, '.scribe-ai')), { code: 'ENOENT' });
 });

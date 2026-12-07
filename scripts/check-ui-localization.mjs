@@ -9,8 +9,9 @@ const unwrap = node => ts.isAsExpression(node) || ts.isSatisfiesExpression(node)
 
 export async function checkUiLocalization(root) {
 	const errors = [];
-	for await (const file of glob('src/**/*.{ts,tsx}', { cwd: root })) {
-		if (file.split(path.sep).includes('tests') || /\.(?:test|spec|d)\.tsx?$/u.test(file)) continue;
+	for await (const found of glob('src/**/*.{ts,tsx}', { cwd: root })) {
+		const file = found.split(path.sep).join('/');
+		if (file.split('/').includes('tests') || /\.(?:test|spec|d)\.tsx?$/u.test(file)) continue;
 		const source = ts.createSourceFile(file, await readFile(path.join(root, file), 'utf8'), ts.ScriptTarget.Latest, true);
 		const declarations = new Map(source.statements.filter(ts.isVariableStatement)
 			.flatMap(statement => [...statement.declarationList.declarations])

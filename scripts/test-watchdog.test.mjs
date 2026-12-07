@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import test from 'node:test';
-import { runWithMemoryWatchdog } from './test-watchdog.mjs';
+import { descendants, runWithMemoryWatchdog } from './test-watchdog.mjs';
 
 // Holds `mb` MB for a while and reports its pid. Nothing here prints.
 const holder = (pidFile, mb) => `
@@ -66,4 +66,12 @@ test('leaves the run alone while only the total is large, and passes the exit co
 	const exitCode = await runWithMemoryWatchdog(process.execPath, ['-e', middle(pidFile, children, 3, 1500)], 300);
 	assert.equal(exitCode, 3);
 	assert.equal(readFileSync(pidFile, 'utf8').trim().split('\n').length, 5, 'every process must have started');
+});
+
+test('a process older than its recorded parent is not part of the tree', () => {
+	// Windows keeps the parent PID after that parent exits, and can hand the PID to a process in the tree.
+	const tree = descendants([[10, 1, 500, 300], [11, 10, 600, 400], [12, 11, 700, 200], [13, 11, 800, 500]], 10);
+	assert.deepEqual(tree, [{ pid: 10, rssKB: 500 }, { pid: 11, rssKB: 600 }, { pid: 13, rssKB: 800 }]);
+	// macOS and Linux report no creation time, so every recorded parent is trusted.
+	assert.deepEqual(descendants([[10, 1, 500], [11, 10, 600], [12, 11, 700]], 10).map(({ pid }) => pid), [10, 11, 12]);
 });

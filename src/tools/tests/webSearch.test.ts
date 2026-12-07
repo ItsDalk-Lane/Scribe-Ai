@@ -25,6 +25,8 @@ function fixture() {
 		credentialIds: { 'zai-coding-cn': 'zhipu-key', deepseek: 'deepseek-key' } } });
 	const secrets = new Map([['zhipu-key', 'zhipu-fixture'], ['deepseek-key', 'deepseek-fixture'], ['tavily-key', 'tavily-fixture']]);
 	const calls: { destination: string | undefined; auth: string | undefined; args: unknown }[] = [];
+	// 新版 Node 只向仍然存活的请求对象转发取消，等待期间由替身自己握住请求，否则回收后等待永不结束。
+	const inFlight = new Set<Request>();
 	let aborted = false;
 	let badStatus: number | undefined;
 	let badBody = '';
@@ -56,9 +58,12 @@ function fixture() {
 		assert.equal(request.redirect, 'error');
 		calls.push({ destination: request.url, auth: request.headers.get('Authorization') ?? undefined, args: await request.json() });
 		if (aborted) await new Promise((_resolve, reject) => {
-			const cancel = () => reject(new Error('请求已取消'));
+			const cancel = () => { inFlight.delete(request); reject(new Error('请求已取消')); };
 			if (request.signal.aborted) cancel();
-			else request.signal.addEventListener('abort', cancel, { once: true });
+			else {
+				inFlight.add(request);
+				request.signal.addEventListener('abort', cancel, { once: true });
+			}
 		});
 		if (badStatus) return new Response(badBody || null, { status: badStatus });
 		if (request.url === fetchEndpoint) return Response.json(page);

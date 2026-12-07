@@ -1,6 +1,7 @@
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
+import { resolve } from 'node:path';
 import test from 'node:test';
 import type { App } from 'obsidian';
 
@@ -52,6 +53,8 @@ void test('tool note links keep their name, selectable arguments and current not
 	</>);
 	assert.equal(history.queryAllByRole('link').length, 0);
 	assert.ok(history.getByRole('button', { name: /Read · notes\/长标题\.md/u }));
-	assert.ok(history.getByRole('button', { name: /Read · \/fixtures\/notes\/长标题\.md/u }));
+	// 工作区之外的目标显示解析后的绝对路径，分隔符随平台。
+	const outside = resolve(historicalRoot, '../fixtures/notes/长标题.md');
+	assert.ok(history.getByRole('button', { name: (name) => name.startsWith(`Read · ${outside} · `) }));
 	assert.match(history.getByRole('region', { name: 'Working directory' }).textContent ?? '', /\/original-project/u);
 });
