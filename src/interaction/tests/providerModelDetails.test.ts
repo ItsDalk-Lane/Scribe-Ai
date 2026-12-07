@@ -336,3 +336,52 @@ void test('a provider lists only text models and integrated specialised models, 
 		connection: saved.connection, source: 'provider', models: { [image]: { tools: true } },
 	} });
 });
+
+void test('replacing a provider retires only the login slots the plugin created', async (t) => {
+	mockModalHost(t);
+	const { ConfigureProviderModal } = await import('../ProviderConfigModal');
+	const { uiText } = await import('../uiText');
+	const ui = uiText();
+	const doc = testWindow.document as unknown as Document;
+	const host = doc.body.createDiv();
+	const modalHost = host.createDiv();
+	t.after(() => host.remove());
+	const slot = (digit: string) => `scribe-ai-opencode-oauth-${digit.repeat(8)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(4)}-${digit.repeat(12)}`;
+	const previous = slot('1'), next = slot('2'), userKey = 'my-own-key';
+	const secrets = new Map([[previous, 'old-token'], [next, 'new-token'], [userKey, 'user-token']]);
+	const settings = normalizeSettings(null);
+	settings.providerModels.opencode = [chat];
+	settings.communication.credentialIds.opencode = previous;
+	const transport: Transport = { fetch: async () => Response.json({}), configure() {}, logs: () => [] };
+	const credentials: CredentialStore = { read: async () => undefined, readSecret: async () => undefined, list: async () => [],
+		modify: async (_id, change) => change(undefined), delete: async () => {} };
+	const service = createModelService(credentials, transport, {
+		baseUrls: () => settings.communication.baseUrls, protocols: () => settings.communication.protocols,
+	});
+	const modelCatalog = createModelCatalogStore(settings, service);
+	t.after(() => modelCatalog.dispose());
+	const plugin = { services: { settings, communication: { models: service, modelCatalog, transport } },
+		saveSettings: async () => {} } as unknown as ScribeAiPlugin;
+	const app = { modalHost, keymap: { pushScope() {}, popScope() {} },
+		secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null,
+			setSecret: (id: string, value: string) => { secrets.set(id, value); } } } as unknown as App;
+	const lifetime = new AbortController();
+	t.after(() => lifetime.abort());
+	const provider = service.providers().find((entry) => entry.id === 'opencode')!;
+	const save = async (credentialId: string) => {
+		const modal = new ConfigureProviderModal(app, plugin, provider, ui, { mode: 'edit', onSaved() {}, settingsSignal: lifetime.signal });
+		modal.open();
+		t.after(() => modal.close());
+		const draft = modal as unknown as { draftCredentialId: string; save(): Promise<void> };
+		draft.draftCredentialId = credentialId;
+		await draft.save();
+	};
+	await save(next);
+	assert.equal(settings.communication.credentialIds.opencode, next);
+	assert.equal(secrets.get(previous), '');
+	assert.equal(secrets.get(next), 'new-token');
+	// 用户自己命名的条目不是插件的槽位，换关联也不能清掉它。
+	settings.communication.credentialIds.opencode = userKey;
+	await save(next);
+	assert.equal(secrets.get(userKey), 'user-token');
+});

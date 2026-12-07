@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { createHmac } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -105,7 +106,8 @@ void test('workspace AC-18: real image, speech and remote video artifacts stay i
 	const { cwd, settings, credentials, transport, execute, videos, conversations } = await fixture(t);
 	const project = await realpath(await mkdtemp(join(tmpdir(), 'scribe-media-workspace-')));
 	t.after(() => rm(project, { recursive: true, force: true }));
-	const { workspace } = await prepareWorkspace(project, cwd, 'vault-configuration', 'a'.repeat(64));
+	const { workspace } = await prepareWorkspace(project, cwd, 'vault-configuration', 'a'.repeat(64),
+		payload => createHmac('sha256', 'fixture').update(payload).digest('hex'));
 	const task = createTask({ conversationId, instruction: '生成媒体', refs: [], workspace });
 	await conversations.append(conversationId, [{ type: 'start', task,
 		model: { providerId: 'fixture', model: 'fixture' } }]);

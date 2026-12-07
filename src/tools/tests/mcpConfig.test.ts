@@ -222,3 +222,41 @@ void test('导入的 MCP 密钥使用服务器名称存入钥匙串，连接时�
 	await manager.remove(web.id);
 	assert.equal(secrets.get('shared-key'), 'shared-fixture-token');
 });
+
+void test('MCP 替换或移除服务后只回收插件自己分配的密钥条目', async (t) => {
+	let settings = normalizeMcpSettings(undefined);
+	const secrets = new Map([['shared-key', 'shared-fixture-token']]);
+	const manager = createMcpManager({
+		settings: () => settings, commit: (next) => { settings = next; return Promise.resolve(); },
+		storage: { getSecret: (key) => secrets.get(key) || null, setSecret: (key, value) => { secrets.set(key, value); },
+			listSecrets: () => [...secrets.keys()], deleteSecret: (key) => secrets.delete(key) },
+		cwd: process.cwd(), clientInfo: { name: 'test', version: '0.1' }, openBrowser: () => assert.fail(),
+		connect: () => {
+			const load = () => Promise.resolve({ tools: [], resources: false });
+			const result = () => Promise.resolve({ content: '', isError: false });
+			return { start: load, login: load, listTools: () => Promise.resolve([]), callTool: result,
+				listResources: result, readResource: result, close: () => Promise.resolve(), redact: (text) => text };
+		},
+	});
+	t.after(() => manager.dispose());
+	await manager.import([
+		{ name: 'Recycle', id: '', type: 'http', url: 'https://example.test/mcp', enabled: false, secrets: { bearerToken: 'first-token' }, required: true },
+		{ name: 'Other', id: '', type: 'http', url: 'https://other.test/mcp', enabled: false, secrets: { bearerToken: 'other-token' }, required: true },
+	]);
+	const [recycle, other] = settings.servers;
+	assert.ok(recycle && other);
+	const firstKey = recycle.secretRefs?.bearerToken;
+	const otherKey = other.secretRefs?.bearerToken;
+	assert.ok(firstKey && otherKey);
+	assert.equal(secrets.get(firstKey), 'first-token');
+	await manager.save({ ...manager.draft(recycle.id)!, secrets: { bearerToken: 'second-token' } });
+	assert.equal(secrets.has(firstKey), false);
+	assert.equal(secrets.get(settings.servers[0]?.secretRefs?.bearerToken ?? ''), 'second-token');
+	// 用户手动关联的共用条目不属于插件，替换和移除都不能动它。
+	await manager.save({ ...manager.draft(recycle.id)!, secretRefs: { bearerToken: 'shared-key' } });
+	assert.equal(secrets.get('shared-key'), 'shared-fixture-token');
+	assert.equal([...secrets.values()].includes('second-token'), false);
+	await manager.remove(recycle.id);
+	assert.equal(secrets.get('shared-key'), 'shared-fixture-token');
+	assert.equal(secrets.get(otherKey), 'other-token');
+});

@@ -16,6 +16,23 @@ export function credentialIdForProvider(providerId: string): string {
 	return `${SECRET_PREFIX}${providerId}`;
 }
 
+/** 只认插件登录时自建的槽位，用户自己命名的条目永远不动。 */
+export function isOAuthCredentialId(id: string): boolean {
+	return /^scribe-ai-[a-z0-9-]+-oauth-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u.test(id);
+}
+
+export interface SecretEntries {
+	getSecret(id: string): string | null | undefined;
+	setSecret(id: string, value: string): void;
+	deleteSecret?(id: string): boolean;
+}
+
+/** 宿主的 deleteSecret 未写进公开类型：能删就真删，否则退回清空值，至少不留下凭据。 */
+export function removeSecret(storage: SecretEntries, id: string): void {
+	if (storage.deleteSecret) storage.deleteSecret(id);
+	else if (storage.getSecret(id)) storage.setSecret(id, '');
+}
+
 export function parseCredential(secret: string | null): Credential | undefined {
 	if (!secret) return undefined;
 	if (!secret.trimStart().startsWith('{')) return { type: 'api_key', key: secret };

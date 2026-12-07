@@ -32,6 +32,8 @@ export interface McpServer {
 	secretKey?: string;
 	/** 值为钥匙串 ID，连接时按原字段读取。 */
 	secretRefs?: McpSecrets;
+	/** 插件自己分配的钥匙串条目，只有这些能在替换或移除后回收；用户手动关联的条目不动。 */
+	ownedSecrets?: string[];
 }
 
 export interface McpSecrets {
@@ -165,6 +167,8 @@ export function validateMcpDraft(draft: McpServerDraft, allowLegacyHttp = false)
 		enabledTools: readList(draft.enabledTools, text.enabledTools, (v) => !!v.trim()),
 		disabledTools: readList(draft.disabledTools, text.disabledTools, (v) => !!v.trim()),
 		secretKey: settingText(draft.secretKey, text.secretKey),
+		...(Array.isArray(draft.ownedSecrets) ? { ownedSecrets: (draft.ownedSecrets as unknown[])
+			.filter((id): id is string => typeof id === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(id)) } : {}),
 	};
 	if (type === 'stdio') {
 		const command = settingText(draft.command, text.command);

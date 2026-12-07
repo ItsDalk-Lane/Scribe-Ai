@@ -1,23 +1,26 @@
 import { readdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { App } from 'obsidian';
 import { restoreChatGoal } from '../../interaction/chatGoal';
 import { restoredTimelineExpansion } from '../../interaction/chatTimeline';
 import type { ConversationStore, ExecutionMode } from '../../types';
+import { removeSecret } from '../../communication/credentials';
 import type { WorkspaceGroup } from '../workspace';
+import { validWorkspace } from '../workspace';
 import { ensurePrivateStoredDirectory, readStoredJson, storageStat, writeStoredJson } from './jsonFile';
 
 import { conversationDirectory, conversationIdPattern } from './paths';
 
 type LocalStorage = Pick<App, 'loadLocalStorage' | 'saveLocalStorage'> & {
-	secretStorage: Pick<App['secretStorage'], 'getSecret' | 'setSecret'>;
+	secretStorage: Pick<App['secretStorage'], 'getSecret' | 'setSecret'> & { listSecrets?(): string[]; deleteSecret?(id: string): boolean };
 };
 type Goals = Pick<ConversationStore, 'loadGoal' | 'saveGoal'>;
 
 const expansionKey = 'scribe-ai:timeline-expanded';
 const oauthDeviceIdKey = 'oauth-device-id';
 const localProfileKey = 'scribe-ai-local-profile';
+const workspacePrefix = 'scribe-ws-';
 const memoryScopePattern = /^[a-f0-9]{64}$/u;
 const goalKey = (id: string) => `scribe-ai:chat-goal:${id}`;
 export const executionModeKey = (id?: string) => id ? `scribe-ai:execution-mode:${id}` : 'scribe-ai:last-execution-mode';
@@ -55,6 +58,7 @@ interface StoredState {
 	timelineExpanded: string[];
 	oauthDeviceId?: string;
 	approvedCommands: ApprovedCommand[];
+	workspaceReceiptsSwept?: true;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -125,7 +129,7 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		app.secretStorage.setSecret(localProfileKey, device);
 	}
 	const contextScope = createHash('sha256').update(JSON.stringify([device, path])).digest('hex');
-	const workspaceKey = (id: string) => 'scribe-ws-' + createHash('sha256').update(JSON.stringify([contextScope, id])).digest('hex').slice(0, 48);
+	const workspaceKey = (id: string) => workspacePrefix + createHash('sha256').update(JSON.stringify([contextScope, id])).digest('hex').slice(0, 48);
 	const saved = record(await readStoredJson(path));
 	const sameContext = saved.device === device && saved.contextScope === contextScope;
 	const legacyScope = sameContext ? saved.legacyMemoryScope
@@ -155,24 +159,45 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 				return ids.length ? [[path, [...new Set(ids)]]] : [];
 			})) }),
 		...(sameContext && { noteDialogSize: noteDialogSize(saved.noteDialogSize) }),
+		...(sameContext && saved.workspaceReceiptsSwept === true && { workspaceReceiptsSwept: true as const }),
 	};
 	const storageValue = (value: StoredState) => {
 		if (!conversationRoot) return value;
 		const { conversationModes: _modes, ...shared } = value;
 		return shared;
 	};
+	let swept = false;
 	if (conversationRoot) {
+		// 旧版逐对话写入钥匙串的回执已被签名取代，这里回收不再被任何对话引用的历史条目。
+		const listSecrets = app.secretStorage.listSecrets?.bind(app.secretStorage);
+		const sweeping = !state.workspaceReceiptsSwept && Boolean(listSecrets);
+		const kept = new Set<string>();
+		let complete = sweeping;
 		for (const entry of await readdir(conversationRoot, { withFileTypes: true })) {
 			const id = entry.name;
 			if (!entry.isDirectory() || !conversationIdPattern.test(id)) continue;
-			await ensurePrivateStoredDirectory(conversationDirectory(conversationRoot, id));
+			const directory = conversationDirectory(conversationRoot, id);
+			await ensurePrivateStoredDirectory(directory);
 			const local = record(await readStoredJson(localPath(id)));
 			const mode = local.contextScope === contextScope ? executionMode(local.executionMode) : undefined;
 			if (mode) state.conversationModes[id] = mode;
 			else if (state.conversationModes[id]) await writeLocalMode(id, state.conversationModes[id]);
+			if (!sweeping) continue;
+			try {
+				const stored = record(await readStoredJson(join(directory, `${id}.workspace.json`)));
+				kept.add(workspaceKey(id));
+				if (validWorkspace(stored.workspace) && stored.workspace.version) kept.add(workspaceKey('version-' + stored.workspace.version));
+			} catch { complete = false; }
+		}
+		if (complete) {
+			for (const key of listSecrets?.() ?? []) {
+				if (key.startsWith(workspacePrefix) && !kept.has(key)) removeSecret(app.secretStorage, key);
+			}
+			state = { ...state, workspaceReceiptsSwept: true };
+			swept = true;
 		}
 	}
-	if (!sameContext || !Object.prototype.hasOwnProperty.call(saved, 'approvedCommands')
+	if (!sameContext || swept || !Object.prototype.hasOwnProperty.call(saved, 'approvedCommands')
 		|| Object.prototype.hasOwnProperty.call(saved, 'searchVaultHistory')
 		|| (conversationRoot && 'conversationModes' in saved)) await writeStoredJson(path, storageValue(state));
 
@@ -225,6 +250,12 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		memoryScope: contextScope,
 		workspaceReceipt: (id: string) => app.secretStorage.getSecret(workspaceKey(id)),
 		saveWorkspaceReceipt: (id: string, record: string) => app.secretStorage.setSecret(workspaceKey(id), record),
+		signWorkspace: (payload: string) => createHmac('sha256', device).update('workspace-version:' + payload).digest('hex'),
+		forgetWorkspaceReceipt: (id: string, version?: string) => {
+			for (const key of [workspaceKey(id), ...(version ? [workspaceKey('version-' + version)] : [])]) {
+				removeSecret(app.secretStorage, key);
+			}
+		},
 		workspaceGroups: () => persisted.workspaceGroups ?? [],
 		setWorkspaceGroup: (id: string, group?: WorkspaceGroup) => save(current => {
 			const groups = current.workspaceGroups ?? [];

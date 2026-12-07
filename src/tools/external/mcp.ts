@@ -5,8 +5,9 @@ import { createMcpConnection, McpAuthRequiredError } from './mcpConnection';
 import type { McpConnection, McpToolInfo } from './mcpConnection';
 import { validateMcpDraft } from './mcpConfig';
 import type { McpSecrets, McpServer, McpServerDraft, McpSettings } from './mcpConfig';
-import { mergeMcpSecrets, MissingMcpSecretError, readMcpSecrets, storeMcpSecrets, usesMcpSecret } from './mcpSecrets';
+import { mcpSecretKeys, mergeMcpSecrets, MissingMcpSecretError, readMcpSecrets, storeMcpSecrets, usesMcpSecret } from './mcpSecrets';
 import type { McpSecretStorage } from './mcpSecrets';
+import { removeSecret } from '../../communication/credentials';
 
 type Catalog = Awaited<ReturnType<McpConnection['start']>>;
 export type McpServerState = 'disabled' | 'connecting' | 'ready' | 'auth' | 'error';
@@ -113,7 +114,7 @@ export function createMcpManager(options: ManagerOptions) {
 	const lookup = (id: string) => settings().servers.find((server) => server.id === id);
 	const connect = options.connect ?? createMcpConnection;
 	const notify = () => listeners.forEach((listener) => listener());
-	const erase = (key: string | undefined) => { if (key) options.storage.setSecret(key, ''); };
+	const erase = (key: string | undefined) => { if (key) removeSecret(options.storage, key); };
 	const readOnlyKey = (id: string) => 'scribe-ai-mcp-read-only-' + mcpDigest([options.cwd, id]).slice(0, 32);
 	function readOnlyMarks(id: string): Map<string, string> {
 		try {
@@ -269,6 +270,7 @@ export function createMcpManager(options: ManagerOptions) {
 				if (options.storage.getSecret(key)) erase(key);
 			}
 			if (server.secretKey && server.secretKey !== updated?.secretKey && !secretInUse(server.secretKey)) erase(server.secretKey);
+			for (const key of server.ownedSecrets ?? []) if (!secretInUse(key)) erase(key);
 			if (!updated || oauthKey(server) !== oauthKey(updated)) erase(oauthKey(server));
 			if ((!updated || connectionKey(server) !== connectionKey(updated)) && options.storage.getSecret(readOnlyKey(server.id))) {
 				erase(readOnlyKey(server.id));
@@ -306,10 +308,14 @@ export function createMcpManager(options: ManagerOptions) {
 					}
 					const legacy = old?.secretKey;
 					const secretKey = legacy && options.storage.getSecret(legacy) === JSON.stringify(inline) ? legacy : undefined;
-					const refs = mergeMcpSecrets(selected, secretKey ? undefined : storeMcpSecrets(options.storage, value.name, inline, staged));
+					const allocated = secretKey ? undefined : storeMcpSecrets(options.storage, value.name, inline, staged);
+					const refs = mergeMcpSecrets(selected, allocated);
 					validateMcpArgumentRefs(args, refs.args);
 					const secretRefs = Object.values(refs).some((item) => item !== undefined) ? refs : undefined;
+					const ownedSecrets = [...new Set([...old?.ownedSecrets ?? [], ...mcpSecretKeys(allocated)])]
+						.filter((key) => usesMcpSecret(refs, key));
 					const server = { ...value, id: old?.id ?? randomUUID(), args, secretKey, secretRefs,
+						...(ownedSecrets.length ? { ownedSecrets } : {}),
 						enabled: old?.enabled === true && value.enabled, ...(old && { enabledTools: old.enabledTools, disabledTools: old.disabledTools }) };
 					if (server.type === 'stdio' && old && connectionKey(server) !== connectionKey(old)) server.enabled = false;
 					if (old) servers[servers.findIndex((s) => s.id === old.id)] = server;

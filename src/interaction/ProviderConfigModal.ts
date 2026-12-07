@@ -10,7 +10,7 @@ import { drawIcon } from '../ui/host/drawIcon';
 import { createHostBadge, createHostDialogContainer, createHostIconButton, createHostInput } from '../ui/host/nativeControls';
 import { setTooltip } from '../ui/host/tooltip';
 import { dialogClass, emptyStateClass, listItemClass, spinnerClass } from '../ui/presentation';
-import { createCredentialStore, credentialIdForProvider } from '../communication/credentials';
+import { createCredentialStore, credentialIdForProvider, isOAuthCredentialId, removeSecret } from '../communication/credentials';
 import { isVolcengineSubscriptionProvider } from '../communication/extraProviders';
 import { createModelService } from '../communication/providers';
 import type ScribeAiPlugin from '../main';
@@ -179,7 +179,7 @@ export class ConfigureProviderModal extends Modal {
 		this.loginController = null;
 		const linked = new Set(Object.values(this.plugin.services.settings.communication.credentialIds));
 		for (const id of this.pendingOAuthSecrets) {
-			if (!linked.has(id) && this.app.secretStorage.getSecret(id)) this.app.secretStorage.setSecret(id, '');
+			if (!linked.has(id) && this.app.secretStorage.getSecret(id)) removeSecret(this.app.secretStorage, id);
 		}
 		this.pendingOAuthSecrets.clear();
 		this.releasePicker();
@@ -216,6 +216,13 @@ export class ConfigureProviderModal extends Modal {
 			this.plugin.services.communication.transport,
 			{ baseUrls: () => baseUrls, protocols: () => protocols },
 		);
+	}
+
+	/** 换登录或移除服务商后退役插件自建的旧槽位；仍被引用的和用户自建的条目保留。 */
+	private retireCredential(id?: string): void {
+		if (!id || !isOAuthCredentialId(id)) return;
+		if (Object.values(this.plugin.services.settings.communication.credentialIds).includes(id)) return;
+		if (this.app.secretStorage.getSecret(id)) removeSecret(this.app.secretStorage, id);
 	}
 
 	private catalogAddress(): string | undefined {
@@ -841,6 +848,7 @@ export class ConfigureProviderModal extends Modal {
 				else delete settings.communication.protocols[this.provider.id];
 			}
 			// 只记录真的存在于密钥库里的链接，避免留下悬空的 credentialId
+			const previousCredentialId = settings.communication.credentialIds[this.provider.id];
 			if (this.draftCredentialId && this.app.secretStorage.getSecret(this.draftCredentialId)) {
 				settings.communication.credentialIds[this.provider.id] = this.draftCredentialId;
 			} else {
@@ -853,6 +861,7 @@ export class ConfigureProviderModal extends Modal {
 			const { modelType } = this.plugin.services.communication.models;
 			reconcileDefaultModel(settings, (id, model) => (id === providerId ? this.confirmedModelType(model) : undefined) ?? modelType?.(id, model));
 			await this.plugin.saveSettings();
+			this.retireCredential(previousCredentialId);
 			if (this.options.settingsSignal?.aborted) return;
 			if (fetched) await this.plugin.services.communication.modelCatalog.rememberConnection(provider, fetched.connection, fetched.result).catch(() => {});
 			if (this.options.settingsSignal?.aborted) return;
@@ -870,8 +879,10 @@ export class ConfigureProviderModal extends Modal {
 			confirmText: this.text.remove,
 			cancelText: this.text.cancel,
 			onConfirm: async () => {
+				const previousCredentialId = this.plugin.services.settings.communication.credentialIds[this.provider.id];
 				removeProviderSettings(this.plugin.services.settings, this.provider.id, this.plugin.services.communication.models.modelType);
 				await this.plugin.saveSettings();
+				this.retireCredential(previousCredentialId);
 				this.options.onSaved();
 				this.close();
 			},

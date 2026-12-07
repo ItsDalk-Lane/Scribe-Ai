@@ -24,7 +24,7 @@ import { isModelAvailable, isPdfAnalysisModelAvailable, reconcileDefaultModel, s
 import { normalizeMediaSettings, type MediaSettings } from './orchestration/settings/mediaSettings';
 import { updateChatThinking } from './orchestration/settings/thinking';
 import { initializePluginStorage } from './orchestration/storage/pluginStorage';
-import { storeProxyCredentials } from './communication/proxy';
+import { retireProxyCredential, storeProxyCredentials } from './communication/proxy';
 import { createServices } from './services';
 import { sweepRetainedFiles } from './interaction/dataDirectorySettings';
 import type { McpSettings } from './tools/external/mcpConfig';
@@ -323,9 +323,12 @@ export default class ScribeAiPlugin extends Plugin {
 	async saveProxy(value: string, forgetCredentials = false): Promise<void> {
 		await this.enqueueSettingsSave(async () => {
 			const { settings, communication } = this.services;
+			const previousId = settings.communication.proxyCredentialId;
 			const next = storeProxyCredentials(value, this.app.secretStorage, forgetCredentials ? undefined : settings.communication);
 			const updated = { ...settings.communication, proxyCredentialId: undefined, ...next };
 			await this.writeSettings({ ...settings, communication: updated });
+			// 新凭据落盘后才退役旧条目，避免保存失败时两头落空。
+			retireProxyCredential(previousId, updated, this.app.secretStorage);
 			Object.assign(settings.communication, updated);
 			communication.transport.configure(settings.communication);
 		});

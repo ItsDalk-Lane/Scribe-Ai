@@ -26,7 +26,7 @@ import { applyModelDraft } from '../../interaction/modelDraft';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
 import { AGENT_PLAN_PROVIDER_ID, IMAGE_MODELS } from '../../orchestration/settings/mediaSettings';
 import { chatModelKey, updateChatThinking } from '../../orchestration/settings/thinking';
-import { configureProxy, matchesLegacyProxy, readConfiguredProxy, storeProxyCredentials } from '../proxy';
+import { configureProxy, matchesLegacyProxy, readConfiguredProxy, retireProxyCredential, storeProxyCredentials } from '../proxy';
 import type { AuxiliaryUsage, CommunicationSettings, CredentialStore, ModelCatalogDetails, ModelOverride, ModelUsageReceipt,
 	ScribeSettings, Transport } from '../../types';
 
@@ -45,6 +45,23 @@ void test('proxy settings persist only an endpoint and a secret bound to that en
 	assert.deepEqual(storeProxyCredentials(saved.proxyUrl, secrets, saved), saved);
 	assert.throws(() => readConfiguredProxy({ ...saved, proxyUrl: 'socks5://other.example:4321' }, secrets), /没有匹配/u);
 	assert.throws(() => readConfiguredProxy(saved), /没有匹配/u);
+});
+
+void test('saving or unlinking a proxy retires the credential entry it replaced', () => {
+	const values = new Map<string, string>();
+	const secrets = { getSecret: (id: string) => values.get(id), setSecret: (id: string, value: string) => { values.set(id, value); } };
+	const first = storeProxyCredentials('socks5://account:first@proxy.example:4321', secrets);
+	const second = storeProxyCredentials('socks5://account:second@proxy.example:4321', secrets, first);
+	const firstId = first.proxyCredentialId, secondId = second.proxyCredentialId;
+	assert.ok(firstId && secondId && secondId !== firstId);
+	retireProxyCredential(firstId, second, secrets);
+	assert.equal(values.get(firstId), '');
+	assert.equal(readConfiguredProxy(second, secrets), 'socks5://account:second@proxy.example:4321');
+	// 解除关联后旧条目同样不留在钥匙串里。
+	const unlinked = storeProxyCredentials(second.proxyUrl, secrets);
+	retireProxyCredential(secondId, unlinked, secrets);
+	assert.equal(unlinked.proxyCredentialId, undefined);
+	assert.equal(values.get(secondId), '');
 });
 let openAIBody: Record<string, unknown> = {};
 let openAIAuthorization = '';

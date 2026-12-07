@@ -1,4 +1,4 @@
-import { checkWorkspace, collectWorkspaceGroups, prepareWorkspace, vaultWorkspace, withinWorkspace, workspaceGroupPaths, type Workspace, type WorkspaceGroup, type WorkspaceRecord } from './workspace';
+import { checkWorkspace, collectWorkspaceGroups, hasWorkspaceSignature, prepareWorkspace, vaultWorkspace, withinWorkspace, workspaceGroupPaths, type Workspace, type WorkspaceGroup, type WorkspaceRecord } from './workspace';
 import { commandExecutionAvailable } from '../tools/external/shellTool';
 import { createProjectRules } from './context/projectRules';
 import { parseSkillReadReceipt } from '../skills/readReceipt';
@@ -109,6 +109,9 @@ function workspaceReceipt(record: WorkspaceRecord): string {
 		record.workspace.device, record.workspace.version])).digest('hex');
 }
 
+/** 新版确认凭据是 version 里的本机签名；旧记录仍走钥匙串回执。 */
+const workspaceSigned = (workspace: Workspace, state?: LocalState) => Boolean(state && hasWorkspaceSignature(workspace, state.signWorkspace));
+
 async function readWorkspace(store: ConversationStore, id: string, vaultRoot: string, state?: LocalState) {
 	const record = await store.workspaceRecord?.(id);
 	const receipt = state?.workspaceReceipt?.(id);
@@ -123,7 +126,7 @@ async function readWorkspace(store: ConversationStore, id: string, vaultRoot: st
 		if (record.workspace.mode === 'vault' && !receipt?.startsWith('v1:')) return vaultWorkspace(vaultRoot);
 		throw new Error('此工作区由另一台设备选择。');
 	}
-	if (receipt !== workspaceReceipt(record)) throw new Error('工作区记录与本机确认不一致，请重新选择目录。');
+	if (!workspaceSigned(record.workspace, state) && receipt !== workspaceReceipt(record)) throw new Error('工作区记录与本机确认不一致，请重新选择目录。');
 	return record.workspace;
 }
 
@@ -290,7 +293,8 @@ async function runTask(
 		const check = generic ? async () => {
 			await checkWorkspace(workspace, localState?.memoryScope);
 			if (!commandExecutionAvailable(settings.shellPreference)) throw new Error('此环境不支持工作区命令执行。');
-			if (localState?.workspaceReceipt?.('version-' + workspace.version) !== workspaceReceipt({ workspace })) {
+			if (!workspaceSigned(workspace, localState)
+				&& localState?.workspaceReceipt?.('version-' + workspace.version) !== workspaceReceipt({ workspace })) {
 				throw new Error('本轮工作区与本机确认不一致，请重新选择目录。');
 			}
 		} : undefined;
@@ -916,8 +920,10 @@ export function createSessionController(
 		signal?.throwIfAborted();
 		await shellJobs?.stopConversation(id);
 		mediaVideos?.forget(id);
+		const workspace = localState ? await conversations.workspaceRecord?.(id).catch(() => undefined) : undefined;
 		try { await conversations.delete(id, expected, signal); }
 		catch (error) { mediaVideos?.restore(id); throw error; }
+		localState?.forgetWorkspaceReceipt(id, workspace?.workspace.version);
 		activity.forgetReply(id);
 		activity.conversationDeleted(id);
 		subagents.forget(id);
@@ -979,6 +985,7 @@ export function createSessionController(
 				const workspace = source?.workspace ?? vaultWorkspace(workspaceVault());
 				const inherited = { workspace, locked: true as const };
 				await conversations.saveWorkspace(branch.id, inherited, async () => () => {
+					if (workspaceSigned(inherited.workspace, localState)) return;
 					if (!source || localState.workspaceReceipt(id) === workspaceReceipt(source)) {
 						localState.saveWorkspaceReceipt(branch.id, workspaceReceipt(inherited));
 					}
@@ -1108,9 +1115,9 @@ export function createSessionController(
 				}
 			},
 			...(commandExecutionAvailable(settings.shellPreference) && {
-				previewWorkspace: (path: string) => prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope),
+				previewWorkspace: (path: string) => prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope, localState.signWorkspace),
 				addWorkspace: (path: string) => manageWorkspace(async () => {
-					const { workspace } = await prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope);
+					const { workspace } = await prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope, localState.signWorkspace);
 					const groups = groupCatalog(await conversations.list());
 					if (workspace.mode === 'vault' || groups.some(group => workspaceGroupPaths(group).includes(workspace.path))) {
 						throw new Error('此工作区已添加。');
@@ -1126,7 +1133,7 @@ export function createSessionController(
 					const reserved = new Set(groupCatalog(rows).filter(other => other.id !== group.id).flatMap(workspaceGroupPaths));
 					for (const path of folders) {
 						if (group.folders.includes(path)) continue;
-						const { workspace } = await prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope);
+						const { workspace } = await prepareWorkspace(path, workspaceVault(), app.vault.configDir, localState.memoryScope, localState.signWorkspace);
 						if (workspace.mode !== 'directory' || reserved.has(workspace.path)) throw new Error('此文件夹已属于其他工作区。');
 						if (workspace.path !== path) throw new Error('目录实际位置已变化，请重新选择。');
 					}
@@ -1185,13 +1192,13 @@ export function createSessionController(
 					if (previous?.workspace.mode === 'directory') {
 						await checkWorkspace(previous.workspace, localState.memoryScope).catch(() => { throw new Error('原工作区不可用，请新建对话。'); });
 					}
-					const verified = await prepareWorkspace(workspace.path, workspaceVault(), app.vault.configDir, localState.memoryScope);
+					const verified = await prepareWorkspace(workspace.path, workspaceVault(), app.vault.configDir, localState.memoryScope, localState.signWorkspace);
 					if (verified.workspace.path !== workspace.path || verified.workspace.mode !== workspace.mode || workspace.device !== localState.memoryScope) {
 						throw new Error('目录实际位置已变化，请重新选择。');
 					}
+					if (!workspaceSigned(workspace, localState)) throw new Error('工作区确认已失效，请重新选择目录。');
 					return () => {
-						localState.saveWorkspaceReceipt('version-' + workspace.version, workspaceReceipt(record));
-						localState.saveWorkspaceReceipt(id, workspaceReceipt(record));
+						// 确认凭据在 version 的签名里，随对话记录保存，不再写入钥匙串。
 					};
 				}).finally(() => { workspaceChanges--; });
 				activity.indexChanged();

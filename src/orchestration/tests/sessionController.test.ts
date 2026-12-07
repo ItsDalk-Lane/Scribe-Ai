@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, truncate, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -116,7 +116,8 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 	const ruleReads: string[] = [];
 	const secrets = new Map<string, string>();
 	const app = { secretStorage: { getSecret: (id: string) => secrets.get(id) ?? null,
-		setSecret: (id: string, value: string) => { secrets.set(id, value); } },
+		setSecret: (id: string, value: string) => { secrets.set(id, value); }, listSecrets: () => [...secrets.keys()],
+			deleteSecret: (id: string) => secrets.delete(id) },
 		workspace: { getActiveFile: () => activeNote ? { path: activeNote } : null }, vault: {
 		adapter: {
 			getBasePath: () => cwd,
@@ -4805,7 +4806,8 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	const stateFile = join(cwd, 'state.json');
 	const profile = { loadLocalStorage: () => undefined, saveLocalStorage: () => {},
 		secretStorage: { getSecret: (key: string) => secrets.get(key) ?? null,
-			setSecret: (key: string, value: string) => { assert.match(key, /^[a-z0-9-]{1,64}$/u); secrets.set(key, value); } } };
+			setSecret: (key: string, value: string) => { assert.match(key, /^[a-z0-9-]{1,64}$/u); secrets.set(key, value); },
+			listSecrets: () => [...secrets.keys()], deleteSecret: (key: string) => secrets.delete(key) } };
 	const state = await initializeLocalState(stateFile, profile, []);
 	const received: ModelRequest[] = [];
 	const stream: ModelService['stream'] = request => {
@@ -4835,6 +4837,8 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	const next = added.value;
 	await sessions.changeWorkspace!(first, initial);
 	await sessions.changeWorkspace!(second, next);
+	// 确认凭据在 version 的签名里，钥匙串不再逐对话增加条目。
+	assert.deepEqual([...secrets.keys()].filter(key => key.startsWith('scribe-ws-')), []);
 	const reloadedState = await initializeLocalState(stateFile, profile, []);
 	assert.deepEqual(reloadedState.workspaceGroups().flatMap(group => group.folders), [firstRoot, nextRoot]);
 	const reloaded = connectHere(reloadedState);
@@ -4865,7 +4869,7 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	const otherDevice = connectHere(await initializeLocalState(join(cwd, 'other-state.json'), {
 		...profile,
 		secretStorage: { getSecret: key => crossDeviceSecrets.get(key) ?? null,
-			setSecret: (key, value) => { crossDeviceSecrets.set(key, value); } },
+			setSecret: (key, value) => { crossDeviceSecrets.set(key, value); }, listSecrets: () => [...crossDeviceSecrets.keys()], deleteSecret: key => crossDeviceSecrets.delete(key) },
 	}, []));
 	assert.match((await otherDevice.workspaceStatus!(first)).error ?? '', /另一台设备/u);
 
@@ -4877,6 +4881,7 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	const replacement = (await reloaded.previewWorkspace!(nextRoot)).workspace;
 	await assert.rejects(reloaded.changeWorkspace!(first, replacement, initial.version), /锁定/u);
 	const branch = await reloaded.forkConversation(first, a.taskId);
+	assert.deepEqual([...secrets.keys()].filter(key => key.startsWith('scribe-ws-')), []);
 	const inherited = await reloaded.workspaceStatus!(branch.id);
 	assert.equal(inherited.workspace.path, firstRoot);
 	assert.equal(inherited.locked, true);
@@ -4915,6 +4920,51 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	assert.equal(await readFile(join(missing, 'proof.txt'), 'utf8'), first);
 });
 
+void test('workspace confirmation travels in the record, rejects forged copies and recycles legacy keychain entries', async (t) => {
+	const { cwd, directory, connect, secrets } = await fixture(t, false, true);
+	const project = join(cwd, 'project');
+	await mkdir(project);
+	const stateFile = join(cwd, 'state.json');
+	const profile = { loadLocalStorage: () => undefined, saveLocalStorage: () => {},
+		secretStorage: { getSecret: (key: string) => secrets.get(key) ?? null,
+			setSecret: (key: string, value: string) => { secrets.set(key, value); }, listSecrets: () => [...secrets.keys()], deleteSecret: (key: string) => secrets.delete(key) } };
+	const state = await initializeLocalState(stateFile, profile, []);
+	const received: ModelRequest[] = [];
+	const open = (localState: LocalState) => connect(request => { received.push(request); return reply('done'); },
+		firstModel, undefined, undefined, false, false, false, false, undefined, localState);
+	const sessions = open(state);
+	const id = await sessions.createConversation();
+	const chosen = (await sessions.previewWorkspace!(project)).workspace;
+	await sessions.changeWorkspace!(id, chosen);
+	const recordPath = join(directory, id, `${id}.workspace.json`);
+	const workspaceKeys = () => [...secrets.keys()].filter(key => key.startsWith('scribe-ws-'));
+	assert.deepEqual(workspaceKeys(), []);
+	assert.equal((await sessions.workspaceStatus!(id)).error, undefined);
+	assert.equal((await sessions.submit({ conversationId: id, instruction: '读文件', refs: [] }).result).status, 'done');
+
+	// 库文件谁都能改：抄走 state.json 里的 contextScope 也伪造不出本机确认。
+	await writeFile(recordPath, JSON.stringify({ workspace: { ...chosen, version: randomUUID() } }));
+	assert.match((await sessions.workspaceStatus!(id)).error ?? '', /本机确认/u);
+	const count = received.length;
+	await assert.rejects(sessions.submit({ conversationId: id, instruction: '读文件', refs: [] }).result, /本机确认/u);
+	assert.equal(received.length, count);
+
+	// 旧版记录仍靠钥匙串回执运行，升级后只回收没人引用的条目。
+	const legacy = { ...chosen, version: randomUUID() };
+	const receipt = 'v1:' + createHash('sha256').update(JSON.stringify([legacy.mode, legacy.path, legacy.device, legacy.version])).digest('hex');
+	const key = (suffix: string) => 'scribe-ws-' + createHash('sha256').update(JSON.stringify([state.memoryScope, suffix])).digest('hex').slice(0, 48);
+	secrets.set(key(id), receipt);
+	secrets.set(key('version-' + legacy.version), receipt);
+	secrets.set(key('deleted-conversation'), receipt);
+	await writeFile(recordPath, JSON.stringify({ workspace: legacy }));
+	const reopened = open(await initializeLocalState(stateFile, profile, [], directory));
+	assert.equal((await reopened.workspaceStatus!(id)).error, undefined);
+	assert.equal((await reopened.submit({ conversationId: id, instruction: '读文件', refs: [] }).result).status, 'done');
+	assert.deepEqual(workspaceKeys().sort(), [key(id), key('version-' + legacy.version)].sort());
+	await reopened.deleteConversation(id);
+	assert.deepEqual(workspaceKeys(), []);
+});
+
 void test('workspace selection rejects protected aliases and permissions use the selected root', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const parent = join(cwd, '..');
@@ -4933,7 +4983,8 @@ void test('workspace selection rejects protected aliases and permissions use the
 	const { createPermissionPolicy } = await import('../policies/permissions');
 	const { resolveToolPath } = await import('../../tools/support/pathUtils');
 	const device = 'f'.repeat(64);
-	const classify = (path: string) => prepareWorkspace(path, vault, app.vault.configDir, device);
+	const classify = (path: string) => prepareWorkspace(path, vault, app.vault.configDir, device,
+		payload => createHmac('sha256', 'fixture').update(payload).digest('hex'));
 	const vaultAlias = join(await realpath(parent), 'vault-alias');
 	await symlink(vault, vaultAlias, process.platform === 'win32' ? 'junction' : 'dir');
 	assert.deepEqual([(await classify(vaultAlias)).workspace.mode, (await classify(project + '/')).relation,
@@ -4970,7 +5021,8 @@ async function workspaceProfile(cwd: string, secrets: Map<string, string>) {
 	return initializeLocalState(join(cwd, 'workspace-test-state.json'), {
 		loadLocalStorage: () => undefined, saveLocalStorage: () => {},
 		secretStorage: { getSecret: key => secrets.get(key) ?? null,
-			setSecret: (key, value) => { secrets.set(key, value); } },
+			setSecret: (key, value) => { secrets.set(key, value); }, listSecrets: () => [...secrets.keys()],
+			deleteSecret: key => secrets.delete(key) },
 	}, []);
 }
 

@@ -1,6 +1,7 @@
 import type { Agent } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { nodeRequire } from './nodeRequire';
+import { removeSecret, type SecretEntries } from './credentials';
 import { isLoopbackHost } from './serviceAddress';
 
 export type ProxySource = 'direct' | 'configured' | 'environment' | 'system';
@@ -23,7 +24,7 @@ export function configureProxy(options: { proxyUrl?: string; systemProxy?: boole
 }
 
 type ProxySettings = { proxyUrl: string; proxyCredentialId?: string };
-type ProxySecrets = { getSecret(id: string): string | null | undefined; setSecret(id: string, value: string): void };
+type ProxySecrets = SecretEntries;
 
 function proxyAddress(url: URL): string {
 	return `${url.protocol}//${url.host}`;
@@ -41,6 +42,11 @@ export function storeProxyCredentials(value: string, secrets: ProxySecrets, prev
 	secrets.setSecret(proxyCredentialId, proxy.href);
 	if (secrets.getSecret(proxyCredentialId) !== proxy.href) throw new Error('无法保存代理认证信息。');
 	return { proxyUrl, proxyCredentialId };
+}
+
+/** 新凭据落盘后才退役旧条目，避免保存失败时两头落空。 */
+export function retireProxyCredential(previous: string | undefined, next: ProxySettings, secrets: ProxySecrets): void {
+	if (previous && previous !== next.proxyCredentialId) removeSecret(secrets, previous);
 }
 
 export function readConfiguredProxy({ proxyUrl, proxyCredentialId }: ProxySettings, secrets?: ProxySecrets): string {

@@ -4,6 +4,7 @@ export interface McpSecretStorage {
 	getSecret(key: string): string | null;
 	setSecret(key: string, value: string): void;
 	listSecrets?(): string[];
+	deleteSecret?(key: string): boolean;
 }
 
 export class MissingMcpSecretError extends Error {
@@ -64,4 +65,11 @@ export function storeMcpSecrets(storage: McpSecretStorage, serverName: string, v
 export function usesMcpSecret(refs: McpSecrets | undefined, key: string): boolean {
 	return Boolean(refs && (refs.bearerToken === key || refs.oauthClientSecret === key || refs.url === key
 		|| [refs.env, refs.headers, refs.args].some((group) => Object.values(group ?? {}).includes(key))));
+}
+
+export function mcpSecretKeys(refs: McpSecrets | undefined): string[] {
+	if (!refs) return [];
+	return [refs.bearerToken, refs.oauthClientSecret, refs.url,
+		...[refs.env, refs.headers, refs.args].flatMap((group) => Object.values(group ?? {}))]
+		.filter((key): key is string => Boolean(key));
 }

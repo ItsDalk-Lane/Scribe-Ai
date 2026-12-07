@@ -3,7 +3,7 @@ import { access, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse, posix, relative, resolve, sep, win32 } from 'node:path';
 import { promisify } from 'node:util';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { SCRIBE_DATA_DIRECTORY, scribeDataPaths } from './storage/paths';
 
 const realpath = promisify(fileRealpath.native);
@@ -91,7 +91,25 @@ export function validWorkspace(value: unknown): value is Workspace {
 			&& typeof device === 'string' && /^[\da-f]{64}$/u.test(device));
 }
 
-export async function prepareWorkspace(input: string, vaultRoot: string, configDir: string, device: string): Promise<WorkspaceChoice> {
+/** 本机密钥签名，钥匙串只保管密钥本身，确认凭据随工作区对象保存。 */
+export type WorkspaceSigner = (payload: string) => string;
+
+const versionPayload = (workspace: Workspace, nonce: string) => JSON.stringify([workspace.mode, workspace.path, workspace.device, nonce]);
+
+export function workspaceVersion(sign: WorkspaceSigner, workspace: Workspace): string {
+	const nonce = randomBytes(8).toString('hex');
+	const hex = nonce + sign(versionPayload(workspace, nonce)).slice(0, 16);
+	return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function hasWorkspaceSignature(workspace: Workspace, sign: WorkspaceSigner): boolean {
+	const hex = workspace.version?.replace(/-/g, '') ?? '';
+	if (!/^[\da-f]{32}$/u.test(hex)) return false;
+	const expected = sign(versionPayload(workspace, hex.slice(0, 16))).slice(0, 16);
+	return expected.length === 16 && timingSafeEqual(Buffer.from(hex.slice(16), 'hex'), Buffer.from(expected, 'hex'));
+}
+
+export async function prepareWorkspace(input: string, vaultRoot: string, configDir: string, device: string, sign: WorkspaceSigner): Promise<WorkspaceChoice> {
 	if (!isAbsolute(input)) throw new Error('请选择目录的完整路径。');
 	const path = await directory(input).catch(() => { throw new Error('所选位置不存在、无法访问或并非目录。'); });
 	const vault = await directory(vaultRoot);
@@ -106,7 +124,8 @@ export async function prepareWorkspace(input: string, vaultRoot: string, configD
 	const relation = path === vault ? 'same' : withinWorkspace(vault, path) ? 'inside'
 		: withinWorkspace(path, vault) ? 'contains' : hasVaultMarker(path, configDir) ? 'other-vault' : 'unrelated';
 	const home = path === await realpath(homedir()).catch(() => homedir());
-	return { workspace: { mode: relation === 'same' ? 'vault' : 'directory', path, device, version: randomUUID() }, relation, home };
+	const selected: Workspace = { mode: relation === 'same' ? 'vault' : 'directory', path, device };
+	return { workspace: { ...selected, version: workspaceVersion(sign, selected) }, relation, home };
 }
 
 export async function checkWorkspace(workspace: Workspace, device?: string): Promise<void> {
