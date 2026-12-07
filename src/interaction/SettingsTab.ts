@@ -49,6 +49,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 			name: this.plugin.manifest.name,
 			aliases: [
 				text.generalTab, text.chatLocation, tr('annotations-view-location'), tr('usage-view-location'), text.confirmChatRemoval,
+				tr('smooth-caret'),
 				text.personalizationTab, text.customInstructions, tr('long-term-memory'),
 				text.modelsTab, text.models, tr('model-providers'),
 				tr('services'), tr('media-settings'), tr('document-analysis'), tr('file-analysis'),
@@ -147,6 +148,15 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				.addToggle((toggle) =>
 						toggle.setValue(settings.confirmChatRemoval).onChange(async (value) => {
 							settings.confirmChatRemoval = value;
+							await this.plugin.saveSettings();
+						}),
+				);
+			new Setting(generalGroup)
+				.setName(tr('smooth-caret'))
+				.setDesc(tr('smooth-caret-description'))
+				.addToggle((toggle) =>
+						toggle.setValue(settings.smoothCaret).onChange(async (value) => {
+							settings.smoothCaret = value;
 							await this.plugin.saveSettings();
 						}),
 				);

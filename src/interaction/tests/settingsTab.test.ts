@@ -115,7 +115,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 			const [definition] = group.items ?? [];
 			assert.ok(definition && 'render' in definition && definition.render);
 			assert.equal(definition.name, 'Scribe Ai');
-			for (const alias of ['Proxy URL', 'Web search', 'PDF analysis', 'Media output folders', 'Usage view location']) {
+			for (const alias of ['Proxy URL', 'Web search', 'PDF analysis', 'Media output folders', 'Usage view location', 'Smooth caret']) {
 				assert.ok(definition.aliases?.includes(alias));
 			}
 			const shell = new SettingStub(host);
@@ -166,6 +166,13 @@ void test('both settings entries use the same Base UI navigation and native sett
 		await set(usageLocation, 'left-sidebar');
 		assert.equal(usageLocation.value, settings.usageLocation);
 		rejectPanelSave = false;
+		const caret = rowFor(general, 'Smooth caret')?.querySelector('input');
+		assert.ok(caret, 'Smooth caret is rendered in General');
+		assert.equal(caret.checked, false, '默认关闭，沿用系统光标');
+		await set(caret, true);
+		assert.equal(settings.smoothCaret, true);
+		await set(caret, false);
+		assert.equal(settings.smoothCaret, false);
 		for (const [label, key] of mediaFolders) {
 			const input = rowFor(general, label)?.querySelector('input');
 			assert.ok(input, `${label} is rendered in General`);
@@ -384,5 +391,5 @@ void test('both settings entries use the same Base UI navigation and native sett
 		warning = deferred<LibrarySkill[]>();
 		nextWarning = warning;
 	}
-	assert.equal(saved, 2);
+	assert.equal(saved, 6);
 });

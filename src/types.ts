@@ -1753,6 +1753,8 @@ export interface ScribeSettings {
 	toolConcurrency: number;
 	/** 删除、归档对话前是否弹出确认框；缺省视为开启。 */
 	confirmChatRemoval: boolean;
+	/** 编辑器与聊天、批注输入框的平滑光标；缺省关闭，沿用系统光标。 */
+	smoothCaret: boolean;
 	/** 诊断日志保留天数；超过该天数没有新写入的日志文件会被清理，0 表示永久保留。 */
 	logRetentionDays: number;
 	/** Days before the one-shot startup cleanup removes spill files; 0 disables cleanup. */

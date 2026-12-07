@@ -751,4 +751,6 @@ export const messages = {
 	'annotations-associate-message': ['“{old}” no longer exists. “{note}” contains the original text of {found} of {total} annotations. Link these annotations to it?', '「{old}」已经不存在。「{note}」里有 {total} 条批注中 {found} 条的原文。要把这些批注关联到这篇笔记吗？', '「{old}」已經不存在。「{note}」裡有 {total} 條批註中 {found} 條的原文。要把這些批註關聯到這篇筆記嗎？'],
 	'annotations-associate': ['Link', '关联', '關聯'],
 	'annotation-confirm': ['Confirm', '确认', '確認'],
+	'smooth-caret': ['Smooth caret', '平滑光标', '平滑游標'],
+	'smooth-caret-description': ['The caret glides when it moves and breathes when it stops. Applies to the note editor, the chat input and the annotation input. Turn off to use the system caret.', '光标移动时滑行，停下后呼吸闪烁。作用于笔记编辑器、聊天输入框和批注输入框。关闭后使用系统光标。', '游標移動時滑行，停下後呼吸閃爍。作用於筆記編輯器、聊天輸入框和批註輸入框。關閉後使用系統游標。'],
 } as const satisfies Record<string, Localized<string>>;
