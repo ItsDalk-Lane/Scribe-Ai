@@ -29,6 +29,13 @@ type McpTool = ToolDefinition & { mcp: NonNullable<ToolDefinition['mcp']> & {
 	serverId?: string; connectionKey?: string; remoteName?: string;
 } };
 
+function isWebSearch(tool: McpTool): boolean {
+	if (tool.mcp.kind !== 'tool') return false;
+	const label = `${tool.mcp.remoteName ?? ''} ${tool.description}`
+		.replace(/([a-z\d])([A-Z])/gu, '$1 $2').replace(/[_-]+/gu, ' ');
+	return /\b(?:web|internet|online|exa|tavily|brave|serper)\s+search\b|\bsearch(?:es|ing)?\s+(?:(?:for|the|public)\s+)*(?:web|internet)\b|网页搜索|搜索网页|联网搜索/iu.test(label);
+}
+
 const annotations = new Set(['description', 'title', '$comment', 'markdownDescription', 'markdownEnumDescriptions']);
 const schemaGroups = new Set(['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies']);
 const schemaBranches = new Set(['additionalProperties', 'unevaluatedProperties', 'additionalItems', 'unevaluatedItems',
@@ -165,6 +172,8 @@ export interface McpPromptWindow {
 export function createMcpRun(manager: McpManager, targetServerId?: string, readOnly = false, window: McpPromptWindow = {}) {
 	let published = window.tools;
 	let offered = new Map<string, McpTool>();
+	let hideWebSearch = false;
+	const available = (tool: McpTool) => !hideWebSearch || !isWebSearch(tool);
 	const selected = new Map<string, string>();
 	const pending = new Map<string, string>();
 	let searchBudget = 0;
@@ -234,8 +243,9 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				throw new Error(`MCP 服务器「${server.name}」没有可用工具。请在设置中检查工具开关。`);
 			}
 		},
-		project(definitions: ToolDefinition[], maxBytes: number, enabled = definitions.some(({ mcp }) => Boolean(mcp))) {
+		project(definitions: ToolDefinition[], maxBytes: number, enabled = definitions.some(({ mcp }) => Boolean(mcp)), hideBackupSearch = false) {
 			offered = new Map();
+			hideWebSearch = hideBackupSearch;
 			catalogVisible.clear();
 			projected = undefined;
 			projectedRevision = undefined;
@@ -247,7 +257,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			const all = definitions.filter((tool): tool is McpTool => Boolean(tool.mcp)).filter((tool) =>
 				targetServerId === undefined || helpers(tool) || tool.mcp.serverId === targetServerId);
 			const current = new Map(all.map((tool) => [tool.name, tool]));
-			catalogVisible = new Set(all.flatMap(({ mcp }) => mcp.remoteName && mcp.serverId ? [JSON.stringify([mcp.serverId, mcp.remoteName])] : []));
+			catalogVisible = new Set(all.filter(available).flatMap(({ mcp }) => mcp.remoteName && mcp.serverId ? [JSON.stringify([mcp.serverId, mcp.remoteName])] : []));
 			searchBudget = Math.min(16_000, Math.floor(maxBytes));
 			if (!published) {
 				const control = all.filter(helpers);
@@ -273,7 +283,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			const visible = published.filter((tool) => {
 				const { name, mcp } = tool;
 				if (mcp.serverId === undefined) return true;
-				if (!definitionAllowed(tool)) return false;
+				if (!available(tool) || !definitionAllowed(tool)) return false;
 				if (readOnly && mcp.dialogReadOnly) return current.get(name)?.mcp.binding === mcp.binding;
 				// Revisions keep the old declaration in the window; canInvoke still verifies the live binding.
 				return !projected?.some(({ id }) => id === mcp.serverId) || current.has(name);
@@ -328,7 +338,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 		},
 		resolve(name: unknown, allowed: (tool: ToolDefinition) => boolean) {
 			if (typeof name !== 'string') return;
-			return currentTools().find((tool) => remote(tool) && tool.name === name && allowed(tool)
+			return currentTools().find((tool) => remote(tool) && available(tool) && tool.name === name && allowed(tool)
 				&& selected.get(name) === tool.mcp.binding);
 		},
 		resolveAppTool(server: string, name: string, allowed: (tool: ToolDefinition) => boolean) {
@@ -343,7 +353,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			try {
 				const result: unknown = JSON.parse(content);
 				if (!result || typeof result !== 'object' || !('tools' in result) || !Array.isArray(result.tools)) return false;
-				const current = new Map(currentTools().filter((tool) => remote(tool) && allowed(tool)).map((tool) => [tool.name, tool]));
+				const current = new Map(currentTools().filter((tool) => remote(tool) && available(tool) && allowed(tool)).map((tool) => [tool.name, tool]));
 				return result.tools.every((entry: unknown) => {
 					if (!entry || typeof entry !== 'object' || !('name' in entry) || typeof entry.name !== 'string') return false;
 					const tool = current.get(entry.name);
@@ -357,7 +367,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
 			const offset = typeof args.offset === 'number' && Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0;
 			const keywords = query.split(/\s+/).filter(Boolean);
-			const inventory = currentTools().filter((tool) => remote(tool) && allowed(tool));
+			const inventory = currentTools().filter((tool) => remote(tool) && available(tool) && allowed(tool));
 			const identifiers = new Set(query.match(/[a-z0-9_][a-z0-9_.:/-]*/gu));
 			const exact = inventory.filter(({ name, mcp }) => identifiers.has(name.toLowerCase())
 				|| Boolean(mcp.remoteName && identifiers.has(mcp.remoteName.toLowerCase())));

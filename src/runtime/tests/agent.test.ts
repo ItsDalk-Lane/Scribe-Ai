@@ -20,6 +20,7 @@ import { createTask } from '../../orchestration/taskManager';
 import { createToolLayer, createToolRegistry } from '../../tools';
 import { chatTaskTools } from '../../tools/chatTaskTools';
 import { shellTools } from '../../tools/external/shellTool';
+import { webSearchToolName } from '../../tools/external/webTools';
 import { readTools } from '../../tools/readTools';
 import { contactSubagentTool, manageSubagentsTool, subagentTools } from '../../tools/subagentTools';
 import { writeTools } from '../../tools/writeTools';
@@ -39,6 +40,41 @@ import { emptyModelResponse, fakeStream, fixture, sessionsFor } from './agentFix
 function dialogue(messages: readonly Message[] = []): Message[] {
 	return messages.filter(({ role, content, promptSections }) => role !== 'user' || content || !promptSections?.length);
 }
+
+void test('普通对话先执行一条网页搜索，再依据返回结果发起补查', async t => {
+	const { app } = await fixture(t);
+	const local = { id: 'local', name: 'Grep', input: { query: '本地笔记' } };
+	const first = { id: 'first', name: webSearchToolName, input: { query: '最新版本' } };
+	const duplicate = { id: 'duplicate', name: webSearchToolName, input: { query: '并行查询' } };
+	const followUp = { id: 'follow-up', name: webSearchToolName, input: { query: '核对当前版本的用法' } };
+	const results = JSON.stringify({ results: [{ url: 'https://example.test/guide' }] });
+	const executed: string[] = [];
+	const retrieval: ToolModule = () => [local.name, webSearchToolName].map(name => ({
+		name, description: '检索资料', isReadOnly: true,
+		inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
+		prepare(input) {
+			const { query } = input as { query: string };
+			return { run: () => { executed.push(query); return query === first.input.query ? results : '{"results":[]}'; } };
+		},
+	}));
+	let turn = 0;
+	const sessions = sessionsFor(app, { stream(request) {
+		if (++turn === 1) return fakeStream(emptyModelResponse('', [local, first, duplicate]));
+		if (turn === 2) {
+			assert.deepEqual(executed, [first.input.query]);
+			assert.equal(request.messages.find(m => m.toolCallId === first.id)?.content, results);
+			assert.deepEqual(request.messages.filter(m => m.skipped).map(m => m.toolCallId), [local.id, duplicate.id]);
+			assert.deepEqual(request.tools.map(tool => tool.name), [webSearchToolName]);
+			return fakeStream(emptyModelResponse('', [followUp]));
+		}
+		assert.ok(request.tools.some(tool => tool.name === local.name));
+		return fakeStream(emptyModelResponse('已核对用法。'));
+	} }, [retrieval]);
+	const state = await sessions.submit({ conversationId: 'serial-search', conversationKind: 'dialog', instruction: '这个接口最新怎么用？', refs: [] }).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.deepEqual(executed, [first.input.query, followUp.input.query]);
+	assert.equal(state.messages.at(-1)?.content, '已核对用法。');
+});
 
 void test('只留存在聊天里的记录直接确认并保存，含写入指令的正常任务仍交给模型', async t => {
 	const { app } = await fixture(t);

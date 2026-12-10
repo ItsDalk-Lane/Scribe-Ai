@@ -19,8 +19,61 @@ import { createMcpManager } from '../external/mcp';
 import { normalizeMcpSettings } from '../external/mcpConfig';
 import type { createMcpConnection, McpToolInfo } from '../external/mcpConnection';
 import { createMcpRun, createMcpTools } from '../external/mcpTools';
+import { webSearchToolName } from '../external/webTools';
 import { readTools } from '../readTools';
 import { conversationTools } from '../conversationTools';
+
+void test('普通对话在内置搜索返回空结果或失败后才公开备用搜索', async t => {
+	let settings = normalizeMcpSettings({ loading: 'direct', servers: [
+		{ id: 'backup', name: 'Backup', type: 'http', url: 'https://backup.test/mcp', enabled: true },
+	] });
+	const catalog = ['web_search_prime', 'read_issue'].map(name => ({
+		name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: true },
+	}));
+	const load = async () => ({ tools: catalog, resources: false });
+	const manager = createMcpManager({ settings: () => settings, commit: async next => { settings = next; },
+		cwd: process.cwd(), clientInfo: { name: 'fixture', version: '1' }, openBrowser: () => {},
+		storage: { getSecret: () => null, setSecret: () => {} },
+		connect: () => ({ start: load, login: load, listTools: async () => catalog,
+			listResources: async () => ({ content: '', isError: false }), readResource: async () => ({ content: '', isError: false }),
+			callTool: async () => ({ content: 'ok', isError: false }), close: async () => {}, redact: value => value }),
+	});
+	t.after(() => manager.dispose());
+	manager.reconcile();
+	const signal = new AbortController().signal;
+	await manager.waitForServer('backup', signal);
+	const remote = createMcpTools(manager);
+	const backup = remote.find(tool => tool.mcp.remoteName === 'web_search_prime')!;
+	const issue = remote.find(tool => tool.mcp.remoteName === 'read_issue')!;
+	const registry = createToolRegistry([() => [{ name: webSearchToolName, description: '内置网页搜索', inputSchema: {},
+		isReadOnly: true, prepare: () => ({ run: () => '{"results":[]}' }) }], () => createMcpTools(manager), deferredTools(() => registry.all())]);
+	const context = createContextBuilder(registry);
+	for (const loading of ['direct', 'deferred'] as const) {
+		await manager.setLoading(loading, 4_000);
+		const task = createTask({ conversationId: 'fallback', conversationKind: 'dialog', instruction: '接口现在怎么用？', refs: [] });
+		const run = await createRunContext(task, { cwd: process.cwd(), model: { providerId: 'fixture', model: 'fixture' }, signal, observer: {} }, 'fixture-config');
+		const mcp = createMcpRun(manager, undefined, true);
+		run.mcpRun = mcp;
+		const first = await context.build(run, [], 40_000);
+		assert.ok(first.tools.some(({ name }) => name === webSearchToolName));
+		assert.ok(!first.tools.some(({ name }) => name === backup.name));
+		assert.equal(first.tools.some(({ name }) => name === issue.name), loading === 'direct');
+		assert.ok(!mcp.canInvoke(backup));
+		assert.doesNotMatch(mcp.search({ query: 'web_search_prime' }, () => true), /Backup \/ web_search_prime/u);
+		assert.match(mcp.search({ query: 'read_issue' }, () => true), /Backup \/ read_issue/u);
+		const afterResult = async (content: string, isError: boolean) => context.build(run,
+			[{ role: 'tool', toolName: webSearchToolName, toolCallId: 'search', content, isError }], 40_000);
+		for (const [content, isError] of [['{"results":[]}', false], ['搜索失败', true]] as const) {
+			const fallback = await afterResult(content, isError);
+			assert.equal(fallback.tools.some(({ name }) => name === backup.name), loading === 'direct');
+			assert.match(mcp.search({ query: 'web_search_prime' }, () => true), /Backup \/ web_search_prime/u);
+		}
+		const enough = await afterResult('{"results":[{"url":"https://example.test/guide"}]}', false);
+		assert.deepEqual(enough.tools.map(({ name }) => name), [webSearchToolName]);
+		assert.ok(!mcp.canInvoke(backup));
+		assert.equal(mcp.resolve(backup.name, () => true), undefined);
+	}
+});
 
 void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核工具变化', async (t) => {
 	let settings = normalizeMcpSettings(undefined);

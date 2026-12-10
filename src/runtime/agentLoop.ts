@@ -580,12 +580,19 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						if (next === 'check-empty-reply') earlyEndCheck = 'pending';
 						continue;
 					}
+					const firstWebSearch = task.request.conversationKind === 'dialog' && calls.length > 1
+						&& (!response.offeredTools || response.offeredTools.has(webSearchToolName))
+						&& !state.messages.some(message => message.role === 'tool' && message.toolName === webSearchToolName && !message.skipped)
+						? calls.find(call => call.name === webSearchToolName) : undefined;
 						const admission = batchAdmission(ctx, inbox, answering === true, async (call) => {
 							if (response.offeredTools && !response.offeredTools.has(call.name)) {
 								if (task.request.workspace?.mode === 'directory' && call.name === obsidianSearchToolName) {
 									return '该能力在通用工作区模式下不可用。';
 								}
 								return '当前请求没有提供此工具，未执行。按当前任务范围交付，确需其他能力时使用已提供的搜索入口。';
+							}
+							if (firstWebSearch && call.id !== firstWebSearch.id) {
+								return '普通对话首批只执行一条网页搜索。请先查看这条搜索的结果，证据足够时直接回答。';
 							}
 							return resuming ? skipContinuation(call) : undefined;
 						});

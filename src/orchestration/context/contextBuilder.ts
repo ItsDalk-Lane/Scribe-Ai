@@ -36,12 +36,23 @@ import { ensureConversationViewDirectory } from '../storage/interactiveViews';
 import { conversationIdPattern, SCRIBE_DATA_DIRECTORY, SKILL_LIBRARY } from '../storage/paths';
 import { deferredInvokeName, deferredSearchName, isDeferredTool, replayDeferredSearch } from '../../tools/deferredTools';
 import { sceneTools } from '../../tools/toolVisibility';
+import { webSearchToolName } from '../../tools/external/webTools';
 import { maxSelectedNoteBytes, selectedNotes, type SelectedNote } from './selectedNotes';
 import { analysisReportSections, attachmentResults } from './analysisReports';
 import type { ContextBuilder, ContextCompaction, Message, ModelRequest, NoteRef, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
 
 const referencePrefix = '\n\n本次任务的资料引用：';
 const quotePrefix = '\n\n聊天中选中的引文（仅供参考）\n';
+
+function hasWebSearchResults(message: Message | undefined): boolean {
+	if (!message || message.isError || message.truncated) return false;
+	try {
+		const result = JSON.parse(message.content) as { results?: unknown } | null;
+		return Array.isArray(result?.results) && result.results.length > 0;
+	} catch {
+		return false;
+	}
+}
 
 function applicationGoalMessage(message: Message): Message | null | undefined {
 	if (message.toolCalls?.length === 1 && message.toolCalls[0]?.id.startsWith(goalCommandCallPrefix)) return null;
@@ -481,7 +492,15 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				&& !/(?:全文|通读|子助手|分工|并行|命令|工具|技能|MCP|\b(?:Grep|Glob|agents?|shell|tools?)\b)/iu.test(instructionText)
 				&& !current.some(message => message.role === 'tool' && !finalEvidencePage(message));
 			const search = tagEvidence ? registry.find(obsidianSearchToolName) : undefined;
+			const webSearch = dialog && !original.target ? registry.find(webSearchToolName) : undefined;
+			const primarySearchAvailable = Boolean(webSearch && describe(webSearch) && ctx.permissions.canCallTool(webSearch));
+			const lastWebSearch = primarySearchAvailable
+				? [...current].reverse().find(message => message.role === 'tool' && message.toolName === webSearchToolName && !message.skipped) : undefined;
+			const gotWebResults = hasWebSearchResults(lastWebSearch);
+			const hideBackupSearch = primarySearchAvailable && (!lastWebSearch || gotWebResults);
+			const webFollowUp = gotWebResults && focused && !original.refs.length && !ctx.dialogAttachments?.entries.size;
 			const localTools = expanded || explicitProgram ? undefined : attachedOnly ? ['Read', deferredSearchName]
+				: webFollowUp ? [webSearchToolName]
 				: search && describe(search) && ctx.permissions.canCallTool(search) ? [obsidianSearchToolName, 'Read', deferredSearchName]
 				: explicitWrite ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', deferredSearchName] : undefined;
 			if (!ctx.goalCommand && !noTools && !localTools && !ctx.subagents?.inspecting) {
@@ -490,8 +509,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const visibleTools = (responseSchema || ctx.goalCommand || noTools ? [] : sceneTools(registry.all(), ctx))
 				.filter(({ name }) => (!answering || canUseToolWhileAnswering(name)) && (!localTools || localTools.includes(name))
 					&& (!ctx.subagents?.inspecting || answering || name === 'read_subagent_result'));
-			const mcpTools = ctx.goalCommand || noTools || localTools || ctx.subagents?.inspecting ? []
-				: ctx.mcpRun?.project(visibleTools, maxBytes / 4, !responseSchema && !answering && ctx.mcpRun.canProject(describe)) ?? [];
+			const projectMcp = !ctx.goalCommand && !noTools && !localTools && !ctx.subagents?.inspecting && !responseSchema && !answering;
+			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, projectMcp && ctx.mcpRun.canProject(describe), hideBackupSearch) ?? [];
 			// 按需工具够多才值得两个通道定义；只剩一两个时直接给出，省掉一次搜索往返。
 			const deferred = visibleTools.filter((tool) => isDeferredTool(tool.name));
 			const viaChannel = Boolean(localTools) || deferred.length >= 3 || (ctx.mcpRun?.hasServers() ?? false);
@@ -519,7 +538,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const modeAtAssembly = ctx.permissions.executionMode;
 			const mcpChanges = ctx.mcpRun?.changes() ?? [];
 			const planAvailable = tools.some(({ name }) => name === 'SubmitPlan');
-			const modeText = dialog ? '当前为对话模式。仅查询当前授予的资料和已提供的只读服务。' : activeMode(intent, modeAtAssembly, ctx.sideChat, ctx.task.request.goalRound,
+			const modeText = dialog ? '当前为对话模式。库内查询仅限本轮授予的资料，可按需使用当前提供的网页查询和只读 MCP 服务。' : activeMode(intent, modeAtAssembly, ctx.sideChat, ctx.task.request.goalRound,
 				{ plan: planAvailable, goalReport: tools.some(({ name }) => name === 'ReportGoal'), mechanicalGoal: ctx.mechanicalGoal, goalCommand: Boolean(ctx.goalCommand) })
 				+ (intent === 'plan' && planAvailable && ctx.plan?.path ? ` 计划文件：${ctx.plan.path}。` : '');
 			const mode = generic ? workspaceWording(modeText) : modeText;
