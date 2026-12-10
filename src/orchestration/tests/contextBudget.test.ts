@@ -65,8 +65,10 @@ void test('提前压缩在请求之间启用，失败和成功的命令仍能定
 	const second = await build();
 	assert.ok(second.contextCompactionId && inputBytes(second) < inputBytes(first));
 	assert.match(second.messages.map(promptText).join('\n'), /SearchChatHistory/u);
-	const raw = JSON.parse(ctx.historySearch('audit-fixture 0', 0));
-	assert.deepEqual(raw.results.map(({ task, cwd, exitCode, receipt }: { task: string; cwd: string; exitCode: number; receipt: string }) =>
+	const raw = JSON.parse(ctx.historySearch('audit-fixture 0', 0)) as {
+		results: { task: string; cwd: string; exitCode: number; receipt: string }[];
+	};
+	assert.deepEqual(raw.results.map(({ task, cwd, exitCode, receipt }) =>
 		[task, cwd, exitCode, receipt]), [['earlier-0', '/fixture', 2, 'receipt-0']]);
 });
 

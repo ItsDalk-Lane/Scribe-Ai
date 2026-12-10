@@ -108,7 +108,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	const alias = createMcpTools(manager).find(({ name }) => name.includes('__record_'))!.name;
 	assert.equal(request.tools.some(({ name }) => name === alias), false);
 	const bilingual = await invoke('search_tools', { query: 'Example / record 中文归档用途' });
-	assert.deepEqual(JSON.parse(bilingual.content).tools.map(({ name }: { name: string }) => name), [alias]);
+	assert.deepEqual((JSON.parse(bilingual.content) as { tools: { name: string }[] }).tools.map(({ name }) => name), [alias]);
 	assert.match(run.mcpRun.directory() ?? '', /Example \/ record/u);
 	assert.equal((await invoke(alias, { i: 'literal' })).isError, true);
 	const proxy = (name: string, args: Record<string, unknown>, approve?: Parameters<typeof invoke>[2]) =>
