@@ -284,7 +284,7 @@ void test('总超时后静默丢弃并计入熔断', async () => {
 	assert.equal(calls, 3);
 });
 
-void test('落地校验：版本未变直接用，接着往下打则去掉已输入部分', async () => {
+void test('落地校验：文档、版本或光标变化后丢弃建议，即使新输入恰好匹配建议', async () => {
 	const { settings, storage } = fixture();
 	const { fetcher } = responder(() => ({ payload: { choices: [{ text: '继续往下写', finish_reason: 'stop' }] } }));
 	const service = createCompletionService(settings, storage, fetcher);
@@ -293,13 +293,26 @@ void test('落地校验：版本未变直接用，接着往下打则去掉已输
 	assert.equal(same.ok && same.text, '继续往下写');
 
 	const typed = await service.request(input(doc, doc.length, 3), undefined, live(doc + '继续', doc.length + 2, 4));
-	assert.equal(typed.ok && typed.text, '往下写');
+	assert.equal(reason(typed), 'stale');
+	assert.equal(reason(await service.request(input(doc), undefined, live('当前正文'))), 'stale');
+	assert.equal(reason(await service.request(input(doc), undefined, live(doc, doc.length, 2))), 'stale');
+	assert.equal(reason(await service.request(input(doc), undefined, live(doc, 1))), 'stale');
 
 	const elsewhere = await service.request(input(doc, doc.length, 3), undefined, live('改了别处' + doc, doc.length + 4, 4));
 	assert.equal(reason(elsewhere), 'stale');
 
 	const mismatch = await service.request(input(doc, doc.length, 3), undefined, live(doc + '别的', doc.length + 2, 4));
 	assert.equal(reason(mismatch), 'stale');
+});
+
+void test('自动触发可以续写一条已接受且以句号结尾的建议', async () => {
+	const { settings, storage } = fixture({ autoTrigger: true });
+	const { calls, fetcher } = responder();
+	const service = createCompletionService(settings, storage, fetcher);
+	const doc = '已经接受了完整的一句话。';
+	assert.equal(reason(await service.request(input(doc), undefined, live(doc))), 'unsupported');
+	assert.equal((await service.request({ ...input(doc), automatic: true }, undefined, live(doc))).ok, true);
+	assert.equal(calls.length, 1);
 });
 
 void test('度量记录终止原因、丢弃原因、缓存命中与耗时', async () => {

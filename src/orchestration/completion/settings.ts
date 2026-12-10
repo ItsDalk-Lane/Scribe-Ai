@@ -20,6 +20,9 @@ export const COMPLETION_TUNING = {
 
 export interface CompletionSettings {
 	enabled: boolean;
+	autoTrigger: boolean;
+	/** 未指定时使用 DeepSeek 的原生补全接口。 */
+	promptModel?: { providerId: string; model: string };
 	baseUrl: string;
 	model: string;
 	temperature: number;
@@ -36,6 +39,7 @@ export interface CompletionSettings {
 
 export const DEFAULT_COMPLETION_SETTINGS: CompletionSettings = {
 	enabled: false,
+	autoTrigger: false,
 	baseUrl: DEFAULT_COMPLETION_BASE_URL,
 	model: DEFAULT_COMPLETION_MODEL,
 	temperature: 0.4,
@@ -68,8 +72,12 @@ export function completionTriggerKey(value: unknown): string {
 export function normalizeCompletionSettings(raw?: Partial<CompletionSettings>): CompletionSettings {
 	const model = typeof raw?.model === 'string' ? raw.model.trim() : '';
 	const credentialId = raw?.credentialId;
+	const providerId = typeof raw?.promptModel?.providerId === 'string' ? raw.promptModel.providerId.trim() : '';
+	const promptModel = typeof raw?.promptModel?.model === 'string' ? raw.promptModel.model.trim() : '';
 	return {
 		enabled: raw?.enabled === true,
+		autoTrigger: raw?.autoTrigger === true,
+		...(providerId && promptModel && { promptModel: { providerId, model: promptModel } }),
 		baseUrl: completionBaseUrl(raw?.baseUrl),
 		model: model || DEFAULT_COMPLETION_MODEL,
 		temperature: number(raw?.temperature, DEFAULT_COMPLETION_SETTINGS.temperature, 0, 2),

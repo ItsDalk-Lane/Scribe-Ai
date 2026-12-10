@@ -1,4 +1,4 @@
-import { Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { EditorState, Prec, StateEffect, StateField, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { editorInfoField } from 'obsidian';
 import type { CompletionService } from '../orchestration/completion/pipeline';
@@ -8,11 +8,14 @@ import { keyBinding, triggerAction } from '../orchestration/completion/trigger';
 interface Ghost {
 	text: string;
 	pos: number;
+	doc: Text;
 	loading?: boolean;
 }
 
 const setGhost = StateEffect.define<Ghost>();
 const clearGhost = StateEffect.define<void>();
+const AUTO_TRIGGER_DELAY_MS = 500;
+const editable = (view: EditorView) => view.state.facet(EditorView.editable) && !view.state.facet(EditorState.readOnly);
 
 class GhostWidget extends WidgetType {
 	constructor(readonly text: string) { super(); }
@@ -30,17 +33,18 @@ class GhostWidget extends WidgetType {
 	ignoreEvent(): boolean { return true; }
 }
 
-/** 按设置的组合键请求补全，同一个键在有建议时接受；任何编辑、光标移动或失焦立即清除并取消在途请求。 */
+/** 手动与自动触发共用请求和建议状态。 */
 export function completionExtension(service: CompletionService, read: () => CompletionSettings): Extension {
 	const ghostField = StateField.define<Ghost | null>({
 		create: () => null,
 		// 文档或光标一变就自行清除：更新过程中不能再派发事务。
 		update(value, transaction) {
+			if (transaction.docChanged || transaction.selection) return null;
 			for (const effect of transaction.effects) {
-				if (effect.is(setGhost)) return effect.value;
+				if (effect.is(setGhost)) return effect.value.doc === transaction.newDoc ? effect.value : null;
 				if (effect.is(clearGhost)) return null;
 			}
-			return value && !transaction.docChanged && !transaction.selection ? value : null;
+			return value;
 		},
 		provide: (field) => EditorView.decorations.from(field, (ghost): DecorationSet => ghost
 			? Decoration.set([Decoration.widget({ widget: new GhostWidget(ghost.text), side: 1 }).range(ghost.pos)])
@@ -49,17 +53,42 @@ export function completionExtension(service: CompletionService, read: () => Comp
 
 	const completionPlugin = ViewPlugin.fromClass(class {
 		private controller: AbortController | undefined;
+		private timer: number | undefined;
+		private waitingForComposition = false;
 		private epoch = 0;
 		private version = 0;
 
 		constructor(readonly view: EditorView) {}
 
 		get pending(): boolean { return Boolean(this.controller); }
+		get scheduled(): boolean { return this.timer !== undefined || this.waitingForComposition; }
 
 		private stop(): void {
 			this.epoch++;
 			this.controller?.abort();
 			this.controller = undefined;
+			if (this.timer !== undefined) this.view.dom.ownerDocument.defaultView?.clearTimeout(this.timer);
+			this.timer = undefined;
+			this.waitingForComposition = false;
+		}
+
+		private schedule(): void {
+			this.timer = this.view.dom.ownerDocument.defaultView?.setTimeout(() => {
+				this.timer = undefined;
+				const view = this.view;
+				if (!(read().autoTrigger && view.hasFocus && editable(view) && view.state.selection.main.empty)) return;
+				if (view.compositionStarted) {
+					this.waitingForComposition = true;
+					return;
+				}
+				if (service.available()) void this.request(true);
+			}, AUTO_TRIGGER_DELAY_MS);
+		}
+
+		compositionEnded(): void {
+			if (!this.waitingForComposition) return;
+			this.waitingForComposition = false;
+			this.schedule();
 		}
 
 		cancel(): void {
@@ -77,30 +106,38 @@ export function completionExtension(service: CompletionService, read: () => Comp
 		}
 
 		update(update: ViewUpdate): void {
-			if (update.docChanged) this.version++;
-			const moved = update.docChanged || update.selectionSet || (update.focusChanged && !this.view.hasFocus);
-			if (moved && (this.pending || update.state.field(ghostField, false))) this.stop();
+			if (update.docChanged) {
+				this.version++;
+				this.stop();
+				const { enabled, autoTrigger } = read();
+				if (enabled && autoTrigger && this.view.hasFocus) this.schedule();
+			} else if (update.selectionSet || (update.focusChanged && !this.view.hasFocus)) {
+				this.stop();
+			}
 		}
 
-		async request(): Promise<void> {
+		async request(automatic = false): Promise<void> {
+			this.stop();
 			const view = this.view;
+			const doc = view.state.doc;
 			const cursor = view.state.selection.main.head;
 			const input = {
-				doc: view.state.doc.toString(), cursor, docVersion: this.version,
+				doc: doc.toString(), cursor, docVersion: this.version, automatic,
 				// 只有开启标题上下文时才需要笔记名。
 				title: read().includeHeadingContext ? view.state.field(editorInfoField, false)?.file?.basename : undefined,
 			};
-			const epoch = ++this.epoch;
+			const epoch = this.epoch;
 			const controller = this.controller = new AbortController();
-			view.dispatch({ effects: setGhost.of({ text: '…', pos: cursor, loading: true }) });
+			view.dispatch({ effects: setGhost.of({ text: '…', pos: cursor, doc, loading: true }) });
 			const result = await service.request(input, controller.signal, () => ({
-				doc: view.state.doc.toString(), cursor: view.state.selection.main.head, docVersion: this.version,
+				doc: view.state.doc === doc ? input.doc : view.state.doc.toString(),
+				cursor: view.state.selection.main.head, docVersion: this.version,
 			}));
 			// 期间有过任何编辑或取消，这次结果就不再落地。
 			if (epoch !== this.epoch || this.controller !== controller) return;
 			this.controller = undefined;
 			view.dispatch({ effects: result.ok && result.text
-				? setGhost.of({ text: result.text, pos: view.state.selection.main.head })
+				? setGhost.of({ text: result.text, pos: cursor, doc })
 				: clearGhost.of(undefined) });
 		}
 
@@ -111,6 +148,7 @@ export function completionExtension(service: CompletionService, read: () => Comp
 		ghostField,
 		completionPlugin,
 		EditorView.focusChangeEffect.of((_state, focusing) => focusing ? null : clearGhost.of(undefined)),
+		EditorView.domEventObservers({ compositionend: (_event, view) => view.plugin(completionPlugin)?.compositionEnded() }),
 		Prec.highest(EditorView.domEventHandlers({
 			keydown: (event, view) => {
 				const instance = view.plugin(completionPlugin);
@@ -123,8 +161,8 @@ export function completionExtension(service: CompletionService, read: () => Comp
 				const action = triggerAction({
 					key, triggerKey, escape, repeating: event.repeat,
 					ghost: ghost ? (ghost.loading ? 'loading' : 'ready') : 'none',
-					pending: instance.pending, available: service.available(),
-					editable: view.state.facet(EditorView.editable),
+					pending: instance.pending || (escape && instance.scheduled), available: service.available(),
+					editable: editable(view),
 					collapsed: view.state.selection.main.empty,
 					composing: event.isComposing || view.composing,
 				});

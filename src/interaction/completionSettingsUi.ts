@@ -4,6 +4,7 @@ import type ScribeAiPlugin from '../main';
 import type { DiscardReason } from '../orchestration/completion/reconcile';
 import { completionBaseUrl, normalizeCompletionSettings, type CompletionSettings } from '../orchestration/completion/settings';
 import { keyBinding } from '../orchestration/completion/trigger';
+import { chatModelKey } from '../orchestration/settings/thinking';
 import { renderCredentialLink } from './credentialLink';
 import { errorText } from './skills/dialog';
 import { uiText } from './uiText';
@@ -47,6 +48,10 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 		.addToggle((toggle) => toggle.setValue(current().enabled).onChange(async (enabled) => {
 			if (!await save((value) => ({ ...value, enabled }))) toggle.setValue(current().enabled);
 		}));
+	new Setting(group).setName(tr('completion-auto-trigger'))
+		.addToggle((toggle) => toggle.setValue(current().autoTrigger).onChange(async (autoTrigger) => {
+			if (!await save((value) => ({ ...value, autoTrigger }))) toggle.setValue(current().autoTrigger);
+		}));
 
 	const trigger = new Setting(group).setName(tr('trigger-key'))
 		.setDesc(tr('press-it-to-request-a-completion-and-press-it'));
@@ -80,7 +85,46 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 		});
 	});
 
-	const credential = new Setting(group).setName(tr('completion-api-key'));
+	const modelRow = new Setting(group).setName(tr('completion-backend')).setDesc(tr('completion-model-eligibility'));
+	const fimSettings = group.createDiv();
+	const { settings, communication, completion } = plugin.services;
+	const providerLabels = new Map(communication.models.providers().map(({ id, label }) => [id, label]));
+	modelRow.addDropdown((dropdown) => {
+		const options = new Map<string, NonNullable<CompletionSettings['promptModel']>>();
+		dropdown.selectEl.setAttribute('aria-label', tr('completion-backend'));
+		dropdown.addOption('', tr('completion-deepseek-native'));
+		for (const [providerId, models] of Object.entries(settings.providerModels)) {
+			const label = settings.communication.providerNames[providerId] ?? providerLabels.get(providerId) ?? providerId;
+			for (const model of models) {
+				const selection = { providerId, model };
+				if (!completion.canUsePromptModel(selection)) continue;
+				const key = chatModelKey(providerId, model);
+				options.set(key, selection);
+				dropdown.addOption(key, `${label} / ${model}`);
+			}
+		}
+		const unavailable = dropdown.selectEl.createEl('option', { text: tr('saved-model-unavailable'), attr: { value: 'unavailable' } });
+		unavailable.disabled = true;
+		const refresh = () => {
+			const model = current().promptModel;
+			const key = model ? chatModelKey(model.providerId, model.model) : '';
+			unavailable.hidden = !key || options.has(key);
+			dropdown.setValue(unavailable.hidden ? key : unavailable.value);
+			fimSettings.hidden = Boolean(model);
+		};
+		refresh();
+		dropdown.onChange(async (key) => {
+			const promptModel = options.get(key);
+			if (key && (!promptModel || !completion.canUsePromptModel(promptModel))) { refresh(); return; }
+			dropdown.setDisabled(true);
+			await save((value) => ({ ...value, promptModel }));
+			if (disposed) return;
+			refresh();
+			dropdown.setDisabled(false);
+		});
+	});
+
+	const credential = new Setting(fimSettings).setName(tr('completion-api-key'));
 	const describeCredential = () => {
 		const reuse = current().credentialId === undefined
 			&& Boolean(plugin.services.settings.communication.credentialIds.deepseek);
@@ -98,7 +142,7 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 
 	const textRow = (name: string, description: string, read: () => string, write: (value: string) => Promise<boolean>,
 		validate?: (typed: string) => string | undefined) => {
-		new Setting(group).setName(name).setDesc(description).addText((entry) => {
+		new Setting(fimSettings).setName(name).setDesc(description).addText((entry) => {
 			entry.setValue(read());
 			entry.inputEl.addEventListener('change', () => {
 				const typed = entry.getValue().trim();
@@ -119,8 +163,8 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 		(typed) => typed ? undefined : tr('enter-a-model-name'));
 
 	const numberRow = (name: string, description: string, min: number, max: number, step: number,
-		read: () => number, write: (value: number) => void) => {
-		new Setting(group).setName(name).setDesc(description).addText((entry) => {
+		read: () => number, write: (value: number) => void, parent = group) => {
+		new Setting(parent).setName(name).setDesc(description).addText((entry) => {
 			entry.inputEl.type = 'number';
 			entry.inputEl.min = String(min);
 			entry.inputEl.max = String(max);
@@ -134,7 +178,7 @@ export function renderCompletionSettings(panel: HTMLElement, plugin: ScribeAiPlu
 		});
 	};
 	numberRow(tr('temperature'), tr('higher-is-more-varied-try-0-2-0-7'),
-		0, 2, 0.1, () => current().temperature, (value) => void save((config) => ({ ...config, temperature: value })));
+		0, 2, 0.1, () => current().temperature, (value) => void save((config) => ({ ...config, temperature: value })), fimSettings);
 	numberRow(tr('timeout-ms'), tr('discard-the-completion-silently-after-this-long-three-consecutive'),
 	1000, 30_000, 500, () => current().timeoutMs, (value) => void save((config) => ({ ...config, timeoutMs: value })));
 

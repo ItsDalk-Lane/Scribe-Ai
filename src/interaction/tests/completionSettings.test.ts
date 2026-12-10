@@ -14,10 +14,11 @@ import { mockModalHost } from './modalHost';
 const document = testWindow.document as unknown as Document;
 const emptyMetrics: CompletionMetrics = { total: 0, lengthShare: 0, cacheHitRate: 0, medianMs: 0, p95Ms: 0, discards: [] };
 
-function fixture() {
+function fixture(configuredModels: string[] = []) {
 	const settings = normalizeSettings({
 		webSearch: normalizeWebSearchSettings({ provider: 'exa' }),
 		completion: normalizeCompletionSettings({ enabled: false }),
+		providerModels: { example: configuredModels },
 	});
 	const listeners = new Set<() => void>();
 	let metrics = emptyMetrics;
@@ -28,9 +29,10 @@ function fixture() {
 		subscribeSettings: () => () => {},
 		services: {
 			settings,
-			communication: { models: { providers: () => [] } },
+			communication: { models: { providers: () => [{ id: 'example', label: 'Example' }] } },
 			completion: {
 				available: () => false,
+				canUsePromptModel: ({ model }: { model: string }) => model === 'plain' || model === 'optional',
 				metrics: () => metrics,
 				subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
 			},
@@ -53,9 +55,9 @@ function fixture() {
 const rowFor = (panel: HTMLElement, name: string) => Array.from(panel.querySelectorAll<HTMLElement>('.setting-item'))
 	.find((row) => row.querySelector('.setting-item-name')?.textContent === name);
 
-const change = async (control: HTMLInputElement, value: string | boolean) => {
+const change = async (control: HTMLInputElement | HTMLSelectElement, value: string | boolean) => {
 	if (typeof value === 'string') control.value = value;
-	else control.checked = value;
+	else (control as HTMLInputElement).checked = value;
 	dispatchInDom(() => control.dispatchEvent(new testWindow.Event('change', { bubbles: true }) as unknown as Event));
 	await setImmediate();
 };
@@ -84,6 +86,34 @@ void test('自动补全页保存开关，写入失败时回到已保存值', asy
 	assert.equal(toggle.checked, true, '写入失败后回到已保存值');
 	assert.deepEqual(writes.map(({ enabled }) => enabled), [true]);
 	await ui.findByText('Fixture write failed');
+});
+
+void test('补全模型菜单只列出可用模型，自动触发独立保存且默认关闭', async (t) => {
+	mockModalHost(t);
+	const { renderCompletionSettings } = await import('../completionSettingsUi');
+	const { plugin, settings, writes } = fixture(['plain', 'optional', 'required']);
+	const panel = document.body.createDiv();
+	const dispose = renderCompletionSettings(panel, plugin);
+	t.after(() => { dispose(); panel.remove(); });
+	const ui = within(panel);
+	const trigger = rowFor(panel, 'Trigger after a 500 ms pause')?.querySelector('input');
+	assert.ok(trigger);
+	assert.equal(trigger.checked, false);
+	await change(trigger, true);
+	assert.equal(writes.at(-1)?.autoTrigger, true);
+	assert.equal(writes.at(-1)?.enabled, false);
+
+	const picker = ui.getByRole<HTMLSelectElement>('combobox', { name: 'Completion model' });
+	assert.deepEqual(Array.from(picker.options).filter((option) => !option.hidden).map((option) => option.textContent),
+		['DeepSeek (native completion)', 'Example / plain', 'Example / optional']);
+	const endpointSettings = rowFor(panel, 'Endpoint')?.parentElement;
+	assert.equal(endpointSettings?.hidden, false);
+	await change(picker, JSON.stringify(['example', 'optional']));
+	assert.deepEqual(settings.completion?.promptModel, { providerId: 'example', model: 'optional' });
+	assert.equal(endpointSettings?.hidden, true);
+	await change(picker, '');
+	assert.equal(settings.completion?.promptModel, undefined);
+	assert.equal(endpointSettings?.hidden, false);
 });
 
 void test('接口地址只接受不带凭据的 HTTPS，非法输入保留原值并提示', async (t) => {

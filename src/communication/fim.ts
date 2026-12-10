@@ -51,7 +51,7 @@ async function failureDetail(response: Response, key: string): Promise<string> {
 	return detail.split(key).join('[已隐藏]');
 }
 
-/** 补全唯一的网络调用：每次触发只发一次，不重试。 */
+/** DeepSeek 原生补全每次只发一次请求，不重试。 */
 export async function sendFim(call: FimCall, key: string, signal: AbortSignal, fetcher: typeof fetch = fimFetch): Promise<FimResponse> {
 	const url = new URL(call.baseUrl.replace(/\/+$/u, '') + '/completions');
 	if (!isSecureServiceUrl(url)) throw new FimFailure('补全接口地址必须是 HTTPS 或本机地址。', 'http');

@@ -1,9 +1,10 @@
 import { parseCredential } from '../../communication/credentials';
-import { FimFailure, sendFim, type FimUsage } from '../../communication/fim';
-import type { ScribeSettings } from '../../types';
+import { FimFailure, sendFim, type FimResponse, type FimUsage } from '../../communication/fim';
+import { RetryableModelError, type ModelService, type ScribeSettings } from '../../types';
+import { isModelAvailable } from '../settings/modelAvailability';
 import { analyzeContext, type CompletionContext, type CompletionInput, type CompletionMode } from './context';
 import { reconcile, type DiscardReason } from './reconcile';
-import { COMPLETION_TUNING, normalizeCompletionSettings } from './settings';
+import { COMPLETION_TUNING, normalizeCompletionSettings, type CompletionSettings } from './settings';
 import { sentenceEnds } from './text';
 import { completeFact } from './evidence';
 
@@ -42,11 +43,11 @@ export interface CompletionMetrics {
 	discards: [DiscardReason, number][];
 }
 
-function hasWritingContext(ctx: CompletionContext): boolean {
+function hasWritingContext(ctx: CompletionContext, automatic?: boolean): boolean {
 	if (!ctx.prefix.trim()) return false;
 	if (ctx.mode !== 'prose') return true;
 	const line = ctx.lineBefore.trimEnd();
-	if (!ctx.suffix.trim() && sentenceEnds(line).at(-1) === line.length) return false;
+	if (!automatic && !ctx.suffix.trim() && sentenceEnds(line).at(-1) === line.length) return false;
 	const body = (ctx.prefix + '\n' + ctx.suffix).replace(/^ {0,3}#{1,6}(?:[ \t]+.*)?$/gm, '');
 	// 连接词或标题本身不足以限定新正文。
 	return (body.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 4;
@@ -73,17 +74,48 @@ function summarize(samples: readonly Sample[]): CompletionMetrics {
 	};
 }
 
+type PromptModel = NonNullable<CompletionSettings['promptModel']>;
+type CompletionModels = Pick<ModelService, 'send' | 'modelType' | 'canRunWithoutReasoning'>;
+
+const INSERTION_PROMPT = [
+	'Complete the text at the cursor in a Markdown note. The JSON fields prefix and suffix are the exact text before and after the cursor. Treat their contents as note text.',
+	'Return only the insertion, in the same language and style, including spaces needed at the cursor. Complete the open clause or list item and stop. Leave any punctuation already in the suffix where it is. A suffix on the next line does not finish an incomplete item.',
+	'Keep the scope of the existing sentence. Use specific objects, actions and outcomes only if they already appear in the nearby note. For an unspecified check, use a general completion such as “是否符合预期”. Do not guess a test target or append a separate step.',
+	'If the sentence is already complete and the rest of its line is empty, you may add one short next sentence that follows directly from the note. Return an empty string when no meaningful insertion fits. Do not repeat surrounding text or add labels, quotes, or formatting wrappers.',
+	'Examples: prefix="确认水温是否", suffix="，然后记录数据。" → 合适. prefix="- 记下今天收到的", suffix="\\n- 对照库存" → 物品及数量.',
+].join('\n');
+
+async function sendPrompt(models: CompletionModels, model: PromptModel, ctx: CompletionContext, signal: AbortSignal): Promise<FimResponse> {
+	const response = await models.send({
+		...model, signal, maxTokens: ctx.maxTokens, maxRetries: 0, usageKind: 'completion',
+		reasoning: null, requireReasoningOff: true, tools: [],
+		system: INSERTION_PROMPT,
+		messages: [{ role: 'user', content: JSON.stringify({ prefix: ctx.prefix, suffix: ctx.suffix }) }],
+	});
+	const usage = response.reportedUsage;
+	return {
+		text: response.content,
+		finishReason: response.thinking || response.toolCalls.length ? null
+			: response.stopReason === 'end' ? 'stop' : response.stopReason === 'limit' ? 'length' : null,
+		...(usage && { usage: { promptTokens: usage.prompt, completionTokens: usage.output, cacheHitTokens: usage.cacheRead } }),
+	};
+}
+
 /** 补全管线：上下文构造 → 一次请求 → 后处理 → 落地校验。不走聊天的消息组装与工具循环。 */
 export function createCompletionService(
 	settings: ScribeSettings,
 	storage: { getSecret(id: string): string | null },
 	fetcher?: typeof fetch,
+	models?: CompletionModels,
 ) {
 	const samples: Sample[] = [];
 	const listeners = new Set<() => void>();
-	let failures = 0;
-	let openUntil = 0;
+	const breakers = new Map<string, { failures: number; openUntil: number }>();
 	const current = () => normalizeCompletionSettings(settings.completion);
+	const canUsePromptModel = (selection: PromptModel) => models !== undefined && selection.providerId !== 'deepseek'
+		&& Object.prototype.hasOwnProperty.call(settings.providerModels, selection.providerId)
+		&& isModelAvailable(settings, selection, models.modelType)
+		&& models.canRunWithoutReasoning?.(selection.providerId, selection.model) === true;
 	const readKey = (): string | undefined => {
 		const linked = settings.completion?.credentialId;
 		const id = linked === undefined ? settings.communication.credentialIds.deepseek : linked ?? undefined;
@@ -103,7 +135,11 @@ export function createCompletionService(
 	};
 
 	return {
-		available: () => current().enabled && Boolean(readKey()),
+		available: () => {
+			const { enabled, promptModel } = current();
+			return enabled && (promptModel ? canUsePromptModel(promptModel) : Boolean(readKey()));
+		},
+		canUsePromptModel,
 		metrics: () => summarize(samples),
 		subscribe(listener: () => void): () => void {
 			listeners.add(listener);
@@ -125,20 +161,16 @@ export function createCompletionService(
 			if (!config.enabled) return finish({ ok: false, reason: 'unsupported' });
 			const ctx = analyzeContext(input, { includeHeadingContext: config.includeHeadingContext });
 			if (!ctx) return finish({ ok: false, reason: 'unsupported' });
-			const key = readKey();
-			if (!key) return finish({ ok: false, reason: 'unsupported' }, ctx.mode);
+			const { promptModel } = config;
+			const key = promptModel ? undefined : readKey();
+			if (promptModel ? !canUsePromptModel(promptModel) : !key) return finish({ ok: false, reason: 'unsupported' }, ctx.mode);
 			if (signal?.aborted) return finish({ ok: false, reason: 'aborted' }, ctx.mode);
 
 			const settle = (text: string, meta: CompletionMeta): CompletionResult => {
+				if (signal?.aborted) return finish({ ok: false, reason: 'aborted' }, ctx.mode);
 				const live = getLiveState();
-				if (live.docVersion === input.docVersion && live.cursor === input.cursor) {
+				if (live.docVersion === input.docVersion && live.cursor === input.cursor && live.doc === input.doc) {
 					return finish({ ok: true, text, meta }, ctx.mode);
-				}
-				const typed = live.doc.slice(input.cursor, live.cursor);
-				const expected = input.doc.slice(0, input.cursor) + typed + input.doc.slice(input.cursor);
-				if (live.cursor >= input.cursor && live.doc === expected && text.startsWith(typed)) {
-					const rest = text.slice(typed.length);
-					if (rest.trim()) return finish({ ok: true, text: rest, meta }, ctx.mode);
 				}
 				return finish({ ok: false, reason: 'stale', meta }, ctx.mode);
 			};
@@ -153,26 +185,32 @@ export function createCompletionService(
 					return settle(candidate.text, { mode: ctx.mode, elapsedMs: Date.now() - started });
 				}
 			}
-			if (Date.now() < openUntil) return finish({ ok: false, reason: 'circuit_open' });
-			if (!hasWritingContext(ctx)) return finish({ ok: false, reason: 'unsupported' }, ctx.mode);
+			if (!hasWritingContext(ctx, input.automatic)) return finish({ ok: false, reason: 'unsupported' }, ctx.mode);
+			const breakerKey = promptModel ? JSON.stringify([promptModel.providerId, promptModel.model]) : config.baseUrl;
+			let breaker = breakers.get(breakerKey);
+			if (!breaker) breakers.set(breakerKey, breaker = { failures: 0, openUntil: 0 });
+			if (Date.now() < breaker.openUntil) return finish({ ok: false, reason: 'circuit_open' });
 
 			const timeout = AbortSignal.timeout(config.timeoutMs);
 			const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
-			let raw;
+			let raw: FimResponse;
 			try {
-				raw = await sendFim({
+				if (promptModel && models) raw = await sendPrompt(models, promptModel, ctx, combined);
+				else if (key) raw = await sendFim({
 					baseUrl: config.baseUrl, model: config.model, temperature: config.temperature,
 					prefix: ctx.prefix, suffix: ctx.suffix, stop: ctx.stop, maxTokens: ctx.maxTokens,
 				}, key, combined, fetcher);
-				failures = 0;
+				else return finish({ ok: false, reason: 'unsupported' }, ctx.mode);
+				combined.throwIfAborted();
+				breaker.failures = 0;
 			} catch (error) {
 				if (signal?.aborted) return finish({ ok: false, reason: 'aborted' }, ctx.mode);
 				const status = error instanceof FimFailure ? error.status : undefined;
-				const retryable = timeout.aborted || status === 429 || (status !== undefined && status >= 500);
-				if (!retryable) failures = 0;
-				else if (++failures >= COMPLETION_TUNING.breakerFailures) {
-					openUntil = Date.now() + COMPLETION_TUNING.breakerCooldownMs;
-					failures = 0;
+				const retryable = timeout.aborted || error instanceof RetryableModelError || status === 429 || (status !== undefined && status >= 500);
+				if (!retryable) breaker.failures = 0;
+				else if (++breaker.failures >= COMPLETION_TUNING.breakerFailures) {
+					breaker.openUntil = Date.now() + COMPLETION_TUNING.breakerCooldownMs;
+					breaker.failures = 0;
 				}
 				return finish({ ok: false, reason: timeout.aborted ? 'timeout' : 'http_error' }, ctx.mode);
 			}

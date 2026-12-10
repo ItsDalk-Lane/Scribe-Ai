@@ -87,7 +87,7 @@ void test('both settings entries use the same Base UI navigation and native sett
 				modelType: (_provider: string, model: string) => model === 'image-model' ? 'image' : 'text' },
 				modelCatalog: { clearSettings: () => { clearedModelCatalogs++; } } },
 			webSearch: { test: (_provider: string, signal: AbortSignal) => { probeSignal = signal; return probe.promise; } },
-			completion: { available: () => false,
+			completion: { available: () => false, canUsePromptModel: () => false,
 				metrics: () => ({ total: 0, lengthShare: 0, cacheHitRate: 0, medianMs: 0, p95Ms: 0, discards: [] }),
 				subscribe: () => () => {} },
 			orchestration: { skills: {

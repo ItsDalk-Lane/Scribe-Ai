@@ -9,6 +9,7 @@ export interface CompletionInput {
 	/** UTF-16 索引，窗口按码点截取。 */
 	cursor: number;
 	docVersion: number;
+	automatic?: boolean;
 	/** 开启标题上下文时用作全局主题。 */
 	title?: string;
 }
