@@ -1,6 +1,10 @@
 import type { Localized } from '../uiLanguage';
 
 export const messages = {
+	'background-agent-supervisor': ['Manage background assistants', '查看后台助手', '查看背景助手'],
+	'background-agent-supervisor-empty': ['No background assistants need attention.', '暂无需要跟进的后台助手。', '暫無需要跟進的背景助手。'],
+	'background-agent-economical-routing': ['Use a lower-cost model for read-only subtasks', '只读子任务优先使用低价模型', '唯讀子任務優先使用低價模型'],
+	'background-agent-economical-routing-desc': ['Automatic delegation can choose an enabled model with known lower rates at the same endpoint.', '自动分工时，可在同一接收地址选用计费更低且已启用的模型。', '自動分工時，可在同一接收位址選用計費更低且已啟用的模型。'],
 	'workspace-add-path': ['Add file or folder', '添加文件或目录', '新增檔案或目錄'],
 	'workspace-add-file': ['Add file', '添加文件', '新增檔案'],
 	'workspace-add-folder': ['Add folder', '添加目录', '新增目錄'],

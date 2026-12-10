@@ -18,6 +18,14 @@ jobs:
             - uses: actions/checkout@v6
               with:
                   fetch-depth: 0
+            - name: Check for tracked build output and installed dependencies
+              run: |
+                  tracked=$(git ls-files -- main.js ':(glob)**/node_modules/**')
+                  if [ -n "$tracked" ]; then
+                      echo "Remove these generated files from the Git index:"
+                      echo "$tracked"
+                      exit 1
+                  fi
             - name: Use Node.js ${{ matrix.node-version }}
               uses: actions/setup-node@v6
               with:

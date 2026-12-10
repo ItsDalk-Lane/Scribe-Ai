@@ -11,6 +11,7 @@ import { replayConversation } from '../storage/taskStore';
 import { canResumeRun, pauseRun, wasSharedRef } from '../runResume';
 import { subagentSubmissionInstruction } from '../../tools/subagentTools';
 import { createTask } from '../taskManager';
+import { namedReceiptBatches, receiptTotals, verifyReceiptGroups, wantsReceiptTotals } from './receiptAudit';
 import type {
 	ApprovalResult, ConversationSnapshot, ConversationStore, ExecutionMode, Message, ModelService, RunContext, RunEvent, RunObserver,
 	RunState, SavedRun, SavedSubagentEntry, ScribeSettings, SkillMention, SubagentController, SubagentIdentity, SubagentNote,
@@ -18,8 +19,9 @@ import type {
 } from '../../types';
 
 type Model = RunContext['model'];
-type OriginatingRun = Pick<RunContext, 'task' | 'model' | 'history' | 'manualSummary' | 'signal' | 'permissions' | 'skillRun' | 'observer' | 'checkModel'>;
+type OriginatingRun = Pick<RunContext, 'task' | 'model' | 'history' | 'manualSummary' | 'signal' | 'permissions' | 'skillRun' | 'observer' | 'checkModel' | 'constraintLedger'>;
 type StartRecord = Extract<SubagentRecord, { kind: 'create' }>;
+type Submission = Extract<SubagentRecord, { kind: 'submission' }>;
 type RunEntry = Extract<SubagentRecord, { kind: 'run' }>['entry'];
 type Schedule = Extract<SubagentRecord, { kind: 'schedule' }>;
 type ReviewRecord = Extract<SubagentRecord, { kind: 'review' }>;
@@ -42,7 +44,7 @@ interface Agent {
 	create: StartRecord;
 	view: SubagentView;
 	active?: { controller: AbortController; done: Promise<void>; callerTaskId?: string; slot: boolean; started?: boolean };
-	submissions: Map<string, string>;
+	submissions: Map<string, Submission>;
 	queued: Map<string, Schedule>;
 	resident: boolean;
 	loading?: Promise<void>;
@@ -69,15 +71,25 @@ interface Group {
 	loading?: Promise<void>;
 	/** 加载完成前不发起唤醒，避免重开插件时补起旧轮。 */
 	hydrated?: boolean;
+	lastWake?: number;
+	questionDeferred?: boolean;
+	wakeTimer?: ReturnType<typeof setTimeout>;
 }
 
 const emptySnapshot: SubagentSnapshot = { agents: [], requests: [] };
 const root = 'root';
 const activeStatus = (status: RunState['status']) => status === 'idle' || status === 'running' || status === 'awaiting-approval';
 const idleMs = 5 * 60_000;
+const parentReportInterval = 60_000;
 const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
 const success = (status: RunState['status']) => status === 'done' || status === 'file-changes-done';
 const resumable = (agent: Agent) => agent.view.status === 'interrupted' && canResumeRun(agent.view.runs.at(-1));
+
+function asksToInspectBackground(text: string): boolean {
+	return /(?:查看|查阅)[^。！？\n]{0,24}后台[^。！？\n]{0,12}(?:结果|来稿|进展|故障)/u.test(text)
+		&& (/(?:^|[。！？\n])\s*(?:请)?(?:只|仅)(?:查看|查阅)/u.test(text)
+			|| /不(?:要)?重新运行子助手或读写文件/u.test(text));
+}
 
 export function createSubagentController(
 	settings: ScribeSettings,
@@ -85,15 +97,16 @@ export function createSubagentController(
 	runChild: (task: Task, model: Model, signal: AbortSignal, observer: RunObserver, mode: ExecutionMode | undefined, options: ChildRunOptions) => Promise<RunState>,
 	selectModel: (model: Model, restored?: boolean) => Model,
 	models?: Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' | 'modelType' | 'prepareModel' | 'withPreparedModels'>
-		& Partial<Pick<ModelService, 'modelCapabilities'>>,
+		& Partial<Pick<ModelService, 'modelCapabilities' | 'modelPrice'>>,
 	stopJobs?: (conversationId: string, ids: Set<string>) => Promise<void>,
 	wake?: {
-		/** 父对话空闲时用一条来稿新起一轮；忙碌时不打断。 */
+		/** 主聊只因需要答复的子助手提问新起一轮。 */
 		root(request: TaskRequest): Promise<'started' | 'busy' | 'unavailable'>;
 		workspace?(conversationId: string): Promise<TaskRequest['workspace']>;
 	},
 ) {
 	const groups = new Map<string, Group>();
+	const supervisorListeners = new Set<() => void>();
 	const modelOrigin = models?.modelOrigin;
 	let disposed = false;
 	function groupFor(id: string): Group {
@@ -113,6 +126,7 @@ export function createSubagentController(
 			submissions: Object.fromEntries(Array.from(group.notes.values()).flatMap(({ note }) =>
 				note.kind === 'result' && note.path ? [[note.id, note]] : [])) };
 		for (const listener of group.listeners) listener();
+		for (const listener of supervisorListeners) listener();
 	}
 	function save(group: Group, agentId: string, ...records: SubagentRecord[]) {
 		return store.subagentThreads.append(group.id, agentId, records.map((record) => ({ agentId, record })));
@@ -252,7 +266,7 @@ export function createSubagentController(
 			const agent = group.agents.get(agentId);
 			if (record.kind === 'schedule') agent?.queued.set(record.task.id, record);
 			else if (record.kind === 'unschedule') agent?.queued.delete(record.taskId);
-			else if (record.kind === 'submission') agent?.submissions.set(record.taskId, record.text);
+			else if (record.kind === 'submission') agent?.submissions.set(record.taskId, record);
 			else if (record.kind === 'visibility' && agent) viewOf(agent, { closed: record.closed });
 			const note = record.kind === 'note' ? record.note : record.kind === 'visibility' ? record.notification : undefined;
 			if (note && (note.from === root || note.from === 'user' || group.agents.has(note.from)) &&
@@ -324,7 +338,10 @@ export function createSubagentController(
 				void save(group, agentId, { kind: 'request-answer', requestId: id, at: Date.now(),
 					allowed: approvalAllowed(result), ...(signal.aborted && { aborted: true }),
 					...(approvalInstruction(result) && { instruction: approvalInstruction(result) }) })
-					.then(() => resolve(value), () => resolve({ allow: false }));
+					.then(() => {
+						resolve(value);
+						if (group.questionDeferred) void wakeParent(group).catch(() => undefined);
+					}, () => resolve({ allow: false }));
 			};
 			const abort = () => finish({ allow: false });
 			const request: SubagentRequest = { ...details, id, agentId, createdAt: Date.now() };
@@ -393,7 +410,7 @@ export function createSubagentController(
 			else group.delivering.delete(note.to);
 			publish(group);
 		}
-		// 来稿已落库；接收方空闲时由运行环境新起一轮，忙碌时留给现有的一轮读取。
+		// 来稿已落库，主聊可在正常发送或后台助手面板里读取。
 		void wakeReceiver(group, note).catch(() => undefined);
 	}
 
@@ -410,15 +427,14 @@ export function createSubagentController(
 
 	async function wakeReceiver(group: Group, note: SubagentNote) {
 		if (disposed || !group.hydrated || note.to === note.from) return;
-		// 普通来信与答复留在信箱，等接收方下次运行再读；只有结果、异常和提问会叫醒。
+		// 普通来信与答复留在信箱，等接收方下次运行再读。
 		if (note.kind === 'message' || note.kind === 'answer') return;
-		if (!inbox(group, note.to).some(({ id }) => id === note.id)) return;
-		const request: TaskRequest = { conversationId: group.id, instruction: note.text, refs: [], subagentNotice: noticeOf(note) };
 		if (note.to === root) {
-			if (!wake?.root) return;
-			await wake.root(request);
+			if (note.kind === 'question') await wakeParent(group);
 			return;
 		}
+		if (!inbox(group, note.to).some(({ id }) => id === note.id)) return;
+		const request: TaskRequest = { conversationId: group.id, instruction: note.text, refs: [], subagentNotice: noticeOf(note) };
 		const agent = group.agents.get(note.to);
 		if (!agent || agent.active || agent.queued.size > 0 || agent.view.closed || agent.closing || agent.stopping || agent.waking) return;
 		agent.waking = true;
@@ -428,6 +444,29 @@ export function createSubagentController(
 		} finally {
 			agent.waking = false;
 		}
+	}
+	async function wakeParent(group: Group) {
+		if (disposed || !wake || !group.hydrated) return;
+		const note = inbox(group, root).find(({ kind }) => kind === 'question');
+		if (!note) { delete group.questionDeferred; return; }
+		if (group.requests.size) {
+			group.questionDeferred = true;
+			return;
+		}
+		const now = Date.now();
+		const due = (group.lastWake ?? -Infinity) + parentReportInterval;
+		if (now < due) {
+			group.wakeTimer ??= setTimeout(() => {
+				group.wakeTimer = undefined;
+				void wakeParent(group).catch(() => undefined);
+			}, Math.max(1, due - now));
+			return;
+		}
+		group.lastWake = now;
+		delete group.questionDeferred;
+		const status = await wake.root({ conversationId: group.id, instruction: note.text, refs: [], subagentNotice: noticeOf(note) });
+		if (status === 'unavailable') group.lastWake = undefined;
+		else if (status === 'busy') void wakeParent(group).catch(() => undefined);
 	}
 	function inbox(group: Group, receiver: string) {
 		return Array.from(group.notes.values(), ({ note }) => note).filter((note) => {
@@ -527,12 +566,20 @@ export function createSubagentController(
 	async function reconcileResult(group: Group, agent: Agent, run: SavedRun) {
 		const { taskId, status, error } = run.state;
 		if (group.notes.has(taskId) || status === 'interrupted') return;
-		const text = agent.submissions.get(taskId);
+		const text = agent.submissions.get(taskId)?.text;
 		const failure = error || run.partial || '子助手未能完成本轮，可打开记录查看进度。';
 		const managed = Boolean(agent.view.parentTaskId || run.request.subagentCallerTaskId);
-		const note = success(status) ? text && resultNote(agent, run, text)
+		const marked = new Set(run.state.messages.flatMap(({ approvalId }) => approvalId ? [approvalId] : []));
+		const approvals = marked.size ? (await store.subagentThreads.read(group.id, agent.view.id).catch(() => [])).flatMap(({ record }) => {
+			if (record.kind !== 'run' || record.entry.type !== 'approval' || record.entry.taskId !== taskId) return [];
+			const { approvalId, phase, toolName, target, decidedBy, outcome } = record.entry.approval;
+			return phase === 'decision' && marked.has(approvalId) ? [{ approvalId, toolName, target, decidedBy, outcome }] : [];
+		}).slice(0, 12) : [];
+		const withApproval = (draft: string) => approvals.length ? '应用审批回执（审批事实以这些记录为准）\n'
+			+ JSON.stringify(approvals) + '\n\n子助手原稿\n' + draft : draft;
+		const note = success(status) ? text && resultNote(agent, run, withApproval(text))
 			: agent.view.closed ? undefined
-				: managed && status !== 'cancelled' ? resultNote(agent, run, failure)
+				: managed && status !== 'cancelled' ? resultNote(agent, run, withApproval(failure))
 					: exceptionNote(agent, taskId, failure, status);
 		if (note) await addNote(group, agent.view.id, note);
 	}
@@ -561,6 +608,7 @@ export function createSubagentController(
 
 	async function launch(group: Group, agent: Agent, task: Task, mode: ExecutionMode | undefined, options: {
 		creating?: boolean; restored?: SavedRun; parentSignal?: AbortSignal; review?: ReviewRecord;
+		model?: Model;
 		onWork?: RunObserver['onWork'];
 	} = {}) {
 		options.parentSignal?.throwIfAborted();
@@ -569,8 +617,11 @@ export function createSubagentController(
 		if (agent.stopping) throw new Error('这个子助手正在停止。');
 		const { view, create } = agent;
 		if (create.planning) task.request.intent = 'plan';
+		if (task.request.inheritedConstraints === undefined) {
+			task.request.inheritedConstraints = view.runs.at(-1)?.request.inheritedConstraints;
+		}
 		agent.lastMode = mode;
-		const schedule: Schedule = { kind: 'schedule', task, mode, review: options.review, ...(options.restored && { restored: true }) };
+		const schedule: Schedule = { kind: 'schedule', task, mode, review: options.review, model: options.model, ...(options.restored && { restored: true }) };
 		if (options.creating) {
 			await save(group, view.id, create, schedule);
 			await store.append(group.id, [{ type: 'subagent', agentId: view.id, record: {
@@ -614,7 +665,7 @@ export function createSubagentController(
 			const matching = previous.find(({ state }) => state.taskId === task.id);
 			const restored = queued.restored && canResumeRun(matching) ? matching : undefined;
 			if (matching && !restored) { await consume(); return; }
-			const requested = restored?.model ?? view.model;
+			const requested = restored?.model ?? queued.model ?? view.model;
 			await withPreparedModels(models, async () => {
 				if (models?.prepareModel && isModelAvailable(settings, requested, models.modelType)) await models.prepareModel(requested, signal);
 				signal.throwIfAborted();
@@ -725,6 +776,7 @@ export function createSubagentController(
 		target?: string; targets?: string[]; message?: string; agent_type?: string; system_instructions?: string; nickname?: string;
 		model?: string; reasoning_effort?: string; fork_turns?: 'all' | 'none'; timeout_ms?: number;
 		question_id?: string; result_id?: string; decision?: ReviewRecord['disposition']; reason?: string; error_key?: string; path?: string;
+		receipt_audit?: boolean; receipt_groups?: unknown;
 		/** 运行时传入：恢复中的任务不启动新子任务。 */
 		resuming?: boolean;
 	};
@@ -739,6 +791,27 @@ export function createSubagentController(
 		signal.throwIfAborted();
 		return selectModel(choice);
 	}
+	function economicalModel(base: Model, input: Input): Model | undefined {
+		const basePrice = models?.modelPrice?.(base);
+		if (!basePrice || !input.message || Buffer.byteLength(input.message) > 3_000 || input.fork_turns === 'all') return;
+		const inputBudget = 16_000, outputBudget = 2_000;
+		const cost = (price: Pick<typeof basePrice, 'input' | 'output'>) => inputBudget * price.input + outputBudget * price.output;
+		let ceiling = cost(basePrice) * 0.75;
+		let worker: Model | undefined;
+		for (const model of settings.providerModels[base.providerId] ?? []) {
+			const candidate = { providerId: base.providerId, model };
+			if (!isModelAvailable(settings, candidate, models?.modelType)) continue;
+			const price = models?.modelPrice?.(candidate);
+			const limits = models?.contextLimits?.(candidate);
+			if (!price || price.endpoint !== basePrice.endpoint || !limits || limits.contextWindow < inputBudget + outputBudget
+				|| limits.maxTokens < outputBudget || models?.modelCapabilities?.(candidate.providerId, model).tools !== true) continue;
+			const estimated = cost(price);
+			if (price.input > basePrice.input || price.output > basePrice.output || estimated >= ceiling) continue;
+			worker = candidate;
+			ceiling = estimated;
+		}
+		return worker;
+	}
 	function taskFor(group: Group, instruction: string, source?: Task['request'], quotes = false, caller?: OriginatingRun, allowMcp = false) {
 		const target = caller?.task.request.target ?? source?.target;
 		const planning = caller?.task.request.intent === 'plan' || source?.intent === 'plan';
@@ -752,7 +825,7 @@ export function createSubagentController(
 				...caller?.skillRun?.delegation() }),
 			...(quotes && source?.chatQuotes?.length ? { chatQuotes: source.chatQuotes } : {}),
 			...(allowMcp && !planning && target?.kind === 'mcp' && { target: { ...target } }),
-			...(caller && { subagentCallerTaskId: caller.task.id }) });
+			...(caller && { subagentCallerTaskId: caller.task.id, inheritedConstraints: caller.constraintLedger?.() }) });
 	}
 	function summarize({ id, agentPath, parentId, name, status, closed, role, model, queued, awaitingReport }: SubagentView) {
 		return { id, path: agentPath, parentId, name, status, closed, queued, awaitingReport, role, provider: model.providerId, model: model.model, reasoning: model.reasoning };
@@ -839,11 +912,19 @@ export function createSubagentController(
 			}
 			await launch(group, agent, taskFor(group, input.message!, latest.request, false, caller, !agent.create.readOnly),
 				caller.permissions.executionMode, { parentSignal: caller.signal, onWork: caller.observer.onWork,
-					review: record });
+					review: record, model: latest.model.model === agent.view.model.model ? agent.view.fallbackModel : latest.model });
 			return JSON.stringify({ result_id: note.id, status: 'returned', agent: summarize(agent.view), attempt: agent.view.runs.length });
 		}
+		const receipts = agent.submissions.get(note.id)?.receiptGroups;
+		if ((disposition === 'use' || disposition === 'defer') && agent.create.receiptAudit && !receipts) {
+			throw new Error('未取得本分工的逐条回执，不能验收。');
+		}
+		const checked = disposition === 'use' && receipts ? receiptTotals(receipts) : undefined;
 		await writeReview(group, item.agentId, record);
 		return JSON.stringify({ result_id: note.id, status: disposition === 'blocked' ? 'blocked' : 'passed',
+			...(checked && { verifiedReceiptTotals: checked.map(({ group, receiptCount, receivedQuantity, unit }) =>
+				({ group, receivedQuantity, unit, receiptCount })),
+				guidance: '已从交稿中的逐条原始回执重新相加。按批次用 receivedQuantity（实到数量）与批准数量、复核结论核对处置，原行出处沿用来稿。receiptCount 是回执条数。' }),
 			path: note.path, ...(disposition === 'blocked' && { guidance: '先用现有资料自行修正并核对。若仍无法完成，交付其他可做部分，在正式答复标明本项未通过并只问一个关键问题。' }) });
 	}
 	async function connect(ctx: RunContext, current: () => RunState | undefined, agentId?: string, readOnly = false,
@@ -880,14 +961,31 @@ export function createSubagentController(
 			await check?.(request, address, fingerprint);
 			callerOrigin = new URL(address).origin;
 		};
-		const scopedInbox = () => inbox(group, actor).filter((note) => note.id !== noticeId && (note.from === 'user'
+		const { request } = caller.task;
+		const inspection = !agentId && !direct && !ctx.sideChat && !ctx.delegatedRun && !request.intent && !request.target
+			&& !request.goalRound && !noticeId && !request.refs.length && asksToInspectBackground(request.instruction);
+		const savedReports = new Map<string, SubagentNote>();
+		if (inspection) {
+			for (const { note } of group.notes.values()) {
+				if (note.to === actor && (note.kind === 'result' || note.kind === 'exception') && !group.agents.get(note.from)?.view.closed) {
+					savedReports.delete(note.from);
+					savedReports.set(note.from, note);
+				}
+			}
+			const policy = ctx.permissions;
+			ctx.permissions = { ...policy, get executionMode() { return policy.executionMode; },
+				canCallTool: tool => (tool.name === 'read_subagent_result' || tool.name === 'contact_subagent')
+				&& policy.canCallTool(tool) };
+		}
+		const scopedInbox = () => inbox(group, actor).filter((note) => (!inspection || note.kind === 'question' || note.from === 'user')
+			&& note.id !== noticeId && (note.from === 'user'
 			|| (self && (note.from === root || note.from === self.view.parentId)) || canExplore(group.agents.get(note.from))));
 		ctx.inbox = () => {
 			let bytes = 0;
-			const incoming = scopedInbox().map((note) => note.text.length > 6_000 && note.path
+			const incoming = [...scopedInbox(), ...[...savedReports.values()].reverse()].map((note) => note.text.length > 6_000 && note.path
 				? { ...note, text: `${note.text.slice(0, 6_000)}\n（预览，核对前请用 read_subagent_result 读取完整原文。）` }
 				: note);
-			const deferred = Array.from(group.notes.values(), ({ note }) => note).filter((note) =>
+			const deferred = inspection ? [] : Array.from(group.notes.values(), ({ note }) => note).filter((note) =>
 				note.to === actor && canExplore(group.agents.get(note.from)) && group.reviews.get(note.id)?.disposition === 'defer').slice(-6)
 				.map((note) => ({ ...note, text: '' }));
 			return [...incoming, ...deferred].slice(0, 10).filter(({ text }, index) => {
@@ -895,16 +993,17 @@ export function createSubagentController(
 				return !index || bytes <= 16_000;
 			});
 		};
-		ctx.acceptInbox = (ids) => markDelivered(group, ids.filter((id) => !group.questions.has(id)));
+		ctx.acceptInbox = (ids) => markDelivered(group, ids.filter((id) => !group.questions.has(id)
+			&& (!inspection || group.notes.get(id)?.note.from === 'user')));
 		const canSpawn = ancestry() < options.maxDepth;
 		const userSelectedAgent = !agentId && caller.task.request.target?.kind === 'agent';
-		const canModelSpawn = options.mode !== 'off' && canSpawn && !userSelectedAgent;
+		const canModelSpawn = !inspection && options.mode !== 'off' && canSpawn && !userSelectedAgent;
 		const pending = (deliveredResults?: ReadonlySet<string>) => {
 			const inbox = scopedInbox().filter(({ id, kind, review }) =>
 				kind !== 'result' || review?.status !== 'passed' || !deliveredResults?.has(id));
 			const questions = inbox.some((note) => note.kind === 'question');
 			const actionable = inbox.length > 0;
-			return { blocking: actionable || group.delivering.has(actor), questions, actionable };
+			return { blocking: actionable || !inspection && group.delivering.has(actor), questions, actionable };
 		};
 		ctx.collaboration = {
 			pending,
@@ -928,15 +1027,19 @@ export function createSubagentController(
 				textOnly: (settings.modelOverrides[model.providerId]?.[model.model]?.capabilities?.tools
 					?? models?.modelCapabilities?.(model.providerId, model.model).tools) === false,
 				staged: () => self.submissions.has(task.id),
-				async save(text) {
+				async save(text, receiptGroups) {
 					if (pending().blocking) throw new Error('请先处理尚未回收的下级分工和信箱消息，再提交最终稿。');
 					if (!text.trim()) throw new Error('请填写完整的最终结果。');
-					if (self.submissions.has(task.id)) {
-						if (self.submissions.get(task.id) !== text) throw new Error('本轮最终稿已登记。');
+					if (self.create.receiptAudit && !receiptGroups) throw new Error('本分工需在 receipt_groups 提交逐条原始回执。');
+					if (receiptGroups) text = '应用已核对的逐条签收原文与复算结果\n' + JSON.stringify(receiptTotals(receiptGroups)) + '\n\n' + text;
+					const previous = self.submissions.get(task.id);
+					if (previous) {
+						if (previous.text !== text) throw new Error('本轮最终稿已登记。');
 						return;
 					}
-					await save(group, self.view.id, { kind: 'submission', taskId: task.id, text });
-					self.submissions.set(task.id, text);
+					const submission: Submission = { kind: 'submission', taskId: task.id, text, ...(receiptGroups && { receiptGroups }) };
+					await save(group, self.view.id, submission);
+					self.submissions.set(task.id, submission);
 				},
 			};
 		}
@@ -951,7 +1054,13 @@ export function createSubagentController(
 		ctx.subagentPrompt = [
 			self && `当前子助手编号为 ${agentId}，线程路径为 ${self.view.agentPath}。`,
 			ctx.submission && `工作完成后，${subagentSubmissionInstruction(ctx.submission.textOnly)}只有明确提交的稿件会送达直接派发者。`,
-			(canModelSpawn || self || group.agents.size > 0) && '派发后可以继续手头能独立完成的工作。如果只剩等待分工，直接收尾结束本轮；来稿到达时会自动开一轮叫醒你，不要空等或反复查询。',
+			self?.create.receiptAudit && '本分工须用 Read 取得有效签收回执的原行，再按批次提交 receipt_groups。每条须含回执号、实到件数、路径、行号，按任务条件筛选并去重。应用从原行核对后分别计算回执条数与实到数量，正文只补充取舍依据。',
+			self?.create.receiptBatches?.length && `group 逐一使用这些批次编号：${self.create.receiptBatches.join('、')}。`,
+			canModelSpawn && wantsReceiptTotals(caller.task.request.instruction)
+				&& '如派人核对签收实到量，签收任务应设置 receipt_audit 并按批次交逐条出处。汇总以验收回执复算的实到数量为准，查清数量、签批与复核后再判断处置。',
+			inspection && '只查看已保存的后台来稿和故障。依据实际回执、原文路径和正文行直接答复，保留待验收等状态。只在预览缺少必需原文时取回完整来稿。',
+			!inspection && (canModelSpawn || self || group.agents.size > 0) && ('派发后可继续独立工作；如果只剩等待分工，直接收尾。'
+				+ (self ? '下级来稿会继续驱动此后台分工。' : '普通来稿与故障留在后台收件箱，主聊下一次运行可以一并取用。')),
 			selected && `用户选定的子助手 ${selected.name}（${selected.id}）已开始处理这次请求。当前职责是答疑、核对和汇总该分工。`,
 			userSelectedAgent && !selected && '当前任务正在恢复用户选定的分工及待核对结果。',
 			interrupted.length > 0 && `本任务上次运行已中断的分工：${JSON.stringify(interrupted)}`,
@@ -964,12 +1073,29 @@ export function createSubagentController(
 			const role = (input.system_instructions ? undefined : live.roles.find(({ name }) => name === roleName))
 				?? BUILTIN_SUBAGENT_ROLES.find(({ name }) => name === roleName);
 			if (!role) throw new Error('找不到指定的子 Agent 角色。');
-			const model = await chooseModel(caller.model, input, caller.signal, role.model);
+			const receiptAudit = input.receipt_audit === true
+				|| (wantsReceiptTotals(caller.task.request.instruction) && wantsReceiptTotals(input.message!));
+			const priced = live.mode === 'auto' && live.economicalRouting !== false && role.readOnly && !role.model && !input.model && !input.reasoning_effort
+				&& !input.system_instructions && !planning() && !receiptAudit && !directSkills?.length
+				&& !/(?:同一模型|相同模型|沿用.{0,6}模型|不(?:要|得)换模型|\bsame model\b)/iu.test(caller.task.request.instruction)
+				&& !caller.task.request.target && !caller.task.request.refs.length && economicalModel(caller.model, input);
+			const model = await chooseModel(caller.model, input, caller.signal, role.model ?? (priced || undefined))
+				.catch((error: unknown) => {
+					if (!priced) throw error;
+					caller.signal.throwIfAborted();
+					return chooseModel(caller.model, input, caller.signal);
+				});
+			const receiptBatches = receiptAudit ? namedReceiptBatches(caller.task.request.instruction, input.message!) : [];
+			if (receiptAudit && (settings.modelOverrides[model.providerId]?.[model.model]?.capabilities?.tools
+				?? models?.modelCapabilities?.(model.providerId, model.model).tools) === false) {
+				throw new Error('签收回执取证需使用支持工具的模型。');
+			}
 			caller.checkModel?.();
 			const sameProvider = model.providerId === caller.model.providerId;
 			const identity: SubagentIdentity = { id: randomUUID(), parentId: agentId, parentTaskId: caller.task.id,
 				rootTaskId: agentId ? find(group, agentId).view.rootTaskId : caller.task.id,
-				name: input.nickname ?? role.name, role: input.system_instructions ? 'custom' : role.name, model };
+				name: input.nickname ?? role.name, role: input.system_instructions ? 'custom' : role.name, model,
+				...(priced && model.model === priced.model && { fallbackModel: caller.model }) };
 			identity.agentPath = agentPath(group, agentId, identity.name, identity.id);
 			const state = current();
 			const history = !planning() && input.fork_turns === 'all' ? historicalMessages([
@@ -986,6 +1112,8 @@ export function createSubagentController(
 				instructions: input.system_instructions ?? role.instructions,
 				readOnly: planning() || readOnly || role.readOnly === true, allowProvider: Boolean(role.model) || sameProvider,
 				...(planning() && { planning: true }),
+				...(receiptAudit && { receiptAudit: true }),
+				...(receiptBatches.length && { receiptBatches }),
 				modelOrigin: role.model ? modelOrigin?.(model) : callerOrigin, thread: true };
 			const child = newAgent(create);
 			const task = taskFor(group, input.message!, caller.task.request, Boolean(directSkills) || (!planning() && input.fork_turns === 'all'), caller, !create.readOnly);
@@ -1002,12 +1130,17 @@ export function createSubagentController(
 		ctx.subagents = {
 			canSpawn: canModelSpawn,
 			canAskParent: Boolean(agentId),
+			...(inspection && { inspecting: true as const }),
+			receiptAudit: self?.create.receiptAudit,
 			hasChildren: ownChildren,
 			hasResults: ownResults,
 			async execute(name, raw, signal) {
 				signal.throwIfAborted();
 				const input = raw as Input;
 				if (disposed) throw new Error('插件已关闭。');
+				if (inspection && name !== 'read_subagent_result' && !(name === 'contact_subagent' && input.question_id !== undefined)) {
+					throw new Error('本轮只查看已保存的后台报告。');
+				}
 				// 父对子只有一个固定形状的工具，按子助手状态路由到既有操作。
 				if (name === 'contact_subagent') {
 					if (input.question_id !== undefined) name = 'answer_subagent';
@@ -1026,7 +1159,9 @@ export function createSubagentController(
 					}
 				}
 				if (name === 'report_result' && ctx.submission && !ctx.submission.textOnly) {
-					await ctx.submission.save(input.message!);
+					const receipts = input.receipt_groups === undefined ? undefined
+						: verifyReceiptGroups(input.receipt_groups, current()?.messages ?? [], ctx.cwd, self?.create.receiptBatches);
+					await ctx.submission.save(input.message!, receipts);
 					return '已登记最终稿。本轮成功结束后会送交直接派发者验收。';
 				}
 				if (name === 'list_agents') return JSON.stringify(Array.from(group.agents.values()).filter(canExplore).map(({ view }) => summarize(view)));
@@ -1100,6 +1235,26 @@ export function createSubagentController(
 	}
 
 	const controls: SubagentController = {
+		watchSupervisor(listener) {
+			supervisorListeners.add(listener);
+			return () => { supervisorListeners.delete(listener); };
+		},
+		supervisor() {
+			return [...groups.values()].flatMap(group => {
+				const waiting = new Map<string, SubagentNote>();
+				for (const note of inbox(group, root)) {
+					if (note.kind !== 'message' && note.kind !== 'answer' && !waiting.has(note.from)) waiting.set(note.from, note);
+				}
+				return [...group.agents.values()].flatMap(({ view }) => {
+					if (view.closed) return [];
+					const notice = waiting.get(view.id);
+					const attention = view.status === 'awaiting-approval' ? 'approval' : notice?.kind === 'question' ? 'question'
+						: notice?.kind === 'exception' || notice?.status === 'failed' ? 'error'
+						: notice?.kind === 'result' ? 'review' : (view.status === 'running' || view.queued) ? 'work' : undefined;
+					return attention ? [{ conversationId: group.id, name: view.name, agentId: view.id, status: view.status, attention }] : [];
+				});
+			});
+		},
 		snapshot: (id) => groups.get(id.toLowerCase())?.snapshot ?? emptySnapshot,
 		subscribe(id, listener) {
 			const { listeners } = groupFor(id);
@@ -1192,18 +1347,21 @@ export function createSubagentController(
 		forget(id: string) {
 			const group = groups.get(id.toLowerCase());
 			if (!group) return;
+			clearTimeout(group.wakeTimer);
 			group.agents.clear();
 			group.notes.clear();
 			group.reviews.clear();
 			group.questions.clear();
 			group.delivered.clear();
-			publish(group);
 			groups.delete(id.toLowerCase());
+			publish(group);
 		},
 		dispose() {
 			disposed = true;
+			supervisorListeners.clear();
 			clearTimeout(idleSweep);
-			for (const { agents } of groups.values()) {
+			for (const { agents, wakeTimer } of groups.values()) {
+				clearTimeout(wakeTimer);
 				for (const { active } of agents.values()) active?.controller.abort(pauseRun);
 			}
 		},

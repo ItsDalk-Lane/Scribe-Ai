@@ -179,16 +179,17 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 			return Boolean(tool && tool.concurrentSafe && tool.isReadOnly && !tool.destructive && !tool.mcp
 				&& ctx.permissions.canCallTool(tool));
 		},
-		async prepareConcurrentGroup(calls, ctx) {
+		async prepareConcurrentGroup(calls, shared, contexts) {
 			if (calls.length < 2) return;
 			const seen = new Set<string>();
 			const runs: Array<() => Promise<ToolResult>> = [];
-			for (const call of calls) {
+			for (const [index, call] of calls.entries()) {
+				const ctx = contexts?.[index] ?? shared;
 				if (!executor.concurrentCall(call, ctx)) return;
 				const tool = registry.find(call.name)!;
 				const input = toolExecutionInput(call.input);
 				// 读取沿用不请求审批、不走缓存的探测；其余工具按同一契约准备。
-				const prepared = await Promise.resolve(tool === readTool ? readTool.prepare(input, ctx, true) : tool.prepare(input, ctx))
+				const prepared = await Promise.resolve().then(() => tool === readTool ? readTool.prepare(input, ctx, true) : tool.prepare(input, ctx))
 					.catch(() => undefined);
 				ctx.signal.throwIfAborted();
 				if (!prepared || prepared.approval) return;

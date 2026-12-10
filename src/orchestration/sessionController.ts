@@ -44,7 +44,9 @@ import { createVideoAnalysis } from './context/videoAnalysis';
 import { transcodableVideo } from './context/videoEncoding';
 import { videoSourceKind, videoSources } from './context/videoAttachments';
 import { conversationHistory, historyAfterFreshPlan, runsAfterManualCompaction } from './context/conversationHistory';
-import { createHistorySummarizer } from './context/historySummary';
+import { createHistorySummarizer, searchHistory } from './context/historySummary';
+import { chatConstraints } from './context/chatConstraints';
+import { programmaticReadName } from '../tools/programmaticRead';
 import { createRunSummarizer } from './context/runSummary';
 import { buildWritingRulesPrompt } from './context/writingRules';
 import { reviewToolApproval } from './policies/approvalReview';
@@ -62,7 +64,7 @@ import { MissingConversationError } from '../types';
 import type { ModelRequestSnapshot } from '../types';
 import { createFileTally } from './context/fileTally';
 import type {
-	ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
+	ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
 } from '../types';
 
 type SideRuntime = ReturnType<typeof createSideRuntime> & {
@@ -74,7 +76,7 @@ type SideRuntime = ReturnType<typeof createSideRuntime> & {
 type SaveApprovalMode = (id: string, taskId: string, mode: ExecutionMode) => Promise<void>;
 type RunModels = Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' | 'modelCapabilities' | 'modelType' | 'prepareModel' | 'withPreparedModels' | 'tracksDispatch'>
 	& Partial<Pick<ModelService, 'modelConnection'>>;
-const readOnlyTools = new Set([...readOnlySkillTools, ...chatTaskReadTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName, ...subagentToolNames]);
+const readOnlyTools = new Set([...readOnlySkillTools, ...chatTaskReadTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName, programmaticReadName, ...subagentToolNames]);
 
 interface Steering {
 	workspace?: Workspace;
@@ -136,7 +138,7 @@ function mainTask(request: TaskRequest, fromSaved = false): Task {
 	if (request.conversationKind === 'dialog' && (request.intent || request.goalRound || request.approvedPlanTaskId
 		|| request.subagentNotice || request.target?.kind === 'agent')) throw new Error('对话模式只支持问答和资料查询。');
 	const task = createTask({ ...request, refs: fromSaved ? request.refs.filter(wasSharedRef) : request.refs,
-		workspace: undefined, approvalSource: undefined, subagentCallerTaskId: undefined, inheritedSkillIds: undefined, inheritedSkills: undefined });
+		workspace: undefined, approvalSource: undefined, subagentCallerTaskId: undefined, inheritedConstraints: undefined, inheritedSkillIds: undefined, inheritedSkills: undefined });
 	for (const ref of task.request.refs) {
 		if (isAbsolute(ref.path)) ref.addedExternal = true;
 	}
@@ -446,6 +448,13 @@ async function runTask(
 			ctx.delegatedRun = Boolean(delivery);
 			ctx.diagnosticOwner = side?.parent ?? conversationId;
 			if (side) ctx.agreements = [];
+			if (!side && !delivery && !dialog && intent !== 'review') {
+				ctx.constraintLedger = () => chatConstraints(modelHistory.runs, task.request, task.id, current?.messages ?? []);
+			}
+			if (!child && !side && !delivery && !dialog && !intent && modelHistory.runs.length) {
+				const historyContext = ctx;
+				ctx.historySearch = (query, offset) => searchHistory(historyContext, modelHistory.runs, query, offset);
+			}
 			if (task.request.goalRound && goal) {
 				if (goal.status === 'active' && !child && !sideSnapshot && !intent) {
 					const criterionCount = goal.criteria?.length ?? 1;
@@ -475,6 +484,16 @@ async function runTask(
 				};
 			}
 			ctx.writingRulesCurrent = writingRulesCurrent;
+			if (!generic && !sideSnapshot && !child && !task.request.selection && intent !== 'review') {
+				ctx.noteSourceMessages = function* () {
+					for (const run of modelHistory.runs) {
+						if (run.state.taskId === task.id || run.request.selection || run.request.workspace?.mode === 'directory') continue;
+						yield* run.state.messages;
+						for (const receipt of run.promptCheckpoints ?? []) if (receipt.selectedNoteText !== undefined) yield receipt;
+					}
+					yield* ctx?.promptContext?.deliveredNotes ?? [];
+				};
+			}
 			if ((!sideSnapshot || side) && intent !== 'review') {
 				const history = child || generic ? [] : runsAfterManualCompaction(modelHistory);
 				ctx.promptContext = createRunPromptContext(history, restored?.run, (checkpoint) => side ? Promise.resolve() : child
@@ -620,6 +639,11 @@ async function runTask(
 			if (child?.instructions) ctx.subagentInstructions = child.instructions;
 		}
 		const attachmentHistory = restored ? [restored.run] : runsAfterManualCompaction(modelHistory);
+		const documentItems = (kind: 'pdf-item' | 'file-item') => ({
+			previous: attachmentHistory.flatMap(run => (kind === 'pdf-item' ? run.pdfItems : run.fileItems) ?? []),
+			alreadySaved: Boolean(restored),
+			save: (item: SavedMediaAnalysisItem) => conversations.append(conversationId, [{ type: kind, taskId: task.id, item }]),
+		});
 		const savedFile = restored?.run.fileAnalysisKeys ? undefined : restored?.run.fileAnalysis;
 		const savedFileIncludesPdf = Boolean(restored?.run.fileAnalysisIncludesPdf);
 		const savedFileIncludesImages = Boolean(restored?.run.fileAnalysisIncludesImages);
@@ -644,8 +668,7 @@ async function runTask(
 			if (!sideSnapshot && !intent) {
 				if (pdfPaths.length && !savedFileIncludesPdf && pdfAvailable) {
 					ctx.pdfAnalysis = await createPdfAnalysis(attachmentCtx(), settings, models, transcript.recordUsage,
-						{ previous: attachmentHistory.flatMap(({ pdfItems }) => pdfItems ?? []), alreadySaved: Boolean(restored),
-							save: (item) => conversations.append(conversationId, [{ type: 'pdf-item', taskId: task.id, item }]) },
+						documentItems('pdf-item'),
 						{ confirmResume: restored ? observer.confirmResume : undefined, preview: transcript.previewUsage, queued: queued?.message });
 				}
 				if (pdfPaths.length && !savedFileIncludesPdf && !pdfAvailable && savedFile) {
@@ -657,8 +680,7 @@ async function runTask(
 				}
 				if (filePaths.length) {
 					ctx.fileAnalysis = await createFileAnalysis(attachmentCtx(), settings, models, transcript.recordUsage, filePaths,
-						{ previous: attachmentHistory.flatMap(({ fileItems }) => fileItems ?? []), alreadySaved: Boolean(restored),
-							save: (item) => conversations.append(conversationId, [{ type: 'file-item', taskId: task.id, item }]) },
+						documentItems('file-item'),
 						{ confirmResume: restored ? observer.confirmResume : undefined, preview: transcript.previewUsage, queued: queued?.message,
 							saveReport: (content, includesPdf, includesImages, keys) => conversations.append(conversationId,
 								[{ type: 'file-analysis', taskId: task.id, content, includesPdf, includesImages, keys }]) });
@@ -688,7 +710,7 @@ async function runTask(
 			ctx.previousAttachmentVersions = previousAttachmentVersions(resumedAt >= 0 ? priorRuns.slice(0, resumedAt) : priorRuns);
 		}
 		if (dialog && !child) {
-			const analyze = !sideSnapshot ? createDialogAttachmentAnalysis(ctx, settings, models, transcript.recordUsage,
+			const analyze = !sideSnapshot ? createDialogAttachmentAnalysis(attachmentCtx(), settings, models, documentItems, transcript.recordUsage,
 				transcript.previewUsage, restored ? observer.confirmResume : undefined) : undefined;
 			ctx.dialogAttachments = createDialogAttachments(ctx, app.vault.configDir, modelHistory.runs, analyze);
 		}
@@ -864,9 +886,9 @@ export function createSessionController(
 		if (activeFor(request.conversationId)) return 'busy';
 		waking.add(key);
 		try {
-			const [rows, snapshot] = await Promise.all([conversations.list(), conversations.load(request.conversationId)]);
-			const summary = rows.find(({ id }) => id === request.conversationId);
-			if (!summary || summary.archived || activeFor(request.conversationId)) return 'unavailable';
+			const [summary, snapshot] = await Promise.all([conversations.getSummary(request.conversationId), conversations.load(request.conversationId)]);
+			if (!summary || summary.archived || disposed || deleting.has(key) || archiving.has(key)) return 'unavailable';
+			if (activeFor(request.conversationId)) return 'busy';
 			let selection: RunContext['model'];
 			try { selection = initialSelection(snapshot.runs.at(-1)?.model); } catch { return 'unavailable'; }
 			const mode = modeFor(request.conversationId);
@@ -898,7 +920,7 @@ export function createSessionController(
 	}
 	async function archive(id: string, archived: boolean) {
 		const key = id.toLowerCase();
-		if (disposed || deleting.has(key) || archiving.has(key)) throw new Error('对话当前不可用。');
+		if (disposed || deleting.has(key) || archiving.has(key) || waking.has(key)) throw new Error('对话当前不可用。');
 		archiving.add(key);
 		try {
 			if (archived) {

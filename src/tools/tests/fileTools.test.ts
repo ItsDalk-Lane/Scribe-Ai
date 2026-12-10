@@ -17,7 +17,7 @@ import { createReadDelivery } from '../../runtime/readDelivery';
 import { backupTools } from '../backupTools';
 import { createToolExecutor } from '../executor';
 import { JobOutputRing } from '../external/jobOutput';
-import { createToolRegistry } from '../index';
+import { createToolLayer, createToolRegistry } from '../index';
 import { readTools } from '../readTools';
 import { searchTools } from '../searchTools';
 import { isWithinPath } from '../support/pathUtils';
@@ -75,6 +75,69 @@ async function fileToolsFixture(testContext: TestContext) {
 	};
 	return { directory, cwd, outside, usedVaultApi, context, prepare, run };
 }
+
+void test('程序化查询只交付筛选结果和实际读到的行，且沿用文件授权', async (t) => {
+	const { cwd, outside, context } = await fileToolsFixture(t);
+	await writeFile(join(cwd, 'note.md'), '# 资料\n命中 42 件\n未授权行');
+	await writeFile(join(outside, 'private.md'), '库外原文');
+	const refs = [{ path: 'note.md', lines: [2, 2] as [number, number] }];
+	context.task.request.refs = refs;
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, refs, () => true, 'auto-review');
+	context.approve = () => assert.fail('脚本不得请求新的库外读取审批');
+	const { executor } = createToolLayer();
+	const run = (code: string) => executor.execute({ id: 'ptc', name: 'run_code', input: { code } }, context);
+	const result = await run(`
+		const [note, forbidden, remote] = await Promise.all([
+			tools.Read({ file_path: 'note.md' }),
+			tools.Read({ file_path: ${JSON.stringify(join(outside, 'private.md'))} }),
+			tools.Read({ file_path: 'https://example.com/image.png' }),
+		]);
+		return {
+			result: [note.content.includes('42'), note.content.includes('未授权行'), forbidden.ok, remote.ok,
+				typeof process, typeof fetch, typeof tools.Bash],
+			citations: [{ source: note.source, line: 2 }],
+		};
+	`);
+	assert.equal(result.isError, false, result.content);
+	assert.deepEqual(JSON.parse(result.content), {
+		result: [true, false, false, false, 'undefined', 'undefined', 'undefined'],
+		citations: [{ path: 'note.md', line: 2, quote: '命中 42 件' }],
+		toolCalls: 3,
+		evidence: 'PTC-1',
+	});
+	assert.equal(context.readFiles.size, 0);
+	assert.equal((await run('return { result: 1, citations: [{ source: 1, line: 2 }] };')).isError, true);
+	assert.match((await run('({ result: 1, citations: [] });')).content, /没有返回值/u);
+	assert.match((await run('return "a".repeat(12001);')).content, /输出超过 12 KB/u);
+	assert.match((await run('while (true) {}')).content, /执行上限/u);
+	await writeFile(join(cwd, 'full.md'), Array.from({ length: 4 }, (_, i) => `第 ${i + 1} 条独立原文，此处只是程序化读取中间结果。`).join('\n'));
+	const unfiltered = await run("const read = await tools.Read({file_path:'full.md'}); return read.lines;");
+	assert.equal(unfiltered.isError, true);
+	assert.match(unfiltered.content, /同一段脚本内完成筛选和汇总/u);
+	context.permissions = { ...context.permissions, canCallTool: tool => tool.name !== 'Read' };
+	const denied = await run('return { result: Object.keys(tools), citations: [] };');
+	assert.equal(denied.isError, false, denied.content);
+	assert.doesNotMatch(denied.content, /"Read"/u);
+});
+
+void test('同一 Markdown 新建预览仅在笔记库工作区携带恢复标记', async (t) => {
+	const { cwd, context, prepare } = await fileToolsFixture(t);
+	const project = join(cwd, 'Project');
+	await mkdir(project);
+	const input = { file_path: join(project, 'draft.md'), content: '草稿' };
+	context.permissions.executionMode = 'ask';
+	context.vaultRoot = cwd;
+	context.task.request.workspace = { mode: 'vault', path: cwd };
+	const note = await prepare('Write', input);
+	assert.ok(note.approval);
+	assert.equal(note.approval.fileCreate, true);
+
+	context.cwd = project;
+	context.task.request.workspace = { mode: 'directory', path: project };
+	const file = await prepare('Write', input);
+	assert.ok(file.approval);
+	assert.equal(file.approval.fileCreate, undefined);
+});
 
 void test('自动审核收到当前引用的单条批注和实际改动，并在发送前复核批注', async t => {
 	const { directory, cwd, context, run, prepare } = await fileToolsFixture(t);

@@ -29,6 +29,8 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 			const output = Math.min(Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : 8_000, window / 3);
 			// shortcut: 按字节保守估算输入量，服务商有可用的计数接口时改用精确计数。
 			const maxBytes = Math.floor((window * 0.85 - output) * 2);
+			// Trigger against the actual input allowance so large output reservations cannot hide the soft watermark.
+			ctx.softContextBytes = Math.floor(maxBytes * 0.60);
 			const reserved = Math.ceil(window - (window * 0.85 - output));
 			const model = JSON.stringify(ctx.model);
 			const verified = verifiedBudgets.get(ctx.task);

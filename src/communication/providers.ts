@@ -978,6 +978,21 @@ export function createModelService(
 
 	return {
 		contextLimits,
+		modelPrice: ({ providerId, model }) => {
+			const { provider, exact, override, connection } = resolve(providerId, model);
+			if (connection.issue || connection.addressFromAuth || !ownConnection(providerId, provider, override)) return;
+			// Official DeepSeek pay-as-you-go peak USD per million tokens. The off-peak ratio is identical for the two tiers.
+			// https://api-docs.deepseek.com/quick_start/pricing/
+			const current = providerId === 'deepseek' && URL.parse(connection.baseUrl)?.origin === 'https://api.deepseek.com'
+				? model === 'deepseek-v4-pro' ? { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0 }
+					: model === 'deepseek-flash' ? { input: 0.30, output: 1.20, cacheRead: 0.006, cacheWrite: 0 } : undefined
+				: undefined;
+			const price = current ?? exact?.cost;
+			if (!price) return;
+			const { input, output, cacheRead, cacheWrite } = price;
+			if (input <= 0 || output <= 0 || ![input, output, cacheRead, cacheWrite].every(Number.isFinite)) return;
+			return { input, output, cacheRead, cacheWrite, endpoint: JSON.stringify([connection.api, connection.baseUrl]) };
+		},
 		modelConnection: (providerId, id) => resolve(providerId, id).connection,
 		modelType,
 		modelOrigin: ({ providerId, model: id }) => {

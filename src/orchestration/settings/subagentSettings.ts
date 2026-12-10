@@ -57,7 +57,7 @@ export function normalizeSubagentRole(raw: unknown): SubagentRole | undefined {
 }
 
 export function normalizeSubagentSettings(raw: unknown): SubagentSettings {
-	const { mode, maxConcurrent, maxDepth, roles: rawRoles } = object(raw);
+	const { mode, economicalRouting, maxConcurrent, maxDepth, roles: rawRoles } = object(raw);
 	const roles = new Map<string, SubagentRole>();
 	if (Array.isArray(rawRoles)) {
 		for (const value of rawRoles) {
@@ -67,6 +67,7 @@ export function normalizeSubagentSettings(raw: unknown): SubagentSettings {
 	}
 	return {
 		mode: mode === 'auto' || mode === 'explicit' || mode === 'off' ? mode : DEFAULT_SUBAGENT_SETTINGS.mode,
+		...(economicalRouting === false && { economicalRouting: false as const }),
 		maxConcurrent: positiveInteger(maxConcurrent, DEFAULT_SUBAGENT_SETTINGS.maxConcurrent),
 		maxDepth: positiveInteger(maxDepth, DEFAULT_SUBAGENT_SETTINGS.maxDepth),
 		roles: Array.from(roles.values()),

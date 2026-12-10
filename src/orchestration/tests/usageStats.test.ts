@@ -110,3 +110,27 @@ void test('preset ranges count calendar days across a daylight saving change', t
 	assert.equal(buckets.length, 5);
 	assert.deepEqual(buckets.map(({ tokens }) => tokens), [0, 5, 20, 0, 0]);
 });
+
+void test('a window starting inside the second 1 AM uses that occurrence of the local hour', t => {
+	const previous = process.env.TZ;
+	process.env.TZ = 'America/New_York';
+	t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+	const first = Date.parse('2026-11-01T01:35:00-04:00');
+	const second = Date.parse('2026-11-01T01:35:00-05:00');
+	const start = Date.parse('2026-11-01T01:00:00-05:00');
+	const end = Date.parse('2026-11-01T02:00:00-05:00');
+	const { buckets } = summarizeUsage([record(first, 5), record(second, 20)], { start: second, end }, 'hour');
+	assert.deepEqual(buckets.map(b => [b.start, b.tokens]), [[start, 20], [end, 0]]);
+});
+
+void test('records on both sides of a half-hour clock change stay in their elapsed-hour interval', t => {
+	const previous = process.env.TZ;
+	process.env.TZ = 'Australia/Lord_Howe';
+	t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+	const start = Date.parse('2026-04-05T00:00:00+11:00');
+	const later = Date.parse('2026-04-05T02:05:00+10:30');
+	const end = Date.parse('2026-04-05T02:30:00+10:30');
+	const { buckets } = summarizeUsage([record(later, 7), record(end, 9)], { start, end }, 'hour');
+	assert.deepEqual(buckets.map(b => b.tokens), [0, 0, 7, 9]);
+	assert.ok(buckets[2]!.start <= later && later < buckets[2]!.end);
+});

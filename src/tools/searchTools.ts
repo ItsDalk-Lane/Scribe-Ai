@@ -130,6 +130,7 @@ async function globSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 		results.sort((a, b) => (b.stat?.mtimeMs ?? 0) - (a.stat?.mtimeMs ?? 0) || a.displayPath.localeCompare(b.displayPath));
 		if (results.length > MATCHING_FILES_LIMIT) results.pop();
 	}
+	ctx.programmaticSearchPage?.({ paths: results.map(file => file.displayPath), complete: found === results.length && !incomplete && omitted === 0 });
 	return [
 		found ? `${incomplete ? '已观测到' : '找到'} ${found} 个文件${found > results.length ? `，仅显示最近修改的 ${results.length} 个` : ''}。` : (incomplete ? '已观测范围内未找到匹配文件。' : '未找到匹配文件。'),
 		...(incomplete ? ['搜索范围超出遍历量、读取量或时间上限，结果不完整。请缩小搜索目录。'] : []),
@@ -210,6 +211,9 @@ async function grepSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 			omitted++;
 		}
 	}
+	ctx.programmaticSearchPage?.({ ...(options.mode === 'files_with_matches' && { paths: results }),
+		...(truncated && { nextOffset: options.offset + results.length }),
+		complete: !truncated && !incomplete && !omitted && !longLines });
 	return [
 		...(results.length ? results : [incomplete ? '已观测范围内未找到匹配结果。' : '未找到匹配结果。']),
 		...(incomplete ? ['搜索范围超出遍历量、读取量或时间上限，结果不完整。请缩小搜索目录。'] : []),
@@ -228,7 +232,8 @@ async function prepareSearch(
 	ctx: ToolContext, path: string | undefined, title: string, pattern: string,
 	run: (target: ResolvedToolPath | undefined) => Promise<string>,
 ): Promise<PreparedTool> {
-	const target = path === undefined ? undefined : await resolveToolPath(ctx, path, 'read', { requestApproval: true, readCache: true });
+	const target = path === undefined ? undefined : await resolveToolPath(ctx, path, 'read',
+		{ requestApproval: !ctx.programmaticRead, readCache: !ctx.programmaticRead });
 	return {
 		approval: target?.requiresApproval ? {
 			kind: 'access', ...(ctx.task.request.workspace?.mode === 'directory' && { workspace: ctx.cwd }), title: ctx.task.request.workspace?.mode === 'directory' ? title.replace('库外', '工作区外') : title, target: target.absolutePath, reason: `${ctx.task.request.workspace?.mode === 'directory' ? title.replace('库外', '工作区外') : title}。匹配模式为 ${JSON.stringify(pattern)}。`,

@@ -42,6 +42,13 @@ The following packages are distributed under the MIT License reproduced above.
 - React use-sync-external-store — Copyright (c) Meta Platforms, Inc. and affiliates.
 - Babel runtime — Copyright (c) 2014-present Sebastian McKenzie and other contributors.
 
+## QuickJS
+
+The programmatic read tool embeds [QuickJS](https://bellard.org/quickjs/) through [quickjs-emscripten](https://github.com/justjake/quickjs-emscripten). Both are licensed under the MIT License reproduced above.
+
+- QuickJS — Copyright (c) 2017–2021 Fabrice Bellard and Charlie Gordon.
+- quickjs-emscripten — Copyright (c) 2019–2024 Jake Teton-Landis.
+
 ## cc-switch provider icons
 
 Provider icon SVG content in `src/interaction/providerIcons.ts` is derived from the icon set distributed with [cc-switch](https://github.com/farion1231/cc-switch).

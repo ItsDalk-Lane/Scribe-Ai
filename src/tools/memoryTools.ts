@@ -16,6 +16,21 @@ function access(ctx: ToolContext) {
 }
 
 export const memoryTools: ToolModule = () => [{
+	name: 'SearchChatHistory', isReadOnly: true, concurrentSafe: true,
+	isVisible: ({ historySearch }) => Boolean(historySearch),
+	description: '在当前对话的原始用户消息、答复和实际命令回执中按关键词搜索。用于长聊压缩后取回细节，返回轮次与消息位置，命令另带工作目录和退出码。多词用空格，按 nextOffset 续查。',
+	inputSchema: schema({ query: text, offset: { type: 'integer', minimum: 0 } }, ['query']),
+	prepare(raw, ctx) {
+		const args = fileToolInput(raw, ['query', 'offset']);
+		const query = requiredText(args, 'query').trim();
+		const offset = args.offset === undefined ? 0 : Number(args.offset);
+		if (!query || query.length > 160 || !Number.isSafeInteger(offset) || offset < 0) throw new Error('请提供有限的查询关键词和有效分页位置。');
+		if (!ctx.historySearch || ctx.sideChat || ctx.subagentId || ctx.task.request.intent || !ctx.permissions.canSendOutbound()) {
+			throw new Error('当前任务无法检索原始聊天记录。');
+		}
+		return { run: () => ctx.historySearch!(query, offset) };
+	},
+}, {
 	name: 'MemoryRead', isReadOnly: true, concurrentSafe: true,
 	description: '读取长期记忆，当作过去的参考资料。带 topic 时返回该主题正文和保存时间；省略 topic 时返回索引，可用 query 按关键词筛选。记忆可能过时，须核对现状。',
 	inputSchema: schema({ topic, query: text }, []),

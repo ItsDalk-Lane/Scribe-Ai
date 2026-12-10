@@ -1,6 +1,6 @@
 import { tr } from './interaction/locales/translate';
 import { apiVersion, Notice, Plugin } from 'obsidian';
-import type { Menu, TAbstractFile } from 'obsidian';
+import type { Command, Menu, TAbstractFile } from 'obsidian';
 import { diagnostics } from './communication/diagnostics';
 import { CHAT_VIEW_ICON, CHAT_VIEW_TYPE, SIDE_CHAT_VIEW_TYPE, SUBAGENT_VIEW_TYPE } from './constants';
 import { openGithubSkillReview, openSkillDraftReview } from './interaction/skills/skillUi';
@@ -10,6 +10,7 @@ import { ActiveNote } from './interaction/activeNote';
 import { ChatView } from './interaction/ChatView';
 import { SideChatView } from './interaction/SideChatView';
 import { SubagentView } from './interaction/SubagentView';
+import { openSubagentSupervisor } from './interaction/subagentSupervisor';
 import { ConversationViews } from './interaction/conversationViews';
 import { PositionedView } from './interaction/positionedView';
 import { USAGE_VIEW, USAGE_VIEW_ICON, UsageView, openUsageModal, usageViewTitle } from './interaction/usage/UsageView';
@@ -55,6 +56,7 @@ export default class ScribeAiPlugin extends Plugin {
 	private writeSettings!: (settings: ScribeSettings) => Promise<void>;
 	private readonly annotationView = new PositionedView(this.app.workspace, ANNOTATION_VIEW, close => openAnnotationModal(this, close));
 	private readonly usageView = new PositionedView(this.app.workspace, USAGE_VIEW, close => openUsageModal(this, close));
+	private agentSupervisor?: ReturnType<typeof openSubagentSupervisor>;
 
 	async onload() {
 		const storage = await initializePluginStorage(this, apiVersion).catch((error: unknown) => {
@@ -140,12 +142,6 @@ export default class ScribeAiPlugin extends Plugin {
 			} },
 		]);
 
-		this.addCommand({
-			id: 'open-chat',
-			name: uiText().openChatCommand,
-			callback: () => void this.activateChatView(),
-		});
-
 		this.addSettingTab(new ScribeAiSettingTab(this.app, this));
 		registerSmoothCaret(this);
 		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。读已校验的设置，避免每次按键重新归一。
@@ -160,11 +156,17 @@ export default class ScribeAiPlugin extends Plugin {
 		this.register(() => { void annotations.flush().catch(console.error).finally(annotations.dispose); });
 		// 批注文件第一次读到后，为找不到所属笔记的旧路径找候选笔记。
 		this.register(annotations.onLoaded(() => associateFoundNotes(this)));
-		this.addCommand({
-			id: 'view-annotations-without-note',
-			name: tr('annotations-orphans-command'),
-			callback: () => openOrphanAnnotations(this),
-		});
+		// Obsidian stores users' hotkeys against these published command IDs.
+		type PublishedCommandId = 'open-chat' | 'view-annotations-without-note' | 'manage-background-assistants';
+		const commands = {
+			'open-chat': { name: uiText().openChatCommand, callback: () => void this.activateChatView() },
+			'view-annotations-without-note': { name: tr('annotations-orphans-command'), callback: () => openOrphanAnnotations(this) },
+			'manage-background-assistants': { name: tr('background-agent-supervisor'), callback: () => {
+				this.agentSupervisor?.close();
+				this.agentSupervisor = openSubagentSupervisor(this);
+			} },
+		} satisfies Record<PublishedCommandId, Pick<Command, 'name' | 'callback'>>;
+		for (const [id, command] of Object.entries(commands)) this.addCommand({ id, ...command });
 		this.registerEditorExtension(quickActionEditor(this));
 		if (typeof __SCRIBE_UI_GALLERY__ !== 'undefined' && __SCRIBE_UI_GALLERY__) {
 			const { registerGallery } = await import('../dev/gallery');
@@ -173,6 +175,7 @@ export default class ScribeAiPlugin extends Plugin {
 	}
 
 	onunload() {
+		this.agentSupervisor?.close();
 		this.annotationView.dispose();
 		this.usageView.dispose();
 		diagnostics.useSink(undefined);

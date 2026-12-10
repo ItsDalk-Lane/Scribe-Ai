@@ -784,3 +784,13 @@ void test('private progress tracks the durable handoff across reopen, fork, and 
 	const files = await readdir(directory);
 	assert.ok(!files.includes(file) && files.includes(forked));
 });
+
+void test('父聊天按编号读取与列表一致，保留归档和不存在的语义', async (t) => {
+	const { store } = await fixture(t);
+	await store.createEmpty('parent', '父聊天');
+	await store.setArchived('parent', true);
+	const fromList = (await store.list()).find(item => item.id === 'parent');
+	assert.ok(fromList?.archived);
+	assert.deepEqual(await store.getSummary('parent'), fromList);
+	assert.equal(await store.getSummary('missing'), undefined);
+});

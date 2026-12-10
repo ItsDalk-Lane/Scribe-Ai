@@ -7,7 +7,8 @@ import { directoryWriteGuard } from '../orchestration/context/promptContext';
 import { pauseRun } from '../orchestration/runResume';
 import { SkillSteeringError } from '../skills/mentions';
 import type { McpManager } from '../tools/external/mcp';
-import { createMcpRun } from '../tools/external/mcpTools';
+import { createMcpRun, type McpPromptWindow } from '../tools/external/mcpTools';
+import { checkCitedAmounts } from './citedAmounts';
 import { webFetchToolName, webSearchToolName } from '../tools/external/webTools';
 import { readOnlySkillTools } from '../tools/skillTools';
 import { backupToolName, deleteToolName } from '../tools/backupTools';
@@ -19,6 +20,7 @@ import { toolSignature } from '../tools/support/toolSignature';
 import type { AgentLoop, Message, ModelCoordinator, RunContext, RunEvent, RunState, SubagentNote, ToolCall, ToolContext, ToolCoordinator, ToolResult } from '../types';
 import { batchAdmission, hasNewInboxMessage, readSteering, waitForTurnInput } from './toolAdmission';
 import { isSteeringMessage, latestIncompleteReply, mayHaveStoppedEarly, newContinuationText } from './continuationText';
+import { chatAcknowledgement, tableOnlyReply, wantsOnlyTable } from './explicitReply';
 import { InitialContextBudgetError } from './modelCoordinator';
 import { explicitNoteTargets } from './noteTargets';
 import { assistantMessageId } from './runState';
@@ -111,6 +113,7 @@ function assistantReply(state: RunState, response: Awaited<ReturnType<ModelCoord
 		...(response.usageStatus === 'provisional' && { usageStatus: response.usageStatus }),
 	};
 	if (raw) return { ...message, rawAssistant: response.raw };
+	if (response.raw.responseId) message.providerResponseId = response.raw.responseId;
 	message.usage = response.usage ?? response.raw.usage;
 	const thinkingBlocks = response.raw.content.flatMap((block, contentIndex) =>
 		block.type === 'thinking' && !block.redacted && block.thinking ? [{
@@ -149,10 +152,21 @@ function fileChangeSignature(call: ToolCall, path: string): string {
 }
 
 export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator, mcp?: McpManager): AgentLoop {
+	const windows = new Map<string, McpPromptWindow>();
 	return {
 		async run(context, initialState) {
 			const { target } = context.task.request;
-			const ctx = mcp ? { ...context, mcpRun: createMcpRun(mcp, target?.kind === 'mcp' ? target.id : undefined, context.task.request.conversationKind === 'dialog') } : context;
+			const shared = mcp && !target && !context.sideChat && !context.subagentId && !context.delegatedRun && !context.task.request.intent
+				&& context.task.request.conversationKind !== 'dialog';
+			const key = JSON.stringify([context.task.request.conversationId, context.model, context.cwd, context.permissions.executionMode]);
+			const window = shared ? windows.get(key) ?? {} : undefined;
+			if (window) {
+				windows.delete(key);
+				windows.set(key, window);
+				if (windows.size > 128) windows.delete(windows.keys().next().value!);
+			}
+			const ctx = mcp ? { ...context, mcpRun: createMcpRun(mcp, target?.kind === 'mcp' ? target.id : undefined,
+				context.task.request.conversationKind === 'dialog', window) } : context;
 			let state = initialState;
 			const { signal, observer, task, collaboration } = ctx;
 			const resuming = initialState.status === 'interrupted';
@@ -353,10 +367,17 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					}
 				}
 				const finishLocal = async (content: string) => {
+					signal.throwIfAborted();
 					const next = { ...state, turn: state.turn + 1 };
 					await update({ turn: next.turn, status: 'done', messages: [...state.messages,
 						{ role: 'assistant', id: assistantMessageId(next), content }] });
 				};
+				const acknowledgement = !resuming && !ctx.subagentId && !ctx.submission && !ctx.delegatedRun
+					&& !ctx.goalCommand && !ctx.testCleanup && chatAcknowledgement(task.request);
+				if (acknowledgement && !ctx.inbox?.().length && !collaboration?.pending().blocking && !(await readSteering(ctx)).length) {
+					await finishLocal(acknowledgement);
+					return state;
+				}
 				if (ctx.goalCommand && !resuming) {
 					const result = await runLocalCall(ctx.goalCommand);
 					const exitCode = result?.execution?.exitCode;
@@ -424,7 +445,13 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					} : requestContext;
 				const deliveredResults = new Set((inbox ?? []).filter(({ kind, review }) =>
 					kind === 'result' && review?.status === 'passed').map(({ id }) => id));
-				const modelContext = heldReply(collaboration?.pending()) ? {
+				const tableOnly = !ctx.submission && !ctx.subagentId && !ctx.delegatedRun && !task.request.intent
+					&& !task.request.goalRound && !task.request.approvedPlanTaskId && !task.request.target
+					&& !ctx.goalCommand && !task.request.subagentNotice
+					&& !inbox?.some(({ from, kind }) => from === 'user' || kind === 'question')
+					&& !steering.length && !state.messages.some(isSteeringMessage)
+					&& wantsOnlyTable(task.request.instruction);
+				const modelContext = tableOnly || heldReply(collaboration?.pending()) ? {
 						...turnContext,
 						// 有待处理的分工时，先核对本次模型响应的用途，再显示正文。
 						observer: { ...observer, onEvent: (event: RunEvent) => {
@@ -490,7 +517,10 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 				const progress = finished ? collaboration?.pending(response.deliveredResults) : undefined;
 					const held = heldReply(progress);
 					awaitingCollaboration = held;
-					const content = held ? '' : outputSoFar === undefined ? response.content : newContinuationText(outputSoFar, response.content);
+					const segment = outputSoFar === undefined ? response.content : newContinuationText(outputSoFar, response.content);
+					const formatted = tableOnly && finished && outputSoFar === undefined ? tableOnlyReply(segment, state.messages) : segment;
+					const content = held ? '' : finished && outputSoFar === undefined
+						? checkCitedAmounts(task.request.instruction, formatted, state.messages) : formatted;
 					// 工具请求保留原始签名，修正后的纯文字用已拼接的正文回放。
 					const keepRaw = !held && !truncated && (content === response.content || calls.length > 0);
 					if (calls.some((call) => !call.id) || new Set(calls.map((call) => call.id)).size !== calls.length) {

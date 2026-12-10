@@ -35,7 +35,7 @@ const definitions: SkillTool[] = [
 			a.source === undefined ? undefined : requiredText(a, 'source')) },
 	{ name: 'propose_skill', description: '把完整的 SKILL.md 草稿交给用户检查、修改并点击保存。', write: true, fields: { content: text }, required: ['content'],
 		run: (s, a) => s.propose(requiredText(a, 'content')) },
-	{ name: 'install_skill', description: '从官方精选名称或公开 GitHub 技能目录网址预览安装包，用户选择目标并确认后安装。', write: true,
+	{ name: 'install_skill', description: '从官方精选名称、公开 GitHub 技能目录网址或 mcode-stack/ronny、mcode-stack/jiachen、mcode-stack/req-tpm、mcode-stack/youfang 预览安装包，用户选择目标并确认后安装。', write: true,
 		fields: { source: text }, required: ['source'], run: (s, a) => s.install(requiredText(a, 'source')) },
 	{ name: 'list_curated_skills', description: '从 OpenAI 的公开 GitHub 精选目录获取可以安装的技能名称。', fields: {},
 		async run(_s, _a, signal) {

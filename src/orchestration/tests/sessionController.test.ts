@@ -592,24 +592,33 @@ void test('PDF analysis sends originals to the specialist, checkpoints reports, 
 	assert.equal(mainCalls, 2);
 });
 
-void test('workspace AC-18: PDF sends the selected original and saves the report only in private plugin data', async (t) => {
-	const { cwd, connect, directory, secrets } = await fixture(t, false, true);
-	const project = join(cwd, '..', 'pdf-workspace');
-	const attachments = join(cwd, 'attachments');
-	await Promise.all([mkdir(project), mkdir(attachments)]);
-	const path = join(project, 'evidence.pdf');
-	// A single-page PDF with a Helvetica text object and a cross-reference table.
-	const stream = 'BT /F1 24 Tf 72 720 Td (Workspace evidence) Tj ET\n';
-	const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-		'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-		'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${stream.length} >>\nstream\n${stream}endstream`];
+/** Each ASCII line is drawn on its own PDF page, in the page tree's order. */
+function fixturePdf(lines: string[]): Buffer {
+	const kids = lines.map((_, i) => (4 + 2 * i) + ' 0 R');
+	const objects = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${kids.length} >>`,
+		'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+	for (const [i, line] of lines.entries()) {
+		const stream = `BT /F1 24 Tf 72 720 Td (${line}) Tj ET\n`;
+		objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * i} 0 R >>`,
+			`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
+	}
 	let pdf = '%PDF-1.4\n';
 	const offsets = objects.map((object, index) => {
 		const offset = pdf.length;
 		pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
 		return String(offset).padStart(10, '0') + ' 00000 n \n';
 	});
-	const original = Buffer.from(pdf + `xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`);
+	const size = objects.length + 1;
+	return Buffer.from(pdf + `xref\n0 ${size}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`);
+}
+
+void test('workspace AC-18: PDF sends the selected original and saves the report only in private plugin data', async (t) => {
+	const { cwd, connect, directory, secrets } = await fixture(t, false, true);
+	const project = join(cwd, '..', 'pdf-workspace');
+	const attachments = join(cwd, 'attachments');
+	await Promise.all([mkdir(project), mkdir(attachments)]);
+	const path = join(project, 'evidence.pdf');
+	const original = fixturePdf(['Workspace evidence']);
 	await Promise.all([writeFile(path, original), writeFile(join(attachments, 'existing.txt'), '现有附件')]);
 	const local = await workspaceProfile(cwd, secrets);
 	const report = 'Page 1 — Workspace evidence';
@@ -792,7 +801,7 @@ void test('a reworded document question reuses proven fields but missing fields 
 			assert.ok(request.file);
 			await request.beforeSend?.('https://api.deepseek.com/chat/completions');
 			parses++;
-			return reply(`- Batch code: QA-17〔第 1 页〕\n2. Units: ${parses === 3 ? 41 : 29}〔第 1 页〕`).result();
+			return reply(`- Batch code: QA-17〔第 1 页〕\n2. Units: ${parses === 3 ? 41 : 29}〔第 1 页〕\n金额：300 元〔第 2 页〕`).result();
 		},
 	});
 	t.after(() => sessions.dispose());
@@ -807,6 +816,9 @@ void test('a reworded document question reuses proven fields but missing fields 
 	await submit('提取 Units 和 Batch code');
 	assert.equal(parses, 1);
 	assert.equal(uploads, 1);
+	await submit('提取 Units 和金额');
+	assert.equal(uploads, 1);
+	assert.equal(parses, 1);
 	await submit('给出 Units 和 Delivery date');
 	assert.equal(parses, 2);
 	await writeFile(join(cwd, path), '%PDF-1.4\nversion 2');
@@ -1469,7 +1481,7 @@ void test('a planned checklist stays locked until confirmed, releases stopped wo
 		reply('已复查。'),
 	], (request) => {
 		assert.match(requestText(request), /当前对话的共享任务清单[\s\S]*"subject":"整理结果"[\s\S]*"blockedBy":\["1"\]/u);
-		assert.match(JSON.stringify(request.tools.find(({ name }) => name === 'TaskList')?.inputSchema.required), /taskId/u);
+		assert.match(JSON.stringify(request.tools.find(({ name }) => name === 'TaskList')?.inputSchema.properties), /"taskId"/u);
 	});
 	const resumed = await reopened.resume(id, run.taskId).result;
 	assert.equal(resumed.status, 'done', resumed.error);
@@ -5847,4 +5859,194 @@ void test('workspace acceptance: legacy and project memories retain their origin
 	assert.match(requestText(received[0]), /"topic":"legacy"[^\n]+"workspace":"[^"]+[\\/]vault"/u);
 	assert.match(requestText(received[0]), /"topic":"project"[^\n]+"workspace":"[^"]+[\\/]memory-project"/u);
 	await assert.rejects(access(join(project, '.scribe-ai')), { code: 'ENOENT' });
+});
+
+void test('效率对照：共享任务清单在工具批之后增量交付', async t => {
+	const { connect } = await fixture(t);
+	const requests: ModelRequest[] = [];
+	const respond = (request: ModelRequest) => {
+		requests.push(request);
+		switch (requests.length) {
+			case 1: return reply('', ['核对出处', '复查表格'].map((subject, i) => ({
+				id: 'create-' + i, name: 'TaskCreate', input: { subject, description: subject },
+			})));
+			case 2: return reply('', [{ id: 'claim', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } },
+				{ id: 'finish', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } }]);
+			case 3: return reply('', [{ id: 'detail', name: 'TaskList', input: { taskId: '2' } }]);
+			default: return reply('已核对。');
+		}
+	};
+	const sessions = connect(request => {
+		const stream = respond(request);
+		return { ...stream, async *[Symbol.asyncIterator]() {
+			await request.beforeSend?.('https://chat.example/v1');
+			yield* stream;
+		} };
+	});
+	t.after(() => sessions.dispose());
+	const instruction = '核对材料并复查表格。';
+	const run = await sessions.submit({ conversationId: await sessions.createConversation(), instruction, refs: [] }).result;
+	assert.equal(run.status, 'done', run.error);
+	assert.ok(run.messages.filter(m => m.role === 'tool').every(m => !m.isError && !m.skipped));
+	const user = (r: ModelRequest) => promptText(r.messages.find(m => m.content.includes(instruction))!);
+	const rewritten = requests.slice(1).filter((r, i) => user(r) !== user(requests[i]!)).length;
+	const messages = requests[2]!.messages;
+	const end = messages.findIndex(m => m.toolCallId === 'finish');
+	const added = messages.slice(end + 1).flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('共享任务清单变更'));
+	const prior = requests[1]!.messages;
+	const firstDifference = prior.findIndex((message, i) => JSON.stringify(message) !== JSON.stringify(messages[i]));
+	const unchangedPrefix = firstDifference === -1 ? prior.length : firstDifference;
+	t.diagnostic(JSON.stringify({ mainRequests: requests.length, rewrittenInstructions: rewritten, changesAfterBatch: added.length,
+		unchangedPrefix, priorMessages: prior.length }));
+	assert.equal(requests.length, 4);
+	assert.equal(rewritten, 0);
+	assert.equal(unchangedPrefix, prior.length);
+	assert.equal(requests[1]!.system, requests[2]!.system);
+	assert.deepEqual(requests[1]!.tools, requests[2]!.tools);
+	assert.ok(end > 0);
+	assert.equal(messages[end - 1]?.toolCallId, 'claim');
+	assert.equal(added.length, 1);
+	assert.match(added[0]!.text, /"id":"1".*"status":"completed"/u);
+	assert.doesNotMatch(added[0]!.text, /核对出处|复查表格|"id":"2"/u);
+	assert.deepEqual(requests[3]!.messages.flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('共享任务清单变更')), added);
+});
+
+void test('效率对照：中文附件追问跨重开复用出处，换版只解析更新的一份', async t => {
+	const { cwd, connect } = await fixture(t);
+	const refs = ['甲.pdf', '乙.pdf'].map(path => ({ path, kind: 'file' as const }));
+	const seed = (name: string, date: string, page: number) =>
+		writeFile(join(cwd, name), fixturePdf(Array.from({ length: page }, (_, i) => i + 1 === page ? 'Expiry ' + date : 'Contract terms')));
+	await seed('甲.pdf', '2027-03-10', 3);
+	await seed('乙.pdf', '2027-06-20', 7);
+	let mainCalls = 0;
+	const parsed: string[] = [];
+	const settings = { ...firstModel, pdfModel: secondModel, providerModels: {
+		[firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model],
+	} };
+	const open = () => connect(request => {
+		mainCalls++;
+		// 只用当前请求中交付的两份报告作答，较早轮次中的旧值不会参与比较。
+		const material = request.messages.filter(m => m.taskPrompt).at(-1)?.promptSections
+			?.filter(s => s.tag === 'reference-material').map(s => s.text).join('\n') ?? '';
+		const dates = [...material.matchAll(/到期日期[:：]\s*([\d-]+)〔([^〕]+)〕/gu)]
+			.map(match => ({ date: match[1]!, cite: match[2]! })).sort((a, b) => a.date.localeCompare(b.date));
+		assert.equal(dates.length, 2);
+		return reply(dates.map(({ date, cite }) => date + '〔' + cite + '〕').join('\n'));
+	}, settings, undefined, {
+		modelOrigin: () => 'https://pdf.example',
+		modelCapabilities: () => ({ structuredOutput: false, pdfAnalysis: true }),
+		async send(request) {
+			const { filename, data } = await request.pdf!.load(request.signal!);
+			await request.beforeSend?.('https://pdf.example/v1/responses');
+			parsed.push(filename);
+			const pages = [...Buffer.from(data, 'base64').toString('ascii').matchAll(/\(([^()]*)\) Tj/gu)];
+			const page = pages.findIndex(match => match[1]!.startsWith('Expiry ')) + 1;
+			assert.ok(page);
+			const date = pages[page - 1]![1]!.slice('Expiry '.length);
+			return reply('到期日期：' + date + '〔' + filename + ' 第' + page + '页〕').result();
+		},
+	});
+	let sessions = open();
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const counts: number[] = [];
+	let citations = 0;
+	const submit = async (instruction: string, expected: string) => {
+		const before = parsed.length;
+		const result = await sessions.submit({ conversationId: id, instruction, refs }).result;
+		assert.equal(result.status, 'done', result.error);
+		counts.push(parsed.length - before);
+		const answer = result.messages.at(-1)?.content;
+		assert.equal(answer, expected);
+		citations += [...answer.matchAll(/〔[^〕]+〕/gu)].length;
+	};
+	const initial = '2027-03-10〔甲.pdf 第3页〕\n2027-06-20〔乙.pdf 第7页〕';
+	await submit('列出每份合同的到期日期。', initial);
+	sessions.dispose();
+	sessions = open();
+	await submit('哪份合同先到期？', initial);
+	await seed('乙.pdf', '2027-01-05', 9);
+	await submit('哪份合同的到期日更早？', '2027-01-05〔乙.pdf 第9页〕\n2027-03-10〔甲.pdf 第3页〕');
+	t.diagnostic(JSON.stringify({ mainRequests: mainCalls, specialistRequests: counts, correctCitations: citations }));
+	assert.equal(mainCalls, 3);
+	assert.deepEqual(counts, [2, 0, 1]);
+	assert.equal(parsed.at(-1), '乙.pdf');
+});
+
+void test('普通对话按编号追问历史 PDF 可复用中文字段，接收方变化须重新解析', async t => {
+	const { cwd, connect } = await fixture(t);
+	const path = '历史报价.pdf';
+	await writeFile(join(cwd, path), fixturePdf(['Quote 300']));
+	let endpoint = 'https://pdf.example';
+	const sent: string[] = [];
+	const sessions = connect(request => {
+		const latest = dialogMessages(request).at(-1)!;
+		if (latest.role === 'user' && latest.content.includes('金额是多少')) {
+			return reply('', [{ id: 'read-quote', name: 'Read', input: { file_path: 'conversation-attachment:1' } }]);
+		}
+		if (latest.role === 'tool') assert.match(latest.content, /金额：300 元〔历史报价.pdf 第1页〕/u);
+		return reply('已核对。');
+	}, { ...firstModel, pdfModel: secondModel, providerModels: {
+		[firstModel.providerId]: [firstModel.model], [secondModel.providerId]: [secondModel.model],
+	} }, undefined, {
+		modelCapabilities: () => ({ structuredOutput: false, pdfAnalysis: true }),
+		modelOrigin: () => endpoint,
+		modelConnection: () => ({ api: 'openai-responses', baseUrl: endpoint + '/v1', source: 'configured' }),
+		async send(request) {
+			const { data, filename } = await request.pdf!.load(request.signal!);
+			assert.match(Buffer.from(data, 'base64').toString(), /Quote 300/u);
+			await request.beforeSend?.(endpoint + '/v1/responses');
+			sent.push(endpoint);
+			return reply('金额：300 元〔' + filename + ' 第1页〕').result();
+		},
+	});
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const submit = async (instruction: string, refs: TaskRequest['refs']) => {
+		const result = await sessions.submit({ conversationId: id, conversationKind: 'dialog', instruction, refs }).result;
+		assert.equal(result.status, 'done', result.error);
+		if (!refs.length) assert.equal(result.messages.filter(m => m.toolName === 'Read' && !m.isError).length, 1);
+	};
+	await submit('请列出金额。', [{ path }]);
+	await submit('金额是多少？', []);
+	assert.deepEqual(sent, [endpoint]);
+	endpoint = 'https://new-pdf.example';
+	await submit('这份文件的金额是多少？', []);
+	assert.deepEqual(sent, ['https://pdf.example', endpoint]);
+});
+
+void test('笔记旧版出处随聊天分支继承，编辑原轮后只保留仍在该分支的证据', async (t) => {
+	const { cwd, connect } = await fixture(t, false, true);
+	const path = '出处.md';
+	await writeFile(join(cwd, path), '第一行\n旧版原文');
+	const read = (id: string, name: string) => ({ id, name: 'Read', input: { file_path: name } });
+	const initial = connect(req => req.messages.some(m => m.toolCallId === 'old-page')
+		? reply('已核对。') : reply('', [read('old-page', path)]));
+	const id = await initial.createConversation();
+	const first = await initial.submit({ conversationId: id, instruction: '读这篇笔记', refs: [] }, {}, undefined, { executionMode: 'ask' }).result;
+	assert.equal(first.status, 'done', first.error);
+	const branch = await initial.forkConversation(id, first.taskId);
+	initial.dispose();
+	await writeFile(join(cwd, path), '第一行\n新版原文');
+	const found: string[] = [];
+	const reopened = connect(req => {
+		const result = req.messages.filter(m => m.role === 'tool' && m.toolCallId === 'list-pages').at(-1);
+		if (!result) return reply('', [read('list-pages', 'note-source:list')]);
+		const { entries } = JSON.parse(result.content) as { entries: { id: string }[] };
+		if (!entries.length) return reply('无旧版出处。');
+		const page = req.messages.filter(m => m.role === 'tool' && m.toolCallId === 'replay-page').at(-1);
+		if (!page) return reply('', [read('replay-page', entries[0]!.id)]);
+		found.push(page.content);
+		return reply('核对完毕。');
+	});
+	for (const [conversationId, replace] of [[id, first.taskId], [branch.id, undefined]] as const) {
+		const result = await reopened.submit({ conversationId, instruction: '核对旧版原文', refs: [] }, {}, replace, { executionMode: 'ask' }).result;
+		assert.equal(result.status, 'done', result.error);
+		assert.equal(result.messages.at(-1)?.content, replace ? '无旧版出处。' : '核对完毕。');
+	}
+	assert.equal(found.length, 1);
+	const source = JSON.parse(found[0]!) as { changed: boolean; original: unknown[] };
+	assert.equal(source.changed, true);
+	assert.deepEqual(source.original.at(-1), { line: 2, text: '旧版原文' });
+	reopened.dispose();
 });

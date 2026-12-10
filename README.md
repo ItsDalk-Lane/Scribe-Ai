@@ -24,6 +24,12 @@ Open **Agent chat** from the Scribe Ai icon in the left ribbon. Add your notes, 
 
 [Download the full walkthrough (1:07, Chinese interface, MP4)](docs/readme/zh-CN/agent-plan.mp4?raw=true)
 
+During a run, the model receives changed checklist items after each tool batch. Reopening a task or compacting its context restores the current checklist.
+
+You can ask follow-up questions about an analyzed PDF or document in the same chat, such as which contract expires first. When the file version and analysis connection match, Scribe reuses fields with a unique value and source. Updated files are analyzed again.
+
+Ask for properties or named sections across several notes, with quotes, paths and line numbers. The search also locates mentions of the named properties in the body so the assistant can check for conflicting values. Complete results can be used directly, and gaps or clipped passages can be read by line. After chat compaction, a question about a specific line can use the previously delivered text and a file-version check in the same request. Ambiguous passages can still be retrieved by source ID.
+
 ## Annotate a note and discuss it with AI
 
 Select text and choose **Comment** for feedback or **Remark** for background. Both stay attached to the passage without changing the note text. With **Send annotations with referenced notes** enabled, attach the note in chat and ask what needs revising.
@@ -31,5 +37,6 @@ Select text and choose **Comment** for feedback or **Remark** for background. Bo
 ![Add a comment and a remark to an event draft, then ask chat to identify the missing registration deadline from the comment](docs/readme/en/annotations.gif)
 
 Your selected model can receive prompts, relevant notes, attachments, and proposed actions for automatic approval. When enabled, web search receives queries, remote MCP servers receive tool inputs, and document, media, or speech services receive the files and instructions for their task. Cloud services may charge usage fees.
+
 
 [Releases](https://github.com/ItsDalk-Lane/Scribe-Ai/releases) · [AGPL-3.0 license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

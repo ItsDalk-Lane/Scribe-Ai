@@ -19,8 +19,13 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 		async *runCalls(state, ctx, approve, skip) {
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
 			const commitApprovalMode = ctx.commitApprovalMode;
-			const toolContext = { app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools,
-				memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks, dialogAttachments: ctx.dialogAttachments };
+			const noteSourceMessages = ctx.noteSourceMessages && function* () {
+				yield* ctx.noteSourceMessages!();
+				yield* state.messages;
+			};
+			const allowEvidenceConfirmation = !state.messages.some(message => message.steerAt !== undefined || message.id?.startsWith('steer:'));
+			const toolContext = { sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools,
+				memory: ctx.memory, historySearch: ctx.historySearch, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks, dialogAttachments: ctx.dialogAttachments };
 			const busy = () => ctx.collaboration?.pending().blocking;
 			let askedUser = false;
 			const input = ctx.subagentId ? undefined : observer.askUser;
@@ -48,8 +53,10 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				const createOnlyPath = ctx.resumeCreate?.call.id === call.id ? ctx.resumeCreate.path : undefined;
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
 				work?.(task.id, true);
-				const result = await executor.execute(call, { app, task, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
-					createOnlyPath, readNoteAnnotations: ctx.readNoteAnnotations, prepareAnnotationEdit: ctx.prepareAnnotationEdit,
+				const result = await executor.execute(call, { sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
+					programmaticConcurrency: state.resumed || ctx.resumeReview || busy() ? 1
+						: Math.max(1, Math.min(MAX_CONCURRENCY, Math.floor(concurrency?.() ?? DEFAULT_CONCURRENCY) || 1)),
+					 createOnlyPath, readNoteAnnotations: ctx.readNoteAnnotations, prepareAnnotationEdit: ctx.prepareAnnotationEdit,
 					checkUnboundAnnotationEdit: ctx.checkUnboundAnnotationEdit,
 					beforeFileCommit: createOnlyPath ? async () => {
 						if (ctx.writingRulesCurrent && await ctx.writingRulesCurrent() !== ctx.writingRules) {
@@ -58,7 +65,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 						const blocked = await directoryWriteGuard(ctx, call);
 						if (blocked) throw new Error(blocked);
 					} : undefined,
-					memory: ctx.memory, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
+					memory: ctx.memory, historySearch: ctx.historySearch, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 					diagnosticOwner: ctx.diagnosticOwner,
 					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport, attachmentReports: ctx.attachmentReports, dialogAttachments: ctx.dialogAttachments,
 					saveApprovalMode: commitApprovalMode && (async (mode) => { applyMode = await commitApprovalMode(mode); }),

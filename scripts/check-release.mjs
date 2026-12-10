@@ -31,6 +31,16 @@ function checkManifest(content, expectedVersion) {
 	if (typeof manifest.author !== 'string' || !manifest.author.trim()) {
 		throw new Error('manifest.json must have an author.');
 	}
+	if ('authorUrl' in manifest && typeof manifest.authorUrl !== 'string') {
+		throw new Error('manifest.json authorUrl must be a string.');
+	}
+	if ('fundingUrl' in manifest && typeof manifest.fundingUrl !== 'string') {
+		const links = manifest.fundingUrl;
+		if (!links || typeof links !== 'object' || Array.isArray(links)
+			|| Object.values(links).some(url => typeof url !== 'string')) {
+			throw new Error('manifest.json fundingUrl must be a string or a map of strings.');
+		}
+	}
 	const description = typeof manifest.description === 'string' ? manifest.description : '';
 	if (/\bobsidian\b/iu.test(description)) throw new Error('The manifest description must not include the word Obsidian.');
 	if (description.length > 250 || !description.endsWith('.') || !/[\p{L}\p{N}]/u.test(description)

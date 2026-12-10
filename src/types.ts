@@ -18,6 +18,7 @@ import type { WebSearchService } from './tools/external/webTools';
 import type { WebSearchSettings } from './tools/external/webSearchSettings';
 import type { ShellJobHistory, ShellJobs } from './tools/external/shellJobs';
 import type { ChatTask, ChatTaskBatch, ChatTaskCreate, ChatTaskEvent, ChatTaskStore, ChatTaskUpdate } from './orchestration/storage/chatTasks';
+import type { ReceiptGroup } from './orchestration/subagents/receiptAudit';
 
 /* ───────────── 对话与任务 ───────────── */
 
@@ -153,6 +154,7 @@ export interface Message {
 	segmentSummary?: string;
 	/** 保留同一模型继续当前任务时所需的原始内容和签名 */
 	rawAssistant?: AssistantRecord;
+	providerResponseId?: string;
 }
 
 export interface NoteRef {
@@ -229,6 +231,7 @@ export interface TaskRequest {
 	approvalSource?: string;
 	/** 本次分派或返工所属的上级任务。 */
 	subagentCallerTaskId?: string;
+	inheritedConstraints?: import('./orchestration/context/chatConstraints').ChatConstraint[];
 	/** 运行环境替子助手发起的一轮：正文就是来稿原文，聊天里按来稿行展示而不是用户消息。 */
 	subagentNotice?: {
 		id: string;
@@ -393,6 +396,14 @@ export type ConversationAudit =
 	| { kind: 'checkpoint'; at: number; id: string; path: string; backup: string };
 
 export interface ToolContext {
+	programmaticRead?: true;
+	readProgramFile?: (ctx: ToolContext, path: import('./tools/support/pathUtils').ResolvedToolPath) => Promise<string>;
+	programmaticConcurrency?: number;
+	programmaticSearchPage?: (page: { paths?: string[]; nextOffset?: number; complete: boolean }) => void;
+	sideChat?: boolean;
+	allowEvidenceConfirmation?: boolean;
+	noteSourceMessages?: () => Iterable<Message | import('./orchestration/context/promptContext').PromptCheckpoint>;
+	historySearch?: RunContext['historySearch'];
 	vaultRoot?: string;
 	checkWorkspace?: () => Promise<void>;
 	projectRules?: RunContext['projectRules'];
@@ -1013,6 +1024,7 @@ export interface ModelService {
 	thinkingOffSupport?(this: void, providerId: string, model: string): false | true | string | undefined;
 	modelOrigin?(model: RunContext['model']): string | undefined;
 	contextLimits?(model: RunContext['model']): Pick<ProviderModelInfo, 'contextWindow' | 'maxTokens'> | undefined;
+	modelPrice?(model: RunContext['model']): { input: number; output: number; cacheRead: number; cacheWrite: number; endpoint: string } | undefined;
 	login(providerId: string, interaction: AuthInteraction, options?: LoginOptions): Promise<Credential>;
 	listProviderModels(providerId: string, signal?: AbortSignal): Promise<ModelCatalogResult>;
 	/** 自建/本地服务商：直接向它的 /models 查询模型清单 */
@@ -1089,7 +1101,7 @@ export interface ToolExecutor {
 	/** 静态资格：内置、显式 opting-in、只读、非破坏性且当前许可放行。 */
 	concurrentCall?(call: ToolCall, ctx: ToolContext): boolean;
 	/** 逐个无审批探测；任一不合格整组返回 undefined，退回屏障。 */
-	prepareConcurrentGroup?(calls: ToolCall[], ctx: ToolContext): Promise<Array<() => Promise<ToolResult>> | undefined>;
+	prepareConcurrentGroup?(calls: ToolCall[], ctx: ToolContext, contexts?: readonly ToolContext[]): Promise<Array<() => Promise<ToolResult>> | undefined>;
 	execute(call: ToolCall, ctx: ToolContext): Promise<ToolResult>;
 }
 
@@ -1126,6 +1138,7 @@ export interface ConversationStore {
 	savePlanDraft(id: string, taskId: string, draft: import('./interaction/chatPlan').PlanDraft, expectedRevision?: string): Promise<import('./interaction/chatPlan').PlanDraft>;
 	shellJobHistory: ShellJobHistory;
 	list(): Promise<ConversationSummary[]>;
+	getSummary(id: string): Promise<ConversationSummary | undefined>;
 	createEmpty(id: string, title?: string): Promise<void>;
 	load(id: string): Promise<ConversationSnapshot>;
 	readDetail?: (id: string, path: string, offset: number, limits: { entries: number; bytes: number }, signal: AbortSignal) =>
@@ -1243,6 +1256,7 @@ export interface HistorySummary {
 	requestId?: string;
 	throughTaskId: string;
 	text: string;
+	proactive?: true;
 }
 
 export interface RunSummary {
@@ -1305,6 +1319,7 @@ export interface SubagentRole {
 
 export interface SubagentSettings {
 	mode: 'auto' | 'explicit' | 'off';
+	economicalRouting?: false;
 	maxConcurrent: number;
 	maxDepth: number;
 	roles: SubagentRole[];
@@ -1319,6 +1334,7 @@ export interface SubagentIdentity {
 	name: string;
 	role: string;
 	model: RunContext['model'];
+	fallbackModel?: RunContext['model'];
 }
 
 export interface SubagentNote {
@@ -1344,14 +1360,14 @@ export interface SubagentReview {
 }
 
 export type SubagentRecord =
-	| { kind: 'create'; agent: SubagentIdentity; history?: Message[]; instructions?: string; readOnly?: boolean; planning?: true; allowProvider?: boolean; modelOrigin?: string; reportDestination?: QueuedModelDestination; thread?: true }
+	| { kind: 'create'; agent: SubagentIdentity; history?: Message[]; instructions?: string; readOnly?: boolean; planning?: true; allowProvider?: boolean; modelOrigin?: string; reportDestination?: QueuedModelDestination; thread?: true; receiptAudit?: true; receiptBatches?: string[] }
 	| { kind: 'manual-compaction-applied'; at: number; throughTaskId: string; summary: string; requestId?: string }
 	| { kind: 'run'; entry: Exclude<MainConversationEntry, SideRecord | { type: 'segment' } | { type: 'truncate-from' } | { type: 'queue-add' | 'queue-edit' | 'queue-delete' | 'queue-reorder' | 'queue-reject' | 'delivery' }> }
 	| { kind: 'visibility'; closed: boolean; notification?: SubagentNote }
-	| { kind: 'schedule'; task: Task; mode?: ExecutionMode; restored?: true; review?: SubagentReview }
+	| { kind: 'schedule'; task: Task; mode?: ExecutionMode; restored?: true; review?: SubagentReview; model?: RunContext['model'] }
 	| { kind: 'unschedule'; taskId: string }
 	| { kind: 'run-link'; taskId: string; planning?: true; finished?: true }
-	| { kind: 'submission'; taskId: string; text: string }
+	| { kind: 'submission'; taskId: string; text: string; receiptGroups?: ReceiptGroup[] }
 	| { kind: 'note'; note: SubagentNote }
 	| SubagentReview
 	| { kind: 'delivered'; ids: string[] }
@@ -1394,6 +1410,8 @@ export interface SubagentSnapshot {
 }
 
 export interface SubagentController {
+	watchSupervisor?(listener: () => void): () => void;
+	supervisor?(): Array<{ conversationId: string; name: string; agentId: string; status: RunStatus; attention: 'approval' | 'question' | 'review' | 'error' | 'work' }>;
 	subscribe(conversationId: string, listener: () => void): () => void;
 	snapshot(conversationId: string): SubagentSnapshot;
 	load(conversationId: string): Promise<void>;
@@ -1410,6 +1428,8 @@ export interface SubagentController {
 export interface SubagentToolAccess {
 	canSpawn: boolean;
 	canAskParent?: boolean;
+	inspecting?: true;
+	receiptAudit?: true;
 	/** 用方法而非布尔值，转交续做时展开也不会把当时的状态固定下来。 */
 	hasChildren?(): boolean;
 	hasResults?(): boolean;
@@ -1531,6 +1551,7 @@ export interface PermissionPolicy {
 }
 
 export interface RunContext {
+	noteSourceMessages?: () => Iterable<Message | import('./orchestration/context/promptContext').PromptCheckpoint>;
 	previousWorkspace?: Workspace;
 	vaultRoot?: string;
 	checkWorkspace?: () => Promise<void>;
@@ -1585,7 +1606,7 @@ export interface RunContext {
 		/** A tool-capable worker submits through its collaboration tool. */
 		textOnly: boolean;
 		staged(): boolean;
-		save(text: string): Promise<void>;
+		save(text: string, receiptGroups?: ReceiptGroup[]): Promise<void>;
 	};
 	task: Task;
 	sideChat?: boolean;
@@ -1611,7 +1632,11 @@ export interface RunContext {
 	history?: Message[];
 	historySources?: ReadonlyMap<Message, { source: CompactionSource; original?: Message }>;
 	agreements?: string[];
-	summarizeHistory?: (dropped: ReadonlySet<Message>, room: number, maxBytes: number) => Promise<{
+	constraintLedger?: () => import('./orchestration/context/chatConstraints').ChatConstraint[];
+	softContextBytes?: number;
+	preparedHistory?: () => HistorySummary | undefined;
+	historySearch?: (query: string, offset: number) => string;
+	summarizeHistory?: (dropped: ReadonlySet<Message>, room: number, maxBytes: number, proactive?: true) => Promise<{
 		text?: string;
 		requestId?: string;
 		status: ContextCompaction['summary'];

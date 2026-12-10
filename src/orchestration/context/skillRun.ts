@@ -322,6 +322,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			}
 		},
 		canUse(name: string) {
+			if (name === 'OpenSkillApp') return [...explicit.keys()].some(id => id !== installer);
 			if (name === 'propose_skill') return !!creatorId && explicit.has(creatorId) && (!request.subagentCallerTaskId || wasInherited(creatorId, 'skill-creator'));
 			if (name === 'install_skill' || name === 'list_curated_skills') return explicit.has(installer);
 			return true;
@@ -331,6 +332,11 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			return listItems(items.filter(usable), offset, reference, issues.length > 0);
 		},
 		async files(id: string) { return files(await accessible(id)); },
+		async appAsset(id: string, file: string) {
+			const skill = await accessible(id);
+			if (!skill.managed || explicit.get(skill.id) !== skill.name) throw new Error('请先在此轮明确选择已安装的轻应用技能。');
+			return registry.read(skill, file);
+		},
 		async read(id: string, file: string, offset: number, sourceLabel?: string) {
 			const skill = await accessible(id, sourceLabel);
 			const { source, text } = await registry.readForCall(skill, file);

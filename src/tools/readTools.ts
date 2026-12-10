@@ -1,3 +1,5 @@
+import { confirmNoteEvidence } from './noteEvidence';
+import { readNoteSource } from './noteSources';
 import { dialogAttachmentLabel, dialogAttachmentList } from '../orchestration/context/dialogAttachments';
 import type { PreparedTool, ToolContext, ToolDefinition, ToolModule } from '../types';
 import { cacheLineBatches } from './support/cacheLines';
@@ -11,14 +13,14 @@ const MAX_READ_RESULT_CHARS = 100_000;
 
 export const readTool = {
 	name: 'Read',
-	description: 'Read numbered UTF-8 lines, or view PNG/JPEG/GIF/WebP files and public HTTP(S) image URLs. Paths are vault-relative. External reads may require approval. For shared note annotations set annotations_only=true. Page text or annotations with offset and limit. Notebook JSON uses cell-N for missing cell IDs.',
+	description: '按行号读 UTF-8 文本或批注，也可读 PNG/JPEG/GIF/WebP 与公开 HTTP(S) 图片。路径相对库根，库外可能需批准。笔记本无单元编号时用 cell-N。只读字段提取后，无范围复核可复用同版字段；按行读正文。',
 	inputSchema: {
 		type: 'object',
 		properties: {
-			file_path: { type: 'string', description: 'Path to the file.' },
+			file_path: { type: 'string' },
 			annotations_only: { type: 'boolean' },
-			offset: { type: 'integer', minimum: 0, description: 'First line number, starting from 1. Zero also starts at the first line.' },
-			limit: { type: 'integer', minimum: 1, description: 'Number of lines to return.' },
+			offset: { type: 'integer', minimum: 0, description: '起始行号，0 或 1 均从首行起。' },
+			limit: { type: 'integer', minimum: 1, description: '行数。' },
 		},
 		required: ['file_path'],
 		additionalProperties: false,
@@ -29,6 +31,10 @@ export const readTool = {
 	async prepare(input: unknown, ctx: ToolContext, localReadOnly = false): Promise<PreparedTool> {
 		const args = fileToolInput(input, ['file_path', 'offset', 'limit', 'annotations_only']);
 		const file = requiredText(args, 'file_path');
+		if (ctx.programmaticRead && (args.annotations_only || isImageFile(file) || /^(?:https?:|note-source:|attachment-report:)/iu.test(file)
+			|| ctx.dialogAttachments?.entries.has(file) || ctx.task.request.refs.some(ref => ref.path === file && ref.pastedImage))) {
+			throw new Error('程序化取证只读取获准的本地文本文件。');
+		}
 		const offset = positiveInteger(args.offset, 'offset', 0) ?? 1;
 		const limit = positiveInteger(args.limit, 'limit', 1);
 		if (args.annotations_only !== undefined && typeof args.annotations_only !== 'boolean') throw new Error('annotations_only 必须是布尔值。');
@@ -44,6 +50,9 @@ export const readTool = {
 				const start = Math.max(1, offset), end = start + Math.min(limit ?? 10, 50) - 1;
 				return (await formatLines(current.vaultPath + '（共 ' + rows.length + ' 条批注）', [rows], start, end)).content;
 			} };
+		}
+		if (file === 'note-source:list' || /^note-source:[a-f0-9]{64}$/u.test(file)) {
+			return { run: () => readNoteSource(ctx, file, args.offset === undefined ? undefined : offset, limit) };
 		}
 		const history = ctx.dialogAttachments;
 		if (history && file === dialogAttachmentList) {
@@ -96,7 +105,7 @@ export const readTool = {
 				},
 			};
 		}
-		const target = await resolveToolPath(ctx, file, 'read', { requestApproval: !localReadOnly, readCache: !localReadOnly });
+		const target = await resolveToolPath(ctx, file, 'read', { requestApproval: !localReadOnly && !ctx.programmaticRead, readCache: !localReadOnly && !ctx.programmaticRead });
 		const image = isImageFile(file);
 		return {
 			parallelReadKey: localReadOnly && target.stat?.isFile() && target.stat.nlink === 1 && target.stat.ino > 0
@@ -111,6 +120,11 @@ export const readTool = {
 				const path = await recheckToolPath(ctx, target, 'read');
 				if (!path.cacheOutput) await ctx.projectRules?.include(path.absolutePath);
 				const selection = authorizedLineRange(ctx, path);
+				if (ctx.allowEvidenceConfirmation && args.offset === undefined && args.limit === undefined && !selection && !path.requiresApproval
+					&& path.vaultPath === file && path.stat && !isSensitiveFile(ctx, path)) {
+					const confirmed = confirmNoteEvidence(ctx.task, file, path.stat);
+					if (confirmed) return confirmed;
+				}
 				if (image) {
 					if (selection || args.offset !== undefined || args.limit !== undefined) throw new Error('读取图片需要整份文件的授权，请勿指定行号。');
 					return { content: `已读取图片：${path.displayPath}`, images: [await readImageFile(path, ctx.signal)] };
@@ -122,7 +136,7 @@ export const readTool = {
 					if (!path.stat?.size) return `${path.displayPath}（空文件）`;
 					return (await formatLines(path.displayPath, cacheLineBatches(ctx, path, MAX_READ_RESULT_CHARS), start, end)).content;
 				}
-				const content = await readToolFile(ctx, path);
+				const content = await (ctx.readProgramFile ?? readToolFile)(ctx, path);
 				const fingerprint = selection ? undefined : fileFingerprint(content);
 				if (fingerprint) ctx.readFiles.set(path.absolutePath, fingerprint);
 				const withPage = (text: string, start: number, end: number, lineCount: number) => fingerprint

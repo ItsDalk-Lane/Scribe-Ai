@@ -9,6 +9,7 @@ import { confirmAction } from './ConfirmModal';
 import { subagentSettingsText } from './subagentSettingsText';
 import { thinkingLabel, type UiText } from './uiText';
 import { chatModelOptions } from './useChatModel';
+import { tr } from './locales/translate';
 
 type UpdateSettings = (change: (current: SubagentSettings) => SubagentSettings) => Promise<boolean>;
 
@@ -40,6 +41,13 @@ export function renderSubagentSettings(container: HTMLElement, plugin: ScribeAiP
 			dropdown.setDisabled(true);
 			await update((value) => ({ ...value, mode }));
 			dropdown.setValue(current().mode).setDisabled(false);
+		});
+	});
+	new Setting(runGroup).setName(tr('background-agent-economical-routing')).setDesc(tr('background-agent-economical-routing-desc')).addToggle(toggle => {
+		toggle.setValue(current().economicalRouting !== false).onChange(async enabled => {
+			toggle.setDisabled(true);
+			await update(value => ({ ...value, economicalRouting: enabled ? undefined : false }));
+			toggle.setValue(current().economicalRouting !== false).setDisabled(false);
 		});
 	});
 

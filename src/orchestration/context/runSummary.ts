@@ -3,7 +3,7 @@ import { readEvidence } from './toolResultBudget';
 import { isSkillReadResult } from '../../tools/skillTools';
 import type { Message, RunContext, RunSummary, ToolCall } from '../../types';
 
-const opaque = new Set(['MemoryRead', 'MemorySearch', 'HistorySearch', 'search_tools', 'search_mcp_tools']);
+const opaque = new Set(['MemoryRead', 'MemorySearch', 'HistorySearch', 'SearchChatHistory', 'search_tools', 'search_mcp_tools']);
 const writes = new Set(['Write', 'Edit', 'NotebookEdit', 'Delete', 'DeleteFile', 'Bash', 'PowerShell', 'TaskCreate', 'TaskUpdate']);
 
 function materialLine(message: Message, call?: ToolCall): string {

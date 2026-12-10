@@ -134,7 +134,7 @@ export async function createFileAnalysis(ctx: RunContext, settings: ScribeSettin
 					const content = response.content.trim();
 					if (response.stopReason !== 'end' || !content) throw new Error('文件解析模型没有返回完整结果。');
 					if (Buffer.byteLength(content) > MAX_REPORT_BYTES) throw new Error('文件解析结果过长。');
-					await items.save({ key, content, label, source, ...(fields.length && { evidenceScopeKey }) });
+					await items.save({ key, content, label, source, evidenceScopeKey });
 					return { label, content, key, source };
 				} finally {
 					observer.onWork?.(task.id, false);

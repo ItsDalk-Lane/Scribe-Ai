@@ -49,7 +49,7 @@ export async function latestTaskList(store: NonNullable<ToolContext['chatTasks']
 }
 
 const definitions: ToolDefinition[] = [{
-	name: 'TaskList', concurrentSafe: true, description: '查看本聊天当前一批任务的状态、负责人和依赖。带 taskId 时改为返回该任务的完整要求。', isReadOnly: true,
+	name: 'TaskList', concurrentSafe: true, description: '当前批次状态和变更已随上下文交付。传 taskId 查看单项完整要求；清单标有 remaining 时可不传编号查询全批。', isReadOnly: true,
 	inputSchema: schema({ taskId }, []),
 	prepare(input, ctx) {
 		const args = fileToolInput(input, ['taskId']);

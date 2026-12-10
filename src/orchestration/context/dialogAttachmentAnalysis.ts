@@ -1,6 +1,6 @@
 import { videoMime } from '../../communication/modelVideo';
 import { isImageFile } from '../../tools/support/imageData';
-import type { ModelService, NoteRef, RunContext, RunObserver, ScribeSettings } from '../../types';
+import type { ModelService, NoteRef, RunContext, RunObserver, SavedMediaAnalysisItem, ScribeSettings } from '../../types';
 import type { UsagePreview, UsageRecord } from '../meteredService';
 import { isPdfAnalysisModelAvailable } from '../settings/modelAvailability';
 import type { DialogAttachmentAccess } from './dialogAttachments';
@@ -17,6 +17,7 @@ const reportPreviewBytes = 12_000;
 
 /** Read old binary files only when requested by the model, using the current user's question. */
 export function createDialogAttachmentAnalysis(ctx: RunContext, settings: ScribeSettings, models: Models | undefined,
+	documentItems: (kind: 'file-item' | 'pdf-item') => { previous: SavedMediaAnalysisItem[]; alreadySaved: boolean; save(item: SavedMediaAnalysisItem): Promise<void> },
 	record: UsageRecord, preview: UsagePreview | undefined, confirmResume?: RunObserver['confirmResume']): NonNullable<DialogAttachmentAccess['analyze']> {
 	const pending = new Map<NoteRef, Promise<string | undefined>>();
 	const items = { alreadySaved: false, save: async () => {} };
@@ -37,11 +38,11 @@ export function createDialogAttachmentAnalysis(ctx: RunContext, settings: Scribe
 			return reports[0]!.content;
 		}
 		if (kind === 'pdf' && settings.pdfModel && models && isPdfAnalysisModelAvailable(settings, settings.pdfModel, models)) {
-			const pdf = await createPdfAnalysis(scope, settings, models, record, items, { preview, confirmResume });
+			const pdf = await createPdfAnalysis(scope, settings, models, record, documentItems('pdf-item'), { preview, confirmResume });
 			return (await pdf?.(reportPreviewBytes))?.[0]?.content;
 		}
 		if (kind === 'pdf' || kind === 'document' || kind === 'image' && (!isImageFile(path) || imageFallback)) {
-			const file = await createFileAnalysis(scope, settings, models, record, [path], items,
+			const file = await createFileAnalysis(scope, settings, models, record, [path], documentItems('file-item'),
 				{ preview, confirmResume, saveReport: async () => {} });
 			return (await file?.(reportPreviewBytes))?.[0]?.content;
 		}

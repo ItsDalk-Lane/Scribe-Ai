@@ -63,7 +63,7 @@ export function replayDeferredSearch(content: string, builtins: readonly ToolDef
 export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule {
 	return () => [{
 		name: deferredSearchName,
-		description: '按名称或用途搜索按需提供的工具（对话管理、技能清单、MCP），取得参数定义后用 call_tool 调用。翻页时沿用 query，把 nextOffset 填入 offset。',
+		description: '按名称或用途搜索按需提供的工具（对话管理、技能清单、MCP）。知道英文工具名时只用工具名搜索。取得参数定义后用 call_tool 调用。翻页时沿用 query，把 nextOffset 填入 offset。',
 		inputSchema: { type: 'object', properties: { query: { type: 'string' }, offset: { type: 'integer', minimum: 0 } },
 			required: ['query'], additionalProperties: false },
 		isReadOnly: true,

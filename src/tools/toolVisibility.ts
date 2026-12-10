@@ -11,7 +11,7 @@ import type { RunContext, ToolContext, ToolDefinition } from '../types';
 
 /** 发送与执行共用的场景字段，避免两处各自判断出现分歧。 */
 export type ToolScene = Pick<ToolContext, 'task' | 'permissions' | 'skillRun' | 'chatTasks' | 'plan'
-	| 'goalReport' | 'memory' | 'conversationTools' | 'subagents' | 'subagentId'>
+	| 'goalReport' | 'memory' | 'historySearch' | 'conversationTools' | 'subagents' | 'subagentId' | 'sideChat'>
 	& { canDescribeTool?: RunContext['canDescribeTool'] };
 
 /** 本场景可用的工具。执行按需调用时重新算一遍，权限中途变化立即生效。 */
@@ -20,6 +20,7 @@ export function sceneTools(all: readonly ToolDefinition[], ctx: ToolScene): Tool
 		const { name } = tool;
 		if (name === obsidianSearchToolName && ctx.task?.request.workspace?.mode === 'directory') return false;
 		if (skillToolNames.has(name) && !ctx.skillRun?.canUse(name)) return false;
+		if (name === 'OpenSkillApp' && !ctx.skillRun?.canUse(name)) return false;
 		if (chatTaskToolNames.has(name) && !ctx.chatTasks) return false;
 		if (planToolNames.has(name) && !ctx.plan) return false;
 		if (name === reportGoalToolName && !ctx.goalReport) return false;

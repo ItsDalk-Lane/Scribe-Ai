@@ -168,11 +168,11 @@ function guard(t: TestContext, label: string, request: ModelRequest, baseline: {
 }
 
 void test('工具面基线：主对话（ask）', async (t) => {
-	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 18, maxChars: 10_900 });
+	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 19, maxChars: 11_400 });
 });
 
 void test('工具面基线：主对话（完全访问）', async (t) => {
-	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 21, maxChars: 12_600 });
+	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 22, maxChars: 13_100 });
 });
 
 void test('NotebookEdit follows the chat workspace instead of the vault index alone', async (t) => {
@@ -250,12 +250,12 @@ void test('工具面基线：子助手（只读探索与可写分工）', async 
 		const agent = agents.find((item) => item.role === role)!;
 		const request = requests.find((item) => item.sessionId === agent.id);
 		assert.ok(request, `没有捕获到 ${role} 子助手的请求`);
-		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 9, maxChars: 5_000 } : { count: 16, maxChars: 9_400 });
+		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 10, maxChars: 5_600 } : { count: 17, maxChars: 10_000 });
 	}
 });
 
 void test('工具面基线：主对话（已开搜索与长期记忆）', async (t) => {
-	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 22, maxChars: 12_400 });
+	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 23, maxChars: 12_900 });
 });
 
 /** 从真实会话入口走一遍搜索与调用，防止候选清单只在组装请求时存在。 */

@@ -147,8 +147,23 @@ export function createMcpTools(manager: McpManager, serverId?: string): McpTool[
 	return tools;
 }
 
-export function createMcpRun(manager: McpManager, targetServerId?: string, readOnly = false) {
-	let published: McpTool[] | undefined;
+interface McpServerSnapshot {
+	id: string;
+	name: string;
+	key: string;
+	instructions?: string;
+	revision: string;
+}
+
+export interface McpPromptWindow {
+	tools?: McpTool[];
+	servers?: McpServerSnapshot[];
+	index?: { serverId: string; key: string; server: string; name: string }[];
+	compaction?: string;
+}
+
+export function createMcpRun(manager: McpManager, targetServerId?: string, readOnly = false, window: McpPromptWindow = {}) {
+	let published = window.tools;
 	let offered = new Map<string, McpTool>();
 	const selected = new Map<string, string>();
 	const pending = new Map<string, string>();
@@ -163,9 +178,10 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			revision: mcpDigest([generation, server.name, instructions, resources, tools.map(({ signature, dialogReadOnly }) =>
 				readOnly && dialogReadOnly ? `manual:${signature}` : signature).sort()]),
 		})).sort((a, b) => compare(a.id, b.id));
-	let initial: ReturnType<typeof servers> | undefined;
+	let initial = window.servers;
 	let projected: ReturnType<typeof servers> | undefined;
 	let projectedRevision: string | undefined;
+	let catalogVisible = new Set<string>();
 	const helpers = (tool: McpTool) => tool.mcp.serverId === undefined;
 	const remote = (tool: McpTool) => tool.mcp.serverId !== undefined;
 	const definitionAllowed = ({ mcp }: McpTool) => mcp.serverId !== undefined && mcp.connectionKey !== undefined
@@ -186,6 +202,14 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 	}
 
 	return {
+		advanceWindow(compaction: string) {
+			if (window.compaction === compaction) return;
+			window.compaction = compaction;
+			window.servers = undefined;
+			window.tools = undefined;
+			window.index = undefined;
+			// The in-flight request still uses its offered bindings. Rebuild on the next projection.
+		},
 		targetName: () => target()?.name,
 		/** 有没有已启用的服务，决定按需通道是否值得常驻。 */
 		hasServers: () => readOnly ? servers().length > 0 : manager.settings().servers.some((server) => server.enabled),
@@ -212,14 +236,18 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 		},
 		project(definitions: ToolDefinition[], maxBytes: number, enabled = definitions.some(({ mcp }) => Boolean(mcp))) {
 			offered = new Map();
+			catalogVisible.clear();
 			projected = undefined;
 			projectedRevision = undefined;
 			if (!enabled) return [];
+			published = window.tools;
+			initial = window.servers;
 			projected = servers();
-			initial ??= projected;
+			initial = window.servers ??= projected;
 			const all = definitions.filter((tool): tool is McpTool => Boolean(tool.mcp)).filter((tool) =>
 				targetServerId === undefined || helpers(tool) || tool.mcp.serverId === targetServerId);
 			const current = new Map(all.map((tool) => [tool.name, tool]));
+			catalogVisible = new Set(all.flatMap(({ mcp }) => mcp.remoteName && mcp.serverId ? [JSON.stringify([mcp.serverId, mcp.remoteName])] : []));
 			searchBudget = Math.min(16_000, Math.floor(maxBytes));
 			if (!published) {
 				const control = all.filter(helpers);
@@ -227,7 +255,18 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				const total = candidates.reduce((size, tool) => size + JSON.stringify(spec(tool)).length, 0);
 				const { loading, threshold } = manager.settings();
 				const direct = targetServerId !== undefined || loading === 'direct' || (loading === 'auto' && total <= threshold);
-				published = fit([...control, ...(direct ? candidates : [])], maxBytes);
+				published = window.tools = fit([...control, ...(direct ? candidates : [])], maxBytes);
+				if (!direct && candidates.length) {
+					let room = Math.min(2_600, maxBytes / 5);
+					window.index = candidates.flatMap(({ mcp }) => {
+						if (!mcp.serverId || !mcp.connectionKey || !mcp.remoteName) return [];
+						const server = projected?.find(({ id }) => id === mcp.serverId)?.name;
+						if (!server) return [];
+						const item = { serverId: mcp.serverId, key: mcp.connectionKey, server, name: mcp.remoteName };
+						room -= Buffer.byteLength(`${server} / ${item.name}\n`);
+						return room >= 0 ? [item] : [];
+					});
+				}
 			}
 			for (const [name, binding] of pending) selected.set(name, binding);
 			pending.clear();
@@ -236,7 +275,8 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				if (mcp.serverId === undefined) return true;
 				if (!definitionAllowed(tool)) return false;
 				if (readOnly && mcp.dialogReadOnly) return current.get(name)?.mcp.binding === mcp.binding;
-				return !projected?.some(({ id }) => id === mcp.serverId) || current.get(name)?.mcp.binding === mcp.binding;
+				// Revisions keep the old declaration in the window; canInvoke still verifies the live binding.
+				return !projected?.some(({ id }) => id === mcp.serverId) || current.has(name);
 			});
 			offered = new Map(visible.map((tool) => [tool.name, tool]));
 			projectedRevision = revision(projected);
@@ -249,11 +289,15 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 		},
 		instructions() {
 			if (!projected) return [];
-			return (initial ?? []).flatMap(({ id, name, key, instructions }) => {
-				if (!instructions || !manager.allowsDefinition(id, key)) return [];
-				const now = projected?.find((entry) => entry.id === id);
-				return !now || now.instructions === instructions ? [{ server: name, instructions }] : [];
-			});
+			return (initial ?? []).flatMap(({ id, name, key, instructions }) => instructions && manager.allowsDefinition(id, key)
+				? [{ server: name, instructions }] : []);
+		},
+		directory() {
+			if (!projected) return undefined;
+			const entries = window.index?.filter(({ serverId, key, name }) => manager.allowsDefinition(serverId, key, name)
+				&& catalogVisible.has(JSON.stringify([serverId, name])));
+			return entries?.length ? '以下仅列出部分获准的工具名。请用单个英文工具名搜索并取参数，再调用。\n'
+				+ entries.map(({ server, name }) => `${server} / ${name}`).join('\n') : undefined;
 		},
 		changes() {
 			if (!initial || !projected) return [];
@@ -263,10 +307,12 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				const was = previous.get(id);
 				const now = latest.get(id);
 				if (!now && was) return [`MCP 服务「${was.name}」已断开或暂停，旧工具暂不可调用。`];
-				if (now && !was) return [`MCP 服务「${now.name}」已连接。` + (offered.has(searchName)
-					? '需要时可使用 MCP 搜索了解本轮可用工具。' : '下次任务可使用该服务。')];
+				if (now && !was) return [`MCP 服务「${now.name}」已连接。需要时通过工具搜索查看当前定义。`];
 				return now && now.revision !== was?.revision
-					? [`MCP 服务「${now.name}」的连接或目录已更新。调用前重新搜索所需工具。`] : [];
+					? [`MCP 服务「${now.name}」的连接或目录已更新。调用前重新搜索所需工具。`,
+						...(now.instructions !== was?.instructions ? [now.instructions
+							? `当前 MCP 服务「${now.name}」的参考说明（替代先前版本）：\n${now.instructions.slice(0, 2_000)}`
+							: `MCP 服务「${now.name}」已撤回先前的参考说明。`] : [])] : [];
 			});
 		},
 		label(name: string, input?: unknown) {
@@ -284,6 +330,13 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			if (typeof name !== 'string') return;
 			return currentTools().find((tool) => remote(tool) && tool.name === name && allowed(tool)
 				&& selected.get(name) === tool.mcp.binding);
+		},
+		resolveAppTool(server: string, name: string, allowed: (tool: ToolDefinition) => boolean) {
+			const matches = manager.settings().servers.filter(config => config.enabled
+				&& (config.id === server || config.name === server));
+			if (matches.length !== 1) return;
+			return currentTools().find(tool => tool.mcp.serverId === matches[0]!.id && tool.mcp.kind === 'tool'
+				&& tool.mcp.remoteName === name && tool.isReadOnly && !tool.destructive && allowed(tool));
 		},
 		canReplay(content: string, allowed: (tool: ToolDefinition) => boolean = () => true) {
 			if (!content.startsWith('{')) return true;
@@ -304,8 +357,12 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
 			const offset = typeof args.offset === 'number' && Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0;
 			const keywords = query.split(/\s+/).filter(Boolean);
-			const matching = currentTools().filter((tool) => remote(tool) && allowed(tool)
-				&& keywords.every((keyword) => (tool.mcp.label + ' ' + tool.name + ' ' + tool.description).toLowerCase().includes(keyword)));
+			const inventory = currentTools().filter((tool) => remote(tool) && allowed(tool));
+			const identifiers = new Set(query.match(/[a-z0-9_][a-z0-9_.:/-]*/gu));
+			const exact = inventory.filter(({ name, mcp }) => identifiers.has(name.toLowerCase())
+				|| Boolean(mcp.remoteName && identifiers.has(mcp.remoteName.toLowerCase())));
+			const matching = exact.length ? exact : inventory.filter((tool) =>
+				keywords.every((keyword) => (tool.mcp.label + ' ' + tool.name + ' ' + tool.description).toLowerCase().includes(keyword)));
 			const definitions = (tool: McpTool) => ({ ...spec(tool), tool: tool.mcp.label });
 			const fitting = matching.filter((tool) => Buffer.byteLength(discoveryJson(definitions(tool))) + 64 <= searchBudget);
 			const batch: ReturnType<typeof definitions>[] = [];

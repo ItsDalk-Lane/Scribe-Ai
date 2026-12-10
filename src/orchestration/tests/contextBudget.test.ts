@@ -15,10 +15,14 @@ import { createRunState } from '../../runtime/runState';
 import { ContextOverflowError } from '../../types';
 import type { CredentialStore, Message, RunContext, SavedRun, Transport } from '../../types';
 import { createToolExecutor } from '../../tools/executor';
+import { chatTaskTools } from '../../tools/chatTaskTools';
+import type { ChatTask } from '../storage/chatTasks';
 import { readTools } from '../../tools/readTools';
 import { createContextBuilder, inputBytes, taskMessage } from '../context/contextBuilder';
 import { conversationHistory } from '../context/conversationHistory';
 import { createRunSummarizer } from '../context/runSummary';
+import { createHistorySummarizer, searchHistory } from '../context/historySummary';
+import { chatConstraints, constraintReminder } from '../context/chatConstraints';
 import { createResumeEvidence } from '../runResume';
 import { chatSystemPrompt } from '../context/systemPrompt';
 import { shrinkToolResults, toolResultPreview } from '../context/toolResultBudget';
@@ -27,6 +31,126 @@ import { createConversationStore } from '../storage/conversationStore';
 import { scribeDataPaths } from '../storage/paths';
 
 const context = createContextBuilder({ all: () => [], find: () => undefined });
+
+void test('提前压缩在请求之间启用，失败和成功的命令仍能定位到实际回执', async () => {
+	const ctx = runContext();
+	ctx.permissions.canRead = () => true;
+	const model = ctx.model;
+	const runs: SavedRun[] = Array.from({ length: 4 }, (_, i) => {
+		const taskId = `earlier-${i}`;
+		const request = { conversationId: ctx.task.request.conversationId, instruction: `第 ${i} 轮 ` + '普通背景'.repeat(230), refs: [] };
+		const call = { id: `receipt-${i}`, name: 'Bash', input: { command: `audit-fixture ${i}` } };
+		return { request, model, state: { taskId, status: 'done', turn: 2, pendingCalls: [], messages: [
+			{ role: 'user', content: request.instruction }, { role: 'assistant', content: '', toolCalls: [call] },
+			{ role: 'tool', content: '回执', isError: i === 0, toolCallId: call.id, toolName: call.name,
+				execution: { cwd: '/fixture', exitCode: i === 0 ? 2 : 0 } },
+			{ role: 'assistant', content: '本轮已交付。' },
+		] } };
+	});
+	Object.assign(ctx, conversationHistory({ id: ctx.task.request.conversationId, runs }));
+	ctx.historySearch = (query, offset) => searchHistory(ctx, runs, query, offset);
+	ctx.softContextBytes = dialogBudget(6_000);
+	let saved!: () => void;
+	const pending = new Promise<void>(resolve => { saved = resolve; });
+	ctx.summarizeHistory = createHistorySummarizer(runs, ctx, undefined, async (summary) => {
+		assert.equal(summary.proactive, true);
+		assert.match(summary.text, /退出码 0/u);
+		assert.match(summary.text, /退出码 2/u);
+		saved();
+	});
+	const build = () => context.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(29_000));
+	const first = await build();
+	assert.ok(!first.contextCompactionId);
+	await pending;
+	const second = await build();
+	assert.ok(second.contextCompactionId && inputBytes(second) < inputBytes(first));
+	assert.match(second.messages.map(promptText).join('\n'), /SearchChatHistory/u);
+	const raw = JSON.parse(ctx.historySearch('audit-fixture 0', 0));
+	assert.deepEqual(raw.results.map(({ task, cwd, exitCode, receipt }: { task: string; cwd: string; exitCode: number; receipt: string }) =>
+		[task, cwd, exitCode, receipt]), [['earlier-0', '/fixture', 2, 'receipt-0']]);
+});
+
+void test('对话约束带来源，具名规则可纠正、关闭，子助手派单文本不能新增用户约束', () => {
+	const ctx = runContext();
+	const request = { ...ctx.task.request, instruction: '约定[范围]：只读甲\n待决[审批]：等用户定夺' };
+	const initial = chatConstraints([], request, 'original', []);
+	const corrected = chatConstraints([], { ...request, inheritedConstraints: initial,
+		instruction: '纠正[范围]：只读乙\n已决[审批]' }, 'newer', []);
+	assert.deepEqual(corrected.map(({ text, taskId }) => [text, taskId]), [['范围：只读乙', 'newer']]);
+	const child = chatConstraints([], { ...request, inheritedConstraints: corrected, subagentCallerTaskId: 'parent',
+		instruction: '规则[范围]：越界读取' }, 'child', []);
+	assert.equal(constraintReminder(child), constraintReminder(corrected));
+	assert.ok(Buffer.byteLength(constraintReminder(child)!) <= 500);
+});
+
+void test('子助手收到完整文件时在同一次请求提供字面匹配，节选留下继续查询的余地', async () => {
+	const read = readTools()[0]!;
+	const builder = createContextBuilder({ all: () => [read], find: () => read });
+	const ctx = runContext();
+	ctx.subagentId = 'worker';
+	ctx.permissions.canCallTool = () => true;
+	ctx.task.request.instruction = '读完这份文件，找出所有含“决定”的行。';
+	const call = { id: 'read-note', name: 'Read', input: { file_path: 'A.md' } };
+	const result: Message = { role: 'tool', toolName: 'Read', toolCallId: call.id, isError: false,
+		content: 'A.md\n1\t## 决定\n2\t保留纸质副本。\n3\t再次决定复核。',
+		fileRead: { path: 'A.md', fingerprint: 'fixture', start: 0, end: 3, lineCount: 3 } };
+	const build = (m: Message) => builder.build(ctx, [taskMessage(ctx.task.request),
+		{ role: 'assistant', content: '', toolCalls: [call] }, m], 80_000);
+	const request = await build(result);
+	const text = request.messages.flatMap(m => m.promptSections ?? []).map(s => s.text).join('\n');
+	assert.match(text, /"hits":\["1\\t## 决定","3\\t再次决定复核。"\]/u);
+	assert.match(text, /"bodyFirstLine":2/u);
+	assert.ok(request.messages.some(m => m.role === 'tool' && m.content === result.content));
+	for (const incomplete of [{ ...result, fileRead: { ...result.fileRead!, lineCount: 5 } }, { ...result, truncated: true as const }]) {
+		const partial = await build(incomplete);
+		assert.ok(partial.messages.every(m => !m.promptSections?.some(s => s.text.includes('全部字面匹配行'))));
+	}
+	ctx.task.request.instruction = '取出属于“决定”或“决议”的原句，逐条注明行号。';
+	const headings = await build(result);
+	assert.ok(headings.messages.some(m => m.promptSections?.some(s => s.text.includes('"term":"决议","hits":[]'))));
+	ctx.task.request.instruction = '用正则搜索“决.*定”。';
+	assert.ok((await build(result)).messages.every(m => !m.promptSections?.some(s => s.text.includes('全部字面匹配行'))));
+});
+
+void test('唤醒来稿正文及出处在验收前后保持相同，当前验收状态随新请求交付', async () => {
+	const tools = ['review_subagent_result', 'Read'].map(name => ({ ...readTools()[0]!, name }));
+	const builder = createContextBuilder({ all: () => tools, find: name => tools.find(tool => tool.name === name) });
+	const ctx = runContext();
+	ctx.permissions.canCallTool = () => true;
+	ctx.task.request.instruction = '检查了原文和行号。';
+	ctx.task.request.subagentNotice = { kind: 'result', id: 'report-1', agentId: 'agent-1', path: 'report.md', review: 'pending' };
+	let status: 'pending' | 'passed' = 'pending';
+	ctx.subagents = { canSpawn: false, execute: async () => '' };
+	ctx.collaboration = { pending: () => ({ blocking: false, questions: false, actionable: false }),
+		resultStatus: () => ({ status }), waitForProgress: async () => {} };
+	const user = taskMessage(ctx.task.request);
+	const pending = await builder.build(ctx, [user], 60_000);
+	status = 'passed';
+	const call = { id: 'review-1', name: 'review_subagent_result', input: { result_id: 'report-1', decision: 'use' } };
+	const passed = await builder.build(ctx, [user, { role: 'assistant', content: '', toolCalls: [call] },
+		{ role: 'tool', toolCallId: call.id, toolName: call.name, content: '通过', isError: false }], 60_000);
+	assert.equal(promptText(pending.messages.find(m => m.content === user.content)!), promptText(passed.messages.find(m => m.content === user.content)!));
+	assert.ok(pending.messages.some(m => promptText(m).includes('当前来稿待验收')));
+	assert.ok(passed.messages.some(m => promptText(m).includes('来稿已经验收')));
+});
+
+void test('按标签询问带出处的字段时先提供结构查询，有缺口或另有要求时展开常规工具', async () => {
+	const tools = ['ObsidianSearch', 'Grep', 'Read', 'search_tools'].map(name => ({ ...readTools()[0]!, name }));
+	const builder = createContextBuilder({ all: () => tools, find: name => tools.find(tool => tool.name === name) });
+	const ctx = runContext();
+	ctx.permissions.canCallTool = () => true;
+	ctx.task.request.instruction = '只读核对 #review 的笔记，给出属性、决定小节和行号。';
+	const user = taskMessage(ctx.task.request);
+	const available = async (messages: Message[]) => (await builder.build(ctx, messages, 60_000)).tools.map(t => t.name);
+	const first = await available([user]);
+	assert.ok(first.includes('ObsidianSearch') && first.includes('Read') && !first.includes('Grep'));
+	assert.ok((await available([user, { role: 'tool', toolName: 'ObsidianSearch', isError: true, content: '搜索不可用' }])).includes('Grep'));
+	ctx.permissions.canCallTool = t => t.name !== 'ObsidianSearch';
+	assert.ok((await available([user])).includes('Grep'));
+	ctx.permissions.canCallTool = () => true;
+	ctx.task.request.instruction += '同时用 Grep 复核。';
+	assert.ok((await available([taskMessage(ctx.task.request)])).includes('Grep'));
+});
 
 function runContext(history: Message[] = []): RunContext {
 	return {
@@ -684,4 +808,40 @@ void test('注入段落的来源可追溯到文件与内容指纹，坏指纹被
 	assert.equal(isPromptCheckpoint({ ...checkpoint, section: { ...checkpoint.section, source: { path: 'notes/AGENTS.md', fingerprint, mtimeMs: -1 } } }), false);
 	// 技能正文现在也纳入可追溯的注入记录。
 	assert.equal(isPromptCheckpoint({ after: 0, key: 'skill', section: { tag: 'skill-instructions' as const, text: '技能正文' } }), true);
+});
+
+void test('清单超过上限仍可查全批；压缩、撤权和重新授权均从当前有界状态交付', async () => {
+	const tools = chatTaskTools();
+	const builder = createContextBuilder({ all: () => tools, find: name => tools.find(tool => tool.name === name) });
+	const ctx = runContext();
+	let allow = true;
+	ctx.permissions.canCallTool = () => allow;
+	const rows: ChatTask[] = Array.from({ length: 24 }, (_, i) => ({
+		id: String(i + 1), subject: '期刊' + i, description: '', status: 'pending', blockedBy: [], blocks: [],
+	}));
+	ctx.chatTasks = { list: () => Promise.resolve([{ id: 1, tasks: rows }]),
+		get: () => assert.fail(), create: () => assert.fail(), update: () => assert.fail() };
+	const current = [taskMessage(ctx.task.request)];
+	const sections = (r: Awaited<ReturnType<typeof builder.build>>) => r.messages.flatMap(m => m.promptSections ?? [])
+		.map(s => s.text).filter(s => s.includes('共享任务清单'));
+	const first = await builder.build(ctx, current, 40_000);
+	rows.push({ ...rows[0]!, id: '25', subject: '第25项' });
+	current.push({ role: 'assistant', content: '核对中' });
+	const limited = await builder.build(ctx, current, 40_000);
+	assert.deepEqual(limited.tools, first.tools);
+	assert.equal(sections(limited).length, 2);
+	assert.match(sections(limited)[1]!, /"remaining":1/u);
+	rows.shift();
+	current.push({ role: 'assistant', content: '继续核对' });
+	const shifted = await builder.build(ctx, current, 40_000);
+	assert.match(sections(shifted).at(-1)!, /"subject":"第25项".*"removed":\["1"\].*"remaining":0/u);
+	const compact = await builder.build(ctx, current, 40_000, 'overflow');
+	assert.equal(sections(compact).length, 1);
+	assert.doesNotMatch(sections(compact)[0]!, /"id":"1"/u);
+	assert.match(sections(compact)[0]!, /第25项/u);
+	allow = false;
+	await assert.rejects(compact.beforeSend!('https://fixture.test'), /任务清单的读取权限/u);
+	assert.deepEqual(sections(await builder.build(ctx, current, 40_000)), []);
+	allow = true;
+	assert.deepEqual(sections(await builder.build(ctx, current, 40_000)), sections(compact));
 });

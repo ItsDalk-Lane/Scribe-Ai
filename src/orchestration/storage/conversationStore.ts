@@ -823,6 +823,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 		return summary;
 	}
 	const store: ConversationStore = {
+		getSummary: listSummary,
 		subagentThreads: {
 			async read(id, agentId, legacy = []) {
 				const path = threadPath(id, agentId);

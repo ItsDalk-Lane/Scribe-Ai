@@ -9,6 +9,8 @@ import { promptMessage } from './promptXml';
 import type { PromptSection } from './promptXml';
 
 export interface PromptCheckpoint {
+	/** Only the delivered original of a bounded, whole selected note. Never replayed in a prompt checkpoint. */
+	selectedNoteText?: string;
 	after: number;
 	key: string;
 	section: PromptSection;
@@ -37,9 +39,10 @@ function validSource(value: unknown): boolean {
 
 export function isPromptCheckpoint(value: unknown): value is PromptCheckpoint {
 	if (!value || typeof value !== 'object') return false;
-	const { after, key, section } = value as PromptCheckpoint;
+	const { after, key, section, selectedNoteText } = value as PromptCheckpoint;
 	return Number.isSafeInteger(after) && after >= 0 && typeof key === 'string' && key.length <= 240
 		&& typeof section?.text === 'string' && Buffer.byteLength(section.text) <= maxBytes && journalTags.has(section.tag)
+		&& (selectedNoteText === undefined || (key === selectedNoteKey && section.source?.kind === 'file' && typeof selectedNoteText === 'string' && Buffer.byteLength(selectedNoteText) <= 8192))
 		&& (section.source === undefined || validSource(section.source))
 		&& (section.sources === undefined || (Array.isArray(section.sources) && section.sources.length <= 64
 			&& section.sources.every(validSource)))
@@ -110,7 +113,8 @@ export function createRunPromptContext(
 	const past = history.flatMap(({ promptCheckpoints }) => promptCheckpoints ?? []).filter((item) => !isSelectedNoteReceipt(item));
 	const committed = (restored?.promptCheckpoints ?? []).filter((item) => !isSelectedNoteReceipt(item));
 	const sentNotes = new Set(noteReceipts(restored).map(({ path, fingerprint }) => JSON.stringify([path, fingerprint])));
-	const noteOffers = new WeakMap<Message, NonNullable<PromptSection['source']>[]>();
+	const noteOffers = new WeakMap<Message, PromptSection[]>();
+	const deliveredNotes = (restored?.promptCheckpoints ?? []).filter(isSelectedNoteReceipt);
 	const versionOf = (section: PromptSection) => JSON.stringify(section);
 	const latest = new Map([...past, ...committed].map((checkpoint) => [checkpoint.key, versionOf(checkpoint.section)]));
 	const directories = new Set<string>();
@@ -124,15 +128,20 @@ export function createRunPromptContext(
 		directories,
 		deliveredRules,
 		known,
-		previousNotes,
-		offerNotes(message: Message, sources: NonNullable<PromptSection['source']>[]) {
-			if (sources.length) noteOffers.set(message, sources);
+		previousNotes, deliveredNotes,
+		offerNotes(message: Message, sections: PromptSection[]) {
+			if (sections.length) noteOffers.set(message, sections);
 		},
 		async acceptNotes(messages: Message[]) {
-			for (const message of messages) for (const source of noteOffers.get(message) ?? []) {
+			for (const message of messages) for (const section of noteOffers.get(message) ?? []) {
+				const source = section.source;
+				if (!source) continue;
 				const entry = JSON.stringify([source.path, source.fingerprint]);
 				if (sentNotes.has(entry)) continue;
-				await save({ after: 0, key: selectedNoteKey, section: { tag: 'system-reminder', text: '', source } });
+				const checkpoint: PromptCheckpoint = { after: 0, key: selectedNoteKey, section: { tag: 'system-reminder', text: '', source },
+					selectedNoteText: section.text.slice(section.text.indexOf('\n') + 1) };
+				await save(checkpoint);
+				deliveredNotes.push(checkpoint);
 				sentNotes.add(entry);
 			}
 		},
@@ -220,7 +229,7 @@ export function environmentSnapshot(now: Date, app: App | undefined, ctx: RunCon
 export function contextProgress(ctx: RunContext): string {
 	return [
 		ctx.task.request.approvedPlanTaskId && '当前任务已有用户批准的执行计划，以本任务开头的批准内容为准。',
-		ctx.readFiles.size && '已有读取记录；需要作出修改或精确引用时，用工具核对当前文件。',
+		ctx.readFiles.size && '修改或引用现版时核对当前文件。引用旧版时按当时的原文回执核对。',
 		!ctx.subagentId && ctx.runCompaction?.summary && `当前任务的交接记录已保存到 ${SCRIBE_DATA_DIRECTORY}/conversations/${runProgressFilename(ctx.task.request.conversationId, ctx.task.id)}，本次交接摘要载有相关进度。`,
 	].filter(Boolean).join('\n');
 }

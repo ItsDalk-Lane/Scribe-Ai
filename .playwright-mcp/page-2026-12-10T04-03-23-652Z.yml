@@ -1,0 +1,1901 @@
+- generic [active] [ref=e1]:
+  - link "跳到可操作演示" [ref=e2] [cursor=pointer]:
+    - /url: "#demo"
+  - generic [ref=e3]:
+    - banner [ref=e4]:
+      - heading "自动化界面原型" [level=1] [ref=e5]
+      - generic [ref=e6]:
+        - generic [ref=e7]: 主题
+        - radiogroup "主题" [ref=e8]:
+          - generic [ref=e9]:
+            - radio "跟随系统" [checked] [ref=e10]
+            - generic [ref=e11]: 跟随系统
+          - generic [ref=e12]:
+            - radio "浅色" [ref=e13]
+            - generic [ref=e14]: 浅色
+          - generic [ref=e15]:
+            - radio "深色" [ref=e16]
+            - generic [ref=e17]: 深色
+    - generic [ref=e18]:
+      - paragraph [ref=e19]:
+        - strong [ref=e20]: 怎么读。
+        - text: 先在图 0 里从头操作一遍：把鼠标移到窗口左上角的 Scribe Ai 品牌按钮上，菜单向右展开，新增的「自动化」排在「用量」和「设置」之间。点它打开界面，再试着新建、暂停、立即执行、删除一个任务。图 1–19 是同一套界面的固定状态，每张图下面的标签写明这条设计从哪来。
+      - paragraph [ref=e21]:
+        - strong [ref=e22]: 还原依据。
+        - text: 窗口和控件按真实尺寸绘制：按钮、输入框、开关、分段控件的尺寸与状态取自插件样式表；底色、边框、文字色读自本机 Obsidian 1.15.1 默认主题；强调色
+        - code [ref=e23]: "#c98782"
+        - text: 取自你的测试库。图标是 Lucide 的真实图形，名称都核对过存在于 Obsidian 自带的图标表。任务、运行时间和对话名是演示数据，演示时间固定为 2026/12/10 14:30。
+    - navigation "图号索引" [ref=e24]:
+      - generic [ref=e25]: 图号
+      - link "0 可操作演示" [ref=e26] [cursor=pointer]:
+        - /url: "#demo"
+      - link "1 入口" [ref=e27] [cursor=pointer]:
+        - /url: "#sec-a"
+      - link "2–7 任务列表" [ref=e28] [cursor=pointer]:
+        - /url: "#sec-b"
+      - link "8–11 定时任务" [ref=e29] [cursor=pointer]:
+        - /url: "#sec-c"
+      - link "12–14 闲时任务" [ref=e30] [cursor=pointer]:
+        - /url: "#sec-d"
+      - link "15 运行记录" [ref=e31] [cursor=pointer]:
+        - /url: "#sec-e"
+      - link "16–17 操作与反馈" [ref=e32] [cursor=pointer]:
+        - /url: "#sec-f"
+      - link "18 打开位置" [ref=e33] [cursor=pointer]:
+        - /url: "#sec-g"
+      - link "19 设置" [ref=e34] [cursor=pointer]:
+        - /url: "#sec-h"
+      - link "待你确认" [ref=e35] [cursor=pointer]:
+        - /url: "#sec-i"
+    - main [ref=e36]:
+      - region "图 0 可操作演示" [ref=e37]:
+        - heading "图 0 可操作演示" [level=2] [ref=e38]
+        - paragraph [ref=e39]: 一个按真实尺寸画的 Obsidian 窗口。界面和后面的状态图共用同一套实现，所以这里能试到的，就是各张图里的样子。右上角可以切换浅色和深色主题。
+        - generic "标签含义" [ref=e40]:
+          - generic [ref=e41]: 需求
+          - generic [ref=e42]: 参考
+          - generic [ref=e43]: 补充
+        - generic "演示窗口的打开位置" [ref=e44]:
+          - generic [ref=e45]: 打开位置
+          - radiogroup "打开位置" [ref=e46]:
+            - generic [ref=e47]:
+              - radio "右侧边栏" [checked] [ref=e48]
+              - generic [ref=e49]: 右侧边栏
+            - generic [ref=e50]:
+              - radio "左侧边栏" [ref=e51]
+              - generic [ref=e52]: 左侧边栏
+            - generic [ref=e53]:
+              - radio "编辑器标签页" [ref=e54]
+              - generic [ref=e55]: 编辑器标签页
+            - generic [ref=e56]:
+              - radio "悬浮模态框" [ref=e57]
+              - generic [ref=e58]: 悬浮模态框
+          - button "重置演示" [ref=e59]
+        - generic "Obsidian 窗口演示" [ref=e61]:
+          - generic [ref=e62]: Scribe - Obsidian 1.15.1
+          - generic [ref=e67]:
+            - toolbar "左侧功能区" [ref=e68]:
+              - button "Scribe Ai" [ref=e70]
+              - button "关系图谱" [ref=e71]
+              - button "白板" [ref=e78]
+              - button "帮助" [ref=e85]
+              - button "Obsidian 设置" [ref=e90]
+            - main [ref=e95]:
+              - tablist "编辑器标签页" [ref=e96]:
+                - tab "读书会纪要" [selected] [ref=e97]
+                - button "新建标签页" [ref=e104]
+              - article [ref=e108]:
+                - paragraph [ref=e109]: 读书会纪要
+                - paragraph [ref=e110]: 下周六举办社区读书会，预计有 12 位读者参加，场地已经确认在图书馆三楼。
+                - paragraph [ref=e111]: 达成的决定
+                - list [ref=e112]:
+                  - listitem [ref=e113]: 周二确认图书馆会议室。
+                  - listitem [ref=e114]: 周四前发布报名表。
+                  - listitem [ref=e115]: 周五把阅读材料发给参加者。
+                - paragraph [ref=e116]: 活动当天
+                - paragraph [ref=e117]: 先做简短的自我介绍，再分组讨论喜欢的书。
+        - list "可以试的操作" [ref=e118]:
+          - listitem [ref=e119]:
+            - generic [ref=e120]: "1"
+            - generic [ref=e121]: 把鼠标移到窗口左上角的 Scribe Ai 品牌按钮上，菜单向右展开。
+          - listitem [ref=e122]:
+            - generic [ref=e123]: "2"
+            - generic [ref=e124]: 点「自动化」（用量下面那个闹钟图标），界面在选定的位置打开。
+          - listitem [ref=e125]:
+            - generic [ref=e126]: "3"
+            - generic [ref=e127]: 点「新建」，分别建一次定时任务和闲时任务，保存后回到列表。
+          - listitem [ref=e128]:
+            - generic [ref=e129]: "4"
+            - generic [ref=e130]: 在列表里悬停一行暂停它；点进任务试「立即执行」和删除。
+          - listitem [ref=e131]:
+            - generic [ref=e132]: "5"
+            - generic [ref=e133]: 用上方的「打开位置」切换四种位置，看列表和详情怎么排布。
+      - region "A 入口" [ref=e134]:
+        - heading "A 入口" [level=2] [ref=e135]
+        - paragraph [ref=e136]: Scribe Ai 品牌按钮悬停或点击后，向右展开的竖排菜单。新增项排在「用量」和「设置」之间。
+        - figure "图 1 菜单新增一项 左边是现在的菜单，右边是新增后的。悬停在某一项上，右侧出现这一项的名称。 需求 新增按钮加在「用量」和「设置」之间；悬停或点击品牌按钮后向右展开。 参考 菜单项只用图标，名称放在悬停提示里；自动化入口是一个和时间有关的图标。 补充 图标定为闹钟，名称定为「自动化」；悬停时图标放大，是插件菜单现有的动效。" [ref=e138]:
+          - generic [ref=e139]:
+            - heading "图 1 菜单新增一项" [level=3] [ref=e140]
+            - paragraph [ref=e141]: 左边是现在的菜单，右边是新增后的。悬停在某一项上，右侧出现这一项的名称。
+            - list [ref=e142]:
+              - listitem [ref=e143]:
+                - generic [ref=e144]: 需求
+                - generic [ref=e145]: 新增按钮加在「用量」和「设置」之间；悬停或点击品牌按钮后向右展开。
+              - listitem [ref=e146]:
+                - generic [ref=e147]: 参考
+                - generic [ref=e148]: 菜单项只用图标，名称放在悬停提示里；自动化入口是一个和时间有关的图标。
+              - listitem [ref=e149]:
+                - generic [ref=e150]: 补充
+                - generic [ref=e151]: 图标定为闹钟，名称定为「自动化」；悬停时图标放大，是插件菜单现有的动效。
+          - generic "品牌按钮菜单：新增前后对比" [ref=e152]:
+            - generic [ref=e153]:
+              - img "现在的菜单：四项，没有自动化" [ref=e154]:
+                - text: 现在
+                - button "Scribe Ai" [expanded] [ref=e158]
+                - menu "Scribe Ai" [ref=e173]:
+                  - menuitem "打开 Agent 对话" [ref=e174]:
+                    - tooltip "打开 Agent 对话"
+                  - menuitem "评论与备注" [ref=e179]:
+                    - tooltip "评论与备注"
+                  - menuitem "用量" [ref=e184]:
+                    - tooltip "用量"
+                  - menuitem "打开 Scribe Ai 设置" [ref=e188]:
+                    - tooltip "打开 Scribe Ai 设置"
+              - img "新增后的菜单：自动化排在用量和设置之间" [ref=e193]:
+                - text: 新增后
+                - button "Scribe Ai" [expanded] [ref=e197]
+                - menu "Scribe Ai" [ref=e212]:
+                  - menuitem "打开 Agent 对话" [ref=e213]:
+                    - tooltip "打开 Agent 对话"
+                  - menuitem "评论与备注" [ref=e218]:
+                    - tooltip "评论与备注"
+                  - menuitem "用量" [ref=e223]:
+                    - tooltip "用量"
+                  - menuitem "自动化" [ref=e227]:
+                    - tooltip "自动化新增"
+                  - menuitem "打开 Scribe Ai 设置" [ref=e236]:
+                    - tooltip "打开 Scribe Ai 设置"
+      - region "B 任务列表" [ref=e241]:
+        - heading "B 任务列表" [level=2] [ref=e242]
+        - paragraph [ref=e243]: 列表沿用参考项目的结构：搜索、状态筛选、每行写明规则和下次运行。Scribe Ai 的任务分定时和闲时两种，所以多了一组类型筛选和行首的类型图标。
+        - generic [ref=e244]:
+          - figure "图 2 侧栏宽度下的任务列表 默认显示已开启的任务。正在运行的闲时任务排最前，定时任务按下次运行时间排，其余闲时任务按排队顺序排在后面。 参考 搜索框、状态筛选（已开启、已暂停、已结束、全部）；每行第二行写规则和下次时间。 需求 定时任务和闲时任务在同一个界面里配置。 补充 类型筛选三档；类型图标着色，蓝色是定时、橙色是闲时，沿用「评论与备注」的两种色调；悬停一行时行尾出现暂停按钮。 补充 有闲时任务在等的时候，筛选栏下面显示一行当前为什么还不算闲时。" [ref=e245]:
+            - generic [ref=e246]:
+              - heading "图 2 侧栏宽度下的任务列表" [level=3] [ref=e247]
+              - paragraph [ref=e248]: 默认显示已开启的任务。正在运行的闲时任务排最前，定时任务按下次运行时间排，其余闲时任务按排队顺序排在后面。
+              - list [ref=e249]:
+                - listitem [ref=e250]:
+                  - generic [ref=e251]: 参考
+                  - generic [ref=e252]: 搜索框、状态筛选（已开启、已暂停、已结束、全部）；每行第二行写规则和下次时间。
+                - listitem [ref=e253]:
+                  - generic [ref=e254]: 需求
+                  - generic [ref=e255]: 定时任务和闲时任务在同一个界面里配置。
+                - listitem [ref=e256]:
+                  - generic [ref=e257]: 补充
+                  - generic [ref=e258]: 类型筛选三档；类型图标着色，蓝色是定时、橙色是闲时，沿用「评论与备注」的两种色调；悬停一行时行尾出现暂停按钮。
+                - listitem [ref=e259]:
+                  - generic [ref=e260]: 补充
+                  - generic [ref=e261]: 有闲时任务在等的时候，筛选栏下面显示一行当前为什么还不算闲时。
+            - generic "任务列表，侧栏宽度" [ref=e262]:
+              - region "任务列表" [ref=e264]:
+                - generic [ref=e265]:
+                  - searchbox "搜索任务" [ref=e267]
+                  - generic [ref=e268]:
+                    - group "任务类型" [ref=e269]:
+                      - button "全部" [pressed] [ref=e270]
+                      - button "定时" [ref=e271]
+                      - button "闲时" [ref=e272]
+                    - button "新建" [ref=e273]
+                  - generic [ref=e276]:
+                    - group "任务状态" [ref=e277]:
+                      - button "已开启" [pressed] [ref=e278]
+                      - button "已暂停" [ref=e279]
+                      - button "已结束" [ref=e280]
+                      - button "全部" [ref=e281]
+                    - button "更多操作" [ref=e282]
+                - generic [ref=e288]: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 10 分钟无操作
+                - list [ref=e294]:
+                  - listitem [ref=e295]:
+                    - button "重构标签体系，运行中 · 已运行 3 分钟" [ref=e296]:
+                      - generic [ref=e300]:
+                        - generic [ref=e301]: 重构标签体系
+                        - generic [ref=e302]: 运行中 · 已运行 3 分钟
+                  - listitem [ref=e303]:
+                    - button "待办清理，每天 20:00 · 下次 今天 20:00" [ref=e304]:
+                      - generic [ref=e313]:
+                        - generic [ref=e314]: 待办清理
+                        - generic [ref=e315]: 每天 20:00 · 下次 今天 20:00
+                    - button "暂停待办清理" [ref=e317]
+                  - listitem [ref=e322]:
+                    - button "每日回顾，每天 09:00 · 下次 明天 09:00" [ref=e323]:
+                      - generic [ref=e332]:
+                        - generic [ref=e333]: 每日回顾
+                        - generic [ref=e334]: 每天 09:00 · 下次 明天 09:00
+                    - button "暂停每日回顾" [ref=e336]
+                  - listitem [ref=e341]:
+                    - button "周报草稿，每周五 17:00 · 下次 明天 17:00" [ref=e342]:
+                      - generic [ref=e351]:
+                        - generic [ref=e352]: 周报草稿
+                        - generic [ref=e353]: 每周五 17:00 · 下次 明天 17:00
+                    - button "暂停周报草稿" [ref=e355]
+                  - listitem [ref=e360]:
+                    - button "读书会提醒，后天 20:30（仅一次） · 下次 后天 20:30" [ref=e361]:
+                      - generic [ref=e370]:
+                        - generic [ref=e371]: 读书会提醒
+                        - generic [ref=e372]: 后天 20:30（仅一次） · 下次 后天 20:30
+                    - button "暂停读书会提醒" [ref=e374]
+                  - listitem [ref=e379]:
+                    - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个" [ref=e380]:
+                      - generic [ref=e384]:
+                        - generic [ref=e385]: 收件箱整理
+                        - generic [ref=e386]: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                    - button "取消排队收件箱整理" [ref=e388]
+                  - listitem [ref=e393]:
+                    - button "给旧笔记补属性，排队中 · 前面还有 2 个" [ref=e394]:
+                      - generic [ref=e398]:
+                        - generic [ref=e399]: 给旧笔记补属性
+                        - generic [ref=e400]: 排队中 · 前面还有 2 个
+                    - button "取消排队给旧笔记补属性" [ref=e402]
+          - figure "图 3 状态筛选：已暂停与已结束 只跑一次的任务跑完后进入「已结束」，不会自动删除。闲时任务没有暂停，取消或跑完后也归到「已结束」。 参考 任务用完或跑完后保留，由用户手动清除；搜索框旁的更多菜单里可以一次清除全部已结束任务。" [ref=e407]:
+            - generic [ref=e408]:
+              - heading "图 3 状态筛选：已暂停与已结束" [level=3] [ref=e409]
+              - paragraph [ref=e410]: 只跑一次的任务跑完后进入「已结束」，不会自动删除。闲时任务没有暂停，取消或跑完后也归到「已结束」。
+              - list [ref=e411]:
+                - listitem [ref=e412]:
+                  - generic [ref=e413]: 参考
+                  - generic [ref=e414]: 任务用完或跑完后保留，由用户手动清除；搜索框旁的更多菜单里可以一次清除全部已结束任务。
+            - generic [ref=e415]:
+              - generic "已暂停的任务" [ref=e416]:
+                - region "任务列表" [ref=e418]:
+                  - generic [ref=e419]:
+                    - searchbox "搜索任务" [ref=e421]
+                    - generic [ref=e422]:
+                      - group "任务类型" [ref=e423]:
+                        - button "全部" [pressed] [ref=e424]
+                        - button "定时" [ref=e425]
+                        - button "闲时" [ref=e426]
+                      - button "新建" [ref=e427]
+                    - generic [ref=e430]:
+                      - group "任务状态" [ref=e431]:
+                        - button "已开启" [ref=e432]
+                        - button "已暂停" [pressed] [ref=e433]
+                        - button "已结束" [ref=e434]
+                        - button "全部" [ref=e435]
+                      - button "更多操作" [ref=e436]
+                  - list [ref=e443]:
+                    - listitem [ref=e444]:
+                      - button "断链检查，已暂停 · 每月 1 日 10:00" [ref=e445]:
+                        - generic [ref=e454]:
+                          - generic [ref=e455]: 断链检查
+                          - generic [ref=e456]: 已暂停 · 每月 1 日 10:00
+                      - button "恢复断链检查" [ref=e458]
+              - generic "已结束的任务" [ref=e462]:
+                - region "任务列表" [ref=e464]:
+                  - generic [ref=e465]:
+                    - searchbox "搜索任务" [ref=e467]
+                    - generic [ref=e468]:
+                      - group "任务类型" [ref=e469]:
+                        - button "全部" [pressed] [ref=e470]
+                        - button "定时" [ref=e471]
+                        - button "闲时" [ref=e472]
+                      - button "新建" [ref=e473]
+                    - generic [ref=e476]:
+                      - group "任务状态" [ref=e477]:
+                        - button "已开启" [ref=e478]
+                        - button "已暂停" [ref=e479]
+                        - button "已结束" [pressed] [ref=e480]
+                        - button "全部" [ref=e481]
+                      - button "更多操作" [ref=e482]
+                  - list [ref=e489]:
+                    - listitem [ref=e490]:
+                      - button "旅行清单核对，已结束 · 上次运行 周六 18:00" [ref=e491]:
+                        - generic [ref=e500]:
+                          - generic [ref=e501]: 旅行清单核对
+                          - generic [ref=e502]: 已结束 · 上次运行 周六 18:00
+                    - listitem [ref=e503]:
+                      - button "归档 11 月的会议记录，已完成 · 昨天 23:40" [ref=e504]:
+                        - generic [ref=e508]:
+                          - generic [ref=e509]: 归档 11 月的会议记录
+                          - generic [ref=e510]: 已完成 · 昨天 23:40
+                    - listitem [ref=e511]:
+                      - button "修复失效的图片链接，运行失败 · 周二 23:41 · 模型请求超时" [ref=e512]:
+                        - generic [ref=e516]:
+                          - generic [ref=e517]: 修复失效的图片链接
+                          - generic [ref=e518]: 运行失败 · 周二 23:41 · 模型请求超时
+          - figure "图 4 空状态与推荐任务 还没有任务时给两个新建按钮，下面列出六个现成的任务模板，点一个就带着内容进入新建页。侧栏里排一列，宽界面里排两列。 参考 空状态下面列推荐任务，每项有图标、名称、说明和默认运行时间；点击后带着内容去创建。 补充 六个模板按笔记库的场景写，定时和闲时各三个；没有画插图，沿用插件空状态只用文字的做法。" [ref=e519]:
+            - generic [ref=e520]:
+              - heading "图 4 空状态与推荐任务" [level=3] [ref=e521]
+              - paragraph [ref=e522]: 还没有任务时给两个新建按钮，下面列出六个现成的任务模板，点一个就带着内容进入新建页。侧栏里排一列，宽界面里排两列。
+              - list [ref=e523]:
+                - listitem [ref=e524]:
+                  - generic [ref=e525]: 参考
+                  - generic [ref=e526]: 空状态下面列推荐任务，每项有图标、名称、说明和默认运行时间；点击后带着内容去创建。
+                - listitem [ref=e527]:
+                  - generic [ref=e528]: 补充
+                  - generic [ref=e529]: 六个模板按笔记库的场景写，定时和闲时各三个；没有画插图，沿用插件空状态只用文字的做法。
+            - generic [ref=e530]:
+              - generic "空状态，侧栏宽度" [ref=e531]:
+                - region "任务列表" [ref=e533]:
+                  - generic [ref=e534]:
+                    - searchbox "搜索任务" [ref=e536]
+                    - generic [ref=e537]:
+                      - group "任务类型" [ref=e538]:
+                        - button "全部" [pressed] [ref=e539]
+                        - button "定时" [ref=e540]
+                        - button "闲时" [ref=e541]
+                      - button "新建" [ref=e542]
+                    - generic [ref=e545]:
+                      - group "任务状态" [ref=e546]:
+                        - button "已开启" [pressed] [ref=e547]
+                        - button "已暂停" [ref=e548]
+                        - button "已结束" [ref=e549]
+                        - button "全部" [ref=e550]
+                      - button "更多操作" [ref=e551]
+                  - generic [ref=e557]:
+                    - generic [ref=e558]:
+                      - heading "还没有自动化任务" [level=4] [ref=e559]
+                      - paragraph [ref=e560]: 定时任务按固定时间运行。闲时任务先排队，等你离开时自动运行。
+                      - generic [ref=e561]:
+                        - button "新建定时任务" [ref=e562]
+                        - button "新建闲时任务" [ref=e571]
+                    - paragraph [ref=e575]: 推荐
+                    - list [ref=e576]:
+                      - listitem [ref=e577]:
+                        - button "每日回顾 汇总昨天新建和修改的笔记，列出今天要先处理的事。 每天 09:00" [ref=e578]:
+                          - generic [ref=e582]: 每日回顾
+                          - paragraph [ref=e583]: 汇总昨天新建和修改的笔记，列出今天要先处理的事。
+                          - generic [ref=e584]: 每天 09:00
+                      - listitem [ref=e585]:
+                        - button "收件箱整理 把收件箱里的笔记分类、补标签，归到对应文件夹。 闲时 · 每天最多一次" [ref=e586]:
+                          - generic [ref=e591]: 收件箱整理
+                          - paragraph [ref=e592]: 把收件箱里的笔记分类、补标签，归到对应文件夹。
+                          - generic [ref=e593]: 闲时 · 每天最多一次
+                      - listitem [ref=e594]:
+                        - button "周报草稿 汇总本周的日记和会议记录，写成周报草稿。 每周五 17:00" [ref=e595]:
+                          - generic [ref=e600]: 周报草稿
+                          - paragraph [ref=e601]: 汇总本周的日记和会议记录，写成周报草稿。
+                          - generic [ref=e602]: 每周五 17:00
+                      - listitem [ref=e603]:
+                        - button "断链检查 找出没有反向链接的笔记，给出建议链接的笔记。 每月 1 日 09:00" [ref=e604]:
+                          - generic [ref=e609]: 断链检查
+                          - paragraph [ref=e610]: 找出没有反向链接的笔记，给出建议链接的笔记。
+                          - generic [ref=e611]: 每月 1 日 09:00
+                      - listitem [ref=e612]:
+                        - button "标签去重 找出含义重复的标签，列出合并建议，不改笔记。 闲时 · 仅一次" [ref=e613]:
+                          - generic [ref=e618]: 标签去重
+                          - paragraph [ref=e619]: 找出含义重复的标签，列出合并建议，不改笔记。
+                          - generic [ref=e620]: 闲时 · 仅一次
+                      - listitem [ref=e621]:
+                        - button "待办清理 汇总未完成的待办，标出已过期的条目。 每天 20:00" [ref=e622]:
+                          - generic [ref=e627]: 待办清理
+                          - paragraph [ref=e628]: 汇总未完成的待办，标出已过期的条目。
+                          - generic [ref=e629]: 每天 20:00
+              - generic "空状态，标签页宽度" [ref=e630]:
+                - region "任务列表" [ref=e632]:
+                  - heading "自动化" [level=4] [ref=e633]
+                  - generic [ref=e634]:
+                    - searchbox "搜索任务" [ref=e636]
+                    - generic [ref=e637]:
+                      - group "任务类型" [ref=e638]:
+                        - button "全部" [pressed] [ref=e639]
+                        - button "定时" [ref=e640]
+                        - button "闲时" [ref=e641]
+                      - button "新建" [ref=e642]
+                    - generic [ref=e645]:
+                      - group "任务状态" [ref=e646]:
+                        - button "已开启" [pressed] [ref=e647]
+                        - button "已暂停" [ref=e648]
+                        - button "已结束" [ref=e649]
+                        - button "全部" [ref=e650]
+                      - button "更多操作" [ref=e651]
+                  - generic [ref=e657]:
+                    - generic [ref=e658]:
+                      - heading "还没有自动化任务" [level=4] [ref=e659]
+                      - paragraph [ref=e660]: 定时任务按固定时间运行。闲时任务先排队，等你离开时自动运行。
+                      - generic [ref=e661]:
+                        - button "新建定时任务" [ref=e662]
+                        - button "新建闲时任务" [ref=e671]
+                    - paragraph [ref=e675]: 推荐
+                    - list [ref=e676]:
+                      - listitem [ref=e677]:
+                        - button "每日回顾 汇总昨天新建和修改的笔记，列出今天要先处理的事。 每天 09:00" [ref=e678]:
+                          - generic [ref=e682]: 每日回顾
+                          - paragraph [ref=e683]: 汇总昨天新建和修改的笔记，列出今天要先处理的事。
+                          - generic [ref=e684]: 每天 09:00
+                      - listitem [ref=e685]:
+                        - button "收件箱整理 把收件箱里的笔记分类、补标签，归到对应文件夹。 闲时 · 每天最多一次" [ref=e686]:
+                          - generic [ref=e691]: 收件箱整理
+                          - paragraph [ref=e692]: 把收件箱里的笔记分类、补标签，归到对应文件夹。
+                          - generic [ref=e693]: 闲时 · 每天最多一次
+                      - listitem [ref=e694]:
+                        - button "周报草稿 汇总本周的日记和会议记录，写成周报草稿。 每周五 17:00" [ref=e695]:
+                          - generic [ref=e700]: 周报草稿
+                          - paragraph [ref=e701]: 汇总本周的日记和会议记录，写成周报草稿。
+                          - generic [ref=e702]: 每周五 17:00
+                      - listitem [ref=e703]:
+                        - button "断链检查 找出没有反向链接的笔记，给出建议链接的笔记。 每月 1 日 09:00" [ref=e704]:
+                          - generic [ref=e709]: 断链检查
+                          - paragraph [ref=e710]: 找出没有反向链接的笔记，给出建议链接的笔记。
+                          - generic [ref=e711]: 每月 1 日 09:00
+                      - listitem [ref=e712]:
+                        - button "标签去重 找出含义重复的标签，列出合并建议，不改笔记。 闲时 · 仅一次" [ref=e713]:
+                          - generic [ref=e718]: 标签去重
+                          - paragraph [ref=e719]: 找出含义重复的标签，列出合并建议，不改笔记。
+                          - generic [ref=e720]: 闲时 · 仅一次
+                      - listitem [ref=e721]:
+                        - button "待办清理 汇总未完成的待办，标出已过期的条目。 每天 20:00" [ref=e722]:
+                          - generic [ref=e727]: 待办清理
+                          - paragraph [ref=e728]: 汇总未完成的待办，标出已过期的条目。
+                          - generic [ref=e729]: 每天 20:00
+          - figure "图 5、6 搜索无结果、读取中与读取失败 搜索不到时说明没有匹配，并给出清除搜索的按钮。读取失败时保留页面框架，写明可能的原因并提供重试。 参考 加载、出错、空、无匹配各有单独的文案，不互相代替。 补充 读取失败的原因文案是按任务存成本地文件来写的。" [ref=e730]:
+            - generic [ref=e731]:
+              - heading "图 5、6 搜索无结果、读取中与读取失败" [level=3] [ref=e732]
+              - paragraph [ref=e733]: 搜索不到时说明没有匹配，并给出清除搜索的按钮。读取失败时保留页面框架，写明可能的原因并提供重试。
+              - list [ref=e734]:
+                - listitem [ref=e735]:
+                  - generic [ref=e736]: 参考
+                  - generic [ref=e737]: 加载、出错、空、无匹配各有单独的文案，不互相代替。
+                - listitem [ref=e738]:
+                  - generic [ref=e739]: 补充
+                  - generic [ref=e740]: 读取失败的原因文案是按任务存成本地文件来写的。
+            - generic [ref=e741]:
+              - generic "搜索无结果" [ref=e742]:
+                - region "任务列表" [ref=e744]:
+                  - generic [ref=e745]:
+                    - generic [ref=e746]:
+                      - searchbox "搜索任务" [ref=e747]: 会议
+                      - button "清空搜索" [ref=e748]
+                    - generic [ref=e753]:
+                      - group "任务类型" [ref=e754]:
+                        - button "全部" [pressed] [ref=e755]
+                        - button "定时" [ref=e756]
+                        - button "闲时" [ref=e757]
+                      - button "新建" [ref=e758]
+                    - generic [ref=e761]:
+                      - group "任务状态" [ref=e762]:
+                        - button "已开启" [pressed] [ref=e763]
+                        - button "已暂停" [ref=e764]
+                        - button "已结束" [ref=e765]
+                        - button "全部" [ref=e766]
+                      - button "更多操作" [ref=e767]
+                  - list [ref=e774]:
+                    - listitem [ref=e775]:
+                      - button "周报草稿，每周五 17:00 · 下次 明天 17:00" [ref=e776]:
+                        - generic [ref=e785]:
+                          - generic [ref=e786]: 周报草稿
+                          - generic [ref=e787]: 每周五 17:00 · 下次 明天 17:00
+                      - button "暂停周报草稿" [ref=e789]
+              - generic "读取中" [ref=e794]:
+                - region "任务列表" [ref=e796]:
+                  - generic [ref=e797]:
+                    - searchbox "搜索任务" [ref=e799]
+                    - generic [ref=e800]:
+                      - group "任务类型" [ref=e801]:
+                        - button "全部" [pressed] [ref=e802]
+                        - button "定时" [ref=e803]
+                        - button "闲时" [ref=e804]
+                      - button "新建" [ref=e805]
+                    - generic [ref=e808]:
+                      - group "任务状态" [ref=e809]:
+                        - button "已开启" [pressed] [ref=e810]
+                        - button "已暂停" [ref=e811]
+                        - button "已结束" [ref=e812]
+                        - button "全部" [ref=e813]
+                      - button "更多操作" [ref=e814]
+                  - status [ref=e821]: 正在读取任务…
+              - generic "读取失败" [ref=e823]:
+                - region "任务列表" [ref=e825]:
+                  - generic [ref=e826]:
+                    - searchbox "搜索任务" [ref=e828]
+                    - generic [ref=e829]:
+                      - group "任务类型" [ref=e830]:
+                        - button "全部" [pressed] [ref=e831]
+                        - button "定时" [ref=e832]
+                        - button "闲时" [ref=e833]
+                      - button "新建" [ref=e834]
+                    - generic [ref=e837]:
+                      - group "任务状态" [ref=e838]:
+                        - button "已开启" [pressed] [ref=e839]
+                        - button "已暂停" [ref=e840]
+                        - button "已结束" [ref=e841]
+                        - button "全部" [ref=e842]
+                      - button "更多操作" [ref=e843]
+                  - alert [ref=e850]:
+                    - heading "无法读取任务" [level=4] [ref=e851]
+                    - paragraph [ref=e852]: 任务文件可能正被其他程序占用，或者内容已经损坏。已有的任务不会丢失。
+                    - button "重试" [ref=e854]
+          - figure "图 7 长标题与更窄的侧栏 侧栏被拖到 240 像素宽、标题很长时，标题和第二行说明都省略显示，不换行撑高；按钮不折行。" [ref=e861]:
+            - generic [ref=e862]:
+              - heading "图 7 长标题与更窄的侧栏" [level=3] [ref=e863]
+              - paragraph [ref=e864]: 侧栏被拖到 240 像素宽、标题很长时，标题和第二行说明都省略显示，不换行撑高；按钮不折行。
+            - generic "240 像素宽的侧栏" [ref=e866]:
+              - region "任务列表" [ref=e868]:
+                - generic [ref=e869]:
+                  - searchbox "搜索任务" [ref=e871]
+                  - generic [ref=e872]:
+                    - group "任务类型" [ref=e873]:
+                      - button "全部" [pressed] [ref=e874]
+                      - button "定时" [ref=e875]
+                      - button "闲时" [ref=e876]
+                    - button "新建" [ref=e877]
+                  - generic [ref=e880]:
+                    - group "任务状态" [ref=e881]:
+                      - button "已开启" [pressed] [ref=e882]
+                      - button "已暂停" [ref=e883]
+                      - button "已结束" [ref=e884]
+                      - button "全部" [ref=e885]
+                    - button "更多操作" [ref=e886]
+                - generic [ref=e892]: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 15 分钟无操作
+                - list [ref=e898]:
+                  - listitem [ref=e899]:
+                    - button "把过去两年里所有带「待整理」标签的读书笔记按主题重新归类，并补全每一篇的来源链接，运行中 · 已运行 3 分钟" [ref=e900]:
+                      - generic [ref=e904]:
+                        - generic [ref=e905]: 把过去两年里所有带「待整理」标签的读书笔记按主题重新归类，并补全每一篇的来源链接
+                        - generic [ref=e906]: 运行中 · 已运行 3 分钟
+                  - listitem [ref=e907]:
+                    - button "把过去两年里所有带「待整理」标签的读书笔记按主题重新归类，并补全每一篇的来源链接，每天 20:00 · 下次 今天 20:00" [ref=e908]:
+                      - generic [ref=e917]:
+                        - generic [ref=e918]: 把过去两年里所有带「待整理」标签的读书笔记按主题重新归类，并补全每一篇的来源链接
+                        - generic [ref=e919]: 每天 20:00 · 下次 今天 20:00
+                    - button "暂停把过去两年里所有带「待整理」标签的读书笔记按主题重新归类，并补全每一篇的来源链接" [ref=e921]
+                  - listitem [ref=e926]:
+                    - button "每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面，每天 09:00 · 下次 明天 09:00" [ref=e927]:
+                      - generic [ref=e936]:
+                        - generic [ref=e937]: 每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面
+                        - generic [ref=e938]: 每天 09:00 · 下次 明天 09:00
+                    - button "暂停每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面" [ref=e940]
+                  - listitem [ref=e945]:
+                    - button "每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面，每周五 17:00 · 下次 明天 17:00" [ref=e946]:
+                      - generic [ref=e955]:
+                        - generic [ref=e956]: 每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面
+                        - generic [ref=e957]: 每周五 17:00 · 下次 明天 17:00
+                    - button "暂停每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面" [ref=e959]
+                  - listitem [ref=e964]:
+                    - button "每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面，后天 20:30（仅一次） · 下次 后天 20:30" [ref=e965]:
+                      - generic [ref=e974]:
+                        - generic [ref=e975]: 每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面
+                        - generic [ref=e976]: 后天 20:30（仅一次） · 下次 后天 20:30
+                    - button "暂停每周一早上汇总上周所有会议记录里提到的待跟进事项，并同步到项目主页的对应小节下面" [ref=e978]
+                  - listitem [ref=e983]:
+                    - button "把过去两年里所有带「待整理」标签的读书笔记按主题重新归类，并补全每一篇的来源链接，等待闲时 · 今天还没运行 · 前面还有 1 个" [ref=e984]:
+                      - generic [ref=e988]:
+                        - generic [ref=e989]: 把过去两年里所有带「待整理」标签的读书笔记按主题重新归类，并补全每一篇的来源链接
+                        - generic [ref=e990]: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                    - button "取消排队把过去两年里所有带「待整理」标签的读书笔记按主题重新归类，并补全每一篇的来源链接" [ref=e992]
+      - region "C 定时任务" [ref=e997]:
+        - heading "C 定时任务" [level=2] [ref=e998]
+        - paragraph [ref=e999]: 点一个任务进入规则页。界面宽时列表和详情并排，窄时详情替换列表，左上角出现返回按钮。
+        - generic [ref=e1000]:
+          - figure "图 8 规则页：标签页宽度 左边是任务列表，右边是选中的任务。改了任何一项，底部出现「有未保存的修改」和保存、放弃两个按钮。 参考 详情分「规则」和「运行记录」两个页签；字段有名称、指令、运行时间、运行位置、时区；有修改才能保存。 补充 运行时间下面实时显示下一次什么时候运行；「执行模式」和「模型」沿用聊天输入框现有的三个执行模式。" [ref=e1001]:
+            - generic [ref=e1002]:
+              - heading "图 8 规则页：标签页宽度" [level=3] [ref=e1003]
+              - paragraph [ref=e1004]: 左边是任务列表，右边是选中的任务。改了任何一项，底部出现「有未保存的修改」和保存、放弃两个按钮。
+              - list [ref=e1005]:
+                - listitem [ref=e1006]:
+                  - generic [ref=e1007]: 参考
+                  - generic [ref=e1008]: 详情分「规则」和「运行记录」两个页签；字段有名称、指令、运行时间、运行位置、时区；有修改才能保存。
+                - listitem [ref=e1009]:
+                  - generic [ref=e1010]: 补充
+                  - generic [ref=e1011]: 运行时间下面实时显示下一次什么时候运行；「执行模式」和「模型」沿用聊天输入框现有的三个执行模式。
+            - generic "定时任务的规则页，标签页宽度" [ref=e1012]:
+              - generic [ref=e1013]:
+                - region "任务列表" [ref=e1014]:
+                  - heading "自动化" [level=4] [ref=e1015]
+                  - generic [ref=e1016]:
+                    - searchbox "搜索任务" [ref=e1018]
+                    - generic [ref=e1019]:
+                      - group "任务类型" [ref=e1020]:
+                        - button "全部" [pressed] [ref=e1021]
+                        - button "定时" [ref=e1022]
+                        - button "闲时" [ref=e1023]
+                      - button "新建" [ref=e1024]
+                    - generic [ref=e1027]:
+                      - group "任务状态" [ref=e1028]:
+                        - button "已开启" [pressed] [ref=e1029]
+                        - button "已暂停" [ref=e1030]
+                        - button "已结束" [ref=e1031]
+                        - button "全部" [ref=e1032]
+                      - button "更多操作" [ref=e1033]
+                  - generic [ref=e1039]: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 10 分钟无操作
+                  - list [ref=e1045]:
+                    - listitem [ref=e1046]:
+                      - button "重构标签体系，运行中 · 已运行 3 分钟" [ref=e1047]:
+                        - generic [ref=e1051]:
+                          - generic [ref=e1052]: 重构标签体系
+                          - generic [ref=e1053]: 运行中 · 已运行 3 分钟
+                    - listitem [ref=e1054]:
+                      - button "待办清理，每天 20:00 · 下次 今天 20:00" [ref=e1055]:
+                        - generic [ref=e1064]:
+                          - generic [ref=e1065]: 待办清理
+                          - generic [ref=e1066]: 每天 20:00 · 下次 今天 20:00
+                      - button "暂停待办清理" [ref=e1068]
+                    - listitem [ref=e1073]:
+                      - button "每日回顾，每天 09:00 · 下次 明天 09:00" [ref=e1074]:
+                        - generic [ref=e1083]:
+                          - generic [ref=e1084]: 每日回顾
+                          - generic [ref=e1085]: 每天 09:00 · 下次 明天 09:00
+                      - button "暂停每日回顾" [ref=e1087]
+                    - listitem [ref=e1092]:
+                      - button "周报草稿，每周五 17:00 · 下次 明天 17:00" [ref=e1093]:
+                        - generic [ref=e1102]:
+                          - generic [ref=e1103]: 周报草稿
+                          - generic [ref=e1104]: 每周五 17:00 · 下次 明天 17:00
+                      - button "暂停周报草稿" [ref=e1106]
+                    - listitem [ref=e1111]:
+                      - button "读书会提醒，后天 20:30（仅一次） · 下次 后天 20:30" [ref=e1112]:
+                        - generic [ref=e1121]:
+                          - generic [ref=e1122]: 读书会提醒
+                          - generic [ref=e1123]: 后天 20:30（仅一次） · 下次 后天 20:30
+                      - button "暂停读书会提醒" [ref=e1125]
+                    - listitem [ref=e1130]:
+                      - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个" [ref=e1131]:
+                        - generic [ref=e1135]:
+                          - generic [ref=e1136]: 收件箱整理
+                          - generic [ref=e1137]: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                      - button "取消排队收件箱整理" [ref=e1139]
+                    - listitem [ref=e1144]:
+                      - button "给旧笔记补属性，排队中 · 前面还有 2 个" [ref=e1145]:
+                        - generic [ref=e1149]:
+                          - generic [ref=e1150]: 给旧笔记补属性
+                          - generic [ref=e1151]: 排队中 · 前面还有 2 个
+                      - button "取消排队给旧笔记补属性" [ref=e1153]
+                - region "任务详情" [ref=e1158]:
+                  - generic [ref=e1159]:
+                    - heading "每日回顾" [level=4] [ref=e1168]
+                    - generic [ref=e1169]:
+                      - button "暂停每日回顾" [ref=e1170]
+                      - button "立即执行每日回顾" [ref=e1175]:
+                        - generic [ref=e1179]: 立即执行
+                      - button "更多操作" [ref=e1180]
+                  - tablist "任务详情视图" [ref=e1186]:
+                    - tab "规则" [selected] [ref=e1187]
+                    - tab "运行记录" [ref=e1188]
+                  - tabpanel [ref=e1189]:
+                    - group [ref=e1190]:
+                      - generic [ref=e1191]:
+                        - generic [ref=e1192]: 名称
+                        - textbox "任务名称" [ref=e1193]:
+                          - /placeholder: 例如：每日回顾
+                          - text: 每日回顾
+                      - generic [ref=e1194]:
+                        - generic [ref=e1195]: 指令
+                        - textbox "任务指令" [ref=e1196]:
+                          - /placeholder: 写明要做什么、结果放在哪里。运行时没有人回答提问。
+                          - text: 汇总昨天新建和修改的笔记，列出今天要先处理的事，写进「每日回顾」文件夹当天的笔记。
+                      - region "运行时间" [ref=e1197]:
+                        - heading "运行时间" [level=5] [ref=e1198]
+                        - generic [ref=e1199]:
+                          - generic [ref=e1200]:
+                            - generic [ref=e1201]: 重复
+                            - button "重复：每天" [ref=e1202]:
+                              - generic [ref=e1203]: 每天
+                          - generic [ref=e1207]:
+                            - generic [ref=e1208]: 时间
+                            - textbox "时间" [ref=e1209]: 09:00
+                          - generic [ref=e1210]:
+                            - generic [ref=e1211]: 时区
+                            - button "时区：Asia/Shanghai（系统时区）" [ref=e1212]:
+                              - generic [ref=e1213]: Asia/Shanghai（系统时区）
+                          - paragraph [ref=e1217]:
+                            - generic [ref=e1221]: 下次运行：明天 09:00（约 19 小时后）
+                      - region "运行方式" [ref=e1222]:
+                        - heading "运行方式" [level=5] [ref=e1223]
+                        - generic [ref=e1224]:
+                          - generic [ref=e1225]:
+                            - generic [ref=e1226]: 运行位置
+                            - button "运行位置：复用同一个对话" [ref=e1227]:
+                              - generic [ref=e1228]: 复用同一个对话
+                          - generic [ref=e1232]:
+                            - generic [ref=e1233]: 执行模式
+                            - button "执行模式：帮我批准" [ref=e1234]:
+                              - generic [ref=e1235]: 帮我批准
+                          - generic [ref=e1239]:
+                            - generic [ref=e1240]: 模型
+                            - button "模型：默认模型" [ref=e1241]:
+                              - generic [ref=e1242]: 默认模型
+                  - generic [ref=e1246]:
+                    - generic [ref=e1247]: 有未保存的修改
+                    - button "放弃" [ref=e1248]
+                    - button "保存修改" [ref=e1249]
+          - figure "图 9 规则页：侧栏宽度 同一个任务在侧栏里。标签在上、控件在下改成左标签右控件，一屏能看完更多项。 参考 详情页头放暂停、立即执行和更多操作；窄屏下详情盖住列表，可返回。" [ref=e1250]:
+            - generic [ref=e1251]:
+              - heading "图 9 规则页：侧栏宽度" [level=3] [ref=e1252]
+              - paragraph [ref=e1253]: 同一个任务在侧栏里。标签在上、控件在下改成左标签右控件，一屏能看完更多项。
+              - list [ref=e1254]:
+                - listitem [ref=e1255]:
+                  - generic [ref=e1256]: 参考
+                  - generic [ref=e1257]: 详情页头放暂停、立即执行和更多操作；窄屏下详情盖住列表，可返回。
+            - generic "定时任务的规则页，侧栏宽度" [ref=e1258]:
+              - region "任务详情" [ref=e1260]:
+                - generic [ref=e1261]:
+                  - button "返回任务列表" [ref=e1262]
+                  - heading "每日回顾" [level=4] [ref=e1274]
+                  - generic [ref=e1275]:
+                    - button "暂停每日回顾" [ref=e1276]
+                    - button "立即执行每日回顾" [ref=e1281]
+                    - button "更多操作" [ref=e1285]
+                - tablist "任务详情视图" [ref=e1291]:
+                  - tab "规则" [selected] [ref=e1292]
+                  - tab "运行记录" [ref=e1293]
+                - tabpanel [ref=e1294]:
+                  - group [ref=e1295]:
+                    - generic [ref=e1296]:
+                      - generic [ref=e1297]: 名称
+                      - textbox "任务名称" [ref=e1298]:
+                        - /placeholder: 例如：每日回顾
+                        - text: 每日回顾
+                    - generic [ref=e1299]:
+                      - generic [ref=e1300]: 指令
+                      - textbox "任务指令" [ref=e1301]:
+                        - /placeholder: 写明要做什么、结果放在哪里。运行时没有人回答提问。
+                        - text: 汇总昨天新建和修改的笔记，列出今天要先处理的事，写进「每日回顾」文件夹当天的笔记。
+                    - region "运行时间" [ref=e1302]:
+                      - heading "运行时间" [level=5] [ref=e1303]
+                      - generic [ref=e1304]:
+                        - generic [ref=e1305]:
+                          - generic [ref=e1306]: 重复
+                          - button "重复：每天" [ref=e1307]:
+                            - generic [ref=e1308]: 每天
+                        - generic [ref=e1312]:
+                          - generic [ref=e1313]: 时间
+                          - textbox "时间" [ref=e1314]: 09:00
+                        - generic [ref=e1315]:
+                          - generic [ref=e1316]: 时区
+                          - button "时区：Asia/Shanghai（系统时区）" [ref=e1317]:
+                            - generic [ref=e1318]: Asia/Shanghai（系统时区）
+                        - paragraph [ref=e1322]:
+                          - generic [ref=e1326]: 下次运行：明天 09:00（约 19 小时后）
+                    - region "运行方式" [ref=e1327]:
+                      - heading "运行方式" [level=5] [ref=e1328]
+                      - generic [ref=e1329]:
+                        - generic [ref=e1330]:
+                          - generic [ref=e1331]: 运行位置
+                          - button "运行位置：复用同一个对话" [ref=e1332]:
+                            - generic [ref=e1333]: 复用同一个对话
+                        - generic [ref=e1337]:
+                          - generic [ref=e1338]: 执行模式
+                          - button "执行模式：帮我批准" [ref=e1339]:
+                            - generic [ref=e1340]: 帮我批准
+                        - generic [ref=e1344]:
+                          - generic [ref=e1345]: 模型
+                          - button "模型：默认模型" [ref=e1346]:
+                            - generic [ref=e1347]: 默认模型
+                - generic [ref=e1351]:
+                  - generic [ref=e1352]: 有未保存的修改
+                  - button "放弃" [ref=e1353]
+                  - button "保存修改" [ref=e1354]
+          - figure "图 10 校验错误 名称和指令必填。离开输入框时才检查；点保存时如果有错，焦点跳到第一个出错的输入框，已填的内容不清空。 参考 名称 1 到 120 个字符；每周至少选一天；保存失败时保留表单。 补充 指令也设为必填，因为没有指令的任务运行时无事可做。" [ref=e1355]:
+            - generic [ref=e1356]:
+              - heading "图 10 校验错误" [level=3] [ref=e1357]
+              - paragraph [ref=e1358]: 名称和指令必填。离开输入框时才检查；点保存时如果有错，焦点跳到第一个出错的输入框，已填的内容不清空。
+              - list [ref=e1359]:
+                - listitem [ref=e1360]:
+                  - generic [ref=e1361]: 参考
+                  - generic [ref=e1362]: 名称 1 到 120 个字符；每周至少选一天；保存失败时保留表单。
+                - listitem [ref=e1363]:
+                  - generic [ref=e1364]: 补充
+                  - generic [ref=e1365]: 指令也设为必填，因为没有指令的任务运行时无事可做。
+            - generic "校验错误" [ref=e1366]:
+              - region "新建任务" [ref=e1368]:
+                - generic [ref=e1369]:
+                  - button "返回任务列表" [ref=e1370]
+                  - heading "新建定时任务" [level=4] [ref=e1382]
+                - group [ref=e1384]:
+                  - generic [ref=e1385]:
+                    - generic [ref=e1386]: 名称
+                    - textbox "任务名称" [invalid] [ref=e1387]:
+                      - /placeholder: 例如：每日回顾
+                    - alert [ref=e1388]:
+                      - generic [ref=e1392]: 请输入任务名称
+                  - generic [ref=e1393]:
+                    - generic [ref=e1394]: 指令
+                    - textbox "任务指令" [ref=e1395]:
+                      - /placeholder: 写明要做什么、结果放在哪里。运行时没有人回答提问。
+                      - text: 汇总昨天新建的笔记
+                  - region "运行时间" [ref=e1396]:
+                    - heading "运行时间" [level=5] [ref=e1397]
+                    - generic [ref=e1398]:
+                      - generic [ref=e1399]:
+                        - generic [ref=e1400]: 重复
+                        - button "重复：每天" [ref=e1401]:
+                          - generic [ref=e1402]: 每天
+                      - generic [ref=e1406]:
+                        - generic [ref=e1407]: 时间
+                        - textbox "时间" [ref=e1408]: 09:00
+                      - generic [ref=e1409]:
+                        - generic [ref=e1410]: 时区
+                        - button "时区：Asia/Shanghai（系统时区）" [ref=e1411]:
+                          - generic [ref=e1412]: Asia/Shanghai（系统时区）
+                      - paragraph [ref=e1416]:
+                        - generic [ref=e1420]: 下次运行：明天 09:00（约 19 小时后）
+                  - region "运行方式" [ref=e1421]:
+                    - heading "运行方式" [level=5] [ref=e1422]
+                    - generic [ref=e1423]:
+                      - generic [ref=e1424]:
+                        - generic [ref=e1425]: 运行位置
+                        - button "运行位置：每次新建对话" [ref=e1426]:
+                          - generic [ref=e1427]: 每次新建对话
+                      - generic [ref=e1431]:
+                        - generic [ref=e1432]: 执行模式
+                        - button "执行模式：帮我批准" [ref=e1433]:
+                          - generic [ref=e1434]: 帮我批准
+                      - generic [ref=e1438]:
+                        - generic [ref=e1439]: 模型
+                        - button "模型：默认模型" [ref=e1440]:
+                          - generic [ref=e1441]: 默认模型
+                - generic [ref=e1445]:
+                  - generic [ref=e1446]: 保存后开始生效
+                  - button "取消" [ref=e1447]
+                  - button "保存" [ref=e1448]
+          - figure "图 11 五种重复方式各自的控件 重复方式一换，下面的控件跟着换，只出现用得上的几行。这五张是规则页里「运行时间」这一段的裁切。 参考 重复方式有每天、工作日、每周、每月、每隔一段时间、仅一次、自定义；每周用星期按钮，间隔用加减器。 补充 「自定义」这里只画了输入框，是否开放给手动填写由你定，见页面末尾第 7 条。" [ref=e1449]:
+            - generic [ref=e1450]:
+              - heading "图 11 五种重复方式各自的控件" [level=3] [ref=e1451]
+              - paragraph [ref=e1452]: 重复方式一换，下面的控件跟着换，只出现用得上的几行。这五张是规则页里「运行时间」这一段的裁切。
+              - list [ref=e1453]:
+                - listitem [ref=e1454]:
+                  - generic [ref=e1455]: 参考
+                  - generic [ref=e1456]: 重复方式有每天、工作日、每周、每月、每隔一段时间、仅一次、自定义；每周用星期按钮，间隔用加减器。
+                - listitem [ref=e1457]:
+                  - generic [ref=e1458]: 补充
+                  - generic [ref=e1459]: 「自定义」这里只画了输入框，是否开放给手动填写由你定，见页面末尾第 7 条。
+            - generic [ref=e1460]:
+              - generic "每周" [ref=e1461]:
+                - region "运行时间" [ref=e1463]:
+                  - heading "运行时间" [level=5] [ref=e1464]
+                  - generic [ref=e1465]:
+                    - generic [ref=e1466]:
+                      - generic [ref=e1467]: 重复
+                      - button "重复：每周" [ref=e1468]:
+                        - generic [ref=e1469]: 每周
+                    - generic [ref=e1473]:
+                      - generic [ref=e1474]: 星期
+                      - group "星期" [ref=e1475]:
+                        - button "星期一" [pressed] [ref=e1476]: 一
+                        - button "星期二" [ref=e1477]: 二
+                        - button "星期三" [pressed] [ref=e1478]: 三
+                        - button "星期四" [ref=e1479]: 四
+                        - button "星期五" [pressed] [ref=e1480]: 五
+                        - button "星期六" [ref=e1481]: 六
+                        - button "星期日" [ref=e1482]: 日
+                    - generic [ref=e1483]:
+                      - generic [ref=e1484]: 时间
+                      - textbox "时间" [ref=e1485]: 20:30
+                    - generic [ref=e1486]:
+                      - generic [ref=e1487]: 时区
+                      - button "时区：Asia/Shanghai（系统时区）" [ref=e1488]:
+                        - generic [ref=e1489]: Asia/Shanghai（系统时区）
+                    - paragraph [ref=e1493]:
+                      - generic [ref=e1497]: 下次运行：明天 20:30（约 30 小时后）
+              - generic "每月" [ref=e1498]:
+                - region "运行时间" [ref=e1500]:
+                  - heading "运行时间" [level=5] [ref=e1501]
+                  - generic [ref=e1502]:
+                    - generic [ref=e1503]:
+                      - generic [ref=e1504]: 重复
+                      - button "重复：每月" [ref=e1505]:
+                        - generic [ref=e1506]: 每月
+                    - generic [ref=e1510]:
+                      - generic [ref=e1511]: 每月日期
+                      - generic [ref=e1512]:
+                        - button "减少每月日期" [disabled] [ref=e1513]: −
+                        - textbox "每月日期" [ref=e1514]: "1"
+                        - button "增大每月日期" [ref=e1515]: +
+                        - generic [ref=e1516]: 日
+                    - generic [ref=e1517]:
+                      - generic [ref=e1518]: 时间
+                      - textbox "时间" [ref=e1519]: 20:30
+                    - generic [ref=e1520]:
+                      - generic [ref=e1521]: 时区
+                      - button "时区：Asia/Shanghai（系统时区）" [ref=e1522]:
+                        - generic [ref=e1523]: Asia/Shanghai（系统时区）
+                    - paragraph [ref=e1527]:
+                      - generic [ref=e1531]: 下次运行：1 月 1 日 20:30（约 22 天后）
+              - generic "每隔" [ref=e1532]:
+                - region "运行时间" [ref=e1534]:
+                  - heading "运行时间" [level=5] [ref=e1535]
+                  - generic [ref=e1536]:
+                    - generic [ref=e1537]:
+                      - generic [ref=e1538]: 重复
+                      - button "重复：每隔" [ref=e1539]:
+                        - generic [ref=e1540]: 每隔
+                    - generic [ref=e1544]:
+                      - generic [ref=e1545]: 间隔
+                      - generic [ref=e1546]:
+                        - button "减少间隔" [ref=e1547]: −
+                        - textbox "间隔" [ref=e1548]: "2"
+                        - button "增大间隔" [ref=e1549]: +
+                    - generic [ref=e1550]:
+                      - generic [ref=e1551]: 单位
+                      - button "单位：小时" [ref=e1552]:
+                        - generic [ref=e1553]: 小时
+                    - generic [ref=e1557]:
+                      - generic [ref=e1558]: 时区
+                      - button "时区：Asia/Shanghai（系统时区）" [ref=e1559]:
+                        - generic [ref=e1560]: Asia/Shanghai（系统时区）
+                    - paragraph [ref=e1564]:
+                      - generic [ref=e1568]: 下次运行：今天 16:00（约 2 小时后）
+              - generic "仅一次" [ref=e1569]:
+                - region "运行时间" [ref=e1571]:
+                  - heading "运行时间" [level=5] [ref=e1572]
+                  - generic [ref=e1573]:
+                    - generic [ref=e1574]:
+                      - generic [ref=e1575]: 重复
+                      - button "重复：仅一次" [ref=e1576]:
+                        - generic [ref=e1577]: 仅一次
+                    - generic [ref=e1581]:
+                      - generic [ref=e1582]: 日期
+                      - textbox "日期" [ref=e1583]: 2026-12-12
+                    - generic [ref=e1584]:
+                      - generic [ref=e1585]: 时间
+                      - textbox "时间" [ref=e1586]: 20:30
+                    - generic [ref=e1587]:
+                      - generic [ref=e1588]: 时区
+                      - button "时区：Asia/Shanghai（系统时区）" [ref=e1589]:
+                        - generic [ref=e1590]: Asia/Shanghai（系统时区）
+                    - paragraph [ref=e1594]:
+                      - generic [ref=e1598]: 下次运行：后天 20:30（约 2 天后）
+              - generic "自定义" [ref=e1599]:
+                - region "运行时间" [ref=e1601]:
+                  - heading "运行时间" [level=5] [ref=e1602]
+                  - generic [ref=e1603]:
+                    - generic [ref=e1604]:
+                      - generic [ref=e1605]: 重复
+                      - button "重复：自定义" [ref=e1606]:
+                        - generic [ref=e1607]: 自定义
+                    - generic [ref=e1611]:
+                      - generic [ref=e1612]: 规则表达式
+                      - textbox "规则表达式" [ref=e1613]: 0 9 * * 1-5
+                      - generic [ref=e1614]: 支持五段的 Cron 表达式或 RRULE，按上面的时区解释。
+                    - generic [ref=e1615]:
+                      - generic [ref=e1616]: 时区
+                      - button "时区：Asia/Shanghai（系统时区）" [ref=e1617]:
+                        - generic [ref=e1618]: Asia/Shanghai（系统时区）
+      - region "D 闲时任务" [ref=e1622]:
+        - heading "D 闲时任务" [level=2] [ref=e1623]
+        - paragraph [ref=e1624]: 闲时任务不填时间，填的是「什么算闲时」。保存后进入队列，闲时到来时按顺序运行，一次只跑一个。
+        - generic [ref=e1625]:
+          - figure "图 12 规则页：标签页宽度 「闲时条件」三行：连续多久没有操作算闲时；没有对话正在运行时才运行；是否限定在一个时段内。 补充 参考项目里没有闲时任务。这里的定义是：连续一段时间没有键盘和鼠标操作，并且没有对话在运行；默认 10 分钟。 补充 可选的时段限制用来对上模型服务商的错峰优惠时段，默认不启用。 补充 运行次数分「仅一次」和「每天最多一次」。" [ref=e1626]:
+            - generic [ref=e1627]:
+              - heading "图 12 规则页：标签页宽度" [level=3] [ref=e1628]
+              - paragraph [ref=e1629]: 「闲时条件」三行：连续多久没有操作算闲时；没有对话正在运行时才运行；是否限定在一个时段内。
+              - list [ref=e1630]:
+                - listitem [ref=e1631]:
+                  - generic [ref=e1632]: 补充
+                  - generic [ref=e1633]: 参考项目里没有闲时任务。这里的定义是：连续一段时间没有键盘和鼠标操作，并且没有对话在运行；默认 10 分钟。
+                - listitem [ref=e1634]:
+                  - generic [ref=e1635]: 补充
+                  - generic [ref=e1636]: 可选的时段限制用来对上模型服务商的错峰优惠时段，默认不启用。
+                - listitem [ref=e1637]:
+                  - generic [ref=e1638]: 补充
+                  - generic [ref=e1639]: 运行次数分「仅一次」和「每天最多一次」。
+            - generic "闲时任务的规则页，标签页宽度" [ref=e1640]:
+              - generic [ref=e1641]:
+                - region "任务列表" [ref=e1642]:
+                  - heading "自动化" [level=4] [ref=e1643]
+                  - generic [ref=e1644]:
+                    - searchbox "搜索任务" [ref=e1646]
+                    - generic [ref=e1647]:
+                      - group "任务类型" [ref=e1648]:
+                        - button "全部" [pressed] [ref=e1649]
+                        - button "定时" [ref=e1650]
+                        - button "闲时" [ref=e1651]
+                      - button "新建" [ref=e1652]
+                    - generic [ref=e1655]:
+                      - group "任务状态" [ref=e1656]:
+                        - button "已开启" [pressed] [ref=e1657]
+                        - button "已暂停" [ref=e1658]
+                        - button "已结束" [ref=e1659]
+                        - button "全部" [ref=e1660]
+                      - button "更多操作" [ref=e1661]
+                  - generic [ref=e1667]: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 10 分钟无操作
+                  - list [ref=e1673]:
+                    - listitem [ref=e1674]:
+                      - button "重构标签体系，运行中 · 已运行 3 分钟" [ref=e1675]:
+                        - generic [ref=e1679]:
+                          - generic [ref=e1680]: 重构标签体系
+                          - generic [ref=e1681]: 运行中 · 已运行 3 分钟
+                    - listitem [ref=e1682]:
+                      - button "待办清理，每天 20:00 · 下次 今天 20:00" [ref=e1683]:
+                        - generic [ref=e1692]:
+                          - generic [ref=e1693]: 待办清理
+                          - generic [ref=e1694]: 每天 20:00 · 下次 今天 20:00
+                      - button "暂停待办清理" [ref=e1696]
+                    - listitem [ref=e1701]:
+                      - button "每日回顾，每天 09:00 · 下次 明天 09:00" [ref=e1702]:
+                        - generic [ref=e1711]:
+                          - generic [ref=e1712]: 每日回顾
+                          - generic [ref=e1713]: 每天 09:00 · 下次 明天 09:00
+                      - button "暂停每日回顾" [ref=e1715]
+                    - listitem [ref=e1720]:
+                      - button "周报草稿，每周五 17:00 · 下次 明天 17:00" [ref=e1721]:
+                        - generic [ref=e1730]:
+                          - generic [ref=e1731]: 周报草稿
+                          - generic [ref=e1732]: 每周五 17:00 · 下次 明天 17:00
+                      - button "暂停周报草稿" [ref=e1734]
+                    - listitem [ref=e1739]:
+                      - button "读书会提醒，后天 20:30（仅一次） · 下次 后天 20:30" [ref=e1740]:
+                        - generic [ref=e1749]:
+                          - generic [ref=e1750]: 读书会提醒
+                          - generic [ref=e1751]: 后天 20:30（仅一次） · 下次 后天 20:30
+                      - button "暂停读书会提醒" [ref=e1753]
+                    - listitem [ref=e1758]:
+                      - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个" [ref=e1759]:
+                        - generic [ref=e1763]:
+                          - generic [ref=e1764]: 收件箱整理
+                          - generic [ref=e1765]: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                      - button "取消排队收件箱整理" [ref=e1767]
+                    - listitem [ref=e1772]:
+                      - button "给旧笔记补属性，排队中 · 前面还有 2 个" [ref=e1773]:
+                        - generic [ref=e1777]:
+                          - generic [ref=e1778]: 给旧笔记补属性
+                          - generic [ref=e1779]: 排队中 · 前面还有 2 个
+                      - button "取消排队给旧笔记补属性" [ref=e1781]
+                - region "任务详情" [ref=e1786]:
+                  - generic [ref=e1787]:
+                    - heading "收件箱整理" [level=4] [ref=e1791]
+                    - generic [ref=e1792]:
+                      - button "取消排队" [ref=e1793]
+                      - button "更多操作" [ref=e1794]
+                  - tablist "任务详情视图" [ref=e1800]:
+                    - tab "规则" [selected] [ref=e1801]
+                    - tab "运行记录" [ref=e1802]
+                  - tabpanel [ref=e1803]:
+                    - group [ref=e1804]:
+                      - generic [ref=e1805]:
+                        - generic [ref=e1806]: 名称
+                        - textbox "任务名称" [ref=e1807]:
+                          - /placeholder: 例如：每日回顾
+                          - text: 收件箱整理
+                      - generic [ref=e1808]:
+                        - generic [ref=e1809]: 指令
+                        - textbox "任务指令" [ref=e1810]:
+                          - /placeholder: 写明要做什么、结果放在哪里。运行时没有人回答提问。
+                          - text: 把「收件箱」文件夹里的笔记分类、补标签，移到对应的文件夹。拿不准的留在原处并列出来。
+                      - region "闲时条件" [ref=e1811]:
+                        - heading "闲时条件" [level=5] [ref=e1812]
+                        - generic [ref=e1813]:
+                          - generic [ref=e1814]:
+                            - generic [ref=e1815]: 连续无操作
+                            - generic [ref=e1816]:
+                              - button "减少连续无操作" [ref=e1817]: −
+                              - textbox "连续无操作" [ref=e1818]: "15"
+                              - button "增大连续无操作" [ref=e1819]: +
+                              - generic [ref=e1820]: 分钟
+                          - paragraph [ref=e1821]: 超过这段时间没有键盘和鼠标操作就算闲时。有对话正在运行时会等它结束。
+                          - generic [ref=e1822]:
+                            - generic [ref=e1823]: 只在闲时时段内运行
+                            - switch "只在闲时时段内运行" [ref=e1824]
+                          - generic [ref=e1825]:
+                            - generic [ref=e1826]: 运行次数
+                            - button "运行次数：每天最多一次" [ref=e1827]:
+                              - generic [ref=e1828]: 每天最多一次
+                          - paragraph [ref=e1832]:
+                            - generic [ref=e1836]: 排队中，前面还有 1 个。现在还不算闲时：2 分钟前有键盘或鼠标操作。
+                      - region "运行方式" [ref=e1837]:
+                        - heading "运行方式" [level=5] [ref=e1838]
+                        - generic [ref=e1839]:
+                          - generic [ref=e1840]:
+                            - generic [ref=e1841]: 运行位置
+                            - button "运行位置：每次新建对话" [ref=e1842]:
+                              - generic [ref=e1843]: 每次新建对话
+                          - generic [ref=e1847]:
+                            - generic [ref=e1848]: 执行模式
+                            - button "执行模式：帮我批准" [ref=e1849]:
+                              - generic [ref=e1850]: 帮我批准
+                          - generic [ref=e1854]:
+                            - generic [ref=e1855]: 模型
+                            - button "模型：默认模型" [ref=e1856]:
+                              - generic [ref=e1857]: 默认模型
+                  - generic [ref=e1861]:
+                    - generic [ref=e1862]: 有未保存的修改
+                    - button "放弃" [ref=e1863]
+                    - button "保存修改" [ref=e1864]
+          - figure "图 13 规则页：侧栏宽度 同一个闲时任务在侧栏里。灰色底的一行实时说明现在为什么还没开始。" [ref=e1865]:
+            - generic [ref=e1866]:
+              - heading "图 13 规则页：侧栏宽度" [level=3] [ref=e1867]
+              - paragraph [ref=e1868]: 同一个闲时任务在侧栏里。灰色底的一行实时说明现在为什么还没开始。
+            - generic "闲时任务的规则页，侧栏宽度" [ref=e1869]:
+              - region "任务详情" [ref=e1871]:
+                - generic [ref=e1872]:
+                  - button "返回任务列表" [ref=e1873]
+                  - heading "收件箱整理" [level=4] [ref=e1880]
+                  - generic [ref=e1881]:
+                    - button "取消排队" [ref=e1882]
+                    - button "更多操作" [ref=e1883]
+                - tablist "任务详情视图" [ref=e1889]:
+                  - tab "规则" [selected] [ref=e1890]
+                  - tab "运行记录" [ref=e1891]
+                - tabpanel [ref=e1892]:
+                  - group [ref=e1893]:
+                    - generic [ref=e1894]:
+                      - generic [ref=e1895]: 名称
+                      - textbox "任务名称" [ref=e1896]:
+                        - /placeholder: 例如：每日回顾
+                        - text: 收件箱整理
+                    - generic [ref=e1897]:
+                      - generic [ref=e1898]: 指令
+                      - textbox "任务指令" [ref=e1899]:
+                        - /placeholder: 写明要做什么、结果放在哪里。运行时没有人回答提问。
+                        - text: 把「收件箱」文件夹里的笔记分类、补标签，移到对应的文件夹。拿不准的留在原处并列出来。
+                    - region "闲时条件" [ref=e1900]:
+                      - heading "闲时条件" [level=5] [ref=e1901]
+                      - generic [ref=e1902]:
+                        - generic [ref=e1903]:
+                          - generic [ref=e1904]: 连续无操作
+                          - generic [ref=e1905]:
+                            - button "减少连续无操作" [ref=e1906]: −
+                            - textbox "连续无操作" [ref=e1907]: "15"
+                            - button "增大连续无操作" [ref=e1908]: +
+                            - generic [ref=e1909]: 分钟
+                        - paragraph [ref=e1910]: 超过这段时间没有键盘和鼠标操作就算闲时。有对话正在运行时会等它结束。
+                        - generic [ref=e1911]:
+                          - generic [ref=e1912]: 只在闲时时段内运行
+                          - switch "只在闲时时段内运行" [ref=e1913]
+                        - generic [ref=e1914]:
+                          - generic [ref=e1915]: 运行次数
+                          - button "运行次数：每天最多一次" [ref=e1916]:
+                            - generic [ref=e1917]: 每天最多一次
+                        - paragraph [ref=e1921]:
+                          - generic [ref=e1925]: 排队中，前面还有 1 个。现在还不算闲时：2 分钟前有键盘或鼠标操作。
+                    - region "运行方式" [ref=e1926]:
+                      - heading "运行方式" [level=5] [ref=e1927]
+                      - generic [ref=e1928]:
+                        - generic [ref=e1929]:
+                          - generic [ref=e1930]: 运行位置
+                          - button "运行位置：每次新建对话" [ref=e1931]:
+                            - generic [ref=e1932]: 每次新建对话
+                        - generic [ref=e1936]:
+                          - generic [ref=e1937]: 执行模式
+                          - button "执行模式：帮我批准" [ref=e1938]:
+                            - generic [ref=e1939]: 帮我批准
+                        - generic [ref=e1943]:
+                          - generic [ref=e1944]: 模型
+                          - button "模型：默认模型" [ref=e1945]:
+                            - generic [ref=e1946]: 默认模型
+                - generic [ref=e1950]:
+                  - generic [ref=e1951]: 有未保存的修改
+                  - button "放弃" [ref=e1952]
+                  - button "保存修改" [ref=e1953]
+          - figure "图 14 三种队列状态 闲时任务在列表第二行写自己处于哪一步。运行中的不能编辑，避免改到一半被运行。 补充 排队中的可以取消；失败的和已完成的可以重新排队。" [ref=e1954]:
+            - generic [ref=e1955]:
+              - heading "图 14 三种队列状态" [level=3] [ref=e1956]
+              - paragraph [ref=e1957]: 闲时任务在列表第二行写自己处于哪一步。运行中的不能编辑，避免改到一半被运行。
+              - list [ref=e1958]:
+                - listitem [ref=e1959]:
+                  - generic [ref=e1960]: 补充
+                  - generic [ref=e1961]: 排队中的可以取消；失败的和已完成的可以重新排队。
+            - generic "闲时任务的三种状态" [ref=e1963]:
+              - list [ref=e1965]:
+                - listitem [ref=e1966]:
+                  - button "重构标签体系，运行中 · 已运行 3 分钟" [ref=e1967]:
+                    - generic [ref=e1971]:
+                      - generic [ref=e1972]: 重构标签体系
+                      - generic [ref=e1973]: 运行中 · 已运行 3 分钟
+                - listitem [ref=e1974]:
+                  - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个" [ref=e1975]:
+                    - generic [ref=e1979]:
+                      - generic [ref=e1980]: 收件箱整理
+                      - generic [ref=e1981]: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                  - button "取消排队收件箱整理" [ref=e1983]
+                - listitem [ref=e1988]:
+                  - button "修复失效的图片链接，运行失败 · 周二 23:41 · 模型请求超时" [ref=e1989]:
+                    - generic [ref=e1993]:
+                      - generic [ref=e1994]: 修复失效的图片链接
+                      - generic [ref=e1995]: 运行失败 · 周二 23:41 · 模型请求超时
+      - region "E 运行记录" [ref=e1996]:
+        - heading "E 运行记录" [level=2] [ref=e1997]
+        - paragraph [ref=e1998]: 每次运行留一条记录：时间、结果、用时和用量，可以跳到那一次运行的对话。
+        - generic [ref=e1999]:
+          - figure "图 15 运行记录 按天分组，新的在上。失败的记录写出失败原因。 参考 记录按需分页加载，每条可跳到对应的对话；记录只说明运行有没有发生，不代表任务做对了。" [ref=e2000]:
+            - generic [ref=e2001]:
+              - heading "图 15 运行记录" [level=3] [ref=e2002]
+              - paragraph [ref=e2003]: 按天分组，新的在上。失败的记录写出失败原因。
+              - list [ref=e2004]:
+                - listitem [ref=e2005]:
+                  - generic [ref=e2006]: 参考
+                  - generic [ref=e2007]: 记录按需分页加载，每条可跳到对应的对话；记录只说明运行有没有发生，不代表任务做对了。
+            - generic "运行记录" [ref=e2008]:
+              - region "任务详情" [ref=e2010]:
+                - generic [ref=e2011]:
+                  - button "返回任务列表" [ref=e2012]
+                  - heading "每日回顾" [level=4] [ref=e2024]
+                  - generic [ref=e2025]:
+                    - button "暂停每日回顾" [ref=e2026]
+                    - button "立即执行每日回顾" [ref=e2031]
+                    - button "更多操作" [ref=e2035]
+                - tablist "任务详情视图" [ref=e2041]:
+                  - tab "规则" [ref=e2042]
+                  - tab "运行记录" [selected] [ref=e2043]
+                - tabpanel [ref=e2044]:
+                  - list [ref=e2045]:
+                    - text: 今天
+                    - listitem [ref=e2046]:
+                      - generic [ref=e2051]:
+                        - paragraph [ref=e2052]:
+                          - generic [ref=e2053]: 成功
+                          - time [ref=e2054]: 09:02
+                        - paragraph [ref=e2055]: 1 分 12 秒 · 3.2 万 Tokens · 14 步
+                        - button "查看对话" [ref=e2056]
+                    - text: 昨天
+                    - listitem [ref=e2061]:
+                      - generic [ref=e2066]:
+                        - paragraph [ref=e2067]:
+                          - generic [ref=e2068]: 成功
+                          - time [ref=e2069]: 09:01
+                        - paragraph [ref=e2070]: 1 分 12 秒 · 3.2 万 Tokens · 14 步
+                        - button "查看对话" [ref=e2071]
+                    - text: 周二 09:03
+                    - listitem [ref=e2076]:
+                      - generic [ref=e2082]:
+                        - paragraph [ref=e2083]:
+                          - generic [ref=e2084]: 失败
+                          - time [ref=e2085]: 09:03
+                        - paragraph [ref=e2086]: 模型请求超时 · 0 步
+                    - text: 周一 09:01
+                    - listitem [ref=e2087]:
+                      - generic [ref=e2092]:
+                        - paragraph [ref=e2093]:
+                          - generic [ref=e2094]: 成功
+                          - time [ref=e2095]: 09:01
+                        - paragraph [ref=e2096]: 1 分 12 秒 · 3.2 万 Tokens · 14 步
+                        - button "查看对话" [ref=e2097]
+                    - text: 周六 09:02
+                    - listitem [ref=e2102]:
+                      - generic [ref=e2107]:
+                        - paragraph [ref=e2108]:
+                          - generic [ref=e2109]: 成功
+                          - time [ref=e2110]: 09:02
+                        - paragraph [ref=e2111]: 1 分 12 秒 · 3.2 万 Tokens · 14 步
+                        - button "查看对话" [ref=e2112]
+                  - button "加载更多" [ref=e2117]
+                - generic [ref=e2118]:
+                  - generic [ref=e2119]: 有未保存的修改
+                  - button "放弃" [ref=e2120]
+                  - button "保存修改" [ref=e2121]
+          - figure "图 15 续 没有记录 刚建好的任务还没有运行过。" [ref=e2122]:
+            - generic [ref=e2123]:
+              - heading "图 15 续 没有记录" [level=3] [ref=e2124]
+              - paragraph [ref=e2125]: 刚建好的任务还没有运行过。
+            - generic "还没有运行记录" [ref=e2126]:
+              - region "任务详情" [ref=e2128]:
+                - generic [ref=e2129]:
+                  - button "返回任务列表" [ref=e2130]
+                  - heading "周报草稿" [level=4] [ref=e2142]
+                  - generic [ref=e2143]:
+                    - button "暂停周报草稿" [ref=e2144]
+                    - button "立即执行周报草稿" [ref=e2149]
+                    - button "更多操作" [ref=e2153]
+                - tablist "任务详情视图" [ref=e2159]:
+                  - tab "规则" [ref=e2160]
+                  - tab "运行记录" [selected] [ref=e2161]
+                - tabpanel [ref=e2162]:
+                  - status [ref=e2163]: 还没有运行记录
+                - generic [ref=e2164]:
+                  - generic [ref=e2165]: 有未保存的修改
+                  - button "放弃" [ref=e2166]
+                  - button "保存修改" [ref=e2167]
+      - region "F 操作与反馈" [ref=e2168]:
+        - heading "F 操作与反馈" [level=2] [ref=e2169]
+        - paragraph [ref=e2170]: 立即执行、暂停、恢复、取消排队都不离开当前页，结果用 Obsidian 自己的提示条告诉用户。删除要确认。
+        - generic [ref=e2171]:
+          - figure "图 16 新建菜单 「新建」一个按钮带出两种任务，每个选项用一句话说明区别。 参考 新建分「在会话中创建」和「手动创建」，创建方式用下拉菜单列出。 补充 第三项「在对话中描述」需要给模型加一个创建任务的工具，可以先不做。" [ref=e2172]:
+            - generic [ref=e2173]:
+              - heading "图 16 新建菜单" [level=3] [ref=e2174]
+              - paragraph [ref=e2175]: 「新建」一个按钮带出两种任务，每个选项用一句话说明区别。
+              - list [ref=e2176]:
+                - listitem [ref=e2177]:
+                  - generic [ref=e2178]: 参考
+                  - generic [ref=e2179]: 新建分「在会话中创建」和「手动创建」，创建方式用下拉菜单列出。
+                - listitem [ref=e2180]:
+                  - generic [ref=e2181]: 补充
+                  - generic [ref=e2182]: 第三项「在对话中描述」需要给模型加一个创建任务的工具，可以先不做。
+            - generic "新建菜单" [ref=e2183]:
+              - generic [ref=e2184]:
+                - region "任务列表" [ref=e2185]:
+                  - generic [ref=e2186]:
+                    - searchbox "搜索任务" [ref=e2188]
+                    - generic [ref=e2189]:
+                      - group "任务类型" [ref=e2190]:
+                        - button "全部" [pressed] [ref=e2191]
+                        - button "定时" [ref=e2192]
+                        - button "闲时" [ref=e2193]
+                      - button "新建" [expanded] [ref=e2194]
+                    - generic [ref=e2197]:
+                      - group "任务状态" [ref=e2198]:
+                        - button "已开启" [pressed] [ref=e2199]
+                        - button "已暂停" [ref=e2200]
+                        - button "已结束" [ref=e2201]
+                        - button "全部" [ref=e2202]
+                      - button "更多操作" [ref=e2203]
+                  - generic [ref=e2209]: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 10 分钟无操作
+                  - list [ref=e2215]:
+                    - listitem [ref=e2216]:
+                      - button "重构标签体系，运行中 · 已运行 3 分钟" [ref=e2217]:
+                        - generic [ref=e2221]:
+                          - generic [ref=e2222]: 重构标签体系
+                          - generic [ref=e2223]: 运行中 · 已运行 3 分钟
+                    - listitem [ref=e2224]:
+                      - button "待办清理，每天 20:00 · 下次 今天 20:00" [ref=e2225]:
+                        - generic [ref=e2234]:
+                          - generic [ref=e2235]: 待办清理
+                          - generic [ref=e2236]: 每天 20:00 · 下次 今天 20:00
+                      - button "暂停待办清理" [ref=e2238]
+                    - listitem [ref=e2243]:
+                      - button "每日回顾，每天 09:00 · 下次 明天 09:00" [ref=e2244]:
+                        - generic [ref=e2253]:
+                          - generic [ref=e2254]: 每日回顾
+                          - generic [ref=e2255]: 每天 09:00 · 下次 明天 09:00
+                      - button "暂停每日回顾" [ref=e2257]
+                    - listitem [ref=e2262]:
+                      - button "周报草稿，每周五 17:00 · 下次 明天 17:00" [ref=e2263]:
+                        - generic [ref=e2272]:
+                          - generic [ref=e2273]: 周报草稿
+                          - generic [ref=e2274]: 每周五 17:00 · 下次 明天 17:00
+                      - button "暂停周报草稿" [ref=e2276]
+                    - listitem [ref=e2281]:
+                      - button "读书会提醒，后天 20:30（仅一次） · 下次 后天 20:30" [ref=e2282]:
+                        - generic [ref=e2291]:
+                          - generic [ref=e2292]: 读书会提醒
+                          - generic [ref=e2293]: 后天 20:30（仅一次） · 下次 后天 20:30
+                      - button "暂停读书会提醒" [ref=e2295]
+                    - listitem [ref=e2300]:
+                      - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个" [ref=e2301]:
+                        - generic [ref=e2305]:
+                          - generic [ref=e2306]: 收件箱整理
+                          - generic [ref=e2307]: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                      - button "取消排队收件箱整理" [ref=e2309]
+                    - listitem [ref=e2314]:
+                      - button "给旧笔记补属性，排队中 · 前面还有 2 个" [ref=e2315]:
+                        - generic [ref=e2319]:
+                          - generic [ref=e2320]: 给旧笔记补属性
+                          - generic [ref=e2321]: 排队中 · 前面还有 2 个
+                      - button "取消排队给旧笔记补属性" [ref=e2323]
+                - menu "新建任务" [ref=e2328]:
+                  - menuitem "定时任务 按固定时间或周期运行" [ref=e2329]:
+                    - generic [ref=e2338]:
+                      - text: 定时任务
+                      - generic [ref=e2339]: 按固定时间或周期运行
+                  - menuitem "闲时任务 排队等待，空闲时自动运行" [ref=e2340]:
+                    - generic [ref=e2344]:
+                      - text: 闲时任务
+                      - generic [ref=e2345]: 排队等待，空闲时自动运行
+                  - separator [ref=e2346]
+                  - menuitem "在对话中描述 打开对话，让 Scribe Ai 帮你创建" [ref=e2347]:
+                    - generic [ref=e2351]:
+                      - text: 在对话中描述
+                      - generic [ref=e2352]: 打开对话，让 Scribe Ai 帮你创建
+          - figure "图 17 删除确认 用插件现有的确认弹窗。打开后焦点落在「取消」上，按 Esc 也是取消。 参考 删除要确认；删除任务会连同运行记录一起删，已生成的对话和已写入的笔记保留。" [ref=e2353]:
+            - generic [ref=e2354]:
+              - heading "图 17 删除确认" [level=3] [ref=e2355]
+              - paragraph [ref=e2356]: 用插件现有的确认弹窗。打开后焦点落在「取消」上，按 Esc 也是取消。
+              - list [ref=e2357]:
+                - listitem [ref=e2358]:
+                  - generic [ref=e2359]: 参考
+                  - generic [ref=e2360]: 删除要确认；删除任务会连同运行记录一起删，已生成的对话和已写入的笔记保留。
+            - generic "删除确认弹窗" [ref=e2362]:
+              - generic:
+                - generic: Scribe - Obsidian 1.15.1
+                - generic:
+                  - toolbar "左侧功能区":
+                    - generic:
+                      - button "Scribe Ai"
+                    - button "关系图谱"
+                    - button "白板"
+                    - button "帮助"
+                    - button "Obsidian 设置"
+                  - main:
+                    - tablist "编辑器标签页":
+                      - tab "读书会纪要" [selected]
+                      - button "新建标签页"
+                    - generic:
+                      - article:
+                        - paragraph: 读书会纪要
+                        - paragraph: 下周六举办社区读书会，预计有 12 位读者参加，场地已经确认在图书馆三楼。
+                        - paragraph: 达成的决定
+                        - list:
+                          - listitem: 周二确认图书馆会议室。
+                          - listitem: 周四前发布报名表。
+                          - listitem: 周五把阅读材料发给参加者。
+                        - paragraph: 活动当天
+                        - paragraph: 先做简短的自我介绍，再分组讨论喜欢的书。
+                - generic:
+                  - alertdialog "删除任务":
+                    - heading "删除任务？" [level=4]
+                    - paragraph: 「每日回顾」会停止运行，它的运行记录一并删除。已经写入笔记的内容和已生成的对话不受影响。
+                    - generic:
+                      - button "取消"
+                      - button "删除"
+      - region "G 四种打开位置" [ref=e2363]:
+        - heading "G 四种打开位置" [level=2] [ref=e2364]
+        - paragraph [ref=e2365]: 位置在设置里选，和「用量」「评论与备注」同一组。标签页和悬浮模态框用并排布局，左右侧栏用替换布局。四张图缩到一半。
+        - figure "图 18 右侧边栏、左侧边栏、编辑器标签页、悬浮模态框 默认是右侧边栏。同一种界面靠容器宽度决定排布，不随打开位置写死，所以侧栏拖宽后也会变成并排。 需求 位置可选左右侧边栏、标签页、模态框。 补充 模态框的尺寸和「评论与备注」的模态框一致。" [ref=e2367]:
+          - generic [ref=e2368]:
+            - heading "图 18 右侧边栏、左侧边栏、编辑器标签页、悬浮模态框" [level=3] [ref=e2369]
+            - paragraph [ref=e2370]: 默认是右侧边栏。同一种界面靠容器宽度决定排布，不随打开位置写死，所以侧栏拖宽后也会变成并排。
+            - list [ref=e2371]:
+              - listitem [ref=e2372]:
+                - generic [ref=e2373]: 需求
+                - generic [ref=e2374]: 位置可选左右侧边栏、标签页、模态框。
+              - listitem [ref=e2375]:
+                - generic [ref=e2376]: 补充
+                - generic [ref=e2377]: 模态框的尺寸和「评论与备注」的模态框一致。
+          - generic [ref=e2378]:
+            - generic "在右侧边栏打开" [ref=e2379]:
+              - generic:
+                - generic: Scribe - Obsidian 1.15.1
+                - generic:
+                  - toolbar "左侧功能区":
+                    - generic:
+                      - button "Scribe Ai"
+                    - button "关系图谱"
+                    - button "白板"
+                    - button "帮助"
+                    - button "Obsidian 设置"
+                  - main:
+                    - tablist "编辑器标签页":
+                      - tab "读书会纪要" [selected]
+                      - button "新建标签页"
+                    - generic:
+                      - article:
+                        - paragraph: 读书会纪要
+                        - paragraph: 下周六举办社区读书会，预计有 12 位读者参加，场地已经确认在图书馆三楼。
+                        - paragraph: 达成的决定
+                        - list:
+                          - listitem: 周二确认图书馆会议室。
+                          - listitem: 周四前发布报名表。
+                          - listitem: 周五把阅读材料发给参加者。
+                        - paragraph: 活动当天
+                        - paragraph: 先做简短的自我介绍，再分组讨论喜欢的书。
+                  - complementary "右侧边栏":
+                    - tablist "右侧边栏":
+                      - tab "自动化" [selected]
+                      - button "收起侧栏"
+                    - generic:
+                      - generic:
+                        - region "任务列表":
+                          - generic:
+                            - generic:
+                              - searchbox "搜索任务"
+                            - generic:
+                              - group "任务类型":
+                                - button "全部" [pressed]
+                                - button "定时"
+                                - button "闲时"
+                              - button "新建"
+                            - generic:
+                              - group "任务状态":
+                                - button "已开启" [pressed]
+                                - button "已暂停"
+                                - button "已结束"
+                                - button "全部"
+                              - button "更多操作"
+                          - generic: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 10 分钟无操作
+                          - generic:
+                            - list:
+                              - listitem:
+                                - button "重构标签体系，运行中 · 已运行 3 分钟":
+                                  - generic:
+                                    - generic: 重构标签体系
+                                    - generic: 运行中 · 已运行 3 分钟
+                              - listitem:
+                                - button "待办清理，每天 20:00 · 下次 今天 20:00":
+                                  - generic:
+                                    - generic: 待办清理
+                                    - generic: 每天 20:00 · 下次 今天 20:00
+                                - generic:
+                                  - button "暂停待办清理"
+                              - listitem:
+                                - button "每日回顾，每天 09:00 · 下次 明天 09:00":
+                                  - generic:
+                                    - generic: 每日回顾
+                                    - generic: 每天 09:00 · 下次 明天 09:00
+                                - generic:
+                                  - button "暂停每日回顾"
+                              - listitem:
+                                - button "周报草稿，每周五 17:00 · 下次 明天 17:00":
+                                  - generic:
+                                    - generic: 周报草稿
+                                    - generic: 每周五 17:00 · 下次 明天 17:00
+                                - generic:
+                                  - button "暂停周报草稿"
+                              - listitem:
+                                - button "读书会提醒，后天 20:30（仅一次） · 下次 后天 20:30":
+                                  - generic:
+                                    - generic: 读书会提醒
+                                    - generic: 后天 20:30（仅一次） · 下次 后天 20:30
+                                - generic:
+                                  - button "暂停读书会提醒"
+                              - listitem:
+                                - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个":
+                                  - generic:
+                                    - generic: 收件箱整理
+                                    - generic: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                                - generic:
+                                  - button "取消排队收件箱整理"
+                              - listitem:
+                                - button "给旧笔记补属性，排队中 · 前面还有 2 个":
+                                  - generic:
+                                    - generic: 给旧笔记补属性
+                                    - generic: 排队中 · 前面还有 2 个
+                                - generic:
+                                  - button "取消排队给旧笔记补属性"
+            - generic "在左侧边栏打开" [ref=e2380]:
+              - generic:
+                - generic: Scribe - Obsidian 1.15.1
+                - generic:
+                  - toolbar "左侧功能区":
+                    - generic:
+                      - button "Scribe Ai"
+                    - button "关系图谱"
+                    - button "白板"
+                    - button "帮助"
+                    - button "Obsidian 设置"
+                  - complementary "左侧边栏":
+                    - tablist "左侧边栏":
+                      - tab "自动化" [selected]
+                      - button "收起侧栏"
+                    - generic:
+                      - generic:
+                        - region "任务列表":
+                          - generic:
+                            - generic:
+                              - searchbox "搜索任务"
+                            - generic:
+                              - group "任务类型":
+                                - button "全部" [pressed]
+                                - button "定时"
+                                - button "闲时"
+                              - button "新建"
+                            - generic:
+                              - group "任务状态":
+                                - button "已开启" [pressed]
+                                - button "已暂停"
+                                - button "已结束"
+                                - button "全部"
+                              - button "更多操作"
+                          - generic: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 10 分钟无操作
+                          - generic:
+                            - list:
+                              - listitem:
+                                - button "重构标签体系，运行中 · 已运行 3 分钟":
+                                  - generic:
+                                    - generic: 重构标签体系
+                                    - generic: 运行中 · 已运行 3 分钟
+                              - listitem:
+                                - button "待办清理，每天 20:00 · 下次 今天 20:00":
+                                  - generic:
+                                    - generic: 待办清理
+                                    - generic: 每天 20:00 · 下次 今天 20:00
+                                - generic:
+                                  - button "暂停待办清理"
+                              - listitem:
+                                - button "每日回顾，每天 09:00 · 下次 明天 09:00":
+                                  - generic:
+                                    - generic: 每日回顾
+                                    - generic: 每天 09:00 · 下次 明天 09:00
+                                - generic:
+                                  - button "暂停每日回顾"
+                              - listitem:
+                                - button "周报草稿，每周五 17:00 · 下次 明天 17:00":
+                                  - generic:
+                                    - generic: 周报草稿
+                                    - generic: 每周五 17:00 · 下次 明天 17:00
+                                - generic:
+                                  - button "暂停周报草稿"
+                              - listitem:
+                                - button "读书会提醒，后天 20:30（仅一次） · 下次 后天 20:30":
+                                  - generic:
+                                    - generic: 读书会提醒
+                                    - generic: 后天 20:30（仅一次） · 下次 后天 20:30
+                                - generic:
+                                  - button "暂停读书会提醒"
+                              - listitem:
+                                - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个":
+                                  - generic:
+                                    - generic: 收件箱整理
+                                    - generic: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                                - generic:
+                                  - button "取消排队收件箱整理"
+                              - listitem:
+                                - button "给旧笔记补属性，排队中 · 前面还有 2 个":
+                                  - generic:
+                                    - generic: 给旧笔记补属性
+                                    - generic: 排队中 · 前面还有 2 个
+                                - generic:
+                                  - button "取消排队给旧笔记补属性"
+                  - main:
+                    - tablist "编辑器标签页":
+                      - tab "读书会纪要" [selected]
+                      - button "新建标签页"
+                    - generic:
+                      - article:
+                        - paragraph: 读书会纪要
+                        - paragraph: 下周六举办社区读书会，预计有 12 位读者参加，场地已经确认在图书馆三楼。
+                        - paragraph: 达成的决定
+                        - list:
+                          - listitem: 周二确认图书馆会议室。
+                          - listitem: 周四前发布报名表。
+                          - listitem: 周五把阅读材料发给参加者。
+                        - paragraph: 活动当天
+                        - paragraph: 先做简短的自我介绍，再分组讨论喜欢的书。
+            - generic "在编辑器标签页打开" [ref=e2381]:
+              - generic:
+                - generic: Scribe - Obsidian 1.15.1
+                - generic:
+                  - toolbar "左侧功能区":
+                    - generic:
+                      - button "Scribe Ai"
+                    - button "关系图谱"
+                    - button "白板"
+                    - button "帮助"
+                    - button "Obsidian 设置"
+                  - main:
+                    - tablist "编辑器标签页":
+                      - tab "读书会纪要"
+                      - tab "自动化" [selected]
+                      - button "新建标签页"
+                    - generic:
+                      - generic:
+                        - generic:
+                          - region "任务列表":
+                            - heading "自动化" [level=4]
+                            - generic:
+                              - generic:
+                                - searchbox "搜索任务"
+                              - generic:
+                                - group "任务类型":
+                                  - button "全部" [pressed]
+                                  - button "定时"
+                                  - button "闲时"
+                                - button "新建"
+                              - generic:
+                                - group "任务状态":
+                                  - button "已开启" [pressed]
+                                  - button "已暂停"
+                                  - button "已结束"
+                                  - button "全部"
+                                - button "更多操作"
+                            - generic: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 10 分钟无操作
+                            - generic:
+                              - list:
+                                - listitem:
+                                  - button "重构标签体系，运行中 · 已运行 3 分钟":
+                                    - generic:
+                                      - generic: 重构标签体系
+                                      - generic: 运行中 · 已运行 3 分钟
+                                - listitem:
+                                  - button "待办清理，每天 20:00 · 下次 今天 20:00":
+                                    - generic:
+                                      - generic: 待办清理
+                                      - generic: 每天 20:00 · 下次 今天 20:00
+                                  - generic:
+                                    - button "暂停待办清理"
+                                - listitem:
+                                  - button "每日回顾，每天 09:00 · 下次 明天 09:00":
+                                    - generic:
+                                      - generic: 每日回顾
+                                      - generic: 每天 09:00 · 下次 明天 09:00
+                                  - generic:
+                                    - button "暂停每日回顾"
+                                - listitem:
+                                  - button "周报草稿，每周五 17:00 · 下次 明天 17:00":
+                                    - generic:
+                                      - generic: 周报草稿
+                                      - generic: 每周五 17:00 · 下次 明天 17:00
+                                  - generic:
+                                    - button "暂停周报草稿"
+                                - listitem:
+                                  - button "读书会提醒，后天 20:30（仅一次） · 下次 后天 20:30":
+                                    - generic:
+                                      - generic: 读书会提醒
+                                      - generic: 后天 20:30（仅一次） · 下次 后天 20:30
+                                  - generic:
+                                    - button "暂停读书会提醒"
+                                - listitem:
+                                  - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个":
+                                    - generic:
+                                      - generic: 收件箱整理
+                                      - generic: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                                  - generic:
+                                    - button "取消排队收件箱整理"
+                                - listitem:
+                                  - button "给旧笔记补属性，排队中 · 前面还有 2 个":
+                                    - generic:
+                                      - generic: 给旧笔记补属性
+                                      - generic: 排队中 · 前面还有 2 个
+                                  - generic:
+                                    - button "取消排队给旧笔记补属性"
+            - generic "在悬浮模态框打开" [ref=e2382]:
+              - generic:
+                - generic: Scribe - Obsidian 1.15.1
+                - generic:
+                  - toolbar "左侧功能区":
+                    - generic:
+                      - button "Scribe Ai"
+                    - button "关系图谱"
+                    - button "白板"
+                    - button "帮助"
+                    - button "Obsidian 设置"
+                  - main:
+                    - tablist "编辑器标签页":
+                      - tab "读书会纪要" [selected]
+                      - button "新建标签页"
+                    - generic:
+                      - article:
+                        - paragraph: 读书会纪要
+                        - paragraph: 下周六举办社区读书会，预计有 12 位读者参加，场地已经确认在图书馆三楼。
+                        - paragraph: 达成的决定
+                        - list:
+                          - listitem: 周二确认图书馆会议室。
+                          - listitem: 周四前发布报名表。
+                          - listitem: 周五把阅读材料发给参加者。
+                        - paragraph: 活动当天
+                        - paragraph: 先做简短的自我介绍，再分组讨论喜欢的书。
+                - generic:
+                  - dialog "自动化":
+                    - generic:
+                      - heading "自动化" [level=4]
+                      - button "关闭"
+                    - generic:
+                      - generic:
+                        - region "任务列表":
+                          - heading "自动化" [level=4]
+                          - generic:
+                            - generic:
+                              - searchbox "搜索任务"
+                            - generic:
+                              - group "任务类型":
+                                - button "全部" [pressed]
+                                - button "定时"
+                                - button "闲时"
+                              - button "新建"
+                            - generic:
+                              - group "任务状态":
+                                - button "已开启" [pressed]
+                                - button "已暂停"
+                                - button "已结束"
+                                - button "全部"
+                              - button "更多操作"
+                          - generic: 闲时未到 · 2 分钟前有键盘或鼠标操作，需连续 10 分钟无操作
+                          - generic:
+                            - list:
+                              - listitem:
+                                - button "重构标签体系，运行中 · 已运行 3 分钟":
+                                  - generic:
+                                    - generic: 重构标签体系
+                                    - generic: 运行中 · 已运行 3 分钟
+                              - listitem:
+                                - button "待办清理，每天 20:00 · 下次 今天 20:00":
+                                  - generic:
+                                    - generic: 待办清理
+                                    - generic: 每天 20:00 · 下次 今天 20:00
+                                - generic:
+                                  - button "暂停待办清理"
+                              - listitem:
+                                - button "每日回顾，每天 09:00 · 下次 明天 09:00":
+                                  - generic:
+                                    - generic: 每日回顾
+                                    - generic: 每天 09:00 · 下次 明天 09:00
+                                - generic:
+                                  - button "暂停每日回顾"
+                              - listitem:
+                                - button "周报草稿，每周五 17:00 · 下次 明天 17:00":
+                                  - generic:
+                                    - generic: 周报草稿
+                                    - generic: 每周五 17:00 · 下次 明天 17:00
+                                - generic:
+                                  - button "暂停周报草稿"
+                              - listitem:
+                                - button "读书会提醒，后天 20:30（仅一次） · 下次 后天 20:30":
+                                  - generic:
+                                    - generic: 读书会提醒
+                                    - generic: 后天 20:30（仅一次） · 下次 后天 20:30
+                                - generic:
+                                  - button "暂停读书会提醒"
+                              - listitem:
+                                - button "收件箱整理，等待闲时 · 今天还没运行 · 前面还有 1 个":
+                                  - generic:
+                                    - generic: 收件箱整理
+                                    - generic: 等待闲时 · 今天还没运行 · 前面还有 1 个
+                                - generic:
+                                  - button "取消排队收件箱整理"
+                              - listitem:
+                                - button "给旧笔记补属性，排队中 · 前面还有 2 个":
+                                  - generic:
+                                    - generic: 给旧笔记补属性
+                                    - generic: 排队中 · 前面还有 2 个
+                                - generic:
+                                  - button "取消排队给旧笔记补属性"
+      - region "H 设置" [ref=e2383]:
+        - heading "H 设置" [level=2] [ref=e2384]
+        - paragraph [ref=e2385]: 设置里的「通用」分组新增一行，四个选项和另外两个界面完全一致。
+        - figure "图 19 自动化界面位置 放在「用量界面位置」下面。默认右侧边栏。 需求 位置可选左右侧边栏、标签页、模态框。 补充 名称和说明沿用另外两行的写法；第四个选项叫「悬浮模态框」，是插件现有的叫法。" [ref=e2387]:
+          - generic [ref=e2388]:
+            - heading "图 19 自动化界面位置" [level=3] [ref=e2389]
+            - paragraph [ref=e2390]: 放在「用量界面位置」下面。默认右侧边栏。
+            - list [ref=e2391]:
+              - listitem [ref=e2392]:
+                - generic [ref=e2393]: 需求
+                - generic [ref=e2394]: 位置可选左右侧边栏、标签页、模态框。
+              - listitem [ref=e2395]:
+                - generic [ref=e2396]: 补充
+                - generic [ref=e2397]: 名称和说明沿用另外两行的写法；第四个选项叫「悬浮模态框」，是插件现有的叫法。
+          - generic "设置里的自动化界面位置" [ref=e2398]:
+            - generic [ref=e2399]:
+              - tablist "Scribe Ai 设置" [ref=e2400]:
+                - tab "通用" [selected] [ref=e2401]
+                - tab "个性化" [ref=e2403]
+                - tab "模型" [ref=e2405]
+                - tab "服务" [ref=e2407]
+                - tab "技能" [ref=e2409]
+                - tab "子 Agent" [ref=e2411]
+                - tab "MCP" [ref=e2413]
+                - tab "高级" [ref=e2415]
+              - generic [ref=e2418]:
+                - paragraph [ref=e2419]: 通用
+                - generic [ref=e2420]:
+                  - paragraph [ref=e2421]: 聊天界面位置
+                  - paragraph [ref=e2422]: 新建聊天界面时的打开位置。关闭当前聊天视图后，改动在下次打开时生效。
+                  - generic [ref=e2424]: 右侧边栏
+                - generic [ref=e2428]:
+                  - paragraph [ref=e2429]: 评论与备注界面位置
+                  - paragraph [ref=e2430]: 选择点击 Scribe Ai 菜单中的「评论与备注」后，界面的打开位置。
+                  - generic [ref=e2432]: 右侧边栏
+                - generic [ref=e2436]:
+                  - paragraph [ref=e2437]: 用量界面位置
+                  - paragraph [ref=e2438]: 选择点击 Scribe Ai 菜单中的「用量」后，界面的打开位置。
+                  - generic [ref=e2440]: 右侧边栏
+                - generic [ref=e2444]:
+                  - paragraph [ref=e2445]:
+                    - text: 自动化界面位置
+                    - generic [ref=e2446]: 新增
+                  - paragraph [ref=e2447]: 选择点击 Scribe Ai 菜单中的「自动化」后，界面的打开位置。
+                  - generic [ref=e2449]: 右侧边栏
+      - region "待你确认" [ref=e2453]:
+        - heading "待你确认" [level=2] [ref=e2454]
+        - paragraph [ref=e2455]: 需求和参考项目都没有定下来、我先按自己的判断画了的细节。每条写了我目前的做法，你同意的就不用管，不同意的告诉我改成什么。
+        - list [ref=e2456]:
+          - listitem [ref=e2457]:
+            - generic [ref=e2458]: 补充
+            - generic [ref=e2459]:
+              - text: 1. 「闲时」怎么判定。
+              - paragraph [ref=e2460]: 我定为：连续一段时间没有键盘和鼠标操作，并且没有对话正在运行。默认 10 分钟。可选再加一个时段限制，用来对上模型服务商的错峰优惠时段。
+          - listitem [ref=e2461]:
+            - generic [ref=e2462]: 补充
+            - generic [ref=e2463]:
+              - text: 2. 闲时任务能不能重复。
+              - paragraph [ref=e2464]: 我给了「仅一次」和「每天最多一次」两档。只要一次性的话，这一行可以去掉。
+          - listitem [ref=e2465]:
+            - generic [ref=e2466]: 补充
+            - generic [ref=e2467]:
+              - text: 3. 运行位置。
+              - paragraph [ref=e2468]: 定时和闲时任务都有三档：每次新建对话、复用同一个对话、在指定对话中继续。默认每次新建对话。
+          - listitem [ref=e2469]:
+            - generic [ref=e2470]: 补充
+            - generic [ref=e2471]:
+              - text: 4. 执行模式只有两档。
+              - paragraph [ref=e2472]: 聊天输入框有三个执行模式，这里去掉了「请求批准」，因为无人值守时没人批准，任务会一直等。
+          - listitem [ref=e2473]:
+            - generic [ref=e2474]: 补充
+            - generic [ref=e2475]:
+              - text: 5. 错过的时间点。
+              - paragraph [ref=e2476]: Obsidian 关着的时候错过的定时任务，我按参考项目的做法只补跑最近一次，更早的不补。
+          - listitem [ref=e2477]:
+            - generic [ref=e2478]: 补充
+            - generic [ref=e2479]:
+              - text: 6. 「在对话中描述」这个入口。
+              - paragraph [ref=e2480]: 要给模型加一个创建任务的工具才能用，工作量比手动新建大。我画在了新建菜单里，可以第一版不做。
+          - listitem [ref=e2481]:
+            - generic [ref=e2482]: 补充
+            - generic [ref=e2483]:
+              - text: 7. 自定义规则要不要开放手动填写。
+              - paragraph [ref=e2484]: 参考项目允许手写 Cron 和 RRULE 两种表达式。我画了输入框，但没有画校验的细节；如果用户基本不会手写，可以只在对话里让模型来设。
+          - listitem [ref=e2485]:
+            - generic [ref=e2486]: 补充
+            - generic [ref=e2487]:
+              - text: 8. 强调色按钮上的文字用了深色。
+              - paragraph [ref=e2488]:
+                - text: 你的测试库强调色是
+                - code [ref=e2489]: "#c98782"
+                - text: ，偏浅，Obsidian 在上面放白字，对比度只有 2.3 比 1。原型里的「新建」「保存」按钮改用深色文字。插件现在的按钮都是白字，要不要一起改由你定。
+    - contentinfo [ref=e2490]: Scribe AI · 自动化界面原型 · 演示数据，不连接任何服务。

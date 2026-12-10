@@ -244,6 +244,9 @@ function request(value: unknown): value is TaskRequest {
 		&& validConversationSource(value.conversationSource)
 		&& (value.approvalSource === undefined || text(value.approvalSource))
 		&& (value.subagentCallerTaskId === undefined || identifier(value.subagentCallerTaskId))
+		&& (value.inheritedConstraints === undefined || (Array.isArray(value.inheritedConstraints) && value.inheritedConstraints.length <= 32
+			&& value.inheritedConstraints.every((item: unknown) => record(item) && text(item.key) && text(item.text)
+				&& Buffer.byteLength(item.text) <= 340 && identifier(item.taskId) && (item.kind === 'rule' || item.kind === 'pending'))))
 		&& (value.selection === undefined || validSelection(value.selection))
 		&& (value.chatQuotes === undefined || (Array.isArray(value.chatQuotes) && value.chatQuotes.every(text)));
 }
@@ -618,6 +621,7 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 			const agent = item.agent;
 			return record(agent) && agent.id === value.agentId && identifier(agent.rootTaskId)
 				&& (agent.parentId === undefined || identifier(agent.parentId)) && text(agent.name) && text(agent.role) && model(agent.model)
+				&& (agent.fallbackModel === undefined || model(agent.fallbackModel))
 				&& (agent.agentPath === undefined || (text(agent.agentPath) && /^\/root(?:\/[a-z0-9_]+)+$/u.test(agent.agentPath)))
 				&& (item.thread === undefined || item.thread === true)
 				&& (agent.parentTaskId === undefined || identifier(agent.parentTaskId))
@@ -625,6 +629,9 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 				&& (item.instructions === undefined || text(item.instructions))
 				&& (item.readOnly === undefined || typeof item.readOnly === 'boolean')
 				&& (item.planning === undefined || (item.planning === true && item.readOnly === true && item.history === undefined))
+				&& (item.receiptAudit === undefined || item.receiptAudit === true)
+				&& (item.receiptBatches === undefined || (item.receiptAudit === true && Array.isArray(item.receiptBatches)
+					&& item.receiptBatches.length > 0 && item.receiptBatches.every(identifier)))
 				&& (item.allowProvider === undefined || typeof item.allowProvider === 'boolean')
 				&& (item.modelOrigin === undefined || identifier(item.modelOrigin)) && queueDestination(item.reportDestination);
 		}
@@ -638,6 +645,7 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 				&& isSubagentEntry({ ...value, record: { kind: 'note', note: item.notification } })));
 		case 'schedule':
 			return record(item.task) && identifier(item.task.id) && request(item.task.request) && count(item.task.createdAt)
+				&& (item.model === undefined || model(item.model))
 				&& (item.mode === undefined || item.mode === 'ask' || item.mode === 'auto-review' || item.mode === 'full-access')
 				&& (item.restored === undefined || item.restored === true)
 				&& (item.review === undefined || (record(item.review) && item.review.kind === 'review'
@@ -648,7 +656,13 @@ export function isSubagentEntry(value: unknown): value is Extract<ConversationEn
 		case 'unschedule':
 			return identifier(item.taskId);
 		case 'submission':
-			return identifier(item.taskId) && text(item.text) && Boolean(item.text.trim());
+			return identifier(item.taskId) && text(item.text) && Boolean(item.text.trim())
+				&& (item.receiptGroups === undefined || (Array.isArray(item.receiptGroups)
+					&& item.receiptGroups.length > 0 && item.receiptGroups.length <= 64 && item.receiptGroups.every((group: unknown) =>
+						record(group) && identifier(group.group) && identifier(group.unit) && Array.isArray(group.receipts)
+						&& group.receipts.length <= 120 && group.receipts.every((row: unknown) => record(row)
+							&& identifier(row.id) && identifier(row.path) && count(row.line) && row.line > 0
+							&& count(row.quantity) && text(row.original)))));
 		case 'request': {
 			const request = item.request;
 			return record(request) && identifier(request.id) && request.agentId === value.agentId && count(request.createdAt)

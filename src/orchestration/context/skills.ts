@@ -159,7 +159,9 @@ export function createSkillRegistry(app: App, settings: ScribeSettings, save: ()
 			return saved ? '技能草稿已保存。' : '用户已取消，草稿未安装。';
 		},
 		async install(source: string, signal: AbortSignal, work?: (active: boolean) => void) {
-			const url = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(source)
+			const stack = /^mcode-stack(?:\/(ronny|jiachen|req-tpm|youfang))?$/u.exec(source);
+			const url = stack ? `https://github.com/MiniMax-AI/mcode-stack/tree/main/stacks/${stack[1] ?? 'ronny'}`
+				: /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(source)
 				? 'https://github.com/openai/skills/tree/main/skills/.curated/' + source : source;
 			const preview = await library.previewGithub(url, signal);
 			try {

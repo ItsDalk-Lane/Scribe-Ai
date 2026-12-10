@@ -1,4 +1,5 @@
 import type { SubagentToolAccess, ToolCall, ToolDefinition, ToolModule, ToolSpec } from '../types';
+import { receiptGroupsSchema } from '../orchestration/subagents/receiptAudit';
 import { fileToolInput, requiredText } from './support/fileAccess';
 
 const target = { type: 'string', description: '子助手线程 ID 或线程路径。' };
@@ -19,6 +20,7 @@ type Action = {
 	operation: string;
 	description: string;
 	fields: string[];
+	optionalFields?: string[];
 	childOnly?: true;
 	answering?: true;
 	freshOnly?: true;
@@ -26,7 +28,7 @@ type Action = {
 
 const groups = new Map<string, { description: string; actions: Action[] }>([
 	[reportToParentTool, { description: '向直接派发方交付结果、提问或补充信息。只有子助手可用。', actions: [
-		{ value: 'report', operation: 'report_result', fields: ['message'], childOnly: true,
+		{ value: 'report', operation: 'report_result', fields: ['message'], optionalFields: ['receipt_groups'], childOnly: true,
 			description: '登记要交给直接派发者验收的完整最终稿。登记后结束当前轮。' },
 		{ value: 'ask', operation: 'ask_parent', fields: ['message'], childOnly: true,
 			description: '缺少关键事实时向派发方提出具体问题，等待答复。' },
@@ -40,15 +42,17 @@ const groups = new Map<string, { description: string; actions: Action[] }>([
 		{ value: 'reopen', operation: 'resume_agent', fields: ['target'], freshOnly: true, description: '重新打开已关闭的子 Agent。' },
 	] }],
 ]);
-const actionFields: Record<string, unknown> = { target, message, question_id: questionId };
+const actionFields: Record<string, unknown> = { target, message, question_id: questionId, receipt_groups: receiptGroupsSchema };
 
-function groupedSchema(actions: Action[]) {
-	const fields = new Set(actions.flatMap(({ fields }) => fields));
+function groupedSchema(actions: Action[], receiptAudit = false) {
+	const fields = new Set(actions.flatMap(({ fields, optionalFields }) => [...fields, ...(receiptAudit ? optionalFields ?? [] : [])]));
 	return {
 		type: 'object',
 		properties: {
-			action: { type: 'string', enum: actions.map(({ value }) => value), description: actions.map(({ value, description, fields }) =>
-				`${value}${fields.length ? `（必填 ${fields.join('、')}）` : ''}：${description}`).join(' ') },
+			action: { type: 'string', enum: actions.map(({ value }) => value), description: actions.map(({ value, description, fields, optionalFields }) => {
+				const required = receiptAudit && value === 'report' ? [...fields, ...(optionalFields ?? [])] : fields;
+				return `${value}${required.length ? `（必填 ${required.join('、')}）` : ''}：${description}`;
+			}).join(' ') },
 			...Object.fromEntries(Array.from(fields, (field) => [field, actionFields[field]])),
 		},
 		required: ['action', ...actions[0]!.fields.filter((field) => actions.every(({ fields }) => fields.includes(field)))],
@@ -75,18 +79,19 @@ const specs: { name: string; description: string; properties: Record<string, unk
 	name: 'spawn_agent',
 	description: '在后台启动子助手并返回用于协作的编号。明确各自负责的工作，避免多个助手重复操作同一批文件或段落。',
 	properties: {
-		message: { type: 'string', description: '写一份可以独立执行的任务简报，说明目标、必要背景、已知决定、可用资料、工作范围、交付和验收条件。即使继承历史也应指出关键资料和决定。' },
+		message: { type: 'string', description: '写一份可独立执行的任务简报，说明目标、必要背景、资料、范围和验收条件。保留用户指定的取证范围，指定小节时明确其标题及所需的正文证据。继承历史时仍指出关键资料。' },
 		agent_type: { type: 'string', description: '从可用角色中选择匹配的角色。两个角色参数都省略时使用默认角色。' },
 		system_instructions: { type: 'string', description: '需要临时角色时，填写此子助手的职责、方法和限制并省略 agent_type。具体任务写在 message 中。' },
 		nickname: { type: 'string', description: '便于在聊天中辨认任务的简短名称。' },
 		model: { type: 'string', description: '有预设模型的角色优先使用预设。否则默认沿用派发者的模型。用户明确指定时可填写同服务商的模型 ID，或用「服务商 ID/模型 ID」请求切换服务商。跨服务商或接收地址变化可触发发送审批。' },
 		reasoning_effort: { type: 'string', description: '角色没有预设模型且用户明确指定时，填写模型支持的思考档位。' },
+		receipt_audit: { type: 'boolean', description: '负责按原始签收回执汇总实到数量的子助手必须设为 true。按批次交付逐条回执，由应用核对原行并分别复算条数和实到数量。签批、复核等其他分工省略。' },
 		fork_turns: { type: 'string', enum: ['all', 'none'], description: '默认 none，从本次分派和当前获准资料开始，不继承父级历史。仅当历史是完成任务所必需时选择 all，继承可用历史和引用。只读计划始终从独立简报开始。' },
 	},
 	required: ['message'],
 }, {
 	name: 'review_subagent_result',
-	description: '逐项核对提交原文与任务和证据。成功完成且下一步立即采用选 use，成功完成但稍后采用选 defer，届时用返回路径和 read_subagent_result 重读。需要原助手修改选 revise，提交原因、错误标识和完整修改要求。无法验收时选 blocked 并说明原因。',
+	description: '逐项核对提交原文与任务和证据。签收合计先核对逐条出处适用，验收后按返回的实到数量与批准数量及复核结论判断放行。成功完成且下一步立即采用选 use，成功完成但稍后采用选 defer。需要原助手修改选 revise，提交原因、错误标识和完整修改要求。无法验收时选 blocked 并说明原因。',
 	properties: {
 		result_id: { type: 'string', description: '待核对提交的结果编号。每版独立编号。' },
 		decision: { type: 'string', enum: ['use', 'defer', 'revise', 'blocked'] },
@@ -141,7 +146,7 @@ export function subagentToolVisible(name: string, access: SubagentToolAccess | u
 export function subagentRequestTool(tool: ToolSpec, access: SubagentToolAccess | undefined, answering: boolean): ToolSpec {
 	const group = groups.get(tool.name);
 	return group && access ? { ...tool, inputSchema: groupedSchema(group.actions.filter((action) =>
-		actionAllowed(action, access) && (!answering || action.answering))) } : tool;
+		actionAllowed(action, access) && (!answering || action.answering)), access.receiptAudit) } : tool;
 }
 
 export function subagentActionWhileAnswering(tool: string | ToolCall): boolean {
@@ -158,7 +163,9 @@ function parseSubagentToolInput(name: string, input: unknown): Record<string, un
 	const args = fileToolInput(input, Object.keys(spec.properties));
 	for (const field of spec.required) requiredText(args, field);
 	for (const [field, value] of Object.entries(args)) {
-		if (field === 'timeout_ms') {
+		if (field === 'receipt_audit') {
+			if (typeof value !== 'boolean') throw new Error('receipt_audit 必须是布尔值。');
+		} else if (field === 'timeout_ms') {
 			if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('timeout_ms 必须是非负整数。');
 		} else if (field === 'targets') {
 			if (!Array.isArray(value) || !value.length || value.some((item) => typeof item !== 'string' || !item.trim())) {
@@ -206,8 +213,10 @@ export const subagentTools: ToolModule = () => [...specs.map(({ name, descriptio
 		const action = groupedAction({ name, input });
 		if (!action) throw new Error('未知的子 Agent 操作。');
 		if (!subagents || !actionAllowed(action, subagents)) throw new Error('当前任务无法使用此子 Agent 操作。');
-		const args = fileToolInput(input, ['action', ...action.fields]);
-		const fields = Object.fromEntries(action.fields.map((field) => [field, requiredText(args, field)]));
+		const optional = subagents.receiptAudit ? action.optionalFields ?? [] : [];
+		const args = fileToolInput(input, ['action', ...action.fields, ...optional]);
+		const fields: Record<string, unknown> = Object.fromEntries(action.fields.map((field) => [field, requiredText(args, field)]));
+		for (const field of optional) if (Object.prototype.hasOwnProperty.call(args, field)) fields[field] = args[field];
 		return { run: () => subagents.execute(action.operation, fields, signal) };
 	},
 }))];

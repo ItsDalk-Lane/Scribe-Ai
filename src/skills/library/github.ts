@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { get } from 'node:https';
-import { posix } from 'node:path';
-import { buildSkillPackage, SKILL_IMPORT_MAX_BYTES, SKILL_IMPORT_MAX_FILES } from './skillImport';
+import { createHash } from 'node:crypto';
+import { buildSkillPackage, normalizeSkillImportName, SKILL_IMPORT_MAX_BYTES, SKILL_IMPORT_MAX_FILES } from './skillImport';
 import { safeResourcePath } from './vaultAdapter';
 import type { SkillPackage } from './contracts';
 
@@ -48,6 +48,30 @@ function sha(value: unknown): string {
 	return value;
 }
 interface TreeItem { path: string; mode: string; type: string; sha: string; size?: number }
+
+async function pinnedFile(url: string, size: number, digest: string, signal?: AbortSignal): Promise<Uint8Array> {
+	const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+		const request = get(url, { signal, timeout: 30_000 }, resolve);
+		request.once('error', reject);
+		request.once('timeout', () => request.destroy(new Error('GitHub 文件请求超时。')));
+	});
+	if (response.statusCode !== 200) {
+		response.destroy();
+		throw new Error(`读取已固定版本的 GitHub 文件失败 (${response.statusCode})。`);
+	}
+	const hash = createHash('sha1').update(`blob ${size}\0`);
+	const data = Buffer.alloc(size);
+	let offset = 0;
+	try {
+		for await (const chunk of response as AsyncIterable<Buffer>) {
+			if (offset + chunk.byteLength > size) throw new Error('GitHub 文件大小与清单不一致。');
+			offset += chunk.copy(data, offset);
+			hash.update(chunk);
+		}
+	} finally { response.destroy(); }
+	if (offset !== size || hash.digest('hex') !== digest) throw new Error('GitHub 文件与固定版本的指纹不一致。');
+	return data;
+}
 export async function githubPackage(input: string, signal?: AbortSignal): Promise<SkillPackage> {
 	const address = new URL(input);
 	if (address.origin !== 'https://github.com' || address.username || address.password || address.search || address.hash) throw new Error('请输入公开 GitHub 仓库或其中的技能文件夹地址。');
@@ -61,7 +85,8 @@ export async function githubPackage(input: string, signal?: AbortSignal): Promis
 	const commit = await githubJson(base + '/commits/' + encodeURIComponent(branch), 8 * 1024 * 1024, signal);
 	const pinned = sha(commit.sha);
 	const metadata = commit.commit as { tree?: { sha?: string } } | undefined;
-	let tree = sha(metadata?.tree?.sha);
+	const rootTree = sha(metadata?.tree?.sha);
+	let tree = rootTree;
 	async function children(treeId: string, recursive = false): Promise<TreeItem[]> {
 		const data = await githubJson(base + '/git/trees/' + treeId + (recursive ? '?recursive=1' : ''), 8 * 1024 * 1024, signal);
 		if (data.truncated || !Array.isArray(data.tree)) throw new Error('GitHub 无法完整列出此文件夹。请选择具体技能文件夹。');
@@ -72,7 +97,15 @@ export async function githubPackage(input: string, signal?: AbortSignal): Promis
 		if (!target) throw new Error('GitHub 上找不到指定技能文件夹。');
 		tree = sha(target.sha);
 	}
-	const listing = await children(tree, true);
+	const stack = owner.toLowerCase() === 'minimax-ai' && repository.toLowerCase() === 'mcode-stack'
+		&& subpath.length === 2 && subpath[0] === 'stacks';
+	let listing = await children(tree, true);
+	if (stack) {
+		const license = (await children(rootTree)).find(item => item.type === 'blob' && item.path === 'LICENSE');
+		if (!license) throw new Error('mcode-stack 缺少许可证文件。');
+		listing = [...listing.filter(item => item.path.startsWith('skills/') || item.path.startsWith('checklists/')
+			|| /^(?:README|WORKFLOW|NOTICE)\.md$/u.test(item.path)), license];
+	}
 	let total = 0;
 	const files = listing.filter((item) => {
 		if (!safeResourcePath(item.path) || !['040000','100644','100755'].includes(item.mode)) throw new Error('技能包含链接或不安全的路径。');
@@ -82,6 +115,11 @@ export async function githubPackage(input: string, signal?: AbortSignal): Promis
 		const size = item.size;
 		total += size;
 		return { path: item.path, size, read: async () => {
+			if (stack) {
+				const names = item.path === 'LICENSE' ? ['LICENSE'] : [...subpath, ...item.path.split('/')];
+				return pinnedFile(`https://raw.githubusercontent.com/${owner}/${repository}/${pinned}/${names.map(encodeURIComponent).join('/')}`,
+					size, sha(item.sha), signal);
+			}
 			const data = await githubJson(base + '/git/blobs/' + sha(item.sha), 2 * size + 10000, signal);
 			if (data.encoding !== 'base64' || typeof data.content !== 'string') throw new Error('无法读取技能文件。');
 			return new Uint8Array(Buffer.from(data.content, 'base64'));
@@ -89,7 +127,14 @@ export async function githubPackage(input: string, signal?: AbortSignal): Promis
 	});
 	if (files.length > SKILL_IMPORT_MAX_FILES || total > SKILL_IMPORT_MAX_BYTES) throw new Error('技能最多包含 2000 个文件、50 MB。');
 	const origin = 'https://github.com/' + owner + '/' + repository + (subpath.length ? '/tree/' + encodeURIComponent(branch) + '/' + subpath.map(encodeURIComponent).join('/') : '');
-	return buildSkillPackage(files, { kind: 'github', origin, displayPath: origin, version: pinned }, subpath.length ? posix.basename(subpath.join('/')) : undefined, signal);
+	const name = stack ? normalizeSkillImportName(`mcode-stack-${subpath[1]}`) : subpath.at(-1);
+	if (stack) {
+		const workflows = files.map(file => file.path).filter(path => /^skills\/[a-z0-9_-]+\/SKILL\.md$/u.test(path));
+		if (!workflows.length) throw new Error('这个 mcode-stack 工作流没有可导入的技能。');
+		const index = new TextEncoder().encode(`---\nname: ${name}\ndescription: MiniMax mcode-stack 工作流。用户明确选用后按任务读取对应技能。\ndisable-model-invocation: true\n---\n\n选用以下与任务相关的流程。通过本技能的配套文件读取对应说明。工具和外部依赖按当前 Scribe 权限检查，缺少依赖时遵照该流程的可替代步骤。\n\n${workflows.map(path => `- ${path}`).join('\n')}\n`);
+		files.push({ path: 'SKILL.md', size: index.byteLength, read: () => Promise.resolve(index) });
+	}
+	return buildSkillPackage(files, { kind: 'github', origin, displayPath: origin, version: pinned }, name, signal);
 }
 
 export async function listCuratedSkills(signal?: AbortSignal): Promise<string[]> {

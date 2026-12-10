@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer';
 import type { HistorySummary, Message, ModelRequest, ModelResponse, ModelService, RunContext, SavedRun } from '../../types';
 import { inputBytes } from './contextBuilder';
 import { normalizeVaultRelativePath, toolAbsolutePath } from '../../tools/support/pathUtils';
+import { unwrapToolCall } from '../../tools/deferredTools';
 
 const lasting = /决定|定为|拍板|已定|确认采用|已确认|就按|待办|尚待|还需|(?:已|已经)(?:完成|取消|撤销)|下一步[是：:]|\b(?:decided|agreed|confirmed|todo|pending|action items?|next steps?)\b/iu;
 const refersBack = /刚才|上[一个条轮]|前面|沿用|这[份个]|那[份个]|\b(?:previous|earlier|above|as discussed)\b/iu;
@@ -35,6 +36,64 @@ function noteSources(ctx: RunContext, run?: SavedRun): string[] {
 		if (!ctx.permissions.canRead(absolute) || ctx.permissions.readLines?.(absolute)) return [];
 		return [`${header[0]}\n${excerpt(content.slice(header[0].length).trim(), 420)}`];
 	});
+}
+
+function ownHistory(run: SavedRun): boolean {
+	const { selection, subagentNotice, conversationSource } = run.request;
+	return !selection && !subagentNotice && !conversationSource;
+}
+
+function sameWorkspace(ctx: RunContext, run: SavedRun): boolean {
+	return (run.request.workspace?.path ?? ctx.vaultRoot ?? ctx.cwd) === ctx.cwd;
+}
+
+function commandEvidence(ctx: RunContext, run: SavedRun) {
+	const calls = new Map(run.state.messages.flatMap(message => message.toolCalls ?? []).map(call => [call.id, unwrapToolCall(call)]));
+	return run.state.messages.flatMap(({ execution, skipped, toolCallId }, index) => {
+		const call = toolCallId && calls.get(toolCallId);
+		if (skipped || !call || !['Bash', 'PowerShell'].includes(call.name) || typeof execution?.exitCode !== 'number'
+			|| !execution.cwd || !ctx.permissions.canRead(execution.cwd)) return [];
+		const { command } = call.input as { command?: unknown };
+		if (typeof command !== 'string' || /(?:secret|password|passwd|token|api[_-]?key|authorization|https?:\/\/[^/\s]+@)/iu.test(command)) return [];
+		return [{ task: run.state.taskId, message: index, receipt: toolCallId,
+			cwd: execution.cwd, exitCode: execution.exitCode, command }];
+	});
+}
+
+function compactHistoryLine(run: SavedRun): string {
+	const question = excerpt(run.request.instruction, 300);
+	const final = [...run.state.messages].reverse().find(({ role, local, incomplete, toolCalls, progressUpdate, subagentActivity, content }) =>
+		role === 'assistant' && !local && !incomplete && !toolCalls?.length && !progressUpdate && !subagentActivity && content.trim());
+	return `轮次 ${run.state.taskId}\n用户：${question}${final ? `\n答复：${excerpt(final.content, 330)}` : ''}`;
+}
+
+export function searchHistory(ctx: RunContext, runs: readonly SavedRun[], query: string, offset: number): string {
+	const terms = query.toLocaleLowerCase().trim().split(/\s+/u);
+	const results = [];
+	let matched = 0;
+	for (const run of [...runs].reverse()) {
+		if (!ownHistory(run) || !sameWorkspace(ctx, run)) continue;
+		const commands = commandEvidence(ctx, run).reverse().map(({ command, ...receipt }) =>
+			({ role: 'command', ...receipt, text: command }));
+		const messages = run.state.messages.flatMap((message, index) => {
+			if ((message.role !== 'user' && message.role !== 'assistant') || message.subagentActivity || message.incomplete
+				|| message.progressUpdate || message.local || message.toolCalls?.length) return [];
+			const text = index === 0 && message.role === 'user' ? run.request.instruction
+				: message.taskPrompt ? message.content.slice(0, message.taskPrompt.instruction) : message.content;
+			return [{ task: run.state.taskId, message: index, role: message.role, text }];
+		}).reverse();
+		for (const { text, ...source } of [...commands, ...messages]) {
+			const lower = text.toLocaleLowerCase();
+			if (query !== '*' && !terms.every(term => lower.includes(term))) continue;
+			if (matched++ < offset) continue;
+			if (results.length === 5) return JSON.stringify({ results, nextOffset: offset + results.length });
+			const needle = query === '*' ? 0 : lower.indexOf(terms[0]!);
+			const start = Math.max(0, needle - 90);
+			const limit = source.role === 'command' ? 600 : 450;
+			results.push({ ...source, start, end: Math.min(start + limit, text.length), text: text.slice(start, start + limit) });
+		}
+	}
+	return JSON.stringify({ results });
 }
 
 function summaryMaterial(ctx: RunContext, run: SavedRun, previous?: SavedRun): { stated: boolean; lines: string[] } | undefined {
@@ -92,14 +151,17 @@ export function createHistorySummarizer(runs: SavedRun[], ctx: RunContext, servi
 	let summary = restored ?? runs.reduce<HistorySummary | undefined>((latest, run) => run.historySummary ?? latest, undefined);
 	let covered = summary ? runs.findIndex(({ state }) => state.taskId === summary?.throughTaskId) : -1;
 	if (covered < 0) summary = undefined;
+	if (ctx.historySearch) ctx.preparedHistory = () => summary?.proactive ? summary : undefined;
 	let attempted: 'saved' | 'failed' | undefined;
-	return async (dropped, room, maxBytes) => {
+	let preparing: Promise<Awaited<ReturnType<NonNullable<RunContext['summarizeHistory']>>>> | undefined;
+	const summarize: NonNullable<RunContext['summarizeHistory']> = async (dropped, room, maxBytes, proactive) => {
 		const end = lastDroppedRun(runs, dropped);
 		const existing = summary?.text;
 		const reuse = existing && dropped.size ? { status: 'reused' as const, text: existing, requestId: summary?.requestId } : { status: 'none' as const };
 		if (end < 0 || end <= covered) return reuse;
 		const saveSummary = async (text: string, requestId?: string) => {
-			const next = { requestId, throughTaskId: runs[end]!.state.taskId, text };
+			const next: HistorySummary = { requestId, throughTaskId: runs[end]!.state.taskId, text,
+				...(proactive && { proactive }) };
 			if (!await save(next).then(() => true, () => false)) return false;
 			ctx.signal.throwIfAborted();
 			summary = next;
@@ -112,6 +174,15 @@ export function createHistorySummarizer(runs: SavedRun[], ctx: RunContext, servi
 			return material ? [material] : [];
 		});
 		const decisions = records.filter(({ stated }) => stated).reverse().flatMap(({ lines }) => lines);
+		if (proactive) {
+			const scoped = runs.slice(covered + 1, end + 1).reverse().filter(run => ownHistory(run) && sameWorkspace(ctx, run));
+			const commands = scoped.flatMap(run => commandEvidence(ctx, run).reverse().map(({ task, receipt, cwd, exitCode, command }) =>
+				`轮次 ${task} · 命令回执 ${receipt} · 退出码 ${exitCode} · ${cwd}\n${excerpt(command, 300)}`));
+			const text = boundedHandoff([...decisions, ...commands, existing ?? '', ...scoped.map(compactHistoryLine)], room);
+			if (!text) return reuse;
+			const saved = await saveSummary(text, summary?.requestId);
+			return { status: saved ? 'saved' : 'failed', text, requestId: summary?.requestId };
+		}
 		if (decisions.length) {
 			const local = boundedHandoff([...decisions, existing ?? '', ...records.filter(({ stated }) => !stated).reverse().flatMap(({ lines }) => lines)], room);
 			if (local) {
@@ -156,5 +227,15 @@ export function createHistorySummarizer(runs: SavedRun[], ctx: RunContext, servi
 		if (!await saveSummary(content, response?.id)) return failed;
 		attempted = 'saved';
 		return { status: 'saved', text: content, requestId: response?.id };
+	};
+	return async (dropped, room, maxBytes, proactive) => {
+		if (preparing) {
+			await preparing;
+			if (proactive) return { status: 'none' };
+		}
+		const work = summarize(dropped, room, maxBytes, proactive);
+		preparing = work;
+		try { return await work; }
+		finally { if (preparing === work) preparing = undefined; }
 	};
 }

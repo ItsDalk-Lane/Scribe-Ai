@@ -29,6 +29,7 @@ import type {
 	RunObserver, SubagentNote, TaskRequest, ToolCall, ToolModule, Transport,
 } from '../../types';
 import { createAgentLoop } from '../agentLoop';
+import { chatAcknowledgement, tableOnlyReply } from '../explicitReply';
 import { mayHaveStoppedEarly } from '../continuationText';
 import { createModelCoordinator, InitialContextBudgetError } from '../modelCoordinator';
 import { explicitNoteTargets } from '../noteTargets';
@@ -38,6 +39,54 @@ import { emptyModelResponse, fakeStream, fixture, sessionsFor } from './agentFix
 function dialogue(messages: readonly Message[] = []): Message[] {
 	return messages.filter(({ role, content, promptSections }) => role !== 'user' || content || !promptSections?.length);
 }
+
+void test('只留存在聊天里的记录直接确认并保存，含写入指令的正常任务仍交给模型', async t => {
+	const { app } = await fixture(t);
+	const instruction = '留存以下独立工作记录，后续一起整理，只回复“已记”。\n第一条：第二期延后。';
+	const request = { conversationId: 'retained-record', instruction, refs: [] };
+	const sessions = sessionsFor(app, { stream: () => assert.fail('留存确认不发出模型请求') }, []);
+	const state = await sessions.submit(request).result;
+	assert.equal(state.status, 'done');
+	assert.deepEqual(state.messages.map(m => [m.role, m.content]), [['user', instruction], ['assistant', '已记']]);
+	assert.equal(chatAcknowledgement({ ...request, instruction: '请在聊天里留存这段记录，只回复“已记”。\n内容' }), '已记');
+	assert.equal(chatAcknowledgement({ ...request, instruction: '把这份记录保存到交付.md，只回复“已记”。' }), undefined);
+	assert.equal(chatAcknowledgement({ ...request, refs: [{ path: 'note.md' }] }), undefined);
+});
+
+void test('只交表格时交付并保存完整表格，不显示或重放正文之外的模型说明', async t => {
+	const { app } = await fixture(t);
+	const table = '| 来源 | 原文 |\n| --- | --- |\n| [[A.md\\|甲]] | 第 8 行 |';
+	const response = emptyModelResponse('前言\n\n' + table + '\n\n额外说明');
+	response.raw.responseId = 'provider-response';
+	const seen: ModelRequest[] = [];
+	const events: string[] = [];
+	const sessions = sessionsFor(app, { stream(request) {
+		seen.push(request);
+		return fakeStream(seen.length === 1 ? response : emptyModelResponse('完成'));
+	} }, []);
+	const id = 'table-only';
+	const state = await sessions.submit({ conversationId: id, instruction: '按资料核对，只交付表格。', refs: [] }, {
+		onEvent(event) { if (event.type === 'text-delta') events.push(event.text); },
+	}).result;
+	assert.equal(state.messages.at(-1)?.content, table);
+	assert.equal(state.messages.at(-1)?.providerResponseId, 'provider-response');
+	assert.deepEqual(events, []);
+	await sessions.submit({ conversationId: id, instruction: '接着解释一下。', refs: [] }).result;
+	assert.equal(seen[1]?.messages.find(m => m.role === 'assistant')?.content, table);
+});
+
+void test('表格里的精确原句引用以同一路径结构回执的正文行号为准', () => {
+	const page: Message = { role: 'tool', toolName: 'ObsidianSearch', content: JSON.stringify({ notes: [{
+		path: '纪要/A.md', fields: [{ kind: 'section', matches: [
+			{ firstLine: 7, lastLine: 8, bodyFirstLine: 8, quote: '## 决定\n保留纸质副本。' },
+		] }],
+	}] }), isError: false };
+	const headers = '| 笔记 | 决定 |\n| --- | --- |\n';
+	const quote = '| [[纪要/A.md\\|甲]] | “保留纸质副本。”（第 7 行） |';
+	const other = '| [[其他/纪要/A.md]] | 保留纸质副本。（7–8） |';
+	assert.equal(tableOnlyReply(headers + quote + '\n' + other, [page]), headers + quote.replace('7 行', '8 行') + '\n' + other);
+	assert.equal(tableOnlyReply(headers + quote, [{ ...page, isError: true }]), headers + quote);
+});
 
 void test('the agent feeds a Read image result into the next model request as a tool image', async (t) => {
 	const { app, cwd } = await fixture(t);

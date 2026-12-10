@@ -53,43 +53,69 @@ export function attachmentEvidenceKey(previousKey: string, alreadySaved: boolean
 	return alreadySaved ? previousKey : createHash('sha256').update(previousKey).update(attachmentEvidenceScope).update(attachmentEvidenceTask).digest('hex');
 }
 
-/** 只把全句可解释为字段提取、可选合计的提问识别为可验证的证据需求。 */
+const fieldName = /^[a-z\p{Script=Han}][a-z0-9\p{Script=Han} _-]{0,31}$/iu;
+const expiryDate = /^到期日(?:期)?$/u;
+
+function fieldKey(name: string): string {
+	const key = name.normalize('NFKC').trim().toLowerCase();
+	return expiryDate.test(key) ? '到期日' : key;
+}
+
+/** 仅在整个问题可由明确字段回答时复用。条件筛选、解释原因等仍交给解析模型。 */
 export function attachmentFields(question: string): string[] {
-	const clauses = question.normalize('NFKC').trim().split(/[。！？\n]/u).map((part) => part.trim()).filter(Boolean);
+	const clauses = question.normalize('NFKC').trim().split(/[。！？?!\n]/u).map((part) => part.trim()).filter(Boolean);
 	if (clauses[0] && /^p[012]\s+[\p{L}\p{N} -]{1,28}实测$/iu.test(clauses[0])) clauses.shift();
 	if (/^只在聊天中交付(?:[,，]用当前附件报告直接作答)?$/u.test(clauses.at(-1) ?? '')) clauses.pop();
 	if (clauses.length !== 1) return [];
-	const query = clauses[0]!.replace(/^(?:请\s*)?(?:只(?:依据|根据|用)本轮[^,，]{1,30}[,，]\s*)?/u, '');
-	const match = /^(?:请\s*)?(?:(?:分别|逐份)\s*)?(?:列出|提取|给出|提供|告诉我)\s*(?:每份附件的|各附件的|以下字段[:：]\s*)?(.+?)\s*(?:[,，]\s*(?:再|并)(?:算出|计算|汇总)\s*([A-Za-z][A-Za-z0-9 _-]{0,31})\s*(?:的)?合计)?[.。]?$/u.exec(query);
+	const query = clauses[0]!.replace(/^(?:那么|那(?=哪)|那请问)?(?:请问|请)?\s*(?:只(?:依据|根据|用)本轮[^,，]{1,30}[,，]\s*)?/u, '');
+	if (/^(?:哪(?:一)?份(?:合同|协议|文件|附件)?(?:最|更)?[先早晚]到期|(?:这|这两份|两份|各份|每份)?(?:合同|协议)(?:分别)?(?:何时|什么时候)到期)$/u.test(query)) return ['到期日'];
+	const comparison = /^哪(?:一)?份(?:合同|协议|文件|附件)?的(.{1,32}?)(?:最|更)[高低多少早晚大小]$/u.exec(query);
+	if (comparison && fieldName.test(comparison[1]!)) return [comparison[1]!];
+	const lookup = /^(?:(?:这两份|两份|每份|各份?|这份)(?:附件|合同|协议|文件)的)?(.{1,32}?)(?:的合计|合计|总和)?(?:分别)?(?:是多少|是什么|是几号)$/u.exec(query);
+	if (lookup && fieldName.test(lookup[1]!)) return [lookup[1]!];
+	const match = /^(?:请\s*)?(?:(?:分别|逐份)\s*)?(?:列出|提取|给出|提供|告诉我|比较|对比)\s*(?:(?:每份|各份?|这两份|两份)(?:附件|文件|合同|协议)的|它们的|以下字段[:：]\s*)?(.+?)\s*(?:[,，]\s*(?:再|并)(?:算出|计算|汇总)\s*(.+?)\s*(?:的)?合计)?[.]?$/u.exec(query);
 	if (!match) return [];
-	const fields = match[1]!.split(/\s*(?:、|[,，]|和|及|\band\b)\s*/iu)
-		.filter((part) => part !== '文件名').map((part) => part.trim().replace(/^[「“`"]|[」”`"]$/gu, '').toLowerCase());
-	if (!fields.length || fields.length > 8 || fields.some((field) => !/^[a-z][a-z0-9 _-]{0,31}$/u.test(field))
-		|| (match[2] && !fields.includes(match[2].trim().toLowerCase()))) return [];
+	const fields = match[1]!.split(/\s*(?:、|[,，]|以及|和|及|\band\b)\s*/iu)
+		.map((part) => part.trim().replace(/^[「“`"]|[」”`"]$/gu, '').toLowerCase()).filter((part) => part !== '文件名');
+	if (!fields.length || fields.length > 8 || fields.some((field) => !fieldName.test(field))
+		|| (match[2] && !fields.some(field => fieldKey(field) === fieldKey(match[2]!)))) return [];
 	return [...new Set(fields)];
 }
 
 export function attachmentFieldFormat(fields: readonly string[]): string {
 	return fields.length
 		? `把有可引用值的字段先按「字段名: 值〔出处〕」逐行列出。保留以下字段名原样或仅改变大小写：${JSON.stringify(fields)}。缺失、矛盾或无法识别的字段另行说明，勿填入该格式。`
-		: '';
+		: '涉及明确字段时，可按「字段名: 值〔出处〕」逐行列出可核实的原值。';
 }
 
 export function reuseAttachmentEvidence(items: readonly SavedMediaAnalysisItem[] | undefined, scopeKey: string,
 	fields: readonly string[]): SavedMediaAnalysisItem | undefined {
 	if (!fields.length) return;
-	return items?.slice().reverse().find(({ evidenceScopeKey, content }) => {
-		if (evidenceScopeKey !== scopeKey) return false;
-		const seen = new Map<string, string[]>();
-		for (const line of content.split('\n')) {
-			const match = /^(?:(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)?([a-z][a-z0-9 _-]{0,31})\s*[:：]\s*([^〔\r\n]{1,160})〔([^〔〕\r\n]{2,160})〕$/iu.exec(line.trim());
-			const value = match?.[2]?.trim();
-			if (!value || /^(?:无|未知|未见|无法|缺失|不详|不适用|unknown\b|missing\b|not found\b|n\/a\b|[-—?]+$)/iu.test(value)) continue;
-			const key = match![1]!.trim().toLowerCase();
-			seen.set(key, [...seen.get(key) ?? [], value]);
+	const requested = new Set(fields.map(fieldKey));
+	const found = new Map<string, { value: string; source: string; line: string }>();
+	let origin: SavedMediaAnalysisItem | undefined;
+	for (const item of items ?? []) {
+		if (item.evidenceScopeKey !== scopeKey) continue;
+		const seen = new Set<string>();
+		for (const raw of item.content.split('\n')) {
+			const line = raw.trim().replace(/^(?:[-+*]|[0-9]{1,9}[.)])[ \t]+/u, '');
+			const row = /^([^:：]{1,36})[:：]\s*(.*)$/u.exec(line);
+			if (!row) continue;
+			const key = fieldKey(row[1]!);
+			if (!requested.has(key)) continue;
+			const evidence = /^([^〔〕]{1,160})〔([^〔〕]{1,160})〕$/u.exec(row[2]!);
+			const value = evidence?.[1]?.trim(), source = evidence?.[2]?.trim();
+			if (!value || !source || /^(?:未知|不详|未注明|无出处|unknown|[-—?？]+)$/iu.test(source) || seen.has(key)
+				|| /^(?:无$|未知|未见|无法|缺失|不详|不适用|unknown\b|missing\b|not found\b|n\/a\b|[-—?]+$)/iu.test(value)) return;
+			const previous = found.get(key);
+			if (previous && (previous.value !== value || previous.source !== source)) return;
+			seen.add(key);
+			found.set(key, { value, source, line });
+			origin = item;
 		}
-		return fields.every((field) => seen.get(field)?.length === 1);
-	});
+	}
+	if (!origin || found.size !== requested.size) return;
+	return { ...origin, content: [...requested].map(key => found.get(key)!.line).join('\n') };
 }
 
 export async function attachmentResults<T>(jobs: Iterable<T | PromiseLike<T>>): Promise<Awaited<T>[]> {

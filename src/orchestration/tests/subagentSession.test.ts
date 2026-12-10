@@ -75,9 +75,17 @@ function incoming(request: ModelRequest): SubagentNote[] {
 		return name === 'review_subagent_result' ? [result_id] : name === contactSubagentTool ? [question_id] : [];
 	}));
 	const notes = new Map<string, SubagentNote>();
-	for (const { tag, text } of request.messages.flatMap(({ promptSections }) => promptSections ?? [])) {
-		if (tag !== 'collaboration-update' || !text.startsWith('协作资料\n')) continue;
-		for (const note of JSON.parse(text.slice(text.indexOf('\n') + 1)) as SubagentNote[]) notes.set(note.id, note);
+	for (const message of request.messages) {
+		for (const { tag, text } of message.promptSections ?? []) {
+			if (tag !== 'collaboration-update' || !text.startsWith('协作资料\n')) continue;
+			for (const note of JSON.parse(text.slice(text.indexOf('\n') + 1)) as SubagentNote[]) {
+				if (message.taskPrompt?.notice && note.kind === 'result' && !note.review) {
+					if (!handled.has(note.id) && request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('当前来稿待验收'))) {
+						notes.set(note.id, { ...note, review: { status: 'pending' } });
+					}
+				} else notes.set(note.id, note);
+			}
+		}
 	}
 	return [...notes.values()].filter((note) => {
 		if (note.text) assert.ok(!request.system?.includes(JSON.stringify(note)));
@@ -253,10 +261,10 @@ function untilSnapshot(controls: SubagentController, id: string, ready: () => bo
 	});
 }
 
-async function collaborationFixture(t: TestContext, stream: ModelService['stream'], overrides: Partial<ScribeSettings> = {}) {
+async function collaborationFixture(t: TestContext, stream: ModelService['stream'], overrides: Partial<ScribeSettings> = {}, withRead = false) {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-subagent-handoff-'));
 	const app = { secretStorage: testSecretStorage(), vault: { adapter: { getBasePath: () => directory }, configDir: 'fixture-vault-config', getFileByPath: () => null } } as unknown as App;
-	const registry = createToolRegistry([subagentTools]);
+	const registry = createToolRegistry(withRead ? [subagentTools, readTools] : [subagentTools]);
 	const store = createConversationStore(join(directory, 'conversations'));
 	const open = (stream: ModelService['stream']) => {
 		const models = createModelCoordinator({ stream }, createContextBuilder(registry));
@@ -268,8 +276,66 @@ async function collaborationFixture(t: TestContext, stream: ModelService['stream
 	};
 	const sessions = open(stream);
 	t.after(() => rm(directory, { recursive: true, force: true }));
-	return { sessions, store, open };
+	return { sessions, store, open, directory };
 }
+
+void test('子助手的签收稿按原行验收，回执条数与实到数量分别交给父助手', { timeout: 8_000 }, async (t) => {
+	let conversationId: string;
+	let resultChecked = false;
+	const path = '签收台账.md';
+	const receipts = [
+		{ id: 'G-1-A', path, line: 2, quantity: 24 },
+		{ id: 'G-1-B', path, line: 3, quantity: 17 },
+	];
+	const stream: ModelService['stream'] = (request) => {
+		const beforeSend = request.beforeSend?.('https://fixture.test/chat');
+		const result = (id: string) => request.messages.find(({ toolCallId }) => toolCallId === id);
+		const call = (id: string, name: string, input: unknown) => reply('', [{ id, name, input }], beforeSend);
+		if (request.sessionId === conversationId) {
+			if (!noticeRequest(request) && !result('spawn')) return call('spawn', 'spawn_agent',
+				{ message: '逐条核对批次 G-1 的签收回执和实到件数。', agent_type: 'explorer' });
+			const reviews = acceptPending(request);
+			if (reviews.length) return reply('', reviews, beforeSend);
+			const completed = request.messages.find(({ content, toolName }) =>
+				toolName === 'review_subagent_result' && content.includes('verifiedReceiptTotals'));
+			if (completed) {
+				const receipt = JSON.parse(completed.content) as { verifiedReceiptTotals?: unknown };
+				assert.deepEqual(receipt.verifiedReceiptTotals,
+					[{ group: 'G-1', receiptCount: 2, receivedQuantity: 41, unit: '件' }]);
+				resultChecked = true;
+			}
+			return reply('汇总完毕。', [], beforeSend);
+		}
+		if (!result('read')) return call('read', 'Read', { file_path: path });
+		const requestReport = (id: string, rows?: typeof receipts, group = 'G-1') => call(id, reportToParentTool,
+			{ action: 'report', message: '两条有效回执。', ...(rows && { receipt_groups: [{ group, unit: '件', receipts: rows }] }) });
+		if (!result('missing')) return requestReport('missing');
+		assert.match(result('missing')!.content, /需在 receipt_groups 提交/u);
+		if (!result('wrong')) return requestReport('wrong', [{ ...receipts[0]!, quantity: 2 }, receipts[1]!]);
+		assert.match(result('wrong')!.content, /无法核对/u);
+		if (!result('duplicate')) return requestReport('duplicate', [receipts[0]!, receipts[0]!]);
+		assert.match(result('duplicate')!.content, /回执编号重复/u);
+		if (!result('region')) return requestReport('region', receipts, '地区文件');
+		assert.match(result('region')!.content, /按用户指定的批次编号/u);
+		return requestReport('valid', receipts);
+	};
+	const { sessions, store, directory } = await collaborationFixture(t, stream, {}, true);
+	await writeFile(join(directory, path), '# 签收\nG-1-A 已签收 24 件\nG-1-B 已签收 17 件\n');
+	conversationId = await sessions.createConversation();
+	await sessions.submit({ conversationId, instruction: '委派核对批次 G-1 的签收回执和实到件数。', refs: [] }).result;
+	await untilCondition(() => Object.values(sessions.subagents!.snapshot(conversationId).submissions ?? {}).length === 1);
+	const review = await sessions.submit({ conversationId, instruction: '验收批次 G-1 的签收回执和实到件数。', refs: [] }).result;
+	assert.equal(review.status, 'done', review.error);
+	await untilCondition(() => resultChecked && treeIdle(sessions, conversationId));
+	const { agents, submissions } = sessions.subagents!.snapshot(conversationId);
+	const draft = Object.values(submissions ?? {})[0]!;
+	assert.match(draft.text, /G-1-A 已签收 24 件/u);
+	assert.match(draft.text, /G-1-B 已签收 17 件/u);
+	assert.equal(draft.review?.status, 'passed');
+	const records = await store.subagentThreads.read(conversationId, agents[0]!.id);
+	const saved = records.map(({ record }) => record).find(record => record.kind === 'submission');
+	assert.equal(saved?.receiptGroups?.[0]?.receipts.length, 2);
+});
 
 for (const interrupted of [false, true]) {
 	void test(interrupted ? '子助手中断重开后按请求指引交稿并送达主聊' : '子助手按补交指引交稿并送达主聊', { timeout: 8_000 }, async (t) => {
@@ -331,7 +397,12 @@ for (const interrupted of [false, true]) {
 			recovered = true;
 			await controls.resume(conversationId, agent.id);
 		}
-		await untilCondition(async () => treeIdle(current, conversationId) && Object.values(current.subagents!.snapshot(conversationId).submissions ?? {})
+		await untilCondition(() => treeIdle(current, conversationId) && Object.values(current.subagents!.snapshot(conversationId).submissions ?? {})
+			.some(({ review }) => review?.status === 'pending'));
+		assert.equal((await store.load(conversationId)).runs.length, 1);
+		const review = await current.submit({ conversationId, instruction: '现在核对后台交付的完整稿件。', refs: [] }).result;
+		assert.equal(review.status, 'done', review.error);
+		await untilCondition(() => treeIdle(current, conversationId) && Object.values(current.subagents!.snapshot(conversationId).submissions ?? {})
 			.some(({ review }) => review?.status === 'passed'));
 		assert.ok(reportObserved);
 		const received = (await store.load(conversationId)).runs.flatMap(({ request, state }) =>
@@ -341,7 +412,7 @@ for (const interrupted of [false, true]) {
 	});
 }
 
-void test('a parent ends its turn and is woken by a submitted result', { timeout: 8_000 }, async (t) => {
+void test('a submitted result stays quiet and reaches the main chat on its next requested turn', { timeout: 8_000 }, async (t) => {
 	let conversationId: string;
 	let release = () => {};
 	const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -350,8 +421,13 @@ void test('a parent ends its turn and is woken by a submitted result', { timeout
 		if (!noticeRequest(request) && !request.messages.some(({ toolCallId }) => toolCallId === 'spawn')) {
 			return reply('', [{ id: 'spawn', name: 'spawn_agent', input: { message: '慢任务', nickname: 'slow' } }]);
 		}
+		if (request.messages.filter(({ role, taskPrompt }) => role === 'user' && taskPrompt).at(-1)?.content.includes('只查看后台来稿')) {
+			assert.ok(incoming(request).some(({ text }) => text === '主动交付的结果'));
+			assert.ok(!request.tools.some(({ name }) => name === 'review_subagent_result'));
+			return reply('已查看原稿。');
+		}
 		const reviews = acceptPending(request);
-		if (noticeRequest(request) && reviews.length) {
+		if (reviews.length) {
 			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('当前来稿待验收')));
 		}
 		return reply(reviews.length ? '' : '先结束本轮', reviews);
@@ -360,19 +436,25 @@ void test('a parent ends its turn and is woken by a submitted result', { timeout
 	const controls = sessions.subagents!;
 	const first = await sessions.submit({ conversationId, instruction: '分工核对', refs: [] }).result;
 	assert.equal(first.status, 'done', first.error);
-	const beforeWake = await store.load(conversationId);
-	assert.equal(beforeWake.runs.length, 1);
-	assert.equal(beforeWake.runs[0]?.state.waitingForMailbox, undefined);
+	const beforeResult = await store.load(conversationId);
+	assert.equal(beforeResult.runs.length, 1);
+	assert.equal(beforeResult.runs[0]?.state.waitingForMailbox, undefined);
 	release();
-	await untilCondition(async () => (await store.load(conversationId)).runs.length >= 2);
-	await untilCondition(() => treeIdle(sessions, conversationId));
+	await untilCondition(() => treeIdle(sessions, conversationId) && Object.values(controls.snapshot(conversationId).submissions ?? {}).length === 1);
+	assert.equal((await store.load(conversationId)).runs.length, 1);
+	assert.equal(controls.supervisor?.().find(row => row.conversationId === conversationId)?.attention, 'review');
+	const peek = await sessions.submit({ conversationId, instruction: '只查看后台来稿。', refs: [] }).result;
+	assert.equal(peek.status, 'done', peek.error);
+	assert.equal(peek.messages.at(-1)?.content, '已查看原稿。');
+	assert.equal(peek.turn, 1);
+	assert.equal(Object.values(controls.snapshot(conversationId).submissions ?? {})[0]?.review?.status, 'pending');
+	const review = await sessions.submit({ conversationId, instruction: '查收后台稿件。', refs: [] }).result;
+	assert.equal(review.status, 'done', review.error);
 	const saved = await store.load(conversationId);
-	const wake = saved.runs[1]!;
-	assert.equal(wake.request.subagentNotice?.kind, 'result');
-	assert.equal(wake.request.instruction, '主动交付的结果');
-	assert.equal(wake.state.status, 'done', wake.state.error);
-	assert.ok(wake.state.messages.some(({ content }) => content.includes('主动交付的结果')));
-	assert.equal(saved.runs.length, 2);
+	const receipt = saved.runs[2]!;
+	assert.equal(receipt.request.subagentNotice, undefined);
+	assert.ok(receipt.state.messages.some(({ content }) => content.includes('主动交付的结果')));
+	assert.equal(saved.runs.length, 3);
 	const submission = Object.values(controls.snapshot(conversationId).submissions ?? {})[0];
 	assert.equal(submission?.review?.status, 'passed');
 });
@@ -388,7 +470,7 @@ void test('a delivered and accepted child result permits the first final answer 
 		if (calls === 3) {
 			const reviews = acceptPending(request);
 			assert.equal(reviews.length, 1);
-			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('直接用 review_subagent_result')));
+			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('证据足够时直接验收')));
 			return reply('', reviews);
 		}
 		assert.equal(calls, 4);
@@ -402,6 +484,24 @@ void test('a delivered and accepted child result permits the first final answer 
 	assert.equal(result.status, 'done', result.error);
 	assert.equal(calls, 4);
 	assert.equal(result.messages.at(-1)?.content, '323');
+});
+
+void test('收到子助手来稿后仍按用户要求只交表格', { timeout: 8_000 }, async (t) => {
+	let conversationId: string;
+	let turns = 0;
+	const table = '| 项目 | 结果 |\n| --- | --- |\n| 乘积 | 323 |';
+	const { sessions } = await collaborationFixture(t, request => {
+		if (request.sessionId !== conversationId) return report(request, '实际结果是 323。');
+		if (++turns === 1) return reply('', [{ id: 'spawn', name: 'spawn_agent', input: { message: '核算乘积。' } }]);
+		const reviews = acceptPending(request);
+		if (reviews.length) return reply('', reviews);
+		if (turns === 2) return reply('', [{ id: 'wait', name: 'wait_agent', input: {} }]);
+		return reply(table + '\n\n这是子助手核对的结果。');
+	});
+	conversationId = await sessions.createConversation();
+	const result = await sessions.submit({ conversationId, instruction: '派人核算乘积。只交付表格。', refs: [] }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(result.messages.at(-1)?.content, table);
 });
 
 void test('steering wakes an explicit subagent wait and preserves the child and the original round', { timeout: 6_000 }, async (t) => {
@@ -485,8 +585,11 @@ void test('one slot runs a nested worker and the delegator is woken by its resul
 	assert.equal(result.status, 'done', result.error);
 	await untilCondition(() => {
 		const items = Object.values(sessions.subagents!.snapshot(conversationId).submissions ?? {});
-		return items.length >= 2 && items.every(({ review }) => review?.status !== 'pending');
+		return items.some(({ to }) => to === 'root');
 	}, 10_000);
+	assert.equal((await store.load(conversationId)).runs.length, 1);
+	const review = await sessions.submit({ conversationId, instruction: '核对后台来稿。', refs: [] }).result;
+	assert.equal(review.status, 'done', review.error);
 	await untilCondition(() => treeIdle(sessions, conversationId), 10_000);
 	const { agents, submissions, error } = sessions.subagents!.snapshot(conversationId);
 	const [parent, child] = agents;
@@ -606,9 +709,10 @@ void test('the child limit is shared and separate approvals cannot overwrite eac
 	} }, createContextBuilder(registry));
 	const tools = createToolCoordinator(app, createToolExecutor(registry));
 	const runtime = { newState: createRunState, createAgent: bindAgent(createAgentLoop(models, tools)), models, tools };
+	const store = createConversationStore(join(directory, 'conversations'));
 	const sessions = createSessionController(app, normalizeSettings({
 		...model, subagents: { mode: 'auto', maxConcurrent: 2, maxDepth: 1, roles: [] },
-	}), runtime, createConversationStore(join(directory, 'conversations')));
+	}), runtime, store);
 	t.after(async () => { sessions.dispose(); await rm(directory, { recursive: true, force: true }); });
 	rootId = await sessions.createConversation();
 	const controls = sessions.subagents!;
@@ -623,13 +727,17 @@ void test('the child limit is shared and separate approvals cannot overwrite eac
 	const main = sessions.submit({ conversationId: rootId, instruction: 'Compare parallel edits.',
 		refs: [{ path: file, kind: 'file' }] }, {}, undefined, { executionMode: 'ask' });
 	await until(() => controls.snapshot(rootId).requests.length === 2);
+	const rootRun = await main.result;
 	const { requests, agents } = controls.snapshot(rootId);
 	assert.ok(requests.every((request) => request.kind === 'approval' && request.approval.before === 'target\nkeep'));
 	const first = requests.find(({ agentId }) => agentId === agents[0]?.id)!;
 	const second = requests.find(({ agentId }) => agentId !== first.agentId)!;
 	controls.respond(rootId, first.id, true);
 	await until(() => controls.snapshot(rootId).agents[0]!.runs[0]?.state.messages.some((message) => message.toolCallId === 'edit') === true);
+	await untilCondition(() => Object.values(controls.snapshot(rootId).submissions ?? {}).some(({ text }) =>
+		text.includes('Reported the file result.') && text.includes('"outcome":"allow-once"')));
 	assert.deepEqual(controls.snapshot(rootId).requests.map(({ id }) => id), [second.id]);
+	assert.equal((await store.load(rootId)).runs.length, 1, '等待另一张审批卡时只把先到的报告留在邮箱');
 	controls.respond(rootId, second.id, true);
 	await until(() => controls.snapshot(rootId).agents[1]!.runs[0]?.state.messages.some((message) => message.toolCallId === 'edit') === true);
 	assert.equal(await readFile(file, 'utf8'), 'one\nkeep');
@@ -640,7 +748,6 @@ void test('the child limit is shared and separate approvals cannot overwrite eac
 		|| controls.snapshot(rootId).requests.some(({ agentId }) => agentId === controls.snapshot(rootId).agents[2]?.id));
 	for (const request of controls.snapshot(rootId).requests) controls.respond(rootId, request.id, false);
 	await until(() => controls.snapshot(rootId).agents.every(({ status }) => status !== 'running' && status !== 'awaiting-approval'));
-	const rootRun = await main.result;
 	await untilCondition(() => treeIdle(sessions, rootId), 8_000);
 	assert.equal(rootRun.status, 'done', JSON.stringify({ error: rootRun.error,
 		tools: rootRun.messages.filter(({ role }) => role === 'tool').slice(-8) }));

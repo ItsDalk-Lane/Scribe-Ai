@@ -36,6 +36,8 @@ test('blocks the description rejected by the 1.0.2 market review and invalid req
 		[{ description: 'Read notes with obsidian.' }, /description must not include the word Obsidian/],
 		[{ name: 'Obsi-Scribe' }, /valid display name/],
 		[{ author: ' ' }, /must have an author/],
+		[{ authorUrl: { home: 'https://example.org/' } }, /authorUrl must be a string/],
+		...[null, false, [], { sponsors: 42 }].map(fundingUrl => [{ fundingUrl }, /fundingUrl must be a string or a map/]),
 		[{ id: 'scribe-ai-other' }, /published plugin ID/],
 		[{ description: 'Invalid because the period is missing' }, /description must be a short sentence/],
 		[{ minAppVersion: '1.11' }, /minimum Obsidian version must use/],
@@ -43,6 +45,15 @@ test('blocks the description rejected by the 1.0.2 market review and invalid req
 	]) {
 		write('manifest.json', { ...manifest, ...replacement });
 		assert.throws(() => checkRelease(root), error);
+	}
+});
+
+test('accepts both supported funding link formats when checking the release', t => {
+	const { root, write } = fixture(t);
+	for (const fundingUrl of ['https://example.org/', { sponsors: 'https://example.org/' }]) {
+		const linked = { ...manifest, authorUrl: 'https://example.org/', fundingUrl };
+		write('manifest.json', linked);
+		assert.deepEqual(checkRelease(root), linked);
 	}
 });
 

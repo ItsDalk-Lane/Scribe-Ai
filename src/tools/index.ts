@@ -21,7 +21,9 @@ import type { ShellJobHistory } from './external/shellJobs';
 import { shellTools } from './external/shellTool';
 import { workspaceTools } from './workspaceTools';
 import { writeTools } from './writeTools';
-import type { ToolLayer, ToolModule, ToolRegistry } from '../types';
+import { programmaticReadTools } from './programmaticRead';
+import { skillAppTool } from './skillAppTool';
+import type { ToolExecutor, ToolLayer, ToolModule, ToolRegistry } from '../types';
 
 export function createToolRegistry(modules: ToolModule[]): ToolRegistry {
 	const all = () => modules.flatMap((module) => module()).filter((tool) => tool.isAvailable?.() ?? true);
@@ -36,12 +38,14 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 	media: ToolModule = () => [], shellPreference?: 'bash' | 'powershell'): ToolLayer {
 	const shellJobs = new ShellJobs(history, cacheDirectory);
 	const external = { web, shell: () => shellTools(shellJobs, shellPreference), mcp: () => mcp ? createMcpTools(mcp) : [] };
-	const registry = createToolRegistry([
+	const registry: ToolRegistry = createToolRegistry([
 		readTools,
 		() => writeTools(app),
 		backupTools,
 		searchTools,
 		() => workspaceTools(app),
+		programmaticReadTools((name) => registry.find(name), () => executor),
+		skillAppTool(() => executor, name => registry.find(name)),
 		() => taskTools(shellJobs),
 		chatTaskTools,
 		conversationTools,
@@ -58,5 +62,6 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 		external.mcp,
 		deferredTools(() => registry.all()),
 	]);
-	return { registry, executor: createToolExecutor(registry, cacheDirectory), external, shellJobs, mcp };
+	const executor: ToolExecutor = createToolExecutor(registry, cacheDirectory);
+	return { registry, executor, external, shellJobs, mcp };
 }
