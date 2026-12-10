@@ -460,6 +460,25 @@ export async function fetchCatalogJson(fetch: Transport['fetch'], url: URL, head
 	return response.json();
 }
 
+/** LM Studio 的 OpenAI 兼容目录只列型号，原生目录才公布可用推理档位。 */
+export async function fetchLmStudioModelDetails(fetch: Transport['fetch'], url: URL, headers: HeadersInit,
+	signal: AbortSignal): Promise<Map<string, ModelCatalogDetails>> {
+	const raw = await fetchCatalogJson(fetch, new URL('/api/v1/models', url), headers, signal) as { models?: unknown } | null;
+	const details = new Map<string, ModelCatalogDetails>();
+	if (!Array.isArray(raw?.models)) return details;
+	for (const entry of raw.models as ({ key?: unknown; type?: unknown; capabilities?: { reasoning?: { allowed_options?: unknown } } } | null)[]) {
+		if (typeof entry?.key !== 'string' || typeof entry.type !== 'string') continue;
+		if (entry.type === 'llm') {
+			const levels = catalogStrings(entry.capabilities?.reasoning?.allowed_options);
+			// 原生目录用 off，OpenAI 兼容请求对应 reasoning_effort: "none"。
+			details.set(entry.key, { type: 'text', ...(levels?.length && { reasoning: true, thinkingOff: levels.includes('off') ? 'none' : false }) });
+		} else if (entry.type === 'embedding' || entry.type === 'decision') {
+			details.set(entry.key, { type: entry.type === 'embedding' ? 'embedding' : 'other' });
+		}
+	}
+	return details;
+}
+
 export class ModelCatalogHttpError extends Error {
 	constructor(readonly status: number) {
 		super(`HTTP ${status}`);

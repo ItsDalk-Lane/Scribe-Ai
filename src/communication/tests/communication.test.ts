@@ -24,6 +24,7 @@ import { groupProviders } from '../../interaction/providerGroups';
 import { providerIcon } from '../../interaction/providerIcons';
 import { applyModelDraft } from '../../interaction/modelDraft';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
+import { createCompletionService } from '../../orchestration/completion/pipeline';
 import { AGENT_PLAN_PROVIDER_ID, IMAGE_MODELS } from '../../orchestration/settings/mediaSettings';
 import { chatModelKey, updateChatThinking } from '../../orchestration/settings/thinking';
 import { configureProxy, matchesLegacyProxy, readConfiguredProxy, retireProxyCredential, storeProxyCredentials } from '../proxy';
@@ -1115,6 +1116,31 @@ void test('Custom model discovery authenticates and reports the working chat bas
 	assert.equal(mirroredAuthorization, 'Bearer test-key');
 });
 
+void test('local LM Studio discovery confirms the compatible reasoning-off value and identifies embeddings', async () => {
+	const providerId = 'lm-studio-test';
+	const address = `${baseUrl}/v1`;
+	const paths: string[] = [];
+	const service = createModelService(credentials, { ...transport, fetch: async (input) => {
+		const path = new URL(new Request(input).url).pathname;
+		paths.push(path);
+		return path === '/v1/models'
+			? Response.json({ data: ['optional', 'required', 'unknown', 'embedding'].map((id) => ({ id })) })
+			: Response.json({ models: [
+				{ key: 'optional', type: 'llm', capabilities: { reasoning: { allowed_options: ['off', 'low'] } } },
+				{ key: 'required', type: 'llm', capabilities: { reasoning: { allowed_options: ['on'] } } },
+				{ key: 'unknown', type: 'llm' },
+				{ key: 'embedding', type: 'embedding' },
+			] });
+	} }, { customProviders: () => [{ id: providerId, label: 'LM Studio', baseUrl: address, protocol: 'openai-completions', models: [] }] });
+	const catalog = await service.listCustomModels(providerId, address);
+	assert.deepEqual(paths, ['/v1/models', '/api/v1/models']);
+	assert.deepEqual(catalog.models, ['optional', 'required', 'unknown']);
+	assert.deepEqual(catalog.specializedModels, ['embedding']);
+	assert.equal(catalog.details?.get('optional')?.thinkingOff, 'none');
+	assert.equal(catalog.details?.get('required')?.thinkingOff, false);
+	assert.equal(catalog.details?.get('unknown')?.thinkingOff, undefined);
+});
+
 void test('Official model discovery uses the selected endpoint and falls back to Pi without the provider key', async () => {
 	const urls: string[] = [];
 	const service = createModelService(credentials, {
@@ -1493,6 +1519,53 @@ void test('a catalog-confirmed off level leads the levels and is sent with the c
 	const unlocked = service.thinkingOptions({ providerId: 'zai-coding-cn', model: 'glm-5.3' }, 'off');
 	assert.equal(unlocked.level, 'off');
 	assert.ok(unlocked.levels.includes('off'));
+});
+
+void test('prompt completion sends a single text-only request with the model’s off value', async () => {
+	const providerId = 'completion-fixture';
+	const promptModel = { providerId, model: 'optional' };
+	const details: Record<string, ModelCatalogDetails> = {
+		plain: { type: 'text', reasoning: false },
+		optional: { type: 'text', reasoning: true, thinkingOff: 'none' },
+		required: { type: 'text', reasoning: true, thinkingOff: false },
+	};
+	const settings = normalizeSettings({
+		completion: { ...normalizeSettings(null).completion!, enabled: true, promptModel },
+		providerModels: { [providerId]: ['plain', 'optional', 'required', 'unknown'] },
+		modelOverrides: { [providerId]: { optional: { thinkingLevels: ['high'] }, required: { capabilities: { reasoning: false } } } },
+	});
+	const requests: Record<string, unknown>[] = [];
+	const models = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+		const request = new Request(input, init);
+		requests.push(await request.json() as Record<string, unknown>);
+		const chunk = { id: 'completion-fixture', object: 'chat.completion.chunk', created: 1, model: 'optional',
+			choices: [{ index: 0, delta: { role: 'assistant', content: '更新' }, finish_reason: 'stop' }] };
+		return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+	} }, {
+		customProviders: () => [{ id: providerId, label: 'Completion fixture', baseUrl: `${baseUrl}/openai`,
+			protocol: 'openai-completions', models: settings.providerModels[providerId] ?? [] }],
+		modelOverrides: () => settings.modelOverrides,
+		catalogDetails: (_provider, model) => details[model],
+	});
+	const completion = createCompletionService(settings, { getSecret: () => null }, undefined, models);
+	assert.deepEqual(settings.providerModels[providerId]?.filter((model) => completion.canUsePromptModel({ providerId, model })), ['plain', 'optional']);
+	const input = { doc: '按计划提交正文', cursor: 5, docVersion: 1 };
+	const result = await completion.request(input, undefined, () => input);
+	assert.equal(result.ok && result.text, '更新');
+	assert.equal(requests.length, 1);
+	assert.equal(requests[0]?.model, promptModel.model);
+	assert.equal(requests[0]?.reasoning_effort, 'none');
+	assert.equal(requests[0]?.tools, undefined);
+	assert.equal(requests[0]?.tool_choice, undefined);
+	const messages = requests[0]?.messages as { role: string; content: string }[];
+	assert.deepEqual(messages.map(({ role }) => role), ['system', 'user']);
+	assert.deepEqual(JSON.parse(messages[1]!.content), { prefix: '按计划提交', suffix: '正文' });
+
+	settings.completion!.promptModel = { providerId, model: 'required' };
+	assert.equal(completion.available(), false);
+	assert.deepEqual(await completion.request(input, undefined, () => input), { ok: false, reason: 'unsupported' });
+	await assert.rejects(async () => models.send({ ...settings.completion!.promptModel!, requireReasoningOff: true, messages: [], tools: [] }), /关闭推理/u);
+	assert.equal(requests.length, 1);
 });
 
 void test('official support decides whether reasoning can be turned off on custom addresses and self-hosted models', async () => {

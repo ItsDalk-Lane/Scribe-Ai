@@ -34,7 +34,7 @@ import * as openaiResponses from '@earendil-works/pi-ai/api/openai-responses';
 import * as piMessages from '@earendil-works/pi-ai/api/pi-messages';
 import { fetchArkPublicModelCatalog } from './arkModelCatalog';
 import { checkMiniMaxPlanKey, EXTRA_IMAGE_LIMITS, EXTRA_PROVIDERS, MINIMAX_M_PLAN_ORIGINS, miniMaxPlanBaseUrl } from './extraProviders';
-import { documentedModelDetails, documentedRouteDetails, fetchModelList, fetchModelsDevCatalog, fetchPiModelCatalog,
+import { documentedModelDetails, documentedRouteDetails, fetchLmStudioModelDetails, fetchModelList, fetchModelsDevCatalog, fetchPiModelCatalog,
 	mergeModelCatalogDetails, ModelCatalogHttpError, readModelsDevCatalog, sourceModelCatalogDetails, thinkingOffOf } from './modelCatalog';
 import { fetchBailianTokenPlanCatalog } from './bailianModelCatalog';
 import { ACCOUNT_CATALOGS, fetchAccountModelCatalog } from './modelCatalogAccounts';
@@ -52,7 +52,7 @@ import { createNodeFetch, diagnosticFetch, modelNodeFetch, nodeFetch } from './n
 import { diagnostics } from './diagnostics';
 import { toLogEntry } from './events';
 import { captureRequest, noteResponse, outgoingOf } from './requestSnapshot';
-import { isSecureServiceUrl } from './serviceAddress';
+import { isLoopbackHost, isSecureServiceUrl } from './serviceAddress';
 import { captureReportedUsage, reportedCost } from './reportedUsage';
 import { estimatePromptTokens } from './inputUsage';
 import { contextComposition } from './contextComposition';
@@ -561,7 +561,7 @@ export function createModelService(
 		const route = resolve(providerId, id);
 		const { provider, exact, override, connection } = route;
 		const { api, baseUrl, issue } = connection;
-		if (issue || !provider) return { provider, connection, override, model: undefined, off: false };
+		if (issue || !provider) return { provider, connection, override, model: undefined, off: false, withoutReasoning: false };
 		const details = connectionCatalogDetails(providerId, id, route);
 		const model: Model<Api> = exact
 			? { ...exact, api, baseUrl, ...(exact.api !== api && { compat: undefined }) }
@@ -595,7 +595,16 @@ export function createModelService(
 			}),
 			...override, capabilities,
 		};
-		return { provider, connection, override: effective, model, off: support !== undefined && support !== false && !override?.thinkingLevel && !override?.thinkingLevels };
+		const bundled = !registered.has(providerId) && exact?.api === api
+			&& normalizeModelAddress(exact.baseUrl) === normalizeModelAddress(baseUrl) ? exact : undefined;
+		// 补全只采信本连接的目录或匹配此端点的内置记录，不能用同名模型推断另一端点的行为。
+		const routeOff = thinkingOffOf(details) ?? (bundled?.reasoning
+			? bundled.thinkingLevelMap?.off !== null && offValue(bundled) : undefined);
+		const withoutReasoning = !details?.evidence?.thinkingOff?.conflict && !details?.evidence?.reasoning?.conflict
+			&& routeOff !== false && model.thinkingLevelMap?.off !== null
+			&& (model.reasoning ? routeOff !== undefined : (details?.reasoning ?? bundled?.reasoning) === false);
+		return { provider, connection, override: effective, model, withoutReasoning,
+			off: support !== undefined && support !== false && !override?.thinkingLevel && !override?.thinkingLevels };
 	}
 
 	function connectionCatalogDetails(providerId: string, id: string, { provider, connection, override }: Pick<ReturnType<typeof resolve>, 'provider' | 'connection' | 'override'>) {
@@ -648,7 +657,7 @@ export function createModelService(
 		return undefined;
 	};
 
-	function modelFeatures(providerId: string, id: string, route: ReturnType<typeof requestModel>) {
+	function modelFeatures(providerId: string, id: string, route: Pick<ReturnType<typeof requestModel>, 'connection' | 'override' | 'model' | 'provider'>) {
 		const { connection, override } = route;
 		const details = connectionCatalogDetails(providerId, id, route);
 		const structuredOutput = (override?.capabilities?.structuredOutput
@@ -675,15 +684,16 @@ export function createModelService(
 			provider: models.getProvider(FILE_PARSING_MODEL.providerId),
 			connection: DEEPSEEK_FILE_CONNECTION,
 			override: undefined,
-			off: false,
+			off: false, withoutReasoning: false,
 			model: bundledFileModel && { ...bundledFileModel, api: DEEPSEEK_FILE_CONNECTION.api, baseUrl: DEEPSEEK_FILE_ORIGIN },
 		} : requestModel(request.providerId, request.model);
 		const { provider, override, model: selectedModel } = route;
 		const connection: ModelConnection = route.connection;
 		if (!provider || !selectedModel) throw new Error(CONNECTION_ERRORS[connection.issue ?? 'unknown-provider']);
+		if (request.requireReasoningOff && !route.withoutReasoning) throw new Error('无法确认所选模型连接可以关闭推理。');
 		const features = file
 			? { structuredOutput: false, videoInput: undefined, pdfFormat: undefined, tools: false }
-			: modelFeatures(request.providerId, request.model, { provider, connection, override: override ?? {}, model: selectedModel, off: route.off });
+			: modelFeatures(request.providerId, request.model, route);
 		const vision = selectedModel.input.includes('image');
 		if (request.images?.required && !vision) throw new Error('当前模型连接未启用图片输入，请选择支持图片的模型。');
 		const schema = request.responseSchema;
@@ -702,7 +712,7 @@ export function createModelService(
 		let model = selectedModel;
 		if (override?.contextWindow) model = { ...model, contextWindow: override.contextWindow };
 		if (override?.maxTokens) model = { ...model, maxTokens: override.maxTokens };
-		const level = resolveReasoning(model, override, request.reasoning, route.off);
+		const level = resolveReasoning(model, override, request.requireReasoningOff ? null : request.reasoning, route.off);
 		let reasoning: ThinkingLevel | undefined;
 		let onPayload: SimpleStreamOptions['onPayload'];
 		if (level) {
@@ -850,6 +860,7 @@ export function createModelService(
 				: request.maxTokens,
 			temperature: request.temperature,
 			reasoning,
+			...(request.requireReasoningOff && !request.tools.length && model.api === 'openai-codex-responses' && { toolChoice: 'none' as const }),
 			onPayload: async (payload, activeModel) => {
 				const outgoing = await onPayload?.(payload, activeModel);
 				const final = outgoing ?? payload;
@@ -972,6 +983,14 @@ export function createModelService(
 			endpoint += '/v1';
 			catalog = await read(endpoint);
 		}
+		if (protocol === 'openai-completions' && isLoopbackHost(url.hostname) && /^(?:\/v1)?\/?$/u.test(url.pathname)) {
+			const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(1500)]);
+			const extra = await fetchLmStudioModelDetails(transport.fetch, url, headers, signal).catch(() => undefined);
+			if (extra?.size) {
+				const details = mergeModelCatalogDetails(catalog.details, new Map([...extra].filter(([id]) => catalog.details?.has(id))));
+				catalog = { ...catalog, details, models: catalog.models.filter((id) => !details.get(id)?.type || details.get(id)?.type === 'text') };
+			}
+		}
 		requestSignal.throwIfAborted();
 		return finish(catalog);
 	}
@@ -1000,6 +1019,7 @@ export function createModelService(
 			return connection.issue ? undefined : URL.parse(connection.baseUrl)?.origin;
 		},
 		thinkingOptions,
+		canRunWithoutReasoning: (providerId, id) => requestModel(providerId, id).withoutReasoning,
 		thinkingOffSupport: (providerId, id) => {
 			const route = resolve(providerId, id);
 			return offSupport(providerId, id, connectionCatalogDetails(providerId, id, route), route.exact,
