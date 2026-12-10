@@ -68,7 +68,7 @@ export interface AuxiliaryUsage extends ModelUsageReceipt {
 }
 
 /** 模型请求在用量账本里的类别。 */
-export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document' | 'quick-action';
+export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document' | 'quick-action' | 'completion';
 
 /** 一次实际发出的模型请求结算后交给用量账本的数据。 */
 export interface ModelUsageEvent {
@@ -546,6 +546,8 @@ export interface ModelRequest {
 	temperature?: number;
 	/** null 固定为不请求推理档位，缺省兼容旧请求的默认行为。 */
 	reasoning?: string | null;
+	/** 无法确认本连接可以无推理运行时，拒绝发送。 */
+	requireReasoningOff?: true;
 	sessionId?: string;
 	maxRetries?: number;
 	/** 本次请求的最终答复需要遵循的 JSON Schema。 */
@@ -1022,6 +1024,8 @@ export interface ModelService {
 	};
 	/** 官方资料对本模型能否关闭推理的结论，含内置记录；没有资料时为 undefined */
 	thinkingOffSupport?(this: void, providerId: string, model: string): false | true | string | undefined;
+	/** 本连接确认支持关闭推理，或确认模型没有推理模式。 */
+	canRunWithoutReasoning?(this: void, providerId: string, model: string): boolean;
 	modelOrigin?(model: RunContext['model']): string | undefined;
 	contextLimits?(model: RunContext['model']): Pick<ProviderModelInfo, 'contextWindow' | 'maxTokens'> | undefined;
 	modelPrice?(model: RunContext['model']): { input: number; output: number; cacheRead: number; cacheWrite: number; endpoint: string } | undefined;
@@ -1468,6 +1472,7 @@ export interface SessionRunOptions {
 	model?: RunContext['model'];
 	rememberConversation?: boolean;
 	executionMode?: ExecutionMode;
+	requireExistingConversation?: boolean;
 	confirmQueuedDestination?: (previous: QueuedModelDestination | undefined, current: QueuedModelDestination, signal: AbortSignal) => Promise<boolean>;
 }
 
@@ -1483,7 +1488,8 @@ export interface SessionController {
 	activity: import('./orchestration/conversationActivity').ConversationActivity;
 	setConversationArchived(id: string, archived: boolean): Promise<void>;
 	subagents?: SubagentController;
-	createConversation(): Promise<string>;
+	createConversation(rememberConversation?: boolean): Promise<string>;
+	isBusy(conversationId?: string): boolean;
 	listConversations(): Promise<ConversationSummary[]>;
 	openConversation(id?: string): Promise<ConversationSnapshot | null>;
 	forkConversation(id: string, taskId: string, rememberConversation?: boolean): Promise<ConversationSnapshot>;
@@ -1754,6 +1760,7 @@ export interface ScribeSettings {
 	annotationLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
 	annotationDisplay?: import('./orchestration/annotations/settings').AnnotationDisplay;
 	usageLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
+	automationLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
 	media?: import('./orchestration/settings/mediaSettings').MediaSettings;
 	videoModel?: Pick<ModelRequest, 'providerId' | 'model'>;
 	videoLinkModel?: ScribeSettings['videoModel'] | null;

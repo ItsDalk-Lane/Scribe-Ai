@@ -795,6 +795,7 @@ export function createSessionController(
 	const deleting = new Set<string>();
 	const waking = new Set<string>();
 	const closeSideChats = new Set<() => Promise<void>>();
+	const runningSideChats = new Map<AbortController, string>();
 	let disposed = false;
 	function conversationIsBusy(key: string) {
 		return Array.from(active.values()).some(({ conversationId }) => conversationId === key);
@@ -1228,9 +1229,14 @@ export function createSessionController(
 		}),
 		setConversationArchived: archive,
 		subagents: subagents.controls,
-		async createConversation() {
+		isBusy(id) {
+			return id === undefined ? active.size > 0 || runningSideChats.size > 0 || subagents.busy()
+				: conversationIsBusy(id.toLowerCase()) || subagents.busy(id)
+					|| [...runningSideChats.values()].includes(id.toLowerCase()) || archiving.has(id.toLowerCase()) || deleting.has(id.toLowerCase());
+		},
+		async createConversation(rememberConversation = true) {
 			const id = randomUUID();
-			await conversations.setLastOpened(id);
+			if (rememberConversation) await conversations.setLastOpened(id);
 			return id;
 		},
 		listConversations: () => conversations.list(),
@@ -1330,6 +1336,7 @@ export function createSessionController(
 					const request = task.request;
 					const controller = new AbortController();
 					running = controller;
+					runningSideChats.set(controller, options.parentId.toLowerCase());
 					// 侧聊不单独存档，它的请求记录归到所属对话。
 					const logOwner = scoped.parent.toLowerCase();
 					const queueId = draft.queued?.id;
@@ -1419,7 +1426,7 @@ export function createSessionController(
 					}, (error: unknown) => {
 						rejectPreparation?.(error);
 						throw error;
-					}).finally(() => { running = undefined; settling = undefined; });
+					}).finally(() => { runningSideChats.delete(controller); running = undefined; settling = undefined; });
 					settling = result;
 					return { taskId: task.id, request, model, prepared, result };
 				},
@@ -1427,17 +1434,19 @@ export function createSessionController(
 				close,
 			};
 		},
-		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal } = {}) {
+		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, requireExistingConversation } = {}) {
 			const selection = initialSelection(model);
 			const task = mainTask(request, replaceFromTaskId !== undefined);
 			if (replaceFromTaskId && subagents.busy(request.conversationId)) throw new Error('请先停止这段对话的子任务。');
 			return launch(request.conversationId, task.id, async (signal, steering, managed) => {
+				if (requireExistingConversation && !(await conversations.list()).some(row =>
+					row.id === request.conversationId && !row.archived && !row.kind)) throw new MissingConversationError('目标对话已删除、归档或不可用。');
 				await checkWorkspace(await projectLocation(request.conversationId), localState?.memoryScope);
 				const resolved = models?.prepareModel ? await prepareSelection(selection, signal) : selection;
-			return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), {
-				replaceFromTaskId, steering, managed, management, rememberConversation, executionMode: executionMode ?? savedMode(task.request.conversationId),
-				models, subagents, skills, goal, localState, annotations, saveApprovalMode,
-			});
+				return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), {
+					replaceFromTaskId, steering, managed, management, rememberConversation, executionMode: executionMode ?? savedMode(task.request.conversationId),
+					models, subagents, skills, goal, localState, annotations, saveApprovalMode,
+				});
 			});
 		},
 		submitQueued(message, observer, onStarted, { model, rememberConversation, executionMode, confirmQueuedDestination } = {}) {

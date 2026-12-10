@@ -3,7 +3,7 @@ import { inputAppearance } from './presentation';
 import type { ControlSize, InputVariant } from './presentation';
 
 export interface InputProps extends Omit<ComponentPropsWithRef<'input'>, 'type' | 'size'> {
-	type?: 'text' | 'search' | 'number' | 'url' | 'email' | 'password' | 'tel';
+	type?: 'text' | 'search' | 'number' | 'url' | 'email' | 'password' | 'tel' | 'time' | 'date';
 	variant?: InputVariant;
 	size?: ControlSize | number;
 	/** Native input width in characters, independent of the control height. */

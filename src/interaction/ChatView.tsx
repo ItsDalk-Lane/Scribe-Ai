@@ -22,6 +22,10 @@ export class ChatView extends ItemView {
 
 	openSkillDraft(draft: SkillDraft): Promise<void> { return this.openChatTab(draft); }
 
+	openAutomationDraft(instruction: string, automationDraft: (id: string) => void): Promise<void> {
+		return this.openChatTab({ instruction, automationDraft });
+	}
+
 	openSavedConversation(conversationId: string): Promise<void> { return this.openChatTab({ conversationId }); }
 
 	addReferencesToActiveTab(refs: NoteRef[]): Promise<void> { return this.openChatTab({ refs }); }

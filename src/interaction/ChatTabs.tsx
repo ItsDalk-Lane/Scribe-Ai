@@ -45,7 +45,8 @@ function newPane(executionMode: ExecutionMode, conversation: ConversationSnapsho
 	return { conversation, executionMode, open: true, hasDraft: false, openedAt: Date.now() };
 }
 
-export type ChatTabRequest = SkillDraft | { conversationId: string } | { dialog: true } | { refs: NoteRef[]; blank?: boolean };
+export type ChatTabRequest = (SkillDraft & { automationDraft?: (id: string) => void })
+	| { conversationId: string } | { dialog: true } | { refs: NoteRef[]; blank?: boolean };
 export type OpenChatTab = (request?: ChatTabRequest) => void | Promise<void>;
 
 export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: {
@@ -122,9 +123,11 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 				}
 				return undefined;
 			}
-			const pane = newPane(activeMode);
+			const pane = newPane(draft?.automationDraft ? 'ask' : activeMode);
 			if (draft) {
-				pane.initialDraft = draft;
+				const { automationDraft, ...content } = draft;
+				automationDraft?.(pane.conversation.id);
+				pane.initialDraft = content;
 				pane.hasDraft = true;
 				unopenedPane.current = pane.conversation.id;
 			}

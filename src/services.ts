@@ -47,7 +47,7 @@ import type {
 export function createServices(app: App, settings: ScribeSettings, manifest: PluginManifest,
 	conversations: ConversationStore, localState: LocalState, cacheDirectory: string,
 	saveSettings: () => Promise<void>, skillReview: SkillReviewActions, saveMcp: (settings: McpSettings) => Promise<void>,
-	onConversationDeleted: (id: string) => Promise<void>): ScribeServices {
+	onConversationDeleted: (id: string) => Promise<void>, automationDraft?: import('./types').ToolModule): ScribeServices {
 	const cwd = (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const paths = scribeDataPaths(cwd);
 	// 诊断日志写入当前笔记库的数据目录，按对话分文件保存。
@@ -69,7 +69,6 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		},
 	});
 	const webSearch = createWebSearchService(settings, app.secretStorage, cwd, { name: manifest.id, version: manifest.version });
-	const completion = createCompletionService(settings, app.secretStorage);
 	const mediaFetch = createNodeFetch(undefined, { timeouts: { firstByteMs: 150_000 }, observer: observeOutbound });
 	const mediaVideos = conversations.mediaVideoHistory && createMediaVideoJobs({
 		history: conversations.mediaVideoHistory, fetcher: mediaFetch, cwd, configDir: app.vault.configDir,
@@ -81,7 +80,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	});
 	const media = createMediaTools({ settings, secrets: app.secretStorage, fetcher: mediaFetch, videos: mediaVideos, conversations,
 		refreshRadiusLogin: (signal) => baseModels.refreshRadiusMediaLogin(signal) });
-	const tools = createToolLayer(conversations.shellJobHistory, mcp, cacheDirectory, webSearch.tools, app, media, settings.shellPreference);
+	const tools = createToolLayer(conversations.shellJobHistory, mcp, cacheDirectory, webSearch.tools, app, media, settings.shellPreference, automationDraft);
 
 	// 第五层：通信层（仅负责模型服务接入）
 	const credentials = createCredentialStore(app, settings.communication);
@@ -127,6 +126,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		transport,
 		credentials,
 	};
+	const completion = createCompletionService(settings, app.secretStorage, undefined, baseModels);
 
 	// 核心循环接通模型通信和工具执行。
 	const context = createContextBuilder(tools.registry, app);

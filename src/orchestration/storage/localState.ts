@@ -251,6 +251,7 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		workspaceReceipt: (id: string) => app.secretStorage.getSecret(workspaceKey(id)),
 		saveWorkspaceReceipt: (id: string, record: string) => app.secretStorage.setSecret(workspaceKey(id), record),
 		signWorkspace: (payload: string) => createHmac('sha256', device).update('workspace-version:' + payload).digest('hex'),
+		signAutomation: (payload: string) => createHmac('sha256', device).update('automation:' + contextScope + ':' + payload).digest('hex'),
 		forgetWorkspaceReceipt: (id: string, version?: string) => {
 			for (const key of [workspaceKey(id), ...(version ? [workspaceKey('version-' + version)] : [])]) {
 				removeSecret(app.secretStorage, key);

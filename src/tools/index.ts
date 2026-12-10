@@ -35,7 +35,7 @@ export function createToolRegistry(modules: ToolModule[]): ToolRegistry {
 
 /** 工具层的统一出口：能力清单 + 统一执行入口 */
 export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cacheDirectory?: string, web: ToolModule = () => [], app?: App,
-	media: ToolModule = () => [], shellPreference?: 'bash' | 'powershell'): ToolLayer {
+	media: ToolModule = () => [], shellPreference?: 'bash' | 'powershell', automationDraft: ToolModule = () => []): ToolLayer {
 	const shellJobs = new ShellJobs(history, cacheDirectory);
 	const external = { web, shell: () => shellTools(shellJobs, shellPreference), mcp: () => mcp ? createMcpTools(mcp) : [] };
 	const registry: ToolRegistry = createToolRegistry([
@@ -51,6 +51,7 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 		conversationTools,
 		planTools,
 		askUserQuestion,
+		automationDraft,
 		goalTools,
 		subagentTools,
 		structuredOutputTool,

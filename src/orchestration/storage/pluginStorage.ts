@@ -87,6 +87,7 @@ export async function initializePluginStorage(plugin: Plugin, appVersion?: strin
 
 	return {
 		settings, conversations, localState, writeSettings, setSessionCapabilities: (loader: typeof sessionCapabilities) => { sessionCapabilities = loader; }, cache: storage.paths.conversations,
+		automationPath: join(storage.paths.root, `automation-${localState.memoryScope.slice(0, 16)}.json`),
 		complete: () => staged ? Promise.resolve() : storage.complete(
 			() => plugin.saveData({ storageVersion: STORAGE_VERSION }),
 			async () => {

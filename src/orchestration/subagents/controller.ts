@@ -1340,9 +1340,10 @@ export function createSubagentController(
 			group.loading = undefined;
 			await load(group);
 		},
-		busy(id: string) {
-			const group = groups.get(id.toLowerCase());
-			return group !== undefined && [...group.agents.values()].some((agent) => Boolean(agent.active) || agent.queued.size > 0 && !agent.view.closed);
+		busy(id?: string) {
+			const group = id === undefined ? undefined : groups.get(id.toLowerCase());
+			const pending = ({ agents }: Group) => [...agents.values()].some(agent => Boolean(agent.active) || agent.queued.size > 0 && !agent.view.closed);
+			return id === undefined ? [...groups.values()].some(pending) : group !== undefined && pending(group);
 		},
 		forget(id: string) {
 			const group = groups.get(id.toLowerCase());

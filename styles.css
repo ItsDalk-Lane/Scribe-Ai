@@ -93,6 +93,9 @@ body {
   --scribe-font-size-sm: var(--font-ui-small, 13px); /* 控件文字、列表项 */
   --scribe-font-size-md: var(--font-ui-medium, 15px); /* 设置项名称、小标题 */
   --scribe-font-size-chat: calc(var(--font-text-size, 16px) - 2px);
+  --scribe-font-size-lg: calc(var(--scribe-font-size-md) + 5px);
+  --scribe-font-size-hero: calc(var(--scribe-font-size-md) + 3px);
+  --scribe-font-size-name: calc(var(--scribe-font-size-md) + 1px);
 
   --scribe-weight-regular: 400;
   --scribe-weight-medium: 500;
@@ -11500,4 +11503,1022 @@ body.scribe-caret-on .scribe-ui .scribe-ui-popover.scribe-annotation-composer .s
 	}
 }
 
+/* Automation panel */
+.scribe-automation-stage {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	height: 100%;
+	container: scribe-automation / inline-size;
+	font: var(--scribe-weight-regular) var(--scribe-font-size-sm)/var(--scribe-leading-normal) var(--scribe-font);
+	background: var(--scribe-surface);
+	--scribe-automation-body: 46rem;
+	--scribe-automation-idle-tone: var(--scribe-annotation-remark-tone);
+}
+
+.scribe-automation-stage[data-status-bar-visible] {
+	padding-block-end: var(--scribe-space-6);
+}
+
+.scribe-automation {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+}
+
+.scribe-automation-list {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+
+.scribe-automation-head {
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-4) var(--scribe-space-4) var(--scribe-space-3);
+}
+
+.scribe-automation-title {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	font-size: var(--scribe-font-size-lg);
+	line-height: var(--scribe-leading-tight);
+	font-weight: var(--scribe-weight-semibold);
+}
+
+.scribe-automation-head-actions {
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: var(--scribe-space-2);
+	min-width: 0;
+}
+
+.scribe-ui .scribe-automation-filter-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: var(--scribe-control-md);
+	height: var(--scribe-control-md);
+	padding: 0;
+	border-radius: var(--scribe-radius-full);
+	color: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-automation-filter-button[data-active] {
+	color: var(--scribe-accent);
+	background: var(--scribe-surface-selected);
+}
+
+.scribe-automation-search {
+	position: relative;
+	display: flex;
+	align-items: center;
+	flex: 1;
+	min-width: 10rem;
+	max-width: 17rem;
+}
+
+.scribe-automation-search > .scribe-ui-icon {
+	position: absolute;
+	inset-inline-start: var(--scribe-space-3);
+	color: var(--scribe-text-muted);
+	pointer-events: none;
+}
+
+.scribe-ui .scribe-automation-search > .scribe-ui-input {
+	width: 100%;
+	padding-inline-start: calc(var(--scribe-icon-sm) + var(--scribe-space-4));
+	border-radius: var(--scribe-radius-full);
+	background: var(--scribe-surface-subtle);
+}
+
+.scribe-ui .scribe-automation-search:has(.scribe-ui-icon-button) > .scribe-ui-input {
+	padding-inline-end: var(--scribe-control-md);
+}
+
+.scribe-ui .scribe-automation-search > .scribe-ui-input::-webkit-search-cancel-button {
+	appearance: none;
+}
+
+.scribe-ui .scribe-automation-search > .scribe-ui-input::placeholder {
+	color: var(--scribe-text-muted);
+	opacity: 1;
+}
+
+.scribe-automation-search > .scribe-ui-button {
+	position: absolute;
+	inset-inline-end: var(--scribe-space-half);
+}
+
+.scribe-automation-head .scribe-ui-button[data-variant="primary"] {
+	border-radius: var(--scribe-radius-full);
+	padding-inline: var(--scribe-space-3);
+}
+
+.scribe-automation-idle {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-2);
+	margin: 0 var(--scribe-space-4) var(--scribe-space-1);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-idle > .scribe-ui-icon {
+	color: var(--scribe-automation-idle-tone);
+}
+
+.scribe-automation-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 0 var(--scribe-space-4) var(--scribe-space-6);
+	overscroll-behavior: contain;
+}
+
+.scribe-automation-stream {
+	width: 100%;
+	max-width: var(--scribe-automation-body);
+	margin-inline: auto;
+}
+
+.scribe-automation-empty {
+	display: grid;
+	justify-items: start;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-3) 0;
+}
+
+.scribe-automation-empty:has(.scribe-automation-hero) {
+	justify-items: stretch;
+	gap: var(--scribe-space-4);
+	padding-top: var(--scribe-space-2);
+}
+
+.scribe-automation-empty h4 {
+	margin: 0;
+	font-size: var(--scribe-font-size-md);
+	line-height: 1.35;
+	font-weight: var(--scribe-weight-medium);
+}
+
+.scribe-automation-empty p {
+	margin: 0;
+	font-size: var(--scribe-font-size-sm);
+	line-height: 1.55;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-empty-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-2);
+	margin-top: var(--scribe-space-1);
+}
+
+.scribe-automation-hero {
+	display: grid;
+	justify-items: center;
+	text-align: center;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-6) var(--scribe-space-3) var(--scribe-space-4);
+}
+
+.scribe-ui .scribe-ui-icon.scribe-automation-hero-icon {
+	box-sizing: border-box;
+	width: calc(var(--scribe-icon-md) + var(--scribe-space-6));
+	height: calc(var(--scribe-icon-md) + var(--scribe-space-6));
+	padding: var(--scribe-space-3);
+	margin-bottom: var(--scribe-space-2);
+	border-radius: var(--scribe-radius-full);
+	background: var(--scribe-surface-subtle);
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-hero h2 {
+	margin: 0;
+	font-size: var(--scribe-font-size-hero);
+	line-height: var(--scribe-leading-tight);
+	font-weight: var(--scribe-weight-semibold);
+}
+
+.scribe-automation-hero p {
+	max-width: 30rem;
+	font-size: var(--scribe-font-size-sm);
+	line-height: 1.6;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-reco {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: var(--scribe-space-3);
+	width: 100%;
+	max-width: 40rem;
+	margin: 0 auto;
+	padding: 0;
+	list-style: none;
+}
+
+.scribe-automation-reco > li {
+	min-width: 0;
+}
+
+.scribe-ui .scribe-automation-reco > li > .scribe-ui-button {
+	display: grid;
+	grid-template-columns: var(--scribe-icon-md) minmax(0, 1fr);
+	gap: 0 var(--scribe-space-2);
+	align-items: start;
+	justify-items: start;
+	justify-content: stretch;
+	width: 100%;
+	height: auto;
+	min-height: 0;
+	padding: var(--scribe-space-3);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-lg);
+	--scribe-button-fill: transparent;
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-pressed: var(--scribe-surface-hover);
+	white-space: normal;
+	text-align: start;
+}
+
+.scribe-automation-reco > li > .scribe-ui-button:hover {
+	background-color: var(--scribe-surface-hover);
+}
+
+.scribe-automation-reco .scribe-ui-icon {
+	margin-top: var(--scribe-space-half);
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-reco b {
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-medium);
+	line-height: 1.4;
+}
+
+.scribe-automation-reco p {
+	grid-column: 2;
+	margin: 0;
+	font-size: var(--scribe-font-size-xs);
+	line-height: 1.5;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-rows {
+	display: grid;
+	gap: var(--scribe-space-half);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.scribe-automation-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	min-width: 0;
+	border-radius: var(--scribe-radius-md);
+}
+
+.scribe-automation-row:hover, .scribe-automation-row:focus-within {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-ui .scribe-ui-button.scribe-automation-row-main {
+	display: grid;
+	grid-template-columns: var(--scribe-icon-sm) minmax(0, 1fr) var(--scribe-icon-sm);
+	gap: var(--scribe-space-2);
+	align-items: center;
+	justify-items: start;
+	width: 100%;
+	height: auto;
+	min-height: calc(var(--scribe-control-md) + var(--scribe-space-3));
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border: 0;
+	border-radius: var(--scribe-radius-md);
+	background: transparent;
+	color: var(--scribe-text);
+	text-align: start;
+	white-space: normal;
+	cursor: var(--scribe-cursor);
+	--scribe-button-hover: transparent;
+	--scribe-button-pressed: transparent;
+}
+
+.scribe-automation-kind {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-row-text {
+	display: grid;
+	gap: 0;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.scribe-automation-row-title, .scribe-automation-row-meta {
+	display: block;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-automation-row-title {
+	font-size: var(--scribe-font-size-sm);
+	line-height: calc(var(--scribe-space-4) + var(--scribe-space-1));
+}
+
+.scribe-automation-row-meta {
+	font-size: var(--scribe-font-size-xs);
+	line-height: calc(var(--scribe-space-4) + var(--scribe-space-half));
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-row-chevron {
+	color: var(--scribe-text-muted);
+	opacity: .7;
+}
+
+.scribe-automation-detail {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+
+.scribe-automation-detail-head {
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: var(--scribe-space-1);
+	padding: var(--scribe-space-3) var(--scribe-space-4);
+}
+
+.scribe-ui .scribe-ui-button.scribe-automation-back {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-detail-title {
+	flex: 1;
+	min-width: 0;
+	margin: 0;
+	padding-inline-start: var(--scribe-space-1);
+	font-size: var(--scribe-font-size-md);
+	line-height: var(--scribe-leading-tight);
+	font-weight: var(--scribe-weight-semibold);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-automation-detail-actions {
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: var(--scribe-space-half);
+}
+
+.scribe-ui .scribe-automation-detail-actions .scribe-ui-button {
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-automation-detail-actions .scribe-ui-button:hover {
+	--scribe-button-ink: var(--scribe-text);
+}
+
+.scribe-automation-action-label {
+	white-space: nowrap;
+}
+
+.scribe-automation-tabs {
+	display: flex;
+	flex: none;
+	gap: var(--scribe-space-1);
+	padding: 0 var(--scribe-space-4);
+	border-bottom: 1px solid var(--scribe-border);
+}
+
+.scribe-ui .scribe-automation-tabs .scribe-ui-tab {
+	height: var(--scribe-control-md);
+	padding-inline: var(--scribe-space-2);
+	border: 0;
+	border-radius: var(--scribe-radius-md) var(--scribe-radius-md) 0 0;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-automation-tabs .scribe-ui-tab:hover {
+	color: var(--scribe-text);
+}
+
+.scribe-ui .scribe-automation-tabs .scribe-ui-tab[aria-selected="true"] {
+	color: var(--scribe-text);
+	box-shadow: var(--scribe-chat-tab-underline);
+}
+
+.scribe-ui .scribe-automation-tabs .scribe-ui-tab[data-active] {
+	--scribe-button-fill: transparent;
+}
+
+.scribe-automation-detail-tabs {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.scribe-automation-detail-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: var(--scribe-space-3) var(--scribe-space-4) var(--scribe-space-6);
+	overscroll-behavior: contain;
+	background: var(--scribe-surface);
+}
+
+.scribe-automation-detail-body[hidden] {
+	display: none;
+}
+
+.scribe-automation-summary {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-3);
+	width: 100%;
+	max-width: var(--scribe-automation-body);
+	margin-inline: auto;
+}
+
+.scribe-automation-summary-actions {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.scribe-ui .scribe-automation-summary-actions .scribe-ui-button {
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+
+.scribe-automation-summary-action-label {
+	white-space: nowrap;
+}
+
+.scribe-automation-summary-block {
+	display: grid;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-automation-summary-block > h5 {
+	margin: 0;
+	font-size: var(--scribe-font-size-sm);
+	line-height: 1.4;
+	font-weight: var(--scribe-weight-semibold);
+}
+
+.scribe-automation-summary-prompt {
+	margin: 0;
+	padding: var(--scribe-space-3);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-subtle);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	line-height: 1.6;
+}
+
+.scribe-automation-group {
+	overflow: hidden;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-lg);
+	background: var(--scribe-surface);
+}
+
+.scribe-automation-group-note {
+	margin: 0;
+	padding: 0 var(--scribe-space-3) var(--scribe-space-3);
+	font-size: var(--scribe-font-size-xs);
+	line-height: 1.5;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-setting {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--scribe-space-1) var(--scribe-space-2);
+	min-width: 0;
+	margin: 0;
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border-bottom: 1px solid var(--scribe-border);
+}
+
+.scribe-automation-setting:last-child,
+.scribe-automation-group-note:last-child {
+	border-bottom: 0;
+}
+
+.scribe-automation-setting.is-stacked {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.scribe-automation-setting-label {
+	min-width: 0;
+	font-size: var(--scribe-font-size-sm);
+	line-height: 1.4;
+	color: var(--scribe-text);
+}
+
+.scribe-automation-setting-value {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	min-width: 0;
+	font-size: var(--scribe-font-size-sm);
+	color: var(--scribe-text);
+}
+
+.scribe-automation-setting.is-stacked > .scribe-automation-setting-value {
+	justify-content: stretch;
+	width: 100%;
+}
+
+.scribe-automation-setting[data-static] > .scribe-automation-setting-value {
+	display: block;
+	text-align: end;
+	color: var(--scribe-text-muted);
+	overflow-wrap: anywhere;
+}
+
+.scribe-automation-setting > .scribe-automation-hint,
+.scribe-automation-setting > .scribe-automation-error {
+	grid-column: 1 / -1;
+}
+
+.scribe-automation-hint {
+	margin: 0;
+	font-size: var(--scribe-font-size-xs);
+	line-height: 1.5;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-error {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--scribe-space-1);
+	font-size: var(--scribe-font-size-xs);
+	line-height: 1.5;
+	color: var(--scribe-text);
+}
+
+.scribe-automation-error > .scribe-ui-icon {
+	margin-top: calc(var(--scribe-space-half) / 2);
+	color: var(--scribe-danger);
+}
+
+.scribe-automation-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-4);
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.scribe-automation-setting .scribe-ui-input {
+	min-width: 0;
+}
+
+.scribe-automation-setting-value > .scribe-ui-input,
+.scribe-automation-setting-value > .scribe-ui-textarea {
+	width: 100%;
+}
+
+.scribe-ui .scribe-automation-editor-name {
+	font-size: var(--scribe-font-size-name);
+	font-weight: var(--scribe-weight-medium);
+}
+
+.scribe-ui .scribe-automation-editor-description {
+	min-height: 7rem;
+	line-height: 1.6;
+	resize: vertical;
+}
+
+.scribe-ui .scribe-automation-choice-trigger {
+	justify-content: flex-end;
+	gap: var(--scribe-space-1);
+	height: auto;
+	min-height: var(--scribe-control-sm);
+	padding: var(--scribe-space-half) var(--scribe-space-1);
+	border: 0;
+	color: var(--scribe-text-muted);
+	--scribe-button-fill: transparent;
+	--scribe-button-hover: var(--scribe-surface-hover);
+	--scribe-button-pressed: var(--scribe-surface-hover);
+	max-width: 100%;
+}
+
+.scribe-ui .scribe-automation-choice-trigger > .scribe-ui-icon {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-automation-choice-popup {
+	min-width: 11rem;
+}
+
+.scribe-automation-inline {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-1);
+	min-width: 0;
+}
+
+.scribe-automation-inline > .scribe-ui-input[type="time"] {
+	width: 7em;
+	min-width: 0;
+	padding-inline: var(--scribe-space-1);
+	text-align: center;
+}
+
+.scribe-automation-stepper {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	min-width: 0;
+}
+
+.scribe-ui .scribe-automation-stepper > .scribe-ui-input {
+	width: 4.5em;
+	min-width: 0;
+	padding-inline: var(--scribe-space-1);
+	text-align: center;
+}
+
+.scribe-ui .scribe-automation-stepper > .scribe-ui-button.scribe-ui-icon-button {
+	font-size: var(--scribe-font-size-md);
+	line-height: 1;
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+
+.scribe-automation-unit {
+	font-size: var(--scribe-font-size-sm);
+	color: var(--scribe-text-muted);
+	white-space: nowrap;
+}
+
+.scribe-automation-days {
+	display: grid;
+	grid-template-columns: repeat(7, minmax(0, 1fr));
+	gap: var(--scribe-space-half);
+	width: 100%;
+}
+
+.scribe-automation-days > .scribe-ui-button {
+	width: 100%;
+	min-width: 0;
+	padding: 0;
+}
+
+.scribe-automation-days > .scribe-ui-button[aria-pressed="true"] {
+	--scribe-button-fill: var(--scribe-surface-selected);
+	--scribe-button-hover: color-mix(in oklab, var(--scribe-accent) 16%, transparent);
+	--scribe-button-edge: var(--scribe-focus);
+}
+
+.scribe-automation-preview {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--scribe-space-2);
+	margin: calc(-1 * var(--scribe-space-1)) 0 0;
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-subtle);
+	font-size: var(--scribe-font-size-sm);
+	line-height: 1.5;
+}
+
+.scribe-automation-preview > .scribe-ui-icon {
+	margin-top: calc(var(--scribe-space-half) / 2);
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-advanced {
+	display: grid;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-ui .scribe-automation-advanced-toggle {
+	justify-content: flex-start;
+	gap: var(--scribe-space-1);
+	height: auto;
+	padding: var(--scribe-space-half) var(--scribe-space-1);
+	border: 0;
+	color: var(--scribe-text);
+	font-weight: var(--scribe-weight-medium);
+	--scribe-button-fill: transparent;
+	--scribe-button-hover: transparent;
+	--scribe-button-pressed: transparent;
+}
+
+.scribe-ui .scribe-automation-advanced-toggle > .scribe-ui-icon {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-editor-form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-4);
+	min-width: 0;
+}
+
+.scribe-automation-editor-note {
+	margin: 0;
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	font-size: var(--scribe-font-size-xs);
+	line-height: 1.5;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-editor-actions {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	justify-content: flex-end;
+	gap: var(--scribe-space-2);
+	padding-block: var(--scribe-space-2) var(--scribe-space-1);
+	background: var(--scribe-surface);
+}
+
+.scribe-automation-records {
+	display: grid;
+	gap: var(--scribe-space-half);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.scribe-automation-record {
+	display: grid;
+	grid-template-columns: var(--scribe-icon-sm) minmax(0, 1fr);
+	gap: var(--scribe-space-half) var(--scribe-space-2);
+	align-items: start;
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-md);
+}
+
+.scribe-automation-record:hover {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-automation-record > .scribe-ui-icon {
+	margin-top: var(--scribe-space-half);
+}
+
+.scribe-automation-record[data-ok="true"] > .scribe-ui-icon {
+	color: var(--scribe-success);
+}
+
+.scribe-automation-record[data-ok="false"] > .scribe-ui-icon {
+	color: var(--scribe-danger);
+}
+
+.scribe-automation-record-title {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 0 var(--scribe-space-2);
+	min-width: 0;
+	margin: 0 0 var(--scribe-space-half);
+	font-size: var(--scribe-font-size-sm);
+	line-height: 1.5;
+}
+
+.scribe-automation-record-title > time {
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.scribe-automation-record-meta {
+	margin: 0;
+	font-size: var(--scribe-font-size-xs);
+	line-height: 1.5;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-record-link {
+	justify-self: start;
+	margin-top: var(--scribe-space-half);
+	--scribe-button-ink: var(--scribe-text-muted);
+}
+
+.scribe-automation-record-link:hover {
+	--scribe-button-ink: var(--scribe-text);
+}
+
+.scribe-automation-record-more {
+	margin-top: var(--scribe-space-2);
+}
+
+.scribe-automation-day {
+	margin: var(--scribe-space-2) 0 var(--scribe-space-half);
+	padding-inline-start: var(--scribe-space-2);
+	font-size: var(--scribe-font-size-xs);
+	line-height: 1.5;
+	font-weight: var(--scribe-weight-medium);
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-day:first-child {
+	margin-top: 0;
+}
+
+.scribe-ui .scribe-automation-filter-menu {
+	min-width: min(15rem, 90vw);
+}
+
+.scribe-automation-filter-heading {
+	padding: var(--scribe-space-1) var(--scribe-space-2) var(--scribe-space-2);
+	font-size: var(--scribe-font-size-xs);
+	line-height: 1.5;
+	color: var(--scribe-text-muted);
+}
+
+.scribe-automation-filter-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto var(--scribe-icon-sm);
+	align-items: center;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-md);
+	cursor: var(--scribe-cursor);
+}
+
+.scribe-automation-filter-label {
+	min-width: 0;
+	font-size: var(--scribe-font-size-sm);
+}
+
+.scribe-automation-filter-current {
+	font-size: var(--scribe-font-size-xs);
+	color: var(--scribe-text-muted);
+	text-align: end;
+}
+
+.scribe-automation-filter-row > .scribe-ui-icon {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-ui .scribe-automation-filter-submenu {
+	min-width: 12rem;
+}
+
+.scribe-automation-filter-option {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-automation-filter-option > .scribe-ui-icon {
+	color: var(--scribe-accent);
+}
+
+.scribe-ui .scribe-automation-menu .scribe-ui-popup-item {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	white-space: normal;
+}
+
+.scribe-automation-menu .scribe-ui-popup-item > span:not(.scribe-ui-icon) {
+	display: grid;
+}
+
+.scribe-automation-menu small {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+}
+
+.scribe-automation-menu .scribe-ui-popup-sep {
+	height: 1px;
+	margin-inline: var(--scribe-space-1);
+	background: var(--scribe-border);
+}
+
+.scribe-ui .scribe-automation-menu {
+	min-width: min(15rem, 90vw);
+}
+
+.scribe-automation-modal {
+	width: min(66rem, 92vw);
+}
+
+.scribe-automation-modal > .modal-content {
+	height: min(42rem, 70vh);
+	overflow: hidden;
+}
+
+.scribe-automation-editor-modal {
+	width: min(42rem, 92vw);
+}
+
+.scribe-automation-editor-modal > .modal-content {
+	max-height: min(46rem, 82vh);
+	overflow-y: auto;
+}
+
+.workspace-leaf-content[data-type="scribe-automation-view"] > .scribe-ui.view-content {
+	min-height: 0;
+	overflow: hidden;
+	padding: 0;
+}
+
+.scribe-ui .scribe-automation :is(.scribe-automation-head, .scribe-automation-empty-actions, .scribe-automation-editor-actions)
+	.scribe-ui-button[data-variant="primary"] {
+	--scribe-button-ink: light-dark(var(--scribe-text), var(--scribe-surface));
+}
+
+@container scribe-automation (min-width: 640px) {
+	.scribe-automation-reco {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@container scribe-automation (width < 640px) {
+	.scribe-automation-head {
+		flex-wrap: wrap;
+	}
+
+	.scribe-automation-title {
+		flex-basis: 100%;
+	}
+
+	.scribe-automation-head-actions {
+		flex-wrap: wrap;
+		width: 100%;
+	}
+
+	.scribe-automation-search {
+		flex: 1 1 8rem;
+		min-width: 8rem;
+		max-width: none;
+	}
+
+	.scribe-automation-hero {
+		padding: var(--scribe-space-4) var(--scribe-space-2) var(--scribe-space-3);
+	}
+
+	.scribe-automation-detail-head {
+		flex-wrap: wrap;
+	}
+
+	.scribe-automation-detail-actions {
+		width: 100%;
+		justify-content: flex-end;
+	}
+
+	.scribe-automation-action-label,
+	.scribe-automation-summary-action-label {
+		display: none;
+	}
+
+	.scribe-automation-tabs {
+		padding-inline: var(--scribe-space-3);
+	}
+
+	.scribe-automation-detail-body {
+		padding-inline: var(--scribe-space-3);
+	}
+}
+
 /* @scribe-ui:end */
+

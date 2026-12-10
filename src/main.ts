@@ -14,6 +14,9 @@ import { openSubagentSupervisor } from './interaction/subagentSupervisor';
 import { ConversationViews } from './interaction/conversationViews';
 import { PositionedView } from './interaction/positionedView';
 import { USAGE_VIEW, USAGE_VIEW_ICON, UsageView, openUsageModal, usageViewTitle } from './interaction/usage/UsageView';
+import { AUTOMATION_ICON, AUTOMATION_VIEW, AutomationView, openAutomationModal } from './interaction/automation/AutomationView';
+import { createAutomationService, type AutomationService } from './orchestration/automation/service';
+import { automationDraftTool } from './tools/automationDraftTool';
 import { vaultItemsToReferences } from './interaction/droppedReferences';
 import { ScribeAiSettingTab } from './interaction/SettingsTab';
 import { registerSmoothCaret } from './interaction/smoothCaret';
@@ -48,6 +51,7 @@ declare const __SCRIBE_UI_GALLERY__: boolean;
 
 export default class ScribeAiPlugin extends Plugin {
 	services!: ScribeServices;
+	automation!: AutomationService;
 	conversationViews = new ConversationViews(this.app.workspace);
 	readonly noteDialogs = new NoteDialogs(this);
 	readonly activeNote = new ActiveNote(this.app);
@@ -56,6 +60,8 @@ export default class ScribeAiPlugin extends Plugin {
 	private writeSettings!: (settings: ScribeSettings) => Promise<void>;
 	private readonly annotationView = new PositionedView(this.app.workspace, ANNOTATION_VIEW, close => openAnnotationModal(this, close));
 	private readonly usageView = new PositionedView(this.app.workspace, USAGE_VIEW, close => openUsageModal(this, close));
+	private readonly automationView = new PositionedView(this.app.workspace, AUTOMATION_VIEW, close => openAutomationModal(this, close));
+	private automationDraftChat?: string;
 	private agentSupervisor?: ReturnType<typeof openSubagentSupervisor>;
 
 	async onload() {
@@ -75,6 +81,7 @@ export default class ScribeAiPlugin extends Plugin {
 			draft: (...args) => openSkillDraftReview(this.app, ...args),
 			install: (...args) => openGithubSkillReview(this.app, ...args),
 		}, (next) => this.saveMcpSettings(next), async (id) => {
+			if (this.automationDraftChat === id) this.automationDraftChat = undefined;
 			this.conversationViews.closeConversation(id);
 			this.services.logs.remove(id);
 			try {
@@ -82,6 +89,12 @@ export default class ScribeAiPlugin extends Plugin {
 			} catch {
 				new Notice(uiText().saveFailed);
 			}
+		}, automationDraftTool(id => this.automationDraftChat === id, async rule => {
+			await this.openAutomation();
+			this.automation.offerDraft(rule);
+		}));
+		this.automation = createAutomationService({
+			path: storage.automationPath, sign: localState.signAutomation, sessions: this.services.orchestration.sessions,
 		});
 		storage.setSessionCapabilities(async () => {
 			const enabled = settings.modelOverrides[settings.providerId]?.[settings.model]?.capabilities?.tools
@@ -124,6 +137,8 @@ export default class ScribeAiPlugin extends Plugin {
 		this.registerView(SUBAGENT_VIEW_TYPE, (leaf) => new SubagentView(leaf, this));
 		this.registerView(ANNOTATION_VIEW, (leaf) => new AnnotationView(leaf, this));
 		this.registerView(USAGE_VIEW, (leaf) => new UsageView(leaf, this));
+		this.registerView(AUTOMATION_VIEW, (leaf) => new AutomationView(leaf, this));
+		onPluginLayoutReady(this, () => this.startAutomation());
 		onPluginLayoutReady(this, () => workspace.detachLeavesOfType(SIDE_CHAT_VIEW_TYPE));
 		this.register(() => this.app.workspace.detachLeavesOfType(SIDE_CHAT_VIEW_TYPE));
 
@@ -137,6 +152,9 @@ export default class ScribeAiPlugin extends Plugin {
 				void this.usageView.open(normalizePanelLocation(settings.usageLocation))
 					.catch(() => new Notice(tr('usage-view-failed')));
 			} },
+			{ icon: AUTOMATION_ICON, label: tr('automation-title'), run: () => {
+				void this.openAutomation().catch(() => new Notice(tr('automation-open-failed')));
+			} },
 			{ icon: 'settings', label: slashCommandText().describe('config'), run: () => {
 				void openScribeSettings(this).catch(() => new Notice(tr('open-scribe-ai-from-obsidian-settings')));
 			} },
@@ -144,7 +162,7 @@ export default class ScribeAiPlugin extends Plugin {
 
 		this.addSettingTab(new ScribeAiSettingTab(this.app, this));
 		registerSmoothCaret(this);
-		// 补全扩展常驻注册，是否发请求由设置里的开关和密钥决定。读已校验的设置，避免每次按键重新归一。
+		// 补全扩展常驻注册，读取已校验的配置，避免每次按键重新归一。
 		this.registerEditorExtension(completionExtension(this.services.completion,
 			() => this.services.settings.completion ?? DEFAULT_COMPLETION_SETTINGS));
 		this.noteDialogs.register();
@@ -178,10 +196,52 @@ export default class ScribeAiPlugin extends Plugin {
 		this.agentSupervisor?.close();
 		this.annotationView.dispose();
 		this.usageView.dispose();
+		this.automationView.dispose();
+		this.automation?.dispose();
 		diagnostics.useSink(undefined);
 		this.services?.orchestration.sessions.dispose();
 		this.services?.tools.mcp?.dispose();
 		this.services?.interactiveViews?.dispose();
+	}
+
+	private openAutomation() {
+		return this.automationView.open(normalizePanelLocation(this.services.settings.automationLocation));
+	}
+
+	private startAutomation() {
+		const workspace = this.app.workspace;
+		const windows = new Map<Window, AbortController>();
+		const track = (win: Window) => {
+			if (windows.has(win)) return;
+			const controller = new AbortController();
+			windows.set(win, controller);
+			for (const event of ['keydown', 'pointerdown', 'pointermove', 'wheel']) {
+				win.addEventListener(event, value => { if (value.isTrusted) this.automation.activity(); },
+					{ signal: controller.signal, capture: true, passive: true });
+			}
+		};
+		track(window);
+		workspace.iterateAllLeaves(leaf => {
+			const win = leaf.view.containerEl.ownerDocument.defaultView;
+			if (win) track(win);
+		});
+		this.registerEvent(workspace.on('window-open', (_, win) => track(win)));
+		this.registerEvent(workspace.on('window-close', (_, win) => {
+			windows.get(win)?.abort();
+			windows.delete(win);
+		}));
+		this.register(() => windows.forEach(controller => controller.abort()));
+		const tick = () => { void this.automation.tick().catch(console.error); };
+		this.registerInterval(window.setInterval(tick, 5_000));
+		void this.automation.load().then(tick).catch(console.error);
+	}
+
+	async openAutomationChat() {
+		await this.activateChatView();
+		const leaf = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0];
+		await leaf?.loadIfDeferred?.();
+		if (!(leaf?.view instanceof ChatView)) throw new Error(tr('the-chat-window-could-not-be-opened'));
+		await leaf.view.openAutomationDraft(tr('automation-chat-draft') + ' ', id => { this.automationDraftChat = id; });
 	}
 
 	openSubagent(conversationId: string, agentId: string) {
@@ -391,7 +451,7 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 	}
 
-	async savePanelSettings(update: Pick<ScribeSettings, 'annotationLocation' | 'annotationDisplay' | 'usageLocation'>): Promise<void> {
+	async savePanelSettings(update: Pick<ScribeSettings, 'annotationLocation' | 'annotationDisplay' | 'usageLocation' | 'automationLocation'>): Promise<void> {
 		await this.enqueueSettingsSave(async () => {
 			const { settings } = this.services;
 			await this.writeSettings({ ...settings, ...update });

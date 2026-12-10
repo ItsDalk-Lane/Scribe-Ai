@@ -48,7 +48,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 		const settingsPage: SettingDefinitionRender = {
 			name: this.plugin.manifest.name,
 			aliases: [
-				text.generalTab, text.chatLocation, tr('annotations-view-location'), tr('usage-view-location'), text.confirmChatRemoval,
+				text.generalTab, text.chatLocation, tr('annotations-view-location'), tr('usage-view-location'), tr('automation-location'), text.confirmChatRemoval,
 				tr('smooth-caret'),
 				text.personalizationTab, text.customInstructions, tr('long-term-memory'),
 				text.modelsTab, text.models, tr('model-providers'),
@@ -108,7 +108,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 							await this.plugin.saveSettings();
 						}),
 				);
-			const addPanelLocation = (field: 'annotationLocation' | 'usageLocation', name: string, description: string) => new Setting(generalGroup)
+			const addPanelLocation = (field: 'annotationLocation' | 'usageLocation' | 'automationLocation', name: string, description: string) => new Setting(generalGroup)
 				.setName(name)
 				.setDesc(description)
 				.addDropdown((dropdown) => dropdown
@@ -123,6 +123,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 					}));
 			addPanelLocation('annotationLocation', tr('annotations-view-location'), tr('annotations-view-location-description'));
 			addPanelLocation('usageLocation', tr('usage-view-location'), tr('usage-view-location-description'));
+			addPanelLocation('automationLocation', tr('automation-location'), tr('automation-location-help'));
 
 			if (process.platform === 'win32') {
 				new Setting(generalGroup)
