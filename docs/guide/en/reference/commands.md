@@ -1,0 +1,51 @@
+[User guide](../README.md) / Reference and troubleshooting
+
+# Settings and commands
+
+## Settings tabs
+
+Open **Obsidian Settings → Scribe Ai**.
+
+| Tab | Settings |
+| --- | --- |
+| General | Placement of chat and panels, confirmation for deletion and archiving, smooth caret, media output folders, and Windows shell choice |
+| Personalization | Vault instructions, trusted folder instructions, and long-term memory |
+| Models | Providers, credentials, protocols, model capabilities, and context limits |
+| Services | Media, document analysis, web search, completion, quick actions, and annotations |
+| Skills | View, enable, create, or import skills, shared directories, and skill catalog limits |
+| Subagents | Delegation modes, lower-cost read-only routing, concurrency, depth, and roles |
+| MCP | Add, import, or export servers, enable individual tools, and control how definitions are loaded |
+| Advanced | Model proxy, command permissions, app data and logs, retention, tool concurrency, caching, and plugin version |
+
+## Slash commands
+
+Type `/` at the start of the composer to see the commands available there. Some entries depend on your model, history, active task, and queue.
+
+| Command | What it does | Chats |
+| --- | --- | --- |
+| `/plan [task]` | Switch to Plan mode, optionally sending the task | Agent |
+| `/goal [objective]` | Start a goal, or use `edit`, `pause`, `resume`, and `clear` | Agent |
+| `/review [instruction]` | Review a note or recorded changes | Agent |
+| `/diff` | View recorded file changes | Agent |
+| `/approve` | Inspect a blocked operation and allow one eligible retry | Agent |
+| `/skills` | Browse and select skills | Agent and Agent side chat |
+| `/mcp` | Browse or select MCP services. Regular chat uses eligible read-only tools | Agent, regular, and Agent side chat |
+| `/agents` | Choose a subagent role. Alias `/subagents` | Agent |
+| `/side [question]` | Open a side chat. Alias `/btw` | Agent and regular |
+| `/compact` | Summarize earlier history for future requests | Agent and regular |
+| `/recap` | Summarize the conversation's progress | Agent and regular |
+| `/export [vault path]` | Save the conversation as Markdown | Agent, regular, and their side chats |
+| `/presets` | Create, edit, or run up to ten reusable prompts and commands | Agent and regular |
+| `/warnings` | View recent errors and warnings | Agent, regular, and their side chats |
+| `/config` | Open plugin settings | Agent and regular |
+| `/clear [title]` | Start a new chat with an optional title | Agent and regular |
+
+For example, use `/export Research/Interview Notes.md`. Create the parent folder first. Choose another filename if it already exists.
+
+## Obsidian command palette and ribbon
+
+Search the command palette for **Scribe Ai** to find **Open agent chat**, **Manage background assistants**, and **View annotations whose note is missing**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
+
+The ribbon also opens the annotations, usage, and settings panels, plus Automation in preview builds. The note header opens regular chat, note chat history, and eligible project chats in builds with note projects.
+
+[Chats and history](../workflows/chats.md) · [Troubleshooting](troubleshooting.md)

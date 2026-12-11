@@ -1,0 +1,44 @@
+[User guide](../README.md) / How-to guides
+
+# Agent tasks, plans, and goals
+
+Open Agent chat and select a text model with tool support. State what the Agent should read, what it should produce, and how you will check it. Send a single task directly, use Plan mode for work that benefits from a review, and use a goal to carry work across several rounds.
+
+## Review a plan before running it
+
+1. Attach the relevant material. Send `/plan Turn these review notes into an action list`, or enter `/plan` and then describe the work.
+2. Read the proposed steps, changes, acceptance criteria, and open decisions. Refine the plan in chat, or edit its text.
+3. Choose **Execute plan**. **Execute in a fresh context** reduces the prior discussion carried into the execution turn and includes the approved plan.
+4. Handle tool requests under the execution mode you chose. Check the location and proposed changes before creating or editing a file.
+5. Open the output and run `/diff` to inspect recorded changes from the chat.
+
+![Enter a slash to open the command menu, then choose Plan. You can also type /plan directly.](../../../readme/en/slash-menu.png)
+
+Plan mode investigates the task and prepares a proposal. Leaving Plan mode returns to regular Agent execution. Executing a plan starts the task under the current mode. Subsequent approvals still apply.
+
+### What to check before execution
+
+| Check | What to look for |
+| --- | --- |
+| Inputs | Correct notes, versions, folders, and selections. Use full paths to distinguish duplicate titles |
+| Scope | Which files the Agent will create or edit, and which text it should preserve |
+| Acceptance criteria | Conditions you can verify in the actual output |
+| Open decisions | Unknown owners, dates, or release decisions should be left unresolved or answered explicitly |
+
+If a file changed after approval, read its latest version and ask for an updated diff. [Quickstart walkthrough](../start/quickstart.md) · [Permissions and approvals](../reference/permissions.md)
+
+## Track work and review changes
+
+The Agent can track steps as pending, active, or complete. It receives updates after tool batches, on resume, and after context compaction. Confirm the result against the actual files and evidence.
+
+Use `/review` to inspect a note or changes. Ask for issues in severity order with locations. Use `/diff` to inspect what the chat changed.
+
+## Work toward a goal
+
+1. Send `/goal Review this week's meeting notes and deliver an action list`. Include any critical criteria because work can start immediately.
+2. Select **Edit** on the goal card to enter one criterion per line. For example, require a source path per item, mark unknown owners as unconfirmed, and create a Markdown note at the stated path. Saving pauses the goal. Review it and select **Resume**.
+3. Check the number of rounds and verified or remaining criteria. If progress stalls or an independent review cannot verify an item, inspect the last round, attach more evidence, or refine the goal.
+
+The goal can continue while the chat is open and available. Resume manually after closing or reopening the chat. Verification can make additional model calls. The goal card and `/goal pause`, `/goal edit`, `/goal resume`, and `/goal clear` control the goal.
+
+[Automation](automation.md) · [Permissions and approvals](../reference/permissions.md) · [Model request traces](../reference/usage.md)

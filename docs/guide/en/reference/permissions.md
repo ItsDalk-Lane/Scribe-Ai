@@ -1,0 +1,43 @@
+[User guide](../README.md) / Reference and troubleshooting
+
+# Permissions and approvals
+
+An Agent proposes an operation. The plugin checks the target and current execution mode before deciding whether it can run or requires approval. Access to a file, changing it, and sending it to an external service are separate actions.
+
+## Execution modes
+
+Choose a mode in the Agent composer. New installations start with **Ask for approval**. A new chat can inherit the most recently used mode, so check it before sending.
+
+| Mode | What happens | When to use it |
+| --- | --- | --- |
+| Ask for approval | Reads ordinary files directly. You approve file writes, conversation changes, and commands that need broader access. You can review outgoing data and recipients when an external request asks for approval | First use, sensitive material, or tasks where you want to inspect edits |
+| Approve for me | Your selected model reviews proposed writes, chat changes, unshared external reads, and commands that need broader access. This sends operation details and can add requests | Recurring, clearly bounded tasks that can use automatic review |
+| Full access | Uses your OS account's permissions, including access to reachable Obsidian settings and private plugin data. Commands run outside the sandbox and can access files and the network | Tasks with an understood scope where you accept the effects |
+
+A sandbox limits what a command can reach. Supported macOS Bash environments can run local read-only commands offline. Writes, broader access, and commands without the applicable sandbox follow the selected mode. On Windows, choose Bash or PowerShell under **General**. Other platforms use Bash.
+
+## Read an approval card
+
+1. Check the operation, target path, or recipient.
+2. Expand the diff for an edit. For a new note, review the draft and use **Edit draft** when available. For commands, read the whole command and its working directory.
+3. **Allow** approves the operation once. You can deny it, or tell the model how to proceed instead.
+4. If you choose to allow the operation and switch modes, the next tools and new turns in that chat follow the new mode. If the normal picker is locked, wait for the current task and queued work.
+5. If a denied operation appears under `/approve`, inspect it before allowing a single retry. If automatic review lacks enough evidence, clarify the intended scope and resubmit a smaller request.
+
+![A file approval shows the destination and proposed changes. Check both before choosing Allow.](../../../readme/en/file-approval.png)
+
+Approval for access to an outside path applies to the specific operation. Check whether a reference is suitable to send before attaching it to a model request.
+
+## Manage remembered commands
+
+**Always allow this command** can appear on some command approval cards. It matches the exact command and directory, with workspace matching where applicable. A command that invokes a script can have different effects after the script changes.
+
+Use **Advanced → Command permissions → Allowed commands** to remove an entry or clear the list.
+
+## Inspect or recover edits
+
+- Run `/diff` to inspect file changes recorded in the conversation. Open the actual file for its current contents.
+- In Full access, built-in tools check for backups before changing or deleting protected files. Explicit backup, deletion, and restore tools are also available in this mode. Use a backup recorded for the exact path you want to restore.
+- Shell commands run independently of the built-in file backup checks. Use an independent copy or version control when recovery matters.
+
+[Agent tasks and plans](../workflows/agent.md) · [Data and outgoing requests](data.md)

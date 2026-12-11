@@ -1,3 +1,4 @@
+import js from '@eslint/js';
 import obsidianmd from 'eslint-plugin-obsidianmd';
 import globals from 'globals';
 import { globalIgnores, defineConfig } from 'eslint/config';
@@ -30,6 +31,7 @@ export default defineConfig(
 		'.pi',
 		'scripts',
 		'dist',
+		'docs/site/dist/',
 		'esbuild.config.mjs',
 		'version-bump.mjs',
 		'versions.json',
@@ -39,6 +41,7 @@ export default defineConfig(
 		'tsconfig.json',
 	]),
 	{
+		ignores: ['docs/site/**'],
 		languageOptions: {
 			globals: {
 				...globals.browser,
@@ -52,7 +55,17 @@ export default defineConfig(
 			},
 		},
 	},
-	...obsidianmd.configs.recommended,
+	{ ignores: ['docs/site/**'], extends: [obsidianmd.configs.recommended] },
+	{
+		files: ['docs/site/**/*.mjs'],
+		extends: [js.configs.recommended],
+		languageOptions: { globals: globals.nodeBuiltin },
+	},
+	{
+		files: ['docs/site/**/*.js'],
+		extends: [js.configs.recommended],
+		languageOptions: { globals: globals.browser },
+	},
 	{
 		files: ['src/interaction/SettingsTab.ts'],
 		rules: {
