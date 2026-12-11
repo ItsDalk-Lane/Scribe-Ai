@@ -4,8 +4,8 @@ import type ScribeAiPlugin from '../../main';
 import { resolveUsageRange, usageSelectionWindow, type UsageRangeState } from '../../orchestration/usageRange';
 import { summarizeUsage, usageChartKind, usageProviders } from '../../orchestration/usageStats';
 import type { UsageLedger, UsageRecord } from '../../orchestration/storage/usageLedger';
+import type { ModelTraces } from '../../orchestration/storage/modelTrace';
 import { EmptyState } from '../../ui/EmptyState';
-import { IconButton } from '../../ui/IconButton';
 import { Spinner } from '../../ui/Spinner';
 import { createHostContentRoot } from '../../ui/host/createHostContentRoot';
 import { createModalContentRoot } from '../../ui/host/createModalContentRoot';
@@ -15,6 +15,7 @@ import { UsageDateFilter } from './UsageDateFilter';
 import { UsageHoverProvider } from './UsageHoverCard';
 import { UsageLocaleProvider, useUsageLocale } from './usageLocale';
 import { UsageMetrics } from './UsageMetrics';
+import { UsageTrace } from './UsageTrace';
 import { UsageModelFilter, type UsageChoice } from './UsageModelFilter';
 import { usageSettingsText } from './usageSettingsText';
 
@@ -22,14 +23,15 @@ export const USAGE_VIEW = 'scribe-usage-view';
 export const USAGE_VIEW_ICON = 'chart-column-decreasing';
 export const usageViewTitle = () => usageSettingsText().title;
 
-function UsagePage({ ledger, providerLabel }: { ledger: UsageLedger; providerLabel: (id: string) => string }) {
+function UsagePage({ ledger, traces, app, providerLabel }: {
+	ledger: UsageLedger; traces?: ModelTraces; app: ScribeAiPlugin['app']; providerLabel: (id: string) => string;
+}) {
 	const { text } = useUsageLocale();
 	const [records, setRecords] = useState<readonly UsageRecord[]>();
 	const [failed, setFailed] = useState(false);
 	const [range, setRange] = useState<UsageRangeState>({ preset: 'all', start: 0, end: 0, followNow: false });
 	const [choice, setChoice] = useState<UsageChoice>({});
 	const [metric, setMetric] = useState<UsageMetric>('tokens');
-	const [expanded, setExpanded] = useState(true);
 	const [selection, setSelection] = useState<{ start: string; end: string } | null>(null);
 	useEffect(() => {
 		let active = true;
@@ -71,36 +73,35 @@ function UsagePage({ ledger, providerLabel }: { ledger: UsageLedger; providerLab
 				label={providerLabel} onChange={setChoice} />
 		</div>
 		{records.length === 0 ? <EmptyState as="div">{text.empty}</EmptyState> : <section className="scribe-usage-card" aria-label={text.overview}>
-			<UsageMetrics summary={shown} metric={metric} onMetric={(next) => { setMetric(next); setExpanded(true); }} />
-			<div className="scribe-usage-divider">
-				<IconButton icon="chevron-down" size="sm" className="scribe-usage-collapse" aria-expanded={expanded}
-					aria-label={expanded ? text.collapseChart : text.expandChart} onClick={() => setExpanded(!expanded)} />
-			</div>
-			{expanded && (heat
+			<UsageMetrics summary={shown} metric={metric} onMetric={setMetric} />
+			{heat
 				? <UsageHeatmap full={full} shown={shown} metric={metric} start={window.start} end={window.end}
 					selection={selection} onSelection={setSelection} onDrill={drill} />
-				: <UsageBarChart buckets={full.buckets} granularity={window.granularity} metric={metric} />)}
+				: <UsageBarChart buckets={full.buckets} granularity={window.granularity} metric={metric} />}
 		</section>}
+		{traces && <UsageTrace app={app} traces={traces} revision={records} providerLabel={providerLabel}
+			filter={{ ...scope, ...(range.preset === 'all' && !selectedWindow && { start: 0 }), ...selectedWindow }} />}
 	</div>;
 }
 
 function UsageContent({ plugin }: { plugin: ScribeAiPlugin }) {
-	const { settings, communication, usageLedger } = plugin.services;
+	const { settings, communication, usageLedger, orchestration } = plugin.services;
 	const label = (id: string) => settings.communication.providerNames[id] ?? settings.customProviders[id]?.label
 		?? communication.models.providers().find((provider) => provider.id === id)?.label ?? id;
 	return <UsageLocaleProvider><UsageHoverProvider>
-		<UsagePage ledger={usageLedger} providerLabel={label} />
+		<UsagePage ledger={usageLedger} traces={orchestration?.conversations.modelTraces} app={plugin.app} providerLabel={label} />
 	</UsageHoverProvider></UsageLocaleProvider>;
 }
 
 export function openUsageModal(plugin: ScribeAiPlugin, onClose: () => void): Modal {
 	const modal = new Modal(plugin.app);
 	modal.modalEl.addClass('scribe-usage-modal');
-	modal.modalEl.setAttrs({ role: 'dialog', 'aria-label': usageViewTitle() });
+	const titleId = 'scribe-usage-' + crypto.randomUUID();
+	modal.modalEl.setAttrs({ role: 'dialog', 'aria-labelledby': titleId });
 	const root = createModalContentRoot(modal, plugin.app.keymap);
 	modal.onClose = () => { root.unmount(); onClose(); };
 	modal.open();
-	root.render(<UsageContent plugin={plugin} />);
+	root.render(<><span id={titleId} hidden>{usageViewTitle()}</span><UsageContent plugin={plugin} /></>);
 	return modal;
 }
 

@@ -1,3 +1,4 @@
+import { removeLegacyProjectDefaults } from '../orchestration/storage/legacyProjectDefaults';
 import { withinWorkspace, validWorkspace, type Workspace } from '../orchestration/workspace';
 import { isAbsolute } from 'node:path';
 import { TOOL_NOT_APPROVED } from '../types';
@@ -164,7 +165,7 @@ export function parseChatGoal(value: unknown): ChatGoal | undefined {
 		checks: progress.checks.map(check => check.evidence === vaultCommandEvidence && goalExitCommand(check.criterion)
 			? { ...check, evidence: workspaceCommandEvidence } : check),
 	} : progress;
-	return {
+	const goal: ChatGoal = {
 		objective, usedRounds, totalRounds, status,
 		...(workedMs !== undefined && { workedMs }),
 		...(reason === 'limit' ? { reason: 'manual' } :
@@ -175,6 +176,8 @@ export function parseChatGoal(value: unknown): ChatGoal | undefined {
 		...(skillMentions && { skillMentions }), ...(skillScope && { skillScope }), ...(skillNotePaths && { skillNotePaths }),
 		...(plan && { plan }), ...(savedChecks && { progress: savedChecks }),
 	};
+	removeLegacyProjectDefaults(goal, value.project);
+	return goal;
 }
 
 export function restoreChatGoal(value: unknown): ChatGoal | undefined {

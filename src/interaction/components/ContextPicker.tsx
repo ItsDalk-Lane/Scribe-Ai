@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../ui/Disclosure';
 import { tr } from '../locales/translate';
 import { basename, isAbsolute } from 'node:path';
 import { Platform } from 'obsidian';
@@ -61,7 +62,7 @@ export function ContextChips({ app, refs, quotes, disabled, onRemove, onRemoveQu
 				<details className="scribe-selection-preview" onToggle={({ currentTarget }) => {
 					currentTarget.parentElement?.classList.toggle('is-open', currentTarget.open);
 				}}>
-					<summary><Icon name={group.history ? 'message-circle' : 'quote'} />{group.title}</summary>
+					<DisclosureSummary hideIndicator><Icon name={group.history ? 'message-circle' : 'quote'} />{group.title}</DisclosureSummary>
 					<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{group.quotes.join('\n\n')}</pre>
 				</details>
 				<IconButton icon="x" variant="ghost" size="sm" className="scribe-context-chip-remove"

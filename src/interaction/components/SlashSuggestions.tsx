@@ -6,7 +6,7 @@ import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
 import { ListItem } from '../../ui/ListItem';
-import { SuggestionPopover } from '../../ui/Suggestions';
+import { SuggestionList, SuggestionPopover, SuggestionSearch } from '../../ui/Suggestions';
 import { Textarea } from '../../ui/Textarea';
 import { useHostDocument } from '../../ui/host/PortalProvider';
 import { setTooltip } from '../../ui/host/tooltip';
@@ -304,17 +304,24 @@ function SlashPanelView({ panel, anchor, focusPanel, labelId, settle, text }: {
 	const labels = uiText();
 	const [value, setValue] = useState(panel.kind === 'prompt' ? panel.initial : '');
 	const [filter, setFilter] = useState('');
+	const [active, setActive] = useState(0);
 	const field = useRef<HTMLInputElement | HTMLTextAreaElement>(null);
 	const filterField = useRef<HTMLInputElement>(null);
+	const panelList = useRef<HTMLDivElement>(null);
 	const host = useRef<HTMLDivElement>(null);
+	const optionsId = useId();
 	const reading = panel.kind === 'panel' && panel.appearance === 'reading';
 	const readingTheme = useSlashReadingTheme(reading ? anchor : null);
 	const back = () => settle(panel, panel.backValue, false);
 	const close = () => settle(panel, panel.closeValue, true);
+	const rows = panel.kind === 'choose' ? panel.items(filter) : [];
+	const selected = Math.min(active, Math.max(rows.length - 1, 0));
+	const activeId = panel.kind === 'choose' && panel.search && rows.length ? `${optionsId}-${selected}` : undefined;
 
 	useEffect(() => {
 		setValue(panel.kind === 'prompt' ? panel.initial : '');
 		setFilter('');
+		setActive(0);
 		if (panel.kind === 'prompt') {
 			field.current?.focus();
 			field.current?.select();
@@ -324,6 +331,24 @@ function SlashPanelView({ panel, anchor, focusPanel, labelId, settle, text }: {
 			focusPanel();
 		}
 	}, [panel, focusPanel]);
+
+	useEffect(() => {
+		panelList.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+	}, [activeId, filter, panel]);
+
+	/** 带搜索的选择面板与引用菜单共用建议原语：方向键循环、回车确认，候选行不进 Tab 序。 */
+	function searchKeys(event: ReactKeyboardEvent<HTMLInputElement>) {
+		if (isImeComposing(event.nativeEvent)) return;
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			if (!rows.length) return;
+			const step = event.key === 'ArrowDown' ? 1 : -1;
+			setActive((selected + step + rows.length) % rows.length);
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+			if (!event.repeat && rows.length) settle(panel, rows[selected], false);
+		}
+	}
 
 	useEffect(() => {
 		if (!host.current) return;
@@ -343,16 +368,24 @@ function SlashPanelView({ panel, anchor, focusPanel, labelId, settle, text }: {
 			<IconButton icon="x" size="sm" variant="ghost" aria-label={text.close} title={text.close} onClick={close} />
 		</div>
 		{panel.kind === 'choose' && <>
-			{panel.search && <Input ref={filterField} className="scribe-slash-panel-field" type="search" value={filter}
-				aria-label={panel.title} placeholder={panel.title} onChange={(event) => setFilter(event.currentTarget.value)} />}
-			<div className="scribe-slash-panel-list">
-				{panel.items(filter)
-					.map((item, index) => <ListItem as="div" role="presentation" key={index}>
-						<Button variant="ghost" className="scribe-slash-row" onClick={() => settle(panel, item, false)}>
-							<span className="scribe-slash-name">{panel.label(item)}</span>
-						</Button>
-					</ListItem>)}
-			</div>
+			{panel.search && <SuggestionSearch ref={filterField} className="scribe-slash-panel-field" type="search" value={filter}
+				optionsId={optionsId} activeId={activeId} aria-label={panel.title} placeholder={panel.title}
+				onChange={(event) => { setFilter(event.currentTarget.value); setActive(0); }} onKeyDown={searchKeys} />}
+			{panel.search ? <SuggestionList ref={panelList} className="scribe-slash-panel-list" id={optionsId}
+				labelId={`${optionsId}-label`} aria-label={panel.title}>
+				{rows.map((item, index) => <ListItem as="div" role="presentation" key={index}>
+					<Button variant="ghost" className="scribe-slash-row" role="option" id={`${optionsId}-${index}`} tabIndex={-1}
+						aria-selected={index === selected} onMouseDown={(event) => event.preventDefault()} onClick={() => settle(panel, item, false)}>
+						<span className="scribe-slash-name">{panel.label(item)}</span>
+					</Button>
+				</ListItem>)}
+			</SuggestionList> : <div className="scribe-slash-panel-list">
+				{rows.map((item, index) => <ListItem as="div" role="presentation" key={index}>
+					<Button variant="ghost" className="scribe-slash-row" onClick={() => settle(panel, item, false)}>
+						<span className="scribe-slash-name">{panel.label(item)}</span>
+					</Button>
+				</ListItem>)}
+			</div>}
 		</>}
 		{panel.kind === 'prompt' && <>
 			{panel.multiline

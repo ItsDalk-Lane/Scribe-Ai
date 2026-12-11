@@ -1,3 +1,4 @@
+import { updateDisclosure } from '../../ui/Disclosure';
 import { tr } from '../locales/translate';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { formatWorkingElapsed } from '../formatWorkingElapsed';
@@ -48,7 +49,7 @@ export default function ChatGoalStatus({ goal, hide = false, readOnly }: { goal:
 		{value && !hide && <section className="scribe-goal-status" data-status={value.status} aria-label={text.title}>
 			<div className="scribe-goal-status-row">
 				<Button variant="ghost" className="scribe-goal-status-toggle" aria-expanded={goal.opened} aria-controls={detailsId}
-					onClick={() => goal.setOpened(!goal.opened)}>
+					onClick={event => updateDisclosure(event.currentTarget, () => goal.setOpened(!goal.opened))}>
 					<span className="scribe-goal-status-icon"><Icon name="target" /></span>
 					<strong>{text[value.status]}</strong>
 					<span className="scribe-goal-status-objective" ref={node => { if (node) setTooltip(node, value.objective); }}>{value.objective}</span>

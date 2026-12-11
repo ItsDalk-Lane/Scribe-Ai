@@ -33,7 +33,7 @@ Record when the issue happened, which model you chose, and where you started the
 
 ## Files, attachments, and editor
 
-- **A source is missing from the answer.** Check the references, project scope, and file version. Ask for a specific path, property, or heading, along with a quote and line number.
+- **A source is missing from the answer.** Check the attached references, current workspace, and file version. Ask for a specific path, property, or heading, along with a quote and line number.
 - **PDF or Office analysis fails.** Check **Services → Document analysis** for the selected PDF model or file parsing key. Verify file format and size. Try a small supported file.
 
   ![① Open Document analysis under Services. ② Check the PDF analysis model. ③ If you use file parsing, check its API key below. Each route uses the model or credentials selected here.](../../../readme/en/troubleshoot-document-settings.png)
@@ -48,12 +48,13 @@ Record when the issue happened, which model you chose, and where you started the
 | --- | --- |
 | Agent is waiting on an approval | Expand the card and inspect the operation and recipient. Allow, deny, or give new instructions. For automatic review, clarify and narrow the proposed work |
 | Approval succeeded but the file did not change | Open the actual path and inspect `/diff`. If it changed while waiting for approval, read the latest version and prepare a new diff |
-| Web viewer operation is unavailable | In a preview build with Agent browsing, enable Obsidian's Web viewer core plugin and use the main Agent chat. Ask the Agent to inspect the current tab again after navigation |
+| Web viewer operation is unavailable | Enable Obsidian's Web viewer core plugin and use the main Agent chat. Ask the Agent to inspect the current tab again after navigation |
 | A saved MCP server has no tools | Check that it is enabled, the address or command works, authentication is complete, and the tool is enabled. Regular chat lists eligible read-only services |
 | A skill does not appear | Check whether the skill is enabled and manually invocable, whether it is in scope, and whether loading errors appear |
 | Subagent is waiting | Review concurrency and check **Manage background assistants** for an approval, question, or review |
-| A schedule did not start | In a preview build with Automation, confirm Obsidian and Scribe Ai are running. Check the schedule, time zone, idle threshold, and window. A busy chat can delay a run. Select a new target if the original chat was archived or deleted |
-| A summary was not written | Check the folder, whether the note was edited after enabling the rule, and whether its existing `摘要` property is text. A subsequent edit can make an older result stale |
+| A schedule did not start | Confirm Obsidian and Scribe Ai are running. Check the schedule, time zone, idle threshold, and window. A busy chat can delay a run. Select a new target if the original chat was archived or deleted |
+| A lifecycle hook did not run | Check that the rule is enabled and that the event, folder and filters match. Wait for the quiet period, then check Run history and the cooldown. If the hook paused automatically, review the cause before using Reset and enable. [Automation](../workflows/automation.md#lifecycle-hooks) |
+| A summary was not written | Check that the action is Update summary, the note has valid properties, any existing `摘要` property is text, and the model is available. A subsequent edit can make an older result stale |
 
 ### Check why an MCP tool list is empty
 

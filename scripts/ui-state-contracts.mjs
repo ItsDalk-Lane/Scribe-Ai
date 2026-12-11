@@ -46,6 +46,24 @@ export async function checkUiStates(send) {
 			await send('Emulation.setEmulatedMedia', { features: [
 				{ name: 'prefers-color-scheme', value: theme }, { name: 'forced-colors', value: forced },
 			] });
+			const disclosure = await evaluate(() => {
+				const details = document.getElementById('disclosure');
+				const summary = details.querySelector('summary');
+				const indicator = element => getComputedStyle(element, '::before');
+				const direction = element => new DOMMatrix(indicator(element).transform).b;
+				const collapsed = direction(summary);
+				const border = indicator(summary).borderBottomStyle;
+				summary.click();
+				const expanded = details.open && direction(summary) > 0;
+				summary.click();
+				const markdown = document.getElementById('disclosure-markdown');
+				const custom = document.getElementById('disclosure-custom');
+				return { collapsed: collapsed < 0, border, expanded, nativeMarker: getComputedStyle(summary).listStyleType,
+					markdown: getComputedStyle(markdown).listStyleType === 'none' && direction(markdown) > 0,
+					custom: indicator(custom).content };
+			});
+			assert.deepEqual(disclosure, { collapsed: true, border: 'solid', expanded: true, nativeMarker: 'none',
+				markdown: true, custom: 'none' }, theme + '/' + forced + ' / 折叠图标单独显示并响应展开');
 			if (forced === 'none') {
 				const panel = await evaluate(() => {
 					const modal = document.getElementById('note-panel');

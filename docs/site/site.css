@@ -416,7 +416,20 @@ h1 { margin: 0; font-size: clamp(2rem, 4vw, 3.15rem); font-weight: 700; }
 		margin: 1rem 0;
 		padding: .5rem .8rem;
 	}
-	.mobile-contents summary { font-size: .875rem; font-weight: 650; cursor: pointer; }
+	.mobile-contents > summary { font-size: .875rem; font-weight: 650; cursor: pointer; list-style: none; }
+	.mobile-contents > summary::-webkit-details-marker { display: none; }
+	.mobile-contents > summary::before {
+		content: "";
+		display: inline-block;
+		inline-size: .5rem;
+		block-size: .5rem;
+		margin-inline: .125rem .5rem;
+		border-right: 1.5px solid var(--muted);
+		border-bottom: 1.5px solid var(--muted);
+		vertical-align: .125rem;
+		transform: rotate(-45deg);
+	}
+	.mobile-contents[open] > summary::before { transform: rotate(45deg); }
 	.mobile-contents nav { margin-top: .35rem; }
 }
 @media (max-width: 899px) {

@@ -6,6 +6,7 @@ export interface ExtraProviderModel {
 	name: string;
 	reasoning: boolean;
 	input: ModelInputModality[];
+	inputLimits?: Model<Api>['inputLimits'];
 	contextWindow: number;
 	maxTokens: number;
 	thinkingLevelMap?: ThinkingLevelMap;
@@ -75,11 +76,25 @@ const BAILIAN_TOKEN_PLAN_COMMON = [
 
 export const BAILIAN_TOKEN_PLAN_BASE_URL = 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1';
 
-const BAILIAN_CODING_MODELS = ['qwen3.7-plus', 'qwen3.6-plus', 'kimi-k2.5', 'glm-5', 'MiniMax-M2.5'];
+const BAILIAN_CODING_MODELS = ['qwen3.7-plus', 'qwen3.6-plus'];
+
+// Coding Plan 和按量付费有独立目录；这些已有模型不再出现在上游 Token Plan 清单。
+const BAILIAN_MINIMAX: ExtraProviderModel = {
+	id: 'MiniMax-M2.5', name: 'MiniMax-M2.5', reasoning: true, input: ['text'],
+	contextWindow: 196_608, maxTokens: 32_768, compat: QWEN_COMPAT,
+};
+const BAILIAN_CODING_EXTRA: ExtraProviderModel[] = [
+	{ id: 'kimi-k2.5', name: 'Kimi K2.5', reasoning: true, input: ['text', 'image'],
+		inputLimits: { images: { resize: IMAGE_LIMITS.images.resize } },
+		contextWindow: 262_144, maxTokens: 98_304, compat: QWEN_COMPAT },
+	{ id: 'glm-5', name: 'GLM-5', reasoning: true, input: ['text'],
+		contextWindow: 202_752, maxTokens: 16_384, compat: QWEN_EFFORT_COMPAT,
+		thinkingLevelMap: { minimal: null, low: null, medium: null, high: 'high', xhigh: null, max: 'max' } },
+];
 
 const BAILIAN_PAYG_MODELS = [
 	'deepseek-v4-pro', 'deepseek-v4-flash-0731', 'deepseek-v4.1-flash',
-	'kimi-k2.6', 'glm-5.1', 'MiniMax-M2.5',
+	'kimi-k2.6', 'glm-5.1',
 	'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-max', 'qwen3.7-plus', 'qwen3.6-plus', 'qwen3.6-flash',
 ];
 
@@ -195,7 +210,7 @@ export const EXTRA_PROVIDERS: ExtraProviderDef[] = [
 		api: 'openai-completions',
 		cloneFrom: 'qwen-token-plan-cn',
 		cloneModelIds: BAILIAN_CODING_MODELS,
-		models: [QWEN35_PLUS],
+		models: [QWEN35_PLUS, ...BAILIAN_CODING_EXTRA, BAILIAN_MINIMAX],
 	},
 	{
 		id: 'bailian-payg',
@@ -204,7 +219,7 @@ export const EXTRA_PROVIDERS: ExtraProviderDef[] = [
 		api: 'openai-completions',
 		cloneFrom: 'qwen-token-plan-cn',
 		cloneModelIds: BAILIAN_PAYG_MODELS,
-		models: [QWEN4_MAX],
+		models: [QWEN4_MAX, BAILIAN_MINIMAX],
 	},
 	{
 		id: 'volcengine-doubao',

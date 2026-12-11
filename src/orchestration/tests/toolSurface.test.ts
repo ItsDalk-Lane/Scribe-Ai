@@ -68,7 +68,7 @@ function recorder(service: Pick<ModelService, 'modelOrigin'>, decide: (request: 
 				await confirmed;
 				// 真实派发才记下发送地址，侧聊据此沿用主聊已批准的接收方。
 				if (address) await request.onTransmission?.(address);
-				if (response.content) yield { type: 'text_delta', delta: response.content, contentIndex: 0, partial: response.raw };
+				if (response.content) yield { type: 'text_delta', delta: response.content, contentIndex: 0 };
 			},
 			result: () => Promise.resolve(response),
 			cancel() {},
@@ -78,7 +78,7 @@ function recorder(service: Pick<ModelService, 'modelOrigin'>, decide: (request: 
 }
 
 /** 生产装配的等价搭建：全量工具层、真实模型资料、真实技能与本机状态。 */
-async function assembly(t: TestContext, stream: ModelService['stream'], configured = false, vaultExtensions: string[] = []) {
+async function assembly(t: TestContext, stream: ModelService['stream'], configured = false, vaultExtensions: string[] = [], browserEnabled?: boolean) {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-tool-surface-')));
 	t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
 	const cwd = join(root, 'vault');
@@ -86,6 +86,7 @@ async function assembly(t: TestContext, stream: ModelService['stream'], configur
 	await mkdir(cwd);
 	await mkdir(directory);
 	const app = {
+		...(browserEnabled !== undefined && { internalPlugins: { getEnabledPluginById: () => browserEnabled } }),
 		workspace: { getActiveFile: () => null },
 		// 桌面端核心搜索插件注册了这个入口，原生搜索工具据此判定可用。
 		cli: { handlers: new Map([['search', { handler: () => Promise.resolve('No matches found.') }]]) },
@@ -437,4 +438,36 @@ void test('计划模式经真实入口既搜不到也调不了对话工具', asy
 	for (const id of ['find', 'use']) {
 		assert.equal(state.messages.find(({ toolCallId }) => toolCallId === id)?.isError, true, id);
 	}
+});
+
+
+void test('浏览器定义按需返回，关闭核心插件时调用结果进入下一次模型请求', async t => {
+	let step = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		assert(!request.tools.some(tool => ['BrowserRead', 'BrowserAct'].includes(tool.name)));
+		switch (++step) {
+			case 1: return emptyModelResponse('已整理。');
+			case 2: return calls([{ name: 'search_tools', id: 'find', input: { query: '网页浏览器' } }]);
+			case 3: {
+				const result = request.messages.find(item => item.toolCallId === 'find');
+				const found = JSON.parse(result?.content ?? '') as { tools: ModelRequest['tools'] };
+				assert.deepEqual(found.tools.map(tool => tool.name).sort(), ['BrowserAct', 'BrowserRead']);
+				assert(found.tools.every(tool => tool.inputSchema.properties));
+				return calls([{ name: 'call_tool', id: 'read', input: { name: 'BrowserRead', arguments: {} } }]);
+			}
+			default: {
+				const failure = request.messages.find(item => item.toolCallId === 'read');
+				assert(failure?.isError);
+				assert.match(failure.content, /设置 → 核心插件 → 网页浏览器/u);
+				return emptyModelResponse('请在设置的核心插件中启用网页浏览器，然后重试。');
+			}
+		}
+	});
+	const { sessions } = await assembly(t, stream, false, [], false);
+	for (const instruction of ['整理这篇笔记。', '接手我的网页标签，筛选结果。']) {
+		const conversationId = await sessions.createConversation();
+		const state = await sessions.submit({ conversationId, instruction, refs: [] }, asking, undefined, { executionMode: 'ask' }).result;
+		assert.equal(state.status, 'done', state.error);
+	}
+	assert.equal(requests.length, 4);
 });

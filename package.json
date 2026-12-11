@@ -1,6 +1,6 @@
 {
 	"name": "scribe-ai",
-	"version": "1.2.2",
+	"version": "1.2.3",
 	"description": "Run AI agent tasks in Obsidian with your configured model: read, search and edit notes, run commands, and use skills, web search and MCP servers.",
 	"main": "main.js",
 	"type": "module",
@@ -49,7 +49,7 @@
 		"@cfworker/json-schema": "4.1.6",
 		"@codemirror/state": "6.7.6",
 		"@codemirror/view": "6.43.13",
-		"@earendil-works/pi-ai": "1.6.1",
+		"@earendil-works/pi-ai": "1.9.1",
 		"@jitl/quickjs-singlefile-cjs-release-sync": "0.32.0",
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"cron-parser": "5.10.7",

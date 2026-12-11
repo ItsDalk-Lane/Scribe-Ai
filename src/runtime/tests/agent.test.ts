@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
+import { modelStreamEvent, replayPiReply } from '../../communication/piConversation';
 import { createModelService } from '../../communication/providers';
 import { chatTurnContent } from '../../interaction/chatTurnContent';
 import { emptyExecution, restoreExecution, updateExecution } from '../../interaction/context';
@@ -468,7 +469,6 @@ void test('thinking arrives before the reply completes and keeps its id and dura
 	const response = emptyModelResponse('回答');
 	const thinking = '## 正在整理线索\n具体分析';
 	response.raw.content.unshift({ type: 'thinking', thinking });
-	const { raw } = response;
 	let finished = false;
 	let notifyCheckpoint!: () => void;
 	let releaseStream!: () => void;
@@ -478,12 +478,12 @@ void test('thinking arrives before the reply completes and keeps its id and dura
 		contextLimits: () => ({ contextWindow: 128_000, maxTokens: 8192 }),
 		stream: () => ({
 			async *[Symbol.asyncIterator]() {
-				yield { type: 'thinking_start', contentIndex: 0, partial: raw };
-				yield { type: 'thinking_delta', contentIndex: 0, partial: raw, delta: '## 正在整理线索\n' };
-				yield { type: 'thinking_delta', contentIndex: 0, partial: raw, delta: '具体分析' };
-				yield { type: 'thinking_end', contentIndex: 0, partial: raw, content: thinking };
+				yield { type: 'thinking_start', contentIndex: 0 };
+				yield { type: 'thinking_delta', contentIndex: 0, delta: '## 正在整理线索\n' };
+				yield { type: 'thinking_delta', contentIndex: 0, delta: '具体分析' };
+				yield { type: 'thinking_end', contentIndex: 0, content: thinking };
 				await waiting;
-				yield { type: 'text_delta', contentIndex: 1, partial: raw, delta: '回答' };
+				yield { type: 'text_delta', contentIndex: 1, delta: '回答' };
 			},
 			result: async () => { finished = true; return response; },
 			cancel() {},
@@ -542,7 +542,7 @@ void test('a direct reply streams its Chinese intent separately and saves only t
 		stream: (request) => ({
 			async *[Symbol.asyncIterator]() {
 				assert.match(request.system ?? '', /<!\[CDATA\[[\s\S]*<scribe-intent>核对本周日记<\/scribe-intent>[\s\S]*\]\]>/u);
-				for (const delta of chunks) yield { type: 'text_delta', contentIndex: 0, partial: response.raw, delta };
+				for (const delta of chunks) yield { type: 'text_delta', contentIndex: 0, delta };
 			},
 			result: async () => response,
 			cancel() {},
@@ -569,15 +569,18 @@ void test('a direct reply streams its Chinese intent separately and saves only t
 void test('a provider that marks its thinking as redacted at the end never streams that block', async (t) => {
 	const { app } = await fixture(t);
 	const response = emptyModelResponse('可以显示的回答');
-	response.raw.api = 'pi-messages';
+	response.raw.protocol = 'pi-messages';
 	const thought = { type: 'thinking' as const, thinking: '## 隐藏的内容\n', redacted: false };
 	response.raw.content.unshift(thought);
 	const sessions = sessionsFor(app, {
 		stream: () => ({
 			async *[Symbol.asyncIterator]() {
-				yield { type: 'thinking_delta', contentIndex: 0, partial: response.raw, delta: thought.thinking };
+				const partial = replayPiReply(response.raw);
+				const delta = modelStreamEvent({ type: 'thinking_delta', contentIndex: 0, partial, delta: thought.thinking });
+				if (delta) yield delta;
 				thought.redacted = true;
-				yield { type: 'thinking_end', contentIndex: 0, partial: response.raw, content: thought.thinking };
+				const end = modelStreamEvent({ type: 'thinking_end', contentIndex: 0, partial: replayPiReply(response.raw), content: thought.thinking });
+				if (end) yield end;
 			},
 			result: async () => response,
 			cancel() {},
@@ -599,7 +602,7 @@ void test('stopping before the answer saves visible thinking without retaining a
 	const sessions = sessionsFor(app, {
 		stream: () => ({
 			async *[Symbol.asyncIterator]() {
-				yield { type: 'thinking_delta', contentIndex: 0, partial: response.raw, delta: '已经显示的思考' };
+				yield { type: 'thinking_delta', contentIndex: 0, delta: '已经显示的思考' };
 			},
 			result: async () => response,
 			cancel() {},
@@ -991,14 +994,13 @@ void test('a model disconnection restarts only the incomplete model turn and pre
 				case 1: return fakeStream(emptyModelResponse('', [a]), request.signal);
 				case 2: {
 					const response = emptyModelResponse('断开的半句', [b]);
-					const partial = response.raw;
 					return {
 						...fakeStream(response, request.signal),
 						async *[Symbol.asyncIterator]() {
-							yield { type: 'text_delta', partial, contentIndex: 0, delta: '断开的半句' };
-							yield { type: 'thinking_delta', partial, contentIndex: 1, delta: '随后出现的思考' };
-							yield { type: 'thinking_end', partial, contentIndex: 1, content: '随后出现的思考' };
-							yield { type: 'text_delta', partial, contentIndex: 2, delta: '断线前最后一段' };
+							yield { type: 'text_delta', contentIndex: 0, delta: '断开的半句' };
+							yield { type: 'thinking_delta', contentIndex: 1, delta: '随后出现的思考' };
+							yield { type: 'thinking_end', contentIndex: 1, content: '随后出现的思考' };
+							yield { type: 'text_delta', contentIndex: 2, delta: '断线前最后一段' };
 						},
 						result: () => Promise.reject(new RetryableModelError('socket hang up')),
 					};
@@ -1078,7 +1080,7 @@ void test('repeated tool requests stop before the fourth unchanged operation', a
 			const i = `Reading status ${requests}`;
 			const input = Object.freeze(requests % 2 ? { a: 1, b: { c: 2, d: 3 }, i } : { b: { d: 3, c: 2 }, a: 1, i });
 			const response = emptyModelResponse('', [{ id, name: 'ReadStatus', input }]);
-			response.raw.content.push({ type: 'toolCall', id, name: 'ReadStatus', arguments: input });
+			response.raw.content.push({ type: 'toolCall', id, name: 'ReadStatus', input });
 			return fakeStream(response, request.signal);
 		},
 	}, [() => [{
@@ -1097,7 +1099,7 @@ void test('repeated tool requests stop before the fourth unchanged operation', a
 	const saved = await sessions.openConversation('repeat');
 	const reply = saved?.runs[0]?.state.messages.find(({ role }) => role === 'assistant');
 	assert.deepEqual(reply?.toolCalls?.[0]?.input, { a: 1, b: { c: 2, d: 3 }, i: 'Reading status 1' });
-	assert.deepEqual(reply?.rawAssistant?.content.find((block) => block.type === 'toolCall')?.arguments, reply?.toolCalls?.[0]?.input);
+	assert.deepEqual(reply?.rawAssistant?.content.find((block) => block.type === 'toolCall')?.input, reply?.toolCalls?.[0]?.input);
 	assert.deepEqual(saved?.runs[0]?.state.messages.filter(({ role }) => role === 'tool')
 		.map(({ toolCallId, isError }) => [toolCallId, isError]), [
 		['repeat-1', false], ['repeat-2', false], ['repeat-3', false], ['repeat-4', true],

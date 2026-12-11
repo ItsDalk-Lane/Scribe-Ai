@@ -1,3 +1,4 @@
+import { obsidianSearchToolName } from '../../tools/workspaceTools';
 import type { Message } from '../../types';
 import { deferredSearchName } from '../../tools/deferredTools';
 
@@ -62,7 +63,11 @@ export function toolDirectoryPreview({ toolName, content }: Message) {
 }
 
 /** 为同一条结果生成不同长度的预览，始终保留出处和已有的全文取回说明。 */
-export function toolResultPreview(message: Message, instruction = ''): { length: number; render: (extra: number) => string } {
+export function toolResultPreview(message: Message, instruction = '', currentResult = false): { length: number; render: (extra: number) => string } {
+	// A compact native search receipt puts paths after the query and scope. A prefix can remove every hit.
+	if (currentResult && message.toolName === obsidianSearchToolName && !message.isError && message.content.length <= 512) {
+		return { length: 0, render: () => message.content };
+	}
 	const directory = toolDirectoryPreview(message);
 	if (directory) return directory;
 	const { content, shellStatus, toolName } = message;
@@ -114,7 +119,8 @@ export function shrinkToolResults(history: Message[], current: Message[], budget
 	let shortened = 0;
 	if (total > budget) {
 		for (const { index, message, size } of candidates.sort((a, b) => a.priority - b.priority)) {
-			const { length, render } = toolResultPreview(message, index >= history.length ? instruction : '');
+			const { length, render } = toolResultPreview(message, index >= history.length ? instruction : '',
+				index >= history.length + protectedCurrentFrom);
 			let replacement = { ...message, content: render(0) };
 			let reduced = messageBytes(replacement);
 			if (reduced >= size) continue;

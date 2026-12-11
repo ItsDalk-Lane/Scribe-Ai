@@ -1,3 +1,4 @@
+import { updateDisclosure } from '../../ui/Disclosure';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { updateOverflowTitle } from '../overflowTitle';
@@ -48,7 +49,7 @@ export default function ActivityDisclosure({
 		<div className={`scribe-activity-disclosure ${className}`} data-state={state} data-plain={plain || undefined}>
 			{!plain && <div className="scribe-activity-heading">
 				<Button variant="ghost" className="scribe-activity-toggle" aria-expanded={open} aria-controls={bodyId}
-					aria-label={accessibilityLabel ?? label} aria-labelledby={labelId} onClick={onToggle}
+					aria-label={accessibilityLabel ?? label} aria-labelledby={labelId} onClick={event => updateDisclosure(event.currentTarget, onToggle)}
 					ref={toggle}
 					onPointerEnter={title ? undefined : ({ currentTarget }) => updateOverflowTitle(currentTarget, labelElement.current, setDisclosureTooltip)}>
 					<span id={labelId} hidden children={accessibilityLabel ?? label}/>

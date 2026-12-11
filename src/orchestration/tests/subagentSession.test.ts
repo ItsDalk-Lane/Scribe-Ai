@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AssistantRecord } from '../../modelConversation';
 import type { App } from 'obsidian';
 import { createAgentLoop } from '../../runtime/agentLoop';
 import { bindAgent } from '../../runtime/createAgent';
@@ -31,27 +31,27 @@ const model = { providerId: 'test-provider', model: 'subagent-fixture' };
 
 function reply(content: string, calls: ToolCall[] = [], gate?: Promise<void>, signal?: AbortSignal): ModelStream {
 	calls = fixtureToolIntents(calls);
-	const raw: AssistantMessage = {
-		role: 'assistant',
+	const raw: AssistantRecord = {
+		version: 1,
 		content: [
 			...(content ? [{ type: 'text' as const, text: content }] : []),
-			...calls.map((call) => ({ type: 'toolCall' as const, id: call.id, name: call.name, arguments: call.input as Record<string, string> })),
+			...calls.map((call) => ({ type: 'toolCall' as const, id: call.id, name: call.name, input: call.input as Record<string, string> })),
 		],
-		api: 'openai-completions',
+		protocol: 'openai-completions',
 		provider: model.providerId,
 		model: model.model,
 		usage: {
 			input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
-		stopReason: calls.length ? 'toolUse' : 'stop',
+		stopReason: calls.length ? 'tool-calls' : 'end',
 		timestamp: Date.now(),
 	};
 	return {
 		async *[Symbol.asyncIterator]() {
 			await gate;
 			signal?.throwIfAborted();
-			if (content) yield { type: 'text_delta', delta: content, contentIndex: 0, partial: raw };
+			if (content) yield { type: 'text_delta', delta: content, contentIndex: 0 };
 		},
 		result: () => Promise.resolve({ raw, content, toolCalls: calls, stopReason: calls.length ? 'tool-calls' : 'end' }),
 		cancel() {},

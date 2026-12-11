@@ -119,6 +119,30 @@ void test('web cards name everything that leaves the device: the search query wi
 	assert.equal(content(fetch).includes('Search query to send'), false);
 });
 
+void test('editing a note draft previews and approves exactly the edited text', async t => {
+	const mock = hostMock();
+	t.after(() => mock.deregister());
+	const { default: ApprovalView } = await import('../components/ApprovalView');
+	const decisions: ApprovalResult[] = [];
+	const view = renderInDom(t, <ApprovalView approval={{ title: '修改文件', target: 'note.md', editableNote: true,
+		before: 'original\r\nkeep\n', after: 'proposal\r\nkeep\n', decide: result => decisions.push(result) }} />);
+	const edit = () => dispatchInDom(() => fireEvent.click(view.getByRole('button', { name: 'Edit draft' })));
+	edit();
+	const input = view.getByRole('textbox', { name: 'Draft text' });
+	dispatchInDom(() => fireEvent.input(input, { target: { value: 'revision\nkeep\n' } }));
+	const diff = view.container.querySelector('.scribe-approval-diff')!;
+	assert.match(diff.textContent ?? '', /revision/);
+	assert.doesNotMatch(diff.textContent ?? '', /proposal/);
+	assert.ok(input.ownerDocument.activeElement === input);
+	assert.deepEqual(decisions, []);
+	dispatchInDom(() => fireEvent.click(view.getByRole('button', { name: 'Cancel edits' })));
+	assert.match(diff.textContent ?? '', /proposal/);
+	edit();
+	dispatchInDom(() => fireEvent.input(view.getByRole('textbox'), { target: { value: '' } }));
+	dispatchInDom(() => fireEvent.click(view.getByRole('button', { name: 'Save edited draft' })));
+	assert.deepEqual(decisions, [{ allow: true, editedContent: '' }]);
+});
+
 void test('choosing a row immediately returns the matching decision', async t => {
 	const mock = hostMock();
 	t.after(() => mock.deregister());

@@ -917,6 +917,11 @@ void test('Bailian Token Plan and pay-as-you-go register with catalog metadata',
 	// Coding Plan 只能用它自己的 6 个精确模型，且模型列表不能通过接口查询
 	const coding = service.providers().find((entry) => entry.id === 'bailian-coding-plan');
 	assert.equal(coding?.models.length, 6);
+	for (const provider of [coding, payg]) {
+		assert.equal(provider?.models.find((model) => model.id === 'MiniMax-M2.5')?.contextWindow, 196608);
+	}
+	assert.deepEqual(coding?.models.find((model) => model.id === 'kimi-k2.5')?.input, ['text', 'image']);
+	assert.equal(coding?.models.find((model) => model.id === 'glm-5')?.maxTokens, 16384);
 	const qwen35 = coding?.models.find((model) => model.id === 'qwen3.5-plus');
 	assert.equal(qwen35?.contextWindow, 1000000);
 	assert.equal(qwen35?.maxTokens, 65536);

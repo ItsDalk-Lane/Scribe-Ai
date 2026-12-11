@@ -180,7 +180,7 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 					} finally { library.discard(preview); }
 				});
 			}} />;
-		}, controller.current.signal);
+		}, controller.current.signal, which === 'system' ? 'scribe-skill-system-import' : undefined);
 	}
 	async function currentSkill(name: string) {
 		const found = (await library.list()).find((item) => item.name === name);

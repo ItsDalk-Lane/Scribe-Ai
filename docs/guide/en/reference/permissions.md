@@ -21,17 +21,21 @@ A sandbox limits what a command can reach. Supported macOS Bash environments can
 ## Read an approval card
 
 1. Check the operation, target path, or recipient.
-2. Expand the diff for an edit. For a new note, review the draft and use **Edit draft** when available. For commands, read the whole command and its working directory.
+2. Expand the diff for an edit. For a new note, review the draft. For commands, read the whole command and its working directory.
 
-   ![① Check the destination of the new note. ② Review the proposed text below it. Use Edit draft to make changes. ③ Click Allow to approve this write once.](../../../readme/en/approval-write-preview.png)
-
-   ![① Revise the draft. The diff below updates as you type. ② Click Save edited draft to write your revised version to the target note.](../../../readme/en/approval-edit-draft.png)
+   ![① Check the destination of the new note. ② Review the proposed text below it. ③ Click Allow to approve this write once.](../../../readme/en/approval-write-preview.png)
 
 3. **Allow** approves the operation once. You can deny it, or tell the model how to proceed instead.
 4. If you choose to allow the operation and switch modes, the next tools and new turns in that chat follow the new mode. If the normal picker is locked, wait for the current task and queued work.
 5. If a denied operation appears under `/approve`, inspect it before allowing a single retry. If automatic review lacks enough evidence, clarify the intended scope and resubmit a smaller request.
 
 Approval for access to an outside path applies to the specific operation. Check whether a reference is suitable to send before attaching it to a model request.
+
+### Edit a draft during approval
+
+When an approval card shows **Edit draft**, you can change the proposed Markdown text in the card. The diff below updates as you type. Choose **Save edited draft** to approve the write to the note shown on the card. If the original file changed during approval, read it again and regenerate the edits.
+
+![① Revise the draft and check the updated diff below it. ② Click Save edited draft to write your version to the note shown on the card.](../../../readme/en/approval-edit-draft.png)
 
 ## Manage remembered commands
 

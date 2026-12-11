@@ -1,10 +1,15 @@
+import { isVisibleVaultRelativePath } from '../../orchestration/vaultPaths';
+import { isPublicVaultItem } from '../vaultSuggestions';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type SubmitEvent } from 'react';
 import { Modal, Notice } from 'obsidian';
+import { parse, stringify } from 'yaml';
 import type ScribeAiPlugin from '../../main';
 import { minute, occurrence, ruleIssues, sameSchedule, type AutomationRule } from '../../orchestration/automation/rules';
 import type { AutomationTask } from '../../orchestration/automation/service';
+import { obsidianCommands } from '../../orchestration/automation/hookActions';
+import { hookOutputPath, hookScalars } from '../../orchestration/automation/hookRules';
 import { chatModelKey } from '../../orchestration/settings/thinking';
-import type { ConversationSummary } from '../../types';
+import type { ConversationSummary, SkillInfo } from '../../types';
 import { Button } from '../../ui/Button';
 import { createModalContentRoot } from '../../ui/host/createModalContentRoot';
 import { confirmAction } from '../ConfirmModal';
@@ -49,14 +54,23 @@ function AutomationEditor({ plugin, initialRule, taskId, requestClose, onDirtyCh
 	const modelGroups = useChatModel(plugin).groups;
 	const [conversations, setConversations] = useState<ConversationSummary[]>([]);
 	const [rule, setRule] = useState(initialRule);
+	const [skills, setSkills] = useState<SkillInfo[]>([]);
+	const [filterText, setFilterText] = useState(() => initialRule.kind === 'hook' && initialRule.hook.frontmatterFilter
+		? stringify(initialRule.hook.frontmatterFilter) : '');
+	const [filterInvalid, setFilterInvalid] = useState(false);
+	const [advancedErrors, setAdvancedErrors] = useState(0);
 	const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
 	const [focusErrors, setFocusErrors] = useState(0);
 	const [saving, setSaving] = useState(false);
 	const form = useRef<HTMLFormElement>(null);
 	const ready = state.status === 'ready';
 	const selected = taskId ? state.tasks.find(task => task.id === taskId) : undefined;
-	const dirty = JSON.stringify(rule) !== JSON.stringify(initialRule);
-	const { models, value: modelValue, available: modelAvailable } = modelChoices(modelGroups, rule);
+	const dirty = filterInvalid || JSON.stringify(rule) !== JSON.stringify(initialRule);
+	const { models, value: modelValue, available } = modelChoices(modelGroups, rule);
+	const modelAvailable = available || rule.kind === 'hook' && rule.hook.action === 'command';
+	const hookEditor = initialRule.kind === 'note' || initialRule.kind === 'hook';
+	const commands = useMemo(() => hookEditor ? (obsidianCommands(plugin.app)?.listCommands?.() ?? [])
+		.map(({ id, name }) => ({ value: id, label: name })).sort((a, b) => a.label.localeCompare(b.label)) : [], [plugin, hookEditor]);
 
 	useEffect(() => {
 		let active = true;
@@ -65,6 +79,14 @@ function AutomationEditor({ plugin, initialRule, taskId, requestClose, onDirtyCh
 		}, () => {});
 		return () => { active = false; };
 	}, [sessions]);
+	useEffect(() => {
+		if (!hookEditor) return;
+		let active = true;
+		void plugin.services.orchestration.skills.list([], '').then(items => {
+			if (active) setSkills(items.filter(skill => skill.enabled && skill.manual && skill.sourceKind !== 'installer'));
+		}, console.error);
+		return () => { active = false; };
+	}, [plugin, hookEditor]);
 
 	useEffect(() => {
 		const view = form.current?.ownerDocument.defaultView;
@@ -80,18 +102,46 @@ function AutomationEditor({ plugin, initialRule, taskId, requestClose, onDirtyCh
 
 	function apply(next: AutomationRule) {
 		setRule(next);
-		onDirtyChange(JSON.stringify(next) !== JSON.stringify(initialRule));
+		onDirtyChange(filterInvalid || JSON.stringify(next) !== JSON.stringify(initialRule));
+	}
+	function updateFilter(value: string) {
+		if (rule.kind !== 'hook') return;
+		setFilterText(value);
+		try {
+			const parsed = value.trim() ? parse(value) as unknown : {};
+			if (!hookScalars(parsed)) throw new Error('Invalid filter');
+			const next = { ...rule, hook: { ...rule.hook, frontmatterFilter: Object.keys(parsed).length ? parsed : undefined } };
+			setFilterInvalid(false);
+			setRule(next);
+			onDirtyChange(JSON.stringify(next) !== JSON.stringify(initialRule));
+		} catch {
+			setFilterInvalid(true);
+			onDirtyChange(true);
+		}
 	}
 
 	function touch(key: string) {
 		setTouched(current => current.has(key) ? current : new Set([...current, key]));
 	}
 
+	const folders = useMemo(() => hookEditor ? plugin.app.vault.getAllFolders()
+		.filter(folder => isVisibleVaultRelativePath(folder.path) && isPublicVaultItem(plugin.app.vault, folder)).map(folder => folder.path).sort() : [],
+		[plugin, hookEditor]);
 	const checkSchedule = !taskId || !sameSchedule(initialRule, rule);
 	const minuteStart = Math.floor(state.now / minute) * minute;
 	const issues = useMemo(() => ruleIssues(rule, minuteStart, checkSchedule), [rule, minuteStart, checkSchedule]);
 	const issueMap = Object.fromEntries(issues.map(issue => [issue === 'past' ? 'date' : issue, issue]));
-	if (rule.target === 'conversation' && !conversations.some(row => row.id === rule.conversationId)) issueMap.conversation = 'conversation';
+	if (rule.kind === 'note' && !folders.includes(rule.folder)) issueMap.folder = 'folder';
+	if (rule.kind === 'hook') {
+		if (rule.hook.trigger !== 'agent-turn-ended') {
+			if (filterInvalid) issueMap['hook-filter'] = 'hook-filter';
+			if (rule.hook.folder && !folders.includes(rule.hook.folder)) issueMap.folder = 'folder';
+		}
+		if (rule.hook.action === 'agent-task' && rule.hook.outputPath && !hookOutputPath(rule.hook.outputPath, plugin.app.vault.configDir)) {
+			issueMap['hook-output'] = 'hook-output';
+		}
+	}
+	if (!hookEditor && rule.target === 'conversation' && !conversations.some(row => row.id === rule.conversationId)) issueMap.conversation = 'conversation';
 	const fieldErrors: Partial<Record<string, (typeof issues)[number] | 'model' | typeof requiredTitle>> = Object.fromEntries(
 		Object.entries(issueMap).filter(([key]) => touched.has(key)));
 	if (fieldErrors.title && !rule.title.trim()) fieldErrors.title = requiredTitle;
@@ -107,7 +157,7 @@ function AutomationEditor({ plugin, initialRule, taskId, requestClose, onDirtyCh
 		} catch { return undefined; }
 	}, [scheduled, checkSchedule, selected, minuteStart]);
 	const queue = idleQueue(state.tasks);
-	const preview = scheduled ? scheduled.frequency === 'custom' ? undefined : fieldErrors.date === 'past'
+	const preview = hookEditor ? undefined : scheduled ? scheduled.frequency === 'custom' ? undefined : fieldErrors.date === 'past'
 		? tr('automation-past-error') : previewNext === undefined ? tr('automation-next-placeholder')
 			: selected?.status === 'paused' ? tr('automation-paused-next', { time: dateTime(previewNext, state.now, scheduled.zone) })
 				: tr('automation-next', { time: dateTime(previewNext, state.now, scheduled.zone), remaining: timeUntil(previewNext, state.now) })
@@ -119,11 +169,11 @@ function AutomationEditor({ plugin, initialRule, taskId, requestClose, onDirtyCh
 		if (!ready || saving || selected?.running) return;
 		if (taskId && !dirty) { requestClose(true); return; }
 		const now = Date.now();
-		const failures = [...ruleIssues(rule, now, checkSchedule).map(issue => issue === 'past' ? 'date' : issue)];
-		if (issueMap.conversation) failures.push('conversation');
-		if (!modelAvailable || failures.length) {
+		const failures = new Set([...Object.keys(issueMap), ...ruleIssues(rule, now, checkSchedule).map(issue => issue === 'past' ? 'date' : issue)]);
+		if (!modelAvailable || failures.size) {
 			const all = [...failures, ...(!modelAvailable ? ['model'] : [])];
 			setTouched(current => new Set([...current, ...all]));
+			if (hookEditor) setAdvancedErrors(count => count + 1);
 			setFocusErrors(value => value + 1);
 			return;
 		}
@@ -141,12 +191,17 @@ function AutomationEditor({ plugin, initialRule, taskId, requestClose, onDirtyCh
 	}
 
 	const canSave = ready && !saving && !selected?.running && (taskId ? dirty : true);
+	const skillOptions = skills.map(skill => ({ value: skill.id, label: skill.displayName ?? skill.name }));
+	if (rule.kind === 'hook') for (const id of rule.hook.skillIds ?? []) {
+		if (!skillOptions.some(option => option.value === id)) skillOptions.push({ value: id, label: id });
+	}
 	return <form ref={form} noValidate className="scribe-automation-editor-form" onSubmit={event => { void save(event); }}>
 		{selected?.running && <p className="scribe-automation-editor-note" role="status">
 			{tr('automation-running-lock')}
 		</p>}
 		<RuleForm rule={rule} disabled={!ready || saving || !!selected?.running} update={apply} touch={touch}
-			issues={fieldErrors} models={models} modelValue={modelValue} conversations={conversations} preview={preview} />
+			issues={fieldErrors} models={models} modelValue={modelValue} conversations={conversations} folders={folders} preview={preview}
+			commands={commands} skills={skillOptions} filterText={filterText} onFilterChange={updateFilter} showHookAdvanced={advancedErrors} />
 		<footer className="scribe-automation-editor-actions">
 			<Button onClick={() => requestClose()}>{tr('cancel')}</Button>
 			<Button variant="primary" type="submit" disabled={!canSave}>{tr(taskId ? 'save' : 'automation-create-submit')}</Button>
@@ -157,7 +212,7 @@ function AutomationEditor({ plugin, initialRule, taskId, requestClose, onDirtyCh
 export function openAutomationEditor(plugin: ScribeAiPlugin, options: AutomationEditorOptions, callbacks?: AutomationEditorCallbacks): Modal {
 	const modal = new Modal(plugin.app);
 	modal.modalEl.addClass('scribe-automation-editor-modal');
-	modal.setTitle(tr(options.rule.kind === 'scheduled' ? 'automation-configure-scheduled' : 'automation-configure-idle'));
+	modal.setTitle(tr(options.rule.kind === 'scheduled' ? 'automation-configure-scheduled' : options.rule.kind === 'idle' ? 'automation-configure-idle' : 'automation-create-note'));
 	const root = createModalContentRoot(modal, plugin.app.keymap);
 	const finish = modal.close.bind(modal);
 	let dirty = false;

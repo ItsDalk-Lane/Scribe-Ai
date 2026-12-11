@@ -13,7 +13,7 @@ export interface BackgroundConversation {
 	request: TaskRequest;
 	model: SavedRun['model'];
 	execution: ChatExecution;
-	approval?: ToolApproval & { createdAt: number; decide(result: ApprovalResult): void };
+	approval?: ToolApproval & { id: number; createdAt: number; decide(result: ApprovalResult): void };
 }
 type Receipt = { id: string; title: string; status: 'accepted' | 'delivered' | 'undelivered'; reason?: string };
 
@@ -137,7 +137,7 @@ export function createConversationActivity() {
 							resolve(signal.aborted ? { allow: false } : result);
 							changed();
 						};
-						run.approval = { ...approval, createdAt: Date.now(), decide };
+						run.approval = { ...approval, id: version, createdAt: Date.now(), decide };
 						signal.addEventListener('abort', stop, { once: true });
 						changed();
 					});

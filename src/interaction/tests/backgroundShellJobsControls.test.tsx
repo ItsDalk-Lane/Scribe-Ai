@@ -118,6 +118,16 @@ void test('background tasks preserve output, two-press stopping, and Escape owne
 	await waitFor(() => assert.equal(output.textContent, 'Synthetic live output'));
 	assert.deepEqual(markRead.mock.calls.map(call => call.arguments), [['fixture', 'live']]);
 
+	const settled = dialog.querySelector<HTMLButtonElement>('.scribe-job-section-toggle')!;
+	click(settled);
+	const saved = dialog.querySelector<HTMLButtonElement>('.scribe-job-row.is-settled')!;
+	click(saved);
+	await waitFor(() => assert.equal(panel.getAllByLabelText('Output')[1]?.textContent, 'Saved fixture output'));
+	assert.equal(row.getAttribute('aria-expanded'), 'true');
+	assert.ok(panel.getAllByLabelText('Output')[0] === output);
+	click(saved);
+	click(settled);
+
 	const stopButton = panel.getByRole('button', { name: 'Stop task Fixture running' });
 	click(stopButton);
 	assert.equal(stop.mock.callCount(), 0);
@@ -135,8 +145,9 @@ void test('background tasks preserve output, two-press stopping, and Escape owne
 	assert(!stopButton.isConnected);
 
 	click(panel.getByRole('button', { name: 'Finished 1' }));
-	click(panel.getByRole('button', { name: 'Show live output of Fixture completed' }));
-	await waitFor(() => assert.equal(panel.getByLabelText('Output').textContent, completed.content));
+	const completedRow = panel.getByRole('button', { name: 'Show live output of Fixture completed' });
+	click(completedRow);
+	await waitFor(() => assert.equal(within(completedRow.closest('li')!).getByLabelText('Output').textContent, completed.content));
 	click(panel.getByRole('button', { name: 'Clear' }));
 	assert(!panel.queryByRole('button', { name: 'Finished 1' }));
 	assert.deepEqual(await jobs.listSaved('fixture'), [completed]);

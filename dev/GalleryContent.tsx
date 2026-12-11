@@ -10,8 +10,10 @@ import { isImeComposing } from '../src/interaction/composerKeyboard';
 import { IconButton } from '../src/ui/IconButton';
 import { AnnotationCard, AnnotationComposer } from '../src/ui/AnnotationCard';
 import { Button } from '../src/ui/Button';
+import { DisclosureSummary } from '../src/ui/Disclosure';
 import { PrimitiveSamples } from './PrimitiveSamples';
 import { Input } from '../src/ui/Input';
+import { FolderSuggest } from '../src/ui/FolderSuggest';
 import { keepComposition } from '../src/ui/host/popupKeyboard';
 import { Menu, MenuItem, Submenu } from '../src/ui/Menu';
 import { Popover } from '../src/ui/Popover';
@@ -37,6 +39,7 @@ function ButtonSamples({ report }: { report: (message: string) => void }) {
 				</td>))}
 			</tr>)}</tbody>
 		</table>
+		<details><DisclosureSummary>查看按钮说明</DisclosureSummary><p>用 Tab 切换按钮，按回车触发。</p></details>
 		<p><IconButton icon="refresh-cw" aria-label="刷新示例" size="sm" onClick={() => report('刷新示例')}/>
 			{' '}图标按钮的悬停提示应为“刷新示例”。</p>
 	</section>;
@@ -57,6 +60,17 @@ function CandidateSample() {
 		</Combobox.Root>
 		<p>先按向下键高亮候选，再用拼音输入法输入 chun。按一次回车结束组字，再按一次回车选择候选。</p>
 		<output aria-live="polite">选中次数 {chosen.count}，最近选中：{chosen.value || '无'}</output>
+	</fieldset>;
+}
+
+function FolderSuggestSample() {
+	const [folder, setFolder] = useState('');
+	return <fieldset>
+		<legend>目录建议输入框</legend>
+		<label>保存目录<br/><FolderSuggest folders={['Attachments', 'Attachments/Photos', 'Projects', 'Projects/Notes', 'Archive']}
+			value={folder} onChange={setFolder} placeholder="仓库相对目录"/></label>
+		<p>点击输入框列出候选目录，弹窗外观应与宿主设置页的目录建议弹窗一致。自由文本始终有效，选定候选不提交表单。</p>
+		<output aria-live="polite">当前目录：{folder || '无'}</output>
 	</fieldset>;
 }
 
@@ -180,6 +194,7 @@ export function GalleryContent({ app, mountNative }: { app?: App; mountNative?: 
 				}}/></label></p>
 				<p><output aria-live="polite">提交次数 {submitted.count}，最近内容：{submitted.value || '无'}</output></p>
 				<CandidateSample/>
+				<FolderSuggestSample/>
 				<SharedSuggestionSample/>
 				<p><label>错误状态（24 像素）<br/><Input size="sm" variant="error" defaultValue="示例格式错误"/></label></p>
 				<p><label>长文本<br/><Input defaultValue={longText}/></label></p>

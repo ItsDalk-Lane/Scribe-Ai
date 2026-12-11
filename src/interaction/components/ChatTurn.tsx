@@ -1,3 +1,4 @@
+import { DisclosureSummary, updateDisclosure } from '../../ui/Disclosure';
 import { savedSkillSourceLabel } from '../skills/skillLabels';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -8,7 +9,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Notice } from 'obsidian';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode, ToggleEvent } from 'react';
+import type { ReactNode } from 'react';
 import type { RunStep, SavedRun, SkillRegistry, SubagentSnapshot, TaskRequest } from '../../types';
 import { isToolNotApproved } from '../../tools/support/approvalDecision';
 import type { SkillReadReceipt } from '../../skills/readReceipt';
@@ -40,10 +41,6 @@ import { ToolActivityGroup, ToolActivityRow } from './ToolActivityRow';
 import WorkingRow from './WorkingRow';
 
 type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'conversationSource' | 'subagentNotice' | 'workspace'>;
-
-function markOpenContext({ currentTarget }: ToggleEvent<HTMLDetailsElement>) {
-	currentTarget.parentElement?.classList.toggle('is-open', currentTarget.open);
-}
 
 function Timestamp({ timestamp }: { timestamp?: number }) {
 	const labelId = useId();
@@ -125,21 +122,21 @@ export function UserMessage({ app, content, request, source = request?.conversat
 							<Icon name="book-open" /><span>${skill.name} · {skill.sourceLabel === undefined ? skill.id : savedSkillSourceLabel(skill.sourceLabel)}</span>
 						</Badge>)}
 						{quotes.length > 0 && <ListItem>
-							<details className="scribe-message-selection" onToggle={markOpenContext}>
-								<summary className="scribe-message-chip"><Icon name="quote" />
+							<details className="scribe-message-selection">
+								<DisclosureSummary className="scribe-message-chip" hideIndicator><Icon name="quote" />
 									<span>{text.chatQuotedText.replace('{n}', String(quotes.length))}</span>
-								</summary>
+								</DisclosureSummary>
 								<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{quotes.join('\n\n')}</pre>
 							</details>
 						</ListItem>}
 						{selection ? <ListItem>
-							<details className="scribe-message-selection" onToggle={markOpenContext}>
-								<summary className="scribe-message-chip" aria-labelledby={selection.title ? selectionTitleId : undefined}
+							<details className="scribe-message-selection">
+								<DisclosureSummary className="scribe-message-chip" hideIndicator aria-labelledby={selection.title ? selectionTitleId : undefined}
 									aria-description={selection.title ? selection.path : undefined}
 									ref={node => { if (node) setTooltip(node, selection.path); }}>
 									<Icon name="text-select" />
 									<span id={selectionTitleId}>{selection.title}</span>
-								</summary>
+								</DisclosureSummary>
 								<pre className="scribe-chat-pre" tabIndex={0} aria-label={text.chatSelectionPreview}>{selection.text}</pre>
 							</details>
 						</ListItem> : refs.map((ref, index) => (
@@ -156,7 +153,7 @@ export function UserMessage({ app, content, request, source = request?.conversat
 					<AnswerContent app={app} content={content} media={false} />
 				</div>
 				{clampable && <Button variant="ghost" size="sm" className="scribe-expand-message" aria-controls={id} aria-expanded={expanded}
-					onClick={() => setExpanded(!expanded)}>{expanded ? text.chatCollapseMessage : text.chatExpandMessage}</Button>}
+					onClick={event => updateDisclosure(expanded ? event.currentTarget : prompt.current ?? event.currentTarget, () => setExpanded(!expanded))}>{expanded ? text.chatCollapseMessage : text.chatExpandMessage}</Button>}
 			</div>
 			<div className="scribe-message-actions scribe-user-actions">
 				<IconButton icon={copied ? 'check' : 'copy'} variant="ghost" size="sm" className="scribe-message-action"
@@ -171,15 +168,16 @@ export function UserMessage({ app, content, request, source = request?.conversat
 
 function TurnProcess({ summary, initiallyOpen, render }: { summary: string; initiallyOpen: boolean; render: () => ReactNode }) {
 	const [open, setOpen] = useState(initiallyOpen);
+	const [opened, setOpened] = useState(initiallyOpen);
 	const id = useId();
 	const summaryId = useId();
 	return <div className="scribe-turn-process">
-		<Button variant="ghost" size="sm" className="scribe-process-summary" aria-labelledby={summaryId} aria-expanded={open} aria-controls={open ? id : undefined}
-			onClick={() => setOpen(!open)}
+		<Button variant="ghost" size="sm" className="scribe-process-summary" aria-labelledby={summaryId} aria-expanded={open} aria-controls={id}
+			onClick={event => updateDisclosure(event.currentTarget, () => { setOpen(!open); setOpened(true); })}
 			onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget.querySelector('.scribe-process-summary-text'), setTooltip)}>
 			<span id={summaryId} className="scribe-process-summary-text">{summary}</span><Icon name={open ? 'chevron-down' : 'chevron-right'} />
 		</Button>
-		{open && <div id={id}>{render()}</div>}
+		<div id={id} hidden={!open}>{opened && render()}</div>
 	</div>;
 }
 

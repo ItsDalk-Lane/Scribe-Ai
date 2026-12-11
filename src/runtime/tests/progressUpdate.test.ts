@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { AssistantMessage, JsonObject } from '@earendil-works/pi-ai';
+import type { AssistantRecord, ModelJsonObject } from '../../modelConversation';
 import { createContextBuilder } from '../../orchestration/context/contextBuilder';
 import { conversationHistory } from '../../orchestration/context/conversationHistory';
 import { createHistorySummarizer } from '../../orchestration/context/historySummary';
@@ -36,23 +36,23 @@ function requestContains(request: ModelRequest, needle: string): boolean {
 function responseWithRaw(content: string, toolCalls: ToolCall[], options: {
 	modelMs?: number;
 	thinking?: string;
-	api?: AssistantMessage['api'];
+	api?: AssistantRecord['protocol'];
 	textSignature?: string;
 } = {}): ModelResponse {
 	const calls = fixtureToolIntents(toolCalls);
-	const blocks: AssistantMessage['content'] = [
+	const blocks: AssistantRecord['content'] = [
 		...(options.thinking ? [{ type: 'thinking' as const, thinking: options.thinking, thinkingSignature: 'sig-think-1' }] : []),
 		...(content ? [{ type: 'text' as const, text: content, ...(options.textSignature && { textSignature: options.textSignature }) }] : []),
-		...calls.map((call) => ({ type: 'toolCall' as const, id: call.id, name: call.name, arguments: call.input as JsonObject })),
+		...calls.map((call) => ({ type: 'toolCall' as const, id: call.id, name: call.name, input: call.input as ModelJsonObject })),
 	];
-	const raw: AssistantMessage = {
-		role: 'assistant',
+	const raw: AssistantRecord = {
+		version: 1,
 		content: blocks,
-		api: options.api ?? 'anthropic-messages',
+		protocol: options.api ?? 'anthropic-messages',
 		provider: 'fake',
 		model: 'fake',
 		usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-		stopReason: calls.length ? 'toolUse' : 'stop',
+		stopReason: calls.length ? 'tool-calls' : 'end',
 		timestamp: Date.now(),
 	};
 	return {
@@ -129,8 +129,8 @@ void test('progress reminder fires after 2 minutes of active work, strips remind
 					await Promise.resolve();
 					if (next.content) {
 						const mid = Math.floor(next.content.length / 2);
-						yield { type: 'text_delta' as const, delta: next.content.slice(0, mid), contentIndex: 0, partial: next.raw };
-						yield { type: 'text_delta' as const, delta: next.content.slice(mid), contentIndex: 0, partial: next.raw };
+						yield { type: 'text_delta' as const, delta: next.content.slice(0, mid), contentIndex: 0 };
+						yield { type: 'text_delta' as const, delta: next.content.slice(mid), contentIndex: 0 };
 					}
 				},
 				result: () => Promise.resolve(next),

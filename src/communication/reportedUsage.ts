@@ -1,6 +1,7 @@
-import type { Api, Usage } from '@earendil-works/pi-ai';
+import type { ModelUsage } from '../modelConversation';
+import type { Api } from '@earendil-works/pi-ai';
 import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate';
-import type { ModelUsageReceipt, ReportedUsage } from '../types';
+import type { Message, ModelUsageReceipt, ReportedUsage } from '../types';
 import { receivedOutput } from './streamOutput';
 
 function record(value: unknown): Record<string, unknown> {
@@ -11,9 +12,19 @@ function count(value: unknown): number | undefined {
 	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
-export function reportedCost(usage?: Usage): number | undefined {
+export function reportedCost(usage?: ModelUsage): number | undefined {
 	const cost = usage?.cost;
 	return cost?.totalFromProvider === true && Number.isFinite(cost.total) && cost.total >= 0 ? cost.total : undefined;
+}
+
+export function recordedMessageUsage(message: Message): ReportedUsage | undefined {
+	if (message.reportedUsage) return message.reportedUsage;
+	const usage = message.usage ?? message.rawAssistant?.usage;
+	if (!usage) return undefined;
+	// Old records cannot distinguish synthesized zeros from provider-reported zeros.
+	const positive = (n: number) => Number.isSafeInteger(n) && n > 0 ? n : undefined;
+	return { input: positive(usage.input), cacheRead: positive(usage.cacheRead),
+		cacheWrite: positive(usage.cacheWrite), output: positive(usage.output) };
 }
 
 function counters(api: Api, event: Record<string, unknown>): ReportedUsage {

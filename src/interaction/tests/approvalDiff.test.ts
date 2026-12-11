@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { approvalDiff } from '../approvalDiff';
+import { applyDraftInput, approvalDiff } from '../approvalDiff';
+
+void test('textarea edits preserve the line endings outside the edited region', () => {
+	const before = 'a\r\nb\nc\rd';
+	assert.equal(applyDraftInput(before, 'a\nnew\nc\nd'), 'a\r\nnew\nc\rd');
+	assert.equal(applyDraftInput(before, 'a\nc\nd'), 'a\r\nc\rd');
+	assert.equal(applyDraftInput(before, 'new\na\nb\nc\nd'), 'new\r\na\r\nb\nc\rd');
+});
 
 void test('distant changes at lines 28 and 174 each get two lines of context', () => {
 	const before = Array.from({ length: 185 }, (_, i) => `第 ${i + 1} 行\n`);

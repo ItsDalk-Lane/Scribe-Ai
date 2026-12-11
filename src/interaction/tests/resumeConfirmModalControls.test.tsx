@@ -50,7 +50,13 @@ void test('resume reviews keep the outbound preview and only deliver replies for
 	const details = body.querySelector('details');
 	assert.ok(details);
 	assert.equal(details.open, false);
-	assert.equal(details.querySelector('summary')?.textContent, 'Files and folders attached to the saved task');
+	const summary = details.querySelector<HTMLElement>('summary.scribe-disclosure-summary');
+	assert.ok(summary);
+	assert.equal(summary.textContent, 'Files and folders attached to the saved task');
+	summary.click();
+	assert.equal(details.open, true);
+	summary.click();
+	assert.equal(details.open, false);
 	assert.deepEqual(Array.from(details.querySelectorAll('ul > li.scribe-ui-list-item'), row => row.textContent), ['Notes/Test.md', 'Archive']);
 	const contents = within(modal).getByRole('region', { name: 'Contents of the first request' });
 	assert.equal(contents.tabIndex, 0);

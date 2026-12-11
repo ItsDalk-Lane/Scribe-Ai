@@ -4,7 +4,7 @@
 
 Open **Automation** from the Scribe Ai ribbon menu. Tasks are scheduled while the local Obsidian app and plugin are active. Consider sleep, app closure, and plugin disablement when choosing a schedule.
 
-> Automation is in development. The 1.2.2 release does not include this panel. Note summaries are a separate trigger type in preview builds.
+> These steps are written for the 1.2.3 guide. If Automation is missing from the ribbon menu, check your installed version under **Settings → Scribe Ai → Advanced**.
 
 ## Choose a trigger
 
@@ -12,7 +12,7 @@ Open **Automation** from the Scribe Ai ribbon menu. Tasks are scheduled while th
 | --- | --- | --- |
 | Scheduled | At a time, on weekdays, weekly, monthly, at an interval, once, or on a custom schedule | Summarize updated notes every Friday |
 | Idle | No keyboard or mouse activity in Obsidian for the specified duration, within the configured window, with no active conversation | Check an inbox after 15 idle minutes in the evening |
-| Note summary | A Markdown note is created or changed in a selected vault folder or its subfolders | Put a one-sentence summary in a meeting note's `摘要` property |
+| Lifecycle hook | A vault file is created, modified, deleted or renamed, or an Agent turn ends | Update a meeting note's `摘要` property when it saves |
 
 ## Create a scheduled or idle task
 
@@ -35,12 +35,46 @@ Open **Automation** from the Scribe Ai ribbon menu. Tasks are scheduled while th
 
 Missed scheduled times are combined when the app resumes. If the previous run started but did not finish saving a result before the app closed, the run is marked interrupted. Check the run history for what happened.
 
-## Update note summaries on save
+## Lifecycle hooks
 
-1. Choose **Update note summaries on save**, select a vault folder, and set the instructions and model.
-2. Save the rule and create or edit a sample note in the folder. After it saves and the model returns, check the `摘要` text property, whose name means “Summary”.
-3. The model receives the note body. The rule can add a property block if one is missing and update an existing summary.
-4. If several enabled rules overlap, the nearest folder wins. A change to the note during generation can cause the earlier result to be discarded or reported as unwritten. Existing notes enter the queue after a qualifying edit.
+> This workflow applies to builds that show **Lifecycle hook** in the **Add** menu.
+
+A lifecycle hook runs a rule in response to an event. For example, use a hook to keep summaries up to date in a Meeting Notes folder.
+
+### Update note summaries on save
+
+1. Choose **Automation → Add → Lifecycle hook** and enter a name such as “Meeting note summary.”
+2. Keep **File modified** and **Update summary** selected. Set **Watched folder** to Meeting Notes, check the model, and click **Create**. The folder includes its subfolders. An empty field watches the whole vault.
+
+   ![① Select File modified. ② Set the watched folder. ③ Select Update summary. ④ Click Create, then resume the hook in its task details.](../../../readme/en/automation-hook-create.png)
+
+3. New hooks are paused. Open the task and click the **Resume** play icon at the top right. Edit a Markdown note in the watched folder and wait for the change to save and the quiet period to elapse.
+4. Open **Run history** and check that the run for that note says **Succeeded**. In the note's Properties, check the `摘要` field. **Update summary** changes only this property.
+
+   ![① Click Run history. ② Check the trigger and note path in the successful run.](../../../readme/en/automation-hook-result.png)
+
+   ![① Return to the note. Find the new summary in the 摘要 field under Properties.](../../../readme/en/automation-hook-note.png)
+
+You can also ask in a vault Agent chat, “Create a lifecycle hook that updates the summary whenever I edit a note in Meeting Notes.” Review the trigger and model in the prefilled form. After creating the hook, resume it from Automation.
+
+### Choose an action and narrow its scope
+
+| Action | Result |
+| --- | --- |
+| Update summary | Send the note body to the selected model and update its one-sentence `摘要` property. |
+| Rewrite note | Replace the full Markdown file using the prompt. The write is discarded if the note changed during generation. |
+| Run Obsidian command | Dispatch a registered command, optionally opening the triggering file first. |
+| Run Agent task | Run a prompt in the background. Choose a model and permission mode, and search for and select skills under **Advanced options → Skills**. Set an optional vault output path or read the response in run history. |
+
+In advanced options, add a **Path pattern** such as `Meeting Notes/**.md` for Markdown files in the folder and its subfolders. `*` matches within a path segment, and `**` can span multiple segments. Enter **Note properties** using YAML, the key-value format for note properties. For example, use `status: ready`. When you enter multiple properties, every one must match.
+
+For file events, rewrite and Agent task prompts can use `{{filePath}}`, `{{fileName}}`, `{{oldPath}}`, and `{{trigger}}`. Renames and moves match the new path. Pass the previous path in the prompt with `{{oldPath}}`. For deletions, use a command or Agent task that works with the deleted path. There is no source note left to summarize or rewrite.
+
+**Agent turn ended** accepts command and Agent task actions for interactive Agent chats. An Agent task can use the turn outcome, number of merged turns, tool call count, session title, user message, and trigger. The editor lists the available variables.
+
+### Limit how often a hook runs
+
+By default, a hook waits for five seconds of quiet and applies a 30-second cooldown from each start on the same file. In advanced options, adjust these timings and set an hourly limit. A hook pauses after three consecutive failures or when triggered again after five starts in one minute. Check the history and the scope, then use **Reset and enable** to resume. Existing summary rules retain their folder, model, instructions, enabled state, and triggers for files created, modified, or moved into the folder.
 
 ## Read and manage run history
 

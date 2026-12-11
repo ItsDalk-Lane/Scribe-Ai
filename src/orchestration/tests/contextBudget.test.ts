@@ -553,6 +553,15 @@ void test('the total tool budget shortens old results first while preserving sou
 	assert.doesNotMatch(failed.content, /中间已缩短/u);
 });
 
+void test('a short current native search result keeps its complete project path when earlier results have used the budget', () => {
+	const folder = '产品手册/'.repeat(8) + '素材';
+	const content = JSON.stringify({ query: 'tag:#release', folder, total: 1, paths: [folder + '/候选清单.md'] });
+	const receipt: Message = { role: 'tool', toolName: 'ObsidianSearch', toolCallId: 'search', content };
+	assert.equal(toolResultPreview(receipt, '', true).render(0), content);
+	const result = shrinkToolResults([], [receipt], 0, 0, m => m.content.length);
+	assert.equal(result.current[0]?.content, content);
+});
+
 void test('shortened Read results and a tight task handoff preserve requested identifiers with their sources', async () => {
 	const ctx = runContext();
 	const instruction = '逐个读取资料/记录1.md 到资料/记录5.md。最后汇报记录 1 和 5 的核验编号和出处。';

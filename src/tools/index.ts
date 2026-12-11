@@ -15,6 +15,7 @@ import { taskTools } from './taskTools';
 import { structuredOutputTool } from './structuredOutputTool';
 import type { McpManager } from './external/mcp';
 import { createMcpTools } from './external/mcpTools';
+import { browserTools } from './external/browserTools';
 import { deferredTools } from './deferredTools';
 import { ShellJobs } from './external/shellJobs';
 import type { ShellJobHistory } from './external/shellJobs';
@@ -38,6 +39,7 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 	media: ToolModule = () => [], shellPreference?: 'bash' | 'powershell', automationDraft: ToolModule = () => []): ToolLayer {
 	const shellJobs = new ShellJobs(history, cacheDirectory);
 	const external = { web, shell: () => shellTools(shellJobs, shellPreference), mcp: () => mcp ? createMcpTools(mcp) : [] };
+	const browser = browserTools(app);
 	const registry: ToolRegistry = createToolRegistry([
 		readTools,
 		() => writeTools(app),
@@ -58,11 +60,12 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 		skillTools,
 		memoryTools,
 		external.web,
+		browser,
 		media,
 		external.shell,
 		external.mcp,
 		deferredTools(() => registry.all()),
 	]);
 	const executor: ToolExecutor = createToolExecutor(registry, cacheDirectory);
-	return { registry, executor, external, shellJobs, mcp };
+	return { registry, executor, external, shellJobs, mcp, disposeBrowser: browser.dispose };
 }

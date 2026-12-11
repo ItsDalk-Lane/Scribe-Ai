@@ -45,6 +45,7 @@ const kindEffects: Record<NonNullable<ToolApproval['kind']>, ToolEffect[]> = {
 	'web-search': ['network'],
 	'web-fetch': ['network'],
 	'web-image': ['network'],
+	browser: ['network'],
 	media: ['network'],
 };
 

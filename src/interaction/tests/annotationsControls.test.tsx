@@ -349,7 +349,7 @@ void test('鼠标可从批注标记进入卡片边缘再返回，移出两者后
 	const move = (target: HTMLElement, type: string) => dispatchInDom(() => {
 		target.dispatchEvent(new testWindow.PointerEvent(type, { pointerType: 'mouse', clientX: 500, clientY: 300, bubbles: type === 'pointermove' }) as unknown as PointerEvent);
 	});
-	const pause = () => new Promise<void>(resolve => setTimeout(resolve, 220));
+	const pause = () => new Promise<void>(resolve => testWindow.setTimeout(resolve, 220));
 	host.hover(icon, record('hover', 'comment', { body: '悬停即可查看' }));
 	const card = await waitFor(() => {
 		const el = doc.querySelector<HTMLElement>('.scribe-annotation-card');

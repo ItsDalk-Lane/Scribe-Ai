@@ -1,7 +1,7 @@
 import { conversationPreview, latestConversationReply } from '../conversationReply';
 import { conversationDirectory, conversationIdPattern as idPattern, runProgressFilename } from './paths';
 import { assetPaths, copyConversationAssets, loadAssetPaths, projectAssetPaths, saveAssetPaths } from './conversationAssets';
-import { ensurePrivateStoredDirectory, openStoredFile, storageStat } from './jsonFile';
+import { ensurePrivateStoredDirectory, openStoredFile, readStoredJson, storageStat } from './jsonFile';
 import { readConversationDetail } from './conversationDetails';
 import { validWorkspace, type WorkspaceRecord } from '../workspace';
 import { randomUUID } from 'node:crypto';
@@ -33,6 +33,8 @@ import type { ChatTask } from './chatTasks';
 import { conversationPlanFilename, conversationPlanPrefix } from './paths';
 import { isSavedVideoJob, parseVideoJobs, VIDEO_JOBS_LIMIT, VIDEO_JOBS_SUFFIX } from './mediaVideoRecords';
 import type { SavedVideoJob } from './mediaVideoRecords';
+import { collectModelTrace, type TracePosition } from './modelTrace';
+import { decodeTraceIndex, readTraceDetails, traceIndexVersion, type TraceIndexEntry } from './traceIndex';
 
 const titleLimit = 120;
 const goalSuffix = '.goal.json';
@@ -171,9 +173,11 @@ async function writeAtomically(path: string, value: string): Promise<void> {
 }
 
 /** 只回放以换行结尾的记录，未写完的末行留待下次追加时清理。 */
-async function* readRecords(file: FileHandle, size: number, position = 0, counter = { n: 0 }) {
+async function* readRecords(file: FileHandle, size: number, position = 0, counter = { n: 0 },
+	onLine?: (offset: number, bytes: number) => void) {
 	const buffer = Buffer.allocUnsafe(65_536);
 	const decoder = new StringDecoder('utf8');
+	let lineStart = position;
 	// 超长行分片存放，遇到换行才拼接；逐块字符串累加会退化成平方级拷贝。
 	let parts: string[] = [];
 	while (position < size) {
@@ -182,6 +186,7 @@ async function* readRecords(file: FileHandle, size: number, position = 0, counte
 		position += bytesRead;
 		const text = decoder.write(buffer.subarray(0, bytesRead));
 		let from = 0;
+		let byteFrom = 0;
 		for (;;) {
 			const newline = text.indexOf('\n', from);
 			if (newline === -1) {
@@ -193,6 +198,12 @@ async function* readRecords(file: FileHandle, size: number, position = 0, counte
 			parts = [];
 			from = newline + 1;
 			const number = ++counter.n;
+			if (onLine) {
+				byteFrom = buffer.indexOf(10, byteFrom) + 1;
+				const end = position - bytesRead + byteFrom;
+				onLine(lineStart, end - lineStart);
+				lineStart = end;
+			}
 			// 本版本不认识且声明可安全跳过的记录不影响其余内容恢复。
 			if (!isSkippableRecord(line)) yield parseConversationEntry(line, number);
 		}
@@ -200,7 +211,8 @@ async function* readRecords(file: FileHandle, size: number, position = 0, counte
 }
 
 /** 跨段按序产出记录。归档段解压后同样逐条校验，末行未写完的同样不回放。 */
-async function* conversationRecords(paths: string[], counter = { n: 0 }): AsyncGenerator<ConversationEntry> {
+async function* conversationRecords(paths: string[], counter = { n: 0 },
+	onLine?: (path: string, offset: number, bytes: number) => void): AsyncGenerator<ConversationEntry> {
 	if (!paths.length) return;
 	const directory = dirname(paths[0]!);
 	const privateDirectory = basename(directory) === 'subagents' ? dirname(directory) : directory;
@@ -210,9 +222,12 @@ async function* conversationRecords(paths: string[], counter = { n: 0 }): AsyncG
 			const { file } = await openRegularFile(path);
 			try {
 				// shortcut: 归档段整段解压，常规换段阈值是 32 MiB，单条大记录可能占用更大的段。
-				const lines = gunzipSync(await file.readFile()).toString('utf8').split('\n');
-				lines.pop();
-				for (const line of lines) {
+				const data = gunzipSync(await file.readFile());
+				let offset = 0;
+				for (let end = data.indexOf(10); end !== -1; end = data.indexOf(10, offset)) {
+					const line = data.toString('utf8', offset, end);
+					onLine?.(path, offset, end + 1 - offset);
+					offset = end + 1;
 					const number = ++counter.n;
 					if (!isSkippableRecord(line)) yield projectAssetPaths(parseConversationEntry(line, number), aliases);
 				}
@@ -222,7 +237,7 @@ async function* conversationRecords(paths: string[], counter = { n: 0 }): AsyncG
 		const opened = await openIfExists(path);
 		if (!opened) continue;
 		try {
-			for await (const entry of readRecords(opened.file, opened.stat.size, 0, counter)) yield projectAssetPaths(entry, aliases);
+			for await (const entry of readRecords(opened.file, opened.stat.size, 0, counter, onLine && ((offset, bytes) => onLine(path, offset, bytes)))) yield projectAssetPaths(entry, aliases);
 		} finally { await opened.file.close(); }
 	}
 }
@@ -822,7 +837,128 @@ export function createConversationStore(directory: string, recordMigrationChange
 		}
 		return summary;
 	}
+	const traceIndexPath = join(root, '.model-trace-index.json');
+	let traceIndex = new Map<string, TraceIndexEntry>();
+	let haveIndex = false;
+	let needsSave = false;
+	let loadIndex: Promise<void> | undefined;
+	const loadTraceIndex = () => loadIndex ??= (async () => {
+		if (!await storageStat(root)) return;
+		if (perConversation) await ensurePrivateStoredDirectory(root);
+		const saved = decodeTraceIndex(await readStoredJson(traceIndexPath).catch(() => undefined));
+		if (saved) { traceIndex = saved; haveIndex = true; }
+	})();
+	const traceList = (index: Map<string, TraceIndexEntry>, unreadable = 0) => ({
+		sessions: [...index.values()].map(row => row.session).filter(s => s.requests.length), unreadable,
+	});
+	async function saveTraceIndex(index: Map<string, TraceIndexEntry>) {
+		if (perConversation) await ensurePrivateStoredDirectory(root);
+		await writeAtomically(traceIndexPath, JSON.stringify({ version: traceIndexVersion, sessions: [...index.values()] }));
+		needsSave = false;
+	}
+	async function traceLogs(id: string, signal: AbortSignal) {
+		signal.throwIfAborted();
+		const paths = await segmentsFor(logPath(id));
+		if (!paths.length) return [];
+		const logs: { thread?: string; paths: string[] }[] = [{ paths }];
+		for (const entry of await listDirectory(threadDirectory(id))) {
+			const thread = entry.isFile() && primaryId(entry.name);
+			if (!thread || !idPattern.test(thread) || logs.some(log => log.thread === thread)) continue;
+			const paths = await segmentsFor(threadPath(id, thread));
+			if (paths.length) logs.push({ thread, paths });
+		}
+		return logs.sort((a, b) => (a.thread ?? '').localeCompare(b.thread ?? ''));
+	}
+	async function traceFiles(id: string, signal: AbortSignal) {
+		const logs = await traceLogs(id, signal);
+		const paths = logs.flatMap(log => log.paths);
+		const stamps = await Promise.all([...paths, titlePath(id)].map(async path => {
+			const stat = await storageStat(path);
+			return stat && [basename(path), stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs];
+		}));
+		return { logs, paths, revision: JSON.stringify([logs.map(log => [log.thread, log.paths.length]), stamps]) };
+	}
+
+	async function indexedTrace(id: string, signal: AbortSignal, cached?: TraceIndexEntry) {
+		let files = await traceFiles(id, signal);
+		for (let attempt = 0; attempt < 2; attempt++) {
+			if (cached?.revision === files.revision) return { files, row: cached };
+			const segments = new Map(files.paths.map((path, i) => [path, i]));
+			const logs = files.logs.map(({ paths, thread }) => {
+				let position: TracePosition;
+				const entries = conversationRecords(paths, undefined, (path, start, bytes) => { position = [segments.get(path)!, start, bytes]; });
+				return { thread, entries, position: () => position };
+			});
+			const { requests, title, createdAt } = await collectModelTrace(logs, signal);
+			const renamed = await readSmallText(titlePath(id), titleLimit * 4).catch(() => undefined);
+			const after = await traceFiles(id, signal);
+			if (files.revision === after.revision) return { files, row: { revision: files.revision,
+				session: { id, createdAt, title: renamed && renamed.length <= titleLimit ? renamed : title ?? '', requests } } };
+			files = after;
+		}
+		throw new Error('读取期间会话记录发生变化。');
+	}
+
 	const store: ConversationStore = {
+		modelTraces: {
+			async list(signal, showCached) {
+				await loadTraceIndex();
+				signal.throwIfAborted();
+				if (haveIndex) showCached?.(traceList(traceIndex));
+				return enqueue(traceIndexPath, async () => {
+					signal.throwIfAborted();
+					const ids = await identifiers();
+					const next = new Map<string, TraceIndexEntry>();
+					let changed = needsSave || !haveIndex || ids.size !== traceIndex.size;
+					let unreadable = 0;
+					let lastPreview = 0;
+					for (const id of ids) {
+						try {
+							const cached = traceIndex.get(id);
+							const { row } = await indexedTrace(id, signal, cached);
+							next.set(id, row);
+							changed ||= cached !== row;
+							if (!haveIndex && showCached && row.session.requests.length && Date.now() - lastPreview >= 200) {
+								signal.throwIfAborted();
+								showCached(traceList(next, unreadable));
+								lastPreview = Date.now();
+							}
+						} catch {
+							signal.throwIfAborted();
+							unreadable++;
+							changed ||= traceIndex.has(id);
+						}
+					}
+					signal.throwIfAborted();
+					if (changed && await storageStat(root)) {
+						// A read-only vault can still use the in-memory index. Retry persistence on the next refresh.
+						await saveTraceIndex(next).catch(() => { needsSave = true; });
+						haveIndex = true;
+					}
+					traceIndex = next;
+					return traceList(next, unreadable);
+				});
+			},
+			async read(id, key, signal) {
+				checkId(id);
+				await loadTraceIndex();
+				let cached = traceIndex.get(id);
+				for (let attempt = 0; ; attempt++) {
+					const { row, files } = await indexedTrace(id, signal, cached);
+					const requests = key === undefined ? row.session.requests : row.session.requests.filter(r => r.key === key);
+					if (!requests.length) return [];
+					try {
+						const details = await readTraceDetails(files.paths, requests, await loadAssetPaths(directoryFor(id)), signal);
+						if ((await traceFiles(id, signal)).revision === row.revision) return details;
+						throw new Error('读取期间会话记录发生变化。');
+					} catch (error) {
+						signal.throwIfAborted();
+						if (attempt > 0) throw error;
+						cached = undefined;
+					}
+				}
+			},
+		},
 		getSummary: listSummary,
 		subagentThreads: {
 			async read(id, agentId, legacy = []) {
@@ -1351,6 +1487,10 @@ export function createConversationStore(directory: string, recordMigrationChange
 				subagentIndexes.delete(path);
 				if (selected?.toLowerCase() === id.toLowerCase()) await unlinkIfExists(pointer);
 			}));
+			await enqueue(traceIndexPath, async () => {
+				await loadTraceIndex();
+				if (traceIndex.delete(id)) await saveTraceIndex(traceIndex);
+			});
 			changedTasks(path);
 			if (!perConversation && cacheDirectory) await removeConversationSpills(cacheDirectory, id, referenced, () => retainedImagePaths(store, id));
 		},

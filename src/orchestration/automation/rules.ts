@@ -1,6 +1,8 @@
 import { CronExpressionParser } from 'cron-parser';
 import { RRule } from 'rrule';
+import { isVisibleVaultRelativePath } from '../vaultPaths';
 import type { ExecutionMode, RunContext } from '../../types';
+import { hookRuleIssues, newHook, type LifecycleHook, type HookIssue } from './hookRules';
 
 export const minute = 60_000;
 export const frequencies = ['daily', 'workdays', 'weekly', 'monthly', 'interval', 'once', 'custom'] as const;
@@ -32,10 +34,13 @@ export type AutomationRule = {
 	conversationId?: string;
 	mode: Exclude<ExecutionMode, 'ask'>;
 	model?: RunContext['model'];
-} & ({ kind: 'scheduled'; schedule: Schedule } | { kind: 'idle'; idle: IdleRule });
+} & ({ kind: 'scheduled'; schedule: Schedule } | { kind: 'idle'; idle: IdleRule } | { kind: 'note'; folder: string } | { kind: 'hook'; hook: LifecycleHook });
 
+export function newRule<K extends AutomationRule['kind']>(kind: K): Extract<AutomationRule, { kind: K }>;
 export function newRule(kind: AutomationRule['kind']): AutomationRule {
 	const common = { title: '', prompt: '', target: 'new', mode: 'auto-review' } as const;
+	if (kind === 'note') return { ...common, kind, folder: '' };
+	if (kind === 'hook') return { ...common, kind, hook: newHook() };
 	return kind === 'scheduled'
 		? { ...common, kind, schedule: { frequency: 'daily', time: '09:00', weekdays: [1, 2, 3, 4, 5], monthDay: 1,
 			every: 2, unit: 'hour', date: '', expression: '', zone: 'system' } }
@@ -136,11 +141,13 @@ export function occurrence(rule: Schedule, anchor: number, at: number, previous 
 }
 
 export type RuleIssue = 'title' | 'prompt' | 'time' | 'date' | 'past' | 'weekdays' | 'monthDay' | 'every' | 'expression'
-	| 'idleMinutes' | 'window' | 'conversation';
+	| 'idleMinutes' | 'window' | 'conversation' | 'folder' | HookIssue;
 
 export function ruleIssues(rule: AutomationRule, now: number, checkSchedule = true): RuleIssue[] {
 	const issues: RuleIssue[] = [];
+	if (rule.kind === 'note' && !isVisibleVaultRelativePath(rule.folder)) issues.push('folder');
 	if (!rule.title.trim() || [...rule.title.trim()].length > 120) issues.push('title');
+	if (rule.kind === 'hook') return [...issues, ...hookRuleIssues(rule.hook, rule.prompt)];
 	if (!rule.prompt.trim()) issues.push('prompt');
 	if (rule.kind === 'scheduled' && checkSchedule) {
 		const s = rule.schedule;

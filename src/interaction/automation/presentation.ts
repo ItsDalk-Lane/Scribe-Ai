@@ -1,9 +1,9 @@
 import { inIdleWindow, localDay, minute, newRule, type Schedule } from '../../orchestration/automation/rules';
-import { idleWait, type AutomationRun, type AutomationService, type AutomationTask } from '../../orchestration/automation/service';
+import { automationRunning, idleWait, type AutomationRun, type AutomationService, type AutomationTask } from '../../orchestration/automation/service';
 import { tr } from '../locales/translate';
 import { uiLanguage } from '../uiLanguage';
 
-export const kindIcon = { scheduled: 'alarm-clock', idle: 'coffee' };
+export const kindIcon = { scheduled: 'alarm-clock', idle: 'coffee', note: 'webhook', hook: 'webhook' };
 export const weekdays = [1, 2, 3, 4, 5, 6, 0];
 export const weekday = (day: number, width: 'narrow' | 'long') =>
 	new Intl.DateTimeFormat(uiLanguage(), { weekday: width, timeZone: 'UTC' }).format(Date.UTC(2026, 0, 4 + day));
@@ -82,6 +82,9 @@ export function runFailure(run: AutomationRun) {
 
 export function taskSummary(task: AutomationTask, now: number, queue: AutomationTask[]) {
 	const { rule, runs } = task;
+	if (rule.kind === 'note') return [task.running ? tr('automation-running') : task.status === 'paused' ? tr('automation-paused') : tr('automation-note'), rule.folder].join(' · ');
+	if (rule.kind === 'hook') return [automationRunning(task) ? tr('automation-running') : task.status === 'paused' ? tr('automation-paused') : undefined,
+		tr(`automation-hook-${rule.hook.trigger}`), tr(`automation-hook-${rule.hook.action}`)].filter(Boolean).join(' · ');
 	if (rule.kind === 'scheduled') {
 		const label = rule.schedule.frequency === 'once' && task.nextAt !== undefined
 			? tr('automation-rule-once', { time: dateTime(task.nextAt, now, rule.schedule.zone) }) : scheduleLabel(rule.schedule);

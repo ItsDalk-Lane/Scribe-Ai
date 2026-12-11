@@ -1,3 +1,4 @@
+import { bindDisclosureSummary } from '../ui/host/disclosurePosition';
 import { tr } from './locales/translate';
 import { SecretComponent, type App, type Modal } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
@@ -172,7 +173,7 @@ export function renderMcpServerForm(modal: Modal, parent: HTMLElement, original:
 	const headers = secretMap(app, remote, tr('headers'), original.secrets?.headers, original.secretRefs?.headers);
 	const envHeaders = textarea(remote, tr('headers-from-local-environment-variables'), Object.entries(original.envHeaders ?? {}).map(([key, value]) => `${key}=${value}`).join('\n'), tr('one-header-environment-variable-per-line'));
 	const auth = remote.createEl('details', { cls: 'scribe-mcp-advanced is-wide' });
-	auth.createEl('summary', { text: tr('authentication') });
+	bindDisclosureSummary(auth.createEl('summary', { text: tr('authentication') }));
 	const authFields = auth.createDiv({ cls: 'scribe-mcp-fields' });
 	const token = secretPicker(app, authFields.createDiv({ cls: 'is-wide' }), tr('bearer-token'),
 		original.secretRefs?.bearerToken, original.secrets?.bearerToken);
@@ -186,7 +187,7 @@ export function renderMcpServerForm(modal: Modal, parent: HTMLElement, original:
 	port.min = '1';
 	port.max = '65535';
 	const advanced = parent.createEl('details', { cls: 'scribe-mcp-advanced is-wide' });
-	advanced.createEl('summary', { text: tr('advanced-settings') });
+	bindDisclosureSummary(advanced.createEl('summary', { text: tr('advanced-settings') }));
 	const advancedFields = advanced.createDiv({ cls: 'scribe-mcp-fields' });
 	const startupTimeout = input(advancedFields, tr('connection-timeout-seconds'), original.startupTimeout?.toString(), { type: 'number', placeholder: '10' });
 	const toolTimeout = input(advancedFields, tr('tool-timeout-seconds'), original.toolTimeout?.toString(), { type: 'number', placeholder: '60' });

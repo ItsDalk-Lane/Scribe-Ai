@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../ui/Disclosure';
 import { skillDiagnostic } from '../skills/skillDiagnostics';
 import { skillDescription, skillSourceLabel } from '../skills/skillLabels';
 import { useEffect, useId, useState } from 'react';
@@ -72,7 +73,7 @@ export default function SlashSkillPanel({ registry, scope, onChoose }: {
 		{!error && !items && <p className="scribe-slash-panel-info" role="status">{text.loading}</p>}
 		{!error && items && !matches.length && <EmptyState className="scribe-skill-command-empty" role="status">{text.empty}</EmptyState>}
 		{issues.length > 0 && <details className="scribe-skill-scan-notices">
-			<summary>{text.issues} ({issues.length})</summary>
+			<DisclosureSummary>{text.issues} ({issues.length})</DisclosureSummary>
 			<ul>{issues.map((issue) => <ListItem className="scribe-skill-command-notice" key={issue.path}>
 				<strong>{issue.path}</strong><div>{skillDiagnostic(issue.reason)}</div>
 			</ListItem>)}</ul>

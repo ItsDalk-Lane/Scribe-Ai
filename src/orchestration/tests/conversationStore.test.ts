@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { AuxiliaryUsage, ConversationEntry, Message, ModelService, QueuedMessage, SubagentRecord } from '../../types';
 import { createConversationStore } from '../storage/conversationStore';
-import { replayConversation } from '../storage/taskStore';
+import { parseConversationEntry, replayConversation } from '../storage/taskStore';
 import { conversationHistory } from '../context/conversationHistory';
 import { guardModelConnection } from '../settings/modelConnection';
 import { manualConversationSummary } from '../context/manualConversationSummary';
@@ -33,6 +33,24 @@ function start(conversationId: string, id: string, instruction: string): Extract
 		model: { providerId: 'test-provider', model: 'test-model' },
 	};
 }
+
+void test('读取旧项目任务和队列时清除自动资料，保留用户选择与工作区', () => {
+	const old = start('history', 'one', '原指令');
+	const workspace = { mode: 'vault' as const, path: '/vault', name: 'Vault' };
+	const request = { ...old.task.request, workspace, refs: [{ path: '手册/术语.md' }, { path: '手册/草稿.md' },
+		{ path: '手册/术语.md', lines: [2, 4] }, { path: '参考/流程.md' }], skillScope: ['手册', '参考'],
+		skillNotePaths: ['手册/草稿.md', '参考/流程.md'], project: { folder: '手册', references: ['手册/术语.md', '参考/流程.md'] } };
+	for (const entry of [{ ...old, task: { ...old.task, request } }, { type: 'queue-add', message: { id: 'q', request } }]) {
+		const parsed = parseConversationEntry(JSON.stringify(entry), 1);
+		assert.ok(parsed.type === 'start' || parsed.type === 'queue-add');
+		const result = parsed.type === 'start' ? parsed.task.request : parsed.message.request;
+		assert.deepEqual(result.refs, [{ path: '手册/草稿.md' }, { path: '手册/术语.md', lines: [2, 4] }]);
+		assert.deepEqual(result.skillNotePaths, ['手册/草稿.md']);
+		assert.deepEqual(result.skillScope, ['手册']);
+		assert.deepEqual(result.workspace, workspace);
+		assert.equal('project' in result, false);
+	}
+});
 
 void test('历史摘要从普通对话的首轮或排队记录恢复模式，保留旧 Agent 对话', async (t) => {
 	const { store } = await fixture(t);
@@ -256,7 +274,7 @@ void test('manual summaries preserve historical report usage and account for eac
 			onUsage?.({ estimatedUsage: { prompt: 21 }, usageStatus: 'provisional' });
 			sent.push(request.messages[0]!.content);
 			return { content: '正式的汇总结论', toolCalls: [], stopReason: 'end', reportedUsage: { total: 10 },
-				raw: { role: 'assistant', provider: 'test', api: 'openai-completions', model: 'test', content: [], timestamp: 1, stopReason: 'stop',
+				raw: { version: 1, provider: 'test', protocol: 'openai-completions', model: 'test', content: [], timestamp: 1, stopReason: 'end',
 					usage: { input: 7, output: 3, cacheRead: 0, cacheWrite: 0, totalTokens: 10, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } };
 		},
 	};

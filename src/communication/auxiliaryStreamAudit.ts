@@ -1,4 +1,4 @@
-import type { ModelStream, StopReason, StreamBatch, StreamDelta } from '../types';
+import type { ModelStream, StreamBatch, StreamDelta } from '../types';
 import type { RequestCapture } from './diagnostics';
 
 export async function recordAuxiliaryStream(source: ModelStream, capture: RequestCapture, startedAt: number, signal?: AbortSignal) {
@@ -28,22 +28,17 @@ export async function recordAuxiliaryStream(source: ModelStream, capture: Reques
 				case 'text_delta': await fragment('text', event.contentIndex, event.delta); break;
 				case 'text_end': await fragment('text', event.contentIndex, event.content, true); break;
 				case 'thinking_delta':
-				case 'thinking_end': {
-					const block = event.partial.content[event.contentIndex];
-					if (block?.type === 'thinking' && !block.redacted) await fragment('thinking', event.contentIndex,
-						event.type === 'thinking_delta' ? event.delta : event.content, event.type === 'thinking_end');
+				case 'thinking_end':
+					await fragment('thinking', event.contentIndex, event.type === 'thinking_delta' ? event.delta : event.content, event.type === 'thinking_end');
 					break;
-				}
 				case 'toolcall_delta': await fragment('tool-input', event.contentIndex, event.delta); break;
-				case 'toolcall_end': await fragment('tool-input', event.contentIndex, JSON.stringify(event.toolCall.arguments), true); break;
-				case 'done': {
-					const reason: StopReason = event.reason === 'toolUse' ? 'tool-calls' : event.reason === 'length' ? 'limit' : 'end';
-					stopReason = { at, outcome: 'ok', stopReason: reason, rawStopReason: event.reason, firstDeltaMs };
+				case 'toolcall_end': await fragment('tool-input', event.contentIndex, JSON.stringify(event.call.input), true); break;
+				case 'done':
+					stopReason = { at, outcome: 'ok', stopReason: event.reason, rawStopReason: event.rawStopReason, firstDeltaMs };
 					break;
-				}
 				case 'error':
 					stopReason = { at, outcome: event.reason === 'aborted' ? 'aborted' : 'error', rawStopReason: event.reason, firstDeltaMs };
-					await capture.audit?.({ kind: 'auxiliary-output', requestId: capture.requestId, at, raw: event.error });
+					await capture.audit?.({ kind: 'auxiliary-output', requestId: capture.requestId, at, raw: event.reply });
 					break;
 			}
 		}

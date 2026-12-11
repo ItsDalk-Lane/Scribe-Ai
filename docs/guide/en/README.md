@@ -2,7 +2,7 @@
 
 Use Scribe Ai to connect AI models to Obsidian desktop. Ask questions about a note, or give the Agent a task that involves finding sources, drafting a plan, or making approved changes. An Agent can call tools and use their results to carry a task forward.
 
-This guide covers the **1.2.2** release and selected features in development. Preview features are marked on their pages. Check your installed version under **Scribe Ai → Advanced**. Use the language switch to change this guide. The plugin itself follows Obsidian's interface language.
+This guide is written for **1.2.3** and adds instructions for lifecycle hooks, editing approval drafts, completion after a pause, and web search in regular chat. Check your installed version under **Settings → Scribe Ai → Advanced**. Use the language switch at the top to change this guide. The plugin follows Obsidian's interface language.
 
 ## Get started
 
@@ -24,7 +24,7 @@ This guide covers the **1.2.2** release and selected features in development. Pr
 | [Skills and subagents](workflows/skills.md) | Add and use skills, define roles, and monitor background assistants |
 | [Web search, browser, and MCP](workflows/integrations.md) | Configure search and connect tools that work with other services |
 | [Generate images, video, and speech](workflows/media.md) | Choose media models, review output, and save generated files |
-| [Automation](workflows/automation.md) | Schedule tasks, use idle time, and update summaries when notes are saved |
+| [Automation](workflows/automation.md) | Schedule tasks, use idle time, set up lifecycle hooks, and review runs and note summaries |
 | [Worked examples](workflows/recipes.md) | Sample notes, ready-to-use prompts, expected results, and checks |
 
 ## Reference and troubleshooting

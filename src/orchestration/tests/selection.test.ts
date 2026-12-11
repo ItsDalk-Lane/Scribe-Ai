@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AssistantRecord } from '../../modelConversation';
 import type { App } from 'obsidian';
 import { createAgentLoop } from '../../runtime/agentLoop';
 import { bindAgent } from '../../runtime/createAgent';
@@ -45,22 +45,22 @@ void test('log retention defaults to 30 days, accepts 0 for permanent and reject
 });
 
 function reply(content: string): ModelStream {
-	const raw: AssistantMessage = {
-		role: 'assistant',
+	const raw: AssistantRecord = {
+		version: 1,
 		content: [{ type: 'text', text: content }],
-		api: 'openai-completions',
+		protocol: 'openai-completions',
 		provider: model.providerId,
 		model: model.model,
 		usage: {
 			input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 		},
-		stopReason: 'stop',
+		stopReason: 'end',
 		timestamp: Date.now(),
 	};
 	return {
 		async *[Symbol.asyncIterator]() {
-			if (content) yield { type: 'text_delta', delta: content, contentIndex: 0, partial: raw };
+			if (content) yield { type: 'text_delta', delta: content, contentIndex: 0 };
 		},
 		result: () => Promise.resolve({ raw, content, toolCalls: [], stopReason: 'end' }),
 		cancel() {},

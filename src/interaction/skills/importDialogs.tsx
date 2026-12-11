@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../ui/Disclosure';
 import { skillDiagnostic } from './skillDiagnostics';
 import { tr } from '../locales/translate';
 import type { App } from 'obsidian';
@@ -18,7 +19,7 @@ function previewText(preview: ImportPreview) {
 		<p><strong>{preview.name}</strong></p>
 		<p>{preview.description}</p>
 		<p className="scribe-skill-meta">{preview.source.displayPath ?? preview.source.origin}</p>
-		<details><summary>{tr('included-files')} · {preview.files.length}</summary><ul>{preview.files.map((path) => <ListItem key={path}>{path}</ListItem>)}</ul></details>
+		<details><DisclosureSummary>{tr('included-files')} · {preview.files.length}</DisclosureSummary><ul>{preview.files.map((path) => <ListItem key={path}>{path}</ListItem>)}</ul></details>
 		{preview.repairs.length > 0 && <div><p>{tr('these-formatting-issues-were-repaired-in-the-import-copy')}</p>
 			{preview.repairs.map((repair, index) => <pre key={index} className="scribe-skill-diff"><del>{repair.before}</del>{'\n'}<ins>{repair.after}</ins></pre>)}</div>}
 		{preview.status === 'replace' && <p className="scribe-skill-warning">{tr('updating-replaces-the-installed-copy-and-its-supporting-files')}</p>}
@@ -30,7 +31,7 @@ export function openPackageReview(app: App, preview: ImportPreview, install: (ta
 	return openSkillDialog(app, preview.status === 'replace' ? tr('update-imported-skill') : tr('import-skill'),
 		(done, active) => <SaveReview done={done} signal={active} sharedDirectories={sharedDirectories} disabled={preview.status === 'conflict'}
 			label={preview.status === 'replace' ? tr('update-and-replace') : tr('import')}
-			commit={(_, target) => install(target, active)}>{previewText(preview)}</SaveReview>, signal);
+			commit={(_, target) => install(target, active)}>{previewText(preview)}</SaveReview>, signal, 'scribe-skill-import-review');
 }
 
 type Props = { app: App; library: ManagedSkillLibrary; signal: AbortSignal; changed: () => Promise<void> };
@@ -162,7 +163,7 @@ export function SystemImport({ app, library, changed, signal }: Props) {
 					<p>{item.status === 'available' ? tr('available-to-import') : item.status === 'conflict' ? tr('name-conflict') : tr('already-imported')}</p>
 					{item.error && <p role="alert" className="scribe-skill-error">{item.error}</p>}
 					{item.renamedFrom && <p className="scribe-skill-warning">{tr('name-changes-on-import')} · {item.renamedFrom} → {item.name}</p>}
-					{Boolean(item.repair?.length) && <details><summary>{tr('view-formatting-repairs')}</summary>{item.repair?.map((change, i) => <pre className="scribe-skill-diff" key={i}><del>{change.before}</del>{'\n'}<ins>{change.after}</ins></pre>)}</details>}
+					{Boolean(item.repair?.length) && <details><DisclosureSummary>{tr('view-formatting-repairs')}</DisclosureSummary>{item.repair?.map((change, i) => <pre className="scribe-skill-diff" key={i}><del>{change.before}</del>{'\n'}<ins>{change.after}</ins></pre>)}</details>}
 					{results[item.path] && <p role="status">{results[item.path]}</p>}</div>
 				<Button variant="primary" disabled={busy || loading || Boolean(item.error) || item.status === 'conflict'} onClick={() => void add([item])}>{item.status === 'installed' ? tr('reimport') : tr('import')}</Button>
 			</div>)}

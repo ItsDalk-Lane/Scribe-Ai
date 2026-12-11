@@ -6,12 +6,14 @@ import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import type { ConversationSummary, RunState, SessionController, SessionRunOptions, TaskRequest } from '../../types';
-import { createAutomationService } from './service';
+import { summaryDocument, type NoteSummaries } from './noteSummary';
+import { automationRunning, createAutomationService, type HookExecutor, type HookResult } from './service';
+import { hookPrompt, type HookEvent } from './hookRules';
 import { minute, newRule, occurrence, ruleIssues } from './rules';
 
 const day = 24 * 60 * minute;
 
-async function fixture(t: TestContext, at = Date.UTC(2026, 11, 10, 12)) {
+async function fixture(t: TestContext, at = Date.UTC(2026, 11, 10, 12), notes?: NoteSummaries, hooks?: HookExecutor) {
 	const root = await mkdtemp(join(tmpdir(), 'scribe-automation-test-'));
 	t.after(() => rm(root, { recursive: true, force: true }));
 	const path = join(root, 'automations.json');
@@ -37,7 +39,7 @@ async function fixture(t: TestContext, at = Date.UTC(2026, 11, 10, 12)) {
 		},
 		cancel: async taskId => { cancelled.push(taskId); },
 	};
-	const restart = () => createAutomationService({ path, sign, sessions, clock: () => now });
+	const restart = () => createAutomationService({ path, sign, sessions, notes, hooks, clock: () => now });
 	const service = restart();
 	await service.load();
 	const advance = (ms: number) => { now += ms; };
@@ -50,10 +52,10 @@ async function fixture(t: TestContext, at = Date.UTC(2026, 11, 10, 12)) {
 			pendingCalls: [], auxiliaryUsage: [{ kind: 'review', reportedUsage: { total: 22 } }] });
 	};
 	const settled = async (other = service) => {
-		for (let i = 0; i < 200 && other.snapshot().tasks.some(task => task.running); i++) await setTimeout(5);
-		assert.equal(other.snapshot().tasks.some(task => task.running), false);
+		for (let i = 0; i < 200 && other.snapshot().tasks.some(automationRunning); i++) await setTimeout(5);
+		assert.equal(other.snapshot().tasks.some(automationRunning), false);
 	};
-	return { path, service, restart, rows, sent, cancelled, advance, stop, settled, setBusy: (value: boolean) => { busy = value; } };
+	return { path, sign, service, restart, rows, sent, cancelled, advance, stop, settled, setBusy: (value: boolean) => { busy = value; } };
 }
 
 const scheduledRule = () => {
@@ -188,4 +190,229 @@ void test('an interrupted one-shot cannot replay and untrusted task data cannot 
 	await changed.tick();
 	assert.equal(changed.snapshot().status, 'error');
 	assert.equal(await readFile(f.path, 'utf8'), tampered);
+});
+
+void test('note saves wait for quiet, survive writeback notifications and keep only the newest revision', async t => {
+	const path = 'Inbox/Sub/A.md';
+	let body = 'first', summary = '', reads = 0;
+	const calls: string[] = [];
+	let respond!: (value: { summary: string }) => void;
+	const f = await fixture(t, 0, {
+		hasFolder: folder => folder === 'Inbox',
+		async read(file) {
+			assert.equal(file, path);
+			const snapshot = body;
+			reads++;
+			return { body, summary, async write(value, signal) {
+				signal.throwIfAborted();
+				assert.equal(body, snapshot);
+				summary = value;
+				f.service.noteChanged(path);
+			} };
+		},
+		generate(input) {
+			calls.push(input);
+			return new Promise(resolve => { respond = resolve; });
+		},
+	});
+	const rule = { ...newRule('note'), title: 'Summary', prompt: 'One sentence', folder: 'Inbox' };
+	const task = await f.service.edit(undefined, rule);
+	f.service.noteChanged('Inbox2/A.md');
+	f.service.noteChanged('Inbox/.hidden/B.md');
+	f.service.noteChanged('Inbox/asset.png');
+	f.service.noteChanged(path);
+	f.advance(1800);
+	body = 'second';
+	f.service.noteChanged(path);
+	f.advance(1800);
+	await f.service.tick();
+	assert.equal(reads, 0);
+	f.advance(200);
+	await f.service.tick();
+	assert.deepEqual(calls, ['second']);
+	body = 'third';
+	f.service.noteChanged(path);
+	f.advance(3000);
+	await f.service.tick();
+	respond({ summary: 'outdated' });
+	await f.settled();
+	assert.equal(summary, '');
+	await f.service.tick();
+	respond({ summary: 'latest' });
+	await f.settled();
+	f.advance(3000);
+	await f.service.tick();
+	assert.deepEqual(calls, ['second', 'third']);
+	assert.equal(summary, 'latest');
+	assert.equal(f.service.snapshot().tasks[0]?.status, 'active');
+	assert.deepEqual(f.service.snapshot().tasks[0]?.runs.map(run => run.ok), [true, false]);
+	f.service.noteChanged(path);
+	await f.service.change(task.id, 'pause');
+	await f.service.change(task.id, 'resume');
+	f.advance(3000);
+	const beforePause = reads;
+	await f.service.tick();
+	assert.equal(reads, beforePause);
+	f.service.dispose();
+	const reopened = f.restart();
+	await reopened.load();
+	reopened.noteChanged(path);
+	f.advance(3000);
+	await reopened.tick();
+	assert.deepEqual(calls, ['second', 'third']);
+});
+
+void test('summary edits preserve the note body, unrelated properties and comments across consecutive writes', () => {
+	const body = '# Title\r\n\r\nBody.\r\n';
+	const original = '\uFEFF---\r\ntags: [one, two]  # keep\r\n---\r\n' + body;
+	const summary = '决定: 采用 "A" #1';
+	const first = summaryDocument(original).replace(summary);
+	assert.equal(first, original.replace('---\r\n# Title', '摘要: ' + JSON.stringify(summary) + '\r\n---\r\n# Title'));
+	const again = summaryDocument(first);
+	assert.equal(again.body, body);
+	assert.equal(again.summary, summary);
+	assert.equal(summaryDocument(again.replace('最后')).summary, '最后');
+	for (const source of ['---\n摘要: |\n  multi\n  line\nkeep: yes\n---\nbody', '---\n摘要:    # comment\n---\nbody',
+		'---\n{tags: [one]}\n---\nbody', '---\n---\nbody', 'body']) {
+		const edited = summaryDocument(summaryDocument(source).replace(summary));
+		assert.equal(edited.body, 'body');
+		assert.equal(edited.summary, summary);
+	}
+	assert.throws(() => summaryDocument('---\ninvalid: [\n---\nbody'));
+	assert.throws(() => summaryDocument('---\nmissing: end'));
+});
+
+void test('hooks debounce separately by rule and file, check the settled properties and preserve rename paths', async t => {
+	const calls: Array<{ event: HookEvent; end: (value: HookResult) => void }> = [];
+	const f = await fixture(t, 0, undefined, {
+		validate() {}, readProperties: async path => ({ type: path.endsWith('ignored.md') ? 'draft' : 'meeting' }),
+		run: async (_rule, _id, event) => new Promise(end => { calls.push({ event, end }); }),
+	});
+	const rule = newRule('hook');
+	const task = await f.service.edit(undefined, { ...rule, title: 'Meeting notes', prompt: '{{oldPath}} → {{filePath}}', hook: {
+		trigger: 'file-renamed', action: 'agent-task', pathGlob: 'Meetings/**.md', frontmatterFilter: { type: 'meeting' },
+	} });
+	const event = (path: string, oldPath = 'Inbox/Start.md') => f.service.receiveHook({ trigger: 'file-renamed', path, oldPath });
+	event('Meetings/a.md');
+	f.advance(5000);
+	await f.service.tick();
+	assert.equal(calls.length, 0);
+	assert.equal(task.status, 'paused');
+	await f.service.change(task.id, 'resume');
+	event('Meetings/a.md');
+	event('Meetings/folder/b.md');
+	event('Meetings/ignored.md');
+	event('Meetings2/a.md');
+	f.advance(2000);
+	event('Meetings/a.md', 'Inbox/Second.md');
+	f.advance(3000);
+	await f.service.tick();
+	assert.deepEqual(calls.map(({ event }) => hookPrompt('{{fileName}}', event)), ['b.md']);
+	f.advance(2000);
+	await f.service.tick();
+	assert.deepEqual(calls.map(({ event }) => hookPrompt('{{oldPath}} → {{filePath}}', event)),
+		['Inbox/Start.md → Meetings/folder/b.md', 'Inbox/Second.md → Meetings/a.md']);
+	event('Meetings/a.md');
+	calls.forEach(({ end }) => end({ tokens: 1 }));
+	await f.settled();
+	event('Meetings/a.md');
+	f.advance(5000);
+	await f.service.tick();
+	assert.equal(calls.length, 2);
+	assert.equal(f.service.snapshot().tasks[0]?.runs.length, 2);
+});
+
+void test('agent turns merge counts and retain the latest outcome, while hourly limits survive restart', async t => {
+	const prompts: string[] = [];
+	const f = await fixture(t, 0, undefined, { validate() {}, async run(rule, _id, event) {
+		prompts.push(hookPrompt(rule.prompt, event));
+		return {};
+	} });
+	const task = await f.service.edit(undefined, { ...newRule('hook'), title: 'Turn audit',
+		prompt: '{{turnCount}} {{toolCallCount}} {{turnOutcome}} {{sessionTitle}} {{userMessage}}',
+		hook: { trigger: 'agent-turn-ended', action: 'agent-task', maxRunsPerHour: 1 } });
+	await f.service.change(task.id, 'resume');
+	const first: HookEvent = { trigger: 'agent-turn-ended', turnCount: 1,
+		turn: { toolCallCount: 2, outcome: 'failed', sessionTitle: 'First', userMessage: 'first' } };
+	f.service.receiveHook(first);
+	f.advance(2500);
+	f.service.receiveHook({ ...first, turn: { toolCallCount: 3, outcome: 'cancelled', sessionTitle: 'Last', userMessage: 'last' } });
+	f.advance(5000);
+	await f.service.tick();
+	await f.settled();
+	assert.deepEqual(prompts, ['2 5 cancelled Last last']);
+	f.service.dispose();
+	const reopened = f.restart();
+	await reopened.load();
+	f.advance(31_000);
+	reopened.receiveHook(first);
+	f.advance(5000);
+	await reopened.tick();
+	assert.equal(prompts.length, 1);
+	f.advance(60 * 60 * 1000);
+	reopened.receiveHook(first);
+	f.advance(5000);
+	await reopened.tick();
+	await f.settled(reopened);
+	assert.deepEqual(prompts, ['2 5 cancelled Last last', '1 2 failed First first']);
+});
+
+void test('hook failure and loop thresholds pause the rule, and resuming clears either threshold', async t => {
+	let reject = true, attempts = 0;
+	const f = await fixture(t, 0, undefined, { validate() {}, async run() {
+		attempts++;
+		if (reject) throw new Error('unavailable');
+		return {};
+	} });
+	const task = await f.service.edit(undefined, { ...newRule('hook'), title: 'Watch', hook: {
+		trigger: 'file-deleted', action: 'command', commandId: 'test:command', debounceMs: 0, cooldownMs: 0,
+	} });
+	const fire = async () => {
+		f.service.receiveHook({ trigger: 'file-deleted', path: `old-${attempts}.md` });
+		await f.service.tick();
+		await f.settled();
+	};
+	await f.service.change(task.id, 'resume');
+	for (let i = 0; i < 4; i++) await fire();
+	assert.equal(attempts, 3);
+	assert.equal(f.service.snapshot().tasks[0]?.hookRuntime?.pausedBy, 'failures');
+	assert.equal(f.service.snapshot().tasks[0]?.runs[0]?.error, 'unavailable');
+	reject = false;
+	await f.service.change(task.id, 'resume');
+	for (let i = 0; i < 6; i++) await fire();
+	assert.equal(attempts, 8);
+	assert.equal(f.service.snapshot().tasks[0]?.hookRuntime?.pausedBy, 'loop');
+	await f.service.change(task.id, 'resume');
+	await fire();
+	assert.equal(attempts, 9);
+});
+
+void test('upgrade renames the old default and an in-flight lifecycle run is never replayed', async t => {
+	const f = await fixture(t, 0, undefined, { validate() {}, run: async (_rule, _id, _event, signal) => {
+		await setTimeout(20_000, undefined, { signal });
+		return {};
+	} });
+	const legacyRule = { ...newRule('note'), title: '笔记摘要', folder: 'Inbox', prompt: '保留自定义要求' };
+	const legacy = { version: 1, tasks: [{ id: 'legacy', rule: legacyRule, status: 'active', anchor: 0, queuedAt: 0, runs: [] }] };
+	f.service.dispose();
+	await writeFile(f.path, JSON.stringify({ ...legacy, signature: f.sign(JSON.stringify(legacy)) }));
+	const upgraded = f.restart();
+	await upgraded.load();
+	const saved = upgraded.snapshot().tasks[0];
+	assert.deepEqual(saved?.rule, { ...legacyRule, title: '生命周期钩子' });
+	assert.equal(saved?.status, 'active');
+	const stored = JSON.parse(await readFile(f.path, 'utf8')) as { version: number };
+	assert.equal(stored.version, 2);
+	const task = await upgraded.edit(undefined, { ...newRule('hook'), title: 'New', hook: {
+		trigger: 'file-created', action: 'summarize', debounceMs: 0,
+	} });
+	await upgraded.change(task.id, 'resume');
+	upgraded.receiveHook({ trigger: 'file-created', path: 'Other.md' });
+	await upgraded.tick();
+	assert.equal(upgraded.snapshot().tasks[1]?.hookRuntime?.running.length, 1);
+	upgraded.dispose();
+	const afterCrash = f.restart();
+	await afterCrash.load();
+	assert.equal(afterCrash.snapshot().tasks[1]?.runs[0]?.failure, 'interrupted');
+	assert.equal(afterCrash.snapshot().tasks[1]?.hookRuntime?.running.length, 0);
 });

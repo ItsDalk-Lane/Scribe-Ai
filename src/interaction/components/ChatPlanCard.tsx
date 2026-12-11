@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../ui/Disclosure';
 import { tr } from '../locales/translate';
 import type { App } from 'obsidian';
 import { useState } from 'react';
@@ -29,7 +30,7 @@ export default function ChatPlanCard({ app, plan, disabled, onRevise, onSave, on
 	}
 	return <section className="scribe-task-card" aria-label={heading}>
 		<details open={draft ? true : undefined}>
-			<summary>{heading}</summary>
+			<DisclosureSummary>{heading}</DisclosureSummary>
 			<div className="scribe-task-card-plan">
 				{draft ? <Textarea aria-label={tr('edit-plan-text')} rows={12}
 					value={draft.markdown} disabled={saving} onChange={(event) => setDraft({ ...draft, markdown: event.target.value })} />

@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../ui/Disclosure';
 import { existingContentText } from './uiLanguage';
 import { isReadOnlyMcpTool } from '../tools/external/mcpTools';
 import { tr } from './locales/translate';
@@ -270,7 +271,7 @@ export async function showSlashDiff(changes: NoteChange[], ui: SlashUi): Promise
 	return ui.panel(tr('note-changes-in-this-chat'), (host) => {
 		const root = createHostContentRoot(host);
 		root.render(<>{changes.map((change, index) => <details className="scribe-slash-file-diff" key={index} open={index === changes.length - 1}>
-			<summary>{change.path}</summary>
+			<DisclosureSummary>{change.path}</DisclosureSummary>
 			 {change.sideOperation && <p>{tr('from-side-chat')} · {change.sideOperation}
 				{change.backup && <> · <bdi>{change.backup}</bdi></>}</p>}
 			{'omitted' in change ? <p>{change.sideOperation ? tr('operation-recorded-content-diff-unavailable')

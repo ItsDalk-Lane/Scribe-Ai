@@ -22,6 +22,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 		async execute(call: ToolCall, ctx: ToolContext, ready?: PreparedTool): Promise<ToolResult> {
 			const { signal, approve, permissions, retryApproval } = ctx;
 			let approvalId: string | undefined;
+			let editedContent: string | undefined;
 			let execution: { readOnly: boolean; destructive: boolean } | undefined;
 			const finishExecution = async (ok: boolean, code?: string) => {
 				const protection = execution;
@@ -92,6 +93,12 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 						await ctx.recordApproval?.({ ...base, phase: 'decision', at: Date.now(), durationMs: Date.now() - requestedAt, ...decision });
 						if (thrown) throw thrown;
 						if (!approvalAllowed(result)) return failure(deniedToolContent(result, signal.aborted), signal.aborted ? 'aborted' : 'approval-denied');
+						if (typeof result !== 'boolean' && result.editedContent !== undefined) {
+							if (auto || !preview.editableNote || typeof result.editedContent !== 'string') {
+								return failure('此审批不接受修改后的正文。', 'invalid-edited-content');
+							}
+							editedContent = result.editedContent;
+						}
 						signal.throwIfAborted();
 						if (decision.switchMode) await ctx.saveApprovalMode?.(decision.switchMode);
 					}
@@ -105,7 +112,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				signal.throwIfAborted();
 				if (!permissions.canCallTool(tool)) return failure(`未授权使用工具：${call.name}`, 'tool-not-authorized');
 				await ctx.checkWorkspace?.();
-				const output = await prepared.run();
+				const output = await prepared.run(editedContent);
 				let text = typeof output === 'string' ? output : output.content;
 				const imageRefs: ImageReference[] = [];
 				if (typeof output !== 'string' && 'images' in output && output.images?.length && !output.isError) {

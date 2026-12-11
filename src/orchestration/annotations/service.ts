@@ -186,12 +186,16 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 			const reason = ['批注目标', ...(location.headings ?? []), line + '，第 ' + location.column + ' 列'].join(' · ');
 			const evidence = { id: record.id, kind: record.kind, body: record.body, quote: doc.slice(from, to), ...location };
 			return { after, reason, evidence, replacement: inserted, verify,
-				async commit() {
+				async commit(saved = after) {
 					// 宿主可先通知编辑器重新定位。只更新同一条仍未被用户编辑或重挂的批注。
 					if (!store.recordsOf(notePath).includes(record) || record.updatedAt !== revision) return false;
-					Object.assign(record, { quote: inserted, plain: markdownPlain(inserted), from, to: from + inserted.length,
-						...contextOf(after, from, from + inserted.length), repeatCount: repeatedQuote(after, inserted),
-						applied: true, lost: inserted ? undefined : true, fuzzy: undefined });
+					// 人工改稿只有仍能定位到原来的替换范围时，才将这条批注登记为已处理。
+					const newEnd = saved.length - (doc.length - to);
+					if (newEnd < from || !saved.startsWith(doc.slice(0, from)) || !saved.endsWith(doc.slice(to))) return false;
+					const quote = saved.slice(from, newEnd);
+					Object.assign(record, { quote, plain: markdownPlain(quote), from, to: newEnd,
+						...contextOf(saved, from, newEnd), repeatCount: repeatedQuote(saved, quote),
+						applied: true, lost: quote ? undefined : true, fuzzy: undefined });
 					store.commit();
 					await store.flush();
 					notify(notePath);

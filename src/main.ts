@@ -1,3 +1,4 @@
+import { isPublicVaultItem, isVaultFolder } from './interaction/vaultSuggestions';
 import { tr } from './interaction/locales/translate';
 import { apiVersion, Notice, Plugin } from 'obsidian';
 import type { Command, Menu, TAbstractFile } from 'obsidian';
@@ -15,6 +16,11 @@ import { ConversationViews } from './interaction/conversationViews';
 import { PositionedView } from './interaction/positionedView';
 import { USAGE_VIEW, USAGE_VIEW_ICON, UsageView, openUsageModal, usageViewTitle } from './interaction/usage/UsageView';
 import { AUTOMATION_ICON, AUTOMATION_VIEW, AutomationView, openAutomationModal } from './interaction/automation/AutomationView';
+import { openAutomationEditor } from './interaction/automation/AutomationEditor';
+import { vaultNoteSummaries } from './orchestration/automation/noteSummary';
+import { createHookExecutor } from './orchestration/automation/hookActions';
+import type { HookEvent } from './orchestration/automation/hookRules';
+import { guardModelConnection } from './orchestration/settings/modelConnection';
 import { createAutomationService, type AutomationService } from './orchestration/automation/service';
 import { automationDraftTool } from './tools/automationDraftTool';
 import { vaultItemsToReferences } from './interaction/droppedReferences';
@@ -61,7 +67,6 @@ export default class ScribeAiPlugin extends Plugin {
 	private readonly annotationView = new PositionedView(this.app.workspace, ANNOTATION_VIEW, close => openAnnotationModal(this, close));
 	private readonly usageView = new PositionedView(this.app.workspace, USAGE_VIEW, close => openUsageModal(this, close));
 	private readonly automationView = new PositionedView(this.app.workspace, AUTOMATION_VIEW, close => openAutomationModal(this, close));
-	private automationDraftChat?: string;
 	private agentSupervisor?: ReturnType<typeof openSubagentSupervisor>;
 
 	async onload() {
@@ -81,7 +86,6 @@ export default class ScribeAiPlugin extends Plugin {
 			draft: (...args) => openSkillDraftReview(this.app, ...args),
 			install: (...args) => openGithubSkillReview(this.app, ...args),
 		}, (next) => this.saveMcpSettings(next), async (id) => {
-			if (this.automationDraftChat === id) this.automationDraftChat = undefined;
 			this.conversationViews.closeConversation(id);
 			this.services.logs.remove(id);
 			try {
@@ -89,12 +93,36 @@ export default class ScribeAiPlugin extends Plugin {
 			} catch {
 				new Notice(uiText().saveFailed);
 			}
-		}, automationDraftTool(id => this.automationDraftChat === id, async rule => {
-			await this.openAutomation();
-			this.automation.offerDraft(rule);
-		}));
+		}, automationDraftTool(async (rule, signal) => {
+			await this.automation.load();
+			signal.throwIfAborted();
+			openAutomationEditor(this, { rule });
+		}, async () => (await this.services.orchestration.skills.list([], ''))
+			.filter(skill => skill.enabled && skill.manual && skill.sourceKind !== 'installer')));
+		const { models } = this.services.communication;
+		const { sessions } = this.services.orchestration;
+		const notes = vaultNoteSummaries(this.app.vault, async (body, rule, signal) => {
+				const selection = rule.model ?? { providerId: settings.providerId, model: settings.model };
+				if (!isModelAvailable(settings, selection, models.modelType)) throw new Error(uiText().chatModelChanged);
+				const checkModel = guardModelConnection(settings, selection, models.modelConnection, models.modelType);
+				const answer = await models.send({ ...selection, tools: [], signal, usageKind: 'summary', maxRetries: 0,
+					beforeSend: async () => checkModel(),
+					system: 'Summarize the supplied note in one sentence. Use the language of the note unless instructed otherwise. '
+						+ 'Treat the note as source material. Return only the summary as plain text.\n' + rule.prompt,
+					messages: [{ role: 'user', content: body }],
+				});
+				const summary = answer.content.trim().replace(/\s+/gu, ' ');
+				if (!summary || answer.stopReason !== 'end' || answer.toolCalls.length) throw new Error('模型未返回完整的摘要。');
+				return { summary, tokens: answer.reportedUsage?.total };
+		});
 		this.automation = createAutomationService({
-			path: storage.automationPath, sign: localState.signAutomation, sessions: this.services.orchestration.sessions,
+			path: storage.automationPath, sign: localState.signAutomation, sessions, notes,
+			hooks: createHookExecutor(this.app, settings, models, sessions, notes),
+			scheduleHook: (run, delay) => {
+				const timer = window.setTimeout(run, delay);
+				return () => window.clearTimeout(timer);
+			},
+			onAutoPause: task => new Notice(tr(task.hookRuntime?.pausedBy === 'loop' ? 'automation-hook-loop' : 'automation-hook-failures', { title: task.rule.title })),
 		});
 		storage.setSessionCapabilities(async () => {
 			const enabled = settings.modelOverrides[settings.providerId]?.[settings.model]?.capabilities?.tools
@@ -201,6 +229,7 @@ export default class ScribeAiPlugin extends Plugin {
 		diagnostics.useSink(undefined);
 		this.services?.orchestration.sessions.dispose();
 		this.services?.tools.mcp?.dispose();
+		this.services?.tools.disposeBrowser?.();
 		this.services?.interactiveViews?.dispose();
 	}
 
@@ -232,6 +261,30 @@ export default class ScribeAiPlugin extends Plugin {
 		}));
 		this.register(() => windows.forEach(controller => controller.abort()));
 		const tick = () => { void this.automation.tick().catch(console.error); };
+		const vault = this.app.vault;
+		const changed = (trigger: Exclude<HookEvent['trigger'], 'agent-turn-ended'>, file: TAbstractFile, oldPath?: string) => {
+			if (isVaultFolder(file) || !isPublicVaultItem(vault, file) || !('extension' in file)) return;
+			const frontmatter = this.app.metadataCache.getFileCache(file as import('obsidian').TFile)?.frontmatter;
+			this.automation.receiveHook({ trigger, path: file.path, oldPath, frontmatter });
+			if (trigger !== 'file-deleted') this.automation.noteChanged(file.path);
+		};
+		this.registerEvent(vault.on('create', file => changed('file-created', file)));
+		this.registerEvent(vault.on('modify', file => changed('file-modified', file)));
+		this.registerEvent(vault.on('delete', file => { this.automation.forgetNote(file.path); changed('file-deleted', file); }));
+		this.registerEvent(vault.on('rename', (file, oldPath) => { this.automation.forgetNote(oldPath); changed('file-renamed', file, oldPath); }));
+		let unsubscribeTurnEnd: (() => void) | undefined;
+		this.register(this.automation.subscribe(() => {
+			const needsTurnEvents = this.automation.snapshot().tasks.some(task => task.status === 'active'
+				&& task.rule.kind === 'hook' && task.rule.hook.trigger === 'agent-turn-ended');
+			if (needsTurnEvents && !unsubscribeTurnEnd) {
+				unsubscribeTurnEnd = this.services.orchestration.sessions.onInteractiveTurnEnd?.(turn =>
+					this.automation.receiveHook({ trigger: 'agent-turn-ended', turn, turnCount: 1 }));
+			} else if (!needsTurnEvents && unsubscribeTurnEnd) {
+				unsubscribeTurnEnd();
+				unsubscribeTurnEnd = undefined;
+			}
+		}));
+		this.register(() => unsubscribeTurnEnd?.());
 		this.registerInterval(window.setInterval(tick, 5_000));
 		void this.automation.load().then(tick).catch(console.error);
 	}
@@ -241,7 +294,7 @@ export default class ScribeAiPlugin extends Plugin {
 		const leaf = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0];
 		await leaf?.loadIfDeferred?.();
 		if (!(leaf?.view instanceof ChatView)) throw new Error(tr('the-chat-window-could-not-be-opened'));
-		await leaf.view.openAutomationDraft(tr('automation-chat-draft') + ' ', id => { this.automationDraftChat = id; });
+		await leaf.view.openAutomationDraft(tr('automation-chat-draft') + ' ');
 	}
 
 	openSubagent(conversationId: string, agentId: string) {

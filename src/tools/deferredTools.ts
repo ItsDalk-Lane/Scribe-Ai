@@ -19,7 +19,7 @@ function searchJson(page: ToolSearchPage): string {
 }
 
 /** 低频内置工具不进常驻集合，按需搜索后调用。 */
-export const deferredToolNames: ReadonlySet<string> = new Set([...conversationToolNames, 'list_skills']);
+export const deferredToolNames: ReadonlySet<string> = new Set([...conversationToolNames, 'list_skills', 'BrowserRead', 'BrowserAct']);
 
 export function isDeferredTool(name: string): boolean {
 	return deferredToolNames.has(name);
@@ -63,7 +63,7 @@ export function replayDeferredSearch(content: string, builtins: readonly ToolDef
 export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule {
 	return () => [{
 		name: deferredSearchName,
-		description: '按名称或用途搜索按需提供的工具（对话管理、技能清单、MCP）。知道英文工具名时只用工具名搜索。取得参数定义后用 call_tool 调用。翻页时沿用 query，把 nextOffset 填入 offset。',
+		description: '按名称或用途搜索按需提供的工具（Obsidian 网页浏览器、本地 HTML、对话管理、技能清单、MCP）。知道英文工具名时只用工具名搜索。取得参数定义后用 call_tool 调用。翻页时沿用 query，把 nextOffset 填入 offset。',
 		inputSchema: { type: 'object', properties: { query: { type: 'string' }, offset: { type: 'integer', minimum: 0 } },
 			required: ['query'], additionalProperties: false },
 		isReadOnly: true,

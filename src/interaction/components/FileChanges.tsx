@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../ui/Disclosure';
 import { useMemo } from 'react';
 import { approvalDiff } from '../approvalDiff';
 import { uiText } from '../uiText';
@@ -40,7 +41,7 @@ export default function FileChanges({ before, after, fragment = false }: { befor
 				</div>
 			)}
 			<details className="scribe-approval-full-text" open={groups === null}>
-				<summary>{text.chatDiffFullText}</summary>
+				<DisclosureSummary>{text.chatDiffFullText}</DisclosureSummary>
 				{before !== undefined && <div>
 					<div>{text.chatBefore}</div>
 					<pre className="scribe-chat-pre" tabIndex={0}>{before}</pre>

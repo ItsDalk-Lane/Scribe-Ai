@@ -54,6 +54,6 @@ Search the command palette for **Scribe Ai** to find **Open agent chat**, **Mana
 
 ![① The Manage background assistants window lists subtasks that need attention. ② This message appears when there are none.](../../../readme/en/commands-background-assistants.png)
 
-The ribbon also opens the annotations, usage, and settings panels, plus Automation in preview builds. The note header opens regular chat and note chat history.
+The ribbon also opens annotations, usage, Automation, and plugin settings. The note header opens regular chat and note chat history.
 
 [Chats and history](../workflows/chats.md) · [Troubleshooting](troubleshooting.md)

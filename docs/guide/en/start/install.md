@@ -9,7 +9,7 @@ Scribe Ai requires **Obsidian desktop 1.11.4 or later**. Enable the plugin in th
 1. Open the target vault in Obsidian desktop.
 2. Go to **Settings → Community plugins** and turn on community plugins if restricted mode is active.
 3. Select **Browse**, search for **Scribe Ai**, then choose **Install** and **Enable**.
-4. Open **Settings → Scribe Ai**. The Scribe Ai icon in the Obsidian ribbon gives you access to Agent chat, comments and remarks, and usage. A preview build may also show Automation.
+4. Open **Settings → Scribe Ai**. The Scribe Ai icon in the Obsidian ribbon gives you access to Agent chat, comments and remarks, usage, and Automation.
 
 [Obsidian installation instructions](https://obsidian.md/help/community-plugins) · [Scribe Ai Community plugins entry](https://community.obsidian.md/plugins/scribe-ai)
 

@@ -75,7 +75,7 @@ function listItems(items: DiscoveredSkill[], offset: number, reference: (skill: 
 }
 
 export function createSkillRun(registry: SkillRegistry, request: TaskRequest, window: number | undefined, signal: AbortSignal,
-	taskId: string = randomUUID(), work?: (active: boolean) => void, sessionId = taskId) {
+	taskId: string = randomUUID(), work?: (active: boolean) => void, sessionId = taskId, selectedIds?: readonly string[]) {
 	const delivered = new Set<string>();
 	const committed = new Map<string, SkillMention[]>();
 	let bindings = new Map<string, SkillMention[]>();
@@ -92,7 +92,11 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 	let pending = new Map<string, string>();
 	// 续读一致性由运行时记录，模型不再回传续读凭据。
 	const readHashes = new Map<string, string>();
-	const catalog = () => registry.inspect([], '', scope);
+	const selected = selectedIds?.length ? new Set(selectedIds) : undefined;
+	const catalog = async () => {
+		const result = await registry.inspect([], '', scope);
+		return selected ? { ...result, items: result.items.filter(skill => selected.has(skill.id)) } : result;
+	};
 	const scopedReference = ({ id, name }: DiscoveredSkill, scope: string) => 's_' + createHash('sha256')
 		.update(JSON.stringify([scope, id, name])).digest('base64url').slice(0, 12);
 	const reference = (skill: DiscoveredSkill) => scopedReference(skill, sessionId);
@@ -152,7 +156,8 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			scope = [...new Set(inputs.flatMap((input) => input.scope))];
 			notePaths = [...new Set(inputs.flatMap((input) => input.paths))];
 			const { items, issues } = await catalog();
-			const inherited = items.filter((skill) => skill.enabled && skill.manual && wasInherited(skill.id, skill.name));
+			const inherited = items.filter(skill => skill.enabled && skill.manual && (selected?.has(skill.id) || wasInherited(skill.id, skill.name)));
+			if (selected && inherited.length !== selected.size) throw new Error('钩子选定的技能已停用或不在本轮范围内。');
 			const chosen = new Map(inherited.map((skill) => [skill.id, skill]));
 			// 用户已在上级选定同名来源，分派中的文字不重新选择或扩大这些授权。
 			const inheritedNames = new Set([...inheritedById.values(), ...inherited.map((skill) => skill.name)]);
@@ -205,6 +210,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 				let content: string;
 				try { content = await registry.read(s); } catch (error) {
 					signal.throwIfAborted();
+					if (selected?.has(s.id)) throw error;
 					const owner = requiredBy.get(s.id);
 					if (owner === '') throw error;
 					if (owner) throw new SkillSteeringError(owner, error instanceof Error ? error.message : '插话中选择的技能不可读。');

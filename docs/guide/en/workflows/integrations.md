@@ -14,9 +14,15 @@ Web search finds public sources. Obsidian's Web viewer can read an open page in 
 
 You can configure result count and snippet length. A configured DeepSeek search connection can also fetch the text of a particular page. Open the original source when you need an exact quote.
 
+### Search from regular chat
+
+With a model that supports tools, ask a regular chat a question that needs a public source, such as “How does the official Obsidian documentation define list properties? Include a link.” The model can answer directly if the available material is enough. When it needs to search, it starts with one query using the built-in service configured above, then reviews the results before searching again.
+
+If built-in search is unavailable, fails, or returns no results, regular chat can use an enabled read-only MCP web search tool that meets its permission requirements. To diagnose search failures, test the built-in service under **Services → Web search** and check the fallback tool under **MCP → Tools**.
+
 ## Read a page in Obsidian's Web viewer
 
-> Agent actions in the Web viewer are in development. The 1.2.2 release can use web search and the supported page-fetching route above.
+> This section requires a build with Agent actions in Obsidian's Web viewer. For other builds, see the web search and page-fetching options above.
 
 1. In Obsidian, turn on **Settings → Core plugins → Web viewer**.
 2. In the main Agent chat, provide an address or identify an open tab and say what to inspect.

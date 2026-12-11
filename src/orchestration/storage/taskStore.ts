@@ -1,3 +1,5 @@
+import { removeLegacyProjectDefaults } from './legacyProjectDefaults';
+import { upgradeLegacyPiReply } from '../../communication/piConversation';
 import { rememberAudit, restoreInterruptedDraft } from './interruptedAudit';
 import { isPromptCheckpoint } from '../context/promptContext';
 import { isContextBreakdown } from '../../contextMetrics';
@@ -64,13 +66,15 @@ function estimatedUsage(value: unknown): boolean {
 	return record(value) && ['prompt', 'output', 'total'].every((key) => value[key] === undefined || count(value[key]));
 }
 
+const replyStopReasons = new Set<unknown>(['end', 'limit', 'tool-calls', 'pending', 'aborted', 'error', 'deferred']);
+
 function rawAssistant(value: unknown): boolean {
-	return record(value) && value.role === 'assistant' && text(value.api) && text(value.provider) && text(value.model)
-		&& text(value.stopReason) && count(value.timestamp) && record(value.usage) && Array.isArray(value.content)
+	return record(value) && value.version === 1 && text(value.protocol) && text(value.provider) && text(value.model)
+		&& replyStopReasons.has(value.stopReason) && count(value.timestamp) && record(value.usage) && Array.isArray(value.content)
 		&& value.content.every((block: unknown) => record(block) && (
 			(block.type === 'text' && text(block.text))
 			|| thinkingBlock(block)
-			|| (block.type === 'toolCall' && call(block) && record(block.arguments))
+			|| (block.type === 'toolCall' && call(block) && record(block.input))
 		));
 }
 
@@ -759,12 +763,33 @@ export function isSkippableType(type: string): boolean {
 	return skippable.has(type);
 }
 
+/** 只在读取旧日志时升级助手回复。工具参数、请求快照和工具输出中的同名字段属于用户数据。 */
+function upgradeSavedReplies(entry: unknown): void {
+	if (!record(entry)) return;
+	let messages: unknown;
+	if (entry.type === 'messages') messages = entry.messages;
+	if (entry.type === 'subagent' && record(entry.record)) {
+		const item = entry.record;
+		if (item.kind === 'create') messages = item.history;
+		if (item.kind === 'run' && record(item.entry) && item.entry.type === 'messages') messages = item.entry.messages;
+	}
+	if (!Array.isArray(messages)) return;
+	for (const message of messages) {
+		if (!record(message) || message.role !== 'assistant' || !record(message.rawAssistant)) continue;
+		message.rawAssistant = upgradeLegacyPiReply(message.rawAssistant);
+	}
+}
+
 export function parseConversationEntry(line: string, number: number): ConversationEntry {
 	try {
 		const value: unknown = JSON.parse(line);
+		upgradeSavedReplies(value);
 		if (isMainEntry(value)) {
 			if (value.type === 'subagent-result') throw new Error('结构校验记录必须属于子任务。');
 		} else if (!isSessionHeader(value) && !isSubagentEntry(value) && !isSubagentReportEntry(value) && !isChatTaskEvent(value)) throw new Error('对话记录格式无效。');
+		const entry = value.type === 'subagent' && value.record.kind === 'run' ? value.record.entry : value;
+		if (entry.type === 'start') removeLegacyProjectDefaults(entry.task.request);
+		if (entry.type === 'queue-add') removeLegacyProjectDefaults(entry.message.request);
 		return value;
 	} catch (error) {
 		throw Object.assign(new ConversationRecordError(`无法读取对话记录的第 ${number} 行。`), { cause: error });

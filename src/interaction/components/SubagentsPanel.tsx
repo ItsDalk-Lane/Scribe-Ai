@@ -1,3 +1,4 @@
+import { disclosureGesture } from '../../ui/host/disclosurePosition';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { Menu, type App } from 'obsidian';
@@ -86,6 +87,17 @@ export function SubagentDetail({ agent, app, skills, submissions, inspectSubagen
 	const id = useId();
 	const log = useRef<HTMLDivElement>(null);
 	const follow = useRef(!agent.runs.at(-1)?.finalized);
+	const disclosureTop = useRef<number | undefined>(undefined);
+	useLayoutEffect(() => {
+		const element = log.current;
+		if (!element) return;
+		const onDisclosure = () => {
+			disclosureTop.current = element.scrollTop;
+			follow.current &&= element.scrollHeight - element.scrollTop - element.clientHeight < 32;
+		};
+		element.addEventListener(disclosureGesture, onDisclosure);
+		return () => element.removeEventListener(disclosureGesture, onDisclosure);
+	}, []);
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 	const { turns, pending } = useMemo(() => subagentChatTurns(agent, text.questionPrefix), [agent, text.questionPrefix]);
 	const model = agent.runs.at(-1)?.model ?? agent.model;
@@ -102,6 +114,8 @@ export function SubagentDetail({ agent, app, skills, submissions, inspectSubagen
 		</div>
 		<div className="scribe-chat-scroll scribe-subagent-log" ref={log} role="region" aria-labelledby={`${id}-trace`} tabIndex={0}
 			onScroll={({ currentTarget: element }) => {
+				if (element.scrollTop === disclosureTop.current) return;
+				disclosureTop.current = undefined;
 				follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 32;
 			}}>
 			<SubagentLabel id={`${id}-trace`} aria-label={text.trace} />

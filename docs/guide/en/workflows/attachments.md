@@ -37,7 +37,7 @@ A search can locate properties, named sections, and related text that repeats th
 | --- | --- | --- |
 | PNG, JPEG, GIF, WebP, or another supported image | A model connection with image input, or an eligible file parsing route | The attached image goes to the chosen model or parser |
 | PDF | A PDF analysis model or file parser under **Services → Document analysis** | The PDF model receives the file and relevant question. File parsing uploads the source file |
-| Word, PowerPoint, and some other images | A file parsing key. Supported Office formats include DOC, DOCX, PPT, and PPTX | DeepSeek file parsing receives the file and its results can enter the chat |
+| Word, PowerPoint, and some other images | A file parsing key under **Services → Document analysis**. Supported Office formats include DOC, DOCX, PPT, and PPTX | DeepSeek file parsing receives the file and its results can enter the chat |
 | Local video | A connection that accepts video and FFmpeg on the computer | The checked or converted video and the current question go to the analysis model |
 | Public video URL | A public HTTPS URL and a connection that accepts that input | A link-only connection opens the URL. Other connections can download and convert the video |
 

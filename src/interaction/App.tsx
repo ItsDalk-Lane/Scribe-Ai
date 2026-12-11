@@ -312,7 +312,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		return [{
 			kind: 'approval' as const,
 			approval: pending,
-			id: `background-${run.id}`,
+			id: `background-${run.id}-${pending.id}`,
 			createdAt: pending.createdAt,
 			label: <bdi>{run.title}</bdi>,
 			respond: (result: ApprovalResult) => {
@@ -757,7 +757,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				if (mounted.current && active.current === submission && !submission.stopped) await noteDialog.onSend();
 			}
 			if (!mounted.current || active.current !== submission || submission.stopped) return;
-			const options: SessionRunOptions = { model: choice, rememberConversation: false, executionMode: submission.executionMode, goal: command?.goal };
+			const options: SessionRunOptions = { model: choice, rememberConversation: false, executionMode: submission.executionMode, goal: command?.goal,
+				interactiveTitle: !dialog && !command && !resume ? currentTitle : undefined };
 			if (queued && confirmQueue) options.confirmQueuedDestination = (previous, current, signal) => new Promise((resolve) => {
 				signal.throwIfAborted();
 				let accepted = false;

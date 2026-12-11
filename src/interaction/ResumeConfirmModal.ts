@@ -1,3 +1,4 @@
+import { bindDisclosureSummary } from '../ui/host/disclosurePosition';
 import { tr } from './locales/translate';
 import { ButtonComponent, Modal } from 'obsidian';
 import type { App } from 'obsidian';
@@ -33,8 +34,9 @@ export function confirmResume(app: App, preview: ResumePreview, signal: AbortSig
 		body.createEl('p', { text: labelsOverride.disclosure ?? text.chatResumeDisclosure });
 
 		if (source.refs.length) {
+			modal.modalEl.addClass('scribe-resume-with-scope');
 			const scope = body.createEl('details');
-			scope.createEl('summary', { text: labelsOverride.scope ?? text.chatResumeScope });
+			bindDisclosureSummary(scope.createEl('summary', { text: labelsOverride.scope ?? text.chatResumeScope }));
 			const paths = scope.createEl('ul');
 			for (const ref of source.refs) paths.createEl('li', { cls: listItemClass(), text: ref.path });
 		}

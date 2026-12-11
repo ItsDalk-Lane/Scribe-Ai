@@ -1,3 +1,4 @@
+import { modelStopReason, modelStreamEvent, replayPiReply, savePiReply } from './piConversation';
 import { createHash } from 'node:crypto';
 import { recordAuxiliaryStream } from './auxiliaryStreamAudit';
 import type { OutgoingRequest, TransmissionObserver } from './requestSnapshot';
@@ -108,13 +109,7 @@ function toPiMessage(message: Message, images?: ImageContent[]): PiMessage {
 		};
 	}
 	const raw = message.rawAssistant;
-	if (raw) return { ...raw, content: raw.content.map((block) => {
-		if (block.type === 'text' && !block.textSignature) return { ...block, text: promptText({ role: 'assistant', content: block.text }) };
-		if (block.type !== 'thinking' || block.durationMs === undefined) return block;
-		const content = { ...block };
-		delete content.durationMs;
-		return content;
-	}) };
+	if (raw) return replayPiReply(raw);
 	return {
 		role: 'assistant',
 		content: [
@@ -216,27 +211,24 @@ function toResponse(message: AssistantMessage, reportedUsage: ReportedUsage, pdf
 	if (message.stopReason === 'error' || message.stopReason === 'aborted') {
 		throw new Error(error || `Model request ${message.stopReason}`);
 	}
-	const stopReason = message.stopReason === 'toolUse'
-		? 'tool-calls'
-		: message.stopReason === 'length'
-			? 'limit'
-			: 'end';
-	const thinking = message.content
+	const stopReason = modelStopReason(message.stopReason);
+	const raw = savePiReply(message);
+	const thinking = raw.content
 		.filter((block) => block.type === 'thinking')
 		.map((block) => block.thinking)
 		.join('');
 	return {
-		content: message.content.filter((block) => block.type === 'text').map((block) => block.text).join(''),
+		content: raw.content.filter((block) => block.type === 'text').map((block) => block.text).join(''),
 		...(thinking ? { thinking } : {}),
-		toolCalls: message.content.filter((block) => block.type === 'toolCall').map((call) => ({
+		toolCalls: raw.content.filter((block) => block.type === 'toolCall').map((call) => ({
 			id: call.id,
 			name: call.name,
-			input: call.arguments,
+			input: call.input,
 		})),
 		stopReason,
-		usage: message.usage,
+		usage: raw.usage,
 		reportedUsage,
-		raw: message,
+		raw,
 	};
 }
 
@@ -255,7 +247,10 @@ class PiModelStream implements ModelStream {
 	[Symbol.asyncIterator](): AsyncIterator<ModelStreamEvent> {
 		const iterate = async function* (this: PiModelStream) {
 			try {
-				for await (const event of await this.source) yield event;
+				for await (const event of await this.source) {
+					const update = modelStreamEvent(event);
+					if (update) yield update;
+				}
 			} finally {
 				this.cleanup();
 			}
@@ -425,7 +420,7 @@ export function createModelService(
 			provider: def.id,
 			baseUrl: def.baseUrl,
 			cost: zeroCost,
-			inputLimits: EXTRA_IMAGE_LIMITS,
+			inputLimits: model.inputLimits ?? EXTRA_IMAGE_LIMITS,
 		}));
 		const byId = new Map([...cloned, ...extra].map((model) => [model.id, model]));
 		models.setProvider(createProvider({
@@ -878,7 +873,10 @@ export function createModelService(
 			onProviderStreamEvent: (event) => {
 				if (reportedUsage.observe(event)) void publishCurrentUsage();
 			},
-			fetch: schema && needsBufferedGroqSchema(connection) ? bufferedGroqSchemaFetch(fetchModel) : fetchModel,
+			// Bedrock 通过 AWS 客户端发送，签名请求在该客户端的中间件中确认。
+			...(model.api === 'bedrock-converse-stream' ? {} : {
+				fetch: schema && needsBufferedGroqSchema(connection) ? bufferedGroqSchemaFetch(fetchModel) : fetchModel,
+			}),
 		};
 		try {
 			const marker = pdfMarker ?? videoMarker;

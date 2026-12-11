@@ -41,12 +41,12 @@ const definitions: ToolDefinition[] = [{
 		return { independent: true, run: () => plan.enter() };
 	},
 }, {
-	name: submitPlanToolName, description: '完成调查和待办后，提交标题、完整的方案正文、可核对的验收条件及需要用户决定的事项。提交成功就交付计划卡片并结束本轮，等待用户批准或修订。',
+	name: submitPlanToolName, description: '完成调查和待办后提交完整计划。提交成功后交付计划卡片并结束本轮，等待用户批准或修订。',
 	isReadOnly: false,
 	inputSchema: { type: 'object', properties: {
 		title: { type: 'string', description: '单行计划标题。' },
 		body: { type: 'string', description: '用 Markdown 写背景和执行步骤。标题、验收条件和待决定事项分别填入对应字段，由插件排版。' },
-		criteria: { type: 'array', minItems: 1, maxItems: MAX_GOAL_CRITERIA, description: '直接填写各项验收条件的文字。', items: { type: 'string' } },
+		criteria: { type: 'array', minItems: 1, maxItems: MAX_GOAL_CRITERIA, description: '逐项填写可核对的验收条件。', items: { type: 'string' } },
 		decisions: { type: 'string', description: '有需要时说明待用户决定的事项。' },
 	}, required: ['title', 'body', 'criteria'], additionalProperties: false },
 	prepare(input, { task, plan }) {

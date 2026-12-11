@@ -1,5 +1,5 @@
 import type { AuxiliaryUsage, Message, ReportedUsage, RunState } from '../types';
-import { reportedCost } from '../communication/reportedUsage';
+import { recordedMessageUsage, reportedCost } from '../communication/reportedUsage';
 import { contextCategories, distributeContextTokens } from '../contextMetrics';
 import type { ContextBreakdown, ContextCategory } from '../contextMetrics';
 
@@ -28,16 +28,7 @@ function normalizeUsage(reported: ReportedUsage | undefined, cost: number | unde
 
 function messageUsage(message: Message) {
 	const usage = message.usage ?? message.rawAssistant?.usage;
-	let reported = message.reportedUsage;
-	if (!reported && usage) {
-		// 旧记录没有字段来源，无法将适配器补入的零与服务商报告的零区分开。
-		const positive = (n: number) => Number.isSafeInteger(n) && n > 0 ? n : undefined;
-		const input = positive(usage.input);
-		const cacheRead = positive(usage.cacheRead);
-		const cacheWrite = positive(usage.cacheWrite);
-		reported = { input, cacheRead, cacheWrite, output: positive(usage.output) };
-	}
-	return { ...normalizeUsage(reported, reportedCost(usage), message.estimatedUsage), provisional: message.usageStatus === 'provisional' };
+	return { ...normalizeUsage(recordedMessageUsage(message), reportedCost(usage), message.estimatedUsage), provisional: message.usageStatus === 'provisional' };
 }
 
 type RequestUsage = ReturnType<typeof messageUsage>;

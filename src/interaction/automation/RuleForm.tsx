@@ -1,8 +1,11 @@
-import { useId, useState, type ReactNode } from 'react';
+import { updateDisclosure } from '../../ui/Disclosure';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { AutomationRule, IdleRule, RuleIssue, Schedule } from '../../orchestration/automation/rules';
-import { frequencies } from '../../orchestration/automation/rules';
+import { frequencies, newRule } from '../../orchestration/automation/rules';
+import { hookActions, hookDefaults, hookTriggers, hookUsesPrompt, newHook, type LifecycleHook } from '../../orchestration/automation/hookRules';
 import type { ConversationSummary } from '../../types';
 import { Button } from '../../ui/Button';
+import { FolderSuggest } from '../../ui/FolderSuggest';
 import { Icon } from '../../ui/Icon';
 import { Input } from '../../ui/Input';
 import { Select, SelectOption } from '../../ui/Select';
@@ -11,6 +14,7 @@ import { Textarea } from '../../ui/Textarea';
 import { tr } from '../locales/translate';
 import { uiText } from '../uiText';
 import { weekday, weekdays } from './presentation';
+import { HookSkillPicker } from './HookSkillPicker';
 
 type Option = { value: string; label: string; description?: string; icon?: string; disabled?: boolean };
 export type ModelOption = Option & { model?: AutomationRule['model'] };
@@ -141,60 +145,135 @@ function IdleFields({ idle, update, fields, disabled }: {
 	</>;
 }
 
-export function RuleForm({ rule, disabled, update, touch, issues, models, modelValue, conversations, preview }: {
+export function RuleForm({ rule, disabled, update, touch, issues, models, modelValue, conversations, folders = [], preview,
+	commands = [], skills = [], filterText = '', onFilterChange, showHookAdvanced }: {
 	rule: AutomationRule; disabled: boolean; update: (next: AutomationRule) => void;
 	touch: (key: string) => void; issues: Partial<Record<string, Issue>>; models: ModelOption[]; modelValue: string;
-	conversations: ConversationSummary[]; preview?: string;
+	conversations: ConversationSummary[]; folders?: string[]; preview?: string;
+	commands?: Option[]; skills?: Option[]; filterText?: string; onFilterChange?: (value: string) => void; showHookAdvanced?: number;
 }) {
 	const text = uiText();
-	const [advanced, setAdvanced] = useState(true);
+	const isHook = rule.kind === 'note' || rule.kind === 'hook';
+	const [advanced, setAdvanced] = useState(!isHook);
+	useEffect(() => { if (showHookAdvanced) setAdvanced(true); }, [showHookAdvanced]);
+	const hook = rule.kind === 'hook' ? rule.hook : rule.kind === 'note' ? { ...newHook(), folder: rule.folder } : undefined;
+	const fileTrigger = hook && hook.trigger !== 'agent-turn-ended';
+	function updateHook(next: Partial<LifecycleHook>) {
+		if (rule.kind === 'hook') update({ ...rule, hook: { ...rule.hook, ...next } });
+		if (rule.kind === 'note') update({ ...newRule('hook'), title: rule.title, prompt: rule.prompt, model: rule.model,
+			hook: { ...newHook(), folder: rule.folder, ...next } });
+	}
 	const fields = (keyName: string, label: string): FieldProps => ({ keyName, label, error: issues[keyName], onBlur: () => touch(keyName) });
+	const numericFields = [
+		['debounceMs', 'hook-debounce', hookDefaults.debounceMs, 0], ['cooldownMs', 'hook-cooldown', hookDefaults.cooldownMs, 0],
+		['maxRunsPerHour', 'hook-hourly', 0, 0], ['maxIterations', 'hook-iterations', hookDefaults.maxIterations, 1],
+	] as const;
 	const conversationChoices: Option[] = conversations.map(row => ({ value: row.id, label: row.title }));
 	if (rule.conversationId && !conversationChoices.some(item => item.value === rule.conversationId)) {
 		conversationChoices.unshift({ value: rule.conversationId, label: tr('automation-conversation-unavailable'), disabled: true });
 	}
-	const timeTitle = tr(rule.kind === 'scheduled' ? 'automation-schedule' : 'automation-idle-rule');
+	const promptField = <Field {...fields('prompt', tr('description'))} stacked
+		hint={rule.kind === 'hook' ? `${tr('automation-hook-vars')} ${fileTrigger ? '{{filePath}}, {{fileName}}, {{oldPath}}, {{trigger}}'
+			: '{{turnOutcome}}, {{turnCount}}, {{toolCallCount}}, {{sessionTitle}}, {{userMessage}}, {{trigger}}'}` : undefined}>{attrs =>
+		<Textarea {...attrs} className="scribe-automation-editor-description" rows={5} value={rule.prompt}
+			placeholder={tr('automation-prompt-placeholder')} onChange={event => update({ ...rule, prompt: event.target.value })} />}
+	</Field>;
+	const triggerChoices: Option[] = hookTriggers.map(value => ({ value, label: tr(`automation-hook-${value}`) }));
+	if (rule.kind === 'note') triggerChoices.unshift({ value: 'legacy-summary', label: tr('automation-hook-legacy-trigger') });
+	const timeTitle = tr(isHook ? 'automation-hook-trigger' : rule.kind === 'scheduled' ? 'automation-schedule' : 'automation-idle-rule');
 	return <fieldset className="scribe-automation-form" disabled={disabled}>
 		<Field {...fields('title', tr('name'))} stacked>{attrs =>
 			<Input {...attrs} className="scribe-automation-editor-name" value={rule.title} placeholder={tr('automation-title-placeholder')}
 				onChange={event => update({ ...rule, title: event.target.value })} />}
 		</Field>
-		<Field {...fields('prompt', tr('description'))} stacked>{attrs =>
-			<Textarea {...attrs} className="scribe-automation-editor-description" rows={5} value={rule.prompt}
-				placeholder={tr('automation-prompt-placeholder')} onChange={event => update({ ...rule, prompt: event.target.value })} />}
-		</Field>
+		{!isHook && promptField}
 		<div className="scribe-automation-group" role="group" aria-label={timeTitle}>
 			{rule.kind === 'scheduled'
 				? <ScheduleFields schedule={rule.schedule} fields={fields} disabled={disabled}
 					update={patch => update({ ...rule, schedule: { ...rule.schedule, ...patch } })} />
-				: <IdleFields idle={rule.idle} fields={fields} disabled={disabled}
-					update={patch => update({ ...rule, idle: { ...rule.idle, ...patch } })} />}
+				: rule.kind === 'idle' ? <IdleFields idle={rule.idle} fields={fields} disabled={disabled}
+					update={patch => update({ ...rule, idle: { ...rule.idle, ...patch } })} /> : hook && <>
+					<Choice {...fields('hook-trigger', tr('automation-hook-trigger'))} value={rule.kind === 'note' ? 'legacy-summary' : hook.trigger}
+						disabled={disabled} options={triggerChoices}
+						onChange={value => {
+							const trigger = hookTriggers.find(item => item === value);
+							if (!trigger || rule.kind === 'hook' && trigger === hook.trigger) return;
+							const patch = trigger === 'agent-turn-ended' && !['agent-task', 'command'].includes(hook.action) ? { action: 'agent-task' as const } : {};
+							updateHook({ trigger, ...patch });
+						}} />
+					{rule.kind === 'note' && <p className="scribe-automation-group-note">{tr('automation-hook-legacy')}</p>}
+					{fileTrigger && <Field {...fields('folder', tr('automation-folder'))} hint={rule.kind === 'hook' ? tr('automation-hook-folder-help') : undefined}>{attrs =>
+						<FolderSuggest {...attrs} folders={folders} value={hook.folder ?? ''}
+							onChange={folder => rule.kind === 'note' ? update({ ...rule, folder }) : updateHook({ folder: folder || undefined })} />}
+					</Field>}
+					<Choice {...fields('hook-action', tr('automation-hook-action'))} value={hook.action} disabled={disabled}
+						options={hookActions.filter(value => fileTrigger || value === 'agent-task' || value === 'command')
+							.map(value => ({ value, label: tr(`automation-hook-${value}`) }))}
+						onChange={value => { const action = hookActions.find(item => item === value); if (action && action !== hook.action) updateHook({ action }); }} />
+					{hook.action === 'command' && (commands.length ? <Choice {...fields('hook-command', tr('automation-hook-command-id'))}
+						value={hook.commandId ?? null} placeholder={tr('automation-hook-command-placeholder')} disabled={disabled}
+						options={commands.some(item => item.value === hook.commandId) || !hook.commandId ? commands
+							: [{ value: hook.commandId, label: hook.commandId, disabled: true }, ...commands]}
+						onChange={commandId => updateHook({ commandId })} /> : <Field {...fields('hook-command', tr('automation-hook-command-id'))}>{attrs =>
+						<Input {...attrs} value={hook.commandId ?? ''} onChange={event => updateHook({ commandId: event.target.value.trim() })} />}
+					</Field>)}
+					{hook.action === 'command' && fileTrigger && <Field {...fields('focus-file', tr('automation-hook-focus'))} wide>{attrs =>
+						<Switch {...attrs} checked={hook.focusFile ?? false} onCheckedChange={focusFile => updateHook({ focusFile })} />}
+					</Field>}
+				</>}
 		</div>
+		{hook && (rule.kind === 'note' || hookUsesPrompt(hook.action)) && promptField}
 		{preview && <p className="scribe-automation-preview"><Icon name={rule.kind === 'scheduled' ? 'calendar' : 'coffee'} /><span>{preview}</span></p>}
 		<section className="scribe-automation-advanced" aria-label={tr('automation-advanced')}>
 			<Button variant="ghost" className="scribe-automation-advanced-toggle" aria-expanded={advanced}
-				onClick={() => setAdvanced(value => !value)}>
+				onClick={event => updateDisclosure(event.currentTarget, () => setAdvanced(value => !value))}>
 				<span>{tr('automation-advanced')}</span><Icon name={advanced ? 'chevron-up' : 'chevron-down'} />
 			</Button>
 			{advanced && <div className="scribe-automation-group" role="group" aria-label={tr('automation-runtime')}>
+				{rule.kind === 'hook' && <>
+					{fileTrigger && <>
+						<Field {...fields('hook-glob', tr('automation-hook-glob'))}>{attrs =>
+							<Input {...attrs} value={rule.hook.pathGlob ?? ''} placeholder="Daily/**" onChange={event => updateHook({ pathGlob: event.target.value || undefined })} />}
+						</Field>
+						<Field {...fields('hook-filter', tr('automation-hook-filter'))} hint={tr('automation-hook-filter-help')} stacked>{attrs =>
+							<Textarea {...attrs} rows={3} value={filterText} placeholder={'type: meeting'} onChange={event => onFilterChange?.(event.target.value)} />}
+						</Field>
+					</>}
+					{numericFields.filter(([key]) => key !== 'maxIterations' || rule.hook.action === 'agent-task').map(([key, label, baseline, min]) =>
+						<Field key={key} {...fields(label, tr(`automation-${label}`))}>{attrs =>
+							<Input {...attrs} type="number" min={min} step={1} placeholder={String(baseline)} value={rule.hook[key] ?? ''}
+								onChange={event => updateHook({ [key]: event.target.value === '' && !event.target.validity.badInput
+									? undefined : event.target.valueAsNumber })} />}
+						</Field>)}
+					{rule.hook.action === 'agent-task' && <>
+						<Field {...fields('hook-output', tr('automation-hook-output'))} stacked
+							hint={tr('automation-hook-output-help') + (fileTrigger ? ' {slug}, {date}, {fileName}' : ' {slug}, {date}')}>{attrs =>
+							<Input {...attrs} value={rule.hook.outputPath ?? ''} onChange={event => updateHook({ outputPath: event.target.value || undefined })} />}
+						</Field>
+						{skills.length > 0 && <Field {...fields('hook-skills', tr('automation-hook-skills'))} stacked>{attrs =>
+							<HookSkillPicker id={attrs.id} options={skills} value={rule.hook.skillIds ?? []} disabled={disabled}
+								onChange={skillIds => updateHook({ skillIds: skillIds.length ? skillIds : undefined })} />}
+						</Field>}
+					</>}
+				</>}
 				{rule.kind === 'scheduled' && <Choice {...fields('zone', tr('automation-zone'))} value={rule.schedule.zone} disabled={disabled}
 					options={[{ value: 'system', label: tr('automation-system-zone', { zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) },
 						{ value: 'UTC', label: 'UTC' }]}
 					onChange={zone => update({ ...rule, schedule: { ...rule.schedule, zone: zone === 'UTC' ? 'UTC' : 'system' } })} />}
-				<Choice {...fields('target', tr('automation-target'))} value={rule.target} disabled={disabled}
+				{!isHook && <Choice {...fields('target', tr('automation-target'))} value={rule.target} disabled={disabled}
 					options={(['new', 'reuse', 'conversation'] as const).map(value => ({ value, label: tr(`automation-target-${value}`),
 						description: tr(`automation-target-${value}-help`) }))}
-					onChange={target => { if (target === 'new' || target === 'reuse' || target === 'conversation') update({ ...rule, target }); }} />
-				{rule.target === 'conversation' && <Choice {...fields('conversation', tr('automation-conversation'))} value={rule.conversationId ?? null}
+					onChange={target => { if (target === 'new' || target === 'reuse' || target === 'conversation') update({ ...rule, target }); }} />}
+				{!isHook && rule.target === 'conversation' && <Choice {...fields('conversation', tr('automation-conversation'))} value={rule.conversationId ?? null}
 					placeholder={tr('automation-conversation-select')} disabled={disabled} options={conversationChoices}
 					onChange={conversationId => update({ ...rule, conversationId })} />}
-				<Choice {...fields('mode', tr('automation-mode'))} value={rule.mode} disabled={disabled}
+				{(!isHook || hook?.action === 'agent-task') && <Choice {...fields('mode', tr('automation-mode'))} value={rule.mode} disabled={disabled}
 					options={[
 						{ value: 'auto-review', label: text.chatModeAutoReview, description: text.chatModeAutoReviewDescription, icon: 'shield-check' },
 						{ value: 'full-access', label: text.chatModeFullAccess, description: text.chatModeFullAccessDescription, icon: 'shield-alert' },
-					]} onChange={mode => update({ ...rule, mode: mode === 'full-access' ? 'full-access' : 'auto-review' })} />
-				<Choice {...fields('model', tr('model'))} value={modelValue} disabled={disabled} options={models}
-					onChange={value => update({ ...rule, model: models.find(option => option.value === value)?.model })} />
+					]} onChange={mode => update({ ...rule, mode: mode === 'full-access' ? 'full-access' : 'auto-review' })} />}
+				{hook?.action !== 'command' && <Choice {...fields('model', tr('model'))} value={modelValue} disabled={disabled} options={models}
+					onChange={value => update({ ...rule, model: models.find(option => option.value === value)?.model })} />}
 			</div>}
 		</section>
 	</fieldset>;

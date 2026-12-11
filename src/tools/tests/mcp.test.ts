@@ -272,8 +272,8 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 			const toolCalls = result ? [] : [{ id: 'agent-mcp', name: alias, input: { i: 'via-agent', intent: 'server parameter' } }];
 			return {
 				content: result ? 'complete' : '', toolCalls, stopReason: result ? 'end' : 'tool-calls',
-				raw: { role: 'assistant', content: [], api: 'openai-completions', provider: 'fixture', model: 'fixture',
-					timestamp: 1, stopReason: result ? 'stop' : 'toolUse',
+				raw: { version: 1, content: [], protocol: 'openai-completions', provider: 'fixture', model: 'fixture',
+					timestamp: 1, stopReason: result ? 'end' : 'tool-calls',
 					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } },
 			};

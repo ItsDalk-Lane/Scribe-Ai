@@ -63,6 +63,7 @@ import type { ShellJobs } from '../tools/external/shellJobs';
 import { MissingConversationError } from '../types';
 import type { ModelRequestSnapshot } from '../types';
 import { createFileTally } from './context/fileTally';
+import type { HookTurn } from './automation/hookRules';
 import type {
 	ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
 } from '../types';
@@ -165,12 +166,13 @@ async function runTask(
 	selection: RunContext['model'],
 	signal: AbortSignal,
 	observer: RunObserver,
-	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations }: {
+	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive }: {
 		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; sideSnapshot?: ConversationSnapshot;
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
 		executionMode?: ExecutionMode; models?: RunModels; subagents?: ReturnType<typeof createSubagentController>; child?: ChildRunOptions; skills?: SkillRegistry; goal?: ChatGoal; localState?: LocalState;
 		saveApprovalMode?: SaveApprovalMode; annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>;
+		interactive?: boolean;
 	} = {},
 ): Promise<RunState> {
 	const { providerId, model } = selection;
@@ -361,6 +363,8 @@ async function runTask(
 				...(intent !== 'review' && conversationHistory(modelHistory, Boolean(side), workspace, vaultRoot)),
 			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), () => runMode,
 			localState && ((commandCwd, command) => localState.isCommandApproved(commandCwd, command, generic ? cwd : undefined)));
+			if (interactive && !dialog && !generic && !intent && !task.request.goalRound
+				&& !task.request.conversationSource && !task.request.subagentNotice) ctx.automationDraft = true;
 			ctx.previousWorkspace = saved.runs.at(-1)?.request.workspace ?? (saved.runs.length ? vaultWorkspace(vaultRoot) : undefined);
 			if (!generic && annotations) {
 				const sharedNotes = new Map<string, [number, number] | undefined>();
@@ -796,7 +800,26 @@ export function createSessionController(
 	const waking = new Set<string>();
 	const closeSideChats = new Set<() => Promise<void>>();
 	const runningSideChats = new Map<AbortController, string>();
+	const turnEndListeners = new Set<(turn: HookTurn) => void>();
 	let disposed = false;
+	function observeInteractiveTurn(submitted: { taskId: string; result: Promise<RunState> }, request: TaskRequest,
+		title: string | undefined, accepted: () => boolean = () => true) {
+		if (title === undefined || request.conversationKind || request.goalRound) return submitted;
+		const emit = async (outcome: HookTurn['outcome'], toolCallCount: number) => {
+			if (disposed || !accepted() || !turnEndListeners.size) return;
+			const row = await conversations.getSummary(request.conversationId).catch(() => undefined);
+			if (disposed) return;
+			for (const listener of turnEndListeners) listener({ outcome, toolCallCount,
+				sessionTitle: row?.title ?? title, userMessage: request.instruction });
+		};
+		void submitted.result.then(state => {
+			const final = state.messages.filter(message => message.role === 'assistant' && !message.local).at(-1);
+			const outcome = state.status === 'cancelled' ? 'cancelled' : state.status === 'failed' ? 'failed'
+				: state.status === 'done' && final?.content.trim() && !final.toolCalls?.length ? 'complete' : 'incomplete';
+			return emit(outcome, state.messages.reduce((count, message) => count + (message.toolCalls?.length ?? 0), 0));
+		}, () => emit('failed', 0)).catch(console.error);
+		return submitted;
+	}
 	function conversationIsBusy(key: string) {
 		return Array.from(active.values()).some(({ conversationId }) => conversationId === key);
 	}
@@ -1434,25 +1457,67 @@ export function createSessionController(
 				close,
 			};
 		},
-		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, requireExistingConversation } = {}) {
+		onInteractiveTurnEnd(listener) {
+			turnEndListeners.add(listener);
+			return () => { turnEndListeners.delete(listener); };
+		},
+		runHook(instruction, { model, mode, skillIds, maxIterations, filePath, signal }) {
+			return withPreparedModels(models, async () => {
+				if (disposed) throw new Error('插件已关闭。');
+				signal.throwIfAborted();
+				const initial = initialSelection(model);
+				const selection = models?.prepareModel ? await prepareSelection(initial, signal) : initial;
+				const checkModel = guardModelConnection(settings, selection, models?.modelConnection, models?.modelType);
+				const conversationId = randomUUID();
+				const cwd = (app.vault.adapter as FileSystemAdapter).getBasePath();
+				const task = mainTask({ conversationId, instruction, refs: [], skillNotePaths: filePath ? [filePath] : [] });
+				task.request.workspace = vaultWorkspace(cwd);
+				task.request.skillScope = skills?.scope([], '');
+				const transcript = trackRun(undefined, task, {});
+				const reviewModels = models && meteredService(models, 'review', transcript.recordUsage, transcript.previewUsage);
+				const ctx = await createRunContext(task, {
+					cwd, vaultRoot: cwd, model: selection, signal, checkModel, observer: transcript.observed,
+					writingRules: await buildWritingRulesPrompt(app.vault),
+					reviewTool: reviewModels && (async (approval, signal, id) => {
+						checkModel();
+						const allowed = await reviewToolApproval(reviewModels, selection, task.request, approval, signal, undefined, undefined, id);
+						checkModel();
+						return allowed;
+					}),
+				}, app.vault.configDir, () => (settings.modelOverrides[selection.providerId]?.[selection.model]?.capabilities?.tools
+					?? models?.modelCapabilities?.(selection.providerId, selection.model).tools) !== false, false, mode,
+					localState && ((path, command) => localState.isCommandApproved(path, command)));
+				ctx.hookToolBudget = maxIterations;
+				ctx.record = transcript.record;
+				ctx.recordUnfinishedRequest = receipt => transcript.recordUsage({ kind: 'main-attempt', ...receipt });
+				if (localState) ctx.directoryRules = createDirectoryRules(app.vault, () => localState.directoryRulesTrusted());
+				if (skills) ctx.skillRun = createSkillRun(skills, task.request, models?.contextLimits?.(selection)?.contextWindow,
+					signal, task.id, undefined, conversationId, skillIds);
+				const agent = runtime.createAgent(ctx);
+				return transcript.withDetails(await agent.loop.run(ctx, agent.state));
+			});
+		},
+		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, requireExistingConversation, interactiveTitle } = {}) {
 			const selection = initialSelection(model);
 			const task = mainTask(request, replaceFromTaskId !== undefined);
 			if (replaceFromTaskId && subagents.busy(request.conversationId)) throw new Error('请先停止这段对话的子任务。');
-			return launch(request.conversationId, task.id, async (signal, steering, managed) => {
+			const submitted = launch(request.conversationId, task.id, async (signal, steering, managed) => {
 				if (requireExistingConversation && !(await conversations.list()).some(row =>
 					row.id === request.conversationId && !row.archived && !row.kind)) throw new MissingConversationError('目标对话已删除、归档或不可用。');
 				await checkWorkspace(await projectLocation(request.conversationId), localState?.memoryScope);
 				const resolved = models?.prepareModel ? await prepareSelection(selection, signal) : selection;
 				return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), {
 					replaceFromTaskId, steering, managed, management, rememberConversation, executionMode: executionMode ?? savedMode(task.request.conversationId),
-					models, subagents, skills, goal, localState, annotations, saveApprovalMode,
+					models, subagents, skills, goal, localState, annotations, saveApprovalMode, interactive: interactiveTitle !== undefined,
 				});
 			});
+			return observeInteractiveTurn(submitted, request, interactiveTitle);
 		},
-		submitQueued(message, observer, onStarted, { model, rememberConversation, executionMode, confirmQueuedDestination } = {}) {
+		submitQueued(message, observer, onStarted, { model, rememberConversation, executionMode, confirmQueuedDestination, interactiveTitle } = {}) {
 			const initial = initialSelection(model);
 			const task = mainTask(message.request, true);
-			return launch(message.request.conversationId, task.id, async (signal, steering, managed) => {
+			let accepted = false;
+			const submitted = launch(message.request.conversationId, task.id, async (signal, steering, managed) => {
 				const current = await projectLocation(message.request.conversationId);
 				await checkWorkspace(current, localState?.memoryScope);
 				if (message.request.workspace?.version && message.request.workspace.version !== current.version) {
@@ -1492,10 +1557,12 @@ export function createSessionController(
 					checkQueuedFileDestination(message, settings);
 				}
 				return runTask(task, app, settings, runtime, conversations, selection, signal, activityObserver(observer, task.request.conversationId), {
-					managed, management, queued: { message, address, onStarted }, steering, rememberConversation,
+					managed, management, queued: { message, address, onStarted() { accepted = true; onStarted(); } }, steering, rememberConversation,
 					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode,
+					interactive: interactiveTitle !== undefined,
 				});
 			});
+			return observeInteractiveTurn(submitted, message.request, interactiveTitle, () => accepted);
 		},
 		canSteer(conversationId, taskId) {
 			const running = active.get(taskId);
@@ -1572,6 +1639,7 @@ export function createSessionController(
 		},
 		dispose() {
 			disposed = true;
+			turnEndListeners.clear();
 			for (const { controller } of active.values()) controller.abort(pauseRun);
 			closeSideChats.forEach((close) => { void close(); });
 			subagents.dispose();

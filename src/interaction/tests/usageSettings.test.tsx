@@ -2,11 +2,16 @@ import { testWindow } from '../../ui/tests/domWindow';
 import { dispatchInDom, fireEvent } from '../../ui/tests/renderInDom';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import { mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { flushSync } from 'react-dom';
 import { configure, within } from '@testing-library/react/pure';
 import type { Modal, WorkspaceLeaf } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import type { UsageRecord } from '../../orchestration/storage/usageLedger';
+import type { ModelTraces } from '../../orchestration/storage/modelTrace';
+import type { ConversationEntry } from '../../types';
 import { compactTokens } from '../usage/usageFormat';
 import { mockModalHost } from './modalHost';
 
@@ -21,7 +26,7 @@ const closed = async (selector: string) => {
 	assert.equal(Boolean(document.querySelector(selector)), false, selector + ' is closed');
 };
 
-async function openUsage(t: TestContext, records: UsageRecord[], labels: Record<string, string> = {}, modal = false) {
+async function openUsage(t: TestContext, records: UsageRecord[], labels: Record<string, string> = {}, modal = false, modelTraces?: ModelTraces) {
 	// 页面把“现在”当作滚动窗口的终点，固定它才能对照预设范围。
 	t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 3, 16, 30) });
 	mockModalHost(t);
@@ -36,6 +41,7 @@ async function openUsage(t: TestContext, records: UsageRecord[], labels: Record<
 		usageLedger: { load: async () => records, subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); } },
 		settings: { communication: { providerNames: labels }, customProviders: {} },
 		communication: { models: { providers: () => [] } },
+		orchestration: { conversations: { modelTraces } },
 	} } as unknown as ScribeAiPlugin;
 	const view = new UsageView({ contentEl: host } as unknown as WorkspaceLeaf, plugin);
 	const dispose = () => { if (dialog) dialog.close(); else void view.onClose(); };
@@ -60,7 +66,7 @@ async function openUsage(t: TestContext, records: UsageRecord[], labels: Record<
 		notify: () => { for (const listener of listeners) listener(); } };
 }
 
-void test('usage page totals the ledger, switches the chart metric, collapses and filters by time, provider and model', async t => {
+void test('usage page totals the ledger, switches the chart metric and filters by time, provider and model', async t => {
 	const { click, cell, value, chartTitle, trigger, page, panel } = await openUsage(t, [
 		entry(at(1), 9_999, { prompt: 5_000, cacheRead: 4_000 }),
 		entry(at(2, 9), 20_000, { prompt: 10_000, cacheRead: 5_000 }),
@@ -78,12 +84,7 @@ void test('usage page totals the ledger, switches the chart metric, collapses an
 	assert.equal(within(panel).getByRole('tab', { name: /Requests/ }).getAttribute('aria-selected'), 'true');
 	assert.equal(panel.querySelector('.scribe-usage-svg')?.getAttribute('data-metric'), 'requests');
 
-	const collapse = trigger(/^Collapse the chart$/);
-	click(collapse);
-	assert.equal(Boolean(panel.querySelector('.scribe-usage-bars')), false);
-	assert.equal(collapse.getAttribute('aria-expanded'), 'false');
-	assert.equal(collapse.getAttribute('aria-label'), 'Expand the chart');
-	click(within(panel).getByRole('button', { name: 'Expand the chart' }));
+	assert.equal(within(panel).queryByRole('button', { name: /(?:Collapse|Expand) the chart/ }), null);
 	assert.ok(panel.querySelector('.scribe-usage-bars'));
 
 	// 快捷范围点选即生效：当天只剩一条记录，图表按小时分桶到当前时刻。
@@ -217,4 +218,117 @@ void test('the usage dialog owns the filters and releases the ledger subscriptio
 	assert.equal(listeners.size, 0);
 	assert.equal(panel.classList.contains('scribe-ui'), false);
 	assert.equal(page.queryByRole('dialog', { name: 'Choose a time range' }), null);
+});
+
+void test('model trace reads original requests, filters whole sessions and opens either all calls or one send', async t => {
+	const directory = await mkdtemp(join(await realpath(tmpdir()), 'scribe-usage-trace-'));
+	const { createConversationStore } = await import('../../orchestration/storage/conversationStore');
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	assert.ok(store.modelTraces);
+	const refreshes = t.mock.method(store.modelTraces, 'list');
+	t.after(async () => {
+		// 首批记录可先显示，完整索引稍后才写入临时目录。
+		await Promise.allSettled(refreshes.mock.calls.map(call => call.result).filter(result => result !== undefined));
+		await rm(directory, { recursive: true, force: true });
+	});
+	const instruction = 'Inspect imported notes';
+	const base = [
+		{ role: 'system', content: 'System prompt from the actual wire body' },
+		{ role: 'user', content: 'Original user input' },
+	];
+	const tools = [{ type: 'function', function: { name: 'read_note', description: 'Read a note',
+		parameters: { type: 'object', properties: { path: { type: 'string' } } } } }];
+	const request = (requestId: string, taskId: string, time: number, model: string, messages: unknown[], send = 0, dispatched = true):
+		Extract<ConversationEntry, { type: 'request' | 'audit' | 'stream' }>[] => {
+		const body = { messages, tools };
+		const attempt = 0;
+		return [
+			{ type: 'request', taskId, snapshot: { taskId, requestId, send, attempt, at: time, providerId: 'p', model, api: 'openai-completions',
+				baseUrl: 'https://example.invalid', address: 'https://example.invalid/api', source: 'wire', delivery: 'prepared',
+				method: 'POST', headers: {}, bodyBytes: Buffer.byteLength(JSON.stringify(body)), body } },
+			{ type: 'audit', taskId, audit: { kind: 'transmission', requestId, send, attempt, at: time,
+				phase: dispatched ? 'dispatched' : 'cancelled' } },
+			...(dispatched ? [
+				{ type: 'audit', taskId, audit: { kind: 'model-usage-checkpoint', requestId, send, attempt, at: time + 500,
+					receipt: { usageStatus: 'final', reportStatus: 'reported', reportedUsage: { prompt: 85, cacheRead: 50, output: 15, total: 100 } } } },
+				{ type: 'stream', taskId, batch: { requestId, send, attempt, at: time, deltas: [{ kind: 'text', contentIndex: 0, dt: 0, text: 'Saved answer ' + send }],
+					end: { at: time + 500, outcome: 'ok', stopReason: 'end' } } },
+			] satisfies ConversationEntry[] : []),
+		];
+	};
+	await store.append('trace-session', [{ type: 'start', task: { id: 'task', status: 'pending', createdAt: at(2), updatedAt: at(2),
+		request: { conversationId: 'trace-session', instruction, refs: [] } }, model: { providerId: 'p', model: 'm' } },
+		...request('assistant:task:1', 'task', at(2), 'm', base),
+		...request('assistant:task:1', 'task', at(3), 'm', [...base, { role: 'tool', tool_call_id: 'call-a', content: 'New tool result' }], 1),
+		...request('assistant:task:2', 'task', at(3, 11), 'm', base, 0, false),
+	]);
+	await store.subagentThreads.append('trace-session', 'worker', request('assistant:worker-task:1', 'worker-task', at(2, 16), 'other', base)
+		.map(entry => ({ agentId: 'worker', record: { kind: 'run', entry } })));
+	const traceDir = join(directory, 'trace-session');
+	const log = join(traceDir, 'trace-session.jsonl');
+	const files = await readdir(traceDir, { recursive: true });
+	const original = await readFile(log, 'utf8');
+	const ledger = [entry(at(2), 100), entry(at(3), 100), entry(at(3, 12), 999, { model: 'ledger-only' })];
+	const reads = t.mock.method(store.modelTraces, 'read');
+	const { panel, click, trigger, page } = await openUsage(t, ledger, {}, false, store.modelTraces);
+	const waitFor = async (selector: string) => {
+		for (let i = 0; i < 100 && !document.querySelector(selector); i++) await new Promise(resolve => window.setTimeout(resolve, 10));
+		assert.ok(document.querySelector(selector), selector);
+	};
+	await waitFor('.scribe-trace tbody tr');
+	click(trigger(/^Date range: All$/));
+	click(within(page.getByRole('dialog', { name: 'Choose a time range' })).getByRole('button', { name: 'Today' }));
+	await closed('[role="dialog"]');
+	click(trigger(/^Provider and model/));
+	click(within(page.getByRole('menu', { name: 'Choose a provider and model' })).getByRole('menuitem', { name: /^p\s*2$/ }));
+	const modelMenu = page.getAllByRole('menu').find(node => node.textContent?.includes('All models'));
+	assert.ok(modelMenu);
+	click(within(modelMenu).getByRole('menuitem', { name: /^m\s*1$/ }));
+	await closed('[role="menu"]');
+	click(within(panel).getByRole('button', { name: instruction }));
+	await waitFor('.scribe-trace-request');
+	const dialog = page.getByRole('dialog', { name: instruction });
+	const detail = dialog.querySelectorAll('.scribe-trace-request');
+	assert.equal(detail.length, 3);
+	assert.equal(dialog.hasAttribute('aria-label'), false);
+	for (const toggle of Array.from(detail[0]!.querySelectorAll('.scribe-trace-group-toggle'))) {
+		const section = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+		click(toggle);
+		assert.ok(section.hidden);
+		click(toggle);
+		assert.equal(section.hidden, false);
+	}
+	assert.equal(detail[0]?.querySelectorAll('[data-kind="toolDefinition"]').length, 1);
+	assert.equal(detail[0]?.querySelectorAll('[data-kind="system"]').length, 1);
+	assert.match(detail[1]?.textContent ?? '', /Subagent/u);
+	assert.match(detail[2]?.textContent ?? '', /New tool result/u);
+	assert.equal(detail[2]?.querySelectorAll('[data-kind="system"], [data-kind="toolDefinition"]').length, 0);
+	click(within(detail[2] as HTMLElement).getByRole('button', { name: 'Show full input' }));
+	assert.equal(detail[2]?.querySelectorAll('[data-kind="system"], [data-kind="toolDefinition"]').length, 2);
+	assert.ok(dialog.querySelectorAll('.scribe-trace-request')[1] === detail[1]);
+	assert.equal(reads.mock.callCount(), 1);
+	dispatchInDom(() => fireEvent.keyDown(dialog, { key: 'Escape' }));
+	click(within(panel).getByRole('radio', { name: 'By request' }));
+	assert.equal(panel.querySelectorAll('.scribe-trace-by-request tbody tr').length, 3);
+	assert.doesNotMatch(panel.querySelector('.scribe-trace-by-request')?.textContent ?? '', /ledger-only/u);
+	click(within(panel).getByRole('button', { name: /10:00:00.*12\/03/u }));
+	await waitFor('.scribe-trace-request');
+	const one = page.getByRole('dialog', { name: instruction });
+	assert.equal(one.querySelectorAll('.scribe-trace-request').length, 1);
+	assert.equal(one.querySelector('.scribe-trace-request-group'), null);
+	assert.equal(one.querySelector('h2 + .scribe-trace-single-meta .scribe-trace-request-model')?.textContent, 'm');
+	assert.doesNotMatch(one.querySelector('.scribe-trace-detail-header')!.textContent, /Main session|1 requests/u);
+	const system = one.querySelector<HTMLElement>('[data-kind="system"]')!;
+	click(within(system).getByRole('button'));
+	assert.equal(system.querySelector('.scribe-trace-preview'), null);
+	assert.equal(system.querySelector('time')?.dateTime, new Date(at(3)).toISOString());
+	assert.match(system.querySelector('.scribe-trace-part-meta')!.textContent, /0\.5s/u);
+	const copy = t.mock.method(window.navigator.clipboard, 'writeText', async () => {});
+	click(within(system).getByRole('button', { name: 'Copy content' }));
+	assert.equal(copy.mock.calls[0]?.arguments[0], base[0]!.content);
+	assert.match(one.textContent ?? '', /Saved answer 1/u);
+	assert.match(one.textContent ?? '', /read_note/u);
+	assert.doesNotMatch(one.textContent ?? '', /Saved answer 0/u);
+	assert.deepEqual(await readdir(traceDir, { recursive: true }), files);
+	assert.equal(await readFile(log, 'utf8'), original);
 });

@@ -154,7 +154,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						pendingSegmentSummary = undefined;
 						ctx.observer.onEvent?.({ type: 'text-delta', messageId, contentIndex, text: delta, ...(segmentSummary && { segmentSummary }) });
 					};
-				const thinking = new Map<number, { start: number; shown?: boolean; durationMs?: number; hasIntent?: boolean }>();
+				const thinking = new Map<number, { start: number; shown?: boolean; durationMs?: number; hasIntent?: boolean; heading?: string }>();
 				const blockAt = (index: number) => {
 					let block = thinking.get(index);
 					if (!block) thinking.set(index, block = { start: performance.now() });
@@ -173,6 +173,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 				};
 				// 每个增量在通知界面前落盘，保留块索引与相对时间戳。
 				const seen = new Set<string>();
+				let rawStopReason: string | undefined;
 				let deltas: StreamDelta[] = [];
 				let batchAt = Date.now();
 				const modelProof = new Set<number>();
@@ -193,22 +194,19 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					seen.add(`${kind}:${contentIndex}`);
 					deltas.push({ kind, contentIndex, dt: Math.max(0, Date.now() - batchAt), text });
 				};
-				const redacted = (index: number, partial: { content: readonly unknown[] }) => {
-					const block = partial.content[index] as { type?: string; redacted?: boolean } | undefined;
-					return block?.type === 'thinking' && block.redacted === true;
-				};
 				try {
 					for await (const event of stream) {
 						ctx.signal.throwIfAborted();
+						if (event.type === 'done') rawStopReason = event.rawStopReason;
 						if (event.type === 'text_delta') note('text', event.contentIndex, event.delta);
 						if (event.type === 'toolcall_delta') note('tool-input', event.contentIndex, event.delta);
 						if (event.type === 'toolcall_end' && !seen.has(`tool-input:${event.contentIndex}`)) {
-							note('tool-input', event.contentIndex, JSON.stringify(event.toolCall.arguments));
+							note('tool-input', event.contentIndex, JSON.stringify(event.call.input));
 						}
-						if (event.type === 'thinking_delta' && !redacted(event.contentIndex, event.partial)) note('thinking', event.contentIndex, event.delta);
+						if (event.type === 'thinking_delta') note('thinking', event.contentIndex, event.delta);
 						// 有的协议整段一次给出，没有增量；结束时补记，避免审计里缺内容。
 						if (event.type === 'text_end' && !seen.has(`text:${event.contentIndex}`)) note('text', event.contentIndex, event.content);
-						if (event.type === 'thinking_end' && !seen.has(`thinking:${event.contentIndex}`) && !redacted(event.contentIndex, event.partial)) {
+						if (event.type === 'thinking_end' && !seen.has(`thinking:${event.contentIndex}`)) {
 							note('thinking', event.contentIndex, event.content);
 						}
 						if (firstDelta === undefined && deltas.length) {
@@ -222,17 +220,15 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						}
 						if (event.type === 'thinking_start' || event.type === 'thinking_delta' || event.type === 'thinking_end') {
 							const { contentIndex } = event;
-							const block = event.partial.content[contentIndex];
-							if (block?.type === 'thinking' && block.redacted) continue;
 							const progress = blockAt(contentIndex);
-							// Pi Messages 到思考结束才公开是否隐藏这个块。
-							if (!progress.hasIntent && (event.type === 'thinking_end' || event.partial.api !== 'pi-messages')) {
-								const heading = event.type === 'thinking_end' ? event.content : block?.type === 'thinking' ? block.thinking : '';
-								const intent = thinkingHeadingIntent(heading, event.type === 'thinking_end');
+							if (!progress.hasIntent && event.type !== 'thinking_start') {
+								progress.heading = event.type === 'thinking_end' ? event.content.slice(0, 160)
+									: ((progress.heading ?? '') + event.delta).slice(0, 160);
+								const intent = thinkingHeadingIntent(progress.heading, event.type === 'thinking_end');
 								progress.hasIntent = Boolean(intent);
 								publishIntent(intent);
 							}
-							if (event.type === 'thinking_delta' && event.partial.api !== 'pi-messages') showThinking(contentIndex, event.delta);
+							if (event.type === 'thinking_delta') showThinking(contentIndex, event.delta);
 							if (event.type === 'thinking_end') {
 								if (!progress.shown) showThinking(contentIndex, event.content);
 								finishThinking(contentIndex);
@@ -240,7 +236,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						}
 					}
 					const result = await stream.result();
-					await flush({ at: Date.now(), outcome: 'ok', stopReason: result.stopReason, rawStopReason: String(result.raw.stopReason),
+					await flush({ at: Date.now(), outcome: 'ok', stopReason: result.stopReason, rawStopReason: rawStopReason ?? result.raw.rawStopReason ?? result.raw.stopReason,
 						...(firstDeltaMs !== undefined && { firstDeltaMs }) });
 					ctx.signal.throwIfAborted();
 					const parsed = splitResponseIntent(result.content, true);

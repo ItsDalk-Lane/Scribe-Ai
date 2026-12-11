@@ -53,7 +53,7 @@ function childMessages(run: SavedRun, parent: string, prefix: string, outbox: { 
 		if (calls.length === message.toolCalls.length) return message;
 		const output: Message = { ...message, content, toolCalls: calls };
 		if (!calls.length) {
-			if (output.rawAssistant) output.rawAssistant = { ...output.rawAssistant, stopReason: 'stop' };
+			if (output.rawAssistant) output.rawAssistant = { ...output.rawAssistant, stopReason: 'end' };
 			if (asked) ended.add(output);
 		}
 		return output;

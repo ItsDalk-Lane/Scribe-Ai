@@ -37,8 +37,8 @@ function respond(calls: ToolCall[] = [], beforeResult?: () => Promise<void>): Mo
 		result: async () => {
 			await beforeResult?.();
 			return { content, toolCalls:calls, stopReason:calls.length ? 'tool-calls' : 'end', raw:{
-			role:'assistant', api:'openai-completions', provider:'test', model:'local', timestamp:Date.now(), stopReason:calls.length ? 'toolUse' : 'stop',
-			content:[...calls.map((call) => ({type:'toolCall' as const, id:call.id, name:call.name, arguments:call.input as Record<string,string>})),
+			version:1, protocol:'openai-completions', provider:'test', model:'local', timestamp:Date.now(), stopReason:calls.length ? 'tool-calls' : 'end',
+			content:[...calls.map((call) => ({type:'toolCall' as const, id:call.id, name:call.name, input:call.input as Record<string,string>})),
 				...(content ? [{type:'text' as const, text:content}] : [])],
 			usage:{input:0, output:0, cacheRead:0, cacheWrite:0, totalTokens:0, cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},
 			} };

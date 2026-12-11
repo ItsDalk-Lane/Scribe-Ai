@@ -104,6 +104,7 @@ function Scene({ noteDialog, appended, editing, onAppend, onEdit, ExecutionView,
 					run('a', '## User heading', firstAnswer + (appended ? '\n\n## Gamma' : ''), '## Draft heading'),
 					run('b', 'Second request', '## Only one\n\nText.'),
 				]} />
+			<Button className="scribe-goal-status">Goal fixture</Button>
 		</div>
 		<Button onClick={onAppend}>Append section</Button>
 		<Button onClick={onEdit}>Edit first turn</Button>
@@ -242,4 +243,33 @@ void test('narrow floating note conversations keep both rails and focus the chos
 	assert.equal(scene.scroller.scrollTop, 500);
 	assert.equal(scene.reply[2]?.getAttribute('tabindex'), '-1');
 	assert.ok(doc.activeElement === scene.reply[2]);
+});
+
+void test('a disclosure keeps the conversation viewport in place until the reader returns to the latest turn', async t => {
+	const scene = await open(t, true);
+	scene.scroll(1700);
+	Object.defineProperty(scene.scroller, 'scrollHeight', { value: 2400, configurable: true });
+	const { disclosureGesture } = await import('../../ui/host/disclosurePosition');
+	dispatchInDom(() => fireEvent(scene.scroller, new testWindow.Event(disclosureGesture) as unknown as Event));
+	scene.scroll(1700);
+	dispatchInDom(() => fireEvent.click(scene.view.getByRole('button', { name: 'Append section' })));
+	assert.equal(scene.scroller.scrollTop, 1700);
+	const latest = scene.view.getByRole('button', { name: 'Jump to latest' });
+	dispatchInDom(() => fireEvent.click(latest));
+	assert.equal(scene.scroller.scrollTop, 2400);
+});
+
+void test('a composer disclosure preserves the transcript without scrolling their shared ancestor', async t => {
+	const scene = await open(t, true);
+	const surface = scene.scroller.closest('.scribe-app')!;
+	const goal = scene.view.getByRole('button', { name: 'Goal fixture' });
+	const { disclosureStart, disclosureGesture } = await import('../../ui/host/disclosurePosition');
+	scene.scroll(1700);
+	dispatchInDom(() => {
+		const start = new testWindow.CustomEvent(disclosureStart, { bubbles: true, cancelable: true, detail: surface }) as unknown as Event;
+		assert.equal(fireEvent(goal, start), false);
+		scene.scroller.scrollTop = 1500;
+		fireEvent(goal, new testWindow.Event(disclosureGesture, { bubbles: true }) as unknown as Event);
+	});
+	assert.equal(scene.scroller.scrollTop, 1700);
 });

@@ -11,6 +11,7 @@ import { Icon } from '../../ui/Icon';
 import { Select, SelectOption } from '../../ui/Select';
 import { Textarea } from '../../ui/Textarea';
 import FileChanges from './FileChanges';
+import { applyDraftInput } from '../approvalDiff';
 
 function preserveApprovalFocus(card: HTMLElement | null) {
 	if (!card) return;
@@ -27,6 +28,10 @@ function preserveApprovalFocus(card: HTMLElement | null) {
 
 type Option = { id: 'allow' | 'always' | 'switch' | 'deny' | 'tell'; label: string; detail?: string };
 
+function focusDraft(element: HTMLTextAreaElement | null) {
+	element?.focus({ preventScroll: true });
+}
+
 export default function ApprovalView({ approval, source, executionMode }: {
 	approval: ChatApproval | null; source?: ReactNode; executionMode?: ExecutionMode;
 }) {
@@ -40,6 +45,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const [mode, setMode] = useState<ExecutionMode>(executionMode === 'auto-review' ? 'full-access' : 'auto-review');
 	const [telling, setTelling] = useState(false);
 	const [instruction, setInstruction] = useState('');
+	const [draft, setDraft] = useState<string>();
 	if (!approval) return null;
 	const multiline = approval.target.includes('\n');
 	const shell = approval.kind === 'shell' || approval.kind === 'vault-shell';
@@ -47,13 +53,15 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const mcp = approval.kind === 'mcp';
 	const webSearch = approval.kind === 'web-search';
 	const webFetch = approval.kind === 'web-fetch';
+	const browser = approval.kind === 'browser';
 	const media = approval.kind === 'media';
 	const command = shell && approval.after !== undefined;
 	const title = access ? approval.workspace ? workspaceWording(text.chatApprovalAccess) : text.chatApprovalAccess : approval.title === '创建文件' ? text.chatApprovalCreate
 		: approval.title === '修改文件' ? text.chatApprovalEdit : approval.title;
 	const modeLabel = mode === 'full-access' ? text.chatModeFullAccess : text.chatModeAutoReview;
+	const revised = draft !== undefined && draft !== approval.after;
 	const options: Option[] = [
-		{ id: 'allow', label: text.chatApprovalAllow, detail: text.chatApprovalAllowDetail },
+		{ id: 'allow', label: revised ? tr('save-edited-draft') : text.chatApprovalAllow, detail: text.chatApprovalAllowDetail },
 		...(command ? [{ id: 'always' as const, label: text.chatApprovalAlways, detail: text.chatApprovalAlwaysDetail }] : []),
 		{ id: 'switch', label: text.chatApprovalAllowSwitch, detail: text.chatApprovalSwitchDetail },
 		{ id: 'deny', label: text.chatDeny, detail: text.chatApprovalDenyDetail },
@@ -80,8 +88,8 @@ export default function ApprovalView({ approval, source, executionMode }: {
 		}
 	}
 
-	function decide(result: ApprovalResult) {
-		approval!.decide(result);
+	function decide(result: Exclude<ApprovalResult, boolean>) {
+		approval!.decide(result.allow && revised ? { ...result, editedContent: draft } : result);
 	}
 
 	function submitInstruction() {
@@ -98,6 +106,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 		if (event.defaultPrevented || isImeComposing(event.nativeEvent)) return;
 		if ((event.target as Element).closest('.scribe-approval-interactive')) return;
 		if (event.key === 'Tab') {
+			if (approval?.editableNote && (event.shiftKey ? selected === 0 : selected === options.length - 1)) return;
 			event.preventDefault();
 			move(event.shiftKey ? -1 : 1);
 			return;
@@ -140,7 +149,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 				{approval.kind === 'shell' && <p className="scribe-chat-disclosure">{approval.workspace ? workspaceWording(text.chatShellDisclosure) : text.chatShellDisclosure}</p>}
 				{shell && approval.background && <p className="scribe-chat-disclosure">{text.chatBackgroundApproval}</p>}
 				{access && <p className="scribe-chat-disclosure">{text.chatApprovalPathDisclosure}</p>}
-				{approval.after !== undefined && (shell || mcp || webSearch || webFetch || media
+				{approval.after !== undefined && (shell || mcp || webSearch || webFetch || browser || media
 					? <div className="scribe-approval-content" data-kind={shell ? 'command' : 'parameters'}>
 						{!shell && <strong>{webSearch ? tr('search-query-to-send')
 							: webFetch ? tr('link-to-fetch') : tr('operation-parameters')}</strong>}
@@ -150,7 +159,23 @@ export default function ApprovalView({ approval, source, executionMode }: {
 							<pre className="scribe-chat-pre" tabIndex={0} dir="auto">{approval.originalQuestion}</pre>
 						</>}
 					</div>
-					: <div className="scribe-approval-content"><FileChanges before={approval.before} after={approval.after} /></div>)}
+					: <div className="scribe-approval-content">
+						{approval.editableNote && <>
+							<Button size="sm" variant="ghost" className="scribe-approval-edit-draft"
+								onClick={() => {
+									setSelected(0);
+									setTelling(false);
+									setDraft(draft === undefined ? approval.after : undefined);
+								}}>
+								{draft === undefined ? tr('edit-proposed-note') : tr('cancel-draft-edits')}
+							</Button>
+							{draft !== undefined && <Textarea ref={focusDraft}
+								aria-label={tr('proposed-note-text')} rows={5} dir="auto"
+								value={draft.replace(/\r\n?/gu, '\n')}
+								onChange={event => setDraft(applyDraftInput(draft, event.currentTarget.value))} />}
+						</>}
+						<FileChanges before={approval.before} after={draft ?? approval.after} />
+					</div>)}
 			</div>
 			<div className="scribe-approval-options" role="radiogroup" tabIndex={0} ref={list}
 				aria-labelledby={headingId} aria-activedescendant={`${headingId}-option-${Math.min(selected, options.length - 1)}`}
@@ -196,7 +221,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 				<Button size="sm" variant="primary" className="scribe-approval-confirm" onClick={() => {
 					if (telling) submitInstruction();
 					else choose(current);
-				}}>{text.chatApprovalConfirm}</Button>
+				}}>{revised && current.id === 'allow' && !telling ? tr('save-edited-draft') : text.chatApprovalConfirm}</Button>
 			</div>
 		</section>
 	);

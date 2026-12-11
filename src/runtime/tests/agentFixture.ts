@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AssistantRecord } from '../../modelConversation';
 import type { App } from 'obsidian';
 import { createContextBuilder } from '../../orchestration/context/contextBuilder';
 import { createSessionController } from '../../orchestration/sessionController';
@@ -50,12 +50,12 @@ export function fixtureToolIntents(calls: ToolCall[]): ToolCall[] {
 
 export function emptyModelResponse(content: string, toolCalls: ToolCall[] = [], stopReason?: ModelResponse['stopReason']): ModelResponse {
 	toolCalls = fixtureToolIntents(toolCalls);
-	const raw: AssistantMessage = {
-		role: 'assistant', content: [{ type: 'text', text: content }], api: 'openai-completions',
+	const raw: AssistantRecord = {
+		version: 1, content: [{ type: 'text', text: content }], protocol: 'openai-completions',
 		provider: 'fake', model: 'fake',
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-		stopReason: toolCalls.length ? 'toolUse' : 'stop', timestamp: Date.now(),
+		stopReason: toolCalls.length ? 'tool-calls' : 'end', timestamp: Date.now(),
 	};
 	return { raw, content, toolCalls, stopReason: stopReason ?? (toolCalls.length ? 'tool-calls' : 'end') };
 }
@@ -65,7 +65,7 @@ export function fakeStream(response: ModelResponse, signal?: AbortSignal): Model
 		async *[Symbol.asyncIterator]() {
 			await Promise.resolve();
 			signal?.throwIfAborted();
-			yield { type: 'text_delta', delta: response.content, contentIndex: 0, partial: response.raw };
+			yield { type: 'text_delta', delta: response.content, contentIndex: 0 };
 		},
 		result: () => Promise.resolve(response),
 		cancel() {},

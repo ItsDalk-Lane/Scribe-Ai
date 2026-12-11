@@ -1,13 +1,12 @@
+import type { AssistantRecord, ModelStreamEvent, ModelUsage, StopReason, ThinkingBlock } from './modelConversation';
+export type { AssistantRecord, ModelStreamEvent, StopReason } from './modelConversation';
 import type {
-	AssistantMessage,
-	AssistantMessageEvent,
 	AuthInteraction,
 	Credential,
 	CredentialStore as PiCredentialStore,
 	ImageContent,
 	LoginOptions,
 	ThinkingLevel,
-	Usage,
 } from '@earendil-works/pi-ai';
 import type { App } from 'obsidian';
 import type { ChatGoal } from './interaction/chatGoal';
@@ -23,11 +22,6 @@ import type { ReceiptGroup } from './orchestration/subagents/receiptAudit';
 /* ───────────── 对话与任务 ───────────── */
 
 export type MessageRole = 'system' | 'user' | 'assistant' | 'tool';
-
-type ThinkingBlock = Extract<AssistantMessage['content'][number], { type: 'thinking' }> & { durationMs?: number };
-type AssistantRecord = Omit<AssistantMessage, 'content'> & {
-	content: (Exclude<AssistantMessage['content'][number], { type: 'thinking' }> | ThinkingBlock)[];
-};
 
 export interface ModelMetrics {
 	endedAt: number;
@@ -128,7 +122,7 @@ export interface Message {
 	incomplete?: true;
 	truncated?: true;
 	metrics?: ModelMetrics;
-	usage?: Usage;
+	usage?: ModelUsage;
 	/** 仅保留服务商确实报告的用量。空对象表示未报告。 */
 	reportedUsage?: ReportedUsage;
 	estimatedUsage?: ModelUsageReceipt['estimatedUsage'];
@@ -396,6 +390,7 @@ export type ConversationAudit =
 	| { kind: 'checkpoint'; at: number; id: string; path: string; backup: string };
 
 export interface ToolContext {
+	automationDraft?: true;
 	programmaticRead?: true;
 	readProgramFile?: (ctx: ToolContext, path: import('./tools/support/pathUtils').ResolvedToolPath) => Promise<string>;
 	programmaticConcurrency?: number;
@@ -457,6 +452,7 @@ export interface ToolApproval {
 	before?: string;
 	after?: string;
 	fileCreate?: true;
+	editableNote?: true;
 	/** 当前任务共享且已精确定位的单条批注，仅在该笔记编辑的自动审核中使用。 */
 	annotationReview?: {
 		evidence: Pick<import('./orchestration/annotations/model').Annotation, 'id' | 'kind' | 'body' | 'quote'>
@@ -464,7 +460,7 @@ export interface ToolApproval {
 		replacement: string;
 		verify(): Promise<void>;
 	};
-	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-fetch' | 'web-image' | 'media';
+	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-fetch' | 'web-image' | 'media' | 'browser';
 	reason?: string;
 	/** 随搜索发给服务方的用户原始问题，供审批卡片展示并交给自动审核。 */
 	originalQuestion?: string;
@@ -478,6 +474,7 @@ export interface ToolApproval {
 /** 用户对一次审批的完整决定。布尔结果仍表示单纯的允许或拒绝。 */
 export interface ApprovalDecision {
 	allow: boolean;
+	editedContent?: string;
 	/** 记住当前工作目录下的完整命令，后续相同命令不再询问。 */
 	remember?: boolean;
 	/** 拒绝时交给模型的下一步说明。 */
@@ -504,7 +501,7 @@ export interface PreparedTool {
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
-	run(): Promise<string | { content: string; fileRead: FileReadPage } | { content: string; shellStatus: ShellStatus; execution?: ToolExecutionFacts; changedPaths?: string[] } | { content: string; execution: ToolExecutionFacts } | { content: string; noteChange: NoteChange } | ImageToolOutput> | string;
+	run(editedContent?: string): Promise<string | { content: string; fileRead: FileReadPage } | { content: string; shellStatus: ShellStatus; execution?: ToolExecutionFacts; changedPaths?: string[] } | { content: string; execution: ToolExecutionFacts } | { content: string; noteChange: NoteChange } | ImageToolOutput> | string;
 }
 
 export interface ToolDefinition extends ToolSpec {
@@ -733,8 +730,6 @@ export type ImageReference =
 export type ModelVideo = { mimeType: string } & ({ data: string; url?: never } | { url: string; data?: never });
 export type VideoSourceKind = 'file' | 'link';
 
-export type StopReason = 'end' | 'tool-calls' | 'limit';
-
 export interface ModelResponse {
 	id?: string;
 	attempt?: number;
@@ -744,21 +739,19 @@ export interface ModelResponse {
 	thinking?: string;
 	toolCalls: ToolCall[];
 	stopReason: StopReason;
-	usage?: Usage;
+	usage?: ModelUsage;
 	reportedUsage?: ReportedUsage;
 	estimatedUsage?: ModelUsageReceipt['estimatedUsage'];
 	usageStatus?: ModelUsageReceipt['usageStatus'];
 	metrics?: ModelMetrics;
 	/** 模型随正文开头附带的上一阶段操作总结（不超过 20 字）。 */
 	segmentSummary?: string;
-	/** pi-ai 已归一化的完整响应，供需要思考、用量与服务商元数据的调用方使用 */
+	/** 可保存与回放的 Scribe AI 回复，包含有序内容块及服务商续调所需信息 */
 	raw: AssistantRecord;
 }
 
 export class ContextOverflowError extends Error {}
 export class RetryableModelError extends Error {}
-
-export type ModelStreamEvent = AssistantMessageEvent;
 
 export interface ModelStream extends AsyncIterable<ModelStreamEvent> {
 	result(): Promise<ModelResponse>;
@@ -1116,6 +1109,7 @@ export interface ExternalToolModules {
 }
 
 export interface ToolLayer {
+	disposeBrowser?(): void;
 	mcp?: McpManager;
 	registry: ToolRegistry;
 	executor: ToolExecutor;
@@ -1145,6 +1139,7 @@ export interface ConversationStore {
 	getSummary(id: string): Promise<ConversationSummary | undefined>;
 	createEmpty(id: string, title?: string): Promise<void>;
 	load(id: string): Promise<ConversationSnapshot>;
+	modelTraces?: import('./orchestration/storage/modelTrace').ModelTraces;
 	readDetail?: (id: string, path: string, offset: number, limits: { entries: number; bytes: number }, signal: AbortSignal) =>
 		ReturnType<typeof import('./orchestration/storage/conversationDetails').readConversationDetail>;
 	loadGoal(id: string): Promise<ChatGoal | null | undefined>;
@@ -1468,6 +1463,7 @@ export interface ConversationSummary {
 }
 
 export interface SessionRunOptions {
+	interactiveTitle?: string;
 	goal?: ChatGoal;
 	model?: RunContext['model'];
 	rememberConversation?: boolean;
@@ -1477,6 +1473,9 @@ export interface SessionRunOptions {
 }
 
 export interface SessionController {
+	runHook?(instruction: string, options: { model?: RunContext['model']; mode: Exclude<ExecutionMode, 'ask'>;
+		skillIds?: string[]; maxIterations: number; filePath?: string; signal: AbortSignal }): Promise<RunState>;
+	onInteractiveTurnEnd?(listener: (turn: import('./orchestration/automation/hookRules').HookTurn) => void): () => void;
 	workspaceStatus?(id: string): Promise<import('./orchestration/workspace').WorkspaceStatus>;
 	previewWorkspace?(path: string): Promise<import('./orchestration/workspace').WorkspaceChoice>;
 	addWorkspace?(path: string): Promise<Workspace>;
@@ -1557,6 +1556,8 @@ export interface PermissionPolicy {
 }
 
 export interface RunContext {
+	automationDraft?: true;
+	hookToolBudget?: number;
 	noteSourceMessages?: () => Iterable<Message | import('./orchestration/context/promptContext').PromptCheckpoint>;
 	previousWorkspace?: Workspace;
 	vaultRoot?: string;

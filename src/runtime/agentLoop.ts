@@ -411,6 +411,8 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					let lateSteering: Awaited<ReturnType<typeof readSteering>> | undefined;
 					let earlyEndCheck: 'pending' | 'used' | undefined;
 					let awaitingCollaboration = false;
+					let hookToolBatches = 0;
+					let emptyHookReply = false;
 					let activeMsSinceText = resuming ? activeElapsedSinceText(state.messages) : 0;
 					turns: while (true) {
 					signal.throwIfAborted();
@@ -529,7 +531,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						const next = nextTurnAction(response, content, {
 							newInput: finished && (Boolean(lateSteering) || hasNewInboxMessage(ctx, inbox)),
 							collaboration: progress,
-							checkEmptyReply: finished && !held && !earlyEndCheck && outputSoFar === undefined
+							checkEmptyReply: ctx.hookToolBudget === undefined && finished && !held && !earlyEndCheck && outputSoFar === undefined
 								&& !response.content.trim() && mayHaveStoppedEarly(state.messages),
 						});
 						const progressUpdate = canPromptProgress && !held && calls.length > 0 && Boolean(content.trim()) ? true as const : undefined;
@@ -555,8 +557,14 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						await stopAtLimit('模型的回答被截断，已保留收到的内容。');
 						break;
 					}
+					const hasFinalText = Boolean((outputSoFar ?? '').trim() || content.trim());
 					outputSoFar = undefined;
 					if (next === 'finish') {
+						if (ctx.hookToolBudget !== undefined && !hasFinalText && !emptyHookReply) {
+							emptyHookReply = true;
+							resumePrompt = { role: 'user', content: '请给出本次任务的最终答复。' };
+							continue;
+						}
 						const latest = collaboration?.pending();
 						if (latest?.blocking || hasNewInboxMessage(ctx, inbox)) {
 							awaitingCollaboration = true;
@@ -579,6 +587,18 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					if (next !== 'run-tools') {
 						if (next === 'check-empty-reply') earlyEndCheck = 'pending';
 						continue;
+					}
+					if (ctx.hookToolBudget !== undefined) {
+						const budget = ctx.hookToolBudget;
+						if (hookToolBatches >= budget + Math.ceil(budget / 2)) {
+							throw new Error(`钩子已执行 ${hookToolBatches} 批工具调用，达到本次运行上限。`);
+						}
+						hookToolBatches++;
+						if (hookToolBatches === budget) {
+							resumePrompt = { role: 'user', content: `已用完初始工具预算。剩余 ${Math.ceil(budget / 2)} 批工具调用，请尽快收尾。` };
+						} else if (hookToolBatches === Math.max(1, budget - 2)) {
+							resumePrompt = { role: 'user', content: '本轮工具调用即将达到预算。请完成当前必要的操作并准备最终答复。' };
+						}
 					}
 					const firstWebSearch = task.request.conversationKind === 'dialog' && calls.length > 1
 						&& (!response.offeredTools || response.offeredTools.has(webSearchToolName))

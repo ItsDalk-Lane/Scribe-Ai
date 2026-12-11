@@ -286,7 +286,7 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 		const partial = continuing && reply?.role === 'assistant' && !reply.rawAssistant && !reply.toolCalls?.length ? reply : undefined;
 		const directories = tail.map(toolDirectoryPreview);
 		const previews = tail.map((message, index) => message.role === 'tool' && message.content && !directories[index]
-			? toolResultPreview(message, instruction) : undefined);
+			? toolResultPreview(message, instruction, true) : undefined);
 		const limitMessage = (message: Message, index: number, keep: number): Message => {
 			if (message === partial && message.content.length > keep) {
 				const end = keep ? message.content.slice(-keep).replace(/^[\uDC00-\uDFFF]/u, '') : '';
@@ -511,9 +511,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					&& (!ctx.subagents?.inspecting || answering || name === 'read_subagent_result'));
 			const projectMcp = !ctx.goalCommand && !noTools && !localTools && !ctx.subagents?.inspecting && !responseSchema && !answering;
 			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, projectMcp && ctx.mcpRun.canProject(describe), hideBackupSearch) ?? [];
-			// 按需工具够多才值得两个通道定义；只剩一两个时直接给出，省掉一次搜索往返。
+			// 浏览器参数始终按需获取。其余低频工具只剩一两个时可直接给出。
 			const deferred = visibleTools.filter((tool) => isDeferredTool(tool.name));
-			const viaChannel = Boolean(localTools) || deferred.length >= 3 || (ctx.mcpRun?.hasServers() ?? false);
+			const viaChannel = Boolean(localTools) || deferred.some(tool => tool.name === 'BrowserRead' || tool.name === 'BrowserAct') || deferred.length >= 3 || (ctx.mcpRun?.hasServers() ?? false);
 			const tools = visibleTools.filter((tool) => !tool.mcp && (viaChannel
 				? !isDeferredTool(tool.name) : tool.name !== deferredSearchName && tool.name !== deferredInvokeName))
 				.map((tool) => subagentRequestTool(tool, ctx.subagents, answering))

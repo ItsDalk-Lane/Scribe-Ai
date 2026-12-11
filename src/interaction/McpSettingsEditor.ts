@@ -1,3 +1,4 @@
+import { preserveDisclosurePosition } from '../ui/host/disclosurePosition';
 import { tr } from './locales/translate';
 import { App, Modal } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
@@ -117,7 +118,7 @@ export class McpSettingsEditor extends Modal {
 					drawIcon(icon, open ? 'chevron-down' : 'chevron-right');
 				};
 				setExpanded(expanded.has(item.name));
-				title.addEventListener('click', () => setExpanded(detail.hidden));
+				title.addEventListener('click', () => preserveDisclosurePosition(title, () => setExpanded(detail.hidden)));
 				title.dataset.mcpTool = `${item.name}:details`;
 				const disabled = !serverId || toolPending.has(item.name);
 				const label = tr('mcp-settings-editor-enabled');

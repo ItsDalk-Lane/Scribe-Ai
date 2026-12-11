@@ -184,16 +184,19 @@ void test('applying a comment to the second identical passage preserves its iden
 	// 改动前一节的长度、不改变此批注依据时，下一项同批调用仍能命中。
 	assert.equal(service.prepareEdit(record.path, '新增前言\n' + doc, key, quote, '周五提交复盘。').after, '新增前言\n' + change.after);
 	assert.equal(record.quote, quote);
-	await change.commit();
+	const revision = change.after.replace('周五提交复盘。', '周六交初稿。');
+	assert.equal(await change.commit('另一处修改\n' + revision), false);
+	assert.equal(record.applied, undefined);
+	assert.equal(await change.commit(revision), true);
 	const reopened = createAnnotations(app, settings, file);
 	t.after(() => reopened.dispose());
 	await reopened.load();
 	const saved = reopened.recordsOf(record.path)[0]!;
 	assert.equal(saved.original, quote);
-	assert.equal(saved.quote, '周五提交复盘。');
+	assert.equal(saved.quote, '周六交初稿。');
 	assert.equal(saved.applied, true);
-	assert.equal(locateAll(change.after, [saved])[0]?.from, change.after.lastIndexOf(saved.quote));
-	assert.throws(() => reopened.prepareEdit(record.path, change.after, key, quote, '错误'), /批注/u);
+	assert.equal(locateAll(revision, [saved])[0]?.from, revision.lastIndexOf(saved.quote));
+	assert.throws(() => reopened.prepareEdit(record.path, revision, key, quote, '错误'), /批注/u);
 });
 
 void test('changing a pending annotation or disabling sharing invalidates its write and leaves both original passages intact', async t => {

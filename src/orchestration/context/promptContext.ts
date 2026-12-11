@@ -60,7 +60,7 @@ export function omitProgressUpdate(message: Message): Message {
 	if (message.role !== 'assistant' || !message.progressUpdate) return message;
 	const { segmentSummary: _summary, rawAssistant, ...rest } = message;
 	if (!rawAssistant) return { ...rest, content: '' };
-	const keepGoogleSignature = rawAssistant.api === 'google-generative-ai' || rawAssistant.api === 'google-vertex';
+	const keepGoogleSignature = rawAssistant.protocol === 'google-generative-ai' || rawAssistant.protocol === 'google-vertex';
 	const content = rawAssistant.content.flatMap((block): NonNullable<Message['rawAssistant']>['content'] => {
 		if (block.type !== 'text') return [block];
 		return keepGoogleSignature && block.textSignature ? [{ ...block, text: '' }] : [];

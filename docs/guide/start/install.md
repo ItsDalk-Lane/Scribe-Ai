@@ -9,7 +9,7 @@ Scribe Ai 需要 **Obsidian 桌面版 1.11.4 或更新版本**。请在想使用
 1. 在桌面版 Obsidian 打开目标笔记库。
 2. 进入「设置 → 第三方插件」。如果开启了安全模式，先在该页面启用第三方插件。
 3. 点击「浏览」，搜索 **Scribe Ai**，选择「安装」，再选择「启用」。
-4. 打开「设置 → Scribe Ai」。左侧功能区也会出现 Scribe Ai 图标，可从那里打开 Agent 对话、评论与备注和用量。支持自动化的预览版也会在这里显示相应入口。
+4. 打开「设置 → Scribe Ai」。左侧功能区也会出现 Scribe Ai 图标，可从那里打开 Agent 对话、评论与备注、用量和自动化。
 
 [Obsidian 安装说明](https://obsidian.md/help/community-plugins) · [Scribe Ai 插件目录](https://community.obsidian.md/plugins/scribe-ai)
 

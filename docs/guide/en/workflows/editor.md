@@ -22,12 +22,15 @@
 ## Enable auto-completion
 
 1. Go to **Settings → Scribe Ai → Services → Auto-completion** and turn on **Enable auto-completion**.
-2. Select a completion model. Choose **DeepSeek (native completion)** or a configured text model that has no reasoning mode or can turn reasoning off. For native completion, link a dedicated DeepSeek key or reuse an eligible key from Models.
-
-   ![① Open Auto-completion in Services. ② Turn it on. ③ Choose the completion model. Native completion shows key and endpoint settings below.](../../../readme/en/editor-completion-settings.png)
+2. For native DeepSeek completion, link a dedicated DeepSeek key or reuse an eligible key from Models.
 
 3. In the editor, write half a sentence and press the default key, Tab, to request a suggestion. Press Tab again to accept it, or Esc to dismiss it. You can change the trigger key.
-4. Enable automatic triggering if you want a suggestion after a pause. Completion and automatic triggering start off.
+
+### Trigger after a pause and change the completion model
+
+After enabling completion, turn on **Trigger after a 500 ms pause** to get a suggestion when you stop typing. Completion and the pause trigger both start off. To switch **Completion model**, choose a configured text model whose connection has no reasoning mode or has a verified option for turning reasoning off. If you change a custom endpoint, check its available options again under Models.
+
+![① Open Auto-completion in Services. ② Turn it on. ③ Choose the completion model. Native completion shows key and endpoint settings below.](../../../readme/en/editor-completion-settings.png)
 
 Native fill-in-the-middle completion sends text before and after the cursor and proposes content between them. If you enable heading context, the request can include the note name, headings, and related text. Suggestions may be discarded at unsupported positions, after timeout, or if the document changes. Check recent completions for details.
 

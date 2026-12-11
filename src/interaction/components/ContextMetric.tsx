@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../ui/Disclosure';
 import { uiLanguage } from '../uiLanguage';
 import type { CSSProperties } from 'react';
 import { Icon } from '../../ui/Icon';
@@ -24,11 +25,11 @@ export function ContextMetric({ context }: { context: ContextUsage }) {
 	return <MetricPopover icon={<ContextRing percent={context.percent} />} label={heading}
 		heading={text.contextWindow} panelClassName="scribe-context-window" showHeading={false} iconOnly interactive hover>
 		<details className="scribe-context-window-details" open>
-			<summary className="scribe-context-window-summary">
+			<DisclosureSummary className="scribe-context-window-summary" hideIndicator>
 				<strong>{text.contextWindow}</strong>
 				<span>{figure(context.prompt)} / {figure(context.capacity)} ({used}%)</span>
 				<Icon name="chevron-down" />
-			</summary>
+			</DisclosureSummary>
 			<div className="scribe-context-segments" aria-hidden="true">
 				{segments.map(({ kind, tokens }) => <span key={kind} data-kind={kind}
 					style={{ '--scribe-context-share': tokens } as CSSProperties} />)}
@@ -42,10 +43,10 @@ export function ContextMetric({ context }: { context: ContextUsage }) {
 				</dl>
 				{rows.filter(({ items }) => items.length > 0).map(({ kind, tokens, items }) =>
 					<details key={kind} open className="scribe-context-source-details">
-						<summary className="scribe-context-row">
+						<DisclosureSummary className="scribe-context-row" hideIndicator>
 							<span><Icon name="chevron-down" />{text.chatContextCategories[kind]}</span>
 							<span>{figure(tokens)}</span><span>{integer.format(items.length)}</span>
-						</summary>
+						</DisclosureSummary>
 						<ul className="scribe-context-source-list">
 							{items.map(({ name, tokens }) => <ListItem className="scribe-context-source" key={name}>
 								<span>{name}</span><span>{figure(tokens)}</span>

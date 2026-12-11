@@ -9,7 +9,7 @@ import { writeTools } from '../../tools/writeTools';
 import { shellTools } from '../../tools/external/shellTool';
 import { RetryableModelError } from '../../types';
 import type { ToolExecutionFacts } from '../../types';
-import type { ConversationEntry, ApprovalRecord, ApprovalResult, ModelRequest, ModelRequestSnapshot, ModelStream, RunBoundary, RunFailure, StreamBatch, StreamDelta } from '../../types';
+import type { ConversationEntry, ApprovalRecord, ApprovalResult, ModelRequest, ModelRequestSnapshot, ModelStream, RunBoundary, RunFailure, StreamBatch, StreamDelta, ModelStreamEvent } from '../../types';
 import { emptyModelResponse, fakeStream, fixture, sessionsFor } from './agentFixture';
 
 void test('主聊天每次请求的完整请求体落进会话记录，且不含凭据', async (t) => {
@@ -99,14 +99,14 @@ void test('失败与重试链结构化落盘：错误码、可重试性、等待
 });
 
 /** 按脚本产出增量的替身流，用来核对落盘的时序与内容。 */
-function scriptedStream(events: Record<string, unknown>[], response: ReturnType<typeof emptyModelResponse>, failAfter?: number): ModelStream {
+function scriptedStream(events: ModelStreamEvent[], response: ReturnType<typeof emptyModelResponse>, failAfter?: number): ModelStream {
 	let index = 0;
 	return {
 		async *[Symbol.asyncIterator]() {
 			for (const event of events) {
 				await Promise.resolve();
 				if (failAfter !== undefined && index++ >= failAfter) throw new Error('上游断流');
-				yield event as never;
+				yield event;
 			}
 		},
 		result: () => Promise.resolve(response),
@@ -124,14 +124,13 @@ function deltasOf(records: Record<string, unknown>[], kind: StreamDelta['kind'])
 void test('流式增量可确定性回放为最终消息，并记下结束原因', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const response = emptyModelResponse('你好');
-	const partial = response.raw;
 	const sessions = sessionsFor(app, {
 		stream: () => scriptedStream([
-			{ type: 'text_delta', contentIndex: 0, delta: '你', partial },
-			{ type: 'text_delta', contentIndex: 0, delta: '好', partial },
-			{ type: 'text_end', contentIndex: 0, content: '你好', partial },
-			{ type: 'toolcall_delta', contentIndex: 1, delta: '{"a":', partial },
-			{ type: 'toolcall_delta', contentIndex: 1, delta: '1}', partial },
+			{ type: 'text_delta', contentIndex: 0, delta: '你' },
+			{ type: 'text_delta', contentIndex: 0, delta: '好' },
+			{ type: 'text_end', contentIndex: 0, content: '你好' },
+			{ type: 'toolcall_delta', contentIndex: 1, delta: '{"a":' },
+			{ type: 'toolcall_delta', contentIndex: 1, delta: '1}' },
 		], response),
 	}, [readTools]);
 	const result = await sessions.submit({ conversationId: 'stream-ok', instruction: '打个招呼。', refs: [] }).result;
@@ -156,11 +155,10 @@ void test('流式增量可确定性回放为最终消息，并记下结束原因
 void test('断流前已产出的增量留在记录里，并标明失败收尾', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const response = emptyModelResponse('完整回复');
-	const partial = response.raw;
 	const sessions = sessionsFor(app, {
 		stream: () => scriptedStream([
-			{ type: 'text_delta', contentIndex: 0, delta: '已经说出的部分', partial },
-			{ type: 'text_delta', contentIndex: 0, delta: '不该出现', partial },
+			{ type: 'text_delta', contentIndex: 0, delta: '已经说出的部分' },
+			{ type: 'text_delta', contentIndex: 0, delta: '不该出现' },
 		], response, 1),
 	}, [readTools]);
 	const result = await sessions.submit({ conversationId: 'stream-broken', instruction: '说点什么。', refs: [] }).result;

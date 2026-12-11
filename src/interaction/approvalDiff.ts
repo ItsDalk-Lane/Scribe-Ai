@@ -12,6 +12,29 @@ const contextLines = 2;
 const maxPreviewRows = 400;
 const maxComparisonChars = 1_000_000;
 
+/** A textarea exposes LF only. Keep the original separators on either side of the user's edit. */
+export function applyDraftInput(previous: string, input: string): string {
+	if (!previous.includes('\r')) return input;
+	const normalized = previous.replace(/\r\n?/gu, '\n');
+	if (normalized === input) return previous;
+	let start = 0;
+	while (start < normalized.length && normalized[start] === input[start]) start++;
+	let end = normalized.length, inputEnd = input.length;
+	while (end > start && inputEnd > start && normalized[end - 1] === input[inputEnd - 1]) {
+		end--;
+		inputEnd--;
+	}
+	// Each CRLF before a boundary adds one extra code unit in the source.
+	let rawStart = start, rawEnd = end;
+	for (const match of previous.matchAll(/\r\n/gu)) {
+		if (match.index < rawStart) rawStart++;
+		if (match.index < rawEnd) rawEnd++;
+		else break;
+	}
+	const ending = previous.match(/\r\n|[\r\n]/u)![0];
+	return previous.slice(0, rawStart) + input.slice(start, inputEnd).replaceAll('\n', ending) + previous.slice(rawEnd);
+}
+
 function row(line: string, kind: ApprovalDiffRow['kind'], oldLine?: number, newLine?: number): ApprovalDiffRow {
 	const ending = line.endsWith('\r\n') ? 'CRLF' : line.endsWith('\r') ? 'CR' : line.endsWith('\n') ? undefined : 'none';
 	return { kind, oldLine, newLine, text: line.replace(/(?:\r\n|\r|\n)$/u, ''), ending };

@@ -1,3 +1,4 @@
+import { updateDisclosure } from '../../ui/Disclosure';
 import { lstat, realpath } from 'node:fs/promises';
 import { relative } from 'node:path';
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -191,7 +192,7 @@ function WorkspaceGroup({ group, name, expanded, onNew, groups, ...list }: Conve
 	return <section className="scribe-workspace-group">
 		<div className="scribe-workspace-group-heading">
 			<Button variant="ghost" size="sm" className="scribe-workspace-group-toggle"
-				aria-expanded={open} aria-controls={id} aria-labelledby={id + '-name'} onClick={() => setOpen(!open)}
+				aria-expanded={open} aria-controls={id} aria-labelledby={id + '-name'} onClick={event => updateDisclosure(event.currentTarget, () => setOpen(!open))}
 				ref={element => {
 					if (element) setWorkspacePathTooltip(element, name, group.folders);
 				}}>

@@ -4,7 +4,7 @@
 
 在 Obsidian 里和笔记对话、整理资料，并使用你配置的模型执行 AI 任务。
 
-[在 Obsidian 中安装](https://community.obsidian.md/plugins/scribe-ai) · [完整使用文档](https://itsdalk-lane.github.io/Scribe-Ai/) · [快速上手](#快速上手) · [看操作演示](#先看计划再批准执行)
+[在 Obsidian 中安装](https://community.obsidian.md/plugins/scribe-ai) · [完整使用文档](https://itsdalk-lane.github.io/Scribe-Ai/) · [快速上手](#快速上手) · [功能实操](#功能实操) · [看操作演示](#先看计划再批准执行)
 
 ![在 Obsidian 的普通对话中，引用《读书会纪要》并整理出三条待办](docs/readme/zh-CN/regular-chat.png)
 
@@ -15,6 +15,15 @@
 1. 打开「设置 → 第三方插件」，安装并启用 **Scribe Ai**。需要桌面版 Obsidian 1.11.4 或更新版本。
 2. 打开「设置 → Scribe Ai → 模型」，连接一个服务商并添加文本模型。
 3. 打开一篇 Markdown 笔记，点击标题栏的对话气泡，试着问「把这篇笔记整理成三条待办」。
+
+## 功能实操
+
+[下载 Obsidian 测试库录屏（前 57 秒演示下表功能）](docs/readme/zh-CN/note-workflows.mp4?raw=true)
+
+| 开始时间 | 功能 | 在 Obsidian 中的入口与操作 |
+| --- | --- | --- |
+| 00:00 | 编辑审批拟稿 | 左侧 Scribe Ai 图标 →「打开 Agent 对话」。选「请求批准」，让 Agent 修改笔记。在审批卡点「编辑拟稿」，核对更新后的差异，再点「保存确认稿」。 |
+| 00:30 | 保存笔记时自动更新摘要 | 左侧 Scribe Ai 图标 →「自动化」→「添加」→「生命周期钩子」。选择「文件修改」和「更新摘要」，选好监听文件夹并启用规则。保存笔记后，在「摘要」属性和规则的「运行记录」中查看结果。 |
 
 ## 先看计划，再批准执行
 

@@ -11,7 +11,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import timers from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { AssistantMessage } from '@earendil-works/pi-ai';
+import type { AssistantRecord } from '../../modelConversation';
 import type { App } from 'obsidian';
 import { confirmModelRequest } from '../../communication/modelRequestConfirmation';
 import { createModelService } from '../../communication/providers';
@@ -28,6 +28,7 @@ import { createToolCoordinator } from '../../runtime/toolCoordinator';
 import { fixtureToolIntents } from '../../runtime/tests/agentFixture';
 import { createToolRegistry } from '../../tools';
 import { askUserQuestion, askUserQuestionName } from '../../tools/askUserQuestion';
+import { automationDraftTool } from '../../tools/automationDraftTool';
 import type { QuestionResponse, UserQuestion } from '../../tools/askUserQuestion';
 import { conversationTools } from '../../tools/conversationTools';
 import { deferredTools } from '../../tools/deferredTools';
@@ -56,6 +57,8 @@ import { createConversationStore } from '../storage/conversationStore';
 import { initializeLocalState } from '../storage/localState';
 import type { LocalState } from '../storage/localState';
 import { scribeCacheScope, scribeDataPaths } from '../storage/paths';
+import type { AutomationRule } from '../automation/rules';
+import type { ToolModule } from '../../types';
 
 const firstModel = { providerId: 'test-provider', model: 'first-model' };
 const secondModel = { providerId: 'another-provider', model: 'second-model' };
@@ -76,25 +79,25 @@ function activeMode(request: ModelRequest): string {
 
 function reply(content: string, toolCalls: ToolCall[] = [], billing?: { reportedUsage: ReportedUsage; total?: number }): ModelStream {
 	toolCalls = fixtureToolIntents(toolCalls);
-	const raw: AssistantMessage = {
-		role: 'assistant',
+	const raw: AssistantRecord = {
+		version: 1,
 		content: [
 			...(content ? [{ type: 'text' as const, text: content }] : []),
 			...toolCalls.map((call) => ({
-				type: 'toolCall' as const, id: call.id, name: call.name, arguments: call.input as Record<string, string>,
+				type: 'toolCall' as const, id: call.id, name: call.name, input: call.input as Record<string, string>,
 			})),
 		],
-		api: 'openai-completions',
+		protocol: 'openai-completions',
 		provider: firstModel.providerId,
 		model: firstModel.model,
 		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
 			cost: billing ? { ...cost, total: billing.total ?? 9, totalFromProvider: billing.total !== undefined } : cost },
-		stopReason: toolCalls.length ? 'toolUse' : 'stop',
+		stopReason: toolCalls.length ? 'tool-calls' : 'end',
 		timestamp: Date.now(),
 	};
 	return {
 		async *[Symbol.asyncIterator]() {
-			if (content) yield { type: 'text_delta', delta: content, contentIndex: 0, partial: raw };
+			if (content) yield { type: 'text_delta', delta: content, contentIndex: 0 };
 		},
 		result: () => Promise.resolve({ raw, content, toolCalls, stopReason: toolCalls.length ? 'tool-calls' : 'end',
 			...(billing ? { reportedUsage: billing.reportedUsage, usage: raw.usage } : {}) }),
@@ -104,7 +107,94 @@ function reply(content: string, toolCalls: ToolCall[] = [], billing?: { reported
 
 const shownPartial = '关于临时笔记，第一点是鸢尾花。\n';
 
-async function fixture(t: TestContext, withQuestions = false, perConversation = false) {
+void test('lifecycle Agent runs use isolated state and only interactive submissions emit turn-end events', async t => {
+	const f = await fixture(t);
+	const store = createConversationStore(f.directory);
+	const sent: string[] = [];
+	const sessions = f.connect(request => {
+		sent.push(requestText(request));
+		return reply('The work is done.');
+	});
+	const ended: Array<import('../automation/hookRules').HookTurn> = [];
+	const unsubscribe = sessions.onInteractiveTurnEnd!(turn => ended.push(turn));
+	t.after(() => { unsubscribe(); sessions.dispose(); });
+	const headless = await sessions.runHook!('Prepare the file change report.', {
+		mode: 'auto-review', maxIterations: 20, signal: new AbortController().signal,
+	});
+	assert.equal(headless.status, 'done');
+	assert.match(sent[0]!, /Prepare the file change report/u);
+	assert.deepEqual(await store.list(), []);
+	assert.equal(ended.length, 0);
+
+	const background = await sessions.createConversation(false);
+	await sessions.submit({ conversationId: background, refs: [], instruction: 'Prepare the scheduled report.' }).result;
+	assert.equal(ended.length, 0);
+	const interactive = await sessions.createConversation(false);
+	await sessions.submit({ conversationId: interactive, refs: [], instruction: 'How many notes did I update?' }, {}, undefined,
+		{ interactiveTitle: 'Report' }).result;
+	for (let i = 0; i < 50 && !ended.length; i++) await delay(10);
+	assert.equal(ended.length, 1);
+	assert.equal(ended[0]?.outcome, 'complete');
+	assert.equal(ended[0]?.userMessage, 'How many notes did I update?');
+});
+
+void test('lifecycle Agent batches have a single extension, and empty replies are retried once', async t => {
+	const f = await fixture(t);
+	let calls = 0;
+	const sent: string[] = [];
+	const working = f.connect(request => {
+		sent.push(requestText(request));
+		calls++;
+		return reply('', [{ id: `read-${calls}`, name: 'Read', input: { file_path: `Note-${calls}.md` } }]);
+	});
+	t.after(() => working.dispose());
+	const result = await working.runHook!('Read the work notes.', { mode: 'auto-review', maxIterations: 1, signal: new AbortController().signal });
+	assert.equal(result.status, 'failed');
+	assert.match(result.error ?? '', /已执行 2 批/u);
+	assert.match(sent[1] ?? '', /剩余 1 批/u);
+	assert.equal(calls, 3);
+
+	let empty = 0;
+	const blank = f.connect(() => { empty++; return reply(''); });
+	t.after(() => blank.dispose());
+	await blank.runHook!('Return the status of the notes.', { mode: 'auto-review', maxIterations: 1, signal: new AbortController().signal });
+	assert.equal(empty, 2);
+});
+
+void test('a vault Agent chat can draft a lifecycle hook with a named skill while background runs cannot', async t => {
+	const drafted: AutomationRule[] = [];
+	const draftTool = automationDraftTool(async rule => { drafted.push(rule); },
+		async () => [{ id: 'skills/obsidian-markdown', name: 'obsidian-markdown' }]);
+	const f = await fixture(t, false, false, draftTool);
+	const visibility: boolean[] = [];
+	const sessions = f.connect(request => {
+		const visible = request.tools?.some(tool => tool.name === 'DraftAutomation') ?? false;
+		visibility.push(visible);
+		if (!visible || request.messages.some(message => message.role === 'tool')) return reply('Done.');
+		return reply('', [{ id: 'hook-draft', name: 'DraftAutomation', input: {
+			kind: 'hook', title: '会议笔记', folder: '会议记录', trigger: 'file-modified',
+			action: 'agent-task', prompt: '用技能整理 {{filePath}}', skillNames: ['obsidian-markdown'],
+		} }]);
+	});
+	t.after(() => sessions.dispose());
+	const backgroundId = await sessions.createConversation(false);
+	await sessions.submit({ conversationId: backgroundId, refs: [], instruction: '创建会议笔记的生命周期钩子。' }).result;
+	assert.deepEqual(visibility, [false]);
+	assert.equal(drafted.length, 0);
+	const agentId = await sessions.createConversation(false);
+	const result = await sessions.submit({ conversationId: agentId, refs: [], instruction: '创建会议笔记的生命周期钩子，用 obsidian-markdown 整理笔记。' },
+		{}, undefined, { interactiveTitle: '会议笔记' }).result;
+	assert.equal(result.status, 'done');
+	assert.equal(visibility[1], true);
+	assert.equal(drafted.length, 1);
+	const rule = drafted[0];
+	assert(rule?.kind === 'hook');
+	assert.equal(rule.hook.trigger, 'file-modified');
+	assert.equal(rule.hook.folder, '会议记录');
+	assert.deepEqual(rule.hook.skillIds, ['skills/obsidian-markdown']);
+});
+
+async function fixture(t: TestContext, withQuestions = false, perConversation = false, automation?: ToolModule) {
 	const temporary = await mkdtemp(join(tmpdir(), 'scribe-session-test-'));
 	const root = perConversation ? await realpath(temporary) : temporary;
 	t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
@@ -156,6 +246,7 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 			// 工具列表不随本机是否装有 PowerShell 变化，否则按上下文余量触发的压缩在各平台结果不同。
 			// Windows 默认注册 PowerShell，这里的用例写的是 bash 命令，显式指定 Bash。
 			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs, 'bash'), chatTaskTools, deferredTools(() => registry.all()),
+				...(automation ? [automation] : []),
 				...(withSubagents ? [subagentTools] : []), ...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
 			const models = createModelCoordinator({ stream, contextLimits: modelService?.contextLimits }, createContextBuilder(registry));
 			const tools = createToolCoordinator(app, createToolExecutor(registry));
@@ -1350,6 +1441,40 @@ void test('write decisions and resulting side effects follow the selected mode',
 		assert.equal(prompts, executionMode === 'ask' ? 2 : 0);
 		assert.equal(reviews.length, executionMode === 'auto-review' ? 2 : 0);
 	}
+});
+
+void test('the next model request and saved conversation use the human-edited note', async t => {
+	const { cwd, connect, directory } = await fixture(t);
+	const original = '项目仍在讨论。\n', proposal = '项目确定上线。\n', revision = '项目计划上线。\n';
+	const file = 'draft.md';
+	await writeFile(join(cwd, file), original);
+	let nextTurn: string | undefined;
+	const sessions = connect(request => {
+		if (!request.messages.some(m => m.toolCallId === 'read-draft')) {
+			return reply('', [{ id: 'read-draft', name: 'Read', input: { file_path: file } }]);
+		}
+		const saved = request.messages.find(m => m.toolCallId === 'edit-draft');
+		if (!saved) return reply('', [{ id: 'edit-draft', name: 'Edit',
+			input: { file_path: file, old_string: original, new_string: proposal } }]);
+		nextTurn = saved.content;
+		return reply('完成。');
+	});
+	t.after(() => sessions.dispose());
+	const id = await sessions.createConversation();
+	const state = await sessions.submit({ conversationId: id, instruction: '更新 draft.md 并报告最终用词', refs: [] }, {
+		approve: async preview => {
+			assert.ok(preview.editableNote);
+			assert.equal(preview.after, proposal);
+			return { allow: true, editedContent: revision };
+		},
+	}, undefined, { executionMode: 'ask' }).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.ok(nextTurn && nextTurn.includes(revision));
+	assert.ok(!nextTurn.includes(proposal));
+	assert.equal(await readFile(join(cwd, file), 'utf8'), revision);
+	const saved = (await createConversationStore(directory).load(id)).runs[0]!;
+	assert.deepEqual(saved.state.messages.find(m => m.toolCallId === 'edit-draft')?.noteChange,
+		{ path: file, before: original, after: revision });
 });
 
 void test('full access saves actual backup receipts with the run across reopening', async (t) => {

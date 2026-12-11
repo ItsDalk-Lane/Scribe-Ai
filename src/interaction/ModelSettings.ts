@@ -1,3 +1,4 @@
+import { preserveDisclosurePosition } from '../ui/host/disclosurePosition';
 import {
 	App,
 	ButtonComponent,
@@ -236,7 +237,7 @@ export function renderModelSettings(
 			expand.setAttribute('aria-expanded', String(nowOpen));
 			if (nowOpen) void refreshCapabilities();
 		};
-		expand.addEventListener('click', toggle);
+		expand.addEventListener('click', () => preserveDisclosurePosition(expand, toggle));
 		expand.addEventListener('keydown', (event) => {
 			if (event.key === 'Enter' && event.repeat) event.preventDefault();
 		});

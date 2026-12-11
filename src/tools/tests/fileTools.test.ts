@@ -414,6 +414,26 @@ void test('File tools read and write vault files and authorized external files',
 	assert.equal(await readFile(external, 'utf8'), 'confirmed replacement');
 });
 
+void test('edited approvals recheck the file version and apply the same text limits before writing', async t => {
+	const { cwd, run, context } = await fileToolsFixture(t);
+	const file = join(cwd, 'note.md');
+	await writeFile(file, 'old');
+	await run('Read', { file_path: file });
+	const executor = createToolExecutor(createToolRegistry([writeTools]));
+	const edit = () => executor.execute({ id: 'edit', name: 'Edit', input: { file_path: file, old_string: 'old', new_string: 'proposed' } }, context);
+	context.approve = async () => ({ allow: true, editedContent: 'bad\0text' });
+	assert.match((await edit()).content, /二进制/u);
+	assert.equal(await readFile(file, 'utf8'), 'old');
+	context.approve = async () => {
+		await writeFile(file, 'changed while waiting');
+		return { allow: true, editedContent: 'edited' };
+	};
+	const conflict = await edit();
+	assert.equal(conflict.isError, true);
+	assert.match(conflict.content, /已变化/u);
+	assert.equal(await readFile(file, 'utf8'), 'changed while waiting');
+});
+
 void test('concurrent external edits cannot both replace the same approved file', { timeout: 5_000 }, async (testContext) => {
 	const { outside, prepare, run } = await fileToolsFixture(testContext);
 	const shared = join(outside, 'shared.txt');

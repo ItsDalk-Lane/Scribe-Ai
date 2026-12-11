@@ -1,3 +1,4 @@
+import { preserveDisclosurePosition } from '../ui/host/disclosurePosition';
 import { App, ButtonComponent, DropdownComponent, Menu, Modal, Notice } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
 import {
@@ -571,7 +572,7 @@ export class ScribeModelConfigModal extends Modal {
 		const setOpen = (open: boolean) => {
 			panel.toggleClass('scribe-hidden', !open);
 			trigger.setAttribute('aria-expanded', String(open));
-			if (open) (presets.querySelector('button') ?? input).focus();
+			if (open) (presets.querySelector('button') ?? input).focus({ preventScroll: true });
 		};
 		const availableThinking = () => THINKING_LEVEL_PRESETS.filter((level) => (level !== 'off' && level !== 'minimal')
 			|| (level === 'off' && !this.configuration.requiresReasoning) || this.configuration.thinkingLevels.includes(level));
@@ -661,7 +662,7 @@ export class ScribeModelConfigModal extends Modal {
 			}
 		};
 		sync();
-		trigger.addEventListener('click', () => setOpen(panel.hasClass('scribe-hidden')));
+		trigger.addEventListener('click', () => preserveDisclosurePosition(trigger, () => setOpen(panel.hasClass('scribe-hidden'))));
 		add.addEventListener('click', () => append(input.value.trim()));
 		input.addEventListener('input', () => input.setCustomValidity(''));
 		container.addEventListener('keydown', (event) => {

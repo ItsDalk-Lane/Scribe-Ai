@@ -48,7 +48,7 @@ Create `Release/Requirements.md` with “The initial plan was to release on Dece
 
 ## Test a weekly summary without writing files
 
-In a preview build with Automation, create a scheduled task for Fridays at 17:00 and choose **Approve for me**. Use this prompt:
+In **Automation**, schedule a task for Fridays at 17:00 and choose **Approve for me**. Enter the following prompt.
 
 > Read notes updated this week under “Weekly Reports.” List completed work, next actions, and the note path for each item. Leave the result in the chat.
 

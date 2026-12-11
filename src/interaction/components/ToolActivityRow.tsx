@@ -1,3 +1,4 @@
+import { updateDisclosure } from '../../ui/Disclosure';
 import { tr } from '../locales/translate';
 import { askUserQuestionName } from '../../tools/askUserQuestion';
 import { Button } from '../../ui/Button';
@@ -5,7 +6,7 @@ import { setTooltip } from '../../ui/host/tooltip';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { Keymap } from 'obsidian';
 import type { App, FileSystemAdapter } from 'obsidian';
-import { memo, useId, useMemo, useState } from 'react';
+import { memo, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { isToolNotApproved } from '../../tools/support/approvalDecision';
 import type { RunStatus, ShellOutputPreview, ToolCall, ToolResult } from '../../types';
@@ -195,13 +196,14 @@ function ToolOutput({ content, terminal }: { content: string; terminal: boolean 
 	const text = uiText();
 	const id = useId();
 	const [full, setFull] = useState(false);
+	const body = useRef<HTMLPreElement>(null);
 	const value = useMemo(() => formatToolOutput(content), [content]);
 	const preview = useMemo(() => terminal ? null : toolTextPreview(value), [terminal, value]);
 	return (
 		<section aria-label={text.chatToolOutput}>
-			<pre id={id} className="scribe-chat-pre" tabIndex={0}>{full || preview === null ? value : preview + '\n…'}</pre>
+			<pre id={id} ref={body} className="scribe-chat-pre" tabIndex={0}>{full || preview === null ? value : preview + '\n…'}</pre>
 			{preview !== null && <Button variant="ghost" size="sm" className="scribe-tool-more" aria-expanded={full} aria-controls={id}
-				onClick={() => setFull(!full)}>{full ? text.chatToolLessText : text.chatToolMoreText}</Button>}
+				onClick={event => updateDisclosure(full ? event.currentTarget : body.current ?? event.currentTarget, () => setFull(!full))}>{full ? text.chatToolLessText : text.chatToolMoreText}</Button>}
 		</section>
 	);
 }

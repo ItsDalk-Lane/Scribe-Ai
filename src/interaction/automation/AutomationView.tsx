@@ -2,9 +2,11 @@ import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'rea
 import { ItemView, Modal, Notice, type WorkspaceLeaf } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { localDay, newRule, type AutomationRule } from '../../orchestration/automation/rules';
-import type { AutomationRun, AutomationTask } from '../../orchestration/automation/service';
+import { automationRunning, type AutomationRun, type AutomationTask } from '../../orchestration/automation/service';
+import { hookUsesPrompt, newHook } from '../../orchestration/automation/hookRules';
 import type { ConversationSummary } from '../../types';
 import { Button } from '../../ui/Button';
+import { DisclosureSummary } from '../../ui/Disclosure';
 import { EmptyState } from '../../ui/EmptyState';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
@@ -26,14 +28,14 @@ import { dateTime, dayLabel, idleMessage, idleQueue, kindIcon, nextIdleNotice, r
 export const AUTOMATION_VIEW = 'scribe-automation-view';
 export const AUTOMATION_ICON = 'alarm-clock';
 
-const types = ['all', 'scheduled', 'idle'] as const;
+const types = ['all', 'scheduled', 'idle', 'note'] as const;
 const statuses = ['all', 'active', 'paused', 'ended'] as const;
 const sorts = ['default', 'next', 'updated', 'name'] as const;
 type TypeFilter = typeof types[number];
 type StatusFilter = typeof statuses[number];
 type Sort = typeof sorts[number];
 const filterLabels = { all: 'all', active: 'automation-active', paused: 'automation-paused', ended: 'automation-ended',
-	scheduled: 'automation-scheduled', idle: 'automation-idle' } as const;
+	scheduled: 'automation-scheduled', idle: 'automation-idle', note: 'automation-note' } as const;
 const sortLabels = { default: 'automation-sort-default', next: 'automation-sort-next',
 	updated: 'automation-sort-updated', name: 'automation-sort-name' } as const;
 const filterLabel = (value: keyof typeof filterLabels) => tr(filterLabels[value]);
@@ -46,7 +48,7 @@ function TaskAction({ task, disabled, onChange }: { task: AutomationTask; disabl
 	if (task.status === 'ended') return null;
 	const action = task.rule.kind === 'idle' ? 'cancel' : task.status === 'paused' ? 'resume' : 'pause';
 	return <IconButton size="sm" variant="ghost" icon={action === 'cancel' ? 'x' : action === 'pause' ? 'pause' : 'play'}
-		aria-label={tr(action === 'cancel' ? 'automation-cancel-queue' : `automation-${action}`)}
+		aria-label={tr(task.hookRuntime?.pausedBy ? 'automation-hook-reset' : action === 'cancel' ? 'automation-cancel-queue' : `automation-${action}`)}
 		disabled={disabled || !!task.running} onClick={() => onChange(action)} />;
 }
 
@@ -83,7 +85,7 @@ function FilterMenu({ type, status, sort, onType, onStatus, onSort }: {
 	</Menu>;
 }
 
-function Records({ task, now, onOpen }: { task: AutomationTask; now: number; onOpen: (id: string) => void }) {
+function Records({ task, now, onOpen, onOpenNote }: { task: AutomationTask; now: number; onOpen: (id: string) => void; onOpenNote: (path: string) => void }) {
 	const [limit, setLimit] = useState(pageSize);
 	let day = '';
 	if (!task.runs.length) return <EmptyState role="status">{tr('automation-run-empty')}</EmptyState>;
@@ -92,7 +94,9 @@ function Records({ task, now, onOpen }: { task: AutomationTask; now: number; onO
 		const duration = Math.floor(Math.max(0, (run.finishedAt ?? run.startedAt) - run.startedAt) / 1000);
 		const minutes = Math.floor(duration / 60), seconds = duration % 60;
 		return [
-			!run.ok && runFailure(run),
+			run.hookTrigger && tr(`automation-hook-${run.hookTrigger}`),
+			run.notePath,
+			(!run.ok || run.incomplete) && runFailure(run),
 			minutes ? tr('automation-run-duration', { minutes, seconds }) : tr('automation-run-seconds', { seconds }),
 			run.tokens !== undefined && tr(run.partialUsage ? 'automation-run-partial' : 'automation-run-tokens',
 				{ value: new Intl.NumberFormat(uiLanguage(), { notation: 'compact' }).format(run.tokens) }),
@@ -108,16 +112,22 @@ function Records({ task, now, onOpen }: { task: AutomationTask; now: number; onO
 				day = key;
 				return <Fragment key={run.id}>
 					{heading && <li className="scribe-automation-day" role="presentation">{title}</li>}
-					<li className="scribe-automation-record" data-ok={run.ok === true}>
-						<Icon name={run.ok ? 'circle-check' : 'circle-x'} />
+					<li className="scribe-automation-record" data-ok={run.ok === true && !run.incomplete}>
+						<Icon name={run.incomplete ? 'circle-alert' : run.ok ? 'circle-check' : 'circle-x'} />
 						<div>
 							<p className="scribe-automation-record-title">
-								<b>{tr(run.ok ? 'automation-run-success' : 'automation-run-failure')}</b>
+								<b>{tr(run.incomplete ? 'automation-hook-incomplete' : run.ok ? 'automation-run-success' : 'automation-run-failure')}</b>
 								<time dateTime={new Date(run.startedAt).toISOString()}>{timeOfDay(run.startedAt)}</time>
 							</p>
 							<p className="scribe-automation-record-meta">{recordDetails(run)}</p>
 							{run.conversationId && <Button variant="ghost" size="sm" className="scribe-automation-record-link"
 								onClick={() => onOpen(run.conversationId!)}>{tr('automation-run-open')}<Icon name="arrow-up-right" /></Button>}
+							{run.outputPath && (run.outputPath.startsWith('.scribe-ai/') ? <p className="scribe-automation-record-meta">{run.outputPath}</p>
+								: <Button variant="ghost" size="sm" className="scribe-automation-record-link"
+									onClick={() => onOpenNote(run.outputPath!)}>{run.outputPath}<Icon name="arrow-up-right" /></Button>)}
+							{run.response && <details><DisclosureSummary className="scribe-automation-record-response">{tr('automation-hook-result')}</DisclosureSummary>
+								<p className="scribe-automation-summary-prompt">{run.response}</p>
+							</details>}
 						</div>
 					</li>
 				</Fragment>;
@@ -145,6 +155,9 @@ function RuleSummary({ task, now, queue, conversations, pending, onEdit }: {
 	const target = tr(`automation-target-${rule.target}`);
 	const mode = rule.mode === 'full-access' ? text.chatModeFullAccess : text.chatModeAutoReview;
 	const model = rule.model?.model ?? tr('automation-model-default');
+	const hook = rule.kind === 'hook' ? rule.hook : undefined;
+	const usesChat = rule.kind === 'scheduled' || rule.kind === 'idle';
+	const pauseReason = task.hookRuntime?.pausedBy;
 	return <div className="scribe-automation-summary">
 		<div className="scribe-automation-summary-actions">
 			<Button size="sm" onClick={onEdit} disabled={pending || !!task.running} aria-label={tr('automation-edit-rule')}
@@ -152,10 +165,10 @@ function RuleSummary({ task, now, queue, conversations, pending, onEdit }: {
 				<Icon name="pencil" /><span className="scribe-automation-summary-action-label">{tr('automation-edit-rule')}</span>
 			</Button>
 		</div>
-		<section className="scribe-automation-summary-block" aria-label={tr('description')}>
+		{rule.prompt && (!hook || hookUsesPrompt(hook.action)) && <section className="scribe-automation-summary-block" aria-label={tr('description')}>
 			<h5>{tr('description')}</h5>
 			<p className="scribe-automation-summary-prompt">{rule.prompt}</p>
-		</section>
+		</section>}
 		<div className="scribe-automation-group" role="group" aria-label={tr('automation-schedule')}>
 			{rule.kind === 'scheduled' ? <>
 				<SummaryRow label={tr('automation-schedule')} value={scheduleLabel(rule.schedule)} />
@@ -164,6 +177,13 @@ function RuleSummary({ task, now, queue, conversations, pending, onEdit }: {
 				{task.status === 'active' && <SummaryRow label={tr('automation-next-run-label')}
 					value={task.nextAt !== undefined ? dateTime(task.nextAt, now, rule.schedule.zone) : tr('automation-next-placeholder')} />}
 				<SummaryRow label={tr('automation-status-label')} value={filterLabel(task.status)} />
+			</> : rule.kind === 'note' ? <SummaryRow label={tr('automation-folder')} value={rule.folder} /> : rule.kind === 'hook' ? <>
+				<SummaryRow label={tr('automation-hook-trigger')} value={tr(`automation-hook-${rule.hook.trigger}`)} />
+				<SummaryRow label={tr('automation-hook-action')} value={tr(`automation-hook-${rule.hook.action}`)} />
+				{rule.hook.trigger !== 'agent-turn-ended' && rule.hook.folder && <SummaryRow label={tr('automation-folder')} value={rule.hook.folder} />}
+				{rule.hook.action === 'command' && rule.hook.commandId && <SummaryRow label={tr('automation-hook-command-id')} value={rule.hook.commandId} />}
+				<SummaryRow label={tr('automation-status-label')} value={pauseReason
+					? tr(pauseReason === 'loop' ? 'automation-hook-loop' : 'automation-hook-failures', { title: rule.title }) : filterLabel(task.status)} />
 			</> : <>
 				<SummaryRow label={tr('automation-idleMinutes')} value={`${rule.idle.minutes} ${tr('automation-minute')}`} />
 				<SummaryRow label={tr('automation-idle-repeat')} value={tr(rule.idle.repeat === 'daily' ? 'automation-idle-daily' : 'automation-frequency-once')} />
@@ -173,20 +193,20 @@ function RuleSummary({ task, now, queue, conversations, pending, onEdit }: {
 			</>}
 		</div>
 		<div className="scribe-automation-group" role="group" aria-label={tr('automation-runtime')}>
-			<SummaryRow label={tr('automation-target')} value={target} />
-			{rule.target === 'conversation' && <SummaryRow label={tr('automation-conversation')}
+			{usesChat && <SummaryRow label={tr('automation-target')} value={target} />}
+			{usesChat && rule.target === 'conversation' && <SummaryRow label={tr('automation-conversation')}
 				value={conversation?.title ?? tr('automation-conversation-unavailable')} />}
-			<SummaryRow label={tr('automation-mode')} value={mode} />
-			<SummaryRow label={tr('model')} value={model} />
+			{(usesChat || hook?.action === 'agent-task') && <SummaryRow label={tr('automation-mode')} value={mode} />}
+			{hook?.action !== 'command' && <SummaryRow label={tr('model')} value={model} />}
 		</div>
 	</div>;
 }
 
-function TaskDetail({ task, now, queue, conversations, pending, tab, onTab, onBack, onChange, onRun, onEdit, onDuplicate, onDelete, onOpenConversation }: {
+function TaskDetail({ task, now, queue, conversations, pending, tab, onTab, onBack, onChange, onRun, onEdit, onDuplicate, onDelete, onOpenConversation, onOpenNote }: {
 	task: AutomationTask; now: number; queue: AutomationTask[]; conversations: ConversationSummary[]; pending: boolean;
 	tab: DetailsTab; onTab: (tab: DetailsTab) => void; onBack: () => void;
 	onChange: (action: TaskChange) => void; onRun: () => void; onEdit: () => void;
-	onDuplicate: () => void; onDelete: () => void; onOpenConversation: (id: string) => void;
+	onDuplicate: () => void; onDelete: () => void; onOpenConversation: (id: string) => void; onOpenNote: (path: string) => void;
 }) {
 	const running = !!task.running;
 	return <section className="scribe-automation-detail" aria-label={tr('automation-detail-title')}>
@@ -204,7 +224,7 @@ function TaskDetail({ task, now, queue, conversations, pending, tab, onTab, onBa
 					<Button size="sm" aria-label={tr('automation-run-now')} disabled={running || pending} onClick={onRun}>
 						<Icon name="play" /><span className="scribe-automation-action-label">{tr('automation-run-now')}</span>
 					</Button>
-				</> : !running && <Button size="sm" disabled={pending} onClick={() => onChange('cancel')}>
+				</> : task.rule.kind !== 'idle' ? <TaskAction task={task} disabled={pending} onChange={onChange} /> : !running && <Button size="sm" disabled={pending} onClick={() => onChange('cancel')}>
 					{tr('automation-cancel-queue')}
 				</Button>)}
 				<Menu align="end" sideOffset={4} className="scribe-automation-menu" aria-label={tr('automation-more')}
@@ -229,7 +249,7 @@ function TaskDetail({ task, now, queue, conversations, pending, tab, onTab, onBa
 				<RuleSummary task={task} now={now} queue={queue} conversations={conversations} pending={pending} onEdit={onEdit} />
 			</TabPanel>
 			<TabPanel value="records" className="scribe-automation-detail-body">
-				<Records key={task.id} task={task} now={now} onOpen={onOpenConversation} />
+				<Records key={task.id} task={task} now={now} onOpen={onOpenConversation} onOpenNote={onOpenNote} />
 			</TabPanel>
 		</Tabs>
 	</section>;
@@ -261,13 +281,6 @@ export function AutomationPanel({ plugin, onNavigate }: { plugin: ScribeAiPlugin
 		}, () => {});
 		return () => { active = false; };
 	}, [sessions]);
-
-	useEffect(() => {
-		const draft = state.draft;
-		if (!ready || !draft) return;
-		service.takeDraft();
-		openAutomationEditor(plugin, { rule: structuredClone(draft) });
-	}, [plugin, service, ready, state.draft]);
 
 	async function perform<T>(action: () => Promise<T>, onSuccess?: (value: T) => void, failure = tr('automation-action-failed')) {
 		if (pendingRef.current) return;
@@ -321,7 +334,9 @@ export function AutomationPanel({ plugin, onNavigate }: { plugin: ScribeAiPlugin
 	}
 
 	function duplicateTask(task: AutomationTask) {
-		const duplicate = structuredClone(task.rule);
+		const rule = task.rule;
+		const duplicate = rule.kind === 'note' ? { ...newRule('hook'), title: rule.title, model: rule.model,
+			hook: { ...newHook(), folder: rule.folder } } : structuredClone(rule);
 		const suffix = tr('automation-duplicate-suffix');
 		duplicate.title = [...duplicate.title].slice(0, 120 - [...suffix].length).join('') + suffix;
 		createTask(duplicate);
@@ -342,17 +357,18 @@ export function AutomationPanel({ plugin, onNavigate }: { plugin: ScribeAiPlugin
 		if (detailId && !selected) setDetailId(undefined);
 	}, [detailId, selected]);
 
-	const filtered = state.tasks.filter(task => (type === 'all' || task.rule.kind === type)
+	const filtered = state.tasks.filter(task => (type === 'all' || task.rule.kind === type || type === 'note' && task.rule.kind === 'hook')
 		&& (status === 'all' || task.status === status)
 		&& (!query.trim() || [task.rule.title, task.rule.prompt].some(value => value.toLowerCase().includes(query.trim().toLowerCase()))));
-	const updatedAt = (task: AutomationTask) => Math.max(task.running?.startedAt ?? 0, task.endedAt ?? 0, task.runs[0]?.startedAt ?? 0, task.queuedAt);
-	const statusRank = (task: AutomationTask) => task.running ? 0 : task.status === 'active' ? 1 : task.status === 'paused' ? 2 : 3;
+	const updatedAt = (task: AutomationTask) => Math.max(task.running?.startedAt ?? 0, task.endedAt ?? 0,
+		task.hookRuntime?.running.at(-1)?.startedAt ?? 0, task.runs[0]?.startedAt ?? 0, task.queuedAt);
+	const statusRank = (task: AutomationTask) => automationRunning(task) ? 0 : task.status === 'active' ? 1 : task.status === 'paused' ? 2 : 3;
 	filtered.sort(sort === 'name' ? (a, b) => a.rule.title.localeCompare(b.rule.title, uiLanguage())
 		: sort === 'next' ? (a, b) => (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity) || updatedAt(b) - updatedAt(a)
 			: sort === 'updated' ? (a, b) => updatedAt(b) - updatedAt(a)
 				: (a, b) => statusRank(a) - statusRank(b) || (a.rule.kind === 'scheduled' ? 0 : 1) - (b.rule.kind === 'scheduled' ? 0 : 1)
 					|| (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity) || (b.endedAt ?? 0) - (a.endedAt ?? 0) || a.queuedAt - b.queuedAt);
-	const waiting = ready && type !== 'scheduled' && (status === 'active' || status === 'all') && !query.trim() ? nextIdleNotice(queue, state.now) : undefined;
+	const waiting = ready && (type === 'all' || type === 'idle') && (status === 'active' || status === 'all') && !query.trim() ? nextIdleNotice(queue, state.now) : undefined;
 	const pristine = !state.tasks.length && !query.trim() && type === 'all' && status === 'all';
 	const emptyLabel = type === 'all' ? status === 'all' ? tr('automation-no-filtered') : tr('automation-no-status', { status: filterLabel(status) })
 		: status === 'all' ? tr('automation-no-type', { type: filterLabel(type) })
@@ -374,6 +390,9 @@ export function AutomationPanel({ plugin, onNavigate }: { plugin: ScribeAiPlugin
 						trigger={<Button size="sm" variant="primary" disabled={!ready || pending}><Icon name="plus" />{tr('add')}</Button>}>
 						<MenuItem onClick={() => createTask(newRule('scheduled'))}>
 							<Icon name={kindIcon.scheduled} /><span>{tr('automation-create-scheduled')}<small>{tr('automation-scheduled-help')}</small></span>
+						</MenuItem>
+						<MenuItem onClick={() => createTask({ ...newRule('hook'), title: tr('automation-note') })}>
+							<Icon name={kindIcon.hook} /><span>{tr('automation-create-note')}<small>{tr('automation-note-help')}</small></span>
 						</MenuItem>
 						<MenuItem onClick={() => createTask(newRule('idle'))}>
 							<Icon name={kindIcon.idle} /><span>{tr('automation-create-idle')}<small>{tr('automation-idle-help')}</small></span>
@@ -444,7 +463,8 @@ export function AutomationPanel({ plugin, onNavigate }: { plugin: ScribeAiPlugin
 		pending={pending} tab={tab} onTab={setTab} onBack={() => setDetailId(undefined)}
 		onChange={action => changeTask(selected, action)} onRun={() => runTask(selected)} onEdit={() => editTask(selected)}
 		onDuplicate={() => duplicateTask(selected)} onDelete={() => removeTask(selected)}
-		onOpenConversation={id => { onNavigate?.(); void plugin.openLinkedConversation({ conversationId: id }); }} />;
+		onOpenConversation={id => { onNavigate?.(); void plugin.openLinkedConversation({ conversationId: id }); }}
+		onOpenNote={path => { onNavigate?.(); void plugin.app.workspace.openLinkText(path, '', false); }} />;
 	return <div ref={onNavigate ? undefined : chatStatusBarSpace} className="scribe-automation-stage">
 		<div className="scribe-automation" data-pane={detail ? 'detail' : 'list'}>
 			{detail ?? taskList}

@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../ui/Disclosure';
 import { isAbsolute, resolve } from 'node:path';
 import { workspaceLabel } from './components/ConversationWorkspace';
 import { tr } from './locales/translate';
@@ -87,7 +88,8 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 	const [execution, setExecution] = useState(emptyExecution);
 	const [live, setLive] = useState<Pick<DisplayedRun, 'request' | 'model'>>();
 	const questionRequest = useQuestionRequest(true);
-	const [approval, setApproval] = useState<(ToolApproval & { decide(result: ApprovalResult): void })>();
+	const [approval, setApproval] = useState<(ToolApproval & { id: number; decide(result: ApprovalResult): void })>();
+	const nextApproval = useRef(0);
 	const plan = submittedPlan(history.at(-1));
 	const store = plugin.services.orchestration.conversations;
 	useLayoutEffect(() => retainDraftImages(store, chat.id, [
@@ -150,7 +152,7 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 					);
 				};
 				signal.addEventListener('abort', stop, { once: true });
-				setApproval({ ...review, decide });
+				setApproval({ ...review, id: ++nextApproval.current, decide });
 			}),
 			onEvent: (event) => {
 				if (!mounted.current) return;
@@ -234,7 +236,7 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 			<BackgroundShellJobs jobs={plugin.services.tools.shellJobs} conversationId={chat.id} />
 			{plan && !live && <div>
 				<details className="scribe-slash-file-diff" open>
-					<summary>{plan.title}</summary>
+					<DisclosureSummary>{plan.title}</DisclosureSummary>
 					<ChatMarkdown app={plugin.app} content={plan.markdown} />
 				</details>
 				<Button onClick={() => {
@@ -252,7 +254,7 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 			<div className="scribe-composer-capsules">
 				<FileBackupsCapsule app={plugin.app} history={history} current={execution.state} />
 			</div>
-			{approval ? <ApprovalView key={`${approval.title}:${approval.target}`} approval={approval}
+			{approval ? <ApprovalView key={approval.id} approval={approval}
 				executionMode={chat.executionMode()} /> : <><TaskInput inputRef={input} suspended={Boolean(questionRequest.pending)} busy={Boolean(live)} disabled={false} conversationId={chat.id}
 				slashCommands={{ surface: chat.kind ? 'dialog-side' : 'side', unavailable: (name) => running.current && ['export', 'skills'].includes(name)
 					? tr('available-after-the-side-conversation-finishes') : undefined,

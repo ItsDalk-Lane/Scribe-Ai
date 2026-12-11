@@ -1,3 +1,4 @@
+import { DisclosureSummary } from '../../ui/Disclosure';
 import { skillDiagnostic } from '../skills/skillDiagnostics';
 import { skillDescription, skillSourceLabel } from '../skills/skillLabels';
 import { selectUiText } from '../uiLanguage';
@@ -448,7 +449,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 				</div>}
 				{error && <p role="alert">{error} <Button tabIndex={popupTabIndex} onClick={() => setRefresh((n) => n + 1)}>{text.retry}</Button></p>}
 				{manage && issues.length > 0 && <details className="scribe-skill-scan-notices">
-					<summary tabIndex={popupTabIndex}>{text.issues} ({issues.length})</summary>
+					<DisclosureSummary tabIndex={popupTabIndex}>{text.issues} ({issues.length})</DisclosureSummary>
 					<ul>{issues.map((issue) => <ListItem key={issue.path}><strong>{issue.path}</strong><div>{skillDiagnostic(issue.reason)}</div></ListItem>)}</ul>
 				</details>}
 				{!error && !items && <p role="status">{text.loading}</p>}

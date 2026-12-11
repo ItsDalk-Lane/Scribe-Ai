@@ -29,7 +29,7 @@ function finalAnswerStart(state: RunState): number | undefined {
 	if (state.status !== 'done' && state.status !== 'file-changes-done') return;
 	const last = state.messages.at(-1);
 	if (last?.role !== 'assistant' || last.incomplete || last.truncated || last.toolCalls?.length
-		|| last.rawAssistant?.stopReason === 'length' || last.rawAssistant?.stopReason === 'toolUse') return;
+		|| last.rawAssistant?.stopReason === 'limit' || last.rawAssistant?.stopReason === 'tool-calls') return;
 	let start = state.messages.length - 1;
 	while (start > 0) {
 		const previous = state.messages[start - 1];

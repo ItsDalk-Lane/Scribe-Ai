@@ -1,3 +1,4 @@
+import { disclosureGesture, disclosureStart, restoreDisclosureScroll } from '../../ui/host/disclosurePosition';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Notice } from 'obsidian';
@@ -56,6 +57,7 @@ export default function ExecutionView({
 	const question = useRef(false);
 	const keepPosition = useRef(false);
 	const jumpedTop = useRef<number | undefined>(undefined);
+	const disclosureTop = useRef<number | undefined>(undefined);
 	const [away, setAway] = useState(false);
 	const [current, setCurrent] = useState<string>();
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => localState?.timelineExpanded() ?? new Set());
@@ -84,6 +86,7 @@ export default function ExecutionView({
 
 	useLayoutEffect(() => {
 		follow.current = true;
+		disclosureTop.current = undefined;
 		jumpedTop.current = undefined;
 		setAway(false);
 	}, [conversationId]);
@@ -113,7 +116,40 @@ export default function ExecutionView({
 		});
 		resize.observe(element);
 		resize.observe(inner);
-		return () => resize.disconnect();
+		const onDisclosure = () => {
+			disclosureTop.current = element.scrollTop;
+			if (!follow.current) return;
+			keepPosition.current = true;
+			follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 32;
+			setAway(!follow.current);
+		};
+		element.addEventListener(disclosureGesture, onDisclosure);
+		const appSurface = element.closest('.scribe-app');
+		let beforeComposerToggle: number | undefined;
+		const saveComposerPosition = (event: Event) => {
+			const target = event.target as HTMLElement | null;
+			if (target && !element.contains(target)
+				&& target.closest('.scribe-goal-status, .scribe-task-card, .scribe-context-chips, .scribe-side-chat .scribe-slash-file-diff')) {
+				beforeComposerToggle = element.scrollTop;
+				keepPosition.current = true;
+				// Anchoring the composer in a shared ancestor would scroll the transcript too.
+				if ((event as CustomEvent<HTMLElement | undefined>).detail?.contains(element)) event.preventDefault();
+			}
+		};
+		const restoreComposerPosition = () => {
+			if (beforeComposerToggle === undefined) return;
+			restoreDisclosureScroll(element, beforeComposerToggle);
+			beforeComposerToggle = undefined;
+			onDisclosure();
+		};
+		appSurface?.addEventListener(disclosureStart, saveComposerPosition);
+		appSurface?.addEventListener(disclosureGesture, restoreComposerPosition);
+		return () => {
+			resize.disconnect();
+			element.removeEventListener(disclosureGesture, onDisclosure);
+			appSurface?.removeEventListener(disclosureStart, saveComposerPosition);
+			appSurface?.removeEventListener(disclosureGesture, restoreComposerPosition);
+		};
 	}, []);
 
 	const turns = restored.map(({ id, subagentReport, ...run }) =>
@@ -151,8 +187,9 @@ export default function ExecutionView({
 				tabIndex={0}
 				ref={scroll}
 				onScroll={({ currentTarget }) => {
-					if (!currentTarget.clientHeight || currentTarget.scrollTop === jumpedTop.current) return;
+					if (!currentTarget.clientHeight || currentTarget.scrollTop === jumpedTop.current || currentTarget.scrollTop === disclosureTop.current) return;
 					jumpedTop.current = undefined;
+					disclosureTop.current = undefined;
 					follow.current = currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight < 32;
 					setAway(!follow.current);
 					setCurrent(follow.current ? last : turnAtScroll(content.current, currentTarget.scrollTop + 16));
@@ -174,6 +211,7 @@ export default function ExecutionView({
 					if (!element) return;
 					element.focus({ preventScroll: true });
 					follow.current = true;
+					disclosureTop.current = undefined;
 					jumpedTop.current = undefined;
 					element.scrollTop = element.scrollHeight;
 					setAway(false);

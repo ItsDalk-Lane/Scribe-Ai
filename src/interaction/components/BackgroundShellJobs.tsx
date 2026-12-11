@@ -1,3 +1,4 @@
+import { updateDisclosure } from '../../ui/Disclosure';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { Badge } from '../../ui/Badge';
@@ -20,7 +21,7 @@ const HOVER_CLOSE_MS = 120;
 const OUTPUT_POLL_MS = 1_000;
 const FOCUSABLE = 'button:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
 
-type JobRow = { job: ShellJobView; current: boolean };
+type JobRow = { job: ShellJobView };
 type MenuMode = 'closed' | 'hover' | 'pinned';
 type KillState = 'idle' | 'armed' | 'pending' | 'failed';
 type KillPhase = { key: string; state: 'pending' } | { key: string; state: 'armed' | 'failed'; expires: number };
@@ -96,20 +97,43 @@ function durationOf(job: ShellJobView, now: number, text: UiText): { value: stri
 	return { value, title };
 }
 
-function JobItem({ row, expanded, output, now, kill, copied, onToggle, onCopy }: {
+function JobItem({ row, expanded, jobs, conversationId, now, kill, onToggle }: {
 	row: JobRow;
 	expanded: boolean;
-	output: string;
+	jobs: ShellJobs;
+	conversationId: string;
 	now: number;
-	copied: boolean;
 	onToggle: () => void;
-	onCopy: () => void;
 	kill?: { state: KillState; onPress: () => void };
 }) {
 	const text = uiText();
 	const { job } = row;
 	const live = isLive(job);
 	const observable = isObservable(job);
+	const rowButton = useRef<HTMLButtonElement>(null);
+	const [output, setOutput] = useState('');
+	const [copied, setCopied] = useState(false);
+	const jobId = String(job.id);
+	useEffect(() => {
+		if (!expanded) return;
+		const snapshot = () => setOutput(jobs.outputSnapshot(conversationId, jobId) ?? job.content ?? '');
+		snapshot();
+		const win = rowButton.current?.ownerDocument.defaultView;
+		if (!win || !live) return;
+		const timer = win.setInterval(snapshot, OUTPUT_POLL_MS);
+		return () => win.clearInterval(timer);
+	}, [jobs, conversationId, jobId, job.content, expanded, live]);
+	useEffect(() => {
+		const win = rowButton.current?.ownerDocument.defaultView;
+		if (!win || !copied) return;
+		const timer = win.setTimeout(() => setCopied(false), 1_500);
+		return () => win.clearTimeout(timer);
+	}, [copied]);
+	function copy() {
+		const clipboard = rowButton.current?.ownerDocument.defaultView?.navigator.clipboard;
+		if (clipboard && job.command) void clipboard.writeText(job.command).then(() => setCopied(true), () => {});
+	}
+
 	const label = jobLabel(job);
 	const detail = jobDetail(job, text);
 	const duration = durationOf(job, now, text);
@@ -167,9 +191,9 @@ function JobItem({ row, expanded, output, now, kill, copied, onToggle, onCopy }:
 			<Button
 				variant="ghost" size="sm"
 				className={`scribe-job-row${live ? ' is-live' : ' is-settled'}`}
-				aria-expanded={expanded}
+				ref={rowButton} aria-expanded={expanded}
 				aria-label={text[expanded ? 'chatBackgroundCollapse' : 'chatBackgroundExpand'].replace('{label}', () => label)}
-				onClick={onToggle}
+				onClick={event => updateDisclosure(event.currentTarget, onToggle)}
 			>
 				{body}
 			</Button>
@@ -201,7 +225,7 @@ function JobItem({ row, expanded, output, now, kill, copied, onToggle, onCopy }:
 							<span className="scribe-job-prompt" aria-hidden="true">$</span>
 							<code>{label}</code>
 							{job.command && (
-								<Button variant="ghost" size="sm" className="scribe-job-copy" onClick={onCopy}>
+								<Button variant="ghost" size="sm" className="scribe-job-copy" onClick={copy}>
 									{copied ? text.chatMessageCopied : text.chatCopyMessage}
 								</Button>
 							)}
@@ -227,12 +251,10 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 	const [loadFailed, setLoadFailed] = useState(false);
 	const [cleared, setCleared] = useState<ReadonlySet<string>>(() => new Set());
 	const [settledOpen, setSettledOpen] = useState<boolean | undefined>(undefined);
-	const [expandedKey, setExpandedKey] = useState<string | undefined>(undefined);
+	const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
 	const [mode, setMode] = useState<MenuMode>('closed');
 	const [now, setNow] = useState(() => Date.now());
-	const [outputView, setOutputView] = useState<{ key: string; text: string }>({ key: '', text: '' });
 	const [killPhase, setKillPhase] = useState<KillPhase>();
-	const [copiedUntil, setCopiedUntil] = useState<number>();
 	const [readSaveFailed, setReadSaveFailed] = useState(false);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
@@ -279,8 +301,8 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 
 	const rows = useMemo(() => {
 		const items = new Map<string, JobRow>();
-		for (const job of savedRows) items.set(job.id, { job, current: false });
-		for (const job of currentRows) items.set(job.id, { job, current: true });
+		for (const job of savedRows) items.set(job.id, { job });
+		for (const job of currentRows) items.set(job.id, { job });
 		return ordered([...items.values()].filter(({ job }) => isLive(job) || !cleared.has(String(job.id))));
 	}, [savedRows, currentRows, cleared]);
 	const liveRows = useMemo(() => rows.filter(({ job }) => isLive(job)), [rows]);
@@ -292,14 +314,8 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 	const count = liveRows.length > 0 ? liveRows.length : visibleCount;
 	const countLabel = count === 0 ? text.chatBackgroundJobs : text[count === 1 ? 'chatBackgroundCountOne' : 'chatBackgroundCountOther']
 		.replace('{count}', String(count));
-	const expandedRow = open && expandedKey !== undefined
-		? rows.find(({ job }) => String(job.id) === expandedKey)
-		: undefined;
-	const expandedId = expandedRow === undefined ? undefined : String(expandedRow.job.id);
-	const expandedRunning = expandedRow !== undefined && isLive(expandedRow.job);
 	const host = anchor?.closest<HTMLElement>('.scribe-app');
 	const collisionArea = useMemo(() => host ? { root: host } : undefined, [host]);
-	const copied = copiedUntil !== undefined;
 
 	const cancelHover = useCallback((): void => {
 		hoverTimer.current?.cancel();
@@ -376,39 +392,6 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 	}, [open, liveRows.length, hostDocument]);
 
 	useEffect(() => {
-		if (expandedId === undefined) {
-			setOutputView({ key: '', text: '' });
-			return;
-		}
-		const snapshot = (): void => {
-			const next = jobs.outputSnapshot(conversationId, expandedId) ?? expandedRow?.job.content ?? '';
-			setOutputView((previous) => previous.key === expandedId && previous.text === next
-				? previous : { key: expandedId, text: next });
-		};
-		snapshot();
-		if (!expandedRunning) return;
-		const view = triggerRef.current?.ownerDocument.defaultView;
-		if (!view) return;
-		const timer = view.setInterval(snapshot, OUTPUT_POLL_MS);
-		return () => view.clearInterval(timer);
-	}, [jobs, conversationId, expandedId, expandedRunning, expandedRow?.current, expandedRow?.job.content, hostDocument]);
-
-	useEffect(() => setCopiedUntil(undefined), [expandedKey]);
-
-	useEffect(() => {
-		const view = triggerRef.current?.ownerDocument.defaultView;
-		if (!view || copiedUntil === undefined) return;
-		const timer = view.setTimeout(() => setCopiedUntil(undefined), Math.max(0, copiedUntil - Date.now()));
-		return () => view.clearTimeout(timer);
-	}, [copiedUntil, hostDocument]);
-
-	useEffect(() => {
-		if (expandedKey !== undefined && !rows.some(({ job }) => String(job.id) === expandedKey)) {
-			setExpandedKey(undefined);
-		}
-	}, [rows, expandedKey]);
-
-	useEffect(() => {
 		if (killPhase === undefined || killPhase.state === 'pending') return;
 		const view = triggerRef.current?.ownerDocument.defaultView;
 		if (!view) return;
@@ -472,17 +455,14 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 			for (const { job } of settledRows) next.add(String(job.id));
 			return next;
 		});
-		if (expandedKey !== undefined && settledRows.some(({ job }) => String(job.id) === expandedKey)) {
-			setExpandedKey(undefined);
-		}
+		setExpandedKeys(previous => new Set([...previous].filter(key => !settledRows.some(({ job }) => String(job.id) === key))));
 	};
 
-	const copyCommand = (): void => {
-		const command = expandedRow?.job.command;
-		if (command === undefined) return;
-		const view = triggerRef.current?.ownerDocument.defaultView;
-		if (!view?.navigator.clipboard) return;
-		void view.navigator.clipboard.writeText(command).then(() => setCopiedUntil(Date.now() + 1_500), () => {});
+	const toggleJob = (key: string) => {
+		const next = new Set(expandedKeys);
+		if (next.has(key)) next.delete(key);
+		else { next.add(key); markRead(key); }
+		setExpandedKeys(next);
 	};
 
 	const pressKill = (job: ShellJobView): void => {
@@ -544,7 +524,6 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 
 	if (!showTrigger) return null;
 
-	const output = expandedRow !== undefined && outputView.key === String(expandedRow.job.id) ? outputView.text : '';
 	return (
 		<div
 			ref={rootRef}
@@ -609,18 +588,10 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 							<JobItem
 								key={key}
 								row={row}
-								expanded={expandedKey === key}
-								output={expandedKey === key ? output : ''}
+								expanded={expandedKeys.has(key)}
+								jobs={jobs} conversationId={conversationId}
 								now={now}
-								copied={copied}
-								onToggle={() => {
-									if (expandedKey === key) setExpandedKey(undefined);
-									else {
-										setExpandedKey(key);
-										markRead(key);
-									}
-								}}
-								onCopy={copyCommand}
+								onToggle={() => toggleJob(key)}
 								{...row.job.status === 'running'
 									? {
 										kill: {
@@ -638,7 +609,7 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 								variant="ghost" size="sm"
 								className="scribe-job-section-toggle"
 								aria-expanded={settledExpanded}
-								onClick={() => setSettledOpen(!settledExpanded)}
+								onClick={event => updateDisclosure(event.currentTarget, () => setSettledOpen(!settledExpanded))}
 							>
 								<span className={`scribe-job-section-chevron${settledExpanded ? ' is-open' : ''}`} aria-hidden="true">
 									<Icon name="chevron-down" />
@@ -656,18 +627,10 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 							<JobItem
 								key={key}
 								row={row}
-								expanded={expandedKey === key}
-								output={expandedKey === key ? output : ''}
+								expanded={expandedKeys.has(key)}
+								jobs={jobs} conversationId={conversationId}
 								now={now}
-								copied={copied}
-								onToggle={() => {
-									if (expandedKey === key) setExpandedKey(undefined);
-									else {
-										setExpandedKey(key);
-										markRead(key);
-									}
-								}}
-								onCopy={copyCommand}
+								onToggle={() => toggleJob(key)}
 							/>
 						);
 					})}

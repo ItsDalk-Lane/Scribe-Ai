@@ -52,8 +52,8 @@ function saved(messages: Message[], status?: RunStatus) {
 }
 
 const metadata = {
-	role: 'assistant', api: 'openai-completions', provider: 'openai', model: 'test',
-	stopReason: 'stop', timestamp: 1_700_000_000_000, durationMs: 1_200,
+	version: 1, protocol: 'openai-completions', provider: 'openai', model: 'test',
+	stopReason: 'end', timestamp: 1_700_000_000_000, durationMs: 1_200,
 	usage: { input: 54, output: 18, cacheRead: 0, cacheWrite: 0, totalTokens: 72,
 		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 } as const;
@@ -460,7 +460,7 @@ void test('keeps the recorded order of older mixed replies and hides redacted re
 			{ type: 'text', text: '先看原文。' },
 			{ type: 'thinking', thinking: '需要读取。' },
 			{ type: 'thinking', thinking: '不可展示', redacted: true },
-			{ type: 'toolCall', id: read.id, name: read.name, arguments: read.input },
+			{ type: 'toolCall', id: read.id, name: read.name, input: read.input },
 			{ type: 'text', text: '接着总结。' },
 		],
 	} satisfies NonNullable<Message['rawAssistant']>;

@@ -99,18 +99,20 @@ export async function prepareFileChange(
 		throw new Error('当前文件没有可用的批注编辑授权。');
 	}
 	const annotation = request && ctx.prepareAnnotationEdit!(path.vaultPath!, before!, request.key, request.oldText, request.newText);
-	const after = annotation ? annotation.after : update(before, requireFullRead);
-	checkTextSize(after);
-	if (before === after) throw new Error('文件内容没有变化。');
+	const proposed = annotation ? annotation.after : update(before, requireFullRead);
+	checkTextSize(proposed);
+	if (before === proposed) throw new Error('文件内容没有变化。');
 	const mode = ctx.permissions.executionMode;
 	const external = path.vaultPath === undefined;
 	const writingRule = path.vaultPath && posix.basename(path.vaultPath).toLowerCase() === WRITING_RULE_FILENAME.toLowerCase();
 	const direct = mode === 'full-access' && !writingRule && !ctx.createOnlyPath;
+	const editableNote = !generic && path.vaultPath && /\.md$/iu.test(path.vaultPath) && !isSensitiveFile(ctx, path);
 	const reason = writingRule ? '可信的写作规则会影响此目录后续的聊天任务。'
 		: external ? (generic ? '此操作将写入工作区以外的文件。' : '此操作将写入当前笔记库以外的文件。') : undefined;
 	return {
 		...(direct ? { independent: true } : {
-			approval: { title: before === undefined ? '创建文件' : '修改文件', target: generic ? path.absolutePath : path.displayPath, before, after,
+			approval: { title: before === undefined ? '创建文件' : '修改文件', target: generic ? path.absolutePath : path.displayPath, before, after: proposed,
+				...(editableNote && { editableNote: true as const }),
 				...(annotation && mode === 'auto-review' && !writingRule && { annotationReview: {
 					evidence: annotation.evidence,
 					replacement: annotation.replacement,
@@ -123,12 +125,19 @@ export async function prepareFileChange(
 					},
 				} }),
 				...((annotation || reason) && { reason: [reason, annotation?.reason].filter(Boolean).join('\n') }), ...((writingRule || ctx.createOnlyPath) && { humanRequired: true }),
-				...(!generic && before === undefined && path.vaultPath && !isSensitiveFile(ctx, path) && /\.md$/iu.test(path.vaultPath) && { fileCreate: true as const }) },
+				...(editableNote && before === undefined && { fileCreate: true as const }) },
 		}),
-		run: () => withFileCommit(path, async () => {
+		run: (editedContent) => withFileCommit(path, async () => {
+			const after = editedContent ?? proposed;
+			const revised = after !== proposed;
+			if (revised) checkTextSize(after);
 			await ctx.beforeFileCommit?.();
 			const current = await recheckToolPath(ctx, path, 'write', options);
 			ctx.signal.throwIfAborted();
+			if (revised && before === after) {
+				if (await readToolFile(ctx, current) !== before) throw new Error('文件已变化，请重新读取和确认。');
+				return `用户保留了 ${path.displayPath} 的原文。请按以下已确认的正文继续：\n\n${after}`;
+			}
 			// 隐藏目录（如 .scribe-ai 和配置目录）不在 Obsidian 索引里，vault.create 会返回空；与读取通道一致改走磁盘原子写入。
 			const guarded = isSensitiveFile(ctx, current);
 			const vaultPath = generic || guarded ? undefined : current.vaultPath;
@@ -157,15 +166,16 @@ export async function prepareFileChange(
 			let annotationReceipt = '';
 			if (annotation) {
 				try {
-					annotationReceipt = await annotation.commit() ? '批注已处理，替换位置已保存。' : '正文已改，批注已被重新编辑，处理状态未登记。';
+					annotationReceipt = await annotation.commit(after) ? '批注已处理，替换位置已保存。' : '正文已改，批注位置或内容需重新核对，处理状态未登记。';
 				} catch { annotationReceipt = '正文已改，批注状态写盘失败。请复核批注，勿重复编辑正文。'; }
 			}
 			ctx.readFiles.set(current.absolutePath, fileFingerprint(after));
 			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`
-				+ (ctx.toolName === 'Write' ? '\n应用已成功保存本次提交的正文。若此操作即最后一步，可直接交付。' : '')
-				+ (ctx.toolName === 'Edit' ? '\n应用已核对改动前的版本并提交准确替换，其余内容按原样保留。' : '')
+				+ (!revised && ctx.toolName === 'Write' ? '\n应用已成功保存本次提交的正文。若此操作即最后一步，可直接交付。' : '')
+				+ (!revised && ctx.toolName === 'Edit' ? '\n应用已核对改动前的版本并提交准确替换，其余内容按原样保留。' : '')
 				+ (annotationReceipt ? '\n' + annotationReceipt : '')
-				+ (backup ? `\n改动前的版本已备份到 ${backup}。` : '');
+				+ (backup ? `\n改动前的版本已备份到 ${backup}。` : '')
+				+ (revised ? `\n用户在审批时修改了拟稿。请按以下实际保存的正文继续：\n\n${after}` : '');
 			const noteChange = vaultPath && !guarded ? captureNoteChange(vaultPath, before, after) : undefined;
 			// 没记全文就要说明原因；敏感文件按约定只留元数据。
 			const omittedReason = noteChange && !('omitted' in noteChange) ? undefined

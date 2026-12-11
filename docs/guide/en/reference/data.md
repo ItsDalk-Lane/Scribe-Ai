@@ -16,7 +16,7 @@ Go to **Settings → Scribe Ai → Advanced → Data directory** to see **Plugin
 | Chats, tasks, and attachment records | Plugin application data. Reopen conversations from history, or run `/export` for a readable Markdown transcript |
 | Comments, remarks, skills, and long-term memory | Plugin application data. Manage them from the corresponding panel or settings tab |
 | Usage | A separate local ledger. Deleting a conversation can leave its usage in the aggregate |
-| Model request contents and tool records | Conversation and diagnostic records. In preview builds, **Usage → Model request trace** shows available details |
+| Model request contents and tool records | Conversation and diagnostic records. Open **Usage → Model request trace** to inspect available details |
 | API keys and recognized MCP secrets | Obsidian Secret Storage. Plugin settings store credential references and connection details |
 | Local workspaces, command permissions, and automations | These include state tied to the machine or local vault profile. Verify them after moving devices |
 
@@ -35,7 +35,7 @@ Review the selected model and attached references in the composer before sending
 | Regular and Agent chat | The selected model endpoint can receive instructions, selected history, sources, annotations, and relevant tool results |
 | Automatic approvals, summaries, and goal review | The applicable model can receive proposed operations, diffs, or evidence relevant to that work |
 | Completion, selection actions, and AI annotations | The selected model can receive nearby editor text, a selection, an action prompt, or surrounding annotation context |
-| Note summary automation | The rule's model can receive the body of a new or changed note in the selected folder |
+| [Automation and lifecycle hooks](../workflows/automation.md) | The rule's model can receive note text for summary or rewrite. An Agent task sends the rule prompt, which can include event details and material read by the task |
 | Web search and fetch | The selected search service can receive the query, URL, and provider-dependent inputs such as the original question or localization IP |
 | Document, image, or video analysis | The analysis model or parser can receive the original file, URL, or question. Results can be passed on to the chat model |
 | Image or video generation, editing, and speech | The media provider can receive the prompt, text, image, video, or audio needed to perform the operation |

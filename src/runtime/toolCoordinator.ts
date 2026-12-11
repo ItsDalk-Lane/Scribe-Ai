@@ -25,7 +25,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 			};
 			const allowEvidenceConfirmation = !state.messages.some(message => message.steerAt !== undefined || message.id?.startsWith('steer:'));
 			const toolContext = { sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools,
-				memory: ctx.memory, historySearch: ctx.historySearch, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks, dialogAttachments: ctx.dialogAttachments };
+				memory: ctx.memory, historySearch: ctx.historySearch, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks, dialogAttachments: ctx.dialogAttachments,
+				automationDraft: ctx.automationDraft };
 			const busy = () => ctx.collaboration?.pending().blocking;
 			let askedUser = false;
 			const input = ctx.subagentId ? undefined : observer.askUser;
@@ -67,6 +68,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 					} : undefined,
 					memory: ctx.memory, historySearch: ctx.historySearch, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 					diagnosticOwner: ctx.diagnosticOwner,
+					automationDraft: ctx.automationDraft,
 					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport, attachmentReports: ctx.attachmentReports, dialogAttachments: ctx.dialogAttachments,
 					saveApprovalMode: commitApprovalMode && (async (mode) => { applyMode = await commitApprovalMode(mode); }),
 					askUser: input && (async (questions) => {
