@@ -18,7 +18,7 @@ This guide covers the **1.2.2** release and selected features in development. Pr
 | --- | --- |
 | [Chats and history](workflows/chats.md) | Regular chat, Agent chat, side chat, queues, history, and export |
 | [References and attachments](workflows/attachments.md) | Notes and selections, paths and line numbers, images, PDF, Office documents, and video |
-| [Note projects and workspaces](workflows/projects.md) | Project defaults, nested projects, local folders, instructions, and memory |
+| [Workspaces](workflows/projects.md) | Local folders, instructions, and memory |
 | [Agent tasks, plans, and goals](workflows/agent.md) | Review changes, approve a plan, track a checklist, and verify a goal |
 | [Editor, quick actions, and annotations](workflows/editor.md) | Work on selected text, use completion, and create comments or remarks |
 | [Skills and subagents](workflows/skills.md) | Add and use skills, define roles, and monitor background assistants |
@@ -41,6 +41,6 @@ This guide covers the **1.2.2** release and selected features in development. Pr
 
 - **Turn meeting notes into a checklist.** Start with the note in regular chat. Move to Agent chat to create the checklist after reviewing its plan. [Quickstart](start/quickstart.md) · [Agent plans](workflows/agent.md)
 - **Check dates across several sources.** Attach the files in one conversation. Ask for an exact quote and location for each date, then compare the results. [References and attachments](workflows/attachments.md)
-- **Organize one project repeatedly.** Give its folder default references and set a starting search folder. Create an automation for recurring work if your build includes it. [Note projects](workflows/projects.md) · [Automation](workflows/automation.md)
+- **Organize one project repeatedly.** Select its working directory when starting an Agent chat. Create an automation for recurring work if your build includes it. [Workspaces](workflows/projects.md) · [Automation](workflows/automation.md)
 
 [Project repository](../../../README.md) · [Release notes](https://github.com/ItsDalk-Lane/Scribe-Ai/releases)

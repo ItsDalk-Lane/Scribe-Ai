@@ -18,7 +18,7 @@ Scribe Ai 把模型接到桌面版 Obsidian。你可以从一篇笔记开始提�
 | --- | --- |
 | [对话与历史](workflows/chats.md) | 普通对话、Agent 对话、侧聊、排队消息、对话历史、导出 |
 | [引用资料与分析附件](workflows/attachments.md) | 引用笔记或选区、路径和行号、图片、PDF、Office 文件和视频 |
-| [笔记项目与工作区](workflows/projects.md) | 项目默认资料、嵌套项目、本机目录工作区、写作指令和记忆 |
+| [工作区](workflows/projects.md) | 本机目录工作区、写作指令和记忆 |
 | [Agent 任务、计划与目标](workflows/agent.md) | 查看差异、批准计划、跟踪清单、持续目标与验收 |
 | [编辑器、快捷操作与批注](workflows/editor.md) | 选中文字处理、自动补全、评论、备注和批注定位 |
 | [技能与子 Agent](workflows/skills.md) | 安装和调用技能、查看子任务、定义角色、监看后台助手 |
@@ -41,6 +41,6 @@ Scribe Ai 把模型接到桌面版 Obsidian。你可以从一篇笔记开始提�
 
 - **把会议纪要变成待办。** 从笔记打开普通对话，先要求引用原文整理待办。需要创建任务笔记时，把纪要交给 Agent，先看计划再核对修改。见[快速入门](start/quickstart.md)和[计划与目标](workflows/agent.md)。
 - **从几份资料核对日期。** 在同一对话加入文件，要求逐份列出原文和出处，再追问差异。见[引用资料与分析附件](workflows/attachments.md)。
-- **固定整理一个项目。** 给笔记文件夹配置参考笔记和技能，确认后续任务的搜索范围。反复运行的工作可以单独建自动化。见[笔记项目与工作区](workflows/projects.md)和[自动化](workflows/automation.md)。
+- **固定整理一个项目。** 在新建的 Agent 对话里选择工作目录，后续可按工作区找回历史对话。反复运行的工作可以单独建自动化。见[工作区](workflows/projects.md)和[自动化](workflows/automation.md)。
 
 [项目主页](../../README.zh-CN.md) · [版本发布记录](https://github.com/ItsDalk-Lane/Scribe-Ai/releases)

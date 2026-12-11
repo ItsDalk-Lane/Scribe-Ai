@@ -42,4 +42,4 @@ Use a Markdown note you can send to your model. Create a `Practice` folder with 
 
 - Mark a passage with a comment or remark. [Editor, quick actions, and annotations](../workflows/editor.md)
 - Compare two sources and ask for a quote from each one. [References and attachments](../workflows/attachments.md)
-- Reuse the same source notes and skills across chats in a project. [Note projects and workspaces](../workflows/projects.md)
+- Choose a working directory for an Agent chat. [Workspaces](../workflows/projects.md)

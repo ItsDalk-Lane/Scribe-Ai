@@ -8,7 +8,6 @@
 | --- | --- | --- |
 | Regular chat | Select the chat bubble in a note's header, or select text and choose **Conversation** | Explain a passage, ask about the open note, or analyze attached materials |
 | Agent chat | Choose **Open agent chat** from the Scribe Ai ribbon menu | Find files, make a plan, edit notes, assign subtasks, or call external tools |
-| Project chat | In a note under a configured project, choose **Start project chat** in its header | Use a project's default notes, skills, and search folder. This entry is a preview feature |
 | Side chat | Run `/side question`, or choose **Ask in side chat** from selected reply text | Explore a related question while keeping the main task in view |
 
 Regular chat can use eligible attachment analysis and read-only MCP tools. Use Agent chat when you need to search a workspace, plan edits, or run tools that can modify files. The main chat panel has header actions to open separate regular or Agent chat tabs.

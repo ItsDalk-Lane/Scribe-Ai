@@ -12,7 +12,7 @@ A skill packages instructions you can reuse, with optional templates or supporti
 4. In Agent chat, use `/skills` to browse skills or type `$` to choose one that supports manual invocation. An enabled skill that supports discovery can also be selected by the Agent.
 5. To capture a recurring workflow, use **Add skill → Create with Agent** with the built-in `skill-creator` available. Review the draft before installing it.
 
-The Skills settings let you configure shared folders and limit the size of the catalog sent to models. If you cannot find a skill, check its scope, location, enabled state, and loading errors. A new project chat can start with selected [project skills](projects.md).
+The Skills settings let you configure shared folders and limit the size of the catalog sent to models. If you cannot find a skill, check its scope, location, enabled state, and loading errors.
 
 ### Create an interactive view
 

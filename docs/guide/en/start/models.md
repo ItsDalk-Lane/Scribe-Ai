@@ -7,9 +7,20 @@ A provider connection specifies an address, protocol, and authentication method.
 ## Connect a text model
 
 1. Open **Settings → Scribe Ai → Models → Add a provider**. Choose a provider you have an account with, or choose **Custom endpoint** or **Local model**.
-2. Link credentials if the provider requires them. For an API key, choose an existing entry in Obsidian Secret Storage or create one. For supported account sign-ins, complete authentication in the browser, then save the provider in Obsidian.
-3. Select **Fetch models** and add a text model. If the provider does not list models, use **Add model** and enter the exact model ID the API expects.
-4. Select **Test chat connection** in the model configuration. Then open a chat, choose the model in the composer, and send a short message such as “Reply with OK.”
+
+   ![① Select Models. ② Click Add a provider to open the list of connections.](../../../readme/en/model-open-settings.png)
+
+2. Link credentials if the provider requires them. For a local server, check the **Base URL** and **API protocol**. For a cloud API key, choose an existing entry in Obsidian Secret Storage or create one. Complete supported account sign-ins in the browser.
+
+   ![① Enter the Base URL and check the API protocol below it. ② Click Fetch models. The address in this example belongs to a local demo server.](../../../readme/en/model-connection-fields.png)
+
+3. Select **Add model**, check a text model, and verify it appears under **Selected models**, then save. If the provider does not list models, enter the exact model ID the API expects.
+
+   ![① Check the model you want. The demo lists scribe-demo. Use a model ID offered by your own connection.](../../../readme/en/model-select-candidate.png)
+
+4. Expand the saved provider and select the pencil next to the model to open its configuration. Select **Test chat connection** and check the status. Then select the model in a chat and send a short message.
+
+   ![① Select Test chat connection. ② Connection succeeded confirms that the chat endpoint answered the test.](../../../readme/en/model-test-success.png)
 
 The test sends a short request. A successful answer confirms basic text chat. Check image input, tool calling, and media endpoints separately if you use them.
 

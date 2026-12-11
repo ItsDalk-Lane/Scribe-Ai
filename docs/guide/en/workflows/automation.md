@@ -16,11 +16,20 @@ Open **Automation** from the Scribe Ai ribbon menu. Tasks are scheduled while th
 
 ## Create a scheduled or idle task
 
-1. Choose the task type, give it a name, and write instructions. Start from a template or use **Describe in chat** to draft a task, then review and save it in the editor.
-2. Choose when to run it. Select the system time zone or UTC. Custom schedules accept five-field Cron such as `0 17 * * 5` for Friday at 17:00, or one iCalendar RRULE at minute precision. Idle tasks have an inactivity threshold, a time window, and a once or daily repeat.
+1. Click **Add** in Automation and choose **Scheduled task** or **Idle task**. You can also start from a template or use **Describe in chat** to draft the rule before reviewing it.
+
+   ![① Click Add on the Automation page. ② Choose Scheduled task to open the rule editor.](../../../readme/en/automation-add-task.png)
+
+2. Enter a task name and instructions for the Agent, then set the trigger. Scheduled tasks can use the system time zone or UTC. Custom schedules accept five-field Cron such as `0 17 * * 5` for Friday at 17:00, or one iCalendar RRULE at minute precision. Idle tasks have an inactivity threshold, a time window, and a once or daily repeat.
 3. Choose where results appear. **Start a new chat each time** keeps runs separate. **Reuse the same chat** keeps a running record. **Continue in a specific chat** appends to an eligible Agent chat you select.
 4. Select a model and execution mode. Scheduled and idle tasks use **Approve for me** or **Full access**. Check the files and external tools the task can reach. [Permissions and approvals](../reference/permissions.md)
-5. Save and check the next run or queue. For a scheduled task, use **Run now** to verify it. Running an active one-time task early consumes that run.
+5. Check the next run and select **Create**. Your task appears in the list.
+
+   ![① Enter the task description. ② Check the next run shown in the editor. ③ Click Create to add the task to the list.](../../../readme/en/automation-schedule.png)
+
+6. Open the scheduled task and choose **Run now**, then check **Run history**. Running an active one-time task early consumes that run.
+
+   ![① Run the task now. ② Open Run history and wait for Succeeded. ③ Click View conversation to read the actual output.](../../../readme/en/automation-run-history.png)
 
 > Read notes updated this week in “Weekly Reports”. Summarize completed work and follow-up items with each source path. Leave the output in the chat.
 

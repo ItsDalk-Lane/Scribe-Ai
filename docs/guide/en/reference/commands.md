@@ -46,6 +46,6 @@ For example, use `/export Research/Interview Notes.md`. Create the parent folder
 
 Search the command palette for **Scribe Ai** to find **Open agent chat**, **Manage background assistants**, and **View annotations whose note is missing**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
 
-The ribbon also opens the annotations, usage, and settings panels, plus Automation in preview builds. The note header opens regular chat, note chat history, and eligible project chats in builds with note projects.
+The ribbon also opens the annotations, usage, and settings panels, plus Automation in preview builds. The note header opens regular chat and note chat history.
 
 [Chats and history](../workflows/chats.md) · [Troubleshooting](troubleshooting.md)

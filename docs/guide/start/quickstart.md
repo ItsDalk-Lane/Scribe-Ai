@@ -42,4 +42,4 @@
 
 - 在笔记里选择一段文字，试用「评论」或「备注」。见[编辑器、快捷操作与批注](../workflows/editor.md)。
 - 用几个相互独立的来源做一次核对，要求按来源列证据。见[引用资料与分析附件](../workflows/attachments.md)。
-- 如果反复使用同一批资料，为目录配置一个项目。见[笔记项目与工作区](../workflows/projects.md)。
+- 在 Agent 空白对话的输入区选择工作目录。见[工作区](../workflows/projects.md)。
