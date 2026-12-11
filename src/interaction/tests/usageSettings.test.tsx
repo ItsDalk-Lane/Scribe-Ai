@@ -221,7 +221,8 @@ void test('the usage dialog owns the filters and releases the ledger subscriptio
 });
 
 void test('model trace reads original requests, filters whole sessions and opens either all calls or one send', async t => {
-	const directory = await mkdtemp(join(await realpath(tmpdir()), 'scribe-usage-trace-'));
+	const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'scribe-usage-trace-'));
+	const directory = join(sandbox, 'sessions');
 	const { createConversationStore } = await import('../../orchestration/storage/conversationStore');
 	const store = createConversationStore(directory, undefined, undefined, undefined, true);
 	assert.ok(store.modelTraces);
@@ -229,7 +230,7 @@ void test('model trace reads original requests, filters whole sessions and opens
 	t.after(async () => {
 		// 首批记录可先显示，完整索引稍后才写入临时目录。
 		await Promise.allSettled(refreshes.mock.calls.map(call => call.result).filter(result => result !== undefined));
-		await rm(directory, { recursive: true, force: true });
+		await rm(sandbox, { recursive: true, force: true });
 	});
 	const instruction = 'Inspect imported notes';
 	const base = [

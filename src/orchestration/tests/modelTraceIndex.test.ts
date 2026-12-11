@@ -21,8 +21,9 @@ function call(id: string, content: string): ConversationEntry[] {
 }
 
 void test('trace summaries survive reload, refresh changed sessions and resolve live and compressed byte ranges', async t => {
-	const root = await mkdtemp(join(await realpath(tmpdir()), 'scribe-trace-index-'));
-	t.after(() => rm(root, { recursive: true, force: true }));
+	const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'scribe-trace-index-'));
+	t.after(() => rm(sandbox, { recursive: true, force: true }));
+	const root = join(sandbox, 'sessions');
 	const open = () => createConversationStore(root, undefined, undefined, undefined, true);
 	const store = open();
 	const large = '多字节原始输入🪶'.repeat(6000);
