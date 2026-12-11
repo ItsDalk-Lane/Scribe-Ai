@@ -8,8 +8,21 @@ A skill packages instructions you can reuse, with optional templates or supporti
 
 1. Open **Settings → Scribe Ai → Skills**. Open a skill to check its instructions, origin, and supporting files.
 2. Choose **Add skill**. **Local import** accepts a folder with `SKILL.md`, a ZIP archive, or a Markdown file. **System search** finds skills from other tools and imports copies. You can also restore available built-in skills.
+
+   ![① Open Skills in the Scribe Ai settings. ② Click Add skill. ③ Choose Local import to open the dialog where you can select or drop a skill package.](../../../readme/en/skills-add-menu.png)
+
 3. Review the import preview, including name conflicts, dependencies, and bundled files. Confirm the import and enable the skill.
-4. In Agent chat, use `/skills` to browse skills or type `$` to choose one that supports manual invocation. An enabled skill that supports discovery can also be selected by the Agent.
+
+   ![① Expand Included files to review the skill instructions and template. ② Click Import to add the skill to the list.](../../../readme/en/skills-import-preview.png)
+
+   ![① Find the imported release-checklist skill. ② Check its toggle. Once enabled, the skill can be selected in eligible chats.](../../../readme/en/skills-library-enabled.png)
+
+4. In Agent chat, use `/skills` to browse skills, or type `$` followed by part of the skill name to narrow the list. Select the skill, then describe the task. An enabled skill that supports discovery can also be selected by the Agent.
+
+   ![① Type $release to search for the example skill. ② Select release-checklist to add it to this message.](../../../readme/en/skills-mention-picker.png)
+
+   ![① The skill appears as a label in the composer. Write your task after it. The selected skill is included when you send the message.](../../../readme/en/skills-mention-selected.png)
+
 5. To capture a recurring workflow, use **Add skill → Create with Agent** with the built-in `skill-creator` available. Review the draft before installing it.
 
 The Skills settings let you configure shared folders and limit the size of the catalog sent to models. If you cannot find a skill, check its scope, location, enabled state, and loading errors.
@@ -28,8 +41,22 @@ Enable the built-in `visualize` skill, attach data in the main Agent chat, and a
 
 Go to **Settings → Scribe Ai → Subagents** to set the mode, concurrency, and delegation depth. Create a role with a name, description, instructions, and optionally a model and read-only restriction. The built-in `explorer` role can gather evidence without writing. The `worker` role suits a bounded task that may include edits. If supported, automatic delegation can select a less expensive enabled model at the same endpoint for read-only work.
 
+![① Open the Subagents settings. ② Choose Only when requested to delegate when you specify a role or ask for help. ③ Click Add role to open the role editor.](../../../readme/en/subagents-settings.png)
+
 > Ask one read-only subagent to check the owners and another to check deadlines. Each should quote its evidence. Combine their findings and keep both values when they conflict.
 
-Open the subtask area in the main chat to view activity, read reports, or add instructions. Use **Manage background assistants** in the command palette to find work that needs attention. When delegating edits in parallel, assign separate files or explicitly bounded changes.
+1. Run `/agents` in Agent chat to list the roles. Select `explorer`, describe which note to check and what evidence to return, then send the task.
+
+   ![① Select explorer from the /agents list. The selected role is added to the task you are composing.](../../../readme/en/subagents-role-picker.png)
+
+2. Click the subtask status above the composer to see which assistants are running, waiting, or done. Choose a task to open its conversation.
+
+   ![① Click the subtask status above the composer. ② The list shows Owner check as done. Click it to open the subagent conversation.](../../../readme/en/subagents-task-status.png)
+
+3. Read the report in the subagent conversation, check its source, and provide further instructions if needed.
+
+   ![① The report in the subagent conversation shows the owner, source note, and line number.](../../../readme/en/subagents-task-report.png)
+
+Use **Manage background assistants** in the command palette to find work that needs attention. When delegating edits in parallel, assign separate files or explicitly bounded changes.
 
 [Agent tasks, plans, and goals](agent.md) · [Permissions and approvals](../reference/permissions.md) · [Model request traces](../reference/usage.md)
