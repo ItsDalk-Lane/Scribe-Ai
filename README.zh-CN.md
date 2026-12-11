@@ -4,7 +4,7 @@
 
 在 Obsidian 里和笔记对话、整理资料，并使用你配置的模型执行 AI 任务。
 
-[在 Obsidian 中安装](https://community.obsidian.md/plugins/scribe-ai) · [快速上手](#快速上手) · [看操作演示](#先看计划再批准执行)
+[在 Obsidian 中安装](https://community.obsidian.md/plugins/scribe-ai) · [完整使用文档](https://itsdalk-lane.github.io/Scribe-Ai/) · [快速上手](#快速上手) · [看操作演示](#先看计划再批准执行)
 
 ![在 Obsidian 的普通对话中，引用《读书会纪要》并整理出三条待办](docs/readme/zh-CN/regular-chat.png)
 

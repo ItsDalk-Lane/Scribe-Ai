@@ -4,7 +4,7 @@
 
 Chat with your notes, organize research, and run AI tasks inside Obsidian with a model you configure.
 
-[Install in Obsidian](https://community.obsidian.md/plugins/scribe-ai) · [Quick start](#quick-start) · [Watch the demos](#review-a-plan-then-run-it)
+[Install in Obsidian](https://community.obsidian.md/plugins/scribe-ai) · [User guide](https://itsdalk-lane.github.io/Scribe-Ai/en/) · [Quick start](#quick-start) · [Watch the demos](#review-a-plan-then-run-it)
 
 ![Regular chat in Obsidian answers a question about the attached Book Club Notes with three action items](docs/readme/en/regular-chat.png)
 
