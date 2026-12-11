@@ -6,7 +6,9 @@ Scribe Ai saves chats and plugin state locally in your vault. Cloud models and e
 
 ## Where data lives
 
-Go to **Settings → Scribe Ai → Advanced → Data directory** to see **App data** and **App logs** and open their folders. Plugin data is under the vault's hidden `.scribe-ai/` directory.
+Go to **Settings → Scribe Ai → Advanced → Data directory** to see **Plugin data** and **Diagnostic logs** and open their folders. Plugin data is under the vault's hidden `.scribe-ai/` directory.
+
+![① Open Advanced and find Data directory. ② Hover over the question mark by Plugin data to see the full path. ③ Click Open folder to see it in your file manager. ④ Diagnostic logs has its own Open folder button on the next row.](../../../readme/en/data-storage-folders.png)
 
 | Data | Where to find it |
 | --- | --- |
@@ -22,6 +24,12 @@ Markdown export is for reading chat messages. Back up application data if you ne
 
 ## What can be sent outside the machine
 
+Review the selected model and attached references in the composer before sending. To check the endpoint, open its Base URL in **Models**. To check annotation sharing, go to **Services → Comments and remarks**.
+
+![① Check the model selected in the composer. ② Check the attached Launch Brief note. ③ Click the cross on its reference label to remove it.](../../../readme/en/data-outgoing-composer.png)
+
+![① Open Comments and remarks in Services. ② Check Send annotations with referenced notes. When enabled, relevant annotations can be included when you attach a note.](../../../readme/en/data-annotation-sharing.png)
+
 | Feature | Recipient and material |
 | --- | --- |
 | Regular and Agent chat | The selected model endpoint can receive instructions, selected history, sources, annotations, and relevant tool results |
@@ -35,9 +43,22 @@ Markdown export is for reading chat messages. Back up application data if you ne
 
 Check forwarding and processing settings even when the endpoint is on a local network. After changing models, proxies, or external services, review the recipient again. Providers can charge for requests. [Usage and model request traces](usage.md)
 
+### Review the destination before resuming
+
+1. In an Agent chat with a resumable task, click **Review before resuming** in the composer.
+
+   ![① Click the Review before resuming play icon. It opens a review window before the first request is sent.](../../../readme/en/data-resume-action.png)
+
+2. Check the destination and model, expand the original attachments, and read the first request. Select **Resume task** when ready. Later requests can include more chat history and new tool results.
+
+   ![① Check the destination and the model below it. ② Expand the files and folders from the saved task. ③ Scroll through the contents of the first request. The address here belongs to the local demo.](../../../readme/en/data-resume-review.png)
+
 ## Clean up or migrate
 
 - Under **Advanced**, set the log and temporary result retention periods. **Clear cache** removes diagnostic logs and eligible temporary tool output. Save any error details you need before clearing.
+
+  ![① Use Log retention to choose how long logs are kept. ② The next dropdown sets the lifetime of temporary results. ③ Clear cache removes diagnostic logs and eligible temporary tool output.](../../../readme/en/data-log-retention.png)
+
 - Back up the vault including hidden application data. Check what your chosen sync or backup tool actually includes.
 - On a new device, verify credentials, proxy settings, working folders, and automation. Markdown exports and copies of plugin files do not transfer Obsidian Secret Storage.
 - Logs and request records can include note text and private paths. Share only the relevant parts and remove sensitive details first.

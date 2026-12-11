@@ -6,6 +6,8 @@
 
 Open **Obsidian Settings → Scribe Ai**.
 
+![① Select Scribe Ai in the Obsidian settings sidebar. ② Open Services. ③ Choose Document analysis to see the PDF model and file parsing settings.](../../../readme/en/commands-settings-tabs.png)
+
 | Tab | Settings |
 | --- | --- |
 | General | Placement of chat and panels, confirmation for deletion and archiving, smooth caret, media output folders, and Windows shell choice |
@@ -20,6 +22,8 @@ Open **Obsidian Settings → Scribe Ai**.
 ## Slash commands
 
 Type `/` at the start of the composer to see the commands available there. Some entries depend on your model, history, active task, and queue.
+
+![① Type / at the start of the composer. ② The menu lists commands and what they do. Type more to filter it. Select a command to open its panel or enter its input mode.](../../../readme/en/commands-slash-menu.png)
 
 | Command | What it does | Chats |
 | --- | --- | --- |
@@ -45,6 +49,10 @@ For example, use `/export Research/Interview Notes.md`. Create the parent folder
 ## Obsidian command palette and ribbon
 
 Search the command palette for **Scribe Ai** to find **Open agent chat**, **Manage background assistants**, and **View annotations whose note is missing**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
+
+![① Open the Obsidian command palette and search for Scribe Ai. ② Select Manage background assistants to see subtasks that need attention.](../../../readme/en/commands-command-palette.png)
+
+![① The Manage background assistants window lists subtasks that need attention. ② This message appears when there are none.](../../../readme/en/commands-background-assistants.png)
 
 The ribbon also opens the annotations, usage, and settings panels, plus Automation in preview builds. The note header opens regular chat and note chat history.
 

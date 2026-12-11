@@ -15,10 +15,29 @@ Record when the issue happened, which model you chose, and where you started the
 | Chat answers, but tools are missing | Use Agent chat and verify that both the model and connection protocol support tool calling |
 | A resumed or queued message shows a different destination | Compare the previous and current model addresses. Confirm that the attached material can go to the new destination before continuing |
 
+### Narrow down a connection failure
+
+1. Go to **Settings → Scribe Ai → Models**, expand the provider, and click the pencil by the model. Check the Base URL and protocol, then click **Test chat connection**.
+
+   ![① Check the Base URL being tested. ② Click Test chat connection. ③ Read the result beside the button. If the server returns HTTP 401 as in this demo, check the selected credentials, access, and endpoint.](../../../readme/en/troubleshoot-test-failure.png)
+
+2. If the chat fails, read the error on the task and run `/warnings` to check recent connection diagnostics. A server rejection can appear on the task itself. If the endpoint cannot be reached, the diagnostic log can show the connection error and its time.
+
+   ![① Check the error on the failed chat turn. Here the server's HTTP 401 appears on the Task failed line.](../../../readme/en/troubleshoot-chat-failure.png)
+
+   ![① Run /warnings to open Diagnostic log. ② Compare the error time and endpoint. ECONNREFUSED indicates that the endpoint refused the connection. Check that the service is running on the expected port.](../../../readme/en/troubleshoot-warnings-panel.png)
+
+3. Run the test again after correcting the connection. Save the settings and send a short message to verify the chat itself.
+
+   ![① Correct the demo endpoint's Base URL. ② Click Test chat connection again. ③ After Connection succeeded appears, save and verify with a short chat message.](../../../readme/en/troubleshoot-test-recovery.png)
+
 ## Files, attachments, and editor
 
 - **A source is missing from the answer.** Check the references, project scope, and file version. Ask for a specific path, property, or heading, along with a quote and line number.
 - **PDF or Office analysis fails.** Check **Services → Document analysis** for the selected PDF model or file parsing key. Verify file format and size. Try a small supported file.
+
+  ![① Open Document analysis under Services. ② Check the PDF analysis model. ③ If you use file parsing, check its API key below. Each route uses the model or credentials selected here.](../../../readme/en/troubleshoot-document-settings.png)
+
 - **Image or video is unreadable.** Check input support and the media settings. Local video requires FFmpeg, and remote links must be publicly accessible HTTPS. Check whether file parsing is configured for a supported fallback.
 - **Completion does not appear.** Verify that the feature is enabled, the key and model work, and the cursor position supports completion. Check recent completions for timeout, duplicate output, or other reasons.
 - **An annotation cannot find its source.** Open **Comments and remarks** to recover the text. Use the missing-note command if the note moved or disappeared.
@@ -36,8 +55,16 @@ Record when the issue happened, which model you chose, and where you started the
 | A schedule did not start | In a preview build with Automation, confirm Obsidian and Scribe Ai are running. Check the schedule, time zone, idle threshold, and window. A busy chat can delay a run. Select a new target if the original chat was archived or deleted |
 | A summary was not written | Check the folder, whether the note was edited after enabling the rule, and whether its existing `摘要` property is text. A subsequent edit can make an older result stale |
 
+### Check why an MCP tool list is empty
+
+![① Open MCP in the plugin settings. ② Click the saved server's name to open its configuration and tool list.](../../../readme/en/troubleshoot-mcp-disabled.png)
+
+![① Check the connection status. ② Check Enable server and save any changes. ③ Open Tools. This disabled demo server lists no tools. Once connected, check the individual tool toggles.](../../../readme/en/troubleshoot-mcp-tools.png)
+
 ## Report a problem
 
-Record your plugin version, Obsidian version, OS, model, protocol, and the smallest steps that reproduce the problem. Look for relevant information under **Advanced → Data directory → App logs**, or in the preview **Model request trace**. Share only the necessary excerpts and remove keys, private paths, and note contents.
+Record your plugin version, Obsidian version, OS, model, protocol, and the smallest steps that reproduce the problem. Look for relevant information under **Advanced → Data directory → Diagnostic logs**, or in the preview **Model request trace**. Share only the necessary excerpts and remove keys, private paths, and note contents.
+
+![① Under Advanced, use Open folder next to Diagnostic logs and look for records around the time of the issue. ② Note the current plugin version from the same page.](../../../readme/en/troubleshoot-report-details.png)
 
 [Report on GitHub](https://github.com/ItsDalk-Lane/Scribe-Ai/issues) · [Documentation home](../README.md)
