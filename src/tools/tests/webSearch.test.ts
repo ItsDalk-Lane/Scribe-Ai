@@ -432,3 +432,67 @@ void test('对话与侧聊直接查询和抓取网页，仍拦截无效地址及
 	assert.equal((await call(layer, 'web_search', { query }, disabled, approve)).isError, true);
 	assert.equal(calls.length, 4);
 });
+
+void test('网页定位保留网址、标题和关键词，可在本任务本地还原。综合检索仍保留原预算', async () => {
+	const { settings, select, layer, calls, setRows } = fixture();
+	select('deepseek');
+	settings.webSearch!.summaryLimit = 2000;
+	const rows = Array.from({ length: 4 }, (_, i) => ({ title: '资料' + i, url: resultUrl + i,
+		summary: '🌱'.repeat(700) + '展馆指南' + i + '。'.repeat(300) }));
+	setRows(rows);
+	const run = await runContext('ask', { instruction: '打开博物馆网站，保存展馆指南。' });
+	const input = { query: '展馆指南' };
+	const page = JSON.parse((await call(layer, 'web_search', input, run)).content) as { results: typeof rows };
+	assert.equal(page.results.length, 4);
+	for (const [i, row] of page.results.entries()) {
+		assert.equal(row.title, rows[i]!.title);
+		assert.equal(row.url, rows[i]!.url);
+		assert.ok(row.summary.includes('展馆指南' + i));
+		assert.ok([...row.summary].length <= 402);
+	}
+	const count = calls.length;
+	const expanded = await call(layer, 'web_search', { ...input, expand: [1] }, run);
+	assert.ok(expanded.content.includes(rows[0]!.summary));
+	assert.equal(calls.length, count);
+	const research = await runContext('ask', { instruction: '打开网站比较不同来源的展馆指南。' });
+	assert.ok((await call(layer, 'web_search', input, research)).content.includes(rows[0]!.summary));
+});
+
+void test('长搜索按相关原文节选，序号只在原任务和原配置下本地展开，保留顺序、元数据与脱敏', async () => {
+	const { settings, select, layer, calls, setRows } = fixture();
+	select('deepseek');
+	settings.webSearch!.summaryLimit = 5000;
+	const rows = Array.from({ length: 5 }, (_, i) => ({
+		title: '来源' + i, url: resultUrl + i, authority: i,
+		summary: i === 0 ? '短摘要' : '🌱'.repeat(3300) + '实测结果' + i + 'deepseek-fixture' + '末尾'.repeat(400),
+	}));
+	setRows(rows);
+	const run = await runContext('ask');
+	const input = { query: '实测结果' };
+	const result = await call(layer, 'web_search', input, run);
+	const page = JSON.parse(result.content) as { results: typeof rows; shortened: number[] };
+	assert.deepEqual(page.shortened, [2, 3, 4, 5]);
+	assert.deepEqual(page.results[0], rows[0]);
+	for (const [i, row] of page.results.entries()) {
+		assert.equal(row.url, rows[i]?.url);
+		assert.equal(row.authority, i);
+		if (i) assert.ok(row.summary.includes('实测结果' + i));
+		assert.ok([...row.summary].length < 1510);
+	}
+	assert.doesNotMatch(result.content, /deepseek-fixture|\\u[dD][89a-fA-F]/u);
+	const expand = (indices: unknown, ctx = run) =>
+		call(layer, 'web_search', { ...input, expand: indices }, ctx, () => assert.fail('展开不得再次申请联网'));
+	const full = await expand([4, 2, 4]);
+	assert.equal(full.isError, false, full.content.slice(0, 100));
+	assert.deepEqual((JSON.parse(full.content) as { results: unknown[] }).results, [4, 2].map(i =>
+		({ index: i, ...rows[i - 1], summary: rows[i - 1]!.summary.replace('deepseek-fixture', '[已隐藏]') })));
+	assert.equal((await expand([2], await runContext('ask'))).isError, true);
+	for (const bad of [[], 1, [6], [0], [2, '3']]) assert.equal((await expand(bad)).isError, true);
+	settings.webSearch!.summaryLimit = 50;
+	assert.equal((await expand([2])).isError, true);
+	assert.equal(calls.length, 1);
+	settings.webSearch!.summaryLimit = 0;
+	const unlimited = await call(layer, 'web_search', input, run);
+	assert.doesNotMatch(unlimited.content, /shortened|deepseek-fixture/u);
+	assert.match(unlimited.content, /🌱{3300}/u);
+});

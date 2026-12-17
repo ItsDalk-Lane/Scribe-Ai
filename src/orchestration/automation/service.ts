@@ -292,7 +292,7 @@ export function createAutomationService({
 				if (id) throw new Error('Target conversation is busy');
 				continue;
 			}
-			const rows = target ? await sessions.listConversations() : [];
+			const rows = target ? await sessions.listConversations(target) : [];
 			if (disposed) return;
 			if (rule.kind === 'idle' && idleWait(task, { now: clock(), lastInput, busy: sessions.isBusy() })) continue;
 			const existing = rows.find(row => row.id === target);
@@ -520,7 +520,7 @@ export function createAutomationService({
 		}
 		run.finishedAt = clock();
 		try {
-			if (run.conversationId && !(await sessions.listConversations()).some(row => row.id === run.conversationId)) run.conversationId = undefined;
+			if (run.conversationId && !(await sessions.listConversations(run.conversationId)).some(row => row.id === run.conversationId)) run.conversationId = undefined;
 		} catch { /* The conversation link can still be used if listing was temporarily unavailable. */ }
 		await saveResult(task, run);
 	}

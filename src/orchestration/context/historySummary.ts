@@ -64,7 +64,9 @@ function compactHistoryLine(run: SavedRun): string {
 	const question = excerpt(run.request.instruction, 300);
 	const final = [...run.state.messages].reverse().find(({ role, local, incomplete, toolCalls, progressUpdate, subagentActivity, content }) =>
 		role === 'assistant' && !local && !incomplete && !toolCalls?.length && !progressUpdate && !subagentActivity && content.trim());
-	return `轮次 ${run.state.taskId}\n用户：${question}${final ? `\n答复：${excerpt(final.content, 330)}` : ''}`;
+	// 超长原稿可按轮次回查。只保留问题，避免把较早生成的大段正文重复塞进交接摘要。
+	const retainReply = final && (final.content.length <= 1_000 || lasting.test(final.content));
+	return `轮次 ${run.state.taskId}\n用户：${question}${retainReply ? `\n答复：${excerpt(final.content, 330)}` : ''}`;
 }
 
 export function searchHistory(ctx: RunContext, runs: readonly SavedRun[], query: string, offset: number): string {
@@ -106,7 +108,9 @@ function summaryMaterial(ctx: RunContext, run: SavedRun, previous?: SavedRun): {
 	// 先保留用户原话。只有笔记或答复有线索时，才需要归纳其含义。
 	if (!stated && !(sources.length && (sources.some((text) => lasting.test(text))
 		|| replies.some(({ content }) => lasting.test(content))))) return;
-	const priorSources = stated && !sources.length && users.some((text) => refersBack.test(text)) ? noteSources(ctx, previous) : [];
+	const priorSources = stated && !sources.length && users.some((text) => refersBack.test(text))
+		&& previous && ownHistory(previous) && ownHistory(run) && sameWorkspace(ctx, previous) && sameWorkspace(ctx, run)
+		? noteSources(ctx, previous) : [];
 	return { stated, lines: [
 		...(ctx.task.request.workspace?.mode === 'directory' || run.request.workspace?.mode === 'directory'
 			? [`来源工作区 ${run.request.workspace?.path ?? ctx.vaultRoot ?? ctx.cwd}，其中相对路径以该目录为基准。`] : []),
@@ -120,15 +124,15 @@ function summaryMaterial(ctx: RunContext, run: SavedRun, previous?: SavedRun): {
 /** 优先保留较近的记录，JSON 转义计入预算。交接只引用实际记录。 */
 export function boundedHandoff(prioritized: Iterable<string>, room: number): string {
 	let remaining = Math.min(4_096, room - 320);
-	const selected: string[] = [];
+	const selected = new Set<string>();
 	for (const entry of prioritized) {
-		if (!entry) continue;
+		if (!entry || selected.has(entry)) continue;
 		const size = Buffer.byteLength(JSON.stringify(xmlText(entry)));
 		if (size > remaining) continue;
-		selected.push(entry);
+		selected.add(entry);
 		remaining -= size;
 	}
-	return selected.join('\n');
+	return [...selected].join('\n');
 }
 
 function lastDroppedRun(runs: SavedRun[], dropped: ReadonlySet<Message>): number {
@@ -155,7 +159,13 @@ export function createHistorySummarizer(runs: SavedRun[], ctx: RunContext, servi
 	let attempted: 'saved' | 'failed' | undefined;
 	let preparing: Promise<Awaited<ReturnType<NonNullable<RunContext['summarizeHistory']>>>> | undefined;
 	const summarize: NonNullable<RunContext['summarizeHistory']> = async (dropped, room, maxBytes, proactive) => {
-		const end = lastDroppedRun(runs, dropped);
+		let end = lastDroppedRun(runs, dropped);
+		// 预整理不能将原始取证和紧邻的确认拆开，否则留下的确认语句将失去所指。
+		const next = runs[end + 1];
+		if (proactive && end >= 0 && next && ownHistory(runs[end]!) && sameWorkspace(ctx, runs[end]!)
+			&& ownHistory(next) && sameWorkspace(ctx, next)
+			&& lasting.test(next.request.instruction) && refersBack.test(next.request.instruction)
+			&& noteSources(ctx, runs[end]).length) end++;
 		const existing = summary?.text;
 		const reuse = existing && dropped.size ? { status: 'reused' as const, text: existing, requestId: summary?.requestId } : { status: 'none' as const };
 		if (end < 0 || end <= covered) return reuse;

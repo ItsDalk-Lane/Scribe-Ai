@@ -50,12 +50,13 @@ async function notes(t: TestContext, count: number, wait: (path: string) => Prom
 }
 
 void test('independent note reads reach the next request and the saved conversation in model order; only delivered pages authorize overwrites', { timeout: 8000 }, async (t) => {
-	let readSecond!: () => void, startedThree!: () => void;
+	let readSecond!: () => void, startedFour!: () => void;
 	const second = new Promise<void>((resolve) => { readSecond = resolve; });
-	const group = new Promise<void>((resolve) => { startedThree = resolve; });
+	const group = new Promise<void>((resolve) => { startedFour = resolve; });
 	let count = 0;
 	const { app, cwd, files, activity } = await notes(t, 5, async (path) => {
-		if (++count === 3) startedThree();
+		// 路径核验的完成顺序由文件系统决定。等四个实际读取都已进入，才允许第一个退出。
+		if (++count === 4) startedFour();
 		await group;
 		if (path === '0.md') await second;
 	}, (path) => { if (path === '1.md') readSecond(); });
@@ -68,6 +69,7 @@ void test('independent note reads reach the next request and the saved conversat
 		requests.push(request);
 		return fakeStream(emptyModelResponse('核对', batches.shift()));
 	} }, [readTools, writeTools]);
+	t.after(() => sessions.dispose());
 	const conversationId = 'ordered-local-reads';
 	const busyTransitions: boolean[] = [];
 	const result = await sessions.submit({ conversationId, instruction: '核对笔记', refs: [] }, {
@@ -136,7 +138,8 @@ void test('an interrupted parallel read batch can reopen with each id paired onc
 	pause = () => sessions.pause(handle.taskId);
 	assert.equal((await handle.result).status, 'interrupted');
 	assert.ok(activity.peak >= 2);
-	assert.ok(!activity.starts.includes('3.md'));
+	// 并发路径复核的完成顺序由文件系统决定。第二次实际读取触发暂停后不能再有新读取。
+	assert.equal(activity.starts.length, 2);
 	const run = (await sessions.openConversation(conversationId))!.runs[0]!;
 	assert.ok(canResumeRun(run));
 	assert.deepEqual(run.state.pendingCalls.map(({ id }) => id), files);

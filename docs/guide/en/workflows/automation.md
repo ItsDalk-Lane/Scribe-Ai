@@ -4,7 +4,7 @@
 
 Open **Automation** from the Scribe Ai ribbon menu. Tasks are scheduled while the local Obsidian app and plugin are active. Consider sleep, app closure, and plugin disablement when choosing a schedule.
 
-> These steps are written for the 1.2.3 guide. If Automation is missing from the ribbon menu, check your installed version under **Settings → Scribe Ai → Advanced**.
+> These steps are written for the 1.2.4 guide. If Automation is missing from the ribbon menu, check your installed version under **Settings → Scribe Ai → Advanced**.
 
 ## Choose a trigger
 

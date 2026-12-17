@@ -1,5 +1,7 @@
 import { askUserQuestionName } from '../tools/askUserQuestion';
 import { realpath } from 'node:fs/promises';
+import { clearProgramEvidence } from '../tools/programmaticRead';
+import { clearNoteEvidence } from '../tools/noteEvidence';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { relative, resolve } from 'node:path';
 import { taskMessage } from '../orchestration/context/contextBuilder';
@@ -25,6 +27,7 @@ import { InitialContextBudgetError } from './modelCoordinator';
 import { explicitNoteTargets } from './noteTargets';
 import { assistantMessageId } from './runState';
 import { heldReply, nextTurnAction } from './turnDecision';
+import { declinedQuestion, deliveryGap, deliveryReminder, type DeliveryGap } from './deliveryCheck';
 
 const MAX_UNCHANGED_RESULTS = 3;
 /** 连续超过两分钟未输出正文时，在下一次模型调用附加临时阶段性说明提醒。 */
@@ -334,7 +337,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						}
 					}
 					for (const call of state.pendingCalls) await rememberResumeChange(call, 'pending');
-					resumePrompt = { role: 'user', content: '从已保存且经应用核对的进度继续。已完成的读取范围、证据行和成功写入回执可以直接用于交付，无需重读、补读或回读验证。只做未完成的步骤。未执行的创建可按保存的参数提交，仍需重新审批。编辑已有内容且缺少所需原文时才读取，保留原有写入保护。' };
+					resumePrompt = { role: 'user', content: '从已保存且经应用核对的进度继续。复用仍有效的读取范围、证据行和成功写入回执。按原要求只补未完成的步骤和缺失的验证。未执行的创建可按保存的参数提交，仍需重新审批。编辑已有内容且缺少所需原文时才读取，保留原有写入保护。' };
 					outputSoFar = latestIncompleteReply(state.messages);
 					if (outputSoFar) resumePrompt.content += '上一段回复尚未完成，请从已经保存的文字末尾接着写，避免重复。';
 				}
@@ -409,7 +412,12 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						return state;
 					}
 					let lateSteering: Awaited<ReturnType<typeof readSteering>> | undefined;
-					let earlyEndCheck: 'pending' | 'used' | undefined;
+					let earlyEndCheck: 'pending' | 'used' | undefined = state.messages.some(m => m.progressUpdate && !m.toolCalls?.length) ? 'used' : undefined;
+					let pendingCheck: DeliveryGap | undefined;
+					const ordinaryTask = !task.request.intent && !task.request.goalRound && !task.request.target
+						&& !task.request.conversationKind && !task.request.subagentNotice && !task.request.conversationSource
+						&& !ctx.submission && !ctx.subagentId && !ctx.sideChat && !ctx.delegatedRun && !ctx.goalCommand
+						&& ctx.hookToolBudget === undefined;
 					let awaitingCollaboration = false;
 					let hookToolBatches = 0;
 					let emptyHookReply = false;
@@ -424,14 +432,16 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					const finishing = lateSteering !== undefined || nudge;
 					const steering = lateSteering ?? await readSteering(ctx);
 					lateSteering = undefined;
+					const check = steering.length ? undefined : pendingCheck;
+					pendingCheck = undefined;
 					if (nudge) earlyEndCheck = 'used';
 					const restoring = Boolean(resumePrompt);
 					const reminder = resumePrompt ?? (outputSoFar === undefined ? undefined : outputContinuation)
-						?? (nudge && !steering.length ? earlyEndReminder : undefined);
+						?? (nudge && !check && !steering.length ? earlyEndReminder : undefined);
 					resumePrompt = undefined;
-					// 空回复留在聊天记录里，续做请求直接接在上一段正文及配对的工具结果之后。
-					const messages = reminder === earlyEndReminder ? state.messages.slice(0, -1) : state.messages;
-					const baseRequest = reminder ? { ...state, messages: [...messages, reminder] } : state;
+					// 空回复和未验收答复留在时间线里，补查直接接在上次已配对的工具结果之后。
+					const messages = reminder === earlyEndReminder || check ? state.messages.slice(0, -1) : state.messages;
+					const baseRequest = reminder ? { ...state, messages: [...messages, reminder] } : check ? { ...state, messages } : state;
 					const inbox = ctx.inbox?.();
 					const received = collaborationMessages(inbox ?? [], state.messages, ctx.subagentId);
 					const userNotes: Message[] = (inbox ?? []).flatMap((note) => note.from === 'user'
@@ -463,6 +473,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						// 插话在模型请求成功后才写入记录；先让界面把它排在本次新输出之前。
 						for (const message of steering) observer.onEvent?.({ type: 'steer', message });
 						const canPromptProgress = activeMsSinceText >= PROGRESS_UPDATE_INTERVAL_MS
+							&& !tableOnly
 							&& state.turn > 1
 							&& !heldReply(collaboration?.pending())
 							&& outputSoFar === undefined
@@ -475,7 +486,9 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						ctx.skillRun?.rememberCommitted(state.messages);
 						for (;;) {
 							const requestState = steering.length ? { ...baseRequest, messages: [...baseRequest.messages, ...steering] } : baseRequest;
-							try { response = await models.nextTurn(requestState, { ...modelContext, promptMessageCount: state.messages.length, promptResuming: restoring, ...(canPromptProgress && { promptProgressUpdate: true }) }); break; } catch (error) {
+							try { response = await models.nextTurn(requestState, { ...modelContext, promptMessageCount: messages.length,
+								promptResuming: restoring, ...(check && !inbox?.length && { promptDeliveryCheck: deliveryReminder(check) }),
+								...(canPromptProgress && { promptProgressUpdate: true }) }); break; } catch (error) {
 							// 只在模型请求尚未发出时移除插话并继续原任务。
 				if (error instanceof SkillSteeringError) {
 					const index = steering.findIndex((message) => message.id === error.messageId);
@@ -490,7 +503,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					steering.length = 0;
 				} else { throw error; }
 							if (finishing && !collaboration?.pending().blocking) {
-								await update({ status: 'done' });
+								await update(check ? { status: 'partial', error: check.detail } : { status: 'done' });
 								break turns;
 							}
 							if (requestState === baseRequest) throw error;
@@ -532,9 +545,18 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							newInput: finished && (Boolean(lateSteering) || hasNewInboxMessage(ctx, inbox)),
 							collaboration: progress,
 							checkEmptyReply: ctx.hookToolBudget === undefined && finished && !held && !earlyEndCheck && outputSoFar === undefined
-								&& !response.content.trim() && mayHaveStoppedEarly(state.messages),
+								&& !response.content.trim() && !response.structuredOutput && mayHaveStoppedEarly(state.messages)
+								&& !state.messages.some(m => m.role === 'tool' && (m.skipped || m.isError || declinedQuestion(m))),
 						});
-						const progressUpdate = canPromptProgress && !held && calls.length > 0 && Boolean(content.trim()) ? true as const : undefined;
+						// 进度与交付共用一次补查。只在模型自行收尾时判断，插话、截断与协作优先。
+						const progressTurn = response.progressOnly ? 'marked' : canPromptProgress || check?.progressOnly ? 'reminded' : undefined;
+						const gap = next === 'finish' && (ordinaryTask || progressTurn) && !tableOnly && !inbox?.length
+							&& !response.structuredOutput && response.toolsAvailable && outputSoFar === undefined
+							? deliveryGap(task.request.instruction, content, state.messages, ctx.cwd, progressTurn, !ordinaryTask) : undefined;
+						const recheck = gap && !gap.stop && !earlyEndCheck;
+						const progressUpdate = recheck || gap?.progressOnly || (!held && !truncated && content.trim()
+							&& (response.progressOnly || (canPromptProgress && calls.length > 0)))
+							? true as const : undefined;
 						const segmentSummary = !held && response.segmentSummary ? response.segmentSummary : undefined;
 						if (content.trim() || canPromptProgress || steering.length || userNotes.length) {
 							activeMsSinceText = 0;
@@ -580,7 +602,13 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 								continue;
 							}
 						}
-						await update({ status: 'done', waitingForMailbox: false });
+						if (recheck) {
+							earlyEndCheck = 'pending';
+							pendingCheck = gap;
+							continue;
+						}
+						const remaining = gap ?? (!hasFinalText ? check : undefined);
+						await update({ status: remaining ? 'partial' : 'done', waitingForMailbox: false, error: remaining?.detail });
 						break;
 					}
 					if (next === 'incomplete-calls') throw new Error('模型结束了本轮，却没有给出完整的工具请求。');
@@ -682,6 +710,9 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					pendingCalls: [],
 					error: signal.aborted ? undefined : error instanceof Error ? error.message : String(error),
 				}).catch(() => {});
+			} finally {
+				clearProgramEvidence(ctx.readFiles);
+				clearNoteEvidence(task);
 			}
 			return state;
 		},

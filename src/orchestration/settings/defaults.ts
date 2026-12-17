@@ -53,6 +53,8 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 	annotationDisplay: normalizeAnnotationDisplay(undefined),
 	usageLocation: normalizePanelLocation(undefined),
 	automationLocation: normalizePanelLocation(undefined),
+	sideChatLocation: normalizePanelLocation(undefined),
+	subagentLocation: normalizePanelLocation(undefined),
 	videoLinkModel: null,
 	communication: { credentialIds: {}, proxyUrl: '', providerNames: {}, baseUrls: {}, protocols: {} },
 };
@@ -247,6 +249,8 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 		annotationDisplay: normalizeAnnotationDisplay(stored.annotationDisplay),
 		usageLocation: normalizePanelLocation(stored.usageLocation),
 		automationLocation: normalizePanelLocation(stored.automationLocation),
+		sideChatLocation: normalizePanelLocation(stored.sideChatLocation),
+		subagentLocation: normalizePanelLocation(stored.subagentLocation),
 		...(stored.media !== undefined && { media: normalizeMediaSettings(stored.media, false, modelOverrides) }),
 		...(videoModel && { videoModel }),
 		videoLinkModel: (stored.videoLinkModel === undefined ? videoModel : validAnalysisModel(stored.videoLinkModel)) ?? null,

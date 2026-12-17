@@ -19,7 +19,7 @@ import { chatTaskTools } from '../../tools/chatTaskTools';
 import type { ChatTask } from '../storage/chatTasks';
 import { readTools } from '../../tools/readTools';
 import { createContextBuilder, inputBytes, taskMessage } from '../context/contextBuilder';
-import { conversationHistory } from '../context/conversationHistory';
+import { conversationHistory, sideReferenceCount } from '../context/conversationHistory';
 import { createRunSummarizer } from '../context/runSummary';
 import { createHistorySummarizer, searchHistory } from '../context/historySummary';
 import { chatConstraints, constraintReminder } from '../context/chatConstraints';
@@ -31,6 +31,68 @@ import { createConversationStore } from '../storage/conversationStore';
 import { scribeDataPaths } from '../storage/paths';
 
 const context = createContextBuilder({ all: () => [], find: () => undefined });
+
+void test('原样回放的文件回执仍须在发送后按当前权限确认，不能误认本轮的未交付读取', async () => {
+	const page = (path: string): Message => ({
+		role: 'tool', toolCallId: path, toolName: 'Read', content: '1\t内容',
+		fileRead: { path, fingerprint: 'v1', start: 0, end: 1, lineCount: 1 },
+	});
+	const previous = page('prior.md');
+	const ctx = runContext([{ role: 'user', content: '上次的问题' }, previous, page('limited.md')]);
+	ctx.permissions.canRead = () => true;
+	ctx.permissions.readLines = path => path === 'limited.md' ? [1, 1] : undefined;
+	const request = await context.build(ctx, [taskMessage(ctx.task.request), page('new.md')], dialogBudget(20_000));
+	assert.equal(ctx.readDelivery.hasFullRead('prior.md', 'v1'), false);
+	ctx.readDelivery.accept(request.messages);
+	assert.equal(ctx.readDelivery.hasFullRead('prior.md', 'v1'), true);
+	assert.equal(ctx.readDelivery.hasFullRead('limited.md', 'v1'), false);
+	assert.equal(ctx.readDelivery.hasFullRead('new.md', 'v1'), false);
+});
+
+void test('历史消息隐藏、改写或原样重复时，摘要边界与审计仍指向原来的任务和消息', async () => {
+	const repeated: Message = { role: 'assistant', content: '相同的原文' };
+	const history: Message[] = [
+		{ role: 'user', content: '先前的问题' },
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'goal-command:1', name: 'Bash', input: {} }] },
+		{ role: 'tool', content: '命令回执', toolCallId: 'goal-command:1', toolName: 'Bash' },
+		{ role: 'tool', content: '旧权限下的资料', toolCallId: 'prior', toolName: 'MemoryRead' },
+		{ role: 'user', content: '后续问题' }, repeated, repeated,
+	];
+	const ctx = runContext(history);
+	ctx.historySources = new Map(history.map((message, i) => [message, {
+		source: { taskId: i < 4 ? 'first' : 'second', messageIndex: i },
+		original: { ...message, id: 'original-' + i },
+	}]));
+	const audits: import('../../types').ContextCompaction[] = [];
+	ctx.record = async event => { if (event.type === 'context-compaction') audits.push(event.compaction); };
+	const current = [taskMessage(ctx.task.request)];
+	const request = await context.build(ctx, current, dialogBudget(20_000), 'overflow');
+	const entries = audits[0]?.retained?.history ?? [];
+	assert.deepEqual(entries.map(entry => entry.source?.messageIndex), [0, 2, 3, 4, 6, 6]);
+	assert.deepEqual(entries.map(entry => entry.id), [0, 2, 3, 4, 6, 6].map(i => 'original-' + i));
+	assert.doesNotMatch(JSON.stringify(request.messages), /旧权限下的资料/u);
+	ctx.preparedHistory = () => ({ throughTaskId: 'first', text: '整理到命令回执', requestId: 'prior-summary' });
+	await context.build(ctx, current, dialogBudget(20_000));
+	assert.deepEqual(audits[1]?.removed?.history.map(entry => entry.source?.messageIndex), [0, 2, 3]);
+	assert.deepEqual(audits[1]?.summaryRequestIds, ['prior-summary']);
+});
+
+void test('预算充足时不产生压缩记录，强制压缩时保留原始出处和未映射的历史位置', async () => {
+	const history: Message[] = [{ role: 'user', content: '上次的问题' }, { role: 'assistant', content: '上次的答案' }];
+	const ctx = runContext(history);
+	const source = { taskId: 'earlier', messageIndex: 4 };
+	ctx.historySources = new Map([[history[0]!, { source }]]);
+	const records: import('../../types').ContextCompaction[] = [];
+	ctx.record = async event => { if (event.type === 'context-compaction') records.push(event.compaction); };
+	const current = [taskMessage(ctx.task.request)];
+	const normal = await context.build(ctx, current, dialogBudget(10_000));
+	assert.equal(normal.contextCompactionId, undefined);
+	assert.equal(records.length, 0);
+	const forced = await context.build(ctx, current, dialogBudget(10_000), 'overflow');
+	assert.equal(records.length, 1);
+	assert.equal(records[0]?.id, forced.contextCompactionId);
+	assert.deepEqual(records[0]?.retained?.history.map(entry => entry.source), [source, { taskId: ctx.task.id, derivedIndex: 1 }]);
+});
 
 void test('提前压缩在请求之间启用，失败和成功的命令仍能定位到实际回执', async () => {
 	const ctx = runContext();
@@ -134,6 +196,51 @@ void test('唤醒来稿正文及出处在验收前后保持相同，当前验收
 	assert.equal(promptText(pending.messages.find(m => m.content === user.content)!), promptText(passed.messages.find(m => m.content === user.content)!));
 	assert.ok(pending.messages.some(m => promptText(m).includes('当前来稿待验收')));
 	assert.ok(passed.messages.some(m => promptText(m).includes('来稿已经验收')));
+});
+
+void test('用户点选的轻应用可以按中文或英文用途直接打开，未获授权时不展示', async () => {
+	const tools = ['Read', 'Write', 'Edit', 'Grep', 'Glob', 'ObsidianSearch', 'read_skill', 'web_search',
+		'AskUserQuestion', 'search_tools', 'OpenSkillApp'].map(name => ({ ...readTools()[0]!, name }));
+	const builder = createContextBuilder({ all: () => tools, find: name => tools.find(tool => tool.name === name) });
+	const ctx = runContext();
+	ctx.permissions.canCallTool = () => true;
+	let selected = false;
+	ctx.skillRun = { canUse: (name: string) => name === 'read_skill' || selected,
+		project: (messages: Message[]) => Promise.resolve({ messages, guidance: '数据统计' }) } as unknown as RunContext['skillRun'];
+	const available = async (instruction: string) => {
+		ctx.task.request.instruction = instruction;
+		const request = await builder.build(ctx, [taskMessage(ctx.task.request)], 50_000);
+		assert.ok(request.tools.length <= 10);
+		return request.tools.map(tool => tool.name);
+	};
+	assert.ok(!(await available('打开轻应用核对笔记')).includes('OpenSkillApp'));
+	selected = true;
+	for (const instruction of ['打开轻应用核对笔记', 'Open the selected mini app']) {
+		assert.ok((await available(instruction)).includes('OpenSkillApp'));
+	}
+});
+
+void test('本地窄范围任务补入已使用的读取能力，查询无匹配时恢复普通清单', async () => {
+	const tools = ['Read', 'Write', 'Grep', 'Glob', 'search_tools'].map(name => ({ ...readTools()[0]!, name }));
+	const builder = createContextBuilder({ all: () => tools, find: name => tools.find(tool => tool.name === name) });
+	const ctx = runContext();
+	ctx.permissions.canCallTool = () => true;
+	ctx.task.request.instruction = '只根据本轮提供的材料，整理结论，只在聊天中交付。';
+	ctx.task.request.refs = [{ path: '附件.md' }];
+	const messages = [taskMessage(ctx.task.request)];
+	const visible = async () => (await builder.build(ctx, messages, 50_000)).tools.map(tool => tool.name);
+	const append = (name: string, content: string) => {
+		const id = 't-' + messages.length;
+		messages.push({ role: 'assistant', content: '', toolCalls: [{ id, name, input: {} }] },
+			{ role: 'tool', toolName: name, toolCallId: id, content });
+	};
+	assert.deepEqual(await visible(), ['Read', 'search_tools']);
+	append('search_tools', '{"tools":[{"name":"Grep","direct":true}]}');
+	assert.deepEqual(await visible(), ['Read', 'Grep', 'search_tools']);
+	append('Grep', '附件.md');
+	assert.deepEqual(await visible(), ['Read', 'Grep', 'search_tools']);
+	append('search_tools', '没有更多匹配的按需工具。');
+	assert.ok((await visible()).includes('Glob'));
 });
 
 void test('按标签询问带出处的字段时先提供结构查询，有缺口或另有要求时展开常规工具', async () => {
@@ -805,6 +912,28 @@ void test('a newly available skill is appended while a revoked skill disappears 
 	assert.match(promptText(revoked.messages.at(-1)!), /校稿：核对事实/u);
 });
 
+void test('聚焦任务临时隐藏目录不写入撤销事件，下一轮仍可复用，真实撤销会提示', async () => {
+	const ctx = runContext();
+	const checkpoints: PromptCheckpoint[] = [];
+	let guidance = '校稿：核对事实';
+	ctx.skillRun = { project: (messages: Message[]) => Promise.resolve({ guidance, messages }) } as unknown as RunContext['skillRun'];
+	ctx.subagentCatalog = '排版助手';
+	ctx.promptContext = createRunPromptContext([], undefined, async item => { checkpoints.push(item); });
+	const build = async (instruction: string) => {
+		ctx.task.request.instruction = instruction;
+		const result = await context.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(8_000));
+		await result.beforeSend?.('https://fixture.test/chat');
+		return result.messages.map(promptText).join('\n');
+	};
+	assert.match(await build('分析工作需求'), /校稿：核对事实[\s\S]*排版助手/u);
+	assert.doesNotMatch(await build('不要使用工具，直接说结论'), /排版助手|核对事实|目录已撤销/u);
+	assert.equal(checkpoints.filter(item => item.section.text.includes('目录已撤销')).length, 0);
+	assert.match(await build('继续工作'), /校稿：核对事实[\s\S]*排版助手/u);
+	guidance = '';
+	ctx.subagentCatalog = undefined;
+	assert.match(await build('重新确认'), /技能目录已撤销[\s\S]*子助手目录已撤销/u);
+});
+
 void test('注入段落的来源可追溯到文件与内容指纹，坏指纹被拒绝', () => {
 	const text = '笔记规则。';
 	const fingerprint = createHash('sha256').update(text).digest('hex');
@@ -855,4 +984,218 @@ void test('清单超过上限仍可查全批；压缩、撤权和重新授权均
 	assert.deepEqual(sections(await builder.build(ctx, current, 40_000)), []);
 	allow = true;
 	assert.deepEqual(sections(await builder.build(ctx, current, 40_000)), sections(compact));
+});
+
+void test('上下文缩短按完整条目保留结构、续查位置和失败状态，不把缺页当完整回执', () => {
+	const long = '证据🌱'.repeat(240);
+	const sample = (toolName: string, value: unknown, keep: number, isError = false) =>
+		JSON.parse(toolResultPreview({ role: 'tool', toolName, content: JSON.stringify(value), isError }, '', true).render(keep)) as Record<string, unknown>;
+	const notes = ['a', 'b', 'c'].map(path => ({ path, fields: [{ quote: long }] }));
+	const first = sample('ObsidianSearch', { total: 20, paths: ['a', 'b', 'c'], notes, complete: true, nextOffset: 10 }, 2);
+	assert.deepEqual(first.paths, ['a', 'b']);
+	assert.deepEqual(first.notes, notes.slice(0, 2));
+	assert.equal(first.nextOffset, 9);
+	assert.equal(first.omittedInContext, 1);
+	assert.equal(first.complete, false);
+	const second = sample('ObsidianSearch', first, 1);
+	assert.equal(second.nextOffset, 8);
+	assert.equal(second.omittedInContext, 2);
+	const selection = sample('BrowserExtract', { count: 3, total: 12, rows: notes }, 1);
+	assert.equal(selection.nextOffset, 10);
+	const receipt = sample('BrowserExtract', { completed: notes, failed: 4, error: '原文有变', verifiedLast: false }, 0, true);
+	assert.deepEqual([receipt.failed, receipt.error, receipt.verifiedLast], [4, '原文有变', false]);
+	const ptc = sample('run_code', { result: 5, citations: notes, incomplete: { failed: 1 } }, 1);
+	assert.deepEqual([ptc.result, ptc.incomplete, ptc.complete], [5, { failed: 1 }, false]);
+	const web = sample('web_search', { results: notes, shortened: [2, 3] }, 1);
+	assert.deepEqual(web.results, notes.slice(0, 1));
+	assert.deepEqual(web.shortened, [2, 3]);
+});
+
+void test('侧聊的参考边界包含工作区、未完成的工具和规则，同一位置的规则合并一次', () => {
+	const { task, model } = runContext();
+	const first: SavedRun = {
+		request: { ...task.request, workspace: { mode: 'directory', path: '/history' } }, model,
+		state: { taskId: 'old', turn: 1, status: 'done', pendingCalls: [], messages: [
+			{ role: 'user', content: '旧任务' },
+			{ role: 'assistant', content: '进度', progressUpdate: true },
+		] },
+		promptCheckpoints: [
+			{ key: 'rules', after: 1, section: { tag: 'project-rules', text: '旧目录规则' } },
+			{ key: 'extra', after: 1, section: { tag: 'reference-material', text: '额外资料' } },
+			{ key: 'note', after: 2, section: { tag: 'reference-material', text: '补充说明' } },
+		],
+	};
+	const pending: SavedRun = {
+		request: task.request, model, partial: '已收到的回复',
+		state: { taskId: 'next', turn: 1, status: 'running', pendingCalls: [{ id: 'one', name: 'Read', input: {} }],
+			messages: [{ role: 'user', content: '新任务' }] },
+	};
+	assert.equal(sideReferenceCount([]), 0);
+	for (const runs of [[first], [pending], [first, pending]]) {
+		const original = JSON.stringify(runs);
+		const expected = conversationHistory({ id: 'side', runs }, true).history!;
+		assert.equal(sideReferenceCount(runs), expected.length);
+		assert.equal(JSON.stringify(runs), original);
+	}
+	assert.equal(sideReferenceCount([first, pending]), 8);
+});
+
+void test('侧聊回执乱序完成仍保留原顺序，发送前逐条核对，授权变化时终止发送', async () => {
+	const skill = (id: string): Message => ({ role: 'tool', toolName: 'read_skill', toolCallId: id, content: '原始凭据' });
+	const history: Message[] = [skill('a'), { role: 'user', content: '普通消息' }, skill('b')];
+	const ctx = runContext(history);
+	ctx.sideChat = true;
+	ctx.sideReferenceCount = history.length;
+	const original = JSON.stringify(history);
+	const checked: string[] = [];
+	let revoked = false;
+	ctx.replaySideSkill = message => {
+		if (message.toolName !== 'read_skill') return undefined;
+		const id = message.toolCallId!;
+		checked.push(id);
+		if (id === 'a') return new Promise(resolve => setImmediate(() => resolve('第一项资料')));
+		return Promise.resolve(revoked ? '资料已撤回' : '第二项资料');
+	};
+	const request = await context.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(40_000));
+	const body = request.messages.map(promptText).join('\n');
+	assert.match(body, /第一项资料[\s\S]*普通消息[\s\S]*第二项资料/u);
+	assert.doesNotMatch(body, /原始凭据/u);
+	await request.beforeSend!('https://fixture.test');
+	assert.deepEqual(checked.slice(0, 2), ['a', 'b']);
+	assert.deepEqual(checked.slice(2).sort(), ['a', 'b']);
+	revoked = true;
+	await assert.rejects(request.beforeSend!('https://fixture.test'), /历史技能授权已变化/u);
+	assert.equal(JSON.stringify(history), original);
+});
+
+void test('侧聊同时遇到已拒绝的读取和同步错误时，仍先报告同步错误并完成所有回执分派', async () => {
+	const history: Message[] = ['一', '二', '三'].map(content => ({ role: 'user', content }));
+	const ctx = runContext(history);
+	ctx.sideChat = true;
+	ctx.sideReferenceCount = history.length;
+	const sent: string[] = [];
+	const failure = new Error('同步读取失败');
+	ctx.replaySideSkill = message => {
+		sent.push(message.content);
+		if (sent.length === 1) return Promise.reject(new Error('异步读取失败'));
+		if (sent.length === 2) throw failure;
+		return undefined;
+	};
+	await assert.rejects(context.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(40_000)), error => error === failure);
+	assert.deepEqual(sent, ['一', '二', '三']);
+});
+
+void test('恢复历史时保留原消息身份和重复位置，仅为实际插入的规则分配派生序号', () => {
+	const message: Message = { role: 'user', content: '从现在起需要标明出处。' };
+	const call: Message = { role: 'assistant', content: '', toolCalls: [
+		{ id: 'memo', name: 'MemorySave', input: {} }, { id: 'sibling', name: 'Read', input: {} },
+	] };
+	const saved: Message = { role: 'tool', content: '写入回执', toolName: 'MemorySave', toolCallId: 'memo' };
+	const sibling: Message = { role: 'tool', content: '原文', toolName: 'Read', toolCallId: 'sibling' };
+	const next: Message = { role: 'assistant', content: '下一轮普通消息' };
+	const ordinary = { ...sibling };
+	const messages = [message, call, saved, sibling, next, ordinary, message];
+	const run: SavedRun = {
+		request: { conversationId: 'context-test', instruction: message.content, refs: [] }, model: runContext().model,
+		state: { taskId: 'history', turn: 2, status: 'done', pendingCalls: [], messages },
+	};
+	const original = JSON.stringify(run);
+	Object.freeze(messages);
+	const project = (item: SavedRun) => conversationHistory({ id: 'context-test', runs: [item] });
+	for (const after of [undefined, 0, 1]) {
+		const rules = after === 1;
+		const { history, historySources } = project(after === undefined ? run : { ...run,
+			promptCheckpoints: [{ key: 'rules', after, section: { tag: 'reference-material', text: '补充规则' } }] });
+		assert.ok(history && historySources);
+		assert.equal(history.length, rules ? 8 : 7);
+		assert.equal(history.at(-1), message);
+		assert.equal(historySources.get(message)?.source.messageIndex, 6);
+		assert.equal(history.at(-2), ordinary);
+		assert.equal(historySources.get(ordinary)?.source.messageIndex, 5);
+		const projectedTool = history[rules ? 4 : 3]!;
+		assert.equal(historySources.get(projectedTool)?.original, sibling);
+		assert.equal(historySources.get(projectedTool)?.source.messageIndex, 3);
+		assert.notEqual(projectedTool, sibling);
+		if (rules) assert.deepEqual(historySources.get(history[1]!)?.source, { taskId: 'history', derivedIndex: 1 });
+	}
+	assert.equal(JSON.stringify(run), original);
+});
+
+void test('纯任务使用同一组发送标签，添加来源、引用、计划或补充内容后预算仍与实发字节一致', () => {
+	const empty = { ...runContext().model, system: chatSystemPrompt, messages: [], tools: [] };
+	const baseline = inputBytes(empty);
+	for (const content of ['', 'A & B > C < D "🦊"', '提醒\t下一步\n\x00', '\ud800x\udc00', '<user-request>']) {
+		const task = { instruction: content.length, references: 0, quotes: 0 };
+		const samples: Message[] = [
+			{ role: 'user', content, taskPrompt: task },
+			{ role: 'user', content, taskPrompt: { ...task, assignment: true } },
+			{ role: 'user', content, taskPrompt: { ...task, notice: true, assignment: true } },
+			{ role: 'user', content: content + '补充', taskPrompt: task },
+			{ role: 'user', content: content + '计划', taskPrompt: { ...task, instruction: content.length + 2, approvedPlan: [content.length, content.length] } },
+			{ role: 'user', content: content + '参考引文', taskPrompt: { ...task, references: 2, quotes: 2 } },
+			{ role: 'user', content, taskPrompt: task, conversationSource: { conversationId: 'other', title: '原对话', sideChat: true } },
+		];
+		for (const message of samples) {
+			const sent = JSON.stringify({ role: message.role, content: promptText(message) });
+			assert.equal(inputBytes({ ...empty, messages: [message] }) - baseline, 32 + Buffer.byteLength(sent));
+		}
+	}
+});
+
+void test('工具回执的固定开销已超出额度时，每项缩短结果与逐项按优先级决定一致', () => {
+	const tool = (toolName: string, content: string, isError = false): Message =>
+		({ role: 'tool', toolName, content, isError, toolCallId: toolName });
+	const history = [tool('Grep', '已有命中'.repeat(300)), tool('Write', '已成功写入'), tool('Read', '笔记.md（第 1–30 行）\n' + '内容🦊'.repeat(300))];
+	const current = [tool('Bash', '长错误记录'.repeat(300), true), tool('Edit', '已应用修改'), tool('Read', '短结果')];
+	const size = (message: Message) => 32 + Buffer.byteLength(JSON.stringify(message));
+	const minimum = 32 * (history.length + current.length);
+	for (const limit of [0, 1, minimum - 1, minimum, minimum + 1, 1400, 4000]) {
+		const expected = shrinkToolResults(history, current, limit, 1, size, '核实结果');
+		const actual = shrinkToolResults(history, current, limit, 1, size, '核实结果', minimum);
+		assert.deepEqual(actual, expected);
+		assert.equal(actual.history[1], history[1]);
+		assert.equal(actual.current[1], current[1]);
+		assert.equal(actual.current[2], current[2]);
+	}
+});
+
+void test('单段资料用实际发送文本核对预算，覆盖空正文、转义、异常字符、连续调用和多段回退', () => {
+	const empty = { ...runContext().model, system: chatSystemPrompt, messages: [], tools: [] };
+	const samples: Message[] = [];
+	for (const content of ['', '保留 <user-request> 字样', '末尾半个字符\ud800']) {
+		for (const text of ['A&B <p> "无损" 🦊', '', '\t\r\n', '\u0000\udc00\ufffe', '再次核对 &<>']) {
+			samples.push({ role: 'user', content, promptSections: [{ tag: 'reference-material', text }] });
+			samples.push({ role: 'tool', content, toolCallId: 'call', toolName: 'Read', isError: false,
+				promptSections: [{ tag: 'project-rules', text }] });
+		}
+	}
+	samples.push({ role: 'user', content: '任务', taskPrompt: { instruction: 2, quotes: 0, references: 0 },
+		promptSections: [{ tag: 'system-reminder', text: '附加要求' }] });
+	samples.push({ role: 'assistant', content: '说明',
+		promptSections: [{ tag: 'reference-material', text: '引用' }, { tag: 'quoted-conversation', text: '旧对话' }] });
+	const base = inputBytes(empty);
+	for (const message of samples) {
+		const { role, toolCallId, toolName, isError } = message;
+		const encoded = JSON.stringify({ role, content: promptText(message), toolCallId, toolName, isError });
+		assert.equal(inputBytes({ ...empty, messages: [message] }) - base, 32 + Buffer.byteLength(encoded));
+	}
+});
+
+void test('预算与发送前的 XML 投影及 JSON 编码一致，覆盖保留标签、控制字符与代理对', () => {
+	const empty = { ...runContext().model, system: chatSystemPrompt, messages: [], tools: [] };
+	const baseline = inputBytes(empty);
+	const text = '正文<user-request a="一">中</USER-request>\n<system-reminder/>\t <user-requestx> 🦊' +
+		'\\\r\n\u0000\b\f\u001f\u00a0\u007f\ud800x\udc00<reference-material';
+	const samples: Message[] = [
+		{ role: 'tool', content: text, toolCallId: 'call', toolName: 'Read', isError: false },
+		{ role: 'assistant', content: text, toolCalls: [{ id: 'read', name: 'Read', input: { file_path: text } }] },
+		{ role: 'user', content: text, taskPrompt: { instruction: text.length, references: 0, quotes: 0 } },
+		{ role: 'user', content: '用户指令', taskPrompt: { instruction: 4, references: 0, quotes: 0 } },
+		{ role: 'user', content: text, promptSections: [{ tag: 'selected-material', text: text + '\uFFFE' }] },
+	];
+	for (const message of samples) {
+		const { role, toolCalls, toolCallId, toolName, isError } = message;
+		const sent = JSON.stringify({ role, content: promptText(message), toolCalls, toolCallId, toolName, isError });
+		assert.equal(inputBytes({ ...empty, messages: [message] }) - baseline, 32 + Buffer.byteLength(sent));
+	}
 });

@@ -163,6 +163,19 @@ async function readMcpServiceError(response: Response): Promise<string | undefin
 	return `MCP 服务商拒绝了请求${code}${message ? `，${message}` : '。'}`;
 }
 
+/** 少数服务把整份 JSON 再编码成字符串。只移除确定的外层和字符串外空白，不经数字转换重写原值。 */
+function displayToolText(text: string) {
+	if (text.length > 1_000_000) return text;
+	try {
+		const value: unknown = text.trimStart().startsWith('"') ? JSON.parse(text) : text;
+		if (typeof value !== 'string' || !/^\s*[[{]/u.test(value)) return text;
+		JSON.parse(value);
+		return value.replace(/"(?:[^"\\]|\\.)*"|\s+/gu, match => match.startsWith('"') ? match : '');
+	} catch {
+		return text;
+	}
+}
+
 function resourceContent(resource: { uri: string; mimeType?: string } & ({ text: string } | { blob: string })): string {
 	return `${resource.uri}\n${'text' in resource ? resource.text : `二进制内容（${resource.mimeType ?? '未知格式'}）`}`;
 }
@@ -430,7 +443,7 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 			const media = toolImages();
 			const text = content.map((item) => {
 				switch (item.type) {
-					case 'text': return item.text;
+					case 'text': return displayToolText(redact(item.text));
 					case 'resource':
 						if ('blob' in item.resource && item.resource.mimeType?.startsWith('image/')) media.add(item.resource.blob);
 						return resourceContent(item.resource);

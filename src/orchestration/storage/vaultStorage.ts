@@ -178,8 +178,8 @@ export async function openVaultStorage(root: string, legacyDirectory: string, le
 
 	let tracking = importing || Boolean(pending);
 	return {
-		async recordConversationChange(this: void, id: string, body: string | null): Promise<void> {
-			if (!tracking) return;
+		async recordConversationChange(this: void, id: string, body: string | null): Promise<void | false> {
+			if (!tracking) return false;
 			// 只记录经过对话存储层的替换或删除；普通追加保留已核对的前缀。
 			await ensureStoredDirectory(paths.migration);
 			await ensureStoredDirectory(edits);

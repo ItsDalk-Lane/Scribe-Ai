@@ -108,7 +108,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 							await this.plugin.saveSettings();
 						}),
 				);
-			const addPanelLocation = (field: 'annotationLocation' | 'usageLocation' | 'automationLocation', name: string, description: string) => new Setting(generalGroup)
+			const addPanelLocation = (field: 'annotationLocation' | 'usageLocation' | 'automationLocation' | 'sideChatLocation' | 'subagentLocation', name: string, description: string) => new Setting(generalGroup)
 				.setName(name)
 				.setDesc(description)
 				.addDropdown((dropdown) => dropdown
@@ -124,6 +124,8 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 			addPanelLocation('annotationLocation', tr('annotations-view-location'), tr('annotations-view-location-description'));
 			addPanelLocation('usageLocation', tr('usage-view-location'), tr('usage-view-location-description'));
 			addPanelLocation('automationLocation', tr('automation-location'), tr('automation-location-help'));
+			addPanelLocation('sideChatLocation', tr('side-chat-location'), tr('side-chat-location-description'));
+			addPanelLocation('subagentLocation', tr('subagent-location'), tr('subagent-location-description'));
 
 			if (process.platform === 'win32') {
 				new Setting(generalGroup)

@@ -1,11 +1,13 @@
 import { runProgressFilename } from '../storage/paths';
 import assert from 'node:assert/strict';
-import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { Buffer } from 'node:buffer';
+import fs, { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { gzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { AuxiliaryUsage, ConversationEntry, Message, ModelService, QueuedMessage, SubagentRecord } from '../../types';
+import type { AuxiliaryUsage, ConversationEntry, ConversationSummary, Message, ModelService, QueuedMessage, SubagentRecord } from '../../types';
 import { createConversationStore } from '../storage/conversationStore';
 import { parseConversationEntry, replayConversation } from '../storage/taskStore';
 import { conversationHistory } from '../context/conversationHistory';
@@ -609,6 +611,27 @@ void test('shell job read state survives reopening and concurrent writes in the 
 	assert.equal(row?.unreadResult, undefined);
 });
 
+void test('追加兼容短行、跨读取边界的行、无序号旧记录和跨块残行', async t => {
+	const { directory, store } = await fixture(t);
+	const sequences = async (path: string) => (await readFile(path, 'utf8')).trimEnd().split('\n')
+		.map(line => (JSON.parse(line) as { seq?: number }).seq);
+	const finish = { type: 'finish', taskId: 'task', status: 'done', turn: 0 } as const;
+	for (const size of [10, 4095, 4096, 4097, 65537]) {
+		const id = 'tail-' + size;
+		const path = join(directory, id + '.jsonl');
+		const row = JSON.stringify({ seq: 81, type: 'future', sk: true, padding: '' }) + '\n';
+		await writeFile(path, '{"seq":80}\n' + row.replace('""', '"' + 'x'.repeat(Math.max(0, size - row.length)) + '"'));
+		await store.append(id, [finish]);
+		await appendFile(path, '{"seq":83,"partial":"' + '文'.repeat(size));
+		await store.append(id, [start(id, 'next', '继续')]);
+		assert.deepEqual(await sequences(path), [80, 81, 82, 83]);
+	}
+	const legacy = join(directory, 'old.jsonl');
+	await writeFile(legacy, JSON.stringify(start('old', 'task', '旧记录')) + '\n');
+	await store.append('old', [finish]);
+	assert.deepEqual(await sequences(legacy), [undefined, 2]);
+});
+
 void test('a torn tail cannot hide a completed result or revive a pending approval', async (t) => {
 	const { directory, store } = await fixture(t);
 	const readCall = { id: 'read1', name: 'Read', input: { file_path: 'note.md' } };
@@ -806,9 +829,228 @@ void test('private progress tracks the durable handoff across reopen, fork, and 
 void test('父聊天按编号读取与列表一致，保留归档和不存在的语义', async (t) => {
 	const { store } = await fixture(t);
 	await store.createEmpty('parent', '父聊天');
+	await store.createEmpty('parent-2', '其他聊天');
 	await store.setArchived('parent', true);
 	const fromList = (await store.list()).find(item => item.id === 'parent');
 	assert.ok(fromList?.archived);
+	assert.deepEqual(await store.list('parent'), [fromList]);
+	assert.deepEqual(await store.list('PARENT'), []);
+	assert.deepEqual(await store.list('missing'), []);
+	assert.deepEqual(await store.list(''), []);
 	assert.deepEqual(await store.getSummary('parent'), fromList);
 	assert.equal(await store.getSummary('missing'), undefined);
+});
+
+void test('分目录的单会话查询只接受原名和真实目录，拒绝同名链接及损坏分段', async (t) => {
+	const { directory } = await fixture(t);
+	const root = join(await realpath(directory), 'conversations');
+	const store = createConversationStore(root, undefined, root, undefined, true);
+	assert.deepEqual(await store.list('first'), []);
+	await store.createEmpty('First', '第一条');
+	await store.setArchived('First', true);
+	const [first] = await store.list();
+	assert.ok(first?.archived);
+	assert.deepEqual(await store.list('First'), [first]);
+	await store.rename('First', '新标题');
+	assert.deepEqual(await store.list('First'), [{ ...first, title: '新标题' }]);
+	for (const id of ['first', 'First-2', '..', 'CON', 'First/child', '']) assert.deepEqual(await store.list(id), []);
+	await symlink(join(root, 'First'), join(root, 'alias'), 'junction');
+	assert.deepEqual(await store.list('alias'), []);
+	await writeFile(join(root, 'First', 'First.seg3.jsonl'), '{}\n');
+	await assert.rejects(store.list('First'), /缺少分段/u);
+});
+
+void test('列表和单读都须逐次检查私有目录，祖先链接和后来放宽的目录权限不能被复用', async (t) => {
+	const { directory } = await fixture(t);
+	const base = await realpath(directory);
+	const parent = join(base, '资料-é');
+	await mkdir(parent, { mode: 0o700 });
+	const root = join(parent, 'conversations');
+	const store = createConversationStore(root, undefined, root, undefined, true);
+	await store.createEmpty('first', '第一条');
+	assert.deepEqual(await store.list('first'), await store.list());
+	const indirect = join(base, 'indirect');
+	await symlink(base, indirect, 'junction');
+	const alias = createConversationStore(join(indirect, '资料-é', 'conversations'), undefined, root, undefined, true);
+	await assert.rejects(alias.list(), /私有目录已变化/u);
+	await assert.rejects(alias.load('first'), /私有目录已变化/u);
+	if (process.getuid) {
+		await chmod(root, 0o722);
+		await assert.rejects(store.list('first'), /私有目录已变化/u);
+		await assert.rejects(store.load('first'), /私有目录已变化/u);
+		await chmod(root, 0o700);
+		assert.equal((await store.list())[0]?.title, '第一条');
+	}
+});
+
+void test('并行列出历史和单读跨块的消息时，不会混入其他消息或尾部字节', async t => {
+	const { store } = await fixture(t);
+	const contents = ['长甲' + '𠮷星'.repeat(47_000), '短乙', '长丙' + '文字'.repeat(22_000)];
+	const ids = contents.map((_, i) => 'batch-' + i);
+	for (const [i, value] of contents.entries()) {
+		const id = ids[i]!;
+		await store.append(id, [start(id, id, value), messages(id, { role: 'user', content: value },
+			{ role: 'assistant', content: value }), { type: 'finish', taskId: id, status: 'done', turn: 1 }]);
+	}
+	const [left, right, selected, loaded] = await Promise.all([
+		store.list(), store.list(), Promise.all(ids.map(id => store.list(id))), Promise.all(ids.map(id => store.load(id))),
+	]);
+	assert.equal(left.length, ids.length);
+	assert.deepEqual(right, left);
+	for (const [i, id] of ids.entries()) {
+		const summary = left.find(item => item.id === id)!;
+		assert.deepEqual(selected[i], [summary]);
+		assert.equal(summary.title, contents[i]!.slice(0, 80));
+		assert.equal(summary.latestReply, contents[i]!.slice(0, 320) + (contents[i]!.length > 320 ? '…' : ''));
+		assert.equal(loaded[i]!.runs[0]!.state.messages.at(-1)?.content, contents[i]);
+	}
+});
+
+void test('同一条长消息在英文、跨块字符和内嵌 BOM 间切换，下一条消息仍能独立还原', async t => {
+	const { directory, store } = await fixture(t);
+	const id = 'long-mixed';
+	const row = (content: string) => JSON.stringify(messages('t', { role: 'assistant', content }));
+	const prefix = Buffer.byteLength(row('标记').split('标记')[0]!);
+	const boundary = 3 * 65_536;
+	const first = 'a'.repeat(boundary - prefix - 1) + '𠮷' + 'b'.repeat(boundary * 2) + '\uFEFF正文\r\n🧭';
+	const second = '文字'.repeat(40_000) + 'z'.repeat(boundary) + '\uFEFF末尾';
+	await writeFile(join(directory, id + '.jsonl'), [
+		JSON.stringify(start(id, 't', '检查长消息')), row(first), row(second),
+		JSON.stringify({ type: 'finish', taskId: 't', status: 'done', turn: 1 }),
+		row('没有换行的末条不应回放'),
+	].join('\n'));
+	const [snapshot, summaries] = await Promise.all([store.load(id), store.list(id)]);
+	assert.deepEqual(snapshot.runs[0]!.state.messages.map(message => message.content), [first, second]);
+	assert.equal(summaries[0]?.latestReply, second.slice(0, 320) + '…');
+});
+
+void test('四字节字符跨越首个读取块的三个位置时，保留整行并忽略末尾未完成的记录', async t => {
+	const { directory, store } = await fixture(t);
+	const id = 'first-block';
+	const row = (content: string) => JSON.stringify(messages('t', { role: 'assistant', content }));
+	const prefix = Buffer.byteLength(row('标记').split('标记')[0]!);
+	const expected = [1, 2, 3].map(bytes => 'a'.repeat(65_536 - prefix - bytes) + '🧩' + '\uFEFF结尾');
+	const complete = [JSON.stringify(start(id, 't', '校验完整消息')), ...expected.map(row), row('后续消息')].join('\n') + '\n';
+	const incomplete = Buffer.from(row('x'.repeat(65_536) + '🧩')).subarray(0, prefix + 65_536 + 2);
+	await writeFile(join(directory, id + '.jsonl'), Buffer.concat([Buffer.from(complete), incomplete]));
+	const snapshot = await store.load(id);
+	assert.deepEqual(snapshot.runs[0]!.state.messages.map(message => message.content), [...expected, '后续消息']);
+	assert.equal((await store.list(id))[0]?.latestReply, '后续消息');
+});
+
+void test('单段回放同时恢复摘要，保留第一条指令、末次回复、手动标题、归档和编辑后的队首', async t => {
+	const { directory, store } = await fixture(t);
+	const restore = async (id: string) => {
+		const pending: Promise<ConversationSummary | undefined>[] = [];
+		const snapshot = await store.load(id, summary => pending.push(summary));
+		const summaries = await Promise.all(pending);
+		assert.deepEqual(snapshot, await store.load(id));
+		assert.deepEqual(summaries, await store.list(id));
+		assert.equal(summaries.length, 1);
+		return summaries[0]!;
+	};
+	const id = 'selected';
+	await store.append(id, [
+		start(id, 'first', '最早指令'), messages('first', { role: 'assistant', content: '改写前' }),
+		{ type: 'finish', taskId: 'first', status: 'done', turn: 1 },
+		{ type: 'truncate-from', taskId: 'first' },
+		start(id, 'edited', '改写指令'), messages('edited', { role: 'assistant', content: '改写后' }),
+		{ type: 'finish', taskId: 'edited', status: 'done', turn: 1 },
+	]);
+	const edited = await restore(id);
+	assert.equal(edited.title, '最早指令');
+	assert.equal(edited.latestReply, '改写后');
+	await store.rename(id, '手动标题');
+	await store.setArchived(id, true);
+	const named = await restore(id);
+	assert.equal(named.title, '手动标题');
+	assert.equal(named.archived, true);
+
+	const waiting = 'waiting';
+	await store.append(waiting, [
+		{ type: 'queue-add', message: queued(waiting, 'a', '第一条') },
+		{ type: 'queue-add', message: queued(waiting, 'b', '第二条') },
+		{ type: 'queue-edit', messageId: 'b', instruction: '新队首' },
+		{ type: 'queue-reorder', messageIds: ['b', 'a'] },
+	]);
+	assert.equal((await restore(waiting)).title, '新队首');
+
+	// 多段列表只处理首尾，不能把全量回放的中间段当成摘要来源。
+	await writeFile(join(directory, id + '.seg2.jsonl'), JSON.stringify({ type: 'segment', segment: 2, firstSeq: 9, at: 8, seq: 9 }) + '\n', { mode: 0o600 });
+	const snapshot = await store.load(id, () => assert.fail('多段摘要应独立读取'));
+	assert.deepEqual(snapshot, await store.load(id));
+	const [multi] = await store.list(id);
+	assert.equal(multi?.title, named.title);
+	assert.equal(multi?.archived, true);
+});
+
+void test('磁盘回放允许跳过显式声明的未知记录，单条严格校验、损坏的已知记录和未知必读记录仍会失败', async t => {
+	const { directory, store } = await fixture(t);
+	const id = 'unknown';
+	await store.append(id, [start(id, 'item', '仍然保留')]);
+	const path = join(directory, id + '.jsonl');
+	const unknown = JSON.stringify({ type: 'unrecognized', sk: true, detail: { name: '未知' } });
+	assert.throws(() => parseConversationEntry(unknown, 1));
+	await appendFile(path, unknown + '\n');
+	assert.equal((await store.load(id)).runs.length, 1);
+	const valid = await readFile(path, 'utf8');
+	for (const line of [
+		'{"type":"unrecognized","sk":false}', '{"type":"start","sk":true}',
+		'{"detail":{"type":"finish"},"type":"unrecognized","sk":true}', '非法 JSON',
+	]) {
+		await writeFile(path, valid + line + '\n');
+		let called = false;
+		await assert.rejects(store.load(id, () => { called = true; }), /记录/);
+		assert.equal(called, false);
+		assert.equal((await store.list(id))[0]?.title, '无法读取对话标题');
+	}
+});
+
+void test('找到首条依据后停止读取当前与后续分段，完整回放仍严格校验', async t => {
+	const { directory, store } = await fixture(t);
+	const result = {
+		id: 'b50b8242-cd9d-46d7-ad51-8ad38fcabb05', name: 'Bash', status: 'success',
+		command: 'printf saved', startedAt: 10, finishedAt: 20, exitCode: 0, content: 'saved',
+	} as const;
+	for (const id of ['broken-line', 'broken-segment']) {
+		await writeFile(join(directory, id + '.jsonl'), JSON.stringify(start(id, 'task', '已开始')) + '\n');
+		if (id === 'broken-line') await appendFile(join(directory, id + '.jsonl'), '{oops}\n');
+		await writeFile(join(directory, id + '.seg2.jsonl.gz'), 'not a compressed file');
+		assert.equal(await store.workspaceLocked!(id), true);
+		await store.shellJobHistory.save(id, result);
+		assert.deepEqual(await store.shellJobHistory.list(id), [result]);
+		if (id === 'broken-line') await assert.rejects(store.getQueued(id), /第 2 行/u);
+		else await assert.rejects(store.getQueued(id), { code: 'Z_DATA_ERROR' });
+	}
+});
+
+void test('读取本身和后续回放分别失败时，关闭错误的优先级与逐条回放一致', async t => {
+	const { directory, store } = await fixture(t);
+	const open = fs.open;
+	const failure = new Error('关闭失败');
+	let current = '', closed = 0;
+	t.mock.method(fs, 'open', async (...args: Parameters<typeof fs.open>) => {
+		const file = await open(...args);
+		if (args[0] === current) {
+			const close = file.close.bind(file);
+			file.close = async () => {
+				await close();
+				closed++;
+				throw failure;
+			};
+		}
+		return file;
+	});
+	for (const archived of [false, true]) {
+		const id = archived ? 'archive' : 'plain';
+		current = join(directory, id + (archived ? '.jsonl.gz' : '.jsonl'));
+		const save = (line: string) => writeFile(current, archived ? gzipSync(line + '\n') : line + '\n');
+		await save('{broken');
+		await assert.rejects(store.getQueued(id), error => error === failure);
+		await save(JSON.stringify({ type: 'queue-edit', messageId: 'missing', instruction: '修改' }));
+		await assert.rejects(store.getQueued(id), /找不到要编辑的排队消息/u);
+		await save(JSON.stringify(start(id, 'first', '已开始')));
+		await assert.rejects(store.workspaceLocked!(id), error => error === failure);
+	}
+	assert.equal(closed, 6);
 });

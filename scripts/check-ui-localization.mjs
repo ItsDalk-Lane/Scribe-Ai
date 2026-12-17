@@ -49,7 +49,15 @@ export async function checkUiLocalization(root) {
 				error(node, `界面文案「${key}」必须有英文、简体中文和繁体中文三项`);
 				return;
 			}
-			const copies = variants.map(variant => dictionary(variant, key));
+			const copies = variants.map(variant => {
+				// 与直接声明的表相同，检查按需初始化的常量。只认 () => table ??= { … }。
+				if (ts.isArrowFunction(variant) && !variant.parameters.length && ts.isBinaryExpression(variant.body)
+					&& variant.body.operatorToken.kind === ts.SyntaxKind.QuestionQuestionEqualsToken
+					&& ts.isIdentifier(variant.body.left) && ts.isObjectLiteralExpression(variant.body.right)) {
+					return dictionary(variant.body.right, key);
+				}
+				return dictionary(variant, key);
+			});
 			for (const name of new Set(copies.flatMap(copy => [...copy.keys()]))) {
 				const texts = copies.map(copy => copy.get(name));
 				if (texts.some(text => text === undefined)) {

@@ -409,3 +409,24 @@ void test('MCP structured results still enforce declared JSON Schema and referen
 	await assert.rejects(connection.callTool('echo', { link: 'relative' }, signal), /does not match the tool's output schema/i);
 	await assert.rejects(connection.callTool('echo', {}, signal), /does not match the tool's output schema/i);
 });
+
+void test('MCP 只展开已验证的整段 JSON，去重结构化副本并保留大整数、原文空格和普通文本', { timeout: 5_000 }, async (t) => {
+	const structuredContent = { lines: ['原文  有  空格', '"带引号"'] };
+	const invalid = '"[未完成]"';
+	const literal = '"ordinary quoted string"';
+	const number = '{"id":90071992547409931234,"cost":0.0100}';
+	const url = await listen(t, async (request, response) => {
+		if (request.method === 'GET') { response.writeHead(405).end(); return; }
+		const { id, method } = JSON.parse(await readBody(request)) as RPC;
+		if (id === undefined) { response.writeHead(202).end(); return; }
+		const result = method === 'initialize' ? initialize : method === 'tools/list' ? { tools } : {
+			structuredContent, content: [JSON.stringify(JSON.stringify(structuredContent, null, 2)), invalid, literal, JSON.stringify(number)]
+				.map(text => ({ type: 'text', text })),
+		};
+		json(response, reply(id, result));
+	});
+	const { connection } = connect(t, { type: 'http', url });
+	await connection.start();
+	const result = await connection.callTool('echo', {}, new AbortController().signal);
+	assert.equal(result.content, [JSON.stringify(structuredContent), invalid, literal, number].join('\n\n'));
+});

@@ -5,7 +5,7 @@ import test from 'node:test';
 import { useState } from 'react';
 import type { App } from 'obsidian';
 import type { Message, RunState, RunStatus, SkillRegistry, ToolCall } from '../../types';
-import { toggleTimelineExpansion } from '../chatTimeline';
+import { timelineRows, toggleTimelineExpansion } from '../chatTimeline';
 import { emptyExecution, restoreExecution, updateExecution } from '../context';
 import type { ChatExecution } from '../context';
 import { dominantSegmentIcon, processTimelineSegments, summarizeProcessSegment } from '../processSegments';
@@ -118,9 +118,35 @@ void test('processTimelineSegments flattens tool groups inside sealed segments a
 		assert.equal(doneEntries[2].icon, 'file-pen');
 	}
 
-	// 没有任何中间正文时，不套多余内层折叠。
+	// 没有中间正文时，最后一次流式输出、完成和重开均保留同一段。
+	const open = processTimelineSegments(rows.slice(0, 2), { hasFinalReply: false, running: true });
+	assert.deepEqual(open.map(({ kind }) => kind), ['thinking', 'tool-group']);
 	const noInline = processTimelineSegments(rows.slice(0, 2), { hasFinalReply: true, running: false });
-	assert.deepEqual(noInline.map(({ kind }) => kind), ['thinking', 'tool-group']);
+	assert.deepEqual(noInline, [liveEntries[0]]);
+});
+
+void test('按需和直接调用按实际工具统计，图标按工具名而非共用图标计票', () => {
+	const calls = ['Glob', 'Grep', 'web_search', 'BrowserExtract', 'call_tool'].map((name, i) => ({
+		id: String(i), name, input: name === 'call_tool' ? { name: 'BrowserExtract', arguments: { batch: {} } } : {},
+	}));
+	const items = calls.map(call => ({ kind: 'tool' as const, id: call.id, call }));
+	const rows = timelineRows(items);
+	assert.equal(rows.length, 2);
+	assert.equal(calls.at(-1)?.name, 'call_tool');
+	assert.equal(dominantSegmentIcon(rows), 'file-down');
+	assert.equal(summarizeProcessSegment(rows), '搜索 3 次资料、提取网页 2 次');
+	for (const [name, label, icon] of [
+		['run_code', '执行代码 1 次', 'code-xml'], ['BrowserRead', '读取网页 1 次', 'globe'],
+		['BrowserAct', '操作浏览器 1 次', 'mouse-pointer-click'], ['BrowserExtract', '提取网页 1 次', 'file-down'],
+		['BrowserMerge', '合并内容 1 次', 'merge'], ['search_tools', '查找工具 1 次', 'list-filter'],
+		['mcp__external', '调用 MCP 1 次', 'plug'], ['constructor', '调用 1 次工具', 'wrench'],
+	] as const) {
+		for (const call of [{ id: '1', name, input: {} }, { id: '1', name: 'call_tool', input: { name, arguments: {} } }]) {
+			const member = [{ kind: 'tool' as const, id: 'row', call }];
+			assert.equal(dominantSegmentIcon(member), icon);
+			assert.equal(summarizeProcessSegment(member), label);
+		}
+	}
 });
 
 void test('ChatTurn renders dominant icons, flattened tool rows without nested groups, and two-level folding', async (t) => {
@@ -235,5 +261,40 @@ void test('ChatTurn renders dominant icons, flattened tool rows without nested g
 			assert.equal(segment.querySelector('.scribe-activity-toggle')?.getAttribute('aria-expanded'), 'false');
 		}
 		assert.ok(doneView.container.textContent?.includes('接下来我准备修改笔记 B。'));
+	}
+
+	// 真实问题的最小回放。只有最后一段正文，且同一浏览器工具混用直接与按需入口。
+	const tools = [
+		{ id: 'p1', name: 'BrowserExtract', input: {} },
+		{ id: 'p2', name: 'call_tool', input: { name: 'BrowserExtract', arguments: {} } },
+		{ id: 'p3', name: 'run_code', input: {} },
+	];
+	const messages: Message[] = [
+		{ role: 'user', content: '对比两个网页' },
+		{ role: 'assistant', id: 'lookup', content: '', toolCalls: tools },
+		...tools.map(call => ({ role: 'tool' as const, toolCallId: call.id, toolName: call.name, content: 'ok' })),
+	];
+	const started = updateExecution(emptyExecution, { type: 'state', state: runState(messages, 'running') });
+	const streaming = updateExecution(started, { type: 'text-delta', messageId: 'final', contentIndex: 0, text: '核对完毕。' });
+	const state = runState([...messages, { role: 'assistant', id: 'final', content: '核对完毕。' }], 'done');
+	const finished = updateExecution(streaming, { type: 'state', state });
+	const reopened = restoreExecution({ request: { conversationId: 'c', instruction: '对比两个网页', refs: [] },
+		model: { providerId: 'p', model: 'm' }, state });
+	for (const execution of [streaming, finished, reopened]) {
+		const { container } = renderInDom(t, <Harness execution={execution} />);
+		const outer = container.querySelector<HTMLButtonElement>('.scribe-process-summary');
+		if (execution !== streaming) {
+			assert.ok(outer);
+			assert.equal(outer.getAttribute('aria-expanded'), 'false');
+			dispatchInDom(() => fireEvent.click(outer));
+		}
+		const segment = container.querySelector('.scribe-process-segment')!;
+		assert.equal(segment.querySelector('.scribe-activity-label')?.textContent, '提取网页 2 次、执行代码 1 次');
+		assert.equal(segment.querySelector('.scribe-activity-heading > .scribe-ui-icon')?.getAttribute('data-icon'), 'file-down');
+		dispatchInDom(() => fireEvent.click(segment.querySelector('.scribe-activity-toggle')!));
+		assert.equal(segment.querySelectorAll('.scribe-tool-group:not([data-plain])').length, 0);
+		assert.deepEqual(Array.from(segment.querySelectorAll('.scribe-tool-card .scribe-activity-label'), el => el.textContent),
+			['BrowserExtract', 'BrowserExtract', 'run_code']);
+		assert.equal(container.textContent?.split('核对完毕。').length, 2);
 	}
 });

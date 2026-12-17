@@ -1,3 +1,4 @@
+import { Button } from '../ui/Button';
 import { tr } from './locales/translate';
 import { guardModelConnection, queuedModelDestination } from '../orchestration/settings/modelConnection';
 import { ConversationWorkspace, workspaceItem } from './components/ConversationWorkspace';
@@ -65,7 +66,7 @@ import { approvalAllowed } from '../tools/support/approvalDecision';
 import { useConversationActivity } from './components/ConversationActivity';
 import { ConversationLinks } from './components/ConversationCards';
 import { InteractiveViewContext } from './components/InteractiveViewCard';
-import type { AutoReviewDenial, AuxiliaryUsage, ConversationSnapshot, ConversationSummary, ExecutionMode, NoteRef, QueuedMessage, RunObserver, SessionRunOptions, Workspace,
+import type { AutoReviewDenial, AuxiliaryUsage, ConversationSnapshot, ConversationSummary, ExecutionMode, HistoryRead, NoteRef, QueuedMessage, RunObserver, SessionRunOptions, Workspace,
 	RunEvent, RunState, SavedRun, SkillMention, SubagentSnapshot, TaskRequest, TaskTarget } from '../types';
 
 interface ActiveSubmission {
@@ -120,6 +121,10 @@ interface ChatPaneProps {
 	selected: boolean;
 	open: boolean;
 	conversations: ConversationSummary[];
+	localConversations?: ConversationSummary[];
+	ensureIndex?: () => Promise<void>;
+	readingHistory?: boolean;
+	historyFailed?: boolean;
 	initialError: string;
 	initialDraft?: ChatInitialDraft;
 	noteDialog?: {
@@ -132,16 +137,16 @@ interface ChatPaneProps {
 	registerReferenceAdder?: (id: string, add?: (refs: readonly NoteRef[]) => ChatReferenceAddResult) => void;
 	onNew: (title?: string) => void;
 	onNewInWorkspace?: (path: string, isVault: boolean) => void;
-	onArchive: (id: string, archived: boolean) => Promise<void>;
-	onOpen: (id: string) => Promise<void>;
-	onRename: (id: string, title: string) => Promise<boolean>;
-	onDelete: (id: string) => Promise<void>;
-	onRefresh: () => Promise<void>;
+	onArchive: (id: string, archived: boolean, expected?: ConversationSummary) => Promise<void>;
+	onOpen: (id: string, row?: ConversationSummary) => Promise<void>;
+	onRename: (id: string, title: string, expected?: ConversationSummary) => Promise<boolean>;
+	onDelete: (id: string, expected?: ConversationSummary) => Promise<void>;
+	onRefresh: (changedId?: string, read?: HistoryRead, recovered?: Promise<ConversationSummary | undefined>) => Promise<void>;
 	onFork: (conversation: ConversationSnapshot) => void;
 	onActivity: (id: string, activity: ChatTabActivity) => void;
 }
 
-export default function App({ plugin, historyTrigger, conversation, mode, onModeChange, selected, open, conversations, initialError, initialDraft, noteDialog,
+export default function App({ plugin, historyTrigger, conversation, mode, onModeChange, selected, open, conversations, localConversations, ensureIndex, readingHistory, historyFailed, initialError, initialDraft, noteDialog,
 	registerReferenceAdder, onNew, onNewInWorkspace, onArchive, onOpen, onRename, onDelete, onRefresh, onFork, onActivity }: ChatPaneProps) {
 	const text = uiText();
 	const services = plugin.services;
@@ -218,15 +223,14 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const [quotes, setQuotes] = useState<string[]>(() => noteDialog?.quote ? [noteDialog.quote] : []);
 	const [history, setHistory] = useState<DisplayedRun[]>(conversation.runs);
 	const [sideRecords, setSideRecords] = useState(conversation.sideRecords);
-	const activityIndex = activity.indexRevision();
-	useEffect(() => {
-		if (!activityIndex) return;
-		let live = true;
+	const sideRead = useRef(0);
+	useLayoutEffect(() => activity.subscribeIndex((id, sideRecords) => {
+		if (!sideRecords || id !== conversationId) return;
+		const version = ++sideRead.current;
 		void services.orchestration.conversations.load(conversationId).then((snapshot) => {
-			if (live) setSideRecords(snapshot.sideRecords);
+			if (mounted.current && version === sideRead.current) setSideRecords(snapshot.sideRecords);
 		}).catch(() => {});
-		return () => { live = false; };
-	}, [activityIndex, conversationId, services]);
+	}), [activity, conversationId, services]);
 	const [summaryPreview, setSummaryPreview] = useState<{ taskId: string; usage: AuxiliaryUsage }>();
 	const [instruction, setInstruction] = useState(initialDraft?.instruction ?? '');
 	const [skillMentions, setSkillMentions] = useState<SkillMention[]>(initialDraft?.skillMentions ?? []);
@@ -293,7 +297,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		model: { providerId: '', model: '' },
 		state: { taskId: record.recordId, messages: record.messages, auxiliaryUsage: record.auxiliaryUsage, turn: 0, pendingCalls: [], status: 'done' },
 	}] : []), [conversationId, sideRecords]);
-	const metrics = useChatMetrics(metricHistory, background?.execution.state ?? shownExecution.state, [...agentRuns, ...sideMetrics]);
+	const metrics = useChatMetrics(metricHistory, background?.execution.state ?? shownExecution.state, agentRuns, sideMetrics);
 	const childPrompt = agentSnapshot.requests.reduce<SubagentSnapshot['requests'][number] | undefined>((first, item) =>
 		!first || item.createdAt < first.createdAt ? item : first, undefined);
 	const childPending = childPrompt && {
@@ -353,6 +357,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const { visibleHistory, shownHistory, receivedSubmissions } = useVisibleChatHistory({
 		editIndex, liveTaskId, history, historyWithUsage, agentRuns, execution,
 	});
+	// 同一后台任务的片段只改变当前回答。历史列表仅在切换任务或历史更新时重新排除重复项。
+	const backgroundTask = background?.execution.state?.taskId;
+	const displayedHistory = useMemo(() => backgroundTask === undefined ? shownHistory
+		: shownHistory.filter(({ state }) => state.taskId !== backgroundTask), [shownHistory, backgroundTask]);
 	const liveDisplay = background?.execution ?? shownExecution;
 	const noteRunError = noteDialog && (liveDisplay.state ?? lastRun?.state)?.status === 'failed'
 		? (liveDisplay.state ?? lastRun?.state)?.error : undefined;
@@ -397,20 +405,22 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		stopQuestion: () => { if (active.current?.goal) void goal.pause('closed'); else stop(); },
 	});
 
-	async function switchConversation(id: string) {
+	async function switchConversation(id: string, row?: ConversationSummary) {
 		setError('');
 		try {
-			await onOpen(id);
+			if (row) await onOpen(id, row);
+			else await onOpen(id);
 		} catch (cause) {
 			if (mounted.current && !(cause instanceof MissingConversationError)) setError(text.chatHistoryError);
 		}
 	}
 
-	async function refreshConversations() {
+	async function refreshConversations(read?: HistoryRead) {
 		try {
-			await onRefresh();
-			if (mounted.current) setError((previous) => previous === text.chatHistoryError ? '' : previous);
-		} catch {
+			await onRefresh(read ? undefined : conversationId, read);
+			if (mounted.current && !read?.signal.aborted) setError(previous => previous === text.chatHistoryError ? '' : previous);
+		} catch (error) {
+			if (read) throw error;
 			if (mounted.current) setError(text.chatHistoryError);
 		}
 	}
@@ -437,14 +447,14 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		});
 	}
 
-	async function manageConversation(id: string, title?: string): Promise<boolean> {
+	async function manageConversation(id: string, title?: string, expected?: ConversationSummary): Promise<boolean> {
 		if (navigating.current) return false;
 		navigating.current = true;
 		setManagingHistory(true);
 		setError('');
 		try {
-			if (title !== undefined) return await onRename(id, title);
-			await onDelete(id);
+			if (title !== undefined) return await onRename(id, title, expected);
+			await onDelete(id, expected);
 			return true;
 		} catch {
 			if (mounted.current) setError(title === undefined ? text.chatDeleteError : text.chatRenameError);
@@ -458,7 +468,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	function confirmDeleteConversation(conversation: ConversationSummary, trigger: HTMLButtonElement) {
 		if (navigating.current) return;
 		confirmHistoryAction(plugin, conversation, 'delete', async () => {
-			if (mounted.current) await manageConversation(conversation.id);
+			return mounted.current && visible.current && manageConversation(conversation.id, undefined, conversation);
 		}, restoreHistoryFocus(trigger));
 	}
 
@@ -473,14 +483,16 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	async function applyArchive(conversation: ConversationSummary, archive: boolean) {
-		if (!mounted.current || navigating.current) return;
+		if (!mounted.current || !visible.current || navigating.current) return false;
 		navigating.current = true;
 		setManagingHistory(true);
 		setError('');
 		try {
-			await onArchive(conversation.id, archive);
+			await onArchive(conversation.id, archive, conversation);
+			return true;
 		} catch (cause) {
 			if (mounted.current) setError(cause instanceof Error ? cause.message : text.chatArchiveError);
+			return false;
 		} finally {
 			navigating.current = false;
 			if (mounted.current) setManagingHistory(false);
@@ -539,7 +551,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			const branch = await sessions.forkConversation(conversationId, taskId, false);
 			errorMessage = text.chatHistoryError;
 			if (mounted.current) onFork(branch);
-			await onRefresh();
+			await onRefresh(branch.id);
 			return true;
 		} catch {
 			if (mounted.current) setError(errorMessage);
@@ -797,8 +809,16 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				setHistory((previous) => previous.slice(0, editIndex));
 				setEditing(undefined);
 			}
-			const [index, current] = await Promise.allSettled([onRefresh(), services.orchestration.conversations.load(conversationId)]);
+			const beforeRead = sideRead.current;
+			let recovered: Promise<ConversationSummary | undefined> | undefined;
+			const snapshot = services.orchestration.conversations.load(conversationId, row => { recovered = row; });
+			const summary = snapshot.then(() => recovered, () => undefined);
+			const [index, current] = await Promise.allSettled([onRefresh(conversationId, undefined, summary), snapshot]);
 			if (active.current !== submission) return;
+			if (current.status === 'fulfilled' && beforeRead === sideRead.current) {
+				sideRead.current++;
+				setSideRecords(current.value.sideRecords);
+			}
 			if (current.status === 'fulfilled' && current.value.runs.some(({ state }) => state.taskId === run.taskId)) {
 				const runs = current.value.runs;
 				const latestRun = runs.at(-1);
@@ -1298,6 +1318,11 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	});
 	const head = queue.rows[0];
 	const workspaceLocked = Boolean(location?.locked || history.length || queue.rows.length || goal.value || hasActiveAgents);
+	useEffect(() => {
+		if (selected && ensureIndex && !readingHistory && !historyFailed && (landing || (!workspaceLocked && location))) {
+			void ensureIndex().catch(() => { if (mounted.current) setError(text.chatHistoryError); });
+		}
+	}, [selected, ensureIndex, readingHistory, historyFailed, landing, workspaceLocked, location, text.chatHistoryError]);
 	async function selectWorkspace(path: string, prepared?: Workspace) {
 		if (!location || workspaceReadOnly || !sessions.changeWorkspace || path === currentWorkspace?.path || !visible.current
 			|| changingWorkspace.current || workspaceLocked || active.current || navigating.current) return;
@@ -1350,26 +1375,40 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const rootWorkspace = rootPath ? { ...workspaceItem(rootPath), name: services.app.vault.getName?.() ?? workspaceItem(rootPath).name } : undefined;
 	const activeDirectory = location?.workspace ?? conversation.workspace;
 	const currentWorkspace = activeDirectory?.mode === 'directory' ? workspaceItem(activeDirectory.path) : rootWorkspace;
-	const groups = rootWorkspace ? collectWorkspaceGroups(rootWorkspace.path, services.localState.workspaceGroups(), [
-		...conversations.flatMap(row => row.workspacePath ? [row.workspacePath] : []),
-		...(activeDirectory?.mode === 'directory' ? [activeDirectory.path] : []),
-	]) : [];
-	const workspaceItems = groups.flatMap(group => group.folders.map(path => path === rootWorkspace?.path ? rootWorkspace : workspaceItem(path)));
+	const groupRevision = activity.groupRevision();
+	const directoryPath = activeDirectory?.mode === 'directory' ? activeDirectory.path : undefined;
+	const { groups, workspaceItems, reservedPaths } = useMemo(() => {
+		function* directories() {
+			for (const row of conversations) if (row.workspacePath) yield row.workspacePath;
+			if (directoryPath) yield directoryPath;
+		}
+		const groups = selected && rootPath ? collectWorkspaceGroups(rootPath, services.localState.workspaceGroups(), directories()) : [];
+		return {
+			groups, reservedPaths: groups.flatMap(workspaceGroupPaths),
+			workspaceItems: groups.flatMap(group => group.folders.map(path => path === rootPath && rootWorkspace ? rootWorkspace : workspaceItem(path))),
+		};
+	}, [selected, rootPath, rootWorkspace?.name, services.localState, conversations, directoryPath, groupRevision]);
+	const historyCatalog = useCallback((folders: string[]) => rootPath
+		? collectWorkspaceGroups(rootPath, services.localState.workspaceGroups(), directoryPath ? [...folders, directoryPath] : folders)
+		: [], [rootPath, services.localState, directoryPath, groupRevision]);
 	const workspaceGroups = currentWorkspace && onNewInWorkspace ? {
-		items: groups, rootName: rootWorkspace?.name, activePath: currentWorkspace.path, sessions,
+		items: groups, rootName: rootWorkspace?.name, activePath: currentWorkspace.path, sessions, catalog: historyCatalog,
 		onNew: (path: string) => onNewInWorkspace(path, path === rootPath),
 	} : undefined;
-	const recentList = {
-		app: plugin.app, conversations: conversations.filter(({ archived }) => !archived), conversationId, disabled: managingHistory,
+	const showRecents = selected && landing && !ensureIndex && !readingHistory;
+	const recentRows = useMemo(() => showRecents ? conversations.filter(({ archived }) => !archived) : [], [showRecents, conversations]);
+	const recentList = showRecents && {
+		app: plugin.app, conversations: recentRows, conversationId, disabled: managingHistory,
 		onSelect: (id: string) => void switchConversation(id), onRename: manageConversation,
 		onArchive: confirmArchiveConversation, onDelete: confirmDeleteConversation,
 	};
 
-	const historyNavigation = selected && historyTrigger && <ChatNavigation app={plugin.app} trigger={historyTrigger} conversations={conversations} conversationId={conversationId}
+	const historyNavigation = selected && historyTrigger && <ChatNavigation app={plugin.app} trigger={historyTrigger} conversations={conversations} conversationId={conversationId} failed={historyFailed}
+		sessions={sessions} localConversations={localConversations}
 		disabled={loading || managingHistory}
 		onRename={manageConversation}
 		onArchive={confirmArchiveConversation} onDelete={confirmDeleteConversation}
-		onSelect={(id) => void switchConversation(id)} onRefresh={refreshConversations} workspaceGroups={workspaceGroups} />;
+		onSelect={(id, row) => void switchConversation(id, row)} onRefresh={refreshConversations} workspaceGroups={workspaceGroups} />;
 
 	const interactiveViewContext = useMemo(
 		() => conversationId ? { host: services.interactiveViews, conversationId } : undefined,
@@ -1386,12 +1425,12 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			if (displayedQuestion && active.current?.goal) void goal.pause('manual');
 			else stop();
 		}}>
-			<ConversationLinks.Provider value={{ activity, sourceId: conversationId, conversations,
+			<ConversationLinks.Provider value={{ activity, sourceId: conversationId, conversations: ensureIndex ? undefined : conversations, sessions,
 				open: (link) => { void plugin.openLinkedConversation(link); } }}>
 			<InteractiveViewContext.Provider value={interactiveViewContext}>
 			{noteVisible && <ChatConversationBody landing={landing} text={text} services={services} conversationId={conversationId}
 				shownExecution={background?.execution ?? shownExecution} liveRequest={background?.request ?? liveRequest} liveModel={background?.model ?? liveModel}
-				shownHistory={background?.execution.state ? shownHistory.filter(({ state }) => state.taskId !== background.execution.state?.taskId) : shownHistory}
+				shownHistory={displayedHistory}
 				agentSnapshot={agentSnapshot} loading={loading} editing={editing}
 				automaticReview={!landing && active.current?.executionMode === 'auto-review'}
 				openAgent={openAgent} subagentNames={subagentNames} receivedSubmissions={receivedSubmissions}
@@ -1414,7 +1453,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				disabled={loading || managingHistory || workspaceSelecting || workspaceReadOnly}
 				workspaceUnavailable={Boolean(location?.error)}
 				workspacePicker={!dialog && currentWorkspace && <ConversationWorkspace app={services.app} sessions={sessions}
-					current={currentWorkspace} paths={workspaceItems} reservedPaths={groups.flatMap(workspaceGroupPaths)} locked={workspaceLocked || workspaceReadOnly || busy}
+					current={currentWorkspace} paths={workspaceItems} reservedPaths={reservedPaths} locked={workspaceLocked || workspaceReadOnly || busy}
 					disabled={!selected || !open || !location || loading || managingHistory || workspaceSelecting || !sessions.previewWorkspace}
 					onSelect={selectWorkspace} onError={cause => setError(cause instanceof Error ? cause.message : String(cause))} />}
 				conversationId={conversationId}
@@ -1423,7 +1462,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				context={{
 					app: services.app, refs, quotes, onAdd: addRef, onAddQuote: addQuote, genericWorkspace,
 					activeNote: genericWorkspace ? undefined : noteDialog ? () => noteDialog.path : plugin.activeNote.note,
-					conversationStore: services.orchestration.conversations, conversationIndex: conversations,
+					conversationStore: services.orchestration.conversations, conversationIndex: ensureIndex ? undefined : conversations,
 					onRemove: (path) => { setSkillScope(undefined); setRefs((previous) => previous.filter((ref) => ref.path !== path)); },
 					onRemoveQuotes: (removed) => setQuotes((previous) => previous.filter((quote) => !removed.includes(quote))),
 				}}
@@ -1463,7 +1502,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			/>}
 			{question.pending && <QuestionCard key={question.pending.id} questions={question.pending.questions}
 				respond={question.pending.respond} selected={selected} hidden={!displayedQuestion} />}
-			{landing && (workspaceGroups || recentList.conversations.length > 0) && <section className="scribe-chat-recents" aria-label={text.chatRecentConversations}>
+			{selected && landing && historyFailed && ensureIndex && <div role="alert">{text.chatHistoryError}
+				<Button variant="ghost" onClick={() => void ensureIndex().catch(() => {})}>{tr('automation-retry')}</Button>
+			</div>}
+			{recentList && (workspaceGroups || recentList.conversations.length > 0) && <section className="scribe-chat-recents" aria-label={text.chatRecentConversations}>
 				<h2>{text.chatRecentConversations}</h2>
 				{workspaceGroups ? <WorkspaceConversationList {...recentList} groups={workspaceGroups} /> : <ConversationList {...recentList} />}
 			</section>}

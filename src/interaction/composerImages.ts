@@ -3,7 +3,7 @@ import type { Localized } from './uiLanguage';
 import { Buffer } from 'node:buffer';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { userImageReferences } from '../orchestration/context/imageAttachments';
-import { scribeDataPaths } from '../orchestration/storage/paths';
+import { scribeConversationPaths } from '../orchestration/storage/paths';
 import { discardUnattachedScreenshot, MAX_IMAGE_BYTES, saveCachedImage } from '../tools/support/imageData';
 import type { NoteRef } from '../types';
 
@@ -26,7 +26,7 @@ export async function saveClipboardImage(app: App, conversationId: string, file:
 	const cwd = (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const bytes = Buffer.from(await file.arrayBuffer());
 	if (!current()) throw new Error(read(messages['the-chat-window-was-closed']));
-	const path = await saveCachedImage(cwd, { cacheDirectory: scribeDataPaths(cwd).conversations, conversationId }, bytes, 'screenshot');
+	const path = await saveCachedImage(cwd, { cacheDirectory: scribeConversationPaths(cwd).conversations, conversationId }, bytes, 'screenshot');
 	if (!current()) {
 		await discardUnattachedScreenshot(cwd, path);
 		throw new Error(read(messages['the-chat-window-was-closed']));

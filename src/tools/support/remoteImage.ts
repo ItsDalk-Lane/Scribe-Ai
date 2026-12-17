@@ -6,6 +6,7 @@ import { BlockList, isIP } from 'node:net';
 import type { LookupFunction } from 'node:net';
 import { createNodeFetch, diagnosticFetch } from '../../communication/nodeFetch';
 import { getProxyAgentWithStatus } from '../../communication/proxy';
+import { ToolDeadline } from './toolDeadline';
 import { imageContent, MAX_IMAGE_BYTES } from './imageData';
 
 const privateAddresses = new BlockList();
@@ -100,27 +101,32 @@ export async function openRemoteMedia(url: URL, signal: AbortSignal, media: 'ima
 	throw new Error(`${label}链接跳转次数过多。`);
 }
 
-export async function readRemoteImage(url: URL, signal: AbortSignal, sameOriginOnly = false, fetcher: typeof fetch = fetchMedia, diagnosticOwner?: string) {
-	signal = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
-	const { body, length } = await openRemoteMedia(url, signal, 'image', sameOriginOnly, fetcher, diagnosticOwner);
-	if (length > MAX_IMAGE_BYTES) {
-		await body.cancel();
-		throw new Error('单张图片不能超过 5 MiB。');
-	}
-	const reader = body.getReader();
-	const chunks: Uint8Array[] = [];
-	let size = 0;
+export async function readRemoteImage(url: URL, parent: AbortSignal, sameOriginOnly = false, fetcher: typeof fetch = fetchMedia, diagnosticOwner?: string) {
+	const timeout = new ToolDeadline(parent, 20_000);
+	const { signal } = timeout;
 	try {
-		while (true) {
-			signal.throwIfAborted();
-			const { value, done } = await reader.read();
-			if (done) break;
-			size += value.byteLength;
-			if (size > MAX_IMAGE_BYTES) throw new Error('单张图片不能超过 5 MiB。');
-			chunks.push(value);
+		const { body, length } = await openRemoteMedia(url, signal, 'image', sameOriginOnly, fetcher, diagnosticOwner);
+		if (length > MAX_IMAGE_BYTES) {
+			await body.cancel();
+			throw new Error('单张图片不能超过 5 MiB。');
 		}
+		const reader = body.getReader();
+		const chunks: Uint8Array[] = [];
+		let size = 0;
+		try {
+			while (true) {
+				signal.throwIfAborted();
+				const { value, done } = await reader.read();
+				if (done) break;
+				size += value.byteLength;
+				if (size > MAX_IMAGE_BYTES) throw new Error('单张图片不能超过 5 MiB。');
+				chunks.push(value);
+			}
+		} finally {
+			await reader.cancel().catch(() => {});
+		}
+		return imageContent(Buffer.concat(chunks, size));
 	} finally {
-		await reader.cancel().catch(() => {});
+		timeout.clear();
 	}
-	return imageContent(Buffer.concat(chunks, size));
 }

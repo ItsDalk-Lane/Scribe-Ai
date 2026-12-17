@@ -15,10 +15,24 @@ export interface ResolvedToolPath {
 	cacheOutput?: true;
 }
 
+export function fileVersion({ stat }: ResolvedToolPath): string | undefined {
+	if (!stat?.isFile() || stat.ino <= 0) return;
+	return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+}
+
 /** 目录范围按路径段判断，避免同名前缀混入。 */
-export function isWithinPath(directory: string, target: string): boolean {
+function relativeWithin(directory: string, target: string): string | undefined {
 	const suffix = relative(directory, target);
-	return !isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith(`..${sep}`);
+	return !isAbsolute(suffix) && suffix !== '..' && !suffix.startsWith(`..${sep}`) ? suffix : undefined;
+}
+
+export function isWithinPath(directory: string, target: string): boolean {
+	return relativeWithin(directory, target) !== undefined;
+}
+
+function vaultRelative(directory: string, target: string) {
+	const suffix = relativeWithin(directory, target);
+	return sep === '/' ? suffix : suffix?.split(sep).join('/');
 }
 
 export function normalizeVaultRelativePath(path: string): string | undefined {
@@ -55,22 +69,30 @@ export async function resolveToolPath(
 	const canonicalVault = await realpath(ctx.cwd);
 	const generic = ctx.task.request.workspace?.mode === 'directory';
 	const storage = ctx.vaultRoot ?? ctx.cwd;
-	const actualStorage = generic ? await realpath(storage) : canonicalVault;
-	const cacheVault = operation === 'read' && options?.readCache && !ctx.task.request.intent
-		&& ctx.task.request.conversationKind !== 'dialog' && ctx.permissions.executionMode !== 'full-access'
-		? [storage, actualStorage].find((root) => [scribeDataPaths(root).conversations, scribeDataPaths(root).cache].some((cache) =>
-			isScribeCacheOutput(cache, requestedPath, ctx.task.request.conversationId, ctx.subagentId)))
-		: undefined;
+	let actualStorage = canonicalVault;
+	let cacheVault: string | undefined;
+	if (operation === 'read' && options?.readCache && !ctx.task.request.intent
+		&& ctx.task.request.conversationKind !== 'dialog' && ctx.permissions.executionMode !== 'full-access') {
+		if (generic && storage !== ctx.cwd) actualStorage = await realpath(storage);
+		const matches = (root: string) => {
+			const { conversations, cache } = scribeDataPaths(root);
+			const { conversationId } = ctx.task.request;
+			return isScribeCacheOutput(conversations, requestedPath, conversationId, ctx.subagentId)
+				|| isScribeCacheOutput(cache, requestedPath, conversationId, ctx.subagentId);
+		};
+		if (matches(storage)) cacheVault = storage;
+		else if (storage !== actualStorage && matches(actualStorage)) cacheVault = actualStorage;
+	}
 	// 缓存只按当前对话显示的完整文件路径读取，不授予整个目录的访问权限。
 	const cachePath = cacheVault && resolve(actualStorage, relative(cacheVault, requestedPath));
-	const vaultRelative = (path: string) => {
-		const root = [canonicalVault, ctx.cwd].find((root) => isWithinPath(root, path));
-		return root === undefined ? undefined : relative(root, path).split(sep).join('/');
-	};
-	const requestedVaultPath = vaultRelative(requestedPath);
+	const canonicalRelative = vaultRelative(canonicalVault, requestedPath);
+	const requestedVaultPath = canonicalRelative ?? (canonicalVault === ctx.cwd ? undefined : vaultRelative(ctx.cwd, requestedPath));
 	const limited = ctx.task.request.conversationKind === 'dialog' || ctx.permissions.executionMode === 'ask' || ctx.permissions.executionMode === 'auto-review';
 	const checkLinkScope = (target: string) => {
-		if (limited && (requestedVaultPath === undefined) !== (vaultRelative(target) === undefined)) {
+		// 同一串绝对路径的相对位置不变。真实路径及其当前权限仍在异步解析后重新核对。
+		if (!limited || target === requestedPath) return;
+		const inScope = isWithinPath(canonicalVault, target) || (canonicalVault !== ctx.cwd && isWithinPath(ctx.cwd, target));
+		if ((requestedVaultPath !== undefined) !== inScope) {
 			throw new Error(generic ? '链接不能跨越工作区边界。请直接指定目标路径。' : '链接不能跨越笔记库边界。请直接指定目标路径。');
 		}
 	};
@@ -106,7 +128,11 @@ export async function resolveToolPath(
 			return undefined;
 		});
 		if (existing) throw new Error('目标已存在或指向不存在的位置。');
-		absolutePath = resolve(await realpath(dirname(requestedPath)), basename(requestedPath));
+		const parent = await realpath(dirname(requestedPath)).catch((failure: unknown) => {
+			if (hasFileErrorCode(failure, 'ENOENT')) throw new Error('父目录不存在。写文件不会自动建目录。若用户未指定该子目录，可直接在获准的已有目录中使用文件名前缀。');
+			throw failure;
+		});
+		absolutePath = resolve(parent, basename(requestedPath));
 		checkLinkScope(absolutePath);
 		checkPermission(absolutePath);
 	}
@@ -114,9 +140,7 @@ export async function resolveToolPath(
 		throw new Error('此文件有多个硬链接，无法单独修改这个位置。');
 	}
 	ctx.signal.throwIfAborted();
-	const vaultPath = isWithinPath(canonicalVault, absolutePath)
-		? relative(canonicalVault, absolutePath).split(sep).join('/')
-		: undefined;
+	const vaultPath = absolutePath === requestedPath ? canonicalRelative : vaultRelative(canonicalVault, absolutePath);
 	return { requestedPath, absolutePath, requestedVaultPath, vaultPath, displayPath: vaultPath || absolutePath, stat: fileStat, requiresApproval,
 		...(cachePath && { cacheOutput: true }) };
 }
@@ -153,17 +177,41 @@ export function hasFileErrorCode(error: unknown, code: string): boolean {
 }
 
 export function authorizedLineRange(ctx: ToolContext, path: ResolvedToolPath): [number, number] | undefined {
-	if (ctx.permissions.readLines) return ctx.permissions.readLines(path.absolutePath);
+	if (ctx.permissions.readLines) {
+		const actual = ctx.permissions.readLines(path.absolutePath);
+		if (path.requestedPath === path.absolutePath) return actual;
+		const requested = ctx.permissions.readLines(path.requestedPath);
+		if (!requested) return actual;
+		if (!actual) return requested;
+		return [Math.max(actual[0], requested[0]), Math.min(actual[1], requested[1])];
+	}
+	const needsRelative = (value: string) => process.platform === 'win32' || !value.startsWith('/') || /\/(?:\/|\.{1,2}(?:\/|$)|$)/u.test(value);
+	const requested = needsRelative(path.requestedPath);
+	const actual = path.absolutePath !== path.requestedPath && needsRelative(path.absolutePath);
 	let lines: [number, number] | undefined;
 	for (const ref of ctx.task.request.refs) {
 		const allowed = resolve(ctx.cwd, ref.path);
 		if (ref.kind === 'folder' && (isWithinPath(allowed, path.requestedPath) || isWithinPath(allowed, path.absolutePath))) {
 			return undefined;
 		}
-		if (ref.kind !== 'folder' && [path.requestedPath, path.absolutePath].some((candidate) => relative(allowed, candidate) === '')) {
+		if (ref.kind !== 'folder' && (allowed === path.requestedPath || allowed === path.absolutePath
+			|| (requested && relative(allowed, path.requestedPath) === '') || (actual && relative(allowed, path.absolutePath) === ''))) {
 			if (!ref.lines) return undefined;
 			lines ??= ref.lines;
 		}
 	}
 	return lines;
+}
+
+/** 等待正文、规则或其他结果后再判断当前授权，不复用开始读取时的放行结论。 */
+export function assertReadAccess(ctx: ToolContext, path: ResolvedToolPath, from?: number, to?: number) {
+	ctx.signal.throwIfAborted();
+	if (path.cacheOutput) return;
+	const allowed = (target: string) => ctx.permissions.canRead(target)
+		|| (path.requiresApproval && ctx.permissions.canRequestPath?.(target, 'read'));
+	const range = from === undefined ? undefined : authorizedLineRange(ctx, path);
+	if (!allowed(path.absolutePath) || (path.requestedPath !== path.absolutePath && !allowed(path.requestedPath))
+		|| (range && from !== undefined && (from < range[0] || (to ?? Infinity) > range[1]))) {
+		throw new Error('读取期间文件或行范围的授权已变化，请按当前权限重新读取。');
+	}
 }

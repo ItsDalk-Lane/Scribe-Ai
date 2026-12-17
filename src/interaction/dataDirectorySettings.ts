@@ -123,12 +123,25 @@ export function renderDataDirectorySettings(panel: HTMLElement, plugin: ScribeAi
 }
 
 /** 启动时按保留期清理日志与临时结果 */
-export async function sweepRetainedFiles(plugin: ScribeAiPlugin): Promise<void> {
-	const { settings, logs, paths } = plugin.services;
+export async function sweepRetainedFiles(plugin: ScribeAiPlugin, isActive = () => true): Promise<void> {
+	const { settings, logs, paths, orchestration } = plugin.services;
+	const now = Date.now();
+	const days = settings.logRetentionDays;
+	const current = () => isActive() && settings.logRetentionDays === days;
+	if (!current()) return;
+	let cleanDiagnostics: ((id: string) => boolean) | undefined;
 	try {
-		logs.sweep(settings.logRetentionDays);
-		await plugin.services.orchestration.conversations.archiveInactive(settings.logRetentionDays);
-		await sweepSpillFiles({ cacheDirectory: paths.cache, cleanupPeriodDays: settings.spillCleanupDays },
-			() => retainedImagePaths(plugin.services.orchestration.conversations));
+		if (logs.beginSweep) cleanDiagnostics = logs.beginSweep(days, now);
+		else logs.sweep(days, now);
+	} catch { /* 全局诊断目录异常不影响经过独立权限核对的会话。 */ }
+	try {
+		await orchestration.conversations.archiveInactive(days, now, cleanDiagnostics, current);
+		if (!isActive()) return;
+		const spillDays = settings.spillCleanupDays;
+		await sweepSpillFiles({ cacheDirectory: paths.cache, cleanupPeriodDays: spillDays }, async () => {
+			const retained = await retainedImagePaths(orchestration.conversations);
+			if (!isActive() || settings.spillCleanupDays !== spillDays) throw new Error('清理期间保留设置已变化。');
+			return retained;
+		});
 	} catch { /* 清理失败时留待下次。 */ }
 }

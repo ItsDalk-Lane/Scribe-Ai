@@ -33,10 +33,7 @@ import { testSecretStorage } from './testSecretStorage';
  * 量测真实入口最终发给模型的工具数组，作为后续重构的基线。
  * 装配照搬生产入口（工具层全量注册 → 上下文组装 → 会话执行），只把出站流换成记录替身。
  * 设置 SCRIBE_TOOL_SURFACE=1 打印明细表。
- * 基线（macOS，默认设置，未配置搜索/MCP/媒体/长期记忆）：
- * 主对话 ask 39 个 21401 字符；完全访问 41 个 22522；侧聊 25 个 14005；
- * 计划模式 29 个 16697；只读探索子助手 13 个 7381；可写子助手 33 个 18361。
- * 再开搜索与长期记忆的主对话 44 个 23219。MCP 与媒体工具需要真实服务和已配置模型，未纳入。
+ * 常规首包不超过 10 个独立工具，逐场景限制序列化字符数。指定服务直出和已激活的能力单独验证。
  */
 
 // 真实目录里的文字模型：能力与上下文窗口都由生产解析入口给出，不手工声明。
@@ -169,11 +166,11 @@ function guard(t: TestContext, label: string, request: ModelRequest, baseline: {
 }
 
 void test('工具面基线：主对话（ask）', async (t) => {
-	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 19, maxChars: 11_400 });
+	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 9, maxChars: 5_600 });
 });
 
 void test('工具面基线：主对话（完全访问）', async (t) => {
-	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 22, maxChars: 13_100 });
+	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 9, maxChars: 5_600 });
 });
 
 void test('NotebookEdit follows the chat workspace instead of the vault index alone', async (t) => {
@@ -216,7 +213,7 @@ void test('工具面基线：侧聊', async (t) => {
 	const { names } = surfaceOf(request);
 	assert.ok(!names.includes('ShellJobOutput'), '没有后台命令的侧聊无需查看输出');
 	assert.ok(!names.includes('ShellJobStop'), '没有后台命令的侧聊无需停止工具');
-	guard(t, '侧聊', request, { count: 16, maxChars: 10_300 });
+	guard(t, '侧聊', request, { count: 10, maxChars: 6_000 });
 });
 
 void test('工具面基线：计划模式', async (t) => {
@@ -227,7 +224,7 @@ void test('工具面基线：计划模式', async (t) => {
 	const state = await sessions.submit({ conversationId, instruction: '整理一份计划。', refs: [], intent: 'plan' }, asking).result;
 	assert.equal(state.status, 'done', state.error);
 	assert.equal(requests.length, 1);
-	guard(t, '计划模式', requests[0]!, { count: 13, maxChars: 8_200 });
+	guard(t, '计划模式', requests[0]!, { count: 8, maxChars: 4_900 });
 });
 
 void test('工具面基线：子助手（只读探索与可写分工）', async (t) => {
@@ -251,12 +248,12 @@ void test('工具面基线：子助手（只读探索与可写分工）', async 
 		const agent = agents.find((item) => item.role === role)!;
 		const request = requests.find((item) => item.sessionId === agent.id);
 		assert.ok(request, `没有捕获到 ${role} 子助手的请求`);
-		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 10, maxChars: 5_600 } : { count: 17, maxChars: 10_000 });
+		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 7, maxChars: 4_100 } : { count: 9, maxChars: 5_700 });
 	}
 });
 
 void test('工具面基线：主对话（已开搜索与长期记忆）', async (t) => {
-	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 23, maxChars: 12_900 });
+	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 10, maxChars: 5_900 });
 });
 
 /** 从真实会话入口走一遍搜索与调用，防止候选清单只在组装请求时存在。 */
@@ -271,6 +268,7 @@ async function channelRound(t: TestContext, intent?: 'plan') {
 			assert.ok(tool);
 			assert.deepEqual(tool.inputSchema, {
 				type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 }, cursor: { type: 'string' }, archived: { type: 'boolean' },
+					title_contains: { type: 'string', description: '只筛选标题包含指定文字的对话，忽略大小写。' },
 					test_candidates: { type: 'boolean', description: '筛选测试对话候选，排除当前对话。省略 archived 时覆盖未归档和已归档。' } },
 				required: [], additionalProperties: false,
 			});
@@ -432,26 +430,25 @@ void test('追问复用请求中实际保留的上一轮完整读取，文件改
 
 void test('计划模式经真实入口既搜不到也调不了对话工具', async (t) => {
 	const { state, requests } = await channelRound(t, 'plan');
-	// 计划里只剩技能清单一个按需项，直接给出，不挂通道。
+	// 只读的发现工具能找计划内能力，不能公开或执行对话工具。
+	assert.ok(requests[0]?.tools.some(({ name }) => name === 'search_tools'));
 	assert.ok(!requests[0]?.tools.some(({ name }) => name === 'call_tool'));
-	assert.ok(requests[0]?.tools.some(({ name }) => name === 'list_skills'));
-	for (const id of ['find', 'use']) {
-		assert.equal(state.messages.find(({ toolCallId }) => toolCallId === id)?.isError, true, id);
-	}
+	assert.doesNotMatch(state.messages.find(({ toolCallId }) => toolCallId === 'find')?.content ?? '', /ListConversations/u);
+	assert.equal(state.messages.find(({ toolCallId }) => toolCallId === 'use')?.isError, true);
 });
 
 
 void test('浏览器定义按需返回，关闭核心插件时调用结果进入下一次模型请求', async t => {
 	let step = 0;
 	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
-		assert(!request.tools.some(tool => ['BrowserRead', 'BrowserAct'].includes(tool.name)));
+		assert(!request.tools.some(tool => ['BrowserRead', 'BrowserAct', 'BrowserExtract', 'BrowserMerge'].includes(tool.name)));
 		switch (++step) {
 			case 1: return emptyModelResponse('已整理。');
 			case 2: return calls([{ name: 'search_tools', id: 'find', input: { query: '网页浏览器' } }]);
 			case 3: {
 				const result = request.messages.find(item => item.toolCallId === 'find');
 				const found = JSON.parse(result?.content ?? '') as { tools: ModelRequest['tools'] };
-				assert.deepEqual(found.tools.map(tool => tool.name).sort(), ['BrowserAct', 'BrowserRead']);
+				assert.deepEqual(found.tools.map(tool => tool.name).sort(), ['BrowserAct', 'BrowserExtract', 'BrowserMerge', 'BrowserRead']);
 				assert(found.tools.every(tool => tool.inputSchema.properties));
 				return calls([{ name: 'call_tool', id: 'read', input: { name: 'BrowserRead', arguments: {} } }]);
 			}
@@ -470,4 +467,268 @@ void test('浏览器定义按需返回，关闭核心插件时调用结果进入
 		assert.equal(state.status, 'done', state.error);
 	}
 	assert.equal(requests.length, 4);
+});
+
+void test('普通任务不常驻低频工具，命中后只加载所需原生定义，新一轮按新任务重新选择', async t => {
+	let step = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		const names = new Set(request.tools.map(tool => tool.name));
+		assert.ok(names.has('search_tools'));
+		switch (++step) {
+			case 1:
+				for (const name of ['TaskCreate', 'Bash', 'BackupFile', 'DeleteFile', 'spawn_agent', 'BrowserAct', 'call_tool']) assert.ok(!names.has(name), name);
+				return calls([{ name: 'search_tools', id: 'find', input: { query: '创建待办' } }]);
+			case 2: {
+				const page = request.messages.find(m => m.toolCallId === 'find');
+				assert.ok(page && !page.isError);
+				assert.deepEqual((JSON.parse(page.content) as { tools: unknown[] }).tools, [{ name: 'TaskCreate', direct: true }]);
+				assert.ok(names.has('TaskCreate') && !names.has('Bash') && !names.has('TaskUpdate'));
+				return calls([{ name: 'TaskCreate', id: 'create', input: { subject: '查出处', description: '核对并记录出处' } }]);
+			}
+			case 3:
+				assert.ok(!request.messages.find(m => m.toolCallId === 'create')?.isError);
+				assert.ok(names.has('TaskUpdate') && names.has('TaskList'));
+				return emptyModelResponse('已登记。');
+			default:
+				assert.ok(!names.has('TaskCreate'));
+				return emptyModelResponse('已核对。');
+		}
+	});
+	const { sessions } = await assembly(t, stream, true, [], true);
+	for (const instruction of ['整理资料。', '再读一份文档。']) {
+		const conversationId = await sessions.createConversation();
+		const state = await sessions.submit({ conversationId, instruction, refs: [] }, asking, undefined, { executionMode: 'full-access' }).result;
+		assert.equal(state.status, 'done', state.error);
+	}
+	assert.equal(requests.length, 4);
+});
+
+void test('并行查到的本机能力只在紧接的请求一起展开，用过的保留，闲置候选退回预算', async t => {
+	const queries = ['TaskCreate TaskList TaskUpdate BackupFile RestoreFile', 'BrowserAct BrowserRead BrowserExtract BrowserMerge Glob', 'Bash run_code'];
+	let step = 0;
+	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		const names = request.tools.map(tool => tool.name);
+		if (++step === 1) {
+			assert.ok(names.length <= 10);
+			return calls(queries.map((query, i) => ({ id: 'query-' + i, name: 'search_tools', input: { query } })));
+		}
+		if (step === 2) {
+			for (const name of queries.join(' ').split(' ')) assert.ok(names.includes(name), name + ' / ' + names.join());
+			return calls([{ name: 'Glob', id: 'use', input: { pattern: '*.md' } }]);
+		}
+		assert.ok(!request.messages.find(message => message.toolCallId === 'use')?.isError);
+		assert.ok(names.length <= 10 && names.includes('Glob') && !names.includes('BrowserMerge'), names.join());
+		return emptyModelResponse('核对完毕。');
+	});
+	const { sessions } = await assembly(t, stream, true, [], true);
+	const state = await sessions.submit({ conversationId: await sessions.createConversation(), instruction: '整理资料。', refs: [] },
+		asking, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(step, 3);
+});
+
+void test('明确网页任务首轮直接提供内置浏览器，站点无关，检索精确名不发回其他工具定义', async t => {
+	let step = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		const names = request.tools.map(tool => tool.name);
+		if (++step === 1) {
+			assert.ok(names.length <= 10);
+			for (const name of ['Glob', 'BrowserRead', 'BrowserAct', 'BrowserExtract', 'BrowserMerge', 'search_tools']) assert.ok(names.includes(name), name);
+			assert.ok(!names.includes('Bash') && !names.includes('web_search'));
+			assert.doesNotMatch(request.messages.map(promptText).join(''), /<(?:available-skills|available-subagents)>/u);
+			return emptyModelResponse('工具可用。');
+		}
+		if (step === 2) {
+			assert.ok(!names.includes('BrowserExtract'));
+			return calls([{ name: 'search_tools', id: 'find', input: { query: 'BrowserExtract' } }]);
+		}
+		if (step === 4) {
+			assert.ok(!names.includes('BrowserExtract'), '空结果仍保留上一个查询的候选');
+			return emptyModelResponse('查询结束。');
+		}
+		if (step === 5) {
+			assert.ok(names.includes('BrowserExtract') && names.includes('BrowserMerge') && names.length <= 10, names.join());
+			return emptyModelResponse('按任务选用内置浏览器。');
+		}
+		const found = request.messages.find(m => m.toolCallId === 'find');
+		assert.ok(found && !found.isError);
+		const result = JSON.parse(found.content) as { tools: { name: string }[] };
+		assert.deepEqual(result.tools, [{ name: 'BrowserExtract', direct: true }]);
+		assert.ok(names.includes('BrowserExtract') && !names.includes('call_tool'));
+		return calls([{ name: 'search_tools', id: 'missing', input: { query: 'zzzzzzq123459' } }]);
+	});
+	const { sessions } = await assembly(t, stream, true, [], true);
+	for (const instruction of ['把网站 https://example.com/ 上的前五篇活动公告保存到收件箱。不使用终端和外部搜索。', '查看工具清单。',
+		'给我把某中文网站上的《测试资料》这本小说的前50章节内容保存到收件箱目录中。']) {
+		const conversationId = await sessions.createConversation();
+		const state = await sessions.submit({ conversationId, instruction, refs: [] }, asking, undefined, { executionMode: 'ask' }).result;
+		assert.equal(state.status, 'done', state.error);
+	}
+	assert.equal(requests.length, 5);
+});
+
+void test('按用途直接选择批量取证、终端、备份与委派，清单尽量保留读写和搜索', async t => {
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => emptyModelResponse('已检查。'));
+	const { sessions } = await assembly(t, stream, true, [], true);
+	for (const [instruction, expected] of [
+		['按文件夹统计全部笔记的字数。', 'run_code'],
+		['请在终端运行测试。', 'Bash'],
+		['把现有文档备份一份。', 'BackupFile'],
+		['请派人做独立核对。', 'spawn_agent'],
+		['进入只读计划模式。', 'EnterPlanMode'],
+		['请记住我的写作偏好。', 'MemorySave'],
+	] as const) {
+		const conversationId = await sessions.createConversation();
+		const state = await sessions.submit({ conversationId, instruction, refs: [] }, asking, undefined, { executionMode: 'full-access' }).result;
+		assert.equal(state.status, 'done', state.error);
+		const names = requests.at(-1)!.tools.map(t => t.name);
+		assert.ok(names.length <= 10 && names.includes(expected) && names.includes('Read') && names.includes('search_tools'), names.join(','));
+	}
+});
+
+void test('网页任务按需打开命令后保留系统前缀，命令返回非零状态仍能核对，下一次查询让位给新工具', async t => {
+	let step = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		const names = request.tools.map(t => t.name);
+		assert.ok(names.length <= 10 && names.includes('BrowserExtract') && names.includes('search_tools'));
+		switch (++step) {
+			case 1: return calls([{ name: 'search_tools', id: 'find-command', input: { query: 'Bash' } }]);
+			case 2:
+				assert.ok(names.includes('Bash'));
+				return calls([{ name: 'Bash', id: 'exit', input: { command: 'exit 1' } }]);
+			case 3:
+				assert.ok(names.includes('Bash'));
+				return calls([{ name: 'search_tools', id: 'find-read', input: { query: 'Read' } }]);
+			default:
+				assert.ok(names.includes('Read') && !names.includes('Bash'));
+				assert.match(request.messages.find(m => m.toolCallId === 'find-command')!.content, /"Bash"/u);
+				return emptyModelResponse('已核对可用能力。');
+		}
+	});
+	const { sessions } = await assembly(t, stream, true, [], true);
+	const state = await sessions.submit({ conversationId: await sessions.createConversation(), instruction: '查看网站并保存展会通知。', refs: [] },
+		asking, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(requests.length, 4);
+	assert.equal(new Set(requests.map(r => r.system)).size, 1);
+	assert.deepEqual(requests[1]!.tools, requests[2]!.tools);
+});
+
+void test('中英文用途查询连续切换，前两位命中后下轮可用，旧候选不逐轮累积', async t => {
+	let seed = true;
+	const cases = [
+		['用终端运行命令', 'Bash'], ['extract paragraphs from a browser page', 'BrowserExtract'],
+		['利用 DOM 分段抓取网页正文', 'BrowserExtract'], ['合并校验浏览器导出文本', 'BrowserMerge'],
+		['批量读取笔记', 'run_code'], ['跨笔记做汇总统计', 'run_code'],
+		['make a backup copy of this file', 'BackupFile'], ['从备份恢复文件', 'RestoreFile'],
+		['把写作偏好保存到长期记忆', 'MemorySave'], ['新增待办', 'TaskCreate'],
+		['create a task', 'TaskCreate'], ['按属性和标签检索笔记', 'ObsidianSearch'],
+		['固定结构化输出 JSON schema', 'set_response_schema'], ['向用户提问并澄清需求', 'AskUserQuestion'],
+		['搜索历史聊天记录', 'SearchChatHistory'], ['查询联网搜索', 'web_search'],
+		['查命令回执和退出码', 'SearchChatHistory'], ['previous command receipt', 'SearchChatHistory'],
+		['create directory folder mkdir 新建目录', 'Bash'], ['创建文件夹', 'Bash'],
+		['读取文件 文本 预览', 'Read'], ['预览文件内容', 'Read'],
+	] as const;
+	let index = 0;
+	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		if (seed) return emptyModelResponse('首轮记录。');
+		const available = request.tools.map(tool => tool.name);
+		assert.ok(available.length <= 10, available.join(','));
+		if (index) {
+			const [query, expected] = cases[index - 1]!;
+			const result = request.messages.find(m => m.toolCallId === 'find-' + index);
+			const detail = query + ' → ' + (result?.content.slice(0, 180) ?? '');
+			assert.ok(result && result.content.startsWith('{'), detail);
+			const page = JSON.parse(result.content) as { tools: {name: string}[] };
+			assert.ok(page.tools.slice(0, 2).some(tool => tool.name === expected), detail);
+			if (/mkdir|创建文件夹/u.test(query)) assert.ok(!page.tools.some(tool => ['TaskCreate', 'Write'].includes(tool.name)), detail);
+			assert.ok(available.includes(expected), detail + ' / ' + available.join(','));
+			if (index === 2) assert.ok(!available.includes('Bash'));
+		}
+		const entry = cases[index++];
+		return entry ? calls([{ name: 'search_tools', id: 'find-' + index, input: { query: entry[0] } }]) : emptyModelResponse('已检查。');
+	});
+	const { sessions } = await assembly(t, stream, true, [], true);
+	const conversationId = await sessions.createConversation();
+	await sessions.submit({ conversationId, instruction: '准备一轮可搜索的历史。', refs: [] }, asking).result;
+	seed = false;
+	const state = await sessions.submit({ conversationId, instruction: '核对本轮能力。', refs: [] },
+		asking, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(index, cases.length + 1);
+});
+
+void test('标题检索仅返回命中过的对话，翻页不得混用过滤条件', async t => {
+	let active = false;
+	let step = 0;
+	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		if (!active) return emptyModelResponse('样本。');
+		const names = request.tools.map(tool => tool.name);
+		assert.ok(names.includes('ListConversations') && names.length <= 10);
+		const first = request.messages.find(m => m.toolCallId === 'first');
+		if (++step === 1) return calls([{ id: 'first', name: 'ListConversations', input: { title_contains: 'sCrIbE', limit: 1 } }]);
+		assert.ok(first && !first.isError);
+		const page = JSON.parse(first.content) as { conversations: {title: string}[]; nextCursor: string };
+		assert.ok(page.nextCursor);
+		assert.equal(page.conversations.length, 1);
+		assert.match(page.conversations[0]!.title, /scribe/iu);
+		if (step === 2) return calls([{ id: 'second', name: 'ListConversations', input: { title_contains: 'scribe', cursor: page.nextCursor } },
+			{ id: 'invalid', name: 'ListConversations', input: { title_contains: '无关', cursor: page.nextCursor } }]);
+		const second = request.messages.find(m => m.toolCallId === 'second');
+		assert.ok(second && !second.isError);
+		assert.doesNotMatch(second.content, /无关|nextCursor/u);
+		assert.match(second.content, /scribe/iu);
+		assert.ok(request.messages.find(m => m.toolCallId === 'invalid')?.isError);
+		return emptyModelResponse('核实。');
+	});
+	const { sessions } = await assembly(t, stream);
+	for (const instruction of ['Scribe 白天', '无关主题', 'scribe 夜间']) {
+		await sessions.submit({ conversationId: await sessions.createConversation(), instruction, refs: [] }, asking).result;
+	}
+	active = true;
+	const state = await sessions.submit({ conversationId: await sessions.createConversation(), instruction: '查找其他对话的标题。', refs: [] },
+		asking, undefined, { executionMode: 'ask' }).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(step, 3);
+});
+
+void test('回查已有命令回执优先提供历史，重新执行仍可使用终端，网页与文件夹混合任务保留目录检索', async t => {
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => emptyModelResponse('已核对。'));
+	const { sessions } = await assembly(t, stream, true, [], true);
+	const conversationId = await sessions.createConversation();
+	for (const [instruction, expected, absent] of [
+		['准备核对。', ['Read'], ['SearchChatHistory']],
+		['核对上次执行的命令回执和退出码。', ['SearchChatHistory'], ['Bash']],
+		['Check the previous command receipt.', ['SearchChatHistory'], ['Bash']],
+		['查上次的命令回执，再重新执行命令。', ['SearchChatHistory', 'Bash'], []],
+		['从网页提取资料，检查输出文件夹，按文件名汇总统计并编写脚本。', ['BrowserExtract', 'Glob'], []],
+	] as const) {
+		const state = await sessions.submit({ conversationId, instruction, refs: [] }, asking, undefined, { executionMode: 'full-access' }).result;
+		assert.equal(state.status, 'done', state.error);
+		const names = requests.at(-1)!.tools.map(tool => tool.name);
+		assert.ok(names.length <= 10 && expected.every(name => names.includes(name)) && absent.every(name => !names.includes(name)), instruction + names.join());
+	}
+});
+
+void test('并列否定不提升终端，正向任务和同轮用户原话完整保留，明确停用工具时清单为空', async t => {
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => emptyModelResponse('已核对。'));
+	const { sessions } = await assembly(t, stream, true, [], true);
+	for (const [instruction, count, expected] of [
+		['只读核对 #项目 的属性值和行号，只交付表格。不要联网或执行终端命令。', 3, 'ObsidianSearch'],
+		['请用内置浏览器打开 https://example.test/ 提取正文，不使用终端和外部搜索。', 5, 'BrowserExtract'],
+		['Make a backup copy without running scripts or using the terminal.', 10, 'BackupFile'],
+		['不要使用浏览器，请在终端执行测试。', 10, 'Bash'],
+		['请不要调用任何工具，直接回答。', 0, ''],
+		['Please do not use any tools. Summarize this paragraph.', 0, ''],
+	] as const) {
+		const state = await sessions.submit({ conversationId: await sessions.createConversation(), instruction, refs: [] },
+			asking, undefined, { executionMode: 'full-access' }).result;
+		assert.equal(state.status, 'done', state.error);
+		const sent = requests.at(-1)!;
+		assert.ok(sent.messages.map(promptText).join('').includes(instruction), instruction);
+		const names = sent.tools.map(t => t.name);
+		assert.equal(names.length, count, names.join());
+		if (expected) assert.ok(names.includes(expected), instruction);
+		if (expected !== 'Bash') assert.ok(!names.includes('Bash'), instruction);
+	}
 });

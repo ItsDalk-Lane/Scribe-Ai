@@ -12,6 +12,7 @@ import { ChatView } from './interaction/ChatView';
 import { SideChatView } from './interaction/SideChatView';
 import { SubagentView } from './interaction/SubagentView';
 import { openSubagentSupervisor } from './interaction/subagentSupervisor';
+import { openSubagentModal } from './interaction/SubagentView';
 import { ConversationViews } from './interaction/conversationViews';
 import { PositionedView } from './interaction/positionedView';
 import { USAGE_VIEW, USAGE_VIEW_ICON, UsageView, openUsageModal, usageViewTitle } from './interaction/usage/UsageView';
@@ -75,6 +76,7 @@ export default class ScribeAiPlugin extends Plugin {
 			throw error;
 		});
 		const { settings, conversations, localState, cache } = storage;
+		if (conversations.observeHistory) this.register(conversations.observeHistory());
 		this.writeSettings = storage.writeSettings;
 		try {
 			await storage.complete();
@@ -158,7 +160,9 @@ export default class ScribeAiPlugin extends Plugin {
 			this.registerFileExplorerChatMenu(menu, files, source);
 		}));
 		this.register(() => catalog.dispose());
-		queueMicrotask(() => { void sweepRetainedFiles(this); });
+		let cleanupActive = true;
+		this.register(() => { cleanupActive = false; });
+		queueMicrotask(() => { if (cleanupActive) void sweepRetainedFiles(this, () => cleanupActive); });
 
 		this.registerView(CHAT_VIEW_TYPE, (leaf) => new ChatView(leaf, this));
 		this.registerView(SIDE_CHAT_VIEW_TYPE, (leaf) => new SideChatView(leaf, this));
@@ -225,6 +229,7 @@ export default class ScribeAiPlugin extends Plugin {
 		this.annotationView.dispose();
 		this.usageView.dispose();
 		this.automationView.dispose();
+		this.conversationViews.closeModals();
 		this.automation?.dispose();
 		diagnostics.useSink(undefined);
 		this.services?.orchestration.sessions.dispose();
@@ -300,7 +305,9 @@ export default class ScribeAiPlugin extends Plugin {
 	openSubagent(conversationId: string, agentId: string) {
 		const agent = this.services.orchestration.sessions.subagents?.snapshot(conversationId).agents.find(({ id }) => id === agentId);
 		const error = uiText().sideChatOpenFailed;
-		void this.conversationViews.openSubagent({ conversationId, agentId, name: agent?.name ?? agentId }, error)
+		const location = normalizePanelLocation(this.services.settings.subagentLocation);
+		void this.conversationViews.openSubagent({ conversationId, agentId, name: agent?.name ?? agentId }, error, location,
+			(target, onClose) => openSubagentModal(this, target, onClose))
 			.catch(() => new Notice(error));
 	}
 
@@ -325,8 +332,10 @@ export default class ScribeAiPlugin extends Plugin {
 	async openLinkedConversation({ conversationId, sideChatId }: Pick<ConversationMessageSource, 'conversationId' | 'sideChatId'>) {
 		const text = uiText();
 		try {
-			const row = (await this.services.orchestration.sessions.listConversations()).find(({ id }) => id === conversationId);
+			const row = (await this.services.orchestration.sessions.listConversations(conversationId)).find(({ id }) => id === conversationId);
 			if (row?.archived) { new Notice(text.chatLinkedArchived); return; }
+			const modal = sideChatId && this.conversationViews.findSideChatModal?.(conversationId, sideChatId);
+			if (modal) { modal.reveal(); return; }
 			const side = sideChatId && Array.from(this.conversationViews.sideChatParents).find(([leaf, parent]) =>
 				parent === conversationId && leaf.view instanceof SideChatView && leaf.view.activeSideChatId === sideChatId)?.[0];
 			if (side) { await this.app.workspace.revealLeaf(side); return; }
@@ -504,7 +513,7 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 	}
 
-	async savePanelSettings(update: Pick<ScribeSettings, 'annotationLocation' | 'annotationDisplay' | 'usageLocation' | 'automationLocation'>): Promise<void> {
+	async savePanelSettings(update: Pick<ScribeSettings, 'annotationLocation' | 'annotationDisplay' | 'usageLocation' | 'automationLocation' | 'sideChatLocation' | 'subagentLocation'>): Promise<void> {
 		await this.enqueueSettingsSave(async () => {
 			const { settings } = this.services;
 			await this.writeSettings({ ...settings, ...update });

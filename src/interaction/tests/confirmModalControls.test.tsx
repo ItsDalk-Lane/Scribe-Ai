@@ -24,7 +24,7 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	const saveSettings = t.mock.fn(async () => {});
 	let finishDelete = () => {};
 	const pendingDelete = new Promise<void>(resolve => { finishDelete = resolve; });
-	const onDelete = t.mock.fn((_id: string) => pendingDelete);
+	const onDelete = t.mock.fn((_id: string, _expected?: import('../../types').ConversationSummary) => pendingDelete);
 	const settings = { providerModels: {}, providerId: '', model: '', thinkingByModel: {}, confirmChatRemoval: true, communication: { credentialIds: {} } };
 	const plugin = {
 		app: { secretStorage: { getSecret: () => null, setSecret: () => {} } },
@@ -78,12 +78,15 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	dispatchInDom(() => { confirm.click(); confirm.click(); });
 	assert.equal(confirm.disabled, true);
 	assert.equal(reopened.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled, false);
-	assert.equal(settings.confirmChatRemoval, false);
-	assert.equal(saveSettings.mock.callCount(), 1);
-	assert.deepEqual(onDelete.mock.calls.map(call => call.arguments), [['fixture']]);
+	// 删除仍在核对操作版本时，不能提前保存永久跳过确认的选择。
+	assert.equal(settings.confirmChatRemoval, true);
+	assert.equal(saveSettings.mock.callCount(), 0);
+	assert.deepEqual(onDelete.mock.calls.map(call => call.arguments), [['fixture', { id: 'fixture', title: 'Fixture chat', updatedAt: 1 }]]);
 	assert.ok(dialogs.getByRole('dialog'));
 	finishDelete();
 	await confirm.clickResult;
+	assert.equal(settings.confirmChatRemoval, false);
+	assert.equal(saveSettings.mock.callCount(), 1);
 	assert.equal(dialogs.queryByRole('dialog'), null);
 	assert.equal(confirm.disabled, false);
 

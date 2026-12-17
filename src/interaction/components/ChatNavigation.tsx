@@ -1,11 +1,11 @@
 import { updateDisclosure } from '../../ui/Disclosure';
 import { lstat, realpath } from 'node:fs/promises';
 import { relative } from 'node:path';
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { memo, type RefObject, useCallback, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Menu, Notice, type App, type FileSystemAdapter } from 'obsidian';
-import { conversationDirectory, scribeDataPaths } from '../../orchestration/storage/paths';
+import { conversationDirectory, scribeConversationPaths } from '../../orchestration/storage/paths';
 import { workspaceGroupPaths, type WorkspaceGroup as SavedWorkspaceGroup } from '../../orchestration/workspace';
-import type { ConversationSummary, SessionController } from '../../types';
+import type { ConversationSummary, HistoryPage, HistoryRead, HistoryScope, SessionController } from '../../types';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
@@ -18,7 +18,7 @@ import { isImeComposing } from '../composerKeyboard';
 import { openSystemDirectory } from '../openSystemDirectory';
 import { updateOverflowTitle } from '../overflowTitle';
 import { tr } from '../locales/translate';
-import { uiText } from '../uiText';
+import { uiText, type UiText } from '../uiText';
 import { uiLanguage } from '../uiLanguage';
 import { confirmAction } from '../ConfirmModal';
 import EditableConversation from './EditableConversation';
@@ -34,28 +34,37 @@ interface ConversationListProps extends Omit<EditableConversationProps, 'convers
 	app: App;
 	conversations: ConversationSummary[];
 	conversationId: string;
-	onSelect: (id: string) => void;
+	onSelect: (id: string, row?: ConversationSummary) => void;
 	relativeTimes?: boolean;
+	editingIds?: ReadonlySet<string>;
 }
 
-function chatTime(updatedAt: number, now: number, relative: Intl.RelativeTimeFormat | undefined): string {
-	if (relative) {
-		const minutes = Math.max(0, Math.floor((now - updatedAt) / 60_000));
-		if (minutes < 60) return relative.format(-minutes, 'minute');
-		const hours = Math.floor(minutes / 60);
-		if (hours < 24) return relative.format(-hours, 'hour');
-		if (hours < 168) return relative.format(-Math.floor(hours / 24), 'day');
-	}
-	return new Date(updatedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
-}
-
-export function ConversationList({ app, conversations, conversationId, disabled, onSelect, onRename, onArchive, onDelete, relativeTimes }: ConversationListProps) {
-	const text = uiText();
-	const relativeTime = relativeTimes ? new Intl.RelativeTimeFormat(uiLanguage(), { style: 'short', numeric: 'auto' }) : undefined;
+// 只在本次显示列表时复用。下次渲染仍会重新取得当前时间、时区和语言。
+function chatClock(relativeTimes?: boolean) {
+	const relative = relativeTimes ? new Intl.RelativeTimeFormat(uiLanguage(), { style: 'short', numeric: 'auto' }) : undefined;
 	const now = Date.now();
+	let absolute: Intl.DateTimeFormat | undefined;
+	return (updatedAt: number) => {
+		if (relative) {
+			const minutes = Math.max(0, Math.floor((now - updatedAt) / 60_000));
+			if (minutes < 60) return relative.format(-minutes, 'minute');
+			const hours = Math.floor(minutes / 60);
+			if (hours < 24) return relative.format(-hours, 'hour');
+			if (hours < 168) return relative.format(-Math.floor(hours / 24), 'day');
+		}
+		const date = new Date(updatedAt);
+		if (Number.isNaN(date.getTime())) return date.toString();
+		absolute ??= new Intl.DateTimeFormat([], { dateStyle: 'short', timeStyle: 'short' });
+		return absolute.format(date);
+	};
+}
+
+export function ConversationList({ app, conversations, conversationId, disabled, onSelect, onRename, onArchive, onDelete, onEditing, relativeTimes }: ConversationListProps) {
+	const text = uiText();
+	const chatTime = chatClock(relativeTimes);
 	const menu = useRef<Menu | null>(null);
 	const vaultRoot = () => (app.vault.adapter as FileSystemAdapter).getBasePath();
-	const folderFor = (id: string, root: string) => conversationDirectory(scribeDataPaths(root).conversations, id);
+	const folderFor = (id: string, root: string) => conversationDirectory(scribeConversationPaths(root).conversations, id);
 
 	async function openFolder(id: string) {
 		try {
@@ -91,42 +100,86 @@ export function ConversationList({ app, conversations, conversationId, disabled,
 			.showAtPosition(point ?? { x: bounds.left, y: bounds.bottom, width: bounds.width, overlap: true }, doc);
 	}
 
+	// 操作要读到最新提交的完整记录和回调，不能绑定到上一次显示相同标题的会话快照。
+	const events = { conversations, onRename, onArchive, onDelete, onSelect, showMenu };
+	const actions = useRef(events);
+	useLayoutEffect(() => { actions.current = events; });
+	useLayoutEffect(() => () => {
+		const current = menu.current;
+		menu.current = null;
+		current?.hide();
+	}, []);
 	return <ul className="scribe-conversation-list">
-		{conversations.map((conversation) => <ListItem key={conversation.id}>
-			<EditableConversation conversation={conversation} disabled={disabled} onRename={onRename} onArchive={onArchive} onDelete={onDelete}>
-				<Button variant="ghost" className="scribe-conversation-row" disabled={disabled}
-					aria-current={conversation.id === conversationId || undefined} onClick={() => onSelect(conversation.id)}
-					onContextMenu={(event) => {
-						event.preventDefault();
-						showMenu(conversation, event.currentTarget, { x: event.clientX, y: event.clientY });
-					}}
-					onKeyDown={(event) => {
-						if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
-						event.preventDefault();
-						showMenu(conversation, event.currentTarget);
-					}}>
-					<Icon name={conversation.kind === 'dialog' ? 'message-circle' : 'bot-message-square'} className="scribe-conversation-icon" />
-					<span key={conversation.title} className="scribe-conversation-title"
-						onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>
-						{conversation.title || text.chatUntitled}
-					</span>
-					<time>{chatTime(conversation.updatedAt, now, relativeTime)}</time>
-				</Button>
-			</EditableConversation>
-		</ListItem>)}
+		{conversations.map((conversation, index) => <ConversationRow key={conversation.id} actions={actions} index={index} onEditing={onEditing}
+			conversation={conversation} time={chatTime(conversation.updatedAt)}
+			selected={conversation.id === conversationId} disabled={disabled} text={text} />)}
 	</ul>;
 }
 
+interface RowProps {
+	onEditing?: EditableConversationProps['onEditing'];
+	conversation: ConversationSummary;
+	index: number;
+	time: string;
+	text: UiText;
+	selected: boolean;
+	disabled: boolean;
+	actions: RefObject<Pick<ConversationListProps, 'conversations' | 'onSelect' | 'onRename' | 'onArchive' | 'onDelete'> & {
+		showMenu: (conversation: ConversationSummary, anchor: HTMLElement, point?: { x: number; y: number }) => void;
+	}>;
+}
+
+const ConversationRow = memo(function ConversationRow({ actions, index, time, text, selected, disabled, conversation, onEditing }: RowProps) {
+	function manage(action: 'onArchive' | 'onDelete', trigger: HTMLButtonElement) {
+		const latest = actions.current;
+		const row = latest.conversations[index];
+		if (row?.id === conversation.id) latest[action](row, trigger);
+	}
+
+	return <ListItem>
+		<EditableConversation conversation={conversation} disabled={disabled} onEditing={onEditing} onRename={(id, title, expected) => actions.current.onRename(id, title, expected)}
+			onArchive={(_, trigger) => manage('onArchive', trigger)} onDelete={(_, trigger) => manage('onDelete', trigger)}>
+			<Button variant="ghost" className="scribe-conversation-row" disabled={disabled}
+				aria-current={selected || undefined} onClick={() => actions.current.onSelect(conversation.id, conversation)}
+				onContextMenu={(event) => {
+					event.preventDefault();
+					actions.current.showMenu(conversation, event.currentTarget, { x: event.clientX, y: event.clientY });
+				}}
+				onKeyDown={(event) => {
+					if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+					event.preventDefault();
+					actions.current.showMenu(conversation, event.currentTarget);
+				}}>
+				<Icon name={conversation.kind === 'dialog' ? 'message-circle' : 'bot-message-square'} className="scribe-conversation-icon" />
+				<span key={conversation.title} className="scribe-conversation-title"
+					onPointerEnter={({ currentTarget }) => updateOverflowTitle(currentTarget, currentTarget, setTooltip)}>
+					{conversation.title || text.chatUntitled}
+				</span>
+				<time>{time}</time>
+			</Button>
+		</EditableConversation>
+	</ListItem>;
+});
+
 interface HistoryProps extends ConversationListProps {
 	trigger: HistoryTrigger;
+	sessions?: SessionController;
+	localConversations?: ConversationSummary[];
 	workspaceGroups?: WorkspaceGroups;
 	noteConversations?: readonly string[];
 	initiallyOpen?: boolean;
-	onRefresh: () => Promise<void>;
+	failed?: boolean;
+	onRefresh: (read: HistoryRead) => Promise<void>;
 }
 
 export interface WorkspaceGroups {
 	items: readonly SavedWorkspaceGroup[];
+	catalog?: (folders: string[]) => SavedWorkspaceGroup[];
+	pagination?: {
+		limits: ReadonlyMap<string, number>;
+		more: readonly string[];
+		change: (id: string, limit: number) => void;
+	};
 	rootName?: string;
 	activePath: string;
 	sessions?: SessionController;
@@ -140,7 +193,10 @@ function WorkspaceGroup({ group, name, expanded, onNew, groups, ...list }: Conve
 	onNew: (path: string) => void;
 	groups: WorkspaceGroups;
 }) {
-	const [open, setOpen] = useState(expanded);
+	const [disclosed, setOpen] = useState(expanded);
+	const pagination = groups.pagination;
+	const limit = pagination?.limits.get(group.id);
+	const open = pagination ? !!limit : disclosed;
 	const [showAll, setShowAll] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -186,13 +242,24 @@ function WorkspaceGroup({ group, name, expanded, onNew, groups, ...list }: Conve
 		setBusy(true);
 		void sessions?.pinWorkspaceGroup?.(group).catch(report).finally(() => setBusy(false));
 	}
+	// 会话更新时，保持正在改名的编辑器直到用户提交或取消。
+	const visible = pagination || !open || showAll ? list.conversations : list.conversations.slice(0, 5);
+	if (!pagination && open && !showAll && list.editingIds?.size) {
+		for (let i = 5; i < list.conversations.length; i++) {
+			const row = list.conversations[i]!;
+			if (list.editingIds.has(row.id)) visible.push(row);
+		}
+	}
 	const newButton = <IconButton icon="message-square-plus" variant="ghost" size="sm" className="scribe-workspace-new-chat"
 		disabled={disabled} aria-label={newLabel} title={newLabel}
 		onClick={group.folders.length === 1 ? () => onNew(group.folders[0]!) : undefined} />;
 	return <section className="scribe-workspace-group">
 		<div className="scribe-workspace-group-heading">
 			<Button variant="ghost" size="sm" className="scribe-workspace-group-toggle"
-				aria-expanded={open} aria-controls={id} aria-labelledby={id + '-name'} onClick={event => updateDisclosure(event.currentTarget, () => setOpen(!open))}
+				aria-expanded={open} aria-controls={id} aria-labelledby={id + '-name'} onClick={event => updateDisclosure(event.currentTarget, () => {
+					if (pagination) pagination.change(group.id, open ? 0 : 5);
+					else setOpen(!open);
+				})}
 				ref={element => {
 					if (element) setWorkspacePathTooltip(element, name, group.folders);
 				}}>
@@ -215,25 +282,29 @@ function WorkspaceGroup({ group, name, expanded, onNew, groups, ...list }: Conve
 		</div>
 		<div className="scribe-workspace-group-chats" id={id} hidden={!open}>
 			{open && list.conversations.length > 0 && <>
-				<ConversationList {...list} relativeTimes conversations={showAll ? list.conversations : list.conversations.slice(0, 5)} />
-				{!showAll && list.conversations.length > 5 && <Button variant="ghost" size="sm" className="scribe-workspace-more"
-					onClick={() => setShowAll(true)}>{tr('workspace-show-more')}</Button>}
+				<ConversationList {...list} relativeTimes conversations={visible} />
+				{(pagination ? pagination.more.includes(group.id) : !showAll && list.conversations.length > visible.length)
+					&& <Button variant="ghost" size="sm" className="scribe-workspace-more"
+					onClick={() => pagination ? pagination.change(group.id, (limit ?? 5) + 32) : setShowAll(true)}>{tr('workspace-show-more')}</Button>}
 			</>}
 		</div>
 	</section>;
 }
 
 export function WorkspaceConversationList({ groups, ...list }: ConversationListProps & { groups: WorkspaceGroups }) {
-	const byPath = new Map(groups.items.flatMap(group => workspaceGroupPaths(group).map(path => [path, group.id] as const)));
 	const root = groups.items[0]?.id;
-	const rowsByGroup = new Map<string, ConversationSummary[]>();
-	for (const row of list.conversations) {
-		const id = row.workspacePath ? byPath.get(row.workspacePath) : root;
-		if (!id) continue;
-		const rows = rowsByGroup.get(id);
-		if (rows) rows.push(row);
-		else rowsByGroup.set(id, [row]);
-	}
+	const { byPath, rowsByGroup } = useMemo(() => {
+		const byPath = new Map(groups.items.flatMap(group => workspaceGroupPaths(group).map(path => [path, group.id] as const)));
+		const rowsByGroup = new Map<string, ConversationSummary[]>();
+		for (const row of list.conversations) {
+			const id = row.workspacePath ? byPath.get(row.workspacePath) : root;
+			if (!id) continue;
+			const rows = rowsByGroup.get(id);
+			if (rows) rows.push(row);
+			else rowsByGroup.set(id, [row]);
+		}
+		return { byPath, rowsByGroup };
+	}, [groups.items, root, list.conversations]);
 	const activeGroup = byPath.get(groups.activePath);
 	const pinned = groups.items.filter(group => group.pinned);
 	const pinnedLabel = useId();
@@ -250,7 +321,7 @@ export function WorkspaceConversationList({ groups, ...list }: ConversationListP
 }
 
 export default function ChatNavigation({ app, trigger, conversations, conversationId, disabled,
-	onSelect, onRename, onArchive, onDelete, onRefresh, noteConversations, initiallyOpen, workspaceGroups }: HistoryProps) {
+	onSelect, onRename, onArchive, onDelete, onRefresh, noteConversations, initiallyOpen, failed, workspaceGroups, sessions, localConversations }: HistoryProps) {
 	const text = uiText();
 	const panelId = useId();
 	const [panel, setPanel] = useState<HTMLDivElement | null>(null);
@@ -260,8 +331,61 @@ export default function ChatNavigation({ app, trigger, conversations, conversati
 	const [page, setPage] = useState<'history' | 'archived' | null>(initiallyOpen ? 'history' : null);
 	const open = page !== null;
 	const showArchived = page === 'archived';
-	const [refreshing, setRefreshing] = useState(false);
-	const refresh = useEffectEvent(onRefresh);
+	const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
+	const [result, setResult] = useState<HistoryPage>();
+	const continuation = useRef<HistoryPage>(undefined);
+	const [limits, setLimits] = useState<ReadonlyMap<string, number>>();
+	const [revision, setRevision] = useState(0);
+	const paged = !!sessions?.historyPage;
+	// 旧接口一次返回两个分区。切换归档页时只改变显示过滤，保留这次打开期间的读取。
+	const requestPage = paged ? page : open;
+	const activePath = workspaceGroups?.activePath;
+	const groupRevision = paged && workspaceGroups ? sessions?.activity.groupRevision?.() : undefined;
+	const noteKey = open && noteConversations?.join(',');
+	const localKey = open && localConversations && JSON.stringify(localConversations.map(({ id, title, workspacePath }) => [id, title, workspacePath]));
+	const [retry, setRetry] = useState(0);
+	const [editingIds, setEditingIds] = useState<ReadonlySet<string>>(() => new Set());
+	const onEditing = useCallback((id: string, editing: boolean) => {
+		setEditingIds(previous => {
+			if (previous.has(id) === editing) return previous;
+			const next = new Set(previous);
+			if (editing) next.add(id);
+			else next.delete(id);
+			return next;
+		});
+	}, []);
+	const changeLimit = (id: string, limit: number) => {
+		continuation.current = phase === 'ready' ? result : undefined;
+		setLimits(previous => {
+			const next = new Map(previous);
+			if (limit) next.set(id, limit);
+			else next.delete(id);
+			return next;
+		});
+	};
+	const initialLimits = useEffectEvent(() => {
+		if (!workspaceGroups) return new Map([['', 16]]);
+		const group = workspaceGroups.items.find(item => workspaceGroupPaths(item).includes(workspaceGroups.activePath));
+		return new Map([[group?.id ?? workspaceGroups.activePath, 5]]);
+	});
+	const refresh = useEffectEvent(async (signal: AbortSignal, requested: ReadonlyMap<string, number>) => {
+		const read = { signal, archived: showArchived };
+		if (!sessions?.historyPage) return onRefresh(read);
+		const scopes: HistoryScope[] = [];
+		for (const [id, limit] of requested) {
+			if (!workspaceGroups) scopes.push({ limit });
+			else {
+				const group = workspaceGroups.items.find(item => item.id === id);
+				scopes.push({ group: id, limit, paths: group ? workspaceGroupPaths(group) : [id],
+					includeVault: id === workspaceGroups.items[0]?.id });
+			}
+		}
+		const previous = continuation.current;
+		continuation.current = undefined;
+		const value = await sessions.historyPage({ ...read, scopes, omitFolders: !workspaceGroups, linked: noteConversations, local: localConversations,
+			previous, editing: editingIds });
+		if (!read.signal.aborted) setResult(value);
+	});
 
 	useLayoutEffect(() => {
 		trigger.registerToggle(() => setPage((previous) => previous ? null : 'history'));
@@ -284,23 +408,48 @@ export default function ChatNavigation({ app, trigger, conversations, conversati
 		};
 	}, [button, open, panel, panelId]);
 
-	useEffect(() => {
-		if (!open) return;
-		let current = true;
-		setRefreshing(true);
-		void refresh().finally(() => {
-			if (current) setRefreshing(false);
+	// 首次展开只接受完整排定的一页。关闭、切换和分组变更都不能沿用先前的行。
+	useLayoutEffect(() => {
+		continuation.current = undefined;
+		setResult(undefined);
+		setPhase('loading');
+		setLimits(requestPage ? initialLimits() : undefined);
+		if (!requestPage) return;
+		return paged ? sessions?.activity.subscribeIndex(() => {
+			continuation.current = undefined;
+			setRevision(value => value + 1);
+		}) : undefined;
+	}, [requestPage, retry, conversationId, activePath, groupRevision, paged, sessions]);
+
+	useLayoutEffect(() => {
+		if (!open || !limits) return;
+		const controller = new AbortController();
+		const { signal } = controller;
+		setPhase('loading');
+		void refresh(signal, limits).then(() => {
+			if (!signal.aborted) setPhase('ready');
+		}, () => {
+			if (!signal.aborted) { setResult(undefined); setPhase('error'); }
 		});
-		return () => { current = false; };
-	}, [open]);
+		return () => controller.abort();
+	}, [open, limits, revision, noteKey, localKey]);
 
-	const entries = open ? conversations.filter(({ archived }) => Boolean(archived) === showArchived) : [];
-
-	const noteIds = new Set(noteConversations);
-	const groups = noteConversations ? [
-		{ label: tr('this-note-chats'), rows: entries.filter(({ id }) => noteIds.has(id)) },
-		{ label: tr('other-chats'), rows: entries.filter(({ id }) => !noteIds.has(id)) },
-	] : [{ label: '', rows: entries }];
+	const rows = paged ? result?.rows : phase === 'ready' ? conversations : undefined;
+	const catalog = workspaceGroups?.catalog;
+	const folders = result?.folders;
+	const items = useMemo(() => folders && catalog?.(folders), [folders, catalog]);
+	const panelGroups = workspaceGroups && result && limits ? {
+		...workspaceGroups, items: items ?? workspaceGroups.items,
+		pagination: { limits, more: result.more, change: changeLimit },
+	} : workspaceGroups;
+	const entries = useMemo(() => open && rows ? rows.filter(row => Boolean(row.archived) === showArchived) : [], [open, rows, showArchived]);
+	const groups = useMemo(() => {
+		if (!noteConversations || !entries.length) return [{ label: '', rows: entries }];
+		const noteIds = new Set(noteConversations);
+		const linked: ConversationSummary[] = [], other: ConversationSummary[] = [];
+		for (const row of entries) (noteIds.has(row.id) ? linked : other).push(row);
+		return [{ label: tr('this-note-chats'), rows: linked }, { label: tr('other-chats'), rows: other }];
+	}, [entries, noteConversations, text]);
 
 	function passEscape(event: KeyboardEvent) {
 		const win = panel?.ownerDocument.defaultView;
@@ -355,20 +504,25 @@ export default function ChatNavigation({ app, trigger, conversations, conversati
 		</header> : <Button variant="ghost" className="scribe-history-archive-entry" onClick={() => setPage('archived')}>
 			<Icon name="archive" /><span>{text.chatArchived}</span><Icon name="chevron-right" />
 		</Button>}
-		{workspaceGroups ? <WorkspaceConversationList key={page} groups={{ ...workspaceGroups, onNew: path => {
+		{phase === 'error' || (!paged && phase === 'ready' && failed) ? <div role="alert">{text.chatHistoryError}
+			<Button variant="ghost" onClick={() => setRetry(value => value + 1)}>{tr('automation-retry')}</Button>
+		</div> : !rows ? null : panelGroups ? <WorkspaceConversationList key={page} editingIds={editingIds} onEditing={onEditing} groups={{ ...panelGroups, onNew: path => {
 			close();
-			workspaceGroups.onNew(path);
+			panelGroups.onNew(path);
 		} }} app={app} conversations={entries} conversationId={conversationId} disabled={disabled}
-			onRename={onRename} onArchive={onArchive} onDelete={onDelete} onSelect={id => { close(); onSelect(id); }} />
-		: refreshing || !entries.length ? <p className="scribe-chat-loading" role="status">
-			{refreshing ? text.chatLoadingHistory : showArchived ? text.chatNoArchivedConversations : text.chatNoSavedConversations}
+			onRename={onRename} onArchive={onArchive} onDelete={onDelete} onSelect={(id, row) => { close(); onSelect(id, row); }} />
+		: !entries.length ? <p className="scribe-chat-loading" role="status">
+			{showArchived ? text.chatNoArchivedConversations : text.chatNoSavedConversations}
 		</p> : groups.filter(({ rows }) => rows.length).map(({ label, rows }) => <div key={label}>
 			{label && <h3 className="scribe-history-group">{label}</h3>}
-			<ConversationList app={app} conversations={rows} conversationId={conversationId} disabled={disabled}
-				onRename={onRename} onArchive={onArchive} onDelete={onDelete} onSelect={(id) => {
+			<ConversationList app={app} conversations={rows} onEditing={onEditing} conversationId={conversationId} disabled={disabled}
+				onRename={onRename} onArchive={onArchive} onDelete={onDelete} onSelect={(id, row) => {
 					close();
-					onSelect(id);
+					onSelect(id, row);
 				}} />
 		</div>)}
+		{!panelGroups && result?.more.includes('') && <Button variant="ghost" size="sm" disabled={phase === 'loading'}
+			onClick={() => changeLimit('', (limits?.get('') ?? 16) + 32)}>{tr('workspace-show-more')}</Button>}
+		{phase === 'loading' && <p className="scribe-chat-loading" role="status">{text.chatLoadingHistory}</p>}
 	</Popover>;
 }

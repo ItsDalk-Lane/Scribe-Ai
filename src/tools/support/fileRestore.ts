@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { open, realpath, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { openStoredFile } from '../../orchestration/storage/jsonFile';
-import { fileBackupParts, localBackupPath, scribeDataPaths } from '../../orchestration/storage/paths';
+import { fileBackupParts, localBackupPath, scribeConversationPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
 import { hasFileErrorCode, recheckToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
@@ -29,7 +29,7 @@ export async function readBackup(ctx: ToolContext, backupPath: string, target: R
 	if (!localPath || !parts || (parts.conversation && parts.conversation !== owner)) throw new Error('备份路径无效，请使用 BackupFile 生成的路径。');
 	const checkpoint = parts.task;
 	const actual = parts.conversation ? join(root, localPath)
-		: join(scribeDataPaths(root).conversations, owner, 'backups', parts.task, parts.file);
+		: join(scribeConversationPaths(root).conversations, owner, 'backups', parts.task, parts.file);
 	if (await realpath(actual) !== actual) throw new Error('备份路径已变化。');
 	const { file, stat } = await openStoredFile(actual, true);
 	let bytes: Buffer;

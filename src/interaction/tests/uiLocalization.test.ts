@@ -21,6 +21,7 @@ void test('Obsidian language selects command titles, skill UI, goals and named p
 	const { skillDiagnostic } = await import('../skills/skillDiagnostics');
 	const { MAX_GOAL_LENGTH } = await import('../chatGoal');
 
+	const seen = new Map<string, ReturnType<typeof uiText>>();
 	for (const example of [
 		{ obsidian: 'en', locale: 'en', command: 'Open agent chat', menu: 'Goal', status: 'Paused', skill: 'Review skill draft',
 			goalLimit: `Enter an objective of up to ${MAX_GOAL_LENGTH} characters.`, import: '2 servers ready to import: {raw} $&', mcpError: 'Could not read the JSON configuration.', skillIssue: 'Could not read the skill.' },
@@ -32,6 +33,10 @@ void test('Obsidian language selects command titles, skill UI, goals and named p
 		process.env.SCRIBE_TEST_UI_LANGUAGE = example.obsidian;
 		assert.equal(uiLanguage(), example.locale);
 		assert.equal(uiText().openChatCommand, example.command);
+		const labels = uiText();
+		assert.equal(uiText(), labels);
+		if (seen.has(example.locale)) assert.equal(labels, seen.get(example.locale));
+		seen.set(example.locale, labels);
 		const menu = slashCommandText();
 		assert.equal(menu.commandLabel('goal'), example.menu);
 		for (const name of Object.keys(slashCommandLabels) as (keyof typeof slashCommandLabels)[]) {
@@ -53,4 +58,9 @@ void test('Obsidian language selects command titles, skill UI, goals and named p
 	}
 	process.env.SCRIBE_TEST_UI_LANGUAGE = 'fr';
 	assert.equal(uiLanguage(), 'en');
+	assert.equal(new Set(seen.values()).size, 3);
+	for (const [language, labels] of seen) {
+		process.env.SCRIBE_TEST_UI_LANGUAGE = language;
+		assert.equal(uiText(), labels);
+	}
 });

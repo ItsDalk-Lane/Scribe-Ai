@@ -243,7 +243,9 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				throw new Error(`MCP 服务器「${server.name}」没有可用工具。请在设置中检查工具开关。`);
 			}
 		},
-		project(definitions: ToolDefinition[], maxBytes: number, enabled = definitions.some(({ mcp }) => Boolean(mcp)), hideBackupSearch = false) {
+		project(definitions: ToolDefinition[], maxBytes: number, enabled = definitions.some(({ mcp }) => Boolean(mcp)), hideBackupSearch = false, autoSlots = Infinity) {
+			// 聚焦场景不预发远端定义，但主动查询仍须有预算。
+			searchBudget = Math.min(16_000, Math.floor(maxBytes));
 			offered = new Map();
 			hideWebSearch = hideBackupSearch;
 			catalogVisible.clear();
@@ -258,7 +260,6 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				targetServerId === undefined || helpers(tool) || tool.mcp.serverId === targetServerId);
 			const current = new Map(all.map((tool) => [tool.name, tool]));
 			catalogVisible = new Set(all.filter(available).flatMap(({ mcp }) => mcp.remoteName && mcp.serverId ? [JSON.stringify([mcp.serverId, mcp.remoteName])] : []));
-			searchBudget = Math.min(16_000, Math.floor(maxBytes));
 			if (!published) {
 				const control = all.filter(helpers);
 				const candidates = all.filter(({ mcp }) => mcp.kind === 'tool').sort((a, b) => compare(a.name, b.name));
@@ -266,7 +267,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				const { loading, threshold } = manager.settings();
 				const direct = targetServerId !== undefined || loading === 'direct' || (loading === 'auto' && total <= threshold);
 				published = window.tools = fit([...control, ...(direct ? candidates : [])], maxBytes);
-				if (!direct && candidates.length) {
+				if (candidates.length && (loading === 'auto' || published.length < control.length + candidates.length)) {
 					let room = Math.min(2_600, maxBytes / 5);
 					window.index = candidates.flatMap(({ mcp }) => {
 						if (!mcp.serverId || !mcp.connectionKey || !mcp.remoteName) return [];
@@ -280,6 +281,8 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			}
 			for (const [name, binding] of pending) selected.set(name, binding);
 			pending.clear();
+			// 连接快照跨轮复用，自动模式的剩余名额必须随当前任务重算。用户点选与显式直出沿用原配置。
+			const countLimited = targetServerId === undefined && manager.settings().loading === 'auto';
 			const visible = published.filter((tool) => {
 				const { name, mcp } = tool;
 				if (mcp.serverId === undefined) return true;
@@ -287,7 +290,8 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				if (readOnly && mcp.dialogReadOnly) return current.get(name)?.mcp.binding === mcp.binding;
 				// Revisions keep the old declaration in the window; canInvoke still verifies the live binding.
 				return !projected?.some(({ id }) => id === mcp.serverId) || current.has(name);
-			});
+			}).slice(0, countLimited ? autoSlots : Infinity);
+			for (const { mcp } of visible) catalogVisible.delete(JSON.stringify([mcp.serverId, mcp.remoteName]));
 			offered = new Map(visible.map((tool) => [tool.name, tool]));
 			projectedRevision = revision(projected);
 			return visible.map(spec);

@@ -10,16 +10,24 @@ export function storageStat(path: string) {
 	});
 }
 
-export async function ensureStoredDirectory(path: string): Promise<void> {
-	await mkdir(path, { mode: 0o700 }).catch((error: unknown) => {
-		if (!hasFileErrorCode(error, 'EEXIST')) throw error;
-	});
-	if (!(await lstat(path)).isDirectory()) throw new Error('Scribe Ai 的数据目录无效。');
+async function storedDirectory(path: string, recursive = false) {
+	let stat = await storageStat(path);
+	if (!stat) {
+		await mkdir(path, { mode: 0o700, recursive }).catch((error: unknown) => {
+			if (!hasFileErrorCode(error, 'EEXIST')) throw error;
+		});
+		stat = await lstat(path);
+	}
+	if (!stat.isDirectory()) throw new Error('Scribe Ai 的数据目录无效。');
+	return stat;
 }
 
-export async function ensurePrivateStoredDirectory(path: string): Promise<void> {
-	await ensureStoredDirectory(path);
-	const stat = await lstat(path);
+export async function ensureStoredDirectory(path: string): Promise<void> {
+	await storedDirectory(path);
+}
+
+export async function ensurePrivateStoredDirectory(path: string, recursive = false): Promise<void> {
+	const stat = await storedDirectory(path, recursive);
 	const uid = process.getuid?.();
 	if (await realpath(path) !== path || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o022) !== 0))) {
 		throw new Error('Scribe Ai 的私有数据目录无效。');

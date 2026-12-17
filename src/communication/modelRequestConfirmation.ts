@@ -66,6 +66,10 @@ export function bindRequestConfirmation(confirmation: ModelRequestConfirmation):
 	requestConfirmations.set(confirmation.controller.signal, confirmation);
 }
 
+export function releaseRequestConfirmation(signal: AbortSignal) {
+	requestConfirmations.delete(signal);
+}
+
 /** 留下 SDK 选择的延迟和重试依据，即使在等待中取消。 */
 export async function recordSdkRetry(signal: AbortSignal | undefined, retryIndex: number, limit: number, plannedMs: number,
 	error: unknown, httpStatus?: number) {

@@ -2,16 +2,20 @@ import { DisclosureSummary } from '../ui/Disclosure';
 import { isAbsolute, resolve } from 'node:path';
 import { workspaceLabel } from './components/ConversationWorkspace';
 import { tr } from './locales/translate';
-import { ItemView, Notice, type FileSystemAdapter } from 'obsidian';
+import { ItemView, Modal, Notice, type FileSystemAdapter } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { createHostContentRoot } from '../ui/host/createHostContentRoot';
 import { PortalProvider } from '../ui/host/PortalProvider';
 import { SIDE_CHAT_ICON, SIDE_CHAT_VIEW_TYPE } from '../constants';
 import type ScribeAiPlugin from '../main';
 import { isModelAvailable } from '../orchestration/settings/modelAvailability';
+import { normalizePanelLocation } from '../orchestration/settings/panelLocation';
+import type { SideChatModalHost } from './conversationViews';
+import { locationLeaf } from './paneLocation';
 import { chatModelKey, chatReasoningForRequest } from '../orchestration/settings/thinking';
 import type { ApprovalResult, ExecutionMode, NoteRef, QueuedMessage, RunContext, SavedRun, SideChat, SkillMention, TaskRequest, ToolApproval, Workspace } from '../types';
 import { confirmAction } from './ConfirmModal';
@@ -317,6 +321,15 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 	</MetricPopoverProvider>;
 }
 
+/** 关闭侧聊后清理草稿图片与临时文件，叶节点和弹窗共用。 */
+async function disposeSideChat(plugin: ScribeAiPlugin, chat: SideChat) {
+	const store = plugin.services.orchestration.conversations;
+	const id = chat.id;
+	const images = draftImagePaths(store, id);
+	await chat.close();
+	await removeConversationSpills(plugin.services.paths.cache, id, images, () => retainedImagePaths(store, id));
+}
+
 export class SideChatView extends ItemView {
 	private root?: ReturnType<typeof createRoot>;
 	private chat?: SideChat;
@@ -361,42 +374,90 @@ export class SideChatView extends ItemView {
 		}
 
 	override async onClose() {
-		const store = this.plugin.services.orchestration.conversations;
-		const id = this.chat?.id;
-		const images = id && draftImagePaths(store, id);
-		const closed = this.chat?.close();
+		const chat = this.chat;
 		this.chat = undefined;
 		this.plugin.conversationViews.sideChatParents.delete(this.leaf);
 		this.root?.unmount();
 		this.contentEl.classList.remove('scribe-ui');
 		this.root = undefined;
-		await closed;
-		if (id) await removeConversationSpills(this.plugin.services.paths.cache, id, images || new Set(), () => retainedImagePaths(store, id));
+		if (chat) await disposeSideChat(this.plugin, chat);
 	}
+}
+
+/** 以悬浮模态框承载侧聊，返回可被会话视图表复用的宿主。 */
+function openSideChatModal(plugin: ScribeAiPlugin, chat: SideChat, parentId: string, initialModel?: RunContext['model']): SideChatModalHost {
+	const modal = new Modal(plugin.app);
+	modal.modalEl.addClass('scribe-side-chat-modal');
+	modal.setTitle(uiText().sideChatTitle);
+	const handoff: RefObject<SideChatHandle | null> = { current: null };
+	const root = createHostContentRoot(modal.contentEl, { root: modal.contentEl,
+		keyboard: { keymap: plugin.app.keymap, parentScope: modal.scope } });
+	const host: SideChatModalHost = {
+		conversationId: parentId,
+		chatId: chat.id,
+		async receive(opening) {
+			const live = handoff.current;
+			if (!live) throw new Error(uiText().sideChatOpenFailed);
+			live.check(opening as SideChatOpening);
+			await live.receive(opening as SideChatOpening);
+		},
+		reveal() {
+			modal.modalEl.focus({ preventScroll: true });
+		},
+		close() { modal.close(); },
+	};
+	modal.onClose = () => {
+		root.unmount();
+		if (plugin.conversationViews.sideChatModals.get(parentId) === host) plugin.conversationViews.sideChatModals.delete(parentId);
+		void disposeSideChat(plugin, chat).catch(() => {});
+	};
+	modal.open();
+	flushSync(() => root.render(
+		<SideChatPanel plugin={plugin} chat={chat} parentId={parentId} handoff={handoff}
+			initialModel={initialModel} onClose={() => modal.close()} />
+	));
+	return host;
 }
 
 export async function openSideChat(plugin: ScribeAiPlugin, parentId: string, parentRuns: SavedRun[], opening: SideChatOpening, model?: RunContext['model'], mode: ExecutionMode = 'ask', kind?: TaskRequest['conversationKind'], selectedWorkspace?: Workspace) {
 	const workspace = plugin.app.workspace;
-	const { sideChatParents } = plugin.conversationViews;
-	const existing = [...sideChatParents].find(([, id]) => id === parentId)?.[0];
+	const location = normalizePanelLocation(plugin.services.settings.sideChatLocation);
+	const existing = plugin.conversationViews.findSideChat(parentId);
+	if (existing && !('view' in existing)) {
+		await existing.receive(opening);
+		return;
+	}
 	if (existing) {
 		if (!(existing.view instanceof SideChatView)) throw new SideChatHandoffError(uiText().sideChatBusy);
 		await existing.view.receiveDraft(opening);
 		return;
 	}
-	const leaf = workspace.getRightLeaf(false);
+	const create = () => plugin.services.orchestration.sessions.createSideChat(parentRuns, { parentId, mode, model, kind, workspace: selectedWorkspace });
+	if (location === 'modal') {
+		const chat = create();
+		const host = openSideChatModal(plugin, chat, parentId, model);
+		plugin.conversationViews.sideChatModals.set(parentId, host);
+		try {
+			await host.receive(opening);
+		} catch (error) {
+			if (plugin.conversationViews.sideChatModals.delete(parentId)) host.close();
+			throw error;
+		}
+		return;
+	}
+	const leaf = locationLeaf(workspace, location);
 	if (!leaf) throw new Error(uiText().sideChatOpenFailed);
-	const chat = plugin.services.orchestration.sessions.createSideChat(parentRuns, { parentId, mode, model, kind, workspace: selectedWorkspace });
-	sideChatParents.set(leaf, parentId);
+	const chat = create();
+	plugin.conversationViews.sideChatParents.set(leaf, parentId);
 	try {
 		await leaf.setViewState({ type: SIDE_CHAT_VIEW_TYPE, active: true });
 		await leaf.loadIfDeferred();
 		if (!(leaf.view instanceof SideChatView)) throw new Error(uiText().sideChatOpenFailed);
-		if (!sideChatParents.has(leaf)) throw new Error(uiText().sideChatOpenFailed);
+		if (!plugin.conversationViews.sideChatParents.has(leaf)) throw new Error(uiText().sideChatOpenFailed);
 		leaf.view.showChat(chat, parentId, model);
 		await leaf.view.receiveDraft(opening);
 	} catch (error) {
-		if (sideChatParents.delete(leaf)) leaf.detach();
+		if (plugin.conversationViews.sideChatParents.delete(leaf)) leaf.detach();
 		await chat.close();
 		throw error;
 	}

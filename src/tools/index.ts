@@ -30,7 +30,14 @@ export function createToolRegistry(modules: ToolModule[]): ToolRegistry {
 	const all = () => modules.flatMap((module) => module()).filter((tool) => tool.isAvailable?.() ?? true);
 	return {
 		all,
-		find: (name) => all().find((spec) => spec.name === name),
+		find(name) {
+			// 模块可能依赖实时权限或连接。命中即停，不缓存下一次请求的可用性。
+			for (const create of modules) {
+				const match = create().find(tool => tool.name === name && (tool.isAvailable?.() ?? true));
+				if (match) return match;
+			}
+			return undefined;
+		},
 	};
 }
 

@@ -2,6 +2,9 @@ import { observeOutbound } from '../../communication/outboundLog';
 import { parseCredential } from '../../communication/credentials';
 import { createNodeFetch, diagnosticFetch } from '../../communication/nodeFetch';
 import type { PreparedTool, ScribeSettings, ToolApproval, ToolContext, ToolDefinition } from '../../types';
+import { fileFingerprint } from '../support/fileAccess';
+import { ToolDeadline } from '../support/toolDeadline';
+import { searchBudget, searchPreview } from './searchEvidence';
 import { publicWebUrl } from '../support/remoteImage';
 import { createMcpConnection } from './mcpConnection';
 import { normalizeWebSearchSettings, WEB_SEARCH_PROVIDERS, type WebSearchProvider } from './webSearchSettings';
@@ -12,9 +15,9 @@ const maxQueryLength = 128;
 const maxUrlLength = 8_192;
 const testQuery = 'Obsidian developer documentation plugin API';
 
-const searchDescription = '搜索公开网页，获取标题、来源链接与摘要。适合核对最新信息或查找公开资料。只提交公开搜索词。网页摘要仅供参考，回答时引用相关来源链接。';
+const searchDescription = '搜索公开网页。仅提交公开搜索词；摘要仅供参考，引用来源链接。';
 /** DeepSeek 独有：随搜索附上原始问题，支持搜索语法，结果带发布时间和权威性。 */
-const deepSeekSearchNotes = '本轮的原始问题会随搜索词一并交给搜索服务，搜索词只写要查找的内容。支持搜索语法：site:github.com 限定站点（多个站点用 OR 连接）、-site:example.com 排除站点、-词 排除关键词、"精确短语" 精确匹配、lang:zh,en 限定语言、after:2025-01-01 和 before:2026-06-01 限定发布日期前后。结果里的 date 是发布时间（UTC），authority 是权威性（0～4，3 及以上为极权威），rerank_score 是排序分（0～3，1.5 及以上为优质结果），site_name 是站点名称，缺失表示未知。';
+const deepSeekSearchNotes = '同时发送本轮原始问题。支持 site:github.com、OR、-site:example.com、-词、"短语"、lang:zh,en、after:2025-01-01、before:2026-06-01。date 发布时间 UTC，authority 权威性 0～4（≥3 极高），rerank_score 排序分 0～3（≥1.5 优质），site_name 站名。';
 
 /** 服务方约定的下一步：密钥或余额要用户处理，限速和临时故障可稍后重试，其余 4xx 不修改请求就不该重试。 */
 const httpAdvice: Record<number, string> = {
@@ -152,25 +155,28 @@ export function createWebSearchService(
 	}
 
 	/** 取消和超时统一措辞；服务方的错误说明若带出密钥则抹掉。 */
-	async function attempt<T>(key: string | undefined, action: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+	async function attempt<T>(key: string | undefined, action: string, parent: AbortSignal, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+		const timeout = new ToolDeadline(parent, 45_000);
+		const { signal } = timeout;
 		try {
-			return await run();
+			return await run(signal);
 		} catch (error) {
 			if (signal.aborted) throw new Error(`网页${action}已取消或超时。`);
 			if (!(error instanceof Error)) throw new Error(`网页${action}失败。`);
 			throw new Error(redact(key, error.message));
+		} finally {
+			timeout.clear();
 		}
 	}
 
 	/** `extra` 是 DeepSeek 的可选字段：触发搜索的原始问题和本地化 IP。 */
-	async function search(provider: WebSearchProvider, query: string, signal: AbortSignal, limits: Limits, confirm: () => void = () => {},
+	async function search(provider: WebSearchProvider, query: string, parent: AbortSignal, limits: Limits, confirm: () => void = () => {},
 		diagnosticOwner?: string, extra: { ori_question?: string; localization?: string } = {}) {
 		const { label, endpoint } = WEB_SEARCH_PROVIDERS[provider];
 		const { maxResults, summaryLimit } = limits;
 		const key = provider === 'exa' ? undefined : keyFor(provider);
 		if (!key && provider !== 'exa') throw new Error(`请在服务设置中关联 ${label} 的 API 密钥。`);
-		signal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
-		return attempt(key, '搜索', signal, async () => {
+		return attempt(key, '搜索', parent, async signal => {
 			confirm();
 			let rows: unknown;
 			if (provider === 'zhipu-coding' || provider === 'exa') {
@@ -206,11 +212,10 @@ export function createWebSearchService(
 	}
 
 	/** 抓取单个网页；只有带回正文的响应才算成功，过长的正文由执行层统一留首尾并外置全文。 */
-	async function grab(url: string, signal: AbortSignal, confirm: () => void, diagnosticOwner?: string) {
+	async function grab(url: string, parent: AbortSignal, confirm: () => void, diagnosticOwner?: string) {
 		const { label, fetchEndpoint } = WEB_SEARCH_PROVIDERS.deepseek;
 		const key = keyFor('deepseek');
-		signal = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
-		return attempt(key, '抓取', signal, async () => {
+		return attempt(key, '抓取', parent, async signal => {
 			confirm();
 			const page = object(await request('抓取', { label, endpoint: fetchEndpoint, key }, { url }, signal, diagnosticOwner));
 			signal.throwIfAborted();
@@ -242,29 +247,66 @@ export function createWebSearchService(
 	const dispatch = ({ permissions, task }: ToolContext, approval: ToolApproval, run: () => Promise<string>): PreparedTool =>
 		task.request.conversationKind === 'dialog' || permissions.executionMode === 'full-access' ? { independent: true, run } : { approval, run };
 
+	// 任务结束即可回收。只缓存脱敏后的结果，凭据、服务或摘要设置变化时旧序号失效。
+	const saved = new WeakMap<ToolContext['task'], Map<string, ReturnType<typeof resultRows>>>();
 	const searchTool: ToolDefinition = {
 		name: webSearchToolName,
 		get description() { return settings.webSearch?.provider === 'deepseek' ? searchDescription + deepSeekSearchNotes : searchDescription; },
 		inputSchema: {
-			type: 'object', properties: { query: { type: 'string', minLength: 1, maxLength: maxQueryLength } },
+			type: 'object', properties: { query: { type: 'string', minLength: 1, maxLength: maxQueryLength },
+				expand: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1, maxItems: 5, description: '原查询的摘要序号，本地展开' } },
 			required: ['query'], additionalProperties: false,
 		},
 		isReadOnly: false,
 		prepare(input, ctx) {
 			const { provider, label, endpoint, key, text, confirm } = gate(searchTool, 'query', input, ctx);
 			if (!text || [...text].length > maxQueryLength) throw new Error(`请输入 1 至 ${maxQueryLength} 个字符的搜索词。`);
+			const cacheKey = () => fileFingerprint(JSON.stringify([provider, credentialId(provider), key, text, currentLimits()]));
+			const id = cacheKey();
+			const expand = object(input)?.expand;
+			if (expand !== undefined) {
+				if (!Array.isArray(expand) || !expand.length || expand.length > 5
+					|| expand.some(i => !Number.isSafeInteger(i) || i < 1)) throw new Error('expand 需要 1 至 5 个正整数序号。');
+				const indices = [...new Set(expand as number[])];
+				return { independent: true, run() {
+					confirm();
+					ctx.signal.throwIfAborted();
+					const rows = saved.get(ctx.task)?.get(id);
+					if (!rows || cacheKey() !== id) throw new Error('未找到该查询的摘要，请核对原 query 或重新搜索。未发送网络请求。');
+					if (indices.some(i => i > rows.length)) throw new Error('摘要序号超出范围，本次搜索共 ' + rows.length + ' 条。');
+					return JSON.stringify({ source: label, results: indices.map(i => ({ index: i, ...rows[i - 1] })) });
+				} };
+			}
 			const question = originalQuestion(ctx.task.request);
 			const ori_question = provider === 'deepseek' && !(key && question.includes(key)) ? question : undefined;
 			const origin = new URL(endpoint).origin;
-			const found = async () => JSON.stringify({ source: label, results: await search(provider, text, ctx.signal, currentLimits(), confirm,
-				ctx.diagnosticOwner ?? ctx.task.request.conversationId,
-				// 没有可用原文时不带这两个字段，服务方对空串会判为无效请求。
-				{ ori_question: ori_question || undefined, localization: normalizeWebSearchSettings(settings.webSearch).localization || undefined }) });
+			const found = async () => {
+				const limits = currentLimits();
+				const rows = await search(provider, text, ctx.signal, limits, confirm,
+					ctx.diagnosticOwner ?? ctx.task.request.conversationId,
+					{ ori_question: ori_question || undefined, localization: normalizeWebSearchSettings(settings.webSearch).localization || undefined });
+				confirm();
+				if (cacheKey() !== id) throw new Error('搜索设置已变化，请重试。');
+				const results = rows.map(row => ({ ...row, title: redact(key, row.title), url: redact(key, row.url),
+					summary: redact(key, row.summary), ...(row.site_name && { site_name: redact(key, row.site_name) }),
+					...(row.date && { date: redact(key, row.date) }) }));
+				const request = ctx.task.request;
+				const budget = request.intent || request.conversationKind || request.target ? undefined : searchBudget(request.instruction);
+				const preview = limits.summaryLimit ? searchPreview(text, results, budget) : undefined;
+				const cache = saved.get(ctx.task) ?? new Map<string, typeof results>();
+				cache.delete(id);
+				if (preview) {
+					if (cache.size >= 3) cache.delete(cache.keys().next().value!);
+					cache.set(id, results);
+					saved.set(ctx.task, cache);
+				}
+				return JSON.stringify({ source: label, ...(preview ?? { results }) });
+			};
 			return dispatch(ctx, {
 				title: '批准网页搜索', kind: 'web-search', target: label, after: text,
 				...(ori_question && { originalQuestion: ori_question }),
 				reason: `${ori_question ? '搜索词和本轮原始问题' : '搜索词'}会发送给 ${origin}。`,
-			}, async () => redact(key, await found()));
+			}, found);
 		},
 	};
 

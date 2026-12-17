@@ -59,6 +59,7 @@ async function fixture(t: TestContext) {
 
 void test('main chat and side chat advertise the installed shells while tool calling is enabled', async (t) => {
 	const { ctx } = await fixture(t);
+	ctx.task.request.instruction = '在终端执行命令。';
 	const builder = createContextBuilder(registry);
 	const options = { cwd: ctx.cwd, signal: ctx.signal, model: { providerId: 'test', model: 'test' }, observer: {} };
 	// 侧聊按自身执行模式判定，和主聊一样可写；只读收紧只发生在计划模式。
@@ -107,6 +108,7 @@ void test('计划模式沿用配置目录的真实位置，并保留通常可读
 
 void test('Windows advertises the PowerShell version it selects, preferring 7 over 5.1', async (t) => {
 	const { ctx } = await fixture(t);
+	ctx.task.request.instruction = '在终端执行命令。';
 	const run = await createRunContext(ctx.task, {
 		cwd: ctx.cwd, signal: ctx.signal, model: { providerId: 'test', model: 'test' }, observer: {},
 	}, ctx.app.vault.configDir);
@@ -873,4 +875,42 @@ void test('外置保存失败时明确记下全文丢失，而不是只写成功
 	assert.equal(bounded.spillFailed, true);
 	assert.ok(bounded.content.length < text.length);
 	assert.match(bounded.content, /完整输出未能保存/u);
+});
+
+void test('库根搜索默认避开插件记录和配置，保留显式授权路径，能列空目录并按页取证', async t => {
+	const { ctx } = await fixture(t);
+	ctx.task.request.refs = [];
+	ctx.permissions = await createPermissionPolicy(ctx.cwd, ctx.app.vault.configDir, [], () => true, 'full-access');
+	const privateRoot = scribeDataPaths(ctx.cwd).root;
+	for (const dir of [join(ctx.cwd, '收件箱'), join(ctx.cwd, '项目/空目录'), join(ctx.cwd, ctx.app.vault.configDir), privateRoot]) {
+		await mkdir(dir, { recursive: true });
+	}
+	for (const dir of [privateRoot, join(ctx.cwd, ctx.app.vault.configDir), join(ctx.cwd, '项目')]) {
+		await writeFile(join(dir, 'test.log'), 'search-probe');
+	}
+	assert.equal((await execute(ctx, 'Grep', { pattern: 'search-probe' })).content, '项目/test.log');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '**/*.log' })).content, '找到 1 个文件。\n项目/test.log');
+	assert.match((await execute(ctx, 'Glob', { pattern: '.scribe-ai/*.log' })).content, /\.scribe-ai\/test.log/u);
+	assert.match((await execute(ctx, 'Grep', { pattern: 'search-probe', path: privateRoot })).content, /\.scribe-ai\/test.log/u);
+	ctx.task.request.refs = [{ path: privateRoot }];
+	assert.match((await execute(ctx, 'Glob', { pattern: '*.log' })).content, /\.scribe-ai\/test.log/u);
+	ctx.task.request.refs = [];
+	const top = await execute(ctx, 'Glob', { pattern: '*', type: 'directory', recursive: false });
+	assert.match(top.content, /找到 2 个目录/u);
+	assert.match(top.content, /收件箱/u);
+	assert.doesNotMatch(top.content, /空目录/u);
+	const pages: { paths?: string[]; nextOffset?: number; complete: boolean }[] = [];
+	ctx.programmaticSearchPage = page => { pages.push(page); };
+	for (let i = 0; i < 3; i++) await execute(ctx, 'Glob', { pattern: '*', type: 'directory', limit: 1, offset: i });
+	assert.deepEqual(pages.map(page => page.nextOffset), [1, 2, undefined]);
+	assert.deepEqual(pages.map(page => page.complete), [false, false, true]);
+	assert.deepEqual(new Set(pages.flatMap(page => page.paths)), new Set(['收件箱', '项目', '项目/空目录']));
+	assert((await execute(ctx, 'Glob', { pattern: '*', limit: 0 })).isError);
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/空目录/*' })).content, '未找到匹配文件。');
+	await writeFile(join(ctx.cwd, '项目/空目录/test.log'), 'nested');
+	assert.match((await execute(ctx, 'Glob', { pattern: '项目/空目录/**', type: 'directory' })).content, /仅匹配目录名，未检查其中的文件/u);
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/*.log', path: '.', recursive: false })).content, '找到 1 个文件。\n项目/test.log');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/**/*.log', recursive: false })).content, '找到 1 个文件。\n项目/test.log');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/空目录/*.log', recursive: false })).content, '找到 1 个文件。\n项目/空目录/test.log');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/*', type: 'directory', recursive: false })).content, '找到 1 个目录。\n项目/空目录');
 });

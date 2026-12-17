@@ -55,6 +55,7 @@ import { queuedModelDestination } from '../settings/modelConnection';
 import { chatModelKey } from '../settings/thinking';
 import { createConversationStore } from '../storage/conversationStore';
 import { initializeLocalState } from '../storage/localState';
+import { createTask } from '../taskManager';
 import type { LocalState } from '../storage/localState';
 import { scribeCacheScope, scribeDataPaths } from '../storage/paths';
 import type { AutomationRule } from '../automation/rules';
@@ -3468,7 +3469,12 @@ for (const scenario of ['target-appeared', 'rules-changed', 'send-refused'] as c
 			},
 			confirmResume: async () => conflict,
 		}, { executionMode: 'ask' }).result;
-		assert.equal(result.status, conflict ? 'done' : 'interrupted');
+		// 已经中断的创建发生冲突时，核实缺口并保留原有防覆盖和审批边界。
+		assert.equal(result.status, conflict ? 'partial' : 'interrupted');
+		if (conflict) {
+			assert.match(result.error ?? '', /没有可确认的文件写入/u);
+			assert.equal(result.messages.at(-1)?.content, '目标已经存在，需要核对。');
+		}
 		assert.equal(approvals, scenario === 'target-appeared' ? 0 : 1);
 		if (scenario === 'rules-changed') await assert.rejects(access(join(cwd, name)), { code: 'ENOENT' });
 		else assert.equal(await readFile(join(cwd, name), 'utf8'), scenario === 'target-appeared' ? '别人的内容' : '乙');
@@ -5154,6 +5160,28 @@ void test('workspace selection rejects protected aliases and permissions use the
 });
 
 /** Temporary vault data and consent receipts use the same device throughout a workspace acceptance test. */
+void test('打开已有记录的会话只回放一次，工作区锁与后续变化仍独立检查', async t => {
+	const { app, cwd, directory, secrets } = await fixture(t, false, true);
+	const local = await workspaceProfile(cwd, secrets);
+	const store = createConversationStore(directory, undefined, undefined, undefined, true);
+	const id = 'opened-once';
+	await store.append(id, [{ type: 'start', task: createTask({ conversationId: id, instruction: '测试', refs: [] }), model: firstModel }]);
+	const load = t.mock.method(store, 'load');
+	const lock = t.mock.fn(store.workspaceLocked!.bind(store));
+	store.workspaceLocked = lock;
+	const sessions = createSessionController(app, normalizeSettings(firstModel), {} as RuntimeLayer, store,
+		undefined, undefined, undefined, undefined, undefined, local);
+	t.after(() => sessions.dispose());
+	const opened = await sessions.openConversation(id);
+	assert.equal(opened?.workspaceStatus?.locked, true);
+	assert.equal(opened?.workspaceStatus?.workspace.mode, 'vault');
+	assert.equal(load.mock.callCount(), 1);
+	assert.equal(lock.mock.callCount(), 1);
+	assert.deepEqual(await sessions.workspaceStatus!(id), opened?.workspaceStatus);
+	assert.equal(lock.mock.callCount(), 2);
+	assert.equal(load.mock.callCount(), 2);
+});
+
 async function workspaceProfile(cwd: string, secrets: Map<string, string>) {
 	return initializeLocalState(join(cwd, 'workspace-test-state.json'), {
 		loadLocalStorage: () => undefined, saveLocalStorage: () => {},

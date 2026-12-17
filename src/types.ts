@@ -142,7 +142,7 @@ export interface Message {
 	toolCalls?: ToolCall[];
 	/** 本次请求向模型提供了结构化目标报告工具。 */
 	goalReportRequired?: true;
-	/** 超过两分钟无正文时受临时提醒触发的阶段性说明，仅用于界面展示，后续不送回模型上下文。 */
+	/** 阶段性说明或待补查的答复，仅用于界面展示，后续不送回模型上下文。 */
 	progressUpdate?: true;
 	/** 模型随本段正文附带的上一阶段操作总结（不超过 20 字），用作前序内层折叠块的标题。 */
 	segmentSummary?: string;
@@ -340,6 +340,15 @@ export interface FileReadPage {
 	lineCount: number;
 }
 
+/** 仅供当前只读程序核对实际交付的完整原文行，不持久化，也不附加到模型消息。 */
+export interface ProgrammaticReadPage {
+	path: string;
+	lines: ReadonlyMap<number, string>;
+	complete: boolean;
+	nextOffset?: number;
+	partial?: true;
+}
+
 export interface ReadDelivery {
 	remember(message: Message, page: FileReadPage): void;
 	accept(messages: Message[]): void;
@@ -369,6 +378,14 @@ export interface FileChangeReceipt {
 	tool?: string;
 }
 
+export interface ModelLogGroups {
+	prepared: (snapshot: ModelRequestSnapshot, sources: Extract<ConversationAudit, { kind: 'prompt-sources' }>) => Promise<void>;
+	fragments: (batches: StreamBatch[]) => Promise<void>;
+	usage: (entries: UsageCheckpoint[]) => Promise<void>;
+}
+
+export type UsageCheckpoint = Extract<ConversationAudit, { kind: 'model-usage-checkpoint' }>;
+
 export type ConversationAudit =
 	| { kind: 'manual-compaction'; at: number; phase?: 'prepared'; tokenMethod?: 'utf8-bytes-divided-by-four'; throughTaskId: string; taskIds: string[]; summary: string; beforeTokens: number; afterTokens: number; requestIds: string[] }
 	| { kind: 'manual-compaction-applied'; at: number; throughTaskId: string; summary: string; requestId?: string }
@@ -389,12 +406,34 @@ export type ConversationAudit =
 	| { kind: 'tool'; at: number; callId: string; tool: string; phase: 'start' | 'end'; input?: unknown; approvalId?: string; ok?: boolean; outcome?: 'interrupted'; code?: string; readOnly: boolean; destructive: boolean }
 	| { kind: 'checkpoint'; at: number; id: string; path: string; backup: string };
 
+/** 只读程序内的下一处命中。只保留位置和此前文件的身份摘要。 */
+export interface MatchCursor {
+	file: number;
+	line: number;
+	digest: string;
+}
+
 export interface ToolContext {
 	automationDraft?: true;
+	browserBatch?: import('./tools/external/browserRecords').BrowserBatch;
 	programmaticRead?: true;
-	readProgramFile?: (ctx: ToolContext, path: import('./tools/support/pathUtils').ResolvedToolPath) => Promise<string>;
+	readProgramFile?: (ctx: ToolContext, path: import('./tools/support/pathUtils').ResolvedToolPath) =>
+		Promise<string | ({ text: string } & import('./tools/support/lineWindow').LineCursor)>;
+	readCursor?: import('./tools/support/lineWindow').LineCursor;
+	/** 只登记即将交给同一批只读调用的来源，交付后即释放。 */
+	programmaticSource?: (file: import('./tools/support/pathUtils').ResolvedToolPath, lines?: [number, number], textPath?: string) => void;
+	programmaticReadPage?: (page: ProgrammaticReadPage) => void;
 	programmaticConcurrency?: number;
-	programmaticSearchPage?: (page: { paths?: string[]; nextOffset?: number; complete: boolean }) => void;
+	programmaticSteering?: AbortSignal;
+	programmaticMatches?: {
+		lines: { path: string; version: string; line: number; start: number; end: number }[];
+		keep: (path: string, version: string, text: string) => void;
+		resume?: MatchCursor;
+		verified?: boolean;
+		next?: MatchCursor;
+	};
+	programmaticSearchBatch?: import('./tools/workspaceTools').SearchBatch;
+	programmaticSearchPage?: (page: { paths?: string[]; nextOffset?: number; complete: boolean; partial?: true }, onDelivered?: () => void) => void;
 	sideChat?: boolean;
 	allowEvidenceConfirmation?: boolean;
 	noteSourceMessages?: () => Iterable<Message | import('./orchestration/context/promptContext').PromptCheckpoint>;
@@ -624,6 +663,8 @@ export interface RollbackRecord {
 
 /** 一次工具执行的事实。命令类必须有退出码与输出字节数；外置必须给出路径。 */
 export interface ToolExecutionFacts {
+	/** 本机检索器报告的范围，不由模型或检索到的文本填写。 */
+	searchPage?: { complete: boolean; nextOffset?: number; partial?: true };
 	exitCode?: number | null;
 	stdoutBytes?: number;
 	stderrBytes?: number;
@@ -731,6 +772,8 @@ export type ModelVideo = { mimeType: string } & ({ data: string; url?: never } |
 export type VideoSourceKind = 'file' | 'link';
 
 export interface ModelResponse {
+	/** 仅在进度提醒或补查轮次识别，表示本次正文还不是正式答复。 */
+	progressOnly?: true;
 	id?: string;
 	attempt?: number;
 	send?: number;
@@ -754,6 +797,8 @@ export class ContextOverflowError extends Error {}
 export class RetryableModelError extends Error {}
 
 export interface ModelStream extends AsyncIterable<ModelStreamEvent> {
+	/** 上游已返回最终结果，余下增量全部在本地，无需等待网络。 */
+	readonly inputComplete?: boolean;
 	result(): Promise<ModelResponse>;
 	cancel(reason?: unknown): void;
 }
@@ -1121,6 +1166,38 @@ export interface ToolLayer {
 
 export class MissingConversationError extends Error {}
 
+export interface HistoryRead {
+	signal: AbortSignal;
+	archived: boolean;
+	/** 共用目录中的关联卡片只读取本批请求的会话。 */
+	onlyIds?: ReadonlySet<string>;
+}
+
+/** 一个面板只请求已展开分组的有序前缀。未指定分组时按全局顺序读取。 */
+export interface HistoryScope {
+	group?: string;
+	paths?: readonly string[];
+	includeVault?: boolean;
+	limit: number;
+}
+
+export interface HistoryQuery extends HistoryRead {
+	scopes: readonly HistoryScope[];
+	/** 平铺面板无需构建未展开的目录列表。 */
+	omitFolders?: boolean;
+	linked?: readonly string[];
+	local?: readonly ConversationSummary[];
+	/** 仅用于同一个已打开面板内的续页，重新打开或收到变更时不传。 */
+	previous?: HistoryPage;
+	editing?: ReadonlySet<string>;
+}
+
+export interface HistoryPage {
+	rows: ConversationSummary[];
+	more: string[];
+	folders: string[];
+}
+
 export interface ConversationStore {
 	workspaceLocked?(id: string): Promise<boolean>;
 	workspaceRecord?(id: string): Promise<import('./orchestration/workspace').WorkspaceRecord | undefined>;
@@ -1135,21 +1212,27 @@ export interface ConversationStore {
 	readPlanDraft(id: string, taskId: string): Promise<import('./interaction/chatPlan').PlanDraft | undefined>;
 	savePlanDraft(id: string, taskId: string, draft: import('./interaction/chatPlan').PlanDraft, expectedRevision?: string): Promise<import('./interaction/chatPlan').PlanDraft>;
 	shellJobHistory: ShellJobHistory;
-	list(): Promise<ConversationSummary[]>;
+	list(onlyId?: string, read?: HistoryRead): Promise<ConversationSummary[]>;
+	historyPage?(query: HistoryQuery): Promise<HistoryPage>;
+	observeHistory?(): () => void;
 	getSummary(id: string): Promise<ConversationSummary | undefined>;
+	mostRecent?(): Promise<ConversationSummary | undefined>;
 	createEmpty(id: string, title?: string): Promise<void>;
-	load(id: string): Promise<ConversationSnapshot>;
+	/** 可选的单次恢复提示。摘要与工作区核验并行，文件发生变化时返回空，由调用方单独读取。 */
+	load(id: string, onSummary?: (summary: Promise<ConversationSummary | undefined>) => void): Promise<ConversationSnapshot>;
 	modelTraces?: import('./orchestration/storage/modelTrace').ModelTraces;
 	readDetail?: (id: string, path: string, offset: number, limits: { entries: number; bytes: number }, signal: AbortSignal) =>
 		ReturnType<typeof import('./orchestration/storage/conversationDetails').readConversationDetail>;
 	loadGoal(id: string): Promise<ChatGoal | null | undefined>;
 	saveGoal(id: string, goal: ChatGoal | null): Promise<void>;
-	rename(id: string, title: string): Promise<void>;
-	setArchived(id: string, archived: boolean): Promise<void>;
+	rename(id: string, title: string, expected?: ConversationSummary): Promise<void>;
+	setArchived(id: string, archived: boolean, expected?: ConversationSummary): Promise<void>;
+	prepareDeletion?(id: string, expected: ConversationSummary, stop: () => Promise<void>,
+		commands?: readonly { taskId: string; callId?: string }[]): Promise<ConversationSummary>;
 	saveManualCompaction(id: string, summary: HistorySummary): Promise<void>;
 	delete(id: string, expected?: ConversationSummary, signal?: AbortSignal): Promise<void>;
 	/** 超过保留期没有新写入的对话压缩归档；0 表示永久保留明文。 */
-	archiveInactive(retentionDays: number, now?: number): Promise<void>;
+	archiveInactive(retentionDays: number, now?: number, cleanDiagnostics?: (id: string) => boolean, isCurrent?: () => boolean): Promise<void>;
 	lastOpened(): Promise<string | undefined>;
 	setLastOpened(id: string): Promise<void>;
 	append(id: string, entries: ConversationEntry[], consumption?: { messages: QueuedMessage[]; fifo?: boolean }): Promise<void>;
@@ -1485,15 +1568,16 @@ export interface SessionController {
 	deleteWorkspaceGroup?(group: import('./orchestration/workspace').WorkspaceGroup, expected: ConversationSummary[]): Promise<void>;
 	changeWorkspace?(id: string, workspace: Workspace, expectedVersion?: string): Promise<void>;
 	activity: import('./orchestration/conversationActivity').ConversationActivity;
-	setConversationArchived(id: string, archived: boolean): Promise<void>;
+	setConversationArchived(id: string, archived: boolean, expected?: ConversationSummary): Promise<void>;
 	subagents?: SubagentController;
 	createConversation(rememberConversation?: boolean): Promise<string>;
 	isBusy(conversationId?: string): boolean;
-	listConversations(): Promise<ConversationSummary[]>;
-	openConversation(id?: string): Promise<ConversationSnapshot | null>;
+	listConversations(onlyId?: string, read?: HistoryRead): Promise<ConversationSummary[]>;
+	historyPage?(query: HistoryQuery): Promise<HistoryPage>;
+	openConversation(id?: string, onSelected?: (id: string | undefined, listed?: ConversationSummary[], current?: ConversationSummary) => void): Promise<ConversationSnapshot | null>;
 	forkConversation(id: string, taskId: string, rememberConversation?: boolean): Promise<ConversationSnapshot>;
-	renameConversation(id: string, title: string): Promise<void>;
-	deleteConversation(id: string): Promise<void>;
+	renameConversation(id: string, title: string, expected?: ConversationSummary): Promise<void>;
+	deleteConversation(id: string, expected?: ConversationSummary): Promise<void>;
 	createSideChat(parentRuns: SavedRun[], options: {
 		kind?: TaskRequest['conversationKind'];
 		parentId: string; mode: ExecutionMode; model?: RunContext['model']; workspace?: Workspace;
@@ -1618,7 +1702,7 @@ export interface RunContext {
 	task: Task;
 	sideChat?: boolean;
 	sideReferenceCount?: number;
-	replaySideSkill?: (message: Message) => Promise<string | undefined>;
+	replaySideSkill?: (message: Message) => Promise<string | undefined> | undefined;
 	delegatedRun?: boolean;
 	permissions: PermissionPolicy;
 	cwd: string;
@@ -1660,6 +1744,8 @@ export interface RunContext {
 	promptContext?: import('./orchestration/context/promptContext').RunPromptContext;
 	promptMessageCount?: number;
 	promptResuming?: boolean;
+	/** 仅本次请求使用，不写成用户消息。 */
+	promptDeliveryCheck?: string;
 	/** 超过两分钟未输出正文时，在本次请求末尾临时附加阶段性说明提醒，不持久化。 */
 	promptProgressUpdate?: boolean;
 	record?: (event: RunCheckpoint) => Promise<void>;
@@ -1672,6 +1758,8 @@ export interface RunContext {
 	recordFailure?: (failure: RunFailure) => Promise<void>;
 	/** 流式增量按时间窗批量落盘。 */
 	recordStream?: (batch: StreamBatch) => Promise<void>;
+	/** 主会话可将已就绪的同类记录一次提交，逐条保留时间、序号与归属。 */
+	modelLogGroups?: ModelLogGroups;
 	recordParallelStart?: (call: ToolCall) => void;
 	/** 审批请求与决定成对落盘。 */
 	recordApproval?: (record: ApprovalRecord) => Promise<void>;
@@ -1700,6 +1788,7 @@ export interface ModelCoordinator {
 		goalReportRequired?: true;
 		deliveredResults?: ReadonlySet<string>;
 		offeredTools?: ReadonlySet<string>;
+		toolsAvailable?: boolean;
 	}>;
 }
 
@@ -1762,6 +1851,8 @@ export interface ScribeSettings {
 	annotationDisplay?: import('./orchestration/annotations/settings').AnnotationDisplay;
 	usageLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
 	automationLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
+	sideChatLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
+	subagentLocation?: import('./orchestration/settings/panelLocation').PanelLocation;
 	media?: import('./orchestration/settings/mediaSettings').MediaSettings;
 	videoModel?: Pick<ModelRequest, 'providerId' | 'model'>;
 	videoLinkModel?: ScribeSettings['videoModel'] | null;

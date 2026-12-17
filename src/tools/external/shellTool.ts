@@ -377,9 +377,10 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 						}) };
 					};
 					const owner = ctx.task.request.conversationId;
-					const result = background ? background.start(owner, name, output, (signal) => run(signal).result, command, ctx.subagentId)
+					const source = { taskId: ctx.task.id, callId: ctx.toolCallId };
+					const result = background ? background.start(owner, name, output, (signal) => run(signal).result, command, ctx.subagentId, source)
 						: jobs && timeout > FOREGROUND_WAIT_MS
-							? await jobs.waitInForeground(owner, name, output, ctx.signal, run, command, timeout, ctx.subagentId)
+							? await jobs.waitInForeground(owner, name, output, ctx.signal, run, command, timeout, ctx.subagentId, source)
 							: await run(ctx.signal, timeout).result;
 					if (typeof result !== 'string') {
 						const { exitCode, ...rest } = result;

@@ -1,5 +1,5 @@
 import { AsyncScope } from '../runtime/asyncScope';
-import type { CommunicationLogEntry, ConversationAudit, ModelRequestSnapshot, StreamBatch } from '../types';
+import type { CommunicationLogEntry, ConversationAudit, ModelRequestSnapshot, StreamBatch, ModelLogGroups } from '../types';
 
 const MAX_ENTRIES = 100;
 
@@ -13,6 +13,10 @@ export interface RequestCapture {
 	attempt: number;
 	record: (snapshot: ModelRequestSnapshot) => Promise<void>;
 	audit?: (entry: ConversationAudit) => Promise<void>;
+	/** 只有本次正文全部同步后，才允许将仍在排队的用量检查点成组写入。 */
+	groups?: ModelLogGroups;
+	outputCommitted?: boolean;
+	pendingUsage?: Promise<void>;
 	stream?: (batch: StreamBatch) => Promise<void>;
 	onDispatch?: (address: string, send: number) => Promise<void>;
 	approvalId?: string;
@@ -34,7 +38,8 @@ export interface RequestCapture {
 export type LogSink = (scope: string | undefined, entry: CommunicationLogEntry) => void;
 
 export class CommunicationDiagnostics {
-	private entries: CommunicationLogEntry[] = [];
+	private readonly entries: CommunicationLogEntry[] = [];
+	private oldest = 0;
 	private sink?: LogSink;
 
 	/** 接入持久化；未接入时只保留最近的内存记录。 */
@@ -43,12 +48,19 @@ export class CommunicationDiagnostics {
 	}
 
 	record(entry: CommunicationLogEntry, owner?: string): void {
-		this.entries = [...this.entries, entry].slice(-MAX_ENTRIES);
+		if (this.entries.length < MAX_ENTRIES) this.entries.push(entry);
+		else {
+			this.entries[this.oldest] = entry;
+			this.oldest = (this.oldest + 1) % MAX_ENTRIES;
+		}
 		this.sink?.(owner?.toLowerCase() ?? logScope.getStore(), entry);
 	}
 
 	list(): CommunicationLogEntry[] {
-		return [...this.entries];
+		if (!this.oldest) return this.entries.slice();
+		const ordered: CommunicationLogEntry[] = [];
+		for (let i = 0; i < this.entries.length; i++) ordered.push(this.entries[(this.oldest + i) % MAX_ENTRIES]!);
+		return ordered;
 	}
 }
 

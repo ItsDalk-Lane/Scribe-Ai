@@ -25,7 +25,7 @@ Some providers may not report usage for every request. Use the provider's billin
 
 ## Inspect a model request
 
-> In 1.2.3, open **Model request trace** in **Usage** to inspect the input and result of individual model requests.
+> In 1.2.4, open **Model request trace** in **Usage** to inspect the input and result of individual model requests.
 
 1. In **Model request trace**, choose **By session** to expand a conversation, or **By request** to find an individual call by time.
 2. Check the source and outcome. One task can have main chat, subagent, summary, approval, or attachment analysis calls.

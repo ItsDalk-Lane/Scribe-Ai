@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { approvedPlanContent } from '../../interaction/chatPlan';
 import { goalCommandCallPrefix } from '../../interaction/chatGoal';
 import { chatAcknowledgement, wantsOnlyTable } from '../../runtime/explicitReply';
+import { deliveryProgress } from '../../runtime/deliveryCheck';
 import { Buffer } from 'node:buffer';
 import { setImmediate } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
@@ -21,11 +22,12 @@ import { workspaceSystemPrompt, workspaceWording } from './workspacePrompt';
 import { activeMode, chatSystemPrompt, childSystemPrompt, dialogSystemPrompt, focusedChatSystemPrompt } from './systemPrompt';
 import { withToolIntent } from '../../tools/support/toolInput';
 import { canReplayActiveNote, checkpointAnchor, contextDate, contextProgress, environmentSnapshot, isPromptVisible, localCalendar, omitProgressUpdate } from './promptContext';
-import { matchedMemoryPrefix, promptMessage, promptText } from './promptXml';
+import { matchedMemoryPrefix, promptExpansion, promptMessage, promptText } from './promptXml';
 import type { PromptCheckpoint } from './promptContext';
 import { resolveToolPath, toolAbsolutePath } from '../../tools/support/pathUtils';
 import { explicitWritingTargets } from '../../runtime/noteTargets';
 import type { PromptSection } from './promptXml';
+import { projectReceipts } from './receiptProjection';
 import { manualSummaryContext } from './conversationHistory';
 import { constraintReminder } from './chatConstraints';
 import { shrinkToolResults, toolDirectoryPreview, toolResultPreview } from './toolResultBudget';
@@ -34,9 +36,12 @@ import { createImageAttachments, userImageReferences } from './imageAttachments'
 import { WRITING_RULE_FILENAME } from './writingRules';
 import { ensureConversationViewDirectory } from '../storage/interactiveViews';
 import { conversationIdPattern, SCRIBE_DATA_DIRECTORY, SKILL_LIBRARY } from '../storage/paths';
-import { deferredInvokeName, deferredSearchName, isDeferredTool, replayDeferredSearch } from '../../tools/deferredTools';
+import { deferredSearchName, discoveredTools, replayDeferredSearch } from '../../tools/deferredTools';
+import { browserRequest, browserTaskTools, defaultToolLimit, focusedToolNames, routingText, taskToolNames } from '../../tools/toolDiscovery';
+import { conversationSearch } from '../../tools/conversationTools';
+import { viewerEnabled } from '../../tools/external/browserHost';
 import { sceneTools } from '../../tools/toolVisibility';
-import { webSearchToolName } from '../../tools/external/webTools';
+import { webFetchToolName, webSearchToolName } from '../../tools/external/webTools';
 import { maxSelectedNoteBytes, selectedNotes, type SelectedNote } from './selectedNotes';
 import { analysisReportSections, attachmentResults } from './analysisReports';
 import type { ContextBuilder, ContextCompaction, Message, ModelRequest, NoteRef, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
@@ -128,19 +133,42 @@ function bytes(value: unknown): number {
 	return Buffer.byteLength(JSON.stringify(value));
 }
 
+const messageOverhead = 32;
+
 function messageBytes(message: Message): number {
 	const { role, toolCalls, toolCallId, toolName, isError, rawAssistant } = message;
-	const content = promptText(message);
 	const blocks = rawAssistant?.content.map((block) => {
 		if (block.type !== 'thinking' || block.durationMs === undefined) return block;
 		const { durationMs: _duration, ...sent } = block;
 		return sent;
 	});
-	return 32 + bytes(blocks ?? { role, content, toolCalls, toolCallId, toolName, isError });
+	if (blocks) return messageOverhead + bytes(blocks);
+	const extra = promptExpansion(message);
+	const content = extra === undefined ? promptText(message) : message.content;
+	return messageOverhead + (extra ?? 0) + bytes({ role, content, toolCalls, toolCallId, toolName, isError });
 }
 
 function historyBytes(messages: Message[]): number {
 	return messages.reduce((total, message) => total + messageBytes(message), 0);
+}
+
+function budgetMessages(history: Message[], current: Message[], budget: number, latest: number, instruction: string) {
+	let otherBytes = 0;
+	let toolBytes = 0;
+	let minimumToolBytes = 0;
+	for (const messages of [history, current]) {
+		for (const message of messages) {
+			// 一旦已知超额，缩短流程就必须逐条计量工具回执。沿用它的原始总量，避免继续重复序列化。
+			if (message.role !== 'tool') otherBytes += messageBytes(message);
+			else {
+				minimumToolBytes += messageOverhead;
+				if (otherBytes + toolBytes <= budget) toolBytes += messageBytes(message);
+			}
+		}
+	}
+	if (otherBytes + toolBytes <= budget) return { history, current, originalBytes: otherBytes + toolBytes };
+	const result = shrinkToolResults(history, current, Math.floor(budget / 2), latest, messageBytes, instruction, minimumToolBytes);
+	return { history: result.history, current: result.current, originalBytes: otherBytes + result.originalToolBytes };
 }
 
 function skillDirectoryEntry(line: string): string {
@@ -155,6 +183,10 @@ export function inputBytes({ messages, system, tools, responseSchema }: ModelReq
 	return 128 + bytes(responseSchema ? [system, tools, responseSchema] : [system, tools]) + historyBytes(messages);
 }
 
+function startsGroup(message: Message, history: boolean): boolean {
+	return history ? message.role === 'user' && Boolean(message.content) : message.role !== 'tool' && !message.promptSections?.length;
+}
+
 /** 从最近消息往前保留，历史按用户问答分组，当前任务按完整工具批次分组。 */
 function keepRecent(messages: Message[], budget: number, history: boolean): Message[] {
 	let start = messages.length;
@@ -162,13 +194,23 @@ function keepRecent(messages: Message[], budget: number, history: boolean): Mess
 		const message = messages[index]!;
 		budget -= messageBytes(message);
 		if (budget < 0) break;
-		if (history ? message.role === 'user' && Boolean(message.content) : message.role !== 'tool' && !message.promptSections?.length) start = index;
+		if (startsGroup(message, history)) start = index;
 	}
 	return messages.slice(start);
 }
 
 function omitEmptyReplies(messages: Message[]): Message[] {
-	return messages.filter(isPromptVisible);
+	return messages.every(isPromptVisible) ? messages : messages.filter(isPromptVisible);
+}
+
+// 缩短回执会生成新消息。各保留段都是原区间的连续后缀，只需核对最终送出的部分。
+function countShortened(kept: Message[], original: Message[], start: number): number {
+	let count = 0;
+	for (let i = 0; i < kept.length; i++) {
+		const message = kept[i]!;
+		if (message.role === 'tool' && message !== original[start + i]) count++;
+	}
+	return count;
 }
 
 const questionTools = new Set([...readOnlySkillTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName, 'read_subagent_result']);
@@ -246,11 +288,26 @@ function shortenAcknowledgedRecords(history: Message[]): Message[] {
 }
 
 function runSummaryMessage(summary: RunSummary): Message {
-	return promptMessage({ tag: 'reference-material', text: `当前任务交接摘要（仅供参考）\n以下是应用保存的实际工具回执。读取范围标为已完成时直接使用已附证据。写入成功回执可直接用于交付。继续未完成的步骤，未知结果先核对。\n\n${summary.text}` });
+	return promptMessage({ tag: 'reference-material', text: `当前任务交接摘要（仅供参考）\n以下是应用保存的实际工具回执。已完成的读取和写入按回执复用。对照原要求继续未完成的步骤，未知结果先核对。\n\n${summary.text}` });
+}
+
+/** 摘要按原始记录取材。限定出处表的作用域，让等待发送的请求可以释放已裁掉的历史副本。 */
+function summarizeOriginals(ctx: RunContext, originals: ReadonlyMap<Message, Message>): RunContext['summarizeHistory'] {
+	const summarize = ctx.summarizeHistory;
+	if (!summarize) return;
+	return (dropped, room, budget, proactive) => {
+		const selected = new Set<Message>();
+		for (const message of dropped) {
+			const stored = originals.get(message) ?? message;
+			selected.add(ctx.historySources?.get(stored)?.original ?? stored);
+		}
+		return summarize(selected, room, budget, proactive);
+	};
 }
 
 async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: number, maxBytes: number,
-	reason: ContextCompaction['reason'], canonical: Message[]): Promise<{ messages: Message[]; compacted: boolean; compactionId?: string; windowKey?: string }> {
+	reason: ContextCompaction['reason'], canonical: Message[], originals: ReadonlyMap<Message, Message>,
+): Promise<{ messages: Message[]; compacted: boolean; compactionId?: string; windowKey?: string }> {
 	const originalHistory = omitEmptyReplies(ctx.history ?? []);
 	const originalCurrent = omitEmptyReplies(rawCurrent);
 	const first = originalCurrent.slice(0, 1);
@@ -262,19 +319,24 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 	latest = Math.max(latest, first.length);
 
 	const summary = ctx.runCompaction?.summary;
+	const instruction = ctx.task.request.instruction;
+	const { history, current, originalBytes } = budgetMessages(originalHistory, originalCurrent, budget, latest, instruction);
+	const soft = ctx.softContextBytes;
+	const mayPrepare = soft !== undefined && ctx.preparedHistory && originalHistory.length > 1
+		&& maxBytes - budget + originalBytes > soft;
+	// 全部可见消息都能原样发出时，无需反向重算每个分组。已有摘要、预整理及不完整的组仍走完整流程。
+	const fits = originalBytes <= budget && reason !== 'overflow' && !summary && !mayPrepare
+		&& (!originalHistory.length || startsGroup(originalHistory[0]!, true))
+		&& (latest === first.length || startsGroup(originalCurrent[first.length]!, false));
+	const ready = fits ? ctx.preparedHistory?.() : undefined;
+	if (fits && !ready) {
+		return { messages: [...originalHistory, ...originalCurrent], compacted: false };
+	}
 	const middleEnd = latest < originalCurrent.length ? rawCurrent.indexOf(originalCurrent[latest]!) : rawCurrent.length;
 	const previous = summary && summary.throughMessage <= middleEnd ? summary : undefined;
 	const existing = previous ? runSummaryMessage(previous) : undefined;
 	const existingBytes = existing ? messageBytes(existing) : 0;
 	const covered = previous ? omitEmptyReplies(rawCurrent.slice(0, previous.throughMessage)).length : first.length;
-	const instruction = ctx.task.request.instruction;
-	const shortened = historyBytes(originalHistory) + historyBytes(originalCurrent) > budget
-		? shrinkToolResults(originalHistory, originalCurrent, Math.floor(budget / 2), latest, messageBytes, instruction)
-		: { history: originalHistory, current: originalCurrent };
-	const { history, current } = shortened;
-	const editedTools = new Set<Message>();
-	for (const [index, message] of history.entries()) if (message !== originalHistory[index]) editedTools.add(message);
-	for (const [index, message] of current.entries()) if (message !== originalCurrent[index]) editedTools.add(message);
 
 	let tail = current.slice(latest);
 	const tailBudget = budget - historyBytes(first);
@@ -320,26 +382,40 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 					break;
 				}
 			}
-			// JSON 转义后一个字符最多占六字节，保留成对的工具请求和结果。
-			const keep = expandable ? Math.floor(spare / expandable / 6) : 0;
-			tail = tail.map((message, index) => {
-				const result = directories[index] ? minimum[index]! : limitMessage(message, index, keep);
-				if (result !== message && result.role === 'tool') editedTools.add(result);
-				return result;
-			});
+			// 以实际序列化字节均分，短结果用不完的额度留给后面的长结果。结构化回执只展开完整条目。
+			let remaining = expandable;
+			const order = tail.map((message, index) => ({ index, cost: messageBytes(message) - messageBytes(minimum[index]!) }))
+				.filter(({ index }) => (previews[index]?.length ?? 0) > 0 || tail[index] === partial).sort((a, b) => a.cost - b.cost);
+			for (const { index, cost } of order) {
+				const original = tail[index]!;
+				const share = Math.floor(spare / remaining--);
+				if (cost <= share) {
+					minimum[index] = original;
+					spare -= cost;
+					continue;
+				}
+				const base = messageBytes(minimum[index]!);
+				let low = 1, high = previews[index]?.length ?? original.content.length;
+				while (low <= high) {
+					const keep = Math.floor((low + high) / 2);
+					const result = limitMessage(original, index, keep);
+					if (messageBytes(result) - base > share) high = keep - 1;
+					else { minimum[index] = result; low = keep + 1; }
+				}
+				spare -= messageBytes(minimum[index]!) - base;
+			}
+			tail = minimum;
 		}
 	}
 
-	const spare = tailBudget - historyBytes(tail);
+	const spare = tailBudget - (compactCurrent || tailBytes > tailBudget ? historyBytes(tail) : tailBytes);
 	let runNote = existingBytes <= spare ? existing : undefined;
 	let throughMessage = runNote ? previous?.throughMessage : undefined;
 	let middle = current.slice(runNote ? covered : first.length, latest);
 	let runStatus: ContextCompaction['summary'] = runNote ? 'reused' : 'none';
 	const available = spare - (runNote ? existingBytes : 0);
 	const agreements = ctx.constraintLedger ? [] : ctx.agreements ?? [];
-	const beforeAgreements = keepRecent(middle, available, false);
-	const historyBeforeAgreements = available - historyBytes(beforeAgreements);
-	const reservedAgreement = agreements.length && historyBytes(history) > historyBeforeAgreements
+	const reservedAgreement = agreements.length && historyBytes(history) > available - historyBytes(keepRecent(middle, available, false))
 		? retainedAgreements(agreements, available) : undefined;
 	const agreementBytes = reservedAgreement ? messageBytes(reservedAgreement) : 0;
 	const summaryRoom = Math.min(4_600, spare - agreementBytes,
@@ -364,8 +440,10 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 		return { earlier: keepRecent(history, room - historyBytes(recent), true), recent };
 	};
 	const { earlier, recent } = kept(chatRoom);
-	const prepared = ctx.preparedHistory?.();
-	const through = prepared ? originalHistory.findLastIndex(message => ctx.historySources?.get(message)?.source.taskId === prepared.throughTaskId) : -1;
+	const prepared = ready ?? ctx.preparedHistory?.();
+	// 摘要边界和审计均按模型可见消息回溯到同一条历史记录，无需提前复制全部出处。
+	const sourceOf = (message: Message) => ctx.historySources?.get(originals.get(message) ?? message);
+	const through = prepared ? originalHistory.findLastIndex(message => sourceOf(message)?.source.taskId === prepared.throughTaskId) : -1;
 	const preparedNote = through >= 0 && prepared?.text ? promptMessage({ tag: 'reference-material',
 		text: `较早对话摘要（仅供参考）\n较新的用户决定优先。命令是否成功须依据退出码，必要时以 SearchChatHistory 按关键词取回记录。\n\n${prepared.text}` }) : undefined;
 	const retained = earlier.length < history.length && agreements.length ? retainedAgreements(agreements, chatRoom) : undefined;
@@ -383,9 +461,8 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 	const historyNote = applyPrepared ? preparedNote : candidate && messageBytes(candidate) <= historySummaryRoom ? candidate : undefined;
 	const keptHistory = applyPrepared ? keepRecent(history.slice(through + 1), historyRoom - messageBytes(preparedNote!), true)
 		: historyNote ? keepRecent(history, historyRoom - messageBytes(historyNote), true) : fitted.earlier;
-	const soft = ctx.softContextBytes;
 	if (soft !== undefined && ctx.preparedHistory && history.length > 1 &&
-		maxBytes - budget + historyBytes(applyPrepared ? keptHistory : originalHistory) + historyBytes(originalCurrent)
+		maxBytes - budget + (applyPrepared ? historyBytes(keptHistory) + historyBytes(originalCurrent) : originalBytes)
 			+ (historyNote ? messageBytes(historyNote) : 0) > soft) {
 		const retained = keepRecent(history, Math.floor(historyBytes(history) / 3), true);
 		const prepareThrough = Math.min(history.length - 1, history.length - retained.length);
@@ -400,20 +477,27 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 	];
 	const historyCut = history.length - keptHistory.length;
 	const currentCut = latest - fitted.recent.length;
+	const shortenedToolResults = countShortened(keptHistory, originalHistory, historyCut)
+		+ countShortened(fitted.recent, originalCurrent, currentCut) + countShortened(tail, originalCurrent, latest);
+	const compacted = Boolean(historyCut || currentCut > first.length || shortenedToolResults || reason === 'overflow');
+	if (!compacted) return { messages, compacted };
+
 	const references = (messages: Message[], from: number, to: number) => messages.slice(from, to)
 		.map((message, index) => {
 			const history = messages === originalHistory;
-			const known = history ? ctx.historySources?.get(message) : undefined;
-			const position = history ? ctx.history?.indexOf(message) ?? -1 : rawCurrent.indexOf(message);
-			const source = known?.source ?? { taskId: ctx.task.id, ...(history || position >= canonical.length
-				? { derivedIndex: position } : { messageIndex: position }) };
+			const known = history ? sourceOf(message) : undefined;
+			let source = known?.source;
+			if (!source) {
+				const position = history ? ctx.history?.indexOf(message) ?? -1 : rawCurrent.indexOf(message);
+				source = { taskId: ctx.task.id, ...(history || position >= canonical.length
+					? { derivedIndex: position } : { messageIndex: position }) };
+			}
 			return { index: from + index, role: message.role, source,
 				id: known?.original?.id ?? message.id ?? message.toolCallId ?? undefined };
 		});
 	const runRequestId = runNote ? ctx.runCompaction?.summary?.requestId : undefined;
 	const summaryRequestIds = [...new Set([applyPrepared ? prepared?.requestId : historical?.requestId, runRequestId].filter((id): id is string => Boolean(id)))];
-	const compacted = Boolean(historyCut || currentCut > first.length || messages.some((message) => editedTools.has(message)) || reason === 'overflow');
-	const id = compacted ? randomUUID() : undefined;
+	const id = randomUUID();
 	const compaction: ContextCompaction = {
 		id, reason, tokenMethod: 'utf8-bytes-divided-by-four', summaryRequestIds,
 		removed: { history: references(originalHistory, 0, historyCut),
@@ -425,21 +509,21 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 		summary: runStatus === 'none' ? applyPrepared ? 'reused' : historical?.status ?? 'none' : runStatus,
 		droppedHistory: history.length - keptHistory.length,
 		droppedCurrent: latest - first.length - fitted.recent.length,
-		shortenedToolResults: messages.filter((message) => editedTools.has(message)).length,
+		shortenedToolResults,
 		...(throughMessage !== undefined && { throughMessage }),
 		// 压缩只改模型可见上下文，原文仍在记录里；这里留下前后规模与被丢弃的区间。
-		beforeTokens: Math.ceil((historyBytes(originalHistory) + historyBytes(originalCurrent)) / 4),
+		beforeTokens: Math.ceil(originalBytes / 4),
 		afterTokens: Math.ceil(historyBytes(messages) / 4),
 		...(history.length > keptHistory.length && { droppedHistoryRange: { from: 0, to: history.length - keptHistory.length } }),
 		...(latest - first.length > fitted.recent.length && {
 			droppedCurrentRange: { from: first.length, to: first.length + (latest - first.length - fitted.recent.length) } }),
 	};
-	if (compacted) await ctx.record?.({ type: 'context-compaction', compaction });
-	const windowKey = compacted ? JSON.stringify([
+	await ctx.record?.({ type: 'context-compaction', compaction });
+	const windowKey = JSON.stringify([
 		historyCut ? compaction.retained?.history[0]?.source ?? compaction.removed?.history.at(-1)?.source : null,
 		currentCut > first.length ? [ctx.task.id, throughMessage ?? currentCut] : null,
 		reason,
-	]) : undefined;
+	]);
 	return { messages, compacted, compactionId: id, windowKey };
 }
 
@@ -474,22 +558,24 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				&& !original.skillMentions?.length && !original.instruction.includes('$') && current.every(({ id }) => !id?.startsWith('steer:'));
 			const focused = directRequest && !notes.length;
 			const instructionText = original.instruction;
+			const purpose = routingText(instructionText);
 			const onlyTable = directRequest && !notes.some(({ from }) => from === 'user') && wantsOnlyTable(instructionText);
-			const noTools = focused && /(?:^|[。\n])\s*(?:请)?(?:不要|无需|禁止)调用(?:任何)?工具[。！!\s]*$/u.test(instructionText);
+			const noTools = focused && /(?:^|[。，；,\n])\s*(?:(?:请)?(?:不要|无需|禁止|不得|不用)(?:调用|使用|用)?(?:任何)?工具|(?:please )?(?:do not|don't|never) (?:call|use) (?:any )?tools)(?=[。，；、,.！!\s]|$)/iu.test(instructionText);
 			const attachedOnly = !generic && focused && original.refs.length > 0 && /(?:^|[。\n])\s*只(?:根据|依据|基于)本轮/u.test(instructionText)
 				&& /只在聊天中交付/u.test(instructionText);
 			const explicitWrite = !generic && focused && /(?:正文仅写|正文写「|正文写“)/u.test(instructionText)
 				&& (explicitWritingTargets(instructionText, ctx.cwd).files.size > 0
 					|| /按这个顺序实际用工具执行[^。]*Write[^。]*Read[^。]*Write/u.test(instructionText) && /终端不用/u.test(instructionText));
-			const expanded = current.some(({ toolName, isError, skipped }) => toolName === deferredSearchName && isError === false && !skipped);
-			const explicitProgram = /(?:程序化(?:只读(?:沙盒|工具)|工具调用|取证)|\b(?:PTC|run_code)\b)/iu.test(instructionText);
+			const discovered = discoveredTools(current);
+			const expanded = current.some(({ role, toolName, isError, skipped }) => role === 'tool' && toolName === deferredSearchName && !isError && !skipped);
+			const explicitProgram = /(?:程序化(?:只读(?:沙盒|工具)|工具调用|取证)|\b(?:PTC|run_code)\b)/iu.test(purpose);
 			// A literal tag and a request for cited fields can be answered in one native query.
 			// Restore the general catalogue after a gap, a failed search, or an explicit tool request.
 			const tagEvidence = focused && !generic && !dialog && !ctx.sideChat && !ctx.delegatedRun && !original.refs.length
 				&& /#[\p{L}\p{N}_/-]+/u.test(instructionText) && /(?:行号|出处|line numbers?|citations?)/iu.test(instructionText)
 				&& /(?:属性|小节|字段|propert(?:y|ies)|sections?|fields?)/iu.test(instructionText)
 				&& /(?:不改笔记|只读|只交付表格|read.only|table only)/iu.test(instructionText)
-				&& !/(?:全文|通读|子助手|分工|并行|命令|工具|技能|MCP|\b(?:Grep|Glob|agents?|shell|tools?)\b)/iu.test(instructionText)
+				&& !/(?:全文|通读|子助手|分工|并行|命令|工具|技能|MCP|\b(?:Grep|Glob|agents?|shell|tools?)\b)/iu.test(purpose)
 				&& !current.some(message => message.role === 'tool' && !finalEvidencePage(message));
 			const search = tagEvidence ? registry.find(obsidianSearchToolName) : undefined;
 			const webSearch = dialog && !original.target ? registry.find(webSearchToolName) : undefined;
@@ -499,23 +585,50 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const gotWebResults = hasWebSearchResults(lastWebSearch);
 			const hideBackupSearch = primarySearchAvailable && (!lastWebSearch || gotWebResults);
 			const webFollowUp = gotWebResults && focused && !original.refs.length && !ctx.dialogAttachments?.entries.size;
-			const localTools = expanded || explicitProgram ? undefined : attachedOnly ? ['Read', deferredSearchName]
-				: webFollowUp ? [webSearchToolName]
+			const canOffer = (name: string) => {
+				const tool = registry.find(name);
+				return Boolean(tool && describe(tool) && ctx.permissions.canCallTool(tool) && (tool.isVisible?.(ctx) ?? true));
+			};
+			const browser = !generic && !dialog && !intent && !ctx.sideChat && !ctx.subagentId && !original.target && app && viewerEnabled(app)
+				? browserRequest(instructionText) : undefined;
+			const focusBrowser = browser === 'focus' && focused && !original.refs.length && !ctx.delegatedRun
+				&& canOffer(deferredSearchName) && canOffer('BrowserRead') && canOffer('BrowserAct') && canOffer('BrowserExtract');
+			const primaryTools = explicitProgram ? undefined : attachedOnly ? ['Read', deferredSearchName]
+				: webFollowUp ? [webSearchToolName, webFetchToolName]
 				: search && describe(search) && ctx.permissions.canCallTool(search) ? [obsidianSearchToolName, 'Read', deferredSearchName]
-				: explicitWrite ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', deferredSearchName] : undefined;
+				: explicitWrite ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', deferredSearchName]
+				: focusBrowser ? browserTaskTools(instructionText) : undefined;
+			const used = new Set([...current].reverse().flatMap(m => m.role === 'tool' && !m.skipped && !m.isError && m.toolName ? [m.toolName] : []));
+			// 已实际执行的命令即使以非零状态退出，下一步仍可检查参数。审批拒绝没有退出码。
+			const last = current.at(-1);
+			if (last?.role === 'tool' && last.isError && !last.skipped && typeof last.execution?.exitCode === 'number'
+				&& (last.toolName === 'Bash' || last.toolName === 'PowerShell')) used.add(last.toolName);
+			const localTools = focusedToolNames(primaryTools, expanded, discovered, used);
 			if (!ctx.goalCommand && !noTools && !localTools && !ctx.subagents?.inspecting) {
 				await ctx.mcpRun?.ready((tool) => ctx.permissions.canCallTool(tool), ctx.signal);
 			}
-			const visibleTools = (responseSchema || ctx.goalCommand || noTools ? [] : sceneTools(registry.all(), ctx))
+			const scene = responseSchema || ctx.goalCommand || noTools ? [] : sceneTools(registry.all(), ctx);
+			const visibleTools = scene
 				.filter(({ name }) => (!answering || canUseToolWhileAnswering(name)) && (!localTools || localTools.includes(name))
 					&& (!ctx.subagents?.inspecting || answering || name === 'read_subagent_result'));
 			const projectMcp = !ctx.goalCommand && !noTools && !localTools && !ctx.subagents?.inspecting && !responseSchema && !answering;
-			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, projectMcp && ctx.mcpRun.canProject(describe), hideBackupSearch) ?? [];
-			// 浏览器参数始终按需获取。其余低频工具只剩一两个时可直接给出。
-			const deferred = visibleTools.filter((tool) => isDeferredTool(tool.name));
-			const viaChannel = Boolean(localTools) || deferred.some(tool => tool.name === 'BrowserRead' || tool.name === 'BrowserAct') || deferred.length >= 3 || (ctx.mcpRun?.hasServers() ?? false);
-			const tools = visibleTools.filter((tool) => !tool.mcp && (viaChannel
-				? !isDeferredTool(tool.name) : tool.name !== deferredSearchName && tool.name !== deferredInvokeName))
+			const native = visibleTools.filter(tool => !tool.mcp);
+			const names = native.map(({ name }) => name);
+			const listTool = native.find(({ name }) => name === 'TaskList');
+			const taskList = ctx.chatTasks && listTool && ctx.permissions.canCallTool(listTool) ? await boundedTaskList(ctx.chatTasks) : undefined;
+			const text = routingText([instructionText, ...current.filter(m => m.role === 'user' && m.id?.startsWith('steer:')).map(m => m.content)].join('\n'));
+			const conversations = conversationSearch(text.toLowerCase());
+			const selected = localTools || answering ? new Set(names) : taskToolNames(names, {
+				text, browser: Boolean(browser), discovered: discovered ?? new Set(),
+				used,
+				searchedWeb: current.some(m => m.role === 'tool' && m.toolName === webSearchToolName && !m.isError && !m.skipped),
+				conversations: conversations && conversations.size < 5 ? conversations : undefined,
+				hasSkills: Boolean(skills?.guidance || original.skillMentions?.length), hasChildren: Boolean(ctx.subagents?.hasChildren?.()),
+				hasTasks: Boolean(taskList?.tasks.length || taskList?.remaining), sideChat: Boolean(ctx.sideChat), generic, hasMcp: ctx.mcpRun?.hasServers() ?? false,
+			});
+			const mcpSlots = selected.has(deferredSearchName) ? Math.max(0, defaultToolLimit - selected.size) : undefined;
+			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, projectMcp && ctx.mcpRun.canProject(describe), hideBackupSearch, mcpSlots) ?? [];
+			const tools = native.filter(tool => selected.has(tool.name))
 				.map((tool) => subagentRequestTool(tool, ctx.subagents, answering))
 				.map(tool => ctx.subagentId && tool.name === 'Read' ? { ...tool,
 					description: tool.description + ' 已知笔记路径时直接读取。只找某个小节或原句时，优先按行读开头或定位标题后按范围读；证据齐全即交稿。' } : tool)
@@ -525,7 +638,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				if (message.role !== 'tool' || message.isError) return message;
 				let content = message.content;
 				if (message.toolName === deferredSearchName) {
-					content = replayDeferredSearch(content, deferred, ctx.mcpRun, allowed);
+					// 暂时不发声明与权限撤回分开判断，避免每换一批工具就改写历史中的有效发现回执。
+					content = replayDeferredSearch(content, scene, ctx.mcpRun, allowed);
 				} else if (message.toolName === 'search_mcp_tools' && !ctx.mcpRun?.canReplay(content, allowed)) {
 					content = 'MCP 工具定义已变化或不再获准，请重新搜索。';
 				}
@@ -562,12 +676,20 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				...(mcpCatalog ? [{ server: '工具目录', instructions: mcpCatalog }] : [])];
 			const sourceOf = (kind: 'file' | 'skill' | 'mcp', path: string, text: string) =>
 				({ kind, path, fingerprint: createHash('sha256').update(text).digest('hex') });
+			// 用户点选的技能正文独立交付。聚焦任务没有相应入口时，不发送无关的自动目录。
+			const limitedCatalog = Boolean(noTools || localTools);
+			const skillList = limitedCatalog && !selected.has('read_skill') ? undefined : skills?.guidance;
+			const agentList = limitedCatalog && !selected.has('spawn_agent') ? undefined : ctx.subagentCatalog;
+			// 只在当前请求中省略的目录仍然可用。不要写入撤销事件，也不要回放旧版本。
+			const hiddenDirectory = (key: string) => key === 'skills' && !skillList && Boolean(skills?.guidance)
+				|| key === 'agents' && !agentList && Boolean(ctx.subagentCatalog)
+				|| key === 'mcp' && !projectMcp && Boolean(ctx.mcpRun?.hasServers());
 			const projects: (Omit<PromptSection, 'text'> & { key: string; text?: string })[] = [
 				{ key: 'rules', tag: 'project-rules', text: writingRules,
 					source: writingRules ? sourceOf('file', WRITING_RULE_FILENAME, writingRules) : undefined },
-				{ key: 'skills', tag: 'available-skills', text: skills?.guidance,
-					source: skills?.guidance ? sourceOf('skill', SKILL_LIBRARY, skills.guidance) : undefined },
-				{ key: 'agents', tag: 'available-subagents', text: ctx.subagentCatalog, source: undefined },
+				{ key: 'skills', tag: 'available-skills', text: skillList,
+					source: skillList ? sourceOf('skill', SKILL_LIBRARY, skillList) : undefined },
+				{ key: 'agents', tag: 'available-subagents', text: agentList, source: undefined },
 				{ key: 'mcp', tag: 'mcp-context', text: mcpInstructions?.map(({ server, instructions }) =>
 					`MCP 服务器 ${server} 的参考说明：\n${instructions}`).join('\n\n'),
 					sources: mcpInstructions?.map(({ server, instructions }) => sourceOf('mcp', server, instructions)) },
@@ -575,6 +697,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const values: PromptCheckpoint[] = [];
 			for (const project of projects) {
 				const { key, text, ...metadata } = project;
+				if (hiddenDirectory(key)) continue;
 				if (text) values.push({ key, after: initial ? 0 : after, section: { ...metadata, text } });
 				else if (recorded.some((item) => item.key === key)) values.push({ key, after, section: {
 					tag: 'system-reminder', text: `先前交付的${key === 'rules' ? '项目规则' : key === 'skills' ? '技能目录' : key === 'agents' ? '子助手目录' : 'MCP 说明'}已撤销。`,
@@ -666,6 +789,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const latestCollaboration = new Map([...prior, ...saved, ...updates].filter(({ key }) => key.startsWith('collaboration:'))
 				.map(({ key, section }) => [key, section]));
 			const allowCheckpoint = ({ key, section }: PromptCheckpoint): boolean => {
+				if (hiddenDirectory(key)) return false;
 				if (section.scopePath && !activePaths.has(section.scopePath)) return false;
 				if (key.startsWith('collaboration:')) {
 					const review = ctx.collaboration?.resultStatus?.(key.slice('collaboration:'.length));
@@ -720,8 +844,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (memoryIndex) start.push({ tag: 'memory-index', text: memoryIndex, source: {
 				kind: 'memory', path: generic ? toolAbsolutePath(ctx.vaultRoot ?? ctx.cwd, `${SCRIBE_DATA_DIRECTORY}/memory`) : `${SCRIBE_DATA_DIRECTORY}/memory`, fingerprint: createHash('sha256').update(memoryIndex).digest('hex'),
 				...(memoryVersion !== undefined && { version: String(memoryVersion) }) } });
-			const listTool = visibleTools.find(({ name }) => name === 'TaskList');
-			const taskList = ctx.chatTasks && listTool && allowed(listTool) ? await boundedTaskList(ctx.chatTasks) : undefined;
 			if (!taskList) taskDeliveries.delete(ctx.task);
 			const prefix = start.length ? [promptMessage(...start)] : [];
 			const outputRules = !detached && current[0]?.role === 'user'
@@ -733,6 +855,14 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (constraints) tail.push({ tag: 'system-reminder', text: constraints });
 			if (explicitProgram && tools.some(({ name }) => name === 'run_code')) tail.push({ tag: 'system-reminder',
 				text: 'PTC 脚本在沙盒内搜索、批量读和筛选。result 只放汇总和关键数值，citations 放必要的原文件 path 和正文 line，宿主附原句。已有结论和出处时直接作答。若仅需复核出处，传 verify: 本轮 evidence 编号。避免用新脚本重新列出同一批来源或原句。' });
+			// 只投影本轮工具事实，和收尾补查分开，不改变模型的输出模式，也不进历史。
+			const progress = focused && !ctx.sideChat && !ctx.submission && !ctx.delegatedRun && !ctx.goalCommand
+				&& ctx.hookToolBudget === undefined && !dialog && !onlyTable && !responseSchema && !ctx.promptResuming
+				&& !ctx.promptDeliveryCheck && tools.length ? deliveryProgress(instructionText, current, ctx.cwd) : undefined;
+			if (progress) tail.push({ tag: 'system-reminder', text: progress });
+			if (browser && tools.some(({ name }) => name === 'BrowserExtract')) tail.push({ tag: 'system-reminder',
+				text: '获准后先核实样页。入口或框架不能证明受阻。遇登录墙、付费或验证就停，不绕过，区分自身限制和实测。已有 catalogId 用 BrowserAct(tab,url=firstUrl,summaryOnly=true) 看 selectorHints。目录自带标题，只选正文。只要 TXT 就暂存后合并，传 expectedCount。审批或范围未定须逐批确认。同轮续批及合并用 afterBatch=true 继承目录，需复核末页在末批设 verifyLast=true。核对 verifiedLast、verifiedOutput 和异常项。' });
+			if (ctx.promptDeliveryCheck) tail.push({ tag: 'system-reminder', text: ctx.promptDeliveryCheck });
 			if (onlyTable) tail.push({ tag: 'system-reminder',
 				text: '正文只输出 Markdown 表格。各列遵照用户指定的格式，要求只填状态的列不附备注。每段引文标明原句所在行；引用单行正文时只写该行号，小节标题的行号另算。' });
 			if (localTools && tools.some(({ name }) => name === deferredSearchName)) tail.push({ tag: 'system-reminder',
@@ -767,7 +897,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				}
 				if (ctx.promptProgressUpdate && !responseSchema && !review && !answering && (tools.length > 0 || mcpTools.length > 0)) {
 					tail.push({ tag: 'system-reminder',
-						text: '距离上次向用户说明进展已超过 2 分钟。请先在本次回复中输出一段简短的中文正文，向用户说明接下来准备做什么。若任务尚未完成，写完后请在同一轮直接发起下一步工具调用，不要停止；若任务已完成，请直接给出最终答复。本提醒和中途进展说明不会保留在后续上下文中。' });
+						text: '距离上次向用户说明进展已超过 2 分钟。若还有可执行的步骤，正文开头单独一行写 [SCRIBE_PROGRESS]，再用简短中文说明接下来准备做什么，同一轮直接调用工具，不要停在进度说明。若已完成、受阻或需用户决定，直接给出正式答复，不加进度标记。本提醒和中途进展说明不会保留在后续上下文中。' });
 				}
 				if (review && reviewMaterial) tail.push({ tag: 'selected-material', text: '本次选中的笔记改动记录\n' + reviewMaterial });
 			const matches = memoryIndex ? await ctx.memory?.search(ctx.task.request.instruction) : undefined;
@@ -805,9 +935,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				taskPrompt: { instruction: text.length, references: 0, quotes: 0 } }));
 			const historyOriginal = ctx.history ?? [];
 			const sideSkills = new Map<Message, string>();
-			const historyInput = ctx.sideReferenceCount === undefined ? historyOriginal : await Promise.all(
-				(await ctx.memory?.project(historyOriginal) ?? historyOriginal).map(async (message) => {
-					const recovered = await ctx.replaySideSkill?.(message);
+			const historyInput = ctx.sideReferenceCount === undefined ? historyOriginal : await projectReceipts(
+				await ctx.memory?.project(historyOriginal) ?? historyOriginal, (message) => ctx.replaySideSkill?.(message)?.then((recovered) => {
 					if (recovered === undefined) return message;
 					sideSkills.set(message, recovered);
 					return { ...message, content: recovered };
@@ -815,53 +944,62 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const historySources = new Map<Message, Message>();
 			const replacedPlan = ctx.task.request.approvedPlanTaskId ?? (priorDraft ? ctx.task.request.revisesPlanTaskId : undefined);
 			const replacedPlanCalls = new Map<string, boolean>();
-				const projectHistory = (rawMessage: Message, index: number): Message[] => {
-					const command = applicationGoalMessage(rawMessage);
-					if (command !== undefined) return command ? [command] : [];
-					const message = replayToolSearch(omitProgressUpdate(rawMessage));
-					if (replacedPlan && ctx.historySources?.get(historyOriginal[index]!)?.source.taskId === replacedPlan) {
-						if (message.toolCalls?.some(({ name }) => name === submitPlanToolName)) {
-							// 签名的调用批次不能改其中一个参数。保留其余调用与结果作为背景资料。
-							for (const { name, id } of message.toolCalls) replacedPlanCalls.set(id, name === submitPlanToolName);
-							const other = message.toolCalls.filter(({ name }) => name !== submitPlanToolName);
-							const content = [message.content, other.length ? `先前的计划调查操作\n${JSON.stringify(other)}` : ''].filter(Boolean).join('\n');
-							return content ? [promptMessage({ tag: 'reference-material', text: content })] : [];
-						}
-						if (message.toolCallId && replacedPlanCalls.has(message.toolCallId)) {
-							return replacedPlanCalls.get(message.toolCallId) ? []
-								: [promptMessage({ tag: 'reference-material', text: `先前的计划调查结果\n${message.content}` })];
-						}
+			const projectHistory = (rawMessage: Message, index: number): Message | undefined => {
+				const command = applicationGoalMessage(rawMessage);
+				if (command !== undefined) return command ?? undefined;
+				const message = replayToolSearch(omitProgressUpdate(rawMessage));
+				if (replacedPlan && ctx.historySources?.get(historyOriginal[index]!)?.source.taskId === replacedPlan) {
+					if (message.toolCalls?.some(({ name }) => name === submitPlanToolName)) {
+						// 签名的调用批次不能改其中一个参数。保留其余调用与结果作为背景资料。
+						for (const { name, id } of message.toolCalls) replacedPlanCalls.set(id, name === submitPlanToolName);
+						const other = message.toolCalls.filter(({ name }) => name !== submitPlanToolName);
+						const content = [message.content, other.length ? `先前的计划调查操作\n${JSON.stringify(other)}` : ''].filter(Boolean).join('\n');
+						return content ? promptMessage({ tag: 'reference-material', text: content }) : undefined;
 					}
-					if (index < (ctx.sideReferenceCount ?? 0)) {
+					if (message.toolCallId && replacedPlanCalls.has(message.toolCallId)) {
+						return replacedPlanCalls.get(message.toolCallId) ? undefined
+							: promptMessage({ tag: 'reference-material', text: `先前的计划调查结果\n${message.content}` });
+					}
+				}
+				if (index < (ctx.sideReferenceCount ?? 0)) {
 					const safeSections = message.promptSections?.filter((section) => !section.scopePath || activePaths.has(section.scopePath));
 					const calls = message.toolCalls?.map(({ name, id, input }) => ctx.memory?.enabled() || !name.startsWith('Memory')
 						? { name, id, input } : { name, id });
-					const data = JSON.stringify({ role: message.role, content: promptText({ ...message, promptSections: safeSections }),
+					const data = JSON.stringify({ role: message.role, content: promptText(safeSections ? { ...message, promptSections: safeSections } : message),
 						...(calls?.length && { calls }),
 						...(message.toolCallId && { toolCallId: message.toolCallId, toolName: message.toolName, isError: message.isError }),
 						...(message.imageRefs?.length && { imageRefs: message.imageRefs }), ...(message.generatedMedia?.length && { generatedMedia: message.generatedMedia }),
 						...(message.generatedVideoJobId && { generatedVideoJobId: message.generatedVideoJobId }) });
-					const wrapped: Message = { ...promptMessage({ tag: 'reference-material', text: data }), content: '打开侧聊前的主聊记录' };
-					return [wrapped];
+					return { role: 'user', content: '打开侧聊前的主聊记录', promptSections: [{ tag: 'reference-material', text: data }] };
 				}
-				if (message.role === 'system') return [promptMessage({ tag: 'reference-material', text: message.content })];
+				if (message.role === 'system') return promptMessage({ tag: 'reference-material', text: message.content });
 				if (message.promptSections?.length && !message.content) {
 					const sections = message.promptSections.filter((section) => {
 						if (section.scopePath && !activePaths.has(section.scopePath)) return false;
 						const checkpoint = prior.find((item) => item.section === section);
 						return !checkpoint || allowCheckpoint(checkpoint);
 					});
-					return sections.length ? [promptMessage(...sections)] : [];
+					return sections.length ? promptMessage(...sections) : undefined;
 				}
 				if (message.role === 'tool' && ctx.sideReferenceCount === undefined && ['MemoryRead', 'MemorySearch', 'HistorySearch', 'SearchChatHistory'].includes(message.toolName ?? '')) {
-					return [{ ...message, content: '历史资料需要按当前授权重新查询。' }];
+					return { ...message, content: '历史资料需要按当前授权重新查询。' };
 				}
-				return [message];
+				return message;
 			};
-			const replayHistory = historyInput.flatMap((message, index) => projectHistory(message, index).map((projected) => {
-				historySources.set(projected, historyOriginal[index]!);
-				return projected;
-			}));
+			// 保持原顺序且未替换任何内容时，直接使用原消息序列。第一次出现变化才复制前缀。
+			let modified: Message[] | undefined;
+			for (let index = 0; index < historyInput.length; index++) {
+				const projected = projectHistory(historyInput[index]!, index);
+				if (!modified && projected !== historyInput[index]) modified = historyInput.slice(0, index);
+				if (!projected) continue;
+				const original = historyOriginal[index]!;
+				// 未改写的消息本身就是出处。文件回执还需区分历史和本轮阅读，重复对象保留最后一次映射。
+				if (projected !== original || projected.fileRead || historySources.has(projected)) {
+					historySources.set(projected, original);
+				}
+				modified?.push(projected);
+			}
+			const replayHistory = modified ?? historyInput;
 			const attachedNotes: SelectedNote[] = [];
 			let checkHistoricalLine: (() => Promise<void>) | undefined;
 			const request: ModelRequest = {
@@ -916,10 +1054,12 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 						throw new SkillAccessChangedError('发送前打开笔记的授权或位置已变化。');
 					}
 					await journal?.record(updates);
-					const sentRules = new Set(request.messages.flatMap(({ promptSections }) => promptSections ?? [])
-						.filter(({ tag }) => tag === 'project-rules').map(({ text }) => text));
-					for (const { path, text } of changedDirectories) {
-						if (sentRules.has(`${path}\n${text}`)) journal?.deliveredRules.set(path, text);
+					if (journal && changedDirectories.length) {
+						const sentRules = new Set(request.messages.flatMap(({ promptSections }) => promptSections ?? [])
+							.filter(({ tag }) => tag === 'project-rules').map(({ text }) => text));
+						for (const { path, text } of changedDirectories) {
+							if (sentRules.has(`${path}\n${text}`)) journal.deliveredRules.set(path, text);
+						}
 					}
 				},
 			};
@@ -1014,17 +1154,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			}
 			const firstCheckpoint = checkpointMessages.get(instruction);
 			if (firstCheckpoint) checkpointMessages.set(outgoing[0], firstCheckpoint);
-			const summarizedHistory = ctx.summarizeHistory;
 			const fitted = await fitMessages({ ...ctx, history: replayHistory,
-				historySources: new Map([...historySources].flatMap(([projected, entry]) => {
-					const source = ctx.historySources?.get(entry);
-					return source ? [[projected, source] as const] : [];
-				})),
-				summarizeHistory: summarizedHistory && ((dropped, room, budget, proactive) =>
-					summarizedHistory(new Set([...dropped].map((entry) => {
-						const stored = historySources.get(entry) ?? entry;
-						return ctx.historySources?.get(stored)?.original ?? stored;
-					})), room, budget, proactive)) }, [...outgoing, ...directed], available, maxBytes, reason, current);
+				summarizeHistory: summarizeOriginals(ctx, historySources) }, [...outgoing, ...directed], available, maxBytes, reason, current, historySources);
 			request.contextCompactionId = fitted.compactionId;
 			if (fitted.windowKey && ctx.mcpRun) {
 				const windowKey = fitted.windowKey;

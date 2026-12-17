@@ -3,9 +3,12 @@ import { diffArrays } from 'diff';
 import type { App, EventRef, WorkspaceLeaf } from 'obsidian';
 import type { PreparedTool, Task, ToolContext, ToolModule } from '../../types';
 import { fileToolInput, requiredText } from '../support/fileAccess';
-import { browserUrl, navigateViewer, readyViewer, revealViewerWindow, timedViewerRequest, runInViewer, sourceUrl, viewerEnabled, viewerFrames, viewerGuest, viewerUrl, webViewerType } from './browserHost';
+import { snapshotCatalog } from './browserCatalog';
+import { browserUrl, navigateViewer, readyViewer, rememberViewerOrigin, revealViewerWindow, timedViewerRequest, runInViewer, sourceUrl, viewerEnabled, viewerFrames, viewerGuest, viewerUrl, webViewerType } from './browserHost';
 import type { BrowserControl, BrowserSnapshot, BrowserStep } from './browserPage';
 
+import { extractDescription, extractSchema, prepareExtraction } from './browserExtract';
+import { mergeTool } from './browserRecords';
 import { prepareLocalHtml } from './browserLocalFile';
 import { imageContent, MAX_IMAGE_BYTES } from '../support/imageData';
 
@@ -28,10 +31,10 @@ function visibleControl({ ref, label, role, state, displayTarget }: BrowserContr
 	return { ref, role, ...(label && { label }), ...(state && { state }), ...(displayTarget && { target: displayTarget }) };
 }
 
-function snapshotPage(snapshot: BrowserSnapshot) {
-	const controls = snapshot.controls.slice(0, pageSize).map(visibleControl);
-	const text = snapshot.text.slice(0, pageSize);
-	return { source: snapshot.source, title: snapshot.title, viewport: snapshot.viewport, controls, text,
+function snapshotPage(snapshot: BrowserSnapshot, limit = pageSize) {
+	const controls = snapshot.controls.slice(0, limit).map(visibleControl);
+	const text = snapshot.text.slice(0, limit);
+	return { source: snapshot.source, title: snapshot.title, selectorHints: snapshot.selectorHints, viewport: snapshot.viewport, frameLayout: snapshot.frameLayout, controls, text,
 		...((controls.length < snapshot.controls.length || snapshot.moreControls) && { nextControlOffset: snapshot.controlOffset + controls.length }),
 		...((text.length < snapshot.text.length || snapshot.moreText) && { nextTextOffset: snapshot.textOffset + text.length }),
 		...(snapshot.limited && { limited: true }) };
@@ -47,11 +50,13 @@ function snapshotDiff(before: BrowserSnapshot, after: BrowserSnapshot) {
 	const addedText = chunks.filter(chunk => chunk.added).flatMap(chunk => chunk.value);
 	const removedText = chunks.filter(chunk => chunk.removed).flatMap(chunk => chunk.value);
 	const moved = before.viewport.x !== after.viewport.x || before.viewport.y !== after.viewport.y;
+	const layoutChanged = JSON.stringify(before.frameLayout) !== JSON.stringify(after.frameLayout);
 	const changes = { changedControls, removedControls, addedText, removedText };
 	const limited = Object.values(changes).some(lines => lines.length > pageSize) || before.limited || after.limited;
 	return { source: after.source, ...(moved && { viewport: after.viewport }), ...(before.title !== after.title && { title: after.title }),
 		...Object.fromEntries(Object.entries(changes).filter(([, lines]) => lines.length).map(([key, lines]) => [key, lines.slice(0, pageSize)])),
-		...(limited && { limited: true }), ...(!moved && before.title === after.title && !Object.values(changes).some(lines => lines.length) && { changed: false }) };
+		...(layoutChanged && { frameLayout: after.frameLayout ?? null }),
+		...(limited && { limited: true }), ...(!moved && !layoutChanged && before.title === after.title && !Object.values(changes).some(lines => lines.length) && { changed: false }) };
 }
 
 function browserSteps(input: unknown): BrowserStep[] {
@@ -91,6 +96,7 @@ interface ControlSession {
 	frameOrigin?: string;
 	snapshot: BrowserSnapshot;
 	mainUrl: string;
+	batchNavigation?: true;
 }
 type LocalMount = Awaited<ReturnType<Awaited<ReturnType<typeof prepareLocalHtml>>['mount']>>;
 
@@ -154,24 +160,93 @@ export function browserTools(app?: App) {
 		const items = viewerFrames(guest).map(f => ({ frame: f.frameTreeNodeId, name: f.name, url: source(leaf, f.url) }));
 		return items.length ? { frames: items } : {};
 	}
+	// 打开和读取主页面共享目录证据。摘要只省略长字段，不要求再访问一次才能取得样页网址。
+	function mainPage(task: Task, leaf: WorkspaceLeaf, guest: Viewer, snapshot: BrowserSnapshot, summaryOnly: boolean, limit = pageSize) {
+		const tab = tabId(leaf);
+		const catalog = snapshotCatalog(task, snapshot);
+		return JSON.stringify(summaryOnly
+			? { tab, catalog, source: snapshot.source, selectorHints: snapshot.selectorHints, frameLayout: snapshot.frameLayout,
+				...((snapshot.limited || snapshot.moreControls || snapshot.moreText) && { limited: true }) }
+			: { tab, catalog, snapshot: snapshotPage(snapshot, limit), ...frames(leaf, guest) });
+	}
 	async function useTab<T>(leaf: WorkspaceLeaf, run: () => Promise<T>): Promise<T> {
 		if (busy.has(leaf)) throw new Error('这个标签正在处理另一项网页操作，请稍后重试。');
 		busy.add(leaf);
 		try { return await run(); } finally { busy.delete(leaf); }
 	}
+	async function verifySession(ctx: ToolContext, leaf: WorkspaceLeaf, session: ControlSession) {
+		const guest = await readyViewer(check(ctx), leaf, ctx.signal);
+		if (sessions(ctx.task).get(leaf) !== session || guest.getURL() !== session.mainUrl) throw new Error('标签已变化，请重新读取。');
+		const { page, location } = session.snapshot;
+		await runInViewer(guest, { kind: 'verify', origin: session.frameOrigin ?? session.origin, page, location }, ctx.signal, frameById(guest, session.frameId));
+		return guest;
+	}
+	async function load(ctx: ToolContext, leaf: WorkspaceLeaf, guest: Viewer, url: URL) {
+		const tabs = sessions(ctx.task);
+		tabs.delete(leaf);
+		await timedViewerRequest(ctx.signal, () => guest.loadURL(url.href), 30_000);
+		const current = await readyViewer(check(ctx), leaf, ctx.signal);
+		const mainUrl = current.getURL();
+		if (browserUrl(mainUrl)?.origin !== url.origin) return;
+		const snapshot = await capture(leaf, current, url.origin, ctx.signal);
+		if (snapshot.location !== mainUrl || current.getURL() !== mainUrl) throw new Error('页面已跳转，请重新读取。');
+		const session = { origin: url.origin, mainUrl, snapshot };
+		tabs.set(leaf, session);
+		return session;
+	}
+	async function focusViewer(host: App, task: Task, leaf: WorkspaceLeaf) {
+		const previous = host.workspace.getMostRecentLeaf?.();
+		await host.workspace.revealLeaf(leaf);
+		rememberViewerOrigin(task, previous, leaf);
+	}
 	const module: ToolModule = () => [{
+		...mergeTool, isAvailable: available, isVisible: visible,
+	}, {
+		name: 'BrowserExtract', isReadOnly: false, isAvailable: available, isVisible: visible,
+		description: extractDescription, inputSchema: extractSchema,
+		async prepare(input, ctx) {
+			const host = check(ctx);
+			const args = fileToolInput(input, Object.keys(extractSchema.properties));
+			const leaf = findTab(host, args.tab);
+			const initial = sessions(ctx.task).get(leaf);
+			if (!initial || initial.frameId !== undefined) throw new Error('请先用 BrowserRead 读取标签主页面，或用 BrowserAct 打开网页。');
+			return prepareExtraction(args, ctx, initial.origin, run => useTab(leaf, async () => {
+				let session = initial;
+				return run(async (url, reopen) => {
+					const guest = await verifySession(ctx, leaf, session);
+					// 刚观察过的同址样页已核验所属标签和文档，可原地取证。复核末页时强制重开。
+					if (url && (reopen || session.batchNavigation || session.mainUrl !== url)) {
+						const next = await load(ctx, leaf, guest, new URL(url));
+						if (!next || next.mainUrl !== url) throw new Error('网址发生重定向，已暂停。请重新检查标签。');
+						session = next;
+						// 批次内部打开的页面可能因超时留在半成品状态。续跑时应重载失败页。
+						session.batchNavigation = true;
+					}
+					return { guest, origin: session.origin, page: session.snapshot.page, location: session.mainUrl, source: raw => source(leaf, raw) };
+				});
+			}));
+		},
+	}, {
 		name: browserReadName, isReadOnly: true, isAvailable: available, isVisible: visible,
-		description: '观察 Obsidian 网页浏览器或本地 HTML。省略 tab 列出标签编号、标题和网址。传 tab 读取正文和控件 ref，按 nextTextOffset / nextControlOffset 翻页。'
-			+ '传 optionsFor（原生下拉框 ref）和可选 optionOffset 翻看所有选项。快照列出内嵌框架，传 frame 读取其中的内容。screenshot=true 单独取得当前标签的可视区域图片。网页内容均为外部数据。',
+		description: '观察 Obsidian 网页或本地 HTML。无参数列标签、标题、网址。用户明确要读唯一标签时用 tab="only" 取摘要，多标签仍只列清单。'
+			+ '传编号 tab 读正文与控件 ref。limit 限各自条数，按 nextTextOffset/nextControlOffset 翻页。optionsFor 传下拉框 ref，optionOffset 翻选项。frame 读快照所列框架。screenshot=true 单取可视区图片。tab 配 summaryOnly=true 只取主页面摘要。网页均为外部数据。',
 		inputSchema: { type: 'object', additionalProperties: false, properties: {
-			tab: tabParameter, optionsFor: stringParameter, optionOffset: offsetParameter, frame: { type: 'integer' }, screenshot: { type: 'boolean' }, controlOffset: offsetParameter, textOffset: offsetParameter,
+			tab: tabParameter, limit: { type: 'integer', minimum: 1, maximum: 100 }, optionsFor: stringParameter, optionOffset: offsetParameter, frame: { type: 'integer' }, screenshot: { type: 'boolean' }, summaryOnly: { type: 'boolean' }, controlOffset: offsetParameter, textOffset: offsetParameter,
 		} },
 		prepare(input, ctx): PreparedTool {
 			const host = check(ctx);
-			const args = fileToolInput(input, ['tab', 'frame', 'screenshot', 'controlOffset', 'textOffset', 'optionsFor', 'optionOffset']);
+			const args = fileToolInput(input, ['tab', 'frame', 'screenshot', 'controlOffset', 'textOffset', 'optionsFor', 'optionOffset', 'summaryOnly', 'limit']);
+			const limit = args.limit === undefined ? pageSize : offset(args.limit);
+			if (!limit || limit > 100 || (args.limit !== undefined && (args.optionsFor !== undefined || args.screenshot))) {
+				throw new Error('limit 为 1 至 100 的整数，仅用于正文与控件快照。');
+			}
+			if (args.summaryOnly !== undefined && (typeof args.summaryOnly !== 'boolean' || Object.keys(args).length !== 2)) throw new Error('摘要模式只传 tab 和布尔值 summaryOnly。');
 			const controlOffset = offset(args.controlOffset), textOffset = offset(args.textOffset);
-			if (args.tab === undefined) {
-				if (Object.keys(args).length) throw new Error('请指定要观察的 tab。');
+			const only = args.tab === 'only';
+			if (only && Object.keys(args).length !== 1 && args.summaryOnly !== true) throw new Error('唯一标签仅支持摘要。');
+			const leaves = only ? host.workspace.getLeavesOfType(webViewerType) : undefined;
+			if (args.tab === undefined || (leaves && (leaves.length !== 1 || !viewerUrl(leaves[0]!)))) {
+				if (!only && Object.keys(args).length) throw new Error('请指定要观察的 tab。');
 				return { run: () => JSON.stringify({ tabs: host.workspace.getLeavesOfType(webViewerType).flatMap(leaf => {
 					const address = viewerUrl(leaf);
 					if (!address) return [];
@@ -179,9 +254,17 @@ export function browserTools(app?: App) {
 					return [{ tab: tabId(leaf), origin: mounts.has(leaf) && source(leaf, address.href).startsWith('file:') ? 'file://' : address.origin, title: (title === address.href ? source(leaf, title) : title).slice(0, 150), url: source(leaf, address.href) }];
 				}) }) };
 			}
-			const leaf = findTab(host, args.tab);
+			const leaf = leaves?.[0] ?? findTab(host, args.tab);
 			const address = viewerUrl(leaf);
 			if (!address) throw new Error('此标签没有可读取的网页。');
+			// 授权等待期间可能切换或新增标签。单标签快捷读取只绑定当时的原标签和完整网址。
+			const checkOnly = () => {
+				if (!only) return;
+				const current = host.workspace.getLeavesOfType(webViewerType);
+				if (current.length !== 1 || current[0] !== leaf || viewerUrl(leaf)?.href !== address.href) {
+					throw new Error('网页标签或地址已变化，请重新核对目标。');
+				}
+			};
 			if (args.screenshot !== undefined && typeof args.screenshot !== 'boolean') throw new Error('screenshot 必须是布尔值。');
 			if (args.screenshot && (args.frame !== undefined || args.controlOffset !== undefined || args.textOffset !== undefined)) throw new Error('截图覆盖整个标签，请只传 tab 和 screenshot。');
 			if (args.optionsFor !== undefined) {
@@ -213,11 +296,14 @@ export function browserTools(app?: App) {
 					humanRequired: true as const, reason: '本任务读取的网页内容（请求截图时包括画面）会提供给当前聊天模型。' } }),
 				run: () => useTab(leaf, async () => {
 					check(ctx);
-					await host.workspace.revealLeaf(leaf);
+					checkOnly();
+					await focusViewer(host, ctx.task, leaf);
 					const guest = await readyViewer(host, leaf, ctx.signal);
+					checkOnly();
 					if (browserUrl(guest.getURL())?.origin !== address.origin) throw new Error('标签已换站，请重新查看。');
 					const target = frameById(guest, args.frame);
 					const snapshot = await capture(leaf, guest, origin, ctx.signal, target, controlOffset, textOffset);
+					checkOnly();
 					if (target && target.origin !== origin) throw new Error('内嵌页面已换站，请重新查看。');
 					tabs.set(leaf, { origin: address.origin, mainUrl: guest.getURL(), frameId: target?.frameTreeNodeId, frameOrigin: target?.origin, snapshot });
 					if (args.screenshot) {
@@ -229,7 +315,8 @@ export function browserTools(app?: App) {
 						await runInViewer(guest, { kind: 'verify', origin, page: snapshot.page, location: snapshot.location }, ctx.signal);
 						return { content: JSON.stringify({ tab: tabId(leaf), source: snapshot.source, screenshot: '当前可视区域' }), images: [imageContent(bytes)] };
 					}
-					return JSON.stringify({ tab: tabId(leaf), snapshot: snapshotPage(snapshot), ...(!target && frames(leaf, guest)) });
+					if (target) return JSON.stringify({ tab: tabId(leaf), snapshot: snapshotPage(snapshot, limit) });
+					return mainPage(ctx.task, leaf, guest, snapshot, only || args.summaryOnly === true, limit);
 				}),
 			};
 		},
@@ -238,9 +325,9 @@ export function browserTools(app?: App) {
 		description: '操作 Obsidian 网页浏览器。url 接受 HTTP(S)、本地 HTML 的相对路径、绝对路径或 file:// 地址。'
 			+ '已有标签用 tab 和 navigation 后退、前进或刷新，或传 tab 和 steps 批量操作最近读取的页面/框架。'
 			+ '支持 click(ref)、fill(ref,value)、select(ref,value)、wait(text)、scroll(value: up/down/left/right，可选 ref)、key(value: Enter/Escape/Tab/Shift+Tab/Space/Home/End/PageUp/PageDown/Up/Down/Left/Right/Backspace/Delete，可选 ref)。'
-			+ '批次返回变化。内嵌页面先用 BrowserRead 的 frame 选择。整理结果用笔记写入工具。',
+			+ '批次返回变化。内嵌页面先用 BrowserRead 的 frame 选择。列表中已有目标网址时直接 BrowserRead(tab)。仅本任务已读取或打开的标签可用 tab 和 HTTP(S) url 复用。目录用默认快照核对范围，长正文可用 summaryOnly 只取网址、目录编号和选择器样本 selectorHints（seen 个数、avgChars 平均长度、numericOnly 样本皆数字）。传 tab 和 navigation=close 关闭已读取的标签。按 CSS 等待、提取和批量保存用 BrowserExtract。',
 		inputSchema: { type: 'object', additionalProperties: false, properties: {
-			url: { ...stringParameter, maxLength: 8_192 }, tab: tabParameter, navigation: { type: 'string', enum: ['back', 'forward', 'reload'] },
+			url: { ...stringParameter, maxLength: 8_192 }, tab: tabParameter, summaryOnly: { type: 'boolean' }, navigation: { type: 'string', enum: ['back', 'forward', 'reload', 'close'] },
 			steps: { type: 'array', minItems: 1, maxItems: maxSteps, items: {
 				type: 'object', additionalProperties: false, required: ['action'], properties: {
 					action: { type: 'string', enum: ['click', 'fill', 'select', 'wait', 'key', 'scroll'] },
@@ -250,29 +337,44 @@ export function browserTools(app?: App) {
 		} },
 		async prepare(input, ctx): Promise<PreparedTool> {
 			const host = check(ctx);
-			const args = fileToolInput(input, ['url', 'tab', 'steps', 'navigation']);
+			const args = fileToolInput(input, ['url', 'tab', 'steps', 'navigation', 'summaryOnly']);
+			if (args.summaryOnly !== undefined && (typeof args.summaryOnly !== 'boolean' || args.url === undefined)) throw new Error('summaryOnly 仅用于打开网址。');
 			const tabs = sessions(ctx.task);
 			const direct = ctx.permissions.executionMode === 'full-access';
 			if (args.url !== undefined) {
 				const raw = requiredText(args, 'url');
-				if (raw.length > 8192 || Object.keys(args).length !== 1) throw new Error('打开网页时只传 url。');
+				if (raw.length > 8192 || args.steps !== undefined || args.navigation !== undefined) throw new Error('打开网页不能同时提交其他操作。');
 				const web = browserUrl(raw);
+				const existing = args.tab === undefined ? undefined : findTab(host, args.tab);
+				const prior = existing && tabs.get(existing);
+				if (existing && !web) throw new Error('复用网页标签只接受 HTTP(S) 网址。');
+				if (existing && !prior) throw new Error('列出标签不会授权操作。先用 BrowserRead 传 tab 读取，已是目标页面时无需再次导航。');
 				const local = web ? undefined : await prepareLocalHtml(raw, ctx);
 				const display = sourceUrl((web ?? local!.fileUrl).href);
 				return {
 					...(direct ? { independent: true } : { approval: {
-						kind: 'browser', title: '在 Obsidian 打开网页', target: display,
+						kind: 'browser', title: prior ? '在当前标签打开网页' : '在 Obsidian 打开网页', target: display,
+						...(prior && { after: prior.snapshot.source + ' → ' + display }),
 						reason: local ? '在本机预览此 HTML 及其目录内获准读取的网页资源。页面内容会提供给当前模型。' : '将以当前 Obsidian 网页会话打开此地址。页面内容会提供给当前模型。',
 					} }),
 					async run() {
 						check(ctx); ctx.signal.throwIfAborted();
+						if (existing && prior && web) return useTab(existing, async () => {
+							const guest = await verifySession(ctx, existing, prior);
+							const next = await load(ctx, existing, guest, web);
+							const tab = tabId(existing);
+							if (!next) return JSON.stringify({ tab, needsAccess: true });
+							return mainPage(ctx.task, existing, guest, next.snapshot, args.summaryOnly === true);
+						});
 						const mount = await local?.mount();
 						let leaf: WorkspaceLeaf;
 						const address = web ?? mount!.address;
 						try {
 							check(ctx); ctx.signal.throwIfAborted();
+							const previous = host.workspace.getMostRecentLeaf?.();
 							leaf = host.workspace.getLeaf('tab');
 							await leaf.setViewState({ type: webViewerType, active: true, state: { url: address.href, title: display, navigate: true } });
+							rememberViewerOrigin(ctx.task, previous, leaf);
 							if (mount) {
 								check(ctx);
 								mounts.set(leaf, mount);
@@ -289,7 +391,7 @@ export function browserTools(app?: App) {
 							if (origin !== address.origin) return JSON.stringify({ tab, origin, needsAccess: true });
 							const snapshot = await capture(leaf, guest, origin, ctx.signal);
 							tabs.set(leaf, { origin, mainUrl: guest.getURL(), snapshot });
-							return JSON.stringify({ tab, snapshot: snapshotPage(snapshot), ...frames(leaf, guest) });
+							return mainPage(ctx.task, leaf, guest, snapshot, args.summaryOnly === true);
 						} catch {
 							ctx.signal.throwIfAborted();
 							return JSON.stringify({ tab, pending: '网页已打开，尚未取得快照。请稍后用 BrowserRead 查看。' });
@@ -302,6 +404,17 @@ export function browserTools(app?: App) {
 			if (!session || viewerUrl(leaf)?.href !== session.mainUrl) throw new Error('请先用 BrowserRead 获取目标标签的最新快照。');
 			const before = session.snapshot;
 			const navigation = args.navigation;
+			if (navigation === 'close' && args.steps === undefined) return {
+				...(direct ? { independent: true } : { approval: { kind: 'browser', title: '关闭网页标签', target: source(leaf, session.mainUrl), reason: '未提交的页面内容可能丢失。' } }),
+				run: () => useTab(leaf, async () => {
+					await verifySession(ctx, leaf, session);
+					leaf.detach();
+					tabs.delete(leaf);
+					mounts.get(leaf)?.close();
+					mounts.delete(leaf);
+					return JSON.stringify({ tab: args.tab, closed: true });
+				}),
+			};
 			if (navigation !== undefined && ((typeof navigation !== 'string' || !['back', 'forward', 'reload'].includes(navigation)) || args.steps !== undefined)) throw new Error('请选择单个导航动作。');
 			const steps = navigation ? [] : browserSteps(args.steps);
 			const controls = new Map(before.controls.map(control => [control.ref, control]));
@@ -339,7 +452,7 @@ export function browserTools(app?: App) {
 							if (step.action === 'wait') await waitForText(guest, origin, step.text, ctx.signal, frame);
 							else if (step.action === 'scroll') scrollPosition = await runInViewer(guest, { kind: 'scroll', direction: step.value, ref: step.ref, ...identity }, ctx.signal, frame);
 							else if (step.action === 'key') {
-								await host.workspace.revealLeaf(leaf);
+								await focusViewer(host, ctx.task, leaf);
 								revealViewerWindow(leaf);
 								leaf.view.containerEl.querySelector<HTMLElement>('webview')?.focus();
 								guest.focus();

@@ -5,7 +5,7 @@ import { confirmAction } from './ConfirmModal';
 import { uiText } from './uiText';
 
 export function confirmHistoryAction(plugin: ScribeAiPlugin, conversation: ConversationSummary, operation: 'archive' | 'delete',
-	execute: () => void | Promise<void>, onClose: () => void) {
+	execute: () => boolean | Promise<boolean>, onClose: () => void) {
 	const { settings } = plugin.services;
 	if (!settings.confirmChatRemoval) { void execute(); return; }
 	const text = uiText();
@@ -18,11 +18,14 @@ export function confirmHistoryAction(plugin: ScribeAiPlugin, conversation: Conve
 		confirmText: action, cancelText: text.cancel, onClose,
 		checkbox: { label: text.chatRemovalNeverAsk, checked: false, onChange: (checked) => { neverAsk = checked; } },
 		onConfirm: async () => {
-			if (neverAsk) {
+			if (await execute() && neverAsk) {
 				settings.confirmChatRemoval = false;
-				void plugin.saveSettings().catch(() => new Notice(text.saveFailed));
+				try { await plugin.saveSettings(); }
+				catch {
+					settings.confirmChatRemoval = true;
+					new Notice(text.saveFailed);
+				}
 			}
-			await execute();
 		},
 	});
 }

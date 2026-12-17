@@ -10,7 +10,7 @@ export function withToolIntent({ name, description, inputSchema }: ToolSpec): To
 		...inputSchema,
 		properties: {
 			...(inputSchema.properties as Record<string, unknown> | undefined),
-			intent: { type: 'string', description: '本次操作说明' },
+			intent: { type: 'string' },
 		},
 		required: [...(Array.isArray(inputSchema.required) ? inputSchema.required as string[] : []), 'intent'],
 	} };

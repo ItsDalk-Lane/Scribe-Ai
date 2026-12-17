@@ -148,6 +148,45 @@ void test('同域重定向的每一次实际发送都单独留证', async (t) =>
 	assert.equal(snapshots[1]!.requestId, snapshots[0]!.requestId);
 });
 
+void test('已声明的二进制即使可解析为 JSON 也按原字节记录，未知类型仍核对编码', async () => {
+	const json = Buffer.from('{ "x": 1 }');
+	const snapshots: ModelRequestSnapshot[] = [];
+	const record = async (type: string, body: unknown) => {
+		await captureRequest({
+			taskId: 'task', requestId: 'request', attempt: 0, async record(entry) { snapshots.push(entry); },
+		}, { method: 'POST', address: 'https://example.invalid', baseUrl: 'https://example.invalid',
+			headers: { 'Content-Type': type }, body, providerId: 'local', model: 'local', api: 'fixture', source: 'wire' });
+		return snapshots.at(-1)!;
+	};
+	for (const type of ['multipart/form-data; boundary=test', 'IMAGE/png', 'audio/wav', 'video/mp4', 'application/octet-stream']) {
+		const snapshot = await record(type, json);
+		assert.equal(snapshot.bodyBase64, json.toString('base64'));
+		assert.equal(snapshot.bodyBytes, json.length);
+		assert.equal(snapshot.body, undefined);
+	}
+	const invalid = Buffer.from([0xc0, 0x80]);
+	assert.equal((await record('', invalid)).bodyBase64, invalid.toString('base64'));
+	const padded = Buffer.concat([invalid, json, invalid]);
+	const view = new DataView(padded.buffer, padded.byteOffset + invalid.length, json.length);
+	assert.equal((await record('', view)).bodyText, json.toString());
+	assert.equal((await record('', '前\ud800后')).bodyText, '前�后');
+	for (const value of [Buffer.from('🧪').subarray(0, 3), Buffer.from([0xed, 0xa0, 0x80])]) {
+		assert.equal((await record('text/plain', value)).bodyBase64, value.toString('base64'));
+	}
+	assert.equal((await record('application/json', json)).bodyText, json.toString());
+	for (const value of ['纯文本🦊\u2028\u2029\r\n', '前\ud800中\udfff后', '{ "文": "\ud800" }', '{"文":"\\ud800"}', '']) {
+		const bytes = Buffer.from(value);
+		for (const type of ['text/plain', 'application/json', 'application/octet-stream']) {
+			const snapshot = await record(type, value);
+			const encoded = await record(type, bytes);
+			assert.equal(snapshot.bodyBytes, bytes.length);
+			assert.deepEqual(snapshot.body, encoded.body);
+			assert.equal(snapshot.bodyText, encoded.bodyText);
+			assert.equal(snapshot.bodyBase64, encoded.bodyBase64);
+		}
+	}
+});
+
 void test('请求正文已落盘后取消时留下取消事实，服务端不收请求', async (t) => {
 	const local = http.createServer(() => { assert.fail('尚未派发的请求不能到达服务端'); });
 	local.listen(0, '127.0.0.1');
@@ -255,4 +294,46 @@ void test('媒体请求保存实际 multipart 字节并分别记录发送状态�
 	assert.equal(usage?.requestId, snapshot.requestId);
 	assert.deepEqual(usage?.receipt.reportedUsage, { prompt: 9, output: 2, total: undefined });
 	assert.ok(audit.some((entry) => entry.kind === 'transmission' && entry.phase === 'response' && entry.providerRequestId === 'media-provider-id'));
+});
+
+void test('小请求和来源同步提交，大请求仍分开，准备中断或收到响应后写失败均不得触发网络重试', async (t) => {
+	received = [];
+	server.listen(0, '127.0.0.1');
+	await once(server, 'listening');
+	t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+	const bound = server.address();
+	assert.ok(bound && typeof bound === 'object');
+	const base = 'http://127.0.0.1:' + bound.port;
+	const service = createModelService(credentials, transport, { baseUrls: () => ({ anthropic: base + '/anthropic' }) });
+	const model = service.providers().find(p => p.id === 'anthropic')!.models[0]!.id;
+	for (const stage of ['prepared', 'response', 'large']) {
+		const operations: string[] = [];
+		const error = new Error('本地记录失败');
+		const result = service.send({
+			providerId: 'anthropic', model, messages: [{ role: 'user', content: stage === 'large' ? '大'.repeat(30_000) : '正文' }],
+			tools: [], maxRetries: 1,
+			requestCapture: {
+				taskId: 'task', requestId: stage, attempt: 0, sources: [{ tag: 'system-reminder', text: '测试规则' }],
+				async record() { operations.push('request'); },
+				async audit(entry) {
+					if (entry.kind === 'prompt-sources') operations.push('sources');
+					if (entry.kind === 'transmission' && entry.phase === 'response' && stage === 'response') throw error;
+				},
+				groups: {
+					async prepared(snapshot, audit) {
+						assert.equal(snapshot.requestId, audit.requestId);
+						assert.equal(snapshot.send, audit.send);
+						assert.equal(snapshot.at, audit.at);
+						operations.push('pair');
+						if (stage === 'prepared') throw error;
+					},
+					async fragments() { assert.fail(); }, async usage() { assert.fail(); },
+				},
+			},
+		});
+		if (stage === 'large') await result;
+		else await assert.rejects(result, (cause: unknown) => cause === error);
+		assert.deepEqual(operations, stage === 'large' ? ['request', 'sources'] : ['pair']);
+		assert.equal(received.length, stage === 'prepared' ? 0 : stage === 'response' ? 1 : 2);
+	}
 });

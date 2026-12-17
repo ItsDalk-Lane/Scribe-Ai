@@ -160,6 +160,20 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	assert.ok(Array.isArray(proxyRequired) && proxyRequired.includes('intent'));
 	const alias = createMcpTools(manager).find(({ name }) => name.includes('__record_'))!.name;
 	assert.equal(request.tools.some(({ name }) => name === alias), false);
+	// 同一连接窗口在常规、繁忙和聚焦任务间切换，目录可随本轮预算恢复，不重复投递。
+	await manager.setLoading('auto', 100_000);
+	const shared = createMcpRun(manager);
+	const inventory = createMcpTools(manager);
+	const projectedNames = (slots: number) => shared.project(inventory, 80_000, true, false, slots).map(tool => tool.name);
+	assert.ok(projectedNames(50).includes(alias));
+	assert.doesNotMatch(shared.directory() ?? '', /Example \/ record/u);
+	assert.deepEqual(projectedNames(0), []);
+	assert.match(shared.directory() ?? '', /Example \/ record/u);
+	assert.ok(projectedNames(50).includes(alias));
+	const focused = createMcpRun(manager);
+	focused.project([], 80_000, false);
+	assert.match(focused.search({ query: 'record' }, () => true), /Example \/ record/u);
+	await manager.setLoading('deferred', 4000);
 	const bilingual = await invoke('search_tools', { query: 'Example / record 中文归档用途' });
 	assert.deepEqual((JSON.parse(bilingual.content) as { tools: { name: string }[] }).tools.map(({ name }) => name), [alias]);
 	assert.match(run.mcpRun.directory() ?? '', /Example \/ record/u);
@@ -169,6 +183,14 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	const found = (await invoke('search_tools', { query: 'save record' })).content;
 	const legacy = JSON.stringify({ tools: [{ name: alias, tool: 'Example / record', description: '[Example / record] save test record' }] });
 	run.conversationTools = { allows: (name) => name === 'ListConversations', prepare: () => ({ run: () => 'ok' }) };
+	let waited = 0;
+	const cold = async (query: string) => executor.execute({ id: 'cold', name: 'search_tools', input: { query } }, {
+		...run, app, readDelivery: createReadDelivery(), mcpRun: { ...focused, ready: async () => { waited++; } },
+	});
+	assert.match((await cold('列出对话')).content, /ListConversations/u);
+	assert.equal(waited, 0);
+	assert.match((await cold('save record')).content, /Example \/ record/u);
+	assert.equal(waited, 1);
 	const mixed = (await invoke('search_tools', { query: '' })).content;
 	const visibleSearchResult = async () => (await context.build(run, [
 		{ role: 'user', content: 'fixture' },

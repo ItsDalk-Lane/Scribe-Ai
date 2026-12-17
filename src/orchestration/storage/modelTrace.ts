@@ -58,7 +58,7 @@ export interface IndexedRequest extends TraceRequest {
 	httpStatus?: number;
 }
 export interface IndexedConversation extends TraceConversation { requests: IndexedRequest[] }
-type Log = { thread?: string; entries: AsyncIterable<ConversationEntry>; position(): TracePosition };
+type Log = { thread?: string; scan(visit: (entry: ConversationEntry) => void): Promise<void>; position(): TracePosition };
 type Pending = {
 	request: IndexedRequest;
 	dispatched: boolean;
@@ -88,31 +88,38 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 	const pending = new Map<string, Pending>();
 	const collected: Pending[] = [];
 	const latestSent = new Map<string, Pending>();
+	// 最近一次加入索引的请求已经核过完整身份。只有发送编号明确且五项全相同时才能直接接续。
+	let recent: { taskId: string; requestId: string; value: Pending } | undefined;
 	const separateThreads = new Set(logs.flatMap(log => log.thread ? [log.thread] : []));
 	let title: string | undefined;
 	let createdAt: number | undefined;
 	for (const log of logs) {
-		for await (const saved of log.entries) {
+		await log.scan(saved => {
 			signal.throwIfAborted();
 			const record = saved.type === 'subagent' ? saved.record : undefined;
-			if (log.thread && (saved.type !== 'subagent' || saved.agentId !== log.thread)) continue;
-			if (!log.thread && saved.type === 'subagent' && separateThreads.has(saved.agentId)) continue;
-			if (saved.type === 'subagent' && record?.kind !== 'run') continue;
+			if (log.thread && (saved.type !== 'subagent' || saved.agentId !== log.thread)) return;
+			if (!log.thread && saved.type === 'subagent' && separateThreads.has(saved.agentId)) return;
+			if (saved.type === 'subagent' && record?.kind !== 'run') return;
 			const entry = record?.kind === 'run' ? record.entry : saved;
 			if (entry.type === 'session') createdAt ??= entry.createdAt;
 			if (entry.type === 'start' && saved.type !== 'subagent') {
 				title ??= entry.task.request.instruction.trim().replace(/\s+/gu, ' ').slice(0, 80);
 				createdAt ??= entry.task.createdAt;
 			}
-			if (!('taskId' in entry)) continue;
+			if (!('taskId' in entry)) return;
 			const thread = saved.type === 'subagent' ? saved.agentId : undefined;
 			const { taskId } = entry;
 			const key = (id: string, attempt: number, send: number) => JSON.stringify([thread, taskId, id, attempt, send]);
 			const base = (id: string) => JSON.stringify([thread, taskId, id]);
 			const applyBatch = (batch: StreamBatch) => {
-				const last = latestSent.get(base(batch.requestId));
-				const current = batch.send === undefined && last?.request.attempt === batch.attempt ? last
-					: pending.get(key(batch.requestId, batch.attempt, batch.send ?? 0));
+				let current: Pending | undefined;
+				if (batch.send === undefined) {
+					const last = latestSent.get(base(batch.requestId));
+					current = last?.request.attempt === batch.attempt ? last : pending.get(key(batch.requestId, batch.attempt, 0));
+				} else if (recent && recent.taskId === taskId && recent.requestId === batch.requestId
+					&& recent.value.request.thread === thread && recent.value.request.attempt === batch.attempt
+					&& recent.value.request.send === batch.send) current = recent.value;
+				else current = pending.get(key(batch.requestId, batch.attempt, batch.send));
 				if (!current) return;
 				const spans = current.request.records.batches ??= [];
 				const lastSpan = spans.at(-1);
@@ -131,6 +138,7 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 				const current: Pending = { request: row, dispatched: snapshot.delivery !== 'prepared', httpStatus: status };
 				if (stopReason) current.end = { at: endedAt ?? at, outcome: 'ok', stopReason };
 				pending.set(id, current);
+				recent = { taskId, requestId, value: current };
 				collected.push(current);
 				if (current.dispatched) latestSent.set(base(requestId), current);
 			} else if (entry.type === 'stream') {
@@ -141,7 +149,7 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 					applyBatch(audit.batch);
 				} else if (audit.kind === 'transmission') {
 					const current = pending.get(key(audit.requestId, audit.attempt, audit.send));
-					if (!current) continue;
+					if (!current) return;
 					if (audit.phase === 'dispatched' || audit.phase === 'response' || audit.phase === 'model-output') {
 						current.dispatched = true;
 						latestSent.set(base(audit.requestId), current);
@@ -164,7 +172,7 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 					}
 				} else if (audit.kind === 'auxiliary-output' || (audit.kind === 'error' && audit.phase === 'auxiliary')) {
 					const current = latestSent.get(base(audit.kind === 'auxiliary-output' ? audit.requestId : audit.id));
-					if (!current) continue;
+					if (!current) return;
 					current.request.endedAt = audit.at;
 					if (audit.kind === 'auxiliary-output') {
 						current.request.records.rawOutput = log.position();
@@ -197,7 +205,7 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 					current.request.records.message = { position: log.position(), index };
 				}
 			}
-		}
+		});
 	}
 	const rows = collected.filter(row => row.dispatched && !redirect.has(row.httpStatus ?? 0));
 	rows.sort((a, b) => a.request.at - b.request.at || a.request.send - b.request.send);

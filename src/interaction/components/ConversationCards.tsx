@@ -2,14 +2,14 @@ import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type ScribeAiPlugin from '../../main';
 import type { ConversationActivity } from '../../orchestration/conversationActivity';
-import type { ConversationMessageSource, ConversationSummary } from '../../types';
+import type { ConversationMessageSource, ConversationSummary, SessionController } from '../../types';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import type { ToolRow } from '../chatTimeline';
 import { conversationReceipt } from '../conversationPresentation';
 import { toolTextField } from '../toolCardDetails';
 import { uiText } from '../uiText';
-import { useConversationIndex } from './ConversationActivity';
+import { useLinkedConversation } from './ConversationActivity';
 import ActivityDisclosure from './ActivityDisclosure';
 
 type ConversationLink = Pick<ConversationMessageSource, 'conversationId' | 'sideChatId'>;
@@ -17,6 +17,7 @@ type ConversationLink = Pick<ConversationMessageSource, 'conversationId' | 'side
 export const ConversationLinks = createContext<{
 	activity: ConversationActivity;
 	conversations?: readonly ConversationSummary[];
+	sessions?: SessionController;
 	sourceId: string;
 	open(link: ConversationLink): void;
 } | null>(null);
@@ -28,21 +29,21 @@ export function ConversationLinksForPane({ plugin, sourceId, children }: {
 	plugin: ScribeAiPlugin; sourceId: string; children: ReactNode;
 }) {
 	const sessions = plugin.services.orchestration.sessions;
-	const conversations = useConversationIndex(sessions);
-	return <ConversationLinks.Provider value={{ activity: sessions.activity, sourceId, conversations,
+	return <ConversationLinks.Provider value={{ activity: sessions.activity, sourceId, sessions,
 		open: (link) => { void plugin.openLinkedConversation(link); } }}>{children}</ConversationLinks.Provider>;
 }
 
 export function CreatedConversationCard({ id }: { id: string }) {
 	const text = uiText();
 	const links = useContext(ConversationLinks);
+	const loaded = useLinkedConversation(links?.conversations ? undefined : links?.sessions, id);
 	const activity = links?.activity;
 	const live = useSyncExternalStore(activity?.subscribeReplies ?? emptySubscription, () => activity?.reply(id), noPreview);
 	const liveTitle = useSyncExternalStore(activity?.subscribe ?? emptySubscription, () => activity?.activeRun(id)?.title, noPreview);
-	const summary = links?.conversations?.find((row) => row.id === id);
+	const summary = links?.conversations ? links.conversations.find(row => row.id === id) : loaded?.row;
 	const name = summary?.title ?? liveTitle;
 	const unavailable = summary?.archived ? text.chatLinkedArchived
-		: !name && links?.conversations ? text.chatLinkedDeleted : undefined;
+		: !name && (links?.conversations || loaded) ? text.chatLinkedDeleted : undefined;
 
 	return <Button className="scribe-conversation-created" disabled={Boolean(unavailable) || !name || !links}
 		onClick={() => links?.open({ conversationId: id })}>

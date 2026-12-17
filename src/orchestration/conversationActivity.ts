@@ -19,6 +19,7 @@ type Receipt = { id: string; title: string; status: 'accepted' | 'delivered' | '
 
 export function createConversationActivity() {
 	const listeners = new Set<Listener>();
+	const indexListeners = new Set<(id: string, sideRecords: boolean, deleted: boolean) => void>();
 	const replyListeners = new Set<Listener>();
 	const modeListeners = new Set<ModeListener>();
 	const deletionListeners = new Set<(id: string) => void>();
@@ -28,6 +29,20 @@ export function createConversationActivity() {
 	const replies = new Map<string, { saved?: string; draftId?: string; draft?: string }>();
 	let version = 0;
 	let indexVersion = 0;
+	let groupVersion = 0;
+	let lastChanged: string | undefined;
+	let lastSideChange = 0;
+	function indexChanged(id?: string, sideRecords = false, deleted = false) {
+		if (sideRecords) lastSideChange = indexVersion + 1;
+		lastChanged = id;
+		indexVersion++;
+		if (id === undefined) groupVersion++;
+		else for (const listener of indexListeners) {
+			try { listener(id, sideRecords, deleted); }
+			catch { /* 一个窗口的刷新失败不能打断其他窗口或已经落盘的操作。 */ }
+		}
+		changed();
+	}
 	function changed() {
 		version++;
 		for (const listener of listeners) listener();
@@ -44,15 +59,23 @@ export function createConversationActivity() {
 			modeListeners.add(listener);
 			return () => { modeListeners.delete(listener); };
 		},
-		indexChanged() { indexVersion++; changed(); },
+		indexChanged,
+		groupRevision: () => groupVersion,
+		subscribeIndex(listener: (id: string, sideRecords: boolean, deleted: boolean) => void) {
+			indexListeners.add(listener);
+			return () => { indexListeners.delete(listener); };
+		},
+		sideRecordsChangedSince: (revision: number, id: string) => revision < lastSideChange
+			&& (revision !== indexVersion - 1 || lastChanged === id),
+		changedSince: (revision: number) => revision === indexVersion - 1 ? lastChanged : undefined,
 		subscribeDeletions(listener: (id: string) => void) {
 			deletionListeners.add(listener);
 			return () => { deletionListeners.delete(listener); };
 		},
 		conversationDeleted(id: string) {
 			for (const listener of deletionListeners) listener(id);
-			indexVersion++;
-			changed();
+			receipts.delete(id);
+			indexChanged(id, false, true);
 		},
 		indexRevision: () => indexVersion,
 		reply: (id: string) => {
@@ -147,8 +170,7 @@ export function createConversationActivity() {
 				run.approval?.decide({ allow: false });
 				if (state) onEvent({ type: 'state', state });
 				if (background.get(id) === run) background.delete(id);
-				indexVersion++;
-				changed();
+				indexChanged(id);
 			} };
 		},
 	};

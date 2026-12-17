@@ -5,7 +5,8 @@ import { createHash } from 'node:crypto';
 import { readdir, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hasFileErrorCode } from '../../tools/support/pathUtils';
-import type { Message } from '../../types';
+import type { Message, ToolCall } from '../../types';
+import { projectReceipts } from './receiptProjection';
 import { ensureStoredDirectory, openStoredFile, storageStat, writeStoredText } from '../storage/jsonFile';
 import type { LocalState } from '../storage/localState';
 import { scribeDataPaths } from '../storage/paths';
@@ -221,28 +222,31 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState, 
 			shared.revision++;
 		}),
 		async project(messages: Message[]): Promise<Message[]> {
-			const calls = new Map(messages.flatMap((m) => m.role === 'assistant' ? m.toolCalls ?? [] : []).map((call) => [call.id, call]));
-			return Promise.all(messages.map(async (message) => {
-				if (message.role !== 'tool' || message.isError || !message.toolCallId) return message;
-				const { toolName } = message;
-				if (toolName !== 'MemoryRead' && toolName !== 'MemorySearch' && toolName !== 'HistorySearch') return message;
-				const digest = receiptMarker.exec(message.content)?.[1];
-				const call = calls.get(message.toolCallId);
-				const input = call?.input as { topic?: unknown; query?: unknown } | undefined;
-				let value: unknown;
-				if (enabled() && digest && call?.name === toolName && input) {
-					try {
-						if (toolName === 'MemoryRead' && typeof input.topic === 'string') {
-							value = await run.read(input.topic) ?? { notice: '这个主题未保存。' };
-						} else if (typeof input.query === 'string') {
-							value = await run.search(input.query);
-						} else if (toolName === 'MemoryRead') {
-							value = await run.index() ?? emptyMemoryIndex;
-						}
-					} catch { /* A stale receipt never authorizes another copy of the material. */ }
+			let calls: Map<string, ToolCall> | undefined;
+			const findCall = (id: string) => {
+				if (!calls) {
+					calls = new Map();
+					for (const row of messages) {
+						if (row.role === 'assistant') for (const call of row.toolCalls ?? []) calls.set(call.id, call);
+					}
 				}
-				if (!enabled() || value === undefined || !digest || contentsDigest(value) !== digest) {
-					return { ...message, content: '此项资料已变化或授权已撤回。需要时按当前权限重新查询。' };
+				return calls.get(id);
+			};
+			const unavailable = (message: Message): Message =>
+				({ ...message, content: '此项资料已变化或授权已撤回。需要时按当前权限重新查询。' });
+			const restore = async (message: Message, digest: string, input: { topic?: unknown; query?: unknown }): Promise<Message> => {
+				let value: unknown;
+				try {
+					if (message.toolName === 'MemoryRead' && typeof input.topic === 'string') {
+						value = await run.read(input.topic) ?? { notice: '这个主题未保存。' };
+					} else if (typeof input.query === 'string') {
+						value = await run.search(input.query);
+					} else if (message.toolName === 'MemoryRead') {
+						value = await run.index() ?? emptyMemoryIndex;
+					}
+				} catch { /* 读取失败，不能用旧回执恢复原文。 */ }
+				if (!enabled() || value === undefined || contentsDigest(value) !== digest) {
+					return unavailable(message);
 				}
 				const content = JSON.stringify(value);
 				const memory = value as Partial<MemoryEntry>;
@@ -251,7 +255,17 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState, 
 						path: memory.topic ? `.scribe-ai/memory/${localState.memoryScope}/${memory.topic}.txt` : '.scribe-ai/memory',
 						fingerprint: digest, version: memory.updatedAt ?? digest },
 				}] };
-			}));
+			};
+			return projectReceipts(messages, (message) => {
+				if (message.role !== 'tool' || message.isError || !message.toolCallId) return undefined;
+				const name = message.toolName;
+				if (name !== 'MemoryRead' && name !== 'MemorySearch' && name !== 'HistorySearch') return undefined;
+				const digest = receiptMarker.exec(message.content)?.[1];
+				if (!digest || !enabled()) return unavailable(message);
+				const call = findCall(message.toolCallId);
+				if (call?.name !== name || !call.input) return unavailable(message);
+				return restore(message, digest, call.input);
+			});
 		},
 	};
 	return run;

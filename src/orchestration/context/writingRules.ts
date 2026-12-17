@@ -2,7 +2,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { posix, resolve } from 'node:path';
 import type { FileSystemAdapter, Vault } from 'obsidian';
 import { hasFileErrorCode, isWithinPath, normalizeVaultRelativePath } from '../../tools/support/pathUtils';
-import { scribeDataPaths } from '../storage/paths';
+import { scribeDataRoot } from '../storage/paths';
 import type { LegacyWritingRules } from '../../types';
 
 export const WRITING_RULE_FILENAME = 'AGENTS.md';
@@ -13,7 +13,7 @@ async function safeLocation(vault: Vault, path: string): Promise<string | undefi
 	const root = await realpath((vault.adapter as FileSystemAdapter).getBasePath());
 	const expected = resolve(root, path);
 	if (!isWithinPath(root, expected) || isWithinPath(resolve(root, vault.configDir), expected)
-		|| isWithinPath(scribeDataPaths(root).root, expected)) return;
+		|| isWithinPath(scribeDataRoot(root), expected)) return;
 	const actual = await realpath(expected).catch((error: unknown) => {
 		if (!hasFileErrorCode(error, 'ENOENT')) throw error;
 	});

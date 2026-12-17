@@ -1,4 +1,5 @@
-import { Buffer } from 'node:buffer';
+import { Buffer, isUtf8 } from 'node:buffer';
+import { toUSVString } from 'node:util';
 import type { RequestCapture } from './diagnostics';
 import type { ConversationAudit, ModelRequestSnapshot } from '../types';
 
@@ -28,7 +29,19 @@ function diagnosticAddress(value: string): string {
 	return redacted ? address.href : value;
 }
 
-function readBody(body: unknown, contentType?: string): Pick<ModelRequestSnapshot, 'body' | 'bodyText' | 'bodyBase64' | 'bodyBytes'> {
+type SnapshotBody = Pick<ModelRequestSnapshot, 'body' | 'bodyText' | 'bodyBase64' | 'bodyBytes'>;
+
+function textBody(text: string, bodyBytes = Buffer.byteLength(text)): SnapshotBody {
+	try {
+		const parsed: unknown = JSON.parse(text);
+		return { body: parsed, ...(JSON.stringify(parsed) !== text && { bodyText: text }), bodyBytes };
+	} catch { return { bodyText: text, bodyBytes }; }
+}
+
+function readBody(body: unknown, contentType?: string): SnapshotBody {
+	const binary = /^(?:multipart\/|application\/octet-stream|audio\/|video\/|image\/)/iu.test(contentType ?? '');
+	// 与传输时的 UTF-8 编码一样替换孤立代理项，合法字符串无需编码、解码再解析。
+	if (typeof body === 'string' && !binary) return textBody(toUSVString(body));
 	const bytes = typeof body === 'string' ? Buffer.from(body)
 		: Buffer.isBuffer(body) ? body
 		: body instanceof ArrayBuffer ? Buffer.from(body)
@@ -38,22 +51,36 @@ function readBody(body: unknown, contentType?: string): Pick<ModelRequestSnapsho
 		if (body === undefined || body === null) return { bodyBytes: 0 };
 		throw new Error('当前请求体无法无损记录。');
 	}
-	const bodyBytes = bytes.length;
-	const text = bytes.toString('utf8');
-	if (/^(?:multipart\/|application\/octet-stream|audio\/|video\/|image\/)/iu.test(contentType ?? '')
-		|| !Buffer.from(text).equals(bytes)) return { bodyBase64: bytes.toString('base64'), bodyBytes };
-	try {
-		const parsed: unknown = JSON.parse(text);
-		return { body: parsed, ...(JSON.stringify(parsed) !== text && { bodyText: text }), bodyBytes };
-	} catch { return { bodyText: text, bodyBytes }; }
+	if (binary || !isUtf8(bytes)) return { bodyBase64: bytes.toString('base64'), bodyBytes: bytes.length };
+	return textBody(bytes.toString('utf8'), bytes.length);
 }
 
 export type TransmissionEvent = Pick<Extract<ConversationAudit, { kind: 'transmission' }>, 'phase' | 'status' | 'providerRequestId' | 'message' | 'code'>;
 export type TransmissionObserver = (event: TransmissionEvent) => Promise<void> | undefined;
 
-export function providerRequestId(headers: Record<string, string>): string | undefined {
-	const lower = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]));
-	return lower['x-request-id'] ?? lower['request-id'] ?? lower['x-amzn-requestid'] ?? lower['x-amzn-request-id'] ?? lower['x-tt-logid'];
+const requestIdHeaders = ['x-request-id', 'request-id', 'x-amzn-requestid', 'x-amzn-request-id', 'x-tt-logid'];
+
+export function providerRequestId(headers: Record<string, string | string[] | undefined> | Headers): string | undefined {
+	if (typeof headers.get === 'function') {
+		for (const name of requestIdHeaders) {
+			const value = headers.get(name);
+			if (value !== null) return value;
+		}
+		return;
+	}
+	const fields = headers as Record<string, string | string[] | undefined>;
+	let best = requestIdHeaders.length;
+	let id: string | undefined;
+	for (const name in fields) {
+		if (!Object.prototype.hasOwnProperty.call(fields, name)) continue;
+		const index = requestIdHeaders.indexOf(name.toLowerCase());
+		if (index < 0 || index > best) continue;
+		const value = fields[name];
+		if (value === undefined) continue;
+		best = index;
+		id = Array.isArray(value) ? value.join(', ') : value;
+	}
+	return id;
 }
 
 export interface OutgoingRequest {
@@ -79,33 +106,53 @@ export async function captureRequest(capture: RequestCapture | undefined, info: 
 	const scheduled = capture.retryScheduled;
 	const headers = diagnosticHeaders(info.headers);
 	const contentType = Object.entries(headers).find(([name]) => name.toLowerCase() === 'content-type')?.[1];
-	await capture.record({
+	const snapshot: ModelRequestSnapshot = {
 		taskId: capture.taskId, requestId: capture.requestId, attempt: capture.attempt, send, at: Date.now(), delivery: 'prepared',
 		providerId: info.providerId, model: info.model, api: info.api, baseUrl: diagnosticAddress(info.baseUrl),
 		address: diagnosticAddress(info.address), method: info.method, source: info.source,
 		headers, approvalId: capture.approvalId, contextCompactionId: capture.contextCompactionId, media: capture.media, inputs: capture.inputs?.map((source) => ({ ...source })), ...readBody(info.body, contentType),
-	});
-	if (capture.sources?.length) await capture.audit?.({
-		kind: 'prompt-sources', requestId: capture.requestId, send, at: Date.now(), sections: capture.sources,
-	});
+	};
+	const sources = capture.sources;
+	const provenance = sources?.length && capture.audit ? {
+		kind: 'prompt-sources' as const, requestId: capture.requestId, send, at: snapshot.at, sections: sources,
+	} : undefined;
+	// The payload and its provenance are both known before dispatch. Keep large snapshots separate.
+	if (capture.groups && provenance && snapshot.bodyBytes <= 64 * 1024 && provenance.sections.length <= 32
+		&& provenance.sections.reduce((n, section) => n + section.text.length, 0) <= 16_384) {
+		await capture.groups.prepared(snapshot, provenance);
+	} else {
+		await capture.record(snapshot);
+		if (provenance) await capture.audit?.({ ...provenance, at: Date.now() });
+	}
+	return transmissionObserver(capture, send, info.address, info.policy, previous, scheduled);
+}
+
+// 发送后的通知只带本次发送的归属信息。闭包不应再持有正文、请求头和已经交付的快照。
+function transmissionObserver(capture: RequestCapture, send: number, address: string, policy: OutgoingRequest['policy'],
+	previous: RequestCapture['lastOutcome'], scheduled: RequestCapture['retryScheduled']): TransmissionObserver {
+	let response: RequestCapture['response'];
 	const observe: TransmissionObserver = async (event) => {
 		const at = Date.now();
-		if (event.phase === 'response') capture.response = { status: event.status, providerRequestId: event.providerRequestId };
-		if (event.phase === 'response' || event.phase === 'error') {
-			capture.lastOutcome = { send, at, status: event.status ?? capture.response?.status,
-				providerRequestId: event.providerRequestId ?? capture.response?.providerRequestId,
+		const current = send === (capture.sends ?? 0) - 1;
+		if (event.phase === 'response') {
+			response = { status: event.status, providerRequestId: event.providerRequestId };
+			if (current) capture.response = response;
+		}
+		if (current && (event.phase === 'response' || event.phase === 'error')) {
+			capture.lastOutcome = { send, at, status: event.status ?? response?.status ?? capture.response?.status,
+				providerRequestId: event.providerRequestId ?? response?.providerRequestId ?? capture.response?.providerRequestId,
 				message: event.message, code: event.code, failed: event.phase === 'error' };
 		}
 		if (event.phase === 'dispatched') {
-			capture.lastDispatch = { send, observe };
-			await capture.onDispatch?.(info.address, send);
+			if (!capture.lastDispatch || capture.lastDispatch.send < send) capture.lastDispatch = { send, observe };
+			await capture.onDispatch?.(address, send);
 			if (capture.retryScheduled === scheduled) delete capture.retryScheduled;
 			const predecessor = scheduled?.previousSend ?? previous?.send;
 			if (predecessor !== undefined && predecessor < send && (scheduled || (previous && (previous.failed || (previous.status ?? 0) >= 400)))) {
-				await capture.audit?.({ kind: 'sdk-retry', policy: info.policy ?? 'provider-sdk', requestId: capture.requestId,
+				await capture.audit?.({ kind: 'sdk-retry', policy: policy ?? 'provider-sdk', requestId: capture.requestId,
 					attempt: capture.attempt, at, previousSend: predecessor, send,
 					elapsedMs: Math.max(0, at - (scheduled?.at ?? previous?.at ?? at)), plannedMs: scheduled?.plannedMs,
-					limit: scheduled?.limit ?? (info.policy === 'bedrock-sdk' ? undefined : capture.maxRetries),
+					limit: scheduled?.limit ?? (policy === 'bedrock-sdk' ? undefined : capture.maxRetries),
 					reason: scheduled?.reason ?? (previous?.failed ? 'transport-error' : 'http-error'),
 					status: scheduled?.status ?? previous?.status, providerRequestId: previous?.providerRequestId,
 					code: scheduled?.code ?? previous?.code, message: scheduled?.message ?? previous?.message });

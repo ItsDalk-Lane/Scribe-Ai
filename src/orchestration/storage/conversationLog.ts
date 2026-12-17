@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { ownedPrivateDirectory } from '../../tools/support/resultSpill';
 import { hasFileErrorCode } from '../../tools/support/pathUtils';
 import type { CommunicationLogEntry } from '../../types';
+import { conversationDiagnosticName } from './paths';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 /** 单个日志文件的上限，超过后只保留最近的行，避免长期运行把文件撑大。 */
@@ -16,6 +17,8 @@ export interface ConversationLogStore {
 	append(scope: string | undefined, entry: CommunicationLogEntry): void;
 	/** 删除最久没有新记录的日志文件；保留天数为 0 时永久保留。 */
 	sweep(retentionDays: number, now?: number): void;
+	/** 与归档共用一次遍历。返回的清理函数报告是否修改了该会话目录。 */
+	beginSweep?(retentionDays: number, now: number): ((id: string) => boolean) | undefined;
 	/** 删除一段对话的日志，删除对话时一并调用。 */
 	remove(scope: string): void;
 	clear(): void;
@@ -69,21 +72,29 @@ export function createConversationLogStore(directory: string, conversations?: st
 		if (!conversationRoot || !ownedPrivateDirectory(conversationRoot)) return [];
 		return readdirSync(conversationRoot).flatMap((id) => {
 			const owner = scopeName(id);
-			const directory = owner && scopedDirectory(owner);
+			const directory = owner && scopedDirectory(id);
 			return directory ? [directory] : [];
 		});
 	}
 	function remove(name: string, cutoff = Infinity, directory = logs) {
 		const info = inspect(name, directory);
-		if (info && info.stat.mtimeMs < cutoff) unlinkSync(info.path);
+		if (!info || !(info.stat.mtimeMs < cutoff)) return false;
+		unlinkSync(info.path);
+		return true;
+	}
+	function sweepGlobal(retentionDays: number, now: number) {
+		const cutoff = now - retentionDays * MS_PER_DAY;
+		for (const name of files()) remove(name, cutoff);
+		return cutoff;
 	}
 	return {
 			append(scope, entry) {
-				const owner = scopeName(scope) ?? fallbackScope;
+				const normalized = scopeName(scope);
+				const owner = normalized ?? fallbackScope;
 				if (removed.has(owner)) return;
-				const folder = scope && scopeName(scope) && conversations ? scopedDirectory(scope) : logs;
+				const folder = scope && normalized && conversations ? scopedDirectory(scope) : logs;
 				if (!folder) return;
-				const name = folder === logs ? owner + '.jsonl' : 'diagnostics.jsonl';
+				const name = folder === logs ? owner + '.jsonl' : conversationDiagnosticName(owner);
 				const path = join(folder, name);
 				const flags = constants.O_RDWR | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 				try {
@@ -114,26 +125,35 @@ export function createConversationLogStore(directory: string, conversations?: st
 		},
 		sweep(retentionDays, now = Date.now()) {
 			if (!(retentionDays > 0)) return;
-			const cutoff = now - retentionDays * MS_PER_DAY;
-			for (const name of files()) remove(name, cutoff);
-			for (const directory of scopedDirectories()) remove('diagnostics.jsonl', cutoff, directory);
+			const cutoff = sweepGlobal(retentionDays, now);
+			for (const directory of scopedDirectories()) remove(conversationDiagnosticName(basename(directory)), cutoff, directory);
+		},
+		beginSweep(retentionDays, now) {
+			if (!(retentionDays > 0)) return;
+			const cutoff = sweepGlobal(retentionDays, now);
+			return id => {
+				if (!conversationRoot || !scopeName(id) || !ownedPrivateDirectory(base) || !ownedPrivateDirectory(conversationRoot)) return false;
+				// 删除前会紧接着核对末级目录的所有者、真实路径以及文件身份。
+				// 在同一段同步操作中无需对末级目录再做一次相同检查。
+				return remove(conversationDiagnosticName(id), cutoff, join(conversationRoot, id));
+			};
 		},
 		remove(scope) {
 			const name = scopeName(scope);
 			if (name) {
 				removed.add(name);
 				const scoped = scopedDirectory(scope);
-				if (scoped) remove('diagnostics.jsonl', Infinity, scoped);
+				if (scoped) remove(conversationDiagnosticName(scope), Infinity, scoped);
 				remove(name + '.jsonl');
 			}
 		},
 		clear() {
 			for (const name of files()) remove(name);
-			for (const directory of scopedDirectories()) remove('diagnostics.jsonl', Infinity, directory);
+			for (const directory of scopedDirectories()) remove(conversationDiagnosticName(basename(directory)), Infinity, directory);
 		},
 		size() {
 			try { return files().reduce((total, name) => total + (inspect(name)?.stat.size ?? 0), 0)
-				+ scopedDirectories().reduce((total, directory) => total + (inspect('diagnostics.jsonl', directory)?.stat.size ?? 0), 0); }
+				+ scopedDirectories().reduce((total, directory) => total + (inspect(conversationDiagnosticName(basename(directory)), directory)?.stat.size ?? 0), 0); }
 			catch { return 0; }
 		},
 	};

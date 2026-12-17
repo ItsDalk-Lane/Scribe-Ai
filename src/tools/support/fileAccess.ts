@@ -18,9 +18,12 @@ export function fileFingerprint(text: string): string {
 }
 
 export function fileToolInput(input: unknown, fields: string[]): Record<string, unknown> {
-	if (input === null || typeof input !== 'object' || Array.isArray(input)
-		|| Object.keys(input).some((key) => !fields.includes(key))) {
-		throw new Error('工具参数无效。');
+	if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('工具参数无效。请传入参数对象。');
+	const unknown = Object.keys(input).filter(key => !fields.includes(key));
+	if (unknown.length) {
+		// 不回显参数值或任意字段文本，避免把私密数据或伪造标签带入错误回执。
+		const names = unknown.filter(key => /^[a-z][a-z0-9_]{0,39}$/iu.test(key)).slice(0, 3).join('、');
+		throw new Error('工具参数无效。' + (names ? '不支持 ' + names + '。' : '') + (fields.length ? '可用字段为 ' + fields.join('、') + '。' : '此处不接受额外字段。'));
 	}
 	return input as Record<string, unknown>;
 }
@@ -64,9 +67,12 @@ export async function prepareFileChange(
 	ctx: ToolContext,
 	input: string,
 	update: (before: string | undefined, requireFullRead: () => void) => string,
-	options: { allowMissing?: boolean; unboundQuote?: string; annotation?: { key: string; oldText: string; newText: string } } = {},
+	options: { allowMissing?: boolean; createAt?: string; unboundQuote?: string; annotation?: { key: string; oldText: string; newText: string } } = {},
 ): Promise<PreparedTool> {
 	const path = await resolveToolPath(ctx, input, 'write', { ...options, requestApproval: true });
+	if (options.createAt !== undefined && (path.stat || path.absolutePath !== options.createAt || path.requiresApproval)) {
+		throw new Error('目标已存在或写入位置及权限发生变化，请重新确认。');
+	}
 	const generic = ctx.task.request.workspace?.mode === 'directory';
 	if (await ctx.projectRules?.include(path.absolutePath)) {
 		throw new Error('已发现适用的项目规则。请核对下一次请求中提供的规则，再提交这项修改。');
@@ -171,7 +177,7 @@ export async function prepareFileChange(
 			}
 			ctx.readFiles.set(current.absolutePath, fileFingerprint(after));
 			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`
-				+ (!revised && ctx.toolName === 'Write' ? '\n应用已成功保存本次提交的正文。若此操作即最后一步，可直接交付。' : '')
+				+ (!revised && ctx.toolName === 'Write' ? '\n已保存本次提交的内容。按原要求核对交付范围，无需重复写入。' : '')
 				+ (!revised && ctx.toolName === 'Edit' ? '\n应用已核对改动前的版本并提交准确替换，其余内容按原样保留。' : '')
 				+ (annotationReceipt ? '\n' + annotationReceipt : '')
 				+ (backup ? `\n改动前的版本已备份到 ${backup}。` : '')

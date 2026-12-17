@@ -1,6 +1,7 @@
 import { Menu } from 'obsidian';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
+import type { ConversationSummary } from '../../types';
 import { Icon } from '../../ui/Icon';
 import { IconButton } from '../../ui/IconButton';
 import { Input } from '../../ui/Input';
@@ -11,6 +12,7 @@ import { uiText } from '../uiText';
 
 interface Tab {
 	id: string;
+	row?: ConversationSummary;
 	title: string;
 	status?: 'running' | 'attention' | 'error';
 }
@@ -20,7 +22,7 @@ interface Props {
 	activeId: string;
 	onActivate: (id: string) => void;
 	onClose: (id: string) => void;
-	onRename: (id: string, title: string) => Promise<boolean>;
+	onRename: (id: string, title: string, expected?: ConversationSummary) => Promise<boolean>;
 }
 
 const statusIcons = { running: 'loader-circle', attention: 'bell-dot', error: 'circle-alert' };
@@ -34,7 +36,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 	const restoreFocus = useRef<string | null>(null);
 	const menu = useRef<Menu | null>(null);
 	const [visibleCount, setVisibleCount] = useState(1);
-	const [editing, setEditing] = useState<{ id: string; title: string }>();
+	const [editing, setEditing] = useState<Tab>();
 	const [saving, setSaving] = useState(false);
 	const statuses = { running: text.chatTabRunning, attention: text.chatTabAttention, error: text.chatTabError };
 	const visible = tabs.slice(0, visibleCount);
@@ -105,7 +107,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 	function contextMenu(tab: Tab, anchor: HTMLElement, point?: { x: number; y: number }) {
 		const next = new Menu()
 			.addItem((item) => item.setTitle(text.chatRenameConversation).setIcon('pencil')
-				.onClick(() => setEditing({ id: tab.id, title: tab.title })))
+				.onClick(() => setEditing(tab)))
 			.addItem((item) => item.setTitle(text.chatCloseTab).setIcon('x').onClick(() => close(tab.id)));
 		showMenu(next, anchor, point);
 	}
@@ -117,7 +119,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 			editingSave.current = true;
 			setSaving(true);
 			try {
-				if (!(await onRename(tab.id, title))) return;
+				if (!(await onRename(tab.id, title, editing.row))) return;
 			} finally {
 				editingSave.current = false;
 				setSaving(false);
@@ -163,7 +165,7 @@ export default function ChatTabBar({ tabs, activeId, onActivate, onClose, onRena
 					{editing?.id === tab.id
 						? <Input className="scribe-chat-tab-rename" ref={renameInput} aria-label={text.chatConversationTitle}
 							value={editing.title} maxLength={120} readOnly={saving}
-							onChange={(event) => setEditing({ id: tab.id, title: event.currentTarget.value })}
+							onChange={(event) => setEditing({ ...editing, id: tab.id, title: event.currentTarget.value })}
 							onBlur={() => { void finishRename(tab, false); }}
 							onKeyDown={(event) => {
 								if (event.nativeEvent.isComposing || editingSave.current) return;

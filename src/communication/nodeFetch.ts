@@ -1,7 +1,7 @@
 import { providerRequestId } from './requestSnapshot';
 import type { TransmissionEvent, TransmissionObserver } from './requestSnapshot';
 import type { Agent, ClientRequest, IncomingMessage } from 'node:http';
-import type { LookupFunction } from 'node:net';
+import type { LookupFunction, Socket } from 'node:net';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { diagnostics } from './diagnostics';
 import { toLogEntry } from './events';
@@ -30,6 +30,8 @@ interface NodeFetchOptions {
 	lookup?: LookupFunction;
 }
 
+function ignoreLateError() { /* 请求已经结束。 */ }
+
 function abortReason(signal: AbortSignal): Error {
 	return signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? 'Aborted'));
 }
@@ -45,7 +47,9 @@ export function createNodeFetch(
 
 	return async (input: Parameters<typeof fetch>[0], init?: DiagnosticRequestInit, confirm?: (url: URL) => Promise<void>, onWire?: ObserveWire) => {
 		const request = new Request(input, init);
-		request.signal.throwIfAborted();
+		const { signal, redirect: redirectMode } = request;
+		const owner = init?.diagnosticOwner;
+		signal.throwIfAborted();
 		const initialUrl = new URL(request.url);
 		if (!['http:', 'https:'].includes(initialUrl.protocol)) {
 			throw new TypeError(`Unsupported URL protocol: ${initialUrl.protocol}`);
@@ -54,7 +58,7 @@ export function createNodeFetch(
 		const initialHeaders: Record<string, string> = {};
 		request.headers.forEach((value, key) => { initialHeaders[key] = value; });
 		const requestId = `scribe-${Date.now()}-${++nextRequestId}`;
-		const emit = (event: Parameters<NodeFetchObserver>[0]) => options.observer?.(event, init?.diagnosticOwner);
+		const emit = (event: Parameters<NodeFetchObserver>[0]) => options.observer?.(event, owner);
 		const origin = initialUrl.origin;
 		const path = initialUrl.pathname;
 
@@ -65,9 +69,9 @@ export function createNodeFetch(
 			requestBody: Buffer | undefined,
 			redirects: number,
 		): Promise<Response> => {
-			request.signal.throwIfAborted();
+			signal.throwIfAborted();
 			await confirm?.(url);
-			request.signal.throwIfAborted();
+			signal.throwIfAborted();
 			const resolution = await getAgent(url);
 			let agent: Agent | undefined;
 			let proxySource: ProxySource = 'direct';
@@ -78,15 +82,15 @@ export function createNodeFetch(
 				agent = resolution;
 				if (agent) proxySource = 'configured';
 			}
-			request.signal.throwIfAborted();
+			signal.throwIfAborted();
 			const http = nodeRequire('node:http') as typeof import('node:http');
 			const https = nodeRequire('node:https') as typeof import('node:https');
 			const requestHeaders: Record<string, string> = { ...headers, 'accept-encoding': 'gzip, deflate, br' };
 			if (requestBody) requestHeaders['content-length'] = String(requestBody.byteLength);
 			const observe = await onWire?.({ address: url.toString(), method, headers: requestHeaders, body: requestBody });
-			if (request.signal.aborted) {
-				await observe?.({ phase: 'cancelled', message: abortReason(request.signal).message });
-				request.signal.throwIfAborted();
+			if (signal.aborted) {
+				await observe?.({ phase: 'cancelled', message: abortReason(signal).message });
+				signal.throwIfAborted();
 			}
 
 			return new Promise<Response>((resolve, reject) => {
@@ -98,12 +102,19 @@ export function createNodeFetch(
 					...(options.lookup && !agent && { lookup: options.lookup, agent: false }),
 				});
 				let timer: ReturnType<typeof setTimeout> | undefined;
-				let activeResponse: IncomingMessage | undefined;
+				let interruptBody: ((error: Error) => void) | undefined;
 				let responded = false;
+				let closed = false;
+				let connecting: Socket | undefined;
+				const connected = url.protocol === 'https:' ? 'secureConnect' : 'connect';
+				const firstByte = () => {
+					connecting = undefined;
+					if (!closed && !responded) arm('first-byte', timeouts.firstByteMs);
+				};
 				let audit = Promise.resolve();
 				const note = (event: TransmissionEvent) => {
 					audit = audit.then(() => observe?.(event));
-					void audit.catch((error: unknown) => req.destroy(error instanceof Error ? error : new Error(String(error))));
+					void audit.catch((error: unknown) => interrupt(error instanceof Error ? error : new Error(String(error))));
 					return audit;
 				};
 				const clearTimer = () => {
@@ -113,16 +124,29 @@ export function createNodeFetch(
 				const arm = (kind: 'connect' | 'first-byte' | 'stream-idle', ms: number) => {
 					clearTimer();
 					if (ms <= 0) return;
-					timer = setTimeout(() => req.destroy(timeoutError(kind, ms)), ms);
+					timer = setTimeout(() => interrupt(timeoutError(kind, ms)), ms);
 				};
-				const onAbort = () => {
-					const reason = abortReason(request.signal);
-					activeResponse?.destroy(reason);
-					req.destroy(reason);
+				const interrupt = (error: Error) => {
+					if (closed) return;
+					if (interruptBody) interruptBody(error);
+					else req.destroy(error);
 				};
+				const onAbort = () => interrupt(abortReason(signal));
 				const cleanup = () => {
+					if (closed) return;
+					closed = true;
 					clearTimer();
-					request.signal.removeEventListener('abort', onAbort);
+					connecting?.removeListener(connected, firstByte);
+					connecting = undefined;
+					interruptBody = undefined;
+					requestBody = undefined;
+					signal.removeEventListener('abort', onAbort);
+					req.removeListener('finish', dispatched);
+					req.removeListener('socket', onSocket);
+					req.removeListener('response', respond);
+					req.removeListener('error', requestFailed);
+					// destroy(error) 可能已排队。迟到的错误不再引用本次请求，也不重复提交回执。
+					req.on('error', ignoreLateError);
 				};
 				let failed = false;
 				const fail = (error: unknown) => {
@@ -131,46 +155,40 @@ export function createNodeFetch(
 					cleanup();
 					const message = error instanceof Error ? error.message : String(error);
 					const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined;
-					const written = note({ phase: request.signal.aborted ? 'cancelled' : 'error', message, code });
+					const written = note({ phase: signal.aborted ? 'cancelled' : 'error', message, code });
 					emit({
 						requestId, method, origin, path, phase: 'error', proxy: proxySource, at: Date.now(),
 						error: error instanceof Error ? error.message : String(error),
 					});
 					if (!responded) {
-						const reason = request.signal.aborted
-							? abortReason(request.signal)
+						const reason = signal.aborted
+							? abortReason(signal)
 							: error instanceof Error ? error : new Error(String(error));
 						void written.then(() => reject(reason), reject);
 					}
 				};
 
-				request.signal.addEventListener('abort', onAbort, { once: true });
-				req.once('finish', () => { void note({ phase: 'dispatched' }); });
-				arm('connect', timeouts.connectMs);
-				req.on('socket', (socket) => {
-					if (!socket.connecting) {
-						arm('first-byte', timeouts.firstByteMs);
-						return;
-					}
-					const connected = url.protocol === 'https:' ? 'secureConnect' : 'connect';
-					socket.once(connected, () => arm('first-byte', timeouts.firstByteMs));
-				});
-				req.on('error', (error) => {
-					activeResponse?.destroy(error);
-					fail(error);
-				});
-				req.on('response', (response) => {
-					activeResponse = response;
+				const requestFailed = (error: Error) => {
+					if (interruptBody) interruptBody(error);
+					else fail(error);
+				};
+				const dispatched = () => { if (!failed) void note({ phase: 'dispatched' }); };
+				const onSocket = (socket: Socket) => {
+					if (closed) return;
+					if (!socket.connecting) { firstByte(); return; }
+					connecting = socket;
+					socket.once(connected, firstByte);
+				};
+				const respond = (response: IncomingMessage) => {
+					if (closed) { response.destroy(); return; }
 					const status = response.statusCode ?? 500;
-					const headers = Object.fromEntries(Object.entries(response.headers).flatMap(([key, value]) =>
-						value === undefined ? [] : [[key, Array.isArray(value) ? value.join(', ') : value]]));
-					const received = note({ phase: 'response', status, providerRequestId: providerRequestId(headers) });
+					const received = note({ phase: 'response', status, providerRequestId: providerRequestId(response.headers) });
 					const location = response.headers.location;
 					const redirect = [301, 302, 303, 307, 308].includes(status) && location;
-					if (redirect && request.redirect !== 'manual') {
+					if (redirect && redirectMode !== 'manual') {
+						response.on('error', ignoreLateError);
 						response.resume();
-						cleanup();
-						if (request.redirect === 'error') {
+						if (redirectMode === 'error') {
 							fail(new Error('Redirect rejected by request settings.'));
 							return;
 						}
@@ -199,32 +217,59 @@ export function createNodeFetch(
 							delete nextHeaders['content-type'];
 						}
 						const nextBody = nextMethod === 'GET' ? undefined : requestBody;
+						cleanup();
 						void note({ phase: 'ended', status }).then(() => send(nextUrl, nextMethod, nextHeaders, nextBody, redirects + 1)).then(resolve, reject);
 						return;
 					}
-					if (status === 101) {
+					if (status < 200 || status > 599) {
+						response.on('error', ignoreLateError);
 						response.resume();
 						fail(new Error('HTTP upgrade responses are not supported by fetch'));
 						return;
 					}
 
-					responded = true;
+					requestBody = undefined;
 					emit({ requestId, method, origin, path, phase: 'streaming', proxy: proxySource, at: Date.now(), status });
 					arm('stream-idle', timeouts.streamIdleMs);
-					const result = bridgeResponse(response, {
-						request: req,
-						signal: request.signal,
-						cleanup,
-						onData: () => arm('stream-idle', timeouts.streamIdleMs),
-						onDone: () => {
-							void note({ phase: 'ended', status });
-							emit({ requestId, method, origin, path, phase: 'done', proxy: proxySource, at: Date.now(), status });
-						},
-						onError: fail,
+					let result: Response;
+					try {
+						result = bridgeResponse(response, {
+							request: req,
+							signal,
+							cleanup,
+							onData: () => arm('stream-idle', timeouts.streamIdleMs),
+							onDone: () => {
+								void note({ phase: 'ended', status });
+								emit({ requestId, method, origin, path, phase: 'done', proxy: proxySource, at: Date.now(), status });
+							},
+							onError: fail,
+							onInterrupt: stop => { interruptBody = stop; },
+						});
+						responded = true;
+					} catch (error) {
+						response.on('error', ignoreLateError);
+						response.destroy();
+						fail(error);
+						return;
+					}
+					void received.then(() => resolve(result), (error: unknown) => {
+						void result.body?.cancel().catch(() => {});
+						reject(error instanceof Error ? error : new Error(String(error)));
 					});
-					void received.then(() => resolve(result), reject);
-				});
-				req.end(requestBody);
+				};
+				signal.addEventListener('abort', onAbort, { once: true });
+				req.once('finish', dispatched);
+				req.once('socket', onSocket);
+				req.on('error', requestFailed);
+				req.once('response', respond);
+				arm('connect', timeouts.connectMs);
+				try {
+					if (signal.aborted) onAbort();
+					else req.end(requestBody);
+				} catch (error) {
+					req.destroy();
+					fail(error);
+				}
 			});
 		};
 

@@ -91,11 +91,18 @@ export function insertPromptCheckpoints(messages: Message[], checkpoints: Prompt
 		sections.push(item.section);
 		byPosition.set(anchor, sections);
 	}
-	const at = (index: number) => {
+	if (!byPosition.size) return messages;
+	const result: Message[] = [];
+	const insert = (index: number) => {
 		const sections = byPosition.get(index);
-		return sections?.length ? [promptMessage(...sections)] : [];
+		if (sections?.length) result.push(promptMessage(...sections));
 	};
-	return [...at(0), ...messages.flatMap((message, index) => [message, ...at(index + 1)])];
+	insert(0);
+	messages.forEach((message, index) => {
+		result.push(message);
+		insert(index + 1);
+	});
+	return result;
 }
 
 export function contextDate(now: Date): string {

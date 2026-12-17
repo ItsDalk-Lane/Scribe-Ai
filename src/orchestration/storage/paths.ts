@@ -19,13 +19,22 @@ export function conversationPlanFilename(conversationId: string, taskId: string)
 	return `${conversationPlanPrefix(conversationId)}${taskId}.md`;
 }
 
+export function scribeDataRoot(vaultRoot: string) {
+	return join(vaultRoot, SCRIBE_DATA_DIRECTORY);
+}
+
+export function scribeConversationPaths(vaultRoot: string) {
+	const root = scribeDataRoot(vaultRoot);
+	return { root, conversations: join(root, 'conversations') };
+}
+
 export function scribeDataPaths(vaultRoot: string) {
-	const root = join(vaultRoot, SCRIBE_DATA_DIRECTORY);
+	const { root, conversations } = scribeConversationPaths(vaultRoot);
 	return {
 		root,
 		settings: join(root, 'settings.json'),
 		state: join(root, 'state.json'),
-		conversations: join(root, 'conversations'),
+		conversations,
 		logs: join(root, 'logs'),
 		memory: join(root, 'memory'),
 		// 独立维护的模型用量账本，按月追加；不随对话删除。
@@ -45,6 +54,11 @@ const primaryScope = 'root';
 export function conversationDirectory(root: string, id: string): string {
 	if (!conversationIdPattern.test(id)) throw new Error('对话编号无效。');
 	return join(root, id);
+}
+
+// 旧编号可以是 diagnostics。在大小写不敏感的卷上也要把诊断文件与正文分开。
+export function conversationDiagnosticName(id: string) {
+	return id.toLowerCase() === 'diagnostics' ? '.diagnostics.jsonl' : 'diagnostics.jsonl';
 }
 
 export function conversationCacheDirectory(root: string, id: string): string {

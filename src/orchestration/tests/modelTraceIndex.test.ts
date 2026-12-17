@@ -73,3 +73,60 @@ void test('trace summaries survive reload, refresh changed sessions and resolve 
 		assert.deepEqual(rows.sessions.map(s => s.id), ['second']);
 	})).sessions.map(s => s.id), ['second']);
 });
+
+void test('索引按真实发送和字节范围还原跨段流，旧记录缺发送编号时只沿用同次尝试', async t => {
+	const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'scribe-trace-span-'));
+	t.after(() => rm(sandbox, { recursive: true, force: true }));
+	const root = join(sandbox, 'sessions');
+	const open = () => createConversationStore(root, undefined, undefined, undefined, true);
+	const [request, part, last] = call('same', '初次');
+	const [retry] = call('same', '重试');
+	assert.ok(request?.type === 'request' && retry?.type === 'request' && part?.type === 'stream' && last?.type === 'stream');
+	retry.snapshot.attempt = 1;
+	retry.snapshot.send = 2;
+	retry.snapshot.at++;
+	const saved = (batch: typeof part.batch, attempt: number): ConversationEntry =>
+		({ type: 'stream', taskId: 'task', batch: { ...batch, attempt, send: undefined } });
+	const first = [request, part, retry, saved(part.batch, 1)];
+	const store = open();
+	await store.append('chat', first);
+	const dir = join(root, 'chat');
+	const plain = join(dir, 'chat.jsonl');
+	await writeFile(plain + '.gz', gzipSync(await readFile(plain)));
+	await rm(plain);
+	const future = JSON.stringify({ type: 'future', sk: true, text: '不参与回放𠮷'.repeat(6000) });
+	const second = [future, JSON.stringify(saved(last.batch, 0)), future, JSON.stringify(saved(last.batch, 1))];
+	await writeFile(join(dir, 'chat.seg2.jsonl'), second.join('\r\n') + '\r\n{"partial":');
+	const list = await store.modelTraces!.list(signal);
+	assert.equal(list.unreadable, 0);
+	const items = await open().modelTraces!.read('chat', undefined, signal);
+	assert.deepEqual(items.map(row => [row.attempt, row.send]), [[0, 0], [1, 2]]);
+	assert.deepEqual(items.map(row => row.snapshot.body), [request.snapshot.body, retry.snapshot.body]);
+	assert.deepEqual(items.map(row => row.batches.map(batch => [batch.attempt, batch.deltas[0]?.text])), [
+		[[0, 'private thought'], [0, 'private reply same']], [[1, 'private thought'], [1, 'private reply same']],
+	]);
+});
+
+void test('索引扫描中途取消不覆盖原索引，重新打开仍能补齐余下记录', async t => {
+	const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'scribe-trace-cancel-'));
+	t.after(() => rm(sandbox, { recursive: true, force: true }));
+	const root = join(sandbox, 'sessions');
+	const open = () => createConversationStore(root, undefined, undefined, undefined, true);
+	const store = open();
+	await store.append('chat', call('first', '原请求'));
+	await store.modelTraces!.list(signal);
+	const file = join(root, '.model-trace-index.json');
+	const before = await readFile(file);
+	await store.append('chat', Array.from({ length: 120 }, (_, i) => call('r-' + i, '原文🦊'.repeat(150))).flat());
+	const controller = new AbortController();
+	const check = controller.signal.throwIfAborted.bind(controller.signal);
+	const stopped = new Error('取消当前读取');
+	let checks = 0;
+	t.mock.method(controller.signal, 'throwIfAborted', () => {
+		if (++checks === 50) controller.abort(stopped);
+		check();
+	});
+	await assert.rejects(store.modelTraces!.list(controller.signal), error => error === stopped);
+	assert.deepEqual(await readFile(file), before);
+	assert.equal((await open().modelTraces!.list(signal)).sessions[0]?.requests.length, 121);
+});

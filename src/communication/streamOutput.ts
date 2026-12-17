@@ -38,11 +38,14 @@ export function receivedOutput(api: Api, frame: Record<string, unknown>): string
 			const content = api === 'mistral-conversations'
 				? mistralContent(delta.content)
 				: (text(delta.reasoning_content) || text(delta.reasoning) || text(delta.reasoning_text)) + text(delta.content);
-			const args = list(delta.tool_calls).map((item) => {
+			const calls = delta.tool_calls;
+			if (!Array.isArray(calls) || !calls.length) return content;
+			let output = content;
+			for (const item of calls) {
 				const call = fields(item);
-				return argumentsText(fields(call.function).arguments) || text(fields(call.custom).input);
-			}).join('');
-			return content + args;
+				output += argumentsText(fields(call.function).arguments) || text(fields(call.custom).input);
+			}
+			return output;
 		}
 		case 'openai-responses':
 		case 'azure-openai-responses':

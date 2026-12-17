@@ -286,6 +286,7 @@ export interface UiText {
 	chatStopped: string;
 	chatFailed: string;
 	chatRunLimit: string;
+	chatDeliveryUnverified: string;
 	chatTurn: string;
 	chatYou: string;
 	chatAssistant: string;
@@ -365,6 +366,7 @@ export interface UiText {
 	chatBackgroundOutput: string;
 	chatBackgroundLoadFailed: string;
 	chatBackgroundSaveFailed: string;
+	chatBackgroundRetrySave: string;
 	chatBackgroundReadSaveFailed: string;
 	chatBackgroundApproval: string;
 	chatToolSkipped: string;
@@ -502,7 +504,9 @@ export interface UiText {
 	chatDeny: string;
 }
 
-const EN: UiText = {
+// 宿主语言可以在运行中切换。每张表第一次使用时才建立，切回原语言仍使用同一个对象。
+let english: UiText | undefined;
+const EN = (): UiText => english ??= {
 	openChatCommand: 'Open agent chat',
 	generalTab: 'General',
 	personalizationTab: 'Personalization',
@@ -792,6 +796,7 @@ const EN: UiText = {
 	chatStopped: 'Stopped',
 	chatFailed: 'Task failed',
 	chatRunLimit: 'The task stopped early',
+	chatDeliveryUnverified: 'Completion unverified',
 	chatTurn: 'Round',
 	chatYou: 'You',
 	chatAssistant: 'Assistant',
@@ -871,6 +876,7 @@ const EN: UiText = {
 	chatBackgroundOutput: 'Output',
 	chatBackgroundLoadFailed: 'Could not load saved background tasks.',
 	chatBackgroundSaveFailed: 'The task result could not be saved.',
+	chatBackgroundRetrySave: 'Retry saving',
 	chatBackgroundReadSaveFailed: 'Could not save the read state.',
 	chatBackgroundApproval: 'This command will run in the background. Use its task ID to check output or stop it.',
 	chatToolSkipped: 'Skipped',
@@ -1012,7 +1018,8 @@ const EN: UiText = {
 	chatDeny: 'Decline',
 };
 
-const ZH_CN: UiText = {
+let simplifiedChinese: UiText | undefined;
+const ZH_CN = (): UiText => simplifiedChinese ??= {
 	openChatCommand: '打开 Agent 对话',
 	generalTab: '通用',
 	personalizationTab: '个性化',
@@ -1302,6 +1309,7 @@ const ZH_CN: UiText = {
 	chatStopped: '已停止',
 	chatFailed: '任务失败',
 	chatRunLimit: '任务提前结束',
+	chatDeliveryUnverified: '尚未确认完成',
 	chatTurn: '轮次',
 	chatYou: '你',
 	chatAssistant: '助手',
@@ -1381,6 +1389,7 @@ const ZH_CN: UiText = {
 	chatBackgroundOutput: '输出',
 	chatBackgroundLoadFailed: '无法读取已保存的后台任务。',
 	chatBackgroundSaveFailed: '这项后台任务的结果未能保存。',
+	chatBackgroundRetrySave: '重试保存',
 	chatBackgroundReadSaveFailed: '未能记下已读状态。',
 	chatBackgroundApproval: '此命令将在后台运行。你可以按任务编号查看输出或停止任务。',
 	chatToolSkipped: '已跳过',
@@ -1522,7 +1531,8 @@ const ZH_CN: UiText = {
 	chatDeny: '拒绝',
 };
 
-const ZH_TW: UiText = {
+let traditionalChinese: UiText | undefined;
+const ZH_TW = (): UiText => traditionalChinese ??= {
 	openChatCommand: '開啟 Agent 對話',
 	generalTab: '一般',
 	personalizationTab: '個人化',
@@ -1812,6 +1822,7 @@ const ZH_TW: UiText = {
 	chatStopped: '已停止',
 	chatFailed: '任務失敗',
 	chatRunLimit: '任務提前結束',
+	chatDeliveryUnverified: '尚未確認完成',
 	chatTurn: '輪次',
 	chatYou: '你',
 	chatAssistant: '助理',
@@ -1891,6 +1902,7 @@ const ZH_TW: UiText = {
 	chatBackgroundOutput: '輸出',
 	chatBackgroundLoadFailed: '無法讀取已儲存的背景任務。',
 	chatBackgroundSaveFailed: '這項背景任務的結果未能儲存。',
+	chatBackgroundRetrySave: '重試儲存',
 	chatBackgroundReadSaveFailed: '未能記下已讀狀態。',
 	chatBackgroundApproval: '此命令將在背景執行。你可以按任務編號查看輸出或停止任務。',
 	chatToolSkipped: '已跳過',
@@ -2033,7 +2045,7 @@ const ZH_TW: UiText = {
 };
 
 export function uiText(): UiText {
-	return selectUiText([EN, ZH_CN, ZH_TW]);
+	return selectUiText([EN, ZH_CN, ZH_TW])();
 }
 
 export function thinkingLabel(text: UiText, level: string): string {

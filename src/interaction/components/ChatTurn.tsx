@@ -9,6 +9,7 @@ import { IconButton } from '../../ui/IconButton';
 import { Notice } from 'obsidian';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import type { RunStep, SavedRun, SkillRegistry, SubagentSnapshot, TaskRequest } from '../../types';
 import { isToolNotApproved } from '../../tools/support/approvalDecision';
@@ -25,6 +26,7 @@ import { collaborationRows } from '../subagentTimeline';
 import type { ChatRow } from '../subagentTimeline';
 import { subagentUiText } from '../subagentUiText';
 import { actionTarget } from '../toolCardDetails';
+import { uiLanguage } from '../uiLanguage';
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
 import AnswerContent from './AnswerContent';
@@ -53,6 +55,23 @@ function Timestamp({ timestamp }: { timestamp?: number }) {
 		ref={node => { if (node) setTooltip(node, date.toLocaleString()); }}>
 		<span id={labelId}>{!today && <>{date.toLocaleDateString()} </>}{date.toLocaleTimeString(undefined, clock)}</span>
 	</time>;
+}
+
+// 渲染历史时，每段 Markdown 都会写入页面。让同一轮的写入先完成，再一起测量，首帧仍呈现折叠结果。
+let firstMeasurements: Set<() => void> | undefined;
+
+function measureBeforePaint(measure: () => void) {
+	if (!firstMeasurements) {
+		const batch = new Set<() => void>();
+		firstMeasurements = batch;
+		queueMicrotask(() => {
+			firstMeasurements = undefined;
+			if (batch.size) flushSync(() => {
+				for (const read of batch) read();
+			});
+		});
+	}
+	firstMeasurements.add(measure);
 }
 
 export function UserMessage({ app, content, request, source = request?.conversationSource, timestamp, editing, onEdit, readOnly }: {
@@ -103,10 +122,13 @@ export function UserMessage({ app, content, request, source = request?.conversat
 			const lineHeight = Number.parseFloat(win.getComputedStyle(element).lineHeight);
 			setClampable(inner.getBoundingClientRect().height > lineHeight * 12 + 1);
 		};
-		measure();
+		measureBeforePaint(measure);
 		const observer = new win.ResizeObserver(measure);
 		observer.observe(inner);
-		return () => observer.disconnect();
+		return () => {
+			firstMeasurements?.delete(measure);
+			observer.disconnect();
+		};
 	}, [content]);
 
 	const copyLabel = copied ? text.chatMessageCopied : text.chatCopyMessage;
@@ -192,6 +214,7 @@ function TimelineNotice({ item, live, lastStep }: { item: NoticeRow; live?: bool
 		cancelled: text.chatStopped,
 		interrupted: text.chatInterrupted,
 		limit: text.chatRunLimit,
+		partial: text.chatDeliveryUnverified,
 		collaboration: subagentUiText().error,
 	}[item.code];
 	const icon = item.resolved ? 'circle-check'
@@ -273,9 +296,10 @@ export default memo(function ChatTurn({
 	const lateActivity = !running && completedActivity;
 	const hasProcess = rows.length > 0 || Boolean(lateActivity);
 	const hasReply = Boolean(answer.trim());
+	const language = uiLanguage();
 	const timelineEntries = useMemo(() => processTimelineSegments(rows, {
-		hasFinalReply: hasReply, running,
-	}), [rows, hasReply, running]);
+		hasFinalReply: hasReply, running, language,
+	}), [rows, hasReply, running, language]);
 	// 对话间的用户消息、协作消息和用户插话应随回复直接显示。
 	const hasConversationMessages = rows.some(({ kind }) => kind === 'conversation-delivery' || kind === 'subagent'
 		|| kind === 'to-parent' || kind === 'steer');

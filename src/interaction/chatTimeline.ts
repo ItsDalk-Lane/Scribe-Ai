@@ -1,9 +1,9 @@
 import type { Message, NoteRef, RunEvent, ShellOutputPreview, SkillMention, ToolCall, ToolResult } from '../types';
 import { isSubagentTool } from '../tools/subagentTools';
 import { isConversationSend } from './conversationPresentation';
-import { toolKind } from './toolCardDetails';
+import { displayToolCall, toolPresentation } from './toolPresentation';
 
-export type TextRow = { kind: 'text'; id: string; messageId: string; content: string; draft?: boolean; abandoned?: boolean; final?: true; segmentSummary?: string };
+export type TextRow = { kind: 'text'; id: string; messageId: string; content: string; draft?: boolean; abandoned?: boolean; final?: true; progressUpdate?: true; segmentSummary?: string };
 export type ThinkingRow = {
 	kind: 'thinking'; id: string; messageId: string; content: string; pending?: boolean; durationMs?: number; draft?: boolean;
 };
@@ -12,7 +12,7 @@ export type ToolRow = {
 };
 export type NoticeRow = {
 	kind: 'notice'; id: string;
-	code: 'reconnect' | 'connection' | 'context' | 'failed' | 'cancelled' | 'interrupted' | 'limit' | 'collaboration';
+	code: 'reconnect' | 'connection' | 'context' | 'failed' | 'cancelled' | 'interrupted' | 'limit' | 'partial' | 'collaboration';
 	tone: 'info' | 'warning' | 'error'; detail?: string; resolved?: boolean; messageId?: string;
 };
 export type SubagentRow = { kind: 'subagent'; id: string; activity: NonNullable<Message['subagentActivity']>; content: string };
@@ -69,14 +69,20 @@ export function applyTimelineChange(items: readonly TimelineItem[], change: Time
 
 function groupKind({ id, call }: ToolRow): string {
 	if (call.name === 'read_skill' || isSubagentTool(call.name) || isConversationSend(call.name)) return `single:${id}`;
-	const kind = toolKind(call.name);
-	return kind === 'generic' ? 'tool:' + call.name : kind === 'notebook' ? 'edit' : kind;
+	const [, category, kind] = toolPresentation(call.name);
+	return !kind || category === 'page' ? 'tool:' + call.name : kind === 'notebook' ? 'edit' : kind;
 }
 
 export function timelineRows(items: readonly TimelineItem[]): TimelineRow[] {
 	const rows: TimelineRow[] = [];
 	let group: Extract<TimelineRow, { kind: 'tool-group' }> | undefined;
-	for (const item of items) {
+	for (const original of items) {
+		// 只在界面投影中解开按需调用。保存的请求、参数和工具回执继续按原始编号配对。
+		let item = original;
+		if (original.kind === 'tool') {
+			const call = displayToolCall(original.call);
+			if (call !== original.call) item = { ...original, call };
+		}
 		const last = rows.at(-1);
 		if (item.kind === 'tool' && group && groupKind(group.members[0]) === groupKind(item)) {
 			group.members.push(item);

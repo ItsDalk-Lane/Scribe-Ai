@@ -33,6 +33,10 @@ If a file changed after approval, read its latest version and ask for an updated
 
 ## Track work and review changes
 
+The latest actions stay visible while the Agent works. Each new message folds the preceding actions and reasoning into a summary. When the task ends, expand the process above the reply to see progress updates and action counts. Even if the Agent only replies at the end, you can expand the counts to inspect each call.
+
+Each summary uses the icon of the most frequently called tool in that section. On-demand calls count toward the underlying tool. Tool lookups count separately. A batch extraction counts as one call. Check its details for the number of pages.
+
 The Agent can track steps as pending, active, or complete. When it creates a task list, click its progress above the composer to see each step. The Agent receives updates after tool batches, on resume, and after context compaction. Confirm the result against the actual files and evidence.
 
 ![① Click the task progress above the composer. ② The expanded list shows each step's status. Here the action list has been created and checked, with 1 of 1 tasks complete.](../../../readme/en/agent-task-progress.png)

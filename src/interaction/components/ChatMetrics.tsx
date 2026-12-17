@@ -51,12 +51,14 @@ export function UsagePopover({ usage, model, turn = false, title }: {
 	</MetricPopover>;
 }
 
-export function useChatMetrics(history: readonly SavedRun[], live: RunState | null, subagents?: readonly SavedRun[]) {
+export function useChatMetrics(history: readonly SavedRun[], live: RunState | null, subagents?: readonly SavedRun[], side?: readonly SavedRun[]) {
 	return useMemo(() => {
 		const runs = history.map(({ state }) => live?.taskId === state.taskId ? live : state);
 		if (live && !runs.some(({ taskId }) => taskId === live.taskId)) runs.push(live);
-		return conversationMetrics(runs, subagents?.map(({ state }) => state));
-	}, [history, live, subagents]);
+		const additional = subagents?.map(({ state }) => state) ?? [];
+		if (side) for (const run of side) additional.push(run.state);
+		return conversationMetrics(runs, additional);
+	}, [history, live, subagents, side]);
 }
 
 function speedValue(speed: ConversationMetrics['speed']) {

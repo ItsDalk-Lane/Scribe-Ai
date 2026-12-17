@@ -6,8 +6,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ViewState, Workspace, WorkspaceLeaf } from 'obsidian';
 import { initializeLocalState, executionModeKey } from '../../orchestration/storage/localState';
+import type { ConversationSnapshot, ConversationSummary } from '../../types';
 import type { ChatGoal } from '../chatGoal';
-import { replaceActiveTabPane } from '../chatTabWorkspace';
+import { replaceActiveTabPane, restoreChat } from '../chatTabWorkspace';
 import { readSubagentTabState, ConversationViews } from '../conversationViews';
 import { testSecretStorage } from '../../orchestration/tests/testSecretStorage';
 
@@ -43,6 +44,58 @@ void test('同一子聊天重复打开时复用右栏标签，不同会话独立
 	assert.ok(!leaves.includes(firstSide));
 	assert.deepEqual([...tabs.sideChatParents.values()], ['second']);
 	assert.deepEqual(leaves.filter((leaf) => leaf !== secondSide).map((leaf) => leaf.getViewState().state?.conversationId), ['second']);
+});
+
+void test('子代理详情可投放到左栏、编辑区和弹窗，并按落点复用', async () => {
+	const splits = { left: {}, right: {}, root: {} };
+	const leaves: { root: object; getViewState(): ViewState; detach(): void }[] = [];
+	const createLeaf = (root: object = splits.right) => {
+		let state: ViewState = { type: 'empty' };
+		const leaf = {
+			root,
+			getRoot: () => root,
+			getViewState: () => state,
+			async setViewState(next: ViewState) { await Promise.resolve(); state = next; },
+			detach() { leaves.splice(leaves.indexOf(leaf), 1); },
+		};
+		leaves.push(leaf);
+		return leaf;
+	};
+	const tabs = new ConversationViews({
+		leftSplit: splits.left, rightSplit: splits.right, rootSplit: splits.root,
+		getLeftLeaf: () => createLeaf(splits.left),
+		getRightLeaf: () => createLeaf(splits.right),
+		getLeaf: () => createLeaf(splits.root),
+		getLeavesOfType: () => [...leaves],
+		revealLeaf: async () => {},
+	} as unknown as Workspace);
+	const target = { conversationId: 'conversation', agentId: 'agent', name: 'Agent' };
+	await tabs.openSubagent(target, '', 'left-sidebar');
+	assert.equal(leaves.length, 1);
+	assert.equal(leaves[0]?.root, splits.left);
+	await tabs.openSubagent(target, '', 'editor-tab');
+	assert.equal(leaves.length, 2);
+	assert.equal(leaves[1]?.root, splits.root);
+	let opened = 0;
+	let closed = 0;
+	const openModal = (_target: typeof target, onClose: () => void) => {
+		opened++;
+		return {
+			conversationId: target.conversationId,
+			key: JSON.stringify([target.conversationId, target.agentId]),
+			reveal() {},
+			close() { closed++; onClose(); },
+		};
+	};
+	await tabs.openSubagent(target, '', 'modal', openModal);
+	assert.equal(opened, 1);
+	await tabs.openSubagent(target, '', 'modal', openModal);
+	assert.equal(opened, 1, '同一子代理重复查看时复用已打开的弹窗');
+	await tabs.openSubagent({ ...target, agentId: 'another', name: 'Another' }, '', 'modal', openModal);
+	assert.equal(opened, 2);
+	tabs.closeConversation('conversation');
+	assert.equal(closed, 2);
+	assert.equal(leaves.length, 0);
 });
 
 interface TestPane {
@@ -202,4 +255,69 @@ void test('笔记对话随文件夹移动和重开保留，对话或笔记删除
 	await reopened.moveNoteDialogs('Current/Notes.md');
 	assert.deepEqual(reopened.noteDialogIds('Current/Notes.md'), []);
 	assert.deepEqual(reopened.noteDialogIds('Archive/Notes.md'), [b]);
+});
+
+void test('会话恢复优先单查。归档、空白、无效指针、摘要失败和没有指针时只取一次完整列表', async () => {
+	const saved: ConversationSnapshot = { id: 'active', runs: [{
+		request: { conversationId: 'active', refs: [], instruction: '问题' }, model: { providerId: 'test', model: 'fixture' },
+		state: { taskId: 'run', turn: 1, status: 'done', messages: [], pendingCalls: [] },
+	}] };
+	for (const mode of ['正常', '无指针', '归档', '空白', '无效指针', '目录损坏', '打开失败', '无目录']) {
+		const summaries: ConversationSummary[] = [
+			{ id: 'active', title: '已重命名', updatedAt: 2, unreadResult: true, ...(mode === '归档' && { archived: true }) },
+			{ id: 'other', title: '另一条', updatedAt: 1, workspacePath: '/fixture' },
+		];
+		const reads: (string | undefined)[] = [];
+		const result = await restoreChat({
+			async openConversation(_id, onSelected) {
+				if (mode === '打开失败') throw new Error();
+				if (mode === '无指针') {
+					reads.push(undefined);
+					onSelected?.('active', summaries);
+					return saved;
+				}
+				const id = mode === '无效指针' ? 'missing' : 'active';
+				onSelected?.(id);
+				return mode === '空白' || mode === '无效指针' ? { id, runs: [] } : saved;
+			},
+			async listConversations(id) {
+				reads.push(id);
+				if (mode === '无目录' || (mode === '目录损坏' && id)) throw new Error();
+				return id ? summaries.filter(row => row.id === id) : summaries;
+			},
+		});
+		assert.equal(result.failed, ['目录损坏', '打开失败', '无目录'].includes(mode), mode);
+		assert.equal(result.complete, !['正常', '无目录'].includes(mode), mode);
+		assert.equal(result.conversation?.id, ['归档', '打开失败'].includes(mode) ? undefined
+			: mode === '无效指针' ? 'missing' : 'active', mode);
+		assert.deepEqual(result.rows, mode === '无目录' ? [] : mode === '正常' ? summaries.slice(0, 1) : summaries, mode);
+		assert.equal(reads.filter(id => !id).length, mode === '正常' ? 0 : 1);
+	}
+});
+
+void test('从同一次回放取得摘要时不再读盘，编号不匹配时重新读取，已归档时仍以完整目录为准', async () => {
+	const current = { id: 'current', title: '本次会话', updatedAt: 3, unreadResult: true };
+	const other = { id: 'other', title: '其他历史', updatedAt: 2 };
+	const saved: ConversationSnapshot = { id: current.id, runs: [], queue: [
+		{ id: 'queue', request: { conversationId: current.id, refs: [], instruction: '排队中' } },
+	] };
+	for (const row of [current, other, { ...current, archived: true as const }]) {
+		const reads: (string | undefined)[] = [];
+		const archived = 'archived' in row;
+		const result = await restoreChat({
+			async openConversation(_id, onSelected) {
+				onSelected?.(current.id, undefined, row);
+				return saved;
+			},
+			async listConversations(id) {
+				reads.push(id);
+				return id ? [current] : [row, other];
+			},
+		});
+		assert.deepEqual(reads, archived ? [undefined] : row === current ? [] : [current.id]);
+		assert.deepEqual(result.rows, archived ? [row, other] : [current]);
+		assert.equal(result.complete, archived);
+		assert.equal(result.conversation, archived ? undefined : saved);
+		assert.equal(result.failed, false);
+	}
 });

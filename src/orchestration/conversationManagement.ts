@@ -1,11 +1,12 @@
 import { Buffer } from 'node:buffer';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { approvedPlanContent } from '../interaction/chatPlan';
 import { isTestConversationTitle } from '../tools/conversationTools';
 import { fileToolInput, requiredText } from '../tools/support/fileAccess';
 import type { ConversationToolAccess, ConversationToolName } from '../tools/conversationTools';
 import type { ConversationActivity } from './conversationActivity';
+import { sameConversation, withConversationMetadata } from './conversationVersion';
 import type { ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, Message, PreparedTool,
 	QueuedModelDestination, RunContext, RunState, SavedRun, TaskRequest, ToolApproval } from '../types';
 
@@ -38,9 +39,9 @@ interface Host {
 	active(id: string): ManagedRun | undefined;
 	mode(id: string): ExecutionMode;
 	saveMode(id: string, mode: ExecutionMode): Promise<void>;
-	archive(id: string, archived: boolean): Promise<void>;
+	archive(id: string, archived: boolean, expected?: ConversationSummary): Promise<void>;
 	deleteBatch(targets: ConversationSummary[], signal: AbortSignal): Promise<{ deletedIds: string[]; failure?: string }>;
-	rename(id: string, title: string): Promise<void>;
+	rename(id: string, title: string, expected?: ConversationSummary): Promise<void>;
 	selection(model: Model, signal: AbortSignal): Promise<Model>;
 	route(model: Model): QueuedModelDestination | undefined;
 	routed: boolean;
@@ -201,9 +202,9 @@ export function createConversationManagement(host: Host) {
 		run?.state?.status ?? (run ? 'running' : saved?.runs.at(-1)?.state.status ?? 'idle');
 
 	async function target(id: string, source?: string, rows?: ConversationSummary[]) {
-		const [summary, snapshot] = await Promise.all([
-			rows ? rows.find((row) => row.id === id) : store.list().then((items) => items.find((row) => row.id === id)), store.load(id),
-		]);
+		let recovered: Promise<ConversationSummary | undefined> | undefined;
+		const snapshot = await store.load(id, rows ? undefined : value => { recovered = value; });
+		const summary = rows ? rows.find(row => row.id === id) : await recovered ?? (await store.list(id)).find(row => row.id === id);
 		const active = host.active(id);
 		if (!summary && !active && !snapshot.emptySaved && id !== source) throw new Error('目标对话不存在。');
 		return { summary, snapshot, active, title: summary?.title ?? '未命名对话' };
@@ -233,16 +234,20 @@ export function createConversationManagement(host: Host) {
 			async prepare(name: ConversationToolName, input: unknown): Promise<PreparedTool> {
 				check(name);
 				if (name === 'ListConversations') {
-					const args = fileToolInput(input, ['limit', 'cursor', 'archived', 'test_candidates']);
+					const args = fileToolInput(input, ['limit', 'cursor', 'archived', 'test_candidates', 'title_contains']);
 					const limit = count(args.limit, 1, 50, 10);
 					if (args.archived !== undefined && typeof args.archived !== 'boolean') throw new Error('归档筛选必须为布尔值。');
 					if (args.test_candidates !== undefined && typeof args.test_candidates !== 'boolean') throw new Error('测试对话筛选必须为布尔值。');
 					const tests = args.test_candidates === true;
 					const archived = tests && args.archived === undefined ? undefined : args.archived === true;
-					const scope = name + '/' + (tests ? 'test/' : '') + (archived ?? 'all');
+					const normalize = (value: string) => value.normalize('NFKC').toLowerCase();
+					const filter = args.title_contains === undefined ? '' : normalize(title(requiredText(args, 'title_contains')));
+					const scope = name + '/' + (tests ? 'test/' : '') + (archived ?? 'all')
+						+ (filter ? '/' + createHash('sha256').update(filter).digest('hex') : '');
 					const offset = cursor(args.cursor, scope);
 					return independent(async () => {
 						const rows = (await store.list()).filter((row) => (archived === undefined || Boolean(row.archived) === archived)
+							&& (!filter || normalize(row.title).includes(filter))
 							&& (!tests || (row.id.toLowerCase() !== source.toLowerCase() && isTestConversationTitle(row.title))));
 						const items = rows.slice(offset, offset + limit).map((row) => ({
 							id: row.id, title: row.title, updatedAt: row.updatedAt,
@@ -384,7 +389,8 @@ export function createConversationManagement(host: Host) {
 					const keys = new Set(ids.map((value) => value.toLowerCase()));
 					if (keys.has(source.toLowerCase())) throw new Error('无法删除当前对话。');
 					if (keys.size !== ids.length) throw new Error('待删除清单包含重复的对话编号。');
-					const rows = new Map((await store.list()).map((row) => [row.id, row]));
+					const rows = new Map<string, ConversationSummary>();
+					for (const row of await store.list(ids.length === 1 ? ids[0] : undefined)) rows.set(row.id, row);
 					const targets = ids.map((key) => {
 						const row = rows.get(key);
 						if (!row) throw new Error(`当前笔记库中找不到待删除对话 ${key}。`);
@@ -413,14 +419,20 @@ export function createConversationManagement(host: Host) {
 						after: [nextTitle === undefined ? '' : `新标题 ${JSON.stringify(nextTitle)}`,
 							archive === undefined ? '' : archive ? '归档对话' : '恢复归档对话'].filter(Boolean).join('\n'), effects: ['vault-write'] }, async () => {
 						check(name);
+						let latest: ConversationSummary | undefined;
 						if (summary) {
-							const latest = (await store.list()).find(row => row.id === targetId);
-							if (!latest || latest.title !== summary.title || latest.archived !== summary.archived) {
+							latest = (await store.list(targetId)).find(row => row.id === targetId);
+							// 本轮审批也会写入来源会话。其他会话应严格保持审批时的版本。
+							if (!latest || latest.title !== summary.title || latest.archived !== summary.archived
+								|| (targetId.toLowerCase() !== source.toLowerCase() && !sameConversation(latest, summary))) {
 								throw new Error('待更新的对话在审批期间已变化，请重新核对。');
 							}
 						}
-						if (archive !== undefined) await host.archive(targetId, archive);
-						if (nextTitle !== undefined) await host.rename(targetId, nextTitle);
+						if (archive !== undefined) {
+							await host.archive(targetId, archive, latest);
+							if (latest && nextTitle !== undefined) latest = withConversationMetadata(latest, { archived: archive ? true : undefined });
+						}
+						if (nextTitle !== undefined) await host.rename(targetId, nextTitle, latest);
 						return reference({ id: targetId, ...(nextTitle !== undefined && { title: nextTitle }),
 							...(archive !== undefined && { archived: archive }) });
 					});
@@ -438,7 +450,7 @@ export function createConversationManagement(host: Host) {
 						check(name);
 						const fork = await (host.fork ? host.fork(targetId, boundary?.state.taskId) : store.fork(targetId, boundary?.state.taskId));
 						await host.saveMode(fork.id, host.mode(targetId));
-						activity.indexChanged();
+						activity.indexChanged(fork.id);
 						return reference({ id: fork.id, source: targetId, status: 'idle', throughTurnId: boundary?.state.taskId });
 					});
 				}

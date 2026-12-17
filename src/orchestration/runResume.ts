@@ -83,7 +83,7 @@ export async function createResumeEvidence(ctx: RunContext, app: App, messages: 
 				'应用按工具回执记录的执行阶段。最终交代读写过程时，请分别说明中断前完成、续做时复用、续做后实际执行。',
 				`中断前成功读取 ${before.reads} 次、写入 ${before.writes} 次。`,
 				'续做时，当前请求中重放的原工具结果和交接里的原证据属于中断前记录。引用已交付且仍有效的编号、出处和写入回执时，注明沿用中断前的记录。',
-				`续做后新增成功读取 ${after.reads} 次、写入 ${after.writes} 次${written}。按实际回执直接交付。`,
+				`续做后新增成功读取 ${after.reads} 次、写入 ${after.writes} 次${written}。按回执复用成果，核对未完成项。`,
 			].join('\n');
 		},
 		async versions() {

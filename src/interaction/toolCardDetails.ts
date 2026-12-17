@@ -1,28 +1,15 @@
 import { askUserQuestionName, parseUserQuestions } from '../tools/askUserQuestion';
 import { webFetchToolName } from '../tools/external/webTools';
 import { toolExecutionInput } from '../tools/support/toolInput';
-import { obsidianSearchToolName } from '../tools/workspaceTools';
+import { toolPresentation, type ToolKind } from './toolPresentation';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { withinWorkspace } from '../orchestration/workspace';
 import type { ToolCall } from '../types';
 
-export type ToolKind = 'read' | 'search' | 'write' | 'edit' | 'notebook' | 'terminal' | 'generic';
+export type { ToolKind } from './toolPresentation';
 
 export function toolKind(name: string): ToolKind {
-	switch (name) {
-		case 'Read': return 'read';
-		case 'Write': return 'write';
-		case 'Edit': return 'edit';
-		case 'NotebookEdit': return 'notebook';
-		case obsidianSearchToolName:
-		case 'Glob':
-		case 'web_search':
-		case webFetchToolName:
-		case 'Grep': return 'search';
-		case 'Bash':
-		case 'PowerShell': return 'terminal';
-		default: return 'generic';
-	}
+	return toolPresentation(name)[2] ?? 'generic';
 }
 
 const targetFields: Record<ToolKind, readonly string[]> = {

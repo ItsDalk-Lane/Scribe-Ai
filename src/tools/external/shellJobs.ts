@@ -48,15 +48,18 @@ export interface ShellJobView {
 	exitCode?: number | null;
 }
 
+type CommandSource = { taskId: string; callId?: string };
+
 interface ShellJob {
 	owner: string;
+	source?: CommandSource;
 	view: ShellJobView;
-	controller: AbortController;
-	output: ShellOutputCapture;
+	controller?: AbortController;
 	ring: JobOutputRing;
-	stopObserving: () => void;
+	stopObserving?: () => void;
 	cursors: Record<CursorOwner, ShellOutputCursor>;
 	done: Promise<void>;
+	saving?: Promise<boolean>;
 	unread?: ShellStatus;
 }
 
@@ -83,12 +86,12 @@ export class ShellJobs {
 
 	start(
 		conversationId: string, name: ShellJobView['name'], output: ShellOutputCapture,
-		run: (signal: AbortSignal) => Promise<ShellJobResult>, command?: string, subagentId?: string,
+		run: (signal: AbortSignal) => Promise<ShellJobResult>, command?: string, subagentId?: string, source?: CommandSource,
 	): string {
 		if (this.disposed) throw new Error('插件已关闭。');
 		if (!this.hasCapacity()) throw new Error('后台任务已达上限，请等待任务结束或停止不再需要的任务。');
 		const controller = new AbortController();
-		return this.track(conversationId, name, command, output, controller, Promise.resolve().then(() => run(controller.signal)), subagentId);
+		return this.track(conversationId, name, command, output, controller, Promise.resolve().then(() => run(controller.signal)), subagentId, source);
 	}
 
 	async waitInForeground(
@@ -100,6 +103,7 @@ export class ShellJobs {
 		command?: string,
 		timeoutMs?: number,
 		subagentId?: string,
+		source?: CommandSource,
 	): Promise<string | ShellJobResult> {
 		signal.throwIfAborted();
 		const controller = new AbortController();
@@ -119,7 +123,7 @@ export class ShellJobs {
 					signal.removeEventListener('abort', abort);
 					clearTimeout(deadline);
 					output.stopReporting();
-					const id = this.track(owner, name, command, output, controller, execution.result, subagentId, { ring, stopObserving });
+					const id = this.track(owner, name, command, output, controller, execution.result, subagentId, source, { ring, stopObserving });
 					promoted = true;
 					resolve(id);
 				}, FOREGROUND_WAIT_MS);
@@ -144,7 +148,14 @@ export class ShellJobs {
 	}
 
 	private hasCapacity(): boolean {
-		return [...this.jobs.values()].filter(({ view }) => view.content === undefined).length < MAX_RUNNING;
+		let running = 0;
+		let unsaved = 0;
+		for (const { view } of this.jobs.values()) {
+			if (view.content === undefined) running++;
+			else if (view.saveFailed) unsaved++;
+		}
+		// 为仍在运行的任务预留保存失败的位置。磁盘持续不可用时也不扩大原有结果上限。
+		return running < MAX_RUNNING && running + unsaved < MAX_COMPLETED;
 	}
 
 	private outputRing(conversationId: string, subagentId?: string): JobOutputRing {
@@ -153,7 +164,7 @@ export class ShellJobs {
 
 	private track(
 		owner: string, name: ShellJobView['name'], command: string | undefined, output: ShellOutputCapture,
-		controller: AbortController, result: Promise<ShellJobResult>, subagentId?: string,
+		controller: AbortController, result: Promise<ShellJobResult>, subagentId?: string, source?: CommandSource,
 		prepared?: { ring: JobOutputRing; stopObserving: () => void },
 	): string {
 		const id = randomUUID();
@@ -173,7 +184,7 @@ export class ShellJobs {
 				: { shellStatus: 'start-failed', content: `命令启动失败。\n${error instanceof Error ? error.message : String(error)}` }),
 		);
 		this.jobs.set(id, {
-			owner, controller, output, ring, stopObserving, done,
+			owner, source, controller, ring, stopObserving, done,
 			view: { id, name, command, status: 'running', startedAt, ...(subagentId !== undefined && { subagentId }) },
 			cursors: { chat: { stdout: 0, stderr: 0 }, model: { stdout: 0, stderr: 0 }, subagent: { stdout: 0, stderr: 0 } },
 		});
@@ -181,10 +192,21 @@ export class ShellJobs {
 		return id;
 	}
 
+	private rememberSaved(owner: string, id: string, status?: ShellStatus) {
+		const recent = this.recentResults.get(owner) ?? new Map<string, ShellStatus | undefined>();
+		recent.set(id, status);
+		if (recent.size > SAVED_SHELL_JOB_LIMIT) recent.delete(recent.keys().next().value!);
+		this.recentResults.set(owner, recent);
+		this.savedLoads.delete(owner);
+	}
+
 	private async finish(id: string, result: ShellJobResult) {
 		const job = this.jobs.get(id);
 		if (!job) return;
-		job.stopObserving();
+		job.stopObserving?.();
+		delete job.stopObserving;
+		delete job.controller;
+		delete job.source;
 		job.ring.end();
 		const { subagentId } = job.view;
 		job.ring.trimSettled(job.cursors[subagentId === undefined ? 'model' : 'subagent']);
@@ -201,19 +223,20 @@ export class ShellJobs {
 		}
 		if (this.disposed || this.jobs.get(id) !== job) return;
 		if (this.history && !this.temporary.has(job.owner) && !job.view.saveFailed) {
-			const recent = this.recentResults.get(job.owner) ?? new Map<string, ShellStatus | undefined>();
-			recent.set(id, result.shellStatus);
-			if (recent.size > SAVED_SHELL_JOB_LIMIT) recent.delete(recent.keys().next().value!);
-			this.recentResults.set(job.owner, recent);
-			this.savedLoads.delete(job.owner);
+			this.rememberSaved(job.owner, id, result.shellStatus);
 		} else {
 			job.unread = result.shellStatus;
 		}
 		this.jobs.delete(id);
 		this.jobs.set(id, job);
-		const completed = [...this.jobs.values()].filter(({ view }) => view.content !== undefined);
-		if (completed.length > MAX_COMPLETED) {
-			const oldest = completed[0]!;
+		let completed = 0;
+		let oldest: ShellJob | undefined;
+		for (const item of this.jobs.values()) {
+			if (item.view.content === undefined) continue;
+			completed++;
+			if (!item.view.saveFailed) oldest ??= item;
+		}
+		if (completed > MAX_COMPLETED && oldest) {
 			this.jobs.delete(oldest.view.id);
 			oldest.ring.dispose();
 			if (oldest.owner !== job.owner) this.notify(oldest.owner);
@@ -381,15 +404,64 @@ export class ShellJobs {
 		if (!job) return;
 		if (job.view.status === 'running') {
 			job.view = { ...job.view, status: 'stopping' };
-			job.controller.abort();
+			job.controller?.abort();
 			this.notify(job.owner);
 		}
 		await job.done;
 		return job.view;
 	}
 
-	async stopConversation(conversationId: string) {
-		await Promise.all(this.list(conversationId).map(({ id }) => this.stop(conversationId, id)));
+	// 只交给删除前的短时核对使用，不把内部调用编号写入结果或对外展示。
+	pendingCommands(conversationId: string) {
+		const sources: CommandSource[] = [];
+		for (const job of this.jobs.values()) {
+			if (job.owner !== conversationId || job.view.content !== undefined || !job.controller) continue;
+			if (!job.source) return undefined;
+			sources.push(job.source);
+		}
+		return sources;
+	}
+
+	// 只补写保存失败的输出，不能重新执行命令。多个窗口和删除流程共享同一次重试。
+	async retrySave(conversationId: string, id: string): Promise<boolean> {
+		const job = this.owned(conversationId, id);
+		const history = this.history;
+		if (!job || !history || this.disposed) return false;
+		if (job.saving) return job.saving;
+		const result = job.view;
+		if (!result.saveFailed) return result.content !== undefined;
+		if (result.content === undefined || result.status === 'running' || result.status === 'stopping') return false;
+		const { saveFailed: _failed, ...stored } = result;
+		const saved: SavedShellJob = { ...stored, content: result.content, status: result.status, ...(job.unread && { unread: true }) };
+		job.saving = (async () => {
+			await history.save(conversationId, saved);
+			if (this.disposed || this.jobs.get(result.id) !== job) return false;
+			// 重试写盘期间用户也可能读过结果。
+			if (saved.unread && !job.unread) {
+				await history.markRead(conversationId, result.id);
+				delete saved.unread;
+			}
+			if (this.disposed || this.jobs.get(result.id) !== job) return false;
+			job.view = stored;
+			delete job.unread;
+			this.rememberSaved(conversationId, result.id, saved.unread ? saved.status : undefined);
+			this.notify(conversationId);
+			return true;
+		})().finally(() => { delete job.saving; });
+		return job.saving;
+	}
+
+	async stopConversation(conversationId: string, deleting = false) {
+		const results = await Promise.allSettled(this.list(conversationId).map(async view => {
+			const result = await this.stop(conversationId, view.id);
+			if (!deleting || !result?.saveFailed) return true;
+			// 第一次失败先保留输出并告知用户。再次删除时重试原结果，保持已读状态。
+			return Boolean(view.saveFailed) && this.retrySave(conversationId, view.id);
+		}));
+		for (const result of results) {
+			if (result.status === 'rejected') throw result.reason;
+			if (!result.value) throw new Error('后台任务结果保存失败，对话已保留。请重试。');
+		}
 	}
 
 	async stopSubagents(conversationId: string, ids: ReadonlySet<string>) {
@@ -401,7 +473,7 @@ export class ShellJobs {
 		this.temporary.delete(conversationId);
 		for (const job of this.jobs.values()) {
 			if (job.owner !== conversationId) continue;
-			job.stopObserving();
+			job.stopObserving?.();
 			job.ring.dispose();
 			this.jobs.delete(job.view.id);
 		}
@@ -416,7 +488,7 @@ export class ShellJobs {
 		this.listeners.clear();
 		this.savedLoads.clear();
 		const jobs = [...this.jobs.values()];
-		for (const { view, controller } of jobs) if (view.content === undefined) controller.abort();
+		for (const { view, controller } of jobs) if (view.content === undefined) controller?.abort();
 		await Promise.allSettled([...jobs.map(({ done }) => done), ...this.readWrites.values()]);
 		for (const { ring } of jobs) ring.dispose();
 		this.jobs.clear();

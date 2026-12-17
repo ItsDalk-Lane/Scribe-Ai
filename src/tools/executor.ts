@@ -1,6 +1,6 @@
 import { truncate } from './support/truncate';
 import { Buffer } from 'node:buffer';
-import { isGeneratedMediaCachePath, isGeneratedVideoJobId, scribeDataPaths } from '../orchestration/storage/paths';
+import { isGeneratedMediaCachePath, isGeneratedVideoJobId, scribeConversationPaths } from '../orchestration/storage/paths';
 import { resolveGeneratedMediaPath } from '../orchestration/storage/generatedMedia';
 import { MAX_IMAGES, MAX_REQUEST_IMAGE_BYTES, saveCachedImage } from './support/imageData';
 import { boundToolResult } from './support/resultSpill';
@@ -117,7 +117,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 				const imageRefs: ImageReference[] = [];
 				if (typeof output !== 'string' && 'images' in output && output.images?.length && !output.isError) {
 					signal.throwIfAborted();
-					const location = { cacheDirectory: cacheDirectory ?? scribeDataPaths(ctx.vaultRoot ?? ctx.cwd).conversations,
+					const location = { cacheDirectory: cacheDirectory ?? scribeConversationPaths(ctx.vaultRoot ?? ctx.cwd).conversations,
 						conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId };
 					let available = MAX_REQUEST_IMAGE_BYTES;
 					for (const image of output.images.slice(0, MAX_IMAGES)) {

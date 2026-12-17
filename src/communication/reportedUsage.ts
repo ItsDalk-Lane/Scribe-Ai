@@ -122,18 +122,23 @@ export function captureReportedUsage(api: Api) {
 		return { ...values };
 	}
 
-	function estimate(this: void): ModelUsageReceipt['estimatedUsage'] {
+	// 两次事件之间尾部和计数不变。一次计算供变化判断、即时回执和最终回执使用。
+	let estimated: ModelUsageReceipt['estimatedUsage'];
+	function calculate(): ModelUsageReceipt['estimatedUsage'] {
 		const { prompt, input, output: reportedOutput, total: reportedTotal } = read();
 		const estimatedPrompt = prompt === undefined && input === undefined ? promptEstimate : undefined;
-		const output = !confirmed.has('output') && tails.output
-			? count((reportedOutput ?? 0) + estimateTextTokens(tails.output)) : undefined;
+		const outputTokens = !confirmed.has('output') && tails.output ? estimateTextTokens(tails.output) : undefined;
+		const output = outputTokens === undefined ? undefined : count((reportedOutput ?? 0) + outputTokens);
 		let total: number | undefined;
 		if (reportedTotal !== undefined && !confirmed.has('total')) {
 			const currentOutput = output ?? reportedOutput;
 			if (prompt !== undefined && currentOutput !== undefined) {
 				const combined = prompt + currentOutput;
 				if (combined !== reportedTotal) total = count(combined);
-			} else if (tails.total) total = count(reportedTotal + estimateTextTokens(tails.total));
+			} else if (tails.total) {
+				const tokens = outputTokens !== undefined && tails.output === tails.total ? outputTokens : estimateTextTokens(tails.total);
+				total = count(reportedTotal + tokens);
+			}
 		} else if (reportedTotal === undefined && promptEstimate !== undefined && reportedOutput === undefined && output === undefined) {
 			total = prompt ?? estimatedPrompt;
 		}
@@ -144,21 +149,34 @@ export function captureReportedUsage(api: Api) {
 	}
 
 	return {
-		status, read, estimate,
+		status, read,
+		estimate: () => estimated && { ...estimated },
+		releaseText(this: void) {
+			// 取消后仍能查询取消时的估算值和状态，不再保留未结算的输出原文。
+			if (tails.output) closingReceipt = false;
+			tails.output = tails.total = '';
+		},
 		reset(this: void, prompt?: number) {
 			values = {};
 			promptEstimate = prompt;
 			ended = closingReceipt = false;
 			tails.output = tails.total = '';
 			confirmed.clear();
+			estimated = calculate();
 		},
 		observe(this: void, event: unknown) {
 			const frame = record(event);
 			const before = status();
-			const beforeEstimate = estimate();
+			const beforeEstimate = estimated;
 			const text = receivedOutput(api, frame);
-			if (!confirmed.has('output')) tails.output += text;
-			if (values.total !== undefined && !confirmed.has('total')) tails.total += text;
+			if (text) {
+				// 未确认的两种计数都只累计同一输出的后缀，长度相同时可以共用追加后的文本。
+				const output = !confirmed.has('output');
+				const total = values.total !== undefined && !confirmed.has('total');
+				const same = output && total && tails.output.length === tails.total.length;
+				if (output) tails.output += text;
+				if (total) tails.total = same ? tails.output : tails.total + text;
+			}
 			ended ||= endsGeneration(api, frame);
 			const update = counters(api, frame);
 			let changed = false;
@@ -175,7 +193,8 @@ export function captureReportedUsage(api: Api) {
 					changed = true;
 				}
 			}
-			const afterEstimate = estimate();
+			if (!changed && !text && !ended) return false;
+			const afterEstimate = estimated = calculate();
 			return changed || before !== status() || beforeEstimate?.output !== afterEstimate?.output || beforeEstimate?.total !== afterEstimate?.total;
 		},
 	};

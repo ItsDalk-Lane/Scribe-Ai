@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import { configure, getConfig, waitFor, within } from '@testing-library/react/pure';
 import { useState, type ComponentProps } from 'react';
+import { flushSync } from 'react-dom';
 import type MainChat from '../App';
 import type { QuestionResponse } from '../../tools/askUserQuestion';
 import type { ConversationSnapshot, ConversationSummary, QueuedMessage, RunState, SavedRun, SessionController, SubagentSnapshot } from '../../types';
@@ -196,6 +197,38 @@ function expectOrder(events: string[], ...expected: string[]) {
 		last = index;
 	}
 }
+
+void test('流式刷新复用历史统计，侧聊和子助手用量变化时分别重新计算', async t => {
+	mockChatHost(t);
+	const { useChatMetrics } = await import('../components/ChatMetrics');
+	const { conversationMetrics } = await import('../chatMetrics');
+	const saved = (id: string): SavedRun => {
+		const state = runState(id, 'done', '问', '答');
+		state.messages[1]!.reportedUsage = { prompt: 10, output: 3 };
+		return { state, request: { conversationId: 'metrics', instruction: '问', refs: [] }, model: { providerId: 'fixture', model: 'fixture' } };
+	};
+	const history = [saved('main')];
+	const live = runState('live', 'running', '问');
+	const results: ReturnType<typeof useChatMetrics>[] = [];
+	let agents: SavedRun[] = [], side: SavedRun[] = [];
+	let refresh!: () => void;
+	function Probe() {
+		const [, update] = useState(0);
+		refresh = () => update(i => i + 1);
+		results.push(useChatMetrics(history, live, agents, side));
+		return null;
+	}
+	renderInDom(t, <Probe />);
+	flushSync(refresh);
+	assert.equal(results[1], results[0]);
+	agents = [saved('agent')];
+	flushSync(refresh);
+	side = [saved('side')];
+	flushSync(refresh);
+	assert.notEqual(results[2], results[1]);
+	assert.notEqual(results[3], results[2]);
+	assert.deepEqual(results[3], conversationMetrics([history[0]!.state, live], [agents[0]!.state, side[0]!.state]));
+});
 
 void test('main chat restores draft focus and moves one accepted submission from the landing page into saved history', async t => {
 	const chat = await openMainChat(t, { draft: 'Restored fixture draft' });
@@ -555,6 +588,7 @@ void test('历史记录中的多选提问工具卡片正确展示多选标记与
 	assert.ok(process);
 	const click = (element: HTMLElement) => dispatchInDom(() => fireEvent.click(element));
 	click(process);
+	click(await chat.view.findByRole('button', { name: 'Questions 1' }));
 	const row = await chat.view.findByRole('button', { name: /Ask the user/u });
 	click(row);
 	assert.ok(chat.view.getByText(/\[Scope · Multi-select\] Which sources\?/u));
@@ -627,6 +661,7 @@ void test('创建卡片跟随目标回复，投递只显示原文卡片及气泡
 	assert.ok(process.firstElementChild?.matches('.scribe-process-summary-text'));
 	assert.ok(process.lastElementChild?.matches('.scribe-ui-icon'));
 	click(process);
+	click(await view.findByRole('button', { name: 'Chat actions 1' }));
 	await waitFor(() => assert.ok(view.getByRole('button', { name: 'Sent a message to a chat' })));
 	click(chat.button('Sent a message to a chat'));
 	const sent = chat.button('Exact sent message');
@@ -756,4 +791,40 @@ void test('空白聊天不列出侧聊命令，手打 /side 时发送置灰并�
 	type('/side');
 	await waitFor(() => assert(!chat.button('Open side chat').disabled));
 	assert.equal(document.querySelector('.scribe-chat-error'), null);
+});
+
+void test('同一窗口接收后台回答时逐段可见，切换任务保留旧轮次，结束后采用保存版本', async t => {
+	const model = { providerId: 'fixture-provider', model: 'fixture-model' };
+	const saved = (id: string, answer: string): SavedRun => {
+		const request = { conversationId: 'main-chat-fixture', instruction: '原问题 ' + id, refs: [] };
+		return { request, model, state: runState(id, 'done', request.instruction, answer) };
+	};
+	let runs = [saved('a', '回答甲'), saved('b', '回答乙')];
+	const chat = await openMainChat(t, { runs });
+	const { activity, view, conversation } = chat;
+	chat.setDraft('保留输入');
+	for (const id of ['a', 'b']) {
+		const run = runs.find(item => item.state.taskId === id)!;
+		const other = runs.find(item => item !== run)!;
+		const bridge = activity.start(conversation.id, 'other-chat', '后台回答', run.request, model, id);
+		bridge.observer.onEvent?.({ type: 'state', state: runState(id, 'running', run.request.instruction) });
+		const pieces = ['新说明 ' + id, '，第二段'];
+		let text = '';
+		for (const part of pieces) {
+			text += part;
+			bridge.observer.onEvent?.({ type: 'text-delta', messageId: 'assistant:' + id + ':1', contentIndex: 0, text: part });
+			await waitFor(() => assert.ok(view.container.textContent?.includes(text)));
+			assert.equal(view.getAllByText(run.request.instruction).length, 1);
+			assert.ok(view.getByText(other.request.instruction));
+			assert.equal(view.container.querySelectorAll('.scribe-chat-run').length, runs.length);
+		}
+		const done = saved(id, '已保存的回答 ' + id);
+		runs = runs.map(item => item === run ? done : item);
+		chat.save(runs);
+		bridge.finish(done.state);
+		await view.findByText('已保存的回答 ' + id);
+		await waitFor(() => assert.equal(view.container.querySelectorAll('.scribe-chat-run').length, 2));
+		assert.equal(view.getAllByText(done.request.instruction).length, 1);
+		assert.equal(chat.draft.value, '保留输入');
+	}
 });

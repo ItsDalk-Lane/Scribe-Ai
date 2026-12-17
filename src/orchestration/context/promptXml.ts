@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import type { Message } from '../../types';
 
 const tags = [
@@ -31,6 +32,7 @@ export const matchedMemoryPrefix = '本轮匹配的记忆索引\n';
 const reserved = new RegExp(`<(?=\\/?(?:${tags.join('|')})(?:[\\s/>]|$))`, 'giu');
 
 export function xmlText(text: string): string {
+	if (!/[&<>\p{Cc}\uD800-\uDFFF\uFFFE\uFFFF]/u.test(text)) return text;
 	return text.replace(/\p{Cc}/gu, (character) => '\t\n\r'.includes(character) ? character : '\uFFFD')
 		.replace(/[\uD800-\uDFFF\uFFFE\uFFFF]/gu, '\uFFFD')
 		.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -44,17 +46,70 @@ export function systemXml(sections: Record<string, string>, literalSection?: str
 }
 
 export function neutralizePromptTags(text: string): string {
-	return text.replace(reserved, '&lt;');
+	return text.includes('<') ? text.replace(reserved, '&lt;') : text;
+}
+
+function plainText(message: Message) {
+	return !message.promptSections?.length && (message.role !== 'user' || (!message.taskPrompt && !message.conversationSource));
+}
+
+/** 原文中的保留标签把一个 < 换为 &lt;，恰好多三个 ASCII 字节，JSON 转义与此无交集。 */
+function tagExpansion(text: string): number {
+	if (!text.includes('<')) return 0;
+	let extra = 0;
+	while (reserved.test(text)) extra += 3;
+	return extra;
+}
+
+const entities = /[&<>]/g;
+
+function taskTag({ assignment, notice }: NonNullable<Message['taskPrompt']>): PromptSection['tag'] {
+	return notice ? 'subagent-notice' : assignment ? 'subagent-assignment' : 'user-request';
+}
+
+function xmlExpansion(tag: PromptSection['tag'], text: string): number | undefined {
+	// 需要处理控制字符或非法码元时，交给正式渲染逻辑。
+	if (/[\p{Cc}\uD800-\uDFFF\uFFFE\uFFFF]/u.test(text)) return;
+	let expansion = 0;
+	while (entities.test(text)) expansion += text[entities.lastIndex - 1] === '&' ? 4 : 3;
+	// 标签各出现两次，换行计入 JSON 转义后的字节数。
+	return expansion + 2 * Buffer.byteLength(tag) + '<>\\n\\n</>'.length;
+}
+
+/** 统计正文之外的字节。单段任务与资料直接计量，来源、计划和复合消息仍走完整发送格式。 */
+export function promptExpansion(message: Message): number | undefined {
+	const { content, promptSections } = message;
+	if (message.role === 'user') {
+		if (message.conversationSource) return;
+		const task = message.taskPrompt;
+		if (task) {
+			if (task.approvedPlan || promptSections?.length || task.instruction !== content.length || task.references || task.quotes) return;
+			return xmlExpansion(taskTag(task), content);
+		}
+	}
+	if (!promptSections?.length) return tagExpansion(content);
+	if (promptSections.length !== 1) return;
+	const { tag, text } = promptSections[0]!;
+	if (typeof text !== 'string' || tags.indexOf(tag) <= 0) return;
+	const expansion = xmlExpansion(tag, text);
+	if (expansion === undefined) return;
+	// 非空正文与附加段之间有两个换行，资料本身不重复计外围引号。
+	const separator = content ? '\\n\\n'.length : 0;
+	return tagExpansion(content) + separator + expansion + Buffer.byteLength(JSON.stringify(text)) - 2;
 }
 
 export function promptText(message: Message): string {
 	const { content, taskPrompt } = message;
+	// 普通问答和工具回执没有附加段，仍需转义保留标签，但无需构造、过滤和拼接空段落。
+	if (plainText(message)) {
+		return neutralizePromptTags(content);
+	}
 	const sections: PromptSection[] = [];
 	if (taskPrompt && message.role === 'user') {
-		const { instruction, references, quotes, assignment, notice, approvedPlan } = taskPrompt;
+		const { instruction, references, quotes, approvedPlan } = taskPrompt;
 		const referenceEnd = instruction + references;
 		const quoteEnd = referenceEnd + quotes;
-		sections.push({ tag: notice ? 'subagent-notice' : assignment ? 'subagent-assignment' : 'user-request', text: content.slice(0, approvedPlan?.[0] ?? instruction) });
+		sections.push({ tag: taskTag(taskPrompt), text: content.slice(0, approvedPlan?.[0] ?? instruction) });
 		if (references) sections.push({ tag: 'selected-material', text: content.slice(instruction, referenceEnd).trimStart() });
 		if (quotes) sections.push({ tag: 'quoted-conversation', text: content.slice(referenceEnd, quoteEnd).trimStart() });
 		if (quoteEnd < content.length) sections.push({ tag: 'goal-context', text: content.slice(quoteEnd).trimStart() });
@@ -65,9 +120,13 @@ export function promptText(message: Message): string {
 		sections.push({ tag: 'reference-material', text: JSON.stringify({ sourceConversation: source.conversationId, title: source.title, sideChat: source.sideChat }) });
 	}
 	sections.push(...message.promptSections ?? []);
-	const blocks = sections.filter(({ tag, text }) => typeof text === 'string' && tags.slice(1).includes(tag))
-		.map(({ tag, text }) => `<${tag}>\n${xmlText(text)}\n</${tag}>`);
-	return [taskPrompt && message.role === 'user' ? '' : neutralizePromptTags(content), ...blocks].filter(Boolean).join('\n\n');
+	let result = taskPrompt && message.role === 'user' ? '' : neutralizePromptTags(content);
+	for (const { tag, text } of sections) {
+		if (typeof text !== 'string' || tags.indexOf(tag) <= 0) continue;
+		if (result) result += '\n\n';
+		result += `<${tag}>\n${xmlText(text)}\n</${tag}>`;
+	}
+	return result;
 }
 
 export function promptMessage(...promptSections: PromptSection[]): Message {

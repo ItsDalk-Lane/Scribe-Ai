@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from 'react';
 import type { ExecutionMode, SavedRun, ScribeServices, SessionController, SubagentSnapshot, TaskRequest } from '../../types';
 import type { ChatExecution, DisplayedRun } from '../context';
 import type { SteerRow } from '../chatTimeline';
@@ -49,6 +50,18 @@ export default function ChatConversationBody({
 	automaticReview, openAgent, subagentNames, receivedSubmissions, managingHistory, addQuote, askSideChatQuote, busy, hasActiveAgents,
 	editTurn, forkTurn, selected, open, subagents, executionMode, metrics, questionVisible, readOnly,
 }: ChatConversationBodyProps) {
+	const renderActivity = useCallback((taskId: string) => renderSubagentsActivity({
+		taskId, agents: agentSnapshot.agents, onSelect: openAgent, received: receivedSubmissions,
+	}), [agentSnapshot.agents, openAgent, receivedSubmissions]);
+	const messages = shownExecution.state?.messages;
+	const linkedJobIds = useMemo(() => {
+		const ids = new Set<string>();
+		for (const { state } of shownHistory) {
+			for (const row of state.messages) if (row.generatedVideoJobId) ids.add(row.generatedVideoJobId);
+		}
+		for (const row of messages ?? []) if (row.generatedVideoJobId) ids.add(row.generatedVideoJobId);
+		return ids;
+	}, [shownHistory, messages]);
 	return <>
 		{landing ? <h1 className="scribe-chat-hero">
 			<svg className="scribe-chat-icon" viewBox="0 0 100 100" aria-hidden="true">
@@ -62,12 +75,10 @@ export default function ChatConversationBody({
 			editingSteerId={editing?.steerId}
 			automaticReview={automaticReview} questionVisible={questionVisible}
 				submissions={agentSnapshot.submissions} inspectSubagent={openAgent} subagentNames={subagentNames}
-			renderActivity={(taskId) => renderSubagentsActivity({ taskId, agents: agentSnapshot.agents, onSelect: openAgent, received: receivedSubmissions })}
+			renderActivity={renderActivity}
 			onQuoteSelection={readOnly || loading || managingHistory ? undefined : addQuote}
 			onSideChatSelection={readOnly || loading || managingHistory ? undefined : (quote) => void askSideChatQuote(quote)}
-			trailingActivity={<UnlinkedGeneratedVideoJobs app={services.app} linkedJobIds={new Set([
-				...shownHistory.flatMap(({ state }) => state.messages), ...(shownExecution.state?.messages ?? []),
-			].flatMap(({ generatedVideoJobId }) => generatedVideoJobId ? [generatedVideoJobId] : []))} />}
+			trailingActivity={<UnlinkedGeneratedVideoJobs app={services.app} linkedJobIds={linkedJobIds} />}
 			onEdit={readOnly || busy || loading || hasActiveAgents ? undefined : editTurn}
 			onFork={readOnly || busy || loading ? undefined : (id) => void forkTurn(id)}
 			onSteerEdit={readOnly || busy || loading || hasActiveAgents ? undefined : editTurn} />

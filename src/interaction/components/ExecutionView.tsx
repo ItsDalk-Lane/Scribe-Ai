@@ -80,9 +80,9 @@ export default function ExecutionView({
 	const liveId = execution.state?.taskId;
 	const liveReport = liveId ? reports?.[liveId] : undefined;
 	const last = liveId ?? restored.at(-1)?.id;
-	const entries = liveId
-		? [...savedEntries, { id: liveId, ...chatTurnPreview(execution, liveRequest?.instruction, liveReport) }]
-		: savedEntries;
+	const showTurns = !loading && savedEntries.length > (liveId ? 0 : 1);
+	const liveEntry = showTurns && liveId
+		? { id: liveId, ...chatTurnPreview(execution, liveRequest?.instruction, liveReport) } : undefined;
 
 	useLayoutEffect(() => {
 		follow.current = true;
@@ -152,20 +152,22 @@ export default function ExecutionView({
 		};
 	}, []);
 
-	const turns = restored.map(({ id, subagentReport, ...run }) =>
+	const savedTurns = useMemo(() => restored.map(({ id, subagentReport, ...run }) =>
 		<ChatTurn key={id} app={app} skills={skills} expanded={expanded} toggleExpanded={toggleExpanded} editing={editingId === id}
 			completedActivity={renderActivity?.(id)}
 			subagentReport={reports?.[id] ?? subagentReport}
 			submissions={submissions} inspectSubagent={inspectSubagent} subagentNames={subagentNames}
 			onEdit={onEdit && (() => onEdit(id))} onFork={onFork && (() => onFork(id))} readOnly={temporary}
-			editingSteerId={editingSteerId} onSteerEdit={onSteerEdit && ((row) => onSteerEdit(id, row))} {...run} />);
-	if (liveId) turns.push(<ChatTurn key={liveId} app={app} skills={skills} execution={execution}
+			editingSteerId={editingSteerId} onSteerEdit={onSteerEdit && ((row) => onSteerEdit(id, row))} {...run} />),
+		[restored, app, skills, expanded, toggleExpanded, editingId, renderActivity, reports, submissions, inspectSubagent,
+			subagentNames, onEdit, onFork, temporary, editingSteerId, onSteerEdit]);
+	const turns = liveId ? [...savedTurns, <ChatTurn key={liveId} app={app} skills={skills} execution={execution}
 		completedActivity={renderActivity?.(liveId)} subagentReport={liveReport}
 		submissions={submissions} inspectSubagent={inspectSubagent} subagentNames={subagentNames}
-		request={liveRequest} model={liveModel} expanded={expanded} toggleExpanded={toggleExpanded} readOnly={temporary} automaticReview={automaticReview} live />);
+		request={liveRequest} model={liveModel} expanded={expanded} toggleExpanded={toggleExpanded} readOnly={temporary} automaticReview={automaticReview} live />] : savedTurns;
 
-	function jumpTo(id: string, target = Array.from(content.current?.querySelectorAll<HTMLElement>(':scope > .scribe-chat-run') ?? [])
-		.find((row) => row.dataset.taskId === id)) {
+	const jumpTo = useCallback((id: string, target = Array.from(content.current?.querySelectorAll<HTMLElement>(':scope > .scribe-chat-run') ?? [])
+		.find((row) => row.dataset.taskId === id)) => {
 		const element = scroll.current;
 		const column = content.current;
 		if (!element || !column || !target?.isConnected) return;
@@ -176,7 +178,7 @@ export default function ExecutionView({
 		follow.current = id === last && element.scrollHeight - element.scrollTop - element.clientHeight < 32;
 		setAway(!follow.current);
 		setCurrent(id);
-	}
+	}, [last]);
 
 	return (
 		<div className="scribe-execution-view">
@@ -202,7 +204,7 @@ export default function ExecutionView({
 			</div>
 			{!loading && (onQuoteSelection || onSideChatSelection) && <TranscriptSelection key={conversationId} scroll={scroll}
 				content={content} onQuote={onQuoteSelection} onSideChat={onSideChatSelection} />}
-			{!loading && entries.length > 1 && <TurnNavigator key={`${conversationId}:turns`} entries={entries} current={current} onJump={jumpTo} />}
+			{showTurns && <TurnNavigator key={`${conversationId}:turns`} entries={savedEntries} liveEntry={liveEntry} current={current} onJump={jumpTo} />}
 			{!loading && current && <HeadingNavigator key={`${conversationId}:headings`} content={content} scroll={scroll}
 				current={current} onJump={jumpTo} />}
 			{!loading && away && (

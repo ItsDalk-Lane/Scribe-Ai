@@ -4,7 +4,7 @@ import { constants, createWriteStream } from 'node:fs';
 import { lstat, mkdir, mkdtemp, open, realpath, rename, rm } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { GENERATED_MEDIA_CACHE_PREFIX, isGeneratedMediaRef, scribeDataPaths } from '../../orchestration/storage/paths';
+import { GENERATED_MEDIA_CACHE_PREFIX, isGeneratedMediaRef, scribeConversationPaths } from '../../orchestration/storage/paths';
 import { normalizeMediaDirectory } from '../../orchestration/settings/mediaSettings';
 import { withinWorkspace } from '../../orchestration/workspace';
 import type { GeneratedMediaRef, ToolContext } from '../../types';
@@ -82,7 +82,7 @@ export async function saveGeneratedMedia(destination: MediaDestination, kind: Ge
 	const root = await realpath(destination.cwd);
 	const custom = await checkMediaDirectory(destination, true);
 	const stage = custom ? await mkdtemp(join(custom, '.scribe-media-')) : createSpillDirectory({
-		cacheDirectory: scribeDataPaths(destination.cwd).conversations,
+		cacheDirectory: scribeConversationPaths(destination.cwd).conversations,
 		conversationId: destination.conversationId, subagentId: destination.subagentId,
 	}, GENERATED_MEDIA_CACHE_PREFIX);
 	if (!stage) throw new Error('无法建立生成媒体的缓存目录。');

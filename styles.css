@@ -9995,6 +9995,20 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	height: min(38rem, 70vh);
 	overflow: auto;
 }
+.scribe-side-chat-modal {
+	width: min(48rem, 92vw);
+}
+.scribe-side-chat-modal > .modal-content {
+	height: min(46rem, 80vh);
+	overflow: hidden;
+}
+.scribe-subagent-modal {
+	width: min(56rem, 92vw);
+}
+.scribe-subagent-modal > .modal-content {
+	height: min(44rem, 76vh);
+	overflow: auto;
+}
 .scribe-ui .scribe-usage {
 	display: flex;
 	flex-direction: column;

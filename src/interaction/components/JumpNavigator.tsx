@@ -16,6 +16,7 @@ interface JumpEntry {
 
 interface Props<Entry extends JumpEntry> {
 	entries: Entry[];
+	liveEntry?: Entry;
 	current?: string;
 	label: string;
 	/** The transcript's other edge; the preview and the compact list then open toward the transcript. */
@@ -27,7 +28,7 @@ interface Props<Entry extends JumpEntry> {
 }
 
 export default function JumpNavigator<Entry extends JumpEntry>({
-	entries, current, label, edge = 'start', icon = 'list', onJump, renderPreview, renderListLabel,
+	entries, liveEntry, current, label, edge = 'start', icon = 'list', onJump, renderPreview, renderListLabel,
 }: Props<Entry>) {
 	const listId = useId();
 	const nav = useRef<HTMLElement>(null);
@@ -41,8 +42,10 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 	const [open, setOpen] = useState(false);
 	const [anchor, setAnchor] = useState<{ id: string; element: HTMLButtonElement }>();
 	const hostDocument = useHostDocument();
-	const preview = !compact && anchor ? entries.find(({ id }) => id === anchor.id) : undefined;
-	const previewIndex = preview && entries.indexOf(preview);
+	const preview = !compact && anchor
+		? entries.find(({ id }) => id === anchor.id) ?? (liveEntry?.id === anchor.id ? liveEntry : undefined) : undefined;
+	const previewIndex = preview && (preview === liveEntry ? entries.length : entries.indexOf(preview));
+	const previewId = preview?.id;
 	const showPreview = preview?.hasPreview === true;
 	const expanded = compact && open;
 	const source = expanded ? toggle : showPreview ? anchor?.element : undefined;
@@ -55,11 +58,11 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 		setOpen(false);
 		setAnchor(undefined);
 	}, []);
-	function jump(id: string) {
+	const jump = useCallback((id: string) => {
 		if (compact) toggle?.focus({ preventScroll: true });
 		close();
 		onJump(id);
-	}
+	}, [compact, toggle, close, onJump]);
 
 	useLayoutEffect(() => {
 		const container = nav.current?.closest('.scribe-app');
@@ -147,24 +150,27 @@ export default function JumpNavigator<Entry extends JumpEntry>({
 		};
 	}, [expanded, preview, showPreview, panel, close, hostDocument]);
 
-	function reveal(id: string, element: HTMLButtonElement) {
-		if (!compact) setAnchor({ id, element });
-	}
-
-	const items = (!compact || expanded) && <ol className="scribe-turn-nav-items" id={listId} ref={setList}>
-		{entries.map((entry, index) => {
-			const distance = previewIndex === undefined ? 0 : Math.abs(previewIndex - index);
-			return <ListItem key={entry.id} data-previewed={preview?.id === entry.id || undefined}
-				data-preview-distance={distance > 0 && distance <= 3 ? distance : undefined}>
-				<Button variant="ghost" size="sm" className="scribe-turn-marker"
-					aria-current={current === entry.id ? 'location' : undefined} aria-label={entry.label}
-					onMouseEnter={event => reveal(entry.id, event.currentTarget)}
-					onFocus={event => reveal(entry.id, event.currentTarget)} onClick={() => jump(entry.id)}>
-					<span className="scribe-turn-tick" aria-hidden="true" />
-					{compact && <span className="scribe-turn-nav-label" aria-hidden="true">{renderListLabel(entry)}</span>}
-				</Button>
-			</ListItem>;
-		})}
+	// 预览和当前轮次仍实时更新。保留历史标记在同一层的键，回答转为历史时不丢失焦点。
+	const marker = useCallback((entry: Entry, index: number) => {
+		const distance = previewIndex === undefined ? 0 : Math.abs(previewIndex - index);
+		const reveal = (element: HTMLButtonElement) => {
+			if (!compact) setAnchor({ id: entry.id, element });
+		};
+		return <ListItem key={entry.id} data-previewed={previewId === entry.id || undefined}
+			data-preview-distance={distance > 0 && distance <= 3 ? distance : undefined}>
+			<Button variant="ghost" size="sm" className="scribe-turn-marker"
+				aria-current={current === entry.id ? 'location' : undefined} aria-label={entry.label}
+				onMouseEnter={event => reveal(event.currentTarget)}
+				onFocus={event => reveal(event.currentTarget)} onClick={() => jump(entry.id)}>
+				<span className="scribe-turn-tick" aria-hidden="true" />
+				{compact && <span className="scribe-turn-nav-label" aria-hidden="true">{renderListLabel(entry)}</span>}
+			</Button>
+		</ListItem>;
+	}, [previewId, previewIndex, compact, current, jump, renderListLabel]);
+	const visible = !compact || expanded;
+	const markers = useMemo(() => visible ? entries.map(marker) : [], [visible, entries, marker]);
+	const items = visible && <ol className="scribe-turn-nav-items" id={listId} ref={setList}>
+		{liveEntry ? [...markers, marker(liveEntry, entries.length)] : markers}
 	</ol>;
 	return <nav className="scribe-turn-navigator" data-compact={compact || undefined} data-edge={edge === 'end' ? edge : undefined}
 		aria-label={label} ref={nav}

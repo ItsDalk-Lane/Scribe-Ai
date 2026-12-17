@@ -30,6 +30,9 @@ export const emptyExecution: ChatExecution = { state: null, turn: 0, items: [] }
 function terminalNotice(state: RunState): NoticeRow | undefined {
 	const { status } = state;
 	switch (status) {
+		case 'partial':
+			return state.error ? { kind: 'notice', id: `status:${state.taskId}:${state.turn}:partial`,
+				code: status, tone: 'warning', detail: state.error } : undefined;
 		case 'failed':
 		case 'cancelled':
 		case 'interrupted':

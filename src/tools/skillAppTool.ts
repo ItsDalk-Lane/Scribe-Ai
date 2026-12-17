@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { assertViewFragment, ensureConversationViewDirectory } from '../orchestration/storage/interactiveViews';
 import { safeResourcePath } from '../skills/library/vaultAdapter';
 import { conversationIdPattern } from '../orchestration/storage/paths';
-import type { ToolContext, ToolExecutor, ToolModule, ToolRegistry } from '../types';
+import type { ProgrammaticReadPage, ToolContext, ToolExecutor, ToolModule, ToolRegistry } from '../types';
 import { fileToolInput, prepareFileChange, requiredText } from './support/fileAccess';
 import { checkedLines, checkedProgramCitations, programmaticReadName, scopedProgramTools } from './programmaticRead';
 import { runNodeAppBackend } from './support/nodeAppBackend';
@@ -73,11 +73,15 @@ async function nodeData(code: string, input: unknown, tools: AppCapability[], ct
 		if (!builtin?.isReadOnly || builtin.mcp || builtin.destructive || !allowed(builtin) || !(builtin.isVisible?.(scoped) ?? true)) {
 			return { ok: false, content: '当前任务未获准执行这项只读操作。' };
 		}
-		const result = await executor.execute({ id, name: tool, input: args }, { ...scoped, approve: undefined });
+		let page: ProgrammaticReadPage | undefined;
+		const result = await executor.execute({ id, name: tool, input: args }, {
+			...scoped, approve: undefined, programmaticReadPage: value => { page = value; },
+		});
 		if (result.isError || tool !== 'Read') return { ok: !result.isError, content: result.content.slice(0, 10_000) };
-		const receipt = checkedLines(result, String(args.file_path));
+		const receipt = checkedLines(result, String(args.file_path), page);
 		sources.set(calls, receipt);
-		return { ok: true, source: calls, path: receipt.path, lines: Array.from(receipt.lines, ([line, text]) => ({ line, text })) };
+		return { ok: true, source: calls, path: receipt.path, nextOffset: page?.nextOffset,
+			...(page?.partial && { partial: true }), lines: Array.from(receipt.lines, ([line, text]) => ({ line, text })) };
 	}, ctx.signal, directory);
 	const envelope = outcome && typeof outcome === 'object' && Object.prototype.hasOwnProperty.call(outcome, 'result')
 		? fileToolInput(outcome, ['result', 'citations']) : { result: outcome };

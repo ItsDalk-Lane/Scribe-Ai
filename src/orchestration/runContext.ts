@@ -16,7 +16,7 @@ import { conversationIdPattern } from './storage/paths';
 import { createReadDelivery } from '../runtime/readDelivery';
 import type { ExecutionMode, RunContext, Task } from '../types';
 
-const sideChatTools = new Set([...readOnlySkillTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName]);
+const sideChatTools = new Set([deferredSearchName, ...readOnlySkillTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName]);
 
 const dialogTools = new Set(['Read', 'Glob', 'Grep', obsidianSearchToolName, webSearchToolName, webFetchToolName,
 	deferredSearchName, deferredInvokeName]);

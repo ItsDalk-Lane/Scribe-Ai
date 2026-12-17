@@ -106,6 +106,7 @@ function JobItem({ row, expanded, jobs, conversationId, now, kill, onToggle }: {
 	onToggle: () => void;
 	kill?: { state: KillState; onPress: () => void };
 }) {
+	const [saving, setSaving] = useState(false);
 	const text = uiText();
 	const { job } = row;
 	const live = isLive(job);
@@ -115,7 +116,7 @@ function JobItem({ row, expanded, jobs, conversationId, now, kill, onToggle }: {
 	const [copied, setCopied] = useState(false);
 	const jobId = String(job.id);
 	useEffect(() => {
-		if (!expanded) return;
+		if (!expanded) { setOutput(''); return; }
 		const snapshot = () => setOutput(jobs.outputSnapshot(conversationId, jobId) ?? job.content ?? '');
 		snapshot();
 		const win = rowButton.current?.ownerDocument.defaultView;
@@ -217,7 +218,12 @@ function JobItem({ row, expanded, jobs, conversationId, now, kill, onToggle }: {
 					</Button>
 				)}
 			</div>
-			{job.saveFailed && <div className="scribe-job-notice" role="alert">{text.chatBackgroundSaveFailed}</div>}
+			{job.saveFailed && <div className="scribe-job-notice" role="alert">{text.chatBackgroundSaveFailed}
+				<Button variant="ghost" size="sm" disabled={saving} onClick={() => {
+					setSaving(true);
+					void jobs.retrySave(conversationId, job.id).catch(() => false).finally(() => setSaving(false));
+				}}>{text.chatBackgroundRetrySave}</Button>
+			</div>}
 			{expanded && observable && (
 				<div className="scribe-job-panel">
 					<div className="scribe-job-terminal">
@@ -452,10 +458,10 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 	const clearSettled = (): void => {
 		setCleared((previous) => {
 			const next = new Set(previous);
-			for (const { job } of settledRows) next.add(String(job.id));
+			for (const { job } of settledRows) if (!job.saveFailed) next.add(String(job.id));
 			return next;
 		});
-		setExpandedKeys(previous => new Set([...previous].filter(key => !settledRows.some(({ job }) => String(job.id) === key))));
+		setExpandedKeys(previous => new Set([...previous].filter(key => !settledRows.some(({ job }) => !job.saveFailed && String(job.id) === key))));
 	};
 
 	const toggleJob = (key: string) => {
@@ -616,7 +622,7 @@ export default function BackgroundShellJobs({ jobs, conversationId }: { jobs: Sh
 								</span>
 								{text.chatBackgroundSettledCount.replace('{count}', String(settledRows.length))}
 							</Button>
-							<Button variant="ghost" size="sm" className="scribe-job-clear" onClick={clearSettled}>
+							<Button variant="ghost" size="sm" className="scribe-job-clear" disabled={settledRows.every(({ job }) => job.saveFailed)} onClick={clearSettled}>
 								{text.chatBackgroundClear}
 							</Button>
 						</ListItem>

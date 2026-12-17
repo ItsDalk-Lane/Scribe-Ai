@@ -283,6 +283,9 @@ function range(value: unknown): boolean {
 
 function executionFacts(value: unknown): boolean {
 	return record(value)
+		&& (value.searchPage === undefined || (record(value.searchPage) && typeof value.searchPage.complete === 'boolean'
+			&& (value.searchPage.nextOffset === undefined || count(value.searchPage.nextOffset))
+			&& (value.searchPage.partial === undefined || value.searchPage.partial === true)))
 		&& (value.exitCode === undefined || value.exitCode === null || count(value.exitCode))
 		&& (value.stdoutBytes === undefined || count(value.stdoutBytes))
 		&& (value.stderrBytes === undefined || count(value.stderrBytes))
@@ -733,14 +736,11 @@ export function isSessionHeader(value: unknown): value is SessionHeader {
  * 本版本不认识、且写入方声明可安全跳过的记录。
  * 已知类型结构损坏不在此列，仍由严格校验报错——数据损坏不能被跳过掩盖。
  */
-export function isSkippableRecord(line: string): boolean {
-	// 信封与 type 都在行首，先匹配一次排除已知类型，避免对超长行重复整体解析。
+function skippableRecord(value: unknown, line: string): boolean {
+	if (!record(value) || value.sk !== true || knownRecordTypes.has(String(value.type))) return false;
+	// 兼容旧版对重名字段或嵌套类型的保守处理。已出现已知类型时仍须通过严格校验。
 	const declared = /"type":"([a-z0-9_-]+)"/u.exec(line);
-	if (declared && knownRecordTypes.has(declared[1]!)) return false;
-	try {
-		const value: unknown = JSON.parse(line);
-		return record(value) && !knownRecordTypes.has(String(value.type)) && value.sk === true;
-	} catch { return false; }
+	return !declared || !knownRecordTypes.has(declared[1]!);
 }
 
 /**
@@ -780,9 +780,12 @@ function upgradeSavedReplies(entry: unknown): void {
 	}
 }
 
-export function parseConversationEntry(line: string, number: number): ConversationEntry {
+export function parseConversationEntry(line: string, number: number): ConversationEntry;
+export function parseConversationEntry(line: string, number: number, skipUnknown: true): ConversationEntry | undefined;
+export function parseConversationEntry(line: string, number: number, skipUnknown = false): ConversationEntry | undefined {
 	try {
 		const value: unknown = JSON.parse(line);
+		if (skipUnknown && skippableRecord(value, line)) return;
 		upgradeSavedReplies(value);
 		if (isMainEntry(value)) {
 			if (value.type === 'subagent-result') throw new Error('结构校验记录必须属于子任务。');
@@ -870,6 +873,13 @@ function cutRunMessages(run: SavedRun, messageId: string) {
 
 /** 恢复历史和停留位置。未写入结束状态的任务显示为中断。 */
 export async function replayConversation(id: string, entries: AsyncIterable<ConversationEntry> | Iterable<ConversationEntry>): Promise<ConversationSnapshot> {
+	const replay = createConversationReplay(id);
+	for await (const item of entries) replay.observe(item);
+	return replay.finish();
+}
+
+/** 磁盘分块与内存回放共用同一份状态转换，读完全部记录才处理未结束的任务。 */
+export function createConversationReplay(id: string) {
 	const runs = new Map<string, SavedRun>();
 	const queue = new Map<string, QueuedMessage>();
 	const finished = new Set<string>();
@@ -884,7 +894,7 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 	let position = 0;
 	let header = false;
 	let kind: ConversationSnapshot['kind'];
-	for await (const item of entries) {
+	const observe = (item: ConversationEntry) => {
 		const at = position++;
 		if (item.type === 'start' && item.task.request.conversationKind === 'dialog'
 			|| item.type === 'queue-add' && item.message.request.conversationKind === 'dialog') kind = 'dialog';
@@ -911,25 +921,25 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 			if (manualCompaction && (!runs.has(manualCompaction.throughTaskId)
 				|| (item.messageId !== undefined && item.taskId === manualCompaction.throughTaskId))) manualCompaction = undefined;
 			// 队列属于整段对话，消费不因改写而撤销：与改写前保持一致。
-			continue;
+			return;
 		}
 		if (item.type === 'session') {
 			if (header || item.conversationId !== id || runs.size || queue.size || subagents.length || sideRecords.size) {
 				throw new ConversationRecordError('会话头必须是首条记录，且只有一条。');
 			}
 			header = true;
-			continue;
+			return;
 		}
-		if (item.type === 'segment') continue;
+		if (item.type === 'segment') return;
 		if (item.type === 'side-file' || item.type === 'side-usage') {
 			sideRecords.set(item.recordId, item);
 			sideIndex.set(item.recordId, at);
-			continue;
+			return;
 		}
 		if (item.type === 'subagent') {
 			subagents.push({ agentId: item.agentId, record: item.record, threadAfter: item.threadAfter ?? item.seq });
 			subagentPositions.push(at);
-			continue;
+			return;
 		}
 		replayQueueEntry(id, queue, item);
 		if (item.type === 'audit') {
@@ -939,13 +949,13 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 			if (audit.kind === 'manual-compaction-applied' && runs.has(audit.throughTaskId)) {
 				manualCompaction = { throughTaskId: audit.throughTaskId, text: audit.summary, ...(audit.requestId && { requestId: audit.requestId }) };
 			}
-			continue;
+			return;
 		}
-		if (isQueueEntry(item) || item.type === 'chat-tasks' || item.type === 'delivery') continue;
-		if (item.type === 'approval' && item.sideChatId) continue;
-		if (item.type === 'request' && item.snapshot.media) continue;
+		if (isQueueEntry(item) || item.type === 'chat-tasks' || item.type === 'delivery') return;
+		if (item.type === 'approval' && item.sideChatId) return;
+		if (item.type === 'request' && item.snapshot.media) return;
 		if ((item.type === 'request' || item.type === 'file-change' || item.type === 'file-summary' || item.type === 'rollback')
-			&& finished.has(item.taskId)) continue;
+			&& finished.has(item.taskId)) return;
 		if (item.type === 'start') {
 			const { task, model } = item;
 			if (runs.has(task.id)) throw new Error('对话中的任务编号无效或重复。');
@@ -957,14 +967,14 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 					...(count(task.createdAt) && task.createdAt > 0 ? { createdAt: task.createdAt } : {}) },
 				step: { phase: 'starting', turn: 0 },
 			});
-			continue;
+			return;
 		}
 		const run = runs.get(item.taskId);
 		if (!run) throw new Error('对话中的任务记录顺序无效。');
 		rememberAudit(run, item);
 		if (item.type === 'subagent-report') {
 			run.subagentReport = item.report;
-			continue;
+			return;
 		}
 		// 用户可以在任务结束后手动整理聊天，摘要用量仍归入这段记录。
 		if (finished.has(item.taskId) && !(item.type === 'auxiliary-usage' && item.usage.kind === 'summary')) {
@@ -1111,8 +1121,11 @@ export async function replayConversation(id: string, entries: AsyncIterable<Conv
 			default:
 				throw new ConversationRecordError('对话记录格式无效。');
 		}
-	}
-	for (const run of runs.values()) restoreInterruptedDraft(run);
-	return { id, ...(kind && { kind }), runs: [...runs.values()], ...(manualCompaction && { manualCompaction }), ...(queue.size ? { queue: [...queue.values()] } : {}),
-		...(subagents.length ? { subagents } : {}), ...(sideRecords.size ? { sideRecords: [...sideRecords.values()] } : {}) };
+	};
+	const finish = (): ConversationSnapshot => {
+		for (const run of runs.values()) restoreInterruptedDraft(run);
+		return { id, ...(kind && { kind }), runs: [...runs.values()], ...(manualCompaction && { manualCompaction }), ...(queue.size ? { queue: [...queue.values()] } : {}),
+			...(subagents.length ? { subagents } : {}), ...(sideRecords.size ? { sideRecords: [...sideRecords.values()] } : {}) };
+	};
+	return { observe, finish };
 }

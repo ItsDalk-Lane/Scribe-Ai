@@ -3,7 +3,7 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { assetPaths, copyConversationAssets, loadAssetPaths, removeVerifiedSource, saveAssetPaths, structuredAssetPaths, verifiedCopy } from './conversationAssets';
 import { ensurePrivateStoredDirectory, storageStat } from './jsonFile';
-import { conversationDirectory, conversationIdPattern, scribeDataPaths } from './paths';
+import { conversationDiagnosticName, conversationDirectory, conversationIdPattern, scribeDataPaths } from './paths';
 import type { ConversationStore } from '../../types';
 
 export function legacyConversationId(name: string): string | undefined {
@@ -70,7 +70,7 @@ export async function migrateConversationDirectories(vault: string, store: Conve
 	}
 	for (const { name } of logs) {
 		const id = identify(name.slice(0, -6));
-		if (id) await transfer(join(paths.logs, name), join(conversationDirectory(paths.conversations, id), 'diagnostics.jsonl'));
+		if (id) await transfer(join(paths.logs, name), join(conversationDirectory(paths.conversations, id), conversationDiagnosticName(id)));
 	}
 
 	const backupTasks = new Set(backups.map(({ name }) => name));
@@ -83,8 +83,9 @@ export async function migrateConversationDirectories(vault: string, store: Conve
 		const tasks = new Set<string>();
 		const files = [...(await list(directory)).filter((entry) => entry.isFile()).map(({ name }) => join(directory, name))];
 		for await (const file of regularFiles(join(directory, 'subagents'))) files.push(file);
+		const diagnostics = join(directory, conversationDiagnosticName(id));
 		for (const file of files) {
-			if (!/\.(?:jsonl(?:\.gz)?|json|md)$/u.test(file) || /(?:asset-paths\.json|diagnostics\.jsonl)$/u.test(file)) continue;
+			if (!/\.(?:jsonl(?:\.gz)?|json|md)$/u.test(file) || file.endsWith('asset-paths.json') || file === diagnostics) continue;
 			const bytes = await readFile(file);
 			const body = (file.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8');
 			for (const path of assetPaths(body.replaceAll('\\\\', '\\'))) {

@@ -1,7 +1,10 @@
+import { clearTimeout, setTimeout } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Buffer } from 'node:buffer';
 import type { App, WorkspaceLeaf } from 'obsidian';
-import { inspectBrowserPage, type PageRequest } from './browserPage';
+import type { Task } from '../../types';
+import { CHAT_VIEW_TYPE } from '../../constants';
+import { browserPageScript, type PageRequest } from './browserPage';
 
 export const webViewerType = 'webviewer';
 
@@ -25,6 +28,7 @@ export interface Guest {
 	sendInputEvent(event: { type: 'keyDown' | 'keyUp'; keyCode: string; modifiers?: string[] }): void;
 	capturePage(): Promise<{ toPNG(): Buffer; toJPEG(quality: number): Buffer }>;
 	getURL(): string;
+	loadURL(url: string): Promise<void>;
 	isLoadingMainFrame(): boolean;
 	executeJavaScriptInIsolatedWorld(world: number, scripts: { code: string }[]): Promise<unknown>;
 }
@@ -61,6 +65,26 @@ export function viewerFrames(guest: Guest) {
 export function viewerEnabled(app: App): boolean {
 	const internal = (app as App & { internalPlugins?: CorePlugins }).internalPlugins;
 	return Boolean(internal?.getEnabledPluginById?.(webViewerType));
+}
+
+// 打开网页可能刚好把发起任务的聊天盖住。只在下一次人工审批时返回该聊天，用户切到别处时不抢焦点。
+const browserOrigins = new WeakMap<Task, { chat: WorkspaceLeaf; viewer: WorkspaceLeaf }>();
+
+export function rememberViewerOrigin(task: Task, chat: WorkspaceLeaf | null, viewer: WorkspaceLeaf) {
+	if (chat?.view.getViewType() === CHAT_VIEW_TYPE && chat.parent === viewer.parent) browserOrigins.set(task, { chat, viewer });
+}
+
+export async function revealBrowserApproval(app: App, task: Task) {
+	const origin = browserOrigins.get(task);
+	if (!origin) return;
+	browserOrigins.delete(task);
+	const { chat, viewer } = origin;
+	try {
+		if (app.workspace.getMostRecentLeaf() === viewer && viewer.view.getViewType() === webViewerType
+			&& viewer.parent === chat.parent && app.workspace.getLeavesOfType(CHAT_VIEW_TYPE).includes(chat)) {
+			await app.workspace.revealLeaf(chat);
+		}
+	} catch { /* 切换或关闭标签不应改变审批本身。 */ }
 }
 
 export function revealViewerWindow(leaf: WorkspaceLeaf) {
@@ -101,13 +125,21 @@ export async function readyViewer(app: App, leaf: WorkspaceLeaf, signal: AbortSi
 	throw new Error('网页尚未就绪。请检查 Obsidian 中的标签是否可加载，再查看这个标签。');
 }
 
+/** 读取常在几毫秒内结束。完成、异常和取消都应释放本次的超时计时器。 */
+export function viewerDeadline(signal: AbortSignal, ms: number) {
+	signal.throwIfAborted();
+	const controller = new AbortController();
+	const scoped = AbortSignal.any([signal, controller.signal]);
+	const timer = setTimeout(() => controller.abort(), ms).unref();
+	return { signal: scoped, clear: () => clearTimeout(timer) };
+}
+
 export async function navigateViewer(guest: Guest, direction: string, signal: AbortSignal) {
 	const history = guest.navigationHistory;
 	if ((direction === 'back' && !history.canGoBack()) || (direction === 'forward' && !history.canGoForward())) {
 		throw new Error('当前标签没有对应的浏览历史。');
 	}
-	const timeout = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
-	timeout.throwIfAborted();
+	const { signal: timeout, clear } = viewerDeadline(signal, 10_000);
 	await new Promise<void>((resolve, reject) => {
 		const finish = (error?: unknown) => {
 			guest.off('did-navigate', moved);
@@ -127,27 +159,24 @@ export async function navigateViewer(guest: Guest, direction: string, signal: Ab
 			else if (direction === 'forward') history.goForward();
 			else guest.reload();
 		} catch (error) { finish(error); }
-	});
+	}).finally(clear);
 }
 
 type WithoutExpiry<T> = T extends PageRequest ? Omit<T, 'expires'> : never;
 type PageCommand = WithoutExpiry<PageRequest>;
 
-export async function timedViewerRequest<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
-	const deadline = AbortSignal.any([signal, AbortSignal.timeout(6_000)]);
-	deadline.throwIfAborted();
-	return new Promise((resolve, reject) => {
+export async function timedViewerRequest<T>(signal: AbortSignal, run: () => Promise<T>, timeoutMs = 6_000): Promise<T> {
+	const { signal: deadline, clear } = viewerDeadline(signal, timeoutMs);
+	return new Promise<T>((resolve, reject) => {
 		const cancel = () => reject(new Error(signal.aborted ? '网页操作已取消。' : '网页响应超时，请显示目标标签后重试。'));
 		deadline.addEventListener('abort', cancel, { once: true });
 		void Promise.resolve().then(() => { deadline.throwIfAborted(); return run(); })
 			.then(resolve, reject).finally(() => deadline.removeEventListener('abort', cancel));
-	});
+	}).finally(clear);
 }
 
 export async function runInViewer(guest: Guest, request: PageCommand, signal: AbortSignal, frame?: ViewerFrame): Promise<unknown> {
-	const parameters = JSON.stringify({ ...request, expires: Date.now() + 6_000 });
-	const code = `(() => { try { return { value: (${inspectBrowserPage.toString()})(${parameters}) }; }
-		catch (error) { return { error: String(error.message || error) }; } })()`;
+	const code = browserPageScript({ ...request, expires: Date.now() + 6_000 });
 	const answer = await timedViewerRequest(signal, () => {
 		if (!frame) return guest.executeJavaScriptInIsolatedWorld(1297, [{ code }]);
 		if (frame.origin !== request.origin || !viewerFrames(guest).some(item => item.frameTreeNodeId === frame.frameTreeNodeId)) {

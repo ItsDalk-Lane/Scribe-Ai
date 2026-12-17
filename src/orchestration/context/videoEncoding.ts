@@ -12,7 +12,7 @@ import { hasFileErrorCode } from '../../tools/support/pathUtils';
 import { openRemoteMedia } from '../../tools/support/remoteImage';
 import { createSpillDirectory } from '../../tools/support/resultSpill';
 import type { ModelVideo, RunContext } from '../../types';
-import { scribeDataPaths, VIDEO_CACHE_PREFIX } from '../storage/paths';
+import { scribeConversationPaths, VIDEO_CACHE_PREFIX } from '../storage/paths';
 import { MAX_VIDEO_BYTES, openVideoAttachment, type VideoSource } from './videoAttachments';
 
 const runFile = promisify(execFile);
@@ -74,7 +74,7 @@ async function* boundedSource(input: AsyncIterable<Buffer>, signal: AbortSignal,
 
 export async function prepareVideo(ctx: RunContext, source: VideoSource, signal: AbortSignal): Promise<ModelVideo & { sourceFingerprint?: string }> {
 	const directory = createSpillDirectory({
-		cacheDirectory: scribeDataPaths(ctx.vaultRoot ?? ctx.cwd).conversations, conversationId: ctx.task.request.conversationId,
+		cacheDirectory: scribeConversationPaths(ctx.vaultRoot ?? ctx.cwd).conversations, conversationId: ctx.task.request.conversationId,
 	}, VIDEO_CACHE_PREFIX);
 	if (!directory) throw new Error('无法创建视频处理所需的库内缓存目录。');
 	const input = join(directory, 'source');

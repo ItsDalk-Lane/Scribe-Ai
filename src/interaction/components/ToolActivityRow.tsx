@@ -14,16 +14,8 @@ import { formatToolInput, formatToolOutput, toolHeadingTarget, toolKind, toolTar
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
 import { Icon } from '../../ui/Icon';
-
-const toolIcons = {
-	read: 'file-text',
-	search: 'search',
-	write: 'file-plus',
-	edit: 'file-pen',
-	notebook: 'notebook-pen',
-	terminal: 'terminal',
-	generic: 'wrench',
-} satisfies Record<ReturnType<typeof toolKind>, string>;
+import { categoryPhrase, toolPresentation } from '../toolPresentation';
+import { uiLanguage } from '../uiLanguage';
 
 const toolStatusIcons = {
 	running: 'loader-circle',
@@ -48,7 +40,9 @@ export function ToolActivityGroup({
 	const text = uiText();
 	const kind = toolKind(call.name);
 	const question = call.name === askUserQuestionName;
-	const label = {
+	const [icon, category] = toolPresentation(call.name);
+	const label = (kind === 'generic' || category === 'page') && category !== 'other'
+		? categoryPhrase(category, count, uiLanguage()) : {
 		read: text.chatToolGroupRead,
 		search: text.chatToolGroupSearch,
 		write: text.chatToolGroupWrite,
@@ -58,7 +52,7 @@ export function ToolActivityGroup({
 		generic: text.chatToolGroupGeneric,
 	}[kind].replace('{count}', count.toLocaleString()).replace('{name}', () => question ? tr('ask-the-user') : call.label ?? call.name);
 	return (
-		<ActivityDisclosure className="scribe-tool-group" label={label} expanded={expanded} onToggle={onToggle}
+		<ActivityDisclosure className="scribe-tool-group" icon={icon} label={label} expanded={expanded} onToggle={onToggle}
 			plain={count === 1} keepMounted preview={shellOutput && <ShellPreview output={shellOutput} />}>
 			<div className="scribe-tool-group-rows">{children}</div>
 		</ActivityDisclosure>
@@ -92,7 +86,7 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 	const name = question ? tr('ask-the-user') : call.label ?? call.name;
 	const title = [name, target, outcome].filter(Boolean).join(' · ');
 	return (
-		<ActivityDisclosure className="scribe-tool-card" state={state} icon={toolIcons[kind]} label={name}
+		<ActivityDisclosure className="scribe-tool-card" state={state} icon={toolPresentation(call.name)[0]} label={name}
 			labelContent={target && <span className="scribe-tool-heading">
 				<span>{name}</span><bdi>{target}</bdi>
 			</span>}

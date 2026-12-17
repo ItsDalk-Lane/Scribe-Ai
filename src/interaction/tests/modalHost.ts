@@ -101,7 +101,8 @@ export function mockModalHost(t: TestContext) {
 					register(_modifiers, _key, handler) { this.handle = handler; return handler; }
 					unregister() { this.handle = undefined; }
 				};
-				exports.Component = class {};
+				exports.Component = class { load() {} unload() {} registerDomEvent() {} register() {} };
+				exports.MarkdownRenderer = { async render(_app, text, el) { el.textContent = text; } };
 				exports.ItemView = class {
 					constructor(leaf) { this.contentEl = leaf?.contentEl; }
 				};

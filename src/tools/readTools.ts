@@ -1,15 +1,34 @@
-import { confirmNoteEvidence } from './noteEvidence';
+import { confirmNoteEvidence, hasNoteEvidence } from './noteEvidence';
 import { readNoteSource } from './noteSources';
 import { dialogAttachmentLabel, dialogAttachmentList } from '../orchestration/context/dialogAttachments';
 import type { PreparedTool, ToolContext, ToolDefinition, ToolModule } from '../types';
+import { lineWindow } from './support/lineWindow';
 import { cacheLineBatches } from './support/cacheLines';
 import { isSensitiveFile } from './support/fileBackups';
 import { fileFingerprint, fileToolInput, readToolFile, requiredText, TEXT_LINE_BREAK } from './support/fileAccess';
 import { isImageFile, readCachedImage, readImageFile } from './support/imageData';
-import { authorizedLineRange, recheckToolPath, resolveToolPath } from './support/pathUtils';
+import { assertReadAccess, authorizedLineRange, recheckToolPath, resolveToolPath } from './support/pathUtils';
 import { publicImageUrl, readRemoteImage } from './support/remoteImage';
 
 const MAX_READ_RESULT_CHARS = 100_000;
+const lineBudget = (path: string) => Math.max(0, MAX_READ_RESULT_CHARS - path.length - 240);
+
+const nonFileSource = /^(?:https?:|note-source:|attachment-report:)/iu;
+
+function isTextReference(ctx: ToolContext, file: string, requested: string) {
+	const attachments = ctx.dialogAttachments?.entries;
+	if (attachments && (attachments.has(file) || (file !== requested && attachments.has(requested)))) return false;
+	const refs = ctx.task.request.refs;
+	for (let i = 0; i < refs.length; i++) {
+		const ref = refs[i]!;
+		if (ref.pastedImage && (ref.path === file || ref.path === requested)) return false;
+	}
+	return true;
+}
+
+export function programTextAllowed(ctx: ToolContext, file: string, requested = file) {
+	return !isImageFile(file) && !nonFileSource.test(file) && isTextReference(ctx, file, requested);
+}
 
 export const readTool = {
 	name: 'Read',
@@ -31,8 +50,7 @@ export const readTool = {
 	async prepare(input: unknown, ctx: ToolContext, localReadOnly = false): Promise<PreparedTool> {
 		const args = fileToolInput(input, ['file_path', 'offset', 'limit', 'annotations_only']);
 		const file = requiredText(args, 'file_path');
-		if (ctx.programmaticRead && (args.annotations_only || isImageFile(file) || /^(?:https?:|note-source:|attachment-report:)/iu.test(file)
-			|| ctx.dialogAttachments?.entries.has(file) || ctx.task.request.refs.some(ref => ref.path === file && ref.pastedImage))) {
+		if (ctx.programmaticRead && (args.annotations_only || !programTextAllowed(ctx, file))) {
 			throw new Error('程序化取证只读取获准的本地文本文件。');
 		}
 		const offset = positiveInteger(args.offset, 'offset', 0) ?? 1;
@@ -45,10 +63,12 @@ export const readTool = {
 				const current = await recheckToolPath(ctx, target, 'read');
 				if (!current.vaultPath || current.stat?.nlink !== 1 || isSensitiveFile(ctx, current)) throw new Error('当前路径无法读取批注。');
 				const content = await readToolFile(ctx, current);
-				const block = await ctx.readNoteAnnotations!(current.vaultPath, content, authorizedLineRange(ctx, current));
+				const range = authorizedLineRange(ctx, current);
+				const block = await ctx.readNoteAnnotations!(current.vaultPath, content, range);
+				assertReadAccess(ctx, current, range?.[0] ?? 1, range?.[1]);
 				const rows = block?.split('\n').slice(1) ?? [];
 				const start = Math.max(1, offset), end = start + Math.min(limit ?? 10, 50) - 1;
-				return (await formatLines(current.vaultPath + '（共 ' + rows.length + ' 条批注）', [rows], start, end)).content;
+				return (await formatLines(current.vaultPath + '（共 ' + rows.length + ' 条批注）', rows, start, end)).content;
 			} };
 		}
 		if (file === 'note-source:list' || /^note-source:[a-f0-9]{64}$/u.test(file)) {
@@ -70,7 +90,7 @@ export const readTool = {
 			return { async run(): Promise<Awaited<ReturnType<PreparedTool['run']>>> {
 				const scope = await history.open(historical, ctx.signal);
 				const report = await history.analyze?.(scope, historical);
-				if (report !== undefined) return (await formatLines(file, [report.split(TEXT_LINE_BREAK)], Math.max(1, offset),
+				if (report !== undefined) return (await formatLines(file, report.split(TEXT_LINE_BREAK), Math.max(1, offset),
 					limit === undefined ? Infinity : Math.max(1, offset) + limit - 1)).content;
 				const prepared = await readTool.prepare({ ...args, file_path: historical.path }, { ...ctx, ...scope, dialogAttachments: undefined });
 				return prepared.run();
@@ -82,7 +102,7 @@ export const readTool = {
 				const report = ctx.attachmentReports?.get(file);
 				if (report === undefined || ctx.task.request.intent || !ctx.permissions.canSendOutbound()) throw new Error('本次任务没有这份附件解析报告。');
 				const start = Math.max(1, offset);
-				return (await formatLines(file, [report.split(TEXT_LINE_BREAK)], start, limit === undefined ? Infinity : start + limit - 1)).content;
+				return (await formatLines(file, report.split(TEXT_LINE_BREAK), start, limit === undefined ? Infinity : start + limit - 1)).content;
 			} };
 		}
 		if (ctx.task.request.refs.some((ref) => ref.pastedImage && !ref.lines && ref.path === file)) {
@@ -106,7 +126,7 @@ export const readTool = {
 			};
 		}
 		const target = await resolveToolPath(ctx, file, 'read', { requestApproval: !localReadOnly && !ctx.programmaticRead, readCache: !localReadOnly && !ctx.programmaticRead });
-		const image = isImageFile(file);
+		const image = !ctx.programmaticRead && isImageFile(file);
 		return {
 			parallelReadKey: localReadOnly && target.stat?.isFile() && target.stat.nlink === 1 && target.stat.ino > 0
 				&& target.vaultPath?.toLowerCase().endsWith('.md') ? `${target.stat.dev}/${target.stat.ino}` : undefined,
@@ -117,17 +137,38 @@ export const readTool = {
 					: `读取库外文件，从第 ${Math.max(offset, 1)} 行开始${limit === undefined ? '。' : `，最多读取 ${limit} 行。`}`,
 			} : undefined,
 			async run() {
-				const path = await recheckToolPath(ctx, target, 'read');
-				if (!path.cacheOutput) await ctx.projectRules?.include(path.absolutePath);
+				// 程序化读取只接受准备时已授权的本地文本。加载目录规则后再核对身份，
+				// 避免以等待前的版本命中旧正文。独立读取仍先核对审批目标。
+				if (ctx.programmaticRead && ctx.projectRules) await ctx.projectRules.include(target.absolutePath);
+				let path = await recheckToolPath(ctx, target, 'read');
+				let programSource;
+				if (ctx.programmaticRead) {
+					// 名字的格式不随读取改变。别名需另查实际路径，两者的附件身份都可能变化。
+					if (!programTextAllowed(ctx, path.displayPath, file)) {
+						throw new Error('程序化取证只读取获准的本地文本文件。');
+					}
+					programSource = await (ctx.readProgramFile ?? readToolFile)(ctx, path);
+					if (!isTextReference(ctx, path.displayPath, file)) throw new Error('文件不再允许按文本读取。');
+				} else if (!path.cacheOutput && ctx.projectRules) {
+					await ctx.projectRules.include(path.absolutePath);
+					if (ctx.allowEvidenceConfirmation && args.offset === undefined && args.limit === undefined && hasNoteEvidence(ctx.task, file)) {
+						path = await recheckToolPath(ctx, path, 'read');
+					}
+				}
 				const selection = authorizedLineRange(ctx, path);
 				if (ctx.allowEvidenceConfirmation && args.offset === undefined && args.limit === undefined && !selection && !path.requiresApproval
 					&& path.vaultPath === file && path.stat && !isSensitiveFile(ctx, path)) {
 					const confirmed = confirmNoteEvidence(ctx.task, file, path.stat);
-					if (confirmed) return confirmed;
+					if (confirmed) {
+						assertReadAccess(ctx, path, 1);
+						return confirmed;
+					}
 				}
 				if (image) {
 					if (selection || args.offset !== undefined || args.limit !== undefined) throw new Error('读取图片需要整份文件的授权，请勿指定行号。');
-					return { content: `已读取图片：${path.displayPath}`, images: [await readImageFile(path, ctx.signal)] };
+					const data = await readImageFile(path, ctx.signal);
+					assertReadAccess(ctx, path, 1);
+					return { content: `已读取图片：${path.displayPath}`, images: [data] };
 				}
 				const requestedStart = Math.max(offset, 1);
 				const start = Math.max(requestedStart, selection?.[0] ?? 1);
@@ -136,18 +177,44 @@ export const readTool = {
 					if (!path.stat?.size) return `${path.displayPath}（空文件）`;
 					return (await formatLines(path.displayPath, cacheLineBatches(ctx, path, MAX_READ_RESULT_CHARS), start, end)).content;
 				}
-				const content = await (ctx.readProgramFile ?? readToolFile)(ctx, path);
-				const fingerprint = selection ? undefined : fileFingerprint(content);
-				if (fingerprint) ctx.readFiles.set(path.absolutePath, fingerprint);
+				const source = programSource ?? await readToolFile(ctx, path);
+				const content = typeof source === 'string' ? source : source.text;
+				// 只读脚本的内部页由独立的版本与原文行回执核验，不会交给编辑工具作为整文件读取凭据。
+				ctx.programmaticSource?.(path, [start, end], file);
+				const internalPage = ctx.programmaticRead && ctx.readProgramFile && ctx.programmaticReadPage;
+				const fingerprint = selection || internalPage ? undefined : fileFingerprint(content);
 				const withPage = (text: string, start: number, end: number, lineCount: number) => fingerprint
 					? { content: text, fileRead: { path: path.absolutePath, fingerprint, start, end, lineCount } }
 					: text;
-				if (!content) return withPage(`${path.displayPath}（空文件）`, 0, 0, 0);
-				const lines = content.split(TEXT_LINE_BREAK);
-				if (lines.length > 1 && lines.at(-1) === '') lines.pop();
-				const result = await formatLines(path.displayPath, [lines], start, end);
+				const confirmRead = () => {
+					if (!ctx.programmaticSource) assertReadAccess(ctx, path, selection ? start : 1, selection ? end : undefined);
+					if (fingerprint) ctx.readFiles.set(path.absolutePath, fingerprint);
+				};
+				if (!content) {
+					confirmRead();
+					ctx.programmaticReadPage?.({ path: path.displayPath, lines: new Map(), complete: true });
+					return withPage(`${path.displayPath}（空文件）`, 0, 0, 0);
+				}
+				const cursor = typeof source !== 'string' ? source : fingerprint ? ctx.readCursor : undefined;
+				const { lines, lineCount } = lineWindow(content, start, end, lineBudget(path.displayPath), cursor, fingerprint);
+				const result = await formatLines(path.displayPath, lines, start, end, start - 1);
+				confirmRead();
+				if (ctx.programmaticReadPage) {
+					const delivered = new Map<number, string>();
+					// 只从实际交付的页面取引用，避免短行切片把已经淘汰的整份原文留到脚本结束。
+					let at = result.bodyOffset ?? 0;
+					for (let line = start; line <= result.lastComplete; line++) {
+						at += String(line).length + 1;
+						const end = at + lines[line - start]!.length;
+						delivered.set(line, result.content.slice(at, end));
+						at = end + 1;
+					}
+					ctx.programmaticReadPage({ path: path.displayPath, lines: delivered,
+						complete: !result.partial && result.nextOffset === undefined,
+						nextOffset: result.nextOffset, partial: result.partial });
+				}
 				return result.lastComplete < start ? result.content
-					: withPage(result.content, start - 1, result.lastComplete, lines.length);
+					: withPage(result.content, start - 1, result.lastComplete, lineCount!);
 			},
 		};
 	},
@@ -155,19 +222,19 @@ export const readTool = {
 
 export const readTools: ToolModule = () => [readTool];
 
-async function formatLines(path: string, batches: Iterable<string[]> | AsyncIterable<string[]>, start: number, end: number) {
-	const result: string[] = [];
-	let remaining = Math.max(0, MAX_READ_RESULT_CHARS - path.length - 240);
+async function formatLines(path: string, batches: string[] | AsyncIterable<string[]>, start: number, end: number, consumed = 0) {
+	// 末行确定后原位补标题。计数只包含实际交付的行。
+	const result: string[] = [''];
+	let remaining = lineBudget(path);
 	let clippedLine = false;
 	let more = false;
-	let consumed = 0;
-	page: for await (const batch of batches) {
+	function append(batch: string[]) {
 		for (let i = Math.max(0, start - 1 - consumed); i < batch.length && consumed + i < end; i++) {
 			const prefix = `${consumed + i + 1}\t`;
 			const line = batch[i]!;
 			const chars = prefix.length + line.length + 1;
 			if (chars > remaining) {
-				if (result.length) { more = true; break page; }
+				if (result.length > 1) { more = true; return false; }
 				result.push(prefix + line.slice(0, Math.max(0, remaining - prefix.length)));
 				clippedLine = true;
 				remaining = 0;
@@ -177,16 +244,27 @@ async function formatLines(path: string, batches: Iterable<string[]> | AsyncIter
 			}
 		}
 		consumed += batch.length;
-		if (consumed >= end) break;
+		return consumed < end;
 	}
-	const last = start + result.length - 1;
-	if (!result.length) return { content: `${path}（指定范围内没有可读取的行）`, lastComplete: last };
-	const notice = [];
-	if (clippedLine) notice.push(`第 ${start} 行过长，内容已截断。`);
-	if (more) notice.push(`还有未显示的内容，可用 offset=${last + 1} 继续读取。`);
+	// 普通文件和报告已在内存中。只有分块的缓存输出需要等待下一批并在够用时关闭读取。
+	if (Array.isArray(batches)) append(batches);
+	else {
+		for await (const batch of batches) {
+			if (!append(batch)) break;
+		}
+	}
+	const count = result.length - 1;
+	const last = start + count - 1;
+	if (!count) return { content: `${path}（指定范围内没有可读取的行）`, lastComplete: last };
+	result[0] = `${path}（第 ${start}–${last} 行）`;
+	if (clippedLine) result.push(`第 ${start} 行过长，内容已截断。`);
+	if (more) result.push(`还有未显示的内容，可用 offset=${last + 1} 继续读取。`);
 	return {
-		content: [`${path}（第 ${start}–${last} 行）`, ...result, ...notice].join('\n'),
+		content: result.join('\n'),
+		bodyOffset: result[0].length + 1,
 		lastComplete: clippedLine ? last - 1 : last,
+		nextOffset: more ? last + 1 : undefined,
+		partial: clippedLine ? true as const : undefined,
 	};
 }
 

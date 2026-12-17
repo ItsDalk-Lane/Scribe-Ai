@@ -343,3 +343,22 @@ void test('崩溃重开恢复已写下的助手草稿，续做关闭两类流且
 	assert.deepEqual(once.state.messages.map(({ content }) => content), ['写两段', '第一段已到达']);
 	assert.equal(once.recoveredReply, undefined);
 });
+
+void test('换段后段头尚未写完就退出，续写接上前一段最后一个序号，归档和明文一致', async (t) => {
+	const { directory, store } = await fixture(t);
+	for (const archived of [true, false]) {
+		for (const [index, tail] of ['', '{"seq":3,"ty'].entries()) {
+			const id = 'rotate-' + Number(archived) + '-' + index;
+			await store.append(id, [start(id, 'first', '开始'), finish('first')]);
+			if (archived) await store.archiveInactive(30, Date.now() + 400 * 86_400_000);
+			const next = join(directory, id + '.seg2.jsonl');
+			await writeFile(next, tail);
+			const reopened = createConversationStore(directory);
+			await reopened.append(id, [start(id, 'second', '继续'), finish('second')]);
+			const saved = (await readFile(next, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { seq: number; firstSeq?: number });
+			assert.deepEqual(saved.map(item => item.seq), [4, 5, 6]);
+			assert.equal(saved[0]?.firstSeq, 4);
+			assert.deepEqual((await reopened.load(id)).runs.map(run => run.state.taskId), ['first', 'second']);
+		}
+	}
+});

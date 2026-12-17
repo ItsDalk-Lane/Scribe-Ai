@@ -1,9 +1,12 @@
+import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
 import { completeNoteEvidence, evidenceNames, noteEvidence, rememberNoteEvidence } from './noteEvidence';
 import { isSensitiveFile } from './support/fileBackups';
 import type { App } from 'obsidian';
 import type { ToolContext, ToolModule } from '../types';
 import { fileFingerprint, fileToolInput, readToolFile, requiredText } from './support/fileAccess';
-import { authorizedLineRange, isWithinPath, normalizeVaultRelativePath, recheckToolPath, resolveToolPath } from './support/pathUtils';
+import { assertReadAccess, authorizedLineRange, isWithinPath, normalizeVaultRelativePath, recheckToolPath, resolveToolPath, type ResolvedToolPath } from './support/pathUtils';
 
 export const obsidianSearchToolName = 'ObsidianSearch';
 
@@ -24,6 +27,8 @@ function nativeSearch(app?: App): NativeSearchHandler | undefined {
 }
 
 const pageSize = 50;
+const evidencePageBytes = 12_000;
+const evidencePageNotes = 16;
 // Skip quoted strings and regex literals so their contents do not count as structural operators.
 const queryToken = /\\.|"(?:\\.|[^"\\])*"|(?<![^\s:[(])\/(?:\\.|[^/\\\r\n])+\/|(?<![^\s(-])(?<structure>\[|(?:tag|section|block|task(?:-todo|-done)?):)/gu;
 
@@ -37,30 +42,72 @@ function nativePaths(output: string): string[] {
 	return paths;
 }
 
-async function visibleMatches(paths: string[], ctx: ToolContext, folder?: string, absoluteFolder?: string) {
-	const matches = new Set<string>();
+/** 仅由一个只读脚本的连续翻页持有。普通搜索和下一个脚本永远重新查询。 */
+export interface SearchBatch {
+	pending?: {
+		key: string;
+		search: NativeSearchHandler;
+		permissions: ToolContext['permissions'];
+		offset: number;
+		digest: string;
+		matches?: string[];
+	};
+}
+
+const batchChanged = '批量搜索期间目录、文件或授权已变化，请从第一页重新核验。';
+
+function visibleFile(ctx: ToolContext, target: ResolvedToolPath, path: string, absoluteFolder?: string) {
+	return target.vaultPath === path && target.stat?.isFile() && !isSensitiveFile(ctx, target) && !authorizedLineRange(ctx, target)
+		&& (!absoluteFolder || isWithinPath(absoluteFolder, target.absolutePath));
+}
+
+async function searchMatches(ctx: ToolContext, search: NativeSearchHandler, flags: NativeSearchFlags, absoluteFolder?: string, verifyOnly = false) {
+	let result = await search(flags);
+	ctx.signal.throwIfAborted();
+	// 解析后尽早放开原始 JSON。按输入顺序逐项复核，去重结果就地写回这份独立数组。
+	const hash = ctx.programmaticSearchBatch ? createHash('sha256').update(result) : undefined;
+	const retain = result.length <= 262144;
+	const paths = nativePaths(result);
+	result = '';
+	const matches = verifyOnly ? undefined : new Set<string>();
+	let aliases: Map<string, string> | undefined;
 	for (const path of paths) {
 		ctx.signal.throwIfAborted();
 		if (!/\.md$/iu.test(path) || path !== normalizeVaultRelativePath(path)
-			|| (folder && !path.startsWith(folder + '/'))) continue;
+			|| (flags.path && !path.startsWith(flags.path + '/'))) continue;
 		try {
 			const target = await resolveToolPath(ctx, path, 'read');
-			if (target.vaultPath === path && target.stat?.isFile() && !isSensitiveFile(ctx, target) && !authorizedLineRange(ctx, target)
-				&& (!absoluteFolder || isWithinPath(absoluteFolder, target.absolutePath))) matches.add(path);
+			if (!target.stat || !visibleFile(ctx, target, path, absoluteFolder)) continue;
+			if (matches && !matches.has(path)) {
+				paths[matches.size] = path;
+				matches.add(path);
+			}
+			// 仅在逻辑根与实际路径不同的情况下，保留这次查询用于交付前复核的别名。
+			if (matches && target.requestedPath !== target.absolutePath) {
+				(aliases ??= new Map()).set(path, target.absolutePath);
+			}
+			if (hash) {
+				const { dev, ino, size, ctimeMs, mtimeMs, nlink } = target.stat;
+				hash.update(JSON.stringify([path, target.absolutePath, dev, ino, size, ctimeMs, mtimeMs, nlink]));
+			}
 		} catch {
 			ctx.signal.throwIfAborted();
 		}
 	}
-	return [...matches].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+	ctx.signal.throwIfAborted();
+	paths.length = matches?.size ?? 0;
+	if (paths.length > 1) paths.sort(new Intl.Collator(undefined, { numeric: true }).compare);
+	return { paths, aliases, digest: hash?.digest('hex'), retain: paths.length <= 4096 && retain };
 }
 
 // Obsidian's index suggests only names literally requested by the user. Values and line numbers always come from the file.
-async function requestedNames(ctx: ToolContext, paths: string[]) {
+async function requestedNames(ctx: ToolContext, paths: string[], offset: number) {
 	const question = ctx.task.request.instruction;
 	const properties = new Set<string>(), sections = new Set<string>();
 	if (!ctx.app.metadataCache || !/(?:原文|出处|行号|引文|line numbers?|citations?|quotes?)/iu.test(question)) return;
 	const named = (name: string) => name.length >= 2 && name.length <= 120 && !/[\r\n\0]/u.test(name) && question.includes(name);
-	for (const path of paths) {
+	for (let i = offset; i < Math.min(paths.length, offset + evidencePageNotes); i++) {
+		const path = paths[i]!;
 		try {
 			const target = await resolveToolPath(ctx, path, 'read');
 			if (target.vaultPath !== path || target.stat?.nlink !== 1 || target.requiresApproval
@@ -101,7 +148,11 @@ export const workspaceTools = (app?: App): ReturnType<ToolModule> => [{
 		const args = fileToolInput(input, ['query', 'path', 'offset', 'properties', 'sections']);
 		const query = requiredText(args, 'query').trim();
 		if (query.length > 4096 || query.includes('\0') || /[\r\n]/u.test(query)) throw new Error('请提供不超过 4096 字符的单行 Obsidian 查询。');
-		if (![...query.matchAll(queryToken)].some(({ groups }) => groups?.structure)) {
+		let structured = false;
+		for (const match of query.matchAll(queryToken)) {
+			if (match.groups?.structure) { structured = true; break; }
+		}
+		if (!structured) {
 			throw new Error('请至少指定一个标签、属性、章节、块或任务条件。只按文件名或路径查文件请用 Glob，只查原始文本请用 Grep。');
 		}
 		const selected = { properties: evidenceNames(args.properties), sections: evidenceNames(args.sections) };
@@ -116,42 +167,105 @@ export const workspaceTools = (app?: App): ReturnType<ToolModule> => [{
 				if (!search) throw new Error('当前 Obsidian 的原生搜索入口不可用。');
 				const target = folder ? await resolveToolPath(ctx, folder, 'read') : undefined;
 				if (target && (!target.vaultPath || !target.stat?.isDirectory())) throw new Error('请选择当前笔记库内的文件夹。');
-				const result = await search({ query, format: 'json', ...(folder && { path: folder }) });
-				ctx.signal.throwIfAborted();
-				const matches = await visibleMatches(nativePaths(result), ctx, folder, target?.absolutePath);
+				const batch = ctx.programmaticSearchBatch;
+				const prior = batch?.pending;
+				const flags: NativeSearchFlags = { query, format: 'json', ...(folder && { path: folder }) };
+				const key = batch ? JSON.stringify([flags, selected, args.properties === undefined, args.sections === undefined,
+					ctx.cwd, ctx.vaultRoot, ctx.task.request.workspace, target?.absolutePath, ctx.permissions.executionMode]) : '';
+				if (batch && (offset !== (prior?.offset ?? 0) || (prior && (prior.search !== search || prior.key !== key
+					|| prior.permissions !== ctx.permissions)))) throw new Error(batchChanged);
+				// 超出暂存上限时按原逻辑逐页查询，仍需核对同一批次的版本。
+				const page = prior?.matches ? { paths: prior.matches, digest: prior.digest, retain: true }
+					: await searchMatches(ctx, search, flags, target?.absolutePath);
+				if (prior && prior.digest !== page.digest) throw new Error(batchChanged);
+				const matches = page.paths;
 				const { properties, sections } = args.properties === undefined && args.sections === undefined
-					? await requestedNames(ctx, matches.slice(offset, offset + 4)) ?? selected : selected;
+					? await requestedNames(ctx, matches, offset) ?? selected : selected;
 				const requested = properties.length + sections.length;
-				const evidencePageSize = Math.min(4, Math.max(1, Math.floor(24 / Math.max(requested, 1))));
-				const paths = matches.slice(offset, offset + (requested ? evidencePageSize : pageSize));
-				const notes = [];
-				if (requested) for (const path of paths) {
+				// 短字段按实际字节装页。至少交付一个完整笔记单元，避免同一 offset 反复返回空结果。
+				const count = requested ? Math.min(evidencePageNotes, Math.max(1, Math.floor(48 / requested))) : pageSize;
+				const paths = matches.slice(offset, offset + count);
+				if (prior?.matches && !requested) {
+					for (const path of paths) {
+						const current = await resolveToolPath(ctx, path, 'read');
+						if (!visibleFile(ctx, current, path, target?.absolutePath)) throw new Error(batchChanged);
+						ctx.programmaticSource?.(current, [1, Infinity]);
+					}
+				}
+				// 计算字节预算时已经得到完整的 JSON 对象，交付页面时可以直接沿用。
+				const notes: string[] = [];
+				const confirmations = requested && !ctx.programmaticRead && ctx.allowEvidenceConfirmation !== false
+					? new Map<string, { stat: NonNullable<ResolvedToolPath['stat']>; serialized: string; complete: boolean }>() : undefined;
+				let allComplete = true;
+				let used = 0;
+				if (requested) for (const [index, path] of paths.entries()) {
 					try {
 						const file = await resolveToolPath(ctx, path, 'read');
-						const permitted = (current: typeof file) => current.vaultPath === path && current.stat?.nlink === 1
-							&& !isSensitiveFile(ctx, current) && !authorizedLineRange(ctx, current);
-						if (!permitted(file)) continue;
+						const permitted = (current: typeof file) => current.stat?.nlink === 1 && visibleFile(ctx, current, path, target?.absolutePath);
+						if (!permitted(file)) {
+							if (prior?.matches) throw new Error(batchChanged);
+							continue;
+						}
+						if (prior?.matches) ctx.programmaticSource?.(file, [1, Infinity]);
 						await ctx.projectRules?.include(file.absolutePath);
 						const content = await readToolFile(ctx, file);
 						const current = await recheckToolPath(ctx, file, 'read');
 						if (!permitted(current) || !current.stat || current.stat.ctimeMs !== file.stat?.ctimeMs
 							|| current.stat.mtimeMs !== file.stat.mtimeMs || current.stat.size !== file.stat.size) {
-							notes.push({ path, error: '取证期间文件状态已变化。' });
+							allComplete = false;
+							notes.push(JSON.stringify({ path, error: '取证期间文件状态已变化。' }));
 							continue;
 						}
 						const note = { path, version: fileFingerprint(content), fields: noteEvidence(content, properties, sections) };
-						rememberNoteEvidence(ctx.task, path, current.stat, note);
-						notes.push(note);
-					} catch { ctx.signal.throwIfAborted(); notes.push({ path, error: '无法读取或验证这份笔记。' }); }
+						const serialized = JSON.stringify(note);
+						used += Buffer.byteLength(serialized);
+						if (index > 0 && used > evidencePageBytes) { paths.length = index; break; }
+						const complete = completeNoteEvidence(note.fields);
+						confirmations?.set(path, { stat: current.stat, serialized, complete });
+						allComplete &&= complete;
+						notes.push(serialized);
+					} catch {
+						ctx.signal.throwIfAborted();
+						if (prior?.matches) throw new Error(batchChanged);
+						allComplete = false;
+						notes.push(JSON.stringify({ path, error: '无法读取或验证这份笔记。' }));
+					}
 				}
-				const complete = notes.length === paths.length && notes.every(note => 'fields' in note && completeNoteEvidence(note.fields));
+				const complete = notes.length === paths.length && allComplete;
 				const next = offset + paths.length;
-				ctx.programmaticSearchPage?.({ paths, complete: next >= matches.length && (!requested || complete),
-					...(next < matches.length && { nextOffset: next }) });
-				return JSON.stringify({ query, ...(folder && { folder }), total: matches.length, paths, ...(requested && { notes, complete,
-						coverage: '本页已检查指定顶层属性、正文中的同名提及和同名小节。matches 的 quote 从 firstLine 起逐行对应。bodyMentions 是正文提及，需结合原句判断。'
-							+ (complete ? '列出的字段和出处已齐；若已覆盖所问项目且无续页，直接交付。' : '仅对有缺口的项目按行补读。') }),
-					...(next < matches.length && { nextOffset: next }) });
+				if (batch && page.digest) {
+					if (next < matches.length) {
+						batch.pending = { key, search, permissions: ctx.permissions, offset: next,
+							digest: page.digest, matches: page.retain && (prior?.matches || matches.length > next + count) ? matches : undefined };
+					} else {
+						if (prior?.matches && (await searchMatches(ctx, search, flags, target?.absolutePath, true)).digest !== prior.digest) {
+							throw new Error(batchChanged);
+						}
+						batch.pending = undefined;
+					}
+				}
+				// 字节预算可能把最后一项留给下一页，只复核与登记实际返回的范围。
+				if ('aliases' in page) for (const path of paths) {
+					const requestedPath = resolve(ctx.cwd, path);
+					const source = { displayPath: path, requestedPath, absolutePath: page.aliases?.get(path) ?? requestedPath };
+					if (ctx.programmaticSource) ctx.programmaticSource(source, [1, Infinity]);
+					else assertReadAccess(ctx, source, 1);
+				}
+				const task = ctx.task;
+				const onDelivered = confirmations?.size ? () => {
+					for (const [path, saved] of confirmations) rememberNoteEvidence(task, path, saved.stat, saved);
+				} : undefined;
+				if (ctx.programmaticSearchPage) ctx.programmaticSearchPage({ paths, complete: next >= matches.length && (!requested || complete),
+					...(requested && !complete && { partial: true }), ...(next < matches.length && { nextOffset: next }) }, onDelivered);
+				else onDelivered?.();
+				const header = { query, ...(folder && { folder }), total: matches.length, paths };
+				const continuation = next < matches.length ? { nextOffset: next } : undefined;
+				if (!requested) return JSON.stringify({ ...header, ...continuation });
+				const tail = JSON.stringify({ complete,
+					coverage: '本页已检查指定顶层属性、正文中的同名提及和同名小节。matches 的 quote 从 firstLine 起逐行对应。bodyMentions 是正文提及，需结合原句判断。'
+						+ (complete ? '列出的字段和出处已齐；若已覆盖所问项目且无续页，直接交付。' : '仅对有缺口的项目按行补读。'),
+					...continuation });
+				return JSON.stringify(header).slice(0, -1) + ',"notes":[' + notes.join(',') + '],' + tail.slice(1);
 			},
 		};
 	},

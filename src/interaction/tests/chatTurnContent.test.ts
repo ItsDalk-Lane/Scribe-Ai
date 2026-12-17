@@ -407,6 +407,23 @@ void test('turn navigation previews the displayed prompt and last reply without 
 	assert.equal(chatTurnPreview(withRetry, '片'.repeat(319) + '📝剩余正文').prompt, '片'.repeat(319) + '…');
 });
 
+void test('turn navigation keeps the latest usable draft until a final answer or report is available', () => {
+	const execution = restoreExecution(saved([]));
+	const text = (id: string, content: string) => ({ kind: 'text' as const, id, messageId: id, content });
+	const draft = { ...execution, items: [
+		text('1', '早先的说明'), text('2', '当前 答复'),
+		{ ...text('3', '撤销'), abandoned: true }, { ...text('4', '进度'), progressUpdate: true as const }, text('5', '   '),
+	] };
+	assert.equal(chatTurnPreview(draft).reply, '当前 答复');
+	const committed = { ...draft, items: [
+		{ ...text('6', '最终'), final: true as const }, ...draft.items, { ...text('7', ' 答复'), final: true as const },
+		text('8', '其余说明'),
+	] };
+	assert.equal(chatTurnPreview(committed).reply, '最终 答复');
+	assert.equal(chatTurnContent(committed).answer, '最终 答复');
+	assert.equal(chatTurnPreview(committed, '', { content: '返回的报告', sentAt: 12 }).reply, '返回的报告');
+});
+
 void test('turn navigation previews returned results while keeping the receipt in the turn', () => {
 	const receipt: Message = { role: 'assistant', content: '已收到材料。', local: true };
 	const report = { content: '## 预算与报销\n\n预算结果。', sentAt: 5_000 };
@@ -703,4 +720,15 @@ void test('reopened tool cards retain the originally confirmed command execution
 	const item = restoreExecution(history).items.find(row => row.kind === 'tool');
 	assert.ok(item?.kind === 'tool');
 	assert.deepEqual(item.result?.execution, execution);
+});
+
+void test('阶段性说明不参与续写拼接、复制和答复预览，包括旧记录缺少消息编号的情况', () => {
+	const progress: Message = { role: 'assistant', content: '接下来我准备核对资料。', progressUpdate: true, toolCalls: [] };
+	const only = restoreExecution(saved([progress]));
+	assert.equal(chatTurnContent(only).copyText, '');
+	assert.equal(chatTurnPreview(only).reply, '');
+	const done = restoreExecution(saved([progress, { role: 'assistant', content: '核对完毕。' }]));
+	assert.equal(chatTurnContent(done).answer, '核对完毕。');
+	assert.equal(chatTurnContent(done).copyText, '核对完毕。');
+	assert.equal(chatTurnPreview(done).reply, '核对完毕。');
 });

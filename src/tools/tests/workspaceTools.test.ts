@@ -44,7 +44,8 @@ void test('QuickJS 并发读取仍按请求顺序逐项交付，并只引用实�
 	const verify = (ctx = run) => layer.executor.execute({ id: 'verify', name: 'run_code', input: {
 		verify: evidence, code: 'throw new Error("复核回执时不执行脚本");',
 	} }, { ...ctx, app });
-	const unchanged = JSON.parse((await verify()).content) as { verified?: boolean; count?: number; citations?: unknown };
+	const unchanged = JSON.parse((await verify()).content) as { verified?: boolean; count?: number; citations?: unknown; codeIgnored?: boolean };
+	assert.equal(unchanged.codeIgnored, true);
 	assert.deepEqual([unchanged.verified, unchanged.count, unchanged.citations], [true, 2, undefined]);
 	assert.deepEqual(parallelOutput.citations.map(({ quote }) => quote), ['A 的原文', 'C 的原文']);
 	assert.equal((await invoke('return {result:1,citations:[{source:1,line:1}]}', 2)).isError, true);
@@ -372,4 +373,154 @@ void test('压缩后仅内联唯一旧行，遇到歧义、路径不符或授权
 	ctx.permissions = { ...ctx.permissions, canRead: () => false };
 	assert.equal(await requestedHistoricalLine(ctx), undefined);
 	await assert.rejects(historical.beforeSend());
+});
+
+void test('短字段 16 篇一次查完，长小节按字节分页且路径、引文和续页一致', async t => {
+	const { handlers, execute, cwd } = await fixture(t);
+	const paths = Array.from({ length: 16 }, (_, i) => 'Plan/数据' + (i + 1) + '.md');
+	handlers.set('search', { handler: t.mock.fn(async (_options: Record<string, unknown>) => JSON.stringify(paths)) });
+	await Promise.all(paths.map((path, i) =>
+		writeFile(join(cwd, path), '---\n状态: 已确认' + i + '\n---\n# 记录\n' + '原'.repeat(472) + '🌱' + i)));
+	type Page = { notes: { path: string; fields: { matches: { quote: string; firstLine: number }[] }[] }[];
+		paths: string[]; nextOffset?: number; complete: boolean };
+	const page = async (options: object) => {
+		const result = await execute({ query: 'tag:#项目', ...options });
+		assert.equal(result.isError, false, result.content.slice(0, 100));
+		return JSON.parse(result.content) as Page;
+	};
+	const short = await page({ properties: ['状态'] });
+	assert.deepEqual(short.paths, paths);
+	assert.equal(short.notes.length, 16);
+	assert.equal(short.nextOffset, undefined);
+	assert.ok(short.complete);
+	let offset: number | undefined = 0;
+	const all: string[] = [];
+	while (offset !== undefined) {
+		const rows = await page({ sections: ['记录'], offset });
+		assert.ok(rows.paths.length && rows.paths.length < 16 && rows.complete);
+		assert.deepEqual(rows.notes.map(note => note.path), rows.paths);
+		assert.ok(Buffer.byteLength(JSON.stringify(rows.notes)) < 12_050);
+		for (const note of rows.notes) {
+			const match = note.fields[0]?.matches[0];
+			assert.equal(match?.firstLine, 4);
+			assert.ok(match?.quote.endsWith('🌱' + all.length));
+			all.push(note.path);
+		}
+		assert.ok(rows.nextOffset === undefined || rows.nextOffset === all.length);
+		offset = rows.nextOffset;
+	}
+	assert.deepEqual(all, paths);
+});
+
+void test('只读脚本显式全量搜索复用顺序，独立查询仍实时执行，提前结束保留缺口', async t => {
+	const { app, handlers, cwd, layer, createRun } = await fixture(t);
+	const paths = Array.from({ length: 66 }, (_, i) => 'Plan/条' + (i + 1) + '.md');
+	await Promise.all(paths.map((path, i) => writeFile(join(cwd, path), '---\n状态: ' + (i + 1) + '\n---')));
+	const handler = t.mock.fn(async (_options: Record<string, unknown>) => JSON.stringify([...paths].reverse().concat(
+		'Plan/条1.md', 'Plan/B.md', 'Plan2/C.md', '../other.md', '.scribe-ai/history.md')));
+	handlers.set('search', { handler });
+	const run = await createRun();
+	const script = (code: string) => layer.executor.execute({ id: 'scan', name: 'run_code', input: { code } },
+		{ ...run, app, programmaticConcurrency: 4 });
+	const input = '{query:"tag:#管理",path:"Plan",properties:["状态"]}';
+	const code = `const titles = [], quotes = []; for await (const page of tools.SearchPages(${input})) {
+		const data = JSON.parse(page.content);
+		if (!data.complete) throw Error('有缺口');
+		for(const note of data.notes){titles.push(note.path); quotes.push(note.fields[0].matches[0].quote);}
+	} return {titles,quotes};`;
+	const result = await script(code);
+	assert.equal(result.isError, false, result.content);
+	assert.deepEqual(JSON.parse(result.content), { result: { titles: paths, quotes: paths.map((_, i) => '状态: ' + (i + 1)) }, citations: [], toolCalls: 5 });
+	assert.equal(handler.mock.callCount(), 2);
+	const partial = await script(`for await (const page of tools.SearchPages(${input})) return page.paths.length;`);
+	assert.equal(partial.isError, false, partial.content);
+	assert.match((JSON.parse(partial.content) as { incomplete: { guidance: string } }).incomplete.guidance, /SearchPages.*for await/u);
+	assert.equal((JSON.parse(partial.content) as { incomplete: { gaps: number } }).incomplete.gaps, 1);
+	assert.equal(handler.mock.callCount(), 3);
+	const current = await script(`let offset=0, n=0;do {const page = await tools.ObsidianSearch({...${input},offset});
+		n+=page.paths.length; offset=page.nextOffset;}while(offset); return n;`);
+	assert.equal(current.isError, false, current.content);
+	assert.equal(handler.mock.callCount(), 8);
+	const skip = await script(`for await (const page of tools.SearchPages({...${input},offset:3})) return 1;`);
+	assert.equal(skip.isError, true);
+	assert.equal(handler.mock.callCount(), 8);
+	const repeat = await script(`for await (const page of tools.SearchPages(${input})) {}
+		for await (const page of tools.SearchPages(${input})) return page.paths.length;`);
+	assert.equal(repeat.isError, false, repeat.content);
+	assert.deepEqual((JSON.parse(repeat.content) as { incomplete?: { pending: object[] } }).incomplete?.pending,
+		[{ tool: 'SearchPages', step: 6, nextOffset: 16 }]);
+	assert.equal(handler.mock.callCount(), 11);
+});
+
+void test('批量搜索拒绝中途更换搜索入口、成员、文件版本、工作区、链接或行权限', async t => {
+	const { app, handlers, cwd, layer, createRun } = await fixture(t);
+	const files = Array.from({ length: 103 }, (_, i) => 'Plan/记' + (i + 1) + '.md');
+	await Promise.all(files.map(path => writeFile(join(cwd, path), '原文')));
+	const query = 'for await(const page of tools.SearchPages({query:"tag:#笔记"})){}return "已查全";';
+	for (const change of ['插入', '删除', '改名', '换版', '换权限', '收窄到行', '换目录', '换入口', '换链接', '换查询', '插话']) {
+		if (change === '换链接' && process.platform === 'win32') continue;
+		const run = await createRun();
+		const matches = files.slice();
+		const setHandler = () => handlers.set('search', { handler: t.mock.fn(async (_options: Record<string, unknown>) => JSON.stringify(matches)) });
+		setHandler();
+		const code = change === '换查询' ? 'const args={query:"tag:#笔记"};for await(const page of tools.SearchPages(args)){args.query="tag:#另一批";}return 1;' : query;
+		const previous = run.permissions.canRead.bind(run.permissions);
+		let pages = 0;
+		const steering = new AbortController();
+		const result = await layer.executor.execute({ id: 'scan', name: 'run_code', input: { code } }, { ...run, app, programmaticSteering: steering.signal,
+			async recordAudit(event) {
+				if (event.kind !== 'tool' || event.phase !== 'end' || event.tool !== obsidianSearchToolName || ++pages !== 1) return;
+				const path = join(cwd, files[50]!);
+				if (change === '插入') matches.unshift('Plan/A.md');
+				if (change === '删除') matches.shift();
+				if (change === '改名') matches[0] = 'Plan/A.md';
+				if (change === '换版') await writeFile(join(cwd, files[0]!), '已交付过的文件换版');
+				if (change === '换权限') run.permissions.canRead = p => p !== path && previous(p);
+				if (change === '收窄到行') run.permissions.readLines = p => p === path ? [1, 1] : undefined;
+				if (change === '换目录') run.task.request.workspace = { mode: 'directory', path: join(cwd, 'Plan') };
+				if (change === '换入口') setHandler();
+				if (change === '插话') steering.abort();
+				if (change === '换链接') {
+					await rm(path);
+					await symlink(join(cwd, '..', 'external.md'), path);
+				}
+			} });
+		assert.equal(result.isError, true, change + result.content);
+		if (change === '插话') assert.equal(pages, 1);
+		assert.doesNotMatch(result.content, /已查全|已交付过的文件换版|external\.md/u);
+		if (change === '换链接') {
+			await rm(join(cwd, files[50]!));
+			await writeFile(join(cwd, files[50]!), '原文');
+		}
+	}
+});
+
+void test('整页交付前重新核对每一份笔记的授权，未请求正文时也复核路径', async t => {
+	const { app, cwd, handlers, layer, createRun } = await fixture(t);
+	const files = ['Plan/A.md', 'Plan/Z.md'];
+	for (const path of files) await writeFile(join(cwd, path), '---\n状态: 复核记录\n---\n');
+	handlers.set('search', { handler: t.mock.fn(async (_args: Record<string, unknown>) => JSON.stringify(files)) });
+	for (const readFields of [true, false]) {
+		const run = await createRun();
+		const selection = readFields ? ',properties:["状态"]' : '';
+		const code = 'for await (const p of tools.SearchPages({query:"tag:#笔记"' + selection + '})) return p.paths;';
+		let changed = false;
+		const reply = await layer.executor.execute({ id: 'scan', name: 'run_code', input: { code } }, {
+			...run, app, permissions: { ...run.permissions, readLines: path => changed && path === join(cwd, 'Plan/A.md') ? [1, 1] : undefined },
+			projectRules: {
+				async include(path) {
+					if (readFields && path === join(cwd, 'Plan/Z.md')) changed = true;
+					return false;
+				},
+				context: () => '', incomplete: () => false,
+			},
+			recordAudit: async event => {
+				if (!readFields && event.kind === 'tool' && event.tool === obsidianSearchToolName && event.phase === 'end') changed = true;
+			},
+		});
+		assert.ok(changed);
+		assert.equal(reply.isError, true, reply.content);
+		assert.match(reply.content, /读取范围/u);
+		assert.doesNotMatch(reply.content, /Plan\/A\.md|复核记录/u);
+	}
 });

@@ -3,6 +3,7 @@ import { subagentOperation } from '../tools/subagentTools';
 import { isDirectMcpToolName } from '../tools/support/toolInput';
 import { fallbackToolIntent, normalizeModelIntent } from './responseIntent';
 import { unwrapToolCall } from '../tools/deferredTools';
+import { revealBrowserApproval } from '../tools/external/browserHost';
 import { approvalAllowed } from '../tools/support/approvalDecision';
 import { directoryWriteGuard } from '../orchestration/context/promptContext';
 import { ToolReviewDeniedError } from '../types';
@@ -18,6 +19,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 	return {
 		async *runCalls(state, ctx, approve, skip) {
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
+			// 同一文件的多次读取仍串行逐项核权，只在本批内按实际内容指纹复用行位置。
+			const readCursor = state.pendingCalls.length > 1 ? {} : undefined;
 			const commitApprovalMode = ctx.commitApprovalMode;
 			const noteSourceMessages = ctx.noteSourceMessages && function* () {
 				yield* ctx.noteSourceMessages!();
@@ -28,14 +31,38 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				memory: ctx.memory, historySearch: ctx.historySearch, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks, dialogAttachments: ctx.dialogAttachments,
 				automationDraft: ctx.automationDraft };
 			const busy = () => ctx.collaboration?.pending().blocking;
+			let staged: NonNullable<ToolContext['browserBatch']>['completed'];
 			let askedUser = false;
 			const input = ctx.subagentId ? undefined : observer.askUser;
+			// 同一批并发查询各自留存续页事实。只保留范围，不把路径或匹配文本再复制一份。
+			const pages = new Map<ToolCall, { page: NonNullable<ToolResult['execution']>['searchPage']; onDelivered?: () => void }>();
+			const observePage = (call: ToolCall): ToolContext['programmaticSearchPage'] => ({ complete, nextOffset, partial }, onDelivered) => {
+				pages.set(call, { page: { complete, nextOffset, partial }, onDelivered });
+			};
+			const withPage = (call: ToolCall, result: ToolResult) => {
+				const staged = pages.get(call);
+				if (!staged) return result;
+				pages.delete(call);
+				if (result.isError || signal.aborted) return result;
+				if (!result.execution?.truncated) staged.onDelivered?.();
+				return { ...result, execution: { ...result.execution, searchPage: staged.page } };
+			};
 
 			// 独占屏障：审批、模式切换、自动审核重试、提问、计时扣除全部沿用原有串行路径。
 			const barrier = async function* (call: ToolCall): AsyncGenerator<Yielded> {
 				signal.throwIfAborted();
+				// 依赖仅限本轮紧邻的真实回执。跳过、失败、插话或其他工具都会切断链条。
+				const previous = staged;
+				staged = undefined;
+				const { name: toolName, input: toolInput } = unwrapToolCall(call);
+				const programmaticSteering = toolName === 'run_code' ? ctx.nextSteeringSignal?.() : undefined;
+				const browserBatch: ToolContext['browserBatch'] = state.pendingCalls.length > 1 && !state.resumed && !ctx.resumeReview
+					&& (toolName === 'BrowserExtract' || toolName === 'BrowserMerge')
+					? { previous, steering: ctx.nextSteeringSignal?.() } : undefined;
 				const start = { type: 'tool-start' as const, call };
-				const reason = askedUser ? '本批次已等待用户作答。请根据提问结果决定是否重新调用此工具。' : await skip?.(call);
+				const blocked = browserBatch && !previous && (toolInput as { afterBatch?: unknown } | null)?.afterBatch === true;
+				const reason = askedUser ? '本批次已等待用户作答。请根据提问结果决定是否重新调用此工具。'
+					: await skip?.(call) ?? (blocked ? '缺少上批成功回执，未执行。' : undefined);
 				signal.throwIfAborted();
 				if (reason) {
 					ctx.observer.onEvent?.(start);
@@ -55,6 +82,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
 				work?.(task.id, true);
 				const result = await executor.execute(call, { sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
+					browserBatch, readCursor, programmaticSearchPage: observePage(call),
+					programmaticSteering,
 					programmaticConcurrency: state.resumed || ctx.resumeReview || busy() ? 1
 						: Math.max(1, Math.min(MAX_CONCURRENCY, Math.floor(concurrency?.() ?? DEFAULT_CONCURRENCY) || 1)),
 					 createOnlyPath, readNoteAnnotations: ctx.readNoteAnnotations, prepareAnnotationEdit: ctx.prepareAnnotationEdit,
@@ -95,6 +124,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 						const intent = !trackReview && !isDirectMcpToolName(call.name)
 							? normalizeModelIntent((call.input as { intent?: unknown } | null)?.intent) ?? fallbackToolIntent(unwrapToolCall(call)) : undefined;
 						try {
+							if (!trackReview) await revealBrowserApproval(app, task);
 							const result = await approve(intent ? { ...approval, intent } : approval, identity, approvalId);
 							if (trackReview) approvalReview = approvalAllowed(result) ? 'approved' : 'incomplete';
 							return result;
@@ -130,8 +160,9 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 						},
 					});
 				}
+				if (!result.isError && !browserBatch?.steering?.aborted) staged = browserBatch?.completed;
 				yield { call, result: {
-					...result, ...(approvalReview && { approvalReview }),
+					...withPage(call, result), ...(approvalReview && { approvalReview }),
 					durationMs: Math.max(0, performance.now() - started - waiting),
 				} };
 			};
@@ -157,7 +188,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 						for (const call of run) {
 							if (await skip?.(call)) { allowed = false; break; }
 						}
-						if (allowed && !busy()) reads = await executor.prepareConcurrentGroup!(run, toolContext);
+						if (allowed && !busy()) reads = await executor.prepareConcurrentGroup!(run, toolContext,
+							run.map(call => ({ ...toolContext, programmaticSearchPage: observePage(call) })));
 					}
 					finally { observer.onWork?.(task.id, false); }
 				}
@@ -168,6 +200,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 					index += span;
 					continue;
 				}
+				staged = undefined;
 				const group = ++groupId;
 				// 每批开始时读一次上限，改动对下一批生效，不影响已在飞的批次。
 				const limit = Math.max(1, Math.min(MAX_CONCURRENCY, Math.floor(concurrency?.() ?? DEFAULT_CONCURRENCY) || 1));
@@ -214,6 +247,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 						deliver++;
 						signal.throwIfAborted();
 						// 乱序完成在交付前缓冲重排，交付顺序仍等于模型原始顺序。
+						entry.result = withPage(entry.call, entry.result);
 						yield entry;
 					}
 				} finally {

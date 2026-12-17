@@ -3,6 +3,8 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { AssistantRecord, ModelJsonObject } from '../../modelConversation';
+import { chatTurnContent } from '../../interaction/chatTurnContent';
+import { emptyExecution, restoreExecution, updateExecution } from '../../interaction/context';
 import { createContextBuilder } from '../../orchestration/context/contextBuilder';
 import { conversationHistory } from '../../orchestration/context/conversationHistory';
 import { createHistorySummarizer } from '../../orchestration/context/historySummary';
@@ -111,7 +113,7 @@ void test('progress reminder fires after 2 minutes of active work, strips remind
 		responseWithRaw('', [{ id: 'c1', name: 'Read', input: { file_path: 'a.md' } }], { modelMs: PROGRESS_UPDATE_INTERVAL_MS + 5_000, thinking: '先读取 a.md' }),
 		// 第 2 轮：收到提醒，带 <scribe-summary> 输出阶段性正文并继续调工具。
 		responseWithRaw(
-			'<scribe-summary>查阅 a.md 并核对内容</scribe-summary>\n接下来我准备读取 b.md 并汇总差异。',
+			'[SCRIBE_PROGRESS]\n<scribe-summary>查阅 a.md 并核对内容</scribe-summary>\n接下来我准备读取 b.md 并汇总差异。',
 			[{ id: 'c2', name: 'Read', input: { file_path: 'b.md' } }],
 			{ modelMs: 1_000, thinking: '准备读 b.md' },
 		),
@@ -190,6 +192,8 @@ void test('progress reminder fires after 2 minutes of active work, strips remind
 	// 第 3 轮发给模型的上下文彻底剔除了第 2 轮的阶段性正文，但保留了思考块签名与工具调用配对。
 	assert.equal(requestContains(requests[2]!, '接下来我准备读取 b.md'), false);
 	assert.equal(requestContains(requests[2]!, '查阅 a.md 并核对内容'), false);
+	assert.equal(requestContains(requests[2]!, '[SCRIBE_PROGRESS]'), false);
+	assert.ok(deltas.every(delta => !delta.text.includes('SCRIBE_PROGRESS')));
 	const thirdTurnSecondAssistant = requests[2]!.messages.find((message) => message.id === assistants[1]!.id);
 	assert.ok(thirdTurnSecondAssistant);
 	assert.equal(thirdTurnSecondAssistant.content, '');
@@ -444,4 +448,71 @@ void test('resumed run restores elapsed active duration from saved messages befo
 	assert.equal(requests.length, 2);
 	assert.equal(requestContains(requests[0]!, '距离上次向用户说明进展已超过 2 分钟'), false);
 	assert.equal(requestContains(requests[1]!, '距离上次向用户说明进展已超过 2 分钟'), true);
+});
+
+void test('进度标记可跨增量，兼容工作状态，普通回复中相同的字面量原样保留', () => {
+	const marker = '[SCRIBE_PROGRESS]';
+	for (const prefix of ['', '<scribe-intent>检查笔记</scribe-intent>\n']) {
+		for (let i = 0; i <= marker.length; i++) assert.equal(splitResponseIntent(prefix + marker.slice(0, i), false, true), undefined);
+		const parsed = splitResponseIntent(prefix + marker + '\n第二篇待核对。', true, true);
+		assert.equal(parsed?.content, '第二篇待核对。');
+		assert.equal(parsed?.progressOnly, true);
+	}
+	assert.equal(splitResponseIntent(marker, true)?.content, marker);
+});
+
+void test('两分钟提醒后只给进度时补查一次，拒绝和空转后不再执行，完成及重开都不会把进度当作答复', async t => {
+	const { app, cwd } = await fixture(t);
+	const promise = '第一篇已读完，接下来我准备核对第二篇笔记。';
+	const tagged = '[SCRIBE_PROGRESS]\n第二篇待核对。';
+	const conclusion = '两篇笔记的日期一致。';
+	const denied = '刚才写文件没有获得批准。我正在再次尝试保存笔记，请你批准这次写入。';
+	const read = (id: string) => responseWithRaw('', [{ id, name: 'Read', input: { file_path: id + '.md' } }]);
+	for (const scenario of [
+		{ text: tagged, follow: [read('b'), responseWithRaw(conclusion, [])] },
+		{ text: promise, follow: [responseWithRaw(conclusion, [])] },
+		{ text: '第一篇已读完。接下来准备核对第二篇。', follow: [responseWithRaw(conclusion, [])] },
+		{ text: promise, follow: [responseWithRaw('接下来我会核对第二篇笔记。', [])], partial: true },
+		{ text: tagged, follow: [responseWithRaw(tagged, [])], partial: true },
+		{ text: denied, follow: [], denied: true, partial: true },
+		{ text: conclusion, follow: [] },
+	]) {
+		const task = createTask({ conversationId: 'progress-check', instruction: '这两篇笔记的日期是否一致？', refs: [] });
+		const requests: ModelRequest[] = [];
+		const steps = [read('a'), responseWithRaw(scenario.text, []), ...scenario.follow];
+		const models = createModelCoordinator({ stream(request) {
+			requests.push(request);
+			assert.ok(requests.length <= steps.length);
+			return fakeStream(steps[requests.length - 1]!);
+		} }, createContextBuilder(createToolRegistry([readTools])));
+		let live = emptyExecution;
+		const ctx = await createRunContext(task, {
+			cwd, model: { providerId: 'fake', model: 'fake' }, signal: new AbortController().signal,
+			observer: { onEvent: event => { live = updateExecution(live, event); } },
+		}, app.vault.configDir);
+		const loop = createAgentLoop(models, {
+			async *runCalls(state) {
+				for (const call of state.pendingCalls) yield { call, result: { callId: call.id, durationMs: PROGRESS_UPDATE_INTERVAL_MS,
+					content: scenario.denied ? '用户未批准本次操作。' : 'ok', isError: Boolean(scenario.denied) } };
+			},
+		});
+		const state = await loop.run(ctx, createRunState(ctx));
+		assert.equal(state.status, scenario.partial ? 'partial' : 'done', state.error);
+		assert.equal(requests.length, steps.length);
+		assert.ok(requestContains(requests[1]!, '[SCRIBE_PROGRESS]'));
+		const body = scenario.text.replace('[SCRIBE_PROGRESS]\n', '');
+		if (requests[2]) {
+			assert.ok(requestContains(requests[2], '交付核对。'));
+			assert.ok(!requestContains(requests[2], body));
+			assert.ok(!requestContains(requests[2], '[SCRIBE_PROGRESS]'));
+		}
+		for (const execution of [live, restoreExecution({ state, request: task.request, model: ctx.model })]) {
+			const turn = chatTurnContent(execution);
+			assert.equal(turn.answer, scenario.partial ? '' : conclusion);
+			assert.equal(turn.copyText, turn.answer);
+			if (body !== conclusion) assert.ok(turn.rows.some(row => row.kind === 'text' && row.content === body));
+			assert.ok(!turn.rows.some(row => row.kind === 'text' && row.content.includes('SCRIBE_PROGRESS')));
+			if (scenario.partial) assert.ok(turn.rows.some(row => row.kind === 'notice' && row.code === 'partial'));
+		}
+	}
 });

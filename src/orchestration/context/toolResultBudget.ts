@@ -62,13 +62,49 @@ export function toolDirectoryPreview({ toolName, content }: Message) {
 	}
 }
 
+/** 保留完整条目和真实的续查位置，不能把缺少部分证据的预览当成完整回执。 */
+function evidencePreview({ toolName, content, isError }: Message) {
+	if (content.length <= 512 || !content.startsWith('{') || !toolName
+		|| ![obsidianSearchToolName, 'web_search', 'run_code', 'BrowserExtract'].includes(toolName)) return;
+	try {
+		const data = JSON.parse(content) as Record<string, unknown>;
+		const notes = toolName === obsidianSearchToolName;
+		const field = notes ? 'paths' : toolName === 'web_search' ? 'results'
+			: toolName === 'run_code' ? 'citations' : Array.isArray(data.completed) ? 'completed' : 'rows';
+		const items = data[field];
+		if (!Array.isArray(items) || !items.length || isError && field !== 'completed') return;
+		const limit = items.length;
+		const end = data.nextOffset ?? data.total ?? (field === 'rows' ? limit : undefined);
+		const offset = typeof end === 'number' && Number.isSafeInteger(end) && end >= limit ? end - limit : undefined;
+		const base: Record<string, unknown> = {};
+		for (const key of ['total', 'count', 'source', 'sequence', 'verifiedLast', 'failed', 'error', 'firstFile',
+			'evidence', 'incomplete', 'toolCalls', 'shortened', 'hint', 'folder']) {
+			const value = data[key];
+			if (value !== undefined && (typeof value !== 'string' || value.length <= 512)) base[key] = value;
+		}
+		if (field === 'citations' && data.result !== undefined && JSON.stringify(data.result).length <= 512) base.result = data.result;
+		return { length: limit, render(keep: number) {
+			if (keep >= limit) return content;
+			const kept = items.slice(0, keep) as unknown[];
+			const preview: Record<string, unknown> = {
+				...base, [field]: kept, complete: false, omittedInContext: limit - keep + Number(data.omittedInContext ?? 0),
+				notice: '上下文仅保留部分回执。缺少的依据请缩小范围补查。',
+			};
+			if (notes && Array.isArray(data.notes)) preview.notes = data.notes.filter((entry: unknown) =>
+				entry && typeof entry === 'object' && 'path' in entry && kept.includes(entry.path));
+			if ((notes || field === 'rows') && offset !== undefined) preview.nextOffset = offset + keep;
+			return JSON.stringify(preview).replaceAll('<', '\\u003c');
+		} };
+	} catch { return; }
+}
+
 /** 为同一条结果生成不同长度的预览，始终保留出处和已有的全文取回说明。 */
 export function toolResultPreview(message: Message, instruction = '', currentResult = false): { length: number; render: (extra: number) => string } {
 	// A compact native search receipt puts paths after the query and scope. A prefix can remove every hit.
 	if (currentResult && message.toolName === obsidianSearchToolName && !message.isError && message.content.length <= 512) {
 		return { length: 0, render: () => message.content };
 	}
-	const directory = toolDirectoryPreview(message);
+	const directory = toolDirectoryPreview(message) ?? evidencePreview(message);
 	if (directory) return directory;
 	const { content, shellStatus, toolName } = message;
 	const source = toolName?.toLowerCase() === 'read' ? readHeader.exec(content)?.[0] ?? '' : '';
@@ -101,50 +137,62 @@ export function toolResultPreview(message: Message, instruction = '', currentRes
 }
 
 export function shrinkToolResults(history: Message[], current: Message[], budget: number, protectedCurrentFrom: number,
-	messageBytes: (message: Message) => number, instruction = ''): { history: Message[]; current: Message[]; shortened: number } {
-	const messages = [...history, ...current];
+	messageBytes: (message: Message) => number, instruction = '', minimumToolBytes = 0) {
+	let earlier: Message[] | undefined;
+	let recent: Message[] | undefined;
+	let shortened = 0;
+	function shorten(index: number, message: Message, size: number, target: number) {
+		const { length, render } = toolResultPreview(message, index >= history.length ? instruction : '',
+			index >= history.length + protectedCurrentFrom);
+		let replacement = { ...message, content: render(0) };
+		let reduced = messageBytes(replacement);
+		if (reduced >= size) return 0;
+		// 缺口能由这条补足时，保留尽可能多的原文。
+		let low = 1;
+		let high = length - 1;
+		while (reduced <= target && low <= high) {
+			const extra = Math.floor((low + high) / 2);
+			const preview = { ...message, content: render(extra) };
+			const previewSize = messageBytes(preview);
+			if (previewSize > target) high = extra - 1;
+			else {
+				replacement = preview;
+				reduced = previewSize;
+				low = extra + 1;
+			}
+		}
+		// 只复制真正改写的那一侧，保留旧回执供出处审计。
+		if (index < history.length) (earlier ??= history.slice())[index] = replacement;
+		else (recent ??= current.slice())[index - history.length] = replacement;
+		shortened++;
+		return size - reduced;
+	}
+
+	// 即使所有回执都只剩固定开销也放不下时，每项都要尝试最短预览，无需保留待排序清单。
 	const candidates = [];
-	let total = 0;
-	for (const [index, message] of messages.entries()) {
+	let originalToolBytes = 0;
+	for (let index = 0; index < history.length + current.length; index++) {
+		const message = index < history.length ? history[index]! : current[index - history.length]!;
 		if (message.role !== 'tool') continue;
 		const size = messageBytes(message);
-		total += size;
+		originalToolBytes += size;
 		const name = message.toolName?.toLowerCase() ?? '';
 		if ((writeConfirmations.has(name) && message.content.length <= 512)
 			|| (index >= history.length + protectedCurrentFrom && toolDirectoryPreview(message))) continue;
+		if (minimumToolBytes > budget) {
+			shorten(index, message, size, 0);
+			continue;
+		}
 		const importance = failed(message) ? 2 : rereadable.has(name) ? 0 : 1;
 		const priority = (index < history.length + protectedCurrentFrom ? 0 : 3) + importance;
 		candidates.push({ index, message, size, priority });
 	}
-	let shortened = 0;
-	if (total > budget) {
+	let deficit = originalToolBytes - budget;
+	if (deficit > 0 && candidates.length) {
 		for (const { index, message, size } of candidates.sort((a, b) => a.priority - b.priority)) {
-			const { length, render } = toolResultPreview(message, index >= history.length ? instruction : '',
-				index >= history.length + protectedCurrentFrom);
-			let replacement = { ...message, content: render(0) };
-			let reduced = messageBytes(replacement);
-			if (reduced >= size) continue;
-			const target = size - (total - budget);
-			// 缺口能由这条补足时，保留尽可能多的原文。
-			let low = 1;
-			let high = length - 1;
-			while (reduced <= target && low <= high) {
-				const extra = Math.floor((low + high) / 2);
-				const preview = { ...message, content: render(extra) };
-				const previewSize = messageBytes(preview);
-				if (previewSize > target) high = extra - 1;
-				else {
-					replacement = preview;
-					reduced = previewSize;
-					low = extra + 1;
-				}
-			}
-			messages[index] = replacement;
-			shortened++;
-			total -= size - reduced;
-			if (total <= budget) break;
+			deficit -= shorten(index, message, size, size - deficit);
+			if (deficit <= 0) break;
 		}
 	}
-	return shortened ? { history: messages.slice(0, history.length), current: messages.slice(history.length), shortened }
-		: { history, current, shortened };
+	return { history: earlier ?? history, current: recent ?? current, shortened, originalToolBytes };
 }

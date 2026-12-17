@@ -26,6 +26,9 @@ const options = {
 	bundle: true,
 	loader: { '.png': 'dataurl' },
 	platform: 'node',
+	// fetch-blob only reaches this fallback without global Web Streams and node:stream/web.
+	// The desktop runtime also exposes the native implementation through the older unprefixed name.
+	alias: { 'web-streams-polyfill/dist/ponyfill.es2018.js': 'stream/web' },
 	define: { 'process.env.NODE_ENV': '"production"', __SCRIBE_UI_GALLERY__: String(!prod) },
 	plugins: [createNodeFetchPlugin(), createReactDomPlugin(), createMcpValidationPlugin(), createAnthropicResourcesPlugin()],
 	external: [
@@ -45,6 +48,8 @@ const options = {
 		...builtinModules,
 	],
 	format: 'cjs',
+	// Obsidian reads the plugin as UTF-8. Avoid expanding localized text into Unicode escapes.
+	charset: 'utf8',
 	jsx: 'automatic',
 	target: 'es2021',
 	logLevel: 'info',

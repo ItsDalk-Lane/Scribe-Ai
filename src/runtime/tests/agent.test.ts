@@ -953,14 +953,19 @@ void test('explicit write targets exclude source notes and conditional choices',
 	assert.equal(explicitNoteTargets(`创建 ${'A.md和'.repeat(500)}只选其一`, cwd).size, 0);
 });
 
-void test('a normal end preserves the model reply and does not start another request to write an omitted note', async (t) => {
+void test('收尾核对保留已写入笔记，只补做模型漏掉的另一篇并重新审批', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const a = { id: 'first', name: 'Write', input: { file_path: 'A.md', content: '甲' } };
 	const finalText = 'A.md 已写入，B.md 尚未写入。';
-	const replies = [emptyModelResponse('', [a]), emptyModelResponse(finalText)];
+	const b = { id: 'second', name: 'Write', input: { file_path: 'B.md', content: '乙' } };
+	const replies = [emptyModelResponse('', [a]), emptyModelResponse(finalText), emptyModelResponse('', [b]), emptyModelResponse('均已写入。')];
 	let requests = 0;
 	const sessions = sessionsFor(app, { stream(request) {
 		requests++;
+		const prompt = request.messages.map(promptText).join('\n');
+		assert.equal(prompt.includes('交付核对。'), requests === 3);
+		assert.ok(!prompt.includes(finalText));
+		if (requests === 3) assert.ok(request.messages.some(message => message.toolCallId === 'first'));
 		return fakeStream(replies.shift()!, request.signal);
 	} }, [writeTools]);
 	const approved: string[] = [];
@@ -968,11 +973,12 @@ void test('a normal end preserves the model reply and does not start another req
 		async approve(preview) { approved.push(preview.target); return true; },
 	}).result;
 	assert.equal(result.status, 'done');
-	assert.equal(result.messages.at(-1)?.content, finalText);
-	assert.equal(requests, 2);
-	assert.deepEqual(approved, ['A.md']);
+	assert.equal(result.messages.at(-1)?.content, '均已写入。');
+	assert.equal(result.messages.find(message => message.content === finalText)?.progressUpdate, true);
+	assert.equal(requests, 4);
+	assert.deepEqual(approved, ['A.md', 'B.md']);
 	assert.equal(await readFile(join(cwd, 'A.md'), 'utf8'), '甲');
-	await assert.rejects(readFile(join(cwd, 'B.md')), { code: 'ENOENT' });
+	assert.equal(await readFile(join(cwd, 'B.md'), 'utf8'), '乙');
 });
 
 void test('a model disconnection restarts only the incomplete model turn and preserves an earlier write', async (t) => {

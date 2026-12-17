@@ -3,10 +3,10 @@ import { constants } from 'node:fs';
 import { copyFile, open, realpath, rename, unlink } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import { ensurePrivateStoredDirectory, openStoredFile, readStoredJson, storageStat, writeStoredJson } from './jsonFile';
-import { conversationIdPattern, scribeDataPaths } from './paths';
+import { conversationIdPattern, scribeConversationPaths } from './paths';
 import { hasFileErrorCode } from '../../tools/support/pathUtils';
 
-const aliasFile = 'asset-paths.json';
+export const aliasFile = 'asset-paths.json';
 const assetPattern = /\.scribe-ai[\\/](?:(?:cache[\\/][\w-]+[\\/]|backups[\\/]|conversations[\\/][\w-]+[\\/](?:cache|backups)[\\/])[\w.-]+(?:[\\/][\w.-]+)*[\\/][\w.-]*[\w-]|conversations[\\/][\w-]+[\\/]views[\\/][a-z0-9]+(?:-[a-z0-9]+)*\.html)/gu;
 
 export function assetPaths(value: string): string[] {
@@ -113,7 +113,7 @@ export async function removeVerifiedSource(source: string, expected: string): Pr
 }
 
 export async function copyConversationAssets(vault: string, id: string, paths: Iterable<string>, inherited = new Map<string, string>()) {
-	const root = scribeDataPaths(vault).conversations;
+	const root = scribeConversationPaths(vault).conversations;
 	if (!conversationIdPattern.test(id)) throw new Error('对话编号无效。');
 	const aliases = new Map<string, string>();
 	for (const source of new Set(paths)) {

@@ -5,13 +5,20 @@ import { open, realpath, rename, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, posix, relative, resolve, sep } from 'node:path';
 import { ensureStoredDirectory, storageStat } from '../../orchestration/storage/jsonFile';
-import { conversationDirectory, SCRIBE_DATA_DIRECTORY, scribeDataPaths } from '../../orchestration/storage/paths';
+import { conversationDirectory, SCRIBE_DATA_DIRECTORY, scribeConversationPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
 import { privateProjectPath, withinWorkspace } from '../../orchestration/workspace';
 import { hasFileErrorCode, openToolFile, recheckToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
 
 const missingBackup = '备份目录在保存期间发生变化，请重试。';
+
+function protectedNotePath(name: string | undefined, config: string) {
+	if (name === undefined) return true;
+	const path = name.toLowerCase();
+	return path === SCRIBE_DATA_DIRECTORY || path.startsWith(SCRIBE_DATA_DIRECTORY + posix.sep)
+		|| path === config || path.startsWith(config + posix.sep);
+}
 
 export function isSensitiveFile(ctx: ToolContext, path: ResolvedToolPath): boolean {
 	if (ctx.task.request.workspace?.mode === 'directory') {
@@ -24,12 +31,9 @@ export function isSensitiveFile(ctx: ToolContext, path: ResolvedToolPath): boole
 		return [path.absolutePath, path.requestedPath].some((candidate) => !withinWorkspace(ctx.cwd, candidate)
 			|| protectedRoots.some((root) => withinWorkspace(root, candidate)) || privateProjectPath(candidate));
 	}
-	const roots = [SCRIBE_DATA_DIRECTORY, ctx.app.vault.configDir.toLowerCase()];
-	return [path.requestedVaultPath, path.vaultPath].some((name) => {
-		if (name === undefined) return true;
-		const normalized = name.toLowerCase();
-		return roots.some((root) => normalized === root || normalized.startsWith(root + posix.sep));
-	});
+	const config = ctx.app.vault.configDir.toLowerCase();
+	return protectedNotePath(path.requestedVaultPath, config)
+		|| (path.requestedVaultPath !== path.vaultPath && protectedNotePath(path.vaultPath, config));
 }
 
 function sameVersion(now: Stats, before: Stats): boolean {
@@ -62,7 +66,7 @@ export async function sourceFingerprint(ctx: ToolContext, path: ResolvedToolPath
 async function backupDirectory(ctx: ToolContext, create = false) {
 	if (!/^[a-z0-9][a-z0-9-]{0,95}$/iu.test(ctx.task.id)) throw new Error('备份任务编号无效。');
 	const vault = await realpath(ctx.vaultRoot ?? ctx.cwd);
-	const paths = scribeDataPaths(vault);
+	const paths = scribeConversationPaths(vault);
 	const conversation = conversationDirectory(paths.conversations, ctx.diagnosticOwner ?? ctx.task.request.conversationId);
 	const backups = join(conversation, 'backups');
 	const directory = join(backups, ctx.task.id);

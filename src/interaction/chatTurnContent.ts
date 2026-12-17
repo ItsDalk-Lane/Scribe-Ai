@@ -5,8 +5,9 @@ import { backupToolName, deleteToolName, restoreToolName } from '../tools/backup
 import type { Message, RunState, RunStep, SavedRetry, SavedRun, SubagentView, ToolCall } from '../types';
 import { isSteeringMessage } from '../runtime/continuationText';
 import { blockId, retryNotice, timelineRows } from './chatTimeline';
-import type { SteerRow, TextRow, TimelineItem, ToolRow } from './chatTimeline';
+import type { SteerRow, TimelineItem, ToolRow } from './chatTimeline';
 import type { ChatExecution } from './context';
+import { displayToolCall } from './toolPresentation';
 import { actionTarget, toolKind } from './toolCardDetails';
 
 export function toolRowId(messageId: string, callId: string): string {
@@ -26,9 +27,9 @@ export function steerRow(message: Message): SteerRow | undefined {
 }
 
 function finalAnswerStart(state: RunState): number | undefined {
-	if (state.status !== 'done' && state.status !== 'file-changes-done') return;
+	if (state.status !== 'done' && state.status !== 'file-changes-done' && !(state.status === 'partial' && state.error)) return;
 	const last = state.messages.at(-1);
-	if (last?.role !== 'assistant' || last.incomplete || last.truncated || last.toolCalls?.length
+	if (last?.role !== 'assistant' || last.incomplete || last.truncated || last.progressUpdate || last.toolCalls?.length
 		|| last.rawAssistant?.stopReason === 'limit' || last.rawAssistant?.stopReason === 'tool-calls') return;
 	let start = state.messages.length - 1;
 	while (start > 0) {
@@ -37,7 +38,7 @@ function finalAnswerStart(state: RunState): number | undefined {
 			start--;
 			continue;
 		}
-		if (previous?.role !== 'assistant') break;
+		if (previous?.role !== 'assistant' || previous.progressUpdate || previous.toolCalls?.length) break;
 		// 旧版续写保留空的工具列表，但去掉原始响应。补做提示则没有工具列表。
 		const legacyTruncation = !previous.metrics && !previous.rawAssistant && previous.toolCalls?.length === 0;
 		if (!previous.truncated && !previous.incomplete && !legacyTruncation) break;
@@ -125,6 +126,7 @@ export function recordedTimeline(state: RunState, step?: RunStep, retries?: Save
 				items.push({
 					kind: 'text', id: blockId(id, 'text', index), messageId: id, content,
 					...(segmentSummary && { segmentSummary }),
+					...(assistant?.progressUpdate && { progressUpdate: true }),
 					...(answerStart !== undefined && assistantIndex >= answerStart ? { final: true } : {}),
 				});
 			};
@@ -202,7 +204,11 @@ export function recordedTimeline(state: RunState, step?: RunStep, retries?: Save
 }
 
 function finalReply(items: readonly TimelineItem[]): string {
-	return items.flatMap((item) => item.kind === 'text' && item.final ? [item.content] : []).join('');
+	let answer = '';
+	for (const item of items) {
+		if (item.kind === 'text' && item.final) answer += item.content;
+	}
+	return answer;
 }
 
 type FileBackupEntry = [backup: string, source: string];
@@ -276,11 +282,12 @@ export function turnChangedFiles(items: readonly TimelineItem[], vaultBase: stri
 	const add = (path: string) => paths.add(isAbsolute(path) ? path : resolve(vaultBase, path));
 	for (const item of items) {
 		if (item.kind !== 'tool' || !item.result || item.skipped) continue;
-		const kind = toolKind(item.call.name);
+		const call = displayToolCall(item.call);
+		const kind = toolKind(call.name);
 		const fileTool = kind === 'write' || kind === 'edit' || kind === 'notebook'
-			|| item.call.name === deleteToolName || item.call.name === restoreToolName;
+			|| call.name === deleteToolName || call.name === restoreToolName;
 		if (fileTool && !item.result.isError) {
-			const path = actionTarget(item.call);
+			const path = actionTarget(call);
 			if (path) add(path);
 		}
 		for (const path of item.result.changedPaths ?? []) add(path);
@@ -298,8 +305,16 @@ export function chatTurnContent(execution: ChatExecution) {
 		.filter((row) => row.kind !== 'text' || row.content.trim());
 	const answer = finalReply(execution.items);
 	const hasReply = Boolean(answer.trim());
-	const copyText = hasReply ? answer : rows.flatMap((row) => row.kind === 'text' ? [row.content] : []).join('');
+	const copyText = hasReply ? answer : rows.flatMap((row) => row.kind === 'text' && !row.progressUpdate ? [row.content] : []).join('');
 	return { user, userSource, rows, answer, copyText, hasProcess: rows.length > 0, answerMessage: execution.answerMessage };
+}
+
+function latestReply(items: readonly TimelineItem[]): string {
+	for (let i = items.length - 1; i >= 0; i--) {
+		const item = items[i];
+		if (item?.kind === 'text' && !item.abandoned && !item.progressUpdate && item.content.trim()) return item.content;
+	}
+	return '';
 }
 
 export function chatTurnPreview(execution: ChatExecution, instruction?: string, report?: SavedRun['subagentReport']) {
@@ -309,7 +324,6 @@ export function chatTurnPreview(execution: ChatExecution, instruction?: string, 
 		return text.slice(0, end).replace(/\s+/gu, ' ').trimEnd() + (end < text.length ? '…' : '');
 	};
 	const prompt = instruction || execution.state?.messages.find(({ role, subagentActivity }) => role === 'user' && !subagentActivity)?.content;
-	const reply = execution.items.filter((item): item is TextRow =>
-		item.kind === 'text' && !item.abandoned && Boolean(item.content.trim())).at(-1);
-	return { prompt: snippet(prompt), reply: snippet(report?.content || finalReply(execution.items) || reply?.content) };
+	const reply = report?.content || finalReply(execution.items) || latestReply(execution.items);
+	return { prompt: snippet(prompt), reply: snippet(reply) };
 }

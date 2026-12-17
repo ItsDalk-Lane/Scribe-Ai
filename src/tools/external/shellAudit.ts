@@ -6,7 +6,7 @@ import { setImmediate } from 'node:timers/promises';
 import { excludedProjectDirectory } from '../../orchestration/context/projectRules';
 import { privateProjectPath, withinWorkspace } from '../../orchestration/workspace';
 import { TextDecoder } from 'node:util';
-import { SCRIBE_DATA_DIRECTORY, scribeDataPaths } from '../../orchestration/storage/paths';
+import { SCRIBE_DATA_DIRECTORY, scribeConversationPaths, scribeDataRoot } from '../../orchestration/storage/paths';
 import { openStoredFile } from '../../orchestration/storage/jsonFile';
 import type { FileChangeReceipt, ShellOutputPreview, ToolContext } from '../../types';
 import { captureNoteChange } from '../support/noteChange';
@@ -52,7 +52,7 @@ export async function snapshotShellVault(ctx: ToolContext, root = ctx.cwd, maxFi
 	const deadline = performance.now() + 2_000;
 	let bytesLeft = 64 * 1024 * 1024;
 	let entriesLeft = 20_000;
-	const protectedPaths = generic ? [join(ctx.vaultRoot ?? ctx.cwd, ctx.app.vault.configDir), scribeDataPaths(ctx.vaultRoot ?? ctx.cwd).root] : [];
+	const protectedPaths = generic ? [join(ctx.vaultRoot ?? ctx.cwd, ctx.app.vault.configDir), scribeDataRoot(ctx.vaultRoot ?? ctx.cwd)] : [];
 	const files: VaultState['files'] = new Map();
 	const unreadableFolders: string[] = [];
 	let incomplete = false;
@@ -133,7 +133,7 @@ export function shellVaultChanges(before: VaultState, after: VaultState, tool: s
 
 export function saveShellStreams(ctx: ToolContext, output: ShellOutputCapture) {
 	type Channel = keyof ShellOutputPreview;
-	const cacheDirectory = scribeDataPaths(ctx.vaultRoot ?? ctx.cwd).conversations;
+	const cacheDirectory = scribeConversationPaths(ctx.vaultRoot ?? ctx.cwd).conversations;
 	const descriptors: Partial<Record<Channel, number>> = {};
 	const paths: Partial<Record<Channel, string>> = {};
 	let directory: string | undefined;

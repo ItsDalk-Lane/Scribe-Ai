@@ -4,7 +4,7 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import { isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path';
 import { loadAssetPaths } from './conversationAssets';
 import { ensurePrivateStoredDirectory } from './jsonFile';
-import { conversationDirectory, conversationIdPattern, SCRIBE_DATA_DIRECTORY, scribeDataPaths } from './paths';
+import { conversationDirectory, conversationIdPattern, SCRIBE_DATA_DIRECTORY, scribeConversationPaths } from './paths';
 
 export const VIEW_DIRECTORY_NAME = 'views';
 export const VIEW_HTML_MAX_BYTES = 5_000_000;
@@ -29,7 +29,7 @@ export function viewDirectoryRelative(conversationId: string): string {
 }
 
 export function viewDirectoryPath(vaultRoot: string, conversationId: string): string {
-	const root = scribeDataPaths(resolve(vaultRoot)).conversations;
+	const root = scribeConversationPaths(resolve(vaultRoot)).conversations;
 	return join(conversationDirectory(root, conversationId), VIEW_DIRECTORY_NAME);
 }
 
@@ -37,7 +37,7 @@ export function viewDirectoryPath(vaultRoot: string, conversationId: string): st
 export async function ensureConversationViewDirectory(vaultRoot: string, conversationId: string): Promise<string> {
 	if (!conversationIdPattern.test(conversationId)) throw new ViewFileError('outside', '对话编号无效。');
 	const canonicalVault = await realpath(resolve(vaultRoot));
-	const paths = scribeDataPaths(canonicalVault);
+	const paths = scribeConversationPaths(canonicalVault);
 	const conversation = conversationDirectory(paths.conversations, conversationId);
 	const directory = join(conversation, VIEW_DIRECTORY_NAME);
 	for (const candidate of [paths.root, paths.conversations, conversation, directory]) {
@@ -95,7 +95,7 @@ export async function readConversationViewFile(
 ): Promise<ReadViewFileResult> {
 	if (!conversationIdPattern.test(conversationId)) throw new ViewFileError('outside', '对话编号无效。');
 	const canonicalVault = await realpath(resolve(vaultRoot));
-	const paths = scribeDataPaths(canonicalVault);
+	const paths = scribeConversationPaths(canonicalVault);
 	const conversation = conversationDirectory(paths.conversations, conversationId);
 	const expectedPrefix = `${viewDirectoryRelative(conversationId)}/`;
 

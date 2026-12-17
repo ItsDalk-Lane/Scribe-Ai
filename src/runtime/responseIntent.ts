@@ -1,3 +1,4 @@
+const progressMarker = '[SCRIBE_PROGRESS]';
 const intentOpening = '<scribe-intent>';
 const intentClosing = '</scribe-intent>';
 const summaryOpening = '<scribe-summary>';
@@ -37,36 +38,38 @@ export function thinkingHeadingIntent(content: string, complete: boolean): strin
 	return normalizeModelIntent(bold ?? markdown);
 }
 
-export function splitResponseIntent(content: string, complete: boolean): { intent?: string; segmentSummary?: string; content: string } | undefined {
+export function splitResponseIntent(content: string, complete: boolean, acceptProgress = false): {
+	intent?: string; segmentSummary?: string; progressOnly?: true; content: string;
+} | undefined {
 	const canWait = !complete && content.length < 320;
 	let rest = content;
-	let intent: string | undefined;
-	let segmentSummary: string | undefined;
-	let parsedAny = false;
-	for (let step = 0; step < 2; step++) {
+	const parsed: { intent?: string; segmentSummary?: string; progressOnly?: true } = {};
+	for (let step = 0; step < (acceptProgress ? 3 : 2); step++) {
 		const lead = rest.trimStart();
-		const candidates: Array<{ kind: 'intent' | 'summary'; opening: string; closing: string }> = [];
-		if (intent === undefined) candidates.push({ kind: 'intent', opening: intentOpening, closing: intentClosing });
-		if (segmentSummary === undefined) candidates.push({ kind: 'summary', opening: summaryOpening, closing: summaryClosing });
-		if (!candidates.length) break;
-		if (!lead) {
-			if (parsedAny && canWait) return undefined;
-			break;
+		if (step && !lead && canWait) return;
+		if (acceptProgress && !parsed.progressOnly && lead.startsWith(progressMarker)) {
+			parsed.progressOnly = true;
+			rest = lead.slice(progressMarker.length).replace(/^[ \t]*\r?\n/u, '');
+			continue;
 		}
-		if (canWait && candidates.some(({ opening }) => lead.length < opening.length && opening.startsWith(lead))) {
-			return undefined;
-		}
+		const candidates = [];
+		if (parsed.intent === undefined) candidates.push({ opening: intentOpening, closing: intentClosing });
+		if (parsed.segmentSummary === undefined) candidates.push({ opening: summaryOpening, closing: summaryClosing });
+		if (canWait && (candidates.some(({ opening }) => opening.startsWith(lead))
+			|| (acceptProgress && !parsed.progressOnly && progressMarker.startsWith(lead)))) return;
 		const match = candidates.find(({ opening }) => lead.startsWith(opening));
 		if (!match) break;
 		const end = lead.indexOf(match.closing, match.opening.length);
-		if (end < 0) return canWait ? undefined : { ...(intent && { intent }), ...(segmentSummary && { segmentSummary }), content: rest };
+		if (end < 0) {
+			if (canWait) return;
+			break;
+		}
 		const raw = lead.slice(match.opening.length, end);
-		if (match.kind === 'intent') intent = normalizeModelIntent(raw);
-		else segmentSummary = normalizeSegmentSummary(raw);
-		parsedAny = true;
+		if (match.opening === intentOpening) parsed.intent = normalizeModelIntent(raw);
+		else parsed.segmentSummary = normalizeSegmentSummary(raw);
 		const after = lead.slice(end + match.closing.length);
-		if (canWait && /^[ \t]*\r?$/u.test(after)) return undefined;
+		if (canWait && /^[ \t]*\r?$/u.test(after)) return;
 		rest = after.replace(/^[ \t]*\r?\n/u, '');
 	}
-	return { ...(intent && { intent }), ...(segmentSummary && { segmentSummary }), content: rest };
+	return { ...parsed, content: rest };
 }
