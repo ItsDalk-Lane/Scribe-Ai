@@ -6,8 +6,9 @@
 	"type": "module",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
-		"build": "npm run build:release && node scripts/sync-vault.mjs",
+		"build": "node scripts/check-release.mjs && node scripts/check-ui-style.mjs --source-build && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"build:release": "npm run check:release && npm run check:ui && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+		"build:sync": "npm run build:release && node scripts/sync-vault.mjs",
 		"check:release": "node scripts/check-release.mjs",
 		"test": "node --test scripts/*.test.mjs && node scripts/test-bundle.mjs",
 		"test:builtin-skills": "node --test scripts/check-builtin-skills-freshness.mjs",
@@ -39,6 +40,7 @@
 		"globals": "^17.6.0",
 		"happy-dom": "21.0.4",
 		"jiti": "^2.6.1",
+		"json-schema-to-ts": "3.1.1",
 		"obsidian": "latest",
 		"tslib": "2.4.0",
 		"typescript": "^5.8.3",

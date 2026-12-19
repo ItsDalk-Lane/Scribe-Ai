@@ -7,6 +7,7 @@ import { glob, mkdtemp, rm } from 'node:fs/promises';
 import { createAnthropicResourcesPlugin } from './anthropic-resources-plugin.mjs';
 import { createMcpValidationPlugin } from './mcp-validation-plugin.mjs';
 import { createNodeFetchPlugin } from './node-fetch-plugin.mjs';
+import { nodeEntries } from './node-entries-plugin.mjs';
 import { createReactDomPlugin } from './react-dom-plugin.mjs';
 import { runWithMemoryWatchdog } from './test-watchdog.mjs';
 
@@ -36,7 +37,7 @@ try {
 		target: 'node22',
 		define: { 'process.env.NODE_ENV': '"production"' },
 		// The focused shell bundle does not load the model adapters required by the Node fetch plugin.
-		plugins: [...(powershell ? [] : [createNodeFetchPlugin()]),
+		plugins: [nodeEntries, ...(powershell ? [] : [createNodeFetchPlugin()]),
 			createMcpValidationPlugin(), createReactDomPlugin(), createAnthropicResourcesPlugin()],
 		external: ['obsidian', 'electron', ...builtinModules],
 		outdir,

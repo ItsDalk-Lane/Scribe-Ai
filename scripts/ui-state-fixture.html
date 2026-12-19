@@ -26,6 +26,7 @@
   * { transition: none !important; }
   .modal { box-sizing: border-box; width: 340px; padding: 16px; }
   #note-panel { --shadow-s: 0 1px 6px #888; }
+  .modal-bg { background: #444; }
   /* Expose the winning CSS color even when the browser supplies a forced palette. */
   .scribe-search-advanced { forced-color-adjust: none; }
 </style>
@@ -74,7 +75,8 @@
   <div class="scribe-ui scribe-mcp-page">
     <div id="mcp-server-list" class="scribe-mcp-list">服务器</div>
   </div>
-  <div class="scribe-note-dialog-container">
+  <div class="scribe-note-dialog-container has-transcript">
+    <div class="modal-bg"></div>
     <div id="note-panel" class="modal scribe-note-dialog">
       <div class="modal-content scribe-ui">
         <div class="scribe-app" data-layout="conversation">
@@ -88,6 +90,29 @@
         </div>
       </div>
     </div>
+  </div>
+  <div class="scribe-ui" id="review-controls">
+    <div class="scribe-model-config-header"><div class="scribe-dialog-title">标题</div></div>
+    <div class="scribe-ui-calendar-grid"></div>
+    <div class="scribe-skill-dialog-body"><form style="width: 90px"><input class="scribe-ui-input" type="text" size="80"></form></div>
+    <div class="scribe-view-frame"><webview webpreferences="sandbox=yes"></webview></div>
+    <div class="scribe-view-expand-stage"><webview webpreferences="sandbox=yes"></webview></div>
+    <div class="scribe-automation-search"><input type="search" placeholder="搜索" value="测试" class="scribe-ui-input"><button class="scribe-ui-icon-button">清除</button><span hidden></span></div>
+    <ul class="scribe-context-chips" style="width: 300px">
+      <li class="scribe-ui-badge scribe-context-chip scribe-chat-quote-chip"><details class="scribe-selection-preview"><summary>引用</summary>预览</details></li>
+    </ul>
+    <div class="scribe-ui-popover scribe-history-panel is-grouped"></div>
+    <div class="scribe-ui-popover scribe-skill-suggestions has-scan-notices"></div>
+    <div class="scribe-ui-popover scribe-slash-suggestions">
+      <div class="scribe-slash-panel"><div class="scribe-slash-panel-custom"><details class="scribe-slash-file-diff"></details></div></div>
+    </div>
+  </div>
+  <div class="scribe-ui" id="popover-viewports">
+    <div class="scribe-ui-popover scribe-job-menu" id="job-menu"></div>
+    <div class="scribe-ui-popover scribe-job-menu" id="job-menu-open"><div class="scribe-job-panel"></div></div>
+    <div class="scribe-ui-popover scribe-context-window" id="context-window"></div>
+    <div class="scribe-ui-popover scribe-context-window" id="context-window-open"><details class="scribe-context-window-details" open><details class="scribe-context-source-details" open></details></details></div>
+    <div class="scribe-ui-popover scribe-context-window" id="context-window-folded"><details class="scribe-context-window-details"><details class="scribe-context-source-details" open></details></details></div>
   </div>
 </body>
 </html>

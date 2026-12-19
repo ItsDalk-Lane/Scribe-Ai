@@ -1,9 +1,15 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstatSync } from 'node:fs';
 import { lstat, open, readFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 
 export const rules = ['S1','S2','S3','S4','S5','S6','S7','S8','C1','C2','C3','C4'];
 export const baselinePath = 'scripts/ui-style-baseline.json';
+// The portable ceiling belongs to the verifier. Keep it independent of the
+// baseline data and review changes to this pin against the full Git history.
+const reviewedBaseline = 'af81ed910ce68f5d248bbc21c028e0668c513302c9fdba4617becc263120b47d';
+const digest = text => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');
 const zeroCounts = () => Object.fromEntries(rules.map(rule => [rule, 0]));
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -79,14 +85,30 @@ async function workingCopy(root) {
 }
 
 function git(root, args, allowed = [0]) {
-	const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+	// Do not let a damaged .git directory fall through to a parent repository.
+	const result = spawnSync('git', ['--git-dir=.git', '--work-tree=.', '--no-replace-objects', ...args], { cwd: root, encoding: 'utf8' });
 	if (result.error) throw result.error;
 	if (!allowed.includes(result.status)) throw new Error('读取 Git 基线失败 ' + result.stderr.trim());
 	return result.stdout.trimEnd();
 }
 
-function recordedCeilings(root) {
-	if (git(root, ['rev-parse', '--is-shallow-repository']) === 'true') {
+function recordedCeilings(root, sourceBuild) {
+	// A source archive can even be unpacked inside an unrelated checkout. Never use
+	// the outer repository's history. The audited digest is mandatory in every build.
+	if (!lstatSync(path.join(root, '.git'), { throwIfNoEntry: false })) {
+		if (sourceBuild) return [];
+		throw new Error('核对历史或更新基线需要项目的完整 Git 检出');
+	}
+	let shallow;
+	try {
+		shallow = git(root, ['rev-parse', '--is-shallow-repository']) === 'true';
+	} catch (error) {
+		// Some build images mount a checkout without the Git executable. Never
+		// treat a Git command that actually ran and failed as a missing history.
+		if (sourceBuild && error.code === 'ENOENT') return [];
+		throw error;
+	}
+	if (shallow && !sourceBuild) {
 		throw new Error('浅克隆不能验证基线的完整历史，请使用完整 Git 检出');
 	}
 	const ceilings = [];
@@ -98,6 +120,8 @@ function recordedCeilings(root) {
 		const label = 'Git 暂存的基线';
 		ceilings.push({ label, ...read(match[1], label) });
 	}
+	// A shallow checkout still has a HEAD and possibly earlier, stricter
+	// snapshots. Neither a staged replacement nor a deletion may hide them.
 	if (!git(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], [0, 1])) return ceilings;
 
 	// Compare every parent of merges. A deletion or an unchanged merge result
@@ -131,9 +155,25 @@ const changes = (before, after) => rules.flatMap(rule => {
 // Native Obsidian settings controls are counted under option A without a ceiling.
 const raisesCeiling = ({ rule, delta }) => rule !== 'C2' && delta > 0;
 
-export async function evaluateStyleBaseline(root, findings, update = false) {
+function ceilingErrors(previous, recorded) {
+	const errors = [];
+	for (const {label, totals, legacyStyles} of recorded) {
+		if (totals) {
+			for (const {rule, old, current: n} of changes(totals, previous.totals).filter(raisesCeiling)) {
+				errors.push('工作区基线高于' + label + ' ' + rule + ' ' + old + ' → ' + n);
+			}
+		}
+		if (legacyStyles && (!previous.legacyStyles || excessSites(legacyStyles, previous.legacyStyles).length)) {
+			errors.push('工作区逐处遗留样式基线扩大了' + label + '的例外范围');
+		}
+	}
+	return errors;
+}
+
+export async function evaluateStyleBaseline(root, findings, update = false, { sourceBuild = false, expectedDigest = reviewedBaseline } = {}) {
+	if (sourceBuild && update) throw new Error('独立构建不能更新基线');
 	const original = await workingCopy(root);
-	const recorded = recordedCeilings(root);
+	const recorded = recordedCeilings(root, sourceBuild);
 	if (original === null && recorded.length) throw new Error(baselinePath + ' 已被 Git 记录，请恢复原基线，不能重新初始化');
 	if (original === null && !update) throw new Error('缺少 ' + baselinePath + '，初次生成须显式使用 --update-baseline');
 	const previous = original === null ? null : parseBaseline(original, baselinePath);
@@ -144,6 +184,9 @@ export async function evaluateStyleBaseline(root, findings, update = false) {
 	const errors = strict.map(item => item.file + ':' + item.line + ' ' + item.rule + ' [' + item.zone + '] ' + item.message);
 	const delta = changes(previous?.totals ?? {}, current.totals);
 	if (previous) {
+		if (!update && digest(original) !== (sourceBuild ? reviewedBaseline : expectedDigest)) {
+			errors.push('界面基线与检查程序中已审核的摘要不匹配。请恢复基线或在完整 Git 检出中审核变更');
+		}
 		if (previous.legacyStyles) {
 			for (const item of excessSites(previous.legacyStyles, styles, legacyStyleKey)) {
 				errors.push(item.file + ':' + item.line + ' ' + item.rule + ' 新增遗留样式违例：' + item.message);
@@ -152,35 +195,32 @@ export async function evaluateStyleBaseline(root, findings, update = false) {
 		for (const {rule, old, current: n} of delta.filter(raisesCeiling)) {
 			errors.push('规则总数上升 ' + rule + ' ' + old + ' → ' + n);
 		}
-		for (const {label, totals, legacyStyles} of recorded) {
-			if (totals) {
-				for (const {rule, old, current: n} of changes(totals, previous.totals).filter(raisesCeiling)) {
-					errors.push('工作区基线高于' + label + ' ' + rule + ' ' + old + ' → ' + n);
-				}
-			}
-			if (legacyStyles && (!previous.legacyStyles || excessSites(legacyStyles, previous.legacyStyles).length)) {
-				errors.push('工作区逐处遗留样式基线扩大了' + label + '的例外范围');
-			}
-		}
+		errors.push(...ceilingErrors(previous, recorded));
 	}
 	const files = new Set([...Object.keys(previous?.files ?? {}), ...Object.keys(current.files)]);
 	const fileChanges = [...files].sort().flatMap(file => {
 		const differences = changes(previous?.files[file] ?? {}, current.files[file] ?? {});
 		return differences.length ? [{ file, differences }] : [];
 	});
-	return { root, original, current, fileChanges, errors: [...new Set(errors)] };
+	return { root, original, current, fileChanges, errors: [...new Set(errors)], update };
 }
 
 export async function writeStyleBaseline(evaluation) {
 	const { root, original, current, errors } = evaluation;
 	if (errors.length) throw new Error('检查失败，不能写入基线');
+	if (!evaluation.update) throw new Error('只有显式更新并核对完整历史后才能写入基线');
 	const file = path.join(root, baselinePath), lock = file + '.lock';
 	const handle = await open(lock, 'wx');
 	try {
-		if (await workingCopy(root) !== original) throw new Error('评估后基线已变化，请重新运行检查');
-		await handle.writeFile(JSON.stringify(current, null, 2) + '\n');
+		const text = JSON.stringify(current, null, 2) + '\n';
+		await handle.writeFile(text);
 		await handle.close();
+		// Staging a tighter ceiling can leave the working file byte-for-byte unchanged.
+		const conflicts = ceilingErrors(current, recordedCeilings(root, false));
+		if (conflicts.length) throw new Error(conflicts.join('\n'));
+		if (await workingCopy(root) !== original) throw new Error('评估后基线已变化，请重新运行检查');
 		await rename(lock, file);
+		return digest(text);
 	} catch (error) {
 		try { await handle.close(); } finally { await unlink(lock); }
 		throw error;

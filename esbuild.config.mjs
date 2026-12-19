@@ -6,6 +6,7 @@ import { builtinModules } from 'node:module';
 import { createAnthropicResourcesPlugin } from './scripts/anthropic-resources-plugin.mjs';
 import { createMcpValidationPlugin } from './scripts/mcp-validation-plugin.mjs';
 import { createNodeFetchPlugin } from './scripts/node-fetch-plugin.mjs';
+import { nodeEntries } from './scripts/node-entries-plugin.mjs';
 import { createReactDomPlugin } from './scripts/react-dom-plugin.mjs';
 
 const banner = `/*
@@ -30,7 +31,7 @@ const options = {
 	// The desktop runtime also exposes the native implementation through the older unprefixed name.
 	alias: { 'web-streams-polyfill/dist/ponyfill.es2018.js': 'stream/web' },
 	define: { 'process.env.NODE_ENV': '"production"', __SCRIBE_UI_GALLERY__: String(!prod) },
-	plugins: [createNodeFetchPlugin(), createReactDomPlugin(), createMcpValidationPlugin(), createAnthropicResourcesPlugin()],
+	plugins: [nodeEntries, createNodeFetchPlugin(), createReactDomPlugin(), createMcpValidationPlugin(), createAnthropicResourcesPlugin()],
 	external: [
 		'obsidian',
 		'electron',

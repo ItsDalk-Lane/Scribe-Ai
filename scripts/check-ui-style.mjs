@@ -64,11 +64,12 @@ export async function collectProject(root) {
 	return { findings, warnings: result.warnings, galleryErrors: checkGalleryCoverage(program, root) };
 }
 
-export async function runUiCheck(root, { updateBaseline = false, output = console } = {}) {
+export async function runUiCheck(root, { updateBaseline = false, sourceBuild = false, expectedDigest, output = console } = {}) {
+	if (sourceBuild && updateBaseline) throw new Error('独立构建不能更新基线');
 	const { findings, warnings, galleryErrors } = await collectProject(root);
 	const pending = [...new Set(warnings.map(warning => warning.message))];
 	if (pending.length) output.warn(pending.join('\n'));
-	const evaluation = await evaluateStyleBaseline(root, findings, updateBaseline);
+	const evaluation = await evaluateStyleBaseline(root, findings, updateBaseline, { sourceBuild, expectedDigest });
 	output.log('遗留总数 ' + rules.map(rule => rule + '=' + evaluation.current.totals[rule]).join('  '));
 	if (!evaluation.fileChanges.length) output.log('遗留文件相对基线没有增减');
 	for (const { file, differences } of evaluation.fileChanges) {
@@ -79,8 +80,9 @@ export async function runUiCheck(root, { updateBaseline = false, output = consol
 	for (const error of errors) output.error(error);
 	if (errors.length) return false;
 	if (updateBaseline) {
-		await writeStyleBaseline(evaluation);
+		const nextDigest = await writeStyleBaseline(evaluation);
 		output.log('已写入 ' + baselinePath);
+		output.log('复核变更后，请将 scripts/ui-style-baseline.mjs 中的 reviewedBaseline 更新为 ' + nextDigest);
 	}
 	return true;
 }
@@ -88,10 +90,13 @@ export async function runUiCheck(root, { updateBaseline = false, output = consol
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
 	try {
 		const args = process.argv.slice(2);
-		if (args.length > 1 || (args.length === 1 && args[0] !== '--update-baseline')) {
-			throw new Error('用法：node scripts/check-ui-style.mjs [--update-baseline]');
+		if (args.length > 1 || (args.length === 1 && !['--update-baseline', '--source-build'].includes(args[0]))) {
+			throw new Error('用法：node scripts/check-ui-style.mjs [--update-baseline | --source-build]');
 		}
-		if (!await runUiCheck(repository, { updateBaseline: args.length === 1 })) process.exitCode = 1;
+		if (!await runUiCheck(repository, {
+			updateBaseline: args[0] === '--update-baseline',
+			sourceBuild: args[0] === '--source-build',
+		})) process.exitCode = 1;
 	} catch (error) {
 		console.error(error.message);
 		process.exitCode = 1;

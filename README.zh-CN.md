@@ -47,4 +47,18 @@
 
 所选模型可能收到指令、相关笔记、附件和自动审批的待执行操作。启用相应功能后，搜索服务会收到查询，远程 MCP 服务会收到工具参数，文档、媒体或语音服务会收到处理所需的文件和指令。云服务可能按用量收费。
 
+## 桌面权限与同步
+
+Scribe 通过本地文件系统读写工作区文件、保存历史记录和核对路径。命令和本地 MCP 服务器可以使用当前账户的权限启动进程。授权前请核对工作区、执行模式和服务器配置。本地工具通过环境变量定位程序和配置。Google Cloud 身份验证也可能读取网卡信息，判断是否处于 Google 的云计算环境。
+
+插件主文件超过 Obsidian Sync 标准套餐的 5 MB 单文件限制。使用该套餐时，请在每台电脑上分别安装插件。
+
+## 从源码构建
+
+使用 Node.js 22.19.0 或更高版本，在项目目录依次运行 `npm ci` 和 `npm run build`。构建产物 `main.js`、`manifest.json` 和 `styles.css` 留在项目目录，构建过程不会安装到笔记库。
+
+两种构建都会用检查程序中已审核的 SHA-256 摘要核对界面基线。默认构建还会检查本地可见的 Git 历史。`npm run build:release` 和更新基线都需要完整历史。如需收紧规则上限，运行 `npm run check:ui -- --update-baseline`，复核 JSON 变更后，将输出的摘要填入 `scripts/ui-style-baseline.mjs` 中的 `reviewedBaseline`，再运行 `npm run check:ui`。更新基线不会自动修改检查程序中的摘要。
+
+如需本地安装，将 `SCRIBE_VAULT_PLUGIN_DIR` 指向测试库的插件目录，再运行 `npm run build:sync`。未指定目录时，同步命令会写入桌面上的两个开发用笔记库。
+
 [更新记录](https://github.com/ItsDalk-Lane/Scribe-Ai/releases) · [AGPL-3.0 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

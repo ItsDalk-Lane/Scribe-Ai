@@ -29,13 +29,23 @@ async function fixture(t) {
 	await write('src/view.tsx','const a = <button/>;');
 	git('add','styles.css','src/view.tsx');
 	git('commit','--quiet','-m','fixture branch base');
-	const run = async (updateBaseline = false) => {
+	// Synthetic histories start with their own audited limits. Never derive the
+	// expectation from the working file on a read or after an unsuccessful update.
+	let expectedDigest;
+	const run = async (updateBaseline = false, sourceBuild = false) => {
 		const lines = [];
 		const record = message => lines.push(message);
-		const ok = await runUiCheck(root, { updateBaseline, output:{log:record,warn:record,error:record} });
+		const ok = await runUiCheck(root, { updateBaseline, sourceBuild, expectedDigest,
+			output:{log:record,warn:record,error:record} });
+		if (ok && updateBaseline) expectedDigest = await digest();
 		return { ok, text:lines.join('\n') };
 	};
 	return { root, write, read, digest, git, run };
+}
+
+async function copyReviewedBaseline(f) {
+	await f.write(baselinePath, await readFile(new URL('../' + baselinePath, import.meta.url), 'utf8'));
+	await f.write('src/view.tsx', 'const a = <div/>;');
 }
 
 test('only explicit initialization creates a baseline, and an unchanged check reports zero file changes', async t => {
@@ -220,6 +230,27 @@ function commitFixture(f, message) {
 	f.git('commit', '--quiet', '-m', message);
 }
 
+test('a stricter staged snapshot prevents an older evaluation from overwriting it', async t => {
+	const f = await fixture(t);
+	await f.run(true);
+	const original = await f.read(baselinePath);
+	const entry = { file: 'src/view.tsx', zone: 'legacy', rule: 'C1', line: 1, message: 'button' };
+	const stale = await evaluateStyleBaseline(f.root, [entry], true);
+	await writeStyleBaseline(await evaluateStyleBaseline(f.root, [], true));
+	f.git('add', baselinePath);
+	await f.write(baselinePath, original);
+	await assert.rejects(writeStyleBaseline(stale), /Git 暂存的基线 C1 0 → 1/);
+	assert.equal(await f.read(baselinePath), original);
+	await assert.rejects(f.read(baselinePath + '.lock'), { code: 'ENOENT' });
+});
+
+test('a full release also refuses an unreviewed baseline after an explicit update', async t => {
+	const f = await fixture(t);
+	assert.equal((await f.run(true)).ok, true);
+	const result = await evaluateStyleBaseline(f.root, []);
+	assert.match(result.errors.join('\n'), /已审核的摘要不匹配/);
+});
+
 async function assertCeiling(f, expected) {
 	const hash = await f.digest();
 	for (const update of [false, true]) {
@@ -263,17 +294,85 @@ test('a merge retaining its first parent still observes the lower count on the m
 	await assertCeiling(f, /Git 已提交的基线 C1 0 → 1/);
 });
 
-test('a shallow clone cannot establish either a check or an update ceiling', async t => {
+test('a shallow clone can build against the audited digest but cannot establish or update historical ceilings', async t => {
 	const f = await fixture(t);
-	await f.run(true);
+	await copyReviewedBaseline(f);
 	commitFixture(f, 'first baseline');
 	f.git('commit', '--quiet', '--allow-empty', '-m', 'tip');
 	const clone = await mkdtemp(path.join(tmpdir(), 'scribe-shallow-'));
 	t.after(() => rm(clone, { recursive: true, force: true }));
 	f.git('clone', '--quiet', '--depth=1', '--no-local', f.root, clone);
 	const original = await readFile(path.join(clone, baselinePath), 'utf8');
+	const result = await evaluateStyleBaseline(clone, [], false, { sourceBuild: true });
+	assert.deepEqual(result.errors, []);
+	assert.equal(await runUiCheck(clone, { sourceBuild: true, output: { log() {}, warn() {}, error() {} } }), true);
 	for (const update of [false, true]) {
 		await assert.rejects(evaluateStyleBaseline(clone, [], update), /浅克隆.*完整历史/);
 		assert.equal(await readFile(path.join(clone, baselinePath), 'utf8'), original);
 	}
+});
+
+test('archive builds require the exact audited baseline, enforce current UI rules and cannot update it', async t => {
+	const f = await fixture(t);
+	await copyReviewedBaseline(f);
+	const source = () => f.run(false, true);
+	assert.equal((await source()).ok, true);
+	await rename(path.join(f.root, '.git'), path.join(f.root, 'history'));
+	assert.equal((await source()).ok, true);
+	await assert.rejects(f.run(), /完整 Git/);
+	await assert.rejects(f.run(true), /完整 Git/);
+	await assert.rejects(runUiCheck(f.root, { sourceBuild: true, updateBaseline: true }), /不能更新/);
+	await assert.rejects(writeStyleBaseline(await evaluateStyleBaseline(f.root, [], false, { sourceBuild: true })), /完整历史/);
+	await f.write('src/view.tsx', 'const a = <><button/><button/></>;');
+	const exceeded = await source();
+	assert.equal(exceeded.ok, false);
+	assert.match(exceeded.text, /规则总数上升 C1/);
+	const original = await f.read(baselinePath);
+	const raised = JSON.parse(original);
+	raised.files['src/view.tsx'] = { C1: 2 };
+	raised.totals.C1 += 2;
+	await f.write(baselinePath, JSON.stringify(raised));
+	await f.write('scripts/ui-style-baseline.sha256', await f.digest());
+	const changed = await source();
+	assert.equal(changed.ok, false);
+	assert.match(changed.text, /已审核的摘要不匹配/);
+	const forged = await evaluateStyleBaseline(f.root, [], false, { sourceBuild: true, expectedDigest: await f.digest() });
+	assert.match(forged.errors.join('\n'), /已审核的摘要不匹配/);
+	await f.write(baselinePath, original.replace(/\r?\n/gu, '\r\n'));
+	await f.write('src/view.tsx', 'const a = <div/>;');
+	assert.equal((await source()).ok, true);
+	await rm(path.join(f.root, baselinePath));
+	await assert.rejects(source(), /缺少/);
+});
+
+test('an updated digest cannot override a historical ceiling or conceal a damaged checkout', async t => {
+	const f = await fixture(t);
+	assert.equal((await f.run(true)).ok, true);
+	commitFixture(f, 'audit one button');
+	const raised = JSON.parse(await f.read(baselinePath));
+	raised.totals.C1 = raised.files['src/view.tsx'].C1 = 2;
+	await f.write(baselinePath, JSON.stringify(raised));
+	await f.write('scripts/ui-style-baseline.sha256', await f.digest());
+	for (const sourceBuild of [false, true]) {
+		const result = await f.run(false, sourceBuild);
+		assert.equal(result.ok, false);
+		assert.match(result.text, /Git 已提交的基线 C1 1 → 2/);
+	}
+	await rename(path.join(f.root, '.git'), path.join(f.root, 'history'));
+	await f.write('.git', 'gitdir: ./missing');
+	await assert.rejects(f.run(false, true), /读取 Git 基线失败/);
+});
+
+test('shallow builds check earlier reachable ceilings even when the index and the pin agree with HEAD', async t => {
+	const f = await fixture(t);
+	await f.run(true);
+	commitFixture(f, 'no legacy styles');
+	await copyReviewedBaseline(f);
+	commitFixture(f, 'raised at tip');
+	const clone = await mkdtemp(path.join(tmpdir(), 'scribe-shallow-history-'));
+	t.after(() => rm(clone, { recursive: true, force: true }));
+	f.git('clone', '--quiet', '--depth=2', '--no-local', f.root, clone);
+	const result = await evaluateStyleBaseline(clone, [], false, { sourceBuild: true });
+	assert.match(result.errors.join('\n'), /工作区逐处遗留样式基线扩大了Git 已提交/);
+	assert.doesNotMatch(result.errors.join('\n'), /摘要不匹配/);
 });

@@ -39,4 +39,18 @@ Select text and choose **Comment** for feedback or **Remark** for background. Bo
 Your selected model can receive prompts, relevant notes, attachments, and proposed actions for automatic approval. When enabled, web search receives queries, remote MCP servers receive tool inputs, and document, media, or speech services receive the files and instructions for their task. Cloud services may charge usage fees.
 
 
+## Desktop access and sync
+
+Scribe uses the local filesystem for workspace files, history, and path checks. Commands and local MCP servers can start processes with your account's permissions. Review the workspace, execution mode, and server configuration before granting access. Local tools use environment variables to locate programs and configuration. Google Cloud authentication can also inspect network interfaces to detect a Google Compute Engine environment.
+
+The plugin's main file exceeds the 5 MB limit for Obsidian Sync Standard. Install the plugin on each desktop if you use this plan.
+
+## Build from source
+
+Use Node.js 22.19.0 or later. Run `npm ci` and `npm run build` in the project directory. The build leaves `main.js`, `manifest.json`, and `styles.css` there without installing anything in a vault.
+
+Both builds compare the UI baseline to the reviewed SHA-256 digest in the checker. The default build also checks the available Git history. `npm run build:release` and baseline updates require full history. To tighten the limits, run `npm run check:ui -- --update-baseline`, review the JSON changes, then set `reviewedBaseline` in `scripts/ui-style-baseline.mjs` to the printed digest and rerun `npm run check:ui`. Updating the JSON never changes the digest automatically.
+
+For local installation, set `SCRIBE_VAULT_PLUGIN_DIR` to a test plugin directory and run `npm run build:sync`. Without that variable, the sync command writes to the two development vaults under Desktop.
+
 [Releases](https://github.com/ItsDalk-Lane/Scribe-Ai/releases) · [AGPL-3.0 license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

@@ -23,5 +23,5 @@ try {
 	if (result.error) throw result.error;
 	process.exitCode = result.status ?? 1;
 } finally {
-	await rm(dir, { recursive: true, force: true });
+	await rm(dir, { recursive: true, force: true, maxRetries: 3 });
 }

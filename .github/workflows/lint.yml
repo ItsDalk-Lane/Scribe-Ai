@@ -33,6 +33,8 @@ jobs:
                   cache: 'npm'
             - run: npm ci
             - run: npm run build:release
+            - name: Compare a clean source build with the release
+              run: bash scripts/check-source-build.sh
             - run: npm run lint
             - run: npm test
             - run: npm run check:ui:states

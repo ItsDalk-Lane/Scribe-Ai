@@ -65,6 +65,39 @@ export async function checkUiStates(send) {
 			assert.deepEqual(disclosure, { collapsed: true, border: 'solid', expanded: true, nativeMarker: 'none',
 				markdown: true, custom: 'none' }, theme + '/' + forced + ' / 折叠图标单独显示并响应展开');
 			if (forced === 'none') {
+				const controls = await evaluate(() => {
+					const root = document.getElementById('review-controls');
+					const style = selector => getComputedStyle(root.querySelector(selector));
+					const search = root.querySelector('.scribe-automation-search');
+					const clear = search.querySelector('button');
+					const field = search.querySelector('input');
+					const filled = parseFloat(style('input[type="search"]').paddingInlineEnd);
+					field.value = '';
+					clear.remove();
+					const empty = parseFloat(style('input[type="search"]').paddingInlineEnd);
+					field.value = field.defaultValue;
+					field.after(clear);
+					// Read layout before the browser dispatches the deferred toggle event.
+					const quote = root.querySelector('.scribe-chat-quote-chip');
+					const details = quote.querySelector('details');
+					const initial = quote.offsetWidth;
+					details.open = true;
+					const expanded = quote.offsetWidth;
+					details.open = false;
+					const form = root.querySelector('form');
+					return {
+						gaps: ['.scribe-dialog-title', '.scribe-ui-calendar-grid'].map(name => style(name).gap),
+						fits: form.querySelector('input').offsetWidth <= form.clientWidth,
+						guest: [style('.scribe-view-frame > webview').minHeight, style('.scribe-view-expand-stage > webview').flexGrow],
+						clearSpace: filled > empty,
+						quote: expanded > initial && expanded >= 290 && quote.offsetWidth === initial,
+						stable: Array.from(root.querySelectorAll('.scribe-ui-popover'), panel => getComputedStyle(panel).scrollbarGutter),
+					};
+				});
+				assert.deepEqual(controls, {
+					gaps: ['0px 8px', '0px 2px'], fits: true, guest: ['96px', '1'], clearSpace: true, quote: true,
+					stable: ['stable', 'stable', 'stable'],
+				}, theme + ' / 对话框间距、路径输入、嵌入视图、搜索清除键及可展开的面板');
 				const panel = await evaluate(() => {
 					const modal = document.getElementById('note-panel');
 					const body = modal.querySelector('.scribe-execution-view');
@@ -79,16 +112,26 @@ export async function checkUiStates(send) {
 							&& (list.right <= text.left || list.left >= text.right) && tick.closest('button').contains(hit);
 					});
 					const background = getComputedStyle(modal).backgroundColor;
+					const backdrop = modal.parentElement.querySelector('.modal-bg');
+					const expandedBackdrop = getComputedStyle(backdrop).backgroundColor;
 					const box = modal.getBoundingClientRect(), composer = input.getBoundingClientRect();
 					const inset = Math.min(composer.left - box.left, box.right - composer.right, box.bottom - composer.bottom);
 					const shadow = getComputedStyle(input).boxShadow;
 					const edge = getComputedStyle(input, '::before');
 					const upperShadow = edge.boxShadow !== 'none' && edge.clipPath !== 'none';
 					const parent = body.parentElement;
+					const wrapper = document.createElement('div');
+					parent.replaceWith(wrapper);
+					wrapper.append(parent);
+					const wrapped = [getComputedStyle(modal).backgroundColor, getComputedStyle(backdrop).backgroundColor];
 					body.remove();
+					modal.parentElement.classList.remove('has-transcript');
 					const collapsed = [getComputedStyle(modal).backgroundColor, getComputedStyle(modal).padding];
+					const collapsedBackdrop = getComputedStyle(backdrop).backgroundColor;
 					parent.prepend(body);
-					return { ticks, background, inset, shadow, upperShadow, collapsed };
+					modal.parentElement.classList.add('has-transcript');
+					wrapper.replaceWith(parent);
+					return { ticks, background, inset, shadow, upperShadow, collapsed, expandedBackdrop, collapsedBackdrop, wrapped };
 				});
 				assert.deepEqual(panel.ticks, [true, true], theme + ' / 两侧短线完整可见且可点击');
 				assert.equal(panel.background, theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(34, 34, 34)', theme + ' / 展开面板的连续底色');
@@ -96,6 +139,33 @@ export async function checkUiStates(send) {
 				assert.equal(panel.shadow, 'none', theme + ' / 输入框底部圆角的阴影');
 				assert.ok(panel.upperShadow, theme + ' / 输入框上沿保留原有阴影');
 				assert.deepEqual(panel.collapsed, ['rgba(0, 0, 0, 0)', '0px'], theme + ' / 初始仅显示输入框');
+				assert.equal(panel.expandedBackdrop, 'rgb(68, 68, 68)', theme + ' / 展开时保留宿主遮罩');
+				assert.deepEqual(panel.wrapped, [panel.background, panel.expandedBackdrop], theme + ' / 宿主增加一层容器后仍保留展开底色与遮罩');
+				assert.equal(panel.collapsedBackdrop, 'rgba(0, 0, 0, 0)', theme + ' / 收起时遮罩透明');
+				const viewports = await evaluate(() => {
+					const element = id => document.getElementById(id);
+					const height = id => element(id).getBoundingClientRect().height;
+					const reference = css => {
+						const probe = document.createElement('div');
+						probe.style.cssText = 'position:absolute;visibility:hidden;height:' + css;
+						document.body.append(probe);
+						const pixels = probe.getBoundingClientRect().height;
+						probe.remove();
+						return pixels;
+					};
+					return {
+						job: [height('job-menu'), height('job-menu-open')], jobReference: reference('min(480px, 65dvh)'),
+						context: [height('context-window'), height('context-window-open'), height('context-window-folded')],
+						contextReference: reference('min(26rem, 60dvh)'),
+						gutters: ['context-window', 'context-window-open', 'context-window-folded'].map(id => getComputedStyle(element(id)).scrollbarGutter),
+					};
+				});
+				assert.ok(viewports.job[0] < viewports.job[1] - 100 && Math.abs(viewports.job[1] - viewports.jobReference) < 1,
+					theme + ' / 后台任务面板仅在有展开的输出时固定视口');
+				assert.ok(viewports.context[0] < viewports.context[1] - 100 && viewports.context[2] < viewports.context[1] - 100
+					&& Math.abs(viewports.context[1] - viewports.contextReference) < 1,
+					theme + ' / 上下文窗口仅在有展开的来源明细时固定视口');
+				assert.deepEqual(viewports.gutters, ['auto', 'stable', 'auto'], theme + ' / 固定视口的上下文窗口才预留滚动条槽位');
 			}
 			await checkMcpStyles([theme, forced, 'rest'].join(' / '), []);
 			await checkMcpStyles([theme, forced, 'hover'].join(' / '), ['hover']);
