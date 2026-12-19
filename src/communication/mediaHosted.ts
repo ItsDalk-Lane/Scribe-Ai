@@ -16,7 +16,7 @@ function azureEndpoint(path: string) {
 		const url = baseUrl && URL.parse(baseUrl);
 		if (!url || url.protocol !== 'https:' || url.username || url.password || url.port
 			|| !/^[a-z0-9-]+\.(?:openai\.azure\.com|services\.ai\.azure\.com)$/iu.test(url.hostname)) {
-			throw new Error('请先在服务商设置里填写 Azure OpenAI 资源 HTTPS Base URL。');
+			throw new Error('Set the Azure OpenAI resource HTTPS base URL in provider settings.');
 		}
 		return `${url.origin}/openai/v1/${path}?api-version=preview`;
 	};
@@ -79,7 +79,7 @@ const vertexImageModels = ['gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemi
 function vertexEndpoint({ baseUrl, model }: MediaRoute): string {
 	if (baseUrl) {
 		const url = URL.parse(baseUrl);
-		if (!url || url.origin !== vertexHost || url.username || url.password) throw new Error('当前 Vertex 图片适配要求使用全球 Express 端点及 Express API Key。');
+		if (!url || url.origin !== vertexHost || url.username || url.password) throw new Error('Vertex image generation requires the global Express endpoint and Express API key.');
 	}
 	return `${vertexHost}/v1/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
 }
@@ -119,7 +119,7 @@ function bedrockEndpoint({ baseUrl, model }: MediaRoute): string {
 	const endpoint = URL.parse(baseUrl || 'https://bedrock-runtime.us-west-2.amazonaws.com');
 	if (!endpoint || endpoint.protocol !== 'https:' || endpoint.port || endpoint.username || endpoint.password
 		|| !/^bedrock-runtime\.[a-z]{2}(?:-gov)?-[a-z]+-\d\.amazonaws\.com$/iu.test(endpoint.hostname)) {
-		throw new Error('请在服务商设置里填写 AWS Bedrock 官方区域运行时地址。');
+		throw new Error('Set the official AWS Bedrock regional runtime URL in provider settings.');
 	}
 	return `${endpoint.origin}/model/${encodeURIComponent(model)}/invoke`;
 }
@@ -140,7 +140,7 @@ async function bedrockImage(ctx: MediaCall, edit: boolean): Promise<MediaResult>
 		...source && ctx.model === bedrockDiffusionModel && { mode: 'image-to-image' },
 	}));
 	const image = mediaItems(reply.images)[0];
-	if (typeof image !== 'string') throw new Error('Bedrock 没有返回图像。');
+	if (typeof image !== 'string') throw new Error('Bedrock returned no image.');
 	return { bytes: mediaBase64(image), extension: ctx.options.output_format === 'jpeg' ? 'jpg' : ctx.options.output_format === 'webp' ? 'webp' : 'png' };
 }
 

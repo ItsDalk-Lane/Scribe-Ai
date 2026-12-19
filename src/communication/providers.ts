@@ -34,9 +34,11 @@ import * as openaiCompletions from '@earendil-works/pi-ai/api/openai-completions
 import * as openaiResponses from '@earendil-works/pi-ai/api/openai-responses';
 import * as piMessages from '@earendil-works/pi-ai/api/pi-messages';
 import { fetchArkPublicModelCatalog } from './arkModelCatalog';
-import { checkMiniMaxPlanKey, EXTRA_IMAGE_LIMITS, EXTRA_PROVIDERS, MINIMAX_M_PLAN_ORIGINS, miniMaxPlanBaseUrl } from './extraProviders';
-import { documentedModelDetails, documentedRouteDetails, fetchLmStudioModelDetails, fetchModelList, fetchModelsDevCatalog, fetchPiModelCatalog,
-	mergeModelCatalogDetails, ModelCatalogHttpError, readModelsDevCatalog, sourceModelCatalogDetails, thinkingOffOf } from './modelCatalog';
+import { BAILIAN_TOKEN_PLAN_BASE_URL, checkMiniMaxPlanKey, EXTRA_IMAGE_LIMITS, EXTRA_PROVIDERS, MINIMAX_M_PLAN_ORIGINS, miniMaxPlanBaseUrl } from './extraProviders';
+import { documentedModelDetails, documentedRouteDetails, enrichModelsDevIntrinsicDetails, fetchLmStudioModelDetails, fetchModelList, fetchPiModelCatalog,
+	mergeModelCatalogDetails, ModelCatalogHttpError, readModelsDevCatalog, sourceModelCatalogDetails, stripProtocolCatalogDetails,
+	stripProtocolCatalogMap, thinkingOffOf } from './modelCatalog';
+import { createPublicCatalogCache, type PublicCatalogCache } from './publicCatalogCache';
 import { fetchBailianTokenPlanCatalog } from './bailianModelCatalog';
 import { ACCOUNT_CATALOGS, fetchAccountModelCatalog } from './modelCatalogAccounts';
 import { fetchOfficialModelCatalog } from './modelCatalogProviders';
@@ -57,6 +59,7 @@ import { isLoopbackHost, isSecureServiceUrl } from './serviceAddress';
 import { captureReportedUsage, reportedCost } from './reportedUsage';
 import { usageCheckpoints } from './usageCheckpoints';
 import { estimatePromptTokens } from './inputUsage';
+import { parseContextOverflowLimits } from './overflowLimits';
 import { contextComposition } from './contextComposition';
 import { ContextOverflowError, RetryableModelError } from '../types';
 import { knownMediaModelType, confirmedCatalogModelType } from '../orchestration/settings/mediaSettings';
@@ -104,7 +107,7 @@ function toPiMessage(message: Message, images?: ImageContent[]): PiMessage {
 			toolCallId: message.toolCallId,
 			toolName: message.toolName ?? message.toolCallId,
 			content: [{ type: 'text', text: message.imageRefs?.length && !images?.length
-				? text + '\n（此模型请求未携带这项工具返回的图片。）' : text }, ...(images ?? [])],
+				? text + '\n(This model request did not include the image returned by this tool.)' : text }, ...(images ?? [])],
 			isError: message.isError ?? false,
 			timestamp,
 		};
@@ -207,7 +210,7 @@ function payloadIncludesEffort(payload: unknown, effort: string): boolean {
 
 function toResponse(message: AssistantMessage, reportedUsage: ReportedUsage, pdfInput: boolean): ModelResponse {
 	const error = pdfInput ? redactPdfError(message.errorMessage) : message.errorMessage;
-	if (isContextOverflow(message)) throw new ContextOverflowError(error);
+	if (isContextOverflow(message)) throw new ContextOverflowError(error, parseContextOverflowLimits(error));
 	if (isRetryableAssistantError(message)) throw new RetryableModelError(error);
 	if (message.stopReason === 'error' || message.stopReason === 'aborted') {
 		throw new Error(error || `Model request ${message.stopReason}`);
@@ -244,6 +247,7 @@ class PiModelStream implements ModelStream {
 		private structuredOutput: boolean,
 		private pdfInput: boolean,
 		private publishUsage: ((receipt: import('../types').ModelUsageReceipt) => Promise<void>) | undefined,
+		private onOutcome?: (outcome: { status: 'ended' | 'limit' | 'failed' | 'cancelled'; output?: string; error?: string }) => void,
 	) {}
 
 	private close() {
@@ -294,11 +298,19 @@ class PiModelStream implements ModelStream {
 			const result = toResponse(response, reportedUsage, this.pdfInput);
 			if (estimatedUsage) result.estimatedUsage = estimatedUsage;
 			if (usageStatus === 'provisional') result.usageStatus = usageStatus;
+			const outcomeStatus = response.stopReason === 'aborted' ? 'cancelled'
+				: response.stopReason === 'error' ? 'failed'
+					: result.stopReason === 'limit' ? 'limit' : 'ended';
+			this.onOutcome?.({ status: outcomeStatus, output: result.content, error: response.errorMessage });
 			if (!this.structuredOutput) return result;
 			if (result.stopReason === 'end' && !result.toolCalls.length) {
 				try { JSON.parse(result.content); } catch { throw new Error('模型未返回有效的结构化 JSON。'); }
 			}
 			return { ...result, structuredOutput: true };
+		} catch (cause) {
+			const cancelled = this.controller.signal.aborted;
+			this.onOutcome?.({ status: cancelled ? 'cancelled' : 'failed', error: cause instanceof Error ? cause.message : String(cause) });
+			throw cause;
 		} finally {
 			this.close();
 			this.usage.reset();
@@ -399,6 +411,28 @@ const CONNECTION_ERRORS: Record<ModelConnectionIssue, string> = {
 };
 const redirectStatuses = new Set([301, 302, 303, 307, 308]);
 
+/** 这些协议强制要求请求体携带 max_tokens；其他协议在模型输出上限未知时应省略，交由服务端决定。 */
+const MAX_TOKENS_REQUIRED_APIS = new Set(['anthropic-messages', 'bedrock-converse-stream']);
+const PROTOCOL_REQUIRED_MAX_TOKENS_FALLBACK = 16384;
+
+function stripUnknownMaxTokensPayload(payload: unknown, api: string): unknown {
+	if (MAX_TOKENS_REQUIRED_APIS.has(api) || !payload || typeof payload !== 'object' || Array.isArray(payload)) return payload;
+	const record = payload as Record<string, unknown>;
+	if (api === 'google-generative-ai' || api === 'google-vertex') {
+		const generationConfig = record.generationConfig;
+		if (!generationConfig || typeof generationConfig !== 'object' || Array.isArray(generationConfig)
+			|| !('maxOutputTokens' in generationConfig)) return payload;
+		const { maxOutputTokens: _omitted, ...restConfig } = generationConfig as Record<string, unknown>;
+		return { ...record, generationConfig: restConfig };
+	}
+	if (!('max_tokens' in record) && !('max_completion_tokens' in record) && !('max_output_tokens' in record)) return payload;
+	const next = { ...record };
+	delete next.max_tokens;
+	delete next.max_completion_tokens;
+	delete next.max_output_tokens;
+	return next;
+}
+
 interface ModelServiceOptions {
 	additionalProviders?: Provider[];
 	/** 运行时读取，保存设置后无需重建服务；空值表示用服务商自带地址 */
@@ -409,10 +443,19 @@ interface ModelServiceOptions {
 	modelOverrides?: () => Record<string, Record<string, ModelOverride>>;
 	/** 自建服务商（自定义端点/本地模型）：按设置现算，模型 ID 由用户手填 */
 	customProviders?: () => CustomProviderDef[];
+	/** 跨服务实例共享的第三方模型目录缓存（含内存/磁盘与 ETag 条件请求）。 */
+	publicCatalogCache?: PublicCatalogCache;
 	catalogProtocol?: (providerId: string, model: string) => string | undefined;
 	catalogDetails?: (providerId: string, model: string, baseUrl?: string) => ModelCatalogDetails | undefined;
 	/** 每次实际发出的请求结算后调用；不传则不记用量账本。 */
 	recordUsage?: (usage: import('../types').ModelUsageEvent) => Promise<void>;
+	/** 无对话捕获上下文的非对话请求（如快捷操作、行内补全、独立摘要）结算后调用；用于写入轻量调用轨迹。 */
+	recordStandaloneTrace?: (trace: {
+		at: number; endedAt: number; providerId: string; model: string; api: string; baseUrl: string; address: string;
+		kind: import('../types').ModelUsageKind; status: 'ended' | 'limit' | 'failed' | 'cancelled';
+		httpStatus?: number; receipt: import('../types').ModelUsageReceipt;
+		system?: string; messages: ReadonlyArray<{ role: string; content: string }>; output?: string; error?: string;
+	}) => Promise<void>;
 }
 
 /** pi-ai 负责全部内置 Provider 的协议与能力差异，本层只转换插件契约并注入连接条件。 */
@@ -420,8 +463,9 @@ export function createModelService(
 	credentials: CredentialStore,
 	transport: Transport,
 	serviceOptions: ModelServiceOptions = {},
-): ModelService & { refreshRadiusMediaLogin: (signal: AbortSignal) => Promise<void> } {
+): ModelService & { refreshRadiusMediaLogin: (signal: AbortSignal, check?: () => void) => Promise<void> } {
 	registerLazyOAuthFlows();
+	const publicCatalogCache = serviceOptions.publicCatalogCache ?? createPublicCatalogCache();
 	const models: MutableModels = builtinModels({ credentials, authContext: {
 		env: async () => undefined,
 		async fileExists(path) {
@@ -497,9 +541,9 @@ export function createModelService(
 					reasoning: false,
 					input: ['text'],
 					cost: zeroCost,
-					// 无官方元数据时只给可预测的文本聊天兜底，覆盖项再逐字段修改
-					contextWindow: 128000,
-					maxTokens: 8000,
+					// 无官方元数据时保持 0（未知），避免用伪造上限冒充真实规格或截断长输出
+					contextWindow: 0,
+					maxTokens: 0,
 				})),
 				api: API_MODULES,
 			}));
@@ -509,14 +553,18 @@ export function createModelService(
 		for (const id of live) registered.add(id);
 	};
 
+	const effectiveContextWindow = (configured: number, loaded?: number) =>
+		loaded && loaded > 0 ? (configured > 0 ? Math.min(configured, loaded) : loaded) : configured;
+
 	const contextLimits = ({ providerId, model: modelId }: Pick<ModelRequest, 'providerId' | 'model'>) => {
 		const route = resolve(providerId, modelId);
 		const { override, exact } = route;
 		const details = connectionCatalogDetails(providerId, modelId, route);
-		// 自建服务商目录中的窗口只是占位，只有明确填写的覆盖值可用于预算。
+		// 自建服务商目录中的窗口只是占位；推理端明确上报运行时加载长度时，以不超过该运行时上限为准。
 		const model = registered.has(providerId) ? undefined : exact;
+		const configured = override?.contextWindow || details?.contextWindow || model?.contextWindow || 0;
 		return {
-			contextWindow: override?.contextWindow || details?.contextWindow || model?.contextWindow || 0,
+			contextWindow: effectiveContextWindow(configured, details?.loadedContextWindow),
 			maxTokens: override?.maxTokens || details?.maxTokens || model?.maxTokens || 0,
 		};
 	};
@@ -582,12 +630,26 @@ export function createModelService(
 		const route = resolve(providerId, id);
 		const { provider, exact, override, connection } = route;
 		const { api, baseUrl, issue } = connection;
-		if (issue || !provider) return { provider, connection, override, model: undefined, off: false, withoutReasoning: false };
+		if (issue || !provider) return { provider, connection, override, model: undefined, off: false, withoutReasoning: false, omitUnknownMaxTokens: false };
 		const details = connectionCatalogDetails(providerId, id, route);
+		const knownBundled = exact && !registered.has(providerId) ? exact : undefined;
+		const knownContextWindow = effectiveContextWindow(
+			override?.contextWindow || details?.contextWindow || knownBundled?.contextWindow || 0,
+			details?.loadedContextWindow,
+		);
+		const knownMaxTokens = override?.maxTokens || details?.maxTokens || knownBundled?.maxTokens || 0;
 		const model: Model<Api> = exact
-			? { ...exact, api, baseUrl, ...(exact.api !== api && { compat: undefined }) }
-			: { id, name: id, provider: providerId, api, baseUrl, reasoning: false,
-				input: ['text'], cost: zeroCost, contextWindow: 128000, maxTokens: 8000 };
+			? {
+				...exact, api, baseUrl, ...(exact.api !== api && { compat: undefined }),
+				contextWindow: knownContextWindow,
+				maxTokens: knownMaxTokens || PROTOCOL_REQUIRED_MAX_TOKENS_FALLBACK,
+			}
+			: {
+				id, name: id, provider: providerId, api, baseUrl, reasoning: false,
+				input: ['text'], cost: zeroCost,
+				contextWindow: knownContextWindow,
+				maxTokens: knownMaxTokens || PROTOCOL_REQUIRED_MAX_TOKENS_FALLBACK,
+			};
 		const inputs = override?.input ?? (details?.evidence?.inputModalities?.conflict ? undefined : details?.inputModalities);
 		if (inputs) model.input = inputs.includes('image') ? ['text', 'image'] : ['text'];
 		const reported = details?.reportedThinkingLevels?.filter(isThinkingLevel);
@@ -609,12 +671,14 @@ export function createModelService(
 		}
 		const literal = reported?.some((level) => level !== 'off' && level !== 'minimal' && !getSupportedThinkingLevels(model).includes(level as ThinkingLevel));
 		const effective: ModelOverride = {
-			contextWindow: details?.contextWindow, maxTokens: details?.maxTokens,
+			contextWindow: knownContextWindow || undefined, maxTokens: details?.maxTokens,
 			...(!override?.thinkingLevel && !override?.thinkingLevels && reported?.length && {
 				thinkingLevels: [...reported],
 				...(literal && { literalThinkingLevels: true as const }),
 			}),
-			...override, capabilities,
+			...override,
+			...(knownContextWindow > 0 && { contextWindow: knownContextWindow }),
+			capabilities,
 		};
 		const bundled = !registered.has(providerId) && exact?.api === api
 			&& normalizeModelAddress(exact.baseUrl) === normalizeModelAddress(baseUrl) ? exact : undefined;
@@ -624,7 +688,16 @@ export function createModelService(
 		const withoutReasoning = !details?.evidence?.thinkingOff?.conflict && !details?.evidence?.reasoning?.conflict
 			&& routeOff !== false && model.thinkingLevelMap?.off !== null
 			&& (model.reasoning ? routeOff !== undefined : (details?.reasoning ?? bundled?.reasoning) === false);
-		return { provider, connection, override: effective, model, withoutReasoning,
+		// 百炼的动态型号可能没有 SDK 内置的协议映射。仅为明确要求关闭的请求补开关，
+		// 日期快照只继承同端点已知系列的参数格式，不改变目录、默认档位或补全资格。
+		const bailianSwitch = providerId === 'bailian-token-plan' && api === 'openai-completions'
+			&& normalizeModelAddress(baseUrl) === normalizeModelAddress(BAILIAN_TOKEN_PLAN_BASE_URL)
+			&& model.reasoning && capabilities.reasoning !== false && model.thinkingLevelMap?.off === undefined
+			&& !details?.evidence?.thinkingOff?.conflict && !details?.evidence?.reasoning?.conflict
+			&& (routeOff === true || (routeOff === undefined && support !== false
+				&& documentedModelDetails(providerId).get(id.replace(/-\d{4}(?:-\d{2}-\d{2})?$/u, ''))?.thinkingOff === true));
+		return { provider, connection, override: effective, model, withoutReasoning, bailianSwitch,
+			omitUnknownMaxTokens: !knownMaxTokens,
 			off: support !== undefined && support !== false && !override?.thinkingLevel && !override?.thinkingLevels };
 	}
 
@@ -633,7 +706,8 @@ export function createModelService(
 		const hasConnectionOverride = Boolean(override?.protocol || override?.baseUrl);
 		const catalogConnection = hasConnectionOverride ? resolve(providerId, id, false).connection : connection;
 		let details: ModelCatalogDetails | undefined;
-		if (provider && catalogConnection.api === connection.api && normalizeModelAddress(catalogConnection.baseUrl) === normalizeModelAddress(connection.baseUrl)) {
+		const sameBase = Boolean(provider && normalizeModelAddress(catalogConnection.baseUrl) === normalizeModelAddress(connection.baseUrl));
+		if (provider && sameBase) {
 			const configuredAddress = serviceOptions.baseUrls?.()[providerId] || (registered.has(providerId) ? provider.baseUrl : undefined);
 			const configuredProtocol = serviceOptions.protocols?.()[providerId];
 			const catalogAddress = (registered.has(providerId) || (configuredAddress && normalizeModelAddress(configuredAddress) !== normalizeModelAddress(providerBaseUrl(provider))))
@@ -641,10 +715,16 @@ export function createModelService(
 			details = serviceOptions.catalogDetails?.(providerId, id, catalogAddress);
 			const bundled = provider.getModels().find((model) => model.id === id);
 			const catalogApi = details?.connectionProtocol || (!catalogAddress ? bundled?.api : undefined);
-			if (catalogApi && catalogApi !== connection.api) details = undefined;
-			else if (!catalogAddress && (!configuredProtocol || configuredProtocol === providerProtocol(provider))) {
+			const protocolChanged = catalogConnection.api !== connection.api || Boolean(catalogApi && catalogApi !== connection.api);
+			if (protocolChanged) {
+				// 切换协议时只剥离协议级契约（Layer B），保留上下文窗口、输出上限等模型固有规格（Layer A）。
+				details = stripProtocolCatalogDetails(details);
+			}
+			if (!catalogAddress) {
 				const documented = documentedModelDetails(providerId).get(id);
-				if (documented) details = details ? { ...documented, ...details, evidence: details.evidence } : documented;
+				const usableDoc = protocolChanged || (configuredProtocol && configuredProtocol !== providerProtocol(provider))
+					? stripProtocolCatalogDetails(documented) : documented;
+				if (usableDoc) details = mergeModelCatalogDetails(new Map([[id, usableDoc]]), details && new Map([[id, details]])).get(id);
 			}
 		}
 		const routeDetails = documentedRouteDetails(providerId, id, connection.api, connection.baseUrl);
@@ -705,7 +785,7 @@ export function createModelService(
 			provider: models.getProvider(FILE_PARSING_MODEL.providerId),
 			connection: DEEPSEEK_FILE_CONNECTION,
 			override: undefined,
-			off: false, withoutReasoning: false,
+			off: false, withoutReasoning: false, omitUnknownMaxTokens: false, bailianSwitch: false,
 			model: bundledFileModel && { ...bundledFileModel, api: DEEPSEEK_FILE_CONNECTION.api, baseUrl: DEEPSEEK_FILE_ORIGIN },
 		} : requestModel(request.providerId, request.model);
 		const { provider, override, model: selectedModel } = route;
@@ -734,6 +814,13 @@ export function createModelService(
 		if (override?.contextWindow) model = { ...model, contextWindow: override.contextWindow };
 		if (override?.maxTokens) model = { ...model, maxTokens: override.maxTokens };
 		const level = resolveReasoning(model, override, request.requireReasoningOff ? null : request.reasoning, route.off);
+		// null 沿用“不请求档位”的语义，不能擅自把服务端默认模式改成强制关闭。
+		if (!level && route.bailianSwitch && (request.requireReasoningOff || request.reasoning === 'off')) {
+			const compat = model.compat;
+			if (!compat || !('thinkingFormat' in compat) || !compat.thinkingFormat) {
+				model = { ...model, compat: { ...compat, thinkingFormat: 'qwen' } };
+			}
+		}
 		let reasoning: ThinkingLevel | undefined;
 		let onPayload: SimpleStreamOptions['onPayload'];
 		if (level) {
@@ -747,11 +834,13 @@ export function createModelService(
 				};
 			} else if (native) reasoning = level;
 		}
-		if (schema || video || pdf || file) {
+		const omitUnknownMaxTokens = route.omitUnknownMaxTokens && request.maxTokens === undefined && !MAX_TOKENS_REQUIRED_APIS.has(model.api);
+		if (schema || video || pdf || file || omitUnknownMaxTokens) {
 			const validateThinking = onPayload;
 			onPayload = async (payload, activeModel) => {
-				await validateThinking?.(payload, activeModel);
-				const fields = schema ? applyResponseSchema(payload, model.api, schema, model.baseUrl) : payload;
+				const validated = await validateThinking?.(payload, activeModel);
+				const basePayload = omitUnknownMaxTokens ? stripUnknownMaxTokensPayload(validated ?? payload, model.api) : (validated ?? payload);
+				const fields = schema ? applyResponseSchema(basePayload, model.api, schema, model.baseUrl) : basePayload;
 				if (pdf && features.pdfFormat && pdfMarker) {
 					return applyModelPdf(fields, features.pdfFormat, pdfMarker, await pdf.load(controller.signal));
 				}
@@ -766,13 +855,35 @@ export function createModelService(
 		const onAbort = () => controller.abort(parent?.reason);
 		// 用量账本：每次实际发送记一条，在下一次发送或请求收尾时结算上一次。
 		const recordUsage = serviceOptions.recordUsage;
-		let usageSend: { send: number; status?: number; receipt: import('../types').ModelUsageReceipt } | undefined;
+		const recordStandaloneTrace = serviceOptions.recordStandaloneTrace;
+		let usageSend: {
+			send: number; at: number; address: string; status?: number; receipt: import('../types').ModelUsageReceipt;
+			outcome?: { status: 'ended' | 'limit' | 'failed' | 'cancelled'; output?: string; error?: string };
+		} | undefined;
 		const settleUsage = () => {
 			const settled = usageSend;
 			usageSend = undefined;
-			if (!settled || !recordUsage) return;
-			void recordUsage({ at: Date.now(), providerId: request.providerId, model: request.model, kind: request.usageKind ?? 'main', receipt: settled.receipt })
-				.catch(() => {});
+			if (!settled) return;
+			const endedAt = Date.now();
+			const kind = request.usageKind ?? 'main';
+			if (recordUsage) {
+				void recordUsage({ at: endedAt, providerId: request.providerId, model: request.model, kind, receipt: settled.receipt })
+					.catch(() => {});
+			}
+			if (recordStandaloneTrace && !request.requestCapture) {
+				const traceStatus = settled.outcome?.status
+					?? ((settled.status ?? 0) >= 400 ? 'failed' : controller.signal.aborted ? 'cancelled' : 'ended');
+				void recordStandaloneTrace({
+					at: settled.at, endedAt, providerId: request.providerId, model: request.model, api: model.api,
+					baseUrl: connection.baseUrl, address: settled.address, kind, status: traceStatus,
+					...(settled.status !== undefined && { httpStatus: settled.status }),
+					receipt: settled.receipt,
+					...(request.system && { system: request.system }),
+					messages: request.messages.map(({ role, content }) => ({ role, content })),
+					...(settled.outcome?.output !== undefined && { output: settled.outcome.output }),
+					...(settled.outcome?.error && { error: settled.outcome.error }),
+				}).catch(() => {});
+			}
 		};
 		let closed = false;
 		let detached = false;
@@ -837,9 +948,10 @@ export function createModelService(
 						const redirected = usageSend?.status !== undefined && redirectStatuses.has(usageSend.status);
 						if (!redirected) {
 							settleUsage();
-							usageSend = { send, receipt: {} };
+							usageSend = { send, at: Date.now(), address, receipt: {} };
 						} else if (usageSend) {
 							usageSend.send = send;
+							usageSend.address = address;
 							usageSend.status = undefined;
 						}
 						try {
@@ -946,7 +1058,8 @@ export function createModelService(
 				(capture.inputs ??= []).push({ kind: 'image', messageIndex, path, fingerprint: createHash('sha256').update(data, 'base64').digest('hex') });
 			});
 			const source = vision && request.images ? request.images.load(controller.signal, onImage).then(start) : start();
-			return new PiModelStream(source, controller, cleanup, reportedUsage, confirmation, Boolean(schema), Boolean(pdf), publishUsage);
+			return new PiModelStream(source, controller, cleanup, reportedUsage, confirmation, Boolean(schema), Boolean(pdf), publishUsage,
+				outcome => { if (usageSend) usageSend.outcome = outcome; });
 		} catch (error) {
 			cleanup();
 			throw error;
@@ -985,7 +1098,41 @@ export function createModelService(
 		return undefined;
 	}
 
+	function bundledIntrinsicForIds(providerId: string, modelIds: readonly string[]): Map<string, ModelCatalogDetails> {
+		const target = new Set(modelIds);
+		const result = new Map<string, ModelCatalogDetails>();
+		const own = !registered.has(providerId) ? models.getProvider(providerId) : undefined;
+		if (own) {
+			for (const [id, entry] of piCatalogDetails(own)) {
+				if (!target.has(id)) continue;
+				const intrinsic = stripProtocolCatalogDetails(entry);
+				if (intrinsic) result.set(id, intrinsic);
+			}
+		}
+		if (result.size >= target.size) return sourceModelCatalogDetails(result, 'bundled');
+		// 对自定义地址/中转站中未命中本服务商的模型，用内置全量目录按精确 ID 补齐固有规格（最低优先级）。
+		const byLower = new Map<string, ModelCatalogDetails>();
+		for (const provider of models.getProviders()) {
+			if (registered.has(provider.id)) continue;
+			for (const [id, entry] of piCatalogDetails(provider)) {
+				const key = id.toLowerCase();
+				if (byLower.has(key)) continue;
+				const intrinsic = stripProtocolCatalogDetails(entry);
+				if (intrinsic) byLower.set(key, intrinsic);
+			}
+		}
+		for (const id of target) {
+			if (result.has(id)) continue;
+			const lower = id.toLowerCase();
+			const tail = lower.includes('/') ? lower.split('/').at(-1) : undefined;
+			const matched = byLower.get(lower) ?? (tail ? byLower.get(tail) : undefined);
+			if (matched) result.set(id, matched);
+		}
+		return sourceModelCatalogDetails(result, 'bundled');
+	}
+
 	async function readCustomModelCatalog(providerId: string, baseUrl: string, signal?: AbortSignal): ReturnType<ModelService['listCustomModels']> {
+		syncCustomProviders();
 		const requestSignal = catalogSignal(signal);
 		const url = new URL(baseUrl.trim());
 		let endpoint = url.href.replace(/\/+$/, '');
@@ -995,15 +1142,50 @@ export function createModelService(
 		const credential = await credentials.read(providerId, { signal: requestSignal });
 		const headers: Record<string, string> = { accept: 'application/json' };
 		const configuredProtocol = serviceOptions.protocols?.()[providerId];
-		const finish = (catalog: ModelCatalogResult) => {
+		const builtinProvider = !registered.has(providerId) ? models.getProvider(providerId) : undefined;
+		const finish = async (catalog: ModelCatalogResult) => {
+			const checkedAt = new Date().toISOString();
 			const protocol = configuredProtocol || (providerId === 'azure' ? 'azure-openai-responses' : '');
+			const specialized = specializedCatalogModels(catalog);
+			const allIds = [...new Set([...catalog.models, ...specialized])];
+			// 自定义地址同样走 Stage 2 Enrichment：用第三方目录/内置目录/文档补齐 Layer A 固有规格，端点实测值始终最高优先。
+			const [modelsDevResult, planResult] = await Promise.all([
+				allIds.length ? publicCatalogCache.readModelsDev(transport.fetch, signal).catch(() => ({ data: undefined, notice: undefined })) : Promise.resolve({ data: undefined, notice: undefined }),
+				allIds.length && providerId === 'bailian-token-plan' && builtinProvider
+					? fetchBailianTokenPlanCatalog(providerId, providerBaseUrl(builtinProvider), 'openai-completions', transport.fetch, catalogSignal(signal)).catch(() => undefined)
+					: Promise.resolve(undefined),
+			]);
+			signal?.throwIfAborted();
+			const bundledIntrinsic = bundledIntrinsicForIds(providerId, allIds);
+			const modelsDevIntrinsic = enrichModelsDevIntrinsicDetails(providerId, allIds, modelsDevResult.data, checkedAt);
+			const planIntrinsic = planResult?.details
+				? stripProtocolCatalogMap(sourceModelCatalogDetails(new Map([...planResult.details].filter(([id]) => allIds.includes(id))), 'docs', checkedAt))
+				: undefined;
+			const docsIntrinsic = builtinProvider
+				? stripProtocolCatalogMap(new Map([...documentedModelDetails(providerId)].filter(([id]) => allIds.includes(id))))
+				: undefined;
 			const confirmed = new Map<string, ModelCatalogDetails>();
 			for (const model of catalog.models) {
 				const details = documentedRouteDetails(providerId, model, protocol, endpoint);
 				if (details) confirmed.set(model, details);
 			}
-			return { models: catalog.models, specializedModels: specializedCatalogModels(catalog), partial: catalog.partial,
-				details: mergeModelCatalogDetails(catalog.details, confirmed), baseUrl: endpoint };
+			const mergedDetails = mergeModelCatalogDetails(
+				bundledIntrinsic,
+				modelsDevIntrinsic,
+				planIntrinsic,
+				docsIntrinsic,
+				sourceModelCatalogDetails(catalog.details, 'provider', checkedAt),
+				confirmed,
+			);
+			const notices = modelsDevResult.notice ? [modelsDevResult.notice] : undefined;
+			return {
+				models: catalog.models,
+				specializedModels: specialized,
+				partial: catalog.partial,
+				details: mergedDetails,
+				baseUrl: endpoint,
+				...(notices && { notices }),
+			};
 		};
 		if (['azure', 'cloudflare-ai-gateway', 'cloudflare-workers-ai', 'amazon-bedrock', 'bailian-payg'].includes(providerId)) {
 			const catalog = await fetchAccountModelCatalog(providerId, endpoint, credential, undefined, transport.fetch, requestSignal);
@@ -1034,7 +1216,16 @@ export function createModelService(
 			const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(1500)]);
 			const extra = await fetchLmStudioModelDetails(transport.fetch, url, headers, signal).catch(() => undefined);
 			if (extra?.size) {
-				const details = mergeModelCatalogDetails(catalog.details, new Map([...extra].filter(([id]) => catalog.details?.has(id))));
+				const filtered = new Map([...extra].flatMap(([id, entry]) => {
+					const existing = catalog.details?.get(id);
+					if (!existing) return [];
+					if (existing.loadedContextWindow && !entry.loadedContextWindow && entry.contextWindow) {
+						const { contextWindow: _ignored, ...rest } = entry;
+						return [[id, rest]];
+					}
+					return [[id, entry]];
+				}));
+				const details = mergeModelCatalogDetails(catalog.details, filtered);
 				catalog = { ...catalog, details, models: catalog.models.filter((id) => !details.get(id)?.type || details.get(id)?.type === 'text') };
 			}
 		}
@@ -1099,8 +1290,9 @@ export function createModelService(
 			});
 		},
 		login: (providerId, interaction, options) => models.login(providerId, 'oauth', interaction, options),
-		refreshRadiusMediaLogin: async (signal) => {
+		refreshRadiusMediaLogin: async (signal, check) => {
 			if ((await credentials.read('radius', { signal }))?.type === 'oauth') {
+				check?.();
 				await models.getAuth('radius', { signal, minOAuthValidityMs: 0 });
 			}
 		},
@@ -1118,20 +1310,58 @@ export function createModelService(
 			const planAddress = configured && miniMaxPlanBaseUrl(providerId, configured);
 			const baseUrl = planAddress || providerBaseUrl(provider);
 			const protocol = planAddress ? configured : providerProtocol(provider);
+			const protocolSwitched = Boolean(configured && configured !== protocol);
 			const known = provider.getAllModels?.() ?? provider.getModels();
-			const connection = { baseUrl, protocol, models: planAddress ? known.map((model) => ({ ...model, api: protocol, baseUrl })) : known };
-			const [official, plan, pi, publicCatalog] = await Promise.all([
+			const connection = {
+				baseUrl,
+				protocol: protocolSwitched ? configured! : protocol,
+				models: planAddress || protocolSwitched
+					? known.map((model) => ({ ...model, api: configured || protocol, baseUrl }))
+					: known,
+			};
+			const defaultConnection = { baseUrl, protocol, models: known };
+			const [official, plan, pi, modelsDevResult] = await Promise.all([
 				discoverOfficialModels(provider, baseUrl, signal),
-				fetchBailianTokenPlanCatalog(providerId, baseUrl, configured || protocol, transport.fetch, catalogSignal(signal)).catch(() => undefined),
-				fetchPiModelCatalog(providerId, transport.fetch, catalogSignal(signal), connection).catch(() => undefined),
-				fetchModelsDevCatalog(transport.fetch, catalogSignal(signal)).catch(() => undefined),
+				fetchBailianTokenPlanCatalog(providerId, baseUrl, protocolSwitched ? protocol : (configured || protocol), transport.fetch, catalogSignal(signal)).catch(() => undefined),
+				fetchPiModelCatalog(providerId, transport.fetch, catalogSignal(signal), protocolSwitched ? defaultConnection : connection).catch(() => undefined),
+				publicCatalogCache.readModelsDev(transport.fetch, signal),
 			]);
 			signal?.throwIfAborted();
 			const checkedAt = new Date().toISOString();
-			if (configured && configured !== protocol) return { models: official?.models ?? [], source: official?.source ?? 'bundled' };
-			const publicModels = readModelsDevCatalog(providerId, publicCatalog, connection, checkedAt);
-			const officialDetails = planAddress && official?.details
-				? new Map([...official.details].map(([id, details]) => [id, { ...details, connectionProtocol: protocol }])) : official?.details;
+			const notices = modelsDevResult.notice ? [modelsDevResult.notice] : undefined;
+			const publicModels = readModelsDevCatalog(providerId, modelsDevResult.data, connection, checkedAt);
+			const officialDetails = (planAddress || protocolSwitched) && official?.details
+				? new Map([...official.details].map(([id, entry]) => [id, { ...entry, connectionProtocol: configured || protocol }])) : official?.details;
+			if (protocolSwitched) {
+				// 切换协议时剥离原协议的 Layer B 契约，完整保留 Layer A 固有规格，并叠加新协议的路由级文档确认。
+				const bundledIntrinsic = stripProtocolCatalogMap(sourceModelCatalogDetails(bundled, 'bundled'));
+				const piIntrinsic = stripProtocolCatalogMap(sourceModelCatalogDetails(pi?.details, 'pi', checkedAt));
+				const publicIntrinsic = stripProtocolCatalogMap(publicModels.details);
+				const planIntrinsic = stripProtocolCatalogMap(sourceModelCatalogDetails(plan?.details, 'docs', checkedAt));
+				const docsIntrinsic = stripProtocolCatalogMap(documentedModelDetails(providerId));
+				const candidates = official ? official.models : plan?.models.length ? plan.models : provider.getModels().map(({ id }) => id);
+				const routeDetails = new Map<string, ModelCatalogDetails>();
+				for (const id of new Set([...candidates, ...provider.getModels().map(({ id }) => id)])) {
+					const route = documentedRouteDetails(providerId, id, configured!, baseUrl);
+					if (route) routeDetails.set(id, route);
+				}
+				const details = mergeModelCatalogDetails(
+					bundledIntrinsic,
+					piIntrinsic,
+					publicIntrinsic,
+					planIntrinsic,
+					docsIntrinsic,
+					official && sourceModelCatalogDetails(officialDetails, official.source, checkedAt),
+					routeDetails,
+				);
+				return {
+					models: official ? official.models : candidates,
+					source: official?.source ?? (plan?.models.length ? plan.source : 'bundled'),
+					details,
+					partial: official?.partial,
+					...(notices && { notices }),
+				};
+			}
 			const details = mergeModelCatalogDetails(
 				sourceModelCatalogDetails(bundled, 'bundled'),
 				sourceModelCatalogDetails(pi?.details, 'pi', checkedAt),
@@ -1152,7 +1382,14 @@ export function createModelService(
 				specialized.add(id);
 				return false;
 			});
-			return { models: modelIds, source, specializedModels: source === 'bundled' ? undefined : [...specialized], details, partial: official?.partial };
+			return {
+				models: modelIds,
+				source,
+				specializedModels: source === 'bundled' ? undefined : [...specialized],
+				details,
+				partial: official?.partial,
+				...(notices && { notices }),
+			};
 		},
 		listCustomModels: readCustomModelCatalog,
 		modelCapabilities: (providerId, id) => {

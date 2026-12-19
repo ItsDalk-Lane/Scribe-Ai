@@ -17,6 +17,7 @@ import type { NetworkTimeouts } from './timeouts';
 
 export interface DiagnosticRequestInit extends RequestInit {
 	diagnosticOwner?: string;
+	beforeDispatch?: () => void;
 }
 export interface WireRequest {
 	address: string;
@@ -88,9 +89,12 @@ export function createNodeFetch(
 			const requestHeaders: Record<string, string> = { ...headers, 'accept-encoding': 'gzip, deflate, br' };
 			if (requestBody) requestHeaders['content-length'] = String(requestBody.byteLength);
 			const observe = await onWire?.({ address: url.toString(), method, headers: requestHeaders, body: requestBody });
-			if (signal.aborted) {
-				await observe?.({ phase: 'cancelled', message: abortReason(signal).message });
+			try {
 				signal.throwIfAborted();
+				init?.beforeDispatch?.();
+			} catch (error) {
+				await observe?.({ phase: 'cancelled', message: signal.aborted ? abortReason(signal).message : '发送前授权已变化。' });
+				throw error;
 			}
 
 			return new Promise<Response>((resolve, reject) => {
@@ -289,11 +293,11 @@ export const modelNodeFetch = (input: Parameters<typeof fetch>[0], init: Diagnos
 /** Carries the owner across native fetch, timers and SDK promise callbacks. */
 export function diagnosticFetch<Extra extends unknown[]>(
 	fetcher: (input: Parameters<typeof fetch>[0], init?: RequestInit, ...extra: Extra) => Promise<Response>,
-	owner: string | undefined,
+	owner: string | undefined, beforeDispatch?: () => void,
 ): (input: Parameters<typeof fetch>[0], init?: RequestInit, ...extra: Extra) => Promise<Response> {
-	if (!owner) return fetcher;
+	if (!owner && !beforeDispatch) return fetcher;
 	return (input, init, ...extra) => {
-		const scoped: DiagnosticRequestInit = { ...init, diagnosticOwner: owner };
+		const scoped: DiagnosticRequestInit = { ...init, diagnosticOwner: owner, ...(beforeDispatch && { beforeDispatch }) };
 		return fetcher(input, scoped, ...extra);
 	};
 }

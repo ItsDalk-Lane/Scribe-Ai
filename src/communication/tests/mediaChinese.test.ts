@@ -50,8 +50,8 @@ void test('HappyHorse first-frame and paid editing requests each have their own 
 	const model = 'happyhorse-1.1-i2v';
 	const item = adapter('bailian-token-plan', 'video', model);
 	const options = mediaOptions(mediaFields(item, model), { duration: 7, watermark: false });
-	assert.throws(() => mediaOptions(mediaFields(item, model), { ratio: '16:9' }), /不支持参数/u);
-	await assert.rejects(item.run(context(item, model, async () => assert.fail('request without source'))), /源图片/u);
+	assert.throws(() => mediaOptions(mediaFields(item, model), { ratio: '16:9' }), /Parameter ratio unsupported/u);
+	await assert.rejects(item.run(context(item, model, async () => assert.fail('request without source'))), /source image/u);
 	await item.run(context(item, model, async (input, init) => {
 		const request = new Request(input, init);
 		assert.equal(new URL(request.url).hostname, 'token-plan.cn-beijing.maas.aliyuncs.com');

@@ -38,16 +38,16 @@ function imageAdapter(providerId: string, operation: 'image' | 'image-edit', mod
 				const extension = bytes.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'jpg' : 'png';
 				return { bytes, extension };
 			}
-			if (!output?.url) throw new Error('方舟未返回图片。');
+			if (!output?.url) throw new Error('Ark returned no image.');
 			return { url: output.url, extension: ctx.options.output_format === 'jpeg' ? 'jpg' : 'png' };
 		},
 	};
 }
 
 async function pollVideo(ctx: MediaCall, id: string): Promise<MediaPoll> {
-	if (!isArkVideoId(id)) throw new Error('方舟视频任务编号无效。');
+	if (!isArkVideoId(id)) throw new Error('Invalid Ark video job ID.');
 	const result = await mediaJson<{ id?: string; status?: string; content?: { video_url?: string } }>(ctx, `${ctx.endpoint}/${id}`);
-	if (result.id !== id) throw new Error('方舟视频任务编号不匹配。');
+	if (result.id !== id) throw new Error('Ark video job ID mismatch.');
 	if (result.status === 'succeeded' && result.content?.video_url) return { status: 'succeeded', result: { url: result.content.video_url, extension: 'mp4' } };
 	if (result.status === 'queued' || result.status === 'running') return { status: result.status };
 	return { status: 'failed' };
@@ -75,7 +75,7 @@ function videoAdapter(providerId: string, operation: 'video' | 'video-edit', mod
 				...(edit && { ratio: 'adaptive', duration: -1, ...(/2[.-]5/u.test(ctx.model) && { omni_reference_task_type: 'edit' }) }),
 				...(!edit && ctx.source && /2[.-]5/u.test(ctx.model) && { ratio: 'adaptive' }),
 			});
-			if (!isArkVideoId(result.id)) throw new Error('方舟未返回有效的视频任务编号。');
+			if (!isArkVideoId(result.id)) throw new Error('Ark returned no valid video job ID.');
 			return { id: result.id };
 		},
 		poll: pollVideo,

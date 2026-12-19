@@ -4,23 +4,64 @@ import { openCodeCatalogProtocol } from './openCodeModels';
 import { addProviderCapabilityEvidence } from './providerCapabilityEvidence';
 import { isVolcengineSubscriptionProvider } from './extraProviders';
 
-// 只为实际使用同一服务地址的目录补充别名。
-const MODELS_DEV_PROVIDERS: ReadonlyMap<string, string> = new Map([
-	['bailian-payg', 'alibaba-cn'],
-	['bailian-token-plan', 'alibaba-token-plan-cn'],
-	['bailian-coding-plan', 'alibaba-coding-plan-cn'],
-	['qwen-token-plan', 'alibaba-token-plan'],
-	['qwen-token-plan-cn', 'alibaba-token-plan-cn'],
-	['qwen-token-plan-individual', 'alibaba-token-plan'],
-	['qwen-token-plan-individual-cn', 'alibaba-token-plan-cn'],
-	['kimi-coding', 'kimi-code-plan-cn'],
-	['ant-ling', 'bailing'],
-	['fireworks', 'fireworks-ai'],
-	['together', 'togetherai'],
-	['vercel-ai-gateway', 'vercel'],
-	['volcengine-doubao', 'volcengine'],
-	['zai', 'zai-coding-plan'],
-	['zai-coding-cn', 'zhipuai-coding-plan'],
+interface ModelsDevProviderMapping {
+	readonly catalogId: string;
+	readonly fallbackCatalogIds?: readonly string[];
+	/** 同一产品线的官方等价接入地址（多域名/多路径），不跨区也不跨套餐。 */
+	readonly equivalentAddresses?: readonly string[];
+	/** 针对同产品动态子域名（如 Copilot 个人/企业版）的显式等价判断。 */
+	readonly matchAddress?: (address: string, publicAddress: string) => boolean;
+	/** 仅用同厂商条目补齐已发现模型的固有规格，不扩充本服务商的可用模型清单。 */
+	readonly enrichmentOnly?: boolean;
+}
+
+const BAILIAN_TOKEN_PLAN_CN_ADDRESSES = [
+	'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+	'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',
+] as const;
+
+const MINIMAX_CN_ADDRESSES = [
+	'https://api.minimaxi.com/anthropic',
+	'https://api.minimax.cn/anthropic',
+	'https://api.minimax.cn/anthropic/v1',
+] as const;
+
+const FIREWORKS_ADDRESSES = [
+	'https://api.fireworks.ai/inference',
+	'https://api.fireworks.ai/inference/v1',
+] as const;
+
+// 映射本插件服务商到 models.dev 条目；区分「同产品等价地址」与「仅补齐固有规格」。
+const MODELS_DEV_PROVIDERS: ReadonlyMap<string, ModelsDevProviderMapping> = new Map<string, ModelsDevProviderMapping>([
+	['bailian-payg', { catalogId: 'alibaba-cn' }],
+	['bailian-token-plan', { catalogId: 'alibaba-token-plan-cn', equivalentAddresses: BAILIAN_TOKEN_PLAN_CN_ADDRESSES }],
+	['bailian-coding-plan', { catalogId: 'alibaba-coding-plan-cn' }],
+	['qwen-token-plan', { catalogId: 'alibaba-token-plan' }],
+	['qwen-token-plan-cn', { catalogId: 'alibaba-token-plan-cn', equivalentAddresses: BAILIAN_TOKEN_PLAN_CN_ADDRESSES }],
+	['qwen-token-plan-individual', { catalogId: 'alibaba-token-plan' }],
+	['qwen-token-plan-individual-cn', { catalogId: 'alibaba-token-plan-cn', equivalentAddresses: BAILIAN_TOKEN_PLAN_CN_ADDRESSES }],
+	['minimax-cn', { catalogId: 'minimax-cn', equivalentAddresses: MINIMAX_CN_ADDRESSES }],
+	['github-copilot', {
+		catalogId: 'github-copilot',
+		matchAddress: (address, publicAddress) => publicAddress === 'https://api.githubcopilot.com'
+			&& /^https:\/\/api(?:\.[a-z0-9-]+)?\.githubcopilot\.com$/iu.test(address),
+	}],
+	['kimi-coding', { catalogId: 'kimi-code-plan-cn' }],
+	['ant-ling', { catalogId: 'bailing' }],
+	['fireworks', { catalogId: 'fireworks-ai', equivalentAddresses: FIREWORKS_ADDRESSES }],
+	['together', { catalogId: 'togetherai' }],
+	['vercel-ai-gateway', { catalogId: 'vercel' }],
+	['volcengine-doubao', { catalogId: 'volcengine' }],
+	['zai', { catalogId: 'zai-coding-plan' }],
+	['zai-coding-cn', { catalogId: 'zhipuai-coding-plan' }],
+	// 以下按量/套餐服务商在 models.dev 无独立产品条目，仅复用同厂商主条目补齐模型固有规格，不扩充可用清单。
+	['zai-payg', { catalogId: 'zai', fallbackCatalogIds: ['zai-coding-plan'], enrichmentOnly: true }],
+	['zai-payg-cn', { catalogId: 'zhipuai', fallbackCatalogIds: ['zhipuai-coding-plan'], enrichmentOnly: true }],
+	['minimax-m-plan', { catalogId: 'minimax', enrichmentOnly: true }],
+	['minimax-m-plan-cn', { catalogId: 'minimax-cn', enrichmentOnly: true }],
+	['volcengine-agent-plan', { catalogId: 'volcengine', enrichmentOnly: true }],
+	['volcengine-coding-plan', { catalogId: 'volcengine', enrichmentOnly: true }],
+	['openai-codex', { catalogId: 'openai', enrichmentOnly: true }],
 ]);
 
 interface CatalogRow {
@@ -53,6 +94,12 @@ interface CatalogRow {
 	inputModalities?: unknown;
 	outputModalities?: unknown;
 	max_context_length?: unknown;
+	loaded_context_length?: unknown;
+	max_model_len?: unknown;
+	num_ctx?: unknown;
+	n_ctx?: unknown;
+	n_ctx_train?: unknown;
+	meta?: { n_ctx_train?: unknown; context_length?: unknown };
 	effort?: { supported_levels?: unknown };
 	features?: { tools?: { function_calling?: unknown }; structured_outputs?: { json_schema?: unknown } };
 	token_limits?: { context_window?: unknown; max_output_token_length?: unknown };
@@ -77,6 +124,8 @@ interface CatalogRow {
 	contextWindow?: unknown;
 	context_window?: unknown;
 	max_output_tokens?: unknown;
+	max_completion_tokens?: unknown;
+	max_output_token_length?: unknown;
 	maxTokens?: unknown;
 	top_provider?: { context_length?: unknown; max_completion_tokens?: unknown };
 	limit?: { context?: unknown; output?: unknown };
@@ -266,12 +315,16 @@ function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDe
 		? row.thinkingLevelMap as { off?: unknown } : undefined;
 	const thinkingOff = catalogThinkingOff(row, [...(levels ?? []),
 		...catalogStrings((row.reasoning as { supported_efforts?: unknown } | null)?.supported_efforts) ?? []], map);
+	const loadedContextWindow = positiveInteger(row.loaded_context_length);
 	const fields: ModelCatalogDetails = {
 		type: catalogModelType(row, providerId),
-		contextWindow: positiveInteger(row.top_provider?.context_length, row.context_length, row.inputTokenLimit, row.max_input_tokens,
-			row.contextWindow, row.context_window, row.max_context_length, row.token_limits?.context_window, row.limit?.context),
+		contextWindow: positiveInteger(loadedContextWindow, row.top_provider?.context_length, row.context_length, row.inputTokenLimit, row.max_input_tokens,
+			row.contextWindow, row.context_window, row.max_context_length, row.max_model_len, row.num_ctx, row.n_ctx, row.n_ctx_train,
+			row.meta?.n_ctx_train, row.meta?.context_length, row.token_limits?.context_window, row.limit?.context),
+		loadedContextWindow,
 		maxTokens: positiveInteger(row.top_provider?.max_completion_tokens, row.outputTokenLimit, row.max_tokens,
-			row.max_output_tokens, row.maxTokens, row.token_limits?.max_output_token_length, row.limit?.output),
+			row.max_output_tokens, row.max_completion_tokens, row.max_output_token_length, row.maxTokens,
+			row.token_limits?.max_output_token_length, row.limit?.output),
 		reasoning: catalogFlag(row.reasoning) ?? catalogFlag(row.thinking) ?? catalogFlag(caps?.thinking) ?? catalogFlag(reasoning) ?? catalogFlag(row.supports_reasoning)
 			?? (['reasoning', 'reasoning_effort', 'include_reasoning'].some((key) => parameters?.includes(key)) ? true : undefined),
 		tools: catalogFlag(row.tool_call) ?? catalogFlag(caps?.tool_calling) ?? catalogFlag(caps?.tools)
@@ -306,8 +359,44 @@ function addCatalogRow(details: Map<string, ModelCatalogDetails>, id: string, ro
 }
 
 const evidenceRanks: Record<ModelCatalogEvidence['source'], number> = {
-	bundled: 1, pi: 2, 'models.dev': 3, docs: 4, provider: 4,
+	bundled: 1, pi: 2, 'models.dev': 3, docs: 4, provider: 5,
 };
+
+const INTRINSIC_CATALOG_FIELDS: ReadonlySet<ModelCatalogField> = new Set([
+	'type', 'contextWindow', 'loadedContextWindow', 'maxTokens', 'reasoning', 'tools', 'inputModalities', 'outputModalities',
+]);
+
+/** 仅保留模型固有规格（Layer A），剥离依赖特定协议或路由的契约字段（Layer B）。 */
+export function stripProtocolCatalogDetails(details?: ModelCatalogDetails): ModelCatalogDetails | undefined {
+	if (!details) return undefined;
+	const kept: ModelCatalogDetails = {};
+	const evidence: Partial<Record<ModelCatalogField, ModelCatalogEvidence>> = {};
+	for (const field of catalogFields(details)) {
+		if (!INTRINSIC_CATALOG_FIELDS.has(field)) continue;
+		if (field === 'inputModalities') {
+			// 视频输入依赖当前协议与编解码路由，不跨协议继承。
+			const filtered = details.inputModalities?.filter((value) => value !== 'video');
+			if (!filtered?.length) continue;
+			kept.inputModalities = filtered;
+		} else {
+			Object.assign(kept, { [field]: details[field] });
+		}
+		if (details.evidence?.[field]) evidence[field] = details.evidence[field];
+	}
+	if (!catalogFields(kept).length) return undefined;
+	if (Object.keys(evidence).length) kept.evidence = evidence;
+	return kept;
+}
+
+export function stripProtocolCatalogMap(details?: ReadonlyMap<string, ModelCatalogDetails>): Map<string, ModelCatalogDetails> | undefined {
+	if (!details) return undefined;
+	const result = new Map<string, ModelCatalogDetails>();
+	for (const [id, entry] of details) {
+		const stripped = stripProtocolCatalogDetails(entry);
+		if (stripped) result.set(id, stripped);
+	}
+	return result;
+}
 
 function catalogFields(details: ModelCatalogDetails): ModelCatalogField[] {
 	return (Object.keys(details) as (keyof ModelCatalogDetails)[])
@@ -351,11 +440,10 @@ export function mergeModelCatalogDetails(...sources: (ReadonlyMap<string, ModelC
 				const disagreement = row[field] !== undefined && existing && incoming && previousRank === incomingRank
 					&& existing.source !== incoming.source && hasDifferentValue(row[field], details[field]);
 				if (disagreement && existing.source === 'provider') {
-					evidence[field] = { ...existing, conflict: true };
+					evidence[field] = { ...existing };
 					continue;
 				}
-				if (incoming) evidence[field] = disagreement ? { ...incoming, conflict: true }
-					: existing?.conflict && incoming.source === existing.source && !hasDifferentValue(row[field], details[field]) ? existing : incoming;
+				if (incoming) evidence[field] = incoming;
 				// A generic file category doesn't discard a known subtype from the same connection.
 				if ((field === 'inputModalities' || field === 'outputModalities') && modalities?.includes('file')
 					&& row[field]?.includes('pdf')) row[field] = [...new Set([...modalities, 'pdf'])];
@@ -460,18 +548,42 @@ export async function fetchCatalogJson(fetch: Transport['fetch'], url: URL, head
 	return response.json();
 }
 
-/** LM Studio 的 OpenAI 兼容目录只列型号，原生目录才公布可用推理档位。 */
+/** LM Studio 的 OpenAI 兼容目录只列型号，原生目录公布可用推理档位以及实际加载的上下文长度。 */
 export async function fetchLmStudioModelDetails(fetch: Transport['fetch'], url: URL, headers: HeadersInit,
 	signal: AbortSignal): Promise<Map<string, ModelCatalogDetails>> {
 	const raw = await fetchCatalogJson(fetch, new URL('/api/v1/models', url), headers, signal) as { models?: unknown } | null;
 	const details = new Map<string, ModelCatalogDetails>();
 	if (!Array.isArray(raw?.models)) return details;
-	for (const entry of raw.models as ({ key?: unknown; type?: unknown; capabilities?: { reasoning?: { allowed_options?: unknown } } } | null)[]) {
+	type LmStudioLoadedInstance = { config?: { context_length?: unknown }; context_length?: unknown } | null;
+	type LmStudioEntry = {
+		key?: unknown;
+		type?: unknown;
+		loaded_context_length?: unknown;
+		context_length?: unknown;
+		max_context_length?: unknown;
+		loaded_instances?: LmStudioLoadedInstance[];
+		capabilities?: { reasoning?: { allowed_options?: unknown } };
+	} | null;
+	for (const entry of raw.models as LmStudioEntry[]) {
 		if (typeof entry?.key !== 'string' || typeof entry.type !== 'string') continue;
 		if (entry.type === 'llm') {
 			const levels = catalogStrings(entry.capabilities?.reasoning?.allowed_options);
+			const loadedInstances = Array.isArray(entry.loaded_instances)
+				? entry.loaded_instances
+					.map((instance) => positiveInteger(instance?.config?.context_length, instance?.context_length))
+					.filter((value): value is number => value !== undefined)
+				: [];
+			const loadedContextWindow = loadedInstances.length
+				? Math.min(...loadedInstances)
+				: positiveInteger(entry.loaded_context_length);
+			const contextWindow = loadedContextWindow ?? positiveInteger(entry.context_length, entry.max_context_length);
 			// 原生目录用 off，OpenAI 兼容请求对应 reasoning_effort: "none"。
-			details.set(entry.key, { type: 'text', ...(levels?.length && { reasoning: true, thinkingOff: levels.includes('off') ? 'none' : false }) });
+			details.set(entry.key, {
+				type: 'text',
+				...(contextWindow && { contextWindow }),
+				...(loadedContextWindow && { loadedContextWindow }),
+				...(levels?.length && { reasoning: true, thinkingOff: levels.includes('off') ? 'none' : false }),
+			});
 		} else if (entry.type === 'embedding' || entry.type === 'decision') {
 			details.set(entry.key, { type: entry.type === 'embedding' ? 'embedding' : 'other' });
 		}
@@ -583,16 +695,57 @@ function normalizeCatalogAddress(address: string): string {
 	return address.replace(/\/+$/u, '').replace(/\$\{/gu, '{');
 }
 
+type ModelsDevProviderEntry = { api?: string; npm?: string; models?: Record<string, CatalogRow | null> };
+
+function resolveModelsDevProvider(
+	providerId: string,
+	providers: Record<string, ModelsDevProviderEntry> | undefined,
+): { mapping?: ModelsDevProviderMapping; entry?: ModelsDevProviderEntry } {
+	const mapping = MODELS_DEV_PROVIDERS.get(providerId);
+	if (!providers) return { mapping };
+	if (!mapping) return { entry: providers[providerId] };
+	const ids = [mapping.catalogId, ...(mapping.fallbackCatalogIds ?? [])];
+	for (const id of ids) {
+		if (providers[id]) return { mapping, entry: providers[id] };
+	}
+	return { mapping };
+}
+
+function isEquivalentCatalogAddress(
+	address: string,
+	publicAddress: string | undefined,
+	protocol: string,
+	mapping?: ModelsDevProviderMapping,
+): boolean {
+	if (publicAddress === undefined) return true;
+	const messagesVersion = protocol === 'anthropic-messages' && publicAddress === address + '/v1';
+	if (address === publicAddress || messagesVersion) return true;
+	if (mapping?.equivalentAddresses) {
+		const normalized = mapping.equivalentAddresses.map(normalizeCatalogAddress);
+		const matchesAddress = normalized.includes(address)
+			|| (protocol === 'anthropic-messages' && normalized.includes(address + '/v1'));
+		if (matchesAddress && normalized.includes(publicAddress)) return true;
+	}
+	return Boolean(mapping?.matchAddress?.(address, publicAddress));
+}
+
 export function readModelsDevCatalog(providerId: string, data: unknown, connection: CatalogConnection, checkedAt?: string) {
-	const providers = data as Record<string, { api?: string; npm?: string; models?: Record<string, CatalogRow | null> }> | undefined;
-	const provider = providers?.[MODELS_DEV_PROVIDERS.get(providerId) ?? providerId];
+	const providers = data as Record<string, ModelsDevProviderEntry> | undefined;
+	const { mapping, entry: provider } = resolveModelsDevProvider(providerId, providers);
 	const details = new Map<string, ModelCatalogDetails>();
 	const models: string[] = [];
 	const specializedModels: string[] = [];
 	const routes = new Map(connection.models.map((model) => [model.id, model]));
 	const publicProtocol = provider?.npm && publicCatalogProtocols.get(provider.npm);
 	const publicAddress = typeof provider?.api === 'string' ? normalizeCatalogAddress(provider.api) : undefined;
+	const enrichmentOnly = Boolean(mapping?.enrichmentOnly);
 	for (const [id, row] of Object.entries(provider?.models ?? {})) {
+		if (!row || typeof row !== 'object') continue;
+		if (enrichmentOnly) {
+			const intrinsic = stripProtocolCatalogDetails(readCatalogDetails(row, providerId));
+			if (intrinsic) details.set(id, intrinsic);
+			continue;
+		}
 		const route = routes.get(id);
 		const baseUrl = route?.baseUrl || connection.baseUrl;
 		if (!baseUrl) continue;
@@ -600,14 +753,18 @@ export function readModelsDevCatalog(providerId: string, data: unknown, connecti
 		const protocol = route?.api ?? connection.protocol;
 		const sharedRouterCatalog = providerId === 'openrouter' && provider?.api === 'https://openrouter.ai/api/v1'
 			&& route?.api === 'anthropic-messages' && address === 'https://openrouter.ai/api';
-		const messagesVersion = protocol === 'anthropic-messages' && publicAddress === address + '/v1';
-		const exactAddress = address === publicAddress || messagesVersion;
+		const exactAddress = isEquivalentCatalogAddress(address, publicAddress, protocol, mapping);
 		if (!sharedRouterCatalog && publicAddress !== undefined && !exactAddress) continue;
-		if (!sharedRouterCatalog && exactAddress && publicProtocol && protocol && publicProtocol !== protocol) continue;
+		const protocolMatches = sharedRouterCatalog || !publicProtocol || !protocol || publicProtocol === protocol;
+		if (!protocolMatches) {
+			// 地址等价但切换了协议：不扩充 Discovery 清单，但保留模型固有规格（Layer A）。
+			const intrinsic = stripProtocolCatalogDetails(readCatalogDetails(row, providerId));
+			if (intrinsic) details.set(id, intrinsic);
+			continue;
+		}
 		// Parallel protocols of a gateway can expose different features on the same host.
 		if (!sharedRouterCatalog && typeof provider?.api === 'string' && !connection.protocol && route?.api !== 'openai-completions'
 			&& !(providerId === 'openrouter' && !route)) continue;
-		if (!row || typeof row !== 'object') continue;
 		addCatalogRow(details, id, row, providerId);
 		if (exactAddress && publicProtocol === protocol && row.status !== 'deprecated' && row.archived !== true && row.enabled !== false) {
 			const type = catalogModelType(row, providerId);
@@ -627,6 +784,71 @@ export function readModelsDevCatalog(providerId: string, data: unknown, connecti
 		}
 	}
 	return { models, specializedModels, source: 'models.dev' as const, details: sourceModelCatalogDetails(details, 'models.dev', checkedAt) };
+}
+
+/** 从 models.dev 为指定模型清单补齐固有规格（Layer A）：用于自定义地址、中转与跨协议场景。 */
+export function enrichModelsDevIntrinsicDetails(
+	providerId: string,
+	modelIds: readonly string[],
+	data: unknown,
+	checkedAt?: string,
+): Map<string, ModelCatalogDetails> {
+	const providers = data as Record<string, ModelsDevProviderEntry> | undefined;
+	if (!providers || typeof providers !== 'object' || !modelIds.length) return new Map();
+	const { entry: ownProvider } = resolveModelsDevProvider(providerId, providers);
+	const exactIndex = new Map<string, CatalogRow[]>();
+	const bareIndex = new Map<string, CatalogRow[]>();
+	const addRow = (index: Map<string, CatalogRow[]>, key: string, row: CatalogRow) => {
+		const normalized = key.toLowerCase();
+		const list = index.get(normalized);
+		if (list) list.push(row);
+		else index.set(normalized, [row]);
+	};
+	for (const [catalogProviderId, entry] of Object.entries(providers)) {
+		if (!entry?.models || typeof entry.models !== 'object') continue;
+		for (const [id, row] of Object.entries(entry.models)) {
+			if (!row || typeof row !== 'object') continue;
+			addRow(exactIndex, id, row);
+			if (!id.includes('/')) {
+				addRow(bareIndex, id, row);
+				addRow(exactIndex, `${catalogProviderId}/${id}`, row);
+			} else {
+				const tail = id.split('/').at(-1);
+				if (tail) addRow(bareIndex, tail, row);
+			}
+		}
+	}
+	const details = new Map<string, ModelCatalogDetails>();
+	for (const id of modelIds) {
+		const ownRow = ownProvider?.models?.[id];
+		if (ownRow && typeof ownRow === 'object') {
+			const intrinsic = stripProtocolCatalogDetails(readCatalogDetails(ownRow, providerId));
+			if (intrinsic) {
+				details.set(id, intrinsic);
+				continue;
+			}
+		}
+		const normalized = id.toLowerCase();
+		const tail = normalized.includes('/') ? normalized.split('/').at(-1) : undefined;
+		const candidates = exactIndex.get(normalized) ?? (tail ? bareIndex.get(tail) : bareIndex.get(normalized));
+		if (!candidates?.length) continue;
+		// 多条上游记录存在时，取第一条带完整规格的记录，并对上下文字段/布尔能力只保留有明确值的字段。
+		let chosen: ModelCatalogDetails | undefined;
+		for (const row of candidates) {
+			const parsed = stripProtocolCatalogDetails(readCatalogDetails(row, ''));
+			if (!parsed) continue;
+			if (!chosen) {
+				chosen = { ...parsed };
+			} else {
+				for (const field of catalogFields(parsed)) {
+					if (chosen[field] === undefined) Object.assign(chosen, { [field]: parsed[field] });
+				}
+			}
+			if (chosen.contextWindow !== undefined && chosen.maxTokens !== undefined && chosen.inputModalities !== undefined) break;
+		}
+		if (chosen) details.set(id, chosen);
+	}
+	return sourceModelCatalogDetails(details, 'models.dev', checkedAt);
 }
 
 export async function fetchPiModelCatalog(providerId: string, fetch: Transport['fetch'], signal: AbortSignal,

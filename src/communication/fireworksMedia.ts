@@ -31,7 +31,7 @@ async function image(ctx: MediaCall, edit = false) {
 	const response = await postMedia(ctx, body, { Accept: format === 'jpeg' ? 'image/jpeg' : 'image/png' });
 	if (response.headers.get('finish-reason') === 'CONTENT_FILTERED') {
 		await response.body?.cancel().catch(() => {});
-		throw new Error('Fireworks 未返回可保存的图片。');
+		throw new Error('Fireworks returned no image to save.');
 	}
 	return imageBytesResult((await mediaReplyBytes(response, format === 'jpeg' ? 'jpg' : 'png', ctx.signal)).bytes);
 }

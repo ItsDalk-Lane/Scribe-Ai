@@ -40,7 +40,7 @@ function paygOrigin({ baseUrl }: MediaRoute, fallback: string): string {
 	const url = URL.parse(baseUrl);
 	if (!url || url.protocol !== 'https:' || url.username || url.password || url.port
 		|| !/^(?:dashscope(?:-intl)?\.aliyuncs\.com|[a-z\d-]+\.(?:cn-beijing|ap-southeast-1|ap-northeast-1|eu-central-1|us-east-1|cn-hongkong)\.maas\.aliyuncs\.com)$/u.test(url.hostname)) {
-		throw new Error('请为百炼按量媒体配置官方地域或工作空间地址。');
+		throw new Error('Set an official region or workspace endpoint for pay-as-you-go Bailian media.');
 	}
 	return url.origin;
 }
@@ -59,7 +59,7 @@ interface DashScopeReply {
 }
 
 function output(reply: DashScopeReply) {
-	if (reply.code) throw new Error('百炼媒体服务拒绝了请求。');
+	if (reply.code) throw new Error('Bailian rejected the media request.');
 	return reply.output ?? {};
 }
 
@@ -90,25 +90,25 @@ function videoSpec(providerId: string, endpoint: MediaAdapter['endpoint'], mode:
 	return {
 		providerId, models, operation: edit ? 'video-edit' : 'video', endpoint, fields: acceptedFields,
 		input: edit ? 'video-url' : mode === 'happy-text' ? undefined : 'image',
-		requiresSource: needsImage,
+		requiresSource: edit || needsImage,
 		async run(ctx) {
 			const { duration } = ctx.options;
 			if (duration !== undefined && (typeof duration !== 'number' || !Number.isInteger(duration)
 				|| (!(wan && !beijingPlan && duration === -1) && (duration < minDuration || duration > maxDuration)))) {
-				throw new Error(`视频时长需要为 ${minDuration}–${maxDuration} 秒的整数。`);
+				throw new Error(`Video duration must be an integer from ${minDuration} to ${maxDuration} seconds.`);
 			}
-			if (needsImage && !ctx.source) throw new Error('请选择用于生成视频的源图片。');
+			if (needsImage && !ctx.source) throw new Error('Select a source image for video generation.');
 			if (ctx.source && (!['image/jpeg', 'image/png', 'image/webp'].includes(ctx.source.mimeType) || ctx.source.bytes.byteLength > 20_000_000)) {
-				throw new Error('百炼视频生成需要 20 MB 以内的 JPEG、PNG 或 WebP 图片。');
+				throw new Error('Bailian video generation requires a JPEG, PNG or WebP up to 20 MB.');
 			}
 			const media = edit
-				? [{ type: wan ? 'reference_video' : 'video', url: nonEmpty(ctx.sourceUrl, '请提供要编辑的视频直链。') }]
+				? [{ type: wan ? 'reference_video' : 'video', url: nonEmpty(ctx.sourceUrl, 'Provide a direct URL to the video to edit.') }]
 				: ctx.source ? [{ type: mode === 'happy-reference' ? 'reference_image' : 'first_frame', url: mediaDataUrl(ctx.source) }] : undefined;
 			const reply = await mediaJson<DashScopeReply>(ctx, ctx.endpoint, {
 				model: ctx.model, input: { prompt: ctx.prompt, ...(media && { media }) },
 				parameters: mode === 'wan-edit' ? { ratio: 'adaptive', duration: -1, ...ctx.options } : ctx.options,
 			}, { 'X-DashScope-Async': 'enable' });
-			return { id: nonEmpty(output(reply).task_id, '百炼未返回视频任务编号。') };
+			return { id: nonEmpty(output(reply).task_id, 'Bailian returned no video task ID.') };
 		},
 		async poll(ctx, id) {
 			const pollEndpoint = new URL('/api/v1/tasks/' + encodeURIComponent(id), ctx.endpoint).href;
@@ -117,11 +117,11 @@ function videoSpec(providerId: string, endpoint: MediaAdapter['endpoint'], mode:
 				case 'PENDING': return { status: 'queued' };
 				case 'RUNNING': return { status: 'running' };
 				case 'SUCCEEDED':
-					return { status: 'succeeded', result: { url: nonEmpty(result.video_url, '百炼未返回视频下载地址。'), extension: 'mp4' } };
+					return { status: 'succeeded', result: { url: nonEmpty(result.video_url, 'Bailian returned no video download URL.'), extension: 'mp4' } };
 				case 'FAILED':
 				case 'CANCELED':
 				case 'UNKNOWN': return { status: 'failed' };
-				default: throw new Error('百炼未返回可识别的任务状态。');
+				default: throw new Error('Unknown Bailian job status.');
 			}
 		},
 	};
@@ -139,18 +139,18 @@ export const bailianMedia: readonly MediaAdapter[] = products.flatMap(([provider
 		providerId, models: imageModels, operation: edit ? 'image-edit' : 'image', fields: imageFields,
 		endpoint: url(multimodal), input: 'image',
 		async run(ctx) {
-			if (edit && !ctx.source) throw new Error('请提供要编辑的图像。');
+			if (edit && !ctx.source) throw new Error('Provide the image to edit.');
 			const content = [...(ctx.source ? [{ image: mediaDataUrl(ctx.source) }] : []), { text: ctx.prompt }];
 			const { size, ...options } = ctx.options;
 			if (size !== undefined && (typeof size !== 'string' || !/^\d{3,4}[*x×]\d{3,4}$/iu.test(size))) {
-				throw new Error('百炼的图像尺寸格式为宽×高，例如 1024×1024。');
+				throw new Error('Bailian image dimensions must use width×height, e.g. 1024×1024.');
 			}
 			const parameters = { ...options, ...(typeof size === 'string' && { size: size.replace(/[x×]/iu, '*') }), n: 1 };
 			const reply = await mediaJson<DashScopeReply>(ctx, ctx.endpoint, {
 				model: ctx.model, input: { messages: [{ role: 'user', content }] }, parameters,
 			});
 			const result = output(reply).choices?.flatMap((choice) => choice.message?.content ?? []).find((part) => part.image)?.image;
-			return { url: nonEmpty(result, '百炼未返回图像下载地址。'), extension: 'png' };
+			return { url: nonEmpty(result, 'Bailian returned no image download URL.'), extension: 'png' };
 		},
 	});
 	return [
@@ -167,29 +167,29 @@ export const bailianMedia: readonly MediaAdapter[] = products.flatMap(([provider
 				const reply = await mediaJson<DashScopeReply>(ctx, ctx.endpoint, {
 					model: ctx.model, input: { voice: 'longanhuan_v3.6', ...ctx.options, format, text: ctx.prompt },
 				});
-				return { url: nonEmpty(output(reply).audio?.url, '百炼未返回生成音频的下载地址。'), extension: format };
+				return { url: nonEmpty(output(reply).audio?.url, 'Bailian returned no generated audio download URL.'), extension: format };
 			},
 		},
 		{
 			providerId, operation: 'speech-recognition', models: ['qwen-audio-3.0-asr-flash'], endpoint: url(multimodal), fields: asrFields, input: 'audio',
 			async run(ctx: MediaCall) {
 				const source = ctx.source;
-				if (!source) throw new Error('请选择待识别的音频。');
+				if (!source) throw new Error('Select audio to transcribe.');
 				const format = source.filename.split('.').at(-1)?.toLowerCase();
 				if (!format || !['aac', 'amr', 'flac', 'm4a', 'mp3', 'ogg', 'opus', 'wav', 'webm'].includes(format)) {
-					throw new Error('百炼语音识别不支持此音频格式。');
+					throw new Error('Unsupported audio format for Bailian transcription.');
 				}
 				const { language_hints, ...options } = ctx.options;
 				const hints = typeof language_hints === 'string' ? language_hints.split(',').map((value) => value.trim()).filter(Boolean) : [];
 				if (hints.length > 4 || hints.some((value) => !/^[a-z]{2,3}(?:-[a-z\d]{2,8})*$/iu.test(value))) {
-					throw new Error('请填写最多四个用逗号分隔的语言代码。');
+					throw new Error('Enter up to four comma-separated language codes.');
 				}
 				const content = [{ type: 'input_audio', input_audio: { data: mediaDataUrl(source) } }];
 				const result = output(await mediaJson<DashScopeReply>(ctx, ctx.endpoint, {
 					model: ctx.model, input: { messages: [{ role: 'user', content }] },
 					parameters: { format, ...options, ...(hints.length && { language_hints: hints }) },
 				}));
-				return { text: nonEmpty(result.text || result.sentence?.text, '百炼未返回识别文本。') };
+				return { text: nonEmpty(result.text || result.sentence?.text, 'Bailian returned no transcript.') };
 			},
 		},
 	] satisfies MediaAdapter[];

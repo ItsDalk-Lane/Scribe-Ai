@@ -30,9 +30,9 @@ export const mimoMedia: readonly MediaAdapter[] = mimoProducts.flatMap(([provide
 			const format = ctx.options.format === 'mp3' ? 'mp3' : 'wav';
 			const source = ctx.source;
 			if (mode === 'clone' && (!source || !/\.(?:wav|mp3)$/iu.test(source.filename) || source.bytes.length > 7_500_000)) {
-				throw new Error('小米 MiMo 声音克隆需要 7.5 MB 以内的 WAV 或 MP3 音频样本。');
+				throw new Error('Xiaomi MiMo voice cloning requires a WAV or MP3 sample up to 7.5 MB.');
 			}
-			if (mode === 'design' && (typeof style !== 'string' || !style.trim())) throw new Error('请填写小米 MiMo 的音色设计描述。');
+			if (mode === 'design' && (typeof style !== 'string' || !style.trim())) throw new Error('Provide a Xiaomi MiMo voice design description.');
 			const messages = [
 				...(typeof style === 'string' && style.trim() ? [{ role: 'user', content: style }] : []),
 				{ role: 'assistant', content: ctx.prompt },
@@ -41,7 +41,7 @@ export const mimoMedia: readonly MediaAdapter[] = mimoProducts.flatMap(([provide
 				...(mode === 'clone' && source && { voice: mediaDataUrl(source) }) };
 			const reply = await mediaJson<MimoReply>(ctx, ctx.endpoint, { model: ctx.model, messages, audio, stream: false });
 			const data = reply.choices?.[0]?.message?.audio?.data;
-			if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/u.test(data)) throw new Error('小米 MiMo 未返回合成音频。');
+			if (typeof data !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/u.test(data)) throw new Error('Xiaomi MiMo returned no synthesized audio.');
 			return { bytes: Buffer.from(data, 'base64'), extension: format };
 		},
 	});
@@ -51,7 +51,7 @@ export const mimoMedia: readonly MediaAdapter[] = mimoProducts.flatMap(([provide
 		async run(ctx) {
 			const source = ctx.source;
 			if (!source || !/\.(?:wav|mp3)$/iu.test(source.filename) || source.bytes.length > 7_500_000) {
-				throw new Error('小米 MiMo 语音识别需要 7.5 MB 以内的 WAV 或 MP3。');
+				throw new Error('Xiaomi MiMo transcription requires WAV or MP3 up to 7.5 MB.');
 			}
 			const content = [{ type: 'input_audio', input_audio: { data: mediaDataUrl(source) } }];
 			const reply = await mediaJson<MimoReply>(ctx, ctx.endpoint, {
@@ -59,7 +59,7 @@ export const mimoMedia: readonly MediaAdapter[] = mimoProducts.flatMap(([provide
 				asr_options: { language: ctx.options.language ?? 'auto' }, stream: false,
 			});
 			const text = reply.choices?.[0]?.message?.content;
-			if (typeof text !== 'string' || !text.trim()) throw new Error('小米 MiMo 未返回语音识别文本。');
+			if (typeof text !== 'string' || !text.trim()) throw new Error('Xiaomi MiMo returned no transcript.');
 			return { text };
 		},
 	};

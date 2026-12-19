@@ -4,13 +4,13 @@ import { MediaHttpError } from './mediaApi';
 import type { MediaCall, MediaExtension, MediaResult, MediaSource } from './mediaApi';
 
 export function mediaObject(value: unknown): Record<string, unknown> {
-	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('服务商返回了无效的媒体数据。');
+	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Provider returned invalid media data.');
 	return value as Record<string, unknown>;
 }
 
 export function mediaProperty(value: unknown, key: string): string {
 	const entry = mediaObject(value)[key];
-	if (typeof entry !== 'string' || !entry.trim()) throw new Error('服务商没有返回所需的媒体字段。');
+	if (typeof entry !== 'string' || !entry.trim()) throw new Error('Required media field missing from response.');
 	return entry;
 }
 
@@ -19,7 +19,7 @@ export function mediaItems(value: unknown): readonly unknown[] {
 }
 
 export function mediaSource(ctx: MediaCall): MediaSource {
-	if (!ctx.source) throw new Error('请附加相应的媒体文件。');
+	if (!ctx.source) throw new Error('Attach the corresponding media file.');
 	return ctx.source;
 }
 
@@ -42,7 +42,7 @@ export async function directPost(ctx: MediaCall, body: FormData | object, header
 }
 
 async function responseBytes(response: Response, signal: AbortSignal, limit: number): Promise<Buffer> {
-	if (!response.body) throw new Error('服务商没有返回媒体数据。');
+	if (!response.body) throw new Error('Provider returned no media data.');
 	const chunks: Uint8Array[] = [];
 	for await (const chunk of boundedMedia(response.body, limit, signal)) chunks.push(chunk);
 	return Buffer.concat(chunks);
@@ -59,14 +59,14 @@ export async function directPostAudio(ctx: MediaCall, body: object, extension: M
 	const contentType = response.headers.get('content-type');
 	if (contentType && !/^(?:audio\/|application\/octet-stream)/iu.test(contentType)) {
 		await response.body?.cancel();
-		throw new Error('服务商没有返回音频文件。');
+		throw new Error('Provider returned no audio file.');
 	}
 	const bytes = await responseBytes(response, ctx.signal, 24 * 1024 * 1024);
 	return { bytes, extension, ...(sampleRate && { sampleRate }) };
 }
 
 export function mediaBase64(value: string): Buffer {
-	if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(value) || value.length % 4 === 1) throw new Error('服务商返回了无效的媒体编码。');
+	if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(value) || value.length % 4 === 1) throw new Error('Provider returned invalid media encoding.');
 	return Buffer.from(value, 'base64');
 }
 
@@ -80,7 +80,7 @@ export function mediaImageResult(value: unknown, fallback: 'jpg' | 'png' | 'webp
 
 export function mediaTranscript(value: unknown): MediaResult {
 	const entry = mediaObject(value);
-	if (typeof entry.text !== 'string') throw new Error('服务商没有返回语音转写。');
+	if (typeof entry.text !== 'string') throw new Error('Provider returned no transcript.');
 	return { text: entry.text };
 }
 

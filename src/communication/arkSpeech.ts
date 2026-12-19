@@ -24,12 +24,12 @@ export type ArkSpeechAudioFormat = 'wav' | 'mp3' | 'ogg';
 type BeforeSend = () => void | Promise<void>;
 
 function requestHeaders(key: string, resource: string, id: string) {
-	if (!key.trim()) throw new Error('请先在模型服务设置中配置方舟 Agent Plan 专属 API 密钥。');
+	if (!key.trim()) throw new Error('Configure a dedicated Ark Agent Plan API key in model settings.');
 	return { 'X-Api-Key': key, 'X-Api-Resource-Id': resource, 'X-Api-Request-Id': id };
 }
 
 function diagnosticId(value: string | string[] | null | undefined, key: string) {
-	return typeof value === 'string' && !value.includes(key) && /^[\w-]{1,128}$/u.test(value) ? `（请求追踪号 ${value}）` : '';
+	return typeof value === 'string' && !value.includes(key) && /^[\w-]{1,128}$/u.test(value) ? ` (request ID ${value})` : '';
 }
 
 function mp3Header(data: Buffer) {
@@ -46,8 +46,8 @@ function mp3Header(data: Buffer) {
 export async function synthesizeSpeech(fetcher: typeof fetch, key: string, { text, voice = ARK_DEFAULT_VOICE, ...options }: {
 	text: string; voice?: string;
 } & Partial<SpeechSynthesisOptions>, signal: AbortSignal, beforeSend?: BeforeSend): Promise<Buffer> {
-	if (!text.trim() || Buffer.byteLength(text) > ARK_MAX_SPEECH_TEXT_BYTES) throw new Error('待合成文本不能为空或超过 1024 字节。');
-	if (!/^[a-z0-9_-]{1,120}$/iu.test(voice)) throw new Error('请填写有效的方舟语音合成音色 ID。');
+	if (!text.trim() || Buffer.byteLength(text) > ARK_MAX_SPEECH_TEXT_BYTES) throw new Error('Speech input requires 1–1024 bytes.');
+	if (!/^[a-z0-9_-]{1,120}$/iu.test(voice)) throw new Error('Specify a valid Ark voice ID.');
 	const { format, sampleRate, speechRate, loudnessRate } = resolveSpeechSynthesisOptions(options);
 	const active = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
 	active.throwIfAborted();
@@ -63,7 +63,7 @@ export async function synthesizeSpeech(fetcher: typeof fetch, key: string, { tex
 	const trace = diagnosticId(response.headers.get('x-tt-logid'), key);
 	if (!response.ok || response.redirected || !response.body) {
 		await response.body?.cancel().catch(() => {});
-		throw new Error(`方舟语音合成请求失败（HTTP ${response.status}）${trace}。`);
+		throw new Error(`Ark speech synthesis request failed (HTTP ${response.status})${trace}.`);
 	}
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder();
@@ -75,16 +75,16 @@ export async function synthesizeSpeech(fetcher: typeof fetch, key: string, { tex
 	function consume(line: string) {
 		if (!line.trim()) return;
 		let event: { code?: unknown; data?: unknown } | null;
-		try { event = JSON.parse(line) as typeof event; } catch { throw new Error(`方舟语音合成返回了无效数据${trace}。`); }
-		if (!event || typeof event.code !== 'number' || !Number.isInteger(event.code)) throw new Error(`方舟语音合成响应缺少有效状态${trace}。`);
-		if (event.code !== 0 && event.code !== 20_000_000) throw new Error(`方舟语音合成失败（${event.code}）${trace}。`);
+		try { event = JSON.parse(line) as typeof event; } catch { throw new Error(`Invalid Ark speech synthesis data${trace}.`); }
+		if (!event || typeof event.code !== 'number' || !Number.isInteger(event.code)) throw new Error(`Ark speech synthesis returned no valid status${trace}.`);
+		if (event.code !== 0 && event.code !== 20_000_000) throw new Error(`Ark speech synthesis failed (${event.code})${trace}.`);
 		if (event.data !== undefined && event.data !== null && event.data !== '') {
 			if (typeof event.data !== 'string' || event.data.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(event.data)) {
-				throw new Error(`方舟语音合成返回了无效的音频数据${trace}。`);
+				throw new Error(`Invalid synthesized audio from Ark${trace}.`);
 			}
 			const part = Buffer.from(event.data, 'base64');
 			audioBytes += part.length;
-			if (audioBytes > MAX_TTS_BYTES) throw new Error('生成的音频超过 8 MiB。');
+			if (audioBytes > MAX_TTS_BYTES) throw new Error('Generated audio exceeds 8 MiB.');
 			parts.push(part);
 		}
 		complete = event.code === 20_000_000;
@@ -98,7 +98,7 @@ export async function synthesizeSpeech(fetcher: typeof fetch, key: string, { tex
 			active.throwIfAborted();
 			if (done) { consume(pending + decoder.decode()); break; }
 			responseBytes += value.length;
-			if (responseBytes > MAX_TTS_RESPONSE_BYTES) throw new Error('方舟语音合成的响应过大。');
+			if (responseBytes > MAX_TTS_RESPONSE_BYTES) throw new Error('Ark speech synthesis response too large.');
 			pending += decoder.decode(value, { stream: true });
 			const lines = pending.split('\n');
 			pending = lines.pop() ?? '';
@@ -107,7 +107,7 @@ export async function synthesizeSpeech(fetcher: typeof fetch, key: string, { tex
 		const bytes = Buffer.concat(parts, audioBytes);
 		const audio = complete && (format === 'wav' ? completeWave(bytes, sampleRate)
 			: validSpeechAudio(bytes, format) ? bytes : undefined);
-		if (!audio) throw new Error(`方舟语音合成未返回完整的 ${format === 'ogg_opus' ? 'OGG Opus' : format.toUpperCase()}${trace}。`);
+		if (!audio) throw new Error(`Ark returned incomplete ${format === 'ogg_opus' ? 'OGG Opus' : format.toUpperCase()}${trace}.`);
 		return audio;
 	} finally {
 		active.removeEventListener('abort', cancelRead);
@@ -190,15 +190,15 @@ function audioParameters(data: Buffer, format: ArkSpeechAudioFormat) {
 	let channel: number;
 	if (format === 'wav') {
 		const channels = waveData(data, 16_000)?.channels;
-		if (!channels) throw new Error('WAV 须为 16 kHz、16-bit PCM，支持单声道或双声道。');
+		if (!channels) throw new Error('Use 16 kHz, 16-bit PCM WAV in mono or stereo.');
 		channel = channels;
 	} else if (format === 'ogg') {
 		const channels = oggOpusChannels(data);
-		if (!channels) throw new Error('OGG 音频须使用 Opus 编码，支持单声道或双声道。');
+		if (!channels) throw new Error('OGG requires Opus in mono or stereo.');
 		channel = channels;
 	} else {
 		const header = format === 'mp3' && mp3Header(data);
-		if (!header) throw new Error('音频须为有效的 MP3、PCM WAV 或 Opus OGG。');
+		if (!header) throw new Error('Use valid MP3, PCM WAV or Opus OGG audio.');
 		channel = header.channels;
 	}
 	return { format, codec: format === 'ogg' ? 'opus' : 'raw', rate: 16_000, bits: 16, channel };
@@ -231,13 +231,13 @@ function speechUtterances(value: unknown): SpeechUtterance[] | undefined {
 }
 
 function speechResponse(frame: Buffer, trace: string, showUtterances: boolean): { final: boolean } & Partial<SpeechRecognitionResult> {
-	const invalid = () => new Error(`方舟语音识别返回了无效数据${trace}。`);
+	const invalid = () => new Error(`Invalid Ark recognition data${trace}.`);
 	if (frame.length < 8 || frame.length > MAX_ASR_FRAME_BYTES || frame[0]! >> 4 !== 1) throw invalid();
 	const flags = frame[1]! & 0x0f;
 	const type = frame[1]! >> 4;
 	let offset = (frame[0]! & 0x0f) * 4 + (flags & 1 ? 4 : 0) + (flags & 4 ? 4 : 0);
 	if ((frame[0]! & 0x0f) < 1 || offset + (type === 15 ? 8 : 4) > frame.length) throw invalid();
-	if (type === 15) throw new Error(`方舟语音识别失败（${frame.readInt32BE(offset)}）${trace}。`);
+	if (type === 15) throw new Error(`Ark recognition failed (${frame.readInt32BE(offset)})${trace}.`);
 	if (type !== 9) throw invalid();
 	const size = frame.readUInt32BE(offset);
 	offset += 4;
@@ -257,6 +257,9 @@ function speechResponse(frame: Buffer, trace: string, showUtterances: boolean): 
 }
 
 type RecognitionOptions = {
+	beforeDispatch?: () => void;
+	onDispatch?: () => void;
+	onResponse?: () => void;
 	beforeSend?: BeforeSend;
 	connect?: (url: string, options: ClientOptions) => WebSocket;
 	audit?: RequestCapture;
@@ -265,8 +268,8 @@ type RecognitionOptions = {
 
 export async function recognizeSpeech(key: string, { data, format, ...parameters }: {
 	data: Uint8Array; format: ArkSpeechAudioFormat;
-} & Partial<SpeechRecognitionOptions>, signal: AbortSignal, { beforeSend, connect, audit, auditModel }: RecognitionOptions = {}): Promise<SpeechRecognitionResult> {
-	if (!data.byteLength || data.byteLength > ARK_MAX_ASR_BYTES) throw new Error('待转写的音频不能为空或超过 8 MiB。');
+} & Partial<SpeechRecognitionOptions>, signal: AbortSignal, { beforeSend, beforeDispatch, connect, audit, auditModel, onDispatch, onResponse }: RecognitionOptions = {}): Promise<SpeechRecognitionResult> {
+	if (!data.byteLength || data.byteLength > ARK_MAX_ASR_BYTES) throw new Error('Transcription requires nonempty audio up to 8 MiB.');
 	const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
 	const audio = audioParameters(bytes, format);
 	const { enablePunctuation, normalizeText, showUtterances } = resolveSpeechRecognitionOptions(parameters);
@@ -287,6 +290,7 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 			method: frame ? 'websocket-frame' : 'GET', headers: frame ? {} : headers, body: frame, source: 'wire' });
 	};
 	const handshake = await prepare();
+	beforeDispatch?.();
 	active.throwIfAborted();
 	const options = { agent, headers, followRedirects: false, handshakeTimeout: 15_000, maxPayload: MAX_ASR_FRAME_BYTES, perMessageDeflate: false };
 	const socket = connect ? connect(ARK_ASR_URL, options) : new WebSocket(ARK_ASR_URL, options);
@@ -310,7 +314,7 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 			upload.abort();
 			if (error !== undefined) {
 				socket.terminate();
-				const failure = error instanceof Error ? error : new Error('方舟语音识别已中断。');
+				const failure = error instanceof Error ? error : new Error('Ark recognition interrupted.');
 				record(() => (audit?.lastDispatch?.observe ?? handshake)?.({ phase: 'error', message: failure.message, code: failure.name }));
 				record(() => handshakeSeen ? mediaUsage(audit, 0) : undefined);
 				void journal.then(() => reject(failure), reject);
@@ -324,11 +328,15 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 		const send = async (frame: Buffer) => {
 			await beforeSend?.();
 			const observe = await prepare(frame);
+			beforeDispatch?.();
 			uploadSignal.throwIfAborted();
-			await new Promise<void>((ok, fail) => socket.send(frame, (error) => {
-				if (error) fail(new Error(`无法发送方舟语音识别数据${trace}。`));
-				else ok();
-			}));
+			await new Promise<void>((ok, fail) => {
+				socket.send(frame, (error) => {
+					if (error) fail(new Error(`Cannot send Ark recognition data${trace}.`));
+					else ok();
+				});
+				onDispatch?.();
+			});
 			record(() => observe?.({ phase: 'dispatched' }));
 			await journal;
 		};
@@ -362,10 +370,10 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 			const id = diagnosticId(result.headers['x-tt-logid'], key);
 			handshakeResponse(result.statusCode, result.headers['x-tt-logid']);
 			result.destroy();
-			finish(new Error(`方舟语音识别连接失败（HTTP ${result.statusCode ?? 0}）${id}。`));
+			finish(new Error(`Ark recognition connection failed (HTTP ${result.statusCode ?? 0})${id}.`));
 		});
-		socket.on('error', () => finish(new Error(`方舟语音识别连接失败${trace}。`)));
-		socket.on('close', () => finish(new Error(`方舟语音识别连接提前关闭${trace}。`)));
+		socket.on('error', () => finish(new Error(`Ark recognition connection failed${trace}.`)));
+		socket.on('close', () => finish(new Error(`Ark recognition connection closed early${trace}.`)));
 		socket.on('open', () => {
 			if (!handshakeSeen) handshakeResponse(101, undefined);
 			void journal.then(sendConfiguration).catch(finish);
@@ -373,7 +381,7 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 		socket.on('message', (value, binary) => {
 			if (settled) return;
 			try {
-				if (!binary || !Buffer.isBuffer(value)) throw new Error(`方舟语音识别返回了无效消息${trace}。`);
+				if (!binary || !Buffer.isBuffer(value)) throw new Error(`Invalid Ark recognition message${trace}.`);
 				const result = speechResponse(value, trace, showUtterances);
 				if (!receivedOutput && (result.text !== undefined || result.utterances?.length)) {
 					receivedOutput = true;
@@ -382,9 +390,10 @@ export async function recognizeSpeech(key: string, { data, format, ...parameters
 				if (result.text !== undefined) text = result.text.trim();
 				if (result.utterances?.length) utterances = result.utterances;
 				if (result.final) {
-					if (!lastSent) throw new Error(`音频尚未发送完整，方舟语音识别已结束${trace}。`);
+					onResponse?.();
+					if (!lastSent) throw new Error(`Ark recognition ended before all audio was sent${trace}.`);
 					if (!text && utterances?.length) text = utterances.map((entry) => entry.text).join('\n');
-					if (!text) throw new Error('未识别到可转写的语音。');
+					if (!text) throw new Error('No speech detected for transcription.');
 					finish();
 				} else if (!accepted) {
 					accepted = true;

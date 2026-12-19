@@ -38,7 +38,7 @@ function videoFields(model: string): readonly MediaField[] {
 }
 
 async function video(ctx: MediaCall, edit = false) {
-	if (edit && !ctx.sourceUrl) throw new Error('请在当轮消息中明确提供已有视频的 HTTPS 地址。');
+	if (edit && !ctx.sourceUrl) throw new Error('Explicitly provide the existing video HTTPS URL in this turn.');
 	const references = edit ? [{ type: 'video_url', video_url: { url: ctx.sourceUrl } }] : undefined;
 	const result = await mediaJson<{ id?: unknown }>(ctx, ctx.endpoint, { model: ctx.model, prompt: ctx.prompt, ...ctx.options,
 		...(references && { input_references: references }),
@@ -73,7 +73,7 @@ async function speech(ctx: MediaCall) {
 async function transcribe(ctx: MediaCall) {
 	const source = mediaSource(ctx);
 	const format = source.filename.split('.').at(-1)?.toLowerCase();
-	if (!format || !['wav', 'mp3', 'flac', 'm4a', 'ogg', 'webm', 'aac'].includes(format)) throw new Error('请选择此接口支持的音频格式。');
+	if (!format || !['wav', 'mp3', 'flac', 'm4a', 'ogg', 'webm', 'aac'].includes(format)) throw new Error('Select a supported audio format for this endpoint.');
 	const result = await mediaJson<{ text?: unknown }>(ctx, ctx.endpoint, { model: ctx.model,
 		input_audio: { data: Buffer.from(source.bytes).toString('base64'), format }, ...ctx.options });
 	return transcriptResult(result.text);

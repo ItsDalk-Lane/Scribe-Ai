@@ -337,3 +337,24 @@ void test('小请求和来源同步提交，大请求仍分开，准备中断或
 		assert.equal(received.length, stage === 'prepared' ? 0 : stage === 'response' ? 1 : 2);
 	}
 });
+
+void test('外发否决覆盖请求记录及代理解析后的最后一步', async t => {
+	const received: string[] = [];
+	const local = http.createServer((request, response) => { received.push(request.url!); response.end(); });
+	local.listen(0, '127.0.0.1');
+	await once(local, 'listening');
+	t.after(() => new Promise<void>((resolve) => local.close(() => resolve())));
+	const bound = local.address();
+	assert.ok(bound && typeof bound === 'object');
+	let enabled = true;
+	const events: string[] = [];
+	const send = diagnosticFetch(createNodeFetch(() => undefined), 'fixture', () => {
+		if (!enabled) throw new Error('外发否决');
+	});
+	await assert.rejects(send('http://127.0.0.1:' + bound.port, {}, undefined, async () => {
+		enabled = false;
+		return async event => { events.push(event.phase); };
+	}), /外发否决/u);
+	assert.deepEqual(received, []);
+	assert.deepEqual(events, ['cancelled']);
+});

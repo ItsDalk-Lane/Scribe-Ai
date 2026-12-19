@@ -13,7 +13,7 @@ function accountRoute({ baseUrl }: MediaRoute) {
 		? (url.hostname === 'api.cloudflare.com' ? /^\/client\/v4\/accounts\/([a-f\d]{32})\/ai(?:\/|$)/iu.exec(url.pathname)?.[1]
 			: url.hostname === 'gateway.ai.cloudflare.com' ? /^\/v1\/([a-f\d]{32})(?:\/|$)/iu.exec(url.pathname)?.[1] : undefined)
 		: undefined;
-	if (!account) throw new Error('请在 Cloudflare 服务商的 API 地址中填写官方账户地址。');
+	if (!account) throw new Error('Configure an official Cloudflare account URL as the provider API address.');
 	return `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run`;
 }
 
@@ -47,7 +47,7 @@ async function gatewayImage(ctx: MediaCall) {
 	const result = await mediaJson<{ result?: { image?: unknown } }>(ctx, ctx.endpoint, { model: ctx.model,
 		input: { prompt: ctx.prompt, output_format: 'png', ...ctx.options, ...(ctx.source && { input_images: [mediaDataUrl(ctx.source)] }) },
 	}, gatewayHeaders(ctx));
-	if (typeof result.result?.image !== 'string') throw new Error('服务未返回图片。');
+	if (typeof result.result?.image !== 'string') throw new Error('Service returned no image.');
 	const extension = ctx.options.output_format === 'jpeg' ? 'jpg' : ctx.options.output_format === 'webp' ? 'webp' : 'png';
 	return { url: result.result.image, extension } as const;
 }
@@ -56,7 +56,7 @@ async function video(ctx: MediaCall, edit = false) {
 	const asset = edit ? { video_uri: mediaDataUrl(mediaSource(ctx)) } : ctx.source ? { image_input: mediaDataUrl(ctx.source) } : {};
 	const result = await mediaJson<{ result?: { video?: unknown } }>(ctx, ctx.endpoint,
 		{ model: ctx.model, input: { prompt: ctx.prompt, ...ctx.options, ...asset } }, gatewayHeaders(ctx));
-	if (typeof result.result?.video !== 'string') throw new Error('服务未返回视频。');
+	if (typeof result.result?.video !== 'string') throw new Error('Service returned no video.');
 	return { url: result.result.video, extension: 'mp4' as const };
 }
 

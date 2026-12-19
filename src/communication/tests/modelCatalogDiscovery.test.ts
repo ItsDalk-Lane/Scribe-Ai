@@ -48,13 +48,100 @@ void test('public model evidence matches the exact product and keeps generic JSO
 	assert.equal(readModelsDevCatalog('qwen-token-plan-individual', upstream, scope).details.size, 0);
 });
 
-void test('field conflicts are explicit and model protocol changes discard previous evidence', () => {
+void test('equivalent provider addresses match models.dev while keeping cross-region isolation and enrichment-only plans scoped', () => {
+	const upstream = {
+		'alibaba-token-plan-cn': {
+			api: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1',
+			npm: '@ai-sdk/openai-compatible',
+			models: {
+				'deepseek-v4.1-flash-1214': { limit: { context: 1_000_000, output: 384_000 }, reasoning: true, tool_call: true, modalities: { input: ['text', 'image'], output: ['text'] } },
+			},
+		},
+		'minimax-cn': {
+			api: 'https://api.minimax.cn/anthropic/v1',
+			npm: '@ai-sdk/anthropic',
+			models: {
+				'MiniMax-M3.1-Flash': { limit: { context: 204_800, output: 65_536 }, reasoning: true, modalities: { input: ['text'], output: ['text'] } },
+			},
+		},
+		'github-copilot': {
+			api: 'https://api.githubcopilot.com',
+			npm: '@ai-sdk/openai-compatible',
+			models: {
+				'gpt-5.4': { limit: { context: 400_000, output: 128_000 }, modalities: { input: ['text', 'image'], output: ['text'] } },
+			},
+		},
+		'fireworks-ai': {
+			api: 'https://api.fireworks.ai/inference/v1',
+			npm: '@ai-sdk/openai-compatible',
+			models: {
+				'accounts/fireworks/models/deepseek-v4': { limit: { context: 163_840, output: 32_768 }, modalities: { input: ['text'], output: ['text'] } },
+			},
+		},
+		zai: {
+			api: 'https://api.z.ai/api/paas/v4',
+			npm: '@ai-sdk/openai-compatible',
+			models: { 'glm-5.3': { limit: { context: 1_000_000, output: 131_072 }, structured_output: true } },
+		},
+		volcengine: {
+			api: 'https://ark.cn-beijing.volces.com/api/v3',
+			npm: '@ai-sdk/openai-compatible',
+			models: { 'doubao-seed-2.1-pro': { limit: { context: 1_024_000, output: 256_000 } } },
+		},
+	};
+	const bailian = readModelsDevCatalog('bailian-token-plan', upstream, {
+		baseUrl: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1', protocol: 'openai-completions', models: [],
+	});
+	assert.equal(bailian.details.get('deepseek-v4.1-flash-1214')?.contextWindow, 1_000_000);
+	assert.equal(bailian.details.get('deepseek-v4.1-flash-1214')?.maxTokens, 384_000);
+
+	const minimaxCn = readModelsDevCatalog('minimax-cn', upstream, {
+		baseUrl: 'https://api.minimaxi.com/anthropic', protocol: 'anthropic-messages', models: [],
+	});
+	assert.equal(minimaxCn.details.get('MiniMax-M3.1-Flash')?.contextWindow, 204_800);
+
+	const copilot = readModelsDevCatalog('github-copilot', upstream, {
+		baseUrl: 'https://api.individual.githubcopilot.com', protocol: 'openai-completions', models: [],
+	});
+	assert.equal(copilot.details.get('gpt-5.4')?.contextWindow, 400_000);
+
+	const fireworks = readModelsDevCatalog('fireworks', upstream, {
+		baseUrl: 'https://api.fireworks.ai/inference/v1', protocol: 'openai-completions',
+		models: [{ id: 'accounts/fireworks/models/deepseek-v4', api: 'openai-completions', baseUrl: 'https://api.fireworks.ai/inference' }],
+	});
+	assert.equal(fireworks.details.get('accounts/fireworks/models/deepseek-v4')?.contextWindow, 163_840);
+
+	// 套餐/按量 enrichmentOnly 服务商：补齐固有规格（Layer A），不扩充可用清单，不继承协议级 structuredOutput。
+	const zaiPayg = readModelsDevCatalog('zai-payg', upstream, {
+		baseUrl: 'https://api.z.ai/api/paas/v4', protocol: 'openai-completions', models: [],
+	});
+	assert.deepEqual(zaiPayg.models, []);
+	assert.equal(zaiPayg.details.get('glm-5.3')?.contextWindow, 1_000_000);
+	assert.equal(zaiPayg.details.get('glm-5.3')?.structuredOutput, undefined);
+
+	const minimaxPlan = readModelsDevCatalog('minimax-m-plan-cn', upstream, {
+		baseUrl: 'https://api.minimax.cn/anthropic', protocol: 'anthropic-messages', models: [],
+	});
+	assert.deepEqual(minimaxPlan.models, []);
+	assert.equal(minimaxPlan.details.get('MiniMax-M3.1-Flash')?.contextWindow, 204_800);
+
+	const arkPlan = readModelsDevCatalog('volcengine-agent-plan', upstream, {
+		baseUrl: 'https://ark.cn-beijing.volces.com/api/plan/v3', protocol: 'openai-completions', models: [],
+	});
+	assert.deepEqual(arkPlan.models, []);
+	assert.equal(arkPlan.details.get('doubao-seed-2.1-pro')?.contextWindow, 1_024_000);
+});
+
+void test('provider evidence strictly outranks docs without discarding fields and model protocol changes discard previous evidence', () => {
 	const model = 'model';
-	const docs = sourceModelCatalogDetails(new Map([[model, { structuredOutput: true }]]), 'docs');
-	const provider = sourceModelCatalogDetails(new Map([[model, { connectionProtocol: 'openai-completions', structuredOutput: false }]]), 'provider');
+	const docs = sourceModelCatalogDetails(new Map([[model, { contextWindow: 128_000, structuredOutput: true }]]), 'docs');
+	const provider = sourceModelCatalogDetails(new Map([[model, { connectionProtocol: 'openai-completions', contextWindow: 1_000_000, structuredOutput: false }]]), 'provider');
 	const changed = mergeModelCatalogDetails(docs, provider, docs).get(model);
+	assert.equal(changed?.contextWindow, 1_000_000);
+	assert.equal(changed?.evidence?.contextWindow?.source, 'provider');
 	assert.equal(changed?.structuredOutput, false);
-	assert.equal(changed?.evidence?.structuredOutput?.conflict, true);
+	assert.equal(changed?.evidence?.structuredOutput?.source, 'provider');
+	assert.equal(changed?.evidence?.structuredOutput?.conflict, undefined);
 	const fresh = sourceModelCatalogDetails(new Map([[model, { connectionProtocol: 'anthropic-messages', contextWindow: 5000 }]]), 'provider');
 	const rerouted = mergeModelCatalogDetails(provider, fresh).get(model);
 	assert.equal(rerouted?.structuredOutput, undefined);
@@ -103,11 +190,13 @@ void test('only an explicit statement confirms that reasoning can be turned off,
 	// 服务商官方目录明确说不能关闭时，盖过其他在线来源的说法。
 	const mandatory = sourceModelCatalogDetails(new Map([[model, { thinkingOff: false }]]), 'provider');
 	assert.equal(mergeModelCatalogDetails(confirmed, mandatory).get(model)?.thinkingOff, false);
-	const conflict = mergeModelCatalogDetails(
+	// 服务商官方目录（provider）优先级严格高于静态文档（docs），按确定顺序取值而不丢弃字段。
+	const providerWins = mergeModelCatalogDetails(
 		sourceModelCatalogDetails(new Map([[model, { thinkingOff: true }]]), 'provider'),
 		sourceModelCatalogDetails(new Map([[model, { thinkingOff: 'none' }]]), 'docs')).get(model);
-	assert.equal(conflict?.evidence?.thinkingOff?.conflict, true);
-	assert.equal(thinkingOffOf(conflict), undefined);
+	assert.equal(providerWins?.thinkingOff, true);
+	assert.equal(providerWins?.evidence?.thinkingOff?.source, 'provider');
+	assert.equal(thinkingOffOf(providerWins), true);
 	assert.equal(thinkingOffOf({ thinkingOff: 'none' }), 'none');
 });
 

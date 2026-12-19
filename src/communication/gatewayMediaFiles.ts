@@ -3,7 +3,7 @@ import { boundedMedia } from './arkVisual';
 import type { MediaCall, MediaExtension, MediaField, MediaSource } from './mediaApi';
 
 export function mediaSource(ctx: MediaCall): MediaSource {
-	if (!ctx.source) throw new Error('请明确附加此操作需要的素材。');
+	if (!ctx.source) throw new Error('Explicitly attach the required source material.');
 	return ctx.source;
 }
 
@@ -12,11 +12,11 @@ export function sourceBlob(source: MediaSource) {
 }
 
 export function base64Result(value: unknown, extension: MediaExtension) {
-	if (typeof value !== 'string') throw new Error('服务未返回媒体内容。');
+	if (typeof value !== 'string') throw new Error('Service returned no media content.');
 	const encoded = value.replace(/^data:[\w.+/-]+;base64,/u, '');
-	if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded)) throw new Error('媒体编码无效。');
+	if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded)) throw new Error('Invalid media encoding.');
 	const bytes = Buffer.from(encoded, 'base64');
-	if (!bytes.length) throw new Error('服务返回了空媒体。');
+	if (!bytes.length) throw new Error('Service returned empty media.');
 	return { bytes, extension };
 }
 
@@ -27,22 +27,22 @@ export function imageResult(value: unknown) {
 
 export function imageBytesResult(bytes: Buffer) {
 	const result = { bytes, extension: 'png' as const };
-	if (!bytes.length) throw new Error('服务返回了空媒体。');
+	if (!bytes.length) throw new Error('Service returned empty media.');
 	if (bytes[0] === 0x89 && bytes.toString('ascii', 1, 4) === 'PNG') return result;
 	if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { ...result, extension: 'jpg' as const };
 	if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') {
 		return { ...result, extension: 'webp' as const };
 	}
-	throw new Error('服务未返回受支持的图片格式。');
+	throw new Error('Service returned no supported image format.');
 }
 
 export function transcriptResult(text: unknown) {
-	if (typeof text !== 'string') throw new Error('服务未返回转写文本。');
+	if (typeof text !== 'string') throw new Error('Service returned no transcript.');
 	return { text };
 }
 
 export function videoJobId(value: unknown) {
-	if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/u.test(value)) throw new Error('服务未返回有效的视频任务编号。');
+	if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,256}$/u.test(value)) throw new Error('Service returned no valid video job ID.');
 	return value;
 }
 
@@ -56,13 +56,13 @@ export async function postMedia(ctx: MediaCall, body: FormData | Blob | object, 
 	});
 	if (!response.ok || !response.body) {
 		await response.body?.cancel().catch(() => {});
-		throw new Error(`媒体服务请求失败（HTTP ${response.status}）。`);
+		throw new Error(`Media service request failed (HTTP ${response.status}).`);
 	}
 	return response;
 }
 
 async function readMediaReply(response: Response, limit: number, signal: AbortSignal) {
-	if (!response.body) throw new Error('服务未返回预期的媒体格式。');
+	if (!response.body) throw new Error('Unexpected media format.');
 	const chunks: Uint8Array[] = [];
 	for await (const bytes of boundedMedia(response.body, limit, signal)) chunks.push(bytes);
 	return Buffer.concat(chunks);
@@ -76,7 +76,7 @@ export async function mediaReplyBytes(response: Response, extension: MediaExtens
 	const type = response.headers.get('content-type')?.toLowerCase() ?? '';
 	if (!response.body || (!type.startsWith('audio/') && !type.startsWith('image/') && !type.startsWith('application/octet-stream'))) {
 		await response.body?.cancel().catch(() => {});
-		throw new Error('服务未返回预期的媒体格式。');
+		throw new Error('Unexpected media format.');
 	}
 	return { bytes: await readMediaReply(response, 32 * 1024 * 1024, signal), extension };
 }

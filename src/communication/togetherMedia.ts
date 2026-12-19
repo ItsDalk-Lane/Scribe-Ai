@@ -22,7 +22,7 @@ async function image(ctx: MediaCall) {
 }
 
 async function video(ctx: MediaCall, edit = false) {
-	if (edit && !ctx.sourceUrl) throw new Error('请明确提供要编辑的视频 HTTPS 地址。');
+	if (edit && !ctx.sourceUrl) throw new Error('Explicitly provide the HTTPS URL of the video to edit.');
 	const { seconds, ...fields } = ctx.options;
 	const result = await mediaJson<{ id?: unknown }>(ctx, ctx.endpoint, { model: ctx.model, prompt: ctx.prompt, ...fields,
 		...(seconds !== undefined && { seconds: String(seconds) }), ...(edit && { media: { source_video: ctx.sourceUrl } }),

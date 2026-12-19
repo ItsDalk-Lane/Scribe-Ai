@@ -34,7 +34,7 @@ async function standardTranscription(ctx: MediaCall) {
 
 async function metaTranscription(ctx: MediaCall) {
 	const source = mediaSource(ctx);
-	if (!['audio/wav', 'audio/x-wav'].includes(source.mimeType)) throw new Error('Meta 语音识别需要 16 或 24 kHz、单声道 PCM WAV。');
+	if (!['audio/wav', 'audio/x-wav'].includes(source.mimeType)) throw new Error('Meta transcription requires 16 or 24 kHz mono PCM WAV.');
 	const form = new FormData();
 	mediaPart(form, 'audio', { ...source, mimeType: 'audio/wav' });
 	const mode = ctx.options.mode ?? 'PUSH_TO_TALK';
@@ -50,9 +50,9 @@ async function metaTranscription(ctx: MediaCall) {
 async function basetenTranscription(ctx: MediaCall) {
 	const source = mediaSource(ctx);
 	if (!['audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/flac', 'audio/ogg', 'audio/mp4', 'audio/aac'].includes(source.mimeType)) {
-		throw new Error('Baseten 语音识别接受 WAV、MP3、FLAC、OGG、M4A 和 AAC。');
+		throw new Error('Baseten transcription accepts WAV, MP3, FLAC, OGG, M4A and AAC.');
 	}
-	if (source.bytes.length > 11_999_000) throw new Error('该音频编码后会超过 Baseten 的 16 MB 请求上限。');
+	if (source.bytes.length > 11_999_000) throw new Error('Encoded audio would exceed the Baseten 16 MB request limit.');
 	const reply = mediaObject(await mediaJson(ctx, ctx.endpoint, {
 		model: museSparkModel,
 		messages: [{ role: 'user', content: [

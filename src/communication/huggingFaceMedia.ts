@@ -47,7 +47,7 @@ type FalOutput = {
 	audio?: { url?: string };
 };
 function falFile(url: string | undefined, extension: MediaExtension): MediaOutput {
-	if (!url) throw new Error('服务未返回媒体文件地址。');
+	if (!url) throw new Error('Media file URL missing.');
 	return { url, extension };
 }
 
@@ -58,7 +58,7 @@ async function submitWan(ctx: MediaCall) {
 	const match = /^(\/fal-ai\/wan(?:\/[a-zA-Z0-9_-]+){0,4}\/requests\/)\w[\w-]*$/u.exec(resultUrl.pathname);
 	if (resultUrl.origin !== 'https://queue.fal.run' || resultUrl.search || resultUrl.hash
 		|| !match || resultUrl.pathname !== match[1] + id) {
-		throw new Error('服务未返回可查询的任务地址。');
+		throw new Error('No job status URL returned.');
 	}
 	const route = resultUrl.pathname.slice('/fal-ai/wan/'.length, -id.length);
 	return { id: route === 'requests/' ? id : `${route.slice(0, -'/requests/'.length).replaceAll('/', '.')}.${id}` };
@@ -67,7 +67,7 @@ async function submitWan(ctx: MediaCall) {
 async function pollWan(ctx: MediaCall, id: string): Promise<MediaPoll> {
 	const parts = id.split('.');
 	const request = videoJobId(parts.pop());
-	if (parts.length > 4 || parts.some((part) => !/^[A-Za-z0-9_-]+$/u.test(part))) throw new Error('无效的视频任务。');
+	if (parts.length > 4 || parts.some((part) => !/^[A-Za-z0-9_-]+$/u.test(part))) throw new Error('Invalid video job.');
 	const path = ['fal-ai/wan', ...parts, 'requests', request].join('/');
 	const result = await mediaJson<{ status?: string }>(ctx, falRoute(`${path}/status`, true));
 	if (result.status === 'IN_QUEUE') return { status: 'queued' };

@@ -40,7 +40,7 @@ void test('Baseten uses a transcription-only profile without reclassifying its M
 		return Response.json({ choices: [{ message: { content: 'The transcript.' } }] });
 	};
 	assert.deepEqual(await definition.run(call(definition, profile, fetcher, { source: audio })), { text: 'The transcript.' });
-	await assert.rejects(definition.run(call(definition, profile, fetcher, { source })), /接受 WAV/u);
+	await assert.rejects(definition.run(call(definition, profile, fetcher, { source })), /accepts WAV/u);
 });
 
 void test('NVIDIA Cosmos sends a video edit to the hosted endpoint with the confirmed source and frame options', async () => {
@@ -59,7 +59,7 @@ void test('NVIDIA Cosmos sends a video edit to the hosted endpoint with the conf
 	})), { bytes: Buffer.from(source.bytes), extension: 'mp4' });
 	await assert.rejects(definition.run(call(definition, model, fetcher, { source,
 		options: { resolution: '720_16_9', num_frames: 198 },
-	})), /输出帧数/u);
+	})), /frame count/u);
 });
 
 void test('xAI edits the explicit video and polls the original signed result without downloading it with credentials', async () => {
@@ -82,7 +82,7 @@ void test('xAI edits the explicit video and polls the original signed result wit
 		status: 'succeeded', result: { url: 'https://video.example.invalid/signed.mp4', extension: 'mp4' },
 	});
 	assert.deepEqual(calls, ['https://api.x.ai/v1/videos/edits', 'https://api.x.ai/v1/videos/original']);
-	assert.throws(() => mediaOptions(mediaFields(definition, model), {}, { duration: 5 }), /不支持参数/u);
+	assert.throws(() => mediaOptions(mediaFields(definition, model), {}, { duration: 5 }), /Parameter duration unsupported/u);
 });
 
 void test('Azure and OpenAI image edit share an authorized upload but use different routing, credentials and parameters', async () => {

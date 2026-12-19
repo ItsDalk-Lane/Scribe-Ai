@@ -46,26 +46,36 @@ export async function mediaUsage(capture: RequestCapture | undefined, send: numb
 }
 
 export function auditedMediaFetch(fetcher: ArkFetch, route: Pick<ModelRequestSnapshot, 'providerId' | 'model' | 'api' | 'baseUrl'>,
-	scope: MediaScope | undefined, onDispatch?: () => void): ArkFetch {
-	if (!scope) return fetcher;
+	scope: MediaScope | undefined, onDispatch?: () => void, onResponse?: () => void): ArkFetch {
+	if (!scope && !onDispatch && !onResponse) return fetcher;
 	return async (input, init, confirm) => {
-		const capture = createMediaCapture(scope);
+		const capture = scope && createMediaCapture(scope);
+		let prepared = false;
+		let confirmed = false;
 		let sent: number | undefined;
 		let response: Response;
 		try {
-			response = await fetcher(input, init, confirm, async (wire) => {
-				const send = capture.sends ?? 0;
-				const observe = await captureRequest(capture, { ...route, ...wire, source: 'wire' });
+			response = await fetcher(input, init, confirm && (async target => {
+				await confirm(target);
+				confirmed = true;
+			}), async (wire) => {
+				prepared = true;
+				const send = capture?.sends ?? 0;
+				const observe = capture && await captureRequest(capture, { ...route, ...wire, source: 'wire' });
 				return async (event) => {
 					if (event.phase === 'dispatched') { sent = send; onDispatch?.(); }
+					if (event.phase === 'response') onResponse?.();
 					await observe?.(event);
 				};
 			});
 		} catch (error) {
+			// 自定义传输可能只提供最后确认回调，未提供线路事件时保守按结果未知处理。
+			if (confirmed && !prepared) onDispatch?.();
 			if (sent !== undefined) await mediaUsage(capture, sent);
 			throw error;
 		}
-		if (sent === undefined) return response;
+		onResponse?.();
+		if (sent === undefined || !capture) return response;
 		const json = response.headers.get('content-type')?.includes('json');
 		const data: unknown = json && response.body ? await response.clone().json().catch(() => undefined) : undefined;
 		await mediaUsage(capture, sent, data);

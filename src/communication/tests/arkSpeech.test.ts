@@ -41,10 +41,10 @@ void test('Agent Plan TTS sends only the approved request and assembles streamed
 void test('Agent Plan TTS discards incomplete audio, redacts remote errors and cancels a stalled body', async () => {
 	const first = JSON.stringify({ code: 0, data: mp3.toString('base64') }) + '\n';
 	const fake = (body: string) => () => Promise.resolve(new Response(body));
-	await assert.rejects(synthesizeSpeech(fake(first), 'fixture-key', { text: '测试' }, signal), /未返回完整/u);
+	await assert.rejects(synthesizeSpeech(fake(first), 'fixture-key', { text: '测试' }, signal), /incomplete MP3/u);
 	await assert.rejects(synthesizeSpeech(fake(first + '{"code":50000000,"message":"fixture-key"}'), 'fixture-key', { text: '测试' }, signal),
-		{ message: '方舟语音合成失败（50000000）。' });
-	await assert.rejects(synthesizeSpeech(() => assert.fail('unexpected send'), 'fixture-key', { text: '测'.repeat(342) }, signal), /1024 字节/u);
+		{ message: 'Ark speech synthesis failed (50000000).' });
+	await assert.rejects(synthesizeSpeech(() => assert.fail('unexpected send'), 'fixture-key', { text: '测'.repeat(342) }, signal), /1024 bytes/u);
 	const controller = new AbortController();
 	let cancelled = false;
 	const result = synthesizeSpeech(() => Promise.resolve(new Response(new ReadableStream({
@@ -104,7 +104,7 @@ void test('Agent Plan TTS sends the chosen audio format, sampling rate, speed an
 	const noRequest = () => assert.fail('unexpected send');
 	await assert.rejects(synthesizeSpeech(noRequest, 'fixture-key', { text: '你好', format: 'ogg_opus', sampleRate: 24_000 }, signal), /采样率/u);
 	await assert.rejects(synthesizeSpeech(noRequest, 'fixture-key', { text: '你好', speechRate: 101 }, signal), /语速/u);
-	await assert.rejects(synthesizeSpeech(() => Promise.resolve(ttsReply(mp3)), 'fixture-key', { text: '你好', format: 'ogg_opus' }, signal), /未返回完整的 OGG Opus/u);
+	await assert.rejects(synthesizeSpeech(() => Promise.resolve(ttsReply(mp3)), 'fixture-key', { text: '你好', format: 'ogg_opus' }, signal), /incomplete OGG Opus/u);
 });
 
 void test('Agent Plan TTS keeps all WAV samples from complete segments and fixes streaming length markers', async () => {
@@ -116,7 +116,7 @@ void test('Agent Plan TTS keeps all WAV samples from complete segments and fixes
 	const expected = wave(Buffer.concat([first, last]), sampleRate);
 	assert.deepEqual(await synthesize(wave(first, sampleRate), wave(last, sampleRate)), expected);
 	assert.deepEqual(await synthesize(wave(first, sampleRate, true), last), expected);
-	await assert.rejects(synthesize(wave(first, sampleRate), wave(last, 24_000)), /未返回完整的 WAV/u);
+	await assert.rejects(synthesize(wave(first, sampleRate), wave(last, 24_000)), /incomplete WAV/u);
 });
 
 function response(text?: string, final = false, utterances?: unknown[]) {
@@ -242,7 +242,7 @@ void test('Agent Plan ASR rejects early disconnects and never sends audio after 
 			if (receives === 2) peer.close();
 		});
 	});
-	await assert.rejects(recognizeSpeech('fixture-key', { format: 'mp3', data: mp3 }, signal, { connect }), /提前关闭/u);
+	await assert.rejects(recognizeSpeech('fixture-key', { format: 'mp3', data: mp3 }, signal, { connect }), /connection closed early/u);
 	let checks = 0;
 	await assert.rejects(recognizeSpeech('fixture-key', { format: 'mp3', data: mp3 }, signal, {
 		connect, beforeSend() { if (++checks === 3) throw new Error('设置已变化'); },
@@ -255,7 +255,30 @@ void test('Agent Plan ASR rejects early disconnects and never sends audio after 
 	assert.equal(receives, 3);
 	await assert.rejects(recognizeSpeech('fixture-key', { format: 'wav', data: mp3 }, signal, {
 		connect: () => assert.fail('unexpected connection'),
-	}), /WAV 须为/u);
+	}), /16-bit PCM WAV/u);
+});
+
+void test('语音识别在握手或数据帧审计等待后撤权，不再建立连接或发送帧', async t => {
+	const { ws, local } = await server(t);
+	let received = 0;
+	let connections = 0;
+	ws.on('connection', peer => {
+		connections++;
+		peer.on('message', () => { received++; });
+	});
+	for (const at of [1, 2]) {
+		let allowed = true;
+		let captured = 0;
+		await assert.rejects(recognizeSpeech('fixture-key', { format: 'mp3', data: mp3 }, signal, {
+			connect: (_url, options) => new WebSocket(local, options),
+			beforeDispatch() { if (!allowed) throw new Error('发送前撤权'); },
+			auditModel: { providerId: 'volcengine-agent-plan', model: 'speech-recognition' },
+			audit: { taskId: 'task', requestId: 'speech', attempt: 0,
+				record: async () => { if (++captured === at) allowed = false; }, audit: async () => {} },
+		}), /发送前撤权/u);
+		assert.equal(connections, at - 1);
+		assert.equal(received, 0);
+	}
 });
 
 void test('Agent Plan ASR never follows a credentialed redirect and abort closes an active socket', async (t) => {
@@ -273,7 +296,7 @@ void test('Agent Plan ASR never follows a credentialed redirect and abort closes
 	ws.on('connection', () => { reached++; });
 	await assert.rejects(recognizeSpeech('fixture-key', { format: 'mp3', data: mp3 }, signal, {
 		connect: (_url, options) => new WebSocket(`ws://127.0.0.1:${address.port}`, options),
-	}), { message: '方舟语音识别连接失败（HTTP 302）。' });
+	}), { message: 'Ark recognition connection failed (HTTP 302).' });
 	assert.equal(reached, 0);
 
 	const accepted = once(ws, 'connection');

@@ -49,14 +49,14 @@ function videoFields(model: string): readonly MediaField[] {
 
 function encodeOperation(operation: unknown) {
 	// Gateway's opaque JSON is required verbatim for polling. Limit the record to a small token and discard malformed or media-bearing values.
-	if (!operation || (typeof operation !== 'object' && typeof operation !== 'string')) throw new Error('服务未返回有效的视频任务。');
+	if (!operation || (typeof operation !== 'object' && typeof operation !== 'string')) throw new Error('Service returned no valid video job.');
 	const serialized = JSON.stringify(operation);
-	if (Buffer.byteLength(serialized) > 3000 || /data:|https?:\/\//iu.test(serialized)) throw new Error('视频任务凭据无法安全保存。');
+	if (Buffer.byteLength(serialized) > 3000 || /data:|https?:\/\//iu.test(serialized)) throw new Error('Cannot securely save video job credentials.');
 	return Buffer.from(serialized).toString('base64url');
 }
 
 async function video(ctx: MediaCall, edit = false) {
-	if (edit && !ctx.sourceUrl) throw new Error('请明确提供要编辑的视频 HTTPS 地址。');
+	if (edit && !ctx.sourceUrl) throw new Error('Explicitly provide the HTTPS URL of the video to edit.');
 	const source = !edit && ctx.model === imageToVideo ? mediaSource(ctx) : ctx.source;
 	const { resolution, ...options } = ctx.options;
 	const providerOptions = edit ? { xai: { mode: 'edit-video', videoUrl: ctx.sourceUrl } }
@@ -68,9 +68,9 @@ async function video(ctx: MediaCall, edit = false) {
 }
 
 async function poll(ctx: MediaCall, id: string): Promise<MediaPoll> {
-	if (!/^[A-Za-z0-9_-]{1,4096}$/u.test(id)) throw new Error('无效的视频任务。');
+	if (!/^[A-Za-z0-9_-]{1,4096}$/u.test(id)) throw new Error('Invalid video job.');
 	const operation: unknown = JSON.parse(Buffer.from(id, 'base64url').toString('utf8'));
-	if (encodeOperation(operation) !== id) throw new Error('无效的视频任务。');
+	if (encodeOperation(operation) !== id) throw new Error('Invalid video job.');
 	const result = await mediaJson<{
 		status?: string; videos?: { type?: string; data?: string; url?: string }[];
 	}>(ctx, `${api}/video-model/status`, { operation }, headers(ctx, 'video'));

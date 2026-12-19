@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
 import http from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { gzipSync } from 'node:zlib';
@@ -16,6 +19,7 @@ import { diagnostics } from '../diagnostics';
 import { createNodeFetch, modelNodeFetch, nodeFetch } from '../nodeFetch';
 import { createModelService } from '../providers';
 import { fetchModelList } from '../modelCatalog';
+import { createPublicCatalogCache } from '../publicCatalogCache';
 import { createModelCatalogStore, rememberModelDetails, type ModelCatalogStore } from '../../orchestration/storage/modelCatalogStore';
 import { conversationMetrics } from '../../interaction/chatMetrics';
 import { meteredService } from '../../orchestration/meteredService';
@@ -684,7 +688,10 @@ void test('provider usage distinguishes real zeros, reported totals and missing 
 	assert.equal(withCacheRead.metrics.usage?.total, 852);
 	const partial = await measure('output-only');
 	assert.deepEqual(partial.report, { output: 42 });
-	assert.equal(partial.metrics.context, undefined);
+	assert.deepEqual(partial.metrics.context, {
+		prompt: partial.prompt, capacity: 1000, remaining: Math.max(0, 1000 - partial.prompt),
+		percent: Math.ceil(partial.prompt * 10_000 / 1000) / 100, estimated: true,
+	});
 	assert.equal(partial.metrics.usage?.prompt, partial.prompt);
 	assert.equal(partial.metrics.usage?.total, partial.prompt + 42);
 	assert.equal(partial.metrics.usage?.input, undefined);
@@ -869,7 +876,7 @@ void test('An unlisted model on a multi-protocol provider needs explicit evidenc
 	}, /无法确认此模型的 API 协议/u);
 });
 
-void test('Custom providers register themselves with fallback metadata', () => {
+void test('Custom providers register themselves with unknown limits instead of synthetic defaults', () => {
 	const service = createModelService(credentials, transport, {
 		customProviders: () => [{
 			id: 'custom-1', label: 'My endpoint', baseUrl: 'http://127.0.0.1:11434/v1', protocol: 'openai-completions', models: ['my-model'],
@@ -879,8 +886,8 @@ void test('Custom providers register themselves with fallback metadata', () => {
 	assert.ok(provider);
 	assert.equal(provider?.label, 'My endpoint');
 	assert.equal(provider?.models.length, 1);
-	assert.equal(provider?.models[0]?.contextWindow, 128000);
-	assert.equal(provider?.models[0]?.maxTokens, 8000);
+	assert.equal(provider?.models[0]?.contextWindow, 0);
+	assert.equal(provider?.models[0]?.maxTokens, 0);
 	assert.deepEqual(provider?.models[0]?.input, ['text']);
 	assert.equal(provider?.models[0]?.reasoning, false);
 	assert.deepEqual(provider?.models[0]?.thinkingLevels, []);
@@ -927,6 +934,30 @@ void test('Bailian Token Plan and pay-as-you-go register with catalog metadata',
 	assert.equal(qwen35?.maxTokens, 65536);
 	assert.deepEqual(qwen35?.input, ['text', 'image']);
 	assert.ok(!coding?.models.some((model) => model.id === 'qwen3.8-max'));
+});
+
+void test('百炼动态模型只在明确关闭且官方协议兼容时发出关闭开关', async () => {
+	const providerId = 'bailian-token-plan';
+	const snapshot = 'deepseek-v4.1-flash-0101';
+	let address: string | undefined;
+	const service = createModelService(credentials, { ...transport, fetch: (_input, init) =>
+		nodeFetch(`${baseUrl}/openai/chat/completions`, init) }, {
+		baseUrls: (): Record<string, string> => address ? { [providerId]: address } : {},
+		catalogDetails: (_, id) => ({ reasoning: true, thinkingOff: id === 'mandatory' ? false : id === 'optional' ? true : undefined }),
+	});
+	const send = async (model: string, reasoning?: string | null) => {
+		await service.send({ providerId, model, messages: [{ role: 'user', content: 'hi' }], tools: [], reasoning });
+		return openAIBody.enable_thinking;
+	};
+	assert.equal(await send(snapshot, 'off'), false);
+	assert.equal(await send(snapshot, null), undefined);
+	assert.equal(await send('optional', 'off'), false);
+	assert.equal(await send('mandatory', 'off'), undefined);
+	assert.equal(await send('unlisted', 'off'), undefined);
+	assert.equal(await send(snapshot, 'high'), undefined);
+	assert.equal(await send(snapshot), undefined);
+	address = `${baseUrl}/openai`;
+	assert.equal(await send(snapshot, 'off'), undefined);
 });
 
 void test('Explicit Bailian models keep Qwen request compatibility', async () => {
@@ -1121,15 +1152,26 @@ void test('Custom model discovery authenticates and reports the working chat bas
 	assert.equal(mirroredAuthorization, 'Bearer test-key');
 });
 
-void test('local LM Studio discovery confirms the compatible reasoning-off value and identifies embeddings', async () => {
+void test('local LM Studio discovery confirms the compatible reasoning-off value, identifies embeddings and enriches specs', async () => {
 	const providerId = 'lm-studio-test';
 	const address = `${baseUrl}/v1`;
 	const paths: string[] = [];
 	const service = createModelService(credentials, { ...transport, fetch: async (input) => {
-		const path = new URL(new Request(input).url).pathname;
+		const url = new URL(new Request(input).url);
+		if (url.hostname === 'models.dev') {
+			return Response.json({
+				openai: { models: { optional: { limit: { context: 131_072, output: 16_384 }, modalities: { input: ['text', 'image'], output: ['text'] } } } },
+			});
+		}
+		const path = url.pathname;
 		paths.push(path);
 		return path === '/v1/models'
-			? Response.json({ data: ['optional', 'required', 'unknown', 'embedding'].map((id) => ({ id })) })
+			? Response.json({ data: [
+				{ id: 'optional', loaded_context_length: 32_768 },
+				{ id: 'required' },
+				{ id: 'unknown' },
+				{ id: 'embedding' },
+			] })
 			: Response.json({ models: [
 				{ key: 'optional', type: 'llm', capabilities: { reasoning: { allowed_options: ['off', 'low'] } } },
 				{ key: 'required', type: 'llm', capabilities: { reasoning: { allowed_options: ['on'] } } },
@@ -1141,9 +1183,50 @@ void test('local LM Studio discovery confirms the compatible reasoning-off value
 	assert.deepEqual(paths, ['/v1/models', '/api/v1/models']);
 	assert.deepEqual(catalog.models, ['optional', 'required', 'unknown']);
 	assert.deepEqual(catalog.specializedModels, ['embedding']);
+	// 端点实测的 loaded_context_length（32768）优先于第三方库理论值（131072），缺失的输出上限由第三方库补齐。
+	assert.equal(catalog.details?.get('optional')?.contextWindow, 32_768);
+	assert.equal(catalog.details?.get('optional')?.maxTokens, 16_384);
+	assert.deepEqual(catalog.details?.get('optional')?.inputModalities, ['text', 'image']);
 	assert.equal(catalog.details?.get('optional')?.thinkingOff, 'none');
 	assert.equal(catalog.details?.get('required')?.thinkingOff, false);
 	assert.equal(catalog.details?.get('unknown')?.thinkingOff, undefined);
+});
+
+void test('LM Studio native loaded_instances context_length caps an inflated manual override while respecting tighter overrides', async () => {
+	const providerId = 'lm-studio-loaded-cap';
+	const address = `${baseUrl}/v1`;
+	let overrideWindow: number | undefined = 512_000;
+	let discoveredDetails: Map<string, import('../../types').ModelCatalogDetails> | undefined;
+	const service = createModelService(credentials, { ...transport, fetch: async (input) => {
+		const url = new URL(new Request(input).url);
+		if (url.hostname === 'models.dev') return Response.json({});
+		if (url.pathname === '/v1/models') {
+			return Response.json({ data: [{ id: 'local-qwen' }, { id: 'unloaded-model' }] });
+		}
+		return Response.json({ models: [
+			{
+				key: 'local-qwen', type: 'llm', max_context_length: 131_072,
+				loaded_instances: [{ id: 'inst-1', config: { context_length: 8_192 } }],
+			},
+			{ key: 'unloaded-model', type: 'llm', max_context_length: 65_536 },
+		] });
+	} }, {
+		customProviders: () => [{ id: providerId, label: 'LM Studio', baseUrl: address, protocol: 'openai-completions', models: ['local-qwen', 'unloaded-model'] }],
+		modelOverrides: (): Record<string, Record<string, import('../../types').ModelOverride>> =>
+			overrideWindow !== undefined ? { [providerId]: { 'local-qwen': { contextWindow: overrideWindow } } } : {},
+		catalogDetails: (_provider, id) => discoveredDetails?.get(id),
+	});
+	const catalog = await service.listCustomModels(providerId, address);
+	discoveredDetails = new Map(catalog.details);
+	assert.equal(catalog.details?.get('local-qwen')?.loadedContextWindow, 8_192);
+	assert.equal(catalog.details?.get('local-qwen')?.contextWindow, 8_192);
+	assert.equal(catalog.details?.get('unloaded-model')?.loadedContextWindow, undefined);
+	assert.equal(catalog.details?.get('unloaded-model')?.contextWindow, 65_536);
+	// 运行时加载上限 8192 约束虚高的手动值 512000。
+	assert.equal(service.contextLimits?.({ providerId, model: 'local-qwen' })?.contextWindow, 8_192);
+	// 用户手动设置更小的值时，仍尊重用户更紧的限制。
+	overrideWindow = 4_096;
+	assert.equal(service.contextLimits?.({ providerId, model: 'local-qwen' })?.contextWindow, 4_096);
 });
 
 void test('Official model discovery uses the selected endpoint and falls back to Pi without the provider key', async () => {
@@ -1186,10 +1269,118 @@ void test('Official model discovery uses the selected endpoint and falls back to
 		'https://api.openai.com/v1/models',
 		'https://api.anthropic.com/v1/models',
 		'https://models.dev/api.json',
-		'https://models.dev/api.json',
 		`https://pi.dev/api/models/providers/anthropic?pi-version=${PI_AI_VERSION}`,
 		`https://pi.dev/api/models/providers/openai?pi-version=${PI_AI_VERSION}`,
 	].sort());
+});
+
+void test('PublicCatalogCache reuses fresh memory/disk cache, validates with ETag 304, and surfaces stale fallback or timeout notices', async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), 'scribe-models-dev-cache-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const cacheFilePath = join(dir, 'models-dev.json');
+	let now = 1_000_000;
+	let calls = 0;
+	let mode: 'ok' | '304' | 'timeout' | 'http-503' = 'ok';
+	const seenEtags: Array<string | null> = [];
+	const mockFetch: Transport['fetch'] = async (_input, init) => {
+		calls++;
+		seenEtags.push(new Headers(init?.headers).get('if-none-match'));
+		if (mode === '304') return new Response(null, { status: 304, headers: { etag: '"v1"' } });
+		if (mode === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
+		if (mode === 'http-503') return new Response(null, { status: 503 });
+		return Response.json({ deepseek: { models: { 'deepseek-v4': { limit: { context: 1_000_000, output: 384_000 } } } } }, {
+			headers: { etag: '"v1"' },
+		});
+	};
+	const cache = createPublicCatalogCache({ cacheFilePath, ttlMs: 60_000, now: () => now });
+	const first = await cache.readModelsDev(mockFetch);
+	assert.equal(calls, 1);
+	assert.equal(first.notice, undefined);
+	assert.ok(first.data);
+	// 新鲜期内命中内存缓存，不重复下载。
+	const second = await cache.readModelsDev(mockFetch);
+	assert.equal(calls, 1);
+	assert.deepEqual(second.data, first.data);
+	// 过期后携带 ETag 发起条件请求，304 零流量续期。
+	now += 120_000;
+	mode = '304';
+	const revalidated = await cache.readModelsDev(mockFetch);
+	assert.equal(calls, 2);
+	assert.equal(seenEtags[1], '"v1"');
+	assert.equal(revalidated.notice, undefined);
+	assert.deepEqual(revalidated.data, first.data);
+	// 再次过期且网络超时时，降级使用旧缓存并返回可见提示。
+	now += 120_000;
+	mode = 'timeout';
+	const stale = await cache.readModelsDev(mockFetch);
+	assert.deepEqual(stale.data, first.data);
+	assert.deepEqual(stale.notice, { source: 'models.dev', status: 'stale-fallback', reason: 'timeout' });
+	// 全新进程实例在新鲜期内直接命中磁盘缓存；无缓存超时返回显式 failed(timeout)。
+	const reopened = createPublicCatalogCache({ cacheFilePath, ttlMs: 60_000, now: () => 1_120_000 });
+	const fromDisk = await reopened.readModelsDev(mockFetch);
+	assert.equal(calls, 3);
+	assert.deepEqual(fromDisk.data, first.data);
+	const cold = createPublicCatalogCache({ ttlMs: 60_000, now: () => now });
+	const failed = await cold.readModelsDev(mockFetch);
+	assert.equal(failed.data, undefined);
+	assert.deepEqual(failed.notice, { source: 'models.dev', status: 'failed', reason: 'timeout' });
+});
+
+void test('Switching provider protocol keeps intrinsic model specs and does not erase remembered details on save', async () => {
+	let protocol = '';
+	const service = createModelService(credentials, {
+		...transport,
+		fetch: async (input) => {
+			const url = new URL(new Request(input).url);
+			if (url.hostname === 'models.dev') {
+				return Response.json({
+					'zhipuai-coding-plan': {
+						api: 'https://open.bigmodel.cn/api/coding/paas/v4',
+						npm: '@ai-sdk/openai-compatible',
+						models: {
+							'glm-5.3': { limit: { context: 1_000_000, output: 131_072 }, reasoning: true, tool_call: true, structured_output: true },
+						},
+					},
+				});
+			}
+			return new Response(null, { status: 404 });
+		},
+	}, { protocols: (): Record<string, string> => (protocol ? { 'zai-coding-cn': protocol } : {}) });
+	const provider = service.providers().find((entry) => entry.id === 'zai-coding-cn')!;
+	const settings = normalizeSettings(null);
+	settings.providerModels['zai-coding-cn'] = ['glm-5.3'];
+	const defaultCatalog = await service.listProviderModels('zai-coding-cn');
+	assert.equal(defaultCatalog.details?.get('glm-5.3')?.contextWindow, 1_000_000);
+	rememberModelDetails(settings, provider, ['glm-5.3'], defaultCatalog.source, defaultCatalog.details);
+	assert.equal(settings.providerModelDetails?.['zai-coding-cn']?.models['glm-5.3']?.contextWindow, 1_000_000);
+
+	// 切换协议后仍返回固有规格，剥离协议专属 structuredOutput，重新保存不清空此前已存资料。
+	protocol = 'anthropic-messages';
+	settings.communication.protocols['zai-coding-cn'] = protocol;
+	const switched = await service.listProviderModels('zai-coding-cn');
+	assert.equal(switched.details?.get('glm-5.3')?.contextWindow, 1_000_000);
+	assert.equal(switched.details?.get('glm-5.3')?.maxTokens, 131_072);
+	assert.equal(switched.details?.get('glm-5.3')?.structuredOutput, undefined);
+	rememberModelDetails(settings, provider, ['glm-5.3'], switched.source, switched.details);
+	assert.equal(settings.providerModelDetails?.['zai-coding-cn']?.models['glm-5.3']?.contextWindow, 1_000_000);
+	assert.equal(settings.providerModelDetails?.['zai-coding-cn']?.models['glm-5.3']?.maxTokens, 131_072);
+});
+
+void test('Unknown maxTokens is omitted from OpenAI-compatible request payloads instead of capping output at 8000', async () => {
+	const providerId = 'unknown-limit-fixture';
+	const address = `${baseUrl}/openai`;
+	const service = createModelService(credentials, transport, {
+		customProviders: () => [{
+			id: providerId, label: 'Unknown Limit', baseUrl: address, protocol: 'openai-completions', models: ['brand-new-model'],
+		}],
+	});
+	assert.deepEqual(service.contextLimits?.({ providerId, model: 'brand-new-model' }), { contextWindow: 0, maxTokens: 0 });
+	await service.send({
+		providerId, model: 'brand-new-model',
+		messages: [{ role: 'user', content: 'Hello' }], tools: [], maxRetries: 0,
+	});
+	assert.equal(openAIBody.max_tokens, undefined);
+	assert.equal(openAIBody.max_completion_tokens, undefined);
 });
 
 void test('Gemini discovery reads every page and keeps generation models only', async () => {
@@ -1298,6 +1489,23 @@ void test('Adding models merges exact catalog matches and keeps unpublished ids 
 	assert.deepEqual(seen.find(({ origin }) => origin === 'https://models.dev'), { origin: 'https://models.dev', authorization: null });
 	assert.deepEqual(seen.find(({ origin }) => origin === 'https://pi.dev'), { origin: 'https://pi.dev', authorization: null });
 	assert.deepEqual(seen.find(({ origin }) => origin === 'https://openrouter.ai'), { origin: 'https://openrouter.ai', authorization: 'Bearer test-key' });
+});
+
+void test('本地推理后端目录识别 loaded_context_length、max_model_len、meta.n_ctx_train 与 num_ctx', async () => {
+	const { fetchModelList } = await import('../modelCatalog');
+	const fakeFetch: typeof fetch = async () => new Response(JSON.stringify({
+		data: [
+			{ id: 'lmstudio', loaded_context_length: 16384, max_context_length: 131072 },
+			{ id: 'vllm', max_model_len: 32768 },
+			{ id: 'llamacpp', meta: { n_ctx_train: 65536 } },
+			{ id: 'ollama', num_ctx: 8192 },
+		],
+	}), { status: 200, headers: { 'content-type': 'application/json' } });
+	const result = await fetchModelList(fakeFetch, new URL('http://127.0.0.1:11434/v1/models'), {}, AbortSignal.timeout(3_000), 'custom');
+	assert.equal(result.details?.get('lmstudio')?.contextWindow, 16384);
+	assert.equal(result.details?.get('vllm')?.contextWindow, 32768);
+	assert.equal(result.details?.get('llamacpp')?.contextWindow, 65536);
+	assert.equal(result.details?.get('ollama')?.contextWindow, 8192);
 });
 
 void test('Public sources contribute matched candidates without overriding an empty account list', async () => {

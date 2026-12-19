@@ -26,21 +26,21 @@ function antImage(edit: boolean): MediaAdapter {
 		async run(ctx): Promise<MediaResult> {
 			const { size, output_format = 'png' } = ctx.options;
 			if (size && size !== 'auto' && (typeof size !== 'string' || !/^\d{4}x\d{4}$/u.test(size))) {
-				throw new Error('蚂蚁百灵图片尺寸须写为宽x高或 auto。');
+				throw new Error('Use widthxheight or auto for Ant Ling image size.');
 			}
 			const input = { ...ctx.options, model: ctx.model, prompt: ctx.prompt, response_format: 'url', output_format };
 			type Reply = { data?: { url?: string }[] };
 			let reply: Reply;
 			if (edit) {
 				const source = ctx.source;
-				if (!source) throw new Error('请选择要修改的图片。');
+				if (!source) throw new Error('Select an image to edit.');
 				const form = new FormData();
 				for (const [key, value] of Object.entries(input)) form.set(key, String(value));
 				form.set('image[]', new Blob([new Uint8Array(source.bytes)], { type: source.mimeType }), source.filename);
 				reply = JSON.parse((await responseBytes(await authenticatedPost(ctx, form), 256 * 1024, ctx.signal)).toString('utf8')) as Reply;
 			} else reply = await mediaJson<Reply>(ctx, ctx.endpoint, input);
 			const url = reply.data?.[0]?.url;
-			if (typeof url !== 'string' || !url) throw new Error('蚂蚁百灵未返回生成的图片。');
+			if (typeof url !== 'string' || !url) throw new Error('Ant Ling returned no generated image.');
 			return { url, extension: output_format === 'jpeg' ? 'jpg' : 'png' };
 		},
 	};
@@ -55,14 +55,14 @@ const antTranscribe: MediaAdapter = {
 	],
 	async run(ctx) {
 		const source = ctx.source;
-		if (!source || source.bytes.length > 10_000_000) throw new Error('蚂蚁百灵语音识别需要 10 MB 以内的音频。');
+		if (!source || source.bytes.length > 10_000_000) throw new Error('Ant Ling transcription requires audio up to 10 MB.');
 		const form = new FormData();
 		form.set('model', ctx.model);
 		form.set('response_format', 'json');
 		form.set('file', new Blob([new Uint8Array(source.bytes)], { type: source.mimeType }), source.filename);
 		for (const [key, value] of Object.entries(ctx.options)) form.set(key, String(value));
 		const result = JSON.parse((await responseBytes(await authenticatedPost(ctx, form), 256 * 1024, ctx.signal)).toString('utf8')) as { text?: string };
-		if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('蚂蚁百灵未返回识别文本。');
+		if (typeof result.text !== 'string' || !result.text.trim()) throw new Error('Ant Ling returned no transcript.');
 		return { text: result.text };
 	},
 };
@@ -98,7 +98,7 @@ const antSpeech: MediaAdapter = {
 				chunks.push(Buffer.from(event.audio, 'base64'));
 			}
 		}
-		if (!done || !chunks.length) throw new Error('蚂蚁百灵没有完整返回语音。');
+		if (!done || !chunks.length) throw new Error('Ant Ling returned incomplete speech.');
 		return { bytes: Buffer.concat(chunks), extension: format, ...(format === 'pcm' && { sampleRate }) };
 	},
 };

@@ -48,12 +48,12 @@ export const zaiMedia: readonly MediaAdapter[] = Object.entries(endpoints).flatM
 				if (size !== undefined) {
 					const match = typeof size === 'string' && /^(\d{4})x(\d{4})$/u.exec(size);
 					if (!match || [Number(match[1]), Number(match[2])].some((dimension) => dimension < 1024 || dimension > 2048 || dimension % 32 !== 0)) {
-						throw new Error('智谱图片尺寸的两边须在 1024 至 2048 像素之间且为 32 的倍数，格式为宽x高。');
+						throw new Error('Zhipu image dimensions must use widthxheight, each a multiple of 32 from 1024 to 2048 pixels.');
 					}
 				}
 				const result = await mediaJson<{ data?: { url?: string }[] }>(ctx, ctx.endpoint, { model: ctx.model, prompt: ctx.prompt, size, quality });
 				const url = result.data?.[0]?.url;
-				if (typeof url !== 'string' || !url) throw new Error('智谱未返回图片下载地址。');
+				if (typeof url !== 'string' || !url) throw new Error('Zhipu returned no image download URL.');
 				return { url, extension: /\.jpe?g$/iu.test(URL.parse(url)?.pathname ?? '') ? 'jpg' : 'png' };
 			},
 		},
@@ -61,12 +61,12 @@ export const zaiMedia: readonly MediaAdapter[] = Object.entries(endpoints).flatM
 			providerId, operation: 'video', models: ['cogvideox-3'], endpoint: () => base + '/videos/generations', fields: videoFields, input: 'image',
 			async run(ctx) {
 				if (ctx.source && (!['image/png', 'image/jpeg'].includes(ctx.source.mimeType) || ctx.source.bytes.byteLength > 5_000_000)) {
-					throw new Error('智谱视频生成只接受 5 MB 以内的 PNG 或 JPEG 图片。');
+					throw new Error('Zhipu video generation accepts PNG or JPEG up to 5 MB.');
 				}
 				const result = await mediaJson<{ id?: string }>(ctx, ctx.endpoint, {
 					model: ctx.model, prompt: ctx.prompt, ...ctx.options, ...(ctx.source && { image_url: [mediaDataUrl(ctx.source)] }),
 				});
-				if (typeof result.id !== 'string' || !result.id) throw new Error('智谱未返回视频任务编号。');
+				if (typeof result.id !== 'string' || !result.id) throw new Error('Zhipu returned no video job ID.');
 				return { id: result.id };
 			},
 			async poll(ctx, id) {
@@ -75,7 +75,7 @@ export const zaiMedia: readonly MediaAdapter[] = Object.entries(endpoints).flatM
 				if (result.task_status === 'FAIL') return { status: 'failed' };
 				const url = result.video_result?.[0]?.url;
 				if (result.task_status === 'SUCCESS' && typeof url === 'string' && url) return { status: 'succeeded', result: { url, extension: 'mp4' } };
-				throw new Error('智谱未返回可识别的任务状态或视频地址。');
+				throw new Error('Zhipu returned no recognized job status or video URL.');
 			},
 		},
 		...(providerId === 'zai-payg-cn' ? [speech] : []),
@@ -85,7 +85,7 @@ export const zaiMedia: readonly MediaAdapter[] = Object.entries(endpoints).flatM
 			async run(ctx): Promise<MediaResult> {
 				const { source } = ctx;
 				if (!source || !['audio/wav', 'audio/mpeg'].includes(source.mimeType) || source.bytes.byteLength > 25_000_000) {
-					throw new Error('智谱语音识别只接受 25 MB 以内的 WAV 或 MP3。');
+					throw new Error('Zhipu transcription accepts WAV or MP3 up to 25 MB.');
 				}
 				const form = new FormData();
 				form.set('model', ctx.model);
@@ -95,7 +95,7 @@ export const zaiMedia: readonly MediaAdapter[] = Object.entries(endpoints).flatM
 					method: 'POST', signal: ctx.signal, redirect: 'error', body: form, headers: { Authorization: 'Bearer ' + ctx.key },
 				});
 				const reply = JSON.parse((await responseBytes(response, 4 * 1024 * 1024, ctx.signal)).toString('utf8')) as { text?: string };
-				if (typeof reply.text !== 'string') throw new Error('智谱未返回转写结果。');
+				if (typeof reply.text !== 'string') throw new Error('Zhipu returned no transcript.');
 				return { text: reply.text };
 			},
 		},

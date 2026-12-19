@@ -22,7 +22,7 @@ export const deepSeekMedia: readonly MediaAdapter[] = [
 			const bytes = await responseBytes(response, 32 * 1024 * 1024, ctx.signal);
 			if (extension === 'pcm' ? !bytes.length || bytes.length % 2 !== 0
 				: bytes.length < 44 || bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') {
-				throw new Error('DeepSeek 未返回可播放的语音。');
+				throw new Error('DeepSeek returned no playable speech.');
 			}
 			return { bytes, extension, ...(extension === 'pcm' && { sampleRate: 24000 }) };
 		},
@@ -32,7 +32,7 @@ export const deepSeekMedia: readonly MediaAdapter[] = [
 		async run(ctx) {
 			const source = ctx.source;
 			if (!source || !['audio/wav', 'audio/ogg'].includes(source.mimeType) || source.bytes.byteLength > 8 * 1024 * 1024) {
-				throw new Error('DeepSeek 语音识别接受 8 MiB 以内的 16 位 PCM WAV 或 Ogg Opus。');
+				throw new Error('DeepSeek transcription accepts 16-bit PCM WAV or Ogg Opus up to 8 MiB.');
 			}
 			const form = new FormData();
 			form.set('file', new Blob([new Uint8Array(source.bytes)], { type: source.mimeType }), source.filename);
@@ -40,7 +40,7 @@ export const deepSeekMedia: readonly MediaAdapter[] = [
 				method: 'POST', redirect: 'error', signal: ctx.signal, body: form, headers: { Authorization: 'Bearer ' + ctx.key },
 			});
 			const reply = JSON.parse((await responseBytes(response, 1024 * 1024, ctx.signal)).toString('utf8')) as { text?: string };
-			if (typeof reply.text !== 'string' || !reply.text.trim()) throw new Error('DeepSeek 未返回转写文本。');
+			if (typeof reply.text !== 'string' || !reply.text.trim()) throw new Error('DeepSeek returned no transcript.');
 			return { text: reply.text };
 		},
 	},

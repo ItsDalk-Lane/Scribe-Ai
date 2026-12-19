@@ -30,7 +30,7 @@ void test('OpenRouter applies the form of the selected image model and polls an 
 	const imageModel = 'openai/gpt-image-2.6-flare';
 	const imageEdit = adapter('openrouter', 'image-edit', imageModel);
 	const options = mediaOptions(mediaFields(imageEdit, imageModel), { output_format: 'png', quality: 'high' });
-	assert.throws(() => mediaOptions(mediaFields(imageEdit, 'google/gemini-3.1-flash-image'), options), /不支持/u);
+	assert.throws(() => mediaOptions(mediaFields(imageEdit, 'google/gemini-3.1-flash-image'), options), /Parameter output_format unsupported/u);
 	const image = await imageEdit.run(call(imageEdit, imageModel, async (request) => {
 		assert.equal(request.url, 'https://openrouter.ai/api/v1/images');
 		assert.deepEqual(await request.json(), { model: imageModel, prompt: 'fixture', quality: 'high', output_format: 'png',
@@ -53,7 +53,7 @@ void test('OpenRouter applies the form of the selected image model and polls an 
 	}, { sourceUrl: 'https://input.example/clip.mp4' });
 	assert.deepEqual(await edit.run(ctx), { id: 'gen-video-1' });
 	assert.deepEqual(await edit.poll?.(ctx, 'gen-video-1'), { status: 'succeeded', result: { url: videoUrl, extension: 'mp4' } });
-	await assert.rejects(edit.poll?.(ctx, '../../unrelated') ?? Promise.resolve(), /任务编号/u);
+	await assert.rejects(edit.poll?.(ctx, '../../unrelated') ?? Promise.resolve(), /valid video job ID/u);
 });
 
 void test('Vercel stores only a validated opaque video token and restores it for status queries', async () => {
@@ -74,7 +74,7 @@ void test('Vercel stores only a validated opaque video token and restores it for
 		return Response.json({ status: 'completed', videos: [{ type: 'url', url: videoUrl }] });
 	}), result.id), { status: 'succeeded', result: { url: videoUrl, extension: 'mp4' } });
 	await assert.rejects(selected.run(call(selected, model,
-		() => Response.json({ operation: { source: 'https://input.example/clip.mp4' } }), { sourceUrl: 'https://input.example/clip.mp4' })), /安全保存/u);
+		() => Response.json({ operation: { source: 'https://input.example/clip.mp4' } }), { sourceUrl: 'https://input.example/clip.mp4' })), /securely save video job credentials/u);
 });
 
 void test('Vercel sets first-frame requirements and native resolution per video model', async () => {
@@ -82,7 +82,7 @@ void test('Vercel sets first-frame requirements and native resolution per video 
 	const selected = adapter('vercel-ai-gateway', 'video', model);
 	assert.equal(selected.requiresSource, true);
 	assert.equal(selected.input, 'image');
-	await assert.rejects(selected.run(call(selected, model, () => assert.fail('missing image must stop before sending'))), /附加/u);
+	await assert.rejects(selected.run(call(selected, model, () => assert.fail('missing image must stop before sending'))), /attach the required source/u);
 	const result = await selected.run(call(selected, model, async (request) => {
 		assert.deepEqual(await request.json(), { prompt: 'fixture', n: 1, providerOptions: { xai: { resolution: '720p' } },
 			image: { type: 'file', data: png.toString('base64'), mediaType: 'image/png' } });
@@ -96,7 +96,7 @@ void test('Vercel sets first-frame requirements and native resolution per video 
 void test('Cloudflare requires an official account and sends the actual original video in the native shape', async () => {
 	const model = 'runwayml/aleph-2';
 	const selected = adapter('cloudflare-ai-gateway', 'video-edit', model);
-	assert.throws(() => selected.endpoint({ model, baseUrl: 'https://not-cloudflare.example' }), /官方账户/u);
+	assert.throws(() => selected.endpoint({ model, baseUrl: 'https://not-cloudflare.example' }), /official Cloudflare account/u);
 	const accountId = 'ff'.repeat(16);
 	const clip = Buffer.from('test-video');
 	const result = await selected.run(call(selected, model, async (request) => {
@@ -149,7 +149,7 @@ void test('Hugging Face status always uses its own router and refuses provider-s
 	assert.deepEqual(await selected.run(ctx), { id: 'job-7' });
 	assert.deepEqual(await selected.poll?.(ctx, 'job-7'), { status: 'succeeded', result: { url: videoUrl, extension: 'mp4' } });
 	await assert.rejects(selected.run(call(selected, model, () =>
-		Response.json({ request_id: 'job-7', response_url: 'https://foreign.example/fal-ai/wan/requests/job-7' }))), /任务地址/u);
+		Response.json({ request_id: 'job-7', response_url: 'https://foreign.example/fal-ai/wan/requests/job-7' }))), /job status URL/u);
 });
 
 void test('Radius uses the native image endpoint with the same bearer credential and sends the edit source', async () => {

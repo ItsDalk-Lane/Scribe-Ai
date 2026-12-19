@@ -24,10 +24,10 @@ async function cosmos(ctx: MediaCall, mode: 'text2image' | 'text2video' | 'image
 	const maxFrames = typeof resolution === 'string' && resolution.startsWith('256') ? 397
 		: typeof resolution === 'string' && resolution.startsWith('480') ? 297 : 197;
 	if (typeof num_frames === 'number' && (!Number.isInteger(num_frames) || num_frames > maxFrames)) {
-		throw new Error(`当前分辨率下，输出帧数须为 25 至 ${maxFrames} 的整数。`);
+		throw new Error(`At this resolution the frame count must be an integer from 25 to ${maxFrames}.`);
 	}
 	if ([seed, num_inference_steps].some((value) => value !== undefined && !Number.isInteger(value))) {
-		throw new Error('生成种子和推理步数须为整数。');
+		throw new Error('Seed and inference step count must be integers.');
 	}
 	const source = mode === 'image2video' || mode === 'video2video' ? mediaSource(ctx) : undefined;
 	const reply = await mediaJson(ctx, ctx.endpoint, {

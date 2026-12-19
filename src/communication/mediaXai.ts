@@ -85,7 +85,7 @@ export const xaiMedia: readonly MediaAdapter[] = [
 		run: async (ctx) => {
 			const form = new FormData();
 			mediaPart(form, 'file', mediaSource(ctx));
-			if (ctx.options.format === true && !ctx.options.language) throw new Error('规范化转写需要填写语言代码。');
+			if (ctx.options.format === true && !ctx.options.language) throw new Error('Normalized transcription requires a language code.');
 			appendMediaOptions(form, { model: ctx.model, ...ctx.options });
 			const reply = await directFormJson(ctx, form);
 			if (ctx.options.diarize === true) {

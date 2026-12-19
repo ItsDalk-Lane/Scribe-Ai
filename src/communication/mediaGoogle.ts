@@ -44,7 +44,7 @@ async function googleImage(ctx: MediaCall, edit: boolean): Promise<MediaResult> 
 function fileResource(uri: string, download: boolean): URL {
 	const url = new URL(uri, `${host}/v1beta/`);
 	if (url.origin !== host || url.username || url.password || !/^\/v1beta\/files\/[a-z0-9_-]+(?::download)?$/iu.test(url.pathname)) {
-		throw new Error('Google 返回的素材地址无效。');
+		throw new Error('Invalid source URL returned by Google.');
 	}
 	if (download && !url.pathname.endsWith(':download')) url.pathname += ':download';
 	url.search = download ? '?alt=media' : '';
@@ -61,9 +61,9 @@ async function googleUpload(ctx: MediaCall, source: MediaSource) {
 	});
 	const session = request.headers.get('x-goog-upload-url');
 	await request.body?.cancel();
-	if (!request.ok || !session) throw new Error(`Google 素材上传未能开始（HTTP ${request.status}）。`);
+	if (!request.ok || !session) throw new Error(`Google source upload failed to start (HTTP ${request.status}).`);
 	const url = new URL(session);
-	if (url.origin !== host || url.pathname !== '/upload/v1beta/files' || url.username || url.password) throw new Error('Google 返回了无效的上传会话。');
+	if (url.origin !== host || url.pathname !== '/upload/v1beta/files' || url.username || url.password) throw new Error('Google returned an invalid upload session.');
 	const result = await ctx.fetch(url, {
 		method: 'POST', redirect: 'error', signal: ctx.signal, headers: {
 			'x-goog-upload-command': 'upload, finalize', 'x-goog-upload-offset': '0', 'content-type': source.mimeType,
@@ -76,7 +76,7 @@ async function googleUpload(ctx: MediaCall, source: MediaSource) {
 		await wait(1000, undefined, { signal: ctx.signal });
 		file = mediaObject(await mediaJson(ctx, resource.href, undefined, headers(ctx)));
 	}
-	if (file.state !== 'ACTIVE') throw new Error('Google 未能处理参考文件。');
+	if (file.state !== 'ACTIVE') throw new Error('Google could not process the reference file.');
 	return { type: source.mimeType.split('/')[0], uri: resource.href, mime_type: source.mimeType };
 }
 
@@ -154,7 +154,7 @@ export const googleMedia: readonly MediaAdapter[] = [
 				} },
 			}, headers(ctx));
 			const transcript = outputParts(reply).filter((part) => part.type === 'text' && typeof part.text === 'string').map((part) => part.text).join('\n');
-			if (!transcript) throw new Error('Google 未返回语音转写。');
+			if (!transcript) throw new Error('Google returned no transcript.');
 			return { text: transcript };
 		},
 	},

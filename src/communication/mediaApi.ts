@@ -44,7 +44,7 @@ export interface MediaAdapter {
 }
 
 export class MediaHttpError extends Error {
-	constructor(readonly status: number) { super(`媒体请求失败（HTTP ${status}）。`); }
+	constructor(readonly status: number) { super(`Media request failed (HTTP ${status}).`); }
 }
 
 export function mediaDataUrl({ bytes, mimeType }: MediaSource): string {
@@ -56,7 +56,7 @@ export async function responseBytes(response: Response, limit: number, signal: A
 		await response.body?.cancel();
 		throw new MediaHttpError(response.status);
 	}
-	if (!response.body) throw new Error('媒体服务没有返回内容。');
+	if (!response.body) throw new Error('Media service returned no content.');
 	const chunks: Uint8Array[] = [];
 	for await (const chunk of boundedMedia(response.body, limit, signal)) chunks.push(chunk);
 	return Buffer.concat(chunks);
@@ -91,24 +91,24 @@ export function mediaOptions(fields: readonly MediaField[], saved: unknown, supp
 	const schema = new Map(fields.map((field) => [field.key, field]));
 	for (const source of [saved, supplied]) {
 		if (source === undefined) continue;
-		if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('媒体参数须为对象。');
+		if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Media parameters must be an object.');
 		for (const [key, value] of Object.entries(source)) {
 			if (value === undefined) continue;
 			const field = schema.get(key);
-			if (!field) throw new Error(`当前模型和操作不支持参数 ${key}。`);
+			if (!field) throw new Error(`Parameter ${key} unsupported for this model and operation.`);
 			const valid = field.choices ? field.choices.includes(value as never)
 				: field.type === 'boolean' ? typeof value === 'boolean'
 					: field.type === 'number' ? typeof value === 'number' && Number.isFinite(value)
 						&& value >= (field.min ?? -Infinity) && value <= (field.max ?? Infinity)
 						: typeof value === 'string' && value.length <= 1000 && value.trim() !== '';
-			if (!valid) throw new Error(`媒体参数 ${key} 的值无效。`);
+			if (!valid) throw new Error(`Invalid value for media parameter ${key}.`);
 			output[key] = value as MediaValues[string];
 		}
 	}
 	if (useDefaults) {
 		for (const field of fields) {
 			if (output[field.key] === undefined && field.default !== undefined) output[field.key] = field.default;
-			if (field.required && output[field.key] === undefined) throw new Error(`请配置媒体参数 ${field.key}。`);
+			if (field.required && output[field.key] === undefined) throw new Error(`Configure media parameter ${field.key}.`);
 		}
 	}
 	return output;

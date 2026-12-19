@@ -48,7 +48,7 @@ function stringResult(value: unknown, message: string): string {
 }
 
 function requireKind(ctx: MediaCall) {
-	if (!ctx.source) throw new Error('请选择要发送的源文件。');
+	if (!ctx.source) throw new Error('Select a source file to send.');
 	return ctx.source;
 }
 
@@ -61,7 +61,7 @@ interface MiniMaxReply {
 
 async function paidJson(ctx: MediaCall, url: string, body?: object) {
 	const result = await mediaJson<MiniMaxReply>(ctx, url, body);
-	if (result.base_resp?.status_code) throw new Error('MiniMax 拒绝了媒体请求。');
+	if (result.base_resp?.status_code) throw new Error('MiniMax rejected the media request.');
 	return result;
 }
 
@@ -71,10 +71,10 @@ function h3VideoAdapter(providerId: string, origin: string, edit: boolean, plan:
 		input: edit ? 'video' : 'image', endpoint: () => origin + '/v2/video_generation', fields: (model) => h3Fields(model, edit),
 		async run(ctx) {
 			const source = edit ? requireKind(ctx) : ctx.source;
-			if (edit && source && !['video/mp4', 'video/quicktime'].includes(source.mimeType)) throw new Error('MiniMax H3 接受 MP4 或 MOV 视频。');
-			if (source && source.bytes.byteLength > (edit ? 47_000_000 : 30_000_000)) throw new Error('源文件超过 MiniMax H3 单次请求可发送的大小。');
+			if (edit && source && !['video/mp4', 'video/quicktime'].includes(source.mimeType)) throw new Error('MiniMax H3 accepts MP4 or MOV video.');
+			if (source && source.bytes.byteLength > (edit ? 47_000_000 : 30_000_000)) throw new Error('Source exceeds MiniMax H3 per-request size limit.');
 			const { duration = 5, resolution = '768P', ratio, generate_audio } = ctx.options;
-			if (!Number.isInteger(duration)) throw new Error('MiniMax H3 的视频时长需要为整数。');
+			if (!Number.isInteger(duration)) throw new Error('MiniMax H3 video duration must be an integer.');
 			const content = [
 				{ type: 'text', text: ctx.prompt },
 				...(source ? [edit
@@ -85,7 +85,7 @@ function h3VideoAdapter(providerId: string, origin: string, edit: boolean, plan:
 			const result = await paidJson(ctx, ctx.endpoint, {
 				model: ctx.model, content, duration, resolution, ratio: effectiveRatio, generate_audio, response_format: 'task',
 			});
-			return { id: stringResult(result.task_id, 'MiniMax 未返回任务编号。') };
+			return { id: stringResult(result.task_id, 'MiniMax returned no task ID.') };
 		},
 		async poll(ctx, id) {
 			const task = (await paidJson(ctx, origin + '/v2/query/video_generation/' + encodeURIComponent(id))).task;
@@ -95,11 +95,11 @@ function h3VideoAdapter(providerId: string, origin: string, edit: boolean, plan:
 				case 'running':
 				case 'processing': return { status: 'running' };
 				case 'succeeded':
-				case 'success': return { status: 'succeeded', result: { url: stringResult(task.content?.url, 'MiniMax 未返回视频下载地址。'), extension: 'mp4' } };
+				case 'success': return { status: 'succeeded', result: { url: stringResult(task.content?.url, 'MiniMax returned no video download URL.'), extension: 'mp4' } };
 				case 'failed':
 				case 'expired':
 				case 'cancelled': return { status: 'failed' };
-				default: throw new Error('MiniMax 未返回可识别的任务状态。');
+				default: throw new Error('Unknown MiniMax job status.');
 			}
 		},
 	};
@@ -108,7 +108,7 @@ function h3VideoAdapter(providerId: string, origin: string, edit: boolean, plan:
 async function transcribe(ctx: MediaCall): Promise<MediaResult> {
 	const source = requireKind(ctx);
 	if (!/\.(?:wav|aiff|flac|m4a|mp3|aac|opus|ogg)$/iu.test(source.filename) || source.bytes.byteLength > 50_000_000) {
-		throw new Error('MiniMax 语音识别需要 50 MB 以内的受支持音频文件。');
+		throw new Error('MiniMax transcription requires a supported audio file up to 50 MB.');
 	}
 	const body = new FormData();
 	const { language, timestamp_level = 'off' } = ctx.options;
@@ -122,7 +122,7 @@ async function transcribe(ctx: MediaCall): Promise<MediaResult> {
 		headers: { Authorization: 'Bearer ' + ctx.key, ...(typeof language === 'string' && { language }) },
 	});
 	const result = JSON.parse((await responseBytes(response, 4 * 1024 * 1024, ctx.signal)).toString('utf8')) as { text?: string; segments?: { start?: number; end?: number; text?: string }[] };
-	const text = stringResult(result.text, 'MiniMax 未返回识别文本。');
+	const text = stringResult(result.text, 'MiniMax returned no transcript.');
 	const lines = timestamp_level !== 'off' && Array.isArray(result.segments)
 		? result.segments.filter((segment) => typeof segment.text === 'string' && Number.isFinite(segment.start) && Number.isFinite(segment.end))
 			.map(({ start, end, text: line }) => '[' + start + 's – ' + end + 's] ' + line)
@@ -139,13 +139,13 @@ export const miniMaxMedia: readonly MediaAdapter[] = providers.flatMap(([provide
 			const { size, aspect_ratio, area, output_format = 'jpeg' } = ctx.options;
 			const source = edit ? requireKind(ctx) : undefined;
 			if (size && size !== 'auto' && (aspect_ratio || area || typeof size !== 'string' || !/^\d{3,4}x\d{3,4}$/u.test(size))) {
-				throw new Error('MiniMax H3 Image 的固定尺寸使用宽x高，固定尺寸与自动比例或面积不可同时选择。');
+				throw new Error('Use widthxheight for fixed MiniMax H3 Image dimensions. Do not combine fixed dimensions with automatic aspect ratio or area.');
 			}
 			const reply = await mediaJson<{ data?: { url?: string }[] }>(ctx, ctx.endpoint, {
 				model: ctx.model, prompt: ctx.prompt, size, aspect_ratio, area, output_format, response_format: 'url', n: 1,
 				...(source && { images: [{ image_url: mediaDataUrl(source) }] }),
 			});
-			return { url: stringResult(reply.data?.[0]?.url, 'MiniMax 未返回图像链接。'),
+			return { url: stringResult(reply.data?.[0]?.url, 'MiniMax returned no image URL.'),
 				extension: output_format === 'png' ? 'png' : output_format === 'webp' ? 'webp' : 'jpg' };
 		},
 	});
@@ -156,15 +156,15 @@ export const miniMaxMedia: readonly MediaAdapter[] = providers.flatMap(([provide
 			endpoint: () => origin + '/v1/t2a_v2', fields: speechFields,
 			async run(ctx: MediaCall) {
 				const { voice_id = 'female-shaonv', speed, vol, pitch, emotion, sample_rate, format } = ctx.options;
-				if (pitch !== undefined && !Number.isInteger(pitch)) throw new Error('音高需要填写整数半音。');
+				if (pitch !== undefined && !Number.isInteger(pitch)) throw new Error('Pitch must be an integer number of semitones.');
 				const extension = format === 'wav' || format === 'flac' ? format : 'mp3';
 				const reply = await paidJson(ctx, ctx.endpoint, {
 					model: ctx.model, text: ctx.prompt, stream: false, output_format: 'hex',
 					voice_setting: { voice_id, speed, vol, pitch, emotion },
 					audio_setting: { sample_rate, format: extension, channel: 1 },
 				});
-				const audio = stringResult(reply.data?.audio, 'MiniMax 未返回合成音频。');
-				if (audio.length % 2 || !/^[0-9a-f]+$/iu.test(audio)) throw new Error('MiniMax 返回的音频编码无效。');
+				const audio = stringResult(reply.data?.audio, 'MiniMax returned no synthesized audio.');
+				if (audio.length % 2 || !/^[0-9a-f]+$/iu.test(audio)) throw new Error('Invalid audio encoding returned by MiniMax.');
 				return { bytes: Buffer.from(audio, 'hex'), extension };
 			},
 		},
