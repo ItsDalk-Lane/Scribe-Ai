@@ -16,7 +16,7 @@ export function selectUiText<T>(translations: Localized<T>): T {
 	return translations[languageIndex[uiLanguage()]];
 }
 
-// Preserve the previous language of generated prompts and exported notes.
+// Preserve the previous language of exported notes.
 export function existingContentText(chinese: string, english: string): string {
 	return uiLanguage() === 'en' ? english : chinese;
 }

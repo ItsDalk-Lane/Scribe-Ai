@@ -178,6 +178,7 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	const skillGroup = skills.getByRole('group', { name: 'Choose a skill' });
 	assert(!skillGroup.hasAttribute('aria-label'));
 	const notice = skills.getByRole('listitem', { hidden: true });
+	assert(notice.closest('.scribe-slash-suggestions > .scribe-slash-panel > .scribe-slash-panel-custom > .scribe-skill-scan-notices'));
 	assert.equal(notice.closest('details')?.open, false);
 	assert.equal(notice.textContent, 'fixture/noticeSynthetic scan notice');
 	change(search, 'missing-fixture-skill');
@@ -246,6 +247,7 @@ void test('chat skill mentions and the slash skills command reuse native focus a
 	await within(diff).findByText('Fixture/Second.md');
 	const diffHost = diff.querySelector<HTMLElement>('.scribe-slash-reading');
 	assert(diffHost);
+	assert(diff.querySelector('.scribe-slash-suggestions > .scribe-slash-panel > .scribe-slash-panel-custom > .scribe-slash-file-diff'));
 	assert.equal(diffHost.style.getPropertyValue('--scribe-surface-raised'), 'navy');
 	assert.equal(diffHost.style.getPropertyValue('--scribe-border'), 'gray');
 	assert.equal(diffHost.style.getPropertyValue('--link-color'), 'navy');

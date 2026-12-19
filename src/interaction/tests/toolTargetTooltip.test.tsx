@@ -43,6 +43,13 @@ void test('tool note links keep their name, selectable arguments and current not
 	available = true;
 	const historicalRoot = '/original-project';
 	const history = renderInDom(t, <>
+		<ToolActivityRow app={app} call={{ id: 'media', name: 'GenerateImage', input: {} }}
+			result={{ callId: 'media', isError: true, content: '请核对保存位置。', execution: { fileCommitted: true,
+				externalRequest: { kind: 'media', state: 'responded', deliveryFailed: true, saved: { kind: 'image', path: 'unverified.png' } } } }}
+			status="done" statusLabel="Done" expanded onToggle={() => {}} />
+		<ToolActivityRow app={app} call={{ id: 'saved', name: 'Write', input }} workspaceRoot={historicalRoot}
+			result={{ callId: 'saved', isError: false, content: 'Saved', execution: { fileCommitted: true, completionIssues: ['file-change'] } }}
+			status="done" statusLabel="Done" expanded onToggle={() => {}} />
 		<ToolActivityRow app={app} call={{ id: 'project-read', name: 'Read', input }} workspaceRoot={historicalRoot}
 			status="done" statusLabel="Done" expanded onToggle={() => {}} />
 		<ToolActivityRow app={app} call={{ id: 'outside-read', name: 'Read', input: { file_path: '../fixtures/notes/长标题.md' } }} workspaceRoot={historicalRoot}
@@ -52,6 +59,10 @@ void test('tool note links keep their name, selectable arguments and current not
 			status="done" statusLabel="Done" expanded onToggle={() => {}} />
 	</>);
 	assert.equal(history.queryAllByRole('link').length, 0);
+	assert.ok(history.getByRole('button', { name: /File saved, delivery failed/u }));
+	assert.doesNotMatch(history.container.textContent ?? '', /unverified/u);
+	assert.ok(history.getByRole('button', { name: /Write .*Follow-up incomplete/u }));
+	assert.match(history.container.textContent ?? '', /The file operation completed/u);
 	assert.ok(history.getByRole('button', { name: /Read · notes\/长标题\.md/u }));
 	// 工作区之外的目标显示解析后的绝对路径，分隔符随平台。
 	const outside = resolve(historicalRoot, '../fixtures/notes/长标题.md');

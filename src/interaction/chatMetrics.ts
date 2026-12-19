@@ -15,9 +15,10 @@ function normalizeUsage(reported: ReportedUsage | undefined, cost: number | unde
 	const { cacheRead, cacheWrite } = reported ?? {};
 	const output = estimated?.output ?? reported?.output;
 	let { input, prompt } = reported ?? {};
-	if (cacheRead !== undefined && cacheWrite !== undefined) {
-		if (prompt === undefined && input !== undefined) prompt = input + cacheRead + cacheWrite;
-		else if (input === undefined && prompt !== undefined && prompt >= cacheRead + cacheWrite) input = prompt - cacheRead - cacheWrite;
+	if (prompt === undefined && input !== undefined) {
+		prompt = input + (cacheRead ?? 0) + (cacheWrite ?? 0);
+	} else if (cacheRead !== undefined && cacheWrite !== undefined && input === undefined && prompt !== undefined && prompt >= cacheRead + cacheWrite) {
+		input = prompt - cacheRead - cacheWrite;
 	}
 	const currentPrompt = prompt ?? estimated?.prompt;
 	return {
@@ -50,6 +51,8 @@ export interface ContextUsage {
 	capacity: number;
 	remaining: number;
 	percent: number;
+	/** 服务端未实报提示词 Token 时，由插件按请求内容估算得到。 */
+	estimated?: true;
 	breakdown?: ContextBreakdown;
 }
 
@@ -180,18 +183,22 @@ export function conversationMetrics(runs: readonly RunState[], subagentRuns: rea
 	}
 	const latest = (subagentRuns.length ? completedMessages(runs.flatMap(({ messages }) => messages)) : messages).at(-1);
 	const latestUsage = latest && messageUsage(latest);
-	const prompt = latestUsage?.provisional ? undefined : latestUsage?.reportedPrompt;
+	const reportedPrompt = latestUsage?.provisional ? undefined : latestUsage?.reportedPrompt;
+	const estimatedPrompt = latestUsage?.provisional ? undefined : latest?.estimatedUsage?.prompt;
+	const prompt = reportedPrompt ?? (nonNegative(estimatedPrompt) ? estimatedPrompt : undefined);
+	const estimated = reportedPrompt === undefined && prompt !== undefined;
 	const capacity = latest?.metrics?.contextWindow;
 	return {
 		rounds: allRuns.length,
 		count: messages.length,
 		modelMs: sum(messages.map(({ metrics, rawAssistant }) => metrics?.modelMs ?? rawAssistant?.durationMs)),
-		toolMs: sum(all.map(({ toolDurationMs }) => toolDurationMs)),
+		toolMs: sum(all.map(({ toolActiveMs, toolDurationMs }) => toolActiveMs ?? toolDurationMs)),
 		lagMs: lags.length ? lags.reduce((total, value) => total + value, 0) / lags.length : undefined,
 		speed: decodeMs > 0 ? outputTokens * 1000 / decodeMs : undefined,
 		usage,
 		context: prompt !== undefined && capacity && capacity > 0
 			? { prompt, capacity, remaining: Math.max(0, capacity - prompt), percent: Math.ceil(prompt * 10_000 / capacity) / 100,
+				...(estimated && { estimated: true as const }),
 				...(latest?.metrics?.contextBreakdown && { breakdown: latest.metrics.contextBreakdown }) } : undefined,
 		contextCompaction: runs.reduce<RunState['contextCompaction']>((latest, run) => run.contextCompaction ?? latest, undefined),
 	};

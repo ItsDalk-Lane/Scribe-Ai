@@ -393,13 +393,13 @@ export class ScribeModelConfigModal extends Modal {
 			}
 			const contextControl = formField(typeFields, this.text.contextWindow, true);
 			const context = this.numberControl(contextControl, CONTEXT_PRESETS, this.configuration.contextWindow, this.text.contextWindow,
-				this.text.contextWindowPlaceholder, (value) => {
+				this.text.contextWindowPlaceholder, this.text.modelLimitUnknownPlaceholder, (value) => {
 					this.draftOverride.contextWindow = value;
 					refreshConnection();
 				});
 			const outputControl = formField(typeFields, this.text.maxOutputTokens, true);
 			const output = this.numberControl(outputControl, OUTPUT_PRESETS, this.configuration.maxTokens, this.text.maxOutputTokens,
-				this.text.maxOutputTokensPlaceholder, (value) => {
+				this.text.maxOutputTokensPlaceholder, this.text.modelLimitUnknownPlaceholder, (value) => {
 					this.draftOverride.maxTokens = value;
 					refreshConnection();
 				});
@@ -680,21 +680,29 @@ export class ScribeModelConfigModal extends Modal {
 		return { trigger, sync };
 	}
 
-	/** 预设按钮一键填充 + 常驻输入框，存原始数值（128K 即 128000） */
+	/** 预设按钮一键填充 + 常驻输入框，存原始数值（128K 即 128000）；未知时留空并标明未知。 */
 	private numberControl(
-		container: HTMLElement, presets: number[], initial: number, label: string, placeholder: string,
-		onChange: (value: number) => void,
+		container: HTMLElement, presets: number[], initial: number | undefined, label: string,
+		placeholder: string, unknownPlaceholder: string, onChange: (value: number) => void,
 	) {
 		container.addClass('scribe-number-control');
 		const presetsRow = container.createDiv({ cls: 'scribe-number-presets' });
 		const input = createHostInput(container, {
-			type: 'text', value: String(initial), attr: { inputmode: 'numeric', spellcheck: 'false' },
+			type: 'text', value: initial !== undefined ? String(initial) : '', attr: { inputmode: 'numeric', spellcheck: 'false' },
 		}, 'scribe-full-input');
-		input.setAttrs({ placeholder, 'aria-label': label });
+		const status = container.createDiv({ cls: 'scribe-dialog-muted' });
+		const updateStatus = (value: number | undefined) => {
+			const unknown = value === undefined;
+			input.setAttrs({ placeholder: unknown ? unknownPlaceholder : placeholder, 'aria-label': label });
+			status.setText(unknown ? this.text.modelLimitUnknown : '');
+			status.toggleClass('scribe-hidden', !unknown);
+		};
 		let current = initial;
+		updateStatus(current);
 		const apply = (value: number): boolean => {
 			if (!Number.isSafeInteger(value) || value <= 0) return false;
 			current = value;
+			updateStatus(current);
 			onChange(value);
 			return true;
 		};
@@ -709,12 +717,13 @@ export class ScribeModelConfigModal extends Modal {
 		input.addEventListener('input', () => apply(Math.floor(Number(input.value))));
 		input.addEventListener('change', () => {
 			const value = Math.floor(Number(input.value));
-			input.value = String(apply(value) ? value : current);
+			input.value = apply(value) ? String(value) : current !== undefined ? String(current) : '';
 		});
-		return { input, sync: (value: number) => {
+		return { input, sync: (value: number | undefined) => {
 			if (current === value) return;
 			current = value;
-			input.value = String(value);
+			input.value = value !== undefined ? String(value) : '';
+			updateStatus(value);
 		} };
 	}
 
@@ -745,6 +754,7 @@ export class ScribeModelConfigModal extends Modal {
 			{
 				baseUrls: () => baseUrls,
 				protocols: () => protocols,
+				publicCatalogCache: this.plugin.services.communication.publicCatalogCache,
 				catalogProtocol: (_providerId, model) => (this.testCatalog ?? this.catalogSource.catalog)?.details?.get(model)?.connectionProtocol,
 				catalogDetails: (_providerId, model) => modelDetailsForConnection(this.provider, model, {
 					...this.catalogSource,

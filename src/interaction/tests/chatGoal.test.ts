@@ -72,12 +72,12 @@ void test('a reopened legacy goal applies current evidence checks to a new compl
 });
 
 void test('structured goal guidance belongs to static XML while the active round is marked by a runtime reminder', () => {
-	assert.match(chatSystemPrompt, /^<system-prompt>[\s\S]*自动目标/u);
-	assert.match(activeMode(undefined, 'ask', false, true), /聊天目标的自动执行轮次[\s\S]*ReportGoal/u);
-	assert.match(activeMode(undefined, 'ask', false, true, { plan: false, goalReport: false }), /文本回执/u);
-	assert.doesNotMatch(activeMode(undefined, 'ask'), /聊天目标的自动执行轮次/u);
-	assert.doesNotMatch(activeMode(undefined, 'ask', true, true), /聊天目标的自动执行轮次/u);
-	assert.doesNotMatch(activeMode('plan', 'ask', false, true), /聊天目标的自动执行轮次/u);
+	assert.match(chatSystemPrompt, /^<system-prompt>[\s\S]*Automatic goal rounds/u);
+	assert.match(activeMode(undefined, 'ask', false, true), /automatic execution round for the chat goal[\s\S]*ReportGoal/u);
+	assert.match(activeMode(undefined, 'ask', false, true, { plan: false, goalReport: false }), /text receipt format/u);
+	assert.doesNotMatch(activeMode(undefined, 'ask'), /automatic execution round for the chat goal/u);
+	assert.doesNotMatch(activeMode(undefined, 'ask', true, true), /automatic execution round for the chat goal/u);
+	assert.doesNotMatch(activeMode('plan', 'ask', false, true), /automatic execution round for the chat goal/u);
 });
 
 void test('goal checks require real note receipts and carry each verified criterion into the next round', () => {
@@ -95,7 +95,7 @@ void test('goal checks require real note receipts and carry each verified criter
 	const verified = finishGoalRound(goal, round);
 	assert.deepEqual({ checks: verified.progress?.checks, remaining: verified.progress?.remaining }, { checks: [{ criterion: dates, evidence: '第 2 行写明日期',
 		notePaths: ['会议/纪要.md'] }], remaining: [index] });
-	assert.match(goalRoundInstruction(verified), /已确认的计划[\s\S]*先检查纪要[\s\S]*上轮已核对[\s\S]*上轮未完成/u);
+	assert.match(goalRoundInstruction(verified), /Approved plan[\s\S]*先检查纪要[\s\S]*Verified in previous round[\s\S]*Remaining from previous round/u);
 	assert.deepEqual(parseChatGoal(verified), verified);
 	assert.deepEqual(restoreChatGoal(verified), { ...verified, status: 'paused', reason: 'closed' });
 
@@ -264,6 +264,6 @@ void test('旧通用工作区的前台命令证据按原工作区恢复显示', 
 	const saved = { objective: criterion, criteria: [criterion], status: 'complete', usedRounds: 1, totalRounds: 1,
 		workspace: { mode: 'directory', path: '/fixture/project', version: 'a'.repeat(36), device: 'b'.repeat(64) },
 		progress: { checks: [{ criterion, evidence: '库根目录的实际前台退出码为 0。' }], remaining: [] } };
-	assert.equal(restoreChatGoal(saved)?.progress?.checks[0]?.evidence, '工作区根目录的实际前台退出码为 0。');
+	assert.equal(restoreChatGoal(saved)?.progress?.checks[0]?.evidence, 'Actual foreground exit code at the workspace root was 0.');
 	assert.equal(restoreChatGoal({ ...saved, workspace: undefined })?.progress?.checks[0]?.evidence, saved.progress.checks[0]!.evidence);
 });

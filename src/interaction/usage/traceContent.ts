@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ModelRequestSnapshot } from '../../types';
-import type { TraceConversation, TraceDetail } from '../../orchestration/storage/modelTrace';
+import type { TraceConversation, TraceDetail, TraceRequest } from '../../orchestration/storage/modelTrace';
 import type { UsageFilter } from '../../orchestration/usageStats';
 
 type Fields = Record<string, unknown>;
@@ -24,12 +24,21 @@ const fields = (value: unknown): Fields => value && typeof value === 'object' &&
 const list = (value: unknown): unknown[] => Array.isArray(value) ? value : value == null ? [] : [value];
 const string = (value: unknown) => typeof value === 'string' ? value : undefined;
 
-export function filterTraceSessions(sessions: TraceConversation[], filter: UsageFilter) {
-	return sessions.filter(session => session.requests.some(request => {
-		const at = request.endedAt ?? request.at;
-		return at >= filter.start && at <= filter.end && (filter.providerId === undefined || request.providerId === filter.providerId)
-			&& (filter.model === undefined || request.model === filter.model);
-	}));
+export function matchesTraceFilter(request: TraceRequest, filter: UsageFilter): boolean {
+	const at = request.endedAt ?? request.at;
+	return at >= filter.start && at <= filter.end
+		&& (filter.providerId === undefined || request.providerId === filter.providerId)
+		&& (filter.model === undefined || request.model === filter.model);
+}
+
+/** 严格按单条请求过滤轨迹，与上方用量账本的时间、供应商、模型筛选口径保持一致。 */
+export function filterTraceSessions(sessions: TraceConversation[], filter: UsageFilter): TraceConversation[] {
+	const matched: TraceConversation[] = [];
+	for (const session of sessions) {
+		const requests = session.requests.filter(request => matchesTraceFilter(request, filter));
+		if (requests.length) matched.push({ ...session, requests });
+	}
+	return matched;
 }
 
 export function partText(value: unknown, pretty = false): string {

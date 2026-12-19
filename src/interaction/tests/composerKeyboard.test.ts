@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { composerShortcut, referenceQuery, removeReferenceQuery, sideChatCommand } from '../composerKeyboard';
+import { composerShortcut, insertWikilink, referenceQuery, removeReferenceQuery, sideChatCommand, wikilinkQuery } from '../composerKeyboard';
 import { editSkillText, insertSkill, skillQuery, sliceSkillMentions } from '../components/skillMentionText';
 import { bindSkillMentions } from '../../skills/mentions';
 
@@ -95,4 +95,21 @@ void test('typed skills bind to a unique enabled source and an existing binding 
 	assert.deepEqual(bindSkillMentions(draft, explicit, both), explicit);
 	assert.throws(() => bindSkillMentions(draft, explicit, both.slice(1)), /找不到/u);
 	assert.deepEqual(bindSkillMentions('US$draw / $NOT_A_SKILL', [], both), []);
+});
+
+void test('wikilink autocomplete detects open [[ queries and inserts the full vault path', () => {
+	assert.deepEqual(wikilinkQuery('[[', 2), { start: 0, end: 2, term: '' });
+	assert.deepEqual(wikilinkQuery('请参考 [[项目 计划', 11), { start: 4, end: 11, term: '项目 计划' });
+	assert.deepEqual(wikilinkQuery('请参考 [[Beta]]', 10), { start: 4, end: 12, term: 'Beta' });
+	for (const body of ['[', '![[image', '\\[[literal', '[[A|alias', '[[A]] text', '[[line1\nline2']) {
+		assert.equal(wikilinkQuery(body, body.length), undefined, body);
+	}
+	assert.deepEqual(insertWikilink('请参考 [[Beta', { start: 4, end: 10 }, 'Projects/Beta.md'), {
+		instruction: '请参考 [[Projects/Beta.md]]',
+		caret: '请参考 [[Projects/Beta.md]]'.length,
+	});
+	assert.deepEqual(insertWikilink('请参考 [[Beta]] 后文', { start: 4, end: 12 }, 'Projects/Beta.md'), {
+		instruction: '请参考 [[Projects/Beta.md]] 后文',
+		caret: '请参考 [[Projects/Beta.md]]'.length,
+	});
 });

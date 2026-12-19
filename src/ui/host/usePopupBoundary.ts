@@ -106,6 +106,10 @@ export function fitPositionerToAvailableSpace(positioner: HTMLElement | null, ta
 	const win = positioner?.ownerDocument.defaultView;
 	if (!target || !positioner || !win) return;
 	const fit = () => {
+		if (target === positioner) {
+			if (positioner.style.opacity === '0') positioner.setAttribute('data-unpositioned', '');
+			else positioner.removeAttribute('data-unpositioned');
+		}
 		const style = win.getComputedStyle(positioner);
 		if (matchAnchorWidth) {
 			const width = style.getPropertyValue('--anchor-width').trim();
@@ -125,5 +129,8 @@ export function fitPositionerToAvailableSpace(positioner: HTMLElement | null, ta
 	fit();
 	const observer = new win.MutationObserver(fit);
 	observer.observe(positioner, { attributes: true, attributeFilter: ['style'] });
-	return () => observer.disconnect();
+	return () => {
+		observer.disconnect();
+		if (target === positioner) positioner.removeAttribute('data-unpositioned');
+	};
 }

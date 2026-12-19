@@ -4,6 +4,8 @@ import { registerHooks } from 'node:module';
 import test from 'node:test';
 import type { ApprovalResult, ToolApproval } from '../../types';
 
+const commandScope = { shell: 'Bash', binary: '/bin/bash', sandbox: 'unrestricted', directoryId: '[1,2]', background: false, timeout: 120000 } as const;
+
 function hostMock() {
 	return registerHooks({
 		resolve: (id, context, next) => id === 'obsidian'
@@ -38,7 +40,7 @@ void test('permission cards group the command in their own bordered area and lis
 	const { uiText } = await import('../uiText');
 	const text = uiText();
 	const view = renderInDom(t, <div className="scribe-ui"><ApprovalView approval={{
-		kind: 'shell', title: 'Bash', target: '/work/project', after: 'npm test',
+		kind: 'shell', commandScope, title: 'Bash', target: '/work/project', after: 'npm test',
 		decide: () => {},
 	}} source={<span>Fixture source</span>} executionMode="ask" /></div>);
 	assert.ok(view.container.textContent?.includes(text.chatApprovalLabel));
@@ -68,7 +70,7 @@ void test('vault-shell permission shows the vault sandbox scope without the unco
 	const { uiText } = await import('../uiText');
 	const reason = 'Writes are limited to the vault and network access is disabled.';
 	const view = renderInDom(t, <div className="scribe-ui"><ApprovalView approval={{
-		kind: 'vault-shell', title: 'Bash', target: '/work/project', after: 'printf marker > evidence.md',
+		kind: 'vault-shell', commandScope: { ...commandScope, sandbox: 'vault-write' }, title: 'Bash', target: '/work/project', after: 'printf marker > evidence.md',
 		reason, decide: () => {},
 	}} executionMode="ask" /></div>);
 	assert.ok(view.getByText(reason));
@@ -149,7 +151,7 @@ void test('choosing a row immediately returns the matching decision', async t =>
 	const { default: ApprovalView } = await import('../components/ApprovalView');
 	const { uiText } = await import('../uiText');
 	const text = uiText();
-	const approval: ToolApproval = { kind: 'shell', title: 'Bash', target: '/work/project', after: 'npm test' };
+	const approval: ToolApproval = { kind: 'shell', commandScope, title: 'Bash', target: '/work/project', after: 'npm test' };
 	const mount = () => {
 		const decisions: ApprovalResult[] = [];
 		const view = renderInDom(t, <div className="scribe-ui"><ApprovalView approval={{ ...approval, decide: (result) => decisions.push(result) }}
@@ -189,7 +191,7 @@ void test('keyboard selection moves through the list and the final choice goes t
 	const text = uiText();
 	const decisions: ApprovalResult[] = [];
 	const view = renderInDom(t, <div className="scribe-ui"><ApprovalView approval={{
-		kind: 'shell', title: 'Bash', target: '/work/project', after: 'npm test',
+		kind: 'shell', commandScope, title: 'Bash', target: '/work/project', after: 'npm test',
 		decide: (result) => decisions.push(result),
 	}} executionMode="ask" /></div>);
 	const list = view.container.querySelector<HTMLElement>('[role="radiogroup"]');
@@ -203,7 +205,7 @@ void test('keyboard selection moves through the list and the final choice goes t
 	view.unmount();
 	const telling: ApprovalResult[] = [];
 	const tell = renderInDom(t, <div className="scribe-ui"><ApprovalView approval={{
-		kind: 'shell', title: 'Bash', target: '/work/project', after: 'npm test',
+		kind: 'shell', commandScope, title: 'Bash', target: '/work/project', after: 'npm test',
 		decide: (result) => telling.push(result),
 	}} executionMode="ask" /></div>);
 	dispatchInDom(() => fireEvent.click(tell.getByText(text.chatApprovalTellModel)));

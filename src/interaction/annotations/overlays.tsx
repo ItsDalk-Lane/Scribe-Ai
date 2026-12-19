@@ -53,9 +53,10 @@ interface OverlayProps {
 	openPeer: (record: Annotation) => void;
 	onEdit: (record: Annotation, anchor: HTMLElement) => void;
 	onClose: (reason: string) => void;
+	isTriggerHovered?: (anchor: HTMLElement) => boolean;
 }
 
-function CardOverlay({ anchor, record, collisionArea, peers, openPeer, onEdit, onClose }: Omit<OverlayProps, 'state'> & { anchor: HTMLElement; record: Annotation }) {
+function CardOverlay({ anchor, record, collisionArea, peers, openPeer, onEdit, onClose, isTriggerHovered }: Omit<OverlayProps, 'state'> & { anchor: HTMLElement; record: Annotation }) {
 	const [items, setItems] = useState<AnnotationPeer[]>([]);
 	const lost = Boolean(record.lost);
 	const lostHint = tr('annotation-original-lost');
@@ -69,9 +70,11 @@ function CardOverlay({ anchor, record, collisionArea, peers, openPeer, onEdit, o
 	const bindCard = useCallback((panel: HTMLDivElement | null) => {
 		if (!panel) return;
 		const stopSizing = fitPopupToAvailableSpace(panel);
-		const stopHover = watchHoverLeave(anchor, panel, () => onClose('hover'));
+		const stopHover = watchHoverLeave(anchor, panel, () => onClose('hover'), {
+			triggerHovered: isTriggerHovered?.(anchor),
+		});
 		return () => { stopHover(); stopSizing?.(); };
-	}, [anchor, onClose]);
+	}, [anchor, onClose, isTriggerHovered]);
 	const kindLabel = annotationKindLabel(record.kind);
 	return <Popover open anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={6} collisionArea={collisionArea}
 		initialFocus={false} finalFocus={false} onOpenChange={(open, detail) => { if (!open) onClose(detail.reason); }}
@@ -157,9 +160,9 @@ function ConfirmOverlay({ anchor, record, confirm, cancel, collisionArea }: { an
 	</Popover>;
 }
 
-export function AnnotationOverlays({ state, collisionArea, peers, openPeer, onEdit, onClose }: OverlayProps) {
-	if (state.mode === 'card') return <CardOverlay {...state} collisionArea={collisionArea} peers={peers} openPeer={openPeer} onEdit={onEdit} onClose={onClose} />;
-	if (state.mode === 'edit') return <EditOverlay session={state.session} collisionArea={collisionArea} onClose={onClose} />;
+export function AnnotationOverlays({ state, collisionArea, peers, openPeer, onEdit, onClose, isTriggerHovered }: OverlayProps) {
+	if (state.mode === 'card') return <CardOverlay {...state} collisionArea={collisionArea} peers={peers} openPeer={openPeer} onEdit={onEdit} onClose={onClose} isTriggerHovered={isTriggerHovered} />;
+	if (state.mode === 'edit') return <EditOverlay key={state.session.record?.id ?? 'new'} session={state.session} collisionArea={collisionArea} onClose={onClose} />;
 	return <ConfirmOverlay {...state} collisionArea={collisionArea} />;
 }
 
@@ -174,12 +177,20 @@ export class AnnotationOverlayHost {
 	private openPeer: (record: Annotation) => void;
 
 	constructor(private readonly options: { root: HTMLElement; collisionArea?: PopupCollisionArea; edit: (record: Annotation, anchor: HTMLElement) => void;
-		focus: () => void }, hooks: { peers: (record: Annotation) => Promise<AnnotationPeer[]>; openPeer: (record: Annotation) => void }) {
+		focus: () => void; onDismiss?: () => void }, hooks: { peers: (record: Annotation) => Promise<AnnotationPeer[]>; openPeer: (record: Annotation) => void }) {
 		this.peers = hooks.peers;
 		this.openPeer = hooks.openPeer;
 	}
 
 	get current() { return this.state; }
+
+	private readonly handleClose = (reason: string) => this.close(reason);
+	private readonly checkTriggerHovered = (anchor: HTMLElement) => this.hovered === anchor;
+
+	private clearHoverTimer() {
+		if (this.timer !== undefined) this.options.root.ownerDocument.defaultView?.clearTimeout(this.timer);
+		this.timer = undefined;
+	}
 
 	hover(icon: HTMLElement, record: Annotation) {
 		this.unhover();
@@ -195,27 +206,34 @@ export class AnnotationOverlayHost {
 
 	/** 指针离开图标；卡片已经出现时由卡片一侧判断是否真的离开。 */
 	unhover() {
-		if (this.timer !== undefined) this.options.root.ownerDocument.defaultView?.clearTimeout(this.timer);
-		this.timer = undefined;
+		this.clearHoverTimer();
 		this.hovered = undefined;
 	}
 
 	show(state: OverlayState) {
-		this.unhover();
+		this.clearHoverTimer();
+		const wasEdit = this.state?.mode === 'edit';
+		// 悬停打开卡片时保留 hovered 记录，直到卡片挂载完成或指针真的离开图标，避免独立窗口中 :hover 滞后导致卡片闪退。
+		if (state.mode !== 'card' || this.hovered !== state.anchor) this.hovered = undefined;
 		this.state = state;
+		if (wasEdit && state.mode !== 'edit') this.options.onDismiss?.();
 		this.render();
 	}
 
 	/** 撤下当前界面，不触发收起后的回调（重新选择原文时切换确认条用）。 */
 	clear() {
 		if (!this.state) return;
+		this.hovered = undefined;
 		this.state = null;
+		this.options.onDismiss?.();
 		this.render();
 	}
 
 	close(reason = 'button') {
 		if (!this.state) return;
+		this.hovered = undefined;
 		this.state = null;
+		this.options.onDismiss?.();
 		this.render();
 		// 点击外部收起时焦点留在用户点到的位置；切换或关闭笔记时不再抢焦点。
 		if (reason !== 'outside-press' && reason !== 'leave' && reason !== 'hover') this.options.focus();
@@ -243,13 +261,14 @@ export class AnnotationOverlayHost {
 				this.root = createHostContentRoot(this.host, { root: this.host });
 			}
 			this.root.render(<AnnotationOverlays state={this.state} collisionArea={this.options.collisionArea} peers={this.peers}
-				openPeer={this.openPeer} onEdit={this.options.edit} onClose={reason => this.close(reason)} />);
+				openPeer={this.openPeer} onEdit={this.options.edit} onClose={this.handleClose} isTriggerHovered={this.checkTriggerHovered} />);
 		} else this.root?.render(null);
 	}
 
 	destroy() {
 		this.unhover();
 		this.state = null;
+		this.options.onDismiss?.();
 		this.root?.unmount();
 		this.host?.remove();
 		this.root = this.host = undefined;

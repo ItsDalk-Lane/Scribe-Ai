@@ -310,7 +310,7 @@ void test('model trace reads original requests, filters whole sessions and opens
 	assert.equal(reads.mock.callCount(), 1);
 	dispatchInDom(() => fireEvent.keyDown(dialog, { key: 'Escape' }));
 	click(within(panel).getByRole('radio', { name: 'By request' }));
-	assert.equal(panel.querySelectorAll('.scribe-trace-by-request tbody tr').length, 3);
+	assert.equal(panel.querySelectorAll('.scribe-trace-by-request tbody tr').length, 1);
 	assert.doesNotMatch(panel.querySelector('.scribe-trace-by-request')?.textContent ?? '', /ledger-only/u);
 	click(within(panel).getByRole('button', { name: /10:00:00.*12\/03/u }));
 	await waitFor('.scribe-trace-request');
@@ -332,4 +332,61 @@ void test('model trace reads original requests, filters whole sessions and opens
 	assert.doesNotMatch(one.textContent ?? '', /Saved answer 0/u);
 	assert.deepEqual(await readdir(traceDir, { recursive: true }), files);
 	assert.equal(await readFile(log, 'utf8'), original);
+});
+
+void test('非对话请求写入独立轻量轨迹并合并进用量页，总消耗悬停按来源拆分', async t => {
+	const sandbox = await mkdtemp(join(await realpath(tmpdir()), 'scribe-standalone-trace-'));
+	t.after(() => rm(sandbox, { recursive: true, force: true }));
+	const { openStandaloneTraces, mergeModelTraces } = await import('../../orchestration/storage/standaloneTraces');
+	const { createConversationStore } = await import('../../orchestration/storage/conversationStore');
+	const conversations = createConversationStore(join(sandbox, 'sessions'), undefined, undefined, undefined, true);
+	const standalone = openStandaloneTraces(join(sandbox, 'traces'));
+	await standalone.record({
+		at: at(3, 9), endedAt: at(3, 9) + 400, providerId: 'p', model: 'm', api: 'openai-completions',
+		baseUrl: 'https://example.invalid', address: 'https://example.invalid/v1/chat/completions',
+		kind: 'quick-action', status: 'ended', httpStatus: 200,
+		receipt: { reportedUsage: { prompt: 120, output: 30, total: 150 }, usageStatus: 'final' },
+		system: 'Rewrite text', messages: [{ role: 'user', content: '原文段落' }], output: '改写结果',
+	});
+	await standalone.record({
+		at: at(3, 10), endedAt: at(3, 10) + 200, providerId: 'p', model: 'm', api: 'openai-completions',
+		baseUrl: 'https://example.invalid', address: 'https://example.invalid/v1/chat/completions',
+		kind: 'completion', status: 'ended', httpStatus: 200,
+		receipt: { reportedUsage: { prompt: 40, output: 10, total: 50 }, usageStatus: 'final' },
+		messages: [{ role: 'user', content: '{"prefix":"你好","suffix":""}' }], output: '世界',
+	});
+	const merged = mergeModelTraces(conversations.modelTraces, standalone.traces);
+	const ledger = [
+		entry(at(3, 9), 150, { kind: 'quick-action' }),
+		entry(at(3, 10), 50, { kind: 'completion' }),
+		entry(at(3, 11), 300, { kind: 'main' }),
+	];
+	const { panel, click, page } = await openUsage(t, ledger, {}, false, merged);
+	const waitFor = async (selector: string) => {
+		for (let i = 0; i < 100 && !document.querySelector(selector); i++) await new Promise(resolve => window.setTimeout(resolve, 10));
+		assert.ok(document.querySelector(selector), selector);
+	};
+	await waitFor('.scribe-trace tbody tr');
+	const rows = Array.from(panel.querySelectorAll('.scribe-trace-by-session tbody tr')).map(row => row.textContent ?? '');
+	assert.equal(rows.length, 2);
+	assert.ok(rows.some(text => text.includes('Quick action') && text.includes('150')));
+	assert.ok(rows.some(text => text.includes('Inline completion') && text.includes('50')));
+	// 账本总消耗（500）高于当前轨迹（200）时给出轻量说明。
+	assert.match(panel.querySelector('.scribe-trace-summary')?.textContent ?? '', /deleted conversations/u);
+
+	// 悬停总消耗数值时展示按来源拆分的明细。
+	const value = panel.querySelector<HTMLElement>('.scribe-usage-metric-value')!;
+	dispatchInDom(() => fireEvent.pointerOver(value, { pointerType: 'mouse', clientX: 40, clientY: 40 }));
+	await waitFor('.scribe-usage-tip');
+	const tipText = document.querySelector('.scribe-usage-tip')?.textContent ?? '';
+	assert.match(tipText, /Conversations.*300/u);
+	assert.match(tipText, /Quick actions & annotations.*150/u);
+	assert.match(tipText, /Inline completion.*50/u);
+
+	// 点开独立轨迹条目可查看原始输入与输出。
+	click(within(panel).getByRole('button', { name: 'Quick action' }));
+	await waitFor('.scribe-trace-request');
+	const dialog = page.getByRole('dialog', { name: 'Quick action' });
+	assert.match(dialog.textContent ?? '', /原文段落/u);
+	assert.match(dialog.textContent ?? '', /改写结果/u);
 });

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ViewState, Workspace, WorkspaceLeaf } from 'obsidian';
 import { initializeLocalState, executionModeKey } from '../../orchestration/storage/localState';
-import type { ConversationSnapshot, ConversationSummary } from '../../types';
+import type { CommandScope, ConversationSnapshot, ConversationSummary } from '../../types';
 import type { ChatGoal } from '../chatGoal';
 import { replaceActiveTabPane, restoreChat } from '../chatTabWorkspace';
 import { readSubagentTabState, ConversationViews } from '../conversationViews';
@@ -203,26 +203,43 @@ void test('权限写入失败后，排队的界面更新不会重新保存失败
 	assert.deepEqual([...reopened.timelineExpanded()], ['tool:1']);
 });
 
-void test('已允许的命令只在本机同一工作目录按完整命令放行', async (t) => {
+void test('已允许的命令重开后仍按工作区、实际目录、解释器、沙箱与运行方式精确授权和撤销', async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), 'scribe-state-test-'));
 	t.after(() => rm(directory, { force: true, recursive: true }));
 	const path = join(directory, 'state.json');
 	const app = { secretStorage: testSecretStorage(), loadLocalStorage: () => undefined, saveLocalStorage: () => {} };
 	const state = await initializeLocalState(path, app, []);
-	assert.equal(state.isCommandApproved('/work/project', 'npm test'), false);
-	await state.approveCommand('/work/project', 'npm test');
-	await state.approveCommand('/work/project', 'npm run build');
-	assert.equal(state.isCommandApproved('/work/project', 'npm test'), true);
-	assert.equal(state.isCommandApproved('/work/project', 'npm test -- --watch'), false);
-	assert.equal(state.isCommandApproved('/other', 'npm test'), false);
+	const cwd = '/work/project';
+	const command = 'npm test';
+	const commandScope = { shell: 'Bash', binary: '/bin/bash', sandbox: 'unrestricted', directoryId: '[1,2]', background: false, timeout: 120000 } as const;
+	const sandboxed: CommandScope = { ...commandScope, sandbox: 'vault-write' };
+	await state.approveCommand(cwd, command); // 旧版存储的记录
+	assert.equal(state.isCommandApproved(cwd, command), false);
+	assert.equal(state.isCommandApproved(cwd, command, undefined, commandScope), false);
+	await state.approveCommand(cwd, command, undefined, commandScope);
+	await state.approveCommand(cwd, command, cwd, sandboxed);
+	await state.approveCommand(cwd, command, cwd, sandboxed);
+	await state.approveCommand(cwd, 'npm run build', cwd, commandScope);
+	sandboxed.timeout = 1;
 	const reopened = await initializeLocalState(path, app, []);
-	assert.equal(reopened.isCommandApproved('/work/project', 'npm test'), true);
-	assert.deepEqual(reopened.approvedCommands(), [
-		{ cwd: '/work/project', command: 'npm test' },
-		{ cwd: '/work/project', command: 'npm run build' },
-	]);
-	await reopened.removeApprovedCommand('/work/project', 'npm test');
-	assert.equal(reopened.isCommandApproved('/work/project', 'npm test'), false);
+	const list = reopened.approvedCommands();
+	assert.equal(list.length, 4);
+	assert.deepEqual(list[0], { cwd, command });
+	assert.equal(list[2]?.scope?.timeout, commandScope.timeout);
+	const scope = { ...commandScope, sandbox: 'vault-write' as const };
+	assert.equal(reopened.isCommandApproved(cwd, command, undefined, commandScope), true);
+	assert.equal(reopened.isCommandApproved(cwd, command, cwd, scope), true);
+	assert.equal(reopened.isCommandApproved(cwd, command, cwd, commandScope), false);
+	assert.equal(reopened.isCommandApproved(cwd, command, undefined, scope), false);
+	assert.equal(reopened.isCommandApproved(cwd, command + ' -- --watch', undefined, commandScope), false);
+	assert.equal(reopened.isCommandApproved('/other', command, undefined, commandScope), false);
+	list[1]!.scope!.shell = 'PowerShell';
+	assert.equal(reopened.isCommandApproved(cwd, command, undefined, commandScope), true);
+	await reopened.removeApprovedCommand(cwd, command, cwd, scope);
+	assert.equal(reopened.isCommandApproved(cwd, command, cwd, scope), false);
+	assert.equal(reopened.isCommandApproved(cwd, command, undefined, commandScope), true);
+	await reopened.removeApprovedCommand(cwd, command);
+	assert.equal(reopened.approvedCommands().length, 2);
 	await reopened.clearApprovedCommands();
 	assert.deepEqual(reopened.approvedCommands(), []);
 	assert.equal((await initializeLocalState(path, app, [])).approvedCommands().length, 0);

@@ -3,13 +3,14 @@ import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 import { editorInfoField, Notice, type Modal } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { mapQuickRange, quickReceiver } from '../../orchestration/quickAction';
+import { createObsidianLinkResolver, expandQuickActionLinks } from '../../orchestration/quickActionLinks';
 import { DEFAULT_QUICK_ACTIONS, visibleQuickEntries, type QuickAction } from '../../orchestration/settings/quickActions';
 import { createHostContentRoot } from '../../ui/host/createHostContentRoot';
 import { annotateSelection, saveSelectionAs } from '../annotations/editor';
 import { tr } from '../locales/translate';
 import { errorText } from '../skills/dialog';
 import { isPublicVaultItem } from '../vaultSuggestions';
-import { registerToolbarHold, selectionMatches, verifySelection, type QuickTarget } from './selection';
+import { holdSelectionHighlight, quickSelectionHighlight, registerToolbarHold, selectionMatches, verifySelection, type QuickTarget } from './selection';
 import { openQuickResult } from './result';
 import { QuickToolbar } from './toolbar';
 
@@ -25,8 +26,10 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 		private host?: HTMLElement;
 		private root?: ReturnType<typeof createHostContentRoot>;
 		private shown?: Target;
+		private shownHead?: number;
 		private shownSettings?: ReturnType<typeof settings>;
 		private tracked?: Target;
+		private releaseHighlight?: () => void;
 		private dismissed = false;
 		private held = false;
 		private pointer?: number;
@@ -126,7 +129,18 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 		private hide() {
 			if (!this.shown) return;
 			this.shown = undefined;
+			this.shownHead = undefined;
 			this.root?.render(null);
+		}
+
+		private highlight(target: Target) {
+			this.releaseHighlight?.();
+			const release = holdSelectionHighlight(this.view, target.from, target.to);
+			this.releaseHighlight = release;
+			return () => {
+				release();
+				if (this.releaseHighlight === release) this.releaseHighlight = undefined;
+			};
 		}
 
 		private dismiss = () => {
@@ -146,12 +160,19 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				this.hide();
 				return;
 			}
-			const coordinate = () => view.coordsAtPos(main.from, 1) ?? view.coordsAtPos(main.to, -1);
+			// 按活动选区光标（main.head）定位，避免长选区滚出首行后工具栏不可见。
+			const headBias: 1 | -1 = main.head >= main.anchor ? -1 : 1;
+			const fallbackBias: 1 | -1 = headBias === -1 ? 1 : -1;
+			const coordinate = () => view.coordsAtPos(main.head, headBias)
+				?? view.coordsAtPos(main.head, fallbackBias)
+				?? view.coordsAtPos(main.to, -1)
+				?? view.coordsAtPos(main.from, 1);
 			if (!coordinate()) { this.hide(); return; }
 			if (this.shown?.file === file && this.shown.text === text && this.shown.from === main.from && this.shown.to === main.to
-				&& this.shownSettings === config) return;
+				&& this.shownHead === main.head && this.shownSettings === config) return;
 			const target: Target = { from: main.from, to: main.to, text, file, path: file.path };
 			this.shown = target;
+			this.shownHead = main.head;
 			this.shownSettings = config;
 			if (!this.root) {
 				this.host = view.dom.createDiv({ cls: 'scribe-quick-editor-host' });
@@ -169,8 +190,17 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				collisionArea={viewport ? { root: viewport } : undefined}
 				dismiss={this.dismiss} dialog={() => {
 					if (!this.matches(target)) return;
+					this.tracked = target;
 					this.dismiss();
-					plugin.noteDialogs.open(target.file, { text: target.text, verify: () => this.verify(target) });
+					const release = this.highlight(target);
+					plugin.noteDialogs.open(target.file, {
+						text: target.text,
+						verify: () => this.verify(target),
+						onClose: () => {
+							if (this.tracked === target) this.tracked = undefined;
+							release();
+						},
+					});
 				}} copy={cut => void this.copy(target, cut)} action={entry => this.run(target, entry)}
 				annotate={kind => annotateSelection(this.view, kind)} />);
 		}
@@ -199,6 +229,9 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				if (cut) {
 					if (!await this.verify(target)) throw new Error(tr('copied-the-altered-selection-could-not-be-cut'));
 					this.view.dispatch({ changes: { from: target.from, to: target.to, insert: '' }, userEvent: 'delete.cut' });
+				} else if (!this.destroyed) {
+					// 键盘聚焦工具栏按钮点复制时焦点已离开编辑器，复制后归还焦点以保留原生选区高亮。
+					this.view.focus();
 				}
 			} catch (cause) { new Notice(errorText(cause)); }
 			finally { if (this.tracked === target) this.tracked = undefined; }
@@ -211,9 +244,11 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				const receiver = quickReceiver(entry, settings, communication.models);
 				this.tracked = target;
 				this.dismiss();
+				const release = this.highlight(target);
 				modal = openQuickResult(plugin, entry, {
 					text: target.text,
 					verify: () => this.verify(target),
+					expandSelection: (text, signal) => expandQuickActionLinks(text, target.path, createObsidianLinkResolver(plugin.app), signal),
 					// 保存为评论或备注后正文里随即出现标记，工具栏不再重新出现。
 					saveAs: async (kind, text) => {
 						const saved = await saveSelectionAs(this.view, kind, text);
@@ -228,7 +263,7 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 							selection: { anchor: from + this.view.state.toText(insert).length }, userEvent: 'input.scribe-quick-action' });
 						return true;
 					},
-				}, receiver, () => { modal = undefined; this.tracked = undefined; });
+				}, receiver, () => { modal = undefined; this.tracked = undefined; release(); });
 			} catch (cause) {
 				new Notice(errorText(cause));
 			}
@@ -236,6 +271,8 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 
 		destroy() {
 			this.destroyed = true;
+			this.releaseHighlight?.();
+			this.releaseHighlight = undefined;
 			this.offHold();
 			this.dropListeners?.();
 			this.offMigration();
@@ -244,7 +281,7 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 			this.host?.remove();
 		}
 	});
-	return [extensions, Prec.high(EditorView.domEventHandlers({
+	return [quickSelectionHighlight, extensions, Prec.high(EditorView.domEventHandlers({
 		keydown: (event, view) => view.plugin(extensions)?.keyDown(event) ?? false,
 	}))];
 }

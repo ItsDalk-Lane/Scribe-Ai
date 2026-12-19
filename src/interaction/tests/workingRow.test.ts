@@ -30,7 +30,7 @@ void test('shimmer uses the classic strength bands and loops at 30 characters pe
 	assert.equal(shimmerBands(1, timeAtStrength(0.21999)), '0');
 });
 
-void test('working intent follows the active call in the newest assistant reply', () => {
+void test('working intent follows the active call in the newest assistant reply and respects UI language', () => {
 	const messages: Message[] = [
 		{ role: 'assistant', content: '', toolCalls: [
 			{ id: '1', name: 'Read', input: { i: ' 正在读取设置。 ' } },
@@ -39,9 +39,11 @@ void test('working intent follows the active call in the newest assistant reply'
 		] },
 		{ role: 'tool', content: 'Settings', toolCallId: '1' },
 	];
-	assert.equal(workingIntent(messages, '1'), '正在读取设置');
-	assert.equal(workingIntent(messages, '2'), '正在核对模型角色');
-	assert.equal(workingIntent(messages, '3'), '正在核对模型角色');
-	assert.equal(workingIntent(messages), '正在核对模型角色');
-	assert.equal(workingIntent([...messages, { role: 'assistant', content: 'Continuing' }]), undefined);
+	assert.equal(workingIntent(messages, '1', 'zh-CN'), '正在读取设置');
+	assert.equal(workingIntent(messages, '2', 'zh-CN'), '正在核对模型角色');
+	assert.equal(workingIntent(messages, '3', 'zh-CN'), '正在核对模型角色');
+	assert.equal(workingIntent(messages, undefined, 'zh-CN'), '正在核对模型角色');
+	assert.equal(workingIntent(messages, '3', 'en'), 'Reading model roles');
+	assert.equal(workingIntent(messages, '1', 'en'), 'Reading');
+	assert.equal(workingIntent([...messages, { role: 'assistant', content: 'Continuing' }], undefined, 'zh-CN'), undefined);
 });

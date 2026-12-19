@@ -108,6 +108,8 @@ export function recordedTimeline(state: RunState, step?: RunStep, retries?: Save
 				item.result = {
 					callId: call.id, content: result.content, isError: result.isError ?? false,
 					...(result.execution && { execution: result.execution }),
+					...(result.fileRead && { fileRead: result.fileRead }),
+					...(result.approvalId && { approvalId: result.approvalId }),
 					...(result.shellStatus && { shellStatus: result.shellStatus }),
 					...(result.approvalReview && { approvalReview: result.approvalReview }),
 					...(result.changedPaths?.length && { changedPaths: result.changedPaths }),
@@ -220,7 +222,8 @@ function fileBackups(messages: readonly Message[]): FileBackupEntry[] {
 		if (message.toolName === 'Write' || message.toolName === 'Edit' || message.toolName === 'NotebookEdit'
 			|| message.toolName === deleteToolName) {
 			// 自动备份的结果已随旧对话保存。直接读取内置文件工具的完成回执即可恢复。
-			const receipt = /^已(?:更新|删除) ([^\r\n]+)。\n(?:[^\r\n]+\n)*(?:改动|删除)前的版本已备份到 ([^\r\n]+)。$/u.exec(message.content);
+			const receipt = /^(?:Updated|Deleted) ([^\r\n]+)\.\n(?:[^\r\n]+\n)*Backed up the original before (?:modification|deletion) to ([^\r\n]+)\.$/u.exec(message.content)
+				?? /^已(?:更新|删除) ([^\r\n]+)。\n(?:[^\r\n]+\n)*(?:改动|删除)前的版本已备份到 ([^\r\n]+)。$/u.exec(message.content);
 			const [, source, backup] = receipt ?? [];
 			if (source && backup && isFileBackupPath(backup)) backups.set(backup, source);
 			continue;

@@ -62,7 +62,9 @@ import type { ChatInitialDraft, ChatReferenceAddResult, ChatTabActivity } from '
 import type ScribeAiPlugin from '../main';
 import { MissingConversationError } from '../types';
 import type { ApprovalResult } from '../types';
+import { approvalLabel as approvalText } from './toolLanguage';
 import { approvalAllowed } from '../tools/support/approvalDecision';
+import { commandRule } from '../tools/support/commandApproval';
 import { useConversationActivity } from './components/ConversationActivity';
 import { ConversationLinks } from './components/ConversationCards';
 import { InteractiveViewContext } from './components/InteractiveViewCard';
@@ -144,6 +146,15 @@ interface ChatPaneProps {
 	onRefresh: (changedId?: string, read?: HistoryRead, recovered?: Promise<ConversationSummary | undefined>) => Promise<void>;
 	onFork: (conversation: ConversationSnapshot) => void;
 	onActivity: (id: string, activity: ChatTabActivity) => void;
+}
+
+// A stable ref changes the host only when the transcript appears or disappears.
+// Keep the original container for cleanup even if the host detaches the modal first.
+function markNoteTranscript(element: HTMLDivElement | null) {
+	const container = element?.closest('.scribe-note-dialog-container');
+	if (!container) return;
+	container.classList.add('has-transcript');
+	return () => container.classList.remove('has-transcript');
 }
 
 export default function App({ plugin, historyTrigger, conversation, mode, onModeChange, selected, open, conversations, localConversations, ensureIndex, readingHistory, historyFailed, initialError, initialDraft, noteDialog,
@@ -671,12 +682,13 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 
 	/** 模式切换由发起审批的任务在决定入盘后处理。 */
 	async function settleApproval(details: ChatRequestContent, result: ApprovalResult): Promise<ApprovalResult> {
-		const decision = typeof result === 'boolean' ? { allow: result } : result;
+		let decision = typeof result === 'boolean' ? { allow: result } : result;
 		if (details.kind !== 'approval' || !decision.allow) return decision;
 		const { approval } = details;
-		if (decision.remember && (approval.kind === 'shell' || approval.kind === 'vault-shell') && approval.after) {
-			try { await services.localState.approveCommand(approval.target, approval.after, approval.workspace); }
-			catch { /* 保存失败时仍保留这次允许，下次会再次询问。 */ }
+		const rule = decision.remember && commandRule(approval);
+		if (rule) {
+			try { await services.localState.approveCommand(rule.cwd, rule.command, rule.workspace, rule.scope); }
+			catch { decision = { ...decision, remember: false }; }
 		}
 		if (decision.switchMode === 'full-access' && !await confirmFullAccessFromApproval()) return { allow: false };
 		return decision;
@@ -1121,7 +1133,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	function approvalLabel({ approval }: AutoReviewDenial) {
-		return [approval.title, approval.target].filter(Boolean).join(' · ');
+		return [approvalText(approval.title), approval.target].filter(Boolean).join(' · ');
 	}
 
 	function getSlashSubcommands(): SlashSubcommand[] {
@@ -1217,7 +1229,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					: await controls.ui.choose(tr('choose-an-action-to-retry'), [...denials.current].reverse(), approvalLabel);
 				if (!denial) return false;
 				if (!await controls.ui.confirm(tr('approve-one-retry'),
-					[denial.approval.title, denial.approval.target, denial.approval.after].filter(Boolean).join('\n'), tr('approve-and-retry'))) return false;
+					[approvalText(denial.approval.title), denial.approval.target, denial.approval.after].filter(Boolean).join('\n'), tr('approve-and-retry'))) return false;
 				if (!visible.current || !denials.current.includes(denial) || slashUnavailable('approve', '')) return false;
 				denials.current = denials.current.filter(({ id }) => id !== denial.id);
 				const result = await runAuxiliary((signal) => denial.retry(signal));
@@ -1403,6 +1415,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		onArchive: confirmArchiveConversation, onDelete: confirmDeleteConversation,
 	};
 
+	const subscribeReferenceHistory = useCallback((listener: () => void) => activity.subscribeIndex(() => listener()), [activity]);
 	const historyNavigation = selected && historyTrigger && <ChatNavigation app={plugin.app} trigger={historyTrigger} conversations={conversations} conversationId={conversationId} failed={historyFailed}
 		sessions={sessions} localConversations={localConversations}
 		disabled={loading || managingHistory}
@@ -1416,7 +1429,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	);
 
 	return <MetricPopoverProvider>
-		<div ref={noteDialog ? undefined : chatStatusBarSpace} className="scribe-app" data-layout={landing ? 'landing' : 'conversation'} onKeyDown={(event) => {
+		<div ref={noteDialog ? (noteVisible ? markNoteTranscript : undefined) : chatStatusBarSpace}
+			className="scribe-app" data-layout={landing ? 'landing' : 'conversation'} onKeyDown={(event) => {
 			if (!busy || event.defaultPrevented || composerShortcut(event.nativeEvent) !== 'escape'
 				|| !(event.target instanceof Element) || !event.currentTarget.contains(event.target)
 				|| event.target.closest('select, [role="dialog"], .scribe-subagents-panel')) return;
@@ -1463,6 +1477,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					app: services.app, refs, quotes, onAdd: addRef, onAddQuote: addQuote, genericWorkspace,
 					activeNote: genericWorkspace ? undefined : noteDialog ? () => noteDialog.path : plugin.activeNote.note,
 					conversationStore: services.orchestration.conversations, conversationIndex: ensureIndex ? undefined : conversations,
+					subscribeHistory: subscribeReferenceHistory,
 					onRemove: (path) => { setSkillScope(undefined); setRefs((previous) => previous.filter((ref) => ref.path !== path)); },
 					onRemoveQuotes: (removed) => setQuotes((previous) => previous.filter((quote) => !removed.includes(quote))),
 				}}

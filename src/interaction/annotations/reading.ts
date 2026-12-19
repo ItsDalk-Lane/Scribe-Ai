@@ -177,10 +177,10 @@ class ReadingAnnotations {
 			const kind: AnnotationKind = record.kind;
 			if (item.lost) {
 				// 失联图标留在最后一次已知的位置所在的段落开头。
-				element.prepend(createAnnotationIcon({ id: record.id, kind, lost: true, label: label(record, true) }));
+				element.prepend(createAnnotationIcon({ id: record.id, kind, lost: true, label: label(record, true) }, doc));
 				continue;
 			}
-			const icon = () => createAnnotationIcon({ id: record.id, kind, label: label(record, false) });
+			const icon = () => createAnnotationIcon({ id: record.id, kind, label: label(record, false) }, doc);
 			// 评论与备注落在同一段文字上：共用同一个标记，图标评论在前、备注在后。
 			const shared = done.find(entry => entry.from === item.from && entry.to === item.to);
 			if (shared) {
@@ -199,7 +199,7 @@ class ReadingAnnotations {
 			const start = map.at(at), end = map.at(at + needle.length, true);
 			// 跨出所在段落的文字（比如引了两个列表项）没法用一个标记包住，阅读视图里不画。
 			if (blockOf(start.node) !== blockOf(end.node)) continue;
-			const span = createAnnotationMark(kind);
+			const span = createAnnotationMark(kind, doc);
 			this.marked.set(span, [record]);
 			span.dataset.scribeAnnotation = record.id;
 			wrapText(doc, span, start, end);
@@ -218,15 +218,15 @@ class ReadingAnnotations {
 	}
 
 	private iconOf(event: Event) {
-		const win = this.root.ownerDocument.defaultView;
-		return win && event.target instanceof win.Element ? event.target.closest<HTMLElement>('.scribe-annotation-icon') : null;
+		const target = event.target as Node | null;
+		return target?.nodeType === 1 ? (target as Element).closest<HTMLElement>('.scribe-annotation-icon') : null;
 	}
 
 	private onOver = (event: PointerEvent) => {
 		if (event.pointerType !== 'mouse') return;
 		const icon = this.iconOf(event);
-		const win = this.root.ownerDocument.defaultView;
-		if (!icon || (win && event.relatedTarget instanceof win.Node && icon.contains(event.relatedTarget))) return;
+		const related = event.relatedTarget as Node | null;
+		if (!icon || (related && typeof related.nodeType === 'number' && icon.contains(related))) return;
 		const record = this.recordOf(icon.dataset.scribeAnnotation);
 		if (record) this.overlays.hover(icon, record);
 	};
@@ -234,8 +234,8 @@ class ReadingAnnotations {
 	private onOut = (event: PointerEvent) => {
 		// 指针还在图标内部移动不算离开。
 		const icon = this.iconOf(event);
-		const win = this.root.ownerDocument.defaultView;
-		if (!icon || (win && event.relatedTarget instanceof win.Node && icon.contains(event.relatedTarget))) return;
+		const related = event.relatedTarget as Node | null;
+		if (!icon || (related && typeof related.nodeType === 'number' && icon.contains(related))) return;
 		this.overlays.unhover();
 	};
 

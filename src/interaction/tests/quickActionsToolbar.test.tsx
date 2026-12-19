@@ -87,4 +87,51 @@ void test('the quick toolbar overflow uses a vertical ellipsis and group submenu
 	leave(groupTrigger);
 	leave(more);
 	await waitFor(() => assert(!document.querySelector('.scribe-quick-menu')));
+
+	// 快捷操作工具栏本身默认显示在光标锚点下方。
+	const toolbarPositioner = document.querySelector('.scribe-quick-toolbar')!
+		.closest('.scribe-ui-popover-positioner')!;
+	assert.equal(toolbarPositioner.getAttribute('data-side'), 'bottom');
+});
+
+void test('选区高亮在弹层接管焦点期间持续存在，支持文档变更映射且按所有者安全释放', async t => {
+	const mock = registerHooks({
+		resolve: (id, context, next) => id === 'obsidian'
+			? { url: 'test:quick-highlight-host', format: 'commonjs', shortCircuit: true } : next(id, context),
+		load: (url, context, next) => url === 'test:quick-highlight-host' ? {
+			format: 'commonjs', shortCircuit: true, source: 'exports.editorInfoField = {};',
+		} : next(url, context),
+	});
+	t.after(() => mock.deregister());
+	const { EditorState } = await import('@codemirror/state');
+	const { EditorView } = await import('@codemirror/view');
+	const { quickSelectionHighlight, holdSelectionHighlight } = await import('../quickActions/selection');
+	const { container: parent } = renderInDom(t, null);
+	const view = new EditorView({
+		state: EditorState.create({
+			doc: '第一段待选内容\n第二段待选内容\n第三段',
+			extensions: [quickSelectionHighlight],
+		}),
+		parent,
+	});
+	t.after(() => { view.destroy(); });
+	const marks = () => Array.from(view.contentDOM.querySelectorAll('.scribe-quick-selection-highlight')).map(el => el.textContent);
+
+	// 跨行选区加上背景高亮。
+	const firstRelease = holdSelectionHighlight(view, 0, 15);
+	assert.deepEqual(marks(), ['第一段待选内容', '第二段待选内容']);
+
+	// 前方插入文字时高亮自动跟随映射。
+	view.dispatch({ changes: { from: 0, insert: '前缀' } });
+	assert.deepEqual(marks(), ['第一段待选内容', '第二段待选内容']);
+
+	// 新高亮接管后，旧的释放回调不会误清当前高亮。
+	const secondRelease = holdSelectionHighlight(view, 18, 21);
+	assert.deepEqual(marks(), ['第三段']);
+	firstRelease();
+	assert.deepEqual(marks(), ['第三段']);
+
+	// 当前所有者释放后高亮清除。
+	secondRelease();
+	assert.deepEqual(marks(), []);
 });

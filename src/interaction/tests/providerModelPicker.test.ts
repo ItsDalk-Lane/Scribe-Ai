@@ -238,6 +238,7 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	assert.deepEqual(requests, [
 		{ url: 'https://after.test/models', auth: 'Bearer draft-fixture-key' },
 		{ url: 'https://after.test/v1/models', auth: 'Bearer draft-fixture-key' },
+		{ url: 'https://models.dev/api.json', auth: null },
 	]);
 	assert.equal(address.value, 'https://after.test/v1');
 	assert.ok(!trigger(draft).disabled && !fetchButton.disabled && !spinner());

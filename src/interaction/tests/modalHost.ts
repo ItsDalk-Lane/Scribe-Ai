@@ -32,8 +32,10 @@ export function mockModalHost(t: TestContext) {
 					for (const [key, value] of Object.entries(attr ?? {})) node.setAttribute(key, value);
 					return node;
 				}
-				Object.assign(global, { createEl: (tag, options) => detach(tag, options), createDiv: options => detach('div', options),
-					createSpan: options => detach('span', options) });
+				const helpers = { createEl: (tag, options) => detach(tag, options), createDiv: options => detach('div', options),
+					createSpan: options => detach('span', options) };
+				Object.assign(global, helpers);
+				Object.assign(window, helpers);
 				Object.assign(window.HTMLElement.prototype, {
 					createEl(tag, options) { return append(this, tag, options); },
 					createDiv(options) { return append(this, 'div', options); },

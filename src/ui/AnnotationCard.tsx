@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ComponentProps, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useRef, type ComponentProps, type PointerEvent, type ReactNode } from 'react';
 import { Button } from './Button';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
@@ -36,12 +36,42 @@ export interface AnnotationComposerProps {
 export function AnnotationComposer({ anchor, 'aria-label': label, placeholder, aiLabel, deleteLabel, reattachLabel,
 	value, busy, status, collisionArea, onChange, onGenerate, onStop, onDelete, onReattach, onDismiss }: AnnotationComposerProps) {
 	const input = useRef<HTMLTextAreaElement>(null);
-	useLayoutEffect(() => {
-		const element = input.current;
+	// 弹层内容在边界就绪后才真正挂入 DOM：用回调 ref 在输入框挂载时立即聚焦，把光标放回末尾并滚到底部。
+	const bindInput = useCallback((element: HTMLTextAreaElement | null) => {
+		input.current = element;
 		if (!element) return;
-		// 出现后焦点进入输入框，光标停在末尾。
 		element.focus({ preventScroll: true });
-		element.setSelectionRange(element.value.length, element.value.length);
+		const end = element.value.length;
+		element.setSelectionRange(end, end);
+		element.scrollTop = element.scrollHeight;
+		const win = element.ownerDocument.defaultView;
+		if (!win) return;
+		let frame: number | undefined;
+		let touched = false;
+		const cancel = () => {
+			touched = true;
+			if (frame !== undefined) {
+				win.cancelAnimationFrame(frame);
+				frame = undefined;
+			}
+		};
+		element.addEventListener('pointerdown', cancel, { once: true });
+		element.addEventListener('keydown', cancel, { once: true });
+		element.addEventListener('wheel', cancel, { once: true });
+		frame = win.requestAnimationFrame(() => {
+			frame = undefined;
+			if (touched || element.ownerDocument.activeElement !== element) return;
+			// 弹层完成可用高度测量后可能收紧最大高度，再同步一次滚动到底部让末尾光标可见。
+			if (element.selectionStart === end && element.selectionEnd === end) {
+				element.scrollTop = element.scrollHeight;
+			}
+		});
+		return () => {
+			cancel();
+			element.removeEventListener('pointerdown', cancel);
+			element.removeEventListener('keydown', cancel);
+			element.removeEventListener('wheel', cancel);
+		};
 	}, []);
 	const dismiss = (reason: string) => {
 		if (busy) { if (reason !== 'outside-press') onStop?.(); return; }
@@ -53,12 +83,12 @@ export function AnnotationComposer({ anchor, 'aria-label': label, placeholder, a
 		event.preventDefault();
 		if (!(event.target as Element).closest?.('button')) input.current?.focus({ preventScroll: true });
 	};
-	// 打开后由弹层把焦点放进第一个可输入的控件，也就是输入框本身。
+	// 初始焦点交由输入框自身的挂载回调接管，避免弹层异步聚焦时把光标放回内容开头。
 	return <Popover open anchor={anchor} side="bottom" align="start" sideOffset={6} collisionPadding={6} collisionArea={collisionArea}
-		finalFocus={false} onOpenChange={(open, detail) => { if (!open) dismiss(detail.reason); }} onPointerDown={keepFocus}
+		initialFocus={false} finalFocus={false} onOpenChange={(open, detail) => { if (!open) dismiss(detail.reason); }} onPointerDown={keepFocus}
 		ref={fitPopupToAvailableSpace} className="scribe-annotation-composer" role="group" aria-label={label}>
 		<div className="scribe-annotation-field">
-			<Textarea ref={input} className="scribe-annotation-input" rows={1} value={value} placeholder={placeholder}
+			<Textarea ref={bindInput} className="scribe-annotation-input" rows={1} value={value} placeholder={placeholder}
 				aria-label={placeholder} readOnly={busy} onChange={event => onChange(event.currentTarget.value)} />
 			{status && <p className="scribe-annotation-status" role="status" data-tone={status.tone}>
 				{status.tone && <Icon name="circle-alert" size="sm" />}{status.text}

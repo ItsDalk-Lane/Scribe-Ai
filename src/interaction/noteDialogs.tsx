@@ -17,6 +17,7 @@ import { isPublicVaultItem } from './vaultSuggestions';
 interface SelectionQuote {
 	text: string;
 	verify(): Promise<boolean>;
+	onClose?: () => void;
 }
 
 export class NoteDialogs {
@@ -180,6 +181,7 @@ export class NoteDialogs {
 			if (current()) this.modal = undefined;
 			resize();
 			mount.unmount();
+			selection?.onClose?.();
 		};
 		modal.open();
 		void openSnapshot(historyId, selection).catch(fail);

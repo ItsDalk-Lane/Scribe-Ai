@@ -41,6 +41,24 @@ void test('composer context rows reconcile to the existing headline and omit abs
 	assert.equal(memory.items.reduce((total, { tokens }) => total + tokens, 0), memory.tokens);
 	assert.deepEqual(contextWindowRows({ ...context, breakdown: undefined }), []);
 	assert.equal(conversationMetrics([state([{ ...assistant, usageStatus: 'provisional' }])]).context, undefined);
+
+	// 兼容 Anthropic 代理只上报 input_tokens（省略缓存字段）时仍按实报计算上下文占用。
+	const inputOnly: Message = {
+		role: 'assistant', content: 'Done',
+		reportedUsage: { input: 120, output: 10 },
+		metrics: { endedAt: 1000, modelMs: 1, contextWindow: 1000 },
+	};
+	assert.deepEqual(conversationMetrics([state([inputOnly])]).context, { prompt: 120, capacity: 1000, remaining: 880, percent: 12 });
+
+	// 本地模型完全未实报 prompt 时，回退使用本地估算值并标记 estimated: true。
+	const estimatedOnly: Message = {
+		role: 'assistant', content: 'Done',
+		reportedUsage: { output: 20 }, estimatedUsage: { prompt: 97, total: 117 },
+		metrics: { endedAt: 1000, modelMs: 1, contextWindow: 1000 },
+	};
+	assert.deepEqual(conversationMetrics([state([estimatedOnly])]).context, {
+		prompt: 97, capacity: 1000, remaining: 903, percent: 9.7, estimated: true,
+	});
 });
 
 function saved(messages: Message[], status?: RunStatus) {
@@ -212,6 +230,10 @@ void test('round and conversation metrics use measured timings and provider toke
 	const first = state([output, { role: 'tool', content: 'result', toolCallId: read.id, toolDurationMs: 137 }]);
 	const second = { ...state([next]), taskId: 'second' };
 	const metrics = conversationMetrics([first, second]);
+	const overlapping = state([...first.messages,
+		{ role: 'tool', content: 'in parallel', toolCallId: 'b', toolDurationMs: 120, toolActiveMs: 0 },
+		{ role: 'tool', content: 'next window', toolCallId: 'c', toolDurationMs: 90, toolActiveMs: 50 }]);
+	assert.equal(conversationMetrics([overlapping]).toolMs, 187);
 	const main = { count: 2, prompt: 851, input: 300, cacheRead: 500, cacheWrite: 51, output: 75, total: 926,
 		hit: 500 / 851, partial: { cost: { value: 1, reported: 1 } } };
 	assert.deepEqual(metrics, {

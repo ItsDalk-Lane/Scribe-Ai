@@ -33,6 +33,8 @@ void test('saved memory dialogs refresh the shared body and keep edit and deleti
 		return name;
 	});
 	t.mock.method(fs, 'lstat', async (path: PathLike) => {
+		const value = files.get(String(path));
+		if (value !== undefined) return { size: Buffer.byteLength(value), nlink: 1, isFile: () => true } as Awaited<ReturnType<typeof fs.lstat>>;
 		if (!directories.has(String(path))) throw missing();
 		return { isDirectory: () => true } as Awaited<ReturnType<typeof fs.lstat>>;
 	});

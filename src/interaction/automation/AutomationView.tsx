@@ -418,7 +418,7 @@ export function AutomationPanel({ plugin, onNavigate }: { plugin: ScribeAiPlugin
 							<Icon name="refresh-cw" />{tr('automation-retry')}
 						</Button></div>
 					</div>
-					: pristine ? <div className="scribe-automation-empty">
+					: pristine ? <div className="scribe-automation-empty is-pristine">
 						<div className="scribe-automation-hero">
 							<Icon className="scribe-automation-hero-icon" name="alarm-clock" size="md" />
 							<h2>{tr('automation-empty-heading')}</h2>

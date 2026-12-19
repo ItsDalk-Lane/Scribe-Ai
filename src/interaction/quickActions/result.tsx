@@ -14,6 +14,7 @@ import { quickModelLabel } from './actionEditor';
 interface ResultTarget {
 	text: string;
 	verify: () => Promise<boolean>;
+	expandSelection?: (text: string, signal: AbortSignal) => Promise<string>;
 	write: (text: string, mode: 'replace' | 'append') => Promise<boolean>;
 	/** 把结果的可见文字保存为选区的评论或备注；返回 false 表示被拒绝，弹窗不关闭 */
 	saveAs?: (kind: AnnotationKind, text: string) => Promise<boolean>;
@@ -56,7 +57,7 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 		setStatus(tr('generating'));
 		void streamQuickAction({
 			action, receiver, selection: target.text, settings: plugin.services.settings, models: plugin.services.communication.models,
-			signal: controller.signal, verifySelection: target.verify, onText: text => {
+			signal: controller.signal, verifySelection: target.verify, expandSelection: target.expandSelection, onText: text => {
 				if (controller.signal.aborted) return;
 				latest = text;
 				setValue(text);

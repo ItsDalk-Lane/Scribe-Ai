@@ -14,9 +14,16 @@ export function UsageMetrics({ summary, metric, onMetric }: { summary: UsageSumm
 	const { text, f } = useUsageLocale();
 	const hover = useUsageHover();
 	const peakAt = summary.peakDay ? localTime(summary.peakDay, '00:00') : undefined;
+	const hasNonConversation = summary.bySource.completion > 0 || summary.bySource.quickAction > 0;
+	const sourceRows = hasNonConversation ? [
+		...(summary.bySource.conversation > 0 ? [{ label: text.sourceConversation, value: exactNumber(summary.bySource.conversation) }] : []),
+		...(summary.bySource.quickAction > 0 ? [{ label: text.sourceQuickAction, value: exactNumber(summary.bySource.quickAction) }] : []),
+		...(summary.bySource.completion > 0 ? [{ label: text.sourceCompletion, value: exactNumber(summary.bySource.completion) }] : []),
+	] : [];
 	const cards: Card[] = [
 		{ metric: 'tokens', title: text.totalTokens, value: compactTokens(summary.tokens, f.language), help: text.totalTokensHelp,
 			tip: { title: text.tokensTip, rows: [{ label: text.tokens, value: exactNumber(summary.tokens), dot: 'chart' },
+				...sourceRows,
 				...(summary.unreported ? [{ label: fill(text.unreported, { count: summary.unreported }) }] : [])] } },
 		{ metric: 'requests', title: text.totalRequests, value: exactNumber(summary.requests),
 			tip: { title: text.requestsTip, rows: [{ label: text.requests, value: fill(text.times, { count: exactNumber(summary.requests) }), dot: 'chart' }] } },

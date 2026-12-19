@@ -1,3 +1,5 @@
+import { selectUiText } from '../uiLanguage';
+import { videoNoticeText } from '../../orchestration/videoNotices';
 import { tr } from '../locales/translate';
 import { Button } from '../../ui/Button';
 import type { App } from 'obsidian';
@@ -9,10 +11,10 @@ import GeneratedMedia from './GeneratedMedia';
 interface VideoJobService {
 	list(conversationId: string): Promise<SavedVideoJob[]>;
 	subscribe(conversationId: string, listener: () => void): () => void;
-	recover(conversationId: string): Promise<void>;
+	recover(conversationId: string, confirmedJob?: string): Promise<void>;
 }
 
-export const GeneratedVideoJobsContext = createContext<{ jobs?: SavedVideoJob[]; recover(): Promise<void> } | undefined>(undefined);
+export const GeneratedVideoJobsContext = createContext<{ jobs?: SavedVideoJob[]; recover(id: string): Promise<void> } | undefined>(undefined);
 
 export function GeneratedVideoJobsProvider({ conversationId, service, children }: {
 	conversationId: string; service?: VideoJobService; children: ReactNode;
@@ -35,7 +37,7 @@ export function GeneratedVideoJobsProvider({ conversationId, service, children }
 	}, [conversationId, service]);
 	return <GeneratedVideoJobsContext.Provider value={service && {
 		jobs: snapshot?.conversationId === conversationId ? snapshot.jobs : undefined,
-		recover: () => service.recover(conversationId),
+		recover: id => service.recover(conversationId, id),
 	}}>{children}</GeneratedVideoJobsContext.Provider>;
 }
 
@@ -61,7 +63,7 @@ export function GeneratedVideoJobCard({ app, id }: { app: App; id: string }) {
 	return <section className="scribe-generated-video-job" aria-label={label}>
 		<div role="status">
 			<strong>{label}</strong>
-			{(job.error || job.detail) && <div>{job.error || job.detail}</div>}
+			{(job.error || job.detail) && <div>{job.error ? selectUiText(videoNoticeText(job.error)) : job.detail}</div>}
 			{canRecover && failed && <div>{tr('could-not-check-the-video-job')}</div>}
 		</div>
 		{job.media && <GeneratedMedia app={app} media={[job.media]} />}
@@ -69,7 +71,7 @@ export function GeneratedVideoJobCard({ app, id }: { app: App; id: string }) {
 			if (!context) return;
 			setChecking(true);
 			setFailed(false);
-			void context.recover().catch(() => setFailed(true)).finally(() => setChecking(false));
+			void context.recover(id).catch(() => setFailed(true)).finally(() => setChecking(false));
 		}}>{tr('resume-checking')}</Button>}
 	</section>;
 }

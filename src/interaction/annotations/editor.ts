@@ -12,7 +12,7 @@ import { mapQuickRange } from '../../orchestration/quickAction';
 import { applyAnnotationTones, createAnnotationIcon } from '../../ui/annotationMark';
 import { tr } from '../locales/translate';
 import { isPublicVaultItem } from '../vaultSuggestions';
-import { holdQuickToolbar, selectionTarget, verifyNote, verifySelection, type QuickTarget } from '../quickActions/selection';
+import { holdQuickToolbar, holdSelectionHighlight, selectionTarget, verifyNote, verifySelection, type QuickTarget } from '../quickActions/selection';
 import { AnnotationOverlayHost, annotationErrorText, type AnnotationAnchor, type EditSession } from './overlays';
 import { openAnnotation } from './navigation';
 
@@ -48,8 +48,8 @@ class IconWidget extends WidgetType {
 		return tr(this.record.kind === 'comment' ? (this.lost ? 'annotation-lost-comment-card' : 'annotation-comment-card')
 			: (this.lost ? 'annotation-lost-remark-card' : 'annotation-remark-card'), { body: this.record.body });
 	}
-	toDOM() {
-		return createAnnotationIcon({ id: this.record.id, kind: this.record.kind, lost: this.lost, label: this.label });
+	toDOM(view: EditorView) {
+		return createAnnotationIcon({ id: this.record.id, kind: this.record.kind, lost: this.lost, label: this.label }, view.dom.ownerDocument);
 	}
 	ignoreEvent() { return true; }
 }
@@ -115,12 +115,14 @@ class AnnotationEditor {
 	private destroyed = false;
 	private offStore: () => void;
 	private offSettings: () => void;
+	private releaseHighlight?: () => void;
 
 	constructor(readonly view: EditorView, private plugin: ScribeAiPlugin) {
 		this.overlays = new AnnotationOverlayHost({
 			// 弹层限制在编辑器的滚动区域内。
 			root: view.dom, collisionArea: { root: view.scrollDOM },
 			edit: (record, anchor) => this.open(record, anchor), focus: () => { if (!this.destroyed) view.focus(); },
+			onDismiss: () => { this.clearHighlight(); },
 		}, { peers: record => this.service.peers(record), openPeer: record => void openAnnotation(plugin, record) });
 		this.file = this.currentFile;
 		this.paintTones();
@@ -187,8 +189,8 @@ class AnnotationEditor {
 	}
 
 	private iconOf(event: Event) {
-		const win = this.view.dom.ownerDocument.defaultView;
-		return win && event.target instanceof win.Element ? event.target.closest<HTMLElement>('.scribe-annotation-icon') : null;
+		const target = event.target as Node | null;
+		return target?.nodeType === 1 ? (target as Element).closest<HTMLElement>('.scribe-annotation-icon') : null;
 	}
 
 	private recordOf(id: string | undefined) {
@@ -198,8 +200,8 @@ class AnnotationEditor {
 	private onOver = (event: PointerEvent) => {
 		if (event.pointerType !== 'mouse') return;
 		const icon = this.iconOf(event);
-		const win = this.view.dom.ownerDocument.defaultView;
-		if (!icon || (win && event.relatedTarget instanceof win.Node && icon.contains(event.relatedTarget))) return;
+		const related = event.relatedTarget as Node | null;
+		if (!icon || (related && typeof related.nodeType === 'number' && icon.contains(related))) return;
 		const record = this.recordOf(icon.dataset.scribeAnnotation);
 		if (record) this.overlays.hover(icon, record);
 	};
@@ -207,8 +209,8 @@ class AnnotationEditor {
 	private onOut = (event: PointerEvent) => {
 		// 指针还在图标内部移动不算离开。
 		const icon = this.iconOf(event);
-		const win = this.view.dom.ownerDocument.defaultView;
-		if (!icon || (win && event.relatedTarget instanceof win.Node && icon.contains(event.relatedTarget))) return;
+		const related = event.relatedTarget as Node | null;
+		if (!icon || (related && typeof related.nodeType === 'number' && icon.contains(related))) return;
 		this.overlays.unhover();
 	};
 
@@ -232,11 +234,23 @@ class AnnotationEditor {
 		return true;
 	}
 
+	private highlight(from: number, to: number) {
+		this.clearHighlight();
+		this.releaseHighlight = holdSelectionHighlight(this.view, from, to);
+	}
+
+	private clearHighlight() {
+		this.releaseHighlight?.();
+		this.releaseHighlight = undefined;
+	}
+
 	private open(record: Annotation, anchor?: AnnotationAnchor) {
 		const item = this.placements.find(placement => placement.record === record);
 		if (!item) return;
 		anchor ??= this.view.contentDOM.querySelector<HTMLElement>(`.scribe-annotation-icon[data-scribe-annotation="${record.id}"]`)
 			?? this.rangeAnchor(() => rangeRect(this.view, item.from, Math.max(item.from, item.to)));
+		if (!item.lost && item.from < item.to) this.highlight(item.from, item.to);
+		else this.clearHighlight();
 		this.overlays.show({ mode: 'edit', session: this.editSession(record, anchor) });
 	}
 
@@ -250,6 +264,7 @@ class AnnotationEditor {
 		holdQuickToolbar(this.view);
 		const existing = this.placements.find(item => !item.lost && item.record.kind === kind && overlaps(item, target));
 		if (existing) { this.open(existing.record); return; }
+		this.highlight(target.from, target.to);
 		this.overlays.show({ mode: 'edit', session: this.newSession(kind, target) });
 	}
 

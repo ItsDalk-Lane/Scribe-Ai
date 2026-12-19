@@ -43,6 +43,7 @@ const labels = {
 	collapse: ['Collapse', '收起', '收起'],
 	more: ['Show more', '显示更多', '顯示更多'],
 	refresh: ['Refresh requests', '刷新调用记录', '重新整理呼叫記錄'],
+	ledgerDeltaNote: ['Total usage also retains deleted conversations and earlier requests without trace logs.', '总消耗还包含已删除对话及更早未保留轨迹日志的请求。', '總消耗亦包含已刪除對話及更早未保留軌跡日誌的請求。'],
 } satisfies Record<string, Localized<string>>;
 
 const parts: Record<PartKind, Localized<string>> = {
@@ -65,6 +66,8 @@ const sources: Record<TraceSource, Localized<string>> = {
 	document: ['Document analysis', '文档分析', '文件分析'],
 	video: ['Video analysis', '视频分析', '影片分析'],
 	media: ['Media', '媒体', '媒體'],
+	'quick-action': ['Quick action', '快捷操作', '快捷操作'],
+	completion: ['Inline completion', '行内补全', '行內補全'],
 	other: ['Other', '其他', '其他'],
 };
 const statuses: Record<TraceStatus, Localized<string>> = {

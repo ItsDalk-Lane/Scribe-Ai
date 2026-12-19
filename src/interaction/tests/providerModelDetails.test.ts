@@ -38,7 +38,7 @@ void test('Bailian account IDs receive capabilities from the matching plan and k
 	const { ConfigureProviderModal } = await import('../ProviderConfigModal');
 	const { uiText } = await import('../uiText');
 	const ui = uiText();
-	const ids = ['qwen4-max', 'deepseek-v4.1-flash-1017', 'future-vision', 'opaque-account-model'];
+	const ids = ['qwen4-max', 'deepseek-v4.1-flash-1017', 'future-vision', 'deepseek-v4.1-flash-1214', 'opaque-account-model'];
 	const doc = testWindow.document as unknown as Document;
 	const modalHost = doc.body.createDiv();
 	t.after(() => modalHost.remove());
@@ -63,7 +63,9 @@ void test('Bailian account IDs receive capabilities from the matching plan and k
 		if (url.hostname === 'pi.dev') return new Response(null, { status: 404 });
 		if (url.hostname === 'models.dev') return Response.json({ 'alibaba-token-plan-cn': {
 			api: 'https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1', npm: '@ai-sdk/openai-compatible',
-			models: { 'opaque-account-model': { tool_call: true } },
+			models: {
+				'deepseek-v4.1-flash-1214': { tool_call: true, reasoning: true, limit: { context: 1_000_000, output: 384_000 }, modalities: { input: ['text', 'image'], output: ['text'] } },
+			},
 		} });
 		assert.equal(url.hostname, 'help.aliyun.com');
 		if (!docsAvailable) return new Response(null, { status: 503 });
@@ -107,7 +109,9 @@ void test('Bailian account IDs receive capabilities from the matching plan and k
 	const expected = [
 		['qwen4-max', ['eye', 'video', 'lightbulb', 'wrench', 'braces']],
 		['deepseek-v4.1-flash-1017', ['eye', 'lightbulb', 'wrench', 'braces']],
-		['future-vision', ['eye', 'lightbulb']], ['opaque-account-model', []],
+		['future-vision', ['eye', 'lightbulb']],
+		['deepseek-v4.1-flash-1214', ['eye', 'lightbulb', 'wrench']],
+		['opaque-account-model', []],
 	];
 	assert.deepEqual(rows.map((row) => [row.querySelector('.scribe-model-panel-name')?.textContent, badges(row)]), expected);
 	assert.match(panel.textContent ?? '', new RegExp(ui.modelsMissingCapabilities, 'u'));
@@ -255,7 +259,7 @@ void test('a provider lists only text models and integrated specialised models, 
 	const saved = first.plugin.services.settings.providerModelDetails?.opencode;
 	assert.ok(saved);
 	assert.deepEqual(Object.fromEntries(Object.entries(saved.models).map(([id, facts]) => [id, facts.type])), { [chat]: 'text', [image]: 'image' });
-	assert.equal(saved.models[chat]?.evidence, undefined);
+	assert.equal(saved.models[chat]?.evidence?.type?.source, 'provider');
 	// 目录里排在首位的关闭档位记成「可以关闭」及它的关闭值，并在原位换成标准的「关」。
 	assert.equal(saved.models[chat]?.thinkingOff, 'none');
 	assert.deepEqual(saved.models[chat]?.reportedThinkingLevels, ['off', 'high']);
@@ -277,9 +281,11 @@ void test('a provider lists only text models and integrated specialised models, 
 	// 这个型号在内置目录里标成不能关闭推理，服务商官方目录说能关闭：解锁，「关」排在首位，也仍是默认档位。
 	assert.deepEqual(models.thinkingOptions({ providerId: 'opencode', model: chat }), { levels: ['off', 'high'], level: 'off' });
 
-	// Facts confirmed on one address and protocol do not follow the provider to another connection.
+	// Switching protocol drops protocol-bound fields (connectionProtocol) while keeping intrinsic facts (type/contextWindow).
 	restarted.plugin.services.settings.communication.protocols.opencode = 'openai-responses';
-	assert.equal(modelCatalog.details('opencode', image), undefined);
+	assert.equal(modelCatalog.protocol('opencode', image), undefined);
+	assert.equal(modelCatalog.details('opencode', image)?.type, 'image');
+	assert.equal(modelCatalog.details('opencode', image)?.connectionProtocol, undefined);
 	delete restarted.plugin.services.settings.communication.protocols.opencode;
 	assert.equal(modelCatalog.details('opencode', image)?.type, 'image');
 
@@ -314,26 +320,35 @@ void test('a provider lists only text models and integrated specialised models, 
 		['local-embedding', { type: 'embedding', inputModalities: ['text'], evidence: { type: { source: 'provider', conflict: true } } }],
 		['local-chat', { type: 'text', tools: true, thinkingOff: false, evidence: { tools: { source: 'provider' } } }],
 	]));
-	assert.deepEqual(local.providerModelDetails?.[endpoint.id]?.models,
-		{ 'local-embedding': { inputModalities: ['text'] }, 'local-chat': { type: 'text', tools: true, thinkingOff: false } });
+	// 冲突字段不再被删除，按确定值保留并记录来源标记。
+	assert.deepEqual(local.providerModelDetails?.[endpoint.id]?.models, {
+		'local-embedding': { type: 'embedding', inputModalities: ['text'], evidence: { type: { source: 'provider' } } },
+		'local-chat': { type: 'text', tools: true, thinkingOff: false, evidence: { tools: { source: 'provider' } } },
+	});
 	// Saving again without a fresh directory keeps what was remembered on the same connection for the models still added.
 	rememberModelDetails(local, endpoint, ['local-chat', 'local-manual'], undefined);
-	assert.deepEqual(local.providerModelDetails?.[endpoint.id]?.models, { 'local-chat': { type: 'text', tools: true, thinkingOff: false } });
+	assert.deepEqual(local.providerModelDetails?.[endpoint.id]?.models, {
+		'local-chat': { type: 'text', tools: true, thinkingOff: false, evidence: { tools: { source: 'provider' } } },
+	});
 	const localRun = launch(normalizeSettings(JSON.parse(JSON.stringify(local)) as ScribeSettings));
 	const localCatalog = localRun.plugin.services.communication.modelCatalog;
 	const found = await localCatalog.read(endpoint.id, endpoint.baseUrl, undefined, endpoint.protocol);
-	assert.deepEqual({ ...found, details: Object.fromEntries(found?.details ?? []) },
-		{ models: [], source: 'provider', stale: true, details: { 'local-chat': { type: 'text', tools: true, thinkingOff: false } } });
+	assert.deepEqual({ ...found, details: Object.fromEntries(found?.details ?? []) }, {
+		models: [], source: 'provider', stale: true,
+		details: { 'local-chat': { type: 'text', tools: true, thinkingOff: false, evidence: { tools: { source: 'provider' } } } },
+	});
 	localRun.plugin.services.settings.customProviders[endpoint.id]!.baseUrl = 'http://127.0.0.1:1234';
 	assert.equal(await localCatalog.read(endpoint.id, 'http://127.0.0.1:1234', undefined, endpoint.protocol), undefined);
 
 	const malformed = normalizeSettings({ ...JSON.parse(JSON.stringify(stored)), providerModelDetails: { opencode: {
 		connection: saved.connection, source: 'provider',
-		models: { [image]: { type: 'bogus', contextWindow: '1', tools: true, thinkingOff: 'not a level', evidence: { tools: { source: 'provider' } } },
-			removed: { type: 'video' } },
+		models: { [image]: { type: 'bogus', contextWindow: '1', tools: true, thinkingOff: 'not a level',
+			evidence: { tools: { source: 'provider' }, bogusField: { source: 'provider' }, type: { source: 'invalid-source' } } },
+		removed: { type: 'video' } },
 	} } } as ScribeSettings);
 	assert.deepEqual(malformed.providerModelDetails, { opencode: {
-		connection: saved.connection, source: 'provider', models: { [image]: { tools: true } },
+		connection: saved.connection, source: 'provider',
+		models: { [image]: { tools: true, evidence: { tools: { source: 'provider' } } } },
 	} });
 });
 

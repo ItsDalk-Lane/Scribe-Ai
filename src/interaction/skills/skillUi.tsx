@@ -1,5 +1,4 @@
 import { skillDiagnostic } from './skillDiagnostics';
-import { existingContentText } from '../uiLanguage';
 import { tr } from '../locales/translate';
 import { Notice, setTooltip } from 'obsidian';
 import type { App, Modal } from 'obsidian';
@@ -141,12 +140,12 @@ function SkillPage({ plugin, leave, closeMenu, warning }: {
 			if (!await confirmSkill(app, tr('enable-and-use-skill'), tr('enable-skill-before-opening-chat', { name: skill.name }), tr('enable-and-use'), controller.current.signal)) return;
 			await library.setEnabled(skill.name, true); await changed();
 		}
-		const draft = kind === 'create' ? existingContentText('请帮我创建一个技能。', 'Help me create a skill.') : skill.defaultPrompt || ('$' + skill.name + ' ');
+		const draft = kind === 'create' ? 'Help me create a skill.' : skill.defaultPrompt || ('$' + skill.name + ' ');
 		await plugin.openSkillChat({ kind, skillId: skill.path, draft });
 		settingsHost(app)?.close();
 	};
 	const repair = async (skill: LibrarySkill) => {
-		await plugin.openSkillChat({ kind: 'repair', skillId: skill.path, draft: existingContentText('请修复这个技能。', 'Please repair this skill.') + '\n' + skill.path + '\n' + (skill.error ?? existingContentText('无法打开技能文件。', 'The skill file could not be opened.')) });
+		await plugin.openSkillChat({ kind: 'repair', skillId: skill.path, draft: 'Please repair this skill.' + '\n' + skill.path + '\n' + (skill.error ?? 'The skill file could not be opened.') });
 		settingsHost(app)?.close();
 	};
 	const uninstall = async (skill: LibrarySkill): Promise<boolean> => {

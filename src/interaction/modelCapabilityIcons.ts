@@ -1,5 +1,5 @@
 import { createHostBadge, createHostIcon } from '../ui/host/nativeControls';
-import { documentedRouteDetails, mergeModelCatalogDetails } from '../communication/modelCatalog';
+import { documentedRouteDetails, mergeModelCatalogDetails, stripProtocolCatalogDetails } from '../communication/modelCatalog';
 import { catalogVideoInput } from '../communication/modelVideo';
 import { confirmedCatalogModelType, knownMediaModelType } from '../orchestration/settings/mediaSettings';
 import type { ConfiguredModelType, ModelCatalogDetails, ModelCatalogResult, ModelOverride, ModelProviderInfo, ProviderModelInfo } from '../types';
@@ -28,10 +28,23 @@ export function modelDetailsForConnection(provider: ModelProviderInfo, model: st
 	const catalogProtocol = details?.connectionProtocol || bundled?.api;
 	const protocol = connection.protocol || catalogProtocol || provider.protocol;
 	const route = documentedRouteDetails(provider.id, model, override?.protocol || protocol, override?.baseUrl || address);
-	// 单个模型换了地址或协议后，服务商目录无法确认这条连接的能力。
-	if ((override?.baseUrl && normalizeAddress(override.baseUrl) !== normalizeAddress(address))
-		|| (override?.protocol && override.protocol !== protocol)
-		|| (catalogProtocol && protocol && catalogProtocol !== protocol)) return { override, details: route };
+	// 单个模型换了地址后，服务商目录无法确认这条连接的能力。
+	if (override?.baseUrl && normalizeAddress(override.baseUrl) !== normalizeAddress(address)) {
+		return { override, details: route };
+	}
+	// 仅切换协议时剥离原协议的 Layer B 契约，完整保留模型固有规格（Layer A）并叠加新协议文档确认。
+	const protocolChanged = Boolean((override?.protocol && override.protocol !== protocol)
+		|| (catalogProtocol && protocol && catalogProtocol !== protocol));
+	if (protocolChanged) {
+		const intrinsic = stripProtocolCatalogDetails(details);
+		const merged = route
+			? mergeModelCatalogDetails(intrinsic && new Map([[model, intrinsic]]), new Map([[model, route]])).get(model)
+			: intrinsic;
+		const intrinsicBundled = bundled
+			? { ...bundled, thinkingLevels: [], requiresReasoning: false }
+			: undefined;
+		return { override, bundled: intrinsicBundled, details: merged };
+	}
 	return { override, bundled, details: route
 		? mergeModelCatalogDetails(new Map([[model, route]]), details && new Map([[model, details]])).get(model) : details };
 }

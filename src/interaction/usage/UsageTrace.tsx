@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Reac
 import { updateDisclosure } from '../../ui/Disclosure';
 import { Modal, type App } from 'obsidian';
 import type { ModelTraces, TraceConversation, TraceDetail, TraceRequest, TraceStatus } from '../../orchestration/storage/modelTrace';
+import { standaloneSessionSource } from '../../orchestration/storage/standaloneTraces';
 import type { UsageFilter } from '../../orchestration/usageStats';
 import { Badge } from '../../ui/Badge';
 import { Button } from '../../ui/Button';
@@ -53,11 +54,16 @@ function RowTitle({ children }: { children: ReactNode }) {
 	return <Button variant="ghost" size="sm" className="scribe-trace-row-title">{children}</Button>;
 }
 
-export function UsageTrace({ app, traces, filter, revision, providerLabel }: {
-	app: App; traces: ModelTraces; filter: UsageFilter; revision: unknown; providerLabel: ProviderLabel;
+export function UsageTrace({ app, traces, filter, revision, providerLabel, ledgerTokens }: {
+	app: App; traces: ModelTraces; filter: UsageFilter; revision: unknown; providerLabel: ProviderLabel; ledgerTokens?: number;
 }) {
 	const { f } = useUsageLocale();
 	const { label, source } = traceText(f.language);
+	const sessionTitle = (session: TraceConversation) => {
+		const standalone = standaloneSessionSource(session.id);
+		if (standalone) return source(standalone);
+		return session.title || label('untitled');
+	};
 	const [view, setView] = useState<'sessions' | 'requests'>('sessions');
 	const [limit, setLimit] = useState(pageSize);
 	const [data, setData] = useState<Awaited<ReturnType<ModelTraces['list']>>>();
@@ -136,7 +142,8 @@ export function UsageTrace({ app, traces, filter, revision, providerLabel }: {
 		{!data && !failed && <div className="scribe-usage-loading" role="status" aria-label={label('loading')}><Spinner /></div>}
 		{data && (sessions.length === 0 ? <EmptyState as="div">{label('empty')}</EmptyState> : <>
 			<p className="scribe-trace-summary">{label('sessions').replace('{count}', exactNumber(sessions.length))} · {label('requests').replace('{count}', exactNumber(requests.length))}
-				{tokenTotal !== undefined && ` · ${compactTokens(tokenTotal, f.language)} ${label('tokens')}`}</p>
+				{tokenTotal !== undefined && ` · ${compactTokens(tokenTotal, f.language)} ${label('tokens')}`}
+				{ledgerTokens !== undefined && tokenTotal !== undefined && ledgerTokens !== tokenTotal && ` · ${label('ledgerDeltaNote')}`}</p>
 			{view === 'sessions' ? <table className="scribe-trace-table scribe-trace-by-session">
 				<thead><tr><th scope="col">{label('session')}</th><th scope="col">{label('lastActivity')}</th>
 					<th scope="col">{label('requestCount')}</th><th scope="col">{label('tokens')}</th><th scope="col">{label('model')}</th></tr></thead>
@@ -145,8 +152,9 @@ export function UsageTrace({ app, traces, filter, revision, providerLabel }: {
 					const kinds = new Map<TraceRequest['source'], number>();
 					for (const request of session.requests) kinds.set(request.source, (kinds.get(request.source) ?? 0) + 1);
 					const first = session.requests[0]!;
-					return <tr key={session.id} onClick={() => open({ session })}>
-						<td><RowTitle><span className="scribe-trace-session-title">{session.title || label('untitled')}</span></RowTitle>
+					const title = sessionTitle(session);
+					return <tr key={session.id} onClick={() => open({ session: { ...session, title } })}>
+						<td><RowTitle><span className="scribe-trace-session-title">{title}</span></RowTitle>
 							<small className="scribe-trace-session-meta">{f.time(first.at)} – {f.time(recent)}
 								{[...kinds].map(([kind, count]) => <span className="scribe-trace-source" data-source={kind} key={kind}>{source(kind)} {count}</span>)}</small></td>
 						<td><TraceTime at={recent} /></td><td>{number(session.requests.length)}</td><td>{number(total(session.requests))}</td>
@@ -158,15 +166,18 @@ export function UsageTrace({ app, traces, filter, revision, providerLabel }: {
 			</table> : <table className="scribe-trace-table scribe-trace-by-request">
 				<thead><tr><th scope="col">{label('time')}</th><th scope="col">{label('model')}</th><th scope="col">{label('sourceStatus')}</th>
 					<th scope="col">{label('inputOutput')}</th><th scope="col">{label('duration')}</th><th scope="col">{label('session')}</th></tr></thead>
-				<tbody>{requests.slice(0, limit).map(({ session, request }) => <tr key={request.identity} onClick={() => open({ session, request })}>
-					<td><RowTitle><TraceTime at={request.at} seconds /></RowTitle></td>
-					<td><span className="scribe-trace-model-name">{request.model}</span>
-						<small>{providerLabel(request.providerId)}</small>
-						<small className="scribe-trace-narrow-session">{session.title || label('untitled')}</small></td>
-					<td><RequestBadges request={request} /></td><td>{number(request.prompt)} {label('in')} · {number(request.output)} {label('out')}
-						<small>{label('cache')} {number(request.cacheRead)}</small></td><td>{elapsed(request)}</td>
-					<td><span className="scribe-trace-model-end"><span>{session.title || label('untitled')}</span><Icon name="chevron-right" /></span></td>
-				</tr>)}</tbody>
+				<tbody>{requests.slice(0, limit).map(({ session, request }) => {
+					const title = sessionTitle(session);
+					return <tr key={request.identity} onClick={() => open({ session: { ...session, title }, request })}>
+						<td><RowTitle><TraceTime at={request.at} seconds /></RowTitle></td>
+						<td><span className="scribe-trace-model-name">{request.model}</span>
+							<small>{providerLabel(request.providerId)}</small>
+							<small className="scribe-trace-narrow-session">{title}</small></td>
+						<td><RequestBadges request={request} /></td><td>{number(request.prompt)} {label('in')} · {number(request.output)} {label('out')}
+							<small>{label('cache')} {number(request.cacheRead)}</small></td><td>{elapsed(request)}</td>
+						<td><span className="scribe-trace-model-end"><span>{title}</span><Icon name="chevron-right" /></span></td>
+					</tr>;
+				})}</tbody>
 			</table>}
 			{(view === 'sessions' ? sessions.length : requests.length) > limit && <div className="scribe-trace-more">
 				<Button variant="ghost" size="sm" onClick={() => setLimit(n => n + pageSize)}>{label('more')}</Button></div>}

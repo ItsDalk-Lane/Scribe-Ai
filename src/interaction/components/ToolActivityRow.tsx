@@ -8,7 +8,8 @@ import { Keymap } from 'obsidian';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { memo, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { isToolNotApproved } from '../../tools/support/approvalDecision';
+import { isApprovalDenial, toolResultText } from '../toolLanguage';
+import { unwrapToolCall } from '../../tools/deferredTools';
 import type { RunStatus, ShellOutputPreview, ToolCall, ToolResult } from '../../types';
 import { formatToolInput, formatToolOutput, toolHeadingTarget, toolKind, toolTarget, toolTextPreview } from '../toolCardDetails';
 import { uiText } from '../uiText';
@@ -72,16 +73,28 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 	const approvalReview = result?.approvalReview;
 	const reviewLabel = approvalReview && text.chatShellReview[approvalReview];
 	const reviewPrevented = !shellStatus && (approvalReview === 'denied' || approvalReview === 'incomplete');
-	const notApproved = !shellStatus && result?.isError && isToolNotApproved(result.content);
+	const toolName = unwrapToolCall(call).name;
+	const notApproved = !shellStatus && result && isApprovalDenial(toolName, result);
+	const request = result?.isError && result.execution?.externalRequest;
+	const externalLabel = !request ? undefined : request.saved ? tr('tool-saved-undelivered')
+		: request.state === 'uncertain' ? tr('tool-response-unknown') : request.state === 'not-sent' ? tr('tool-not-sent')
+		: request.deliveryFailed ? tr('tool-delivery-failed') : tr('tool-received');
+	const progress = result?.isError ? result.execution?.progress : undefined;
+	const progressLabel = progress?.kind === 'browser'
+		? tr('tool-progress-steps', { done: progress.completed, total: progress.total })
+		: progress?.kind === 'publication' && progress.status === 'unknown' ? tr('tool-response-unknown')
+		: progress?.kind === 'backup' ? tr('tool-backup-only')
+		: progress ? tr('tool-progress-partial') : undefined;
 	const executionLabel = shellStatus ? text.chatShellStatus[shellStatus]
-		: reviewPrevented ? text.chatShellNotRun : notApproved ? text.chatShellNotApproved : undefined;
+		: reviewPrevented ? text.chatShellNotRun : notApproved ? text.chatShellNotApproved : externalLabel ?? progressLabel;
 	const state = resolved ? 'resolved' : skipped || notApproved || reviewPrevented ? 'skipped' : shellStatus === 'stopped' ? 'stopped'
 		: result ? (result.isError ? 'error' : 'success')
 		: status === 'awaiting-approval' || question && status === 'running' ? 'waiting' : status === 'running' ? 'running' : 'stopped';
 	const label = executionLabel ? (resolved ? `${executionLabel} · ${text.chatResolved}` : executionLabel)
 		: resolved ? text.chatResolved : skipped ? text.chatToolSkipped
 		: result ? (result.isError ? text.phaseError : text.phaseDone) : statusLabel;
-	const outcome = reviewLabel ? `${reviewLabel} · ${label}` : label;
+	const warning = result?.execution?.completionIssues?.length ? tr('tool-record-incomplete') : undefined;
+	const outcome = [reviewLabel, label, warning].filter(Boolean).join(' · ');
 	const target = toolHeadingTarget(call, workspaceRoot ?? (app.vault.adapter as FileSystemAdapter).getBasePath(), workspaceRoot !== undefined);
 	const name = question ? tr('ask-the-user') : call.label ?? call.name;
 	const title = [name, target, outcome].filter(Boolean).join(' · ');
@@ -93,14 +106,15 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 			expanded={expanded} onToggle={onToggle} title={title} accessibilityLabel={title}
 			preview={state === 'running' && shellOutput && <ShellPreview output={shellOutput} />}
 			end={<span className="scribe-tool-status" aria-hidden="true">
-				<Icon name={toolStatusIcons[state]} />{reviewLabel ? outcome : executionLabel}
+				<Icon name={toolStatusIcons[state]} />{reviewLabel || warning ? outcome : executionLabel}
 			</span>}>
 			<div className="scribe-tool-body">
+				{warning && <p>{result?.execution?.fileCommitted ? tr('tool-file-committed') : tr('tool-check-result')}</p>}
 				<ToolInput app={app} call={call} generic={workspaceRoot !== undefined} />
 				{workspaceRoot && result?.execution?.cwd && <section aria-label={tr('working-directory')}>
 					<div className="scribe-chat-path" dir="auto">{tr('working-directory')} · {result.execution.cwd}</div>
 				</section>}
-				{result && <ToolOutput content={question && !result.isError ? questionOutput(result.content) : result.content} terminal={kind === 'terminal'} />}
+				{result && <ToolOutput content={question && !result.isError ? questionOutput(result.content) : toolResultText(toolName, result, uiLanguage())} terminal={kind === 'terminal'} />}
 			</div>
 		</ActivityDisclosure>
 	);

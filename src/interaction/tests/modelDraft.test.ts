@@ -66,10 +66,10 @@ void test('manual settings take precedence after reopening', () => {
 	assert.ok(reopened.reasoning && reopened.tools && reopened.structuredOutput);
 });
 
-void test('missing metadata gives usable defaults and explicit empty lists are preserved', () => {
+void test('missing metadata stays unknown instead of inventing limits, and explicit empty lists are preserved', () => {
 	const defaults = prefillModelConfiguration(undefined);
-	assert.equal(defaults.contextWindow, 128000);
-	assert.equal(defaults.maxTokens, 8000);
+	assert.equal(defaults.contextWindow, undefined);
+	assert.equal(defaults.maxTokens, undefined);
 	assert.deepEqual(defaults.input, ['text']);
 	assert.equal(defaults.reasoning, false);
 	assert.equal(defaults.tools, true);

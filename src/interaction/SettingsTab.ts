@@ -218,11 +218,16 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 						renderApprovedCommands();
 					}));
 				for (const entry of approved) {
+					const scope = entry.scope;
+					const details = scope ? [scope.shell, scope.binary,
+						tr(scope.sandbox === 'vault-write' ? 'command-vault-write' : 'command-unrestricted'),
+						tr(scope.background ? 'command-background' : 'command-foreground'), !scope.background && scope.timeout + ' ms']
+						: [tr('command-needs-approval')];
 					new Setting(approvedRows)
 						.setName(entry.command)
-						.setDesc(entry.cwd)
+						.setDesc([entry.workspace, entry.cwd, ...details].filter(Boolean).join(' · '))
 						.addButton((button) => button.setButtonText(tr('remove')).onClick(async () => {
-							await localState?.removeApprovedCommand(entry.cwd, entry.command);
+							await localState?.removeApprovedCommand(entry.cwd, entry.command, entry.workspace, entry.scope);
 							renderApprovedCommands();
 						}));
 				}

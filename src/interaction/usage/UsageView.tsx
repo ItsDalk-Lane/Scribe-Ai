@@ -79,7 +79,7 @@ function UsagePage({ ledger, traces, app, providerLabel }: {
 					selection={selection} onSelection={setSelection} onDrill={drill} />
 				: <UsageBarChart buckets={full.buckets} granularity={window.granularity} metric={metric} />}
 		</section>}
-		{traces && <UsageTrace app={app} traces={traces} revision={records} providerLabel={providerLabel}
+		{traces && <UsageTrace app={app} traces={traces} revision={records} providerLabel={providerLabel} ledgerTokens={shown.tokens}
 			filter={{ ...scope, ...(range.preset === 'all' && !selectedWindow && { start: 0 }), ...selectedWindow }} />}
 	</div>;
 }

@@ -1,3 +1,5 @@
+import { catalogEntry, type ToolPresentation as Presentation } from '../tools/toolCatalog';
+export type { ToolKind } from '../tools/toolCatalog';
 import { unwrapToolCall } from '../tools/deferredTools';
 import type { ToolCall } from '../types';
 import type { Localized, UiLanguage } from './uiLanguage';
@@ -34,78 +36,14 @@ const phrases = {
 	mcp: ['MCP calls {n}', '调用 MCP {n} 次', '呼叫 MCP {n} 次'],
 	deferred: ['On-demand calls {n}', '按需调用 {n} 次', '按需呼叫 {n} 次'],
 	other: ['Tool calls {n}', '调用 {n} 次工具', '呼叫 {n} 次工具'],
-} satisfies Record<string, Localized<string>>;
+} satisfies Record<Presentation[1], Localized<string>>;
 
 export type ActionCategory = keyof typeof phrases;
-// 参数展示与操作统计分开。例如新建和编辑都计为修改，代码执行不按终端命令解析。
-export type ToolKind = 'read' | 'search' | 'write' | 'edit' | 'notebook' | 'terminal' | 'generic';
-type Presentation = readonly [icon: string, category: ActionCategory, fields?: ToolKind];
 
 const presentations: Record<string, Presentation> = {
-	Read: ['file-text', 'read', 'read'],
-	Write: ['file-plus', 'edit', 'write'],
-	Edit: ['file-pen', 'edit', 'edit'],
-	NotebookEdit: ['notebook-pen', 'edit', 'notebook'],
-	BackupFile: ['files', 'edit'],
-	RestoreFile: ['history', 'edit'],
-	DeleteFile: ['trash-2', 'edit'],
-	Glob: ['search', 'search', 'search'],
-	Grep: ['search', 'search', 'search'],
-	ObsidianSearch: ['search', 'search', 'search'],
-	web_search: ['search', 'search', 'search'],
-	web_fetch: ['globe', 'page', 'search'],
-	Bash: ['terminal', 'terminal', 'terminal'],
-	PowerShell: ['terminal', 'terminal', 'terminal'],
-	ShellJobOutput: ['logs', 'job'],
-	ShellJobStop: ['circle-stop', 'job'],
-	run_code: ['code-xml', 'code'],
-	BrowserRead: ['globe', 'page'],
-	BrowserAct: ['mouse-pointer-click', 'browser'],
-	BrowserExtract: ['file-down', 'extract'],
-	BrowserMerge: ['merge', 'merge'],
-	search_tools: ['list-filter', 'discovery'],
-	call_tool: ['plug', 'deferred'],
+	// 保留历史记录中的旧名称。
 	search_mcp_tools: ['list-filter', 'discovery'],
 	call_mcp_tool: ['plug', 'mcp'],
-	AskUserQuestion: ['circle-help', 'question'],
-	TaskList: ['list-checks', 'tasks'],
-	TaskCreate: ['list-plus', 'plan'],
-	TaskUpdate: ['list-checks', 'plan'],
-	EnterPlanMode: ['clipboard-list', 'plan'],
-	SubmitPlan: ['clipboard-check', 'plan'],
-	ReportGoal: ['target', 'plan'],
-	spawn_agent: ['users', 'collab'],
-	contact_subagent: ['users', 'collab'],
-	manage_subagents: ['users', 'collab'],
-	report_to_parent: ['users', 'collab'],
-	review_subagent_result: ['users', 'collab'],
-	read_subagent_result: ['users', 'collab'],
-	wait_agent: ['users', 'collab'],
-	ListConversations: ['messages-square', 'history'],
-	ReadConversation: ['message-square-text', 'history'],
-	WaitConversations: ['clock', 'chat'],
-	CreateConversation: ['message-square-plus', 'chat'],
-	SendConversationMessage: ['message-circle', 'chat'],
-	ForkConversation: ['git-branch', 'chat'],
-	UpdateConversation: ['message-square', 'chat'],
-	DeleteConversation: ['trash-2', 'chat'],
-	SearchChatHistory: ['search', 'search'],
-	MemoryRead: ['brain', 'memory'],
-	MemorySave: ['brain', 'memory'],
-	MemoryRemove: ['brain', 'memory'],
-	read_skill: ['book-open', 'skill'],
-	list_skills: ['library', 'skill'],
-	list_curated_skills: ['library', 'skill'],
-	propose_skill: ['book-plus', 'skillChange'],
-	install_skill: ['download', 'skillChange'],
-	OpenSkillApp: ['panels-top-left', 'app'],
-	DraftAutomation: ['calendar-clock', 'automation'],
-	set_response_schema: ['braces', 'format'],
-	GenerateImage: ['image', 'image'],
-	GenerateVideo: ['video', 'video'],
-	SynthesizeSpeech: ['audio-lines', 'speech'],
-	TranscribeSpeech: ['mic', 'transcribe'],
-	// 保留历史记录中的旧名称。
 	report_result: ['users', 'collab'],
 	ask_parent: ['users', 'collab'],
 	send_message: ['users', 'collab'],
@@ -121,6 +59,8 @@ const presentations: Record<string, Presentation> = {
 };
 
 export function toolPresentation(name: string): Presentation {
+	const item = catalogEntry(name);
+	if (item) return item.presentation;
 	if (Object.prototype.hasOwnProperty.call(presentations, name)) return presentations[name]!;
 	return name.startsWith('mcp__') ? ['plug', 'mcp'] : ['wrench', 'other'];
 }

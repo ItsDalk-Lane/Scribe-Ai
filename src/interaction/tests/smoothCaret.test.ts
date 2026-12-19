@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test, { after, type TestContext } from 'node:test';
+import { Window } from 'happy-dom';
 import type ScribeAiPlugin from '../../main';
 import type { ScribeSettings } from '../../types';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
@@ -323,4 +324,113 @@ void test('光标层高于弹层与提示：批注输入框就在弹层里，光
 	const caretLayer = layer(declared('scribe-caret-layer'));
 	assert.ok(caretLayer > layer(declared('scribe-layer-popover')), '光标要在弹层之上');
 	assert.ok(caretLayer > layer(declared('scribe-layer-tooltip')), '光标要在提示之上');
+});
+
+void test('独立窗口同样启用平滑光标，并在窗口关闭、开关切换和插件卸载时拆干净', async (t) => {
+	const popout = new Window();
+	t.after(() => popout.happyDOM.close());
+	const popoutDoc = popout.document as unknown as Document;
+	const popoutEl = popout.Element.prototype as unknown as Record<string, unknown>;
+	const popoutRange = popout.Range.prototype as unknown as Record<string, unknown>;
+	const popoutHost = popout as unknown as Record<string, unknown>;
+	const popoutComputed = popout.getComputedStyle.bind(popout);
+	popoutHost.getComputedStyle = (target: Parameters<typeof popoutComputed>[0]) => new Proxy(popoutComputed(target), {
+		get: (style, key): unknown => typeof key === 'string' && key in overrides ? overrides[key] : Reflect.get(style, key),
+	});
+	popoutEl.getBoundingClientRect = element.getBoundingClientRect;
+	popoutEl.getClientRects = element.getClientRects;
+	popoutRange.getClientRects = rangeProto.getClientRects;
+	popoutEl.createDiv = element.createDiv;
+	popoutEl.createSpan = element.createSpan;
+	popoutEl.toggleClass = element.toggleClass;
+
+	const settings = normalizeSettings({ smoothCaret: true });
+	const settingsListeners = new Set<() => void>();
+	const cleanups: Array<() => void> = [];
+	const workspaceListeners = new Map<string, Set<(...args: unknown[]) => void>>();
+	const layoutReady: Array<() => void> = [];
+	const leaves: Array<{ view?: { containerEl?: HTMLElement } }> = [];
+	const emit = (name: string, ...args: unknown[]) => {
+		for (const listener of [...(workspaceListeners.get(name) ?? [])]) listener(...args);
+	};
+	const plugin = {
+		app: {
+			workspace: {
+				iterateAllLeaves: (cb: (leaf: { view?: { containerEl?: HTMLElement } }) => void) => { for (const leaf of leaves) cb(leaf); },
+				on: (name: string, cb: (...args: unknown[]) => void) => {
+					const set = workspaceListeners.get(name) ?? new Set();
+					set.add(cb);
+					workspaceListeners.set(name, set);
+					return { name, cb };
+				},
+				onLayoutReady: (cb: () => void) => { layoutReady.push(cb); },
+			},
+		},
+		services: { settings },
+		subscribeSettings: (listener: () => void) => { settingsListeners.add(listener); return () => { settingsListeners.delete(listener); }; },
+		register: (cleanup: () => void) => { cleanups.push(cleanup); },
+		registerEvent: (ref: { name: string; cb: (...args: unknown[]) => void }) => {
+			cleanups.push(() => { workspaceListeners.get(ref.name)?.delete(ref.cb); });
+		},
+	} as unknown as ScribeAiPlugin;
+	const notify = () => { for (const listener of [...settingsListeners]) listener(); };
+	const unload = () => { for (const cleanup of cleanups) cleanup(); };
+	t.after(() => { unload(); });
+
+	registerSmoothCaret(plugin);
+	assert.ok(caret(), '主窗口已装上平滑光标');
+
+	// 新打开的独立窗口自动挂载平滑光标，并在编辑器和批注输入框里分别生效。
+	const popoutSurface = popoutDoc.body.createDiv({ cls: 'scribe-ui' });
+	const popoutLine = popoutSurface.createDiv({ cls: 'cm-content' }).createDiv({ cls: 'cm-line', text: 'hello world' });
+	emit('window-open', {}, popout);
+	assert.equal(popoutDoc.body.classList.contains('scribe-caret-on'), true);
+	const popoutCaret = () => popoutDoc.querySelector<HTMLElement>('.scribe-caret');
+	assert.ok(popoutCaret(), '独立窗口装上独立的光标覆盖层');
+
+	const popoutFrame = () => new Promise<void>(resolve => { popout.requestAnimationFrame(() => resolve()); });
+	const popoutSelection = popout.getSelection();
+	popoutSelection?.removeAllRanges();
+	const range = popoutDoc.createRange();
+	range.setStart(popoutLine.firstChild!, 3);
+	range.setEnd(popoutLine.firstChild!, 3);
+	popoutSelection?.addRange(range as unknown as Parameters<NonNullable<typeof popoutSelection>['addRange']>[0]);
+	popoutDoc.dispatchEvent(new popout.Event('selectionchange') as unknown as Event);
+	await popoutFrame();
+	assert.equal(popoutCaret()?.style.transform, 'translate3d(74px, 100px, 0)');
+	assert.equal(popoutCaret()?.classList.contains('scribe-caret-visible'), true);
+
+	// 独立窗口内的批注输入框同样用独立窗口镜像测量光标。
+	const popover = popoutSurface.createDiv({ cls: 'scribe-ui-popover scribe-annotation-composer' });
+	const field = append(popover.createDiv({ cls: 'scribe-annotation-field' }),
+		'textarea', { cls: 'scribe-ui-textarea scribe-annotation-input' }) as HTMLTextAreaElement;
+	field.value = 'abc';
+	field.focus();
+	field.setSelectionRange(3, 3);
+	field.dispatchEvent(new popout.Event('select', { bubbles: true }) as unknown as Event);
+	await popoutFrame();
+	assert.equal(popoutCaret()?.style.transform, 'translate3d(224px, 300px, 0)');
+	assert.ok(popoutDoc.querySelector('.scribe-caret-mirror'));
+
+	// 关闭平滑光标时，主窗口与独立窗口同步拆除覆盖层、镜像和 body 抑制类。
+	settings.smoothCaret = false;
+	notify();
+	assert.equal(caret(), null);
+	assert.equal(popoutCaret(), null);
+	assert.equal(popoutDoc.querySelector('.scribe-caret-mirror'), null);
+	assert.equal(popoutDoc.body.classList.contains('scribe-caret-on'), false);
+
+	// 重新打开并模拟独立窗口关闭：只拆独立窗口，不影响主窗口。
+	settings.smoothCaret = true;
+	notify();
+	assert.ok(popoutCaret());
+	emit('window-close', {}, popout);
+	assert.equal(popoutCaret(), null);
+	assert.equal(popoutDoc.body.classList.contains('scribe-caret-on'), false);
+	assert.ok(caret(), '主窗口平滑光标保持有效');
+
+	// 启动时已恢复在布局里的独立窗口，在 onLayoutReady 后也能自动挂上。
+	leaves.push({ view: { containerEl: popoutSurface } });
+	for (const cb of layoutReady) cb();
+	assert.ok(popoutCaret(), '布局就绪后补挂既有独立窗口');
 });

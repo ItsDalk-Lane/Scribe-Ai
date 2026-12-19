@@ -214,7 +214,11 @@ export class ConfigureProviderModal extends Modal {
 		return createModelService(
 			createCredentialStore(this.app, communication),
 			this.plugin.services.communication.transport,
-			{ baseUrls: () => baseUrls, protocols: () => protocols },
+			{
+				baseUrls: () => baseUrls,
+				protocols: () => protocols,
+				publicCatalogCache: this.plugin.services.communication.publicCatalogCache,
+			},
 		);
 	}
 
@@ -511,6 +515,14 @@ export class ConfigureProviderModal extends Modal {
 		this.renderAddedList();
 	}
 
+	private catalogNoticeText(notices?: ModelCatalogResult['notices']): string[] {
+		if (!notices?.length) return [];
+		return [...new Set(notices.map((notice) => {
+			if (notice.status === 'stale-fallback') return this.text.modelsDevStaleFallback;
+			return notice.reason === 'timeout' ? this.text.modelsDevFetchTimeout : this.text.modelsDevFetchFailed;
+		}))];
+	}
+
 	private async requestModelCatalog(baseUrlInput: HTMLInputElement, manual: boolean): Promise<void> {
 		if (this.fetchRequest?.manual || (!manual && (this.fetchRequest || this.fetchedCatalog))) return;
 		const baseUrl = this.catalogAddress();
@@ -544,7 +556,10 @@ export class ConfigureProviderModal extends Modal {
 				this.draftBaseUrl = baseUrlInput.value = found.baseUrl;
 			}
 			this.modelCatalog = found;
-			if (manual) this.fetchedCatalog = { connection, result: found };
+			if (manual) {
+				this.fetchedCatalog = { connection, result: found };
+				for (const warning of this.catalogNoticeText(found.notices)) new Notice(warning);
+			}
 			this.renderAddedList();
 			this.refreshSaveState();
 			ready = true;
@@ -600,7 +615,7 @@ export class ConfigureProviderModal extends Modal {
 			const context = evidence.override?.contextWindow ?? evidence.details?.contextWindow ?? evidence.bundled?.contextWindow ?? 0;
 			const type = modelTypeForConnection(this.provider.id, model, evidence);
 			createHostBadge(summary, 'neutral', 'scribe-model-context')
-				.setText(type && type !== 'text' ? this.text.modelTypeLabels[type] : formatContext(context));
+				.setText(type && type !== 'text' ? this.text.modelTypeLabels[type] : context ? formatContext(context) : this.text.modelLimitUnknown);
 			const meta = row.createSpan({ cls: 'scribe-model-added-actions' });
 			const configure = new ButtonComponent(meta)
 				.setIcon('pencil')
@@ -769,7 +784,8 @@ export class ConfigureProviderModal extends Modal {
 		const missingCapabilities = catalog && visible.some(({ evidence: { details, bundled }, type }) => type === 'text' && !bundled
 			&& details?.inputModalities === undefined && details?.reasoning === undefined && details?.tools === undefined
 			&& details?.videoInput === undefined && details?.structuredOutput === undefined && details?.jsonOutput === undefined);
-		const panelStatus = [status, ...freshness, missingCapabilities && this.text.modelsMissingCapabilities, this.catalogMessage].filter(Boolean).join(' · ');
+		const notices = this.catalogNoticeText(catalog?.notices);
+		const panelStatus = [status, ...freshness, ...notices, missingCapabilities && this.text.modelsMissingCapabilities, this.catalogMessage].filter(Boolean).join(' · ');
 		const showEmpty = !visible.length && !this.fetchRequest && !(this.catalogMessage && !catalog);
 		return renderModelPickerPanel({
 			title: this.text.models,

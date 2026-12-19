@@ -30,11 +30,15 @@ function mockChatHost(t: TestContext) {
 	};
 }
 
-async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?: string; conversations?: ConversationSummary[]; canSteer?: boolean } = {}) {
+async function openMainChat(t: TestContext, options: {
+	runs?: SavedRun[]; draft?: string; conversations?: ConversationSummary[]; canSteer?: boolean; note?: boolean;
+} = {}) {
 	mockChatHost(t);
 	const { default: App } = await import('../App');
 	const { DEFAULT_SETTINGS } = await import('../../orchestration/settings/defaults');
 	const conversation: ConversationSnapshot = { id: 'main-chat-fixture', runs: options.runs ?? [] };
+	if (options.note) conversation.kind = 'dialog';
+	const noteDialog = options.note ? { path: 'Fixture.md', attachNote: false, async onSend() {}, async verify() {} } : undefined;
 	const model = { providerId: 'fixture-provider', model: 'fixture-model' };
 	const agents: SubagentSnapshot = { agents: [], requests: [] };
 	const lifecycle: string[] = [];
@@ -147,7 +151,8 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 		]);
 		setConversations = updateConversations;
 		// 与真实聊天视图一致：弹层挂在视图根元素提供的容器上。
-		return <div ref={setHost}><PortalProvider root={host}><App plugin={plugin as unknown as ChatProps['plugin']}
+		const chat = <div ref={setHost}><PortalProvider root={host}><App plugin={plugin as unknown as ChatProps['plugin']}
+			noteDialog={noteDialog}
 			historyTrigger={{ button: historyButton, registerToggle: historyToggle }}
 			conversation={conversation} mode="ask" selected={selected && open} open={open} initialError=""
 			initialDraft={options.draft ? { instruction: options.draft } : undefined}
@@ -155,6 +160,7 @@ async function openMainChat(t: TestContext, options: { runs?: SavedRun[]; draft?
 			onNew={() => {}} onArchive={async () => {}} onOpen={onOpen} onRename={async () => true}
 			onDelete={async () => {}} onRefresh={onRefresh} onFork={() => {}} onModeChange={() => {}} onActivity={onActivity}
 		/></PortalProvider></div>;
+		return options.note ? <div className="scribe-note-dialog-container"><div className="scribe-note-dialog">{chat}</div></div> : chat;
 	}
 	const view = renderInDom(t, <Fixture />);
 	const draft = view.getByRole<HTMLTextAreaElement>('textbox');
@@ -228,6 +234,44 @@ void test('流式刷新复用历史统计，侧聊和子助手用量变化时分
 	assert.notEqual(results[2], results[1]);
 	assert.notEqual(results[3], results[2]);
 	assert.deepEqual(results[3], conversationMetrics([history[0]!.state, live], [agents[0]!.state, side[0]!.state]));
+});
+
+void test('笔记对话框只在回答可见时展开，连续输出不重复切换容器，卸载时清除标记', async t => {
+	const chat = await openMainChat(t, { note: true });
+	const modal = chat.view.container.querySelector('.scribe-note-dialog-container')!;
+	const expanded = () => modal.classList.contains('has-transcript');
+	assert.equal(expanded(), false);
+	const add = t.mock.method(modal.classList, 'add');
+	const remove = t.mock.method(modal.classList, 'remove');
+	chat.setDraft('A note question');
+	const active = await chat.start();
+	dispatchInDom(() => active.onEvent({ type: 'state', state: runState(active.taskId, 'running', 'A note question') }));
+	assert.equal(expanded(), false);
+	for (const text of ['First part', ' more text']) {
+		dispatchInDom(() => active.onEvent({ type: 'text-delta', messageId: 'assistant:' + active.taskId + ':1', contentIndex: 0, text }));
+		await waitFor(() => assert.ok(modal.textContent?.includes(text)));
+		assert.equal(expanded(), true);
+	}
+	assert.equal(add.mock.callCount(), 1);
+	assert.equal(remove.mock.callCount(), 0);
+	chat.view.unmount();
+	assert.equal(remove.mock.callCount(), 1);
+	assert.equal(expanded(), false);
+	active.finish(runState(active.taskId, 'cancelled'));
+});
+
+void test('重新打开已有笔记对话时立即展开，先移除宿主再卸载仍能清除标记', async t => {
+	const chat = await openMainChat(t, { note: true, runs: [{
+		request: { conversationId: 'main-chat-fixture', instruction: 'Question', refs: [] },
+		model: { providerId: 'fixture-provider', model: 'fixture-model' },
+		state: runState('stored', 'done', 'Question', 'Stored reply'),
+	}] });
+	const modal = chat.view.container.querySelector('.scribe-note-dialog-container')!;
+	assert.ok(modal.classList.contains('has-transcript'));
+	assert.ok(modal.querySelector('.scribe-execution-view'));
+	chat.view.container.remove();
+	chat.view.unmount();
+	assert.equal(modal.classList.contains('has-transcript'), false);
 });
 
 void test('main chat restores draft focus and moves one accepted submission from the landing page into saved history', async t => {

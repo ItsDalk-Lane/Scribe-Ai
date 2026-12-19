@@ -28,6 +28,7 @@ import { afterHostTab, useSlashSuggestions } from './SlashSuggestions';
 import type { SlashLauncher, SlashSuggestionOptions } from './SlashSuggestions';
 import { useReferenceSuggestions } from './ContextPicker';
 import type { ReferenceLauncher, ReferenceSuggestionOptions } from './ContextPicker';
+import { useWikilinkSuggestions } from './WikilinkSuggestions';
 
 interface Props extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> {
 	inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -133,14 +134,27 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 	const prefix = composerTargetPrefix(target);
 	const bodyOffset = (position: number) => Math.max(0, position - prefix.length);
 
+	const pendingCaret = useRef<{ value: string; position: number } | null>(null);
+
 	function restoreCaret(value: string, position: number) {
+		pendingCaret.current = { value, position };
 		inputRef.current?.ownerDocument.defaultView?.requestAnimationFrame(() => {
+			const pending = pendingCaret.current;
+			if (pending?.value === value && pending.position === position) pendingCaret.current = null;
 			const field = inputRef.current;
 			if (field?.value === value) field.setSelectionRange(position, position);
 		});
 	}
 
 	function trackCaret(field: HTMLTextAreaElement) {
+		const pending = pendingCaret.current;
+		if (pending) {
+			if (field.value !== pending.value) return;
+			pendingCaret.current = null;
+			field.setSelectionRange(pending.position, pending.position);
+			setCaret(bodyOffset(pending.position));
+			return;
+		}
 		const { selectionStart, selectionEnd, selectionDirection } = field;
 		if (selectionStart === selectionEnd) {
 			if (selectionStart < prefix.length) field.setSelectionRange(prefix.length, prefix.length);
@@ -159,18 +173,22 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 		setCaret(cursor);
 		restoreCaret(prefix + instruction, prefix.length + cursor);
 	}
+	const wikilink = useWikilinkSuggestions({
+		app: !manage && !readOnly && !referenceLauncher?.open && !slashLauncher?.open && !references?.genericWorkspace ? references?.app : undefined,
+		anchor: field, inputRef, instruction: draft.instruction, caret, onComplete: completeText,
+	});
 	const context = useReferenceSuggestions({
 		inputRef, anchor: field, instruction: draft.instruction, caret, launcher: referenceLauncher,
-		options: manage || readOnly || slashLauncher?.open ? undefined : references, onComplete: completeText,
+		options: manage || readOnly || slashLauncher?.open || wikilink.visible ? undefined : references, onComplete: completeText,
 	});
-	const mentionQuery = dialog || caret === null || manage || readOnly || context.visible ? undefined : skillQuery(draft.instruction, caret);
-	const slashQuery = caret === null || manage || readOnly || context.visible || !slash || slashLauncher?.open
+	const mentionQuery = dialog || caret === null || manage || readOnly || context.visible || wikilink.visible ? undefined : skillQuery(draft.instruction, caret);
+	const slashQuery = caret === null || manage || readOnly || context.visible || wikilink.visible || !slash || slashLauncher?.open
 		? undefined : slashCommandQuery(draft.instruction, caret);
 	const scopeKey = !dialog && !readOnly && (manage || mentionQuery || slashQuery?.prefix)
 		? JSON.stringify(scope ?? registry.scope(refs)) : '';
 	const items = catalog?.scopeKey === scopeKey ? catalog.items : undefined;
 	const commands = useSlashSuggestions({
-		anchor: field, inputRef, instruction: draft.instruction, caret, options: manage || readOnly || context.visible ? undefined : slash, launcher: slashLauncher,
+		anchor: field, inputRef, instruction: draft.instruction, caret, options: manage || readOnly || context.visible || wikilink.visible ? undefined : slash, launcher: slashLauncher,
 		skills: items ?? [], onChooseSkill: (item, tokenEnd) => applySkill(item, 0, tokenEnd),
 		onComplete: completeText,
 	});
@@ -278,6 +296,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 		setFocusWithinPopup(false);
 		continuingFrom.current = null;
 		if (context.visible) context.dismiss();
+		if (wikilink.visible) wikilink.dismiss();
 		slashLauncher?.close();
 		setManage(false);
 		setCaret(null);
@@ -345,13 +364,15 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 	}
 
 	const popupTabIndex = focusWithinPopup || field?.contains(field.ownerDocument.activeElement) ? undefined : -1;
+	const showIssues = manage && issues.length > 0;
 	const direction = visible && field?.ownerDocument.defaultView?.getComputedStyle(field).direction === 'rtl' ? 'rtl' : 'ltr';
 	return <div ref={setField} className="scribe-composer-skill-field" onBlur={(event) => {
 		if (event.target === continuingFrom.current) return;
 		if (!event.currentTarget.contains(event.relatedTarget) && !context.contains(event.relatedTarget)
-			&& !commands.contains(event.relatedTarget) && !popup?.contains(event.relatedTarget) && !context.keepOnBlur() && !commands.keepOnBlur()) close(false);
+			&& !wikilink.contains(event.relatedTarget) && !commands.contains(event.relatedTarget)
+			&& !popup?.contains(event.relatedTarget) && !context.keepOnBlur() && !commands.keepOnBlur()) close(false);
 	}} onKeyDown={(event) => {
-		if (context.onKeyDown(event)) return;
+		if (wikilink.onKeyDown(event) || context.onKeyDown(event)) return;
 		context.prepareTab(event);
 		commands.prepareTab(event);
 		prepareSkillTab(event);
@@ -369,14 +390,15 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 				: <span key={index} className="scribe-mention-text">{part.text}</span>)}{'\u200b'}
 		</div>}
 		<Textarea {...input} ref={inputRef} value={prefix + draft.instruction} readOnly={readOnly} spellCheck={false}
-			aria-autocomplete="list" aria-controls={context.optionsId ?? commands.id ?? (visible ? id : undefined)}
-			aria-activedescendant={context.activeId ?? commands.activeId ?? (visible && chosen ? `${id}-${active}` : undefined)}
+			aria-autocomplete="list" aria-controls={wikilink.optionsId ?? context.optionsId ?? commands.id ?? (visible ? id : undefined)}
+			aria-activedescendant={wikilink.activeId ?? context.activeId ?? commands.activeId ?? (visible && chosen ? `${id}-${active}` : undefined)}
 			onScroll={(event) => { if (layer.current) layer.current.scrollTop = event.currentTarget.scrollTop; }}
 			onFocus={(event) => {
 				trackCaret(event.currentTarget);
 				input.onFocus?.(event);
 			}}
 			onChange={(event) => {
+				pendingCaret.current = null;
 				const field = event.currentTarget;
 				slashLauncher?.close();
 				const edit = composerBodyEdit(field.value, field.selectionStart, prefix);
@@ -405,7 +427,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 						return;
 					}
 				}
-				if (context.onKeyDown(event) || commands.onKeyDown(event)) return;
+				if (wikilink.onKeyDown(event) || context.onKeyDown(event) || commands.onKeyDown(event)) return;
 				if (visible && !manage && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
 					if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return; }
 					if (matches.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -422,6 +444,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 				}
 				onKeyDown?.(event);
 			}} />
+		{wikilink.menu}
 		{context.menu}
 		{commands.menu}
 		{visible && field && <>
@@ -429,7 +452,8 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 				tabIndex={manage || error || matches.length > 0 ? 0 : -1} aria-hidden="true" onFocus={event => {
 					if (event.relatedTarget === inputRef.current) tabStops()[0]?.focus();
 				}} />}
-			<Popover raised anchor={field} ref={bindPopup} open className="scribe-skill-suggestions" role="group"
+			<Popover raised anchor={field} ref={bindPopup} open role="group"
+				className={showIssues ? 'scribe-skill-suggestions has-scan-notices' : 'scribe-skill-suggestions'}
 				aria-labelledby={`${id}-title`} dir={direction} side="top" align="center" sideOffset={4}
 				manageFocus={false} collisionAvoidance={{ side: 'none', align: 'shift' }}
 				onFocus={() => setFocusWithinPopup(true)}
@@ -448,7 +472,7 @@ export default function SkillTextArea({ inputRef, suggestionsRef, menuRef, close
 					<IconButton icon="x" tabIndex={popupTabIndex} variant="ghost" title={text.close} aria-label={text.close} onClick={() => close(true)} />
 				</div>}
 				{error && <p role="alert">{error} <Button tabIndex={popupTabIndex} onClick={() => setRefresh((n) => n + 1)}>{text.retry}</Button></p>}
-				{manage && issues.length > 0 && <details className="scribe-skill-scan-notices">
+				{showIssues && <details className="scribe-skill-scan-notices">
 					<DisclosureSummary tabIndex={popupTabIndex}>{text.issues} ({issues.length})</DisclosureSummary>
 					<ul>{issues.map((issue) => <ListItem key={issue.path}><strong>{issue.path}</strong><div>{skillDiagnostic(issue.reason)}</div></ListItem>)}</ul>
 				</details>}

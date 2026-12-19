@@ -92,7 +92,7 @@ export async function chooseSlashMcp(plugin: ScribeAiPlugin, ui: SlashUi,
 		[tr('load-label-from-server-its-arguments-will-be-sent', { label, server: session.server }),
 		...(fields.length ? [JSON.stringify(args, null, 2)] : [])].join('\n\n'), tr('expand'))) return;
 	const body = await request((signal) => session.expand(chosen.name, args, signal));
-	return { prompt: existingContentText(`MCP 提示模板「${session.server} / ${label}」`, `MCP prompt “${session.server} / ${label}”`) + '\n\n' + body };
+	return { prompt: `MCP prompt “${session.server} / ${label}”` + '\n\n' + body };
 }
 
 function mcpSlashTarget(view: McpServerView): SlashTargetChoice {

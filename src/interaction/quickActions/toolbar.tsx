@@ -35,7 +35,7 @@ export function QuickToolbar({ anchor, owner, entries, limit, dismiss, copy, act
 	/** 评论与备注：点后工具栏隐藏，弹出悬浮输入框 */
 	annotate?: (kind: AnnotationKind) => void;
 }) {
-	return <Popover anchor={anchor} open raised side="top" align="start" sideOffset={7} collisionPadding={6} collisionArea={collisionArea}
+	return <Popover anchor={anchor} open raised side="bottom" align="start" sideOffset={7} collisionPadding={6} collisionArea={collisionArea}
 		initialFocus={false} finalFocus={false} onPointerDown={keepSelection} onAnchorHidden={dismiss}
 		onOpenChange={open => { if (!open) dismiss(); }} className="scribe-quick-toolbar" role="group"
 		data-scribe-quick-owner={owner} aria-label={tr('selection-quick-actions')}>

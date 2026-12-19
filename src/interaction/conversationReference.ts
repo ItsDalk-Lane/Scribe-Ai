@@ -4,14 +4,15 @@ import { isSteeringMessage } from '../runtime/continuationText';
 import { stripGoalReport } from './chatGoal';
 import { stripPlanMarkers } from './chatPlan';
 
-const heading = '# 历史对话 · ';
-const omitted = '…（仅保留最近的部分对话）\n\n';
+const heading = '# Conversation history · ';
+const legacyHeading = '# 历史对话 · ';
+const omitted = '… (showing only recent conversation excerpts)\n\n';
 const maxBytes = 8_000;
 
 function userText({ content, skillInputLength }: Message): string {
 	return content.slice(0, skillInputLength)
-		.replace(/\n\n聊天中选中的引文（仅供参考）\n\[[^\r\n]*\]$/u, '')
-		.replace(/\n\n本次任务的资料引用：\[[^\r\n]*\]$/u, '')
+		.replace(/\n\n(?:Quoted conversation excerpts \(reference only\)|聊天中选中的引文（仅供参考）)\n\[[^\r\n]*\]$/u, '')
+		.replace(/\n\n(?:References for this task: |本次任务的资料引用：)\[[^\r\n]*\]$/u, '')
 		.trim();
 }
 
@@ -20,7 +21,7 @@ function* recentMessages(runs: readonly SavedRun[], vaultRoot?: string) {
 		const { request, state: { messages } } = runs[index]!;
 		const instruction = request.instruction.trim();
 		const workspace = request.workspace?.mode === 'directory' ? request.workspace.path : vaultRoot;
-		const origin = workspace ? `来源工作区 ${workspace}\n` : '';
+		const origin = workspace ? `Source workspace ${workspace}\n` : '';
 		const firstUser = messages.findIndex((message) => message.role === 'user' && !message.subagentActivity
 			&& !message.local && !isSteeringMessage(message));
 		for (let position = messages.length - 1; position >= 0; position--) {
@@ -47,12 +48,12 @@ function tail(text: string, limit: number): string {
 
 export function conversationReference(title: string, runs: readonly SavedRun[], vaultRoot?: string): string | undefined {
 	const name = title.replace(/\s+/gu, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/u, '');
-	const prefix = `${heading}${name || '未命名对话'}\n\n`;
+	const prefix = `${heading}${name || 'Untitled conversation'}\n\n`;
 	const blocks: string[] = [];
 	let remaining = maxBytes - Buffer.byteLength(prefix + omitted);
 	let truncated = false;
 	for (const { role, body } of recentMessages(runs, vaultRoot)) {
-		const label = role === 'user' ? '用户：' : '助手：';
+		const label = role === 'user' ? 'User: ' : 'Assistant: ';
 		const gap = blocks.length ? 2 : 0;
 		const size = Buffer.byteLength(label + body) + gap;
 		if (size > remaining) {
@@ -69,7 +70,8 @@ export function conversationReference(title: string, runs: readonly SavedRun[], 
 }
 
 export function conversationReferenceTitle(quote: string): string | undefined {
-	if (!quote.startsWith(heading)) return;
-	const end = quote.indexOf('\n\n', heading.length);
-	return end > heading.length ? quote.slice(heading.length, end) : undefined;
+	const matched = quote.startsWith(heading) ? heading : quote.startsWith(legacyHeading) ? legacyHeading : undefined;
+	if (!matched) return;
+	const end = quote.indexOf('\n\n', matched.length);
+	return end > matched.length ? quote.slice(matched.length, end) : undefined;
 }

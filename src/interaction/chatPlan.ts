@@ -3,7 +3,9 @@ import type { SavedRun, TaskRequest } from '../types';
 import { MAX_GOAL_PLAN_LENGTH, validGoalCriteria, validGoalRef } from './chatGoal';
 import { maskMarkdownLiterals } from './chatMedia';
 
-const approvalNotice = '\n\n用户已确认以下计划，请在确认的范围内执行，遵守现有审批，并逐项核对验收条件。\n\n';
+const approvalNotice = '\n\nThe user has approved the following plan. Execute within the approved scope, follow existing approval rules, and verify each acceptance criterion one by one.\n\n';
+const legacyApprovalNotice = '\n\n用户已确认以下计划，请在确认的范围内执行，遵守现有审批，并逐项核对验收条件。\n\n';
+const approvalNotices = [approvalNotice, legacyApprovalNotice] as const;
 const heading = /^ {0,3}(#{1,6})[\t ]+/u;
 const acceptanceHeading = /^ {0,3}#{2,6}[\t ]+(?:验收条件|驗收條件|Acceptance criteria)(?:[\t ]+#+)?[\t ]*$/iu;
 
@@ -91,11 +93,16 @@ export function approvedPlanRequest({ request, markdown, taskId, revision }: Cha
 
 export function approvedPlanContent(request: TaskRequest): { instruction: string; markdown: string } | undefined {
 	if (!request.approvedPlanTaskId) return;
-	const offset = request.imageLinkEnd ?? request.instruction.lastIndexOf(approvalNotice);
-	return offset >= 0 && request.instruction.startsWith(approvalNotice, offset) ? {
-		instruction: request.instruction.slice(0, offset),
-		markdown: request.instruction.slice(offset + approvalNotice.length),
-	} : undefined;
+	for (const notice of approvalNotices) {
+		const offset = request.imageLinkEnd ?? request.instruction.lastIndexOf(notice);
+		if (offset >= 0 && request.instruction.startsWith(notice, offset)) {
+			return {
+				instruction: request.instruction.slice(0, offset),
+				markdown: request.instruction.slice(offset + notice.length),
+			};
+		}
+	}
+	return undefined;
 }
 
 export function matchesApprovedPlan(plan: ChatPlan | undefined, request: TaskRequest, requireRevision: boolean): boolean {
@@ -103,7 +110,8 @@ export function matchesApprovedPlan(plan: ChatPlan | undefined, request: TaskReq
 		|| (request.approvedPlanMode !== undefined && request.approvedPlanMode !== 'continue' && request.approvedPlanMode !== 'fresh')
 		|| ((requireRevision || request.approvedPlanRevision !== undefined) && request.approvedPlanRevision !== plan.revision)) return false;
 	const expected = approvedPlanRequest(plan);
-	return request.instruction === expected.instruction && request.imageSourcePath === expected.imageSourcePath
+	const matchesInstruction = approvalNotices.some((notice) => request.instruction === `${plan.request.instruction}${notice}${plan.markdown}`);
+	return matchesInstruction && request.imageSourcePath === expected.imageSourcePath
 		&& (request.imageLinkEnd === expected.imageLinkEnd || (!request.approvedPlanRevision && request.imageLinkEnd === undefined))
 		&& JSON.stringify(request.refs) === JSON.stringify(expected.refs)
 		&& JSON.stringify(request.chatQuotes ?? []) === JSON.stringify(expected.chatQuotes ?? [])

@@ -25,7 +25,8 @@ export function goalNoteObservations(messages: readonly Message[], notePath: (pa
 			if ('after' in msg.noteChange) body = msg.noteChange.after;
 		} else if (msg.toolName === 'Read') {
 			const [header, ...lines] = msg.content.split(/\r?\n/u);
-			const match = /^(.+)（(?:第 (\d+)–(\d+) 行|(空文件)|指定范围内没有可读取的行)）$/u.exec(header ?? '');
+			const match = /^(.+) \((?:lines (\d+)–(\d+)|(empty file)|no readable lines in range)\)$/u.exec(header ?? '')
+				?? /^(.+)（(?:第 (\d+)–(\d+) 行|(空文件)|指定范围内没有可读取的行)）$/u.exec(header ?? '');
 			if (!notePath(match?.[1])) continue;
 			path = match[1];
 			if (match[4]) body = '';
@@ -34,7 +35,7 @@ export function goalNoteObservations(messages: readonly Message[], notePath: (pa
 				const count = Number(match[3]) - start + 1;
 				const page = lines.slice(0, count);
 				if (count > 0 && page.length === count && page.every((line, i) => line.startsWith(`${start + i}\t`))
-					&& !lines.slice(count).some((line) => line.includes('截断'))) {
+					&& !lines.slice(count).some((line) => /截断|truncated/u.test(line))) {
 					body = page.map((line) => line.slice(line.indexOf('\t') + 1)).join('\n');
 				}
 			}

@@ -1,3 +1,4 @@
+import { templateKeys } from "../../orchestration/automation/templatePrompt";
 import { inIdleWindow, localDay, minute, newRule, type Schedule } from '../../orchestration/automation/rules';
 import { automationRunning, idleWait, type AutomationRun, type AutomationService, type AutomationTask } from '../../orchestration/automation/service';
 import { tr } from '../locales/translate';
@@ -122,7 +123,6 @@ export function nextIdleNotice(queue: AutomationTask[], now: number) {
 		&& (soonest?.rule.kind !== 'idle' || task.rule.idle.minutes < soonest.rule.idle.minutes) ? task : soonest, undefined) ?? waiting[0];
 }
 
-const templateKeys = ['daily', 'inbox', 'weekly', 'orphan', 'tag', 'todo'] as const;
 const templateIcons = ['calendar-days', 'inbox', 'notebook-pen', 'link-2', 'hash', 'list-todo'];
 
 export function templates() {

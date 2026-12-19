@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import { Window } from 'happy-dom';
 // 测试用的窗口和文档要先就位，React 的渲染器随后才会加载。
 import { testWindow } from '../../ui/tests/domWindow';
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
@@ -371,6 +372,99 @@ void test('鼠标可从批注标记进入卡片边缘再返回，移出两者后
 	await pause();
 	assert.equal(card.isConnected, false);
 	assert.equal(focus.mock.callCount(), 0);
+});
+
+void test('独立窗口中鼠标停在批注标签上时卡片不会闪退，移出标签和卡片后才收起；弹层未定位前禁止截获指针', async t => {
+	mockModalHost(t);
+	const { AnnotationOverlayHost } = await import('../annotations/overlays');
+	const { createAnnotationIcon } = await import('../../ui/annotationMark');
+	const { fitPositionerToAvailableSpace } = await import('../../ui/host/usePopupBoundary');
+	const popout = new Window();
+	t.after(() => popout.happyDOM.close());
+	const popoutDoc = popout.document as unknown as Document;
+	Object.assign(popout.HTMLElement.prototype, {
+		createDiv: (testWindow.HTMLElement.prototype as unknown as Record<string, unknown>).createDiv,
+		createSpan: (testWindow.HTMLElement.prototype as unknown as Record<string, unknown>).createSpan,
+		createEl: (testWindow.HTMLElement.prototype as unknown as Record<string, unknown>).createEl,
+		toggleClass: (testWindow.HTMLElement.prototype as unknown as Record<string, unknown>).toggleClass,
+		setCssProps(this: HTMLElement, props: Record<string, string>) {
+			for (const [key, value] of Object.entries(props)) this.style.setProperty(key, value);
+		},
+		onWindowMigrated: () => () => {},
+	});
+	const detachPopout = (tag: keyof HTMLElementTagNameMap, options?: { cls?: string; text?: string; attr?: Record<string, string> }) => {
+		const node = popoutDoc.body.createEl(tag, options);
+		node.remove();
+		return node;
+	};
+	Object.assign(popout, {
+		createEl: (tag: keyof HTMLElementTagNameMap, options?: { cls?: string; text?: string; attr?: Record<string, string> }) => detachPopout(tag, options),
+		createSpan: (options?: { cls?: string; text?: string; attr?: Record<string, string> }) => detachPopout('span', options),
+	});
+	const root = popoutDoc.body.createDiv();
+	const icon = root.appendChild(createAnnotationIcon({ id: 'popout-hover', kind: 'comment', label: '评论' }, popoutDoc));
+	assert.equal(icon.ownerDocument, popoutDoc);
+	const host = new AnnotationOverlayHost({ root, focus() {}, edit() {} }, { peers: async () => [], openPeer() {} });
+	t.after(() => { host.destroy(); root.remove(); });
+	const pause = () => new Promise<void>(resolve => popout.setTimeout(resolve, 220));
+	const move = (target: HTMLElement, type: string) => dispatchInDom(() => {
+		target.dispatchEvent(new popout.PointerEvent(type, { pointerType: 'mouse', clientX: 500, clientY: 300, bubbles: type === 'pointermove' }) as unknown as PointerEvent);
+	});
+
+	// 即使独立窗口未匹配 :hover，只要鼠标一直停在批注标签上（未离开），弹窗也不会闪现一次就消失。
+	host.hover(icon, record('popout-hover', 'comment', { body: '独立窗口悬停批注' }));
+	const card = await waitFor(() => {
+		const el = popoutDoc.querySelector<HTMLElement>('.scribe-annotation-card');
+		assert.ok(el);
+		return el;
+	});
+	await pause();
+	assert.equal(card.isConnected, true, '鼠标停在标签上时卡片应持续保持显示');
+
+	// 移到卡片内部仍保持显示，移出标签与卡片之外后收起。
+	move(icon, 'pointerleave');
+	move(card, 'pointerenter');
+	await pause();
+	assert.equal(card.isConnected, true);
+	move(card, 'pointerleave');
+	move(popoutDoc.body, 'pointermove');
+	await pause();
+	assert.equal(card.isConnected, false);
+
+	// 未完成定位（opacity: 0）时定位层打上 data-unpositioned 禁止截获指针，定位完成后自动移除。
+	const positioner = popoutDoc.body.createDiv();
+	positioner.setCssProps({ opacity: '0' });
+	const stopFit = fitPositionerToAvailableSpace(positioner);
+	assert.equal(positioner.hasAttribute('data-unpositioned'), true);
+	positioner.setCssProps({ opacity: '' });
+	await waitFor(() => assert.equal(positioner.hasAttribute('data-unpositioned'), false));
+	stopFit?.();
+});
+
+void test('进入编辑已有批注时焦点落入输入框、光标自动停在内容末尾，长内容自动滚到底部', async t => {
+	mockModalHost(t);
+	const { AnnotationComposer } = await import('../../ui/AnnotationCard');
+	const doc = testWindow.document as unknown as Document;
+	const anchor = doc.body.createDiv({ text: 'anchor' });
+	t.after(() => anchor.remove());
+	const longBody = '第一行批注内容\n第二行批注内容\n第三行批注内容\n末尾补充说明';
+	// 模拟长文本超出可视高度时的 scrollHeight，验证挂载后自动滚到底部。
+	const originalScrollHeight = Object.getOwnPropertyDescriptor(testWindow.HTMLElement.prototype, 'scrollHeight');
+	Object.defineProperty(testWindow.HTMLElement.prototype, 'scrollHeight', {
+		configurable: true,
+		get(this: HTMLElement) { return this.classList?.contains('scribe-annotation-input') ? 240 : 0; },
+	});
+	t.after(() => {
+		if (originalScrollHeight) Object.defineProperty(testWindow.HTMLElement.prototype, 'scrollHeight', originalScrollHeight);
+		else delete (testWindow.HTMLElement.prototype as unknown as Record<string, unknown>).scrollHeight;
+	});
+	const popup = await mountComposer(t, <AnnotationComposer anchor={anchor} aria-label="评论输入框" placeholder="写评论…" aiLabel="生成评论"
+		deleteLabel="删除这条评论" value={longBody} onChange={() => {}} onGenerate={() => {}} onDismiss={() => {}} />);
+	const input = popup.querySelector<HTMLTextAreaElement>('textarea.scribe-annotation-input')!;
+	await waitFor(() => assert.equal(doc.activeElement, input));
+	assert.equal(input.selectionStart, longBody.length);
+	assert.equal(input.selectionEnd, longBody.length);
+	assert.equal(input.scrollTop, 240);
 });
 
 void test('批注卡片：正文、时间、底部右侧的类型和失联原文都在；其他笔记的同文超过五条可滚动，点条目是跳转而不是进入编辑', async t => {

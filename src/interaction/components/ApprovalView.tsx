@@ -1,3 +1,4 @@
+import { approvalLabel } from '../toolLanguage';
 import { workspaceWording } from '../../orchestration/context/workspacePrompt';
 import { tr } from '../locales/translate';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -12,6 +13,7 @@ import { Select, SelectOption } from '../../ui/Select';
 import { Textarea } from '../../ui/Textarea';
 import FileChanges from './FileChanges';
 import { applyDraftInput } from '../approvalDiff';
+import { commandRule } from '../../tools/support/commandApproval';
 
 function preserveApprovalFocus(card: HTMLElement | null) {
 	if (!card) return;
@@ -55,9 +57,9 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const webFetch = approval.kind === 'web-fetch';
 	const browser = approval.kind === 'browser';
 	const media = approval.kind === 'media';
-	const command = shell && approval.after !== undefined;
-	const title = access ? approval.workspace ? workspaceWording(text.chatApprovalAccess) : text.chatApprovalAccess : approval.title === '创建文件' ? text.chatApprovalCreate
-		: approval.title === '修改文件' ? text.chatApprovalEdit : approval.title;
+	const command = commandRule(approval);
+	const title = access ? approval.workspace ? workspaceWording(text.chatApprovalAccess) : text.chatApprovalAccess : (approval.title === '创建文件' || approval.title === 'Create file') ? text.chatApprovalCreate
+		: (approval.title === '修改文件' || approval.title === 'Modify file') ? text.chatApprovalEdit : approvalLabel(approval.title);
 	const modeLabel = mode === 'full-access' ? text.chatModeFullAccess : text.chatModeAutoReview;
 	const revised = draft !== undefined && draft !== approval.after;
 	const options: Option[] = [
@@ -143,9 +145,9 @@ export default function ApprovalView({ approval, source, executionMode }: {
 				<h3 id={headingId}>{title}</h3>
 				{approval.intent && <p className="scribe-chat-disclosure" dir="auto">{approval.intent}</p>}
 				{shell && <div>{text.chatWorkingFolder}</div>}
-				<div className="scribe-chat-path" dir="auto">{approval.target}</div>
-				{approval.destination && <p className="scribe-chat-path" dir="auto">{approval.destination}</p>}
-				{approval.reason && <p className="scribe-chat-disclosure">{approval.reason}</p>}
+				<div className="scribe-chat-path" dir="auto">{approval.title === 'Review skill' ? approvalLabel(approval.target) : approval.target}</div>
+				{approval.destination && <p className="scribe-chat-path" dir="auto">{approval.title === 'Fork conversation' && approval.destination === 'Current vault' ? approvalLabel(approval.destination) : approval.destination}</p>}
+				{approval.reason && <p className="scribe-chat-disclosure">{approvalLabel(approval.reason)}</p>}
 				{approval.kind === 'shell' && <p className="scribe-chat-disclosure">{approval.workspace ? workspaceWording(text.chatShellDisclosure) : text.chatShellDisclosure}</p>}
 				{shell && approval.background && <p className="scribe-chat-disclosure">{text.chatBackgroundApproval}</p>}
 				{access && <p className="scribe-chat-disclosure">{text.chatApprovalPathDisclosure}</p>}

@@ -1,6 +1,7 @@
 import { DisclosureSummary } from '../../ui/Disclosure';
 import { uiLanguage } from '../uiLanguage';
 import type { CSSProperties } from 'react';
+import { Badge } from '../../ui/Badge';
 import { Icon } from '../../ui/Icon';
 import { ListItem } from '../../ui/ListItem';
 import { contextWindowRows } from '../chatMetrics';
@@ -16,7 +17,8 @@ export function ContextMetric({ context }: { context: ContextUsage }) {
 	const percent = new Intl.NumberFormat(locale, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
 	const figure = (n: number) => n >= 10_000 ? compact.format(n) : integer.format(n);
 	const used = context.percent.toLocaleString(locale, { maximumFractionDigits: 2 });
-	const heading = text.chatContextStats.replace('{n}', used);
+	const baseHeading = text.chatContextStats.replace('{n}', used);
+	const heading = context.estimated ? `${baseHeading} (${text.contextWindowEstimated})` : baseHeading;
 	const rows = contextWindowRows(context);
 	const segments = rows.length ? rows : [
 		{ kind: 'systemPrompt', tokens: context.prompt },
@@ -27,6 +29,7 @@ export function ContextMetric({ context }: { context: ContextUsage }) {
 		<details className="scribe-context-window-details" open>
 			<DisclosureSummary className="scribe-context-window-summary" hideIndicator>
 				<strong>{text.contextWindow}</strong>
+				{context.estimated && <Badge>{text.contextWindowEstimated}</Badge>}
 				<span>{figure(context.prompt)} / {figure(context.capacity)} ({used}%)</span>
 				<Icon name="chevron-down" />
 			</DisclosureSummary>
@@ -42,7 +45,7 @@ export function ContextMetric({ context }: { context: ContextUsage }) {
 					</div>)}
 				</dl>
 				{rows.filter(({ items }) => items.length > 0).map(({ kind, tokens, items }) =>
-					<details key={kind} open className="scribe-context-source-details">
+					<details key={kind} className="scribe-context-source-details">
 						<DisclosureSummary className="scribe-context-row" hideIndicator>
 							<span><Icon name="chevron-down" />{text.chatContextCategories[kind]}</span>
 							<span>{figure(tokens)}</span><span>{integer.format(items.length)}</span>

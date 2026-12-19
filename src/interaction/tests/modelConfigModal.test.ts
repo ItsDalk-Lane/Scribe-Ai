@@ -415,6 +415,31 @@ void test('matching manual edits survive a directory refresh and reopening until
 	assert.deepEqual(settings.modelOverrides[provider.id]?.[model], { output: ['text'] });
 });
 
+void test('missing context window and max output tokens render as unknown instead of synthetic 128000/8000 values', async t => {
+	mockModalHost(t);
+	const { ScribeModelConfigModal } = await import('../ModelConfigModal');
+	const { uiText } = await import('../uiText');
+	const text = uiText();
+	const model = 'unreported-model';
+	const baseUrl = 'https://unknown.fixture.invalid/v1';
+	const connection: ModelProviderInfo = {
+		id: 'unknown-fixture', label: 'Unknown fixture', baseUrl, protocol: 'openai-completions', protocols: ['openai-completions'], models: [],
+	};
+	const { app, plugin, settings, modalHost, controller } = fixture(t, [connection]);
+	settings.customProviders[connection.id] = { label: connection.label, protocol: connection.protocol, baseUrl };
+	settings.providerModels[connection.id] = [model];
+	await ScribeModelConfigModal.openFor(app, plugin, connection, model, text, { onSaved() {}, settingsSignal: controller.signal });
+	const dialog = named(modalHost, 'dialog');
+	const contextInput = textbox(dialog, text.contextWindow);
+	const maxInput = textbox(dialog, text.maxOutputTokens);
+	assert.equal(contextInput.value, '');
+	assert.equal(maxInput.value, '');
+	assert.equal(contextInput.placeholder, text.modelLimitUnknownPlaceholder);
+	assert.equal(maxInput.placeholder, text.modelLimitUnknownPlaceholder);
+	assert.ok(contextInput.parentElement?.textContent?.includes(text.modelLimitUnknown));
+	assert.ok(maxInput.parentElement?.textContent?.includes(text.modelLimitUnknown));
+});
+
 void test('thinking levels can be reordered by dragging or from the grip menu, and the saved order replaces the old one', async t => {
 	mockModalHost(t);
 	const { ScribeModelConfigModal } = await import('../ModelConfigModal');

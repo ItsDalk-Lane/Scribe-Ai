@@ -21,7 +21,7 @@ interface CaretGeometry {
 }
 
 /** 折叠选区相邻字符的边缘比整行矩形准，软换行和块边界都靠它。 */
-function adjacentRect(range: Range): CaretGeometry | undefined {
+function adjacentRect(doc: Document, range: Range): CaretGeometry | undefined {
 	const container = range.startContainer;
 	const offset = range.startOffset;
 	if (container.nodeType !== 3) return;
@@ -29,7 +29,7 @@ function adjacentRect(range: Range): CaretGeometry | undefined {
 	for (const after of [true, false]) {
 		if (after ? offset >= length : offset <= 0) continue;
 		const start = after ? offset : offset - 1;
-		const probe = document.createRange();
+		const probe = doc.createRange();
 		probe.setStart(container, start);
 		probe.setEnd(container, start + 1);
 		const rect = Array.from(probe.getClientRects()).find((item) => item.height > 0);
@@ -38,8 +38,8 @@ function adjacentRect(range: Range): CaretGeometry | undefined {
 	return;
 }
 
-function editorCaret(): CaretGeometry | undefined {
-	const selection = window.getSelection();
+function editorCaret(win: Window): CaretGeometry | undefined {
+	const selection = win.getSelection();
 	if (!selection?.rangeCount || !selection.isCollapsed) return;
 	const range = selection.getRangeAt(0);
 	const node = range.startContainer;
@@ -47,9 +47,9 @@ function editorCaret(): CaretGeometry | undefined {
 	const line = element?.closest('.cm-line');
 	// vim 模式由宿主自己画光标，再画一个会重叠。
 	if (!line || !element?.closest('.cm-content') || line.closest('.cm-vimMode')) return;
-	const style = window.getComputedStyle(line);
+	const style = win.getComputedStyle(line);
 	const color = style.color;
-	const text = adjacentRect(range);
+	const text = adjacentRect(win.document, range);
 	if (text) return { ...text, color };
 	const box = range.getBoundingClientRect();
 	if (box.height > 0) return { left: box.left, top: box.top, height: box.height, color };
@@ -66,11 +66,11 @@ function editorCaret(): CaretGeometry | undefined {
 }
 
 /** 光标前的文字放进镜像，紧随其后的 span 起点就是光标；减去输入框自己的滚动量。 */
-function fieldCaret(field: HTMLTextAreaElement, mirror: HTMLElement): CaretGeometry | undefined {
+function fieldCaret(win: Window, field: HTMLTextAreaElement, mirror: HTMLElement): CaretGeometry | undefined {
 	if (field.readOnly || field.disabled || field.selectionStart !== field.selectionEnd) return;
 	const box = field.getBoundingClientRect();
 	if (box.height <= 0) return;
-	const style = window.getComputedStyle(field);
+	const style = win.getComputedStyle(field);
 	// 镜像不可见，只用于量坐标：这里复制的是宿主实测值，不是插件的视觉取值。
 	for (const property of MIRRORED) mirror.style[property] = style[property];
 	mirror.textContent = field.value.slice(0, field.selectionStart);
@@ -86,9 +86,10 @@ function fieldCaret(field: HTMLTextAreaElement, mirror: HTMLElement): CaretGeome
 	};
 }
 
-/** 装上光标覆盖层，返回拆干净的入口。监听只挂主窗口：弹出窗口保留系统光标。 */
-function installCaret(): () => void {
-	const body = document.body;
+/** 在指定窗口装上光标覆盖层，返回拆干净的入口。 */
+function installCaret(win: Window): () => void {
+	const doc = win.document;
+	const body = doc.body;
 	const el = body.createDiv({ cls: 'scribe-caret', attr: { 'aria-hidden': 'true' } });
 	body.toggleClass('scribe-caret-on', true);
 	let mirror: HTMLElement | undefined;
@@ -98,14 +99,14 @@ function installCaret(): () => void {
 
 	const hide = () => el.toggleClass('scribe-caret-visible', false);
 	const geometry = (): CaretGeometry | undefined => {
-		const active = document.activeElement;
-		if (!active?.matches(CARET_FIELDS)) return editorCaret();
+		const active = doc.activeElement;
+		if (!active?.matches(CARET_FIELDS)) return editorCaret(win);
 		mirror ??= body.createDiv({ cls: 'scribe-caret-mirror', attr: { 'aria-hidden': 'true' } });
-		return fieldCaret(active as HTMLTextAreaElement, mirror);
+		return fieldCaret(win, active as HTMLTextAreaElement, mirror);
 	};
 
 	const update = () => {
-		if (!document.hasFocus()) { hide(); return; }
+		if (!doc.hasFocus()) { hide(); return; }
 		const found = geometry();
 		// 重绘的瞬间可能量不到：只藏一帧，保留落点，下次出现仍能滑行。
 		if (!found) { hide(); return; }
@@ -125,53 +126,111 @@ function installCaret(): () => void {
 
 	const schedule = () => {
 		if (stopped || frame !== undefined) return;
-		frame = window.requestAnimationFrame(() => { frame = undefined; update(); });
+		frame = win.requestAnimationFrame(() => { frame = undefined; update(); });
 	};
 
-	document.addEventListener('selectionchange', schedule);
-	document.addEventListener('input', schedule, true);
+	doc.addEventListener('selectionchange', schedule);
+	doc.addEventListener('input', schedule, true);
 	// 输入框里的光标移动不走选区 API，select 与 keyup 是它的信号。
-	document.addEventListener('select', schedule, true);
-	document.addEventListener('keyup', schedule, true);
-	document.addEventListener('focusin', schedule);
-	document.addEventListener('focusout', hide);
+	doc.addEventListener('select', schedule, true);
+	doc.addEventListener('keyup', schedule, true);
+	doc.addEventListener('focusin', schedule);
+	doc.addEventListener('focusout', hide);
 	// 输入法上屏后重新量一次，中间不接管光标。
-	document.addEventListener('compositionend', schedule, true);
-	document.addEventListener('visibilitychange', schedule);
-	window.addEventListener('resize', schedule);
-	window.addEventListener('scroll', schedule, true);
-	window.addEventListener('blur', hide);
+	doc.addEventListener('compositionend', schedule, true);
+	doc.addEventListener('visibilitychange', schedule);
+	win.addEventListener('resize', schedule);
+	win.addEventListener('scroll', schedule, true);
+	win.addEventListener('focus', schedule);
+	win.addEventListener('blur', hide);
 	schedule();
 
 	return () => {
 		stopped = true;
-		if (frame !== undefined) window.cancelAnimationFrame(frame);
+		if (frame !== undefined) win.cancelAnimationFrame(frame);
 		frame = undefined;
-		document.removeEventListener('selectionchange', schedule);
-		document.removeEventListener('input', schedule, true);
-		document.removeEventListener('select', schedule, true);
-		document.removeEventListener('keyup', schedule, true);
-		document.removeEventListener('focusin', schedule);
-		document.removeEventListener('focusout', hide);
-		document.removeEventListener('compositionend', schedule, true);
-		document.removeEventListener('visibilitychange', schedule);
-		window.removeEventListener('resize', schedule);
-		window.removeEventListener('scroll', schedule, true);
-		window.removeEventListener('blur', hide);
+		doc.removeEventListener('selectionchange', schedule);
+		doc.removeEventListener('input', schedule, true);
+		doc.removeEventListener('select', schedule, true);
+		doc.removeEventListener('keyup', schedule, true);
+		doc.removeEventListener('focusin', schedule);
+		doc.removeEventListener('focusout', hide);
+		doc.removeEventListener('compositionend', schedule, true);
+		doc.removeEventListener('visibilitychange', schedule);
+		win.removeEventListener('resize', schedule);
+		win.removeEventListener('scroll', schedule, true);
+		win.removeEventListener('focus', schedule);
+		win.removeEventListener('blur', hide);
 		body.toggleClass('scribe-caret-on', false);
 		mirror?.remove();
 		el.remove();
 	};
 }
 
-/** 平滑光标：移动时滑行，停下后呼吸。开关随设置即时生效，卸载时拆掉监听与元素。 */
+/** 平滑光标：移动时滑行，停下后呼吸。主窗口与独立窗口同步生效，开关随设置即时切换，卸载时拆掉监听与元素。 */
 export function registerSmoothCaret(plugin: ScribeAiPlugin): void {
-	let dispose: (() => void) | undefined;
-	const sync = () => {
-		if (plugin.services.settings.smoothCaret) dispose ??= installCaret();
-		else { dispose?.(); dispose = undefined; }
+	const workspace = plugin.app?.workspace;
+	const windows = new Set<Window>([window]);
+	const mounted = new Map<Window, () => void>();
+	let unloaded = false;
+
+	const collectWindows = () => {
+		windows.add(window);
+		workspace?.iterateAllLeaves?.((leaf) => {
+			const win = leaf.view?.containerEl?.ownerDocument?.defaultView;
+			if (win && !win.closed) windows.add(win);
+		});
 	};
+
+	const attach = (win: Window) => {
+		if (unloaded || !plugin.services.settings.smoothCaret || mounted.has(win) || win.closed || !win.document?.body) return;
+		mounted.set(win, installCaret(win));
+	};
+
+	const detach = (win: Window) => {
+		const dispose = mounted.get(win);
+		if (!dispose) return;
+		mounted.delete(win);
+		dispose();
+	};
+
+	const detachAll = () => {
+		for (const dispose of mounted.values()) dispose();
+		mounted.clear();
+	};
+
+	const sync = () => {
+		if (unloaded) return;
+		collectWindows();
+		if (plugin.services.settings.smoothCaret) {
+			for (const win of windows) attach(win);
+		} else {
+			detachAll();
+			// 宿主可能已把主窗口 body 上的类同步到独立窗口，关闭时一并清掉。
+			for (const win of windows) {
+				if (!win.closed) win.document?.body?.toggleClass?.('scribe-caret-on', false);
+			}
+		}
+	};
+
+	if (workspace?.on) {
+		plugin.registerEvent(workspace.on('window-open', (_, win) => {
+			if (unloaded || win.closed) return;
+			windows.add(win);
+			if (plugin.services.settings.smoothCaret) attach(win);
+			else win.document?.body?.toggleClass?.('scribe-caret-on', false);
+		}));
+		plugin.registerEvent(workspace.on('window-close', (_, win) => {
+			detach(win);
+			windows.delete(win);
+		}));
+	}
+	workspace?.onLayoutReady?.(() => { if (!unloaded) sync(); });
 	plugin.register(plugin.subscribeSettings(sync));
-	plugin.register(() => { dispose?.(); dispose = undefined; });
+	plugin.register(() => {
+		unloaded = true;
+		detachAll();
+		windows.clear();
+	});
 	sync();
 }

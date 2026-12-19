@@ -106,6 +106,11 @@ export interface UiText {
 	modelsStale: string;
 	modelsPartial: string;
 	modelsMissingCapabilities: string;
+	modelsDevFetchFailed: string;
+	modelsDevFetchTimeout: string;
+	modelsDevStaleFallback: string;
+	modelLimitUnknown: string;
+	modelLimitUnknownPlaceholder: string;
 	selectedModels: string;
 	addModel: string;
 	refreshing: string;
@@ -120,6 +125,7 @@ export interface UiText {
 	modelListDescription: string;
 	modelId: string;
 	contextWindow: string;
+	contextWindowEstimated: string;
 	contextWindowPlaceholder: string;
 	maxOutputTokens: string;
 	maxOutputTokensPlaceholder: string;
@@ -614,6 +620,11 @@ const EN = (): UiText => english ??= {
 	modelsStale: 'Latest list could not be confirmed',
 	modelsPartial: 'Partial catalog',
 	modelsMissingCapabilities: 'Some models have no capability data',
+	modelsDevFetchFailed: 'Third-party model catalog failed to load; some model specs may be missing',
+	modelsDevFetchTimeout: 'Third-party model catalog timed out; some model specs may be missing',
+	modelsDevStaleFallback: 'Third-party model catalog refresh failed; using cached specs',
+	modelLimitUnknown: 'Unknown',
+	modelLimitUnknownPlaceholder: 'Unknown (not reported)',
 	selectedModels: 'Selected models',
 	addModel: 'Add model',
 	refreshing: 'Loading…',
@@ -628,6 +639,7 @@ const EN = (): UiText => english ??= {
 	modelListDescription: 'Uncheck a model to remove it from your selection.',
 	modelId: 'Model ID',
 	contextWindow: 'Context window',
+	contextWindowEstimated: 'Estimated',
 	contextWindowPlaceholder: 'e.g. 128000',
 	maxOutputTokens: 'Max output tokens',
 	maxOutputTokensPlaceholder: 'e.g. 65536',
@@ -896,7 +908,7 @@ const EN = (): UiText => english ??= {
 	chatApprovalAllow: 'Allow',
 	chatApprovalAllowDetail: 'Only this time',
 	chatApprovalAlways: 'Always allow this command',
-	chatApprovalAlwaysDetail: 'For this project, the same command will not ask again',
+	chatApprovalAlwaysDetail: 'Remember this exact command for this workspace, folder, interpreter, sandbox and run options',
 	chatApprovalAllowSwitch: 'Allow and switch to',
 	chatApprovalSwitchDetail: 'Applies to the rest of this task and future turns in this chat.',
 	chatApprovalDenyDetail: 'Decline this time',
@@ -1127,6 +1139,11 @@ const ZH_CN = (): UiText => simplifiedChinese ??= {
 	modelsStale: '本次未能确认目录更新',
 	modelsPartial: '目录部分可用',
 	modelsMissingCapabilities: '部分模型缺少能力资料',
+	modelsDevFetchFailed: '第三方模型库获取失败，部分模型资料可能缺失',
+	modelsDevFetchTimeout: '第三方模型库获取超时，部分模型资料可能缺失',
+	modelsDevStaleFallback: '第三方模型库刷新失败，已使用上次缓存资料',
+	modelLimitUnknown: '未知',
+	modelLimitUnknownPlaceholder: '未知（未获取到资料）',
 	selectedModels: '已选模型',
 	addModel: '添加模型',
 	refreshing: '加载中…',
@@ -1141,6 +1158,7 @@ const ZH_CN = (): UiText => simplifiedChinese ??= {
 	modelListDescription: '取消勾选可从当前选择中移除模型。',
 	modelId: '模型 ID',
 	contextWindow: '上下文窗口',
+	contextWindowEstimated: '估算',
 	contextWindowPlaceholder: '例如 128000',
 	maxOutputTokens: '最大输出 Token',
 	maxOutputTokensPlaceholder: '例如 65536',
@@ -1409,7 +1427,7 @@ const ZH_CN = (): UiText => simplifiedChinese ??= {
 	chatApprovalAllow: '允许',
 	chatApprovalAllowDetail: '仅允许这一次',
 	chatApprovalAlways: '始终允许此命令',
-	chatApprovalAlwaysDetail: '项目范围内，后续相同命令不再询问',
+	chatApprovalAlwaysDetail: '仅记住此工作区、目录、解释器、沙箱及运行选项下的完整命令',
 	chatApprovalAllowSwitch: '允许，并切换为',
 	chatApprovalSwitchDetail: '用于本轮后续工具和此对话的新轮次。',
 	chatApprovalDenyDetail: '这次先拒绝',
@@ -1640,6 +1658,11 @@ const ZH_TW = (): UiText => traditionalChinese ??= {
 	modelsStale: '本次未能確認目錄更新',
 	modelsPartial: '目錄部分可用',
 	modelsMissingCapabilities: '部分模型缺少能力資料',
+	modelsDevFetchFailed: '第三方模型庫取得失敗，部分模型資料可能缺失',
+	modelsDevFetchTimeout: '第三方模型庫取得逾時，部分模型資料可能缺失',
+	modelsDevStaleFallback: '第三方模型庫重新整理失敗，已使用上次快取資料',
+	modelLimitUnknown: '未知',
+	modelLimitUnknownPlaceholder: '未知（未取得資料）',
 	selectedModels: '已選模型',
 	addModel: '新增模型',
 	refreshing: '載入中…',
@@ -1654,6 +1677,7 @@ const ZH_TW = (): UiText => traditionalChinese ??= {
 	modelListDescription: '取消勾選可從目前選擇中移除模型。',
 	modelId: '模型 ID',
 	contextWindow: '上下文視窗',
+	contextWindowEstimated: '估算',
 	contextWindowPlaceholder: '例如 128000',
 	maxOutputTokens: '最大輸出 Token',
 	maxOutputTokensPlaceholder: '例如 65536',
@@ -1922,7 +1946,7 @@ const ZH_TW = (): UiText => traditionalChinese ??= {
 	chatApprovalAllow: '允許',
 	chatApprovalAllowDetail: '僅允許這一次',
 	chatApprovalAlways: '始終允許此命令',
-	chatApprovalAlwaysDetail: '專案範圍內，後續相同命令不再詢問',
+	chatApprovalAlwaysDetail: '僅記住此工作區、目錄、直譯器、沙箱及執行選項下的完整命令',
 	chatApprovalAllowSwitch: '允許，並切換為',
 	chatApprovalSwitchDetail: '用於本輪後續工具和此對話的新輪次。',
 	chatApprovalDenyDetail: '這次先拒絕',

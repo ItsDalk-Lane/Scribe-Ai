@@ -29,8 +29,9 @@ import PastedImageThumbnail from './PastedImageThumbnail';
 export interface ContextPickerProps {
 	genericWorkspace?: boolean;
 	app: App;
-	conversationStore: Pick<ConversationStore, 'list' | 'load'>;
+	conversationStore: Pick<ConversationStore, 'list' | 'load'> & Partial<Pick<ConversationStore, 'historyPage'>>;
 	conversationIndex?: ConversationSummary[];
+	subscribeHistory?: (listener: () => void) => () => void;
 	refs: NoteRef[];
 	quotes?: string[];
 	disabled: boolean;
@@ -106,7 +107,7 @@ export function ContextChips({ app, refs, quotes, disabled, onRemove, onRemoveQu
 }
 
 export interface ReferenceSuggestionOptions extends Pick<ContextPickerProps,
-	'app' | 'conversationStore' | 'conversationIndex' | 'onAdd' | 'onAddQuote' | 'disabled' | 'activeNote' | 'genericWorkspace'> {
+	'app' | 'conversationStore' | 'conversationIndex' | 'subscribeHistory' | 'onAdd' | 'onAddQuote' | 'disabled' | 'activeNote' | 'genericWorkspace'> {
 	conversationId: string | null;
 	vaultOnly?: boolean;
 }
@@ -138,6 +139,97 @@ function ReferenceLabel({ id, 'aria-label': label }: { id: string; 'aria-label':
 }
 
 const focusableFields = 'input:not(:disabled), button:not(:disabled):not([role="option"])';
+const RECENT_CHAT_LIMIT = 10;
+const PRELOAD_CHAT_LIMIT = RECENT_CHAT_LIMIT + 1;
+
+type HistoryCacheEntry = {
+	recent?: ConversationSummary[];
+	full?: ConversationSummary[];
+	pendingRecent?: Promise<ConversationSummary[]>;
+	pendingFull?: Promise<ConversationSummary[]>;
+	dirty: boolean;
+};
+
+const historyCache = new WeakMap<object, HistoryCacheEntry>();
+
+function getHistoryCache(store: object): HistoryCacheEntry {
+	let entry = historyCache.get(store);
+	if (!entry) {
+		entry = { dirty: true };
+		historyCache.set(store, entry);
+	}
+	return entry;
+}
+
+function cachedHistoryRows(store?: object): ConversationSummary[] | undefined {
+	if (!store) return undefined;
+	const entry = historyCache.get(store);
+	return entry?.full ?? entry?.recent;
+}
+
+function byUpdatedDesc(a: ConversationSummary, b: ConversationSummary) {
+	return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
+}
+
+function loadRecentHistory(
+	store: ContextPickerProps['conversationStore'],
+	force = false,
+): Promise<ConversationSummary[]> | undefined {
+	const entry = getHistoryCache(store);
+	if (!force && !entry.dirty && (entry.recent || entry.full)) return undefined;
+	if (entry.pendingRecent) return entry.pendingRecent;
+	let task: Promise<ConversationSummary[]>;
+	if (typeof store.historyPage === 'function') {
+		const controller = new AbortController();
+		task = store.historyPage({
+			signal: controller.signal,
+			archived: false,
+			scopes: [{ limit: PRELOAD_CHAT_LIMIT }],
+			omitFolders: true,
+		}).then((page) => {
+			const rows = [...page.rows].sort(byUpdatedDesc);
+			entry.recent = rows;
+			if (!page.more.length) entry.full = rows;
+			else if (entry.dirty) entry.full = undefined;
+			entry.dirty = false;
+			return entry.full ?? rows;
+		});
+	} else if (typeof store.list === 'function') {
+		task = store.list().then((rows) => {
+			const sorted = [...rows].sort(byUpdatedDesc);
+			entry.recent = sorted;
+			entry.full = sorted;
+			entry.dirty = false;
+			return sorted;
+		});
+	} else {
+		return undefined;
+	}
+	entry.pendingRecent = task;
+	void task.finally(() => {
+		if (entry.pendingRecent === task) entry.pendingRecent = undefined;
+	}).catch(() => {});
+	return task;
+}
+
+function loadFullHistory(store: ContextPickerProps['conversationStore']): Promise<ConversationSummary[]> | undefined {
+	const entry = getHistoryCache(store);
+	if (entry.full && !entry.dirty) return undefined;
+	if (typeof store.list !== 'function') return undefined;
+	if (entry.pendingFull) return entry.pendingFull;
+	const task = store.list().then((rows) => {
+		const sorted = [...rows].sort(byUpdatedDesc);
+		entry.recent = sorted;
+		entry.full = sorted;
+		entry.dirty = false;
+		return sorted;
+	});
+	entry.pendingFull = task;
+	void task.finally(() => {
+		if (entry.pendingFull === task) entry.pendingFull = undefined;
+	}).catch(() => {});
+	return task;
+}
 
 export function useReferenceSuggestions({ options, launcher, anchor, inputRef, instruction, caret, onComplete }: {
 	options?: ReferenceSuggestionOptions;
@@ -149,7 +241,7 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 	onComplete: (instruction: string, caret: number) => void;
 }) {
 	const text = uiText();
-	const { app, conversationStore, conversationIndex, conversationId, onAdd, onAddQuote, vaultOnly, activeNote, genericWorkspace } = options ?? {};
+	const { app, conversationStore, conversationIndex, subscribeHistory, conversationId, onAdd, onAddQuote, vaultOnly, activeNote, genericWorkspace } = options ?? {};
 	const manual = launcher?.open === true;
 	const range = !genericWorkspace && !manual && caret !== null ? referenceQuery(instruction, caret) : undefined;
 	const search = useRef<HTMLInputElement>(null);
@@ -164,8 +256,13 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 	const [manualQuery, setManualQuery] = useState('');
 	const [selection, setSelection] = useState<{ query: string; index: number }>();
 	const [dismissed, setDismissed] = useState<{ instruction: string; caret: number | null }>();
-	const [history, setHistory] = useState<ConversationSummary[]>();
-	const [historyFailed, setHistoryFailed] = useState(false);
+	const [historyState, setHistoryState] = useState<{ store?: object; rows?: ConversationSummary[]; failed: boolean }>(() => ({
+		store: conversationStore,
+		rows: cachedHistoryRows(conversationStore),
+		failed: false,
+	}));
+	const history = historyState.store === conversationStore ? historyState.rows : cachedHistoryRows(conversationStore);
+	const historyFailed = historyState.store === conversationStore && historyState.failed;
 	const [selectionError, setSelectionError] = useState('');
 	const [busy, setBusy] = useState(false);
 	const [outside, setOutside] = useState<ExternalReferenceMode>();
@@ -173,6 +270,8 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 		&& (dismissed?.instruction !== instruction || dismissed.caret !== caret)));
 	const typedDraft = range ? instruction : undefined;
 	const typedCaret = range?.end;
+	const query = manual ? manualQuery : range?.term ?? '';
+	const needle = query.trim().toLocaleLowerCase();
 
 	useLayoutEffect(() => {
 		setBusy(false);
@@ -187,18 +286,52 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 		setOutside(undefined);
 	}, [menuOpen]);
 	useEffect(() => setDismissed(undefined), [instruction, caret]);
+	// 挂载后提前预加载最近 10 条历史对话，并在索引变化时静默刷新，确保打开 @ 即可同帧显示。
+	useEffect(() => {
+		if (conversationIndex || !conversationStore) return;
+		let current = true;
+		const cached = cachedHistoryRows(conversationStore);
+		if (cached) setHistoryState({ store: conversationStore, rows: cached, failed: false });
+		const apply = (task?: Promise<ConversationSummary[]>) => {
+			if (!task) return;
+			void task.then((rows) => {
+				if (current) setHistoryState({ store: conversationStore, rows, failed: false });
+			}, () => {
+				if (current && !cachedHistoryRows(conversationStore)) {
+					setHistoryState({ store: conversationStore, rows: undefined, failed: true });
+				}
+			});
+		};
+		apply(loadRecentHistory(conversationStore));
+		const unsubscribe = subscribeHistory?.(() => {
+			const entry = getHistoryCache(conversationStore);
+			entry.dirty = true;
+			apply(loadRecentHistory(conversationStore, true));
+		});
+		return () => {
+			current = false;
+			unsubscribe?.();
+		};
+	}, [conversationIndex, conversationStore, subscribeHistory]);
+	// 打开 @ 时不清空已有记录，仅在后台静默补新；输入搜索词时按需补拉完整列表。
 	useEffect(() => {
 		if (!menuOpen || conversationIndex || !conversationStore) return;
 		let current = true;
-		setHistory(undefined);
-		setHistoryFailed(false);
-		void conversationStore.list().then((rows) => {
-			if (current) setHistory(rows);
-		}, () => {
-			if (current) setHistoryFailed(true);
-		});
+		const entry = getHistoryCache(conversationStore);
+		const apply = (task?: Promise<ConversationSummary[]>) => {
+			if (!task) return;
+			void task.then((rows) => {
+				if (current) setHistoryState({ store: conversationStore, rows, failed: false });
+			}, () => {
+				if (current && !cachedHistoryRows(conversationStore)) {
+					setHistoryState({ store: conversationStore, rows: undefined, failed: true });
+				}
+			});
+		};
+		if (needle && !entry.full) apply(loadFullHistory(conversationStore));
+		else if (entry.dirty || !cachedHistoryRows(conversationStore)) apply(loadRecentHistory(conversationStore, true));
 		return () => { current = false; };
-	}, [menuOpen, conversationIndex, conversationStore]);
+	}, [menuOpen, conversationIndex, conversationStore, needle]);
 	useEffect(() => {
 		if (menuOpen && popover && manual && !outside) search.current?.focus({ preventScroll: true });
 	}, [menuOpen, popover, manual, category, outside]);
@@ -276,8 +409,6 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 		}
 	}
 
-	const query = manual ? manualQuery : range?.term ?? '';
-	const needle = query.trim().toLocaleLowerCase();
 	const browsing = category !== 'all' || Boolean(needle);
 	const vaultItems = useMemo(() => menuOpen && !outside && browsing && app
 		? vaultSuggestions(app, query, (item): item is typeof item => true) : [], [app, browsing, menuOpen, outside, query]);
@@ -303,9 +434,10 @@ export function useReferenceSuggestions({ options, launcher, anchor, inputRef, i
 				else choices.push(external('file', genericWorkspace ? tr('workspace-add-file') : text.chatPickExternalFile, 'file-text'), external('folder', genericWorkspace ? tr('workspace-add-folder') : text.chatPickExternalFolder, 'folder'));
 			}
 		}
-		if (category === 'all') {
-			for (const chat of chats ?? []) {
-				if (chat.archived || chat.id === conversationId) continue;
+		if (category === 'all' && chats) {
+			const eligible = chats.filter((chat) => !chat.archived && chat.id !== conversationId);
+			const displayedChats = needle ? eligible : [...eligible].sort(byUpdatedDesc).slice(0, RECENT_CHAT_LIMIT);
+			for (const chat of displayedChats) {
 				choices.push({ key: `chat:${chat.id}`, label: chat.title || text.chatUntitled,
 					detail: new Date(chat.updatedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }),
 					icon: 'message-circle', select: () => void quoteChat(chat) });

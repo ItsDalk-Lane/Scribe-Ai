@@ -41,8 +41,8 @@ export function prefillModelConfiguration(
 	const thinkingLevels = [...new Set([...(offFirst && savedLevels === undefined ? ['off'] : []), ...(savedLevels ?? catalogLevels ?? DEFAULT_THINKING)])]
 		.filter((level) => level !== 'off' || !requiresReasoning);
 	return {
-		contextWindow: tokenLimit(override?.contextWindow) ?? catalogContext ?? 128000,
-		maxTokens: tokenLimit(override?.maxTokens) ?? catalogOutput ?? 8000,
+		contextWindow: tokenLimit(override?.contextWindow) ?? catalogContext,
+		maxTokens: tokenLimit(override?.maxTokens) ?? catalogOutput,
 		input: inputModalities(override?.input) ?? catalogInput ?? ['text' as const],
 		// 官方资料说能关闭，也就确认了这个型号支持推理。
 		reasoning: requiresReasoning || (override?.capabilities?.reasoning ?? (canOff || (details?.reasoning ?? bundled?.reasoning) || false)),

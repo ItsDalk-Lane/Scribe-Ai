@@ -462,7 +462,10 @@ export default function ChatNavigation({ app, trigger, conversations, conversati
 		button.focus({ preventScroll: true });
 	}
 
-	return <Popover raised ref={setPanel} className="scribe-history-panel" id={panelId} anchor={anchor} open={open}
+	const loadFailed = phase === 'error' || (!paged && phase === 'ready' && failed);
+	const grouped = !loadFailed && rows && panelGroups?.items.length;
+	return <Popover raised ref={setPanel} className={grouped ? 'scribe-history-panel is-grouped' : 'scribe-history-panel'}
+		id={panelId} anchor={anchor} open={open}
 		side="bottom" align="end" sideOffset={({ side }) => {
 			if (side !== 'bottom' || !anchor) return 4;
 			// The original gap starts at the padding edge of the host header.
@@ -504,7 +507,7 @@ export default function ChatNavigation({ app, trigger, conversations, conversati
 		</header> : <Button variant="ghost" className="scribe-history-archive-entry" onClick={() => setPage('archived')}>
 			<Icon name="archive" /><span>{text.chatArchived}</span><Icon name="chevron-right" />
 		</Button>}
-		{phase === 'error' || (!paged && phase === 'ready' && failed) ? <div role="alert">{text.chatHistoryError}
+		{loadFailed ? <div role="alert">{text.chatHistoryError}
 			<Button variant="ghost" onClick={() => setRetry(value => value + 1)}>{tr('automation-retry')}</Button>
 		</div> : !rows ? null : panelGroups ? <WorkspaceConversationList key={page} editingIds={editingIds} onEditing={onEditing} groups={{ ...panelGroups, onNew: path => {
 			close();

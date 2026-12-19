@@ -4,7 +4,7 @@ import { workspaceLabel } from './components/ConversationWorkspace';
 import { tr } from './locales/translate';
 import { ItemView, Modal, Notice, type FileSystemAdapter } from 'obsidian';
 import type { WorkspaceLeaf } from 'obsidian';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -44,6 +44,7 @@ import { imageLinkSource } from './composerImages';
 import { draftImagePaths, retainDraftImages, retainedImagePaths } from '../orchestration/storage/retainedImages';
 import { removeConversationSpills } from '../tools/support/spillCleanup';
 import { isImageFile } from '../tools/support/imageData';
+import { commandRule } from '../tools/support/commandApproval';
 
 export interface SideChatOpening {
 	prompt?: string;
@@ -96,6 +97,8 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 	const nextApproval = useRef(0);
 	const plan = submittedPlan(history.at(-1));
 	const store = plugin.services.orchestration.conversations;
+	const activity = plugin.services.orchestration.sessions.activity;
+	const subscribeReferenceHistory = useCallback((listener: () => void) => activity.subscribeIndex(() => listener()), [activity]);
 	useLayoutEffect(() => retainDraftImages(store, chat.id, [
 		...history.flatMap(({ request }) => request.refs), ...(live?.request.refs ?? []),
 	]), [store, chat.id, history, live]);
@@ -109,11 +112,12 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 		return model;
 	}
 	async function settleSideApproval(approval: ToolApproval, result: ApprovalResult): Promise<ApprovalResult> {
-		const decision = typeof result === 'boolean' ? { allow: result } : result;
+		let decision = typeof result === 'boolean' ? { allow: result } : result;
 		if (!decision.allow) return decision;
-		if (decision.remember && (approval.kind === 'shell' || approval.kind === 'vault-shell') && approval.after) {
-			try { await plugin.services.localState.approveCommand(approval.target, approval.after, approval.workspace); }
-			catch { /* 保存失败时仍保留这次允许，下次会再次询问。 */ }
+		const rule = decision.remember && commandRule(approval);
+		if (rule) {
+			try { await plugin.services.localState.approveCommand(rule.cwd, rule.command, rule.workspace, rule.scope); }
+			catch { decision = { ...decision, remember: false }; }
 		}
 		if (decision.switchMode === 'full-access') {
 			const confirmed = await new Promise<boolean>((resolve) => confirmAction(plugin.app, {
@@ -278,6 +282,7 @@ function SideChatPanel({ plugin, chat, parentId, handoff, onClose, initialModel 
 					app: plugin.app, refs, quotes, genericWorkspace: chat.workspace?.mode === 'directory',
 					activeNote: chat.workspace?.mode === 'directory' ? undefined : plugin.activeNote.note,
 					conversationStore: plugin.services.orchestration.conversations,
+					subscribeHistory: subscribeReferenceHistory,
 					onAdd: (inputRef) => {
 						if (running.current) return;
 						const ref = chat.workspace?.mode === 'directory' && !inputRef.pastedImage && !isAbsolute(inputRef.path)

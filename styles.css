@@ -243,6 +243,22 @@ body {
   --scribe-caret-breathe: scribe-caret-breathe 2s ease-in-out infinite; /* 停下后呼吸 */
   --scribe-caret-layer: calc(var(--scribe-layer-tooltip) + 1); /* 批注输入框在弹层里，光标须高于弹层与提示，否则被浮层盖住 */
 
+  /* ---------- 工作状态行：3×3 蓝紫微光脉冲阵（外环顺时针巡航 + 核心呼吸） ---------- */
+  --scribe-working-dot-blue: color-mix(in srgb, #278dcc 78%, var(--text-normal));
+  --scribe-working-dot-violet: color-mix(in srgb, #ad66e8 80%, var(--text-normal));
+  --scribe-working-orbit: scribe-working-orbit 1.44s ease-in-out infinite;
+  --scribe-working-core: scribe-working-core 1.8s ease-in-out infinite;
+  --scribe-working-orbit-delay-1: 180ms;
+  --scribe-working-orbit-delay-2: 360ms;
+  --scribe-working-orbit-delay-3: 540ms;
+  --scribe-working-orbit-delay-4: 720ms;
+  --scribe-working-orbit-delay-5: 900ms;
+  --scribe-working-orbit-delay-6: 1080ms;
+  --scribe-working-orbit-delay-7: 1260ms;
+
+  /* ---------- 快捷操作选区高亮：弹窗/输入框接管焦点期间保持选中文字背景 ---------- */
+  --scribe-selection-highlight: color-mix(in srgb, var(--interactive-accent) 26%, transparent);
+
   /* ---------- 光标：跟随宿主习惯 ---------- */
   --scribe-cursor: var(--cursor, default);
 }
@@ -1904,7 +1920,7 @@ body {
 	min-width: 0;
 }
 
-.scribe-context-chip:has(> details[open]) {
+.scribe-context-chips > .scribe-chat-quote-chip:has(> .scribe-selection-preview[open]) {
 	width: 100%;
 }
 
@@ -2281,7 +2297,7 @@ body {
 	max-width: 100%;
 }
 
-.scribe-message-context li:has(> details[open]) {
+.scribe-message-context > .scribe-ui-list-item:has(> .scribe-message-selection[open]) {
 	flex-basis: 100%;
 }
 
@@ -2394,10 +2410,11 @@ body {
 		opacity: 0;
 	}
 
-	.scribe-chat-message:has(> .scribe-user-bubble:hover) > .scribe-user-actions,
+	.scribe-chat-message > .scribe-user-bubble:hover + .scribe-user-actions,
 	.scribe-chat-message:focus-within > .scribe-user-actions,
 	.scribe-assistant-turn:is(:hover, :focus-within) > .scribe-assistant-actions,
-	.scribe-message-actions:is(:hover, :focus-within, :has([aria-expanded="true"])) {
+	.scribe-message-actions:is(:hover, :focus-within),
+	.scribe-assistant-actions:has(> .scribe-metric-anchor > .scribe-metric-label[aria-expanded="true"]) {
 		opacity: 1;
 	}
 }
@@ -2605,17 +2622,64 @@ body {
 
 .scribe-ui .scribe-timeline-activity > .scribe-ui-spinner {
 	display: inline-flex;
-	width: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
-	height: calc(var(--scribe-icon-sm) - var(--scribe-space-half));
+	align-items: center;
+	justify-content: center;
+	width: var(--scribe-icon-sm);
+	height: var(--scribe-icon-sm);
 	border: 0;
 	border-radius: 0;
 	color: inherit;
-	animation: var(--scribe-chat-spin, scribe-chat-spin) 1s linear infinite;
+	animation: none;
 }
 
-.scribe-ui .scribe-timeline-activity > .scribe-ui-spinner > .scribe-ui-icon {
+.scribe-working-pulse {
+	display: block;
 	width: 100%;
 	height: 100%;
+	overflow: visible;
+}
+
+.scribe-working-pulse-dot {
+	fill: var(--scribe-working-dot-blue);
+	transform-box: fill-box;
+	transform-origin: center;
+	animation: var(--scribe-working-orbit);
+	will-change: transform, opacity;
+}
+
+.scribe-working-pulse-dot[data-step="1"] { animation-delay: var(--scribe-working-orbit-delay-1); }
+.scribe-working-pulse-dot[data-step="2"] { animation-delay: var(--scribe-working-orbit-delay-2); }
+.scribe-working-pulse-dot[data-step="3"] { animation-delay: var(--scribe-working-orbit-delay-3); }
+.scribe-working-pulse-dot[data-step="4"] { animation-delay: var(--scribe-working-orbit-delay-4); }
+.scribe-working-pulse-dot[data-step="5"] { animation-delay: var(--scribe-working-orbit-delay-5); }
+.scribe-working-pulse-dot[data-step="6"] { animation-delay: var(--scribe-working-orbit-delay-6); }
+.scribe-working-pulse-dot[data-step="7"] { animation-delay: var(--scribe-working-orbit-delay-7); }
+
+.scribe-working-pulse-dot[data-core] {
+	animation: var(--scribe-working-core);
+}
+
+@keyframes scribe-working-orbit {
+	0%, 100% { opacity: 0.2; transform: scale(0.76); fill: var(--scribe-working-dot-blue); }
+	24% { opacity: 1; transform: scale(1.08); fill: var(--scribe-working-dot-violet); }
+	54% { opacity: 0.45; transform: scale(0.88); fill: var(--scribe-working-dot-blue); }
+}
+
+@keyframes scribe-working-core {
+	0%, 100% { opacity: 0.42; transform: scale(0.86); fill: var(--scribe-working-dot-blue); }
+	50% { opacity: 0.96; transform: scale(1.06); fill: var(--scribe-working-dot-violet); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.scribe-working-pulse-dot {
+		animation: none;
+		opacity: 0.45;
+		transform: none;
+	}
+	.scribe-working-pulse-dot[data-core] {
+		opacity: 0.9;
+		fill: var(--scribe-working-dot-violet);
+	}
 }
 
 .scribe-working-separator,
@@ -2764,7 +2828,7 @@ video.scribe-chat-player {
 	background: var(--scribe-surface-subtle);
 }
 
-.scribe-view webview {
+.scribe-view-frame > [webpreferences] {
 	display: flex;
 	width: 100%;
 	min-height: 96px;
@@ -2838,7 +2902,7 @@ video.scribe-chat-player {
 	overflow: hidden;
 }
 
-.scribe-view-expand-stage webview {
+.scribe-view-expand-stage > [webpreferences] {
 	display: flex;
 	flex: 1;
 	width: 100%;
@@ -5127,7 +5191,7 @@ video.scribe-chat-player {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
-	column-gap: 8px;
+	gap: 0 var(--scribe-space-2);
 	min-width: 0;
 }
 
@@ -6468,8 +6532,7 @@ video.scribe-chat-player {
 	height: var(--scribe-space-4);
 }
 .scribe-ui .scribe-skill-dialog-body form .scribe-ui-input {
-	all: revert;
-	box-sizing: border-box;
+	inline-size: auto;
 	max-inline-size: 100%;
 }
 .scribe-skill-modal { max-height: 88vh; }
@@ -7473,7 +7536,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	display: grid;
 	grid-template-columns: var(--scribe-space-3) minmax(0, 1fr);
 	align-items: center;
-	column-gap: var(--scribe-space-1);
+	gap: 0 var(--scribe-space-1);
 	min-block-size: var(--scribe-control-sm);
 	padding: var(--scribe-space-half) var(--scribe-space-2);
 	border-radius: var(--scribe-radius-sm);
@@ -7655,7 +7718,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	user-select: none;
 }
 
-.scribe-note-dialog-container:not(:has(.scribe-execution-view)) > .modal-bg {
+.scribe-note-dialog-container:not(.has-transcript) > .modal-bg {
 	background: transparent;
 }
 
@@ -7665,7 +7728,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	background-color: var(--scribe-surface);
 }
 
-.scribe-note-dialog.modal:not(:has(.scribe-execution-view)) {
+.scribe-note-dialog-container:not(.has-transcript) .scribe-note-dialog.modal {
 	padding: 0;
 	border: 0;
 	background: transparent;
@@ -7716,14 +7779,14 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	min-block-size: min(var(--scribe-note-composer-height, 0px), var(--scribe-dialog-max-height));
 }
 
-.scribe-note-dialog .scribe-app:has(.scribe-execution-view) .scribe-task-input {
+.scribe-note-dialog .scribe-app > .scribe-execution-view ~ .scribe-task-input {
 	position: relative;
 	box-shadow: none;
 	/* Keep some transcript and its controls in view even after a very tall manual resize. */
 	min-block-size: min(var(--scribe-note-composer-height, 0px), max(0px, calc(var(--scribe-dialog-max-height) - 8rem)));
 }
 
-.scribe-note-dialog .scribe-app:has(.scribe-execution-view) .scribe-task-input::before {
+.scribe-note-dialog .scribe-app > .scribe-execution-view ~ .scribe-task-input::before {
 	/* Clip just the shadow at the start of the lower corners; the field and its border stay intact. */
 	content: '';
 	position: absolute;
@@ -8427,6 +8490,11 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	z-index: var(--scribe-layer-popover);
 }
 
+/* 弹层尚未完成定位前停在窗口左上角且透明：禁止截获指针，避免遮挡触发图标导致悬停卡片误关。 */
+.scribe-ui .scribe-ui-popover-positioner[data-unpositioned] {
+	pointer-events: none;
+}
+
 .scribe-ui .scribe-ui-menu-popup,
 .scribe-ui .scribe-ui-select-popup,
 .scribe-ui .scribe-ui-popover {
@@ -8862,6 +8930,10 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	font: var(--scribe-type-thinking-caption) var(--scribe-font);
 	overflow-wrap: anywhere;
 	white-space: normal;
+}
+
+.scribe-quick-selection-highlight {
+	background-color: var(--scribe-selection-highlight);
 }
 
 .scribe-ui .scribe-ui-popover.scribe-quick-toolbar {
@@ -9944,7 +10016,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 .scribe-ui .scribe-ui-calendar-grid {
 	display: grid;
 	grid-template-columns: repeat(7, minmax(0, 1fr));
-	column-gap: var(--scribe-space-half);
+	gap: 0 var(--scribe-space-half);
 	text-align: center;
 }
 
@@ -11603,7 +11675,7 @@ body.scribe-caret-on .scribe-ui .scribe-ui-popover.scribe-annotation-composer .s
 	background: var(--scribe-surface-subtle);
 }
 
-.scribe-ui .scribe-automation-search:has(.scribe-ui-icon-button) > .scribe-ui-input {
+.scribe-ui .scribe-automation-search > .scribe-ui-input:not(:placeholder-shown) {
 	padding-inline-end: var(--scribe-control-md);
 }
 
@@ -11664,7 +11736,7 @@ body.scribe-caret-on .scribe-ui .scribe-ui-popover.scribe-annotation-composer .s
 	padding: var(--scribe-space-3) 0;
 }
 
-.scribe-automation-empty:has(.scribe-automation-hero) {
+.scribe-automation-empty.is-pristine {
 	justify-items: stretch;
 	gap: var(--scribe-space-4);
 	padding-top: var(--scribe-space-2);
@@ -12718,7 +12790,7 @@ body.scribe-caret-on .scribe-ui .scribe-ui-popover.scribe-annotation-composer .s
 .scribe-ui .scribe-trace small.scribe-trace-session-meta {
 	display: flex;
 	flex-wrap: wrap;
-	column-gap: var(--scribe-space-2);
+	gap: 0 var(--scribe-space-2);
 }
 .scribe-ui .scribe-trace small.scribe-trace-narrow-session {
 	display: none;
@@ -12996,25 +13068,26 @@ body.scribe-caret-on .scribe-ui .scribe-ui-popover.scribe-annotation-composer .s
 	overflow-anchor: none;
 	scrollbar-gutter: stable;
 }
-.scribe-ui .scribe-ui-popover.scribe-job-menu {
+/* Like the panels below, these keep a fixed viewport only while an output or source list is open; otherwise they hug their content. */
+.scribe-ui .scribe-ui-popover.scribe-job-menu:has(.scribe-job-panel) {
 	block-size: min(480px, 65dvh);
 }
-.scribe-ui .scribe-ui-popover.scribe-context-window {
+.scribe-ui .scribe-ui-popover.scribe-context-window:has(.scribe-context-window-details[open] > .scribe-context-source-details[open]) {
 	block-size: min(26rem, 60dvh);
 	overflow-anchor: none;
 	scrollbar-gutter: stable;
 }
-.scribe-ui .scribe-ui-popover.scribe-history-panel:has(.scribe-workspace-group-toggle) {
+.scribe-ui .scribe-ui-popover.scribe-history-panel.is-grouped {
 	block-size: min(400px, 42dvh);
 	overflow-anchor: none;
 	scrollbar-gutter: stable;
 }
-.scribe-ui .scribe-ui-popover.scribe-slash-suggestions:has(.scribe-slash-file-diff, .scribe-skill-scan-notices) {
+.scribe-ui .scribe-ui-popover.scribe-slash-suggestions:has(> .scribe-slash-panel > .scribe-slash-panel-custom > :is(.scribe-slash-file-diff, .scribe-skill-scan-notices)) {
 	block-size: min(30rem, 55dvh, var(--scribe-composer-popover-height, 30rem));
 	overflow-anchor: none;
 	scrollbar-gutter: stable;
 }
-.scribe-ui .scribe-ui-popover.scribe-skill-suggestions:has(.scribe-skill-scan-notices) {
+.scribe-ui .scribe-ui-popover.scribe-skill-suggestions.has-scan-notices {
 	block-size: min(22rem, 42dvh);
 	align-content: start;
 	overflow-anchor: none;

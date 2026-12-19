@@ -13,13 +13,14 @@ export const MAX_GOAL_LENGTH = 8_000;
 export const MAX_GOAL_CRITERIA = 20;
 export const MAX_GOAL_PLAN_LENGTH = 16_000;
 
-const maxEvidenceLength = 600;
-const maxNotePaths = 100;
+export const maxEvidenceLength = 600;
+export const maxNotePaths = 100;
 const maxObservationDigests = 256;
 const reportStart = '<!-- scribe-goal-report: ';
 const reportEnd = ' -->';
-const vaultCommandEvidence = '库根目录的实际前台退出码为 0。';
-const workspaceCommandEvidence = '工作区根目录的实际前台退出码为 0。';
+const vaultCommandEvidence = 'Actual foreground exit code at the vault root was 0.';
+const legacyVaultCommandEvidence = '库根目录的实际前台退出码为 0。';
+const workspaceCommandEvidence = 'Actual foreground exit code at the workspace root was 0.';
 export const reportGoalToolName = 'ReportGoal';
 
 export type GoalPause = 'manual' | 'plan' | 'closed' | 'stalled' | 'failed' | 'blocked' | 'verification';
@@ -162,7 +163,7 @@ export function parseChatGoal(value: unknown): ChatGoal | undefined {
 	const savedWorkspace = validWorkspace(workspace) ? workspace : undefined;
 	const savedChecks = progress && savedWorkspace?.mode === 'directory' ? {
 		...progress,
-		checks: progress.checks.map(check => check.evidence === vaultCommandEvidence && goalExitCommand(check.criterion)
+		checks: progress.checks.map(check => (check.evidence === vaultCommandEvidence || check.evidence === legacyVaultCommandEvidence) && goalExitCommand(check.criterion)
 			? { ...check, evidence: workspaceCommandEvidence } : check),
 	} : progress;
 	const goal: ChatGoal = {
@@ -201,12 +202,12 @@ export function goalRoundInstruction(goal: ChatGoal): string {
 	const criteria = (goal.criteria ?? [goal.objective]).map((criterion, index) => `${index + 1}. ${criterion}`);
 	const progress = goal.progress;
 	return [
-		[hasMechanicalGoalCriteria(goal) ? '验收条件（由应用核对实际回执）' : '验收条件（报告按编号对应）', ...criteria].join('\n'),
-		goal.plan && ['已确认的计划（执行参考，以当前目标与验收条件为准）', goal.plan].join('\n'),
-		progress?.checks.length && ['上轮已核对（如结果有变，重新检查）',
-			...progress.checks.map(({ criterion, evidence }) => `- ${criterion}：${evidence}`)].join('\n'),
-		progress?.remaining.length && ['上轮未完成', ...progress.remaining.map((item) => `- ${item}`)].join('\n'),
-		progress?.blocked && `上次遇阻：${progress.blocked}`,
+		[hasMechanicalGoalCriteria(goal) ? 'Acceptance criteria (verified by the application from actual receipts)' : 'Acceptance criteria (report by criterion number)', ...criteria].join('\n'),
+		goal.plan && ['Approved plan (execution reference; current goal and acceptance criteria govern)', goal.plan].join('\n'),
+		progress?.checks.length && ['Verified in previous round (re-check if anything changed)',
+			...progress.checks.map(({ criterion, evidence }) => `- ${criterion}: ${evidence}`)].join('\n'),
+		progress?.remaining.length && ['Remaining from previous round', ...progress.remaining.map((item) => `- ${item}`)].join('\n'),
+		progress?.blocked && `Previous blocker: ${progress.blocked}`,
 	].filter(Boolean).join('\n\n');
 }
 
@@ -215,18 +216,40 @@ export function stripGoalReport(content: string): string {
 		.replace(/<!-- scribe-goal-(?:complete:[^\r\n]*?|blocked) -->/gu, '').trimEnd();
 }
 
+// 存档按 UTF-16 代码单元计长，JSON Schema 按 Unicode 码点计长。保留存档能接受的上限。
+function reportText(value: string) {
+	return value.length <= maxEvidenceLength && Boolean(value.trim()) && !value.includes('\0');
+}
+
+/** 新调用已按声明核对形状。这里只判断实际目标、证据和可接受的笔记路径。 */
+export function validGoalReport(report: NumberedGoalReport, criterionCount: number): boolean {
+	const seen = new Set<number>();
+	for (const { criterion, evidence, notePaths } of report.checks) {
+		if (criterion < 1 || criterion > criterionCount || seen.has(criterion)
+			|| !reportText(evidence) || (notePaths && !notePaths.every(notePath))) return false;
+		seen.add(criterion);
+	}
+	return report.remaining.every(reportText) && (report.blocked === undefined || reportText(report.blocked));
+}
+
+function reportStrings(value: unknown, limit: number): value is string[] {
+	return Array.isArray(value) && value.length <= limit && value.every(item => typeof item === 'string');
+}
+
+/** 历史记录没有通过本轮声明校验。只提取旧协议允许的字段，不把其他存档内容带入任务。 */
 export function parseNumberedGoalReport(value: unknown, criterionCount: number): NumberedGoalReport | undefined {
-	if (!record(value) || !Array.isArray(value.checks) || value.checks.length > criterionCount
-		|| !textList(value.remaining, MAX_GOAL_CRITERIA, maxEvidenceLength)
-		|| (value.blocked !== undefined && !text(value.blocked, maxEvidenceLength))) return;
+	if (!record(value) || !Array.isArray(value.checks) || value.checks.length > MAX_GOAL_CRITERIA
+		|| !reportStrings(value.remaining, MAX_GOAL_CRITERIA)
+		|| (value.blocked !== undefined && typeof value.blocked !== 'string')) return;
 	const checks: NumberedGoalReport['checks'] = [];
 	for (const check of value.checks as unknown[]) {
-		if (!record(check) || !count(check.criterion) || check.criterion < 1 || check.criterion > criterionCount
-			|| !text(check.evidence, maxEvidenceLength) || (check.notePaths !== undefined && !notePaths(check.notePaths))
-			|| checks.some((saved) => saved.criterion === check.criterion)) return;
-		checks.push({ criterion: check.criterion, evidence: check.evidence.trim(), ...(check.notePaths && { notePaths: check.notePaths }) });
+		if (!record(check) || !count(check.criterion) || typeof check.evidence !== 'string'
+			|| (check.notePaths !== undefined && !reportStrings(check.notePaths, maxNotePaths))) return;
+		checks.push({ criterion: check.criterion, evidence: check.evidence, ...(check.notePaths && { notePaths: check.notePaths }) });
 	}
-	return { checks, remaining: value.remaining.map((item) => item.trim()), ...(value.blocked && { blocked: value.blocked.trim() }) };
+	if (!validGoalReport({ checks, remaining: value.remaining, blocked: value.blocked }, criterionCount)) return;
+	for (const check of checks) check.evidence = check.evidence.trim();
+	return { checks, remaining: value.remaining.map(item => item.trim()), ...(value.blocked && { blocked: value.blocked.trim() }) };
 }
 
 export function confirmedGoalReport(messages: readonly Message[], criterionCount: number): NumberedGoalReport | undefined {
@@ -253,7 +276,7 @@ function goalProgress(report: NumberedGoalReport, criteria: string[]): GoalProgr
 function readLegacyReport(line: string | undefined, criteria: string[], legacyGoal: boolean): GoalProgress | undefined {
 	if (legacyGoal) {
 		const evidence = line?.match(/^<!-- scribe-goal-complete: ([^<>\r\n]{1,600}) -->$/u)?.[1]?.trim();
-		if (evidence && evidence !== '实际的完成依据') {
+		if (evidence && evidence !== '实际的完成依据' && evidence !== 'actual completion evidence') {
 			return { checks: [{ criterion: criteria[0]!, evidence }], remaining: [] };
 		}
 	}
@@ -341,7 +364,7 @@ export function finishGoalRound(goal: ChatGoal, result: RunState | undefined, re
 	const mechanical = hasMechanicalGoalCriteria(goal);
 	const commandEvidence = goal.workspace?.mode === 'directory' ? workspaceCommandEvidence : vaultCommandEvidence;
 	const report: GoalProgress | undefined = mechanical && successful && review === 'passed' ? {
-		checks: criteria.map((criterion) => ({ criterion, evidence: goalExitCommand(criterion) ? commandEvidence : '应用核对了当前笔记中的指定内容。' })),
+		checks: criteria.map((criterion) => ({ criterion, evidence: goalExitCommand(criterion) ? commandEvidence : 'Application verified the specified content in the current note.' })),
 		remaining: [],
 	} : structured ? goalProgress(structured, criteria) : legacy ? readLegacyReport(lastLine, criteria, !goal.criteria && !goal.progress) : undefined;
 	const denied = result?.messages.some(({ role, content, approvalReview }) => role === 'tool'

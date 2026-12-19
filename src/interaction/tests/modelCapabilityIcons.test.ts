@@ -72,10 +72,13 @@ void test('configured rows render confirmed icons from the saved catalog for the
 		{ 'data-capability': 'braces', role: 'img', 'aria-label': '结构化', 'aria-description': '结构化', 'data-tone': 'neutral' },
 	]);
 
-	for (const override of [{ baseUrl: 'https://different.test/v1' }, { protocol: 'anthropic-messages' }]) {
-		const scoped = modelDetailsForConnection(provider, model, {
-			...connection, catalogAddress, catalog, overrides: { [model]: override },
-		});
-		assert.deepEqual(modelCapabilityIcons(scoped.details, scoped.bundled), []);
-	}
+	// 更换不同地址时无法确认该连接能力；仅切换协议时剥离协议契约（structuredOutput），保留固有规格（image/tools）。
+	const differentHost = modelDetailsForConnection(provider, model, {
+		...connection, catalogAddress, catalog, overrides: { [model]: { baseUrl: 'https://different.test/v1' } },
+	});
+	assert.deepEqual(modelCapabilityIcons(differentHost.details, differentHost.bundled), []);
+	const switchedProtocol = modelDetailsForConnection(provider, model, {
+		...connection, catalogAddress, catalog, overrides: { [model]: { protocol: 'anthropic-messages' } },
+	});
+	assert.deepEqual(modelCapabilityIcons(switchedProtocol.details, switchedProtocol.bundled), ['eye', 'wrench']);
 });
