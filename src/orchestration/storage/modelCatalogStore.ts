@@ -1,7 +1,8 @@
 import { isVolcengineSubscriptionProvider } from '../../communication/extraProviders';
-import { documentedModelDetails, mergeModelCatalogDetails, sourceModelCatalogDetails } from '../../communication/modelCatalog';
+import { documentedModelDetails, mergeModelCatalogDetails, sourceModelCatalogDetails, stripProtocolCatalogDetails,
+	stripProtocolCatalogMap } from '../../communication/modelCatalog';
 import { openCodeConnection } from '../../communication/openCodeModels';
-import type { ModelCatalogDetails, ModelCatalogField, ModelCatalogResult, ModelProviderInfo, ModelService, ProviderModelDetails,
+import type { ModelCatalogDetails, ModelCatalogEvidence, ModelCatalogField, ModelCatalogResult, ModelProviderInfo, ModelService, ProviderModelDetails,
 	ScribeSettings } from '../../types';
 
 export type Catalog = ModelCatalogResult & { baseUrl?: string };
@@ -41,33 +42,76 @@ export function catalogConnection(settings: CatalogSettings, provider: ModelProv
 	};
 }
 
-/** 保存的资料只认确认它的地址和协议；更换凭据不改变模型本身。 */
+/** 保存的资料在同地址同协议下完整沿用；同地址切换协议时仅沿用模型固有规格（Layer A）。 */
 function routeKey({ baseUrl, protocol }: CatalogConnection): string {
 	return catalogConnectionKey({ baseUrl, protocol });
 }
 
-function savedDetails(settings: CatalogSettings, providerId: string, connection: CatalogConnection): ProviderModelDetails | undefined {
-	const saved = settings.providerModelDetails?.[providerId];
-	return saved?.connection === routeKey(connection) ? saved : undefined;
+function connectionBaseAddress(encoded: string): string | undefined {
+	try {
+		const parsed: unknown = JSON.parse(encoded);
+		return Array.isArray(parsed) && typeof parsed[0] === 'string' ? parsed[0] : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
-/** 记住目录确认的资料：冲突的字段不是事实，来源标记随目录一起丢弃。 */
+function savedDetails(settings: CatalogSettings, providerId: string, connection: CatalogConnection): ProviderModelDetails | undefined {
+	const saved = settings.providerModelDetails?.[providerId];
+	if (!saved) return undefined;
+	if (saved.connection === routeKey(connection)) return saved;
+	if (connectionBaseAddress(saved.connection) !== address(connection.baseUrl)) return undefined;
+	const models = Object.fromEntries(Object.entries(saved.models).flatMap(([model, entry]) => {
+		const intrinsic = stripProtocolCatalogDetails(entry);
+		return intrinsic ? [[model, intrinsic]] : [];
+	}));
+	return Object.keys(models).length ? { ...saved, models } : undefined;
+}
+
+/** 记住目录确认的资料：按确定优先级保留所有已裁决字段与来源标记，不因来源分歧删除字段。 */
 function confirmedFacts(details?: ModelCatalogDetails): ModelCatalogDetails | undefined {
 	if (!details) return undefined;
 	const { evidence, ...facts } = details;
-	const kept = Object.entries(facts).filter(([field]) => !evidence?.[field as ModelCatalogField]?.conflict);
-	return kept.length ? Object.fromEntries(kept) : undefined;
+	const keptEntries = Object.entries(facts).filter(([, value]) => value !== undefined);
+	if (!keptEntries.length) return undefined;
+	const cleanedEvidence: Partial<Record<ModelCatalogField, ModelCatalogEvidence>> = {};
+	if (evidence) {
+		for (const [field] of keptEntries) {
+			const mark = evidence[field as ModelCatalogField];
+			if (mark?.source) {
+				cleanedEvidence[field as ModelCatalogField] = {
+					source: mark.source,
+					...(mark.checkedAt && { checkedAt: mark.checkedAt }),
+				};
+			}
+		}
+	}
+	return {
+		...Object.fromEntries(keptEntries),
+		...(Object.keys(cleanedEvidence).length && { evidence: cleanedEvidence }),
+	};
 }
 
-/** 保存服务商时记下在线目录为已添加模型确认的资料；没有新目录时沿用同一连接上已记住的资料。 */
+/** 保存服务商时记下在线目录为已添加模型确认的资料；没有新目录或切换协议时沿用同地址下已记住的固有资料。 */
 export function rememberModelDetails(settings: CatalogSettings, provider: ModelProviderInfo, models: readonly string[],
 	source: Catalog['source'] | undefined, details?: ReadonlyMap<string, ModelCatalogDetails | undefined>): void {
-	const connection = routeKey(catalogConnection(settings, provider));
-	const previous = settings.providerModelDetails?.[provider.id];
-	const facts = details ?? (previous?.connection === connection ? new Map(Object.entries(previous.models)) : undefined);
+	const current = catalogConnection(settings, provider);
+	const connection = routeKey(current);
+	const previous = savedDetails(settings, provider.id, current);
+	const previousMap = previous ? new Map(Object.entries(previous.models)) : undefined;
 	const saved = Object.fromEntries(models.flatMap((model) => {
-		const confirmed = details ? confirmedFacts(details.get(model)) : facts?.get(model);
-		return confirmed ? [[model, confirmed]] : [];
+		const prev = previousMap?.get(model);
+		const incoming = details ? confirmedFacts(details.get(model)) : undefined;
+		if (incoming && prev) {
+			const combined = mergeModelCatalogDetails(
+				new Map([[model, prev]]),
+				new Map([[model, incoming]]),
+			).get(model);
+			const confirmed = confirmedFacts(combined);
+			return confirmed ? [[model, confirmed]] : [];
+		}
+		const chosen = incoming ?? (prev && confirmedFacts(prev));
+		return chosen ? [[model, chosen]] : [];
 	}));
 	if (Object.keys(saved).length) {
 		(settings.providerModelDetails ??= {})[provider.id] = { connection, source: source ?? previous?.source ?? 'bundled', models: saved };
@@ -135,13 +179,15 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 			if (!provider) return;
 			const selected = { baseUrl, credentialId, protocol: protocol ?? catalogConnection(settings, provider).protocol };
 			const live = find(id, selected)?.result;
-			// 没有在线目录时用保存时记下的资料补齐，新目录到达后以新目录为准。
-			const offline = live ? undefined : baseUrl === undefined && !selected.protocol && !settings.customProviders[id]
-				? bundledCatalog(provider) : undefined;
+			// 没有在线目录时用保存时记下的资料补齐，新目录到达后以新目录为准；切换协议时仍可提供内置固有规格。
+			const offline = live ? undefined : baseUrl === undefined && !settings.customProviders[id]
+				? (selected.protocol
+					? { ...bundledCatalog(provider), details: stripProtocolCatalogMap(bundledCatalog(provider).details) }
+					: bundledCatalog(provider))
+				: undefined;
 			const saved = live ? undefined : savedDetails(settings, id, selected);
 			if (!saved) return live ?? offline;
-			const details = new Map(offline?.details);
-			for (const [model, facts] of Object.entries(saved.models)) details.set(model, { ...details.get(model), ...facts });
+			const details = mergeModelCatalogDetails(offline?.details, new Map(Object.entries(saved.models)));
 			return { ...(offline ?? { models: [], source: saved.source, stale: true as const }), details };
 		},
 		async fetchConnection(provider, options, reader, requestSignal) {
@@ -158,8 +204,10 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 			if (!base) return;
 			const checkedAt = new Date().toISOString();
 			const saved = savedDetails(settings, provider.id, options);
+			const notices = incoming?.notices ?? base.notices;
 			const result = {
 				...base, updatedAt: keepPrevious ? base.updatedAt : checkedAt,
+				...(notices?.length && { notices }),
 				details: mergeModelCatalogDetails(saved && new Map(Object.entries(saved.models)), known?.details,
 					incoming && sourceModelCatalogDetails(incoming.details, incoming.source, checkedAt)),
 			};

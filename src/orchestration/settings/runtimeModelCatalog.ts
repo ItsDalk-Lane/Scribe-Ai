@@ -3,7 +3,8 @@ import { AsyncScope } from '../../runtime/asyncScope';
 import type { ModelCatalogDetails, ModelProviderInfo, ModelService, ScribeSettings } from '../../types';
 import { catalogConnection, catalogConnectionKey, queryCatalog } from '../storage/modelCatalogStore';
 
-export function createRuntimeModelCatalog(settings: ScribeSettings, models: () => ModelService) {
+export function createRuntimeModelCatalog(settings: ScribeSettings, models: () => ModelService,
+	localDetails?: (providerId: string, model: string, baseUrl?: string) => ModelCatalogDetails | undefined) {
 	type Selection = { providerId: string; model: string };
 	type Prepared = { provider: ModelProviderInfo; connection: string; details?: ModelCatalogDetails; protocol?: string };
 	type Scope = { prepared: Map<string, Prepared>; pending: Map<string, Promise<void>>; users: number };
@@ -59,7 +60,9 @@ export function createRuntimeModelCatalog(settings: ScribeSettings, models: () =
 			// 只有本地没有资料、或本地定不了接口协议（OpenCode 未知模型）时才联网核对。
 			const mustVerify = isOpenCodeProvider(providerId) && !known && !override?.protocol?.trim() && !connection.protocol;
 			if (!mustVerify && (known || override)) {
-				current.prepared.set(taskKey, { provider, connection: binding });
+				// 用户可能只改了长度上限。同一连接已有的能力记录也要随任务保留，避免发送时丢失协议参数。
+				const details = localDetails?.(providerId, model, connection.baseUrl);
+				current.prepared.set(taskKey, { provider, connection: binding, details });
 				return;
 			}
 			const requestSignal = signal ?? new AbortController().signal;

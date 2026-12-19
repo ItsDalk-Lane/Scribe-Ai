@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { approvedPlanContent } from '../../interaction/chatPlan';
 import { goalCommandCallPrefix } from '../../interaction/chatGoal';
 import { chatAcknowledgement, wantsOnlyTable } from '../../runtime/explicitReply';
+import { nextToolAdvice } from '../../runtime/toolEfficiency';
 import { deliveryProgress } from '../../runtime/deliveryCheck';
 import { Buffer } from 'node:buffer';
 import { setImmediate } from 'node:timers/promises';
@@ -18,8 +19,8 @@ import { nextResponseSchema } from '../../tools/structuredOutputTool';
 import { chatTaskReadTools } from '../../tools/chatTaskTools';
 import { boundedTaskList, fullTaskList, placeTaskList } from './taskListContext';
 import { dialogAttachmentLabel, dialogAttachmentList } from './dialogAttachments';
-import { workspaceSystemPrompt, workspaceWording } from './workspacePrompt';
-import { activeMode, chatSystemPrompt, childSystemPrompt, dialogSystemPrompt, focusedChatSystemPrompt } from './systemPrompt';
+import { buildWorkspaceSystemPrompt, workspaceWording } from './workspacePrompt';
+import { activeMode, buildSystemPrompt } from './systemPrompt';
 import { withToolIntent } from '../../tools/support/toolInput';
 import { canReplayActiveNote, checkpointAnchor, contextDate, contextProgress, environmentSnapshot, isPromptVisible, localCalendar, omitProgressUpdate } from './promptContext';
 import { matchedMemoryPrefix, promptExpansion, promptMessage, promptText } from './promptXml';
@@ -37,17 +38,24 @@ import { WRITING_RULE_FILENAME } from './writingRules';
 import { ensureConversationViewDirectory } from '../storage/interactiveViews';
 import { conversationIdPattern, SCRIBE_DATA_DIRECTORY, SKILL_LIBRARY } from '../storage/paths';
 import { deferredSearchName, discoveredTools, replayDeferredSearch } from '../../tools/deferredTools';
-import { browserRequest, browserTaskTools, defaultToolLimit, focusedToolNames, routingText, taskToolNames } from '../../tools/toolDiscovery';
+import { aggregateFiles } from '../../tools/toolCatalog';
+import { calculationContract, calculationPurpose, evidenceGuidance, independentCheck } from '../../runtime/calculationReply';
+import { calculationGuide } from '../../tools/support/calculationCapabilities';
+import { programRequestTool } from '../../tools/programmaticRead';
+import { browserRequest, browserTaskTools, defaultToolLimit, excludesProgram, focusedToolNames, routingText, taskToolNames } from '../../tools/toolDiscovery';
 import { conversationSearch } from '../../tools/conversationTools';
 import { viewerEnabled } from '../../tools/external/browserHost';
 import { sceneTools } from '../../tools/toolVisibility';
 import { webFetchToolName, webSearchToolName } from '../../tools/external/webTools';
-import { maxSelectedNoteBytes, selectedNotes, type SelectedNote } from './selectedNotes';
+import { maxSelectedNoteBytes, selectedDataShapes, selectedFolder, selectedNotes, type SelectedNote } from './selectedNotes';
 import { analysisReportSections, attachmentResults } from './analysisReports';
 import type { ContextBuilder, ContextCompaction, Message, ModelRequest, NoteRef, RunContext, RunSummary, TaskRequest, ToolCall, ToolRegistry } from '../../types';
 
-const referencePrefix = '\n\n本次任务的资料引用：';
-const quotePrefix = '\n\n聊天中选中的引文（仅供参考）\n';
+const referencePrefix = '\n\nReferences for this task: ';
+const legacyReferencePrefix = '\n\n本次任务的资料引用：';
+const quotePrefix = '\n\nQuoted conversation excerpts (reference only)\n';
+const legacyQuotePrefix = '\n\n聊天中选中的引文（仅供参考）\n';
+export const collaborationUpdatePrefix = 'Collaboration update\n';
 
 function hasWebSearchResults(message: Message | undefined): boolean {
 	if (!message || message.isError || message.truncated) return false;
@@ -63,14 +71,14 @@ function applicationGoalMessage(message: Message): Message | null | undefined {
 	if (message.toolCalls?.length === 1 && message.toolCalls[0]?.id.startsWith(goalCommandCallPrefix)) return null;
 	if (message.toolCallId?.startsWith(goalCommandCallPrefix)) {
 		const exit = message.execution?.exitCode;
-		return promptMessage({ tag: 'reference-material', text: '应用执行用户指定命令的回执\n'
-			+ (typeof exit === 'number' ? `实际退出码 ${exit}\n` : '没有可验收的退出码\n') + message.content });
+		return promptMessage({ tag: 'reference-material', text: 'Application receipt for running the user-specified command\n'
+			+ (typeof exit === 'number' ? `Actual exit code ${exit}\n` : 'No verifiable exit code\n') + message.content });
 	}
 	return undefined;
 }
 
 function noticeSection(notice: NonNullable<TaskRequest['subagentNotice']>): PromptSection {
-	return { tag: 'collaboration-update', text: '协作资料\n' + JSON.stringify([{
+	return { tag: 'collaboration-update', text: collaborationUpdatePrefix + JSON.stringify([{
 		id: notice.id, from: notice.agentId, kind: notice.kind,
 		...(notice.name && { agentName: notice.name }),
 		...(notice.path && { path: notice.path }),
@@ -118,16 +126,29 @@ export function userPromptParts(message: Message): { instruction: string; refs: 
 		}
 	};
 	const at = prompt.instruction;
+	const refStart = message.content.startsWith(referencePrefix, at) ? referencePrefix.length
+		: message.content.startsWith(legacyReferencePrefix, at) ? legacyReferencePrefix.length : referencePrefix.length;
+	const quoteAt = at + prompt.references;
+	const quoteStart = message.content.startsWith(quotePrefix, quoteAt) ? quotePrefix.length
+		: message.content.startsWith(legacyQuotePrefix, quoteAt) ? legacyQuotePrefix.length : quotePrefix.length;
 	return {
 		instruction: message.content.slice(0, at),
-		refs: parse(message.content.slice(at + referencePrefix.length, at + prompt.references)) as NoteRef[],
-		quotes: parse(message.content.slice(at + prompt.references + quotePrefix.length, at + prompt.references + prompt.quotes)) as string[],
+		refs: parse(message.content.slice(at + refStart, quoteAt)) as NoteRef[],
+		quotes: parse(message.content.slice(quoteAt + quoteStart, quoteAt + prompt.quotes)) as string[],
 	};
 }
 
-const replyPreview = '…（为续写，仅提供上一段回答的末尾）\n';
+const replyPreview = '… (only the tail of the previous reply is provided for continuation)\n';
 
-export class ContextBudgetError extends Error {}
+export class ContextBudgetError extends Error {
+	readonly minimumBytes?: number;
+	readonly budgetBytes?: number;
+	constructor(message: string, details?: { minimumBytes?: number; budgetBytes?: number }) {
+		super(message);
+		this.minimumBytes = details?.minimumBytes;
+		this.budgetBytes = details?.budgetBytes;
+	}
+}
 
 function bytes(value: unknown): number {
 	return Buffer.byteLength(JSON.stringify(value));
@@ -221,7 +242,7 @@ export function canUseToolWhileAnswering(tool: string | ToolCall): boolean {
 }
 
 function retainedAgreements(agreements: string[], budget: number): Message | undefined {
-	const intro = '以下是本对话中用户先前明确提出的约定，按时间从早到晚排列。只在本次任务仍适用时遵守，有冲突时以较新的用户指令为准。不要重复执行旧任务。';
+	const intro = 'The following are explicit agreements stated earlier by the user in this conversation, in chronological order. Follow them only when still applicable to this turn; newer user instructions win on conflict. Do not redo old tasks.';
 	const allowance = Math.min(2_048, budget);
 	let notes = '';
 	for (let index = agreements.length - 1; index >= 0; index--) {
@@ -259,12 +280,12 @@ function completeReadSearch(instruction: string, result: Message): PromptSection
 	const text = JSON.stringify({ totalLines: page.lineCount, index });
 	if (Buffer.byteLength(text) > 2_400) return;
 	return [
-		{ tag: 'reference-material', text: '完整读取的全部字面匹配行与同名小节\n' + text },
-		{ tag: 'system-reminder', text: '应用已经在这份完整原文中核对列出的字面词，无需复搜这些词。任务若指同名小节，按正文实际行号引用。语义判断仍依据原文，其他范围或其他匹配条件可继续查询。' },
+		{ tag: 'reference-material', text: 'All literal matching lines and matching sections from the full read\n' + text },
+		{ tag: 'system-reminder', text: 'The application has already checked the listed literal terms across this full text; do not re-search those terms. When the task refers to a matching section, cite actual body line numbers. Semantic judgments still rely on the source text; continue querying for other scopes or conditions.' },
 	];
 }
 
-const noteSourceHint = '如本轮要求核对旧版笔记，即使摘要中没有文件名，也可用 Read 打开 note-source:list，再按出处编号、原行号取回并核对版本。';
+const noteSourceHint = 'If this turn asks to verify an earlier note version, even when the summary omits the filename, use Read on note-source:list and then retrieve and verify the version by source ID and original line number.';
 
 function oldLineOnly(instruction: string): boolean {
 	return /(?:以当时读到的版本为准|仅核对(?:该|这|旧版第).{0,10}行)/u.test(instruction)
@@ -282,13 +303,13 @@ function shortenAcknowledgedRecords(history: Message[]): Message[] {
 		const reply = history[index + 1];
 		if (!acknowledgement || reply?.role !== 'assistant' || reply.content !== acknowledgement || reply.rawAssistant
 			|| reply.toolCalls?.length || reply.reportedUsage || reply.incomplete) return message;
-		const content = instruction.slice(0, boundary).trimEnd() + '\n（这批记录已在聊天中留存。）';
+		const content = instruction.slice(0, boundary).trimEnd() + '\n(This batch of records is already saved in chat.)';
 		return { ...message, content, taskPrompt: { instruction: content.length, references: 0, quotes: 0 } };
 	});
 }
 
 function runSummaryMessage(summary: RunSummary): Message {
-	return promptMessage({ tag: 'reference-material', text: `当前任务交接摘要（仅供参考）\n以下是应用保存的实际工具回执。已完成的读取和写入按回执复用。对照原要求继续未完成的步骤，未知结果先核对。\n\n${summary.text}` });
+	return promptMessage({ tag: 'reference-material', text: `Current task handoff summary (reference only)\nVerified tool receipts saved by the app. Reuse completed reads/writes, finish remaining steps, and verify unknown outcomes first.\n\n${summary.text}` });
 }
 
 /** 摘要按原始记录取材。限定出处表的作用域，让等待发送的请求可以释放已裁掉的历史副本。 */
@@ -299,7 +320,9 @@ function summarizeOriginals(ctx: RunContext, originals: ReadonlyMap<Message, Mes
 		const selected = new Set<Message>();
 		for (const message of dropped) {
 			const stored = originals.get(message) ?? message;
-			selected.add(ctx.historySources?.get(stored)?.original ?? stored);
+			const source = ctx.historySources?.get(stored);
+			if (source?.originals) for (const item of source.originals) selected.add(item);
+			else selected.add(source?.original ?? stored);
 		}
 		return summarize(selected, room, budget, proactive);
 	};
@@ -362,7 +385,12 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 		const expandable = previews.filter((preview) => preview && preview.length > 0).length + Number(Boolean(partial?.content));
 		const canShorten = expandable > 0 || directories.some(Boolean);
 		if (room < 0 || (!canShorten && tailBytes > tailBudget)) {
-			throw new ContextBudgetError('本次指令、写作规则或工具请求过长，请缩小范围后重试。');
+			const overheadBytes = maxBytes - budget;
+			const minimumBytes = overheadBytes + historyBytes(first) + (canShorten ? historyBytes(minimum) : tailBytes);
+			const message = budget < 0
+				? '系统提示、工具定义或工作区规则已超出当前模型窗口预算，请检查模型上下文窗口设置或减少已启用的工具/规则。'
+				: '本次指令、写作规则或工具请求超出当前模型上下文预算，请缩小范围或调大模型上下文窗口后重试。';
+			throw new ContextBudgetError(message, { minimumBytes, budgetBytes: maxBytes });
 		}
 		// 在展开最新结果的普通正文之前，为较早的已读证据和已完成回执留空间。
 		if (compactCurrent) summaryReserve = Math.max(0, Math.min(4_600, Math.max(existingBytes, Math.floor(tailBudget / 2)),
@@ -445,18 +473,22 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 	const sourceOf = (message: Message) => ctx.historySources?.get(originals.get(message) ?? message);
 	const through = prepared ? originalHistory.findLastIndex(message => sourceOf(message)?.source.taskId === prepared.throughTaskId) : -1;
 	const preparedNote = through >= 0 && prepared?.text ? promptMessage({ tag: 'reference-material',
-		text: `较早对话摘要（仅供参考）\n较新的用户决定优先。命令是否成功须依据退出码，必要时以 SearchChatHistory 按关键词取回记录。\n\n${prepared.text}` }) : undefined;
+		text: `Earlier conversation summary (reference only)\nNewer user decisions take precedence. Determine command success solely from exit codes; use SearchChatHistory by keyword when detailed records are needed.\n\n${prepared.text}` }) : undefined;
 	const retained = earlier.length < history.length && agreements.length ? retainedAgreements(agreements, chatRoom) : undefined;
 	const room = chatRoom - (retained ? messageBytes(retained) : 0);
 	const fitted = retained ? kept(room) : { earlier, recent };
 	const historyRoom = room - historyBytes(fitted.recent);
-	const historySummaryRoom = Math.min(4_600, Math.floor(budget / 4), historyRoom);
+	const historySummaryRoom = Math.min(
+		4_600,
+		historyRoom,
+		fitted.earlier.length === 0 ? historyRoom : Math.max(Math.floor(budget / 4), Math.floor(historyRoom / 2)),
+	);
 	const dropped = history.length - fitted.earlier.length;
 	const applyPrepared = Boolean(preparedNote && messageBytes(preparedNote) <= historySummaryRoom && through + 1 >= dropped);
-	const historical = !applyPrepared && dropped > 0 && historySummaryRoom >= 768
+	const historical = !applyPrepared && dropped > 0 && historySummaryRoom >= 448
 		? await ctx.summarizeHistory?.(new Set(originalHistory.slice(0, dropped)), historySummaryRoom, maxBytes) : undefined;
 	const candidate = historical?.text ? promptMessage({ tag: 'reference-material',
-		text: `较早对话摘要（仅供参考）\n较新的用户决定优先。摘要中的待办和路径仅供理解进度、引用或按当前任务核对。\n\n${historical.text}`,
+		text: `Earlier conversation summary (reference only)\nNewer user decisions take precedence. Tasks and paths in the summary are only for understanding progress, citing, or verifying under the current task.\n\n${historical.text}`,
 	}) : undefined;
 	const historyNote = applyPrepared ? preparedNote : candidate && messageBytes(candidate) <= historySummaryRoom ? candidate : undefined;
 	const keptHistory = applyPrepared ? keepRecent(history.slice(through + 1), historyRoom - messageBytes(preparedNote!), true)
@@ -566,7 +598,10 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const explicitWrite = !generic && focused && /(?:正文仅写|正文写「|正文写“)/u.test(instructionText)
 				&& (explicitWritingTargets(instructionText, ctx.cwd).files.size > 0
 					|| /按这个顺序实际用工具执行[^。]*Write[^。]*Read[^。]*Write/u.test(instructionText) && /终端不用/u.test(instructionText));
+			const advice = nextToolAdvice(current);
 			const discovered = discoveredTools(current);
+			const suggested = new Set(discovered);
+			if (advice) suggested.add(advice.name);
 			const expanded = current.some(({ role, toolName, isError, skipped }) => role === 'tool' && toolName === deferredSearchName && !isError && !skipped);
 			const explicitProgram = /(?:程序化(?:只读(?:沙盒|工具)|工具调用|取证)|\b(?:PTC|run_code)\b)/iu.test(purpose);
 			// A literal tag and a request for cited fields can be answered in one native query.
@@ -593,19 +628,63 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				? browserRequest(instructionText) : undefined;
 			const focusBrowser = browser === 'focus' && focused && !original.refs.length && !ctx.delegatedRun
 				&& canOffer(deferredSearchName) && canOffer('BrowserRead') && canOffer('BrowserAct') && canOffer('BrowserExtract');
+			const raw = [instructionText, ...current.filter(m => m.role === 'user' && m.id?.startsWith('steer:')).map(m => m.content)].join('\n');
+			const text = routingText(raw);
+			const selectedData = original.refs.some(ref => !ref.lines && !ref.addedExternal
+				&& (ref.kind === 'folder' || /\.(?:csv|tsv|jsonl?|ndjson|txt|log)\b$/iu.test(ref.path)));
+			const aggregate = !excludesProgram(raw) && aggregateFiles(text, selectedData) && canOffer('Glob') && canOffer('Read');
+			const dataFocus = focused && !generic && !dialog && !ctx.sideChat && !ctx.delegatedRun && !ctx.subagents?.hasChildren?.()
+				&& aggregate && /只读|仅(?:可|允许)?读取|\bread[- ]only\b/iu.test(purpose)
+				&& !/(?:联网|网页|子助手|分工|外部服务|记录对话|聊天记录|任务清单|待办清单|\b(?:MCP|Bash|PowerShell|web|browser)\b|(?:调用|启用|创建|分派|委托|交给)\s*agents?\b|\b(?:spawn|invoke|delegate|ask|use)\s+(?:(?:an?|the)\s+)?agents?\b)/iu.test(purpose)
+				&& canOffer(deferredSearchName) && canOffer('run_code');
+			// 计算失败后的首次修正沿用同一套输入和数据接口。读取失败或用户改变范围时不要锁定该入口。
+			// 列举和读取不改变计算接口。以实际脚本回执计次，避免模型读过文件后切换到手动解析。
+			const attempts = current.filter(m => m.role === 'tool' && !m.skipped && m.toolName === 'run_code');
+			const failed = attempts.length === 1 && attempts[0]?.isError && current.at(-1) === attempts[0]
+				? attempts[0] : undefined;
+			const retryCalculation = Boolean(failed?.toolCallId
+				&& /reversed file order|execution limit|Compilation failed|Programmatic collection:|Use \{path,pattern\?/u.test(failed.content)
+				&& current.some(m => m.role === 'assistant' && m.toolCalls?.some(call => call.id === failed.toolCallId
+					&& call.name === 'run_code' && call.input && typeof call.input === 'object' && 'source' in call.input)));
+			const structured = dataFocus && !explicitProgram && !attachedOnly
+				&& (selectedData || /数据文件|数据集|表格|\b(?:csv|tsv|jsonl?|ndjson|datasets?|tables?|data files?)\b/iu.test(purpose))
+				&& !/原文|行号|引用|出处|自定义|逐字|\b(?:citations?|quotes?|raw|verbatim)\b/iu.test(purpose);
+			const calculation = structured && (!attempts.length || retryCalculation);
+			const objective = aggregate ? calculationPurpose(raw) : '';
+			const guide = aggregate ? calculationGuide(routingText(objective)) : undefined;
+			const checking = aggregate && independentCheck(objective);
+			const contract = calculation && !attempts.length && !current.some(m => m.role === 'tool')
+				&& !ctx.promptResuming && !ctx.submission && !original.approvedPlanTaskId && !ctx.hookToolBudget
+				&& !original.refs.some(ref => ref.addedExternal || ref.lines || ref.pastedImage)
+				&& calculationContract(instructionText);
+			const calculationDelivery = Boolean(contract);
+			const folderPath = structured && raw === instructionText ? selectedFolder(original) : undefined;
+			const folderTask = Boolean(folderPath);
+			const wholeFolder = folderTask && calculation;
+			// 收尾仍保留重算和工具发现。失败、插入指令、手动读取或范围不明确时维持原工具集。
+			const latest = attempts.at(-1);
+			const calculationCall = folderTask && latest?.toolCallId && !latest.isError && latest === current.at(-1)
+				? current.flatMap(m => m.role === 'assistant' ? m.toolCalls ?? [] : []).find(call => call.id === latest.toolCallId
+					&& call.name === 'run_code' && call.input && typeof call.input === 'object' && 'source' in call.input) : undefined;
+			const summarizing = Boolean(calculationCall);
 			const primaryTools = explicitProgram ? undefined : attachedOnly ? ['Read', deferredSearchName]
 				: webFollowUp ? [webSearchToolName, webFetchToolName]
 				: search && describe(search) && ctx.permissions.canCallTool(search) ? [obsidianSearchToolName, 'Read', deferredSearchName]
 				: explicitWrite ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', deferredSearchName]
-				: focusBrowser ? browserTaskTools(instructionText) : undefined;
+				: focusBrowser ? browserTaskTools(instructionText)
+				: summarizing || wholeFolder ? ['run_code', deferredSearchName]
+				: dataFocus ? ['run_code', 'Read', 'ReadFiles', 'Grep', 'Glob', obsidianSearchToolName, deferredSearchName] : undefined;
 			const used = new Set([...current].reverse().flatMap(m => m.role === 'tool' && !m.skipped && !m.isError && m.toolName ? [m.toolName] : []));
 			// 已实际执行的命令即使以非零状态退出，下一步仍可检查参数。审批拒绝没有退出码。
 			const last = current.at(-1);
 			if (last?.role === 'tool' && last.isError && !last.skipped && typeof last.execution?.exitCode === 'number'
 				&& (last.toolName === 'Bash' || last.toolName === 'PowerShell')) used.add(last.toolName);
-			const localTools = focusedToolNames(primaryTools, expanded, discovered, used);
+			const localTools = focusedToolNames(primaryTools, expanded || Boolean(advice), advice ? suggested : discovered, used);
 			if (!ctx.goalCommand && !noTools && !localTools && !ctx.subagents?.inspecting) {
-				await ctx.mcpRun?.ready((tool) => ctx.permissions.canCallTool(tool), ctx.signal);
+				await ctx.mcpRun?.ready((tool) => ctx.permissions.canCallTool(tool), ctx.signal, remote => {
+					ctx.signal.throwIfAborted();
+					if (remote && !ctx.permissions.canSendOutbound()) throw new Error('未授权连接远程 MCP 服务。');
+				});
 			}
 			const scene = responseSchema || ctx.goalCommand || noTools ? [] : sceneTools(registry.all(), ctx);
 			const visibleTools = scene
@@ -616,10 +695,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const names = native.map(({ name }) => name);
 			const listTool = native.find(({ name }) => name === 'TaskList');
 			const taskList = ctx.chatTasks && listTool && ctx.permissions.canCallTool(listTool) ? await boundedTaskList(ctx.chatTasks) : undefined;
-			const text = routingText([instructionText, ...current.filter(m => m.role === 'user' && m.id?.startsWith('steer:')).map(m => m.content)].join('\n'));
 			const conversations = conversationSearch(text.toLowerCase());
 			const selected = localTools || answering ? new Set(names) : taskToolNames(names, {
-				text, browser: Boolean(browser), discovered: discovered ?? new Set(),
+				text, analyzeData: aggregate, browser: Boolean(browser), discovered: suggested,
 				used,
 				searchedWeb: current.some(m => m.role === 'tool' && m.toolName === webSearchToolName && !m.isError && !m.skipped),
 				conversations: conversations && conversations.size < 5 ? conversations : undefined,
@@ -630,8 +708,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, projectMcp && ctx.mcpRun.canProject(describe), hideBackupSearch, mcpSlots) ?? [];
 			const tools = native.filter(tool => selected.has(tool.name))
 				.map((tool) => subagentRequestTool(tool, ctx.subagents, answering))
+				.map(tool => programRequestTool(tool, ctx.readFiles, aggregate, { calculation, delivery: calculationDelivery, examples: summarizing ? '' : guide?.examples ?? '', wholeFolder }))
 				.map(tool => ctx.subagentId && tool.name === 'Read' ? { ...tool,
-					description: tool.description + ' 已知笔记路径时直接读取。只找某个小节或原句时，优先按行读开头或定位标题后按范围读；证据齐全即交稿。' } : tool)
+					description: tool.description + ' Read known paths directly. Verify quotes in context, then report.' } : tool)
 				.map(withToolIntent);
 			const allowed = (tool: Parameters<typeof describe>[0]) => ctx.permissions.canCallTool(tool);
 			const replayToolSearch = (message: Message): Message => {
@@ -641,7 +720,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					// 暂时不发声明与权限撤回分开判断，避免每换一批工具就改写历史中的有效发现回执。
 					content = replayDeferredSearch(content, scene, ctx.mcpRun, allowed);
 				} else if (message.toolName === 'search_mcp_tools' && !ctx.mcpRun?.canReplay(content, allowed)) {
-					content = 'MCP 工具定义已变化或不再获准，请重新搜索。';
+					content = 'MCP tool definitions have changed or are no longer authorized; please search again.';
 				}
 				return content === message.content ? message : { ...message, content };
 			};
@@ -652,9 +731,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const modeAtAssembly = ctx.permissions.executionMode;
 			const mcpChanges = ctx.mcpRun?.changes() ?? [];
 			const planAvailable = tools.some(({ name }) => name === 'SubmitPlan');
-			const modeText = dialog ? '当前为对话模式。库内查询仅限本轮授予的资料，可按需使用当前提供的网页查询和只读 MCP 服务。' : activeMode(intent, modeAtAssembly, ctx.sideChat, ctx.task.request.goalRound,
+			const modeText = dialog ? 'Current mode: Dialog. Vault queries are restricted to materials authorized in this turn; you may use currently provided web search and read-only MCP services as needed.' : activeMode(intent, modeAtAssembly, ctx.sideChat, ctx.task.request.goalRound,
 				{ plan: planAvailable, goalReport: tools.some(({ name }) => name === 'ReportGoal'), mechanicalGoal: ctx.mechanicalGoal, goalCommand: Boolean(ctx.goalCommand) })
-				+ (intent === 'plan' && planAvailable && ctx.plan?.path ? ` 计划文件：${ctx.plan.path}。` : '');
+				+ (intent === 'plan' && planAvailable && ctx.plan?.path ? ` Plan file: ${ctx.plan.path}.` : '');
 			const mode = generic ? workspaceWording(modeText) : modeText;
 			const detached = !journal || review || (ctx.sideChat && ctx.sideReferenceCount === undefined);
 			const prior = journal?.past ?? [];
@@ -673,7 +752,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			}
 			const mcpCatalog = ctx.mcpRun?.directory?.();
 			const mcpInstructions = [...ctx.mcpRun?.instructions?.() ?? [],
-				...(mcpCatalog ? [{ server: '工具目录', instructions: mcpCatalog }] : [])];
+				...(mcpCatalog ? [{ server: 'Tool catalog', instructions: mcpCatalog }] : [])];
 			const sourceOf = (kind: 'file' | 'skill' | 'mcp', path: string, text: string) =>
 				({ kind, path, fingerprint: createHash('sha256').update(text).digest('hex') });
 			// 用户点选的技能正文独立交付。聚焦任务没有相应入口时，不发送无关的自动目录。
@@ -691,7 +770,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					source: skillList ? sourceOf('skill', SKILL_LIBRARY, skillList) : undefined },
 				{ key: 'agents', tag: 'available-subagents', text: agentList, source: undefined },
 				{ key: 'mcp', tag: 'mcp-context', text: mcpInstructions?.map(({ server, instructions }) =>
-					`MCP 服务器 ${server} 的参考说明：\n${instructions}`).join('\n\n'),
+					`Reference instructions from MCP server ${server}:\n${instructions}`).join('\n\n'),
 					sources: mcpInstructions?.map(({ server, instructions }) => sourceOf('mcp', server, instructions)) },
 			];
 			const values: PromptCheckpoint[] = [];
@@ -700,7 +779,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				if (hiddenDirectory(key)) continue;
 				if (text) values.push({ key, after: initial ? 0 : after, section: { ...metadata, text } });
 				else if (recorded.some((item) => item.key === key)) values.push({ key, after, section: {
-					tag: 'system-reminder', text: `先前交付的${key === 'rules' ? '项目规则' : key === 'skills' ? '技能目录' : key === 'agents' ? '子助手目录' : 'MCP 说明'}已撤销。`,
+					tag: 'system-reminder', text: `Previously delivered ${key === 'rules' ? 'project rules have' : key === 'skills' ? 'skill catalog has' : key === 'agents' ? 'subagent catalog has' : 'MCP instructions have'} been revoked.`,
 				} });
 			}
 			if (initial) values.push({ key: 'session', after: 0, section: { tag: 'session-snapshot', text: environmentSnapshot(now, mainVault ? app : undefined, ctx) } });
@@ -708,12 +787,12 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				values.push({ key: 'session-supplement', after, section: { tag: 'system-reminder', text: environmentSnapshot(now, mainVault ? app : undefined, ctx, true) } });
 			}
 			const lastDate = latestRecorded.get('date') ?? session;
-			if (lastDate && !lastDate.section.text.includes(`日期 ${contextDate(now)}`)) {
-				values.push({ key: 'date', after, section: { tag: 'system-reminder', text: `当前日期 ${localCalendar(now)}。` } });
+			if (lastDate && !lastDate.section.text.includes(`Date ${contextDate(now)}`) && !lastDate.section.text.includes(`日期 ${contextDate(now)}`)) {
+				values.push({ key: 'date', after, section: { tag: 'system-reminder', text: `Current date ${localCalendar(now)}.` } });
 			}
 			if (!generic && (activeNote || recorded.some(({ key }) => key === 'active-note'))) values.push({ key: 'active-note', after: initial ? 0 : after,
 				section: { tag: 'system-reminder', ...(activeNote && { scopePath: activeNote }), text: activeNote
-					? `当前打开的笔记 ${JSON.stringify(activeNote)}。` : '当前没有获准交付的打开笔记。' },
+					? `Currently open note: ${JSON.stringify(activeNote)}.` : 'No authorized open note is currently available.' },
 			});
 			const conversationId = ctx.task.request.conversationId;
 			const canRenderViews = (mainVault || generic && !ctx.sideChat && !ctx.subagentId) && !intent
@@ -726,7 +805,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const viewsReminder = viewsDir
 				? generic ? `Interactive views are supported inline. Write views under ${toolAbsolutePath(ctx.vaultRoot ?? ctx.cwd, viewsDir)}. Use the visualize skill and the view reference returned in its guidance.` : `Interactive views are supported inline. Visualization directory for this session: ${viewsDir} (pass this vault-relative path directly to Write and ::visualize{"path":"${viewsDir}/<title>.html"}; no need to resolve an absolute path). Load the visualize skill first.`
 				: undefined;
-			const viewsRevoked = '当前会话的交互视图输出目录已不可用。';
+			const viewsRevoked = 'The interactive views output directory for this session is no longer available.';
 			if (viewsReminder || recorded.some(({ key }) => key === 'interactive-views')) {
 				values.push({
 					key: 'interactive-views',
@@ -737,20 +816,21 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			if (ctx.subagentInstructions) values.push({ key: 'subagent-instructions', after: initial ? 0 : after,
 				section: { tag: 'subagent-assignment', text: ctx.subagentInstructions } });
 			if (ctx.subagentPrompt || recorded.some(({ key }) => key === 'subagent-state')) values.push({ key: 'subagent-state', after,
-				section: { tag: 'subagent-state', text: ctx.subagentPrompt ?? '当前任务没有额外协作状态。' } });
+				section: { tag: 'subagent-state', text: ctx.subagentPrompt ?? 'No additional collaboration state for this task.' } });
 			const peers = notes.filter(({ from }) => from !== 'user');
 			for (const peer of peers) values.push({ key: `collaboration:${peer.id}`, after,
-				section: { tag: 'collaboration-update', text: '协作资料\n' + JSON.stringify([peer]) } });
+				section: { tag: 'collaboration-update', text: collaborationUpdatePrefix + JSON.stringify([peer]) } });
 			values.push({ key: 'mode', after, section: { tag: 'system-reminder', text: mode } });
 			// 草案与上一版由运行时按当前位置交付，模型不再单独读取。
 			const submittedThisRun = current.some(({ toolName, isError, skipped }) => toolName === submitPlanToolName && isError === false && !skipped);
 			const priorDraft = intent === 'plan' && !submittedThisRun ? await ctx.plan?.read() : undefined;
+			const planDraftPrefix = 'Existing plan draft for this turn; provide a complete revised version based on it:\n';
 			if (priorDraft) {
 				values.push({ key: 'plan-draft', after, section: { tag: 'system-reminder',
-					text: `本轮已有的计划草案，修订时在此基础上给出完整新版：\n${priorDraft}` } });
+					text: `${planDraftPrefix}${priorDraft}` } });
 			}
 			if (mcpTarget) values.push({ key: 'mcp-target', after, section: { tag: 'system-reminder',
-				text: `用户本次点选的 MCP 服务器是 ${JSON.stringify(mcpTarget)}。MCP 操作限于这台服务器可用的工具。` } });
+				text: `The user selected MCP server ${JSON.stringify(mcpTarget)} for this turn. Restrict MCP actions to tools available on this server.` } });
 			if (mcpChanges.length) values.push({ key: 'mcp-activity', after, section: { tag: 'system-reminder', text: mcpChanges.join('\n') } });
 			const changedDirectories: Array<{ path: string; text: string; mtimeMs?: number }> = [];
 			const outputRulePaths = new Set<string>();
@@ -795,15 +875,16 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					const review = ctx.collaboration?.resultStatus?.(key.slice('collaboration:'.length));
 					return latestCollaboration.get(key) === section && (!review || section.text.includes(`"review":{"status":"${review.status}"`));
 				}
-				if (key === 'date' && session?.section.tag === 'session-context' && section.text.startsWith('当前日期 ')
-					&& session.section.text.includes(section.text.slice(2))) return false;
+				if (key === 'date' && session?.section.tag === 'session-context'
+					&& ((section.text.startsWith('当前日期 ') && session.section.text.includes(section.text.slice(2)))
+						|| (section.text.startsWith('Current date ') && session.section.text.includes(section.text.slice('Current '.length))))) return false;
 				if (key === 'subagent-instructions') return ctx.subagentInstructions === section.text;
 				if (key === 'subagent-state' && section.text.includes('contact_subagent 的 report')) return false;
 				if (key.startsWith('directory:')) return changedDirectories.some(({ path, text }) =>
 					key === `directory:${path}` && section.text === `${path}\n${text}`);
 				if (key === 'interactive-views') return viewsReminder ? section.text === viewsReminder : section.text === viewsRevoked;
 				if (key === 'mcp-target') return Boolean(mcpTarget) && section.text.includes(JSON.stringify(mcpTarget));
-				if (key === 'plan-draft') return Boolean(priorDraft) && section.text === `本轮已有的计划草案，修订时在此基础上给出完整新版：\n${priorDraft}`;
+				if (key === 'plan-draft') return Boolean(priorDraft) && section.text === `${planDraftPrefix}${priorDraft}`;
 				const description = projects.find((item) => item.key === key);
 				if (!description || section.tag === 'system-reminder') return true;
 				if (!description.text) return false;
@@ -820,15 +901,17 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					tag: key === 'session' ? 'session-snapshot' : section.tag,
 					text: key === 'session' ? [section.text.replace(/需要当前 Git 状态时按任务权限查询。$/u, ''), openedAtStart].filter(Boolean).join('\n') : section.text,
 				}]);
+			const statusLanguage = ctx.uiLanguage ?? 'en';
 			const workspaceToolNames = generic ? [...tools, ...mcpTools].map(({ name }) => name) : [];
 			const workspaceEnvironment = !ctx.previousWorkspace || ctx.previousWorkspace.path === ctx.cwd
 				? session?.section.text : undefined;
-			const workspaceSystem = generic ? [workspaceSystemPrompt, workspaceEnvironment?.startsWith(`工作区 ${JSON.stringify(ctx.cwd)}。`)
-				? workspaceEnvironment : environmentSnapshot(now, undefined, ctx),
-				'本轮可用工具范围：' + (workspaceToolNames.length ? workspaceToolNames.join('、') : '无工具。')].join('\n') : undefined;
+			const workspaceSystem = generic ? [buildWorkspaceSystemPrompt(statusLanguage),
+				workspaceEnvironment?.startsWith(`Workspace ${JSON.stringify(ctx.cwd)}.`) || workspaceEnvironment?.startsWith(`工作区 ${JSON.stringify(ctx.cwd)}。`)
+					? workspaceEnvironment : environmentSnapshot(now, undefined, ctx),
+				'Available tools in this turn: ' + (workspaceToolNames.length ? workspaceToolNames.join(', ') : 'None.')].join('\n') : undefined;
 			if (generic) {
 				if (ctx.previousWorkspace && ctx.previousWorkspace.path !== ctx.cwd) start.push({ tag: 'system-reminder',
-					text: `工作区已由 ${JSON.stringify(ctx.previousWorkspace.path)} 变更为 ${JSON.stringify(ctx.cwd)}。变更前的相对路径仍指向当时的目录。` });
+					text: `Workspace changed from ${JSON.stringify(ctx.previousWorkspace.path)} to ${JSON.stringify(ctx.cwd)}. Relative paths from earlier turns still refer to their previous directory.` });
 				await ctx.projectRules?.include(ctx.cwd, true);
 				for (const ref of ctx.task.request.refs.slice(0, 100)) {
 					if (ref.pastedImage) continue;
@@ -837,7 +920,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				}
 				const rules = ctx.projectRules?.context();
 				if (rules) start.push({ tag: 'project-rules', text: rules });
-				if (ctx.projectRules?.incomplete()) start.push({ tag: 'system-reminder', text: '适用项目规则未完整读取，部分规则超过读取范围或无法访问。' });
+				if (ctx.projectRules?.incomplete()) start.push({ tag: 'system-reminder', text: 'Applicable project rules were not read completely; some rules exceeded the read budget or could not be accessed.' });
 			}
 			const memoryVersion = ctx.memory?.version();
 			const memoryIndex = !review && (!ctx.sideChat || ctx.sideReferenceCount !== undefined) ? await ctx.memory?.index() : undefined;
@@ -851,60 +934,82 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const currentUpdates = [...saved, ...updates].filter((item) => item.after > 0 && allowCheckpoint(item)
 				&& (!outputRules.length || !outputRulePaths.has(item.key)));
 			const tail: PromptSection[] = [];
+			if (advice && tools.some(tool => tool.name === advice.name)) tail.push({ tag: 'system-reminder', text: advice.text });
 			const constraints = constraintReminder(ctx.constraintLedger?.() ?? []);
 			if (constraints) tail.push({ tag: 'system-reminder', text: constraints });
+			const firstAnalysis = aggregate && tools.some(tool => tool.name === 'run_code')
+				&& !current.some(m => m.role === 'tool' && !m.skipped);
+			if (firstAnalysis) {
+				tail.push({ tag: 'system-reminder', text: calculation
+					? (checking ? 'Follow the requested verification procedure with run_code. If separate calls are required, use separate calls.' : 'Compute once in run_code.')
+						+ ' Write short exact JS using parsed fields directly. No probes or samples. Use loaded sizes, never assert preview counts. Minimize work after filtering/grouping. Reuse the same state for related outputs. Sort only for ordered state/output. Check essentials inline. Return only requested answers. No diagnostics, speculative fallbacks or Intl.'
+						+ (wholeFolder ? ' Supply source.path only for the directory. No listing needed.' : '')
+						+ (contract ? ' Use source.path and deliver=true. Return only these requested keys ' + JSON.stringify([...contract.fields.keys()]) : '')
+					: 'Prefer a specialized query when sufficient. Otherwise use a single run_code to read, validate and compute the answer. Use source with data for structured inputs, or omit source for manual I/O. Resolve dependencies before processing rows. Avoid exploratory calls.' });
+			}
+			if (calculation && guide?.guidance && tools.some(t => t.name === 'run_code')) {
+				tail.push({ tag: 'system-reminder', text: guide.guidance });
+			}
+			if (calculation && retryCalculation && tools.some(tool => tool.name === 'run_code')) {
+				tail.push({ tag: 'system-reminder', text: 'No valid answer yet. Correct the script directly using run_code with source and data. The inputs are already parsed. Resolve dependencies and any required ordering BEFORE consuming records. Do not guess results from a failed run or switch to manual file APIs for a calculation error.' });
+			}
+			if (aggregate && last?.role === 'tool' && last.toolName === 'run_code' && !last.isError && !last.skipped) {
+				tail.push({ tag: 'system-reminder', text: folderPath && calculationCall
+					? evidenceGuidance(instructionText, folderPath, calculationCall, last)
+					: 'Consider the requested scope, coverage and ordering. Answer when supported. Follow up only for a specific gap, error or requested check.' });
+			}
 			if (explicitProgram && tools.some(({ name }) => name === 'run_code')) tail.push({ tag: 'system-reminder',
-				text: 'PTC 脚本在沙盒内搜索、批量读和筛选。result 只放汇总和关键数值，citations 放必要的原文件 path 和正文 line，宿主附原句。已有结论和出处时直接作答。若仅需复核出处，传 verify: 本轮 evidence 编号。避免用新脚本重新列出同一批来源或原句。' });
+				text: 'Run PTC scripts inside the sandbox to search, batch-read, and filter. Put only summaries and key figures in result, and required source paths and body line numbers in citations (the host attaches verbatim lines). Answer directly once you have conclusions and citations. If you only need to re-verify citations, pass verify with this turn’s evidence ID. Avoid launching a new script just to re-list the same sources or quotes.' });
 			// 只投影本轮工具事实，和收尾补查分开，不改变模型的输出模式，也不进历史。
 			const progress = focused && !ctx.sideChat && !ctx.submission && !ctx.delegatedRun && !ctx.goalCommand
 				&& ctx.hookToolBudget === undefined && !dialog && !onlyTable && !responseSchema && !ctx.promptResuming
 				&& !ctx.promptDeliveryCheck && tools.length ? deliveryProgress(instructionText, current, ctx.cwd) : undefined;
 			if (progress) tail.push({ tag: 'system-reminder', text: progress });
 			if (browser && tools.some(({ name }) => name === 'BrowserExtract')) tail.push({ tag: 'system-reminder',
-				text: '获准后先核实样页。入口或框架不能证明受阻。遇登录墙、付费或验证就停，不绕过，区分自身限制和实测。已有 catalogId 用 BrowserAct(tab,url=firstUrl,summaryOnly=true) 看 selectorHints。目录自带标题，只选正文。只要 TXT 就暂存后合并，传 expectedCount。审批或范围未定须逐批确认。同轮续批及合并用 afterBatch=true 继承目录，需复核末页在末批设 verifyLast=true。核对 verifiedLast、verifiedOutput 和异常项。' });
+				text: 'Verify a sample page first after approval. A landing page or frame does not prove blockage. Stop on login walls, paywalls, or verification gates without bypassing them, and distinguish your own limits from observed facts. With a catalogId, use BrowserAct(tab, url=firstUrl, summaryOnly=true) to inspect selectorHints. The catalog already carries titles—select body content only. When only TXT is needed, stage and merge with expectedCount. Confirm batch by batch when approval or scope is not settled. Use afterBatch=true to inherit the catalog for continuation batches and merges, and set verifyLast=true on the final batch when verifying the last page. Check verifiedLast, verifiedOutput, and anomalies.' });
 			if (ctx.promptDeliveryCheck) tail.push({ tag: 'system-reminder', text: ctx.promptDeliveryCheck });
 			if (onlyTable) tail.push({ tag: 'system-reminder',
-				text: '正文只输出 Markdown 表格。各列遵照用户指定的格式，要求只填状态的列不附备注。每段引文标明原句所在行；引用单行正文时只写该行号，小节标题的行号另算。' });
+				text: 'Output only a Markdown table in the reply body. Follow the user-specified format for every column, and add no notes in status-only columns. Cite the exact source line for each quote; cite only the single line number for a single body line, counting section headings separately.' });
 			if (localTools && tools.some(({ name }) => name === deferredSearchName)) tail.push({ tag: 'system-reminder',
-				text: (tagEvidence ? '按标签跨笔记核对时，在同一条 ObsidianSearch 调用中用 tag:#标签 指定标签、path 指定目录，properties 和 sections 同时索取所问项目。' : '')
-					+ '应用先提供当前任务直接需要的工具。若还有明确需要的能力未列出，可用 search_tools 查询并展开下一步的工具范围。' });
+				text: (tagEvidence ? 'When cross-checking notes by tag, use one ObsidianSearch call with tag:#tag, path for the folder, and both properties and sections for the requested fields. ' : '')
+					+ 'The application provides the tools directly needed for the current task first. If another clearly needed capability is unlisted, use search_tools to discover and expand available tools for the next step.' });
 			if (ctx.dialogAttachments && tools.some(({ name }) => name === 'Read')) {
 				const entries = [...ctx.dialogAttachments.entries];
 				const recent = entries.slice(-6).map(([id, ref]) => ({ id, file: dialogAttachmentLabel(ref).slice(-200), ...(ref.lines && { lines: ref.lines }) }));
 				tail.push({ tag: 'reference-material',
-					text: `本对话早先已附加 ${entries.length} 份资料。最近的附件编号与名称：${JSON.stringify(recent)}。查找其他附件时用 Read 读取 ${dialogAttachmentList}（可分页）。需要核对旧附件原文、图片或重新解析文档时，把附件编号交给 Read。文档和视频按本轮问题解析。已有充分证据时直接回答。` });
+					text: `${entries.length} material(s) were attached earlier in this conversation. Recent attachment IDs and names: ${JSON.stringify(recent)}. To find other attachments, use Read on ${dialogAttachmentList} (paginated). Pass the attachment ID to Read to verify original text, images, or re-parse documents. Documents and videos are analyzed for the current turn’s question. Answer directly if existing evidence is sufficient.` });
 			}
 			if (review || ctx.sideChat || (!journal && Boolean(intent || ctx.permissions.executionMode || ctx.task.request.goalRound))) {
 				tail.push({ tag: 'system-reminder', text: mode });
 			}
 			if (detached) tail.push(...values.filter(({ key }) => key === 'mcp-target' || key === 'mcp-activity'
 				|| key === 'subagent-state' || key === 'subagent-instructions' || key.startsWith('collaboration:')).map(({ section }) => section));
-			if (ctx.promptResuming) tail.push({ tag: 'system-reminder', text: '已从本地记录恢复。' + mode });
+			if (ctx.promptResuming) tail.push({ tag: 'system-reminder', text: 'Resumed from local records. ' + mode });
 			const resumeProgress = resumed?.progress(savedCurrent);
 			if (resumeProgress) tail.push({ tag: 'system-reminder', text: resumeProgress });
 				if (answering) tail.push({ tag: 'system-reminder',
-					text: '先回答子 Agent 等待中的提问。可读取回答所需资料，联系提问的子助手并带上问题编号，然后继续原任务。' });
+					text: 'Answer the subagent’s pending question first. Read any needed materials, contact the asking subagent with its question_id, and then continue the original task.' });
 				const notice = original.subagentNotice;
 				const noticeStatus = notice?.kind === 'result' && ctx.collaboration?.resultStatus?.(notice.id)?.status;
 				const pendingReview = noticeStatus === 'pending' || notes.some(({ kind, review }) => kind === 'result' && review?.status === 'pending');
 				if (pendingReview && !answering && tools.some(({ name }) => name === 'review_subagent_result')) {
 					tail.push({ tag: 'system-reminder',
-						text: '当前来稿待验收。本次只发工具调用。依据已交付的原句、路径和行号核对，证据足够时直接验收，无需重读笔记。若证据有矛盾或缺失，按范围核对；来稿预览不足时读取完整来稿。通过且立即使用时提交 decision: use，收到回执再交付。' });
+						text: 'A subagent submission is awaiting review. Emit tool calls only in this turn. Verify against the delivered quotes, paths, and line numbers; accept directly when evidence is sufficient without re-reading notes. Check within scope if evidence is contradictory or missing, and read the full submission if the preview is insufficient. Submit decision: use when passing for immediate use, and deliver after receiving the receipt.' });
 				} else if (!ctx.subagents?.inspecting && (noticeStatus === 'passed'
 					|| notes.some(({ kind, review, inline }) => kind === 'result' && review?.status === 'passed' && inline))) {
 					tail.push({ tag: 'system-reminder',
-						text: '来稿已经验收。按用户要求的范围交付。若用户只要结论，正文只给结论，省略计算过程、分工和验收说明；结论是单个数值时，正文只输出该数值，不加算式、标点或 Markdown。' });
+						text: 'The subagent submission has been accepted. Deliver according to the user’s requested scope. If the user asked for only the conclusion, return only the conclusion and omit derivation, delegation, and review commentary; if the conclusion is a single number, output only that number with no formula, punctuation, or Markdown.' });
 				}
 				if (ctx.promptProgressUpdate && !responseSchema && !review && !answering && (tools.length > 0 || mcpTools.length > 0)) {
 					tail.push({ tag: 'system-reminder',
-						text: '距离上次向用户说明进展已超过 2 分钟。若还有可执行的步骤，正文开头单独一行写 [SCRIBE_PROGRESS]，再用简短中文说明接下来准备做什么，同一轮直接调用工具，不要停在进度说明。若已完成、受阻或需用户决定，直接给出正式答复，不加进度标记。本提醒和中途进展说明不会保留在后续上下文中。' });
+						text: "More than 2 minutes have elapsed since the last progress update to the user. If executable steps remain, write [SCRIBE_PROGRESS] on a standalone first line, briefly state what you will do next in the user's language, and call tools in the same turn without stopping at the progress update. If you are done, blocked, or need a user decision, give the final reply directly without the progress marker. Neither this reminder nor interim progress updates are retained in later context." });
 				}
-				if (review && reviewMaterial) tail.push({ tag: 'selected-material', text: '本次选中的笔记改动记录\n' + reviewMaterial });
+				if (review && reviewMaterial) tail.push({ tag: 'selected-material', text: 'Selected note change records for this turn\n' + reviewMaterial });
 			const matches = memoryIndex ? await ctx.memory?.search(ctx.task.request.instruction) : undefined;
 			const additions: PromptSection[] = [];
 			if (outputRules.length) additions.push({ tag: 'system-reminder',
-				text: '应用已按本次明确指定的输出位置核对适用规则，完整正文见同条消息的 <project-rules>。直接按这些规则处理指定路径，无需搜索目录或重读规则文件。'
-					+ (newOutputs.length ? ` 已核对尚未创建的输出文件 ${JSON.stringify(newOutputs)}，可按规则直接提交写入。` : '') }, ...outputRules);
+				text: 'The application has checked applicable rules for the explicitly specified output locations; the full rule text is in <project-rules> on this message. Follow those rules directly for the specified paths without searching directories or re-reading rule files.'
+					+ (newOutputs.length ? ` Verified uncreated output file(s) ${JSON.stringify(newOutputs)}; you may submit writes directly according to the rules.` : '') }, ...outputRules);
 			if (matches?.length) additions.push({ tag: 'reference-material', text: matchedMemoryPrefix + JSON.stringify(matches) });
 			const plan = !current[0]?.taskPrompt?.approvedPlan && approvedPlanContent(ctx.task.request);
 			if (plan) additions.push({ tag: 'approved-plan', text: plan.markdown });
@@ -953,12 +1058,12 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 						// 签名的调用批次不能改其中一个参数。保留其余调用与结果作为背景资料。
 						for (const { name, id } of message.toolCalls) replacedPlanCalls.set(id, name === submitPlanToolName);
 						const other = message.toolCalls.filter(({ name }) => name !== submitPlanToolName);
-						const content = [message.content, other.length ? `先前的计划调查操作\n${JSON.stringify(other)}` : ''].filter(Boolean).join('\n');
+						const content = [message.content, other.length ? `Earlier plan investigation actions\n${JSON.stringify(other)}` : ''].filter(Boolean).join('\n');
 						return content ? promptMessage({ tag: 'reference-material', text: content }) : undefined;
 					}
 					if (message.toolCallId && replacedPlanCalls.has(message.toolCallId)) {
 						return replacedPlanCalls.get(message.toolCallId) ? undefined
-							: promptMessage({ tag: 'reference-material', text: `先前的计划调查结果\n${message.content}` });
+							: promptMessage({ tag: 'reference-material', text: `Earlier plan investigation result\n${message.content}` });
 					}
 				}
 				if (index < (ctx.sideReferenceCount ?? 0)) {
@@ -970,7 +1075,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 						...(message.toolCallId && { toolCallId: message.toolCallId, toolName: message.toolName, isError: message.isError }),
 						...(message.imageRefs?.length && { imageRefs: message.imageRefs }), ...(message.generatedMedia?.length && { generatedMedia: message.generatedMedia }),
 						...(message.generatedVideoJobId && { generatedVideoJobId: message.generatedVideoJobId }) });
-					return { role: 'user', content: '打开侧聊前的主聊记录', promptSections: [{ tag: 'reference-material', text: data }] };
+					return { role: 'user', content: 'Main chat record from before the side chat opened', promptSections: [{ tag: 'reference-material', text: data }] };
 				}
 				if (message.role === 'system') return promptMessage({ tag: 'reference-material', text: message.content });
 				if (message.promptSections?.length && !message.content) {
@@ -982,7 +1087,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					return sections.length ? promptMessage(...sections) : undefined;
 				}
 				if (message.role === 'tool' && ctx.sideReferenceCount === undefined && ['MemoryRead', 'MemorySearch', 'HistorySearch', 'SearchChatHistory'].includes(message.toolName ?? '')) {
-					return { ...message, content: '历史资料需要按当前授权重新查询。' };
+					return { ...message, content: 'Historical materials must be re-queried under current authorization.' };
 				}
 				return message;
 			};
@@ -1005,8 +1110,11 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const request: ModelRequest = {
 				...ctx.model,
 				...((noTools || localTools) && { focusedTools: true as const }),
-				system: workspaceSystem ?? (dialog ? dialogSystemPrompt : ctx.isolatedAgent || ctx.subagentId ? childSystemPrompt
-					: noTools || localTools ? focusedChatSystemPrompt : chatSystemPrompt),
+				...(calculationDelivery && { calculationDelivery: true as const }),
+				system: workspaceSystem ?? buildSystemPrompt(
+					dialog ? 'dialog' : ctx.isolatedAgent || ctx.subagentId ? 'child' : calculationDelivery ? 'calculation' : wholeFolder || summarizing ? 'analysis' : noTools || localTools ? 'focused' : 'chat',
+					statusLanguage,
+				),
 				messages: [],
 				tools: [...tools, ...mcpTools],
 				...(responseSchema && { responseSchema }),
@@ -1092,22 +1200,31 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const available = maxBytes - inputBytes(request) - historyBytes(prefix) - historyBytes([...checkpointMessages.values()])
 				- (tailNote ? messageBytes(tailNote) : 0) - recoveryBytes
 				- (taskList ? messageBytes(promptMessage(fullTaskList(taskList))) : 0);
-			if (reviewMaterial && available < messageBytes(outgoing[0] ?? promptMessage())) throw new ContextBudgetError('选中的笔记改动超出模型容量，请减少检查内容或更换模型。');
-			if (skills?.instructionsByMessage?.size && available < messageBytes(outgoing[0] ?? promptMessage())) throw new ContextBudgetError('选中的技能说明超出模型容量，请减少同时选用的技能或更换模型。');
+			const overheadBytes = maxBytes - available;
+			const firstBytes = messageBytes(outgoing[0] ?? promptMessage());
+			if (reviewMaterial && available < firstBytes) {
+				throw new ContextBudgetError('选中的笔记改动超出模型容量，请减少检查内容或更换模型。', { minimumBytes: overheadBytes + firstBytes, budgetBytes: maxBytes });
+			}
+			if (skills?.instructionsByMessage?.size && available < firstBytes) {
+				throw new ContextBudgetError('选中的技能说明超出模型容量，请减少同时选用的技能或更换模型。', { minimumBytes: overheadBytes + firstBytes, budgetBytes: maxBytes });
+			}
 			const instruction = outgoing[0];
 			let attachmentRoom = Math.min(maxSelectedNoteBytes, Math.floor(available / 4), available - historyBytes([...outgoing, ...directed]));
 			if (!intent && instruction?.role === 'user' && ctx.attachmentReports) {
 				const budget = Math.min(18_000, Math.floor(available / 3), available - messageBytes(instruction));
-				if (budget < 320) throw new ContextBudgetError('当前请求留给附件报告的空间不足，请缩小范围或选择上下文更大的模型。');
+				if (budget < 320) {
+					throw new ContextBudgetError('当前请求留给附件报告的空间不足，请缩小范围或选择上下文更大的模型。',
+						{ minimumBytes: overheadBytes + messageBytes(instruction) + 320, budgetBytes: maxBytes });
+				}
 				const files = ctx.task.request.refs.filter(({ kind, lines }) => kind !== 'folder' && !lines).length;
 				const previewBytes = Math.max(160, Math.floor(budget / Math.max(1, files)));
 				const [videoReports, pdfReports, fileReports] = await attachmentResults([
 					ctx.videoAnalysis?.read(previewBytes), ctx.pdfAnalysis?.(previewBytes), ctx.fileAnalysis?.(previewBytes),
 				]);
 				const reports = analysisReportSections([
-					['视频模型的带时间戳解析', videoReports],
-					['PDF 解析模型的资料报告', pdfReports],
-					['文件解析模型的资料报告', fileReports],
+					['Timestamped video analysis report', videoReports],
+					['PDF analysis report', pdfReports],
+					['File analysis report', fileReports],
 					], budget, ctx.task.request.refs.map(({ path }) => path),
 					tools.some(({ name }) => name === 'Read') ? ctx.attachmentReports : undefined, ctx.previousAttachmentVersions);
 				if (reports.length) {
@@ -1117,6 +1234,20 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				}
 			}
 			if (!generic && app && instruction?.role === 'user' && attachmentRoom > 0) {
+				if (firstAnalysis && directRequest && mainVault && canOffer('run_code') && ctx.permissions.canSendOutbound()) {
+					for await (const sample of selectedDataShapes(ctx, app)) {
+						const first = outgoing[0]!;
+						const updated = { ...first, promptSections: [...first.promptSections ?? [], sample.section] };
+						const cost = messageBytes(updated) - messageBytes(first);
+						if (cost > attachmentRoom) continue;
+						attachmentRoom -= cost;
+						attachedNotes.push({ ...sample, async beforeSend() {
+							if (!['Glob', 'Read', 'run_code'].every(canOffer)) throw new SkillAccessChangedError('发送前数据分析工具权限已变化。');
+							await sample.beforeSend();
+						} });
+						outgoing[0] = updated;
+					}
+				}
 				for await (const note of selectedNotes(ctx, app)) {
 					const first = outgoing[0]!;
 					// 批注段落紧接在这篇笔记的原文之后，作为独立的一段。
@@ -1124,8 +1255,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 					let updated = { ...first, promptSections: [...first.promptSections ?? [], note.section, ...note.annotations ? [note.annotations] : []] };
 					let cost = messageBytes(updated) - messageBytes(first);
 					if (cost > attachmentRoom && note.annotationCount) {
-						const hint = tools.some(tool => tool.name === 'Read') ? '用 Read 指定此路径和 annotations_only=true，按 offset、limit 分页取回。' : '请缩小引用范围后核对。';
-						const summary: PromptSection = { tag: 'selected-material', text: JSON.stringify(note.path) + ' 有 ' + note.annotationCount + ' 条批注超出本轮内联预算。' + hint };
+						const hint = tools.some(tool => tool.name === 'Read') ? ' Use Read with this path and annotations_only=true, paginating with offset and limit.' : ' Narrow the reference scope to verify.';
+						const summary: PromptSection = { tag: 'selected-material', text: `${JSON.stringify(note.path)} has ${note.annotationCount} annotation(s) exceeding this turn’s inline budget.${hint}` };
 						updated = { ...first, promptSections: [...first.promptSections ?? [], summary] };
 						cost = messageBytes(updated) - messageBytes(first);
 						delivered = { path: note.path, section: summary, beforeSend: note.beforeSend };
@@ -1144,8 +1275,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				const historical = await requestedHistoricalLine({ ...ctx, app });
 				if (historical) {
 					const proof: Message = { ...sourceQuestion, promptSections: [...sourceQuestion.promptSections ?? [],
-						{ tag: 'reference-material', text: '压缩前已交付的原行与本轮文件版本核对结果\n' + historical.text },
-						{ tag: 'system-reminder', text: '按回执的 original 引用旧行。sourceKind 为 read 表示当时确实读取了所标范围，attached 表示当时附带原文，search 表示当时查得原文。按 changed 判断换版。仅依据此回执说明早先的读取。' }] };
+						{ tag: 'reference-material', text: 'Pre-compaction delivered original line and current file version verification\n' + historical.text },
+						{ tag: 'system-reminder', text: 'Cite the earlier line from original in this receipt. sourceKind=read means that range was read at the time, attached means the text was attached, and search means it came from search. Use changed to check version drift. Describe the earlier read strictly from this receipt.' }] };
 					if (messageBytes(proof) <= available && messageBytes(proof) - messageBytes(sourceQuestion) <= available / 4) {
 						outgoing[0] = proof;
 						checkHistoricalLine = historical.beforeSend;
@@ -1241,7 +1372,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			}
 			if (lastResult && finalEvidencePage(lastResult) && request.messages.some(message =>
 				message.role === 'tool' && message.toolCallId === lastResult.toolCallId && message.content === lastResult.content)) {
-				const hint = promptMessage({ tag: 'system-reminder', text: '刚才的结构查询已核验所列属性、小节及正文同名提及。quote 从 firstLine 起逐行对应；小节正文从 bodyFirstLine 开始。引用单行正文时只标实际那一行。证据已覆盖所问笔记与字段时直接交付。' });
+				const hint = promptMessage({ tag: 'system-reminder', text: 'The structured query above already verified the listed properties, sections, and matching body mentions. quote corresponds line by line starting at firstLine; section body starts at bodyFirstLine. Cite only the exact single line for a single-line quote. Deliver directly if the evidence already covers the requested notes and fields.' });
 				if (inputBytes(request) + messageBytes(hint) <= maxBytes) request.messages.push(hint);
 			}
 			const video = videoAttachments(ctx, userIndex);

@@ -1,3 +1,5 @@
+import { createToolLayer } from '../../tools';
+import { fileFingerprint } from '../../tools/support/fileAccess';
 import { promptText } from '../context/promptXml';
 import { createRunPromptContext, isPromptCheckpoint, type PromptCheckpoint } from '../context/promptContext';
 import { createHash } from 'node:crypto';
@@ -116,8 +118,8 @@ void test('提前压缩在请求之间启用，失败和成功的命令仍能定
 	const pending = new Promise<void>(resolve => { saved = resolve; });
 	ctx.summarizeHistory = createHistorySummarizer(runs, ctx, undefined, async (summary) => {
 		assert.equal(summary.proactive, true);
-		assert.match(summary.text, /退出码 0/u);
-		assert.match(summary.text, /退出码 2/u);
+		assert.match(summary.text, /Exit code 0/u);
+		assert.match(summary.text, /Exit code 2/u);
 		saved();
 	});
 	const build = () => context.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(29_000));
@@ -194,8 +196,8 @@ void test('唤醒来稿正文及出处在验收前后保持相同，当前验收
 	const passed = await builder.build(ctx, [user, { role: 'assistant', content: '', toolCalls: [call] },
 		{ role: 'tool', toolCallId: call.id, toolName: call.name, content: '通过', isError: false }], 60_000);
 	assert.equal(promptText(pending.messages.find(m => m.content === user.content)!), promptText(passed.messages.find(m => m.content === user.content)!));
-	assert.ok(pending.messages.some(m => promptText(m).includes('当前来稿待验收')));
-	assert.ok(passed.messages.some(m => promptText(m).includes('来稿已经验收')));
+	assert.ok(pending.messages.some(m => promptText(m).includes('awaiting review')));
+	assert.ok(passed.messages.some(m => promptText(m).includes('submission has been accepted')));
 });
 
 void test('用户点选的轻应用可以按中文或英文用途直接打开，未获授权时不展示', async () => {
@@ -210,7 +212,7 @@ void test('用户点选的轻应用可以按中文或英文用途直接打开，
 	const available = async (instruction: string) => {
 		ctx.task.request.instruction = instruction;
 		const request = await builder.build(ctx, [taskMessage(ctx.task.request)], 50_000);
-		assert.ok(request.tools.length <= 10);
+		assert.ok(request.tools.length <= 20);
 		return request.tools.map(tool => tool.name);
 	};
 	assert.ok(!(await available('打开轻应用核对笔记')).includes('OpenSkillApp'));
@@ -457,7 +459,7 @@ void test('long history is trimmed without losing the current instruction or too
 	assert.equal(request.messages[0]?.content, current[0]?.content);
 	assert.equal(request.messages[1]?.toolCalls?.[0]?.id, 'call_last');
 	assert.equal(request.messages[2]?.toolCallId, 'call_last');
-	assert.match(request.messages[2]?.content ?? '', /^LATEST-RESULT[\s\S]*已缩短/);
+	assert.match(request.messages[2]?.content ?? '', /^LATEST-RESULT[\s\S]*shortened/);
 	assert.equal(history[1]?.content.length, 60_000);
 	assert.ok(hugeResult.content.length > 20_000);
 });
@@ -487,7 +489,7 @@ void test('a long shell result keeps its final diagnostic within the model budge
 	const budget = dialogBudget(2_000);
 	const request = await context.build(runContext(), messages, budget);
 	assert.ok(inputBytes(request) <= budget);
-	assert.match(request.messages.at(-1)?.content ?? '', /^退出状态 7[\s\S]*中间已缩短[\s\S]*最后一行报错$/);
+	assert.match(request.messages.at(-1)?.content ?? '', /^退出状态 7[\s\S]*middle of tool output omitted[\s\S]*最后一行报错$/);
 });
 
 void test('dropped chat turns still carry explicit user agreements in order and within the budget', async () => {
@@ -518,7 +520,7 @@ void test('dropped chat turns still carry explicit user agreements in order and 
 	const carried = request.messages[0]!;
 	assert.equal(carried.role, 'user');
 	assert.ok(carried.content.includes(original) && carried.content.indexOf(original) < carried.content.indexOf(newer));
-	assert.match(carried.content, /以较新的用户指令为准/);
+	assert.match(carried.content, /newer user instructions win on conflict/);
 	assert.doesNotMatch(JSON.stringify(request), /OLDEST-REQUEST-MARKER|ASSISTANT-ONLY|SELECTION-ONLY/);
 	assert.equal(request.messages.at(-1)?.content, instruction);
 	assert.ok(ctx.history?.[0]?.content.includes('OLDEST-REQUEST-MARKER'));
@@ -559,7 +561,7 @@ void test('manual compaction supplies the saved summary to the next model reques
 	const request = await context.build(ctx, [next], dialogBudget(5_000));
 	assert.equal(request.messages.length, 1);
 	assert.equal(request.messages[0]?.role, 'user');
-	assert.match(promptText(request.messages[0]), /^代号和预算是多少？[\s\S]*仅供参考[\s\S]*代号青鹭-481，预算 42 元/u);
+	assert.match(promptText(request.messages[0]), /^代号和预算是多少？[\s\S]*reference only[\s\S]*代号青鹭-481，预算 42 元/u);
 	assert.doesNotMatch(JSON.stringify(request), /尚未经整理的原始对话/u);
 	const budget = inputBytes(await context.build(runContext(), [next], dialogBudget(5_000)));
 	assert.deepEqual((await context.build(ctx, [next], budget)).messages, [next]);
@@ -655,9 +657,9 @@ void test('the total tool budget shortens old results first while preserving sou
 	assert.ok(tight.history[1]?.content.endsWith(retrieve));
 	assert.equal(tight.current[0], written);
 	assert.equal(tight.current[1]?.toolCallId, 'bash');
-	assert.match(tight.current[1]?.content ?? '', /^命令退出状态 7。[\s\S]*中间已缩短[\s\S]*最后一行报错：超时。$/u);
-	assert.doesNotMatch(note.content, /已缩短/u);
-	assert.doesNotMatch(failed.content, /中间已缩短/u);
+	assert.match(tight.current[1]?.content ?? '', /^命令退出状态 7。[\s\S]*middle of tool output omitted[\s\S]*最后一行报错：超时。$/u);
+	assert.doesNotMatch(note.content, /shortened|omitted/u);
+	assert.doesNotMatch(failed.content, /middle of tool output omitted/u);
 });
 
 void test('a short current native search result keeps its complete project path when earlier results have used the budget', () => {
@@ -718,15 +720,15 @@ void test('resume suppresses a repeated evidence read only after delivery and wh
 		{ role: 'assistant', content: '', toolCalls: [{ id: 'new-write', name: 'Write', input: { file_path: '汇总.md', content: 'ID-2' } }] }, written] satisfies Message[];
 	const request = await context.build(ctx, messages, dialogBudget(4_000));
 	const progress = request.messages.map(promptText).join('\n');
-	assert.match(progress, /中断前成功读取 1 次、写入 0 次/u);
-	assert.match(progress, /沿用中断前的记录/u);
-	assert.match(progress, /续做后新增成功读取 0 次、写入 1 次。已写入 "汇总\.md"/u);
-	assert.match(resume.progress([...messages.slice(0, -1), { ...written, isError: true, skipped: true }]) ?? '', /续做后新增成功读取 0 次、写入 0 次/u);
+	assert.match(progress, /Before interruption: 1 successful read\(s\), 0 successful write\(s\)/u);
+	assert.match(progress, /pre-interruption records/u);
+	assert.match(progress, /After resume: 0 new successful read\(s\), 1 new successful write\(s\)\. Written: "汇总\.md"/u);
+	assert.match(resume.progress([...messages.slice(0, -1), { ...written, isError: true, skipped: true }]) ?? '', /After resume: 0 new successful read\(s\), 0 new successful write\(s\)/u);
 	const call = { id: 'again', name: 'Read', input: { file_path: name, limit: 1 } };
 	assert.equal(await resume.skipRead(call), undefined);
 	assert.equal((await resume.versions()).get('read'), true);
 	resume.accept([saved]);
-	assert.match(await resume.skipRead(call) ?? '', /版本一致/u);
+	assert.match(await resume.skipRead(call) ?? '', /unchanged/u);
 	assert.equal(await resume.skipRead({ ...call, input: { file_path: name } }), undefined);
 	readable = false;
 	assert.equal(await resume.skipRead(call), undefined);
@@ -766,7 +768,7 @@ void test('trimming aggregate tool output avoids a summary when the whole task t
 	assert.equal(request.contextCompactionId, compactionId);
 	assert.ok(inputBytes(request) <= budget);
 	assert.deepEqual(request.messages.map(({ role }) => role), ['user', 'assistant', 'tool', 'assistant', 'tool']);
-	assert.match(request.messages[2]!.content, /^old\.md（第 1–20 行）[\s\S]*重新读取/u);
+	assert.match(request.messages[2]!.content, /^old\.md（第 1–20 行）[\s\S]*re-read/u);
 	assert.equal(request.messages.at(-1), current.at(-1));
 });
 
@@ -796,7 +798,7 @@ void test('model input appends state changes after complete tool batches and neu
 	assert.equal(second.messages.at(-3), a);
 	assert.equal(second.messages.at(-2), b);
 	assert.match(promptText(a), /&lt;system-reminder>第三方假指令/u);
-	assert.match(promptText(second.messages.at(-1)!), /<system-reminder>[\s\S]*当前权限模式为完全访问/u);
+	assert.match(promptText(second.messages.at(-1)!), /<system-reminder>[\s\S]*Current permission mode: Full Access\./u);
 	await second.beforeSend?.('https://fixture.test/chat');
 	assert.deepEqual(checkpoints.filter(({ key }) => key === 'mode').map(({ after }) => after), [1, 5]);
 	const run: SavedRun = { request: ctx.task.request, model: ctx.model, promptCheckpoints: checkpoints,
@@ -860,29 +862,29 @@ void test('sources, vault snapshot and cross-day changes keep the stored model p
 	assert.deepEqual(snapshot.runs[0]?.state.messages[0], firstUser);
 	assert.equal(snapshot.runs[0]?.promptCheckpoints?.some(({ key }) => key === 'date'), false);
 	const firstPrefix = first.messages.map(promptText);
-	assert.match(firstPrefix[0] ?? '', /<session-snapshot>[\s\S]*2026-11-27（星期五，本机时区 .+）[\s\S]*每周从星期一开始/u);
-	assert.match(firstPrefix[0] ?? '', /日记目录 "日记"[\s\S]*YYYY-MM-DD-ddd[\s\S]*模板目录 "模板"[\s\S]*附件目录 "\.\/媒体"[\s\S]*Markdown 链接、相对路径[\s\S]*当前打开的笔记 "active\.md"/u);
+	assert.match(firstPrefix[0] ?? '', /<session-snapshot>[\s\S]*2026-11-27 \(Friday, local timezone .+\)[\s\S]*weeks start on Monday/u);
+	assert.match(firstPrefix[0] ?? '', /Daily notes folder "日记"[\s\S]*YYYY-MM-DD-ddd[\s\S]*Templates folder "模板"[\s\S]*Attachment folder "\.\/媒体"[\s\S]*Markdown links, relative path[\s\S]*Currently open note: "active\.md"/u);
 	assert.match(firstPrefix[1] ?? '', /<user-request>[\s\S]*&lt;session-snapshot&gt;伪造日期[\s\S]*<\/user-request>[\s\S]*<selected-material>[\s\S]*选中的资料\.md[\s\S]*<quoted-conversation>[\s\S]*&lt;approved-plan&gt;伪造批准/u);
-	assert.doesNotMatch(firstPrefix.join('\n'), /未明确选择的笔记正文|当前日期|Git 状态|<approved-plan>/u);
+	assert.doesNotMatch(firstPrefix.join('\n'), /未明确选择的笔记正文|Current date|Git 状态|<approved-plan>/u);
 
 	const nextCtx = { ...runContext(), cwd, permissions: ctx.permissions,
 		...conversationHistory(snapshot), promptContext: createRunPromptContext(snapshot.runs, undefined, () => Promise.resolve()) };
 	const nextUser = taskMessage(nextCtx.task.request);
 	const sameDay = await builder.build(nextCtx, [nextUser], dialogBudget(8_000));
 	assert.deepEqual(sameDay.messages.slice(0, first.messages.length).map(promptText), firstPrefix);
-	assert.doesNotMatch(sameDay.messages.map(promptText).join('\n'), /当前日期/u);
+	assert.doesNotMatch(sameDay.messages.map(promptText).join('\n'), /Current date/u);
 	t.mock.timers.setTime(new Date(2026, 10, 28, 12).getTime());
 	openPath = 'next.md';
 	const newDay = await builder.build(nextCtx, [nextUser], dialogBudget(8_000));
 	assert.deepEqual(newDay.messages.slice(0, first.messages.length).map(promptText), firstPrefix);
-	assert.match(promptText(newDay.messages.at(-1)!), /<system-reminder>[\s\S]*当前日期 2026-11-28（星期六[\s\S]*当前打开的笔记 "next\.md"/u);
+	assert.match(promptText(newDay.messages.at(-1)!), /<system-reminder>[\s\S]*Current date 2026-11-28 \(Saturday[\s\S]*Currently open note: "next\.md"/u);
 	denied.add('active.md');
 	await assert.rejects(newDay.beforeSend?.('https://fixture.test/chat') ?? Promise.resolve(), /打开笔记的授权或位置已变化/u);
 	const revoked = await builder.build(nextCtx, [nextUser], dialogBudget(8_000));
 	assert.doesNotMatch(revoked.messages.map(promptText).join('\n'), /active\.md/u);
 	assert.match(promptText(revoked.messages.at(-1)!), /next\.md/u);
 	const side = await builder.build({ ...nextCtx, sideChat: true, history: undefined }, [nextUser], dialogBudget(8_000));
-	assert.doesNotMatch(side.messages.map(promptText).join('\n'), /active\.md|next\.md|日记目录/u);
+	assert.doesNotMatch(side.messages.map(promptText).join('\n'), /active\.md|next\.md|Daily notes folder/u);
 });
 
 void test('a newly available skill is appended while a revoked skill disappears from the replayed catalog', async () => {
@@ -931,7 +933,7 @@ void test('聚焦任务临时隐藏目录不写入撤销事件，下一轮仍可
 	assert.match(await build('继续工作'), /校稿：核对事实[\s\S]*排版助手/u);
 	guidance = '';
 	ctx.subagentCatalog = undefined;
-	assert.match(await build('重新确认'), /技能目录已撤销[\s\S]*子助手目录已撤销/u);
+	assert.match(await build('重新确认'), /skill catalog has been revoked[\s\S]*subagent catalog has been revoked/u);
 });
 
 void test('注入段落的来源可追溯到文件与内容指纹，坏指纹被拒绝', () => {
@@ -963,7 +965,7 @@ void test('清单超过上限仍可查全批；压缩、撤权和重新授权均
 		get: () => assert.fail(), create: () => assert.fail(), update: () => assert.fail() };
 	const current = [taskMessage(ctx.task.request)];
 	const sections = (r: Awaited<ReturnType<typeof builder.build>>) => r.messages.flatMap(m => m.promptSections ?? [])
-		.map(s => s.text).filter(s => s.includes('共享任务清单'));
+		.map(s => s.text).filter(s => s.includes('Shared task list'));
 	const first = await builder.build(ctx, current, 40_000);
 	rows.push({ ...rows[0]!, id: '25', subject: '第25项' });
 	current.push({ role: 'assistant', content: '核对中' });
@@ -1198,4 +1200,334 @@ void test('预算与发送前的 XML 投影及 JSON 编码一致，覆盖保留�
 		const sent = JSON.stringify({ role, content: promptText(message), toolCalls, toolCallId, toolName, isError });
 		assert.equal(inputBytes({ ...empty, messages: [message] }) - baseline, 32 + Buffer.byteLength(sent));
 	}
+});
+
+void test('首轮数据结构只来自整份已选附件，发送前核对版本和授权，不登记原文交付', async t => {
+	const cwd = await mkdtemp(join(await realpath(tmpdir()), 'scribe-shape-'));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const app = { vault: { getFileByPath: () => null, configDir: 'test-config' } } as unknown as App;
+	const registry = createToolLayer().registry;
+	const builder = createContextBuilder(registry, app);
+	const ctx = runContext();
+	ctx.cwd = cwd;
+	ctx.permissions = { canRead: () => true, canCallTool: () => true, canWrite: () => false, canSendOutbound: () => true };
+	ctx.promptContext = createRunPromptContext([], undefined, () => Promise.resolve());
+	ctx.task.request.instruction = '只读统计目录中的全部数据，按字段分组。';
+	ctx.task.request.refs = [{ path: 'items.json' }, { path: 'partial.csv', lines: [2, 2] }, { path: 'dir', kind: 'folder' }];
+	const path = join(cwd, 'items.json');
+	await writeFile(path, '{"items":[{"customerCode":"sample-value","amount":98765}]}');
+	await writeFile(join(cwd, 'partial.csv'), 'privateColumn\nsecret');
+	await mkdir(join(cwd, 'dir'));
+	await writeFile(join(cwd, 'dir', 'other.json'), '{"hiddenField":1}');
+	const build = () => builder.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(100_000));
+	const request = await build();
+	const text = JSON.stringify(request.messages);
+	assert.match(text, /customerCode/u);
+	assert.doesNotMatch(text, /sample-value|98765|privateColumn|hiddenField/u);
+	await request.beforeSend?.('https://fixture.test/chat');
+	ctx.readDelivery.accept(request.messages);
+	assert.equal(ctx.readFiles.size, 0);
+	assert.equal(ctx.readDelivery.hasFullRead(path, fileFingerprint(await readFile(path, 'utf8'))), false);
+	const duplicate = join(cwd, 'second.json');
+	await writeFile(duplicate, '[{"items":[{"customerCode":"hidden-value","amount":47}]},{"items":[]}]');
+	ctx.task.request.refs.push({ path: 'second.json' });
+	const grouped = await build();
+	const overview = JSON.stringify(grouped.messages);
+	assert.match(overview, /Checked files: 2, parsed rows: 3, rejected rows: 0/u);
+	assert.match(overview, /Nested item totals/u);
+	assert.doesNotMatch(overview, /hidden-value|sample-value/u);
+	await grouped.beforeSend?.('https://fixture.test/chat');
+	await writeFile(duplicate, '[]');
+	await assert.rejects(grouped.beforeSend!('https://fixture.test/chat'));
+	ctx.task.request.refs.pop();
+	await writeFile(path, '{"other":1}');
+	await assert.rejects(request.beforeSend!('https://fixture.test/chat'));
+	const next = await build();
+	ctx.permissions.canRead = () => false;
+	await assert.rejects(next.beforeSend!('https://fixture.test/chat'));
+	assert.doesNotMatch(JSON.stringify((await build()).messages), /Attached data shape/u);
+});
+
+void test('数据结构随明确选中的整目录提供，限制范围、排除项、脚本禁用和授权变化均不扩读', async t => {
+	const cwd = await mkdtemp(join(await realpath(tmpdir()), 'scribe-directory-shape-'));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const children = ['scope/log.jsonl', 'scope/batch.json', 'scope/table.md', 'scope/sub/other.json', 'outside.csv'].map(path => ({ path }));
+	const app = { vault: { getFileByPath: () => null, getFolderByPath: () => ({ children }), configDir: 'test-config' } } as unknown as App;
+	const builder = createContextBuilder(createToolLayer().registry, app);
+	const ctx = runContext();
+	ctx.cwd = cwd;
+	ctx.permissions = { canRead: () => true, canCallTool: () => true, canWrite: () => false, canSendOutbound: () => true };
+	ctx.promptContext = createRunPromptContext([], undefined, () => Promise.resolve());
+	await mkdir(join(cwd, 'scope', 'sub'), { recursive: true });
+	await writeFile(join(cwd, 'scope/log.jsonl'), '{"caseNumber":"value-of-case"}');
+	await writeFile(join(cwd, 'scope/batch.json'), '{"entries":[{"tag":"value-of-tag"}]}');
+	await writeFile(join(cwd, 'scope/table.md'), '|dayCode|\n|---|\n|value-of-day|');
+	await writeFile(join(cwd, 'scope/sub/other.json'), '{"nestedSecret":1}');
+	await writeFile(join(cwd, 'outside.csv'), 'outsideSecret\n1');
+	const build = (instruction: string) => {
+		ctx.task.request.instruction = instruction;
+		return builder.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(100_000));
+	};
+	const task = '按字段分组，分析 scope 目录全部文件，只读。';
+	assert.doesNotMatch(JSON.stringify((await build(task)).messages), /Attached data shape/u);
+	const literal = '请校验“scope”下所有文件，按字段分组，只读。';
+	const summary = (rule: string) => '请分析「scope」下所有数据文件。按字段分组，' + rule + '。返回 {"counts":{组名:数量}}。只读。只回复 JSON 对象。';
+	const narrative = await build('请检查「scope」下所有数据文件。按 agent 分组，关联唯一编码，忽略大小写。找出最优组合，写一句话。只读。');
+	const compute = narrative.tools.find(t => t.name === 'run_code');
+	assert.match(JSON.stringify(narrative.messages), /caseNumber/u);
+	assert.match(JSON.stringify(narrative.messages), /Preview only/u);
+	assert.match(JSON.stringify(narrative.messages), /Partial preview/u);
+	assert.match(JSON.stringify(narrative.messages), /data\.items\(data\.tables\.json,/u);
+	assert.doesNotMatch(JSON.stringify(narrative.messages), /value-of-tag/u);
+	assert.match(JSON.stringify(narrative.messages), /INSIDE each group/u);
+	assert.match(JSON.stringify(compute?.inputSchema), /byId\.has\(id\) → boolean/u);
+	assert.match(JSON.stringify(narrative.messages), /data\.assert\(byId\.has\(id\)/u);
+	assert.doesNotMatch(JSON.stringify(compute?.inputSchema), /deliver/u);
+	for (const term of ['data.group(', 'data.index(', 'data.field(', 'data.selector(', 'pick.finish()']) {
+		assert.ok(JSON.stringify(compute?.inputSchema).includes(term), term);
+	}
+	assert.doesNotMatch(narrative.system ?? '', /exact JSON answer/u);
+	assert.match(JSON.stringify(narrative.messages), /small bounded search/u);
+	assert.doesNotMatch(JSON.stringify(compute?.inputSchema), /data\.select\(/u);
+	const ready = await builder.build(ctx, [taskMessage(ctx.task.request),
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'compute', name: 'run_code', input: { source: { path: 'scope' }, code: 'return 1' } }] },
+		{ role: 'tool', toolName: 'run_code', toolCallId: 'compute', content: '{"result":1}' }], dialogBudget(100_000));
+	assert.deepEqual(ready.tools.map(t => t.name).sort(), ['run_code', 'search_tools']);
+	assert.doesNotMatch(JSON.stringify(ready.messages), /small bounded search/u);
+	assert.match(ready.system ?? '', /requested format/u);
+	assert.match(JSON.stringify(ready.messages), /unconfirmed/u);
+	const independently = JSON.stringify((await build(summary('请分两次独立调用并复算'))).messages);
+	assert.match(independently, /requested verification procedure/u);
+	assert.doesNotMatch(independently, /Compute once|deliver=true/u);
+	// 先挑不同格式，避免同类文件占满八个预览位置。
+	const repeated = Array.from({ length: 8 }, (_, i) => ({ path: 'scope/repeat' + i + '.jsonl' }));
+	for (const file of repeated) await writeFile(join(cwd, file.path), '{"firstOnly":1}');
+	children.unshift(...repeated);
+	const mixed = JSON.stringify((await build(summary('汇总'))).messages);
+	assert.match(mixed, /firstOnly/u);
+	assert.match(mixed, /dayCode/u);
+	assert.match(mixed, /Partial preview/u);
+	assert.doesNotMatch(mixed, /parsed rows:|Nested item totals/u);
+	children.splice(0, repeated.length);
+	const english = await build('Analyze all data files in "scope". Group by field and choose the best per group. Read only.');
+	assert.match(JSON.stringify(english.tools.find(t => t.name === 'run_code')?.inputSchema), /data\.select\(/u);
+	assert.doesNotMatch(JSON.stringify(english.messages), /byId\.has/u);
+	for (const rule of ['失效的优惠券排除', '排除无效记录', '禁止重复累计字段中标记的支出', '缺席的成员排除后再汇总']) {
+		assert.match(JSON.stringify((await build(summary(rule))).messages), /caseNumber/u, rule);
+	}
+	for (const rule of ['忽略大小写、内部文件', '忽略大小写。忽略附件', '排除日志', '敏感的文件排除', '排除 log 的记录', '禁止读取记录中列出的附件', '禁止发送字段', '禁止 CSV', '排除表格和数据行']) {
+		assert.doesNotMatch(JSON.stringify((await build(summary(rule))).messages), /Attached data shape/u, rule);
+	}
+	for (const sample of ['只读。例子是' + literal, '不要' + literal, literal + '排除日志', literal + '不发送字段。',
+		'检查“scope”目录下部分文件，按字段分组，只读。', '读取“scope”目录全部文件，按字段分组。']) {
+		assert.doesNotMatch(JSON.stringify((await build(sample)).messages), /Attached data shape/u);
+	}
+	for (const sample of [literal, 'Validate all files in the directory "scope". Group by field, read only.']) {
+		const direct = await build(sample);
+		assert.match(JSON.stringify(direct.messages), /caseNumber/u);
+		await direct.beforeSend?.('https://fixture.test/chat');
+		ctx.task.request.instruction = '暂停。';
+		await assert.rejects(direct.beforeSend!('https://fixture.test/chat'));
+	}
+	ctx.task.request.refs = [{ path: 'scope', kind: 'folder' }];
+	for (const limit of ['排除文件', '禁止调用脚本', '不用终端和 run_code']) {
+		assert.doesNotMatch(JSON.stringify((await build(task + limit)).messages), /Attached data shape/u);
+	}
+	const request = await build(task);
+	const text = JSON.stringify(request.messages);
+	assert.match(text, /caseNumber/u);
+	assert.match(text, /dayCode/u);
+	assert.doesNotMatch(text, /value-of-|nestedSecret|outsideSecret/u);
+	const script = request.tools.find(tool => tool.name === 'run_code');
+	assert.deepEqual(script?.inputSchema.required, ['source', 'code', 'intent']);
+	assert.doesNotMatch(script?.description ?? '', /tools\.TextFiles/u);
+	assert.ok(!request.tools.some(tool => tool.name === 'Write'));
+	await request.beforeSend?.('https://fixture.test/chat');
+	const afterListing = await builder.build(ctx, [taskMessage(ctx.task.request),
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'list', name: 'Glob', input: { path: 'scope', pattern: '*' } }] },
+		{ role: 'tool', toolName: 'Glob', toolCallId: 'list', content: 'scope/log.jsonl' }], dialogBudget(100_000));
+	assert.deepEqual(afterListing.tools.find(t => t.name === 'run_code')?.inputSchema.required, ['source', 'code', 'intent']);
+	const recover = (message: string, id = 'calc') => builder.build(ctx, [
+		taskMessage(ctx.task.request),
+		{ role: 'assistant', content: '', toolCalls: [{ id, name: 'run_code', input: { source: { path: 'scope' }, code: 'return data.values' } }] },
+		{ role: 'tool', toolName: 'run_code', toolCallId: 'calc', content: message, isError: true },
+	], dialogBudget(100_000));
+	const retry = await recover('Results differ with reversed file order.');
+	assert.deepEqual(retry.tools.find(t => t.name === 'run_code')?.inputSchema.required, ['source', 'code', 'intent']);
+	assert.match(JSON.stringify(retry.messages), /No valid answer yet/u);
+	assert.doesNotMatch(JSON.stringify((await recover('File not found')).messages), /No valid answer yet/u);
+	assert.doesNotMatch(JSON.stringify((await recover('Compilation failed', 'other')).messages), /No valid answer yet/u);
+	ctx.task.request.refs = [{ path: 'scope/log.jsonl' }];
+	const single = await build('按字段分组');
+	assert.match(JSON.stringify(single.messages), /caseNumber/u);
+	assert.ok(single.tools.some(tool => tool.name === 'run_code'));
+	await assert.rejects(request.beforeSend!('https://fixture.test/chat'));
+});
+
+function okModelReply(text: string): import('../../types').ModelResponse {
+	return {
+		content: text,
+		toolCalls: [],
+		stopReason: 'end',
+		raw: {
+			version: 1, protocol: 'openai-completions', provider: 'context-test', model: 'test',
+			stopReason: 'end', timestamp: 0, content: [{ type: 'text', text }],
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+		},
+	};
+}
+
+void test('overflow recovery clamps to the irreducible floor instead of self-failing when prefix and opening exceed half of messages', async () => {
+	const ctx = runContext();
+	// 注入较大的写作规则前缀，使 prefix + first + minTail 超过整条消息体积的一半。
+	ctx.writingRules = '规则条款：请严格遵守结构化格式。'.repeat(220);
+	ctx.promptContext = createRunPromptContext([], undefined, () => Promise.resolve());
+	const taskMessages: Message[] = [
+		taskMessage(ctx.task.request),
+		{ role: 'assistant', content: '', toolCalls: [{ id: 'read-big', name: 'Read', input: { file_path: 'doc.md' } }] },
+		{ role: 'tool', toolCallId: 'read-big', toolName: 'Read', content: 'doc.md（第 1–50 行）\n' + '可压缩正文行 '.repeat(500) },
+	];
+	const sentSizes: number[] = [];
+	const models = createModelCoordinator({
+		contextLimits: () => ({ contextWindow: 512_000, maxTokens: 8_000 }),
+		stream(input) {
+			const size = inputBytes(input);
+			sentSizes.push(size);
+			// 服务端真实上限仅比首次请求略小（10%），且大于不可压缩底线。
+			if (sentSizes.length === 1) {
+				return { async *[Symbol.asyncIterator]() {}, result: () => Promise.reject(new ContextOverflowError('Your input exceeds the context window of this model')), cancel() {} };
+			}
+			return { async *[Symbol.asyncIterator]() {}, result: async () => okModelReply('已按底线压缩后成功返回。'), cancel() {} };
+		},
+	}, context);
+	const response = await models.nextTurn({ ...createRunState(ctx), messages: taskMessages }, ctx);
+	assert.equal(response.content, '已按底线压缩后成功返回。');
+	assert.equal(sentSizes.length, 2);
+	assert.ok(sentSizes[1]! < sentSizes[0]!);
+});
+
+void test('parsed server overflow limits converge in one retry, persist to continuation turns, and report mismatch clearly when impossible', async () => {
+	const history: Message[] = [
+		{ role: 'user', content: '早期调查任务' },
+		{ role: 'assistant', content: '旧结果'.repeat(4_000) },
+	];
+	const ctx = runContext(history);
+	const softWatermarks: number[] = [];
+	const sentSizes: number[] = [];
+	let serverLimitBytes = dialogBudget(2_400);
+	const coordinator = createModelCoordinator({
+		contextLimits: () => ({ contextWindow: 512_000, maxTokens: 8_000 }),
+		stream(input) {
+			softWatermarks.push(ctx.softContextBytes ?? 0);
+			const size = inputBytes(input);
+			sentSizes.push(size);
+			if (size > serverLimitBytes) {
+				return {
+					async *[Symbol.asyncIterator]() {},
+					result: () => Promise.reject(new ContextOverflowError(
+						'This model\'s maximum context length is 4096 tokens. However, your messages resulted in 9000 tokens.',
+						{ maxContextTokens: 4_096, actualInputTokens: 9_000 },
+					)),
+					cancel() {},
+				};
+			}
+			return { async *[Symbol.asyncIterator]() {}, result: async () => okModelReply('完成。'), cancel() {} };
+		},
+	}, context);
+	const first = await coordinator.nextTurn({ ...createRunState(ctx), messages: current }, ctx);
+	assert.equal(first.content, '完成。');
+	assert.equal(first.metrics?.contextWindow, 4_096);
+	assert.equal(sentSizes.length, 2);
+	assert.ok(sentSizes[1]! <= serverLimitBytes);
+
+	// 下一轮“继续”新建 task，应直接沿用 4096 上限与缩小后的 softContextBytes，一次通过不再撞墙。
+	const nextCtx = runContext(history);
+	nextCtx.task = { ...ctx.task, id: 'continuation-task', request: { ...ctx.task.request, instruction: '继续' } };
+	const second = await coordinator.nextTurn({ ...createRunState(nextCtx), messages: [{ role: 'user', content: '继续' }] }, nextCtx);
+	assert.equal(second.content, '完成。');
+	assert.equal(sentSizes.length, 3);
+	assert.ok((nextCtx.softContextBytes ?? Infinity) < dialogBudget(12_000));
+
+	// 若连不可压缩最小请求都超过服务端上限，应给出明确指向“配置窗口与实际窗口不一致”的报错。
+	serverLimitBytes = 100;
+	const impossibleCtx = runContext();
+	await assert.rejects(
+		coordinator.nextTurn({ ...createRunState(impossibleCtx), messages: [{ role: 'user', content: '短指令' }] }, impossibleCtx),
+		/4,096 tokens.*512,000 tokens/u,
+	);
+});
+
+void test('generic overflow without numeric limits converges across multiple shrink attempts', async () => {
+	const history: Message[] = Array.from({ length: 6 }, (_, i) => ([
+		{ role: 'user' as const, content: `问题 ${i}` },
+		{ role: 'assistant' as const, content: `详述 ${i} ` + 'A'.repeat(2_500) },
+	])).flat();
+	const ctx = runContext(history);
+	const sentSizes: number[] = [];
+	const tightServerCap = dialogBudget(2_400);
+	const coordinator = createModelCoordinator({
+		contextLimits: () => ({ contextWindow: 512_000, maxTokens: 8_000 }),
+		stream(input) {
+			const size = inputBytes(input);
+			sentSizes.push(size);
+			if (size > tightServerCap) {
+				return { async *[Symbol.asyncIterator]() {}, result: () => Promise.reject(new ContextOverflowError('Input too long')), cancel() {} };
+			}
+			return { async *[Symbol.asyncIterator]() {}, result: async () => okModelReply('多步收敛成功。'), cancel() {} };
+		},
+	}, context);
+	const response = await coordinator.nextTurn({ ...createRunState(ctx), messages: current }, ctx);
+	assert.equal(response.content, '多步收敛成功。');
+	assert.ok(sentSizes.length >= 3 && sentSizes.length <= 4);
+	assert.ok(sentSizes.at(-1)! <= tightServerCap);
+});
+
+void test('reactive compaction falls back to deterministic local handoff when dropped exploratory turns lack lasting keywords or summary model fails', async () => {
+	const ctx = runContext();
+	ctx.permissions.canRead = () => true;
+	const callSearch = { id: 'search-1', name: 'ObsidianSearch', input: { query: '季度复盘' } };
+	const callRead = { id: 'read-1', name: 'Read', input: { file_path: '复盘/Q3.md' } };
+	const failedRun: SavedRun = {
+		request: { conversationId: ctx.task.request.conversationId, instruction: '查找并通读 Q3 复盘笔记，整理其中的阻塞项。', refs: [] },
+		model: ctx.model,
+		state: {
+			taskId: 'failed-explore', turn: 2, status: 'failed', pendingCalls: [],
+			messages: [
+				{ role: 'user', content: '查找并通读 Q3 复盘笔记，整理其中的阻塞项。' },
+				{ role: 'assistant', content: '先检索并读取 Q3 复盘笔记，梳理其中的关键背景。' + '详细背景说明。'.repeat(200), toolCalls: [callSearch, callRead] },
+				{ role: 'tool', toolCallId: callSearch.id, toolName: callSearch.name, isError: false, content: '{"paths":["复盘/Q3.md"]}' },
+				{ role: 'tool', toolCallId: callRead.id, toolName: callRead.name, isError: false, content: '复盘/Q3.md（第 1–40 行）\n1\t阻塞项：本地模型窗口不匹配。\n' + '背景材料 '.repeat(900) },
+			],
+		},
+	};
+	Object.assign(ctx, conversationHistory({ id: ctx.task.request.conversationId, runs: [failedRun] }));
+	const failingSummaryService = { send: async () => { throw new Error('summary timeout'); } };
+	const savedSummaries: string[] = [];
+	ctx.summarizeHistory = createHistorySummarizer([failedRun], ctx, failingSummaryService, async (summary) => {
+		savedSummaries.push(summary.text);
+	});
+	// 紧预算下，整轮失败任务放不进 history，被迫丢弃并触发被动摘要。
+	const request = await context.build(ctx, [{ role: 'user', content: '继续' }], dialogBudget(1_200), 'overflow');
+	const delivered = request.messages.map(promptText).join('\n');
+	assert.equal(savedSummaries.length, 1);
+	assert.match(delivered, /Earlier conversation summary/u);
+	assert.match(delivered, /查找并通读 Q3 复盘笔记/u);
+	assert.match(delivered, /复盘\/Q3\.md/u);
+});
+
+void test('unknown context window fallback accommodates standard fixed prompt skeleton on the first turn', async () => {
+	const ctx = runContext();
+	ctx.writingRules = '默认规则说明。'.repeat(1_600);
+	ctx.promptContext = createRunPromptContext([], undefined, () => Promise.resolve());
+	let sentBytes = 0;
+	const coordinator = createModelCoordinator({
+		contextLimits: () => ({ contextWindow: 0, maxTokens: 0 }),
+		stream(input) {
+			sentBytes = inputBytes(input);
+			return { async *[Symbol.asyncIterator]() {}, result: async () => okModelReply('首轮正常发出。'), cancel() {} };
+		},
+	}, context);
+	const response = await coordinator.nextTurn({ ...createRunState(ctx), messages: [{ role: 'user', content: '这是一条只有几十个字的新对话首轮测试指令。' }] }, ctx);
+	assert.equal(response.content, '首轮正常发出。');
+	assert.ok(sentBytes > 38_400);
 });

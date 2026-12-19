@@ -38,13 +38,13 @@ void test('并行 Agent 共享唯一编号和认领，依赖与停止在各个�
 	assert.deepEqual([a.id, b.id], ['1', '2']);
 	await list.update('chat', main, { id: b.id, addBlockedBy: [a.id] });
 	assert.deepEqual((await other.get('chat', a.id)).blocks, [b.id]);
-	await assert.rejects(other.update('chat', worker, { id: b.id, status: 'in_progress' }), /依赖/);
-	await assert.rejects(other.update('chat', worker, { id: a.id, addBlockedBy: [b.id] }), /循环/);
+	await assert.rejects(other.update('chat', worker, { id: b.id, status: 'in_progress' }), /Dependencies/);
+	await assert.rejects(other.update('chat', worker, { id: a.id, addBlockedBy: [b.id] }), /Cyclic/);
 	const raced = await Promise.allSettled([list.update('chat', main, { id: a.id, status: 'in_progress' }),
 		other.update('chat', worker, { id: a.id, status: 'in_progress' })]);
 	assert.deepEqual(raced.map((x) => x.status), ['fulfilled', 'rejected']);
 	const independent = await other.create('chat', worker, task);
-	await assert.rejects(list.update('chat', main, { id: independent.id, status: 'in_progress' }), /已有进行中/);
+	await assert.rejects(list.update('chat', main, { id: independent.id, status: 'in_progress' }), /already has an active task/);
 	await other.update('chat', worker, { id: independent.id, status: 'in_progress' });
 	await other.update('chat', worker, { id: independent.id, status: 'completed' });
 	await list.release('chat', worker.runId);
@@ -64,7 +64,7 @@ void test('并行 Agent 共享唯一编号和认领，依赖与停止在各个�
 	assert.equal((await list.create('chat', main, task)).id, '5');
 	assert.ok(changes >= 10);
 	assert.deepEqual(await list.list('other'), []);
-	await assert.rejects(list.create('other', main, task), /无权/);
+	await assert.rejects(list.create('other', main, task), /cannot modify/);
 });
 
 void test('停止和删除保留依赖一致性，分支、重开和改写遵从保存时的清单进度', async (t) => {
@@ -108,11 +108,11 @@ void test('仅批准所选计划及连续修订，重写执行消息时草案恢
 	const newPlan = { owner: 'root', runId: 'new', planRunId: 'new' };
 	const item = await list.create('chat', newPlan, task);
 	assert.deepEqual((await list.list('chat')).map(({ tasks }) => tasks.map(({ id }) => id)), [[orphan.id], [item.id]]);
-	await assert.rejects(list.update('chat', newPlan, { id: orphan.id, status: 'deleted' }), /草案/);
-	await assert.rejects(list.update('chat', newPlan, { id: item.id, status: 'in_progress' }), /确认/);
+	await assert.rejects(list.update('chat', newPlan, { id: orphan.id, status: 'deleted' }), /plan draft/);
+	await assert.rejects(list.update('chat', newPlan, { id: item.id, status: 'in_progress' }), /confirmation/);
 	await store.append('chat', [start('revise', { intent: 'plan', revisesPlanTaskId: 'new' })]);
 	await list.update('chat', { owner: 'root', runId: 'revise', planRunId: 'revise' }, { id: item.id, subject: '更新核对范围' });
-	await assert.rejects(list.approvePlan('chat', 'new'), /确认/);
+	await assert.rejects(list.approvePlan('chat', 'new'), /confirmation/);
 	await store.savePlanDraft('chat', 'revise', { markdown: '# 核对来源\n\n## 验收条件\n- 已核对引文', submitted: true });
 	await store.append('chat', [{ type: 'finish', taskId: 'revise', status: 'done', turn: 1 }]);
 	const plan = submittedPlan((await store.load('chat')).runs.at(-1));
@@ -121,13 +121,13 @@ void test('仅批准所选计划及连续修订，重写执行消息时草案恢
 	await assert.rejects(store.append('chat', [start('execute', { ...execute, approvedPlanRevision: 'stale' })]), /计划已变化/);
 	await store.append('chat', [start('execute', execute)]);
 	const executor = { owner: 'root', runId: 'execute' };
-	await assert.rejects(list.update('chat', executor, { id: item.id, status: 'in_progress' }), /确认/);
+	await assert.rejects(list.update('chat', executor, { id: item.id, status: 'in_progress' }), /confirmation/);
 	await list.approvePlan('chat', 'revise');
 	assert.equal((await list.update('chat', executor, { id: item.id, status: 'in_progress' })).status, 'in_progress');
 	assert.equal((await list.get('chat', orphan.id)).planRunId, main.runId);
 	await store.replaceFrom('chat', 'execute', [start('other')]);
 	assert.equal((await list.get('chat', item.id)).planRunId, 'new');
-	await assert.rejects(list.update('chat', { owner: 'worker', runId: 'other' }, { id: item.id, subject: '篡改' }), /无权/);
+	await assert.rejects(list.update('chat', { owner: 'worker', runId: 'other' }, { id: item.id, subject: '篡改' }), /cannot modify/);
 });
 
 void test('只读子助手可查清单；伪造负责人、跨会话记录和已结束任务不能修改清单', async (t) => {
@@ -141,7 +141,7 @@ void test('只读子助手可查清单；伪造负责人、跨会话记录和已
 	]);
 	assert.equal((await list.get('chat', item.id)).subject, task.subject);
 	for (const actor of [main, worker, { ...worker, owner: main.owner }]) {
-		await assert.rejects(list.update('chat', actor, { id: item.id, status: 'in_progress' }), /无权/);
+		await assert.rejects(list.update('chat', actor, { id: item.id, status: 'in_progress' }), /cannot modify/);
 	}
-	await assert.rejects(list.create('different-chat', worker, task), /无权/);
+	await assert.rejects(list.create('different-chat', worker, task), /cannot modify/);
 });

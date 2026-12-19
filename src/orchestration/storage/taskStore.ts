@@ -12,6 +12,8 @@ import { assistantMessageId } from '../../runtime/runState';
 import { isThinkingLevel } from '../settings/thinking';
 import { createSubagentRecordIndex } from './subagentRecords';
 import { validNoteChange } from '../../tools/support/noteChange';
+import { validCommandScope } from '../../tools/support/commandApproval';
+import { toolCompletionIssues, toolImpacts } from '../../types';
 import { validWorkspace } from '../workspace';
 import { isCachedImagePath, isFileBackupPath, isGeneratedMediaRef, isGeneratedVideoJobId } from './paths';
 import { isChatTaskEvent } from './chatTasks';
@@ -33,7 +35,7 @@ function reportKeys(value: unknown): boolean {
 		&& value.every((key: unknown) => text(key) && /^[a-f0-9]{64}$/u.test(key)));
 }
 
-function duration(value: unknown): boolean {
+function duration(value: unknown): value is number {
 	return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
@@ -129,6 +131,12 @@ function validSkillScope(value: unknown): boolean {
 	return value === undefined || (Array.isArray(value) && value.every(text));
 }
 
+function validReadPage(page: unknown): boolean {
+	return record(page) && text(page.path) && text(page.fingerprint) && /^[a-f0-9]{64}$/u.test(page.fingerprint)
+		&& count(page.start) && count(page.end) && count(page.lineCount)
+		&& page.start <= page.end && page.end <= page.lineCount;
+}
+
 function message(value: unknown): boolean {
 	return record(value) && roles.has(value.role) && text(value.content) && validSkillMentions(value.skillMentions) && validSkillScope(value.skillScope)
 		&& validSkillScope(value.skillNotePaths)
@@ -177,6 +185,8 @@ function message(value: unknown): boolean {
 		&& (value.estimatedUsage === undefined || (value.role === 'assistant' && estimatedUsage(value.estimatedUsage)))
 		&& (value.usageStatus === undefined || (value.role === 'assistant' && (value.usageStatus === 'provisional' || value.usageStatus === 'final')))
 		&& (value.toolDurationMs === undefined || (value.role === 'tool' && duration(value.toolDurationMs)))
+		&& (value.toolActiveMs === undefined || (value.role === 'tool' && duration(value.toolActiveMs)
+			&& duration(value.toolDurationMs) && value.toolActiveMs <= value.toolDurationMs))
 		&& (value.approvalId === undefined || (value.role === 'tool' && identifier(value.approvalId)))
 		&& (value.execution === undefined || (value.role === 'tool' && executionFacts(value.execution)))
 		&& (value.shellStatus === undefined || (value.role === 'tool' && shellStatuses.has(value.shellStatus)))
@@ -184,10 +194,10 @@ function message(value: unknown): boolean {
 		&& (value.noteChange === undefined || (value.role === 'tool' && value.isError === false && value.skipped === undefined
 			&& (value.toolName === 'Write' || value.toolName === 'Edit') && validNoteChange(value.noteChange)))
 		&& (value.fileRead === undefined || (value.role === 'tool' && value.toolName === 'Read' && value.isError === false
-			&& value.skipped === undefined && record(value.fileRead) && text(value.fileRead.path)
-			&& text(value.fileRead.fingerprint) && /^[a-f0-9]{64}$/u.test(value.fileRead.fingerprint)
-			&& count(value.fileRead.start) && count(value.fileRead.end) && count(value.fileRead.lineCount)
-			&& value.fileRead.start <= value.fileRead.end && value.fileRead.end <= value.fileRead.lineCount))
+			&& value.skipped === undefined && validReadPage(value.fileRead)))
+		&& (value.fileReads === undefined || (value.role === 'tool' && value.toolName === 'ReadFiles' && value.isError === false
+			&& value.skipped === undefined && Array.isArray(value.fileReads) && value.fileReads.length > 0
+			&& value.fileReads.length <= 16 && value.fileReads.every(validReadPage)))
 		&& (value.changedPaths === undefined || (value.role === 'tool' && value.skipped === undefined
 			&& (value.toolName === 'Bash' || value.toolName === 'PowerShell')
 			&& Array.isArray(value.changedPaths) && value.changedPaths.every(text)))
@@ -281,8 +291,56 @@ function range(value: unknown): boolean {
 	return record(value) && count(value.from) && count(value.to) && value.from <= value.to;
 }
 
+function validProgress(value: unknown): boolean {
+	if (!record(value)) return false;
+	switch (value.kind) {
+		case 'archive': return typeof value.archived === 'boolean' && count(value.total) && value.total > 0
+			&& Array.isArray(value.ids) && value.ids.every(identifier) && Array.isArray(value.failed) && value.failed.every(identifier)
+			&& value.ids.length + value.failed.length <= value.total;
+		case 'batch': return text(value.operation) && count(value.completed) && count(value.total)
+			&& value.total > 0 && value.total <= 100 && value.completed <= value.total;
+		case 'backup': return text(value.backup) && isFileBackupPath(value.backup);
+		case 'publication': return identifier(value.id) && (value.operation === 'create' || value.operation === 'fork')
+			&& (value.status === 'present' || value.status === 'unknown');
+		case 'deleted': return Array.isArray(value.ids) && value.ids.length > 0 && value.ids.every(identifier);
+		case 'delivery': return identifier(value.id) && (value.status === 'created' || value.status === 'started' || value.status === 'accepted');
+		case 'memory': return value.action === 'saved' || value.action === 'removed';
+		case 'browser': return count(value.completed) && count(value.total) && value.total > 0
+			&& value.total <= 8 && value.completed <= value.total
+			&& (value.stop === undefined ? value.completed === value.total
+				: value.completed < value.total && (value.stop === 'denied' || value.stop === 'stopped' || value.stop === 'uncertain'));
+		case 'conversation': return identifier(value.id)
+			&& (value.archived === undefined || typeof value.archived === 'boolean')
+			&& (value.renamed === undefined || value.renamed === true)
+			&& (value.forked === undefined || value.forked === true)
+			&& (value.pending === undefined || (value.forked === true ? value.pending === 'mode' || value.pending === 'workspace'
+				: value.pending === 'rename' && value.archived !== undefined && value.renamed === undefined))
+			&& (value.forked === true ? value.archived === undefined && value.renamed === undefined
+				: value.archived !== undefined || value.renamed === true);
+		default: return false;
+	}
+}
+
+function validCompletion(value: Record<string, unknown>) {
+	const request = value.externalRequest;
+	return (value.progress === undefined || validProgress(value.progress))
+		&& (value.operation === undefined || identifier(value.operation))
+		&& (value.impacts === undefined || (Array.isArray(value.impacts)
+			&& value.impacts.every((effect: unknown) => toolImpacts.some(name => name === effect))))
+		&& (request === undefined || (record(request) && (request.kind === 'media' || request.kind === 'mcp')
+			&& (request.state === 'not-sent' || request.state === 'uncertain' || request.state === 'responded')
+			&& (request.deliveryFailed === undefined || (request.deliveryFailed === true && request.state === 'responded'))
+			&& (request.saved === undefined || (request.kind === 'media' && request.state === 'responded'
+				&& value.fileCommitted === true && isGeneratedMediaRef(request.saved)))
+			&& (request.videoJobId === undefined || (request.kind === 'media' && isGeneratedVideoJobId(request.videoJobId)))))
+		&& (value.fileCommitted === undefined || value.fileCommitted === true)
+		&& (value.completionIssues === undefined || (Array.isArray(value.completionIssues)
+			&& value.completionIssues.every((issue: unknown) => toolCompletionIssues.some(name => name === issue))));
+}
+
 function executionFacts(value: unknown): boolean {
 	return record(value)
+		&& validCompletion(value)
 		&& (value.searchPage === undefined || (record(value.searchPage) && typeof value.searchPage.complete === 'boolean'
 			&& (value.searchPage.nextOffset === undefined || count(value.searchPage.nextOffset))
 			&& (value.searchPage.partial === undefined || value.searchPage.partial === true)))
@@ -381,11 +439,12 @@ function auditEntry(value: unknown): boolean {
 			return identifier(value.messageId) && (value.sideId === undefined || identifier(value.sideId))
 				&& ['transferred', 'accepted', 'consumed', 'failed'].some((phase) => phase === value.phase);
 		case 'tool':
-			return identifier(value.callId) && identifier(value.tool) && typeof value.readOnly === 'boolean'
+			return validCompletion(value) && identifier(value.callId) && identifier(value.tool) && typeof value.readOnly === 'boolean'
 				&& typeof value.destructive === 'boolean' && (value.approvalId === undefined || identifier(value.approvalId))
 				&& (value.phase === 'start' || (value.phase === 'end' && (typeof value.ok === 'boolean' || value.outcome === 'interrupted')));
 		case 'checkpoint':
-			return identifier(value.id) && text(value.path) && text(value.backup) && isFileBackupPath(value.backup);
+			return identifier(value.id) && (value.callId === undefined || identifier(value.callId))
+				&& text(value.path) && text(value.backup) && isFileBackupPath(value.backup);
 		default:
 			return false;
 	}
@@ -422,7 +481,8 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 		}
 		case 'rollback': {
 			const item = value.rollback;
-			return record(item) && identifier(item.checkpoint) && text(item.path) && text(item.target) && count(item.at)
+			return record(item) && (item.callId === undefined || identifier(item.callId))
+				&& identifier(item.checkpoint) && text(item.path) && text(item.target) && count(item.at)
 				&& (item.result === 'restored' || item.result === 'unchanged' || item.result === 'failed')
 				&& (item.bytes === undefined || count(item.bytes))
 				&& (item.undo === undefined || text(item.undo))
@@ -431,6 +491,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 		case 'file-change': {
 			const receipt = value.receipt;
 			return record(receipt) && text(receipt.path) && Boolean(receipt.path) && receipt.path.length <= 4096
+				&& (receipt.callId === undefined || identifier(receipt.callId))
 				&& (receipt.operation === 'created' || receipt.operation === 'modified' || receipt.operation === 'deleted')
 				&& (receipt.change === undefined || validNoteChange(receipt.change))
 				&& (receipt.omittedReason === undefined || text(receipt.omittedReason))
@@ -445,6 +506,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				'pre-approved', 'auto-approved', 'auto-denied', 'auto-timeout', 'auto-incomplete'];
 			return (value.sideChatId === undefined || identifier(value.sideChatId))
 				&& record(item) && identifier(item.approvalId) && identifier(item.callId) && identifier(item.toolName)
+				&& (item.retryOf === undefined || (identifier(item.retryOf) && item.retryOf !== item.approvalId))
 				&& (item.phase === 'request' || item.phase === 'decision') && count(item.at)
 				&& (item.target === undefined || text(item.target)) && (item.reason === undefined || text(item.reason))
 				&& (item.effects === undefined || (Array.isArray(item.effects) && item.effects.every((effect: unknown) =>
@@ -455,7 +517,9 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& (item.decidedBy === undefined || item.decidedBy === 'user' || item.decidedBy === 'auto-review' || item.decidedBy === 'rule' || item.decidedBy === 'runtime')
 				&& (item.instruction === undefined || text(item.instruction))
 				&& (item.durationMs === undefined || duration(item.durationMs))
-				&& (item.rule === undefined || (record(item.rule) && text(item.rule.cwd) && text(item.rule.command)));
+				&& (item.rule === undefined || (record(item.rule) && text(item.rule.cwd) && text(item.rule.command)
+					&& (item.rule.workspace === undefined || text(item.rule.workspace))
+					&& (item.rule.scope === undefined || validCommandScope(item.rule.scope))));
 		}
 		case 'boundary': {
 			const item = value.boundary;

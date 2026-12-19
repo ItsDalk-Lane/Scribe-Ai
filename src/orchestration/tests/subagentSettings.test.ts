@@ -49,10 +49,10 @@ void test('subagent tools enforce scoped access and validate inputs before dispa
 	assert.equal(registry.all().length, 7);
 	assert.equal(subagentToolVisible(reportToParentTool, ctx.subagents), false);
 	assert.equal(registry.find('send_message'), undefined);
-	assert.match((await executor.execute(spawn, ctx)).content, /当前任务无法使用此子 Agent 操作/u);
+	assert.match((await executor.execute(spawn, ctx)).content, /Subagent operation unavailable for this task/u);
 	assert.deepEqual(calls, []);
 	access.canSpawn = true;
-	assert.match((await executor.execute({ ...spawn, input: { ...spawn.input, fork_turns: 'bogus' } }, ctx)).content, /fork_turns 必须是 all 或 none/u);
+	assert.match((await executor.execute({ ...spawn, input: { ...spawn.input, fork_turns: 'bogus' } }, ctx)).content, /fork_turns must be all or none/u);
 	const started = await executor.execute(spawn, ctx);
 	assert.equal(started.isError, false, started.content);
 	assert.equal((await executor.execute({ id: 'two', name: 'wait_agent', input: { targets: [''], timeout_ms: 0 } }, ctx)).isError, true);

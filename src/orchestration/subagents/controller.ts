@@ -357,7 +357,7 @@ export function createSubagentController(
 	}
 	function find(group: Group, id: string): Agent {
 		const agent = group.agents.get(id);
-		if (!agent) throw new Error('找不到这个子 Agent。');
+		if (!agent) throw new Error('Subagent not found.');
 		return agent;
 	}
 	function descendant(group: Group, agent: Agent, ancestor: string): boolean {
@@ -379,7 +379,7 @@ export function createSubagentController(
 		const base = actor === root ? '/root' : find(group, actor).view.agentPath!;
 		const path = target.startsWith('/') ? target : `${base}/${target}`;
 		const agent = [...group.agents.values()].find(({ view }) => view.agentPath === path);
-		if (!agent) throw new Error('找不到这个子 Agent。');
+		if (!agent) throw new Error('Subagent not found.');
 		return agent.view.id;
 	}
 
@@ -491,7 +491,7 @@ export function createSubagentController(
 			const abort = () => {
 				clean();
 				const cause: unknown = signal.reason;
-				reject(cause instanceof Error ? cause : Object.assign(new Error('已停止等待子 Agent。'), { cause }));
+				reject(cause instanceof Error ? cause : Object.assign(new Error('Stopped waiting for subagent.'), { cause }));
 			};
 			group.listeners.add(change);
 			signal.addEventListener('abort', abort, { once: true });
@@ -551,7 +551,7 @@ export function createSubagentController(
 			await stopTargets(group, targets);
 			for (const item of targets) {
 				if (item.view.closed) continue;
-				const note = exceptionNote(item, randomUUID(), '子助手已关闭。', 'cancelled');
+				const note = exceptionNote(item, randomUUID(), 'Subagent closed.', 'cancelled');
 				await save(group, item.view.id, { kind: 'visibility', closed: true, notification: note });
 				viewOf(item, { closed: true, queued: false, awaitingReport: false });
 				group.notes.set(note.id, { agentId: item.view.id, note });
@@ -567,7 +567,7 @@ export function createSubagentController(
 		const { taskId, status, error } = run.state;
 		if (group.notes.has(taskId) || status === 'interrupted') return;
 		const text = agent.submissions.get(taskId)?.text;
-		const failure = error || run.partial || '子助手未能完成本轮，可打开记录查看进度。';
+		const failure = error || run.partial || 'Subagent did not finish this turn; open its thread record to check progress.';
 		const managed = Boolean(agent.view.parentTaskId || run.request.subagentCallerTaskId);
 		const marked = new Set(run.state.messages.flatMap(({ approvalId }) => approvalId ? [approvalId] : []));
 		const approvals = marked.size ? (await store.subagentThreads.read(group.id, agent.view.id).catch(() => [])).flatMap(({ record }) => {
@@ -575,8 +575,8 @@ export function createSubagentController(
 			const { approvalId, phase, toolName, target, decidedBy, outcome } = record.entry.approval;
 			return phase === 'decision' && marked.has(approvalId) ? [{ approvalId, toolName, target, decidedBy, outcome }] : [];
 		}).slice(0, 12) : [];
-		const withApproval = (draft: string) => approvals.length ? '应用审批回执（审批事实以这些记录为准）\n'
-			+ JSON.stringify(approvals) + '\n\n子助手原稿\n' + draft : draft;
+		const withApproval = (draft: string) => approvals.length ? 'Application approval receipts (these records are authoritative for approval facts)\n'
+			+ JSON.stringify(approvals) + '\n\nSubagent draft\n' + draft : draft;
 		const note = success(status) ? text && resultNote(agent, run, withApproval(text))
 			: agent.view.closed ? undefined
 				: managed && status !== 'cancelled' ? resultNote(agent, run, withApproval(failure))
@@ -612,9 +612,9 @@ export function createSubagentController(
 		onWork?: RunObserver['onWork'];
 	} = {}) {
 		options.parentSignal?.throwIfAborted();
-		if (disposed || normalizeSubagentSettings(settings.subagents).mode === 'off') throw new Error('子 Agent 已关闭。');
-		if (agent.view.closed || agent.closing) throw new Error('请先重新打开这个子 Agent。');
-		if (agent.stopping) throw new Error('这个子助手正在停止。');
+		if (disposed || normalizeSubagentSettings(settings.subagents).mode === 'off') throw new Error('Subagent closed.');
+		if (agent.view.closed || agent.closing) throw new Error('Reopen this subagent first.');
+		if (agent.stopping) throw new Error('Subagent is stopping.');
 		const { view, create } = agent;
 		if (create.planning) task.request.intent = 'plan';
 		if (task.request.inheritedConstraints === undefined) {
@@ -718,7 +718,7 @@ export function createSubagentController(
 					approve: (approval, pending) => ask(group, agentId, { kind: 'approval', approval }, pending),
 					confirmResume: restored ? async (preview, pending) => approvalAllowed(await ask(group, agentId, { kind: 'send', preview }, pending)) : undefined,
 					retryConnection: async (pending) => {
-						if (!approvalAllowed(await ask(group, agentId, { kind: 'retry' }, pending))) throw new Error('已取消重连。');
+						if (!approvalAllowed(await ask(group, agentId, { kind: 'retry' }, pending))) throw new Error('Reconnection cancelled.');
 					},
 				}, mode, options);
 				if (restored && state === restored.state) {
@@ -758,14 +758,14 @@ export function createSubagentController(
 		let approved: string | undefined;
 		return async (request, address) => {
 			signal.throwIfAborted();
-			if (approved && approved !== address) throw new Error('子 Agent 的发送地址已变更。');
+			if (approved && approved !== address) throw new Error('Subagent destination changed.');
 			if (approved) return;
 			const { create, view } = agent;
 			const origin = new URL(address).origin;
 			const configured = modelOrigin?.(view.model);
 			if (!restored && (!create.allowProvider || origin !== (create.modelOrigin ?? configured))) {
 				if (!await ask(group, view.id, { kind: 'send', preview: { address, request, source: task.request } }, signal)) {
-					throw new Error('未确认子 Agent 的发送地址。');
+					throw new Error('Unconfirmed subagent destination.');
 				}
 			}
 			approved = address;
@@ -858,7 +858,7 @@ export function createSubagentController(
 			group.questions.add(id);
 			await addNote(group, question.to, question);
 			if (!await suspend(group, find(group, actor), signal, () => waitUntil(group, () => Boolean(answer()), signal, 300_000))) {
-				throw new Error('主聊天尚未答复这条问题。请保留未确认事项，继续能做的部分。');
+				throw new Error('The main chat has not answered this question yet. Keep unconfirmed items open and continue with what you can do.');
 			}
 			return answer()!.text;
 		} finally {
@@ -872,10 +872,10 @@ export function createSubagentController(
 	async function answerQuestion(group: Group, actor: string, id: string, message: string) {
 		const question = group.notes.get(id)?.note;
 		if (!question || question.kind !== 'question' || question.to !== actor || !group.questions.has(id)) {
-			throw new Error('该问题已答复、已结束或不属于当前聊天。');
+			throw new Error('This question was already answered, closed, or does not belong to the current chat.');
 		}
 		const agent = find(group, question.from);
-		const name = actor === root ? '主聊天' : find(group, actor).view.name;
+		const name = actor === root ? 'main chat' : find(group, actor).view.name;
 		await addNote(group, question.from, { id: randomUUID(), from: actor, to: question.from, kind: 'answer',
 			questionId: id, text: message, agentName: name }, () => group.questions.delete(id));
 		return JSON.stringify({ question_id: id, target: question.from, name: agent.view.name });
@@ -883,7 +883,7 @@ export function createSubagentController(
 	async function reviewResult(group: Group, actor: string, caller: OriginatingRun, input: Input) {
 		const item = group.notes.get(input.result_id!);
 		if (!item || item.note.kind !== 'result' || !item.note.path || item.note.to !== actor || item.note.review?.status !== 'pending') {
-			throw new Error('找不到属于当前聊天的待核对结果。');
+			throw new Error('No pending result found for the current chat.');
 		}
 		const agent = find(group, item.agentId);
 		const note = item.note;
@@ -891,24 +891,24 @@ export function createSubagentController(
 		const latest = agent.view.runs.at(-1);
 		if (latest?.state.taskId !== note.id || (agent.active && activeStatus(agent.view.status))) {
 			await writeReview(group, item.agentId, { kind: 'review', noteId: note.id, disposition: 'blocked',
-				reason: '已有更新的任务或提交，请核对最新一份。' });
-			return '这份结果已有更新，请核对最新一份。';
+				reason: 'A newer task or submission exists; review the latest one instead.' });
+			return 'A newer submission is available; review the latest one.';
 		}
 		const disposition = input.decision!;
 		if ((disposition === 'use' || disposition === 'defer') && note.status !== 'done' && note.status !== 'file-changes-done') {
-			throw new Error('子任务没有成功完成，请选择返工或标明未通过。');
+			throw new Error('The subagent task did not succeed; request a revision or mark it as blocked.');
 		}
 		const record: ReviewRecord = { kind: 'review', noteId: note.id, disposition, reason: input.reason };
 		if (disposition === 'revise') {
 			const previous = agent.view.runs.at(-2);
 			const prior = previous && group.reviews.get(previous.state.taskId);
 			const key = input.error_key!.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]+/gu, '');
-			if (!key) throw new Error('请填写能识别关键错误的名称。');
+			if (!key) throw new Error('Provide a non-empty error_key identifying the key error.');
 			record.errorKey = key;
 			if (prior?.disposition === 'revise' && prior.errorKey === key) {
-				const stopReason = '连续两稿出现同一个关键错误，已停止本项自动返工。';
+				const stopReason = 'The same key error occurred in two consecutive drafts; automatic rework has stopped for this item.';
 				await writeReview(group, item.agentId, { ...record, disposition: 'blocked', reason: `${input.reason}\n${stopReason}` });
-				return `${stopReason} 请先判断能否用现有资料修正并核对，可以就自己修。否则先完成其余工作，在最终答复标出本项未通过、具体卡点，并只问一个关键问题。`;
+				return `${stopReason} First check whether you can fix and verify it with available materials; if so, fix it yourself. Otherwise finish the remaining work, note this blocked item and its exact blocker in your final reply, and ask only one key question.`;
 			}
 			await launch(group, agent, taskFor(group, input.message!, latest.request, false, caller, !agent.create.readOnly),
 				caller.permissions.executionMode, { parentSignal: caller.signal, onWork: caller.observer.onWork,
@@ -917,15 +917,15 @@ export function createSubagentController(
 		}
 		const receipts = agent.submissions.get(note.id)?.receiptGroups;
 		if ((disposition === 'use' || disposition === 'defer') && agent.create.receiptAudit && !receipts) {
-			throw new Error('未取得本分工的逐条回执，不能验收。');
+			throw new Error('Itemized receipts were not submitted for this assignment; cannot accept.');
 		}
 		const checked = disposition === 'use' && receipts ? receiptTotals(receipts) : undefined;
 		await writeReview(group, item.agentId, record);
 		return JSON.stringify({ result_id: note.id, status: disposition === 'blocked' ? 'blocked' : 'passed',
 			...(checked && { verifiedReceiptTotals: checked.map(({ group, receiptCount, receivedQuantity, unit }) =>
 				({ group, receivedQuantity, unit, receiptCount })),
-				guidance: '已从交稿中的逐条原始回执重新相加。按批次用 receivedQuantity（实到数量）与批准数量、复核结论核对处置，原行出处沿用来稿。receiptCount 是回执条数。' }),
-			path: note.path, ...(disposition === 'blocked' && { guidance: '先用现有资料自行修正并核对。若仍无法完成，交付其他可做部分，在正式答复标明本项未通过并只问一个关键问题。' }) });
+				guidance: 'Re-summed from the itemized original receipts in the submission. Compare receivedQuantity per batch against approved quantities and review findings, citing the original lines from the submission. receiptCount is the number of receipts.' }),
+			path: note.path, ...(disposition === 'blocked' && { guidance: 'Try fixing and verifying with available materials first. If still blocked, deliver the remaining usable work, state this unverified item in your final reply, and ask only one key question.' }) });
 	}
 	async function connect(ctx: RunContext, current: () => RunState | undefined, agentId?: string, readOnly = false,
 		direct?: { role: string; skills: readonly SkillMention[] }) {
@@ -943,7 +943,7 @@ export function createSubagentController(
 		const actor = agentId ?? root;
 		const self = agentId ? find(group, agentId) : undefined;
 		const options = normalizeSubagentSettings(settings.subagents);
-		if (direct && options.mode === 'off') throw new Error('子 Agent 已关闭。');
+		if (direct && options.mode === 'off') throw new Error('Subagent closed.');
 		if (!self && !group.agents.size && options.mode === 'off') return;
 		// 唤醒轮把来稿作为本轮正文；先落收件记录，再把它从本轮收件箱里排除，避免模型读两遍。
 		const noticeId = caller.task.request.subagentNotice?.id;
@@ -983,7 +983,7 @@ export function createSubagentController(
 		ctx.inbox = () => {
 			let bytes = 0;
 			const incoming = [...scopedInbox(), ...[...savedReports.values()].reverse()].map((note) => note.text.length > 6_000 && note.path
-				? { ...note, text: `${note.text.slice(0, 6_000)}\n（预览，核对前请用 read_subagent_result 读取完整原文。）` }
+				? { ...note, text: `${note.text.slice(0, 6_000)}\n(Preview; use read_subagent_result to read the full text before verifying.)` }
 				: note);
 			const deferred = inspection ? [] : Array.from(group.notes.values(), ({ note }) => note).filter((note) =>
 				note.to === actor && canExplore(group.agents.get(note.from)) && group.reviews.get(note.id)?.disposition === 'defer').slice(-6)
@@ -1028,13 +1028,13 @@ export function createSubagentController(
 					?? models?.modelCapabilities?.(model.providerId, model.model).tools) === false,
 				staged: () => self.submissions.has(task.id),
 				async save(text, receiptGroups) {
-					if (pending().blocking) throw new Error('请先处理尚未回收的下级分工和信箱消息，再提交最终稿。');
-					if (!text.trim()) throw new Error('请填写完整的最终结果。');
-					if (self.create.receiptAudit && !receiptGroups) throw new Error('本分工需在 receipt_groups 提交逐条原始回执。');
-					if (receiptGroups) text = '应用已核对的逐条签收原文与复算结果\n' + JSON.stringify(receiptTotals(receiptGroups)) + '\n\n' + text;
+					if (pending().blocking) throw new Error('Resolve pending child assignments and inbox messages before submitting the final draft.');
+					if (!text.trim()) throw new Error('Provide the complete final result.');
+					if (self.create.receiptAudit && !receiptGroups) throw new Error('This assignment requires submitting itemized original receipts in receipt_groups.');
+					if (receiptGroups) text = 'Application-verified itemized receipt lines and recalculated totals\n' + JSON.stringify(receiptTotals(receiptGroups)) + '\n\n' + text;
 					const previous = self.submissions.get(task.id);
 					if (previous) {
-						if (previous.text !== text) throw new Error('本轮最终稿已登记。');
+						if (previous.text !== text) throw new Error('Final draft for this turn was already recorded.');
 						return;
 					}
 					const submission: Submission = { kind: 'submission', taskId: task.id, text, ...(receiptGroups && { receiptGroups }) };
@@ -1048,31 +1048,31 @@ export function createSubagentController(
 			&& callerOf(agent) === caller.task.id && agent.view.status === 'interrupted').map(({ view }) => summarize(view));
 		const selected = direct && await spawn({ agent_type: direct.role, message: caller.task.request.instruction }, direct.skills);
 		ctx.subagentCatalog = canModelSpawn ? [
-			options.mode === 'auto' ? '委派策略为按需主动分工。' : '委派策略为仅在用户明确要求时分工。',
+			options.mode === 'auto' ? 'Delegation policy: delegate proactively as needed.' : 'Delegation policy: delegate only when explicitly requested by the user.',
 			...Array.from(roles, ([name, description]) => JSON.stringify({ name, description })),
 		].join('\n') : undefined;
 		ctx.subagentPrompt = [
-			self && `当前子助手编号为 ${agentId}，线程路径为 ${self.view.agentPath}。`,
-			ctx.submission && `工作完成后，${subagentSubmissionInstruction(ctx.submission.textOnly)}只有明确提交的稿件会送达直接派发者。`,
-			self?.create.receiptAudit && '本分工须用 Read 取得有效签收回执的原行，再按批次提交 receipt_groups。每条须含回执号、实到件数、路径、行号，按任务条件筛选并去重。应用从原行核对后分别计算回执条数与实到数量，正文只补充取舍依据。',
-			self?.create.receiptBatches?.length && `group 逐一使用这些批次编号：${self.create.receiptBatches.join('、')}。`,
+			self && `Current subagent ID: ${agentId}; thread path: ${self.view.agentPath}.`,
+			ctx.submission && `When finished, ${subagentSubmissionInstruction(ctx.submission.textOnly)} Only explicitly submitted drafts are delivered to the direct delegator.`,
+			self?.create.receiptAudit && 'Use Read to inspect the original lines of valid delivery receipts, then submit receipt_groups grouped by batch. Each entry must include receipt ID, actual received quantity, path, and line number, filtered and deduplicated per task criteria. The application verifies original lines and computes receiptCount and receivedQuantity separately; put only selection rationale in the text body.',
+			self?.create.receiptBatches?.length && `Use these exact batch IDs for group: ${self.create.receiptBatches.join(', ')}.`,
 			canModelSpawn && wantsReceiptTotals(caller.task.request.instruction)
-				&& '如派人核对签收实到量，签收任务应设置 receipt_audit 并按批次交逐条出处。汇总以验收回执复算的实到数量为准，查清数量、签批与复核后再判断处置。',
-			inspection && '只查看已保存的后台来稿和故障。依据实际回执、原文路径和正文行直接答复，保留待验收等状态。只在预览缺少必需原文时取回完整来稿。',
-			!inspection && (canModelSpawn || self || group.agents.size > 0) && ('派发后可继续独立工作；如果只剩等待分工，直接收尾。'
-				+ (self ? '下级来稿会继续驱动此后台分工。' : '普通来稿与故障留在后台收件箱，主聊下一次运行可以一并取用。')),
-			selected && `用户选定的子助手 ${selected.name}（${selected.id}）已开始处理这次请求。当前职责是答疑、核对和汇总该分工。`,
-			userSelectedAgent && !selected && '当前任务正在恢复用户选定的分工及待核对结果。',
-			interrupted.length > 0 && `本任务上次运行已中断的分工：${JSON.stringify(interrupted)}`,
+				&& 'When delegating delivery receipt totals, set receipt_audit=true on the receipt task and require itemized citations per batch. Base totals on recalculated receivedQuantity from the review receipt, and verify quantities, approvals, and review findings before deciding disposition.',
+			inspection && 'Inspect saved background submissions and failures only. Answer directly from actual receipts, source paths, and body lines, preserving pending-review and other statuses. Read full submissions only when previews omit required source text.',
+			!inspection && (canModelSpawn || self || group.agents.size > 0) && ('You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. '
+				+ (self ? 'Child submissions will continue driving this background assignment.' : 'Normal submissions and failures stay in the background inbox for the main chat’s next turn.')),
+			selected && `User-selected subagent ${selected.name} (${selected.id}) has started handling this request. Your role is to answer its questions, verify its output, and synthesize the assignment.`,
+			userSelectedAgent && !selected && 'This task is resuming the user-selected assignment and any pending results.',
+			interrupted.length > 0 && `Assignments interrupted in the previous run of this task: ${JSON.stringify(interrupted)}`,
 		].filter(Boolean).join('\n') || undefined;
 		async function spawn(input: Input, directSkills?: readonly SkillMention[]) {
 			const live = normalizeSubagentSettings(settings.subagents);
-			if (disposed || live.mode === 'off') throw new Error('子 Agent 已关闭。');
-			if (!canSpawn || ancestry() >= live.maxDepth) throw new Error('已达允许的分工层数。');
+			if (disposed || live.mode === 'off') throw new Error('Subagents are disabled.');
+			if (!canSpawn || ancestry() >= live.maxDepth) throw new Error('Maximum delegation depth reached.');
 			const roleName = input.agent_type ?? 'default';
 			const role = (input.system_instructions ? undefined : live.roles.find(({ name }) => name === roleName))
 				?? BUILTIN_SUBAGENT_ROLES.find(({ name }) => name === roleName);
-			if (!role) throw new Error('找不到指定的子 Agent 角色。');
+			if (!role) throw new Error('Specified subagent role not found.');
 			const receiptAudit = input.receipt_audit === true
 				|| (wantsReceiptTotals(caller.task.request.instruction) && wantsReceiptTotals(input.message!));
 			const priced = live.mode === 'auto' && live.economicalRouting !== false && role.readOnly && !role.model && !input.model && !input.reasoning_effort
@@ -1088,7 +1088,7 @@ export function createSubagentController(
 			const receiptBatches = receiptAudit ? namedReceiptBatches(caller.task.request.instruction, input.message!) : [];
 			if (receiptAudit && (settings.modelOverrides[model.providerId]?.[model.model]?.capabilities?.tools
 				?? models?.modelCapabilities?.(model.providerId, model.model).tools) === false) {
-				throw new Error('签收回执取证需使用支持工具的模型。');
+				throw new Error('Receipt audit evidence requires a model that supports tools.');
 			}
 			caller.checkModel?.();
 			const sameProvider = model.providerId === caller.model.providerId;
@@ -1137,9 +1137,9 @@ export function createSubagentController(
 			async execute(name, raw, signal) {
 				signal.throwIfAborted();
 				const input = raw as Input;
-				if (disposed) throw new Error('插件已关闭。');
+				if (disposed) throw new Error('Plugin is closed.');
 				if (inspection && name !== 'read_subagent_result' && !(name === 'contact_subagent' && input.question_id !== undefined)) {
-					throw new Error('本轮只查看已保存的后台报告。');
+					throw new Error('This turn only inspects saved background reports.');
 				}
 				// 父对子只有一个固定形状的工具，按子助手状态路由到既有操作。
 				if (name === 'contact_subagent') {
@@ -1148,7 +1148,7 @@ export function createSubagentController(
 						const routed = resolveTarget(group, actor, input.target!);
 						const waiting = Array.from(group.notes.values(), ({ note }) => note).find((note) =>
 							note.kind === 'question' && note.from === routed && note.to === actor && group.questions.has(note.id));
-						if (waiting) throw new Error(`该子助手正在等待答复，请带 question_id=${waiting.id} 回复。问题原文：${waiting.text}`);
+						if (waiting) throw new Error(`This subagent is waiting for an answer; reply with question_id=${waiting.id}. Question: ${waiting.text}`);
 						const agent = find(group, routed);
 						const latest = agent.view.runs.at(-1);
 						const review = latest && group.notes.get(latest.state.taskId)?.note.review;
@@ -1162,35 +1162,35 @@ export function createSubagentController(
 					const receipts = input.receipt_groups === undefined ? undefined
 						: verifyReceiptGroups(input.receipt_groups, current()?.messages ?? [], ctx.cwd, self?.create.receiptBatches);
 					await ctx.submission.save(input.message!, receipts);
-					return '已登记最终稿。本轮成功结束后会送交直接派发者验收。';
+					return 'Final draft recorded. It will be delivered to the direct delegator for review once this turn succeeds.';
 				}
 				if (name === 'list_agents') return JSON.stringify(Array.from(group.agents.values()).filter(canExplore).map(({ view }) => summarize(view)));
 				if (name === 'spawn_agent') {
-					if (!canModelSpawn) throw new Error('当前任务不能再启动子 Agent。');
+					if (!canModelSpawn) throw new Error('This task cannot spawn additional subagents.');
 					return JSON.stringify(await spawn(input));
 				}
 				if (name === 'wait_agent') {
 					const targets = input.targets?.map((target) => resolveTarget(group, actor, target))
 						?? (planning() ? [...group.agents.values()].filter((agent) => canExplore(agent) && descendant(group, agent, actor)).map(({ view }) => view.id) : undefined);
-					if (targets?.some((id) => !group.agents.has(id) || !descendant(group, find(group, id), actor))) throw new Error('只能等待自己派出的子助手。');
-					if (targets?.some((id) => !canExplore(group.agents.get(id)))) throw new Error('此子 Agent 不属于本轮只读探索。');
+					if (targets?.some((id) => !group.agents.has(id) || !descendant(group, find(group, id), actor))) throw new Error('You may only wait on subagents you delegated.');
+					if (targets?.some((id) => !canExplore(group.agents.get(id)))) throw new Error('This subagent does not belong to this read-only exploration.');
 					return wait(group, actor, targets, input.timeout_ms, signal, scopedInbox, ctx.waitInMailbox);
 				}
 				if (name === 'ask_parent' && agentId) return askParent(group, actor, input.message!, signal);
 				if (name === 'answer_subagent') {
 					const question = group.notes.get(input.question_id!);
-					if (!canExplore(question && group.agents.get(question.note.from))) throw new Error('此提问不属于本轮只读探索。');
+					if (!canExplore(question && group.agents.get(question.note.from))) throw new Error('This question does not belong to this read-only exploration.');
 					return answerQuestion(group, actor, input.question_id!, input.message!);
 				}
 				if (name === 'review_subagent_result') {
 					const result = group.notes.get(input.result_id!);
-					if (!canExplore(result && group.agents.get(result.agentId))) throw new Error('此结果不属于本轮只读探索。');
+					if (!canExplore(result && group.agents.get(result.agentId))) throw new Error('This result does not belong to this read-only exploration.');
 					return reviewResult(group, actor, caller, input);
 				}
 				if (name === 'read_subagent_result') {
 					const note = Array.from(group.notes.values(), ({ note }) => note).find((note) => note.kind === 'result'
 						&& note.path === input.path && note.to === actor);
-					if (!note || !canExplore(group.agents.get(note.from))) throw new Error('此读取路径不属于当前任务。');
+					if (!note || !canExplore(group.agents.get(note.from))) throw new Error('This read path does not belong to the current task.');
 					return note.text;
 				}
 				const target = resolveTarget(group, actor, input.target!);
@@ -1198,37 +1198,37 @@ export function createSubagentController(
 					const recipient = target === root ? undefined : find(group, target);
 					const ancestor = self && (target === root || target === self.view.parentId);
 					if (target === actor || (!ancestor && (!recipient || !descendant(group, recipient, actor)))) {
-						throw new Error('只能向直属父助手、主聊天或自己派出的子助手发信。');
+						throw new Error('Messages may only be sent to your direct parent, main chat, or subagents you delegated.');
 					}
-					if (!ancestor && !canExplore(recipient)) throw new Error('此子 Agent 不属于本轮只读探索。');
-					if (recipient?.view.closed) throw new Error('这个子 Agent 已关闭。');
+					if (!ancestor && !canExplore(recipient)) throw new Error('This subagent does not belong to this read-only exploration.');
+					if (recipient?.view.closed) throw new Error('This subagent is closed.');
 					if (recipient) await touch(group, recipient);
 					await addNote(group, target, { id: randomUUID(), from: actor, to: target,
-						text: input.message!, kind: 'message', agentName: self?.view.name ?? '主聊天' });
+						text: input.message!, kind: 'message', agentName: self?.view.name ?? 'main chat' });
 					evict(group, true, recipient);
-					return '消息已保存。';
+					return 'Message saved.';
 				}
 				const agent = find(group, target);
-				if (!canExplore(agent)) throw new Error('此子 Agent 不属于本轮只读探索。');
-				if (!descendant(group, agent, actor)) throw new Error('只能操作由你分工的子 Agent。');
+				if (!canExplore(agent)) throw new Error('This subagent does not belong to this read-only exploration.');
+				if (!descendant(group, agent, actor)) throw new Error('You may only manage subagents you delegated.');
 				if (name === 'followup_task') {
-					if (agent.view.parentId !== agentId) throw new Error('只有直接派发方可以追加子任务。');
-					if (readOnly && !agent.create.readOnly) throw new Error('当前角色无法追加可写任务。');
+					if (agent.view.parentId !== agentId) throw new Error('Only the direct delegator can assign follow-up tasks.');
+					if (readOnly && !agent.create.readOnly) throw new Error('Current role cannot assign writable tasks.');
 					const latest = agent.view.runs.at(-1);
 					const review = latest && group.notes.get(latest.state.taskId)?.note.review;
 					if (review
 						&& (review.status === 'pending' || review.status === 'returned' || review.status === 'blocked')) {
-						throw new Error('这项结果还未通过。请用验收操作处理待核对稿，自动返工停止后由主聊天自行核对修正。');
+						throw new Error('This result has not passed review yet. Use review_subagent_result for pending drafts; once automatic rework stops, verify and fix it directly from the main chat.');
 					}
 					await launch(group, agent, taskFor(group, input.message!, caller.task.request, false, caller, !agent.create.readOnly),
 						caller.permissions.executionMode, { parentSignal: caller.signal, onWork: caller.observer.onWork });
 				} else if (name === 'interrupt_agent') await stop(group, target);
 				else if (name === 'close_agent') await close(group, agent);
 				else if (name === 'resume_agent') {
-					if (agent.closing) throw new Error('这个子 Agent 正在关闭。');
+					if (agent.closing) throw new Error('This subagent is closing.');
 					await visibility(group, agent, false);
 				}
-				else throw new Error('未知协作操作。');
+				else throw new Error('Unknown collaboration operation.');
 				return JSON.stringify(summarize(agent.view));
 			},
 		};
@@ -1296,8 +1296,8 @@ export function createSubagentController(
 			await load(group);
 			const agent = find(group, agentId);
 			const instruction = text.trim();
-			if (agent.closing || agent.view.closed) throw new Error('请先重新打开这个子 Agent。');
-			if (!instruction) throw new Error('请输入补充指令。');
+			if (agent.closing || agent.view.closed) throw new Error('Reopen this subagent first.');
+			if (!instruction) throw new Error('Enter a follow-up instruction.');
 			await touch(group, agent);
 			if (agent.active?.started) await addNote(group, agentId, { id: randomUUID(), from: 'user', to: agentId, text: instruction, kind: 'message' });
 			else {
@@ -1316,7 +1316,7 @@ export function createSubagentController(
 			const group = groupFor(id);
 			await load(group);
 			const agent = find(group, agentId);
-			if (agent.closing) throw new Error('这个子 Agent 正在关闭。');
+			if (agent.closing) throw new Error('Subagent is closing.');
 			await visibility(group, agent, false);
 		},
 		async resume(id, agentId, mode) {
@@ -1325,8 +1325,8 @@ export function createSubagentController(
 			const agent = find(group, agentId);
 			await touch(group, agent);
 			const run = agent.view.runs.at(-1);
-			if (agent.active || agent.view.status !== 'interrupted') throw new Error('这个子 Agent 无法继续。');
-			if (!canResumeRun(run)) throw new Error('请先核对已保存的子任务进度，再补充指令。');
+			if (agent.active || agent.view.status !== 'interrupted') throw new Error('Subagent cannot continue.');
+			if (!canResumeRun(run)) throw new Error('Check saved subtask progress before providing additional instructions.');
 			await wake?.workspace?.(id);
 			const task = { ...createTask({ ...run.request, refs: run.request.refs.filter(wasSharedRef) }), id: run.state.taskId };
 			await launch(group, agent, task, mode, { restored: run });

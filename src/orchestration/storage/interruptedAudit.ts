@@ -30,6 +30,18 @@ export function rememberAudit(run: SavedRun, entry: ConversationEntry): void {
 			break;
 		}
 		case 'messages':
+			// 结束审计未写入但实际回执已入盘。只关联本次仍打开、审批号相同的调用。
+			for (const message of entry.messages) {
+				if (message.role !== 'tool' || message.skipped || typeof message.isError !== 'boolean'
+					|| !message.execution?.completionIssues?.includes('tool-audit-end')) continue;
+				const index = open.tools.findIndex(tool => tool.callId === message.toolCallId && tool.approvalId === message.approvalId);
+				if (index < 0) continue;
+				const { callId, tool, approvalId, readOnly, destructive, at, operation, impacts } = open.tools[index]!;
+				open.tools[index] = { kind: 'tool', callId, tool, approvalId, readOnly, destructive, at, phase: 'end',
+					ok: !message.isError, code: message.shellStatus ?? 'recovered-from-tool-result',
+					operation, impacts, progress: message.execution.progress, externalRequest: message.execution.externalRequest,
+					completionIssues: message.execution.completionIssues, fileCommitted: message.execution.fileCommitted };
+			}
 			if (entry.messages.some((message) => message.role === 'assistant' && (message.id === open.draft?.id
 				|| message.id !== open.draft?.id && !message.incomplete && !message.local))) delete open.draft;
 			break;
@@ -104,9 +116,11 @@ export function interruptedAudit(taskId: string, restored: SavedRun, at: number)
 			...approval, at, phase: 'decision', outcome: 'aborted', decidedBy: 'runtime',
 			instruction: '运行意外中断，未找到已保存的审批决定。',
 		} })),
-		...open.tools.map(({ callId, tool, approvalId, readOnly, destructive }): ConversationEntry => ({
-			type: 'audit', taskId, audit: { kind: 'tool', phase: 'end', at, callId, tool, approvalId,
-				readOnly, destructive, outcome: 'interrupted', code: 'result-unknown-after-crash' },
+		...open.tools.map((event): ConversationEntry => ({
+			type: 'audit', taskId, audit: event.phase === 'end' ? { ...event, at } : {
+				kind: 'tool', phase: 'end', at, callId: event.callId, tool: event.tool, approvalId: event.approvalId,
+				operation: event.operation, impacts: event.impacts,
+				readOnly: event.readOnly, destructive: event.destructive, outcome: 'interrupted', code: 'result-unknown-after-crash' },
 		})),
 		...open.streams.map((batch): ConversationEntry => {
 			const closed: StreamBatch = { ...batch, end: { at, outcome: 'aborted' } };

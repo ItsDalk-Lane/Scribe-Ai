@@ -181,5 +181,5 @@ void test('announces visualization directory in environment only when visualize 
 	], 64_000);
 	const joinedSecond = second.messages.map((message) => promptText(message)).join('\n');
 	assert.doesNotMatch(joinedSecond, /Visualization directory for this session:/u);
-	assert.match(joinedSecond, /交互视图输出目录已不可用/u);
+	assert.match(joinedSecond, /output directory for this session is no longer available/u);
 });

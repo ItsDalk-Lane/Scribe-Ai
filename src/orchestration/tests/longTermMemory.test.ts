@@ -87,7 +87,7 @@ void test('合并后的记忆读取覆盖主题、关键词和索引三种取材
 	assert.match(projected[4]?.content ?? '', /写作偏好/u);
 	await state.saveMemoryEnabled(false);
 	for (const message of (await memory.project(transcript)).slice(1)) {
-		assert.match(message.content ?? '', /已变化或授权已撤回/u);
+		assert.match(message.content ?? '', /changed or its authorization was revoked/u);
 	}
 });
 
@@ -99,7 +99,7 @@ void test('长期记忆显式开启，主题正文按需读取，并在重开后
 	const state = await initializeLocalState(paths.state, app, []);
 	const memory = createLongTermMemory(root, state);
 	assert.equal(await memory.index(), undefined);
-	await assert.rejects(memory.save('editor', '写作偏好', '使用独立短段落。'), /未启用/u);
+	await assert.rejects(memory.save('editor', '写作偏好', '使用独立短段落。'), /not enabled/u);
 	await assert.rejects(stat(paths.memory), { code: 'ENOENT' });
 	await state.saveMemoryEnabled(true);
 	const before = memory.version();
@@ -111,7 +111,7 @@ void test('长期记忆显式开启，主题正文按需读取，并在重开后
 	assert.match(await memory.index() ?? '', /写作偏好/u);
 	assert.doesNotMatch(await memory.index() ?? '', /使用独立短段落/u);
 	assert.deepEqual((await memory.search('请按我的写作偏好调整')).map(({ topic }) => topic), ['editor', 'sources']);
-	await assert.rejects(memory.save('../outside', '错误主题', '不得越界', null), /主题/u);
+	await assert.rejects(memory.save('../outside', '错误主题', '不得越界', null), /topic/iu);
 	const reopened = await initializeLocalState(paths.state, app, []);
 	const recovered = createLongTermMemory(root, reopened);
 	const entry = await recovered.read('editor');
@@ -126,11 +126,11 @@ void test('长期记忆显式开启，主题正文按需读取，并在重开后
 	const filename = join(paths.memory, reopened.memoryScope, 'editor.txt');
 	assert.match(await readFile(filename, 'utf8'), /使用独立短段落/u);
 	await recovered.save('editor', '当前偏好', '保留短段落，避免额外小标题。', entry);
-	assert.match((await recovered.project(transcript))[1]?.content ?? '', /已变化/u);
-	await assert.rejects(recovered.remove('editor', entry), /已变化/u);
+	assert.match((await recovered.project(transcript))[1]?.content ?? '', /changed/iu);
+	await assert.rejects(recovered.remove('editor', entry), /changed/iu);
 	await reopened.saveMemoryEnabled(false);
 	assert.equal(await recovered.index(), undefined);
-	await assert.rejects(recovered.read('editor'), /未启用/u);
+	await assert.rejects(recovered.read('editor'), /not enabled/iu);
 	const latest = await recovered.read('editor', true);
 	assert.ok(latest);
 	await recovered.remove('editor', latest, true);
@@ -175,6 +175,6 @@ void test('a retired keyword history receipt does not reconstruct any excerpts',
 		{ role: 'tool', content: memoryReceipt('历史检索', ['private legacy excerpt']), toolName: 'HistorySearch', toolCallId: 'old' },
 	];
 	const restored = await memory.project(messages);
-	assert.match(restored[1]?.content ?? '', /资料已变化/u);
+	assert.match(restored[1]?.content ?? '', /changed or its authorization was revoked/iu);
 	assert.doesNotMatch(restored[1]?.content ?? '', /private legacy excerpt/u);
 });

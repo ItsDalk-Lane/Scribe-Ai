@@ -140,12 +140,12 @@ void test('the chat block lists annotations in document order, only those on ref
 	const a = placed(doc, '提升了三成'), b = placed(doc, '五步压缩到两步', 0, { kind: 'remark' });
 	const lost = make({ quote: '早已删除的原文', original: '早已删除的原文', from: 3, to: 12 });
 	const block = annotationBlock(doc, [a, b, lost])!;
-	assert.equal(block.split('\n')[0], '笔记批注 "note.md"');
+	assert.equal(block.split('\n')[0], 'Note annotations "note.md"');
 	const entries = block.split('\n').slice(1).map(row => JSON.parse(row) as { kind: string; status: string; quote: string; body: string });
-	assert.deepEqual(entries.map(item => item.kind), ['评论', '备注', '评论']);
+	assert.deepEqual(entries.map(item => item.kind), ['comment', 'remark', 'comment']);
 	assert.equal(entries[2]?.quote, '提升了三成');
 	assert.equal(entries[2]?.body, '批注内容');
-	assert.equal(entries[0]?.status, '失联');
+	assert.equal(entries[0]?.status, 'detached');
 	assert.equal(entries[0]?.quote, '早已删除的原文');
 	assert.equal(annotationBlock(doc, [a], [1, 2]), undefined);
 	assert.equal(annotationBlock(doc, [a], [3, 3])!.includes('提升了三成'), true);
@@ -180,7 +180,7 @@ void test('applying a comment to the second identical passage preserves its iden
 	const change = service.prepareEdit(record.path, doc, key, quote, '周五提交复盘。');
 	assert.equal(change.after, '## 乙组\n' + quote + '\n## 丙组\n周五提交复盘。');
 	change.verify();
-	assert.ok(change.reason.includes('丙组') && change.reason.includes('第 4 行'));
+	assert.ok(change.reason.includes('丙组') && change.reason.includes('line 4'));
 	// 改动前一节的长度、不改变此批注依据时，下一项同批调用仍能命中。
 	assert.equal(service.prepareEdit(record.path, '新增前言\n' + doc, key, quote, '周五提交复盘。').after, '新增前言\n' + change.after);
 	assert.equal(record.quote, quote);
@@ -196,7 +196,7 @@ void test('applying a comment to the second identical passage preserves its iden
 	assert.equal(saved.quote, '周六交初稿。');
 	assert.equal(saved.applied, true);
 	assert.equal(locateAll(revision, [saved])[0]?.from, revision.lastIndexOf(saved.quote));
-	assert.throws(() => reopened.prepareEdit(record.path, revision, key, quote, '错误'), /批注/u);
+	assert.throws(() => reopened.prepareEdit(record.path, revision, key, quote, '错误'), /annotation/iu);
 });
 
 void test('changing a pending annotation or disabling sharing invalidates its write and leaves both original passages intact', async t => {
@@ -211,11 +211,11 @@ void test('changing a pending annotation or disabling sharing invalidates its wr
 	const change = store.prepareEdit(record.path, doc, key, record.quote, '新句。');
 	assert.ok(locateAll(change.after, [record])[0]?.lost);
 	settings.annotations = { ...normalizeAnnotationSettings(undefined), sendWithNotes: false };
-	assert.throws(change.verify, /已变化/u);
+	assert.throws(change.verify, /changed/iu);
 	settings.annotations.sendWithNotes = true;
 	store.save(record, '现在改成另一项要求。');
-	assert.throws(change.verify, /已变化/u);
-	assert.throws(() => store.prepareEdit(record.path, doc, key, record.quote, '新句。'), /批注/u);
+	assert.throws(change.verify, /changed/iu);
+	assert.throws(() => store.prepareEdit(record.path, doc, key, record.quote, '新句。'), /annotation/iu);
 	assert.equal(record.applied, undefined);
 });
 
@@ -412,9 +412,9 @@ void test('generating an annotation sends the request, the selection and the not
 	assert.ok(request);
 	assert.equal(request.usageKind, 'quick-action');
 	assert.deepEqual(request.tools, []);
-	assert.match(request.system!, /证据|依据/u);
-	assert.match(request.system!, /用户明确指定的语言/u);
-	assert.match(annotationRequest('remark', '要求', '选区', '笔记').system, /背景、定义或提醒/u);
+	assert.match(request.system!, /evidence|supported/iu);
+	assert.match(request.system!, /Respond in the user's language unless the user explicitly requests another language\./u);
+	assert.match(annotationRequest('remark', '要求', '选区', '笔记').system, /background, definitions, or reminders/iu);
 	assert.deepEqual(JSON.parse(request.messages[0]!.content), { request: '帮我指出论据是否充分', selection: '选中的文字在这里',
 		note: '# 标题\n\n笔记正文。⟦选中的文字在这里⟧。后面还有。\n' });
 	assert.equal((JSON.parse(annotationRequest('comment', '草稿', '</request>', '正文').content) as { selection: string }).selection, '</request>');

@@ -28,7 +28,7 @@ export type PromptSection = {
 	source?: PromptSource;
 	sources?: PromptSource[];
 };
-export const matchedMemoryPrefix = '本轮匹配的记忆索引\n';
+export const matchedMemoryPrefix = 'Matched memory index for this turn\n';
 const reserved = new RegExp(`<(?=\\/?(?:${tags.join('|')})(?:[\\s/>]|$))`, 'giu');
 
 export function xmlText(text: string): string {

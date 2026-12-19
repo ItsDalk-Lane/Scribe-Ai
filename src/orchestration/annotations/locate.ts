@@ -315,11 +315,11 @@ export function annotationBlock(doc: string, records: readonly Annotation[], lin
 		const { record } = item;
 		const location = annotationLocation(doc, item, offsets, !lines);
 		if (lines && (item.lost || item.fuzzy || location.lines[0]! < lines[0] || location.lines[1]! > lines[1])) return [];
-		const status = record.applied ? '已处理' : item.lost ? '失联' : item.fuzzy ? '近似定位' : '待处理';
-		return [{ id: record.id, kind: record.kind === 'comment' ? '评论' : '备注', status,
+		const status = record.applied ? 'applied' : item.lost ? 'detached' : item.fuzzy ? 'approximate' : 'pending';
+		return [{ id: record.id, kind: record.kind, status,
 			...(!item.lost && location), quote: item.lost ? record.original : doc.slice(item.from, item.to),
 			body: record.body, ...(!lines && !item.lost && !item.fuzzy && !record.applied && { annotation_key: annotationKey(item, doc, location.headings) }) }];
 	});
 	if (!entries.length) return undefined;
-	return '笔记批注 ' + JSON.stringify(records[0]!.path) + '\n' + entries.map(entry => JSON.stringify(entry)).join('\n');
+	return 'Note annotations ' + JSON.stringify(records[0]!.path) + '\n' + entries.map(entry => JSON.stringify(entry)).join('\n');
 }

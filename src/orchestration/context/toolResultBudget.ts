@@ -4,8 +4,8 @@ import { deferredSearchName } from '../../tools/deferredTools';
 
 const rereadable = new Set(['read', 'grep', 'glob']);
 const writeConfirmations = new Set(['write', 'edit', 'notebookedit', 'shelljobstop']);
-const readHeader = /^([^\r\n]+)（第 \d+[–-]\d+ 行）\r?\n/u;
-const fullResult = /\r?\n\r?\n（已省略 \d+ 字节。完整结果：[^\r\n]+。用 Read 工具按 offset\/limit 读取，或用 Grep 搜索。）$/u;
+const readHeader = /^([^\r\n]+)(?:（第 \d+[–-]\d+ 行）| \(lines \d+[–-]\d+\))\r?\n/u;
+const fullResult = /\r?\n\r?\n(?:（已省略 \d+ 字节。完整结果：[^\r\n]+。用 Read 工具按 offset\/limit 读取，或用 Grep 搜索。）|\(Omitted \d+ bytes\. Full result: [^\r\n]+\. Use Read with offset\/limit, or search with Grep\.\))$/u;
 const deliver = /汇报|交付|列出|给出|报告|提交|返回|输出|注明|\b(?:report|list|return|include|cite)\b/iu;
 const identifiers = /核验|校验|验证|编号|回执|批次|\b(?:verification|check|id|code|receipt|batch)\b/iu;
 const provenance = /版本|来源|出处|\b(?:version|source|reference)\b/iu;
@@ -53,7 +53,7 @@ export function toolDirectoryPreview({ toolName, content }: Message) {
 		return { length: tools.length, render(keep: number) {
 			if (keep >= tools.length) return content;
 			if (keep === 0 || offset === undefined) return JSON.stringify({
-				tools: [], nextOffset: page.nextOffset, notice: '本次请求放不下这一页的完整定义，可按工具全名缩小搜索范围。',
+				tools: [], nextOffset: page.nextOffset, notice: 'This request cannot fit the full definitions on this page; narrow the search by exact tool name.',
 			});
 			return JSON.stringify({ tools: tools.slice(0, keep), offset, nextOffset: offset + keep }).replaceAll('<', '\\u003c');
 		} };
@@ -88,7 +88,7 @@ function evidencePreview({ toolName, content, isError }: Message) {
 			const kept = items.slice(0, keep) as unknown[];
 			const preview: Record<string, unknown> = {
 				...base, [field]: kept, complete: false, omittedInContext: limit - keep + Number(data.omittedInContext ?? 0),
-				notice: '上下文仅保留部分回执。缺少的依据请缩小范围补查。',
+				notice: 'Only part of this receipt fits in context. Narrow the scope to fetch missing evidence.',
 			};
 			if (notes && Array.isArray(data.notes)) preview.notes = data.notes.filter((entry: unknown) =>
 				entry && typeof entry === 'object' && 'path' in entry && kept.includes(entry.path));
@@ -118,10 +118,10 @@ export function toolResultPreview(message: Message, instruction = '', currentRes
 	const minHead = source ? 0 : 64;
 	const minTail = error ? 192 : preserveTail ? 96 : 0;
 	const length = Math.max(0, body.length - minHead - minTail);
-	const marker = preserveTail ? '\n…（工具结果中间已缩短）\n'
-		: kept.length ? '\n…（已保留可直接引用的证据行，其余工具结果已缩短）'
-		: source ? '\n…（工具结果已缩短，可按上面的路径和行号重新读取）'
-			: '\n…（工具结果已缩短，可缩小范围后重新查询）';
+	const marker = preserveTail ? '\n… (middle of tool output omitted)\n'
+		: kept.length ? '\n… (directly citable evidence lines preserved; remaining tool output omitted)'
+		: source ? '\n… (tool output shortened; re-read using the path and line range above)'
+			: '\n… (tool output shortened; narrow the scope and query again)';
 	return {
 		length,
 		render(extra) {

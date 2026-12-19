@@ -18,7 +18,7 @@ export interface DialogAttachmentAccess {
 }
 
 export function dialogAttachmentLabel(ref: NoteRef): string {
-	if (ref.pastedImage) return '已附图片 ' + basename(ref.path);
+	if (ref.pastedImage) return 'Attached image ' + basename(ref.path);
 	return isAbsolute(ref.path) ? basename(ref.path) : ref.path;
 }
 
@@ -67,7 +67,7 @@ export function createDialogAttachments(ctx: RunContext, configDir: string, runs
 			const source = { cwd: ctx.cwd, signal, task, permissions } satisfies Pick<ToolContext, 'cwd' | 'signal' | 'task' | 'permissions'>;
 			const target = await resolveToolPath(source, ref.path, 'read');
 			if (target.absolutePath !== expected || !target.stat?.isFile() || target.stat.nlink !== 1) {
-				throw new Error('历史附件的位置已变化或不是普通文件，请重新附加。');
+				throw new Error('The historical attachment moved or is no longer a regular file; please re-attach it.');
 			}
 			return { task, permissions, signal };
 		},

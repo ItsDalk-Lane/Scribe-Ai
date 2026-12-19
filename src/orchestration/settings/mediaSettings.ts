@@ -128,9 +128,23 @@ export function videoDurationLimit(model: string): number {
 	return seedance25(model) ? 30 : 15;
 }
 
+// The same validation serves the settings screen and tool calls. Select the
+// message at the caller, without translating arbitrary errors or model data.
+class MediaOptionError extends Error {
+	constructor(message: string, readonly toolMessage: string) { super(message); }
+}
+
+export function toolMediaOptions<T>(resolve: () => T): T {
+	try { return resolve(); }
+	catch (error) {
+		if (error instanceof MediaOptionError) throw new Error(error.toolMessage);
+		throw error;
+	}
+}
+
 function record(value: unknown): Record<string, unknown> {
 	if (value === undefined) return {};
-	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成参数必须是对象。');
+	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new MediaOptionError('生成参数必须是对象。', 'Generation parameters must be an object.');
 	return value as Record<string, unknown>;
 }
 
@@ -138,15 +152,16 @@ function options(defaults: unknown, overrides: unknown, allowed: readonly string
 	const saved = record(defaults);
 	const supplied = Object.entries(record(overrides)).filter(([, value]) => value !== undefined);
 	if ([...Object.keys(saved), ...supplied.map(([field]) => field)].some((field) => !allowed.includes(field))) {
-		throw new Error('包含未支持的生成参数。');
+		throw new MediaOptionError('包含未支持的生成参数。', 'Unsupported generation parameters.');
 	}
 	return { ...saved, ...Object.fromEntries(supplied) };
 }
 
-function option<T>(value: unknown, allowed: readonly T[], name: string): T | undefined {
+function option<T>(value: unknown, allowed: readonly T[], [name, field]: [string, string]): T | undefined {
 	if (value === undefined) return;
 	const match = allowed.find((entry) => entry === value);
-	if (match === undefined) throw new Error(`${name}可选值为 ${allowed.join('、')}。`);
+	if (match === undefined) throw new MediaOptionError(`${name}可选值为 ${allowed.join('、')}。`,
+		`Allowed values for ${field}: ${allowed.join(', ')}.`);
 	return match;
 }
 
@@ -161,41 +176,42 @@ function imageSize(value: unknown): string | undefined {
 		const pixels = width * height;
 		if (pixels >= 921_600 && pixels <= 4_624_220 && width <= 16 * height && height <= 16 * width) return `${width}x${height}`;
 	}
-	throw new Error('图片尺寸可选 1K、1.5K、2K 或宽×高。自定义总像素须在 921600 至 4624220 之间，宽高比须在 1:16 至 16:1 之间。');
+	throw new MediaOptionError('图片尺寸可选 1K、1.5K、2K 或宽×高。自定义总像素须在 921600 至 4624220 之间，宽高比须在 1:16 至 16:1 之间。', 'Set size to 1K, 1.5K, 2K or width x height. Use 921600 to 4624220 pixels with an aspect ratio from 1:16 to 16:1.');
 }
 
 // https://docs.volcengine.com/docs/ark/image-generation-api
 export function resolveImageOptions(model: string, defaults?: ImageOptions,
 	overrides?: unknown, alphaReference = false): ImageOptions {
-	if (!IMAGE_MODELS.some((entry) => entry === model)) throw new Error('请选择火山 Agent Plan 支持的图片生成模型。');
+	if (!IMAGE_MODELS.some((entry) => entry === model)) throw new MediaOptionError('请选择火山 Agent Plan 支持的图片生成模型。', 'Choose an image model supported by Volcengine Agent Plan.');
 	const values = options(defaults, overrides, ['size', 'format', 'background']);
 	const size = imageSize(values.size);
-	const format = option(values.format, IMAGE_FORMATS, '图片格式');
+	const format = option(values.format, IMAGE_FORMATS, ['图片格式', 'format']);
 	if (values.background === 'transparent' && model !== IMAGE_MODELS[0] && !alphaReference) {
-		throw new Error('Seedream 5.0 生成透明背景需要且仅允许一张带 Alpha 通道的 PNG 参考图。');
+		throw new MediaOptionError('Seedream 5.0 生成透明背景需要且仅允许一张带 Alpha 通道的 PNG 参考图。', 'For a transparent background, Seedream 5.0 requires exactly one PNG reference with an alpha channel.');
 	}
-	const background = option(values.background, imageBackgrounds(model, alphaReference), '图片背景');
-	if (background === 'transparent' && format === 'jpeg') throw new Error('透明背景须使用 PNG 格式。');
+	const background = option(values.background, imageBackgrounds(model, alphaReference), ['图片背景', 'background']);
+	if (background === 'transparent' && format === 'jpeg') throw new MediaOptionError('透明背景须使用 PNG 格式。', 'A transparent background requires PNG.');
 	return { ...(size && { size }), ...(format && { format }), ...(background && { background }),
 		...(background === 'transparent' && !format && model !== IMAGE_MODELS[0] && { format: 'png' as const }) };
 }
 
 // https://docs.volcengine.com/docs/ark/create-video-generation-task-api
 export function resolveVideoOptions(model: string, defaults?: VideoOptions, overrides?: unknown, firstFrame = false): VideoOptions {
-	if (!VIDEO_MODELS.some((entry) => entry === model)) throw new Error('请选择火山 Agent Plan 支持的视频生成模型。');
+	if (!VIDEO_MODELS.some((entry) => entry === model)) throw new MediaOptionError('请选择火山 Agent Plan 支持的视频生成模型。', 'Choose a video model supported by Volcengine Agent Plan.');
 	const specified = record(overrides);
 	const values = options(defaults, specified, ['resolution', 'duration', 'ratio', 'generateAudio']);
 	const resolution = option(typeof values.resolution === 'string' ? values.resolution.toLowerCase() : values.resolution,
-		videoResolutions(model), '视频分辨率');
+		videoResolutions(model), ['视频分辨率', 'resolution']);
 	const { duration, generateAudio } = values;
 	const limit = videoDurationLimit(model);
 	if (duration !== undefined && (typeof duration !== 'number' || !Number.isInteger(duration) || (duration !== -1 && (duration < 4 || duration > limit)))) {
-		throw new Error(`此模型的视频时长须为 4 至 ${limit} 秒的整数，或选自动。`);
+		throw new MediaOptionError(`此模型的视频时长须为 4 至 ${limit} 秒的整数，或选自动。`,
+			`Set duration to an integer from 4 to ${limit} seconds, or -1 for automatic.`);
 	}
-	if (generateAudio !== undefined && typeof generateAudio !== 'boolean') throw new Error('视频是否发声须选择是或否。');
-	let ratio = option(values.ratio, VIDEO_RATIOS, '视频宽高比');
+	if (generateAudio !== undefined && typeof generateAudio !== 'boolean') throw new MediaOptionError('视频是否发声须选择是或否。', 'Set generateAudio to true or false.');
+	let ratio = option(values.ratio, VIDEO_RATIOS, ['视频宽高比', 'ratio']);
 	if (firstFrame && seedance25(model)) {
-		if (specified.ratio !== undefined && ratio !== 'adaptive') throw new Error('Seedance 2.5 首帧生视频的宽高比须设为自动。');
+		if (specified.ratio !== undefined && ratio !== 'adaptive') throw new MediaOptionError('Seedance 2.5 首帧生视频的宽高比须设为自动。', 'Seedance 2.5 requires adaptive aspect ratio for first-frame video generation.');
 		ratio = 'adaptive';
 	}
 	return { ...(resolution && { resolution }), ...(duration !== undefined && { duration }), ...(ratio && { ratio }),
@@ -231,25 +247,25 @@ export function speechSampleRates(format: SpeechOutputFormat): readonly number[]
 
 export function resolveSpeechSynthesisOptions(value?: unknown): SpeechSynthesisOptions {
 	const input = options(undefined, value, ['format', 'sampleRate', 'speechRate', 'loudnessRate']);
-	const format = option(input.format, SPEECH_OUTPUT_FORMATS, '语音输出格式') ?? 'mp3';
-	const sampleRate = option(input.sampleRate, speechSampleRates(format), '采样率') ?? (format === 'ogg_opus' ? 48_000 : 24_000);
-	const adjustment = (value: unknown, label: string) => {
+	const format = option(input.format, SPEECH_OUTPUT_FORMATS, ['语音输出格式', 'format']) ?? 'mp3';
+	const sampleRate = option(input.sampleRate, speechSampleRates(format), ['采样率', 'sampleRate']) ?? (format === 'ogg_opus' ? 48_000 : 24_000);
+	const adjustment = (value: unknown, [label, field]: [string, string]) => {
 		if (value === undefined) return 0;
 		if (typeof value !== 'number' || !Number.isInteger(value) || value < -50 || value > 100) {
-			throw new Error(`${label}须为 -50 至 100 的整数。`);
+			throw new MediaOptionError(`${label}须为 -50 至 100 的整数。`, `Set ${field} to an integer from -50 to 100.`);
 		}
 		return value;
 	};
-	return { format, sampleRate, speechRate: adjustment(input.speechRate, '语速'), loudnessRate: adjustment(input.loudnessRate, '音量') };
+	return { format, sampleRate, speechRate: adjustment(input.speechRate, ['语速', 'speechRate']), loudnessRate: adjustment(input.loudnessRate, ['音量', 'loudnessRate']) };
 }
 
 export function resolveSpeechRecognitionOptions(value?: unknown): SpeechRecognitionOptions {
 	const input = options(undefined, value, ['enablePunctuation', 'normalizeText', 'showUtterances']);
 	const choices = [true, false] as const;
 	return {
-		enablePunctuation: option(input.enablePunctuation, choices, '自动标点') ?? true,
-		normalizeText: option(input.normalizeText, choices, '文本规范化') ?? true,
-		showUtterances: option(input.showUtterances, choices, '分句结果') ?? false,
+		enablePunctuation: option(input.enablePunctuation, choices, ['自动标点', 'enablePunctuation']) ?? true,
+		normalizeText: option(input.normalizeText, choices, ['文本规范化', 'normalizeText']) ?? true,
+		showUtterances: option(input.showUtterances, choices, ['分句结果', 'showUtterances']) ?? false,
 	};
 }
 
@@ -264,7 +280,7 @@ export function normalizeMediaSettings(raw: unknown, strict = false, legacyOverr
 	const selected = read(() => record(values.models)) ?? {};
 	const models: NonNullable<MediaSettings['models']> = {};
 	for (const kind of mediaKinds) {
-		const model = read(() => option(selected[kind], MEDIA_MODELS[kind], '媒体模型'));
+		const model = read(() => option(selected[kind], MEDIA_MODELS[kind], ['媒体模型', 'model']));
 		if (model) models[kind] = model;
 	}
 	const savedSelections = read(() => record(values.selections)) ?? {};

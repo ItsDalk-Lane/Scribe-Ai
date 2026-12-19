@@ -2,7 +2,7 @@ import type { ConversationEntry, Message, ModelRequestSnapshot, ModelUsageReceip
 import { recordedMessageUsage } from '../../communication/reportedUsage';
 import { usageRecord } from './usageLedger';
 
-export type TraceSource = 'main' | 'subagent' | 'summary' | 'review' | 'goal-review' | 'pdf' | 'document' | 'video' | 'media' | 'other';
+export type TraceSource = 'main' | 'subagent' | 'summary' | 'review' | 'goal-review' | 'pdf' | 'document' | 'video' | 'media' | 'quick-action' | 'completion' | 'other';
 export type TraceStatus = 'running' | 'ended' | 'tools' | 'limit' | 'failed' | 'cancelled';
 
 export interface TraceRequest {

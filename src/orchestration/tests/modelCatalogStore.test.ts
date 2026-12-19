@@ -172,10 +172,21 @@ void test('a locally configured model is prepared without an online check; an un
 		},
 	} as unknown as ModelService);
 	const local: ModelProviderInfo = { id: 'fixture-local', label: 'Fixture local', models: [], baseUrl: '', protocol: '', protocols: ['openai-completions'] };
-	const runtime = createRuntimeModelCatalog(settings, () => makeService([local]));
+	const runtime = createRuntimeModelCatalog(settings, () => makeService([local]), (id, name, base) => {
+		assert.deepEqual([id, name, base], [local.id, model, undefined]);
+		return { reasoning: true, inputModalities: ['text'] };
+	});
 	// 用户已配置：直接用本地资料发送，不联网核对。
 	settings.modelOverrides[local.id] = { [model]: { contextWindow: 100_000, input: ['text', 'image'] } };
-	await runtime.withPreparedModels(() => runtime.prepareModel(selection));
+	await runtime.withPreparedModels(async () => {
+		await runtime.prepareModel(selection);
+		assert.equal(runtime.details(local.id, model)?.reasoning, true);
+		assert.equal(runtime.details(local.id, model, 'https://other.invalid'), undefined);
+		settings.communication.protocols[local.id] = 'openai-responses';
+		assert.equal(runtime.details(local.id, model), undefined);
+		delete settings.communication.protocols[local.id];
+	});
+	assert.equal(runtime.details(local.id, model), undefined);
 	assert.equal(providerQueries, 0);
 	assert.equal(customQueries, 0);
 	// 未配置且非内置：仍联网核对，保留能力自动识别。

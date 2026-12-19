@@ -3,7 +3,8 @@ import { skillWriteProtected } from '../../skills/library/writeProtection';
 import { privateProjectPath } from '../workspace';
 import { realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import type { ExecutionMode, NoteRef, PermissionPolicy } from '../../types';
+import type { CommandScope, ExecutionMode, NoteRef, PermissionPolicy } from '../../types';
+import { commandRule } from '../../tools/support/commandApproval';
 import { scribeDataRoot } from '../storage/paths';
 
 function includesPath(root: string, target: string): boolean {
@@ -43,10 +44,12 @@ async function canonicalPath(path: string): Promise<string> {
 	}
 }
 
+export type ApprovedCommandLookup = (cwd: string, command: string, scope: CommandScope) => boolean;
+
 export async function createPermissionPolicy(
 	cwd: string, configDir: string, refs: NoteRef[], toolsEnabled: () => boolean = () => true,
 	mode?: ExecutionMode | (() => ExecutionMode | undefined), allowConfigReferences = true,
-	approvedCommand?: (cwd: string, command: string) => boolean,
+	approvedCommand?: ApprovedCommandLookup,
 	viewsDirectory?: string,
 	referencesOnly = false,
 	storageRoot?: string,
@@ -184,7 +187,10 @@ export async function createPermissionPolicy(
 		canCallTool: ({ name }) => toolsEnabled()
 			&& (currentMode() === 'full-access' || (name !== backupToolName && name !== deleteToolName && name !== restoreToolName)),
 		canSendOutbound: () => true,
-		isPreApproved: (approval) => (approval.kind === 'shell' || approval.kind === 'vault-shell')
-			&& approval.after !== undefined && approvedCommand?.(approval.target, approval.after) === true,
+		isPreApproved(approval) {
+			const rule = commandRule(approval);
+			return !!rule && rule.workspace === (storageRoot ? cwd : undefined)
+				&& approvedCommand?.(rule.cwd, rule.command, rule.scope) === true;
+		},
 	};
 }

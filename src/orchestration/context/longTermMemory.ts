@@ -2,9 +2,10 @@
 
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import type { Stats } from 'node:fs';
 import { readdir, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { hasFileErrorCode } from '../../tools/support/pathUtils';
+import { hasFileErrorCode, sameVersion } from '../../tools/support/pathUtils';
 import type { Message, ToolCall } from '../../types';
 import { projectReceipts } from './receiptProjection';
 import { ensureStoredDirectory, openStoredFile, storageStat, writeStoredText } from '../storage/jsonFile';
@@ -28,7 +29,10 @@ const indexLimit = 12_000;
 const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' });
 const slots = new WeakMap<LocalState, { revision: number; queue: Promise<unknown> }>();
 const receiptMarker = /\n<!-- scribe-memory-receipt:([a-f0-9]{64}) -->$/u;
-export const emptyMemoryIndex = '当前没有已保存的长期记忆。';
+export const emptyMemoryIndex = 'No long-term memories are currently saved.';
+const legacyEmptyMemoryIndex = 'No long-term memory saved.';
+export const missingMemoryTopic = Object.freeze({ notice: 'This topic is not saved.' });
+const legacyMissingMemoryTopic = { notice: 'Topic not saved.' };
 
 function contentsDigest(value: unknown) {
 	return createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -42,22 +46,22 @@ export function normalizeMemoryText(summary: string, content: string): Pick<Memo
 	summary = summary.trim().replace(/\s+/gu, ' ');
 	content = content.trim();
 	if (!summary || Buffer.byteLength(summary) > 320 || /\p{Cc}/u.test(summary) || !content || Buffer.byteLength(content) > bodyLimit) {
-		throw new Error('请输入摘要和正文，摘要上限为 320 字节，正文上限为 8 KiB。');
+		throw new Error('Provide both summary and content (summary max 320 bytes, content max 8 KiB).');
 	}
 	if (/-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|\bAuthorization\s*:\s*Bearer\s+[A-Za-z0-9_.-]{24,}/iu.test(summary + '\n' + content)) {
-		throw new Error('此内容含认证凭据，请从记忆中移除凭据后再保存。');
+		throw new Error('This content contains credentials; remove credentials before saving to memory.');
 	}
 	return { summary, content };
 }
 
 function topicName(value: string): string {
-	if (!safeTopic.test(value)) throw new Error('记忆主题须使用 1–48 个小写英文字母、数字或连字符。');
+	if (!safeTopic.test(value)) throw new Error('Memory topic must be 1–48 lowercase ASCII letters, digits, or hyphens.');
 	return value;
 }
 
 function terms(query: string): string[] {
 	const trimmed = query.trim().slice(0, 400).toLowerCase();
-	if (!trimmed) throw new Error('请输入要检索的关键词。');
+	if (!trimmed) throw new Error('Enter search keywords.');
 	const words = Array.from(segmenter.segment(trimmed)).filter(({ isWordLike, segment }) => isWordLike && segment.length > 1);
 	return words.length ? [...new Set(words.map(({ segment }) => segment))].slice(0, 12) : [trimmed];
 }
@@ -66,7 +70,7 @@ function readHeader(line: string, topic: string): MemoryIndexEntry {
 	const value = JSON.parse(line) as Partial<MemoryIndexEntry> | null;
 	if (!value || value.topic !== topic || typeof value.summary !== 'string' || !value.summary.trim()
 		|| typeof value.updatedAt !== 'string' || !Number.isFinite(Date.parse(value.updatedAt))) {
-		throw new Error('记忆文件格式无效。');
+		throw new Error('Invalid memory file format.');
 	}
 	return { topic, summary: value.summary, updatedAt: value.updatedAt,
 		...(typeof value.workspace === 'string' && { workspace: value.workspace }) };
@@ -81,7 +85,7 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState, 
 	const shared = slot;
 	const enabled = localState.memoryEnabled;
 	const ensureEnabled = () => {
-		if (!enabled()) throw new Error('当前库未启用长期记忆。');
+		if (!enabled()) throw new Error('Long-term memory is not enabled for this vault.');
 	};
 	const version = () => shared.revision + localState.contextVersion();
 	const queue = <T>(operation: () => Promise<T>) => {
@@ -96,26 +100,27 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState, 
 			if (create) await ensureStoredDirectory(path);
 			const info = await storageStat(path);
 			if (!info) return;
-			if (!info.isDirectory() || await realpath(path) !== path) throw new Error('记忆存储位置无效。');
+			if (!info.isDirectory() || await realpath(path) !== path) throw new Error('Invalid memory storage location.');
 		}
 		return scope;
 	}
-	async function read(scope: string, topic: string, full: true): Promise<MemoryEntry | undefined>;
+	type SavedTopic = { entry: MemoryEntry; stat: Stats };
+	async function read(scope: string, topic: string, full: true): Promise<SavedTopic | undefined>;
 	async function read(scope: string, topic: string, full: false): Promise<MemoryIndexEntry | undefined>;
-	async function read(scope: string, topic: string, full: boolean): Promise<MemoryIndexEntry | MemoryEntry | undefined> {
+	async function read(scope: string, topic: string, full: boolean): Promise<MemoryIndexEntry | SavedTopic | undefined> {
 		const opened = await openStoredFile(join(scope, topicName(topic) + '.txt')).catch((error: unknown) => {
 			if (!hasFileErrorCode(error, 'ENOENT')) throw error;
 		});
 		if (!opened) return;
 		try {
 			const { file, stat } = opened;
-			if (stat.size > headerLimit + bodyLimit) throw new Error('记忆文件过大。');
+			if (stat.size > headerLimit + bodyLimit) throw new Error('Memory file too large.');
 			const bytes = Buffer.alloc(full ? stat.size : Math.min(stat.size, headerLimit));
 			const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
 			const newline = bytes.indexOf(10);
-			if (bytesRead !== bytes.length || newline < 0 || newline >= headerLimit) throw new Error('记忆文件格式无效。');
+			if (bytesRead !== bytes.length || newline < 0 || newline >= headerLimit) throw new Error('Invalid memory file format.');
 			const entry = readHeader(bytes.toString('utf8', 0, newline), topic);
-			return full ? { ...entry, content: bytes.toString('utf8', newline + 1, bytesRead) } : entry;
+			return full ? { entry: { ...entry, content: bytes.toString('utf8', newline + 1, bytesRead) }, stat } : entry;
 		} finally {
 			await opened.file.close();
 		}
@@ -137,14 +142,49 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState, 
 	}
 	async function checkExpected(scope: string, topic: string, expected: MemoryEntry | null | undefined) {
 		const current = await read(scope, topic, true);
-		if (expected !== undefined && JSON.stringify(current ?? null) !== JSON.stringify(expected)
-			&& JSON.stringify(current && projectSource(current)) !== JSON.stringify(expected)) {
-			throw new Error('这条记忆已变化，请重新读取后再修改。');
+		const entry = current?.entry;
+		if (expected !== undefined && (expected === null ? !!entry : !entry
+			|| entry.topic !== expected.topic || entry.updatedAt !== expected.updatedAt || entry.content !== expected.content
+			|| entry.summary !== expected.summary || (entry.workspace !== expected.workspace && projectSource(entry).workspace !== expected.workspace))) {
+			throw changed();
 		}
 		return current;
 	}
+	const changed = () => new Error('This memory changed; re-read it before modifying.');
+	async function verifyTarget(path: string, version?: Stats) {
+		const latest = await storageStat(path);
+		if (version ? !latest || !sameVersion(latest, version) : latest) throw changed();
+	}
 	const projectSource = <T extends MemoryIndexEntry>(entry: T): T => workspace?.mode === 'directory' && !entry.workspace
 		? { ...entry, workspace: vaultRoot } : entry;
+	const save = (topic: string, text: ReturnType<typeof normalizeMemoryText>, expected: MemoryEntry | null | undefined,
+		manage: boolean, check?: () => void) => queue(async () => {
+			if (!manage) ensureEnabled();
+			topicName(topic);
+			const scope = (await directory(true))!;
+			const original = await checkExpected(scope, topic, expected);
+			const previous = original?.entry;
+			if (!previous && (await topics(scope)).length >= limit) throw new Error('Already at the 100-topic limit; update or remove an existing memory first.');
+			const entry = { topic, summary: text.summary, updatedAt: new Date().toISOString(),
+				...(manage && previous?.workspace ? { workspace: previous.workspace }
+					: workspace?.mode === 'directory' ? { workspace: workspace.path } : previous?.workspace ? { workspace: vaultRoot } : {}) };
+			const header = JSON.stringify(entry) + '\n';
+			if (Buffer.byteLength(header) > headerLimit) throw new Error('Memory summary is too long.');
+			const path = join(scope, topic + '.txt');
+			await writeStoredText(path, header + text.content, () => {
+				if (!manage) ensureEnabled();
+				check?.();
+			}, async () => {
+				if (await directory() !== scope) throw new Error('Memory storage moved.');
+				if (original) {
+					const final = await checkExpected(scope, topic, original.entry);
+					if (!final || !sameVersion(final.stat, original.stat)) throw changed();
+				}
+				await verifyTarget(path, original?.stat);
+			});
+			shared.revision++;
+			return entry;
+		});
 	const run = {
 		enabled, version,
 		list: () => queue(list),
@@ -160,12 +200,14 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState, 
 			const scope = (await directory(true))!;
 			const existing = new Set(await topics(scope));
 			const missing = (await topics(previous)).filter((topic) => !existing.has(topic));
-			if (existing.size + missing.length > limit) throw new Error('合并后超过 100 个记忆主题，请先清理当前记忆。');
+			if (existing.size + missing.length > limit) throw new Error('Merging would exceed 100 topics. Clean up memory first.');
 			for (const topic of missing) {
-				const entry = await read(previous, topic, true);
+				const entry = (await read(previous, topic, true))?.entry;
 				if (!entry) continue;
 				const { summary, content } = normalizeMemoryText(entry.summary, entry.content);
-				await writeStoredText(join(scope, topic + '.txt'), JSON.stringify({ topic, summary, updatedAt: entry.updatedAt }) + '\n' + content);
+				const path = join(scope, topic + '.txt');
+				await writeStoredText(path, JSON.stringify({ topic, summary, updatedAt: entry.updatedAt }) + '\n' + content,
+					undefined, () => verifyTarget(path));
 				shared.revision++;
 			}
 			await localState.clearLegacyMemoryScope();
@@ -191,34 +233,28 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState, 
 			if (!manage) ensureEnabled();
 			topicName(topic);
 			const scope = await directory();
-			const entry = scope ? await read(scope, topic, true) : undefined;
+			const entry = scope ? (await read(scope, topic, true))?.entry : undefined;
 			if (!manage) ensureEnabled();
 			return entry && !manage ? projectSource(entry) : entry;
 		}),
-		save: (topic: string, summary: string, content: string, expected?: MemoryEntry | null, manage = false) => queue(async () => {
-			if (!manage) ensureEnabled();
-			topicName(topic);
+		async save(topic: string, summary: string, content: string, expected?: MemoryEntry | null, manage = false) {
+			return save(topic, normalizeMemoryText(summary, content), expected, manage);
+		},
+		prepareSave(topic: string, summary: string, content: string) {
 			const text = normalizeMemoryText(summary, content);
-			const scope = (await directory(true))!;
-			const previous = await checkExpected(scope, topic, expected);
-			if (!previous && (await topics(scope)).length >= limit) throw new Error('已经保存 100 个主题，请更新或移除现有记忆。');
-			const entry = { topic, summary: text.summary, updatedAt: new Date().toISOString(),
-				...(manage && previous?.workspace ? { workspace: previous.workspace }
-					: workspace?.mode === 'directory' ? { workspace: workspace.path } : previous?.workspace ? { workspace: vaultRoot } : {}) };
-			const header = JSON.stringify(entry) + '\n';
-			if (Buffer.byteLength(header) > headerLimit) throw new Error('记忆摘要过长。');
-			if (!manage) ensureEnabled();
-			await writeStoredText(join(scope, topic + '.txt'), header + text.content);
-			shared.revision++;
-			return entry;
-		}),
-		remove: (topic: string, expected?: MemoryEntry, manage = false) => queue(async () => {
+			return { ...text, commit: (expected: MemoryEntry | null, check?: () => void) => save(topic, text, expected, false, check) };
+		},
+		remove: (topic: string, expected?: MemoryEntry, manage = false, check?: () => void) => queue(async () => {
 			if (!manage) ensureEnabled();
 			topicName(topic);
 			const scope = await directory();
-			if (!scope || !await checkExpected(scope, topic, expected)) throw new Error('未找到这个记忆主题。');
+			const current = scope && await checkExpected(scope, topic, expected);
+			if (!scope || !current) throw new Error('Memory topic not found.');
+			const path = join(scope, topic + '.txt');
+			await verifyTarget(path, current.stat);
 			if (!manage) ensureEnabled();
-			await unlink(join(scope, topic + '.txt'));
+			check?.();
+			await unlink(path);
 			shared.revision++;
 		}),
 		async project(messages: Message[]): Promise<Message[]> {
@@ -233,19 +269,26 @@ export function createLongTermMemory(vaultRoot: string, localState: LocalState, 
 				return calls.get(id);
 			};
 			const unavailable = (message: Message): Message =>
-				({ ...message, content: '此项资料已变化或授权已撤回。需要时按当前权限重新查询。' });
+				({ ...message, content: 'This memory item changed or its authorization was revoked. Re-query under current permissions if needed.' });
 			const restore = async (message: Message, digest: string, input: { topic?: unknown; query?: unknown }): Promise<Message> => {
 				let value: unknown;
+				let legacyValue: unknown;
 				try {
 					if (message.toolName === 'MemoryRead' && typeof input.topic === 'string') {
-						value = await run.read(input.topic) ?? { notice: '这个主题未保存。' };
+						const found = await run.read(input.topic);
+						value = found ?? missingMemoryTopic;
+						if (!found) legacyValue = legacyMissingMemoryTopic;
 					} else if (typeof input.query === 'string') {
 						value = await run.search(input.query);
 					} else if (message.toolName === 'MemoryRead') {
-						value = await run.index() ?? emptyMemoryIndex;
+						const found = await run.index();
+						value = found ?? emptyMemoryIndex;
+						if (!found) legacyValue = legacyEmptyMemoryIndex;
 					}
 				} catch { /* 读取失败，不能用旧回执恢复原文。 */ }
-				if (!enabled() || value === undefined || contentsDigest(value) !== digest) {
+				const matchesDigest = value !== undefined && (contentsDigest(value) === digest
+					|| (legacyValue !== undefined && contentsDigest(legacyValue) === digest));
+				if (!enabled() || !matchesDigest) {
 					return unavailable(message);
 				}
 				const content = JSON.stringify(value);

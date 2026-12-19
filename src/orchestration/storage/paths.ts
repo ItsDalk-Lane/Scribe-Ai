@@ -127,7 +127,10 @@ export function isGeneratedMediaCachePath(path: string, conversationId?: string,
 
 export function isGeneratedMediaRef(value: unknown): value is GeneratedMediaRef {
 	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-	const { kind, path, sampleRate } = value as Partial<GeneratedMediaRef>;
+	const { kind, path, sampleRate, integrity } = value as Partial<GeneratedMediaRef>;
+	if ('integrity' in value && (!integrity || typeof integrity !== 'object' || Array.isArray(integrity)
+		|| !Number.isSafeInteger(integrity.bytes) || integrity.bytes < 1 || integrity.bytes > (kind === 'video' ? 200 : 32) * 1024 * 1024
+		|| typeof integrity.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(integrity.sha256))) return false;
 	if ((kind !== 'image' && kind !== 'video' && kind !== 'audio') || typeof path !== 'string' || path.length > 4_096
 		|| /[:\\]/u.test(path) || Array.from(path).some((character) => character.charCodeAt(0) < 32)
 		|| !generatedMediaExtensions[kind].test(path)) return false;

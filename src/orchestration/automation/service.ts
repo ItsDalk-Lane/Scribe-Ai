@@ -1,3 +1,4 @@
+import { automationPrompt } from "./templatePrompt";
 import { isInVaultFolder, isVisibleVaultRelativePath } from '../vaultPaths';
 import { noteReceipt, type NoteRule, type NoteSummaries, type SummaryNote } from './noteSummary';
 import { randomUUID } from 'node:crypto';
@@ -500,7 +501,7 @@ export function createAutomationService({
 				run.failure = 'conversation';
 			} else {
 				const { rule } = task;
-				const request = { conversationId: run.conversationId, refs: [], instruction: rule.prompt };
+				const request = { conversationId: run.conversationId, refs: [], instruction: automationPrompt(rule) };
 				const submitted = sessions.submit(request, {}, undefined, {
 					model: rule.model, executionMode: rule.mode, rememberConversation: false, requireExistingConversation,
 				});

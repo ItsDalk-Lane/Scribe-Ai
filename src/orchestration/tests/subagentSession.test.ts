@@ -77,10 +77,10 @@ function incoming(request: ModelRequest): SubagentNote[] {
 	const notes = new Map<string, SubagentNote>();
 	for (const message of request.messages) {
 		for (const { tag, text } of message.promptSections ?? []) {
-			if (tag !== 'collaboration-update' || !text.startsWith('协作资料\n')) continue;
+			if (tag !== 'collaboration-update' || !text.startsWith('Collaboration update\n')) continue;
 			for (const note of JSON.parse(text.slice(text.indexOf('\n') + 1)) as SubagentNote[]) {
 				if (message.taskPrompt?.notice && note.kind === 'result' && !note.review) {
-					if (!handled.has(note.id) && request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('当前来稿待验收'))) {
+					if (!handled.has(note.id) && request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('A subagent submission is awaiting review'))) {
 						notes.set(note.id, { ...note, review: { status: 'pending' } });
 					}
 				} else notes.set(note.id, note);
@@ -242,7 +242,7 @@ void test('a dispatched worker completes the parent checklist item while an expl
 		assert.equal(agent.status, 'done');
 		const receipt = (id: string) => agent.runs[0]?.state.messages.find(({ toolCallId }) => toolCallId === id);
 		assert.equal(receipt('inspect')?.isError, false);
-		if (agent.role === 'explorer') assert.match(receipt('forbidden')?.content ?? '', /未授权使用工具/u);
+		if (agent.role === 'explorer') assert.match(receipt('forbidden')?.content ?? '', /Tool not authorized/u);
 		else {
 			const claim = JSON.parse(receipt('claim')?.content ?? '{}') as { owner?: string; status?: string };
 			assert.deepEqual([claim.owner, claim.status], [agent.id, 'in_progress']);
@@ -310,13 +310,13 @@ void test('子助手的签收稿按原行验收，回执条数与实到数量分
 		const requestReport = (id: string, rows?: typeof receipts, group = 'G-1') => call(id, reportToParentTool,
 			{ action: 'report', message: '两条有效回执。', ...(rows && { receipt_groups: [{ group, unit: '件', receipts: rows }] }) });
 		if (!result('missing')) return requestReport('missing');
-		assert.match(result('missing')!.content, /需在 receipt_groups 提交/u);
+		assert.match(result('missing')!.content, /receipt_groups/u);
 		if (!result('wrong')) return requestReport('wrong', [{ ...receipts[0]!, quantity: 2 }, receipts[1]!]);
-		assert.match(result('wrong')!.content, /无法核对/u);
+		assert.match(result('wrong')!.content, /could not be verified/u);
 		if (!result('duplicate')) return requestReport('duplicate', [receipts[0]!, receipts[0]!]);
-		assert.match(result('duplicate')!.content, /回执编号重复/u);
+		assert.match(result('duplicate')!.content, /duplicate receipt ID/u);
 		if (!result('region')) return requestReport('region', receipts, '地区文件');
-		assert.match(result('region')!.content, /按用户指定的批次编号/u);
+		assert.match(result('region')!.content, /user-specified batch IDs/u);
 		return requestReport('valid', receipts);
 	};
 	const { sessions, store, directory } = await collaborationFixture(t, stream, {}, true);
@@ -359,18 +359,18 @@ for (const interrupted of [false, true]) {
 			const text = request.messages.map(promptText).join('\n');
 			if (!workerStarted) {
 				workerStarted = true;
-				assert.match(text, /用 report_to_parent 的 report 操作/u);
+				assert.match(text, /Use the report action of report_to_parent/u);
 				const ready = interrupted ? Promise.all([beforeSend, gate]).then(() => {}) : beforeSend;
 				return reply(interrupted ? '' : draft, [], ready, request.signal);
 			}
 			assert.ok(!request.messages.some(({ toolCallId }) => toolCallId === 'submit'), '子助手交稿后无需再请求模型确认');
 			if (interrupted) assert.ok(recovered);
-			else assert.match(text, /最终稿仍在本线程。用 report_to_parent 的 report 操作/u);
-			const tool = /用 (\w+) 的 (\w+) 操作提交包含结论和证据/u.exec(text);
+			else assert.match(text, /The final draft is still only in this thread\. Use the report action of report_to_parent/u);
+			const tool = /Use the (\w+) action of (\w+) to submit the complete final draft/u.exec(text);
 			assert.ok(tool);
-			assert.ok(actionOptions(request, tool[1]!)?.includes(tool[2]!));
+			assert.ok(actionOptions(request, tool[2]!)?.includes(tool[1]!));
 			reportObserved = true;
-			return reply('', [{ id: 'submit', name: tool[1]!, input: { action: tool[2]!, message: draft } }], beforeSend);
+			return reply('', [{ id: 'submit', name: tool[2]!, input: { action: tool[1]!, message: draft } }], beforeSend);
 		};
 		const { sessions, store, open } = await collaborationFixture(t, stream);
 		conversationId = await sessions.createConversation();
@@ -428,7 +428,7 @@ void test('a submitted result stays quiet and reaches the main chat on its next 
 		}
 		const reviews = acceptPending(request);
 		if (reviews.length) {
-			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('当前来稿待验收')));
+			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('A subagent submission is awaiting review')));
 		}
 		return reply(reviews.length ? '' : '先结束本轮', reviews);
 	});
@@ -470,13 +470,13 @@ void test('a delivered and accepted child result permits the first final answer 
 		if (calls === 3) {
 			const reviews = acceptPending(request);
 			assert.equal(reviews.length, 1);
-			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('证据足够时直接验收')));
+			assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('accept directly when evidence is sufficient')));
 			return reply('', reviews);
 		}
 		assert.equal(calls, 4);
 		const notes = incoming(request).filter(({ kind }) => kind === 'result');
 		assert.deepEqual(notes.map(({ review, text }) => [review?.status, text]), [['passed', '实际结果是 323。']]);
-		assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('正文只给结论')));
+		assert.ok(request.messages.at(-1)?.promptSections?.some(({ text }) => text.includes('return only the conclusion')));
 		return reply('323');
 	});
 	conversationId = await sessions.createConversation();
@@ -743,7 +743,7 @@ void test('the child limit is shared and separate approvals cannot overwrite eac
 	assert.equal(await readFile(file, 'utf8'), 'one\nkeep');
 	const blocked = controls.snapshot(rootId).agents[1]!.runs[0]?.state.messages.find((message) => message.toolCallId === 'edit');
 	assert.equal(blocked?.isError, true);
-	assert.match(blocked?.content ?? '', /已变化.*重新/);
+	assert.match(blocked?.content ?? '', /changed.*again/);
 	await until(() => controls.snapshot(rootId).agents[2]?.runs[0]?.state.messages.some(({ toolCallId }) => toolCallId === 'edit') === true
 		|| controls.snapshot(rootId).requests.some(({ agentId }) => agentId === controls.snapshot(rootId).agents[2]?.id));
 	for (const request of controls.snapshot(rootId).requests) controls.respond(rootId, request.id, false);
@@ -770,7 +770,7 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 			name: 'fixture_budget',
 			description: '核算本地预算',
 			inputSchema: { type: 'object' },
-			isReadOnly: true,
+			isReadOnly: true, effects: [],
 			prepare: () => ({ async run() {
 				await childStarted;
 				actions.push('budget');
@@ -795,7 +795,7 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 				assert.ok(request.tools.some(({ name }) => name === reportToParentTool));
 				assert.ok(!request.tools.some(({ name }) => name === 'spawn_agent'));
 				assert.ok(sections.some(({ tag, text }) => tag === 'subagent-assignment' && text === '用原始刷卡记录核算出勤。'));
-				assert.ok(sections.some(({ tag, text }) => tag === 'subagent-state' && text.includes('当前子助手编号')));
+				assert.ok(sections.some(({ tag, text }) => tag === 'subagent-state' && text.includes('Current subagent ID')));
 				assert.ok(!sections.some(({ tag }) => tag === 'available-subagents'));
 				const revisionRequest = messages.filter(({ role, content }) => role === 'user' && content.startsWith(revision)).at(-1);
 				if (revisionRequest) return report(request, variant === 'accept' || (variant === 'continued-revision' && revisionRequest.content.endsWith('3')) ? corrected
@@ -852,7 +852,7 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 					message: revision + '修订序号 ' + correctAgain,
 				});
 			}
-			if (last?.toolName === 'review_subagent_result' && last.content.includes('已停止')) {
+			if (last?.toolName === 'review_subagent_result' && last.content.includes('has stopped')) {
 				return reply('正式答复：预算 5050 元，签到未通过。请确认哪份台账是有效来源？');
 			}
 			if (last?.toolCallId === 'defer') {
@@ -915,7 +915,7 @@ for (const variant of ['accept', 'repeated-error', 'continued-revision'] as cons
 			assert.equal(finalSubmission?.text, corrected);
 		} else {
 			assert.equal(finalSubmission?.review?.status, 'blocked');
-			assert.match(finalSubmission.review.reason ?? '', /同一个关键错误/u);
+			assert.match(finalSubmission.review.reason ?? '', /same key error/u);
 			assert.match(state.messages.at(-1)?.content ?? '', /签到未通过/u);
 		}
 		assert.equal(saved.runs.at(-1)?.subagentReport, undefined);

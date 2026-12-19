@@ -62,6 +62,20 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 const isLimit = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 const isFlag = (value: unknown) => typeof value === 'boolean';
 const isStringList = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === 'string');
+const EVIDENCE_SOURCES = new Set(['provider', 'docs', 'models.dev', 'pi', 'bundled']);
+
+function normalizeEvidence(raw: unknown, allowedFields: ReadonlySet<string>): Record<string, { source: string; checkedAt?: string }> | undefined {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+	const result: Record<string, { source: string; checkedAt?: string }> = {};
+	for (const [field, entry] of Object.entries(raw as Record<string, unknown>)) {
+		if (!allowedFields.has(field) || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+		const { source, checkedAt } = entry as { source?: unknown; checkedAt?: unknown };
+		if (typeof source !== 'string' || !EVIDENCE_SOURCES.has(source)) continue;
+		result[field] = { source, ...(typeof checkedAt === 'string' && checkedAt && { checkedAt }) };
+	}
+	return Object.keys(result).length ? result : undefined;
+}
+
 /** 设置文件里保存的模型资料只回读结构完整的字段。 */
 const SAVED_MODEL_DETAILS: Record<string, (value: unknown) => boolean> = {
 	type: (value) => CONFIGURED_MODEL_TYPES.includes(value as ConfiguredModelType),
@@ -199,7 +213,9 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 				const facts = entry.models?.[model];
 				const fields = facts && typeof facts === 'object' && !Array.isArray(facts)
 					? Object.entries(facts).filter(([field, value]) => SAVED_MODEL_DETAILS[field]?.(value)) : [];
-				return fields.length ? [[model, Object.fromEntries(fields)]] : [];
+				if (!fields.length) return [];
+				const evidence = normalizeEvidence((facts as { evidence?: unknown }).evidence, new Set(fields.map(([field]) => field)));
+				return [[model, { ...Object.fromEntries(fields), ...(evidence && { evidence }) }]];
 			}));
 			if (Object.keys(saved).length) {
 				providerModelDetails[id] = { connection: entry.connection, source: entry.source, models: saved };

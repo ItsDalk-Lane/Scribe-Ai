@@ -1,3 +1,4 @@
+import { toolMetadata } from '../tools/toolMetadata';
 import { Buffer } from 'node:buffer';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { deferredInvokeName, deferredSearchName } from '../tools/deferredTools';
@@ -10,7 +11,7 @@ import { askUserQuestionName } from '../tools/askUserQuestion';
 import { planDraftToolNames } from '../tools/planTools';
 import { subagentToolNames } from '../tools/subagentTools';
 import { isWithinPath } from '../tools/support/pathUtils';
-import { createPermissionPolicy } from './policies/permissions';
+import { createPermissionPolicy, type ApprovedCommandLookup } from './policies/permissions';
 import { viewDirectoryPath } from './storage/interactiveViews';
 import { conversationIdPattern } from './storage/paths';
 import { createReadDelivery } from '../runtime/readDelivery';
@@ -29,7 +30,7 @@ export async function createRunContext(
 	toolsEnabled: () => boolean = () => true,
 	sideChat = false,
 	executionMode?: ExecutionMode | (() => ExecutionMode | undefined),
-	approvedCommand?: (cwd: string, command: string) => boolean,
+	approvedCommand?: ApprovedCommandLookup,
 ): Promise<RunContext> {
 	const { cwd, signal } = options;
 	const generic = task.request.workspace?.mode === 'directory';
@@ -59,7 +60,7 @@ export async function createRunContext(
 		? false : allowedByPolicy(tool);
 	const allowedByPolicy = permissions.canCallTool.bind(permissions);
 	if (dialog) {
-		permissions.canCallTool = (tool) => callAllowed(tool) && (tool.mcp ? tool.isReadOnly || tool.mcp.dialogReadOnly === true : dialogTools.has(tool.name));
+		permissions.canCallTool = (tool) => callAllowed(tool) && (tool.mcp ? toolMetadata(tool).dialogReadOnly : dialogTools.has(tool.name));
 		return { ...options, task, sideChat, permissions, readFiles: new Map(), readDelivery };
 	}
 	permissions.canCallTool = (tool) => callAllowed(tool) && (tool.name !== askUserQuestionName || options.observer.askUser?.available() === true);

@@ -14,7 +14,7 @@ import { normalizeSkillSettings } from '../settings/defaults';
 import { isWithinPath } from '../../tools/support/pathUtils';
 
 export const INSTALLER_ID = 'scribe:skill-installer';
-const installerGuide = '帮助用户列出官方精选技能，或安装官方精选技能、公开 GitHub 仓库中指定的技能目录。列出精选技能用 list_curated_skills，安装用 install_skill。输入仓库目录链接或精选技能名称，由安装预览让用户指定保存位置。';
+const installerGuide = 'Help the user list official curated skills or install an official curated skill or a specified skill directory from a public GitHub repository. Use list_curated_skills to list curated skills and install_skill to install one. Pass a repository directory URL or curated skill name; the installation preview lets the user choose where to save it.';
 export interface SkillReviewActions {
 	draft(content: string, save: (text: string, target?: string) => Promise<void>, signal: AbortSignal, roots: string[]): Promise<boolean>;
 	install(preview: ImportPreview, save: (target?: string) => Promise<void>, signal: AbortSignal, roots: string[]): Promise<boolean>;
@@ -66,7 +66,7 @@ export function createSkillRegistry(app: App, settings: ScribeSettings, save: ()
 		}));
 		const ids = new Set(local.map((item) => item.id));
 		const items: DiscoveredSkill[] = [...local, ...live.filter((item) => !ids.has(item.id)), {
-			id: INSTALLER_ID, name: 'skill-installer', description: '从官方精选列表或公开 GitHub 仓库安装技能。',
+			id: INSTALLER_ID, name: 'skill-installer', description: 'Install skills from the official curated list or a public GitHub repository.',
 			sourceLabel: '聊天安装入口', sourceKind: 'installer', enabled: true, manual: true, implicit: false,
 		}];
 		return { items, issues };
@@ -76,18 +76,21 @@ export function createSkillRegistry(app: App, settings: ScribeSettings, save: ()
 	}
 	async function readSource(skill: DiscoveredSkill, file: string): Promise<string> {
 		if (skill.id === INSTALLER_ID) {
-			if (file !== 'SKILL.md') throw new Error('安装入口没有配套文件。');
+			if (file !== 'SKILL.md') throw new Error('The installer entry has no companion files.');
 			return installerGuide;
 		}
 		return skill.managed ? library.readFile(skill.managed, file) : skillText(skillDirectory(skill), file);
 	}
-	async function modelText(skill: DiscoveredSkill, file: string, source: string, legacy = false): Promise<string> {
+	async function modelText(skill: DiscoveredSkill, file: string, source: string, ignoreMcp = false, legacy = false): Promise<string> {
 		if (file !== 'SKILL.md' || skill.id === INSTALLER_ID) return source;
 		const statuses = await Promise.all((skill.dependencies ?? []).map(async (dependency) => {
-			const status = await checkDependency(dependency, { pluginVersion, mcpConnected: legacy ? undefined : mcpConnected });
-			return skill.managed ? `${status.name}：${status.detail}` : `外部工具服务 ${status.name} ${status.ready ? '已连接' : '尚未连接'}。`;
+			const status = await checkDependency(dependency, { pluginVersion, mcpConnected: ignoreMcp ? undefined : mcpConnected });
+			if (legacy) return skill.managed ? `${status.name}：${status.detail}` : `外部工具服务 ${status.name} ${status.ready ? '已连接' : '尚未连接'}。`;
+			const detail = dependency.type === 'mcp' && status.ready ? 'connected'
+				: status.detail === '未发现所需工具' ? 'required tool not found' : status.detail;
+			return skill.managed ? `${status.name}: ${detail}` : `External tool service ${status.name} is ${status.ready ? 'connected' : 'not connected'}.`;
 		}));
-		return statuses.length ? source + '\n\n当前依赖状态\n' + statuses.join('\n') : source;
+		return statuses.length ? source + (legacy ? '\n\n当前依赖状态\n' : '\n\nCurrent dependency status\n') + statuses.join('\n') : source;
 	}
 	async function sharedDirectory(path: string) {
 		const actual = await realpath(path);
@@ -96,13 +99,13 @@ export function createSkillRegistry(app: App, settings: ScribeSettings, save: ()
 		if (isWithinPath(config, actual) || isWithinPath(canonicalConfig, actual)) throw new Error('请选择 Obsidian 配置目录以外的技能文件夹。');
 		return actual;
 	}
-	async function commit(preview: ImportPreview, signal: AbortSignal, target?: string) {
+	async function commit(preview: ImportPreview, signal: AbortSignal, target?: string, checkAccess?: () => void) {
 		signal.throwIfAborted();
 		if (target) {
 			await sharedDirectory(target);
-			await installSharedPackage(library.previewPackage(preview), target, () => options().sharedDirectories, signal);
+			await installSharedPackage(library.previewPackage(preview), target, () => options().sharedDirectories, signal, checkAccess);
 		}
-		else await library.install(preview, signal);
+		else await library.install(preview, signal, checkAccess);
 		notify();
 	}
 	return {
@@ -130,7 +133,7 @@ export function createSkillRegistry(app: App, settings: ScribeSettings, save: ()
 			notify();
 		},
 		isCreator(skill: DiscoveredSkill) {
-			return skill.managed === 'skill-creator' && skill.sourceLabel === '内置';
+			return skill.managed === 'skill-creator' && skill.sourceKind === 'builtin';
 		},
 		async read(skill: DiscoveredSkill, file = 'SKILL.md'): Promise<string> {
 			return modelText(skill, file, await readSource(skill, file));
@@ -141,33 +144,36 @@ export function createSkillRegistry(app: App, settings: ScribeSettings, save: ()
 		},
 		async readRecorded(receipt: SkillReadReceipt, folders: string[]): Promise<string> {
 			const skill = (await list([], '', folders)).find((s) => s.enabled && s.id === receipt.id && (!receipt.name || s.name === receipt.name));
-			if (!skill) throw new Error('技能已停用或不在当前授权范围内。');
+			if (!skill) throw new Error('Skill is disabled or outside the current authorized scope.');
 			const source = await readSource(skill, receipt.file);
 			// 老记录的摘要包含依赖提示。新记录按原文件核对，不受之后依赖状态变化影响。
-			const checked = receipt.fileDigest === undefined ? await modelText(skill, receipt.file, source, true) : source;
-			if (skillReadDigest(checked) !== (receipt.fileDigest ?? receipt.digest)) throw new Error('技能文件已变化。');
+			const matches = receipt.fileDigest !== undefined
+				? skillReadDigest(source) === receipt.fileDigest
+				: skillReadDigest(await modelText(skill, receipt.file, source, true, false)) === receipt.digest
+					|| skillReadDigest(await modelText(skill, receipt.file, source, true, true)) === receipt.digest;
+			if (!matches) throw new Error('Skill file has changed.');
 			return source;
 		},
-		async propose(content: string, signal: AbortSignal, work?: (active: boolean) => void) {
+		async propose(content: string, signal: AbortSignal, work?: (active: boolean) => void, checkAccess?: () => void) {
 			const saved = await waitForSkillReview(work, signal, () => review.draft(content, async (text, target) => {
 				const preview = await library.previewDraft(text);
 				try {
-					if (!target && preview.status !== 'new') throw new Error('已有同名技能，请更改草稿名称后保存。');
-					await commit(preview, signal, target);
+					if (!target && preview.status !== 'new') throw new Error('A skill with this name already exists; rename the draft before saving.');
+					await commit(preview, signal, target, checkAccess);
 				} finally { library.discard(preview); }
 			}, signal, [...options().sharedDirectories]));
-			return saved ? '技能草稿已保存。' : '用户已取消，草稿未安装。';
+			return saved ? 'Skill draft saved.' : 'User cancelled; draft was not installed.';
 		},
-		async install(source: string, signal: AbortSignal, work?: (active: boolean) => void) {
+		async install(source: string, signal: AbortSignal, work?: (active: boolean) => void, checkOutbound?: () => void, checkAccess?: () => void) {
 			const stack = /^mcode-stack(?:\/(ronny|jiachen|req-tpm|youfang))?$/u.exec(source);
 			const url = stack ? `https://github.com/MiniMax-AI/mcode-stack/tree/main/stacks/${stack[1] ?? 'ronny'}`
 				: /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(source)
 				? 'https://github.com/openai/skills/tree/main/skills/.curated/' + source : source;
-			const preview = await library.previewGithub(url, signal);
+			const preview = await library.previewGithub(url, signal, checkOutbound);
 			try {
 				const saved = await waitForSkillReview(work, signal,
-					() => review.install(preview, (target) => commit(preview, signal, target), signal, [...options().sharedDirectories]));
-				return saved ? `已安装 ${preview.name}。` : '用户已取消安装。';
+					() => review.install(preview, (target) => commit(preview, signal, target, checkAccess), signal, [...options().sharedDirectories]));
+				return saved ? `Installed ${preview.name}.` : 'User cancelled installation.';
 			} finally { library.discard(preview); }
 		},
 		creatorPath: join(library.directory, 'skill-creator', 'SKILL.md'),

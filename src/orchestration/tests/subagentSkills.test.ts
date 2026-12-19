@@ -51,7 +51,7 @@ function reviewResults(request: ModelRequest): ToolCall[] {
 	const processed = new Set(request.messages.filter(({ toolName, isError }) => toolName === 'review_subagent_result' && !isError)
 		.map(({ toolCallId }) => toolCallId));
 	const prompt = request.messages.flatMap(({ promptSections }) => promptSections ?? [])
-		.filter(({ tag, text }) => tag === 'collaboration-update' && text.startsWith('协作资料\n')).at(-1);
+		.filter(({ tag, text }) => tag === 'collaboration-update' && text.startsWith('Collaboration update\n')).at(-1);
 	const notes = prompt ? JSON.parse(prompt.text.slice(prompt.text.indexOf('\n') + 1)) as Partial<SubagentNote>[] : [];
 	for (const note of notes) {
 		if (note.kind === 'result' && note.review?.status === 'pending' && note.id && !processed.has('review-' + note.id)) {
@@ -171,7 +171,7 @@ const readExample = (id: string): ToolCall[] => [{id:'sample',name:'read_skill',
 void test('继承完整对话的子任务沿用手动压缩摘要', async (t) => {
 	const result = await delegate(t, { parent: '分工核对。', child: '查找资料。', forkCompacted: true, childCalls: () => [] });
 	const inherited = result.childRequests[0]!.messages.map(promptText).join('\n');
-	assert.match(result.childRequests[0]?.system ?? '', /你是(?:独立)?子助手/u);
+	assert.match(result.childRequests[0]?.system ?? '', /You are an independent subagent/u);
 	assert.match(inherited, /核对规则已确认/u);
 	assert.doesNotMatch(inherited, /压缩前的材料/u);
 });
@@ -193,7 +193,7 @@ void test('用户直接选择的子 Agent 立即使用角色模型和点选技�
 	assert.ok(result.childRequests[0]?.messages.flatMap(({ promptSections }) => promptSections ?? [])
 		.some(({ tag, text }) => tag === 'subagent-assignment' && text === '核对任务涉及的材料。'));
 	assert.ok(result.parentRequests[0]?.messages.flatMap(({ promptSections }) => promptSections ?? [])
-		.some(({ tag, text }) => tag === 'subagent-state' && text.includes('用户选定的子助手 proofreader')));
+		.some(({ tag, text }) => tag === 'subagent-state' && text.includes('User-selected subagent proofreader')));
 	assert.ok(result.childRequests[0]?.messages.some((message) => promptText(message).includes('核稿时先检查来源')));
 	assert.ok(result.parentRequests.some(({ messages }) => messages.some(({ toolName }) => toolName === 'review_subagent_result')));
 	assert.equal(result.state.status, 'done', result.state.error);
@@ -256,7 +256,7 @@ void test('明确选定了创建和安装技能后，只读子任务仍不能创
 		assert.ok(!result.childRequests[0]!.tools.some((tool) => tool.name === name));
 		const rejected = result.state.messages.find((m) => m.toolName === name);
 		assert.equal(rejected?.isError,true);
-		assert.match(rejected.content,/未授权/u);
+		assert.match(rejected.content,/not authorized/u);
 	}
 	assert.deepEqual(result.dialogs,[]);
 });

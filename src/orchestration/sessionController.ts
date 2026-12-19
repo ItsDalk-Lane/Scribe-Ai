@@ -23,7 +23,7 @@ import { matchesApprovedPlan, submittedPlan } from '../interaction/chatPlan';
 import { connectPlanRun } from './context/planRun';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { chatTaskReadTools } from '../tools/chatTaskTools';
-import { isTestCleanupInstruction, isTestConversationTitle } from '../tools/conversationTools';
+import { isTestCleanupInstruction, isTestConversationTitle, type ConversationCommit } from '../tools/conversationTools';
 import { isModelAvailable, isPdfAnalysisModelAvailable, isProviderEnabled, isTextModel, videoModelFor } from './settings/modelAvailability';
 import { createSkillRun } from './context/skillRun';
 import { bindSkillMentions, SkillSteeringError } from '../skills/mentions';
@@ -33,6 +33,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import type { App, FileSystemAdapter } from 'obsidian';
+import type { UiLanguage } from '../interaction/uiLanguage';
+import { statusPhaseIntent } from '../runtime/responseIntent';
 import { logScope } from '../communication/diagnostics';
 import { createCredentialStore } from '../communication/credentials';
 import { meteredService } from './meteredService';
@@ -168,13 +170,13 @@ async function runTask(
 	selection: RunContext['model'],
 	signal: AbortSignal,
 	observer: RunObserver,
-	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive }: {
+	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive, uiLanguage }: {
 		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; sideSnapshot?: ConversationSnapshot;
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
 		executionMode?: ExecutionMode; models?: RunModels; subagents?: ReturnType<typeof createSubagentController>; child?: ChildRunOptions; skills?: SkillRegistry; goal?: ChatGoal; localState?: LocalState;
 		saveApprovalMode?: SaveApprovalMode; annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>;
-		interactive?: boolean;
+		interactive?: boolean; uiLanguage?: UiLanguage;
 	} = {},
 ): Promise<RunState> {
 	const { providerId, model } = selection;
@@ -260,7 +262,7 @@ async function runTask(
 	let claimedTask = false;
 	let state: RunState;
 	try {
-		if (delivery && !sameQueuedDestination(delivery.route, route)) throw new Error('目标接收方已变化，请重新发起。');
+		if (delivery && !sameQueuedDestination(delivery.route, route)) throw new Error('Target recipient changed. Resubmit.');
 		const conversationId = task.request.conversationId;
 			const loaded = sideSnapshot ?? restored?.conversation ?? child?.snapshot ?? await conversations.load(conversationId);
 			if (!sideSnapshot && !child && loaded.kind !== task.request.conversationKind
@@ -364,7 +366,7 @@ async function runTask(
 				} : {}),
 				...(intent !== 'review' && conversationHistory(modelHistory, Boolean(side), workspace, vaultRoot)),
 			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), () => runMode,
-			localState && ((commandCwd, command) => localState.isCommandApproved(commandCwd, command, generic ? cwd : undefined)));
+			localState && ((commandCwd, command, scope) => localState.isCommandApproved(commandCwd, command, generic ? cwd : undefined, scope)));
 			if (interactive && !dialog && !generic && !intent && !task.request.goalRound
 				&& !task.request.conversationSource && !task.request.subagentNotice) ctx.automationDraft = true;
 			ctx.previousWorkspace = saved.runs.at(-1)?.request.workspace ?? (saved.runs.length ? vaultWorkspace(vaultRoot) : undefined);
@@ -446,13 +448,14 @@ async function runTask(
 					const receipt = parseSkillReadReceipt(content);
 					if (receipt && skills) {
 						try { return await skills.readRecorded(receipt, folders); }
-						catch { return '历史技能资料已失去授权或内容不再一致。'; }
+						catch { return 'Historical skill material is no longer authorized or its contents changed.'; }
 					}
 					return undefined;
 				};
 				ctx.replaySideSkill = (message) => message.toolName === 'read_skill' ? replay(message.content) : undefined;
 			}
 			ctx.delegatedRun = Boolean(delivery);
+			ctx.uiLanguage = uiLanguage;
 			ctx.diagnosticOwner = side?.parent ?? conversationId;
 			if (side) ctx.agreements = [];
 			if (!side && !delivery && !dialog && intent !== 'review') {
@@ -472,7 +475,7 @@ async function runTask(
 						&& task.request.instruction === goal.objective && (goal.criteria?.[0] ?? goal.objective) === goal.objective) {
 						const command = goalExitCommand(goal.objective);
 						if (command) ctx.goalCommand = { id: goalCommandCallPrefix + task.id, name: configuredShellTool(settings.shellPreference),
-							input: { command, cwd: '.', timeout: FOREGROUND_WAIT_MS, intent: '核对用户指定的命令退出码' } };
+							input: { command, cwd: '.', timeout: FOREGROUND_WAIT_MS, intent: statusPhaseIntent('goal-command-check', uiLanguage) } };
 					}
 				}
 				ctx.destinationCheck = (request, address, fingerprint) => {
@@ -804,6 +807,7 @@ export function createSessionController(
 	mediaVideos?: Pick<import('./mediaVideoJobs').MediaVideoJobs, 'forget' | 'restore' | 'dispose' | 'markTemporary'>,
 	/** 笔记批注：引用笔记时把批注段落紧接在笔记原文之后。 */
 	annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>,
+	getUiLanguage?: () => UiLanguage,
 ): SessionController {
 	const activity = createConversationActivity();
 	const active = new Map<string, ManagedRun & { conversationId: string; controller: AbortController; steering: Steering }>();
@@ -895,8 +899,8 @@ export function createSessionController(
 	const savedModes = new Map<string, ExecutionMode>();
 	const savedMode = (id: string) => localState?.savedExecutionMode(id) ?? savedModes.get(id);
 	const modeFor = (id: string) => savedMode(id) ?? 'ask';
-	async function saveMode(id: string, mode: ExecutionMode) {
-		if (localState) await localState.saveExecutionMode(mode, id, false);
+	async function saveMode(id: string, mode: ExecutionMode, check?: () => void) {
+		if (localState) await localState.saveExecutionMode(mode, id, false, check);
 		else savedModes.set(id, mode);
 	}
 	const saveApprovalMode: SaveApprovalMode = async (id, taskId, mode) => {
@@ -906,7 +910,7 @@ export function createSessionController(
 	const subagents = createSubagentController(settings, conversations,
 		(task, model, signal, observer, executionMode, child) => logScope.run(task.request.conversationId.toLowerCase(),
 				() => runTask(task, app, settings, runtime, conversations, model, signal, observer, {
-					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, annotations, saveApprovalMode,
+					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(),
 					restored: child.restored && { run: child.restored, conversation: child.snapshot },
 				})), (model, restored) => restored ? restoredModel(modelChoice(model)) : selectedModel(model), models,
 		shellJobs && ((id, agents) => shellJobs.stopSubagents(id, agents)),
@@ -933,7 +937,7 @@ export function createSessionController(
 			try {
 				const run = launch(request.conversationId, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime,
 					conversations, selection, signal, activityObserver(bridge.observer, request.conversationId),
-					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode }));
+					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.() }));
 				void run.result.then((state) => bridge.finish(state), () => bridge.finish());
 				return 'started';
 			} catch {
@@ -954,7 +958,7 @@ export function createSessionController(
 			activity.observeReply(conversationId, event);
 		} };
 	}
-	async function archive(id: string, archived: boolean, expected?: ConversationSummary) {
+	async function archive(id: string, archived: boolean, expected?: ConversationSummary, check?: () => void, grouped = false) {
 		const key = id.toLowerCase();
 		if (disposed || deleting.has(key) || archiving.has(key) || waking.has(key)) throw new Error('对话当前不可用。');
 		archiving.add(key);
@@ -965,29 +969,30 @@ export function createSessionController(
 					throw new Error('运行中的对话不能归档。');
 				}
 			}
-			await conversations.setArchived(id, archived, expected);
+			await conversations.setArchived(id, archived, expected, check);
 		} finally {
 			archiving.delete(key);
-			activity.indexChanged(id);
+			if (!grouped) activity.indexChanged(id);
 		}
 	}
-	async function renameConversation(id: string, title: string, expected?: ConversationSummary) {
+	async function renameConversation(id: string, title: string, expected?: ConversationSummary, check?: () => void) {
 		if (disposed || deleting.has(id.toLowerCase())) throw new Error('对话当前不可用。');
-		await conversations.rename(id, title, expected);
+		await conversations.rename(id, title, expected, check);
 		activity.indexChanged(id);
 	}
-	async function deleteLockedConversation(id: string, expected?: ConversationSummary, signal?: AbortSignal) {
+	async function deleteLockedConversation(id: string, expected?: ConversationSummary, signal?: AbortSignal, check?: () => void, removed?: () => void) {
 		signal?.throwIfAborted();
-		const stop = async () => { await shellJobs?.stopConversation(id, true); };
+		const stop = async () => { check?.(); await shellJobs?.stopConversation(id, true); };
 		if (conversations.prepareDeletion && shellJobs?.list(id).some(job => job.content === undefined || job.saveFailed)) {
 			const before = expected ?? (await conversations.list(id))[0];
 			if (!before) throw new MissingConversationError('对话不存在。');
 			expected = await conversations.prepareDeletion(id, before, stop, shellJobs?.pendingCommands?.(id));
 		} else await stop();
 		signal?.throwIfAborted();
+		check?.();
 		mediaVideos?.forget(id);
 		const workspace = localState ? await conversations.workspaceRecord?.(id).catch(() => undefined) : undefined;
-		try { await conversations.delete(id, expected, signal); }
+		try { await conversations.delete(id, expected, signal, check, removed); }
 		catch (error) { mediaVideos?.restore(id); throw error; }
 		localState?.forgetWorkspaceReceipt(id, workspace?.workspace.version);
 		activity.forgetReply(id);
@@ -1012,27 +1017,31 @@ export function createSessionController(
 			deleting.delete(key);
 		}
 	}
-	async function removeConversationBatch(targets: ConversationSummary[], signal: AbortSignal) {
+	async function removeConversationBatch(targets: ConversationSummary[], signal: AbortSignal, commit?: ConversationCommit) {
 		if (disposed) throw new Error('插件已关闭。');
 		signal.throwIfAborted();
 		const keys = targets.map(({ id }) => id.toLowerCase());
-		if (keys.some(key => deleting.has(key) || archiving.has(key))) throw new Error('待删除清单中有对话正在删除或归档。');
+		if (keys.some(key => deleting.has(key) || archiving.has(key))) throw new Error('A listed conversation is being deleted or archived.');
 		keys.forEach(key => deleting.add(key));
 		const deletedIds: string[] = [];
 		try {
 			for (const { id } of targets) await subagents.controls.load(id);
 			if (targets.some(({ id }) => conversationIsBusy(id.toLowerCase()) || subagents.busy(id))) {
-				throw new Error('待删除清单中有对话正在运行，请先停止任务。');
+				throw new Error('A listed conversation is running. Stop its task first.');
 			}
 			const current = new Map<string, ConversationSummary>();
 			for (const row of await conversations.list(targets.length === 1 ? targets[0]!.id : undefined)) current.set(row.id, row);
 			if (targets.some(row => !sameConversation(current.get(row.id), row))) {
-				throw new Error('待删除的对话在审批期间已变化，请重新核对整批清单。');
+				throw new Error('A conversation changed during approval. Recheck the full deletion list.');
 			}
 			for (const row of targets) {
 				try {
-					await deleteLockedConversation(row.id, row, signal);
-					deletedIds.push(row.id);
+					const removed = () => {
+						deletedIds.push(row.id);
+						commit?.record({ kind: 'deleted', ids: [...deletedIds] });
+					};
+					await deleteLockedConversation(row.id, row, signal, commit?.check, removed);
+					if (deletedIds.at(-1) !== row.id) removed();
 				} catch (error) {
 					activity.indexChanged(row.id);
 					return { deletedIds, failure: `${row.id}: ${error instanceof Error ? error.message : String(error)}` };
@@ -1043,24 +1052,34 @@ export function createSessionController(
 			keys.forEach(key => deleting.delete(key));
 		}
 	}
-	async function forkFrom(id: string, taskId?: string) {
+	async function forkFrom(id: string, taskId?: string, commit?: ConversationCommit) {
 		if (removingWorkspace || deleting.has(id.toLowerCase())) throw new Error('工作区或对话正在删除。');
 		workspaceChanges++;
 		try {
-			const branch = await conversations.fork(id, taskId);
 			const source = await conversations.workspaceRecord?.(id);
-			if (localState && conversations.saveWorkspace) {
-				const workspace = source?.workspace ?? vaultWorkspace(workspaceVault());
-				const inherited = { workspace, locked: true as const };
-				await conversations.saveWorkspace(branch.id, inherited, async () => () => {
-					if (workspaceSigned(inherited.workspace, localState)) return;
-					if (!source || localState.workspaceReceipt(id) === workspaceReceipt(source)) {
-						localState.saveWorkspaceReceipt(branch.id, workspaceReceipt(inherited));
-					}
-				});
-				branch.workspace = workspace;
+			const workspace = source?.workspace ?? vaultWorkspace(workspaceVault());
+			const inherited = { workspace, locked: true as const };
+			commit?.check();
+			const branch = await conversations.fork(id, taskId, commit?.check, workspace.mode === 'directory' ? inherited : undefined);
+			commit?.record({ kind: 'conversation', id: branch.id, forked: true, pending: 'workspace' });
+			try {
+				if (localState && conversations.saveWorkspace) {
+					const confirm = () => {
+						if (workspaceSigned(workspace, localState)) return;
+						if (!source || localState.workspaceReceipt(id) === workspaceReceipt(source)) {
+							localState.saveWorkspaceReceipt(branch.id, workspaceReceipt(inherited));
+						}
+					};
+					commit?.check();
+					if (branch.workspace === workspace) confirm();
+					else await conversations.saveWorkspace(branch.id, inherited, async () => confirm, commit?.check);
+					branch.workspace = workspace;
+				}
+				return branch;
+			} catch (error) {
+				activity.indexChanged(branch.id);
+				throw error;
 			}
-			return branch;
 		} finally {
 			workspaceChanges--;
 		}
@@ -1070,7 +1089,7 @@ export function createSessionController(
 		deleteBatch: removeConversationBatch, rename: renameConversation, fork: forkFrom,
 		selection: async (model, signal) => withPreparedModels(models, () => prepareSelection(initialSelection(model), signal)),
 		route: modelRoute, routed: Boolean(models?.modelConnection),
-		async deliver(delivery, sourceSignal) {
+		async deliver(delivery, sourceSignal, commit) {
 			const { request, model, mode, source, title, route, targetTaskId, evidence } = delivery;
 			const target = request.conversationId;
 			const key = target.toLowerCase();
@@ -1079,40 +1098,48 @@ export function createSessionController(
 			sourceSignal.throwIfAborted();
 			const unsavedSideParent = target === source && request.conversationSource?.sideChat === true;
 			if (deleting.has(key) || archiving.has(key) || summary?.archived || (!summary && !delivery.creation && !unsavedSideParent)) {
-				throw new Error('目标对话当前不可投递。');
+				throw new Error('Target conversation cannot receive messages now.');
 			}
 			if (!delivery.creation) await checkWorkspace(await projectLocation(target), localState?.memoryScope);
 			modelChoice(model);
-			if (!sameQueuedDestination(route, modelRoute(model))) throw new Error('目标接收方已变化，请重新发起。');
+			if (!sameQueuedDestination(route, modelRoute(model))) throw new Error('Target recipient changed. Resubmit.');
 			const running = activeFor(target);
 			if (!targetTaskId && snapshot.runs.at(-1)?.state.taskId !== delivery.expectedTurnId) {
-				throw new Error('目标最新一轮已变化，请重新发起。');
+				throw new Error('Latest target turn changed. Resubmit.');
 			}
+			commit?.check();
 			if (targetTaskId) {
 				if (!running?.accepts || running.taskId !== targetTaskId || !sameQueuedDestination(route, running.route)) {
-					throw new Error('目标当前轮已变化，消息未投递。');
+					throw new Error('Current target turn changed. Message not delivered.');
 				}
 				const message = { id: randomUUID(), request, destination: route };
 				const delivered = acceptSteering(running.steering, message, true, evidence, delivery.activeDestination);
+				commit?.record({ kind: 'delivery', id: target, status: 'accepted' });
 				activity.delivery(source, message.id, title, delivered);
 				// 跨对话投递的结果也要留证，否则只有一条 UI 动态。
 				await conversations.append(source, [{ type: 'delivery', source, target, targetTaskId, status: 'accepted', deliveryId: message.id }]);
 				return { taskId: targetTaskId, status: 'accepted', deliveryId: message.id };
 			}
-			if (running) throw new Error('目标已开始另一轮，请重新发起。');
-			if (!delivery.creation && modeFor(target) !== mode) throw new Error('目标的执行模式已变化，请重新发起。');
+			if (running) throw new Error('Target started another turn. Resubmit.');
+			if (!delivery.creation && modeFor(target) !== mode) throw new Error('Target execution mode changed. Resubmit.');
 			if (delivery.creation) {
-				await saveMode(target, mode);
+				try {
+					await conversations.createEmpty(target, title, commit?.check, () => {
+						commit?.record({ kind: 'delivery', id: target, status: 'created' });
+					});
+					commit?.check();
+					await saveMode(target, mode, commit?.check);
+				} finally { activity.indexChanged(target); }
 				sourceSignal.throwIfAborted();
-				await conversations.createEmpty(target, title);
-				activity.indexChanged(target);
+				commit?.check();
 			}
 			const task = mainTask(request);
 			const eventBridge = activity.start(target, source, title, request, model);
 			try {
 				const run = launch(target, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime, conversations, model,
 					signal, activityObserver(eventBridge.observer, target), { steering, managed, management, delivery, rememberConversation: false,
-						executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode }));
+						executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.() }));
+				commit?.record({ kind: 'delivery', id: target, status: 'started' });
 				void run.result.then(
 					(state) => eventBridge.finish(state),
 					() => eventBridge.finish(),
@@ -1459,7 +1486,7 @@ export function createSessionController(
 						};
 						return runTask(task, app, settings, runtime, conversations, model, controller.signal,
 							observer,
-							{ sideSnapshot, side, skills, models, localState, annotations, executionMode: mode, management,
+							{ sideSnapshot, side, skills, models, localState, annotations, executionMode: mode, management, uiLanguage: getUiLanguage?.(),
 								async saveApprovalMode(id, taskId, next) {
 									await saveApprovalMode(id, taskId, next);
 									mode = next;
@@ -1522,8 +1549,9 @@ export function createSessionController(
 					}),
 				}, app.vault.configDir, () => (settings.modelOverrides[selection.providerId]?.[selection.model]?.capabilities?.tools
 					?? models?.modelCapabilities?.(selection.providerId, selection.model).tools) !== false, false, mode,
-					localState && ((path, command) => localState.isCommandApproved(path, command)));
+					localState && ((path, command, scope) => localState.isCommandApproved(path, command, undefined, scope)));
 				ctx.hookToolBudget = maxIterations;
+				ctx.uiLanguage = getUiLanguage?.();
 				ctx.record = transcript.record;
 				ctx.recordUnfinishedRequest = receipt => transcript.recordUsage({ kind: 'main-attempt', ...receipt });
 				if (localState) ctx.directoryRules = createDirectoryRules(app.vault, () => localState.directoryRulesTrusted());
@@ -1544,7 +1572,7 @@ export function createSessionController(
 				const resolved = models?.prepareModel ? await prepareSelection(selection, signal) : selection;
 				return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), {
 					replaceFromTaskId, steering, managed, management, rememberConversation, executionMode: executionMode ?? savedMode(task.request.conversationId),
-					models, subagents, skills, goal, localState, annotations, saveApprovalMode, interactive: interactiveTitle !== undefined,
+					models, subagents, skills, goal, localState, annotations, saveApprovalMode, interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(),
 				});
 			}, replaceFromTaskId !== undefined);
 			return observeInteractiveTurn(submitted, request, interactiveTitle);
@@ -1595,7 +1623,7 @@ export function createSessionController(
 				return runTask(task, app, settings, runtime, conversations, selection, signal, activityObserver(observer, task.request.conversationId), {
 					managed, management, queued: { message, address, onStarted() { accepted = true; onStarted(); } }, steering, rememberConversation,
 					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode,
-					interactive: interactiveTitle !== undefined,
+					interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(),
 				});
 			});
 			return observeInteractiveTurn(submitted, message.request, interactiveTitle, () => accepted);
@@ -1661,7 +1689,7 @@ export function createSessionController(
 				const task = { ...createTask({ ...run.request, refs }), id: taskId };
 				return runTask(task, app, settings, runtime, conversations, restoredModel(run.model), signal, activityObserver(observer, task.request.conversationId), {
 					managed, restored: { run, conversation }, steering, rememberConversation,
-					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode,
+					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(),
 				});
 			});
 		},

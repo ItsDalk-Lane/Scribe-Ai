@@ -157,7 +157,7 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 			const normalized = quote.replace(/\r\n?/gu, '\n');
 			if (locateAll(doc, records).some(p => !p.lost && !p.fuzzy && !p.record.applied
 				&& doc.slice(p.from, p.to).replace(/\r\n?/gu, '\n') === normalized)) {
-				throw new Error('目标原文有本轮共享的待处理批注。落实批注请用该条完整 annotation_key 重新提交，即使原句只出现一次。只有独立于批注的普通编辑才显式传 null。');
+				throw new Error('The target quote has a pending annotation shared in this turn. Resubmit with that annotation’s full annotation_key to apply it, even if the quote occurs once. Pass null explicitly only for an ordinary edit independent of the annotation.');
 			}
 		},
 		/** 只允许替换当前批注精确绑定的引文。返回的提交动作由文件写入成功回执触发。 */
@@ -167,7 +167,7 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 			const item = locateAll(doc, entries).find(p => p.record.id === id && !p.lost && !p.fuzzy && !p.record.applied && annotationKey(p, doc) === key);
 			const normalize = (v: string) => v.replace(/\r\n?/gu, '\n');
 			if (!annotationSettings(settings).sendWithNotes || !item || !oldText || normalize(doc.slice(item.from, item.to)) !== normalize(oldText)) {
-				throw new Error('批注已变化、已处理或与目标原文不符。请重新引用笔记核对批注。');
+				throw new Error('The annotation changed, was already applied, or no longer matches the target text. Re-reference the note to verify the annotation.');
 			}
 			const { record, from, to } = item;
 			const newline = doc.match(/\r\n|[\n\r]/u)?.[0] ?? '\n';
@@ -178,12 +178,12 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 			const verify = () => {
 				if (!annotationSettings(settings).sendWithNotes || !store.recordsOf(notePath).includes(record)
 					|| record.applied || annotationKey(item, doc, location.headings) !== key || record.from !== originalFrom || record.to !== originalTo) {
-					throw new Error('审批期间批注已变化，请重新核对。');
+					throw new Error('The annotation changed during approval; please re-verify.');
 				}
 			};
 			const [start, end] = location.lines;
-			const line = start === end ? `第 ${start} 行` : `第 ${start}–${end} 行`;
-			const reason = ['批注目标', ...(location.headings ?? []), line + '，第 ' + location.column + ' 列'].join(' · ');
+			const line = start === end ? `line ${start}` : `lines ${start}–${end}`;
+			const reason = ['Annotation target', ...(location.headings ?? []), `${line}, column ${location.column}`].join(' · ');
 			const evidence = { id: record.id, kind: record.kind, body: record.body, quote: doc.slice(from, to), ...location };
 			return { after, reason, evidence, replacement: inserted, verify,
 				async commit(saved = after) {

@@ -58,11 +58,11 @@ export async function readStoredJson(path: string): Promise<unknown> {
 	}
 }
 
-export async function writeStoredJson(path: string, data: unknown): Promise<void> {
-	await writeStoredText(path, JSON.stringify(data, null, 2) + '\n');
+export async function writeStoredJson(path: string, data: unknown, check?: () => void): Promise<void> {
+	await writeStoredText(path, JSON.stringify(data, null, 2) + '\n', check);
 }
 
-export async function writeStoredText(path: string, text: string): Promise<void> {
+export async function writeStoredText(path: string, text: string, check?: () => void, revalidate?: () => Promise<unknown>): Promise<void> {
 	const directory = dirname(path);
 	const temporary = join(directory, `.write-${randomUUID()}.tmp`);
 	if (!(await lstat(directory)).isDirectory()) throw new Error('Scribe Ai 的数据目录无效。');
@@ -74,10 +74,12 @@ export async function writeStoredText(path: string, text: string): Promise<void>
 		} finally {
 			await file.close();
 		}
+		if (revalidate) await revalidate();
+		check?.();
 		await rename(temporary, path);
-	} finally {
-		await unlink(temporary).catch((error: unknown) => {
-			if (!hasFileErrorCode(error, 'ENOENT')) throw error;
-		});
+	} catch (error) {
+		// 发布成功后临时路径已不存在。清理失败也不能掩盖原始错误。
+		await unlink(temporary).catch(() => {});
+		throw error;
 	}
 }

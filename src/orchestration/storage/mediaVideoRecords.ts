@@ -1,7 +1,7 @@
 import { isArkVideoId } from '../../communication/arkVisual';
 import { normalizeMediaDirectory } from '../settings/mediaSettings';
 import { isGeneratedMediaRef, isGeneratedVideoJobId } from './paths';
-import type { GeneratedMediaRef } from '../../types';
+import type { GeneratedMediaRef, ToolCallContext } from '../../types';
 import type { MediaJobRoute } from '../settings/mediaConnection';
 
 export const VIDEO_JOBS_SUFFIX = '.media-videos.json';
@@ -17,6 +17,11 @@ export interface SavedVideoJob {
 	requested?: string;
 	requestKey?: string;
 	pendingMedia?: GeneratedMediaRef;
+	/** 最终改名已完成，仍需复核文件才能展示。 */
+	fileCommitted?: true;
+	callerModel?: ToolCallContext['callerModel'];
+	/** 权限失效后的恢复必须由用户选中这一项，自动恢复不得代替确认。 */
+	confirmationRequired?: true;
 	media?: GeneratedMediaRef;
 	error?: string;
 	detail?: string;
@@ -50,9 +55,13 @@ export function isSavedVideoJob(value: unknown): value is SavedVideoJob {
 	try { safeDirectory = job.directory === undefined || normalizeMediaDirectory(job.directory) === job.directory; }
 	catch { return false; }
 	return isGeneratedVideoJobId(job.id) && job.state !== undefined && states.includes(job.state)
+		&& (job.callerModel === undefined || (job.callerModel && typeof job.callerModel === 'object'
+			&& typeof job.callerModel.providerId === 'string' && typeof job.callerModel.model === 'string'))
+		&& (job.fileCommitted === undefined || (job.fileCommitted === true && Boolean(job.pendingMedia || job.media)))
 		&& digest(job.credential) && digest(job.requestKey)
 		&& text(job.auditTaskId, 512) && text(job.auditModel, 256) && route(job.route) && (job.remoteId === undefined || (validRemoteVideoId(job.remoteId, Boolean(job.route)) && job.credential !== undefined)) && safeDirectory
 		&& text(job.requested, 200) && text(job.error, 400) && text(job.detail, 400)
+		&& (job.confirmationRequired === undefined || (job.confirmationRequired === true && job.state === 'paused'))
 		&& (job.state === 'ready' ? video(job.media) : job.media === undefined)
 		&& (job.pendingMedia === undefined || (video(job.pendingMedia) && job.remoteId !== undefined));
 }

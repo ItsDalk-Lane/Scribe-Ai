@@ -29,7 +29,7 @@ export function mediaConnection(settings: ScribeSettings, secrets: ToolContext['
 	return { adapter, key, endpoint, baseUrl, identity };
 }
 
-export function guardedMediaFetch(fetcher: ArkFetch, endpoint: string, confirm: () => void, onSend?: () => void): typeof fetch {
+export function guardedMediaFetch(fetcher: ArkFetch, endpoint: string, confirm: () => void): typeof fetch {
 	const origin = new URL(endpoint).origin;
 	return (input, init) => {
 		confirm();
@@ -38,7 +38,6 @@ export function guardedMediaFetch(fetcher: ArkFetch, endpoint: string, confirm: 
 		return fetcher(input, { ...init, redirect: 'error' }, (actual) => {
 			confirm();
 			if (actual.href !== url.href) throw new Error('媒体请求的接收地址已变化。');
-			onSend?.();
 			return Promise.resolve();
 		});
 	};

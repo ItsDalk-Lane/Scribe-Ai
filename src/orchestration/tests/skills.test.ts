@@ -77,15 +77,15 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	assert.equal(identities.length, 2);
 	const project = first.messages.flatMap(({ promptSections }) => promptSections ?? []).find(({ tag }) => tag === 'available-skills')?.text ?? '';
 	const localReference = identities.find(({ source }) => source === '小说 · outline')!.id;
-	const personalReference = identities.find(({ source }) => source === '共享目录 shared')!.id;
-	assert.ok(project.split('\n').includes(JSON.stringify([{ name: 'outline', source: '共享目录 shared' }, '整理章节提纲'])));
+	const personalReference = identities.find(({ source }) => source === 'shared directory shared')!.id;
+	assert.ok(project.split('\n').includes(JSON.stringify([{ name: 'outline', source: 'shared directory shared' }, '整理章节提纲'])));
 	assert.doesNotMatch(project, /s_[\w-]{12}|只适用于本轮|read_skill/u);
 	assert.match(personalReference, /^s_[\w-]{12}$/u);
 	const readByName = (source?: string) => executor.execute({ id: 'read-name', name: 'read_skill',
 		input: { id: 'outline', ...(source && { source }) } }, { ...ctx, app });
-	assert.match((await readByName()).content, /多个同名技能/u);
+	assert.match((await readByName()).content, /Multiple skills share this name/u);
 	assert.equal(parseSkillReadReceipt((await readByName('小说 · outline')).content)?.id, local.id);
-	assert.equal(parseSkillReadReceipt((await readByName('共享目录 shared')).content)?.id, personal.id);
+	assert.equal(parseSkillReadReceipt((await readByName('shared directory shared')).content)?.id, personal.id);
 	assert.equal((await readByName('其他来源')).isError, true);
 	const localReceipt = await runtime.read(localReference, 'example.md', 0);
 	assert.equal((JSON.parse(localReceipt.split('\n').at(-1)!) as { id: string }).id, local.id);
@@ -113,14 +113,14 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	assert.equal(skillReadName(skillResult, oldReceipt), 'outline');
 	assert.equal(await registry.readRecorded(oldReceipt, request.skillScope!), localText);
 	connected = true;
-	assert.match(await registry.read(personal), /外部工具服务 example 已连接/u);
+	assert.match(await registry.read(personal), /External tool service example is connected/u);
 	assert.equal(await registry.readRecorded(oldReceipt, request.skillScope!), localText);
 	assert.equal(await registry.readRecorded(skillReceipt, request.skillScope!), localText);
-	await assert.rejects(registry.readRecorded(skillReceipt, []), /不在当前授权范围/u);
+	await assert.rejects(registry.readRecorded(skillReceipt, []), /outside the current authorized scope/u);
 	await writeFile(local.id, localText + '\n修改后的内容');
-	await assert.rejects(registry.readRecorded(skillReceipt, request.skillScope!), /文件已变化/u);
+	await assert.rejects(registry.readRecorded(skillReceipt, request.skillScope!), /Skill file has changed/u);
 	await writeFile(local.id, localText.replace('name: outline', 'name: renamed'));
-	await assert.rejects(runtime.read(local.id, 'example.md', 0), /需要用户点名/);
+	await assert.rejects(runtime.read(local.id, 'example.md', 0), /explicit user selection/u);
 	assert.doesNotMatch(await runtime.list(0), /"renamed"/);
 	await writeFile(local.id, localText);
 	const receipt = await runtime.read(personalReference, 'example.md', 0);
@@ -131,11 +131,11 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	const call: Message = { role: 'assistant', content: '', toolCalls: [{ id: 'read1', name: 'read_skill', input: { id: personalReference, file: 'example.md' } }] };
 	const result: Message = { role: 'tool', content: receipt, toolCallId: 'read1', toolName: 'read_skill' };
 	const next = await builder.build(ctx, [initial, call, result], 100_000);
-	assert.match(next.messages.find(({ toolCallId }) => toolCallId === 'read1')!.content, /个人资源内容[\s\S]*下一页 offset=20000/u);
+	assert.match(next.messages.find(({ toolCallId }) => toolCallId === 'read1')!.content, /个人资源内容[\s\S]*Next page offset=20000/u);
 	assert.ok(!next.messages.find(({ toolCallId }) => toolCallId === 'read1')!.content.includes(root));
 	assert.doesNotMatch(receipt, /资源内容/u);
 	await writeFile(join(shared, 'outline/example.md'), '已更新的资源');
-	assert.match((await builder.build(ctx, [initial, call, result], 100_000)).messages.find(({ toolCallId }) => toolCallId === 'read1')!.content, /重新读取/u);
+	assert.match((await builder.build(ctx, [initial, call, result], 100_000)).messages.find(({ toolCallId }) => toolCallId === 'read1')!.content, /re-read/iu);
 	// Windows 上创建文件符号链接需要开发者模式或管理员权限。
 	if (process.platform !== 'win32') {
 		await symlink(join(root, 'outside'), join(shared, 'outline/outside.md'));
@@ -144,21 +144,21 @@ void test('技能从真实文件发现，点名首次投递，自动加载按页
 	}
 	await registry.library.install(await registry.library.previewLocal(join(vault, '小说', '.agents', 'skills', 'outline')));
 	const managed = (await registry.list()).find((skill) => skill.managed === 'outline')!;
-	assert.match(await registry.read(managed), /example：已连接/u);
+	assert.match(await registry.read(managed), /example: connected/u);
 	assert.equal((await registry.library.checkDependencies('outline'))[0]?.ready, true);
 	connected = false;
 	assert.equal((await registry.library.checkDependencies('outline'))[0]?.ready, false);
-	assert.match(await registry.read(personal), /外部工具服务 example 尚未连接/u);
+	assert.match(await registry.read(personal), /External tool service example is not connected/u);
 	config.skillSettings!.sharedDirectories = [];
 	assert.equal((await lookup({ id: personalReference })).isError, true);
-	assert.equal((await readByName('共享目录 shared')).isError, true);
+	assert.equal((await readByName('shared directory shared')).isError, true);
 	const revoked = await builder.build(ctx, [initial, ...listings], 100_000);
 	for (const { toolName } of listings.filter((m) => m.role === 'tool')) {
-		assert.match(revoked.messages.find((m) => m.toolName === toolName)?.content ?? '', /目录已失效/u);
+		assert.match(revoked.messages.find((m) => m.toolName === toolName)?.content ?? '', /catalog is stale/u);
 	}
-	await assert.rejects(runtime.read(personalReference, 'SKILL.md', 0), /不在本轮/);
+	await assert.rejects(runtime.read(personalReference, 'SKILL.md', 0), /outside this turn/u);
 	await registry.setEnabled(local.id, false);
-	await assert.rejects(registry.readRecorded(skillReceipt, request.skillScope!), /技能已停用/u);
+	await assert.rejects(registry.readRecorded(skillReceipt, request.skillScope!), /Skill is disabled/u);
 	await assert.rejects(builder.build(ctx, [initial], 100_000), /已停用/);
 	const tiny = renderSkillCatalog(list, { ...config.skillSettings!, catalogBudgetMaxTokens: 1 });
 	assert.ok(tiny.omitted.length && tiny.list === '');
@@ -203,7 +203,7 @@ void test('扫描缺项时仍能按当前笔记推荐和读取技能，手动选
 	const next = await other.project([taskMessage(request)], true);
 	assert.match(next.guidance, /"meeting"/u);
 	assert.doesNotMatch(next.guidance, /"weekly"|"research"/u);
-	await assert.rejects(other.read(weekly, 'SKILL.md', 0), /不在本轮/u);
+	await assert.rejects(other.read(weekly, 'SKILL.md', 0), /outside this turn/u);
 	const attached = { ...request, refs: [{ path: '研究/文献/来源.md' }] };
 	const withAttachment = await createSkillRun(registry, attached, 32_000, signal).project([taskMessage(attached)], true);
 	assert.match(withAttachment.guidance, /"research"/u);
@@ -226,7 +226,7 @@ void test('扫描缺项时仍能按当前笔记推荐和读取技能，手动选
 	assert.match(pair.map((item) => item.text).join('\n\n'), /meeting/u);
 	await writeSkill('weekly', '会议/另一天.md');
 	await assert.rejects(preview.beforeSend!(), /技能权限或目录已变化/u);
-	await assert.rejects(current.read(weekly, 'SKILL.md', 0), /不在本轮/u);
+	await assert.rejects(current.read(weekly, 'SKILL.md', 0), /outside this turn/u);
 });
 
 void test('用户选定的共享保存目标独立于本库，重复安装保留原件', async (t) => {
@@ -255,7 +255,7 @@ void test('创建预览只写入确认的位置，同名草稿保留原件', asy
 	const signal = new AbortController().signal;
 	const draft = '---\nname: review-example\ndescription: 检查保存位置\n---\n原文';
 	await registry.propose(draft, signal);
-	await assert.rejects(registry.propose(draft + '修改', signal), /同名/);
+	await assert.rejects(registry.propose(draft + '修改', signal), /already exists/u);
 	assert.match(await registry.library.readFile('review-example', 'SKILL.md'), /原文$/);
 	target = shared;
 	await registry.propose(draft + '共享', signal);

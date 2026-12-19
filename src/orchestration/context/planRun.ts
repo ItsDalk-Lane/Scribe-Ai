@@ -19,27 +19,28 @@ export function connectPlanRun(ctx: RunContext, store: Pick<ConversationStore, '
 		canRequestPath: (path, operation) => policy().canRequestPath?.(path, operation) === true,
 		canCallTool: (tool) => policy().canCallTool(tool),
 		canSendOutbound: () => policy().canSendOutbound(),
+		isPreApproved: approval => policy().isPreApproved?.(approval) === true,
 	};
 	const canEnter = () => !task.request.intent && !task.request.approvedPlanTaskId && !task.request.goalRound && !task.request.target && canSwitch();
 	const requirePlanning = () => {
 		signal.throwIfAborted();
-		if (task.request.intent !== 'plan') throw new Error('当前任务不在计划模式。');
+		if (task.request.intent !== 'plan') throw new Error('Current task is not in Plan mode.');
 	};
 	ctx.plan = {
 		path: temporary ? '' : path,
 		canEnter,
 		async enter() {
 			signal.throwIfAborted();
-			if (!canEnter()) throw new Error('当前任务无法进入计划模式。');
+			if (!canEnter()) throw new Error('Current task cannot enter Plan mode.');
 			const readonlyTask = { ...task, request: { ...task.request, intent: 'plan' as const } };
 			const planning = await createRunContext(readonlyTask, ctx, configDir, toolsEnabled);
 			signal.throwIfAborted();
-			if (!canEnter()) throw new Error('有工作正在执行，无法切换到计划模式。');
+			if (!canEnter()) throw new Error('Work is currently in progress; cannot switch to Plan mode.');
 			await store.append(conversationId, [{ type: 'plan-enter', taskId: task.id }]);
 			restricted = planning.permissions;
 			task.request.intent = 'plan';
 			onSwitch();
-			return `已进入只读计划模式。用 SubmitPlan 一步保存并提交完整计划，请用户确认。${temporary ? '' : ' 计划草案位置 ' + path}`;
+			return `Entered read-only Plan mode. Use SubmitPlan to save and submit the complete plan in one step for user confirmation.${temporary ? '' : ' Plan draft path: ' + path}`;
 		},
 		async read() {
 			requirePlanning();
@@ -57,7 +58,7 @@ export function connectPlanRun(ctx: RunContext, store: Pick<ConversationStore, '
 			const prior = await store.readPlanDraft(conversationId, task.id);
 			await store.savePlanDraft(conversationId, task.id, { markdown, submitted: true },
 				prior ? planRevision(prior.markdown) : undefined);
-			return '计划已提交，等待用户确认。';
+			return 'Plan submitted; awaiting user confirmation.';
 		},
 	};
 }

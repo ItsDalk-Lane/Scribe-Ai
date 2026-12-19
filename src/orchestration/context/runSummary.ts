@@ -10,13 +10,13 @@ function materialLine(message: Message, call?: ToolCall): string {
 	if (isSkillReadResult(message.toolName) || opaque.has(message.toolName ?? '') || message.subagentActivity
 		|| message.incomplete || message.progressUpdate || message.local || message.role === 'system') return '';
 	if (message.role !== 'tool') return message.content.trim()
-		? (message.role === 'user' ? '用户原话：' : '助手记录：') + excerpt(message.content, 280) : '';
-	const outcome = message.skipped ? '未执行' : message.isError ? '未成功' : message.isError === false ? '已完成' : '结果待核对';
+		? (message.role === 'user' ? 'User message: ' : 'Assistant record: ') + excerpt(message.content, 280) : '';
+	const outcome = message.skipped ? 'not executed' : message.isError ? 'failed' : message.isError === false ? 'completed' : 'unverified';
 	const args = call?.input as Record<string, unknown> | undefined;
 	const target = args?.file_path ?? args?.notebook_path ?? args?.command ?? args?.taskId;
 	const receipt = message.content;
-	const detail = receipt.length > 360 ? excerpt(receipt, 270) + '\n尾部：' + receipt.slice(-90).replace(/^[\uDC00-\uDFFF]/u, '') : receipt;
-	return `${message.toolName ?? '工具'} ${outcome}${typeof target === 'string' ? ' ' + JSON.stringify(excerpt(target, 180)) : ''}：${detail}`;
+	const detail = receipt.length > 360 ? excerpt(receipt, 270) + '\nTail: ' + receipt.slice(-90).replace(/^[\uDC00-\uDFFF]/u, '') : receipt;
+	return `${message.toolName ?? 'Tool'} ${outcome}${typeof target === 'string' ? ' ' + JSON.stringify(excerpt(target, 180)) : ''}: ${detail}`;
 }
 
 export function createRunSummarizer(ctx: RunContext, save: (summary: RunSummary) => Promise<void>,
@@ -41,7 +41,7 @@ export function createRunSummarizer(ctx: RunContext, save: (summary: RunSummary)
 				if (!line) continue;
 				const read = message.role === 'tool' ? readEvidence(message, ctx.task.request.instruction) : undefined;
 				if (read) {
-					const receipt = `Read 已完成：${read.header}`;
+					const receipt = `Read completed: ${read.header}`;
 					if (read.requested && read.lines.length) requested.push([receipt, ...read.lines].join('\n'));
 					else {
 						reads.push([receipt, ...read.lines].join('\n'));

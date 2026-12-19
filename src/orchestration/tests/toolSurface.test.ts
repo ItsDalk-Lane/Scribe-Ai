@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { Buffer } from 'node:buffer';
+import fs, { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { App } from 'obsidian';
 import { createModelService } from '../../communication/providers';
@@ -14,16 +15,22 @@ import { createRunState } from '../../runtime/runState';
 import { createToolCoordinator } from '../../runtime/toolCoordinator';
 import { emptyModelResponse, fixtureToolIntents } from '../../runtime/tests/agentFixture';
 import { createToolLayer } from '../../tools';
+import { automationDraftTool } from '../../tools/automationDraftTool';
 import { createMediaTools } from '../../tools/external/mediaTools';
 import { createMcpManager } from '../../tools/external/mcp';
 import { normalizeMcpSettings } from '../../tools/external/mcpConfig';
 import { createWebSearchService } from '../../tools/external/webTools';
 import { normalizeWebSearchSettings } from '../../tools/external/webSearchSettings';
+import { subagentRequestTool } from '../../tools/subagentTools';
+import { assertBuiltinTool, assertEnglishTool } from '../../tools/tests/toolLanguage';
 import type { CredentialStore, ModelRequest, ModelResponse, ModelService, RunObserver, RuntimeLayer, ToolCall, Transport } from '../../types';
+import { repeatedOperation } from '../../tools/toolCatalog';
 import { createContextBuilder } from '../context/contextBuilder';
 import { promptText } from '../context/promptXml';
 import { createSkillRegistry } from '../context/skills';
+import { workspaceToolDescription } from '../context/workspacePrompt';
 import { createSessionController } from '../sessionController';
+import { queuedModelDestination } from '../settings/modelConnection';
 import { normalizeSettings } from '../settings/defaults';
 import { createConversationStore } from '../storage/conversationStore';
 import { initializeLocalState } from '../storage/localState';
@@ -33,7 +40,7 @@ import { testSecretStorage } from './testSecretStorage';
  * 量测真实入口最终发给模型的工具数组，作为后续重构的基线。
  * 装配照搬生产入口（工具层全量注册 → 上下文组装 → 会话执行），只把出站流换成记录替身。
  * 设置 SCRIBE_TOOL_SURFACE=1 打印明细表。
- * 常规首包不超过 10 个独立工具，逐场景限制序列化字符数。指定服务直出和已激活的能力单独验证。
+ * 常规首包不超过 20 个独立工具。与上下文预算保持一致，同时限制序列化后的字符数和 UTF-8 字节数。
  */
 
 // 真实目录里的文字模型：能力与上下文窗口都由生产解析入口给出，不手工声明。
@@ -41,13 +48,15 @@ const providerId = 'openai';
 const model = 'gpt-5.2';
 
 interface Surface {
-	count: number;
 	chars: number;
+	count: number;
+	bytes: number;
 	names: string[];
 }
 
 function surfaceOf(request: ModelRequest): Surface {
-	return { count: request.tools.length, chars: JSON.stringify(request.tools).length,
+	const json = JSON.stringify(request.tools);
+	return { count: request.tools.length, chars: json.length, bytes: Buffer.byteLength(json),
 		names: request.tools.map(({ name }) => name).sort() };
 }
 
@@ -132,8 +141,29 @@ async function assembly(t: TestContext, stream: ModelService['stream'], configur
 	const sessions = createSessionController(app, settings, runtime, store, service.thinkingOptions,
 		{ ...service, send: () => assert.fail('量测不应发起辅助模型请求') }, tools.shellJobs, skills, undefined, localState);
 	t.after(() => { sessions.dispose(); mcp.dispose(); });
-	return { sessions, store, cwd };
+	return { sessions, store, cwd, registry: tools.registry, settings, localState, destination: queuedModelDestination({ providerId, model }, service.modelConnection) };
 }
+
+void test('内置工具、按需工具和动态生成的参数说明统一使用英文', async t => {
+	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => emptyModelResponse(''));
+	const { registry } = await assembly(t, stream, true, [], true);
+	const draft = automationDraftTool(async () => assert.fail('仅检查定义'), async () => []);
+	const all = [...registry.all(), ...draft()];
+	for (const name of ['ObsidianSearch', 'BrowserExtract', 'DraftAutomation', 'web_search', 'report_to_parent']) {
+		assert.ok(all.some(tool => tool.name === name), name);
+	}
+	for (const tool of all) {
+		assertBuiltinTool(tool);
+		const workspace = workspaceToolDescription(tool);
+		assertEnglishTool(workspace);
+		assert.doesNotMatch(JSON.stringify([workspace.description, workspace.inputSchema]), /\bvault\b/iu, tool.name);
+	}
+	const report = subagentRequestTool(registry.find('report_to_parent')!, {
+		canSpawn: false, canAskParent: true, receiptAudit: true, execute: async () => assert.fail('仅检查定义'),
+	}, false);
+	assert.match(JSON.stringify(report.inputSchema), /receipt_groups/u);
+	assertEnglishTool(report);
+});
 
 // 主聊、侧聊和计划都有输入区，界面会提供结构化提问入口；子助手没有。
 const asking: RunObserver = { askUser: { available: () => true, request: () => assert.fail('量测不应发起结构化提问') } };
@@ -155,22 +185,24 @@ async function mainRound(t: TestContext, executionMode: 'ask' | 'full-access', c
 
 const print = process.env.SCRIBE_TOOL_SURFACE === '1';
 
-/** 断言个数与字符数上限，失败信息带上场景与实测数字；开关打开时用测试诊断输出明细。 */
-function guard(t: TestContext, label: string, request: ModelRequest, baseline: { count: number; maxChars: number }): void {
+/** 固定原方案的字符预算，同时保留运行时字节预算。 */
+function guard(t: TestContext, label: string, request: ModelRequest, baseline: { count: number; maxChars: number; maxBytes: number }): void {
 	const measured = surfaceOf(request);
-	if (print) t.diagnostic(`${label} | 工具 ${measured.count} 个 | ${measured.chars} 字符 | ${measured.names.join(', ')}`);
+	if (print) t.diagnostic(`${label} | 工具 ${measured.count} 个 | ${measured.chars} 字符 | ${measured.bytes} 字节 | ${measured.names.join(', ')}`);
+	request.tools.forEach(assertEnglishTool);
 	assert.equal(measured.count, baseline.count,
 		`${label} 工具个数变化：实测 ${measured.count}，基线 ${baseline.count}；清单 ${measured.names.join(', ')}`);
-	assert.ok(measured.chars <= baseline.maxChars,
-		`${label} 工具序列化字符数超出上限：实测 ${measured.chars}，上限 ${baseline.maxChars}`);
+	assert.ok(measured.chars <= baseline.maxChars, label + ' 字符数超出上限 ' + measured.chars + ' > ' + baseline.maxChars);
+	assert.ok(measured.bytes <= baseline.maxBytes,
+		`${label} 工具序列化字节数超出上限：实测 ${measured.bytes}，上限 ${baseline.maxBytes}`);
 }
 
 void test('工具面基线：主对话（ask）', async (t) => {
-	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 9, maxChars: 5_600 });
+	guard(t, '主对话 ask', await mainRound(t, 'ask'), { count: 9, maxChars: 5_600, maxBytes: 6_550 });
 });
 
 void test('工具面基线：主对话（完全访问）', async (t) => {
-	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 9, maxChars: 5_600 });
+	guard(t, '主对话 full-access', await mainRound(t, 'full-access'), { count: 9, maxChars: 5_600, maxBytes: 6_550 });
 });
 
 void test('NotebookEdit follows the chat workspace instead of the vault index alone', async (t) => {
@@ -213,7 +245,7 @@ void test('工具面基线：侧聊', async (t) => {
 	const { names } = surfaceOf(request);
 	assert.ok(!names.includes('ShellJobOutput'), '没有后台命令的侧聊无需查看输出');
 	assert.ok(!names.includes('ShellJobStop'), '没有后台命令的侧聊无需停止工具');
-	guard(t, '侧聊', request, { count: 10, maxChars: 6_000 });
+	guard(t, '侧聊', request, { count: 11, maxChars: 6_900, maxBytes: 7_200 });
 });
 
 void test('工具面基线：计划模式', async (t) => {
@@ -224,7 +256,7 @@ void test('工具面基线：计划模式', async (t) => {
 	const state = await sessions.submit({ conversationId, instruction: '整理一份计划。', refs: [], intent: 'plan' }, asking).result;
 	assert.equal(state.status, 'done', state.error);
 	assert.equal(requests.length, 1);
-	guard(t, '计划模式', requests[0]!, { count: 8, maxChars: 4_900 });
+	guard(t, '计划模式', requests[0]!, { count: 8, maxChars: 4_900, maxBytes: 6_000 });
 });
 
 void test('工具面基线：子助手（只读探索与可写分工）', async (t) => {
@@ -248,12 +280,12 @@ void test('工具面基线：子助手（只读探索与可写分工）', async 
 		const agent = agents.find((item) => item.role === role)!;
 		const request = requests.find((item) => item.sessionId === agent.id);
 		assert.ok(request, `没有捕获到 ${role} 子助手的请求`);
-		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 7, maxChars: 4_100 } : { count: 9, maxChars: 5_700 });
+		guard(t, `子助手 ${role}`, request, role === 'explorer' ? { count: 7, maxChars: 4_100, maxBytes: 5_200 } : { count: 9, maxChars: 5_700, maxBytes: 6_450 });
 	}
 });
 
 void test('工具面基线：主对话（已开搜索与长期记忆）', async (t) => {
-	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 10, maxChars: 5_900 });
+	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 10, maxChars: 5_900, maxBytes: 7_000 });
 });
 
 /** 从真实会话入口走一遍搜索与调用，防止候选清单只在组装请求时存在。 */
@@ -264,13 +296,16 @@ async function channelRound(t: TestContext, intent?: 'plan') {
 		if (step === 2) {
 			const result = request.messages.find(({ toolCallId }) => toolCallId === 'find');
 			if (intent) return calls([{ id: 'use', name: 'call_tool', input: { name: 'ListConversations', arguments: {} } }]);
-			const { tools: [tool] } = JSON.parse(result?.content ?? '') as { tools: ModelRequest['tools'] };
+			const { tools: [route] } = JSON.parse(result?.content ?? '') as { tools: { name: string; direct: boolean }[] };
+			assert.deepEqual(route, { name: 'ListConversations', direct: true });
+			const tool = request.tools.find(item => item.name === route.name);
 			assert.ok(tool);
+			assertEnglishTool(tool);
 			assert.deepEqual(tool.inputSchema, {
 				type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 50 }, cursor: { type: 'string' }, archived: { type: 'boolean' },
-					title_contains: { type: 'string', description: '只筛选标题包含指定文字的对话，忽略大小写。' },
-					test_candidates: { type: 'boolean', description: '筛选测试对话候选，排除当前对话。省略 archived 时覆盖未归档和已归档。' } },
-				required: [], additionalProperties: false,
+					title_contains: { type: 'string', description: 'Case-insensitive title substring.' },
+					test_candidates: { type: 'boolean', description: 'Find test conversations except this one. Omit archived to include both active and archived chats.' }, intent: { type: 'string' } },
+				required: ['intent'], additionalProperties: false,
 			});
 			return calls([{ id: 'use', name: 'call_tool', input: { name: tool.name, arguments: { limit: 1 } } }]);
 		}
@@ -307,9 +342,9 @@ for (const query of ['对话管理 列出 删除 会话', 'conversation list del
 			const found = JSON.parse(resultFor('find')?.content ?? '') as { tools: ModelRequest['tools'] };
 			const [list, remove] = found.tools;
 			assert.deepEqual(found.tools.map(({ name }) => name), ['ListConversations', 'DeleteConversation']);
-			assert.deepEqual(remove?.inputSchema, {
-				type: 'object', properties: { conversation_ids: { type: 'array', items: { type: 'string' }, minItems: 1, uniqueItems: true } },
-				required: ['conversation_ids'], additionalProperties: false,
+			assert.deepEqual(request.tools.find(item => item.name === remove?.name)?.inputSchema, {
+				type: 'object', properties: { conversation_ids: { type: 'array', items: { type: 'string' }, minItems: 1, uniqueItems: true }, intent: { type: 'string' } },
+				required: ['conversation_ids', 'intent'], additionalProperties: false,
 			});
 			if (!resultFor('list')) return calls([{ id: 'list', name: 'call_tool', input: { name: list?.name, arguments: { test_candidates: true, limit: 50 } } }]);
 			const result = JSON.parse(resultFor('list')?.content ?? '') as { totalCandidates: number; conversations: { id: string; archived: boolean }[] };
@@ -357,11 +392,11 @@ void test('首包交付已选短笔记，追问无需重选即可编辑同一版
 	let approvals = 0;
 	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, (request) => {
 		const text = request.messages.map(promptText).join('\n');
-		if (requests.length <= 2) assert.match(text, /<selected-material>\n笔记\.md（已附完整原文）\n旧标题/u);
-		else assert.doesNotMatch(text, /笔记\.md（已附完整原文）\n旧标题/u);
+		if (requests.length <= 2) assert.match(text, /<selected-material>\n笔记\.md \(full text attached verbatim\)\n旧标题/u);
+		else assert.doesNotMatch(text, /笔记\.md \(full text attached verbatim\)\n旧标题/u);
 		if (requests.length === 1) {
-			assert.match(request.system ?? '', /已附完整原文时，可据此发起局部编辑/u);
-			assert.match(text, /选区\.md（已附第 2–2 行原文）\n可见段/u);
+			assert.match(request.system ?? '', /When the full current text is attached/iu);
+			assert.match(text, /选区\.md \(lines 2–2 attached verbatim\)\n可见段/u);
 			assert.doesNotMatch(text, /未授权段|未选择正文|过长正文|配置正文/u);
 			return emptyModelResponse('已核对旧标题和可见段。');
 		}
@@ -423,7 +458,7 @@ void test('追问复用请求中实际保留的上一轮完整读取，文件改
 	assert.equal(await readFile(file, 'utf8'), '新词\n保留的下一行');
 	await writeFile(file, '旧词\n用户更新过的下一行');
 	const stale = await submit('再确认一下旧词都要改。');
-	assert.match(stale.messages.find(({ toolCallId }) => toolCallId === 'edit-5')?.content ?? '', /读取其最新内容/u);
+	assert.match(stale.messages.find(({ toolCallId }) => toolCallId === 'edit-5')?.content ?? '', /check the latest contents/u);
 	assert.equal(approvals, 1);
 	assert.equal(await readFile(file, 'utf8'), '旧词\n用户更新过的下一行');
 });
@@ -449,13 +484,14 @@ void test('浏览器定义按需返回，关闭核心插件时调用结果进入
 				const result = request.messages.find(item => item.toolCallId === 'find');
 				const found = JSON.parse(result?.content ?? '') as { tools: ModelRequest['tools'] };
 				assert.deepEqual(found.tools.map(tool => tool.name).sort(), ['BrowserAct', 'BrowserExtract', 'BrowserMerge', 'BrowserRead']);
+				found.tools.forEach(assertEnglishTool);
 				assert(found.tools.every(tool => tool.inputSchema.properties));
 				return calls([{ name: 'call_tool', id: 'read', input: { name: 'BrowserRead', arguments: {} } }]);
 			}
 			default: {
 				const failure = request.messages.find(item => item.toolCallId === 'read');
 				assert(failure?.isError);
-				assert.match(failure.content, /设置 → 核心插件 → 网页浏览器/u);
+				assert.match(failure.content, /Settings → Core plugins → Web viewer/u);
 				return emptyModelResponse('请在设置的核心插件中启用网页浏览器，然后重试。');
 			}
 		}
@@ -509,7 +545,7 @@ void test('并行查到的本机能力只在紧接的请求一起展开，用过
 	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
 		const names = request.tools.map(tool => tool.name);
 		if (++step === 1) {
-			assert.ok(names.length <= 10);
+			assert.ok(names.length <= 20);
 			return calls(queries.map((query, i) => ({ id: 'query-' + i, name: 'search_tools', input: { query } })));
 		}
 		if (step === 2) {
@@ -517,7 +553,7 @@ void test('并行查到的本机能力只在紧接的请求一起展开，用过
 			return calls([{ name: 'Glob', id: 'use', input: { pattern: '*.md' } }]);
 		}
 		assert.ok(!request.messages.find(message => message.toolCallId === 'use')?.isError);
-		assert.ok(names.length <= 10 && names.includes('Glob') && !names.includes('BrowserMerge'), names.join());
+		assert.ok(names.length <= 20 && names.includes('Glob') && !names.includes('BrowserMerge'), names.join());
 		return emptyModelResponse('核对完毕。');
 	});
 	const { sessions } = await assembly(t, stream, true, [], true);
@@ -532,7 +568,7 @@ void test('明确网页任务首轮直接提供内置浏览器，站点无关，
 	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
 		const names = request.tools.map(tool => tool.name);
 		if (++step === 1) {
-			assert.ok(names.length <= 10);
+			assert.ok(names.length <= 20);
 			for (const name of ['Glob', 'BrowserRead', 'BrowserAct', 'BrowserExtract', 'BrowserMerge', 'search_tools']) assert.ok(names.includes(name), name);
 			assert.ok(!names.includes('Bash') && !names.includes('web_search'));
 			assert.doesNotMatch(request.messages.map(promptText).join(''), /<(?:available-skills|available-subagents)>/u);
@@ -547,7 +583,7 @@ void test('明确网页任务首轮直接提供内置浏览器，站点无关，
 			return emptyModelResponse('查询结束。');
 		}
 		if (step === 5) {
-			assert.ok(names.includes('BrowserExtract') && names.includes('BrowserMerge') && names.length <= 10, names.join());
+			assert.ok(names.includes('BrowserExtract') && names.includes('BrowserMerge') && names.length <= 20, names.join());
 			return emptyModelResponse('按任务选用内置浏览器。');
 		}
 		const found = request.messages.find(m => m.toolCallId === 'find');
@@ -582,7 +618,7 @@ void test('按用途直接选择批量取证、终端、备份与委派，清单
 		const state = await sessions.submit({ conversationId, instruction, refs: [] }, asking, undefined, { executionMode: 'full-access' }).result;
 		assert.equal(state.status, 'done', state.error);
 		const names = requests.at(-1)!.tools.map(t => t.name);
-		assert.ok(names.length <= 10 && names.includes(expected) && names.includes('Read') && names.includes('search_tools'), names.join(','));
+		assert.ok(names.length <= 20 && names.includes(expected) && names.includes('Read') && names.includes('search_tools'), names.join(','));
 	}
 });
 
@@ -590,7 +626,7 @@ void test('网页任务按需打开命令后保留系统前缀，命令返回非
 	let step = 0;
 	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
 		const names = request.tools.map(t => t.name);
-		assert.ok(names.length <= 10 && names.includes('BrowserExtract') && names.includes('search_tools'));
+		assert.ok(names.length <= 20 && names.includes('BrowserExtract') && names.includes('search_tools'));
 		switch (++step) {
 			case 1: return calls([{ name: 'search_tools', id: 'find-command', input: { query: 'Bash' } }]);
 			case 2:
@@ -619,7 +655,9 @@ void test('中英文用途查询连续切换，前两位命中后下轮可用，
 	const cases = [
 		['用终端运行命令', 'Bash'], ['extract paragraphs from a browser page', 'BrowserExtract'],
 		['利用 DOM 分段抓取网页正文', 'BrowserExtract'], ['合并校验浏览器导出文本', 'BrowserMerge'],
-		['批量读取笔记', 'run_code'], ['跨笔记做汇总统计', 'run_code'],
+		['批量读取笔记', 'run_code'], ['批量读取笔记原文', 'ReadFiles'], ['跨笔记做汇总统计', 'run_code'],
+		['批量修改多个文件', 'BatchFiles'], ['批量新建待办', 'BatchTasks'], ['归档所有对话', 'ArchiveConversations'],
+		['统计全部对话标题', 'run_code'], ['后台运行两分钟', 'Bash'],
 		['make a backup copy of this file', 'BackupFile'], ['从备份恢复文件', 'RestoreFile'],
 		['把写作偏好保存到长期记忆', 'MemorySave'], ['新增待办', 'TaskCreate'],
 		['create a task', 'TaskCreate'], ['按属性和标签检索笔记', 'ObsidianSearch'],
@@ -628,12 +666,14 @@ void test('中英文用途查询连续切换，前两位命中后下轮可用，
 		['查命令回执和退出码', 'SearchChatHistory'], ['previous command receipt', 'SearchChatHistory'],
 		['create directory folder mkdir 新建目录', 'Bash'], ['创建文件夹', 'Bash'],
 		['读取文件 文本 预览', 'Read'], ['预览文件内容', 'Read'],
+		['搜索公开网页', 'web_search'], ['匹配行', 'Grep'], ['多选', 'AskUserQuestion'],
+		['可见元素', 'BrowserExtract'], ['合并暂存', 'BrowserMerge'], ['固定结构', 'set_response_schema'],
 	] as const;
 	let index = 0;
 	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
 		if (seed) return emptyModelResponse('首轮记录。');
 		const available = request.tools.map(tool => tool.name);
-		assert.ok(available.length <= 10, available.join(','));
+		assert.ok(available.length <= 20, available.join(','));
 		if (index) {
 			const [query, expected] = cases[index - 1]!;
 			const result = request.messages.find(m => m.toolCallId === 'find-' + index);
@@ -664,7 +704,7 @@ void test('标题检索仅返回命中过的对话，翻页不得混用过滤条
 	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
 		if (!active) return emptyModelResponse('样本。');
 		const names = request.tools.map(tool => tool.name);
-		assert.ok(names.includes('ListConversations') && names.length <= 10);
+		assert.ok(names.includes('ListConversations') && names.length <= 20);
 		const first = request.messages.find(m => m.toolCallId === 'first');
 		if (++step === 1) return calls([{ id: 'first', name: 'ListConversations', input: { title_contains: 'sCrIbE', limit: 1 } }]);
 		assert.ok(first && !first.isError);
@@ -706,7 +746,7 @@ void test('回查已有命令回执优先提供历史，重新执行仍可使用
 		const state = await sessions.submit({ conversationId, instruction, refs: [] }, asking, undefined, { executionMode: 'full-access' }).result;
 		assert.equal(state.status, 'done', state.error);
 		const names = requests.at(-1)!.tools.map(tool => tool.name);
-		assert.ok(names.length <= 10 && expected.every(name => names.includes(name)) && absent.every(name => !names.includes(name)), instruction + names.join());
+		assert.ok(names.length <= 20 && expected.every(name => names.includes(name)) && absent.every(name => !names.includes(name)), instruction + names.join());
 	}
 });
 
@@ -716,8 +756,8 @@ void test('并列否定不提升终端，正向任务和同轮用户原话完整
 	for (const [instruction, count, expected] of [
 		['只读核对 #项目 的属性值和行号，只交付表格。不要联网或执行终端命令。', 3, 'ObsidianSearch'],
 		['请用内置浏览器打开 https://example.test/ 提取正文，不使用终端和外部搜索。', 5, 'BrowserExtract'],
-		['Make a backup copy without running scripts or using the terminal.', 10, 'BackupFile'],
-		['不要使用浏览器，请在终端执行测试。', 10, 'Bash'],
+		['Make a backup copy without running scripts or using the terminal.', 11, 'BackupFile'],
+		['不要使用浏览器，请在终端执行测试。', 11, 'Bash'],
 		['请不要调用任何工具，直接回答。', 0, ''],
 		['Please do not use any tools. Summarize this paragraph.', 0, ''],
 	] as const) {
@@ -731,4 +771,537 @@ void test('并列否定不提升终端，正向任务和同轮用户原话完整
 		if (expected) assert.ok(names.includes(expected), instruction);
 		if (expected !== 'Bash') assert.ok(!names.includes('Bash'), instruction);
 	}
+});
+
+void test('按需对话操作在审批后复核权限，部分完成保留真实编号和下一步', async t => {
+	for (const fault of ['revoked', 'rename', 'workspace', 'mode', 'none']) {
+		let peer = '', pending = false, approved = false, branch = '';
+		const fork = fault === 'workspace' || fault === 'mode';
+		const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => {
+			if (!pending) return emptyModelResponse('结束');
+			pending = false;
+			return calls([{ id: 'change', name: 'call_tool', input: {
+				name: fork ? 'ForkConversation' : 'UpdateConversation',
+				arguments: fork ? { conversation_id: peer } : { conversation_id: peer, archived: true, title: 'after' },
+			} }]);
+		});
+		const { sessions, store, settings, localState } = await assembly(t, stream, true);
+		peer = await sessions.createConversation();
+		await sessions.submit({ conversationId: peer, instruction: '测试', refs: [] }, asking, undefined, { executionMode: 'ask' }).result;
+		await sessions.renameConversation(peer, 'before');
+		const conversationId = await sessions.createConversation();
+		const list = store.list.bind(store);
+		store.list = async (...args) => {
+			const rows = await list(...args);
+			if (fault === 'revoked' && approved && args[0] === peer) {
+				settings.modelOverrides = { [providerId]: { [model]: { capabilities: { tools: false } } } };
+			}
+			return rows;
+		};
+		if (fault === 'rename') store.rename = async () => { throw new Error('rename fault'); };
+		if (fork) {
+			const create = store.fork.bind(store);
+			store.fork = async (...args) => {
+				const result = await create(...args);
+				assert.equal(branch, '');
+				branch = result.id;
+				return result;
+			};
+			const save = store.saveWorkspace!.bind(store);
+			store.saveWorkspace = async (...args) => {
+				if (fault === 'workspace' && args[0] === branch) throw new Error('workspace fault');
+				return save(...args);
+			};
+			const mode = localState.saveExecutionMode.bind(localState);
+			localState.saveExecutionMode = async (...args) => {
+				if (fault === 'mode' && args[1] === branch) throw new Error('mode fault');
+				return mode(...args);
+			};
+		}
+		pending = true;
+		const state = await sessions.submit({ conversationId, instruction: '测试', refs: [] },
+			{ ...asking, approve: async () => { approved = true; return true; } }, undefined, { executionMode: 'ask' }).result;
+		assert.ok(approved);
+		const row = (await list(peer)).find(item => item.id === peer)!;
+		assert.equal(row.title, fault === 'none' ? 'after' : 'before');
+		assert.equal(Boolean(row.archived), fault === 'rename' || fault === 'none');
+		if (fault === 'revoked') { assert.equal(state.status, 'failed'); continue; }
+		const receipt = requests.at(-1)!.messages.find(message => message.role === 'tool');
+		assert.ok(receipt && receipt.role === 'tool');
+		assert.equal(receipt.isError, fault !== 'none');
+		if (fork) assert.ok(branch && (await list(branch)).some(item => item.id === branch));
+		assert.ok(JSON.stringify(receipt.content).includes(fork ? branch : peer));
+		const saved = (await store.load(conversationId)).runs.at(-1)!.state.messages.find(message => message.role === 'tool');
+		assert.ok(saved?.role === 'tool' && saved.execution?.progress?.kind === 'conversation');
+		assert.equal(saved.execution.progress.pending, fault === 'none' ? undefined : fault);
+	}
+});
+
+void test('审批后核对列表时撤销工具权限，批量删除、新建和投递均不得改变目标', async t => {
+	for (const name of ['DeleteConversation', 'CreateConversation', 'SendConversationMessage']) {
+		let pending = false, hit = false, approved = false, peer = '';
+		const instruction = name === 'DeleteConversation' ? '删除指定对话' : '向目标对话发送消息 hello';
+		const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => {
+			if (!pending) return emptyModelResponse('结束');
+			pending = false;
+			const args = name === 'DeleteConversation' ? { conversation_ids: [peer] } : name === 'CreateConversation'
+				? { message: 'hello', title: 'created' } : { message: 'hello', authorization: instruction, conversation_id: peer };
+			return calls([{ id: 'change', name: 'call_tool', input: { name, arguments: args } }]);
+		});
+		const { sessions, store, settings } = await assembly(t, stream, true);
+		peer = await sessions.createConversation();
+		await sessions.submit({ conversationId: peer, instruction: '测试', refs: [] }, asking, undefined, { executionMode: 'ask' }).result;
+		const conversationId = await sessions.createConversation();
+		const list = store.list.bind(store);
+		store.list = async (...args) => {
+			const rows = await list(...args);
+			if (approved && !hit) {
+				settings.modelOverrides = { [providerId]: { [model]: { capabilities: { tools: false } } } };
+				hit = true;
+			}
+			return rows;
+		};
+		pending = true;
+		const state = await sessions.submit({ conversationId, instruction, refs: [] }, { ...asking,
+			approve: async () => { approved = true; return true; } }, undefined, { executionMode: 'ask' }).result;
+		assert.ok(hit, name);
+		assert.equal(state.status, 'failed');
+		assert.equal(requests.length, 2);
+		assert.deepEqual((await list()).map(row => row.id).sort(), [peer, conversationId].sort());
+		assert.equal((await store.load(peer)).runs.length, 1);
+	}
+});
+
+void test('真实投递和分叉按主记录区分撤权、清理、已写入及无法核实，进度随消息与审计恢复', async t => {
+	for (const fault of ['revoke', 'stat', 'stat-persistent', 'partial', 'close', 'unknown', 'fork-clean', 'fork-dirty']) {
+		const fork = fault.startsWith('fork');
+		let peer = '', pending = false, approved = false;
+		const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => {
+			if (!pending) return emptyModelResponse('结束');
+			pending = false;
+			return calls([{ id: 'publish', name: 'call_tool', input: {
+				name: fork ? 'ForkConversation' : 'CreateConversation',
+				arguments: fork ? { conversation_id: peer } : { title: 'created', message: 'hello' },
+			} }]);
+		});
+		const { sessions, store, settings, cwd } = await assembly(t, stream, true);
+		const directory = join(dirname(cwd), 'conversations');
+		peer = await sessions.createConversation();
+		await sessions.submit({ conversationId: peer, instruction: '原对话', refs: [] }, asking).result;
+		const id = await sessions.createConversation();
+		const newLog = (path: string) => approved && path.startsWith(directory + sep) && path.endsWith('.jsonl')
+			&& !path.includes(peer) && !path.includes(id);
+		let file = '', hit = false, removed = false;
+		const { open, unlink, rename } = fs;
+		const move = t.mock.method(fs, 'rename', async (...args: Parameters<typeof rename>) => {
+			await rename(...args);
+			if (fork && newLog(String(args[1]))) file = String(args[1]);
+		});
+		const cleanup = t.mock.method(fs, 'unlink', async (...args: Parameters<typeof unlink>) => {
+			if (fork && file && args[0] === file) {
+				removed = true;
+				if (fault === 'fork-dirty') throw new Error('cleanup');
+			}
+			return unlink(...args);
+		});
+		const hook = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+			const path = String(args[0]);
+			if (file === path && ((fork && !hit) || fault === 'unknown')) {
+				hit = true;
+				throw new Error('readback');
+			}
+			const handle = await open(...args);
+			if (!fork && !file && newLog(path)) {
+				file = path;
+				if (fault.startsWith('stat')) {
+					t.mock.method(handle, 'stat', async () => { hit = true; throw new Error('stat'); }, fault === 'stat' ? { times: 1 } : {});
+				} else if (fault === 'partial') {
+					const append = handle.appendFile.bind(handle);
+					handle.appendFile = async () => { hit = true; await append('{"type":'); throw new Error('partial'); };
+				} else if (fault === 'revoke') {
+					assert.equal((await handle.stat()).size, 0);
+					settings.modelOverrides = { [providerId]: { [model]: { capabilities: { tools: false } } } };
+					hit = true;
+				} else {
+					const close = handle.close.bind(handle);
+					handle.close = async () => { await close(); hit = true; throw new Error('close'); };
+				}
+			}
+			return handle;
+		});
+		const ends: unknown[] = [];
+		const append = store.append.bind(store);
+		store.append = async (target, entries, ...rest) => {
+			for (const row of entries) if (row.type === 'audit' && row.audit.kind === 'tool' && row.audit.phase === 'end') {
+				ends.push([row.audit.ok, row.audit.code, row.audit.progress]);
+			}
+			return append(target, entries, ...rest);
+		};
+		try {
+			pending = true;
+			await sessions.submit({ conversationId: id, instruction: '创建对话', refs: [] },
+				{ ...asking, approve: async () => { approved = true; return true; } }, undefined, { executionMode: 'ask' }).result;
+		} finally {
+			hook.mock.restore();
+			cleanup.mock.restore();
+			move.mock.restore();
+		}
+		assert.ok(hit && file, fault);
+		assert.equal(removed, fork);
+		const reopened = createConversationStore(directory, undefined, directory, undefined, true);
+		const added = (await reopened.list()).filter(row => row.id !== peer && row.id !== id);
+		const saved = (await reopened.load(id)).runs.at(-1)!.state.messages.find(message => message.role === 'tool');
+		assert.ok(saved?.isError);
+		if (fault === 'revoke' || fault === 'stat' || fault === 'fork-clean') {
+			assert.equal(added.length, 0);
+			await assert.rejects(fs.stat(file), { code: 'ENOENT' });
+			assert.equal(saved.execution?.progress, undefined);
+			if (fault === 'revoke') assert.equal(requests.length, 2);
+			continue;
+		}
+		const incomplete = fault === 'stat-persistent' || fault === 'partial';
+		const target = dirname(file).split(sep).at(-1)!;
+		if (incomplete) {
+			assert.equal(added.length, 0);
+			assert.equal((await reopened.load(target)).emptySaved, undefined);
+			assert.equal((await fs.stat(file)).size, fault === 'partial' ? 8 : 0);
+		} else assert.deepEqual(added.map(row => row.id), [target]);
+		const unknown = incomplete || fault === 'unknown';
+		const progress = { kind: 'publication', operation: fork ? 'fork' : 'create', id: target, status: unknown ? 'unknown' : 'present' };
+		assert.deepEqual(saved.execution?.progress, progress);
+		assert.deepEqual(ends, [[false, unknown ? 'conversation-outcome-unknown' : 'conversation-partial', progress]]);
+		assert.ok(saved.content.includes(target));
+		assert.match(saved.content, /do not repeat/u);
+		assert.equal(requests.at(-1)?.messages.find(message => message.role === 'tool')?.content, saved.content);
+	}
+});
+
+/** 仅替换模型流，批次仍经过会话、调度、授权、落盘、下轮请求和历史重载。 */
+async function runSeries(t: TestContext, instruction: string, steps: [string, unknown][],
+	setup?: (env: Awaited<ReturnType<typeof assembly>>) => Promise<void>, approve?: RunObserver['approve'], expectedFailure?: RegExp) {
+	let index = 0;
+	const { stream, requests } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => {
+		const step = steps[index++];
+		return step ? calls([{ id: 'step-' + index, name: step[0], input: step[1] }]) : emptyModelResponse('已核对。');
+	});
+	const env = await assembly(t, stream);
+	await setup?.(env);
+	const conversationId = await env.sessions.createConversation();
+	const state = await env.sessions.submit({ conversationId, instruction, refs: [] }, { ...asking, approve },
+		undefined, { executionMode: approve ? 'ask' : 'full-access' }).result;
+	assert.equal(state.status, expectedFailure ? 'failed' : 'done', state.error);
+	if (expectedFailure) assert.match(state.error ?? '', expectedFailure);
+	const saved = await env.store.load(conversationId);
+	const receipts = saved.runs.at(-1)!.state.messages.filter(m => m.role === 'tool');
+	assert.equal(receipts.length, steps.length);
+	assert.ok(requests.every(req => req.tools.length <= 20));
+	return { ...env, requests, receipts };
+}
+
+void test('脚本拿到首份可复核证据后才向模型提供复核参数', async t => {
+	const { requests, receipts } = await runSeries(t, '统计文件夹中所有笔记的数量，并核对第一行。', [
+		['run_code', { code: 'return await tools.IntegerStats({pattern:"*.txt",field:"size"});' }],
+		['run_code', { code: 'const [r]=await tools.ReadMany(["a.txt"]); return {result:1,citations:[{source:r.source,line:1}]};' }],
+		['run_code', { verify: 'PTC-1' }],
+	], async ({ cwd }) => writeFile(join(cwd, 'a.txt'), 'size 12'));
+	for (const receipt of receipts) assert.equal(receipt.isError, false, receipt.content);
+	const inputs = requests.map(r => r.tools.find(x => x.name === 'run_code')!.inputSchema);
+	for (const input of inputs.slice(0, 2)) {
+		assert.deepEqual(input.required, ['code', 'intent']);
+		assert.doesNotMatch(JSON.stringify(input.properties), /"verify"/u);
+	}
+	assert.match(JSON.stringify(inputs[2]!.properties), /"verify"/u);
+	assert.match(receipts[2]!.content, /"verified":true/u);
+});
+
+void test('批量归档和恢复分别只交付一个回执，脚本在一次调用中读完跨页元数据', async t => {
+	const amount = process.env.SCRIBE_LARGE_BATCH === '1' ? 366 : 51;
+	const code = 'let n=0; for await(const p of tools.ConversationPages({archived:true})) n+=p.conversations.length; return {result:n};';
+	const { store, requests, receipts, registry } = await runSeries(t, '归档所有其他对话，统计全部归档对话数量，再取消所有对话的归档。', [
+		['ArchiveConversations', { archived: true, all: true }],
+		['run_code', { code }],
+		['ArchiveConversations', { archived: false, all: true }],
+	], async ({ store }) => {
+		for (let i = 0; i < amount; i++) await store.createEmpty('sample-' + i, '样本' + i);
+	});
+	for (const tool of registry.all()) if (!tool.mcp) assert.ok(repeatedOperation(tool.name), tool.name);
+	assert.equal(requests.length, 4);
+	for (const name of ['ArchiveConversations', 'run_code']) assert.ok(surfaceOf(requests[0]!).names.includes(name));
+	for (const receipt of receipts) assert.equal(receipt.isError, false, receipt.content);
+	for (const i of [0, 2]) {
+		const result = JSON.parse(receipts[i]!.content) as { changed: number; targeted: number; excludedCurrent: number; verified: boolean };
+		assert.deepEqual([result.targeted, result.changed, result.excludedCurrent, result.verified], [amount, amount, 1, true]);
+		assert.ok(receipts[i]!.content.length < 300);
+	}
+	const stats = JSON.parse(receipts[1]!.content) as { result: number; toolCalls: number };
+	assert.deepEqual([stats.result, stats.toolCalls], [amount, Math.ceil(amount / 50)]);
+	assert.equal((await store.list()).filter(row => row.archived).length, 0);
+});
+
+void test('批量归档限定快照，审批时更名的目标和新匹配项都不能跟随提交', async t => {
+	let key = '';
+	let round = 0;
+	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		if (++round === 1) return calls([{ name: 'ListConversations', id: 'list', input: { title_contains: '归类', limit: 1 } }]);
+		if (round === 2) {
+			const page = JSON.parse(request.messages.find(m => m.toolCallId === 'list')!.content) as { selection: string };
+			key = page.selection;
+			return calls([{ name: 'ArchiveConversations', id: 'set', input: { archived: true, selection: key } }]);
+		}
+		return emptyModelResponse('已核对。');
+	});
+	const { store, sessions } = await assembly(t, stream);
+	await store.createEmpty('one', '归类 1');
+	await store.createEmpty('two', '归类 2');
+	let approvals = 0;
+	const state = await sessions.submit({ conversationId: await sessions.createConversation(), instruction: '归档标题含归类的对话。', refs: [] },
+		{ ...asking, approve: async () => {
+			approvals++;
+			await sessions.renameConversation('two', '保留');
+			await store.createEmpty('three', '归类 3');
+			return true;
+		} }, undefined, { executionMode: 'ask' }).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.ok(key);
+	assert.equal(approvals, 1);
+	const receipt = state.messages.find(m => m.toolCallId === 'set')!;
+	assert.equal(receipt.isError, true);
+	assert.match(receipt.content, /"changed":1,"failed":1/);
+	assert.match(receipt.content, /"verified":false/);
+	assert.deepEqual((await store.list()).filter(r => r.archived).map(r => r.id), ['one']);
+});
+
+void test('批量归档拒绝无范围、隐式全库、空标题、混合范围和不完整的显式名单', async t => {
+	const scopes = [{}, { all: false }, { title_contains: ' ' }, { all: true, conversation_ids: ['one'] }, { conversation_ids: ['one', 'missing'] }];
+	const { receipts, store } = await runSeries(t, '归档其他对话。', scopes.map(scope =>
+		['ArchiveConversations', { archived: true, ...scope }]), async ({ store }) => store.createEmpty('one', '保留'));
+	for (const receipt of receipts) assert.ok(receipt.isError, receipt.content);
+	assert.ok(!(await store.list()).some(row => row.archived));
+});
+
+void test('批量交付多文件原文后才允许编辑，失败时保留已完成项且不跳过失败项继续', async t => {
+	const paths = ['a.md', 'b.md', 'c.md'];
+	const input = { operation: 'Edit', items: paths.map(file_path => ({ file_path })), common: { old_string: 'before', new_string: 'after' } };
+	const { cwd, requests, receipts } = await runSeries(t, '批量修改三篇笔记。', [
+		['BatchFiles', input], ['ReadFiles', { paths }], ['BatchFiles', input],
+	], async ({ cwd }) => {
+		for (const path of paths) await writeFile(join(cwd, path), path === 'b.md' ? 'other' : 'before');
+	});
+	for (const name of ['ReadFiles', 'BatchFiles']) assert.ok(surfaceOf(requests[0]!).names.includes(name));
+	assert.deepEqual(receipts.map(r => r.isError), [true, false, true]);
+	assert.match(receipts[0]!.content, /"completed":0/);
+	assert.equal(receipts[1]!.fileReads?.length, 3);
+	assert.match(receipts[2]!.content, /"completed":1,"total":3,"stoppedAt":2/);
+	assert.deepEqual(await Promise.all(paths.map(path => readFile(join(cwd, path), 'utf8'))), ['after', 'other', 'before']);
+});
+
+void test('批量新建的审批逐项生效，拒绝后不写入后续文件', async t => {
+	let approvals = 0;
+	const items = ['a.md', 'b.md', 'c.md'].map(file_path => ({ file_path }));
+	const { cwd, receipts } = await runSeries(t, '批量创建三篇笔记。', [
+		['BatchFiles', { operation: 'Write', items, common: { content: 'hello' } }],
+	], undefined, async () => ++approvals === 1);
+	assert.equal(approvals, 2, receipts[0]!.content);
+	assert.ok(receipts[0]!.isError);
+	assert.equal(await readFile(join(cwd, 'a.md'), 'utf8'), 'hello');
+	for (const name of ['b.md', 'c.md']) await assert.rejects(readFile(join(cwd, name)), { code: 'ENOENT' });
+});
+
+void test('批量待办先校验全部结构，按序返回编号，脚本只读汇总', async t => {
+	const common = { description: '检查记录' };
+	const items = [{ subject: '甲' }, { subject: '乙' }];
+	const { receipts, requests } = await runSeries(t, '批量创建多个待办，更新并统计全部待办。', [
+		['BatchTasks', { operation: 'TaskCreate', common, items: [items[0], { unexpected: 'bad' }] }],
+		['BatchTasks', { operation: 'TaskCreate', common, items }],
+		['BatchTasks', { operation: 'TaskUpdate', common: { description: '复核记录' }, items: [{ taskId: '1' }, { taskId: '2' }] }],
+		['run_code', { code: 'return {result:(await tools.TaskList({})).tasks.length};' }],
+	]);
+	assert.ok(surfaceOf(requests[0]!).names.includes('BatchTasks'));
+	assert.ok(receipts[0]!.isError);
+	for (const i of [1, 2]) assert.match(receipts[i]!.content, /"receipts":\["1","2"\]/);
+	assert.match(receipts[3]!.content, /"result":2/);
+});
+
+void test('批量备份、删除与按原路径恢复保留两份不同文件，普通权限不允许备份', async t => {
+	const paths = ['x.md', 'y.md'];
+	const items = paths.map(file_path => ({ file_path }));
+	const setup = async ({ cwd }: { cwd: string }) => {
+		for (const path of paths) await writeFile(join(cwd, path), path);
+	};
+	const backup = { operation: 'BackupFile', items };
+	const denied = await runSeries(t, '批量备份多篇笔记', [['BatchFiles', backup]], setup, async () => true);
+	assert.equal(denied.receipts[0]!.isError, true);
+	let step = 0;
+	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		switch (++step) {
+			case 1: return calls([{ name: 'BatchFiles', id: 'backup', input: backup }]);
+			case 2: return calls([{ name: 'ReadFiles', id: 'read', input: { paths } }]);
+			case 3: return calls([{ name: 'BatchFiles', id: 'delete', input: { operation: 'DeleteFile', items } }]);
+			case 4: {
+				const res = request.messages.find(m => m.toolCallId === 'backup')!;
+				const backups = (JSON.parse(res.content) as { receipts: string[] }).receipts.map(s => (JSON.parse(s) as { backup: string }).backup);
+				return calls([{ name: 'BatchFiles', id: 'restore', input: { operation: 'RestoreFile',
+					items: items.map((row, i) => ({ ...row, backup_path: backups[i] })) } }]);
+			}
+			default: return emptyModelResponse('已完成。');
+		}
+	});
+	const { sessions, cwd } = await assembly(t, stream);
+	await setup({ cwd });
+	const state = await sessions.submit({ conversationId: await sessions.createConversation(), refs: [],
+		instruction: '批量备份、删除并恢复多篇笔记。' }, asking, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(state.status, 'done', state.error);
+	const receipts = state.messages.filter(m => m.role === 'tool');
+	assert.equal(receipts.length, 4);
+	for (const row of receipts) assert.equal(row.isError, false, row.content);
+	for (const path of paths) assert.equal(await readFile(join(cwd, path), 'utf8'), path);
+});
+
+void test('第二项审批时插话能保留已完成的第一项并停止后续写入', async t => {
+	let step = 0;
+	const items = ['a.md', 'b.md', 'c.md'].map(file_path => ({ file_path, content: file_path }));
+	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, () => ++step === 1
+		? calls([{ name: 'BatchFiles', id: 'batch', input: { operation: 'Write', items } }]) : emptyModelResponse('已停止。'));
+	const { sessions, store, cwd, destination } = await assembly(t, stream);
+	const conversationId = await sessions.createConversation();
+	const correction = { id: 'stop', destination, request: { conversationId, instruction: '停止后续写入', refs: [] } };
+	await store.enqueue(conversationId, correction);
+	let approvals = 0;
+	let delivery: Promise<void> | undefined;
+	const run = sessions.submit({ conversationId, instruction: '批量创建三篇笔记。', refs: [] }, { ...asking,
+		approve: async () => {
+			if (++approvals === 2) delivery = sessions.steer(run.taskId, correction);
+			return true;
+		},
+	}, undefined, { executionMode: 'ask' });
+	const state = await run.result;
+	await delivery;
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(approvals, 2);
+	assert.ok(state.messages.some(m => m.id === 'steer:stop'));
+	assert.equal(await readFile(join(cwd, 'a.md'), 'utf8'), 'a.md');
+	for (const name of ['b.md', 'c.md']) await assert.rejects(readFile(join(cwd, name)), { code: 'ENOENT' });
+});
+
+void test('翻页沿用首次匹配的集合，已归档目标不挤掉下一页，跨轮选区失效', async t => {
+	let round = 0;
+	let cursor = '', selection = '', firstId = '';
+	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		switch (++round) {
+			case 1: return calls([{ id: 'first', name: 'ListConversations', input: { title_contains: '组', limit: 1 } }]);
+			case 2: {
+				const page = JSON.parse(request.messages.find(m => m.toolCallId === 'first')!.content) as {
+					selection: string; nextCursor: string; conversations: { id: string }[];
+				};
+				cursor = page.nextCursor;
+				selection = page.selection;
+				firstId = page.conversations[0]!.id;
+				return calls([{ id: 'change', name: 'ArchiveConversations', input: { conversation_ids: [firstId], archived: true } }]);
+			}
+			case 3: return calls([{ id: 'next', name: 'ListConversations', input: { title_contains: '组', cursor } }]);
+			case 5: return calls([{ id: 'again', name: 'ArchiveConversations', input: { selection, archived: true } }]);
+			default: return emptyModelResponse('核对结束。');
+		}
+	});
+	const { sessions, store } = await assembly(t, stream);
+	for (const id of ['one', 'two', 'three']) await store.createEmpty(id, '组 ' + id);
+	const conversationId = await sessions.createConversation();
+	const submit = () => sessions.submit({ conversationId, refs: [], instruction: '归档标题匹配的对话。' },
+		asking, undefined, { executionMode: 'full-access' }).result;
+	const state = await submit();
+	assert.equal(state.status, 'done', state.error);
+	const page = JSON.parse(state.messages.find(m => m.toolCallId === 'next')!.content) as { total: number; conversations: { id: string }[] };
+	assert.equal(page.total, 3);
+	assert.deepEqual(new Set([firstId, ...page.conversations.map(r => r.id)]), new Set(['one', 'two', 'three']));
+	const next = await submit();
+	assert.match(next.messages.find(m => m.toolCallId === 'again')!.content, /expired/);
+	assert.deepEqual((await store.list()).filter(r => r.archived).map(r => r.id), [firstId]);
+});
+
+void test('程序化统计提前退出不能报告完整，脚本看不到写入和对话正文入口', async t => {
+	const { receipts } = await runSeries(t, '用 run_code 统计全部对话。', [
+		['run_code', { code: 'for await(const p of tools.ConversationPages()) return {result:p.conversations.length};' }],
+		['run_code', { code: 'return {result:["Write","ReadConversation","ArchiveConversations","BatchTasks","BatchFiles"].filter(name=>name in tools)};' }],
+	], async ({ store }) => {
+		for (let i = 0; i < 51; i++) await store.createEmpty('case-' + i, '样本 ' + i);
+	});
+	assert.equal(receipts[0]!.isError, true);
+	assert.match(receipts[0]!.content, /Incomplete conversation listing/);
+	assert.match(receipts[1]!.content, /"result":\[\]/);
+});
+
+void test('连续三次读取后调度器主动提供只读程序，误用转发后保留正确入口', async t => {
+	const { receipts, requests } = await runSeries(t, '核对这组资料里的金额。', [
+		['Read', { file_path: 'a.md' }], ['Read', { file_path: 'b.md' }], ['Read', { file_path: 'c.md' }],
+		['call_tool', { name: 'run_code', arguments: { code: 'return 123;' } }],
+		['run_code', { code: 'return {result:123};' }],
+	], async ({ cwd }) => {
+		for (const name of ['a.md', 'b.md', 'c.md']) await writeFile(join(cwd, name), '待核对');
+	});
+	assert.ok(!surfaceOf(requests[0]!).names.includes('run_code'));
+	assert.ok(surfaceOf(requests[3]!).names.includes('run_code'));
+	assert.ok(requests[3]!.messages.some(m => promptText(m).includes('remaining read-only collection')));
+	assert.match(receipts[3]!.content, /Call run_code directly/);
+	assert.ok(surfaceOf(requests[4]!).names.includes('run_code'));
+	assert.match(receipts[4]!.content, /"result":123/);
+});
+
+void test('整批重复请求相同归档状态不会重复提交，零目标也能核验', async t => {
+	const { receipts } = await runSeries(t, '批量归档标题符合条件的对话。', [
+		['ArchiveConversations', { title_contains: '未命中', archived: true }],
+		['ArchiveConversations', { title_contains: '样本', archived: true }],
+		['ArchiveConversations', { title_contains: '样本', archived: true }],
+	], ({ store }) => store.createEmpty('one', '样本'));
+	const states = receipts.map(m => {
+		const result = JSON.parse(m.content) as { changed: number; alreadySet: number; verified: boolean };
+		return [result.changed, result.alreadySet, result.verified];
+	});
+	assert.deepEqual(states, [[0, 0, true], [1, 0, true], [0, 1, true]]);
+});
+
+void test('批量归档跳过有排队消息的会话，任务范围内其他目标仍提交并核验', async t => {
+	const { receipts, store } = await runSeries(t, '归档所有其他对话。', [['ArchiveConversations', { all: true, archived: true }]],
+		async ({ store }) => {
+			await store.createEmpty('idle', '可归档');
+			await store.createEmpty('pending', '有排队消息');
+			await store.enqueue('pending', { id: 'queued', request: { conversationId: 'pending', instruction: '稍后执行', refs: [] } });
+		});
+	const receipt = receipts[0]!;
+	assert.ok(receipt.isError);
+	assert.match(receipt.content, /"changed":1,"failed":1/);
+	assert.match(receipt.content, /"unverifiedIds":\["pending"\]/);
+	assert.deepEqual((await store.list()).filter(row => row.archived).map(row => row.id), ['idle']);
+});
+
+void test('第一项归档成功后撤回工具权限，后面两项不再执行且保留已提交编号', async t => {
+	let firstId = '';
+	const { receipts, store } = await runSeries(t, '归档所有其他对话。', [['ArchiveConversations', { all: true, archived: true }]],
+		async ({ store, settings }) => {
+			for (const id of ['one', 'two', 'three']) await store.createEmpty(id, id);
+			const save = store.setArchived.bind(store);
+			store.setArchived = async (...args) => {
+				await save(...args);
+				firstId = args[0];
+				settings.modelOverrides = { [providerId]: { [model]: { capabilities: { tools: false } } } };
+			};
+		}, undefined, /运行期间模型连接设置已变更/u);
+	const receipt = receipts[0]!;
+	assert.ok(receipt.isError, receipt.content);
+	assert.match(receipt.content, /Confirmed 1\/3/);
+	assert.deepEqual(receipt.execution?.progress, { kind: 'archive', archived: true, ids: [firstId], failed: [], total: 3 });
+	assert.deepEqual((await store.list()).filter(row => row.archived).map(row => row.id), [firstId]);
+});
+
+void test('批量编辑遵循用户在审批中改写的最终正文，并保留原文核对结果', async t => {
+	const paths = ['x.md', 'y.md'];
+	const { cwd, receipts, requests } = await runSeries(t, '批量编辑两篇笔记。', [
+		['ReadFiles', { paths }],
+		['BatchFiles', { operation: 'Edit', common: { old_string: '原文', new_string: '草稿' }, items: paths.map(file_path => ({ file_path })) }],
+	], async ({ cwd }) => {
+		for (const path of paths) await writeFile(join(cwd, path), '原文');
+	}, async preview => preview.target.endsWith('x.md') ? { allow: true, editedContent: '审批正文' } : true);
+	assert.equal(receipts[1]!.isError, false, receipts[1]!.content);
+	assert.match(requests[2]!.messages.find(m => m.toolCallId === 'step-2')!.content, /审批正文/);
+	assert.match(receipts[1]!.content, /"verified":true/);
+	assert.deepEqual(await Promise.all(paths.map(path => readFile(join(cwd, path), 'utf8'))), ['审批正文', '草稿']);
 });

@@ -169,13 +169,13 @@ export function createRunPromptContext(
 export type RunPromptContext = ReturnType<typeof createRunPromptContext>;
 
 function localWeekdayAndZone(now: Date): string {
-	const weekday = new Intl.DateTimeFormat('zh-CN', { weekday: 'long' }).format(now);
+	const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long' }).format(now);
 	const timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
-	return `${weekday}，本机时区 ${timeZone}`;
+	return `${weekday}, local timezone ${timeZone}`;
 }
 
 export function localCalendar(now: Date): string {
-	return `${contextDate(now)}（${localWeekdayAndZone(now)}）`;
+	return `${contextDate(now)} (${localWeekdayAndZone(now)})`;
 }
 
 function relativeVaultPath(path: string): boolean {
@@ -196,10 +196,10 @@ interface CorePluginSettings {
 
 export function environmentSnapshot(now: Date, app: App | undefined, ctx: RunContext, supplement = false): string {
 	if (ctx.task.request.workspace?.mode === 'directory') {
-		return `工作区 ${JSON.stringify(ctx.cwd)}。相对路径以此目录为基准。\n操作系统 ${platform()}。日期与时区 ${localCalendar(now)}。`;
+		return `Workspace ${JSON.stringify(ctx.cwd)}. Relative paths resolve against this directory.\nOS ${platform()}. Date and timezone ${localCalendar(now)}.`;
 	}
-	const snapshot = supplement ? [`当前为${localWeekdayAndZone(now)}，每周从星期一开始。`]
-		: [`操作系统 ${platform()}，工作目录为库根（.）。`, `日期 ${localCalendar(now)}，每周从星期一开始。`];
+	const snapshot = supplement ? [`Current ${localWeekdayAndZone(now)}; weeks start on Monday.`]
+		: [`OS ${platform()}, working directory is the vault root (.).`, `Date ${localCalendar(now)}; weeks start on Monday.`];
 	if (!app) return snapshot.join('\n');
 	const vault = app.vault as App['vault'] & { getConfig?(key: string): unknown };
 	const internal = (app as App & { internalPlugins?: { getPluginById?(id: string): CorePluginSettings | undefined } }).internalPlugins;
@@ -209,35 +209,35 @@ export function environmentSnapshot(now: Date, app: App | undefined, ctx: RunCon
 	};
 	const folder = (value: unknown): string | undefined => {
 		if (typeof value !== 'string') return;
-		if (value === '' || value === '/') return '.（库根）';
+		if (value === '' || value === '/') return '. (vault root)';
 		if (relativeVaultPath(value) && ctx.permissions.canRead(toolAbsolutePath(ctx.cwd, value))) return JSON.stringify(value);
 		return undefined;
 	};
 	const daily = enabledOptions('daily-notes');
 	const dailyFolder = folder(daily?.folder);
-	if (dailyFolder) snapshot.push(`日记目录 ${dailyFolder}。`);
-	if (daily) snapshot.push(`日记命名格式 ${JSON.stringify(typeof daily.format === 'string' && daily.format || 'YYYY-MM-DD')}。`);
+	if (dailyFolder) snapshot.push(`Daily notes folder ${dailyFolder}.`);
+	if (daily) snapshot.push(`Daily note naming format ${JSON.stringify(typeof daily.format === 'string' && daily.format || 'YYYY-MM-DD')}.`);
 	const templateOptions = enabledOptions('templates');
 	const templates = folder(templateOptions?.folder ?? templateOptions?.templates_folder);
-	if (templates) snapshot.push(`模板目录 ${templates}。`);
+	if (templates) snapshot.push(`Templates folder ${templates}.`);
 	const attachment = vault?.getConfig?.('attachmentFolderPath');
-	const attachmentFolder = attachment === './' || attachment === '.' ? '当前笔记所在目录'
+	const attachmentFolder = attachment === './' || attachment === '.' ? 'current note directory'
 		: typeof attachment === 'string' && attachment.startsWith('./') && relativeVaultPath(attachment.slice(2))
-			? `${JSON.stringify(attachment)}（相对于当前笔记）` : folder(attachment);
-	if (attachmentFolder) snapshot.push(`附件目录 ${attachmentFolder}。`);
+			? `${JSON.stringify(attachment)} (relative to current note)` : folder(attachment);
+	if (attachmentFolder) snapshot.push(`Attachment folder ${attachmentFolder}.`);
 	const linkFormat = vault?.getConfig?.('newLinkFormat');
 	const useMarkdownLinks = vault?.getConfig?.('useMarkdownLinks');
-	const linkStyle = linkFormat === 'relative' ? '相对路径' : linkFormat === 'absolute' ? '库根相对路径' : linkFormat === 'shortest' ? '最短路径' : '';
-	const linkSyntax = useMarkdownLinks === true ? 'Markdown 链接' : useMarkdownLinks === false ? '维基链接' : '';
-	if (linkSyntax || linkStyle) snapshot.push(`新建笔记链接默认使用${[linkSyntax, linkStyle].filter(Boolean).join('、')}。`);
+	const linkStyle = linkFormat === 'relative' ? 'relative path' : linkFormat === 'absolute' ? 'vault-relative path' : linkFormat === 'shortest' ? 'shortest path' : '';
+	const linkSyntax = useMarkdownLinks === true ? 'Markdown links' : useMarkdownLinks === false ? 'wikilinks' : '';
+	if (linkSyntax || linkStyle) snapshot.push(`Default link format for new notes: ${[linkSyntax, linkStyle].filter(Boolean).join(', ')}.`);
 	return snapshot.join('\n');
 }
 
 export function contextProgress(ctx: RunContext): string {
 	return [
-		ctx.task.request.approvedPlanTaskId && '当前任务已有用户批准的执行计划，以本任务开头的批准内容为准。',
-		ctx.readFiles.size && '修改或引用现版时核对当前文件。引用旧版时按当时的原文回执核对。',
-		!ctx.subagentId && ctx.runCompaction?.summary && `当前任务的交接记录已保存到 ${SCRIBE_DATA_DIRECTORY}/conversations/${runProgressFilename(ctx.task.request.conversationId, ctx.task.id)}，本次交接摘要载有相关进度。`,
+		ctx.task.request.approvedPlanTaskId && 'This task has a user-approved execution plan; follow the approved plan at the beginning of this task.',
+		ctx.readFiles.size && 'Verify the current file before editing or citing the latest version. When citing an earlier version, rely on its read receipt from that time.',
+		!ctx.subagentId && ctx.runCompaction?.summary && `The handoff record for this task is saved at ${SCRIBE_DATA_DIRECTORY}/conversations/${runProgressFilename(ctx.task.request.conversationId, ctx.task.id)}, and this handoff summary contains relevant progress.`,
 	].filter(Boolean).join('\n');
 }
 
@@ -254,7 +254,7 @@ export async function directoryWriteGuard(ctx: RunContext, call: ToolCall): Prom
 	ctx.promptContext.directories.add(target.vaultPath);
 	const rules = await ctx.directoryRules.forPath(target.vaultPath);
 	if (rules.some(({ path: rule, text }) => ctx.promptContext?.deliveredRules.get(rule) !== text)) {
-		return '尚未交付此目录的项目规则。本次写入未执行，收到规则后按规则重新发起。';
+		return 'Project rules for this directory have not been delivered yet. This write was not executed; retry after receiving the rules.';
 	}
 	return undefined;
 }

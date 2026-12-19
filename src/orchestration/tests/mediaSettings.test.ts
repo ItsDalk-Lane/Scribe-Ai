@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeSettings } from '../settings/defaults';
 import { AGENT_PLAN_PROVIDER_ID, IMAGE_MODELS, VIDEO_MODELS, hasPngAlpha, mediaModelConfig, normalizeMediaDirectory,
-	normalizeMediaSettings, resolveImageOptions, resolveSpeechRecognitionOptions, resolveSpeechSynthesisOptions, resolveVideoOptions } from '../settings/mediaSettings';
+	normalizeMediaSettings, toolMediaOptions, resolveImageOptions, resolveSpeechRecognitionOptions, resolveSpeechSynthesisOptions, resolveVideoOptions } from '../settings/mediaSettings';
+
+void test('media validation keeps the settings message separate from English model feedback', () => {
+	const sample = () => resolveSpeechSynthesisOptions({ format: 'ogg_opus', sampleRate: 24_000 });
+	assert.throws(sample, /采样率/u);
+	assert.throws(() => toolMediaOptions(sample), /Allowed values for sampleRate: 48000/u);
+	assert.throws(() => toolMediaOptions(() => resolveImageOptions(IMAGE_MODELS[0], undefined, { size: '1x1' })), /Set size to 1K/u);
+	assert.throws(() => toolMediaOptions(() => resolveVideoOptions(VIDEO_MODELS[0], undefined, { duration: 1 })), /Set duration to an integer/u);
+	const external = new Error('原始数据');
+	assert.throws(() => toolMediaOptions(() => { throw external; }), error => error === external);
+});
 
 void test('Agent Plan image presets and custom sizes obey the selected Seedream model', () => {
 	const [seedream55, seedream50] = IMAGE_MODELS;

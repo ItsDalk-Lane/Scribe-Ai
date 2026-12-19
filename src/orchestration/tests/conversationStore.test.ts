@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer';
 import fs, { appendFile, chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { gzipSync } from 'node:zlib';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { AuxiliaryUsage, ConversationEntry, ConversationSummary, Message, ModelService, QueuedMessage, SubagentRecord } from '../../types';
@@ -1053,4 +1053,69 @@ void test('读取本身和后续回放分别失败时，关闭错误的优先级
 		await assert.rejects(store.workspaceLocked!(id), error => error === failure);
 	}
 	assert.equal(closed, 6);
+});
+
+void test('标题临时文件同步后或旧标题关闭前出现外部修改，改名必须保留并发版本', async t => {
+	for (const pause of ['sync', 'close']) for (const replace of [false, true]) {
+		const { directory, store } = await fixture(t);
+		await store.createEmpty('target', 'original');
+		const [expected] = await store.list();
+		assert.ok(expected);
+		const path = join(directory, 'target.title');
+		let hit = false;
+		const interfere = async () => {
+			hit = true;
+			if (replace) await fs.rename(path, path + '.old');
+			await writeFile(path, 'concurrent');
+		};
+		const open = fs.open;
+		const hook = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+			const file = await open(...args);
+			if (pause === 'sync' && String(args[0]).endsWith('.tmp')) {
+				const sync = file.sync.bind(file);
+				file.sync = async () => { await sync(); await interfere(); };
+			}
+			if (pause === 'close' && args[0] === path) {
+				const close = file.close.bind(file);
+				file.close = async () => { await interfere(); await close(); };
+			}
+			return file;
+		});
+		try { await assert.rejects(store.rename('target', 'mine', expected), /对话已变化/u); }
+		finally { hook.mock.restore(); }
+		assert.ok(hit);
+		assert.equal((await createConversationStore(directory).list())[0]?.title, 'concurrent');
+	}
+});
+
+void test('分叉回读失败时必须先撤下主记录，清理中断不能留下失去工作区的可见分叉', async t => {
+	const { directory } = await fixture(t);
+	const root = await realpath(directory);
+	const store = createConversationStore(root, undefined, root, undefined, true);
+	await store.createEmpty('source');
+	const inherited = { workspace: { mode: 'directory' as const, path: root }, locked: true as const };
+	const { rename, open, rm } = fs;
+	let primary = '', replay = false, cleanup = false;
+	const move = t.mock.method(fs, 'rename', async (...args: Parameters<typeof rename>) => {
+		await rename(...args);
+		if (String(args[1]).endsWith('.jsonl')) primary = String(args[1]);
+	});
+	const hook = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+		if (primary && args[0] === primary && !replay) { replay = true; throw new Error('readback'); }
+		return open(...args);
+	});
+	const remove = t.mock.method(fs, 'rm', async (...args: Parameters<typeof rm>) => {
+		if (primary && args[0] === dirname(primary)) {
+			cleanup = true;
+			await fs.unlink(primary.replace(/\.jsonl$/u, '.workspace.json'));
+			throw new Error('partial cleanup');
+		}
+		return rm(...args);
+	});
+	try {
+		await assert.rejects(store.fork('source', undefined, undefined, inherited), /readback/u);
+		assert.ok(replay && cleanup);
+		await assert.rejects(fs.stat(primary), { code: 'ENOENT' });
+		assert.deepEqual((await store.list()).map(row => row.id), ['source']);
+	} finally { remove.mock.restore(); hook.mock.restore(); move.mock.restore(); }
 });

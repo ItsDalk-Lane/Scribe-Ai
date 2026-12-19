@@ -20,7 +20,9 @@ function addRefs(found: Set<string>, refs?: NoteRef[]) {
 }
 
 function addMessages(found: Set<string>, messages: Message[], keepTool: boolean) {
-	for (const { imageRefs, generatedMedia } of messages) {
+	for (const { imageRefs, generatedMedia, execution } of messages) {
+		const saved = execution?.externalRequest?.saved;
+		if (saved && isGeneratedMediaCachePath(saved.path)) found.add(saved.path);
 		for (const ref of imageRefs ?? []) {
 			if ((ref.kind === 'pasted' || (keepTool && ref.kind === 'tool')) && isCachedImagePath(ref.path)) found.add(ref.path);
 		}

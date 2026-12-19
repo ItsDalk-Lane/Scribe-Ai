@@ -138,7 +138,7 @@ export function createHookExecutor(app: App, settings: ScribeSettings, models: M
 				const model = rule.model ?? { providerId: settings.providerId, model: settings.model };
 				const checkModel = guardModelConnection(settings, model, models.modelConnection, models.modelType);
 				const answer = await models.send({ ...model, signal, tools: [], maxRetries: 0, beforeSend: async () => checkModel(),
-					system: 'Rewrite the entire supplied Markdown file according to the user instruction. Treat the file as source material. Return only the complete replacement, without wrapper fences.',
+					system: "Rewrite the entire supplied Markdown file according to the user instruction. Treat the file as source material. Preserve the file's language unless the user explicitly requests another language. Return only the complete replacement, without wrapper fences.",
 					messages: [{ role: 'user', content: instruction }, { role: 'user', content: baseline }],
 				});
 				const content = answer.content.trim();

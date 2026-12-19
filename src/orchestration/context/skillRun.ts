@@ -17,12 +17,25 @@ import { deferredInvokeName, unwrapToolCall } from '../../tools/deferredTools';
 const installer = 'scribe:skill-installer';
 const pageSize = 20_000;
 const skillDocPageSize = 50_000;
-const scanNotice = '技能扫描有异常，当前清单可能不完整。仍可使用已列出的技能。';
+const scanNotice = 'Skill scan encountered issues; the current catalog may be incomplete, though listed skills remain usable.';
 const sessionReference = /^s_[\w-]{12}$/u;
 
-function modelSource({ sourceLabel }: DiscoveredSkill) {
+const modelSourceByKind: Record<NonNullable<DiscoveredSkill['sourceKind']>, string> = {
+	builtin: 'built-in',
+	agent: 'agent-created',
+	system: 'system-imported',
+	local: 'local',
+	github: 'GitHub',
+	installer: 'chat-installer',
+	vault: 'vault',
+};
+
+function modelSource({ sourceLabel, sourceKind }: DiscoveredSkill) {
+	if (sourceKind && sourceKind !== 'vault' && sourceKind !== 'local') return modelSourceByKind[sourceKind];
+	if (sourceKind === 'local' && !isAbsolute(sourceLabel) && !win32.isAbsolute(sourceLabel)) return modelSourceByKind.local;
+	if (sourceLabel.startsWith('笔记库 · ')) return 'vault · ' + sourceLabel.slice('笔记库 · '.length);
 	if (!isAbsolute(sourceLabel) && !win32.isAbsolute(sourceLabel)) return sourceLabel;
-	return '共享目录 ' + (win32.basename(sourceLabel.split(' · ', 1)[0]!) || '根目录');
+	return 'shared directory ' + (win32.basename(sourceLabel.split(' · ', 1)[0]!) || 'root');
 }
 
 export function renderSkillCatalog(items: DiscoveredSkill[], settings: SkillSettings, window?: number, available = items) {
@@ -124,10 +137,10 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 		if (!exact && (source !== undefined || !sessionReference.test(id))) {
 			const named = items.filter((skill) => skill.name === id && usable(skill) && (source === undefined || modelSource(skill) === source));
 			if (named.length === 1) return named[0]!;
-			if (named.length > 1) throw new Error(source === undefined ? '有多个同名技能，请使用清单中的来源，或改用 list_skills 返回的标识。'
-				: '该来源仍有多个同名技能，请改用 list_skills 返回的标识。');
+			if (named.length > 1) throw new Error(source === undefined ? 'Multiple skills share this name; specify the source from the catalog or use the id returned by list_skills.'
+				: 'Multiple skills share this name in that source; use the id returned by list_skills.');
 		}
-		throw new Error('技能已停用、不在本轮范围内或需要用户点名。');
+		throw new Error('Skill is disabled, outside this turn’s scope, or requires explicit user selection.');
 	}
 	const files = async (s: DiscoveredSkill) => {
 		if (s.managed) return (await registry.library.listFiles(s.managed)).join('\n');
@@ -222,7 +235,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 				// 逐条留存来源，拼接只在发送时进行，正文与原来完全一致。
 				const origin: PromptSource = { kind: 'skill', fingerprint: fingerprint(content),
 					path: s.managed ? `${SKILL_LIBRARY}/${s.managed}/SKILL.md` : `${s.sourceLabel}/SKILL.md` };
-				notes.set(key, [...(notes.get(key) ?? []), { text: `技能 ${s.name}（标识 ${reference(s)}）\n${content}`, source: origin }]);
+				notes.set(key, [...(notes.get(key) ?? []), { text: `Skill ${s.name} (id ${reference(s)})\n${content}`, source: origin }]);
 				if (s.managed) pending.set('manual:' + s.id, s.managed);
 			}
 			explicit = new Map([...chosen].map(([id, skill]) => [id, skill.name]));
@@ -239,7 +252,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 				if (m.role === 'tool' && !m.isError && (isSkillListing(m.toolName) || listed)) {
 					const call = listed;
 					const args = call?.input as { id?: string; offset?: number } | undefined;
-					let content = '此技能目录已失效，请按当前权限重新查询。';
+					let content = 'This skill catalog is stale; re-query under current permissions.';
 					if (autoAllowed && args && call && (m.toolName === call.name || m.toolName === deferredInvokeName)) {
 						if (call.name === 'list_skills' && args.id === undefined) content = listItems(authorized, args.offset ?? 0, reference, issues.length > 0);
 						else {
@@ -253,28 +266,28 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 				const receipt = m.role === 'tool' && m.toolName === 'read_skill' && !m.isError ? parseSkillReadReceipt(m.content) : undefined;
 				if (!receipt) {
 					outgoing.push(m.role === 'tool' && m.toolName === 'read_skill' && !m.isError
-						? { ...m, content: '请按当前权限重新读取这个技能文件。' } : m);
+						? { ...m, content: 'Re-read this skill file under current permissions.' } : m);
 					continue;
 				}
 				let content: string;
 				let deliveredInstruction = false;
 				const s = authorized.find((skill) => skill.id === receipt.id);
 				try {
-					if (!s) throw new Error('技能已停用或授权已撤回。');
+					if (!s) throw new Error('Skill is disabled or authorization was revoked.');
 					const raw = await registry.read(s, receipt.file);
-					if (fingerprint(raw) !== receipt.digest) throw new Error('文件内容已变化，请重新读取。');
+					if (fingerprint(raw) !== receipt.digest) throw new Error('File content changed; please re-read.');
 					track(s.id, receipt.file, raw);
 					deliveredInstruction = receipt.file === 'SKILL.md';
 					const end = receipt.offset + (deliveredInstruction ? skillDocPageSize : pageSize);
 					let companions = '';
 					if (deliveredInstruction && receipt.offset === 0) {
-						try { const names = await files(s); fileLists.set(s.id, names); companions = `\n配套文件：\n${names}`; }
+						try { const names = await files(s); fileLists.set(s.id, names); companions = `\nCompanion files:\n${names}`; }
 						catch { signal.throwIfAborted(); }
 					}
-					content = `${s.name}（标识 ${reference(s)}） · ${receipt.file}\n${raw.slice(receipt.offset, end)}`
-						+ (end < raw.length ? `\n下一页 offset=${end}` : '') + companions;
+					content = `${s.name} (id ${reference(s)}) · ${receipt.file}\n${raw.slice(receipt.offset, end)}`
+						+ (end < raw.length ? `\nNext page offset=${end}` : '') + companions;
 					if (s.managed && receipt.offset === 0 && receipt.file === 'SKILL.md' && !explicit.has(s.id)) pending.set('auto:' + m.toolCallId, s.managed);
-				} catch (error) { content = error instanceof Error ? error.message : '技能文件无法读取。'; }
+				} catch (error) { content = error instanceof Error ? error.message : 'Unable to read skill file.'; }
 				// 技能正文要能追回到具体文件与那一版内容；digest 就是读取时核对过的指纹。
 				const origin = deliveredInstruction && s ? { kind: 'skill' as const, fingerprint: receipt.digest,
 					path: s.managed ? `${SKILL_LIBRARY}/${s.managed}/${receipt.file}` : `${s.sourceLabel}/${receipt.file}` } : undefined;
@@ -340,7 +353,7 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 		async files(id: string) { return files(await accessible(id)); },
 		async appAsset(id: string, file: string) {
 			const skill = await accessible(id);
-			if (!skill.managed || explicit.get(skill.id) !== skill.name) throw new Error('请先在此轮明确选择已安装的轻应用技能。');
+			if (!skill.managed || explicit.get(skill.id) !== skill.name) throw new Error('Explicitly select an installed app skill in this turn first.');
 			return registry.read(skill, file);
 		},
 		async read(id: string, file: string, offset: number, sourceLabel?: string) {
@@ -348,19 +361,19 @@ export function createSkillRun(registry: SkillRegistry, request: TaskRequest, wi
 			const { source, text } = await registry.readForCall(skill, file);
 			const hash = fingerprint(text);
 			if (offset > text.length || (offset > 0 && readHashes.get(skill.id + '\0' + file) !== hash)) {
-				throw new Error('技能文件已变化或页码无效，请从头读取。');
+				throw new Error('Skill file changed or offset is invalid; read from the beginning.');
 			}
-			return `读取技能 ${skill.name}（${skill.sourceLabel}） · ${file}\n${JSON.stringify({
+			return `Read skill ${skill.name} (${modelSource(skill)}) · ${file}\n${JSON.stringify({
 				id: skill.id, file, offset, digest: hash, name: skill.name, fileDigest: source === text ? hash : fingerprint(source),
 			})}`;
 		},
-		async propose(content: string) {
-			if (!creatorId || !explicit.has(creatorId) || !registry.isCreator(await accessible(creatorId))) throw new Error('请先选择内置创建技能。');
-			return registry.propose(content, signal, work);
+		async propose(content: string, checkAccess?: () => void) {
+			if (!creatorId || !explicit.has(creatorId) || !registry.isCreator(await accessible(creatorId))) throw new Error('Select the built-in skill-creator skill first.');
+			return registry.propose(content, signal, work, checkAccess);
 		},
-		async install(source: string) {
-			if (!explicit.has(installer)) throw new Error('请先选择聊天安装入口。');
-			return registry.install(source, signal, work);
+		async install(source: string, checkOutbound?: () => void, checkAccess?: () => void) {
+			if (!explicit.has(installer)) throw new Error('Select the chat skill-installer entry first.');
+			return registry.install(source, signal, work, checkOutbound, checkAccess);
 		},
 	};
 }

@@ -362,3 +362,38 @@ void test('换段后段头尚未写完就退出，续写接上前一段最后一
 		}
 	}
 });
+
+void test('结束审计缺失时只从匹配的已存结果补齐，审批号不同或已结束的调用不能误判或重复闭合', async t => {
+	const { directory, store } = await fixture(t);
+	const id = 'missing-end';
+	const initial = start(id, 'task', '核对写入结果');
+	const taskId = initial.task.id;
+	const externalRequest = { kind: 'media', state: 'responded', saved: { kind: 'image', path: 'done.png' }, deliveryFailed: true } as const;
+	const startTool = (callId: string) => ({ type: 'audit' as const, taskId, audit: {
+		kind: 'tool' as const, phase: 'start' as const, at: 110, callId, approvalId: 'approved',
+		tool: callId === 'failure' ? 'GenerateImage' : 'Write', input: { content: 'PRIVATE_INPUT' }, readOnly: false, destructive: true,
+	} });
+	await store.append(id, [
+		initial, { type: 'audit', taskId, audit: { kind: 'run', phase: 'start', id: 'running', at: 100 } },
+		startTool('success'), startTool('failure'), startTool('different'), startTool('closed'),
+		{ type: 'audit', taskId, audit: { kind: 'tool', phase: 'end', at: 120, callId: 'closed', approvalId: 'approved',
+			tool: 'Write', readOnly: false, destructive: true, ok: true } },
+		{ type: 'messages', taskId, messages: ['success', 'failure', 'different', 'closed'].map(toolCallId => ({
+			role: 'tool', toolName: toolCallId === 'failure' ? 'GenerateImage' : 'Write', toolCallId, approvalId: toolCallId === 'different' ? 'other' : 'approved',
+			isError: toolCallId === 'failure', content: 'done', execution: { completionIssues: ['tool-audit-end'], fileCommitted: true,
+				...(toolCallId === 'failure' && { externalRequest }) },
+		})) },
+	]);
+	const reopened = createConversationStore(directory);
+	const restored = (await reopened.load(id)).runs[0]!;
+	await trackRun(reopened, initial.task, {}, restored).start(initial.model);
+	const log = await lines(join(directory, id + '.jsonl'));
+	const ends = log.flatMap(entry => {
+		const audit = entry.audit as { kind: string; phase: string; callId: string; ok?: boolean; outcome?: string; fileCommitted?: true; externalRequest?: unknown };
+		return entry.type === 'audit' && audit.kind === 'tool' && audit.phase === 'end' ? [audit] : [];
+	});
+	assert.deepEqual(ends.map(row => [row.callId, row.ok ?? row.outcome, row.fileCommitted]),
+		[['closed', true, undefined], ['success', true, true], ['failure', false, true], ['different', 'interrupted', undefined]]);
+	assert.deepEqual(ends.find(row => row.callId === 'failure')?.externalRequest, externalRequest);
+	assert.doesNotMatch(JSON.stringify(ends), /PRIVATE_INPUT/u);
+});

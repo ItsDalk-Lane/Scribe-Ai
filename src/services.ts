@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { observeOutbound } from './communication/outboundLog';
 import type { App, FileSystemAdapter, PluginManifest } from 'obsidian';
 import { nodeRequire } from './communication/nodeRequire';
@@ -6,6 +7,7 @@ import { createConversationLogStore } from './orchestration/storage/conversation
 import { scribeDataPaths } from './orchestration/storage/paths';
 import { createCredentialStore } from './communication/credentials';
 import { createModelService } from './communication/providers';
+import { createPublicCatalogCache } from './communication/publicCatalogCache';
 import { createTransport } from './communication/transport';
 import { createNodeFetch } from './communication/nodeFetch';
 import { createContextBuilder } from './orchestration/context/contextBuilder';
@@ -14,12 +16,14 @@ import { createSkillRegistry } from './orchestration/context/skills';
 import { createSessionController } from './orchestration/sessionController';
 import { isTextModel, reconcileDefaultModel } from './orchestration/settings/modelAvailability';
 import { createRuntimeModelCatalog } from './orchestration/settings/runtimeModelCatalog';
+import { AGENT_PLAN_PROVIDER_ID, selectedMedia } from './orchestration/settings/mediaSettings';
 import { createMediaVideoJobs } from './orchestration/mediaVideoJobs';
 import { createAnnotations } from './orchestration/annotations/service';
 import { mediaConnection } from './orchestration/settings/mediaConnection';
 import type { LocalState } from './orchestration/storage/localState';
 import { createModelCatalogStore } from './orchestration/storage/modelCatalogStore';
 import { openUsageLedger, usageRecord } from './orchestration/storage/usageLedger';
+import { mergeModelTraces, openStandaloneTraces } from './orchestration/storage/standaloneTraces';
 import { createAgentLoop } from './runtime/agentLoop';
 import { bindAgent } from './runtime/createAgent';
 import { createModelCoordinator } from './runtime/modelCoordinator';
@@ -32,6 +36,7 @@ import type { McpSettings } from './tools/external/mcpConfig';
 import { createWebSearchService } from './tools/external/webTools';
 import { createCompletionService } from './orchestration/completion/pipeline';
 import { createInteractiveViewHost } from './interaction/interactiveViewHost';
+import { uiLanguage } from './interaction/uiLanguage';
 import { arkPlanConnection, createMediaTools } from './tools/external/mediaTools';
 import type {
 	CommunicationLayer,
@@ -73,25 +78,40 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	const mediaVideos = conversations.mediaVideoHistory && createMediaVideoJobs({
 		history: conversations.mediaVideoHistory, fetcher: mediaFetch, cwd, configDir: app.vault.configDir,
 		connection: () => arkPlanConnection(settings, app.secretStorage),
+		canContinue(job) {
+			if (job.callerModel) {
+				const { providerId, model } = job.callerModel;
+				if ((settings.modelOverrides[providerId]?.[model]?.capabilities?.tools
+					?? baseModels.modelCapabilities?.(providerId, model).tools) === false) return false;
+			}
+			const selected = selectedMedia(settings, job.route?.operation ?? 'video');
+			const model = job.route?.model ?? job.auditModel;
+			return (job.directory === undefined || job.directory === settings.media?.videoDirectory)
+				&& (!model || (selected?.model === model && selected.providerId === (job.route?.providerId ?? AGENT_PLAN_PROVIDER_ID)));
+		},
 		externalConnection: (route) => mediaConnection(settings, app.secretStorage, route),
 		recordAudit: (conversationId, taskId, record) => conversations.append(conversationId, [
 			'kind' in record ? { type: 'audit', taskId, audit: record } : { type: 'request', taskId, snapshot: record },
 		]),
 	});
 	const media = createMediaTools({ settings, secrets: app.secretStorage, fetcher: mediaFetch, videos: mediaVideos, conversations,
-		refreshRadiusLogin: (signal) => baseModels.refreshRadiusMediaLogin(signal) });
+		refreshRadiusLogin: (signal, check) => baseModels.refreshRadiusMediaLogin(signal, check) });
 	const tools = createToolLayer(conversations.shellJobHistory, mcp, cacheDirectory, webSearch.tools, app, media, settings.shellPreference, automationDraft);
 
 	// 第五层：通信层（仅负责模型服务接入）
 	const credentials = createCredentialStore(app, settings.communication);
 	const transport = createTransport(settings.communication, app.secretStorage);
-	const runtimeCatalog = createRuntimeModelCatalog(settings, () => modelService);
+	const publicCatalogCache = createPublicCatalogCache({ cacheFilePath: join(cacheDirectory, 'models-dev-catalog.json') });
+	const runtimeCatalog = createRuntimeModelCatalog(settings, () => modelService,
+		(provider, model, base) => modelCatalog.details(provider, model, base));
 	// 用量账本独立于对话保存；连接测试等服务实例之外创建的模型服务不经过这里，不计入。
 	const usageLedger = openUsageLedger(paths.usage);
+	const standaloneTraces = openStandaloneTraces(join(paths.usage, 'traces'));
 	const baseModels = createModelService(credentials, transport, {
 		baseUrls: () => settings.communication.baseUrls,
 		protocols: () => settings.communication.protocols,
 		modelOverrides: () => settings.modelOverrides,
+		publicCatalogCache,
 		catalogProtocol: (providerId, model) => runtimeCatalog.active()
 			? runtimeCatalog.protocol(providerId, model) : modelCatalog.protocol(providerId, model),
 		catalogDetails: (providerId, model, baseUrl) => runtimeCatalog.active()
@@ -104,6 +124,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 			models: settings.providerModels[id] ?? [],
 		})),
 		recordUsage: (event) => usageLedger.record(usageRecord(event)),
+		recordStandaloneTrace: (trace) => standaloneTraces.record(trace),
 	});
 	const modelCatalog = createModelCatalogStore(settings, baseModels);
 	const modelService: ModelService = {
@@ -123,6 +144,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	const communication: CommunicationLayer = {
 		models: modelService,
 		modelCatalog,
+		publicCatalogCache,
 		transport,
 		credentials,
 	};
@@ -142,14 +164,15 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	const skills = createSkillRegistry(app, settings, saveSettings, skillReview, mcp.isConnected);
 	const interactiveViews = createInteractiveViewHost(cwd, skills);
 	const annotations = createAnnotations(app, settings, paths.annotations);
+	const mergedConversations = { ...conversations, modelTraces: mergeModelTraces(conversations.modelTraces, standaloneTraces.traces) };
 	const orchestration: OrchestrationLayer = {
 		sessions: createSessionController(
 			app, settings, runtime, conversations, communication.models.thinkingOptions, communication.models, tools.shellJobs, skills, onConversationDeleted, localState, mediaVideos,
-			annotations,
+			annotations, uiLanguage,
 		),
 		context,
 		skills,
-		conversations,
+		conversations: mergedConversations,
 	};
 
 	return { app, settings, paths: { data: paths.root, logs: paths.logs, cache: paths.conversations }, logs,

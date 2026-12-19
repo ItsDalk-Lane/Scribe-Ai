@@ -15,7 +15,7 @@ export async function boundedTaskList(store: NonNullable<RunContext['chatTasks']
 }
 
 export function fullTaskList(list: List): PromptSection {
-	return { tag: 'reference-material', text: '当前对话的共享任务清单\n' + JSON.stringify(list) };
+	return { tag: 'reference-material', text: 'Shared task list for this conversation\n' + JSON.stringify(list) };
 }
 
 function change(previous: List, next: List): PromptSection | undefined {
@@ -26,13 +26,13 @@ function change(previous: List, next: List): PromptSection | undefined {
 		const prior = old.get(task.id);
 		old.delete(task.id);
 		if (!prior) { updated.push(task); continue; }
-		const fields = Object.entries(task).filter(([key, value]) =>
+		const fields: [string, (typeof task)[keyof typeof task]][] = Object.entries(task).filter(([key, value]) =>
 			JSON.stringify(prior[key as keyof typeof prior]) !== JSON.stringify(value));
 		for (const key of Object.keys(prior)) if (!(key in task)) fields.push([key, undefined]);
 		if (fields.length) updated.push({ id: task.id, ...Object.fromEntries(fields.map(([k, v]) => [k, v ?? null])) });
 	}
 	if (!updated.length && !old.size && previous.remaining === next.remaining) return;
-	return { tag: 'reference-material', text: '共享任务清单变更（按编号更新，removed 为移出当前清单的编号）\n'
+	return { tag: 'reference-material', text: 'Shared task list update (updated by id; removed lists IDs removed from the current list)\n'
 		+ JSON.stringify({ batch: next.batch, ...(updated.length && { updated }), ...(old.size && { removed: [...old.keys()] }),
 			...(previous.remaining !== next.remaining && { remaining: next.remaining ?? 0 }) }) };
 }

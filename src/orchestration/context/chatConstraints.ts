@@ -63,9 +63,9 @@ export function chatConstraints(runs: readonly SavedRun[], current: TaskRequest,
 }
 
 function constraintLine({ kind, taskId, text }: ChatConstraint): string {
-	return `${kind === 'pending' ? '待决' : '约束'} ${text} (${taskId})`;
+	return `${kind === 'pending' ? 'Pending' : 'Constraint'} ${text} (${taskId})`;
 }
 
 export function constraintReminder(items: readonly ChatConstraint[]): string | undefined {
-	return items.length ? '用户约定（待决项尚未授权）\n' + items.map(constraintLine).join('\n') : undefined;
+	return items.length ? 'User constraints (pending items are not yet authorized)\n' + items.map(constraintLine).join('\n') : undefined;
 }

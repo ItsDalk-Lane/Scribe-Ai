@@ -11,19 +11,19 @@ export const DEFAULT_SUBAGENT_SETTINGS: SubagentSettings = {
 export const BUILTIN_SUBAGENT_ROLES: readonly SubagentRole[] = [
 	{
 		name: 'default',
-		description: '处理没有专门角色的独立任务。',
-		instructions: '完成分配给你的任务，把结果和仍需处理的问题交回给分派任务的 Agent。',
+		description: 'Handles independent tasks that do not need a specialized role.',
+		instructions: 'Complete the assigned task and return your findings and any remaining open issues to the delegating agent. Preserve the original user’s language intent for any user-facing text.',
 	},
 	{
 		name: 'worker',
-		description: '完成范围明确的写作、整理或修改工作。',
-		instructions: '只处理分配给你的范围。其他 Agent 可能正在同步工作，请保留他们的改动，并说明你完成的修改。',
+		description: 'Completes well-scoped writing, organization, or editing tasks.',
+		instructions: 'Work strictly within your assigned scope. Other agents may be working concurrently—preserve their edits and report the changes you made. Preserve the original user’s language intent for any user-facing text.',
 	},
 	{
 		name: 'explorer',
 		readOnly: true,
-		description: '搜索和核对资料，找出与问题直接相关的证据。',
-		instructions: '以只读方式查找和核对资料。回答分配给你的具体问题，附上可验证的出处，不修改资料。',
+		description: 'Searches and verifies materials to locate evidence directly relevant to a question.',
+		instructions: 'Search and verify materials strictly read-only. Answer the specific assigned question with verifiable citations without modifying any files. Preserve the original user’s language intent for any user-facing text.',
 	},
 ];
 

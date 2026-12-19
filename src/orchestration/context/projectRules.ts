@@ -43,7 +43,7 @@ export function createProjectRules(root: string, signal: AbortSignal, canRead: (
 					|| size + bytesRead > totalLimit) { incomplete = true; return; }
 				size += bytesRead;
 				const content = bytes.subarray(0, bytesRead).toString('utf8').trim();
-				return content ? `适用目录 ${folder}\n规则文件 ${path}\n${content}` : undefined;
+				return content ? `Applicable directory ${folder}\nRule file ${path}\n${content}` : undefined;
 			} finally { await handle.close(); }
 		} catch (error) {
 			if (!hasFileErrorCode(error, 'ENOENT')) incomplete = true;

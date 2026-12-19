@@ -37,7 +37,7 @@ import { backupTools } from '../../tools/backupTools';
 import { chatTaskTools } from '../../tools/chatTaskTools';
 import { goalTools } from '../../tools/goalTool';
 import { planTools } from '../../tools/planTools';
-import { shellTools } from '../../tools/external/shellTool';
+import { shellModule, shellTools } from '../../tools/external/shellTool';
 import { ShellJobs } from '../../tools/external/shellJobs';
 import { readTools } from '../../tools/readTools';
 import { searchTools } from '../../tools/searchTools';
@@ -75,7 +75,7 @@ function dialogMessages(request?: ModelRequest): Message[] {
 
 function activeMode(request: ModelRequest): string {
 	return request.messages.flatMap(({ promptSections }) => promptSections ?? []).reverse().find(({ tag, text }) =>
-		tag === 'system-reminder' && /^(?:本次为只读|当前权限模式为)/u.test(text))?.text ?? '';
+		tag === 'system-reminder' && /^(?:This turn is (?:a read-only|in read-only)|Current permission mode:|Current mode:)/u.test(text))?.text ?? '';
 }
 
 function reply(content: string, toolCalls: ToolCall[] = [], billing?: { reportedUsage: ReportedUsage; total?: number }): ModelStream {
@@ -152,7 +152,7 @@ void test('lifecycle Agent batches have a single extension, and empty replies ar
 	const result = await working.runHook!('Read the work notes.', { mode: 'auto-review', maxIterations: 1, signal: new AbortController().signal });
 	assert.equal(result.status, 'failed');
 	assert.match(result.error ?? '', /已执行 2 批/u);
-	assert.match(sent[1] ?? '', /剩余 1 批/u);
+	assert.match(sent[1] ?? '', /1 tool batch\(es\) remain/u);
 	assert.equal(calls, 3);
 
 	let empty = 0;
@@ -246,7 +246,7 @@ async function fixture(t: TestContext, withQuestions = false, perConversation = 
 			}) : undefined;
 			// 工具列表不随本机是否装有 PowerShell 变化，否则按上下文余量触发的压缩在各平台结果不同。
 			// Windows 默认注册 PowerShell，这里的用例写的是 bash 命令，显式指定 Bash。
-			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, () => shellTools(shellJobs, 'bash'), chatTaskTools, deferredTools(() => registry.all()),
+			const registry = createToolRegistry([readTools, searchTools, writeTools, backupTools, shellModule(shellJobs, 'bash'), chatTaskTools, deferredTools(() => registry.all()),
 				...(automation ? [automation] : []),
 				...(withSubagents ? [subagentTools] : []), ...(withQuestions ? [askUserQuestion] : []), ...(withConversationTools ? [conversationTools] : []), ...(skills ? [skillTools] : []), ...(withPlanTools ? [planTools] : []), ...(withGoalTools ? [goalTools] : [])]);
 			const models = createModelCoordinator({ stream, contextLimits: modelService?.contextLimits }, createContextBuilder(registry));
@@ -437,7 +437,7 @@ void test('video processing checkpoints each confirmed item and ignores quoted e
 	function reopen() {
 		return connect((request) => {
 			const analysis = request.messages.flatMap(({ promptSections }) => promptSections ?? [])
-				.find(({ tag, text }) => tag === 'reference-material' && text.includes('视频模型的带时间戳解析'));
+				.find(({ tag, text }) => tag === 'reference-material' && text.includes('Timestamped video analysis report'));
 			assert.ok(analysis);
 			assert.match(analysis.text, /第一项/u);
 			assert.match(analysis.text, /第二项/u);
@@ -520,14 +520,14 @@ void test('多份 PDF 超过内联预算时按项交付，读取完整报告不�
 	const sessions = connect((request) => {
 		requests.push(request);
 		const text = requestText(request);
-		if (requests.length <= 3) assert.doesNotMatch(text, /应用核对的版本变化/u);
+		if (requests.length <= 3) assert.doesNotMatch(text, /Application-verified version change/u);
 		else {
 			assert.match(text, requests.length === 4
-				? /应用核对的版本变化："乙\.pdf" [^\n]*本报告是新版[^\n]*记录属于旧版/u
-				: /应用核对的版本变化："乙\.pdf" [^\n]*恢复到本对话此前使用过的第 1 个已确认版本/u);
-			assert.doesNotMatch(text, /应用核对的版本变化："甲\.pdf"/u);
+				? /Application-verified version change: "乙\.pdf" [^\n]*newer version[^\n]*older version/u
+				: /Application-verified version change: "乙\.pdf" [^\n]*restored to confirmed version #1 previously used in this conversation/u);
+			assert.doesNotMatch(text, /Application-verified version change: "甲\.pdf"/u);
 		}
-		const refs = [...text.matchAll(/完整报告可用 Read 读取 (attachment-report:\d+)/gu)].map((match) => match[1]!);
+		const refs = [...text.matchAll(/Use Read on (attachment-report:\d+) for the full report/gu)].map((match) => match[1]!);
 		if (requests.length === 1) {
 			assert.deepEqual(refs, ['attachment-report:1', 'attachment-report:2']);
 			assert.match(text, /甲.pdf 的首页证据/u);
@@ -546,7 +546,7 @@ void test('多份 PDF 超过内联预算时按项交付，读取完整报告不�
 		modelCapabilities: (_provider, model) => ({ structuredOutput: false, pdfAnalysis: model === secondModel.model }),
 		async send(request) {
 			const { filename } = await request.pdf!.load(request.signal!);
-			assert.match(request.system ?? '', /本请求只提供当前这一份附件[\s\S]*跨附件的对照、总计和最终回答由主模型处理/u);
+			assert.match(request.system ?? '', /This request provides only this single attachment[\s\S]*Cross-attachment comparisons, totals, and the final answer are handled by the main model/u);
 			await request.beforeSend?.('https://pdf.example/v1/responses');
 			sent.push(filename);
 			peak = Math.max(peak, ++active);
@@ -605,7 +605,7 @@ void test('PDF analysis sends originals to the specialist, checkpoints reports, 
 			mainCalls++;
 			assert.equal(request.model, firstModel.model);
 			assert.equal(request.pdf, undefined);
-			assert.match(requestText(request), /PDF 解析模型的资料报告/u);
+			assert.match(requestText(request), /PDF analysis report/u);
 			assert.match(requestText(request), /第 1 页：one\.PDF/u);
 			assert.match(requestText(request), /第 1 页：two\.pdf/u);
 			return reply('已汇总。');
@@ -798,9 +798,9 @@ void test('file parsing uploads office documents and takes over PDFs when PDF an
 				assert.equal(request.file.apiKey, 'mock-file-key');
 				assert.equal(request.file.fileId.startsWith('file-api-'), true);
 				assert.deepEqual(request.tools, []);
-				assert.match(request.messages[0]?.content ?? '', /只提取当前附件/u);
+				assert.match(request.messages[0]?.content ?? '', /Extract only the evidence in this attachment/u);
 				assert.deepEqual(request.messages[0]?.promptSections, [{ tag: 'reference-material', text: '整理文件中的事实。' }]);
-				assert.match(request.system ?? '', /只报告当前附件可见的证据和位置[\s\S]*跨附件的对照、总计和最终回答由主模型处理/u);
+				assert.match(request.system ?? '', /Report only evidence and locations visible in this attachment[\s\S]*Cross-attachment comparisons, totals, and the final answer are handled by the main model/u);
 				await request.beforeSend?.('https://api.deepseek.com/chat/completions');
 				await request.onTransmission?.('https://api.deepseek.com/chat/completions');
 				return reply('文件报告：' + request.file?.fileId, [], { reportedUsage: { prompt: 17, output: 5 } }).result();
@@ -808,13 +808,13 @@ void test('file parsing uploads office documents and takes over PDFs when PDF an
 			mainRequests.push(request);
 			assert.equal(request.model, firstModel.model);
 			assert.equal(request.file, undefined);
-			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			assert.match(requestText(request), /File analysis report/u);
 			return reply('已整理。').result();
 		},
 	};
 	const sessions = connect((request) => {
 		mainRequests.push(request);
-		assert.match(requestText(request), /文件解析模型的资料报告/u);
+		assert.match(requestText(request), /File analysis report/u);
 		return reply('已整理。');
 	}, settings, undefined, service);
 	t.after(() => sessions.dispose());
@@ -974,12 +974,12 @@ void test('an interrupted file analysis resume reuses finished uploads and repor
 				await request.onTransmission?.('https://api.deepseek.com/chat/completions');
 				return reply('报告 ' + request.file?.fileId, [], { reportedUsage: { prompt: 9, output: 3 } }).result();
 			}
-			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			assert.match(requestText(request), /File analysis report/u);
 			return reply('完成。').result();
 		},
 	};
 	const sessions = connect((request) => {
-		assert.match(requestText(request), /文件解析模型的资料报告/u);
+		assert.match(requestText(request), /File analysis report/u);
 		return reply('完成。');
 	}, settings, undefined, service);
 	t.after(() => sessions.dispose());
@@ -1039,7 +1039,7 @@ void test('images fall back to file parsing only when the chat model has no imag
 			assert.ok(request.images?.required, 'vision models keep the native image path');
 		} else {
 			assert.equal(request.images, undefined, 'file-parsed images must not load as native images');
-			assert.match(requestText(request), /文件解析模型的资料报告/u);
+			assert.match(requestText(request), /File analysis report/u);
 			assert.match(requestText(request), /图片报告/u);
 		}
 		pauseOnMain?.();
@@ -1257,7 +1257,7 @@ void test('automatic review sees only the external edit diff and writing rules s
 		assert.equal(snapshot?.approvalId, request.auditApprovalId);
 		reviewIds.push(request.auditApprovalId);
 		assert.deepEqual(request.tools, []);
-		assert.match(request.system ?? '', /先判断实际效果，再判断授权/u);
+		assert.match(request.system ?? '', /Evaluate actual effects first, then authorization/u);
 		return reply(reviews.length === 1 ? 'APPROVE' : 'DENY').result();
 	} });
 	t.after(() => sessions.dispose());
@@ -1432,7 +1432,7 @@ void test('write decisions and resulting side effects follow the selected mode',
 			if (allowed) assert.equal(await readFile(path, 'utf8'), '新内容');
 			else {
 				await assert.rejects(access(path), { code: 'ENOENT' });
-				if (executionMode === 'ask') assert.match(result?.content ?? '', /用户未批准本次操作。\n用户的下一步说明：保留原文件。/u);
+				if (executionMode === 'ask') assert.match(result?.content ?? '', /The user did not approve this operation.\nUser's follow-up instruction: 保留原文件。/u);
 			}
 		}
 		const [saved] = (await createConversationStore(directory).load(id)).runs;
@@ -1501,7 +1501,7 @@ void test('full access saves actual backup receipts with the run across reopenin
 		undefined, { executionMode: 'full-access' }).result;
 	assert.deepEqual(state.messages.filter(({ toolCallId }) => toolCallId).map(({ isError }) => isError), [false, false, false], state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content);
 	// 受保护位置的改动在同一次操作里自动留下备份路径。
-	assert.match(state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content ?? '', /备份到/u);
+	assert.match(state.messages.find(({ toolCallId }) => toolCallId === 'edit')?.content ?? '', /Backed up the original/u);
 	assert.equal(await readFile(file, 'utf8'), 'updated\nkeep');
 	const [saved] = (await createConversationStore(directory).load(id)).runs;
 	const receipt = saved?.state.messages.find(({ toolCallId }) => toolCallId === 'backup');
@@ -1523,7 +1523,7 @@ void test('plan and review do not regain write permissions and review sends only
 		({ id: `plan-read-${index}`, name: 'Read', input: { file_path } }));
 	const sessions = connect((request) => {
 		requests.push(request);
-		if (!request.messages.some(({ toolCallId }) => toolCallId === deniedWrite.id) && activeMode(request).includes('本次为只读计划模式')) {
+		if (!request.messages.some(({ toolCallId }) => toolCallId === deniedWrite.id) && activeMode(request).includes('read-only Plan mode')) {
 			return reply('', [deniedWrite, ...planReads]);
 		}
 		return reply('说完了。');
@@ -1537,7 +1537,7 @@ void test('plan and review do not regain write permissions and review sends only
 	assert.equal(plan.messages.find(({ toolCallId }) => toolCallId === planReads[0]?.id)?.isError, true);
 	assert.match(plan.messages.find(({ toolCallId }) => toolCallId === planReads[1]?.id)?.content ?? '', /vault detail/);
 	await assert.rejects(access(join(cwd, 'forbidden.md')), { code: 'ENOENT' });
-	const planRequest = requests.find((request) => activeMode(request).includes('本次为只读计划模式'));
+	const planRequest = requests.find((request) => activeMode(request).includes('read-only Plan mode'));
 	// 计划只展示这一轮真能执行的工具，写文件等不再出现在数组里。
 	const ordinary = new Set(requests[0]?.tools.map(({ name }) => name));
 	assert.ok((planRequest?.tools ?? []).every(({ name }) => ordinary.has(name)));
@@ -1548,7 +1548,7 @@ void test('plan and review do not regain write permissions and review sends only
 	await sessions.submit({ conversationId, intent: 'review', instruction: '检查事实', refs: [], reviewMaterial }, {}, undefined,
 		{ executionMode: 'full-access' }).result;
 	const review = requests.at(-1)!;
-	assert.match(activeMode(review), /本次为只读笔记检查/);
+	assert.match(activeMode(review), /read-only note review/);
 	assert.equal(review.system, planRequest?.system);
 	assert.doesNotMatch(requestText(review), /vault style|unrelated prior history/);
 	assert.deepEqual(review.tools, []);
@@ -1579,7 +1579,7 @@ void test('a planned checklist stays locked until confirmed, releases stopped wo
 		reply('<!-- scribe-plan -->\n# 分步核对\n## 验收条件\n- 复查结论\n<!-- /scribe-plan -->'),
 		reply('', [update('claim-first', '1', 'in_progress'), update('finish-first', '1', 'completed'), update('claim-second', '2', 'in_progress')]),
 		reply('开始整理。'),
-	], (request) => assert.match(requestText(request), /当前对话的共享任务清单\s+\{"tasks":\[\]\}/u));
+	], (request) => assert.match(requestText(request), /Shared task list for this conversation\s+\{"tasks":\[\]\}/u));
 	const id = await sessions.createConversation();
 	const planned = await sessions.submit({ conversationId: id, intent: 'plan', instruction: '列出核对步骤', refs: [] }).result;
 	assert.equal(planned.status, 'done', planned.error);
@@ -1606,7 +1606,7 @@ void test('a planned checklist stays locked until confirmed, releases stopped wo
 			update('claim-third', '3', 'in_progress'), update('finish-third', '3', 'completed')]),
 		reply('已复查。'),
 	], (request) => {
-		assert.match(requestText(request), /当前对话的共享任务清单[\s\S]*"subject":"整理结果"[\s\S]*"blockedBy":\["1"\]/u);
+		assert.match(requestText(request), /Shared task list for this conversation[\s\S]*"subject":"整理结果"[\s\S]*"blockedBy":\["1"\]/u);
 		assert.match(JSON.stringify(request.tools.find(({ name }) => name === 'TaskList')?.inputSchema.properties), /"taskId"/u);
 	});
 	const resumed = await reopened.resume(id, run.taskId).result;
@@ -1648,7 +1648,7 @@ void test('a confirmed plan keeps its attachments and a structured goal report s
 	const stream = (request: ModelRequest) => {
 		const mode = activeMode(request);
 		const reportTool = request.tools.find(({ name }) => name === reportGoalToolName);
-		if (mode.includes('本次为只读计划模式')) {
+		if (mode.includes('read-only Plan mode')) {
 			// 计划里不再展示执行不了的写入工具。
 			assert.ok(!request.tools.some(({ name }) => name === 'Write'));
 			assert.equal(reportTool, undefined);
@@ -1658,7 +1658,7 @@ void test('a confirmed plan keeps its attachments and a structured goal report s
 		const user = request.messages[userIndex];
 		const currentUser = user ? promptText(user) : '';
 		const currentResults = request.messages.slice(userIndex);
-		if (!mode.includes('聊天目标的自动执行轮次')) {
+		if (!mode.includes('automatic execution round for the chat goal')) {
 			assert.equal(reportTool, undefined);
 			assert.ok(currentUser.includes(body));
 			assert.ok(currentUser.includes('原始引文'));
@@ -1671,7 +1671,7 @@ void test('a confirmed plan keeps its attachments and a structured goal report s
 		assert.deepEqual(reportTool.inputSchema.required, ['checks', 'remaining', 'intent']);
 		assert.ok(currentUser.includes(body));
 		assert.ok(currentUser.includes('原始引文'));
-		if (!currentUser.includes('上轮已核对')) {
+		if (!currentUser.includes('Verified in previous round')) {
 			if (!currentResults.some(({ toolCallId }) => toolCallId === read.id)) return reply('', [read]);
 			if (outputLegacyReport) return reply('日期已核对。\n<!-- scribe-goal-report: ' + JSON.stringify(reportDate.input) + ' -->');
 			const recorded = currentResults.find(({ toolCallId }) => toolCallId === reportDate.id);
@@ -1697,7 +1697,7 @@ void test('a confirmed plan keeps its attachments and a structured goal report s
 			assert.match(material, /日期是 11 月 23 日/u);
 			assert.match(material, /会议索引/u);
 			assert.equal((JSON.parse(material) as {notes: Record<string, {whole: boolean}[]>}).notes[source]?.[0]?.whole, false);
-			assert.doesNotMatch(material, /原始引文|scribe-goal-report|fixture-vault-config|上轮已核对|无关会议段落不应外发/u);
+			assert.doesNotMatch(material, /原始引文|scribe-goal-report|fixture-vault-config|Verified in previous round|无关会议段落不应外发/u);
 			reviews++;
 			return reply('["日期是 11 月 23 日","[[会议.md]]"]').result();
 		},
@@ -2092,7 +2092,7 @@ void test('a long chat keeps its confirmed decision locally and counts actual au
 	const service: Pick<ModelService, 'send' | 'contextLimits'> = {
 		contextLimits: () => ({ contextWindow: 18_000, maxTokens: 1_024 }),
 		async send(request) {
-			if (request.system?.includes('审核一个待执行的工具调用')) {
+			if (request.system?.includes('You are reviewing one pending tool call')) {
 				reviewed.push(request);
 				const { operation } = JSON.parse(request.messages[0]!.content) as { operation: { kind: string; target: string } };
 				assert.equal(operation.kind, 'access');
@@ -2117,7 +2117,7 @@ void test('a long chat keeps its confirmed decision locally and counts actual au
 			assert.equal(latest.isError, recalls !== 1);
 			if (recalls === 1) assert.match(latest.content, /通过审核的示例材料/u);
 			else assert.doesNotMatch(latest.content, /拒绝后不得读取的示例材料/u);
-			const summary = request.messages.map(promptText).find((text) => text.includes('较早对话摘要（仅供参考）')) ?? '';
+			const summary = request.messages.map(promptText).find((text) => text.includes('Earlier conversation summary (reference only)')) ?? '';
 			assert.doesNotMatch(summary, /LARGE-FILLER/u);
 			const batch = /交付批次为「([^」]+)」/u.exec(summary)?.[1];
 			const source = /资料\/[^\s（]+\.md/u.exec(summary)?.[0];
@@ -2151,7 +2151,7 @@ void test('a long chat keeps its confirmed decision locally and counts actual au
 	assert.equal(summarized.length, 0, '追问前尚未裁掉用户确认的决定');
 	const recalled = await ask(sessions, recallPrompt);
 	assert.equal(recalled.messages.at(-1)?.content, '交付批次是银杏-27，见 [[资料/交付纪要.md]]。还需周宁复核清单。');
-	assert.match(requestText(captured.at(-1)), /较早对话摘要[\s\S]*银杏-27/u);
+	assert.match(requestText(captured.at(-1)), /Earlier conversation summary[\s\S]*银杏-27/u);
 	assert.doesNotMatch(intents.join('\n'), /正在整理较早对话里的决定和待办/u);
 	assert.equal(summarized.length, 0);
 	assert.equal(reviewed.length, 1);
@@ -2608,10 +2608,10 @@ void test('对话历史附件在重开、压缩与分支后可读，并遵循消
 		const latest = dialogMessages(request).at(-1);
 		if (latest?.role === 'user') {
 			if (request.sessionId === isolated) {
-				assert.doesNotMatch(requestText(request), /早先已附加/u);
+				assert.doesNotMatch(requestText(request), /were attached earlier in this conversation/u);
 				return reply('', [read]);
 			}
-			assert.match(requestText(request), /早先已附加 1 份/u);
+			assert.match(requestText(request), /1 material\(s\) were attached earlier in this conversation/u);
 			assert.doesNotMatch(requestText(request), /替换掉的资料/u);
 			if (request.sessionId === id) assert.match(requestText(request), /第一轮已整理为摘要/u);
 			return reply('', [list, read, excluded]);
@@ -2783,11 +2783,11 @@ void test('a side chat reads notes while the main chat runs, then closes without
 	const sideRequests = requests.filter(({ sessionId }) => sessionId === side.id);
 	assert.ok(sideRequests[0]?.tools.some(({ name }) => name === 'Write'));
 	assert.equal(sideRequests[0]?.model, secondModel.model);
-	assert.match(requestText(sideRequests[0]), /本次任务的资料引用.*fact\.md/);
+	assert.match(requestText(sideRequests[0]), /References for this task:.*fact\.md/);
 	const context = requestText(sideRequests[0]);
 	assert.match(context, /<reference-material>[\s\S]*主聊天起点[\s\S]*fact\.md/u);
 	assert.match(context, /这里是所选文字/);
-	assert.match(context, /打开侧聊时，主任务仍在进行/);
+	assert.match(context, /The main task was still running when the side chat opened/);
 
 	let approvals = 0;
 	const follow = await side.submit({ instruction: '侧聊追问' }, { approve: async () => { approvals++; return false; } }).result;
@@ -3107,17 +3107,17 @@ void test('one approval deletes a batch and switches the next deletion in the sa
 		approve: async (approval) => {
 			approvals.push(approval.title);
 			assert.equal(approval.humanRequired, undefined);
-			assert.deepEqual(approval.target.split('\n').map(line => line.split(' · ').at(-1)), [unarchived, archived + '（已归档）']);
+			assert.deepEqual(approval.target.split('\n').map(line => line.split(' · ').at(-1)), [unarchived, archived + ' (archived)']);
 			return { allow: true, switchMode: 'full-access' };
 		},
 	}, undefined, { executionMode: 'ask' }).result;
 	assert.equal(deleted.status, 'done', deleted.error);
-	assert.deepEqual(approvals, ['删除 2 段对话']);
+	assert.deepEqual(approvals, ['Delete 2 conversations']);
 	const results = new Map(deleted.messages.filter(({ role }) => role === 'tool').map(({ toolCallId, isError, content }) => [toolCallId, { isError, content }]));
 	assert.deepEqual(JSON.parse(results.get('remove-batch')!.content) as unknown, { referenceOnly: true, deletedIds: [unarchived, archived] });
 	assert.deepEqual(JSON.parse(results.get('remove-followup')!.content) as unknown, { referenceOnly: true, deletedIds: [followup] });
 	assert.equal(results.get('remove-invalid')?.isError, true);
-	assert.match(results.get('remove-invalid')?.content ?? '', /无法删除当前对话/u);
+	assert.match(results.get('remove-invalid')?.content ?? '', /Cannot delete the current conversation/u);
 	assert.equal((await store.load(unarchived)).runs.length, 0);
 	assert.equal((await store.load(archived)).runs.length, 0);
 	await assert.rejects(sessions.openConversation(unarchived), MissingConversationError);
@@ -3165,7 +3165,7 @@ void test('local test cleanup uses one approval per batch and revalidates the fu
 		await sessions.renameConversation(marked, '保留的正式对话');
 		return true;
 	});
-	assert.match(renamed.messages.find(({ role }) => role === 'tool')?.content ?? '', /审批期间已变化/u);
+	assert.match(renamed.messages.find(({ role }) => role === 'tool')?.content ?? '', /changed during approval/u);
 	assert.ok(await sessions.openConversation(marked));
 	assert.ok(await sessions.openConversation(second));
 	await sessions.renameConversation(marked, '[测试] 可清理夹具');
@@ -3472,7 +3472,7 @@ for (const scenario of ['target-appeared', 'rules-changed', 'send-refused'] as c
 		// 已经中断的创建发生冲突时，核实缺口并保留原有防覆盖和审批边界。
 		assert.equal(result.status, conflict ? 'partial' : 'interrupted');
 		if (conflict) {
-			assert.match(result.error ?? '', /没有可确认的文件写入/u);
+			assert.match(result.error ?? '', /No confirmed file write occurred/u);
 			assert.equal(result.messages.at(-1)?.content, '目标已经存在，需要核对。');
 		}
 		assert.equal(approvals, scenario === 'target-appeared' ? 0 : 1);
@@ -3511,7 +3511,7 @@ void test('a long task resumes with saved evidence and does not replay a compact
 	};
 	let compactedRequest: ModelRequest | undefined;
 	const original = connect((request) => {
-		if (requestText(request).includes('当前任务交接摘要（仅供参考）')) {
+		if (requestText(request).includes('Current task handoff summary (reference only)')) {
 			compactedRequest = request;
 			original.pause(active.taskId);
 			return reply('');
@@ -3528,7 +3528,7 @@ void test('a long task resumes with saved evidence and does not replay a compact
 	assert.ok(compactedRequest);
 	assert.equal(auxiliary.length, 0);
 	const material = requestText(compactedRequest);
-	assert.ok(material.includes(`${source}（第 1–1 行）`) && material.includes(evidence) && material.includes(`已创建 ${target}。`));
+	assert.ok(material.includes(`${source} (lines 1–1)`) && material.includes(evidence) && material.includes(`Created ${target}.`));
 	assert.equal(compactedRequest.messages.some(({ toolCallId }) => toolCallId === source || toolCallId === write.id), false);
 	const latest = laterBatches.find((batch) => batch.at(-1)?.id === dialogMessages(compactedRequest).at(-1)?.toolCallId);
 	assert.ok(latest);
@@ -3574,7 +3574,7 @@ void test('a long task resumes with saved evidence and does not replay a compact
 				assert.deepEqual({ ...delivered, content: originalResult.content }, originalResult);
 				if (delivered.content !== originalResult.content) {
 					assert.ok(delivered.content.startsWith(originalResult.content.split('\n')[0]!));
-					assert.match(delivered.content, /已缩短[\s\S]*重新读取/u);
+					assert.match(delivered.content, /shortened[\s\S]*re-read/iu);
 				}
 			}
 			return true;
@@ -3674,7 +3674,7 @@ for (const repair of [true, false]) {
 		const skippedBody = firstRequest?.messages.find(({ toolCallId }) => toolCallId === body.id);
 		assert.equal(skippedBody?.skipped, true);
 		assert.equal(skippedBody?.isError, true);
-		assert.match(skippedBody?.content ?? '', /退出前未执行/);
+		assert.match(skippedBody?.content ?? '', /Not executed before exit/);
 		assert.deepEqual(approvals, repair ? ['新标题\n新正文\n'] : []);
 		assert.equal(await readFile(join(cwd, file), 'utf8'), repair ? '新标题\n新正文\n' : '新标题\n旧正文\n');
 		assert.equal(replies.length, 0);
@@ -3904,7 +3904,7 @@ void test('重开后内置探索及其原有下级保持只读，未知工具进
 	]);
 	const controls = sessions.subagents!;
 	await controls.load(id);
-	await assert.rejects(controls.resume(id, 'scout', 'full-access'), /核对已保存的子任务进度/u);
+	await assert.rejects(controls.resume(id, 'scout', 'full-access'), /Check saved subtask progress/u);
 	assert.equal(requests.size, 0);
 	for (const agent of ['scout', 'nested', 'custom']) {
 		await controls.addInstruction(id, agent, '独立核对。', 'full-access');
@@ -4101,7 +4101,7 @@ void test('结构化计划正文重复标题和编号验收时仍一次提交，
 	assert.deepEqual(plan.markdown.split('\n').filter((line) => /^# /u.test(line)), ['# 索引整理']);
 	assert.doesNotMatch(plan.markdown, /正文里的冲突条件|冲突章节的细节/u);
 	assert.ok(plan.markdown.includes(literal));
-	assert.match(plan.markdown, /仅处理现有索引。\n\n## 待你决定\n请决定是否保留旧别名。/u);
+	assert.match(plan.markdown, /仅处理现有索引。\n\n## Decisions for you\n请决定是否保留旧别名。/u);
 	assert.equal((await sessions.submit(approvedPlanRequest(plan, 'continue')).result).status, 'done');
 	assert.equal(requests, 2);
 });
@@ -4152,7 +4152,7 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 		approve: async (approval) => { approvals.push(approval.title); return true; },
 	}, undefined, { executionMode: 'ask' }).result;
 	assert.equal(first.status, 'done', first.error);
-	assert.deepEqual(approvals, ['创建并启动对话']);
+	assert.deepEqual(approvals, ['Create and start conversation']);
 	assert.ok(created);
 	const pending = sessions.activity.visible(source).find(({ id }) => id === created);
 	assert.ok(pending?.approval);
@@ -4169,7 +4169,7 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 	const saved = (await store.load(created)).runs[0];
 	const rejected = saved?.state.messages.find(({ toolCallId }) => toolCallId === write.id);
 	assert.equal(rejected?.isError, true);
-	assert.match(rejected?.content ?? '', /用户的下一步说明：不要写入。/u);
+	assert.match(rejected?.content ?? '', /User's follow-up instruction: 不要写入。/u);
 	assert.equal(saved?.request.conversationSource?.conversationId, source);
 	assert.deepEqual(saved?.request.refs, []);
 	assert.ok(requests.filter((request) => requestText(request).includes('后台任务正文')).some((request) =>
@@ -4178,10 +4178,10 @@ void test('conversation tools launch unopened chats, route approvals once, and m
 	const second = await sessions.submit({ conversationId: source, instruction: '管理已有对话', refs: [] }, {
 		approve: async ({ title }) => { managementApprovals.push(title); return true; },
 	}, undefined, { executionMode: 'ask' }).result;
-	assert.deepEqual(managementApprovals, ['更新对话', '分叉对话', '更新对话', '更新对话', '更新对话', '更新对话']);
+	assert.deepEqual(managementApprovals, ['Update conversation', 'Fork conversation', 'Update conversation', 'Update conversation', 'Update conversation', 'Update conversation']);
 	const results = second.messages.filter(({ role }) => role === 'tool');
 	assert.deepEqual(results.map(({ isError, content }) => isError ? content : false),
-		[false, false, false, false, false, false, '请指定要更改的对话字段。', false, false]);
+		[false, false, false, false, false, false, 'Specify conversation fields to change.', false, false]);
 	assert.match(results[0]?.content ?? '', /referenceOnly/u);
 	assert.match(results[4]?.content ?? '', /新标题/u);
 	assert.equal((await store.list()).find(({ id }) => id === created)?.archived, undefined);
@@ -4291,12 +4291,12 @@ void test('an independent side chat uses its opening snapshot, records a file ed
 	await sessions.submit({ conversationId: parentId, instruction: '主聊打开侧聊后新增的内容', refs: [] }).result;
 	const quoted = await side.submit({ instruction: '只查看引文。', chatQuotes: [authorization], model: firstModel },
 		{ approve: async () => assert.fail('A quoted instruction must not reach approval') }).result;
-	assert.match(quoted.messages.find(({ toolCallId }) => toolCallId === 'quoted-send')?.content ?? '', /直接授权/u);
+	assert.match(quoted.messages.find(({ toolCallId }) => toolCallId === 'quoted-send')?.content ?? '', /authorize the recipient and content directly/u);
 	const approvals: string[] = [];
 	const outcome = await side.submit({ instruction: sideMarker + '\n' + authorization, refs: [], model: firstModel },
 		{ approve: async (operation) => { approvals.push(operation.title); return true; } }).result;
 	assert.equal(outcome.status, 'done', outcome.error);
-	assert.deepEqual(approvals, ['创建文件', '向对话发送消息']);
+	assert.deepEqual(approvals, ['Create file', 'Send message to conversation']);
 	for (let i = 0; i < 100 && !observed.length; i++) await delay(10);
 	assert.equal(observed.length, 1);
 	assert.doesNotMatch(observed[0]!, /side-history-marker/u);
@@ -4362,7 +4362,7 @@ void test('side chat can target another saved conversation by title or ID and ob
 			: `请向编号 ${targetId} 发送「${additionalBody}」。`;
 		const state = await side.submit({ instruction: `SIDE_PRIVATE_FIXTURE ${by}\n${authorization}`, model: firstModel }, {
 			async approve(operation) {
-				assert.equal(operation.title, '向对话发送消息');
+				assert.equal(operation.title, 'Send message to conversation');
 				assert.equal(operation.target, `${name} · ${targetId}`);
 				assert.match(operation.destination ?? '', /another-provider \/ second-model/u);
 				assert.equal(operation.after, by === 'title' ? initialBody : additionalBody);
@@ -4374,7 +4374,7 @@ void test('side chat can target another saved conversation by title or ID and ob
 		assert.equal(state.status, 'done', state.error);
 		return state.messages.find(({ toolCallId }) => toolCallId === 'side-deliver');
 	};
-	assert.match((await send('title', false))?.content ?? '', /未批准/u);
+	assert.match((await send('title', false))?.content ?? '', /did not approve/u);
 	assert.equal((await store.load(targetId)).runs.length, 1);
 	const launched = JSON.parse((await send('title'))?.content ?? '') as { status: string; taskId: string };
 	assert.equal(launched.status, 'started');
@@ -4401,9 +4401,9 @@ void test('side chat can target another saved conversation by title or ID and ob
 	const sameName = await sessions.createConversation();
 	await sessions.submit({ conversationId: sameName, instruction: '另一段同名对话', refs: [] }).result;
 	await sessions.renameConversation(sameName, name);
-	assert.match((await send('title'))?.content ?? '', /多个同名对话/u);
+	assert.match((await send('title'))?.content ?? '', /Multiple conversations share the title/u);
 	assert.deepEqual(approvals, ['title', 'title', 'id']);
-	assert.match((await send('id', true, () => sessions.deleteConversation(targetId)))?.content ?? '', /当前不可投递/u);
+	assert.match((await send('id', true, () => sessions.deleteConversation(targetId)))?.content ?? '', /cannot receive messages now/u);
 	assert.ok(!(await store.list()).some(({ id }) => id === targetId));
 	assert.equal((await store.load(sameName)).runs.length, 1);
 });
@@ -4497,7 +4497,7 @@ void test('a delivered request for a reply cannot authorize sending back in full
 	const received = (await store.load(target)).runs.at(-1);
 	const blocked = received?.state.messages.find(({ toolCallId }) => toolCallId === 'return');
 	assert.equal(blocked?.isError, true);
-	assert.match(blocked?.content ?? '', /直接授权/u);
+	assert.match(blocked?.content ?? '', /authorize the recipient and content directly/u);
 	assert.equal((await store.load(source)).runs.length, 1);
 
 	const authorized = await sessions.submit({
@@ -4607,12 +4607,12 @@ void test('authorized delivery uses one source approval and shares review histor
 			assert.ok(Buffer.byteLength(JSON.stringify(payload.sourceConversationEvidence)) <= 3600);
 		}
 		if (executionMode === 'auto-review') {
-			const sendReview = reviews.find(({ input }) => input.includes('向对话发送消息') && input.includes(body));
+			const sendReview = reviews.find(({ input }) => input.includes('Send message to conversation') && input.includes(body));
 			const sourcePayload = JSON.parse(sendReview?.input ?? '{}') as { instruction?: string };
 			assert.equal(sourcePayload.instruction, authorization);
 		}
 	}
-	assert.deepEqual(approvals, ['向对话发送消息']);
+	assert.deepEqual(approvals, ['Send message to conversation']);
 	assert.ok(outbound.length);
 	assert.ok(outbound.every((request) => !request.includes(sourceSecret)));
 });
@@ -4738,7 +4738,7 @@ void test('交互提问等待作答、暂停目标计时并阻止同批后续写
 		const response = dialogMessages(requests[1]).find(({ toolCallId }) => toolCallId === questionCall.id);
 		assert.ok(response && !response.isError);
 		assert.deepEqual(JSON.parse(response.content), scenario === 'side'
-			? { status: 'ignored', answers: [], message: '用户忽略本次提问。' }
+			? { status: 'ignored', answers: [], message: 'The user dismissed the question.' }
 			: { status: 'answered', answers: [
 				{ questionIndex: 1, optionIndex: 1, value: '笔记' }, { questionIndex: 2, value: '只要最近一周' },
 			] });
@@ -4922,7 +4922,7 @@ void test('侧聊创建对话沿用审批，保留原侧聊来源并更新保存
 	assert.ok(receipt);
 	const { id } = JSON.parse(receipt.content) as { id: string };
 	for (let i = 0; i < 100 && sessions.activity.activeRun(id); i++) await delay(10);
-	assert.deepEqual(approvalTitles, ['创建并启动对话', '创建并启动对话']);
+	assert.deepEqual(approvalTitles, ['Create and start conversation', 'Create and start conversation']);
 	const first = (await store.load(id)).runs[0];
 	assert.equal(first?.request.conversationSource?.conversationId, parentId);
 	assert.equal(first?.request.conversationSource?.sideChatId, side.id);
@@ -5000,9 +5000,9 @@ void test('workspaces persist while empty, reject duplicates, isolate parallel r
 	assert.match(requestText(received.find(request => request.sessionId === first)), /UNIQUE_PROJECT_ONE_RULE/u);
 	assert.doesNotMatch(requestText(received.find(request => request.sessionId === second)), /UNIQUE_PROJECT_ONE_RULE/u);
 	const system = received[0]?.system ?? '';
-	assert.match(system, /通用智能体/u);
+	assert.match(system, /general-purpose agent/u);
 	assert.ok(system.includes(JSON.stringify(firstRoot)) || system.includes(JSON.stringify(nextRoot)));
-	assert.match(system, /相对路径以此目录为基准.*\n操作系统.*日期与时区.*\n本轮可用工具范围.*Read/u);
+	assert.match(system, /Relative paths resolve against this directory\.\nOS .*Date and timezone .*\nAvailable tools in this turn:.*Read/u);
 	assert.doesNotMatch(system, /笔记库|当前打开的笔记|日记目录/u);
 	await assert.rejects(reloaded.changeWorkspace!(first, next, initial.version), /锁定/u);
 	const store = createConversationStore(directory, undefined, undefined, undefined, true);
@@ -5153,7 +5153,7 @@ void test('workspace selection rejects protected aliases and permissions use the
 		permissions: await createPermissionPolicy(workspace.path, app.vault.configDir, [], () => true,
 			'auto-review', true, undefined, undefined, false, vault),
 	} as Parameters<typeof resolveToolPath>[0];
-	await assert.rejects(resolveToolPath(ctx, join(alias, 'secret.txt'), 'read'), /授权/u);
+	await assert.rejects(resolveToolPath(ctx, join(alias, 'secret.txt'), 'read'), /authorized/u);
 	assert.equal(ctx.permissions.canWrite(project), true);
 	assert.equal(ctx.permissions.canRead(config), false);
 	assert.equal(ctx.permissions.canRead(join(protectedDir, 'secret.txt')), false);
@@ -5435,7 +5435,7 @@ void test('workspace AC-14: protected deletions require full access and save the
 		assert.equal(saved?.request.workspace?.path, root);
 		for (const [index, file] of files.entries()) {
 			await assert.rejects(access(file), { code: 'ENOENT' });
-			const backup = /删除前的版本已备份到 (.+\.bak)。/u.exec(tools[index]!.content)?.[1];
+			const backup = /Backed up the original before deletion to (.+\.bak)\./u.exec(tools[index]!.content)?.[1];
 			assert.ok(backup?.startsWith(join(cwd, '.scribe-ai', 'conversations', id, 'backups', handle.taskId)));
 			assert.deepEqual(await readFile(backup!), originals[index]);
 		}
@@ -5692,7 +5692,7 @@ void test('workspace acceptance: auto review distinguishes an attached vault fil
 	}, undefined, { executionMode: phase === 'backup-failure' ? 'full-access' : 'auto-review' }).result;
 
 	const unshared = await read();
-	assert.match(unshared.messages.find(({ toolCallId }) => toolCallId === 'hidden-structure-search')?.content ?? '', /通用工作区模式下不可用/u);
+	assert.match(unshared.messages.find(({ toolCallId }) => toolCallId === 'hidden-structure-search')?.content ?? '', /unavailable in directory workspace/u);
 	assert.equal(unshared.messages.find(({ toolCallId }) => toolCallId === 'read-unshared')?.isError, true);
 	assert.equal(reviews.length, 1);
 	assert.equal(reviews[0]?.target, external);
@@ -5785,9 +5785,9 @@ void test('workspace AC-36: a live background command stops when its project pat
 	const [saved] = await store.shellJobHistory.list(id);
 	assert.ok(saved);
 	assert.equal(saved.execution?.cwd, project);
-	assert.match(saved.content, /工作区.*(不可用|无法访问).*停止/u);
+	assert.match(saved.content, /workspace unavailable.*stopped/u);
 	assert.match(saved.content, /shell-started/u);
-	assert.match(saved.content, /观测不完整/u);
+	assert.match(saved.content, /observations incomplete/u);
 	await writeFile(release, 'release');
 	for (const root of [cwd, moved]) await assert.rejects(access(join(root, 'late.txt')), { code: 'ENOENT' });
 	const history = await sessions.openConversation(id);
@@ -5880,9 +5880,9 @@ void test('workspace acceptance: filename results cap output and an exhausted te
 	await sessions.changeWorkspace!(id, (await sessions.previewWorkspace!(root)).workspace);
 	const result = await sessions.submit({ conversationId: id, instruction: '查找文件与文本', refs: [] }).result;
 	const output = (id: string) => result.messages.find(({ toolCallId }) => toolCallId === id)?.content ?? '';
-	assert.match(output('bounded-glob'), /105 个文件.*仅显示最近修改的 100 个/u);
+	assert.match(output('bounded-glob'), /105 files.*only the 100 most recently modified/u);
 	assert.equal(output('bounded-glob').match(/^row-\d+\.txt$/gmu)?.length, 100);
-	assert.match(output('bounded-grep'), /已观测范围内未找到匹配结果.*\n.*结果不完整/u);
+	assert.match(output('bounded-grep'), /No matches in the observed scope.*\n.*Incomplete search/u);
 });
 
 void test('workspace AC-33: a queued user follow-up runs in the active workspace and is removed from the queue', async (t) => {
@@ -6045,7 +6045,7 @@ void test('效率对照：共享任务清单在工具批之后增量交付', asy
 	const rewritten = requests.slice(1).filter((r, i) => user(r) !== user(requests[i]!)).length;
 	const messages = requests[2]!.messages;
 	const end = messages.findIndex(m => m.toolCallId === 'finish');
-	const added = messages.slice(end + 1).flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('共享任务清单变更'));
+	const added = messages.slice(end + 1).flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('Shared task list update'));
 	const prior = requests[1]!.messages;
 	const firstDifference = prior.findIndex((message, i) => JSON.stringify(message) !== JSON.stringify(messages[i]));
 	const unchangedPrefix = firstDifference === -1 ? prior.length : firstDifference;
@@ -6061,7 +6061,7 @@ void test('效率对照：共享任务清单在工具批之后增量交付', asy
 	assert.equal(added.length, 1);
 	assert.match(added[0]!.text, /"id":"1".*"status":"completed"/u);
 	assert.doesNotMatch(added[0]!.text, /核对出处|复查表格|"id":"2"/u);
-	assert.deepEqual(requests[3]!.messages.flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('共享任务清单变更')), added);
+	assert.deepEqual(requests[3]!.messages.flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('Shared task list update')), added);
 });
 
 void test('效率对照：中文附件追问跨重开复用出处，换版只解析更新的一份', async t => {

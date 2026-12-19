@@ -40,8 +40,8 @@ export function previousAttachmentVersions(runs: readonly SavedRun[]): ReadonlyM
 	return versions;
 }
 
-export const attachmentEvidenceScope = '本请求只提供当前这一份附件。用户问题仅用于判断本附件中哪些证据相关。只报告当前附件可见的证据和位置，并在必要时标注当前附件自身缺少或无法辨认的字段。跨附件的对照、总计和最终回答由主模型处理。省略其他附件、处理范围或分工的说明。';
-const attachmentEvidenceTask = '只提取当前附件中与参考问题有关的证据。逐条给出实际值及出处，答复到此为止。';
+export const attachmentEvidenceScope = 'This request provides only this single attachment. The user question is given solely to determine which evidence in this attachment is relevant. Report only evidence and locations visible in this attachment, noting when a requested field is missing or illegible here. Cross-attachment comparisons, totals, and the final answer are handled by the main model. Omit commentary about other attachments, scope, or division of work. ';
+const attachmentEvidenceTask = 'Extract only the evidence in this attachment relevant to the reference question. List actual values and their sources item by item, then stop.';
 
 export function attachmentEvidenceMessage(question: string): Message {
 	return { role: 'user', content: attachmentEvidenceTask,
@@ -84,8 +84,8 @@ export function attachmentFields(question: string): string[] {
 
 export function attachmentFieldFormat(fields: readonly string[]): string {
 	return fields.length
-		? `把有可引用值的字段先按「字段名: 值〔出处〕」逐行列出。保留以下字段名原样或仅改变大小写：${JSON.stringify(fields)}。缺失、矛盾或无法识别的字段另行说明，勿填入该格式。`
-		: '涉及明确字段时，可按「字段名: 值〔出处〕」逐行列出可核实的原值。';
+		? ` List fields with citable values first, one per line as "fieldName: value〔source〕". Keep these exact field names (case-insensitive): ${JSON.stringify(fields)}. Explain missing, contradictory, or unreadable fields separately rather than using that format.`
+		: ' When explicit fields are involved, list verifiable raw values one per line as "fieldName: value〔source〕".';
 }
 
 export function reuseAttachmentEvidence(items: readonly SavedMediaAnalysisItem[] | undefined, scopeKey: string,
@@ -167,7 +167,7 @@ export function restoredReports(items: SavedMediaAnalysisItem[] | undefined, key
 		});
 		if (selected.length === keys.length) return selected;
 	}
-	return [{ label: '已保存报告', content: legacy }];
+	return [{ label: 'Saved report', content: legacy }];
 }
 
 /** Stop at a Unicode character boundary and prefer complete evidence lines. */
@@ -191,7 +191,7 @@ export function analysisReportSections(groups: [string, AnalysisReport[] | undef
 	const position = ({ source }: AnalysisReport) => source ? order.get(source.path) ?? -1 : -1;
 	rows.sort((a, b) => position(a) - position(b));
 	const sections: { title: string; parts: string[] }[] = [];
-	const indexNotice = `本次有 ${rows.length} 份解析报告。用 Read 按附件顺序读取 attachment-report:1 至 attachment-report:${rows.length} 的完整正文。`;
+	const indexNotice = `There are ${rows.length} analysis reports in this turn. Use Read in attachment order to read attachment-report:1 through attachment-report:${rows.length} in full.`;
 	const reserve = readable ? Buffer.byteLength(indexNotice) + 56 : 0;
 	const canIndex = budget >= reserve && readable;
 	if (canIndex) budget -= reserve;
@@ -204,16 +204,16 @@ export function analysisReportSections(groups: [string, AnalysisReport[] | undef
 		if (source && history?.latest && history.latest !== source.fingerprint) {
 			const earlier = history.seen.get(source.fingerprint);
 			const last = history.seen.get(history.latest);
-			heading += `\n应用核对的版本变化：${JSON.stringify(source.path)} ` + (earlier === undefined
-				? '本轮首次出现这个内容版本，本报告是新版，前一次对应此路径的记录属于旧版。'
-				: `本轮已恢复到本对话此前使用过的第 ${earlier} 个已确认版本，内容与当时完全一致。上一次使用的是第 ${last} 个版本。请说明恢复到了先前版本，并以恢复版报告为准。`);
+			heading += `\nApplication-verified version change: ${JSON.stringify(source.path)} ` + (earlier === undefined
+				? 'appears with this content version for the first time in this turn; this report is the newer version, and the previous record for this path belongs to an older version.'
+				: `has been restored to confirmed version #${earlier} previously used in this conversation, with identical content. The previous turn used version #${last}. State clearly that an earlier version was restored and treat this restored report as authoritative.`);
 		}
 		// Include XML tags and message overhead in the per-report allowance.
 		const render = (body: string) => `${title}\n${heading}\n${body}`;
 		const size = (body: string) => Buffer.byteLength(JSON.stringify(xmlText(render(body)))) + 48;
 		let body = content;
 		if (size(body) > share) {
-			const notice = readable ? `\n（节选。完整报告可用 Read 读取 ${reference}。）` : '\n（节选。）';
+			const notice = readable ? `\n(Excerpt. Use Read on ${reference} for the full report.)` : '\n(Excerpt.)';
 			let allowance = share - size(notice);
 			if (allowance <= 0) { omitted = true; continue; }
 			body = excerpt(content, allowance) + notice;
@@ -239,5 +239,5 @@ export function analysisReportSections(groups: [string, AnalysisReport[] | undef
 
 export function savedAnalysisPreview(reports: AnalysisReport[]): string {
 	const text = reports.map(({ label, content }) => `${label}\n${content}`).join('\n\n');
-	return Buffer.byteLength(text) <= 16_384 ? text : excerpt(text, 15_000) + '\n（各项完整报告已单独保存。）';
+	return Buffer.byteLength(text) <= 16_384 ? text : excerpt(text, 15_000) + '\n(Full individual reports are saved separately.)';
 }

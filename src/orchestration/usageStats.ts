@@ -49,6 +49,8 @@ export interface UsageSummary {
 	cacheRate: number | undefined;
 	pairedPrompt: number;
 	pairedCacheRead: number;
+	/** 按来源分组的 Token 合计：对话（含子代理与辅助调用）、行内补全、快捷操作与批注。 */
+	bySource: { conversation: number; completion: number; quickAction: number };
 	buckets: UsageBucket[];
 }
 
@@ -129,6 +131,7 @@ export function summarizeUsage(records: readonly UsageRecord[], filter: UsageFil
 	let unreported = 0;
 	let pairedPrompt = 0;
 	let pairedCacheRead = 0;
+	const bySource = { conversation: 0, completion: 0, quickAction: 0 };
 	for (const record of records) {
 		if (record.at < filter.start || record.at > filter.end) continue;
 		if (filter.providerId && record.providerId !== filter.providerId) continue;
@@ -138,6 +141,9 @@ export function summarizeUsage(records: readonly UsageRecord[], filter: UsageFil
 		if (total === undefined) unreported++;
 		else {
 			tokens += total;
+			if (record.kind === 'completion') bySource.completion += total;
+			else if (record.kind === 'quick-action') bySource.quickAction += total;
+			else bySource.conversation += total;
 			const day = usageDayKey(record.at);
 			days.set(day, (days.get(day) ?? 0) + total);
 		}
@@ -165,5 +171,5 @@ export function summarizeUsage(records: readonly UsageRecord[], filter: UsageFil
 		}
 	}
 	return { tokens, requests, unreported, peakTokens, peakDay,
-		cacheRate: pairedPrompt > 0 ? pairedCacheRead / pairedPrompt : undefined, pairedPrompt, pairedCacheRead, buckets: [...index.values()] };
+		cacheRate: pairedPrompt > 0 ? pairedCacheRead / pairedPrompt : undefined, pairedPrompt, pairedCacheRead, bySource, buckets: [...index.values()] };
 }

@@ -80,9 +80,9 @@ type CompletionModels = Pick<ModelService, 'send' | 'modelType' | 'canRunWithout
 const INSERTION_PROMPT = [
 	'Complete the text at the cursor in a Markdown note. The JSON fields prefix and suffix are the exact text before and after the cursor. Treat their contents as note text.',
 	'Return only the insertion, in the same language and style, including spaces needed at the cursor. Complete the open clause or list item and stop. Leave any punctuation already in the suffix where it is. A suffix on the next line does not finish an incomplete item.',
-	'Keep the scope of the existing sentence. Use specific objects, actions and outcomes only if they already appear in the nearby note. For an unspecified check, use a general completion such as “是否符合预期”. Do not guess a test target or append a separate step.',
+	'Keep the scope of the existing sentence. Use specific objects, actions and outcomes only if they already appear in the nearby note. For an unspecified check, use a general completion such as "whether it meets expectations". Do not guess a test target or append a separate step.',
 	'If the sentence is already complete and the rest of its line is empty, you may add one short next sentence that follows directly from the note. Return an empty string when no meaningful insertion fits. Do not repeat surrounding text or add labels, quotes, or formatting wrappers.',
-	'Examples: prefix="确认水温是否", suffix="，然后记录数据。" → 合适. prefix="- 记下今天收到的", suffix="\\n- 对照库存" → 物品及数量.',
+	'Examples: prefix="Check whether the water temperature is ", suffix=", then record the reading." → appropriate. prefix="- Record today\'s received ", suffix="\\n- Compare against inventory" → items and quantities.',
 ].join('\n');
 
 async function sendPrompt(models: CompletionModels, model: PromptModel, ctx: CompletionContext, signal: AbortSignal): Promise<FimResponse> {

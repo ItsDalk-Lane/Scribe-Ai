@@ -1,6 +1,7 @@
 import type { AnalysisReport } from './analysisReports';
 import { analyzeAttachmentItems, attachmentEvidenceKey, attachmentEvidenceMessage, attachmentEvidenceScope, savedAnalysisPreview } from './analysisReports';
 import { systemXml } from './promptXml';
+import { statusPhaseIntent } from '../../runtime/responseIntent';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
@@ -65,9 +66,9 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 	let pending: Promise<AnalysisReport[]> | undefined;
 
 	async function analyze(previewBytes: number) {
-		observer.onEvent?.({ type: 'model-intent', intent: '正在准备并解析视频' });
+		observer.onEvent?.({ type: 'model-intent', intent: statusPhaseIntent('video-prepare-parse', ctx.uiLanguage) });
 		const reports = await analyzeAttachmentItems(ctx, sources, async ({ source, choice, origin, check }, index) => {
-			const label = '视频 ' + (index + 1) + '（' + basename(source.path ?? new URL(source.url).pathname) + '）';
+			const label = 'Video ' + (index + 1) + ' (' + basename(source.path ?? new URL(source.url).pathname) + ')';
 			try {
 				signal.throwIfAborted();
 				const input = check();
@@ -115,8 +116,8 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 				};
 				const request: ModelRequest = {
 					...choice,
-					system: systemXml({ task: attachmentEvidenceScope + '每行以 [MM:SS] 或 [HH:MM:SS] 开头，描述对应时刻的画面、文字或声音。不要添加无时间戳的标题；无法确认的细节应明确标注。'
-						+ `首包预算约 ${previewBytes} 字节，先给出带时间戳的关键证据，再补充其他时间点。` }),
+					system: systemXml({ task: attachmentEvidenceScope + 'Start every line with [MM:SS] or [HH:MM:SS] describing the visuals, text, or audio at that timestamp. Do not add un-timestamped headings; explicitly mark any uncertain details.'
+						+ ` The initial context budget is approximately ${previewBytes} bytes; provide the most important timestamped evidence first, followed by other moments.` }),
 					messages: [attachmentEvidenceMessage(question)],
 					auditInputs: [{ kind: 'video', messageIndex: 0, path: source.path ?? source.url,
 						fingerprint: inputFingerprint }],
@@ -163,7 +164,7 @@ export async function createVideoAnalysis(ctx: RunContext, settings: ScribeSetti
 			}
 		});
 		await save(savedAnalysisPreview(reports), kinds, reports.map(({ key }) => key));
-		observer.onEvent?.({ type: 'model-intent', intent: '视频已送达，正在交接解析结果' });
+		observer.onEvent?.({ type: 'model-intent', intent: statusPhaseIntent('video-handoff', ctx.uiLanguage) });
 		return reports;
 	}
 	return { sources: kinds, read: (previewBytes) => pending ??= analyze(previewBytes) };

@@ -78,12 +78,11 @@ export async function createResumeEvidence(ctx: RunContext, app: App, messages: 
 			const after = completedFileOperations(current.filter(({ toolCallId }) => toolCallId && !previousIds.has(toolCallId)));
 			if (!before.reads && !before.writes && !after.reads && !after.writes) return;
 			const written = after.paths.length && after.paths.length <= 3 && after.paths.every((path) => path.length <= 100)
-				? `。已写入 ${after.paths.map((path) => JSON.stringify(path)).join('、')}` : '';
+				? `. Written: ${after.paths.map((path) => JSON.stringify(path)).join(', ')}` : '';
 			return [
-				'应用按工具回执记录的执行阶段。最终交代读写过程时，请分别说明中断前完成、续做时复用、续做后实际执行。',
-				`中断前成功读取 ${before.reads} 次、写入 ${before.writes} 次。`,
-				'续做时，当前请求中重放的原工具结果和交接里的原证据属于中断前记录。引用已交付且仍有效的编号、出处和写入回执时，注明沿用中断前的记录。',
-				`续做后新增成功读取 ${after.reads} 次、写入 ${after.writes} 次${written}。按回执复用成果，核对未完成项。`,
+				'App-recorded execution phases. Clearly separate pre-interruption work, reused receipts, and post-resume actions.',
+				`Before interruption: ${before.reads} successful read(s), ${before.writes} successful write(s). Replayed results and handoff evidence are pre-interruption records; note that when citing them.`,
+				`After resume: ${after.reads} new successful read(s), ${after.writes} new successful write(s)${written}. Reuse verified receipts and finish remaining items.`,
 			].join('\n');
 		},
 		async versions() {
@@ -94,13 +93,13 @@ export async function createResumeEvidence(ctx: RunContext, app: App, messages: 
 			const id = message.toolCallId;
 			if (!id || !versions.has(id)) return message;
 			if (!versions.get(id)) return { ...message, fileRead: undefined, noteChange: undefined,
-				content: '该操作曾成功，文件版本或授权已变化。只有确实需要当前内容时才按权限重新读取。' };
+				content: 'This operation previously succeeded, but the file version or authorization has changed. Re-read under current permissions only if current content is actually needed.' };
 			if (message.fileRead) return message;
 			const first = message.content.split('\n', 1)[0]!;
 			const change = message.noteChange;
 			const after = change && 'after' in change ? change.after : undefined;
-			return { ...message, content: first + (after !== undefined && after.length <= 180 ? `\n保存正文：${JSON.stringify(after)}` : '')
-				+ '\n应用已复核写入版本一致，直接使用此回执。' };
+			return { ...message, content: first + (after !== undefined && after.length <= 180 ? `\nSaved body: ${JSON.stringify(after)}` : '')
+				+ '\nThe application re-verified that the written version matches; use this receipt directly.' };
 		},
 		accept(outgoing: readonly Message[]) {
 			const sections = outgoing.flatMap(({ promptSections }) => promptSections?.map(({ text }) => text) ?? []);
@@ -123,11 +122,11 @@ export async function createResumeEvidence(ctx: RunContext, app: App, messages: 
 				const page = record.message.fileRead;
 				if (page && start === page.start && Math.min(page.lineCount, limit === undefined ? Infinity : start + limit) === page.end
 					&& (readEvidence(record.message, ctx.task.request.instruction)?.requested || /跳过重复操作|无需重读|不要重读/u.test(ctx.task.request.instruction))) {
-					return '指定范围已经成功读取，应用已核对文件版本一致。直接使用已经送达的完成记录和证据。';
+					return 'The specified range was already read successfully and the application verified the file version is unchanged. Use the delivered record and evidence directly.';
 				}
 				const change = record.message.noteChange;
 				if (!page && change && 'after' in change && start === 0 && limit === undefined && change.after.length <= 180) {
-					return '应用已复核文件仍为成功保存的版本。直接使用已交付的写入回执和正文。';
+					return 'The application verified the file still matches the saved version. Use the delivered write receipt and body directly.';
 				}
 			}
 			return undefined;
