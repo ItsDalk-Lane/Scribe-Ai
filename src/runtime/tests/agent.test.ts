@@ -51,7 +51,7 @@ void test('普通对话先执行一条网页搜索，再依据返回结果发起
 	const results = JSON.stringify({ results: [{ url: 'https://example.test/guide' }] });
 	const executed: string[] = [];
 	const retrieval: ToolModule = () => [local.name, webSearchToolName].map(name => ({
-		name, description: '检索资料', isReadOnly: true,
+		name, description: '检索资料', isReadOnly: true, effects: [],
 		inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
 		prepare(input) {
 			const { query } = input as { query: string };
@@ -235,7 +235,7 @@ void test('steering reaches the next natural model request, keeps its paired too
 	assert.deepEqual(received, ['steer:one', 'steer:two', 'steer:three']);
 	const followUp = dialogue(sent[1]?.messages);
 	assert.deepEqual(followUp.map(({ role }) => role), ['user', 'assistant', 'tool', 'user', 'user', 'user']);
-	assert.match(followUp[2]?.content ?? '', /^结果起点 [\s\S]+已缩短/);
+	assert.match(followUp[2]?.content ?? '', /^结果起点 [\s\S]+shortened/iu);
 	assert.match(promptText(followUp[3]!), /第一条补充[\s\S]+Vault\.md/);
 	assert.match(promptText(followUp[4]!), /第二条补充[\s\S]+引用原文/);
 	assert.equal(followUp[5]?.content, '第三条补充');
@@ -433,7 +433,7 @@ void test('context overflow and reconnects share one automatic budget and one co
 	assert.deepEqual(waits, [1_000, 3_000]);
 });
 
-void test('an accepted overflow budget carries into the next tool step only for that task', async (t) => {
+void test('an accepted overflow budget carries across turns in the same conversation and resets on model or conversation change', async (t) => {
 	const { cwd, app } = await fixture(t);
 	const model = { providerId: 'fake', model: 'fake' };
 	const task = createTask({ conversationId: 'accepted-budget', instruction: '核对记录', refs: [] });
@@ -457,11 +457,15 @@ void test('an accepted overflow budget carries into the next tool step only for 
 	const state = createRunState(ctx);
 	await coordinator.nextTurn(state, ctx);
 	await coordinator.nextTurn({ ...state, turn: state.turn + 1 }, { ...ctx });
+	// 同一对话的下一轮（如发送“继续”）直接沿用已验证的安全预算，不再重新撞墙。
 	await coordinator.nextTurn(state, { ...ctx, task: createTask(task.request) });
-	assert.equal(sends, 4);
+	// 切换不同对话（未解析出模型级硬上限时）或切换模型后恢复初始配置预算。
+	await coordinator.nextTurn(state, { ...ctx, task: createTask({ ...task.request, conversationId: 'other-conversation' }) });
+	assert.equal(sends, 5);
 	assert.ok(budgets[1]! < budgets[0]!);
 	assert.equal(budgets[2], budgets[1]);
-	assert.equal(budgets[3], budgets[0]);
+	assert.equal(budgets[3], budgets[1]);
+	assert.equal(budgets[4], budgets[0]);
 });
 
 void test('thinking arrives before the reply completes and keeps its id and duration after reopening', async (t) => {
@@ -541,7 +545,7 @@ void test('a direct reply streams its Chinese intent separately and saves only t
 	const sessions = sessionsFor(app, {
 		stream: (request) => ({
 			async *[Symbol.asyncIterator]() {
-				assert.match(request.system ?? '', /<!\[CDATA\[[\s\S]*<scribe-intent>核对本周日记<\/scribe-intent>[\s\S]*\]\]>/u);
+				assert.match(request.system ?? '', /<!\[CDATA\[[\s\S]*<scribe-intent>Review this week's journal<\/scribe-intent>[\s\S]*\]\]>/u);
 				for (const delta of chunks) yield { type: 'text_delta', contentIndex: 0, delta };
 			},
 			result: async () => response,
@@ -623,7 +627,7 @@ void test('tools keep going past 12 rounds and 8 calls and return errors to the 
 	const { app } = await fixture(t);
 	const seen: ModelRequest[] = [];
 	const run: ToolModule = () => [{
-		name: 'Echo', description: 'test', inputSchema: {}, isReadOnly: true,
+		name: 'Echo', description: 'test', inputSchema: {}, isReadOnly: true, effects: [],
 		prepare: (input) => ({ run: () => String(input) }),
 	}];
 	let text = '';
@@ -674,7 +678,7 @@ void test('a failed shell attempt keeps its error without replacing the final re
 	assert.equal(result.status, 'done', result.error);
 	const tools = result.messages.filter(({ role }) => role === 'tool');
 	assert.deepEqual(tools.map(({ isError }) => isError), [true, false]);
-	assert.match(tools[0]?.content ?? '', /参数 cwd/u);
+	assert.match(tools[0]?.content ?? '', /cwd must be nonempty text/u);
 	assert.match(tools[1]?.content ?? '', /核对完成/u);
 	const saved = (await sessions.openConversation(conversationId))?.runs[0];
 	assert.ok(saved);
@@ -813,7 +817,7 @@ void test('resuming a saved task keeps the collaboration operations scoped and s
 	assert.equal(finished.status, 'done', finished.error);
 	assert.equal(finished.messages.find(({ toolCallId }) => toolCallId === legacy.id)?.skipped, true);
 	for (const { id } of [followUp, reopen]) {
-		assert.match(finished.messages.find(({ toolCallId }) => toolCallId === id)?.content ?? '', /无法使用/u);
+		assert.match(finished.messages.find(({ toolCallId }) => toolCallId === id)?.content ?? '', /unavailable/u);
 	}
 	assert.equal(finished.messages.find(({ toolCallId }) => toolCallId === 'list-again')?.content, '[]');
 });
@@ -882,7 +886,7 @@ void test('a whole-file overwrite waits for all pages of the current file to rea
 	const errors = new Map(result.messages.filter(({ role, toolName }) => role === 'tool' && toolName === 'Write')
 		.map(({ toolCallId, isError }) => [toolCallId, isError]));
 	assert.deepEqual([...errors], [['partial-read', true], ['unsent-pages', true], ['full-read', false], ['stale-read', true]]);
-	assert.match(result.messages.find(({ toolCallId }) => toolCallId === 'full-edit')?.content ?? '', /读取同一版本的全部内容/);
+	assert.match(result.messages.find(({ toolCallId }) => toolCallId === 'full-edit')?.content ?? '', /read the entire same version/);
 	assert.deepEqual(approvals, ['确认的新正文']);
 	assert.equal(await readFile(absolute, 'utf8'), '确认的新正文');
 });
@@ -910,8 +914,8 @@ void test('a Read result shortened to fit the model window cannot authorize an o
 		async approve() { approvals++; return true; },
 	}).result;
 	assert.match(result.messages.find(({ toolCallId }) => toolCallId === 'read')?.content ?? '', /最后一行/);
-	assert.match(requests[1]?.messages.find(({ toolCallId }) => toolCallId === 'read')?.content ?? '', /工具结果已缩短/);
-	assert.match(result.messages.find(({ toolCallId }) => toolCallId === 'write')?.content ?? '', /读取同一版本的全部内容/);
+	assert.match(requests[1]?.messages.find(({ toolCallId }) => toolCallId === 'read')?.content ?? '', /tool output shortened/);
+	assert.match(result.messages.find(({ toolCallId }) => toolCallId === 'write')?.content ?? '', /read the entire same version/);
 	assert.equal(approvals, 0);
 	assert.equal(await readFile(join(cwd, file_path), 'utf8'), original);
 });
@@ -963,7 +967,7 @@ void test('收尾核对保留已写入笔记，只补做模型漏掉的另一篇
 	const sessions = sessionsFor(app, { stream(request) {
 		requests++;
 		const prompt = request.messages.map(promptText).join('\n');
-		assert.equal(prompt.includes('交付核对。'), requests === 3);
+		assert.equal(prompt.includes('Delivery check.'), requests === 3);
 		assert.ok(!prompt.includes(finalText));
 		if (requests === 3) assert.ok(request.messages.some(message => message.toolCallId === 'first'));
 		return fakeStream(replies.shift()!, request.signal);
@@ -1090,7 +1094,7 @@ void test('repeated tool requests stop before the fourth unchanged operation', a
 			return fakeStream(response, request.signal);
 		},
 	}, [() => [{
-		name: 'ReadStatus', description: 'test', inputSchema: {}, isReadOnly: true,
+		name: 'ReadStatus', description: 'test', inputSchema: {}, isReadOnly: true, effects: [],
 		prepare: (input) => {
 			assert.deepEqual(input, { a: 1, b: { c: 2, d: 3 } });
 			return { run: () => { executions++; return 'unchanged'; } };
@@ -1098,7 +1102,7 @@ void test('repeated tool requests stop before the fourth unchanged operation', a
 	}]]);
 	const result = await sessions.submit({ conversationId: 'repeat', instruction: 'check status', refs: [] }).result;
 	assert.equal(result.status, 'limit');
-	assert.match(result.error ?? '', /停止重复操作/);
+	assert.match(result.error ?? '', /stopped repeating operations/);
 	assert.equal(requests, 4);
 	assert.equal(executions, 3);
 	assert.deepEqual(result.pendingCalls, []);
@@ -1150,7 +1154,7 @@ void test('a new tool result allows another check after earlier identical result
 			return fakeStream(emptyModelResponse(input ? '' : 'done', input ? [{ id: `${turn}`, name: 'Status', input }] : []), request.signal);
 		},
 	}, [() => [{
-		name: 'Status', description: 'test', inputSchema: {}, isReadOnly: true,
+		name: 'Status', description: 'test', inputSchema: {}, isReadOnly: true, effects: [],
 		prepare: (input) => ({
 			run() {
 				if (input === 'change') changed = true;
@@ -1178,7 +1182,7 @@ void test('changing tool results continue beyond old turn and call caps until a 
 			return fakeStream(emptyModelResponse(calls.length ? '' : 'done', calls), request.signal);
 		},
 	}, [() => [{
-		name: 'Echo', description: 'test', inputSchema: {}, isReadOnly: true,
+		name: 'Echo', description: 'test', inputSchema: {}, isReadOnly: true, effects: [],
 		prepare: (input) => ({ run: () => { executions++; return String(input); } }),
 	}]]);
 	const result = await sessions.submit({ conversationId: 'round-limit', instruction: 'work', refs: [] }).result;
@@ -1232,7 +1236,7 @@ void test('the provider adapter sends literal XML and pairs a file result even w
 	assert.equal(result.status, 'done', result.error);
 	assert.equal(bodies.length, 3);
 	const system = bodies[0]?.messages.find(({ role }) => role === 'system')?.content ?? '';
-	assert.match(system, /^<system-prompt>[\s\S]+<!\[CDATA\[[\s\S]+<scribe-intent>核对本周日记<\/scribe-intent>/u);
+	assert.match(system, /^<system-prompt>[\s\S]+<!\[CDATA\[[\s\S]+<scribe-intent>Review this week's journal<\/scribe-intent>/u);
 	assert.doesNotMatch(system, /&lt;scribe-intent&gt;/u);
 	assert.ok(bodies[0]?.tools.find(({ function: tool }) => tool.name === 'Read')?.function.parameters.required.includes('intent'));
 	const userMessage = bodies[0]?.messages.find(({ role, content }) => role === 'user' && content?.includes('What is the vault codename?'))?.content ?? '';
@@ -1341,8 +1345,8 @@ void test('shell output updates one live row and stopping preserves its captured
 		assert.ok(row?.kind === 'tool');
 		assert.equal(row.shellOutput, undefined);
 		assert.equal(row.result?.shellStatus, 'stopped');
-		assert.match(row.result?.content ?? '', /标准输出首行[\s\S]*中间已截断[\s\S]*标准输出末行/);
-		assert.match(row.result?.content ?? '', /错误输出首行[\s\S]*中间已截断[\s\S]*停止前的诊断/);
+		assert.match(row.result?.content ?? '', /标准输出首行[\s\S]*middle of command output truncated[\s\S]*标准输出末行/);
+		assert.match(row.result?.content ?? '', /错误输出首行[\s\S]*middle of command output truncated[\s\S]*停止前的诊断/);
 	}
 });
 
@@ -1387,7 +1391,7 @@ void test('a background command releases the chat and only its owner can read in
 		assert.equal(started.status, 'done', started.error);
 		assert.equal(started.messages.at(-1)?.content, '这轮聊天已继续。');
 		const receipt = started.messages.find(({ toolCallId }) => toolCallId === start.id)?.content ?? '';
-		const id = /后台任务编号：([\w-]+)/u.exec(receipt)?.[1];
+		const id = /Background job ID: ([\w-]+)/u.exec(receipt)?.[1];
 		assert.ok(id, receipt);
 		assert.equal(layer.shellJobs.list(owner)[0]?.status, 'running');
 		const read = { id: 'read', name: 'ShellJobOutput', input: { job_id: id } };
@@ -1421,15 +1425,15 @@ void test('a background command releases the chat and only its owner can read in
 		const next = await submit(owner, [{ ...read, id: 'next' }]);
 		const nextOutput = next.messages.find(({ toolCallId }) => toolCallId === 'next')?.content ?? '';
 		assert.match(nextOutput, /最后错误输出/);
-		assert.match(nextOutput, /完整结果/);
+		assert.match(nextOutput, /Full result: /);
 		assert.doesNotMatch(nextOutput, /开始普通输出|开始错误输出/);
 
 		const stopped = await submit(owner, [stop, { ...read, id: 'final', input: { job_id: id, final: true } }]);
 		assert.equal(stopped.messages.find(({ toolCallId }) => toolCallId === stop.id)?.isError, false);
 		assert.equal(layer.shellJobs.list(owner)[0]?.status, 'stopped');
 		const final = stopped.messages.find(({ toolCallId }) => toolCallId === 'final')?.content ?? '';
-		assert.match(final, /开始普通输出[\s\S]*中间已截断[\s\S]*最后普通输出/);
-		assert.match(final, /开始错误输出[\s\S]*中间已截断[\s\S]*最后错误输出/);
+		assert.match(final, /开始普通输出[\s\S]*middle of command output truncated[\s\S]*最后普通输出/);
+		assert.match(final, /开始错误输出[\s\S]*middle of command output truncated[\s\S]*最后错误输出/);
 		assert.equal(approvals, 2);
 	} finally {
 		sessions.dispose();
@@ -1498,7 +1502,7 @@ void test('a long foreground command resumes the chat with the same process and 
 	assert.equal(result.status, 'done', result.error);
 	assert.equal(result.messages.at(-1)?.content, '这轮聊天已继续。');
 	const receipt = result.messages.find(({ toolCallId }) => toolCallId === call.id)?.content ?? '';
-	const id = /后台任务编号：([\w-]+)/u.exec(receipt)?.[1];
+	const id = /Background job ID: ([\w-]+)/u.exec(receipt)?.[1];
 	assert.ok(id, receipt);
 	assert.equal(approvals, 1);
 	assert.deepEqual(layer.shellJobs.read(conversationId, id), { stdout: '移交前的输出\n', stderr: '移交前的诊断\n' });
@@ -1570,7 +1574,7 @@ void test('background completions restore only unread notices in their chat with
 		]);
 		assert.equal(submitted.status, 'done', submitted.error);
 		assert.equal(modelRequests, 2);
-		const receiptId = (callId: string) => /后台任务编号：([\w-]+)/u.exec(
+		const receiptId = (callId: string) => /Background job ID: ([\w-]+)/u.exec(
 			submitted.messages.find(({ toolCallId }) => toolCallId === callId)?.content ?? '',
 		)?.[1];
 		const completedId = receiptId('complete');
@@ -1631,8 +1635,8 @@ void test('background completions restore only unread notices in their chat with
 			const restored = await submit(reopened, owner, [read('saved-success', completedId), read('saved-stop', runningId)]);
 			const toolResults = restored.messages.filter(({ role }) => role === 'tool');
 			assert.deepEqual(toolResults.map(({ isError }) => isError), [false, false]);
-			assert.match(toolResults[0]?.content ?? '', /成功[\s\S]*普通输出首行[\s\S]*中间已截断[\s\S]*普通输出末行[\s\S]*最终诊断/u);
-			assert.match(toolResults[1]?.content ?? '', /停止[\s\S]*关闭前输出[\s\S]*关闭前诊断/u);
+			assert.match(toolResults[0]?.content ?? '', /succeeded[\s\S]*普通输出首行[\s\S]*middle of command output truncated[\s\S]*普通输出末行[\s\S]*最终诊断/u);
+			assert.match(toolResults[1]?.content ?? '', /stopped[\s\S]*关闭前输出[\s\S]*关闭前诊断/u);
 			const wrongChat = await submit(reopened, other, [read('denied', completedId)]);
 			const rejected = wrongChat.messages.find(({ toolCallId }) => toolCallId === 'denied');
 			assert.equal(rejected?.isError, true);
@@ -1722,14 +1726,14 @@ for (const ending of ['recovered', 'still blank', 'has text'] as const) {
 			assert.ok(response);
 			return fakeStream(response, request.signal);
 		} }, [() => [{
-			name: call.name, description: 'test', inputSchema: {}, isReadOnly: true,
+			name: call.name, description: 'test', inputSchema: {}, isReadOnly: true, effects: [],
 			prepare: () => ({ run: () => { executions++; return '资料齐全'; } }),
 		}]]);
 		const conversationId = 'early-end';
 		const instruction = '核对资料。';
 		const result = await sessions.submit({ conversationId, instruction, refs: [] }, {
 			onEvent(event) {
-				if (event.type === 'state') assert.ok(event.state.messages.every((message) => !promptText(message).includes('刚才在没有正文')));
+				if (event.type === 'state') assert.ok(event.state.messages.every((message) => !promptText(message).includes('ended with neither reply text nor tool calls')));
 			},
 		}).result;
 		assert.equal(result.status, 'done', result.error);
@@ -1737,7 +1741,7 @@ for (const ending of ['recovered', 'still blank', 'has text'] as const) {
 		assert.equal(requests.length, ending === 'has text' ? 2 : 3);
 		assert.equal(dialogue(requests[1]?.messages).at(-1)?.toolCallId, call.id);
 		const reminders = requests.flatMap(({ messages }, index) => messages.flatMap((message, position) =>
-			promptText(message).includes('从停下的位置继续') ? [{ index, position }] : []));
+			promptText(message).includes('continue from where it stopped') ? [{ index, position }] : []));
 		assert.deepEqual(reminders.map(({ index }) => index), ending === 'has text' ? [] : [2]);
 		if (ending !== 'has text') {
 			const followUp = requests[2]?.messages ?? [];
@@ -1770,7 +1774,7 @@ void test('a truncated answer resumes from saved text without replaying tools', 
 			return fakeStream(replies[requests.length - 1]!, request.signal);
 		},
 	}, [() => [{
-		name: 'ReadStatus', description: 'test', inputSchema: {}, isReadOnly: true,
+		name: 'ReadStatus', description: 'test', inputSchema: {}, isReadOnly: true, effects: [],
 		prepare: () => ({ run: () => { executions++; return 'original result'; } }),
 	}]]);
 	const result = await sessions.submit({ conversationId: 'continuation', instruction: 'work', refs: [] }).result;
@@ -1782,7 +1786,7 @@ void test('a truncated answer resumes from saved text without replaying tools', 
 	const partial = resumed.filter(({ role }) => role === 'assistant').at(-1)!;
 	assert.equal(partial.content, '开头');
 	assert.deepEqual(partial.toolCalls, []);
-	assert.ok(resumed.slice(resumed.indexOf(partial)).some((message) => /从截断处继续/u.test(promptText(message))));
+	assert.ok(resumed.slice(resumed.indexOf(partial)).some((message) => /Continue the original task from where it stopped/u.test(promptText(message))));
 	const saved = await sessions.openConversation('continuation');
 	const messages = saved?.runs[0]?.state.messages ?? [];
 	assert.equal(messages.filter(({ role }) => role === 'user').length, 1);
@@ -1840,7 +1844,7 @@ void test('pausing just after truncation resumes without repeating the saved ans
 	assert.equal(requests.length, 1);
 	const continued = await sessions.resume(conversationId, run.taskId).result;
 	assert.equal(continued.status, 'done');
-	assert.match(requests[1]?.messages.map(promptText).join('\n') ?? '', /从已经保存的文字末尾接着写/);
+	assert.match(requests[1]?.messages.map(promptText).join('\n') ?? '', /continue from the end of the saved text without repeating it/);
 	const opened = await sessions.openConversation(conversationId);
 	const stored = opened?.runs[0]?.state.messages.filter(({ role }) => role === 'assistant');
 	assert.deepEqual(stored?.map(({ content }) => content), [savedText, remainder]);
@@ -1918,7 +1922,7 @@ void test('the model tool switch blocks execution before approval and is recheck
 		return true;
 	} }).result;
 	assert.equal(approvals, 1);
-	assert.match(duringApproval.messages.find(({ role }) => role === 'tool')?.content ?? '', /未授权使用工具/);
+	assert.match(duringApproval.messages.find(({ role }) => role === 'tool')?.content ?? '', /Tool not authorized/);
 	await assert.rejects(readFile(join(cwd, call.input.file_path)), { code: 'ENOENT' });
 
 	requests = [];

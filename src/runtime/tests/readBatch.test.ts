@@ -103,7 +103,7 @@ void test('mixed, duplicate and external read batches stay serial and retain bot
 		let first = true;
 		let modelReviews = 0;
 		const sessions = sessionsFor(app, { modelCapabilities: () => ({ structuredOutput: false }), stream(request) {
-			if (request.system?.includes('审核一个待执行的工具调用')) {
+			if (request.system?.includes('You are reviewing one pending tool call')) {
 				modelReviews++;
 				return fakeStream(emptyModelResponse('DENY'));
 			}
@@ -125,11 +125,14 @@ void test('mixed, duplicate and external read batches stay serial and retain bot
 	await assert.rejects(readFile(join(cwd, 'created.md')), { code: 'ENOENT' });
 });
 
-void test('an interrupted parallel read batch can reopen with each id paired once and pending reads reissued serially', async (t) => {
+void test('an interrupted parallel read batch can reopen with each id paired once and pending reads reissued serially', { timeout: 8000 }, async (t) => {
 	let pause: (() => void) | undefined;
+	let release!: () => void;
+	const bothReading = new Promise<void>(resolve => { release = resolve; });
+	t.after(release);
 	const { app, files, activity } = await notes(t, 4, async () => {
-		if (activity.current === 2) pause?.();
-		await delay(5);
+		if (activity.current === 2) { pause?.(); release(); }
+		await bothReading;
 	});
 	const conversationId = 'paused-parallel-reads';
 	const calls = files.map((path) => read(path));

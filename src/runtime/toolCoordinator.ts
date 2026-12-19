@@ -3,8 +3,10 @@ import { subagentOperation } from '../tools/subagentTools';
 import { isDirectMcpToolName } from '../tools/support/toolInput';
 import { fallbackToolIntent, normalizeModelIntent } from './responseIntent';
 import { unwrapToolCall } from '../tools/deferredTools';
-import { revealBrowserApproval } from '../tools/external/browserHost';
+import { completeToolResult } from '../tools/support/completion';
 import { approvalAllowed } from '../tools/support/approvalDecision';
+import { rejectedToolCall, snapshotToolCall } from '../tools/support/toolSnapshot';
+import { ToolError, toolFailure } from '../tools/toolErrors';
 import { directoryWriteGuard } from '../orchestration/context/promptContext';
 import { ToolReviewDeniedError } from '../types';
 import type { ToolContext, ToolCoordinator, ToolExecutor, ToolCall, ToolResult, ToolReviewStatus } from '../types';
@@ -12,24 +14,67 @@ import type { ToolContext, ToolCoordinator, ToolExecutor, ToolCall, ToolResult, 
 /** 并发上限只来自插件设置；库内内容、项目配置和模型参数都影响不到它。 */
 const DEFAULT_CONCURRENCY = 4;
 const MAX_CONCURRENCY = 8;
+const UNEXPECTED_TOOL_ERROR = 'Tool execution failed.';
 
-type Yielded = { call: ToolCall; result: ToolResult; skipped?: boolean; group?: number };
+type Yielded = { call: ToolCall; result: ToolResult; skipped?: boolean };
+
+function checkedResult(call: ToolCall, result: ToolResult) {
+	if (!result || result.callId !== call.id || typeof result.content !== 'string' || typeof result.isError !== 'boolean') {
+		throw new Error('Cannot pair tool receipt.');
+	}
+	return result;
+}
+
+/** 兜底转换脱离执行器的意外异常；除受控业务错误外均返回固定文案，避免泄漏调用参数。 */
+function unexpectedFailure(error: unknown): { code: string; message: string } {
+	try {
+		if (error instanceof ToolError) return { code: error.code, message: error.message };
+	} catch { /* 异常对象自身可能无法读取。 */ }
+	return { code: 'tool-execution-failed', message: UNEXPECTED_TOOL_ERROR };
+}
 
 export function createToolCoordinator(app: App, executor: ToolExecutor, concurrency?: () => number): ToolCoordinator {
 	return {
 		async *runCalls(state, ctx, approve, skip) {
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
+			// 在首次等待之前固定整批。后续排队、并发回退、审批和人工重试都使用同一份参数。
+			const invalid = new Map<number, ReturnType<typeof toolFailure>>();
+			const pending = state.pendingCalls.map((call, index) => {
+				try { return snapshotToolCall(call); }
+				catch (error) {
+					invalid.set(index, toolFailure(error));
+					return rejectedToolCall(call);
+				}
+			});
 			// 同一文件的多次读取仍串行逐项核权，只在本批内按实际内容指纹复用行位置。
-			const readCursor = state.pendingCalls.length > 1 ? {} : undefined;
+			const readCursor = pending.length > 1 ? {} : undefined;
 			const commitApprovalMode = ctx.commitApprovalMode;
 			const noteSourceMessages = ctx.noteSourceMessages && function* () {
 				yield* ctx.noteSourceMessages!();
 				yield* state.messages;
 			};
+			const concurrencyLimit = () => {
+				const raw = concurrency?.();
+				if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_CONCURRENCY;
+				return Math.max(1, Math.min(MAX_CONCURRENCY, Math.floor(raw)));
+			};
 			const allowEvidenceConfirmation = !state.messages.some(message => message.steerAt !== undefined || message.id?.startsWith('steer:'));
-			const toolContext = { sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools,
-				memory: ctx.memory, historySearch: ctx.historySearch, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId, chatTasks: ctx.chatTasks, dialogAttachments: ctx.dialogAttachments,
-				automationDraft: ctx.automationDraft };
+			// 并发只读路径与串行路径共用必要运行上下文；审批、写盘与提问入口仅保留在串行屏障。
+			const toolContext: ToolContext = {
+				callOrigin: ctx.callOrigin ?? 'model',
+				callerModel: { providerId: ctx.model.providerId, model: ctx.model.model },
+				sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner,
+				signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace,
+				projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordAudit: ctx.recordAudit,
+				readNoteAnnotations: ctx.readNoteAnnotations, memory: ctx.memory, historySearch: ctx.historySearch,
+				skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
+				chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
+				attachmentReports: ctx.attachmentReports, dialogAttachments: ctx.dialogAttachments,
+				automationDraft: ctx.automationDraft,
+			};
+			const failedResult = (call: ToolCall, failure: { code: string; message: string }) =>
+				completeToolResult(ctx, { callId: call.id, isError: true, content: failure.message },
+					{ code: failure.code, failureMessage: failure.message });
 			const busy = () => ctx.collaboration?.pending().blocking;
 			let staged: NonNullable<ToolContext['browserBatch']>['completed'];
 			let askedUser = false;
@@ -56,13 +101,14 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				staged = undefined;
 				const { name: toolName, input: toolInput } = unwrapToolCall(call);
 				const programmaticSteering = toolName === 'run_code' ? ctx.nextSteeringSignal?.() : undefined;
-				const browserBatch: ToolContext['browserBatch'] = state.pendingCalls.length > 1 && !state.resumed && !ctx.resumeReview
+				const batchSteering = ['ReadFiles', 'BatchFiles', 'BatchTasks', 'ArchiveConversations'].includes(toolName) ? ctx.nextSteeringSignal?.() : undefined;
+				const browserBatch: ToolContext['browserBatch'] = pending.length > 1 && !state.resumed && !ctx.resumeReview
 					&& (toolName === 'BrowserExtract' || toolName === 'BrowserMerge')
 					? { previous, steering: ctx.nextSteeringSignal?.() } : undefined;
 				const start = { type: 'tool-start' as const, call };
 				const blocked = browserBatch && !previous && (toolInput as { afterBatch?: unknown } | null)?.afterBatch === true;
-				const reason = askedUser ? '本批次已等待用户作答。请根据提问结果决定是否重新调用此工具。'
-					: await skip?.(call) ?? (blocked ? '缺少上批成功回执，未执行。' : undefined);
+				const reason = askedUser ? 'This batch already waited for user input. Decide whether to call again based on the answer.'
+					: await skip?.(call) ?? (blocked ? 'Previous batch lacks a successful receipt. Not executed.' : undefined);
 				signal.throwIfAborted();
 				if (reason) {
 					ctx.observer.onEvent?.(start);
@@ -77,84 +123,105 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				let approvalReview: ToolReviewStatus | undefined;
 				let applyMode: (() => void) | undefined;
 				let denied: ToolContext['retryApproval'];
+				// 只有原拒绝决定确实记录成功，才向用户提供与它关联的重试入口。
+				let denialRecorded = false;
+				const recordApproval: NonNullable<ToolContext['recordApproval']> = async row => {
+					await ctx.recordApproval?.(row);
+					if (row.phase === 'decision' && row.outcome === 'auto-denied' && row.approvalId === denied?.approvalId) {
+						denialRecorded = true;
+					}
+				};
 				const operation = subagentOperation(call);
 				const createOnlyPath = ctx.resumeCreate?.call.id === call.id ? ctx.resumeCreate.path : undefined;
 				const work = operation === 'wait_agent' || operation === 'ask_parent' ? undefined : observer.onWork;
-				work?.(task.id, true);
-				const result = await executor.execute(call, { sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordAudit: ctx.recordAudit, recordApproval: ctx.recordApproval, recordRollback: ctx.recordRollback,
-					browserBatch, readCursor, programmaticSearchPage: observePage(call),
-					programmaticSteering,
-					programmaticConcurrency: state.resumed || ctx.resumeReview || busy() ? 1
-						: Math.max(1, Math.min(MAX_CONCURRENCY, Math.floor(concurrency?.() ?? DEFAULT_CONCURRENCY) || 1)),
-					 createOnlyPath, readNoteAnnotations: ctx.readNoteAnnotations, prepareAnnotationEdit: ctx.prepareAnnotationEdit,
-					checkUnboundAnnotationEdit: ctx.checkUnboundAnnotationEdit,
-					beforeFileCommit: createOnlyPath ? async () => {
-						if (ctx.writingRulesCurrent && await ctx.writingRulesCurrent() !== ctx.writingRules) {
-							throw new Error('审批期间的项目规则已变化，请重新核对后再创建。');
-						}
-						const blocked = await directoryWriteGuard(ctx, call);
-						if (blocked) throw new Error(blocked);
-					} : undefined,
-					memory: ctx.memory, historySearch: ctx.historySearch, skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
-					diagnosticOwner: ctx.diagnosticOwner,
-					automationDraft: ctx.automationDraft,
-					chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport, attachmentReports: ctx.attachmentReports, dialogAttachments: ctx.dialogAttachments,
-					saveApprovalMode: commitApprovalMode && (async (mode) => { applyMode = await commitApprovalMode(mode); }),
-					askUser: input && (async (questions) => {
-						signal.throwIfAborted();
-						if (!input.available()) throw new Error('当前对话没有可接收提问的输入区。');
-						askedUser = true;
-						const requested = performance.now();
-						work?.(task.id, false);
-						try {
-							const answer = await input.request(questions, signal);
+				let working = false;
+				const setWork = (active: boolean) => {
+					if (!work || working === active) return;
+					working = active;
+					work(task.id, active);
+				};
+				setWork(true);
+				let result: ToolResult;
+				try {
+					const raw = await executor.execute(call, {
+						...toolContext,
+						recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordApproval, recordRollback: ctx.recordRollback,
+						browserBatch, readCursor, programmaticSearchPage: observePage(call),
+						programmaticSteering, batchSteering,
+						// 模型选的是批量入口。子项仍逐一检查插话、任务状态、目录规则以及执行器中的实际权限。
+						batchAdmission: async item => await skip?.(call) ?? await directoryWriteGuard(ctx, item),
+						programmaticConcurrency: state.resumed || ctx.resumeReview || busy() ? 1 : concurrencyLimit(),
+						createOnlyPath, prepareAnnotationEdit: ctx.prepareAnnotationEdit,
+						checkUnboundAnnotationEdit: ctx.checkUnboundAnnotationEdit,
+						beforeFileCommit: createOnlyPath ? async () => {
+							if (ctx.writingRulesCurrent && await ctx.writingRulesCurrent() !== ctx.writingRules) {
+								throw new Error('Project rules changed during approval. Recheck before creation.');
+							}
+							const blocked = await directoryWriteGuard(ctx, call);
+							if (blocked) throw new Error(blocked);
+						} : undefined,
+						saveApprovalMode: commitApprovalMode && (async (mode) => { applyMode = await commitApprovalMode(mode); }),
+						askUser: input && (async (questions) => {
 							signal.throwIfAborted();
-							return answer;
-						} finally {
-							waiting += performance.now() - requested;
-							if (!signal.aborted) work?.(task.id, true);
-						}
-					}),
-					onShellOutput: observer.onEvent && ((output) => {
-						if (!signal.aborted) observer.onEvent?.({ type: 'tool-output', callId: call.id, output });
-					}),
-					approve: approve && (async (approval, identity, approvalId) => {
-						const requested = performance.now();
-						const trackReview = permissions.executionMode === 'auto-review' && !approval.humanRequired;
-						const intent = !trackReview && !isDirectMcpToolName(call.name)
-							? normalizeModelIntent((call.input as { intent?: unknown } | null)?.intent) ?? fallbackToolIntent(unwrapToolCall(call)) : undefined;
-						try {
-							if (!trackReview) await revealBrowserApproval(app, task);
-							const result = await approve(intent ? { ...approval, intent } : approval, identity, approvalId);
-							if (trackReview) approvalReview = approvalAllowed(result) ? 'approved' : 'incomplete';
-							return result;
-						} catch (error) {
-							if (trackReview) approvalReview = error instanceof ToolReviewDeniedError ? 'denied' : 'incomplete';
-							if (approval.kind === 'shell' && approvalReview === 'denied' && identity) denied = { approval, identity };
-							throw error;
-						} finally {
-							waiting += performance.now() - requested;
-						}
-					}),
-				}).finally(() => {
+							if (!input.available()) throw new Error('This conversation has no input area for questions.');
+							askedUser = true;
+							const requested = performance.now();
+							setWork(false);
+							try {
+								const answer = await input.request(questions, signal);
+								signal.throwIfAborted();
+								return answer;
+							} finally {
+								waiting += performance.now() - requested;
+								if (!signal.aborted) setWork(true);
+							}
+						}),
+						onShellOutput: observer.onEvent && ((output) => {
+							if (!signal.aborted) observer.onEvent?.({ type: 'tool-output', callId: call.id, output });
+						}),
+						approve: approve && (async (approval, identity, approvalId) => {
+							const requested = performance.now();
+							const trackReview = permissions.executionMode === 'auto-review' && !approval.humanRequired;
+							const intent = !trackReview && !isDirectMcpToolName(call.name)
+								? normalizeModelIntent((call.input as { intent?: unknown } | null)?.intent, ctx.uiLanguage) ?? fallbackToolIntent(unwrapToolCall(call), ctx.uiLanguage) : undefined;
+							try {
+								const decision = await approve(intent ? { ...approval, intent } : approval, identity, approvalId);
+								if (trackReview) approvalReview = approvalAllowed(decision) ? 'approved' : 'incomplete';
+								return decision;
+							} catch (error) {
+								if (trackReview) approvalReview = error instanceof ToolReviewDeniedError ? 'denied' : 'incomplete';
+								if (approval.kind === 'shell' && approvalReview === 'denied' && identity && approvalId) {
+									denied = { approval, identity, approvalId };
+								}
+								throw error;
+							} finally {
+								waiting += performance.now() - requested;
+							}
+						}),
+					});
+					result = checkedResult(call, raw);
+				} catch (error) {
+					signal.throwIfAborted();
+					result = await failedResult(call, unexpectedFailure(error));
+					signal.throwIfAborted();
+				} finally {
 					// 这项工具继续执行已获批的预览，后续调用才读取新模式。
 					applyMode?.();
-					work?.(task.id, false);
-				});
+					setWork(false);
+				}
 				if (askedUser) signal.throwIfAborted();
-				if (denied && observer.onAutoReviewDenied && !ctx.subagentId && !signal.aborted) {
+				if (denied && denialRecorded && observer.onAutoReviewDenied && !ctx.subagentId && !signal.aborted) {
 					const retryApproval = denied;
-					const retryCall = structuredClone(call);
 					let spent = false;
 					observer.onAutoReviewDenied({
 						id: `${task.id}/${call.id}`,
-						approval: { ...retryApproval.approval },
+						approval: structuredClone(retryApproval.approval),
 						async retry(retrySignal) {
-							if (spent) throw new Error('此操作已经尝试过。');
+							if (spent) throw new Error('Operation already attempted.');
 							retrySignal.throwIfAborted();
 							spent = true;
 							ctx.checkModel?.();
-							return executor.execute(retryCall, { app, task, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval,
+							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval,
 								readFiles: new Map(), readDelivery, approve: async () => true, recordAudit: ctx.recordAudit,
 								recordApproval: ctx.recordApproval, recordFileChange: ctx.recordFileChange, recordRollback: ctx.recordRollback });
 						},
@@ -169,15 +236,36 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 
 			// 续做与协作阻塞时全部退串行，保持既有恢复语义。
 			const groupable = !state.resumed && !ctx.resumeReview && typeof executor.prepareConcurrentGroup === 'function';
+			const canRunConcurrently = (call: ToolCall) => {
+				try {
+					return executor.concurrentCall?.(call, toolContext) === true;
+				} catch {
+					if (signal.aborted) signal.throwIfAborted();
+					return false;
+				}
+			};
 			let index = 0;
 			let groupId = 0;
-			while (index < state.pendingCalls.length) {
+			while (index < pending.length) {
+				const error = invalid.get(index);
+				if (error) {
+					signal.throwIfAborted();
+					staged = undefined;
+					const call = pending[index++]!;
+					const result = await failedResult(call, error);
+					signal.throwIfAborted();
+					yield { call, result };
+					continue;
+				}
+				signal.throwIfAborted();
+				// 每组开始时读一次上限，改动对下一组生效，不影响已在飞的组；单槽直接走串行屏障。
+				const limit = groupable && !askedUser && !busy() ? concurrencyLimit() : 1;
 				const run: ToolCall[] = [];
-				if (groupable && !askedUser && !busy()) {
+				if (limit > 1) {
 					// 按原始顺序扫描，遇到第一个不合格调用即切组，不跨过屏障重排。
-					while (index + run.length < state.pendingCalls.length
-						&& executor.concurrentCall?.(state.pendingCalls[index + run.length]!, toolContext) === true) {
-						run.push(state.pendingCalls[index + run.length]!);
+					while (index + run.length < pending.length && !invalid.has(index + run.length)
+						&& canRunConcurrently(pending[index + run.length]!)) {
+						run.push(pending[index + run.length]!);
 					}
 				}
 				let reads: Array<() => Promise<ToolResult>> | undefined;
@@ -186,30 +274,42 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 					try {
 						let allowed = true;
 						for (const call of run) {
+							signal.throwIfAborted();
 							if (await skip?.(call)) { allowed = false; break; }
 						}
-						if (allowed && !busy()) reads = await executor.prepareConcurrentGroup!(run, toolContext,
-							run.map(call => ({ ...toolContext, programmaticSearchPage: observePage(call) })));
+						signal.throwIfAborted();
+						if (allowed && !busy()) {
+							try {
+								const prepared = await executor.prepareConcurrentGroup!(run, toolContext,
+									run.map(call => ({ ...toolContext, programmaticSearchPage: observePage(call) })));
+								signal.throwIfAborted();
+								if (Array.isArray(prepared) && prepared.length === run.length && run.every((_, i) => typeof prepared[i] === 'function')) {
+									reads = prepared;
+								}
+							} catch {
+								if (signal.aborted) signal.throwIfAborted();
+								reads = undefined;
+							}
+						}
 					}
 					finally { observer.onWork?.(task.id, false); }
 				}
 				if (!reads) {
+					for (const call of run) pages.delete(call);
 					// 整组退串行，不再对剩余项重新分组。
 					const span = Math.max(1, run.length);
-					for (let i = 0; i < span; i++) yield* barrier(state.pendingCalls[index + i]!);
+					for (let i = 0; i < span; i++) yield* barrier(pending[index + i]!);
 					index += span;
 					continue;
 				}
 				staged = undefined;
 				const group = ++groupId;
-				// 每批开始时读一次上限，改动对下一批生效，不影响已在飞的批次。
-				const limit = Math.max(1, Math.min(MAX_CONCURRENCY, Math.floor(concurrency?.() ?? DEFAULT_CONCURRENCY) || 1));
-				const done = new Map<number, Yielded>();
-				const inflight = new Map<number, Promise<unknown>>();
+				const done = new Map<number, { result: ToolResult; start: number; end: number }>();
+				const inflight = new Map<number, Promise<void>>();
 				let next = 0;
 				let deliver = 0;
 				let launching = true;
-				let active = 0;
+				let coveredUntil = 0;
 				const startNext = async (): Promise<boolean> => {
 					if (!launching || next >= run.length) return false;
 					const call = run[next]!;
@@ -219,42 +319,59 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 					// 模型请求已入盘，并发组只写审计边界，不推进恢复步骤。
 					ctx.recordParallelStart?.(call);
 					observer.onEvent?.({ type: 'tool-start', call });
-					if (++active === 1) observer.onWork?.(task.id, true);
 					const at = next++;
+					if (!inflight.size) observer.onWork?.(task.id, true);
 					const start = performance.now();
-					const task$ = reads[at]!().then((result) => {
-						const entry: Yielded = { call, group, result: { ...result, durationMs: performance.now() - start } };
-						done.set(at, entry);
-						return entry;
+					// 先占用槽位再执行。同步抛错和异步拒绝均只填入本调用的一个结果。
+					const running = Promise.resolve().then(async () => {
+						let result: ToolResult;
+						try {
+							if (signal.aborted) return;
+							result = checkedResult(call, await reads[at]!());
+						} catch (error) {
+							if (signal.aborted) return;
+							result = await failedResult(call, unexpectedFailure(error));
+						}
+						done.set(at, { result, start, end: performance.now() });
 					}).finally(() => {
 						inflight.delete(at);
-						if (--active === 0) observer.onWork?.(task.id, false);
+						if (!inflight.size) observer.onWork?.(task.id, false);
 					});
-					inflight.set(at, task$.catch(() => undefined));
+					inflight.set(at, running);
 					return true;
 				};
 				try {
 					for (;;) {
+						signal.throwIfAborted();
 						// 任一完成即补位，不必整组等最慢的一项。
 						while (inflight.size < limit && await startNext()) { /* 填满在飞名额 */ }
+						signal.throwIfAborted();
 						if (deliver >= next) break;
 						if (!done.has(deliver)) {
+							if (!inflight.size) {
+								signal.throwIfAborted();
+								throw new Error('Missing concurrent result for delivery.');
+							}
 							await Promise.race(inflight.values());
 							continue;
 						}
-						const entry = done.get(deliver)!;
-						done.delete(deliver);
-						deliver++;
-						signal.throwIfAborted();
-						// 乱序完成在交付前缓冲重排，交付顺序仍等于模型原始顺序。
-						entry.result = withPage(entry.call, entry.result);
-						yield entry;
+						const call = run[deliver]!;
+						const { result, start, end } = done.get(deliver)!;
+						done.delete(deliver++);
+						// 按启动顺序交付，后续调用只计尚未覆盖的区间。多次补位、乱序结束及空闲间隔均适用。
+						const durationMs = Math.max(0, end - start);
+						const activeMs = Math.max(0, end - Math.max(start, coveredUntil));
+						coveredUntil = Math.max(coveredUntil, end);
+						yield { call, group, activeMs, result: { ...withPage(call, result), durationMs } };
 					}
 				} finally {
 					await Promise.allSettled(inflight.values());
 				}
 				// 组内未启动的调用逐个按屏障配对，同样不重新分组。
-				for (let i = next; i < run.length; i++) yield* barrier(run[i]!);
+				for (let i = next; i < run.length; i++) {
+					pages.delete(run[i]!);
+					yield* barrier(run[i]!);
+				}
 				index += run.length;
 			}
 		},

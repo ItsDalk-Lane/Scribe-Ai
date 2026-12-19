@@ -14,7 +14,7 @@ export function checkCitedAmounts(instruction: string, answer: string, history: 
 	for (const message of history) {
 		if (message.role !== 'tool' || message.toolName !== 'Read' || message.isError !== false || message.truncated || message.skipped || !message.fileRead) continue;
 		const [header, ...lines] = message.content.split('\n');
-		const path = /^(.*\.md)（第 \d+–\d+ 行）$/u.exec(header ?? '')?.[1];
+		const path = /^(.*\.md)(?:（第 \d+–\d+ 行）| \(lines \d+–\d+\))$/u.exec(header ?? '')?.[1];
 		if (!path || ambiguous.has(path)) continue;
 		const revision = message.fileRead.fingerprint;
 		const source = sources.get(path) ?? { revision, rows: new Map() };
@@ -22,7 +22,7 @@ export function checkCitedAmounts(instruction: string, answer: string, history: 
 		for (const row of lines) {
 			const parsed = /^(\d+)\t(.*)$/u.exec(row);
 			if (parsed) source.rows.set(Number(parsed[1]), parsed[2]!);
-			const clipped = /^第 (\d+) 行过长/u.exec(row);
+			const clipped = /^Line (\d+) is too long/u.exec(row) ?? /^第 (\d+) 行过长/u.exec(row);
 			if (clipped) source.rows.delete(Number(clipped[1]));
 		}
 		sources.set(path, source);

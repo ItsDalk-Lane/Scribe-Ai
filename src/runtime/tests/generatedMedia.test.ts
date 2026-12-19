@@ -36,7 +36,7 @@ void test('生成产物随工具结果落盘并恢复为独立的本地预览引
 		assert.equal(request.images, undefined);
 		return fakeStream(emptyModelResponse('已生成。'));
 	} }, [() => [{
-		name: call.name, description: 'Fixture', inputSchema: {}, isReadOnly: true,
+		name: call.name, description: 'Fixture', inputSchema: {}, isReadOnly: true, effects: [],
 		prepare(_input, ctx) {
 			assert.equal(ctx.toolCallId, call.id);
 			return { run: async () => ({ content: '已保存生成结果。', generatedMedia, generatedVideoJobId }) };
@@ -142,4 +142,24 @@ void test('生成缓存随聊天和后台视频的引用保留，删除最后一
 	assert.deepEqual([photo, video, pcm, pending, attached].map(exists), [true, true, true, false, true]);
 	await store.delete(branch.id);
 	assert.deepEqual([photo, video, pcm, attached].map(exists), [false, false, false, true]);
+});
+
+void test('已保存但未交付的媒体在历史中保留且不产生预览许可', async t => {
+	const { cwd, app } = await fixture(t);
+	const conversationId = 'saved-only';
+	const media = await saveGeneratedMedia({ cwd, configDir: app.vault.configDir, conversationId }, 'image', 'png',
+		Buffer.from('fixture'), new AbortController().signal);
+	const store = createConversationStore(scribeDataPaths(cwd).conversations);
+	const execution = { fileCommitted: true as const, externalRequest: {
+		kind: 'media' as const, state: 'responded' as const, deliveryFailed: true as const, saved: media,
+	} };
+	await store.append(conversationId, [{ type: 'start', task: { id: 'saved', status: 'running', createdAt: 1, updatedAt: 1,
+		request: { conversationId, instruction: '生成图片', refs: [] } }, model: { providerId: 'fixture', model: 'fixture' } },
+	{ type: 'messages', taskId: 'saved', messages: [{ role: 'tool', toolName: 'GenerateImage', toolCallId: 'call', content: '已保存，交付失败。',
+		isError: true, execution }] }]);
+	const reopened = createConversationStore(scribeDataPaths(cwd).conversations);
+	const message = (await reopened.load(conversationId)).runs[0]!.state.messages.at(-1)!;
+	assert.equal(message.generatedMedia, undefined);
+	assert.deepEqual(message.execution, execution);
+	assert.ok((await retainedImagePaths(reopened)).has(media.path));
 });

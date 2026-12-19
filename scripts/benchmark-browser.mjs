@@ -83,6 +83,10 @@ export function measureRun(log) {
 		try { return JSON.parse(line); }
 		catch { throw new Error('日志第 ' + (i + 1) + ' 行不完整。'); }
 	});
+	return measureTaskRows(rows);
+}
+
+export function measureTaskRows(rows) {
 	if (rows.filter(row => row.type === 'start').length !== 1 || !rows.some(row => row.type === 'finish')) {
 		throw new Error('请选择只有一次已结束任务的聊天。');
 	}

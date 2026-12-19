@@ -3,10 +3,14 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createLongTermMemory } from '../../orchestration/context/longTermMemory';
+import { createLongTermMemory, emptyMemoryIndex, memoryReceipt } from '../../orchestration/context/longTermMemory';
 import { promptText } from '../../orchestration/context/promptXml';
+import { createRunContext } from '../../orchestration/runContext';
 import { initializeLocalState } from '../../orchestration/storage/localState';
 import { scribeDataPaths } from '../../orchestration/storage/paths';
+import { createTask } from '../../orchestration/taskManager';
+import { createToolRegistry } from '../../tools';
+import { createToolExecutor } from '../../tools/executor';
 import { memoryTools } from '../../tools/memoryTools';
 import { writeTools } from '../../tools/writeTools';
 import type { ModelRequest, ModelResponse, ModelStream } from '../../types';
@@ -34,6 +38,51 @@ async function preferences(cwd: string) {
 	await mkdir(paths.root);
 	return initializeLocalState(paths.state, { secretStorage: testSecretStorage(), loadLocalStorage: () => null, saveLocalStorage: () => {} }, []);
 }
+
+void test('记忆与历史检索可并发，准备后撤权仍会阻止执行，写入保留人工审批', async (t) => {
+	const { app, cwd } = await fixture(t);
+	const state = await preferences(cwd);
+	await state.saveMemoryEnabled(true);
+	const memory = createLongTermMemory(cwd, state);
+	let enabled = true;
+	const task = createTask({ conversationId: 'memory', instruction: '核对', refs: [] });
+	const run = await createRunContext(task, { cwd, signal: new AbortController().signal, observer: {},
+		model: { providerId: 'p', model: 'm' } }, app.vault.configDir, () => enabled, false, 'auto-review');
+	const executor = createToolExecutor(createToolRegistry([memoryTools]));
+	const searches: string[] = [];
+	const ctx = { ...run, app, memory, historySearch(query: string, offset: number) {
+		searches.push(query);
+		return JSON.stringify({ query, offset });
+	} };
+	const read = { name: 'MemoryRead', id: 'read', input: { intent: '读取索引' } };
+	const search = { name: 'SearchChatHistory', id: 'search', input: { query: '  引用  ', offset: 3, i: '检索' } };
+	const save = { name: 'MemorySave', id: 'save', input: { topic: 'style', summary: '偏好', content: '简洁' } };
+	const group = await executor.prepareConcurrentGroup!([read, search], ctx);
+	assert.ok(group);
+	assert.deepEqual(searches, []);
+	enabled = false;
+	for (const execute of group) assert.match((await execute()).content, /not authorized/u);
+	assert.deepEqual(searches, []);
+	enabled = true;
+	assert.equal((await executor.execute(read, ctx)).content, memoryReceipt('Searched the long-term memory index.', emptyMemoryIndex));
+	assert.equal((await executor.execute(search, ctx)).content, '{"query":"引用","offset":3}');
+	assert.deepEqual(searches, ['引用']);
+	assert.equal(await executor.prepareConcurrentGroup!([read, save], ctx), undefined);
+	const approvals: boolean[] = [];
+	const denied = await executor.execute(save, { ...ctx, approve: async preview => {
+		approvals.push(Boolean(preview.humanRequired));
+		return false;
+	} });
+	assert.equal(denied.isError, true);
+	assert.deepEqual(approvals, [true]);
+	assert.equal(await memory.read('style'), undefined);
+	const saved = await executor.execute(save, { ...ctx, approve: async () => true });
+	assert.equal(saved.isError, false, saved.content);
+	const byTopic = await executor.execute({ ...read, input: { topic: 'style' } }, ctx);
+	assert.equal(byTopic.content, memoryReceipt('Verified long-term memory topic.', await memory.read('style')));
+	const byQuery = await executor.execute({ ...read, input: { query: '偏好' } }, ctx);
+	assert.equal(byQuery.content, memoryReceipt('Searched the long-term memory index.', await memory.search('偏好')));
+});
 
 void test('real conversation sends opted-in memory references and resolves just the requested body', async (t) => {
 	const { app, cwd } = await fixture(t);
@@ -96,7 +145,7 @@ void test('trusted directory rules reach the model before a first write in that 
 				return emptyModelResponse('', [{ id: 'early', name: 'Write', input: { file_path: 'drafts/new.md', content: '未按规则' } }]);
 			case 2:
 				await assert.rejects(readFile(path), { code: 'ENOENT' });
-				assert.match(text, /本次写入未执行/u);
+				assert.match(text, /write was not executed/iu);
 				assert.match(text, /<project-rules>\s+drafts\/AGENTS\.md[\s\S]*正文首行填写/u);
 				return emptyModelResponse('', [{ id: 'corrected', name: 'Write', input: { file_path: 'drafts/new.md', content: '初稿\n多一行' } }]);
 			case 3:
@@ -135,7 +184,7 @@ for (const explicitFolder of [false, true]) {
 			if (requests === 1) {
 				const instruction = request.messages.find(({ content }) => content.startsWith('把总结保存到'));
 				assert.ok(instruction);
-				assert.match(promptText(instruction), /无需搜索目录或重读规则文件[\s\S]*<project-rules>\s+drafts\/AGENTS\.md/u);
+				assert.match(promptText(instruction), /without searching directories or re-reading rule files[\s\S]*<project-rules>\s+drafts\/AGENTS\.md/u);
 				return emptyModelResponse('', [{ id: 'write', name: 'Write', input: { file_path: 'drafts/new.md', content: '目录初稿\n正文' } }]);
 			}
 			assert.equal(await readFile(path, 'utf8'), '目录初稿\n正文');

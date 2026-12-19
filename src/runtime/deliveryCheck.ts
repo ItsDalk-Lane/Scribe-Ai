@@ -16,7 +16,7 @@ const alternative = /(?:仅|只|先|改为|代替|暂时)(?:能|是|有|做了|�
 const exhaustive = /(?:所有|全部|每一|逐个|逐一|逐篇|全文|通读|完整读取|\b(?:all|every|entire|full text)\b)/iu;
 const boundary = /(?:[?？]$|请(?:你|您|先|提供|补充|选择|指定|确认|授权|批准|登录|上传|告诉)|需要(?:你|您|用户)|等待(?:批准|确认)|未获(?:授权|批准)|无权|拒绝|不允许|不能协助|我不能|我无法提供|政策|合规|隐私|版权|安全限制|登录墙|强制登录|付费墙|(?:必须|要求)(?:先)?(?:登录|验证|付费)|\b(?:please (?:provide|confirm|choose|sign in)|need your|permission denied|not authorized|can't help|cannot assist|policy|privacy|copyright|paywall|login required)\b)/iu;
 const assumption = /(?:可能|推测|猜测|似乎|大概|也许|恐怕|看起来).{0,20}(?:无法|不能|不支持|没有权限|不可用|需要登录|被拦截)|(?:当前|这里|我).{0,6}(?:没有|缺少|未提供).{0,16}(?:工具|能力)|\b(?:probably|might|seems? to)\b.{0,25}\b(?:blocked|unavailable|inaccessible|require)\b/iu;
-const lookup = new Set(['Glob', 'Grep', 'ObsidianSearch', 'Read', 'web_search', 'web_fetch', 'search_tools', 'BrowserRead', 'BrowserAct', 'read_skill']);
+const lookup = new Set(['Glob', 'Grep', 'ObsidianSearch', 'Read', 'ReadFiles', 'web_search', 'web_fetch', 'search_tools', 'BrowserRead', 'BrowserAct', 'read_skill']);
 const changes = new Set(['Write', 'Edit', 'NotebookEdit']);
 
 // 只对完全由链接条目构成的成品作提示。含有正文、嵌入、代码或无法确认的格式都留给模型判断。
@@ -41,7 +41,7 @@ export interface DeliveryGap {
 }
 
 export function deliveryReminder(gap: DeliveryGap) {
-	return '交付核对。' + gap.detail + ' 以用户原要求及实际回执为准，只补尚未完成且已授权的步骤。不要重做成功或结果不明的操作。若已满足、需要用户决定或存在限制，直接如实说明依据和未完成项，禁止绕过。';
+	return 'Delivery check. ' + gap.detail + ' Follow the user’s original requirements and actual tool receipts; complete only remaining authorized steps. Do not redo already succeeded or unknown-outcome operations. If requirements are already satisfied, need a user decision, or hit a real limit, state the evidence and unfinished items directly without bypassing restrictions.';
 }
 
 export function declinedQuestion(message: Message) {
@@ -57,7 +57,7 @@ export function declinedQuestion(message: Message) {
 export function deliveryProgress(instruction: string, messages: readonly Message[], cwd: string) {
 	if (messages.at(-1)?.role !== 'tool') return;
 	const gap = assessDelivery(instruction, undefined, messages, cwd);
-	return gap && !gap.stop ? '本轮进度。' + gap.detail : undefined;
+	return gap && !gap.stop ? 'Current turn progress. ' + gap.detail : undefined;
 }
 
 export function deliveryGap(instruction: string, reply: string, messages: readonly Message[], cwd: string,
@@ -75,7 +75,7 @@ function assessDelivery(instruction: string, reply: string | undefined, messages
 	// 提醒后的进度可以出现在问句任务中。即使模型漏了标记，也不能把只说下一步当成交付。
 	const progressOnly = progress === 'marked' || Boolean(progress && (promised
 		|| /我(?:[们們])?正在(?:再次|重新)?[尝嘗][试試]/u.test(text)));
-	const progressGap: DeliveryGap = { detail: '回复停在下一步行动，尚无该步执行结果。', progressOnly: true };
+	const progressGap: DeliveryGap = { detail: 'Reply stopped at a planned next step without an execution result for that step.', progressOnly: true };
 	const blocked = progressOnly ? { ...progressGap, stop: true } : undefined;
 	if (messages.some(m => m.id?.startsWith('steer:') || m.subagentActivity)) return blocked;
 	const request = instruction.split(/\r?\n(?:```|~~~|>)/u, 1)[0]!.trim();
@@ -86,7 +86,7 @@ function assessDelivery(instruction: string, reply: string | undefined, messages
 	const statedBoundary = boundary.test(text);
 	// 外部服务或命令可能已写入，不能把没看到本机回执当成失败。只保留答复明确申明的未完成项。
 	const reportedGap = blocked ?? (needsFile && statedBoundary && /无法完成|不能完成|尚未完成|只完成了|部分完成|\b(?:could not complete|partially completed)\b/iu.test(text)
-		? { detail: '回复明确说明存在未完成的交付要求。', stop: true } : undefined);
+		? { detail: 'Reply explicitly stated that delivery requirements remain unfinished.', stop: true } : undefined);
 	const completeScope = exhaustive.test(request) && !/(?:前\s*\d+|抽样|样例|举例|\b(?:first|sample|example)\b)/iu.test(request);
 	if (ongoing && !needsFile && !completeScope) return;
 	const coverage = readCoverage();
@@ -113,6 +113,20 @@ function assessDelivery(instruction: string, reply: string | undefined, messages
 		const call = message.toolCallId && calls.get(message.toolCallId);
 		if (!call || message.skipped || message.approvalReview === 'denied' || message.approvalReview === 'incomplete'
 			|| (message.isError && isToolNotApproved(message.content))) return blocked;
+		// 批量写入仍按已确认的子操作核对文件目标。删除、回滚和不确定结果禁止自动补做。
+		const progress = message.execution?.progress;
+		if (call.name === 'BatchFiles' && progress?.kind === 'batch' && changes.has(progress.operation)) {
+			if (message.isError || progress.completed !== progress.total || message.execution?.completionIssues?.length) return blocked;
+			const args = toolExecutionInput(call.input) as { common?: Record<string, unknown>; items?: Record<string, unknown>[] };
+			if (!Array.isArray(args?.items) || args.items.length !== progress.total) return blocked;
+			for (const item of args.items) {
+				const path = item?.file_path ?? item?.notebook_path ?? args.common?.file_path ?? args.common?.notebook_path;
+				if (typeof path === 'string') targets.delete(resolve(cwd, path));
+			}
+			count++;
+			written = otherOutputs = true;
+			continue;
+		}
 		if (message.execution?.destructive || message.changedPaths?.length) return reportedGap;
 		if (message.isError) { unknownResult = true; continue; }
 		if (declinedQuestion(message)) { unanswered = true; continue; }
@@ -120,7 +134,7 @@ function assessDelivery(instruction: string, reply: string | undefined, messages
 		const input = toolExecutionInput(call.input) as Record<string, unknown> | undefined;
 		if (ongoing && call.name === 'BrowserAct' && input?.steps) return;
 		if (call.name === 'Glob' && input?.type === 'directory') directoryQuery = true;
-		else if (['Glob', 'Grep', 'Read', 'ObsidianSearch'].includes(call.name)) fileQuery = true;
+		else if (['Glob', 'Grep', 'Read', 'ReadFiles', 'ObsidianSearch'].includes(call.name)) fileQuery = true;
 		if (changes.has(call.name)) {
 			written = true;
 			const path = message.noteChange?.path ?? input?.file_path ?? input?.notebook_path;
@@ -141,8 +155,8 @@ function assessDelivery(instruction: string, reply: string | undefined, messages
 		const page = message.execution?.searchPage;
 		if (page && input) coverage.observe(call.name, count, input,
 			{ callId: call.id, content: '', isError: false, execution: message.execution }, page);
-		const read = message.fileRead;
-		if (read && read.lineCount) {
+		for (const read of message.fileReads ?? (message.fileRead ? [message.fileRead] : [])) {
+			if (!read.lineCount) continue;
 			const previous = reads.get(read.path);
 			const ranges = previous?.fingerprint === read.fingerprint ? previous.ranges : [];
 			ranges.push([read.start, read.end]);
@@ -155,35 +169,35 @@ function assessDelivery(instruction: string, reply: string | undefined, messages
 	if (ongoing && (stop || !count)) return;
 	const unverifiedEmpty = directoryQuery && !fileQuery && !written
 		&& /(?:为空|是空的|没有(?:任何)?文件|\bis empty\b|\bno files\b)/iu.test(text);
-	const scope = '目录名查询未检查文件，无法据此确认文件夹为空。';
+	const scope = 'A directory-name query did not inspect files and cannot confirm the folder is empty.';
 	if (needsFile && staged && !written) {
-		return { detail: '网页记录仅在本任务暂存，尚无文件写入回执。按所需范围核齐后再合并。', stop };
+		return { detail: 'Web records are only staged in this task with no file-write receipt yet. Verify the required scope before merging.', stop };
 	}
 	if (ongoing && !written && needsFile && catalogOnly) {
-		return { detail: '本次目录提取仅取得标题和链接，未核实链接内的内容或访问条件。尚无文件写入回执。' };
+		return { detail: 'This catalog extraction retrieved only titles and links without verifying page contents or access conditions. No file-write receipt yet.' };
 	}
 	if (!ongoing && needsFile && (!written || targets.size)
 		&& (count || writeClaim.test(text) || !text || promised || stop || targets.size || /^(?:已完成|完成|done)[。.!！]?$/iu.test(text))) {
-		const detail = written ? '明确指定的文件中仍有 ' + targets.size + ' 个缺少对应写入回执。' : '本轮没有可确认的文件写入，无法核实所要求的保存结果。';
-		return { detail: detail + (unverifiedEmpty ? scope : ''), stop };
+		const detail = written ? `${targets.size} explicitly requested file(s) still lack a write receipt.` : 'No confirmed file write occurred in this turn to verify the requested saved output.';
+		return { detail: detail + (unverifiedEmpty ? ' ' + scope : ''), stop };
 	}
 	if (unverifiedEmpty) return { detail: scope, stop };
 	if (needsFile && written && /正文|原文|全文|内容|\b(?:contents?|full text)\b/iu.test(request)
 		&& !/摘要|索引|目录表|模板|链接|\b(?:index|links|template|summary)\b/iu.test(request)) {
 		if (!otherOutputs && files.size && [...files.values()].every(linksOnly)) {
-			return { detail: '可核对的文件仅有标题和链接条目，尚未确认所需内容。', stop };
+			return { detail: 'Verifiable written files contain only headings and links without confirming the requested body content.', stop };
 		}
-		if (alternative.test(text)) return { detail: '回复中提到替代成果或缺失内容，尚未确认实际交付范围。', stop };
+		if (alternative.test(text)) return { detail: 'Reply mentions a substitute deliverable or missing content without confirming the actual delivered scope.', stop };
 	}
 	if (stop) return reportedGap;
 	if (!ongoing && !text && !written && !messages.some(m => m.role === 'assistant' && !m.progressUpdate && m.content.trim())
 		&& !/(?:不用|不要|不必|无需|空白?)(?:回复|回答|答复|输出)|保持沉默|\b(?:silent|no reply|empty (?:reply|response))\b/iu.test(request)) {
-		return { detail: '尚未给出答复或可确认的交付结果。' };
+		return { detail: 'No reply or verifiable delivery result has been provided yet.' };
 	}
 	if (completeScope && !written) {
 		const pending = coverage.summary()?.pending[0];
-		if (pending) return { detail: pending.nextOffset === undefined ? '检索回执标明范围不完整。'
-			: '检索仍有未覆盖的续页，下一偏移量为 ' + pending.nextOffset + '。' };
+		if (pending) return { detail: pending.nextOffset === undefined ? 'Search receipt indicates incomplete coverage.'
+			: `Search still has uncovered pages starting at nextOffset ${pending.nextOffset}.` };
 		if (/全文|通读|完整读取|\b(?:entire|full text)\b/iu.test(request)) {
 			for (const { total, ranges } of reads.values()) {
 				let end = 0;
@@ -191,19 +205,19 @@ function assessDelivery(instruction: string, reply: string | undefined, messages
 					if (start > end) break;
 					end = Math.max(end, last);
 				}
-				if (end < total) return { detail: '同一版本的文件未读全，最早缺少第 ' + (end + 1) + ' 行。' };
+				if (end < total) return { detail: `The same file version was not read in full; earliest missing line is line ${end + 1}.` };
 			}
 		}
 	}
 	if (ongoing) {
-		if (written && targets.size) return { detail: '还有 ' + targets.size + ' 个指定文件缺少写入回执。' };
+		if (written && targets.size) return { detail: `${targets.size} requested file(s) still lack a write receipt.` };
 		// 普通准备阶段只提醒一次。目录、未读完整和部分落盘有更精确的证据。
-		if (!written && needsFile && batches === 2) return { detail: '尚无文件写入回执。请区分已核实的限制与未知条件。' };
+		if (!written && needsFile && batches === 2) return { detail: 'No file-write receipt yet. Distinguish verified restrictions from unverified assumptions.' };
 		return;
 	}
 	if (promised) return progressGap;
 	if (text.length < 400 && assumption.test(text) && (count || needsFile || /检查|查找|执行|读取|搜索|\b(?:find|check|run|read)\b/iu.test(request))) {
-		return { detail: '技术障碍可能仍属推测，请区分已验证的事实与未知项。' };
+		return { detail: 'The technical obstacle may still be an assumption; distinguish verified facts from unknowns.' };
 	}
 	return;
 }

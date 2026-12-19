@@ -169,9 +169,9 @@ void test('progress reminder fires after 2 minutes of active work, strips remind
 	assert.equal(requests.length, 3);
 
 	// 第 1 轮没有进度提醒；第 2 轮触发了提醒；第 3 轮提醒不再出现。
-	assert.equal(requestContains(requests[0]!, '距离上次向用户说明进展已超过 2 分钟'), false);
-	assert.equal(requestContains(requests[1]!, '距离上次向用户说明进展已超过 2 分钟'), true);
-	assert.equal(requestContains(requests[2]!, '距离上次向用户说明进展已超过 2 分钟'), false);
+	assert.equal(requestContains(requests[0]!, 'More than 2 minutes have elapsed since the last progress update'), false);
+	assert.equal(requestContains(requests[1]!, 'More than 2 minutes have elapsed since the last progress update'), true);
+	assert.equal(requestContains(requests[2]!, 'More than 2 minutes have elapsed since the last progress update'), false);
 
 	// 流式输出给界面的 text-delta 不包含原始 <scribe-summary> 标签，且附带了 segmentSummary。
 	const deltas = events.filter((event): event is Extract<RunEvent, { type: 'text-delta' }> => event.type === 'text-delta');
@@ -320,12 +320,12 @@ void test('human wait time does not trigger progress reminder, while voluntary t
 	assert.equal(state.status, 'done');
 	assert.equal(requests.length, 4);
 	// 第 2、3 轮均未超过 2 分钟，不注入提醒。
-	assert.equal(requestContains(requests[1]!, '距离上次向用户说明进展已超过 2 分钟'), false);
-	assert.equal(requestContains(requests[2]!, '距离上次向用户说明进展已超过 2 分钟'), false);
+	assert.equal(requestContains(requests[1]!, 'More than 2 minutes have elapsed since the last progress update'), false);
+	assert.equal(requestContains(requests[2]!, 'More than 2 minutes have elapsed since the last progress update'), false);
 	// 第 2 轮模型主动写的中间说明没有被标记为 progressUpdate，完整保留在第 3 轮上下文中。
 	assert.equal(requestContains(requests[2]!, '我先补充检查 b.md 的内容。'), true);
 	// 第 4 轮超时后注入了提醒。
-	assert.equal(requestContains(requests[3]!, '距离上次向用户说明进展已超过 2 分钟'), true);
+	assert.equal(requestContains(requests[3]!, 'More than 2 minutes have elapsed since the last progress update'), true);
 	// 第 4 轮因为没有工具调用而是最终回复，不标记 progressUpdate，保留在历史中。
 	const finalAssistant = state.messages.at(-1)!;
 	assert.equal(finalAssistant.progressUpdate, undefined);
@@ -361,7 +361,7 @@ void test('progress reminder is skipped for structured JSON schema requests and 
 		{ role: 'tool', toolCallId: call.id, toolName: call.name, content: JSON.stringify({ schema }) },
 	], 32_000);
 	assert.ok(built.responseSchema);
-	assert.equal(requestContains(built, '距离上次向用户说明进展已超过 2 分钟'), false);
+	assert.equal(requestContains(built, 'More than 2 minutes have elapsed since the last progress update'), false);
 	const result = await sessions.submit({ conversationId: 'schema-run', instruction: '返回 JSON', refs: [] }).result;
 	assert.equal(result.status, 'done');
 
@@ -446,8 +446,20 @@ void test('resumed run restores elapsed active duration from saved messages befo
 	const finalState = await loop.run(ctx, interrupted);
 	assert.equal(finalState.status, 'done');
 	assert.equal(requests.length, 2);
-	assert.equal(requestContains(requests[0]!, '距离上次向用户说明进展已超过 2 分钟'), false);
-	assert.equal(requestContains(requests[1]!, '距离上次向用户说明进展已超过 2 分钟'), true);
+	assert.equal(requestContains(requests[0]!, 'More than 2 minutes have elapsed since the last progress update'), false);
+	assert.equal(requestContains(requests[1]!, 'More than 2 minutes have elapsed since the last progress update'), true);
+
+	// 旧记录没有并发计时仍按单项耗时计算。新记录只计新增的 5 秒，恢复后累计 95 秒。
+	index = 0;
+	requests.length = 0;
+	const overlap = { ...interrupted, messages: interrupted.messages.map(message => message.role === 'tool'
+		? { ...message, toolActiveMs: 5_000 } : message) };
+	const fresh = await createRunContext(task, {
+		cwd, model: { providerId: 'fake', model: 'fake' }, signal: new AbortController().signal, observer: {},
+	}, app.vault.configDir);
+	assert.equal((await loop.run(fresh, overlap)).status, 'done');
+	assert.equal(requests.length, 2);
+	assert.equal(requestContains(requests[1]!, 'More than 2 minutes have elapsed since the last progress update'), false);
 });
 
 void test('进度标记可跨增量，兼容工作状态，普通回复中相同的字面量原样保留', () => {
@@ -502,7 +514,7 @@ void test('两分钟提醒后只给进度时补查一次，拒绝和空转后不
 		assert.ok(requestContains(requests[1]!, '[SCRIBE_PROGRESS]'));
 		const body = scenario.text.replace('[SCRIBE_PROGRESS]\n', '');
 		if (requests[2]) {
-			assert.ok(requestContains(requests[2], '交付核对。'));
+			assert.ok(requestContains(requests[2], 'Delivery check.'));
 			assert.ok(!requestContains(requests[2], body));
 			assert.ok(!requestContains(requests[2], '[SCRIBE_PROGRESS]'));
 		}

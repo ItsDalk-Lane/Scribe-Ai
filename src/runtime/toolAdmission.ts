@@ -62,9 +62,9 @@ export function batchAdmission(ctx: RunContext, inbox: readonly SubagentNote[] |
 	return {
 		userHasSteered,
 		skip: async (call: ToolCall) => {
-			if (await userHasSteered()) return '用户发来新的插话，此项调用尚未执行。请按新指令决定下一步。';
+			if (await userHasSteered()) return 'The user sent a new steering message; this tool call was not executed. Decide the next step based on the new instruction.';
 			if ((answering || ctx.collaboration?.pending().questions) && (!answering || !canUseToolWhileAnswering(call))) {
-				return '本轮优先答复子 Agent。已保留此前完成的操作，请在后续轮次继续。';
+				return 'Prioritizing the subagent’s pending question in this turn. Previously completed operations are preserved; continue in a subsequent turn.';
 			}
 			return await resumeCheck?.(call) ?? await directoryWriteGuard(ctx, call);
 		},

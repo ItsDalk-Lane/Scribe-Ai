@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
+import { link, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -25,7 +25,21 @@ const paired = (messages: { role: string; toolCallId?: string; isError?: boolean
 	messages.filter(({ role }) => role === 'tool').map(({ toolCallId, isError, skipped }) => [toolCallId, !!isError, !!skipped]);
 
 void test('混合批次在写入两侧各自并发，写入独占且交付顺序不变', { timeout: 8000 }, async (t) => {
-	const { app, cwd, files, activity } = await notes(t, 4);
+	let releaseFirst = () => {};
+	const firstGroup = new Promise<void>(resolve => { releaseFirst = resolve; });
+	let releaseSecond = () => {};
+	const secondGroup = new Promise<void>(resolve => { releaseSecond = resolve; });
+	t.after(() => { releaseFirst(); releaseSecond(); });
+	let firstStarted = 0;
+	let secondStarted = 0;
+	const { app, cwd, files, activity } = await notes(t, 4, (path) => {
+		if (path === '0.md' || path === '1.md') {
+			if (++firstStarted === 2) releaseFirst();
+			return firstGroup;
+		}
+		if (++secondStarted === 2) releaseSecond();
+		return secondGroup;
+	});
 	const write: ToolCall = { id: 'write', name: 'Write', input: { file_path: 'created.md', content: '新文件' } };
 	const calls = [read(files[0]!), read(files[1]!), glob, write, read(files[2]!), read(files[3]!)];
 	const batches = [calls];
@@ -65,7 +79,7 @@ void test('只读段混入搜索工具仍整段并发，不再退回串行', { t
 	assert.deepEqual(paired(result.messages), calls.map(({ id }) => [id, false, false]));
 });
 
-void test('并发组带组标识、屏障不带，供计时按组取最慢跨组求和', async (t) => {
+void test('并发组共享组标识，串行屏障不带组标识', async (t) => {
 	const { app, files } = await notes(t, 2);
 	const registry = createToolRegistry([readTools, searchTools, writeTools]);
 	const executor = createToolExecutor(registry);
@@ -98,6 +112,43 @@ void test('分类器失败封闭：外发、阻塞等待、延迟通道与 MCP �
 	assert.ok(await executor.prepareConcurrentGroup!([base, read(files[1]!)], ctx));
 	// 同一文件重复读取整组退串行。
 	assert.equal(await executor.prepareConcurrentGroup!([base, read(files[0]!, 'again')], ctx), undefined);
+});
+
+void test('并发以真实文件身份去重，路径别名、硬链接、非笔记以及库外文件均不能混入', async t => {
+	const { app, cwd, files } = await notes(t, 3);
+	const ctx = { ...await runContext(t, app), app } as ToolContext;
+	const executor = createToolExecutor(createToolRegistry([readTools]));
+	const group = (a: string, b: string) => executor.prepareConcurrentGroup!([read(a), read(b, 'second')], ctx);
+	assert.ok(await group(files[0]!, files[1]!));
+	assert.equal(await group(files[0]!, './' + files[0]!), undefined);
+	await writeFile(join(cwd, 'other.txt'), 'plain text');
+	assert.equal(await group(files[0]!, 'other.txt'), undefined);
+	await link(join(cwd, files[1]!), join(cwd, 'same.md'));
+	assert.equal(await group(files[0]!, 'same.md'), undefined);
+	const outside = await fixture(t);
+	const external = join(outside.cwd, 'external.md');
+	await writeFile(external, 'another vault');
+	assert.equal(await group(files[0]!, external), undefined);
+	if (process.platform !== 'win32') {
+		await symlink(files[2]!, join(cwd, 'alias.md'));
+		assert.equal(await group(files[2]!, 'alias.md'), undefined);
+	}
+});
+
+void test('只读段末尾出现需要串行的动态读取时，整段回退且保持交付顺序', async t => {
+	const { app, files, activity } = await notes(t, 2);
+	const executor = createToolExecutor(createToolRegistry([readTools]));
+	const coordinator = createToolCoordinator(app, executor);
+	const run = await runContext(t, app);
+	const calls = [read(files[0]!), read(files[1]!), read('note-source:list')];
+	const state = { ...createRunState(run), pendingCalls: calls };
+	const delivered: string[] = [];
+	for await (const { call, group } of coordinator.runCalls(state, run, async () => true)) {
+		assert.equal(group, undefined);
+		delivered.push(call.id);
+	}
+	assert.deepEqual(delivered, calls.map(call => call.id));
+	assert.equal(activity.peak, 1);
 });
 
 async function notes(t: import('node:test').TestContext, count: number, wait?: (path: string) => Promise<void>) {

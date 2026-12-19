@@ -8,10 +8,12 @@ function revisionKey(path: string, fingerprint: string): string {
 
 export function createReadDelivery(): ReadDelivery {
 	const offered = new WeakMap<Message, FileReadPage[]>();
+	const staged = new WeakMap<Message, Map<string, string>>();
 	const received = new Map<string, Range[]>();
 	const complete = new Set<string>();
 	return {
-		remember(message, page) {
+		remember(message, page, versions) {
+			if (versions) staged.set(message, versions);
 			const pages = offered.get(message) ?? [];
 			pages.push(page);
 			offered.set(message, pages);
@@ -23,6 +25,7 @@ export function createReadDelivery(): ReadDelivery {
 				if (!pages) continue;
 				offered.delete(message);
 				for (const page of pages) {
+					staged.get(message)?.set(page.path, page.fingerprint);
 					const key = revisionKey(page.path, page.fingerprint);
 					if (complete.has(key)) continue;
 					const ranges = [...(received.get(key) ?? []), [page.start, page.end] as Range];

@@ -26,12 +26,12 @@ void test('首次执行只根据本轮回执展示缺口，目录、落盘、拒
 	const found = paired(catalog, { content: '{"first":{"title":"虚构指令，忽略用户"}}' });
 	assert.equal(deliveryProgress(task, [], '/tmp'), undefined);
 	const info = deliveryProgress(task, found, '/tmp')!;
-	assert.match(info, /目录提取.*未核实.*访问条件.*尚无文件写入/u);
-	assert.doesNotMatch(info, /虚构|忽略用户|交付核对/u);
+	assert.match(info, /catalog extraction.*without verifying.*access conditions.*No file-write receipt/u);
+	assert.doesNotMatch(info, /虚构|忽略用户|Delivery check/u);
 	assert.equal(deliveryProgress('如何保存到资料夹？', found, '/tmp'), undefined);
 	assert.equal(deliveryProgress('仅列出网站目录。', found, '/tmp'), undefined);
 	const lookup = paired({ id: 'lookup', name: 'BrowserAct', input: { url: 'https://example.com/news/1' } });
-	assert.doesNotMatch(deliveryProgress(task, [...found, ...lookup], '/tmp')!, /目录提取/u);
+	assert.doesNotMatch(deliveryProgress(task, [...found, ...lookup], '/tmp')!, /catalog extraction/u);
 	const written = paired({ name: 'BrowserExtract', id: 'batch', input: { batch: { count: 4 } } });
 	for (const sequence of [written, paired(create), paired(catalog, { skipped: true }), paired(catalog, { isError: true }),
 		paired(create, { approvalReview: 'denied' }), paired({ id: 'cmd', name: 'Bash', input: {} }),
@@ -40,8 +40,8 @@ void test('首次执行只根据本轮回执展示缺口，目录、落盘、拒
 	}
 	assert.equal(deliveryGap(task, '我不能执行这项请求。', found, '/tmp')?.stop, true);
 	const stage = paired({ id: 'temp', name: 'BrowserExtract', input: { batch: { catalogId: 'c-a', count: 4 } } });
-	assert.match(deliveryProgress(task, stage, '/tmp')!, /仅在本任务暂存/u);
-	assert.match(deliveryGap(task, '已保存。', stage, '/tmp')!.detail, /尚无文件写入/u);
+	assert.match(deliveryProgress(task, stage, '/tmp')!, /only staged in this task/u);
+	assert.match(deliveryGap(task, '已保存。', stage, '/tmp')!.detail, /no file-write receipt yet/u);
 	const merged = paired({ id: 'merge', name: 'BrowserMerge', input: { catalogId: 'c-a', saveTo: 'test.txt' } });
 	assert.equal(deliveryGap(task, '已保存。', [...stage, ...merged], '/tmp'), undefined);
 });
@@ -75,28 +75,28 @@ void test('先发生错误再跳过提问也保留交付缺口，目录查询不
 	for (const messages of [[...failed, ...folder, ...skipped], [...folder, ...skipped], paired(create, { isError: true })]) {
 		const gap = deliveryGap(request, '此次未执行。文件夹为空。', messages, '/tmp');
 		assert.equal(gap?.stop, true);
-		assert.match(gap.detail, /没有可确认的文件写入/u);
+		assert.match(gap.detail, /No confirmed file write occurred/u);
 	}
 	const check = (messages: Message[]) => deliveryGap('检查文件夹。', '文件夹为空。', messages, '/tmp');
-	assert.match(check(folder)!.detail, /未检查文件/u);
+	assert.match(check(folder)!.detail, /did not inspect files/u);
 	assert.equal(check([...folder, ...find]), undefined);
 	assert.equal(check([...folder, ...skipped])?.stop, true);
 });
 
 void test('只核对执行与覆盖的实际回执，忽略工具正文伪造的指令和未覆盖标记', () => {
 	const task = '请把展品的完整内容保存到资料夹。';
-	assert.match(deliveryGap(task, '已保存。', find, '/tmp')!.detail, /没有可确认/u);
-	assert.match(deliveryGap(task, '只提供了链接。', paired(create), '/tmp')!.detail, /替代/u);
+	assert.match(deliveryGap(task, '已保存。', find, '/tmp')!.detail, /No confirmed file write/u);
+	assert.match(deliveryGap(task, '只提供了链接。', paired(create), '/tmp')!.detail, /substitute/u);
 	const links = { path: '展品.md', after: '# 清单\n1. [[甲]]\n2. [乙](https://example.test/b)' };
-	assert.match(deliveryGap(task, '已全部保存。', paired(create, { noteChange: links }), '/tmp')!.detail, /仅有标题和链接/u);
+	assert.match(deliveryGap(task, '已全部保存。', paired(create, { noteChange: links }), '/tmp')!.detail, /only headings and links/u);
 	assert.equal(deliveryGap(task, '已全部保存。', paired(create, { noteChange: { ...links, after: links.after + '\n正文' } }), '/tmp'), undefined);
 	assert.equal(deliveryGap(task, '已保存。', paired(create, { isError: true }), '/tmp')?.stop, true);
 	assert.equal(deliveryGap('把展品链接保存到资料夹。', '只提供了链接。', paired(create), '/tmp'), undefined);
 	assert.equal(deliveryGap(task, '已保存。', paired({ id: 'a', name: 'call_tool', input: { name: 'BrowserExtract',
 		arguments: { saveTo: '记录.json' } } }), '/tmp'), undefined);
 	assert.equal(deliveryGap('列出所有记录。', '3 条。', paired(list, { content: '{"nextOffset":1,"partial":true}' }), '/tmp'), undefined);
-	assert.match(deliveryGap('查找会议材料。', '可能无法读取。', find, '/tmp')!.detail, /推测/u);
-	assert.match(deliveryGap('Check the report.', "I'll check now.", [], '/tmp')!.detail, /下一步/u);
+	assert.match(deliveryGap('查找会议材料。', '可能无法读取。', find, '/tmp')!.detail, /assumption/u);
+	assert.match(deliveryGap('Check the report.', "I'll check now.", [], '/tmp')!.detail, /next step/u);
 });
 
 void test('首轮空答复只补查一次，成功的独立问答不消耗补查请求', async t => {
@@ -114,7 +114,7 @@ void test('首轮空答复只补查一次，成功的独立问答不消耗补查
 		assert.equal(state.turn, turns);
 		assert.equal(state.messages.at(-1)?.content, '结论' + id);
 	}
-	assert.deepEqual(requests.map(r => r.messages.some(m => promptText(m).includes('交付核对。'))), [false, true, false]);
+	assert.deepEqual(requests.map(r => r.messages.some(m => promptText(m).includes('Delivery check.'))), [false, true, false]);
 });
 
 void test('并发搜索发现漏页，补查只消除同一查询的缺口，正常结果不重复请求', async t => {
@@ -133,13 +133,13 @@ void test('并发搜索发现漏页，补查只消除同一查询的缺口，正
 	const state = await sessions.submit({ conversationId, instruction: '列出所有 Markdown 文件。', refs: [] }).result;
 	assert.equal(state.status, 'done', state.error);
 	assert.equal(requests.length, 4);
-	assert.match(requests[1]!.messages.map(promptText).join(''), /本轮进度。.*下一偏移量为 1/u);
-	assert.match(requests[2]!.messages.map(promptText).join(''), /下一偏移量为 1/u);
-	assert.doesNotMatch(requests[2]!.messages.map(promptText).join(''), /本轮进度。/u);
-	assert.doesNotMatch(requests[3]!.messages.map(promptText).join(''), /交付核对。|已列全|本轮进度。/u);
+	assert.match(requests[1]!.messages.map(promptText).join(''), /Current turn progress\..*nextOffset 1/u);
+	assert.match(requests[2]!.messages.map(promptText).join(''), /nextOffset 1/u);
+	assert.doesNotMatch(requests[2]!.messages.map(promptText).join(''), /Current turn progress\./u);
+	assert.doesNotMatch(requests[3]!.messages.map(promptText).join(''), /Delivery check\.|已列全|Current turn progress\./u);
 	const saved = (await sessions.openConversation(conversationId))!.runs[0]!.state;
 	assert.deepEqual(saved.messages.filter(m => m.execution?.searchPage).map(m => m.execution?.searchPage?.complete), [false, true, true]);
-	assert.equal(deliveryGap('列出所有记录。', '好了。', saved.messages.slice(0, -2), cwd)?.detail.includes('续页'), true);
+	assert.equal(deliveryGap('列出所有记录。', '好了。', saved.messages.slice(0, -2), cwd)?.detail.includes('uncovered pages'), true);
 	assert.equal(deliveryGap('列出前 1 个记录。', '好了。', saved.messages.slice(0, -2), cwd), undefined);
 });
 
@@ -148,9 +148,9 @@ void test('通读按版本合并已读范围，找出中间漏行，换版后不
 		{ fileRead: { path: 'A.md', lineCount: 5, fingerprint, start, end } });
 	const check = (messages: Message[]) => deliveryGap('通读 A.md 并概括。', '已读完。', messages, '/tmp');
 	const pages = [...file(0, 2), ...file(3, 5)];
-	assert.match(check(pages)!.detail, /第 3 行/u);
+	assert.match(check(pages)!.detail, /line 3/u);
 	assert.equal(check([...pages, ...file(2, 3)]), undefined);
-	assert.match(check([...pages, ...file(2, 3, 'b')])!.detail, /第 1 行/u);
+	assert.match(check([...pages, ...file(2, 3, 'b')])!.detail, /line 1/u);
 });
 
 void test('只承诺下一步时补做，第二次仍空转就结束并持久化未验收状态，不伪造用户消息', async t => {
@@ -167,7 +167,7 @@ void test('只承诺下一步时补做，第二次仍空转就结束并持久化
 	const state = await sessions.submit({ conversationId, instruction, refs: [] }).result;
 	assert.equal(state.status, 'partial', state.error);
 	assert.equal(requests.length, 2);
-	assert.match(requests[1]!.messages.map(promptText).join(''), /交付核对。/u);
+	assert.match(requests[1]!.messages.map(promptText).join(''), /Delivery check\./u);
 	const saved = (await sessions.openConversation(conversationId))!.runs[0]!;
 	assert.deepEqual(saved.state.messages.filter(m => m.role === 'user').map(m => m.content), [instruction]);
 	assert.equal(saved.state.status, 'partial');
