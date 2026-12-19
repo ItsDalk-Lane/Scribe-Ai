@@ -1090,7 +1090,7 @@ void test('标题临时文件同步后或旧标题关闭前出现外部修改，
 
 void test('分叉回读失败时必须先撤下主记录，清理中断不能留下失去工作区的可见分叉', async t => {
 	const { directory } = await fixture(t);
-	const root = await realpath(directory);
+	const root = join(await realpath(directory), 'conversations');
 	const store = createConversationStore(root, undefined, root, undefined, true);
 	await store.createEmpty('source');
 	const inherited = { workspace: { mode: 'directory' as const, path: root }, locked: true as const };
