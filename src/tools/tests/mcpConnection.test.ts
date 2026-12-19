@@ -76,7 +76,7 @@ void test('MCP 连接显示服务商返回的认证原因，同时隐藏请求�
 	await assert.rejects(missing.start(), /1001.*未收到 Authorization 参数/);
 	const { connection: rejected } = connect(t, { type: 'http', url, secrets: { bearerToken: `Bearer ${key}` } });
 	await assert.rejects(rejected.start(), (error: Error) => {
-		assert.match(error.message, /401.*令牌无权访问.*已隐藏/);
+		assert.match(error.message, /401.*令牌无权访问.*redacted/);
 		assert.doesNotMatch(error.message, /fixture-mcp-key|invalid_union/);
 		return true;
 	});
@@ -121,6 +121,17 @@ void test('MCP attributes overlapping requests on a reused connection to their o
 	});
 	const { connection } = connect(t, { type: 'http', url });
 	await connection.start();
+	// 复用真实连接时，在 SDK 已接收调用、HTTP 尚未发送之间撤销本次任务权限。
+	let allowed = true;
+	let checks = 0;
+	const pending = connection.callTool('echo', { value: 'blocked' }, new AbortController().signal, 'chat-blocked', () => {
+		checks++;
+		if (!allowed) throw new Error('外发未获授权');
+	});
+	allowed = false;
+	await assert.rejects(pending, /外发未获授权/u);
+	assert.equal(checks, 1);
+	assert.deepEqual(sent, []);
 	const records = new Map<string, Set<string | undefined>>();
 	diagnostics.useSink((owner, entry) => {
 		const owners = records.get(entry.requestId) ?? new Set();
@@ -167,12 +178,12 @@ void test('MCP captures redacted server instructions and expands prompts only on
 	});
 	const { connection } = connect(t, { type: 'http', url, secrets: { bearerToken: key } });
 	const server = await connection.start();
-	assert.equal(server.instructions, 'Read catalogue [已隐藏]');
+	assert.equal(server.instructions, 'Read catalogue [redacted]');
 	assert.equal(server.prompts, true);
 	assert.deepEqual(requests, ['initialize']);
 	const signal = new AbortController().signal;
-	assert.equal((await connection.listPrompts?.(signal))?.[0]?.description, '[已隐藏]');
-	assert.equal(await connection.getPrompt?.('notes', { title: 'Planning' }, signal), 'Summarize Planning [已隐藏]');
+	assert.equal((await connection.listPrompts?.(signal))?.[0]?.description, '[redacted]');
+	assert.equal(await connection.getPrompt?.('notes', { title: 'Planning' }, signal), 'Summarize Planning [redacted]');
 	assert.deepEqual(requests, ['initialize', 'prompts/list', 'prompts/get']);
 });
 
@@ -213,18 +224,18 @@ void test('Streamable HTTP paginates discovery and resources, handles updates, r
 	const { connection } = connect(t, { type: 'http', url, toolTimeout: 0.15, secrets: { bearerToken: token } }, { onToolsChanged: notify });
 	const catalog = await connection.start();
 	assert.deepEqual(catalog.tools.map(({ name }) => name), ['echo', 'later']);
-	assert.equal(catalog.tools[0]?.description, 'Configured with [已隐藏]');
+	assert.equal(catalog.tools[0]?.description, 'Configured with [redacted]');
 	assert.equal(catalog.resources, true);
 	assert.ok(stream);
 	stream.write(`data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })}\n\n`);
 	await notified;
 	const signal = new AbortController().signal;
-	assert.deepEqual(await connection.callTool('echo', { i: 'legitimate' }, signal), { content: '[已隐藏]\n\n{"tag":"[已隐藏]"}', isError: true });
+	assert.deepEqual(await connection.callTool('echo', { i: 'legitimate' }, signal), { content: '[redacted]\n\n{"tag":"[redacted]"}', isError: true });
 	assert.match((await connection.listResources(signal)).content, /fixture:\/\/\{id\}/);
 	assert.equal((await connection.readResource('fixture://resource', signal)).content, 'fixture://resource\nnote');
-	await assert.rejects(connection.callTool('later', {}, signal), /超时/);
+	await assert.rejects(connection.callTool('later', {}, signal), /timed out/);
 	duplicate = true;
-	await assert.rejects(connection.listTools(signal), /重复的工具名称/);
+	await assert.rejects(connection.listTools(signal), /duplicate tool names/);
 });
 
 void test('stdio launches a local server with arguments and closes it; legacy SSE supports its own request endpoint', { timeout: 5_000 }, async (t) => {
@@ -236,11 +247,12 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:msg.id,result})+'\\n'); })
 	const { connection: stdio } = connect(t, { type: 'stdio', command: process.execPath,
 		args: ['-e', stdioScript, 'from stdio', '--token='], secrets: { args: { '3': 'sample-stdio-secret' } } });
 	assert.equal((await stdio.start()).tools[0]?.name, 'echo');
-	assert.equal((await stdio.callTool('echo', {}, new AbortController().signal)).content, 'from stdio --token=[已隐藏]');
+	assert.equal((await stdio.callTool('echo', {}, new AbortController().signal)).content, 'from stdio --token=[redacted]');
 	await stdio.close();
 	await assert.rejects(stdio.listTools(), /取消|aborted|尚未连接/i);
 
 	let stream: ServerResponse | undefined;
+	let received = 0;
 	const url = await listen(t, async (request, response) => {
 		assert.equal(request.headers['x-fixture'], 'same-origin');
 		if (request.url === '/sse') {
@@ -251,6 +263,7 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:msg.id,result})+'\\n'); })
 		assert.equal(request.url, '/messages');
 		const { id, method } = JSON.parse(await readBody(request)) as RPC;
 		response.writeHead(202).end();
+		if (method === 'tools/call') received++;
 		if (id === undefined || method === 'tools/call') return;
 		if (method === 'tools/list') assert.equal(request.headers['mcp-protocol-version'], initialize.protocolVersion);
 		const result = method === 'initialize' ? initialize : { tools };
@@ -258,6 +271,10 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:msg.id,result})+'\\n'); })
 	});
 	const { connection: sse } = connect(t, { type: 'sse', url: `${url}/sse`, secrets: { headers: { 'x-fixture': 'same-origin' } } });
 	assert.equal((await sse.start()).tools[0]?.name, 'echo');
+	await assert.rejects(sse.callTool('echo', {}, AbortSignal.timeout(500), 'sse-denied', () => {
+		throw new Error('外发未获授权');
+	}), /外发未获授权/u);
+	assert.equal(received, 0);
 	await assert.rejects(sse.callTool('echo', {}, AbortSignal.timeout(50)), /aborted|timeout|取消|timed out/i);
 	assert.equal((await sse.listTools())[0]?.name, 'echo');
 });
@@ -291,8 +308,8 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:msg.id,result})+'\\n'); })
 		// 新版 libuv 在 Windows 上会自行从父进程补回这两项，与传入的环境无关。
 		if (process.platform === 'win32') for (const name of ['USERNAME', 'USERPROFILE']) delete actual[name];
 		assert.deepEqual(actual, explicit.length
-			? { hasPath, HOME: 'fixture-HOME', SCRIBE_MCP_FIXTURE: 'fixture-SCRIBE_MCP_FIXTURE', SCRIBE_MCP_TOKEN: '[已隐藏]' }
-			: { hasPath, SCRIBE_MCP_TOKEN: '[已隐藏]' });
+			? { hasPath, HOME: 'fixture-HOME', SCRIBE_MCP_FIXTURE: 'fixture-SCRIBE_MCP_FIXTURE', SCRIBE_MCP_TOKEN: '[redacted]' }
+			: { hasPath, SCRIBE_MCP_TOKEN: '[redacted]' });
 		await connection.close();
 	}
 });
@@ -382,11 +399,11 @@ for (const type of ['http', 'sse'] as const) void test(`OAuth over ${type} waits
 	assert.equal((await connection.login()).tools[0]?.name, 'echo');
 	await browser;
 	assert.match(oauth.read() ?? '', /oauth-fixture-token/);
-	assert.equal(connection.redact(token), '[已隐藏]');
+	assert.equal(connection.redact(token), '[redacted]');
 	requiredToken = replacementToken;
 	assert.equal((await connection.listTools())[0]?.name, 'echo');
 	assert.equal(refreshes, 1);
-	assert.equal(connection.redact(replacementToken), '[已隐藏]');
+	assert.equal(connection.redact(replacementToken), '[redacted]');
 });
 
 void test('MCP structured results still enforce declared JSON Schema and referenced formats', { timeout: 5_000 }, async (t) => {

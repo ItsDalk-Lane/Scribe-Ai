@@ -42,6 +42,7 @@ export interface ShellJobView {
 	command?: string;
 	status: 'running' | 'stopping' | ShellStatus;
 	content?: string;
+	execution?: ToolExecutionFacts;
 	saveFailed?: true;
 	startedAt?: number;
 	finishedAt?: number;
@@ -88,10 +89,10 @@ export class ShellJobs {
 		conversationId: string, name: ShellJobView['name'], output: ShellOutputCapture,
 		run: (signal: AbortSignal) => Promise<ShellJobResult>, command?: string, subagentId?: string, source?: CommandSource,
 	): string {
-		if (this.disposed) throw new Error('插件已关闭。');
-		if (!this.hasCapacity()) throw new Error('后台任务已达上限，请等待任务结束或停止不再需要的任务。');
+		if (this.disposed) throw new Error('Plugin closed.');
+		if (!this.hasCapacity()) throw new Error('Background job limit reached. Wait or stop unnecessary jobs.');
 		const controller = new AbortController();
-		return this.track(conversationId, name, command, output, controller, Promise.resolve().then(() => run(controller.signal)), subagentId, source);
+		return this.track(conversationId, name, command, output, controller, run(controller.signal), subagentId, source);
 	}
 
 	async waitInForeground(
@@ -180,8 +181,8 @@ export class ShellJobs {
 		const done = result.then(
 			(result) => this.finish(id, result),
 			(error: unknown) => this.finish(id, controller.signal.aborted
-				? { shellStatus: 'stopped', content: '命令已停止。' }
-				: { shellStatus: 'start-failed', content: `命令启动失败。\n${error instanceof Error ? error.message : String(error)}` }),
+				? { shellStatus: 'stopped', content: 'Command stopped.' }
+				: { shellStatus: 'start-failed', content: `Command failed to start.\n${error instanceof Error ? error.message : String(error)}` }),
 		);
 		this.jobs.set(id, {
 			owner, source, controller, ring, stopObserving, done,
@@ -396,7 +397,7 @@ export class ShellJobs {
 		const job = this.owned(conversationId, id);
 		if (!job) return;
 		const { stdout, stderr } = job.ring.text();
-		return [stdout, stderr && `错误输出\n${stderr}`].filter(Boolean).join('\n');
+		return [stdout, stderr && `Standard error\n${stderr}`].filter(Boolean).join('\n');
 	}
 
 	async stop(conversationId: string, id: string, subagentId?: string): Promise<ShellJobView | undefined> {
@@ -460,7 +461,7 @@ export class ShellJobs {
 		}));
 		for (const result of results) {
 			if (result.status === 'rejected') throw result.reason;
-			if (!result.value) throw new Error('后台任务结果保存失败，对话已保留。请重试。');
+			if (!result.value) throw new Error('Could not save background job result. Chat preserved. Retry.');
 		}
 	}
 

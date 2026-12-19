@@ -78,7 +78,7 @@ function cacheChildren(root: string): string[] {
 async function cleanCache(cache: string, cutoff: number, retained?: RetainedImages,
 	deletion?: { id: string; shared: ReadonlySet<string> }): Promise<void> {
 	if (!lstatSync(cache, { throwIfNoEntry: false })) return;
-	if (!ownedPrivateDirectory(dirname(cache)) || !ownedPrivateDirectory(cache)) throw new Error('缓存目录位置已变化。');
+	if (!ownedPrivateDirectory(dirname(cache)) || !ownedPrivateDirectory(cache)) throw new Error('Cache directory moved.');
 	const vault = dirname(dirname(cache));
 	const media = new Map<string, string>();
 	const directories: string[] = [];
@@ -119,7 +119,7 @@ async function cleanCache(cache: string, cutoff: number, retained?: RetainedImag
 		const keep = await retained();
 		for (const [path, file] of media) {
 			if (keep.has(path) || keep.has(file)) continue;
-			if (!checkedCacheDirectory(cache, dirname(file))) throw new Error('缓存目录位置已变化。');
+			if (!checkedCacheDirectory(cache, dirname(file))) throw new Error('Cache directory moved.');
 			if (removableFile(file) !== undefined) unlinkSync(file);
 		}
 	}

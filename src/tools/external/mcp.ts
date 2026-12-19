@@ -179,7 +179,7 @@ export function createMcpManager(options: ManagerOptions) {
 		void entry.connection?.close().catch(() => {});
 	}
 
-	function start(server: McpServer, login = false): ConnectionEntry {
+	function start(server: McpServer, login = false, beforeConnect?: (remote: boolean) => void): ConnectionEntry {
 		const id = server.id;
 		release(id);
 		const controller = new AbortController();
@@ -212,7 +212,18 @@ export function createMcpManager(options: ManagerOptions) {
 				entry.error = '请在设置中核对命令，并在此设备启用这项本地服务。';
 				return;
 			}
+			const check = () => {
+				try { beforeConnect?.(draft.type !== 'stdio'); }
+				catch (error) {
+					// 这次任务失去权限，不代表共享的 MCP 服务本身故障。
+					if (current()) { release(id); notify(); }
+					throw error;
+				}
+			};
+			check();
 			const connection = connect({
+				// 启动后的共享连接不保留本次任务的权限。每次调用独立绑定。
+				...(beforeConnect && { beforeDispatch: check }),
 				server: draft, cwd: options.cwd, clientInfo: options.clientInfo, signal: controller.signal,
 				oauth: {
 					read: () => current() ? options.storage.getSecret(key) ?? undefined : undefined,
@@ -232,7 +243,7 @@ export function createMcpManager(options: ManagerOptions) {
 			entry.state = 'ready';
 		}).catch((error: unknown) => {
 			if (current()) fail(entry, error);
-		}).finally(() => { if (current()) notify(); });
+		}).finally(() => { beforeConnect = undefined; if (current()) notify(); });
 		notify();
 		return entry;
 	}
@@ -347,7 +358,7 @@ export function createMcpManager(options: ManagerOptions) {
 				const live = now && entries.get(server.id) === entry ? ready(now, entry) : undefined;
 				if (!live || (name && !live.tools.some((item) => item.tool.name === name && item.signature === signature
 					&& (!requireReadOnlyMark || item.dialogReadOnly)))) {
-					throw new Error('MCP 连接或工具已变化，请重新发起调用。');
+					throw new Error('MCP connection or tool changed. Call again.');
 				}
 			},
 		};
@@ -489,24 +500,28 @@ export function createMcpManager(options: ManagerOptions) {
 				},
 			};
 		},
-		async waitForServer(id: string, signal: AbortSignal) {
+		async waitForServer(id: string, signal: AbortSignal, beforeConnect?: (remote: boolean) => void) {
 			const server = lookup(id);
 			if (disposed || !server?.enabled) return;
-			const entry = entries.get(id) ?? start(server);
+			const entry = entries.get(id) ?? start(server, false, beforeConnect);
 			await waitForConnections([entry], signal);
 		},
-		async waitForRequired(signal: AbortSignal) {
+		async waitForRequired(signal: AbortSignal, beforeConnect?: (remote: boolean) => void) {
 			const missing = settings().servers.filter((server) => server.enabled && server.required
 				&& entries.get(server.id)?.state !== 'ready');
 			if (!missing.length) return;
-			reconcile();
+			if (beforeConnect) {
+				for (const server of missing) {
+					if (!entries.has(server.id)) start(server, false, beforeConnect);
+				}
+			} else reconcile();
 			await waitForConnections(missing.flatMap(({ id }) => {
 				const entry = entries.get(id);
 				return entry ? [entry] : [];
 			}), signal);
 			const failed = settings().servers.filter((server) => server.enabled && server.required
 				&& entries.get(server.id)?.state !== 'ready');
-			if (failed.length) throw new Error('必需的 MCP 服务器尚未连接：' + failed.map(({ name }) => name).join('、') + '。请在 MCP 设置中重试。');
+			if (failed.length) throw new Error('Required MCP servers disconnected: ' + failed.map(({ name }) => name).join('、') + '. Retry in MCP settings.');
 		},
 		dispose() {
 			disposed = true;

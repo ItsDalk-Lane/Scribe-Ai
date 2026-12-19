@@ -63,7 +63,7 @@ void test('内容相同就不动文件，也不产生多余的撤销备份', asy
 	assert.equal(await readFile(join(cwd, 'note.md'), 'utf8'), '一样的内容');
 });
 
-void test('备份不属于该文件或内容被改动时拒绝恢复', async (t) => {
+void test('备份belongs to another file或内容被改动时拒绝恢复', async (t) => {
 	const { cwd, ctx } = await fixture(t);
 	await writeFile(join(cwd, 'note.md'), '甲的内容');
 	await writeFile(join(cwd, 'other.md'), '乙的内容');
@@ -71,11 +71,11 @@ void test('备份不属于该文件或内容被改动时拒绝恢复', async (t)
 	const { backup } = await saveFileBackup(ctx, path);
 	const other = await resolveToolPath(ctx, 'other.md', 'write');
 	// 同一份备份换个目标文件：寻址哈希对不上，必须拒绝。
-	await assert.rejects(readBackup(ctx, backup, other), /不属于该文件/u);
+	await assert.rejects(readBackup(ctx, backup, other), /belongs to another file/u);
 	// 备份内容被篡改：指纹变了，同样拒绝。
 	await writeFile(join(cwd, backup), '被篡改');
-	await assert.rejects(readBackup(ctx, backup, path), /不属于该文件|内容已变化/u);
-	await assert.rejects(readBackup(ctx, '../../outside.bak', path), /备份路径无效/u);
+	await assert.rejects(readBackup(ctx, backup, path), /belongs to another file|内容已变化/u);
+	await assert.rejects(readBackup(ctx, '../../outside.bak', path), /Invalid backup path/u);
 });
 void test('RestoreFile 留下回退记录，仅恢复写作规则需要人工审批', async (t) => {
 	const { cwd, ctx } = await fixture(t);

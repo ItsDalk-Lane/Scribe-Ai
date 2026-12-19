@@ -2,11 +2,14 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, posix } from 'node:path';
-import type { PreparedTool, ToolContext } from '../../types';
-import { authorizedLineRange, openToolFile, recheckToolPath, resolveToolPath } from './pathUtils';
+import type { ToolContext } from '../../types';
+import type { ToolOperation } from '../defineTool';
+import type { FileChangeResult } from './fileToolResults';
+import { checkFileCommit, authorizedLineRange, openToolFile, recheckToolPath, resolveToolPath, sameVersion } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
-import { isSensitiveFile, saveFileBackup } from './fileBackups';
+import { isSensitiveFile, recordBackupOnly, saveFileBackup } from './fileBackups';
 import { captureNoteChange } from './noteChange';
+import { recordAfterCommit } from './completion';
 import { WRITING_RULE_FILENAME } from '../../orchestration/context/writingRules';
 
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
@@ -17,43 +20,39 @@ export function fileFingerprint(text: string): string {
 	return createHash('sha256').update(text).digest('hex');
 }
 
-export function fileToolInput(input: unknown, fields: string[]): Record<string, unknown> {
-	if (input === null || typeof input !== 'object' || Array.isArray(input)) throw new Error('工具参数无效。请传入参数对象。');
-	const unknown = Object.keys(input).filter(key => !fields.includes(key));
-	if (unknown.length) {
-		// 不回显参数值或任意字段文本，避免把私密数据或伪造标签带入错误回执。
-		const names = unknown.filter(key => /^[a-z][a-z0-9_]{0,39}$/iu.test(key)).slice(0, 3).join('、');
-		throw new Error('工具参数无效。' + (names ? '不支持 ' + names + '。' : '') + (fields.length ? '可用字段为 ' + fields.join('、') + '。' : '此处不接受额外字段。'));
+/** 只格式化公共校验器给出的声明字段，保留原有的修正提示。 */
+export function fileFieldError(field: string): string {
+	switch (field) {
+		case 'offset': return 'offset must be an integer of at least 0.';
+		case 'limit': return 'limit must be an integer of at least 1.';
+		case 'annotations_only': return 'annotations_only must be a boolean.';
+		case 'replace_all': return 'replace_all must be a boolean.';
+		case 'cell_type': return 'cell_type must be code or markdown.';
+		case 'edit_mode': return 'Invalid edit_mode.';
+		default: return `${field} must be nonempty text.`;
 	}
-	return input as Record<string, unknown>;
-}
-
-export function requiredText(input: Record<string, unknown>, key: string, allowEmpty = false): string {
-	const value = Object.prototype.hasOwnProperty.call(input, key) ? input[key] : undefined;
-	if (typeof value !== 'string' || (!allowEmpty && !value.trim())) throw new Error(`参数 ${key} 必须是有效的文本。`);
-	return value;
 }
 
 export function checkTextSize(text: string): void {
-	if (Buffer.byteLength(text, 'utf8') > MAX_TEXT_BYTES) throw new Error('文件超过 2 MB 的文本处理限制。');
-	if (text.includes('\0')) throw new Error('文件包含二进制数据，无法按文本处理。');
+	if (Buffer.byteLength(text, 'utf8') > MAX_TEXT_BYTES) throw new Error('File exceeds the 2 MB text limit.');
+	if (text.includes('\0')) throw new Error('Binary file cannot be processed as text.');
 }
 
 async function readDiskFile(ctx: ToolContext, path: ResolvedToolPath): Promise<Buffer> {
 	const { file, size } = await openToolFile(path);
 	try {
-		if (size > MAX_TEXT_BYTES) throw new Error('文件超过 2 MB 的文本处理限制。');
+		if (size > MAX_TEXT_BYTES) throw new Error('File exceeds the 2 MB text limit.');
 		return await file.readFile({ signal: ctx.signal });
 	} finally {
 		await file.close();
 	}
 }
 
-export async function readToolFile(ctx: ToolContext, path: ResolvedToolPath): Promise<string> {
-	if (!path.stat?.isFile()) throw new Error('请选择一个文件。');
-	if (path.stat.size > MAX_TEXT_BYTES) throw new Error('文件超过 2 MB 的文本处理限制。');
+export async function readToolFile(ctx: ToolContext, path: ResolvedToolPath, source: 'vault' | 'disk' = 'vault'): Promise<string> {
+	if (!path.stat?.isFile()) throw new Error('Select a file.');
+	if (path.stat.size > MAX_TEXT_BYTES) throw new Error('File exceeds the 2 MB text limit.');
 	ctx.signal.throwIfAborted();
-	const file = !path.cacheOutput && ctx.task.request.workspace?.mode !== 'directory' && path.vaultPath && !isSensitiveFile(ctx, path) ? ctx.app.vault.getFileByPath(path.vaultPath) : null;
+	const file = source === 'vault' && !path.cacheOutput && ctx.task.request.workspace?.mode !== 'directory' && path.vaultPath && !isSensitiveFile(ctx, path) ? ctx.app.vault.getFileByPath(path.vaultPath) : null;
 	const bytes = file
 		? await ctx.app.vault.readBinary(file)
 		: await readDiskFile(ctx, path);
@@ -63,23 +62,23 @@ export async function readToolFile(ctx: ToolContext, path: ResolvedToolPath): Pr
 	return text;
 }
 
-export async function prepareFileChange(
+export async function prepareFileMutation(
 	ctx: ToolContext,
 	input: string,
 	update: (before: string | undefined, requireFullRead: () => void) => string,
 	options: { allowMissing?: boolean; createAt?: string; unboundQuote?: string; annotation?: { key: string; oldText: string; newText: string } } = {},
-): Promise<PreparedTool> {
+): Promise<ToolOperation<FileChangeResult>> {
 	const path = await resolveToolPath(ctx, input, 'write', { ...options, requestApproval: true });
 	if (options.createAt !== undefined && (path.stat || path.absolutePath !== options.createAt || path.requiresApproval)) {
-		throw new Error('目标已存在或写入位置及权限发生变化，请重新确认。');
+		throw new Error('Target exists or write location or permissions changed. Confirm again.');
 	}
 	const generic = ctx.task.request.workspace?.mode === 'directory';
 	if (await ctx.projectRules?.include(path.absolutePath)) {
-		throw new Error('已发现适用的项目规则。请核对下一次请求中提供的规则，再提交这项修改。');
+		throw new Error('New project rules found. Review the rules in the next request before resubmitting the change.');
 	}
-	if (authorizedLineRange(ctx, path)) throw new Error('本次仅授权了部分行，请选择整个文件后再修改。');
+	if (authorizedLineRange(ctx, path)) throw new Error('Only some lines are authorized. Select the whole file before editing.');
 	if (ctx.createOnlyPath && (path.stat || path.vaultPath !== ctx.createOnlyPath || isSensitiveFile(ctx, path) || !/\.md$/iu.test(path.vaultPath))) {
-		throw new Error('待恢复的创建操作已不再对应库内的新笔记，请重新核对。');
+		throw new Error('The pending creation no longer corresponds to a new vault note. Recheck.');
 	}
 	let before: string | undefined;
 	if (path.stat) {
@@ -90,11 +89,11 @@ export async function prepareFileChange(
 	const fullRead = fingerprint !== undefined && ctx.readDelivery.hasFullRead(path.absolutePath, fingerprint);
 	if (fingerprint && ctx.readFiles.get(path.absolutePath) !== fingerprint
 		&& (!fullRead || isSensitiveFile(ctx, path))) {
-		throw new Error('修改已有文件前，请使用 Read 读取其最新内容。');
+		throw new Error('Use Read to check the latest contents before modifying an existing file.');
 	}
 	const requireFullRead = () => {
 		if (fingerprint && !fullRead) {
-			throw new Error('整篇覆盖前，请用 Read 读取同一版本的全部内容。结果被截短时请减小每次读取的行数；只修改部分内容时可用 Edit。');
+			throw new Error('Use Read to read the entire same version before overwriting. Request fewer lines per call if truncated or use Edit for partial changes.');
 		}
 	};
 	const request = options.annotation;
@@ -102,22 +101,22 @@ export async function prepareFileChange(
 		ctx.checkUnboundAnnotationEdit?.(path.vaultPath, before, options.unboundQuote);
 	}
 	if (request && (before === undefined || generic || !path.vaultPath || isSensitiveFile(ctx, path) || !ctx.prepareAnnotationEdit)) {
-		throw new Error('当前文件没有可用的批注编辑授权。');
+		throw new Error('No annotation editing permission for this file.');
 	}
 	const annotation = request && ctx.prepareAnnotationEdit!(path.vaultPath!, before!, request.key, request.oldText, request.newText);
 	const proposed = annotation ? annotation.after : update(before, requireFullRead);
 	checkTextSize(proposed);
-	if (before === proposed) throw new Error('文件内容没有变化。');
+	if (before === proposed) throw new Error('File contents unchanged.');
 	const mode = ctx.permissions.executionMode;
 	const external = path.vaultPath === undefined;
 	const writingRule = path.vaultPath && posix.basename(path.vaultPath).toLowerCase() === WRITING_RULE_FILENAME.toLowerCase();
 	const direct = mode === 'full-access' && !writingRule && !ctx.createOnlyPath;
 	const editableNote = !generic && path.vaultPath && /\.md$/iu.test(path.vaultPath) && !isSensitiveFile(ctx, path);
-	const reason = writingRule ? '可信的写作规则会影响此目录后续的聊天任务。'
-		: external ? (generic ? '此操作将写入工作区以外的文件。' : '此操作将写入当前笔记库以外的文件。') : undefined;
+	const reason = writingRule ? 'Trusted writing rules affect future chats in this directory.'
+		: external ? (generic ? 'This writes outside the workspace.' : 'This writes outside the current vault.') : undefined;
 	return {
 		...(direct ? { independent: true } : {
-			approval: { title: before === undefined ? '创建文件' : '修改文件', target: generic ? path.absolutePath : path.displayPath, before, after: proposed,
+			approval: { title: before === undefined ? 'Create file' : 'Modify file', target: generic ? path.absolutePath : path.displayPath, before, after: proposed,
 				...(editableNote && { editableNote: true as const }),
 				...(annotation && mode === 'auto-review' && !writingRule && { annotationReview: {
 					evidence: annotation.evidence,
@@ -125,7 +124,7 @@ export async function prepareFileChange(
 					async verify() {
 						const current = await recheckToolPath(ctx, path, 'read');
 						if (authorizedLineRange(ctx, current) || await readToolFile(ctx, current) !== before) {
-							throw new Error('发送审核前，批注对应笔记或读取范围已变化。');
+							throw new Error('The annotated note or readable range changed before review.');
 						}
 						annotation.verify();
 					},
@@ -133,7 +132,7 @@ export async function prepareFileChange(
 				...((annotation || reason) && { reason: [reason, annotation?.reason].filter(Boolean).join('\n') }), ...((writingRule || ctx.createOnlyPath) && { humanRequired: true }),
 				...(editableNote && before === undefined && { fileCreate: true as const }) },
 		}),
-		run: (editedContent) => withFileCommit(path, async () => {
+		run: (editedContent) => withFileCommit<FileChangeResult>(path, async () => {
 			const after = editedContent ?? proposed;
 			const revised = after !== proposed;
 			if (revised) checkTextSize(after);
@@ -141,58 +140,85 @@ export async function prepareFileChange(
 			const current = await recheckToolPath(ctx, path, 'write', options);
 			ctx.signal.throwIfAborted();
 			if (revised && before === after) {
-				if (await readToolFile(ctx, current) !== before) throw new Error('文件已变化，请重新读取和确认。');
-				return `用户保留了 ${path.displayPath} 的原文。请按以下已确认的正文继续：\n\n${after}`;
+				if (await readToolFile(ctx, current) !== before) throw new Error('File changed. Read and confirm again.');
+				if (ctx.batchEntry) ctx.batchEntry.textVerified = true;
+				return { operation: 'unchanged' as const, path: path.displayPath, approvedText: after };
 			}
 			// 隐藏目录（如 .scribe-ai 和配置目录）不在 Obsidian 索引里，vault.create 会返回空；与读取通道一致改走磁盘原子写入。
 			const guarded = isSensitiveFile(ctx, current);
 			const vaultPath = generic || guarded ? undefined : current.vaultPath;
 			const file = vaultPath ? ctx.app.vault.getFileByPath(vaultPath) : null;
 			let backup: string | undefined;
+			checkFileCommit(ctx, current);
 			if (!current.stat) {
 				if (vaultPath) await ctx.app.vault.create(vaultPath, after);
 				else await writeFile(current.absolutePath, after, { flag: 'wx' });
 			} else if (file) {
 				await ctx.app.vault.process(file, (source) => {
 					ctx.signal.throwIfAborted();
-					if (file.path !== current.vaultPath || source !== before) throw new Error('文件已变化，请重新读取和确认。');
+					if (file.path !== current.vaultPath || source !== before) throw new Error('File changed. Read and confirm again.');
 					annotation?.verify();
+					checkFileCommit(ctx, current);
 					return after;
 				});
 			} else if (vaultPath) {
 				await ctx.app.vault.adapter.process(vaultPath, (source) => {
 					ctx.signal.throwIfAborted();
-					if (source !== before) throw new Error('文件已变化，请重新读取和确认。');
+					if (source !== before) throw new Error('File changed. Read and confirm again.');
 					annotation?.verify();
+					checkFileCommit(ctx, current);
 					return after;
 				});
 			} else {
 				backup = await replaceDiskFile(ctx, current, before, after, !generic || guarded);
 			}
+			if (ctx.completion) ctx.completion.fileCommitted = true;
+			ctx.readFiles.set(current.absolutePath, fileFingerprint(after));
 			let annotationReceipt = '';
 			if (annotation) {
 				try {
-					annotationReceipt = await annotation.commit(after) ? '批注已处理，替换位置已保存。' : '正文已改，批注位置或内容需重新核对，处理状态未登记。';
-				} catch { annotationReceipt = '正文已改，批注状态写盘失败。请复核批注，勿重复编辑正文。'; }
+					const saved = await annotation.commit(after);
+					if (!saved) ctx.completion?.issues.add('annotation');
+					annotationReceipt = saved ? 'Annotation handled and replacement location saved.' : 'Text changed. Recheck annotation location or content. Resolution was not recorded.';
+				} catch {
+					ctx.completion?.issues.add('annotation');
+					annotationReceipt = 'Text changed but saving annotation status failed. Check the annotation without repeating the edit.';
+				}
 			}
-			ctx.readFiles.set(current.absolutePath, fileFingerprint(after));
-			const content = `${before === undefined ? '已创建' : '已更新'} ${path.displayPath}。`
-				+ (!revised && ctx.toolName === 'Write' ? '\n已保存本次提交的内容。按原要求核对交付范围，无需重复写入。' : '')
-				+ (!revised && ctx.toolName === 'Edit' ? '\n应用已核对改动前的版本并提交准确替换，其余内容按原样保留。' : '')
-				+ (annotationReceipt ? '\n' + annotationReceipt : '')
-				+ (backup ? `\n改动前的版本已备份到 ${backup}。` : '')
-				+ (revised ? `\n用户在审批时修改了拟稿。请按以下实际保存的正文继续：\n\n${after}` : '');
+			const operation = before === undefined ? 'created' : 'modified';
 			const noteChange = vaultPath && !guarded ? captureNoteChange(vaultPath, before, after) : undefined;
 			// 没记全文就要说明原因；敏感文件按约定只留元数据。
 			const omittedReason = noteChange && !('omitted' in noteChange) ? undefined
-				: guarded ? '敏感文件只记元数据，不记内容。'
-				: generic ? '文件变更回执仅保存元数据。' : !vaultPath ? '库外或非库内文件只记元数据，不记内容。'
-				: noteChange && 'omitted' in noteChange ? '前后全文超过快照上限。'
-				: '非库内 Markdown 文件只记元数据，不记内容。';
-			await ctx.recordFileChange?.({ path: current.displayPath, ...(generic && { absolutePath: current.absolutePath }), operation: before === undefined ? 'created' : 'modified', change: noteChange, backup,
+				: guarded ? 'Sensitive file. Only metadata recorded.'
+				: generic ? 'Only metadata saved in the file change receipt.' : !vaultPath ? 'Only metadata recorded for files outside the vault.'
+				: noteChange && 'omitted' in noteChange ? 'Combined snapshots exceed the size limit.'
+				: 'Only metadata recorded for files other than vault Markdown notes.';
+			await recordAfterCommit(ctx, 'file-change', () => ctx.recordFileChange?.({
+				path: current.displayPath, ...(generic && { absolutePath: current.absolutePath }), operation, change: noteChange, backup,
+				...(ctx.toolCallId && { callId: ctx.toolCallId }),
 				bytes: { ...(before !== undefined && { before: Buffer.byteLength(before) }), after: Buffer.byteLength(after) },
-				...(omittedReason && { omittedReason }), ...(ctx.toolName && { tool: ctx.toolName }) });
-			return noteChange ? { content, noteChange } : content;
+				...(omittedReason && { omittedReason }), ...(ctx.toolName && { tool: ctx.toolName }) }));
+			// 在单文件提交锁内核对最终批准的正文。重读不扩大权限，也不把内容再次发送给模型。
+			if (ctx.batchEntry && (ctx.toolName === 'Write' || ctx.toolName === 'Edit')) {
+				try {
+					ctx.checkAccess?.();
+					const saved = await resolveToolPath(ctx, current.requestedPath, 'read');
+					if (saved.absolutePath === current.absolutePath && !authorizedLineRange(ctx, saved)
+						&& await readToolFile(ctx, saved, 'disk') === after) {
+						ctx.checkAccess?.();
+						ctx.batchEntry.textVerified = true;
+					}
+				} catch {
+					// 已提交的变更不能当成从未执行。批量入口会停止剩余项并报告未能核实。
+				}
+			}
+			const snapshot = noteChange && !('omitted' in noteChange) && noteChange.before === undefined
+				? { path: noteChange.path, after: noteChange.after } : noteChange;
+			return {
+				path: path.displayPath, operation,
+				...(snapshot && { noteChange: snapshot }), ...(backup && { backup }),
+				...(annotationReceipt && { annotationReceipt }), ...(revised && { approvedText: after }),
+			};
 		}),
 	};
 }
@@ -205,30 +231,43 @@ async function replaceDiskFile(
 	keepBackup = true,
 ): Promise<string | undefined> {
 	const staging = await mkdtemp(join(dirname(path.absolutePath), '.scribe-ai-'));
+	let committed = false;
+	let backup: string | undefined;
 	try {
 		const temp = join(staging, 'content');
 		await writeFile(temp, after, { mode: 0o600 });
 		await chmod(temp, (path.stat?.mode ?? 0o600) & 0o777);
 		// 受保护位置在提交前自动留存当前字节，模型不必先单独备份。
-		const backup = keepBackup ? (await saveFileBackup(ctx, path)).backup : undefined;
+		backup = keepBackup ? (await saveFileBackup(ctx, path)).backup : undefined;
 		const current = await recheckToolPath(ctx, path, 'write');
-		if (await readToolFile(ctx, current) !== before) throw new Error('文件已变化，请重新读取和确认。');
-		ctx.signal.throwIfAborted();
-		await rename(temp, current.absolutePath);
+		if (await readToolFile(ctx, current, 'disk') !== before) throw new Error('File changed. Read and confirm again.');
+		// 句柄关闭前路径可能已被替换，或同一文件已被原地改写。
+		const latest = await recheckToolPath(ctx, current, 'write');
+		if (!latest.stat || !current.stat || !sameVersion(latest.stat, current.stat)) throw new Error('File changed. Read and confirm again.');
+		checkFileCommit(ctx, latest);
+		await rename(temp, latest.absolutePath);
+		committed = true;
 		return backup;
+	} catch (error) {
+		if (backup) await recordBackupOnly(ctx, path.displayPath, backup);
+		throw error;
 	} finally {
-		await rm(staging, { recursive: true, force: true });
+		const clean = () => rm(staging, { recursive: true, force: true });
+		if (committed) await recordAfterCommit(ctx, 'cleanup', clean);
+		else await clean().catch(() => {});
 	}
 }
 
 // 直接修改磁盘时，按文件身份保护最终核对和提交。
 export async function withFileCommit<T>(path: ResolvedToolPath, commit: () => Promise<T>): Promise<T> {
-	const key = path.stat ? `${path.stat.dev}:${path.stat.ino}` : path.absolutePath;
-	if (committingFiles.has(key)) throw new Error('另一个任务正在修改此文件，请稍后重新读取和确认。');
-	committingFiles.add(key);
+	// 原子替换和删除重建会改变文件标识。两种标识都保留到本次变更登记结束。
+	const keys = ['path:' + path.absolutePath];
+	if (path.stat) keys.push(`file:${path.stat.dev}:${path.stat.ino}`);
+	if (keys.some(key => committingFiles.has(key))) throw new Error('Another task is modifying this file. Read and confirm again later.');
+	for (const key of keys) committingFiles.add(key);
 	try {
 		return await commit();
 	} finally {
-		committingFiles.delete(key);
+		for (const key of keys) committingFiles.delete(key);
 	}
 }

@@ -1,48 +1,49 @@
-import type { SubagentToolAccess, ToolCall, ToolDefinition, ToolModule, ToolSpec } from '../types';
+import type { SubagentToolAccess, ToolCall, ToolModule, ToolSpec } from '../types';
 import { receiptGroupsSchema } from '../orchestration/subagents/receiptAudit';
-import { fileToolInput, requiredText } from './support/fileAccess';
+import { defineTool, objectSchema, textOutput } from './defineTool';
+import { inputObject, nonEmptyText } from './support/toolInput';
 
-const target = { type: 'string', description: '子助手线程 ID 或线程路径。' };
-const message = { type: 'string', description: '具体任务、补充信息或需要返回的结果。' };
-const questionId = { type: 'string', description: '收件信息中的问题编号。' };
+const target = { type: 'string', description: 'Agent ID or thread path.' } as const;
+const message = { type: 'string', description: 'Task, update or result.' } as const;
+const questionId = { type: 'string', description: 'Question ID from the incoming message.' } as const;
 export const contactSubagentTool = 'contact_subagent';
 export const reportToParentTool = 'report_to_parent';
 export const manageSubagentsTool = 'manage_subagents';
 
 export function subagentSubmissionInstruction(textOnly: boolean): string {
 	return textOnly
-		? '用独立一行 [SCRIBE_SUBMISSION] 开头、独立一行 [/SCRIBE_SUBMISSION] 结尾，在两行之间提交完整最终稿。'
-		: `用 ${reportToParentTool} 的 report 操作提交包含结论和证据的完整最终稿，由应用结束本轮并交给派发方。`;
+		? 'Submit the complete final draft between a standalone opening line [SCRIBE_SUBMISSION] and a standalone closing line [/SCRIBE_SUBMISSION].'
+		: `Use the report action of ${reportToParentTool} to submit the complete final draft with conclusions and evidence; the application will end this turn and deliver it to the delegator.`;
 }
 
 type Action = {
 	value: string;
 	operation: string;
 	description: string;
-	fields: string[];
-	optionalFields?: string[];
+	fields: ('target' | 'message')[];
+	optionalFields?: 'receipt_groups'[];
 	childOnly?: true;
 	answering?: true;
 	freshOnly?: true;
 };
 
 const groups = new Map<string, { description: string; actions: Action[] }>([
-	[reportToParentTool, { description: '向直接派发方交付结果、提问或补充信息。只有子助手可用。', actions: [
+	[reportToParentTool, { description: 'Contact your parent.', actions: [
 		{ value: 'report', operation: 'report_result', fields: ['message'], optionalFields: ['receipt_groups'], childOnly: true,
-			description: '登记要交给直接派发者验收的完整最终稿。登记后结束当前轮。' },
+			description: 'Submit full draft for review and end turn.' },
 		{ value: 'ask', operation: 'ask_parent', fields: ['message'], childOnly: true,
-			description: '缺少关键事实时向派发方提出具体问题，等待答复。' },
+			description: 'Ask for missing facts and wait.' },
 		{ value: 'send', operation: 'send_message', fields: ['target', 'message'], childOnly: true,
-			description: '补充信息，不启动新一轮。target 填派发方编号或 root。' },
+			description: 'Update parent ID or root without starting a turn.' },
 	] }],
-	[manageSubagentsTool, { description: '查看子 Agent 状态并管理已有分工。', actions: [
-		{ value: 'list', operation: 'list_agents', fields: [], answering: true, description: '列出本聊天的子 Agent、身份和状态。' },
-		{ value: 'interrupt', operation: 'interrupt_agent', fields: ['target'], description: '中断当前工作并保留记录。' },
-		{ value: 'close', operation: 'close_agent', fields: ['target'], description: '关闭并释放名额，保留历史。' },
-		{ value: 'reopen', operation: 'resume_agent', fields: ['target'], freshOnly: true, description: '重新打开已关闭的子 Agent。' },
+	[manageSubagentsTool, { description: 'Check subagent status and manage existing assignments.', actions: [
+		{ value: 'list', operation: 'list_agents', fields: [], answering: true, description: 'List this chat’s subagents, identities and status.' },
+		{ value: 'interrupt', operation: 'interrupt_agent', fields: ['target'], description: 'Interrupt work and keep the record.' },
+		{ value: 'close', operation: 'close_agent', fields: ['target'], description: 'Close the agent and release its slot, retaining history.' },
+		{ value: 'reopen', operation: 'resume_agent', fields: ['target'], freshOnly: true, description: 'Reopen a closed subagent.' },
 	] }],
 ]);
-const actionFields: Record<string, unknown> = { target, message, question_id: questionId, receipt_groups: receiptGroupsSchema };
+const actionFields = { target, message, receipt_groups: receiptGroupsSchema } as const;
 
 function groupedSchema(actions: Action[], receiptAudit = false) {
 	const fields = new Set(actions.flatMap(({ fields, optionalFields }) => [...fields, ...(receiptAudit ? optionalFields ?? [] : [])]));
@@ -51,13 +52,13 @@ function groupedSchema(actions: Action[], receiptAudit = false) {
 		properties: {
 			action: { type: 'string', enum: actions.map(({ value }) => value), description: actions.map(({ value, description, fields, optionalFields }) => {
 				const required = receiptAudit && value === 'report' ? [...fields, ...(optionalFields ?? [])] : fields;
-				return `${value}${required.length ? `（必填 ${required.join('、')}）` : ''}：${description}`;
+				return `${value}${required.length ? ` (requires ${required.join(', ')})` : ''} - ${description}`;
 			}).join(' ') },
 			...Object.fromEntries(Array.from(fields, (field) => [field, actionFields[field]])),
 		},
 		required: ['action', ...actions[0]!.fields.filter((field) => actions.every(({ fields }) => fields.includes(field)))],
 		additionalProperties: false,
-	};
+	} as const;
 }
 
 function groupedAction({ name, input }: Pick<ToolCall, 'name' | 'input'>) {
@@ -70,50 +71,45 @@ function actionAllowed(action: Action, access: SubagentToolAccess) {
 	return (!action.childOnly || access.canAskParent) && (!action.freshOnly || !access.resuming);
 }
 
-const specs: { name: string; description: string; properties: Record<string, unknown>; required: string[] }[] = [{
+const specs = [{
 	name: contactSubagentTool,
-	description: '向自己派出的子助手传递信息。运行中并入当前轮，空闲时开启新一轮，等待答复时作为答复（须带 question_id）。参数形状不随子助手状态变化。',
-	properties: { target, message, question_id: questionId },
-	required: ['target', 'message'],
+	description: 'Message a subagent you spawned. A running agent receives it this turn, an idle agent starts a turn, and a waiting agent treats it as an answer (include question_id). Use the same fields in all states.',
+	inputSchema: objectSchema({ target, message, question_id: questionId }, ['target', 'message']),
 }, {
 	name: 'spawn_agent',
-	description: '在后台启动子助手并返回用于协作的编号。明确各自负责的工作，避免多个助手重复操作同一批文件或段落。',
-	properties: {
-		message: { type: 'string', description: '写一份可独立执行的任务简报，说明目标、必要背景、资料、范围和验收条件。保留用户指定的取证范围，指定小节时明确其标题及所需的正文证据。继承历史时仍指出关键资料。' },
-		agent_type: { type: 'string', description: '从可用角色中选择匹配的角色。两个角色参数都省略时使用默认角色。' },
-		system_instructions: { type: 'string', description: '需要临时角色时，填写此子助手的职责、方法和限制并省略 agent_type。具体任务写在 message 中。' },
-		nickname: { type: 'string', description: '便于在聊天中辨认任务的简短名称。' },
-		model: { type: 'string', description: '有预设模型的角色优先使用预设。否则默认沿用派发者的模型。用户明确指定时可填写同服务商的模型 ID，或用「服务商 ID/模型 ID」请求切换服务商。跨服务商或接收地址变化可触发发送审批。' },
-		reasoning_effort: { type: 'string', description: '角色没有预设模型且用户明确指定时，填写模型支持的思考档位。' },
-		receipt_audit: { type: 'boolean', description: '负责按原始签收回执汇总实到数量的子助手必须设为 true。按批次交付逐条回执，由应用核对原行并分别复算条数和实到数量。签批、复核等其他分工省略。' },
-		fork_turns: { type: 'string', enum: ['all', 'none'], description: '默认 none，从本次分派和当前获准资料开始，不继承父级历史。仅当历史是完成任务所必需时选择 all，继承可用历史和引用。只读计划始终从独立简报开始。' },
-	},
-	required: ['message'],
+	description: 'Start a background subagent and return its ID. Assign distinct tasks so agents do not duplicate work on the same files or passages.',
+	inputSchema: objectSchema({
+		message: { type: 'string', description: 'Give a self-contained brief covering the goal, context, sources, scope and acceptance criteria. Preserve the user’s evidence scope. Name any requested section and the evidence needed from its body. Identify key sources even with inherited history.' },
+		agent_type: { type: 'string', description: 'Choose an available role. Omit both role fields for the default.' },
+		system_instructions: { type: 'string', description: 'For a temporary role, describe responsibilities, methods and limits. Omit agent_type and put the concrete task in message.' },
+		nickname: { type: 'string', description: 'Short task label for this chat.' },
+		model: { type: 'string', description: 'Role presets take precedence, then the parent model by default. Only on explicit user request, supply a model ID for the same provider or providerID/modelID to switch. A different provider or destination may require outbound approval.' },
+		reasoning_effort: { type: 'string', description: 'Supported reasoning level explicitly requested by the user when the role has no preset model.' },
+		receipt_audit: { type: 'boolean', description: 'Set true for an agent totaling actual quantities from original delivery receipts. Submit each receipt by batch so the app can check source lines and count receipts and units separately. Omit for other roles, including approval and review.' },
+		fork_turns: { type: 'string', enum: ['all', 'none'], description: 'Default none starts with this brief and approved sources. Use all only when inherited history and references are essential. Read-only planning always starts with an independent brief.' },
+	}, ['message']),
 }, {
 	name: 'review_subagent_result',
-	description: '逐项核对提交原文与任务和证据。签收合计先核对逐条出处适用，验收后按返回的实到数量与批准数量及复核结论判断放行。成功完成且下一步立即采用选 use，成功完成但稍后采用选 defer。需要原助手修改选 revise，提交原因、错误标识和完整修改要求。无法验收时选 blocked 并说明原因。',
-	properties: {
-		result_id: { type: 'string', description: '待核对提交的结果编号。每版独立编号。' },
+	description: 'Check the full submission against the task and evidence. For receipt totals, verify each source applies. After acceptance, compare actual and approved quantities and the review decision before release. Choose use to adopt accepted work immediately, defer for later, revise for corrections by the same agent with a reason, error key and full instructions, or blocked with a reason if review cannot proceed.',
+	inputSchema: objectSchema({
+		result_id: { type: 'string', description: 'Result ID under review, unique to each revision.' },
 		decision: { type: 'string', enum: ['use', 'defer', 'revise', 'blocked'] },
-		reason: { type: 'string', description: '退回或无法通过的具体原因。' },
-		error_key: { type: 'string', description: '选择 revise 时填写可重复使用的关键错误标识，例如 missing-source。同一错误沿用同一个标识。连续两稿以同一标识退回时，运行时停止该项自动返工。' },
-		message: { type: 'string', description: '选择 revise 时填写交给原子 Agent 的完整修改要求。' },
-	},
-	required: ['result_id', 'decision'],
+		reason: { type: 'string', description: 'Specific reason for revision or blocked review.' },
+		error_key: { type: 'string', description: 'For revise, reuse a stable key such as missing-source for the same error. Two consecutive rejections with the same key stop automatic revisions for that item.' },
+		message: { type: 'string', description: 'For revise, give the original subagent complete revision instructions.' },
+	}, ['result_id', 'decision']),
 }, {
 	name: 'read_subagent_result',
-	description: '按工作结果的专用路径读取本聊天的完整提交原文。核对大型结果或随后要用已暂存的结果时使用。',
-	properties: { path: { type: 'string', description: '协作结果收到时列出的读取路径。' } },
-	required: ['path'],
+	description: 'Read a full submission in this chat by its result path to review a large result or retrieve deferred work.',
+	inputSchema: objectSchema({ path: { type: 'string', description: 'Read path listed when the result arrived.' } }, ['path']),
 }, {
 	name: 'wait_agent',
-	description: '等待当前聊天的子 Agent 产生新消息或结果。用户插话也会结束等待，并作为同一轮的新指令交给你。等待结束时已有子任务继续进行。',
-	properties: {
-		targets: { type: 'array', minItems: 1, items: target, description: '要等待的子 Agent 编号。省略时等待本聊天中的子 Agent。' },
-		timeout_ms: { type: 'integer', minimum: 0, description: '等待毫秒数，默认 30000。' },
-	},
-	required: [],
-}];
+	description: 'Wait for new subagent messages or results in this chat. User input ends the wait and joins this turn as a new instruction. Ongoing tasks continue after the wait.',
+	inputSchema: objectSchema({
+		targets: { type: 'array', minItems: 1, items: target, description: 'Subagent IDs to wait for. Defaults to the subagents in this chat.' },
+		timeout_ms: { type: 'integer', minimum: 0, description: 'Milliseconds to wait (default 30000).' },
+	}, []),
+}] as const;
 
 export const subagentToolNames = new Set([...groups.keys(), ...specs.map(({ name }) => name)]);
 const historicalNames = new Set(Array.from(groups.values()).flatMap(({ actions }) => actions.map(({ operation }) => operation)));
@@ -157,66 +153,71 @@ export function subagentActionWhileAnswering(tool: string | ToolCall): boolean {
 		: groupedAction(tool)?.answering === true;
 }
 
-function parseSubagentToolInput(name: string, input: unknown): Record<string, unknown> {
-	const spec = specs.find((tool) => tool.name === name);
-	if (!spec) throw new Error('未知的子 Agent 操作。');
-	const args = fileToolInput(input, Object.keys(spec.properties));
-	for (const field of spec.required) requiredText(args, field);
-	for (const [field, value] of Object.entries(args)) {
-		if (field === 'receipt_audit') {
-			if (typeof value !== 'boolean') throw new Error('receipt_audit 必须是布尔值。');
-		} else if (field === 'timeout_ms') {
-			if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('timeout_ms 必须是非负整数。');
-		} else if (field === 'targets') {
-			if (!Array.isArray(value) || !value.length || value.some((item) => typeof item !== 'string' || !item.trim())) {
-				throw new Error('targets 必须包含至少一个有效的子 Agent 编号。');
-			}
-		} else if (field === 'fork_turns') {
-			if (value !== 'all' && value !== 'none') throw new Error('fork_turns 必须是 all 或 none。');
-		} else if (!spec.required.includes(field)) {
-			requiredText(args, field);
-		}
+function fieldError(field: string): string {
+	switch (field) {
+		case 'receipt_audit': return 'receipt_audit must be a boolean.';
+		case 'timeout_ms': return 'timeout_ms must be a nonnegative integer.';
+		case 'targets': return 'targets must contain at least one valid subagent ID.';
+		case 'fork_turns': return 'fork_turns must be all or none.';
+		case 'decision': return 'Invalid review decision.';
+		default: return `${field} must be nonempty text.`;
 	}
-	if (name === contactSubagentTool && args.question_id !== undefined) requiredText(args, 'question_id');
-	if (name === 'spawn_agent' && args.agent_type && args.system_instructions) {
-		throw new Error('请选择已有角色或填写临时系统提示词。');
-	}
-	if (name === 'review_subagent_result') {
-		if (!['use', 'defer', 'revise', 'blocked'].includes(String(args.decision))) throw new Error('无效的验收决定。');
-		if (args.decision === 'revise' || args.decision === 'blocked') requiredText(args, 'reason');
-		if (args.decision === 'revise') {
-			requiredText(args, 'error_key');
-			requiredText(args, 'message');
-		}
-	}
-	return args;
 }
 
-export const subagentTools: ToolModule = () => [...specs.map(({ name, description, properties, required }): ToolDefinition => ({
-	name,
-	description,
+const operations = specs.map(({ name, description, inputSchema }) => defineTool({
+	name, description, inputSchema,
 	isReadOnly: true,
-	inputSchema: { type: 'object', properties, required, additionalProperties: false },
+	effects: name === 'read_subagent_result' ? [] : ['agent-control'],
+	...textOutput, resultError: 'state',
+	fieldError, reportUnknownFields: true,
+	beforeValidate({ subagents }) {
+		if (!subagents || !subagentToolVisible(name, subagents)) throw new Error('Subagent operation unavailable for this task.');
+	},
 	prepare(input, { subagents, signal }) {
-		if (!subagents || !subagentToolVisible(name, subagents)) throw new Error('当前任务无法使用此子 Agent 操作。');
-		const args = parseSubagentToolInput(name, input);
+		for (const [field, value] of Object.entries(input)) if (typeof value === 'string') nonEmptyText(value, field);
+		if ('targets' in input && input.targets?.some(item => !item.trim())) throw new Error(fieldError('targets'));
+		if ('timeout_ms' in input && !Number.isSafeInteger(input.timeout_ms)) throw new Error(fieldError('timeout_ms'));
+		if ('agent_type' in input && input.agent_type && input.system_instructions) {
+			throw new Error('Select an existing role or supply a temporary system prompt.');
+		}
+		if ('decision' in input) {
+			if ((input.decision === 'revise' || input.decision === 'blocked') && input.reason === undefined) throw new Error(fieldError('reason'));
+			if (input.decision === 'revise') {
+				if (input.error_key === undefined) throw new Error(fieldError('error_key'));
+				if (input.message === undefined) throw new Error(fieldError('message'));
+			}
+		}
 		// 恢复中的标记由运行时带上，模型参数里没有这一项。
-		const payload = name === contactSubagentTool ? { ...args, resuming: subagents.resuming === true } : args;
-		return { run: () => subagents.execute(name, payload, signal) };
+		const payload = name === contactSubagentTool ? { ...input, resuming: subagents!.resuming === true } : input;
+		return { run: () => subagents!.execute(name, payload, signal) };
 	},
-})), ...Array.from(groups, ([name, { description, actions }]): ToolDefinition => ({
-	name,
-	description,
+}));
+
+const groupedTools = Array.from(groups, ([name, { description, actions }]) => defineTool({
+	name, description,
 	isReadOnly: true,
-	inputSchema: groupedSchema(actions),
-	prepare(input, { subagents, signal }) {
-		const action = groupedAction({ name, input });
-		if (!action) throw new Error('未知的子 Agent 操作。');
-		if (!subagents || !actionAllowed(action, subagents)) throw new Error('当前任务无法使用此子 Agent 操作。');
-		const optional = subagents.receiptAudit ? action.optionalFields ?? [] : [];
-		const args = fileToolInput(input, ['action', ...action.fields, ...optional]);
-		const fields: Record<string, unknown> = Object.fromEntries(action.fields.map((field) => [field, requiredText(args, field)]));
-		for (const field of optional) if (Object.prototype.hasOwnProperty.call(args, field)) fields[field] = args[field];
-		return { run: () => subagents.execute(action.operation, fields, signal) };
+	effects: ['agent-control'],
+	...textOutput, resultError: 'state',
+	classify(input) {
+		const action = actions.find(({ value }) => value === input.action);
+		return action && { parallel: false, effects: action.operation === 'list_agents' ? [] : ['agent-control'] };
 	},
-}))];
+	// 声明覆盖运行时可能开放的字段。每次调用仍按具体操作及当前角色收窄允许的字段。
+	inputSchema: objectSchema({ action: { type: 'string', enum: actions.map(action => action.value) }, ...actionFields }, ['action']),
+	modelInputSchema: groupedSchema(actions),
+	beforeValidate({ subagents }, input) {
+		const action = groupedAction({ name, input });
+		if (!action) throw new Error('Unknown subagent operation.');
+		if (!subagents || !actionAllowed(action, subagents)) throw new Error('Subagent operation unavailable for this task.');
+		const optional = subagents.receiptAudit ? action.optionalFields ?? [] : [];
+		inputObject(input, ['action', ...action.fields, ...optional]);
+	},
+	prepare(input, { subagents, signal }) {
+		const action = actions.find(({ value }) => value === input.action)!;
+		const fields: Record<string, unknown> = Object.fromEntries(action.fields.map(field => [field, nonEmptyText(input[field], field)]));
+		if (input.receipt_groups !== undefined) fields.receipt_groups = input.receipt_groups;
+		return { run: () => subagents!.execute(action.operation, fields, signal) };
+	},
+}));
+
+export const subagentTools: ToolModule = () => [...operations, ...groupedTools].map(tool => ({ ...tool }));

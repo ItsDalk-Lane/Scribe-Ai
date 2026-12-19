@@ -1,9 +1,13 @@
 import { captureNoteChange } from './support/noteChange';
+import { recordAfterCommit } from './support/completion';
+import { toolFailure } from './toolErrors';
 import { unlink } from 'node:fs/promises';
 import type { ToolContext, ToolModule } from '../types';
-import { fileToolInput, readToolFile, requiredText, withFileCommit } from './support/fileAccess';
-import { isSensitiveFile, saveFileBackup, sourceFingerprint } from './support/fileBackups';
-import { authorizedLineRange, recheckToolPath, resolveToolPath } from './support/pathUtils';
+import { defineTool, objectSchema } from './defineTool';
+import { fileFieldError, fileFingerprint, readToolFile, withFileCommit } from './support/fileAccess';
+import { nonEmptyText } from './support/toolInput';
+import { isSensitiveFile, recordBackup, recordBackupOnly, saveFileBackup, sourceFingerprint } from './support/fileBackups';
+import { sameVersion, checkFileCommit, authorizedLineRange, recheckToolPath, resolveToolPath } from './support/pathUtils';
 import { readBackup, restoreBackup } from './support/fileRestore';
 import { WRITING_RULE_FILENAME } from '../orchestration/context/writingRules';
 import { posix } from 'node:path';
@@ -12,116 +16,174 @@ export const backupToolName = 'BackupFile';
 export const deleteToolName = 'DeleteFile';
 export const restoreToolName = 'RestoreFile';
 
-const inputSchema = {
-	type: 'object',
-	properties: { file_path: { type: 'string' } },
-	required: ['file_path'],
-	additionalProperties: false,
-};
+const text = { type: 'string' } as const;
+const fileInputSchema = objectSchema({ file_path: text }, ['file_path']);
+const restoreInputSchema = objectSchema({ file_path: text, backup_path: text }, ['file_path', 'backup_path']);
 
-async function prepareTarget(input: unknown, ctx: ToolContext) {
-	if (ctx.permissions.executionMode !== 'full-access') throw new Error('此工具只在完全访问模式下可用。');
-	const path = await resolveToolPath(ctx, requiredText(fileToolInput(input, ['file_path']), 'file_path'), 'write');
-	if (!path.stat?.isFile()) throw new Error('请选择一个普通文件。');
-	if (authorizedLineRange(ctx, path)) throw new Error('本次仅授权了部分行，请选择整个文件。');
+const backupOutputSchema = objectSchema({ source: text, target: text, backup: text }, ['source', 'backup']);
+const deleteOutputSchema = objectSchema({ path: text, backup: text }, ['path']);
+const restoreOutputSchema = {
+	oneOf: [
+		objectSchema({ result: { const: 'unchanged' }, path: text }, ['result', 'path']),
+		objectSchema({
+			result: { const: 'restored' },
+			path: text,
+			backup: text,
+			bytes: { type: 'integer', minimum: 0 },
+			undo: text,
+		}, ['result', 'path', 'backup', 'bytes']),
+	],
+} as const;
+
+function requireFullAccess(ctx: ToolContext): void {
+	if (ctx.permissions.executionMode !== 'full-access') throw new Error('Requires full access.');
+}
+
+async function prepareTarget(filePath: string, ctx: ToolContext) {
+	const path = await resolveToolPath(ctx, nonEmptyText(filePath, 'file_path'), 'write');
+	if (!path.stat?.isFile()) throw new Error('Select a regular file.');
+	if (authorizedLineRange(ctx, path)) throw new Error('Only some lines are authorized. Select the whole file.');
 	return path;
 }
 
-const restoreSchema = {
-	type: 'object',
-	properties: { file_path: { type: 'string' }, backup_path: { type: 'string' } },
-	required: ['file_path', 'backup_path'],
-	additionalProperties: false,
-};
-
-export const backupTools: ToolModule = () => [{
+const backupTool = defineTool({
 	name: backupToolName,
 	description: 'Full access only. Back up the exact current bytes of one existing file into the vault’s private backups directory and return the backup path. Write, Edit and DeleteFile already back up protected locations on their own; use this before a command that may change such a file, or when the user asks for a copy. The returned path can be passed to RestoreFile.',
-	inputSchema,
+	inputSchema: fileInputSchema,
+	outputSchema: backupOutputSchema,
 	isReadOnly: false,
+	effects: ['file-write', 'outside-vault'],
+	asyncPreparation: true,
+	beforeValidate: requireFullAccess,
+	fieldError: fileFieldError,
 	async prepare(input, ctx) {
-		const path = await prepareTarget(input, ctx);
-		return { independent: true, run: async () => {
-			const result = await saveFileBackup(ctx, path);
-			await ctx.recordAudit?.({ kind: 'checkpoint', id: ctx.task.id, at: Date.now(), path: result.source, backup: result.backup });
-			return JSON.stringify(result);
-		} };
+		const path = await prepareTarget(input.file_path, ctx);
+		return {
+			independent: true as const,
+			run: async () => {
+				const result = await saveFileBackup(ctx, path);
+				if (ctx.completion) ctx.completion.fileCommitted = true;
+				await recordBackup(ctx, result.source, result.backup);
+				return result;
+			},
+		};
 	},
-}, {
+	render: (output) => JSON.stringify(output),
+});
+
+const deleteTool = defineTool({
 	name: deleteToolName,
 	destructive: true,
 	description: 'Full access only. Permanently delete one existing file. Use Read first for ordinary vault files. External, Obsidian configuration and .scribe-ai files are backed up automatically before removal, including binary files. Directories are not supported.',
-	inputSchema,
+	inputSchema: fileInputSchema,
+	outputSchema: deleteOutputSchema,
 	isReadOnly: false,
+	effects: ['file-delete', 'file-write', 'outside-vault'],
+	asyncPreparation: true,
+	beforeValidate: requireFullAccess,
+	fieldError: fileFieldError,
 	async prepare(input, ctx) {
-		const path = await prepareTarget(input, ctx);
+		const path = await prepareTarget(input.file_path, ctx);
 		const generic = ctx.task.request.workspace?.mode === 'directory';
-		if (await ctx.projectRules?.include(path.absolutePath)) throw new Error('已发现适用的项目规则，请核对后重新提交删除。');
+		if (await ctx.projectRules?.include(path.absolutePath)) throw new Error('New project rules found. Review them before resubmitting the deletion.');
 		const sensitive = isSensitiveFile(ctx, path);
 		const reading = ctx.readFiles.get(path.absolutePath);
-		if (!reading && !sensitive) throw new Error(generic ? '删除工作区内文件前，请使用 Read 读取其最新内容。' : '删除库内普通文件前，请使用 Read 读取其最新内容。');
+		if (!reading && !sensitive) throw new Error(generic ? 'Use Read before deleting a workspace file to verify its latest contents.' : 'Use Read before deleting a regular vault file to verify its latest contents.');
 		const writingRule = path.vaultPath && posix.basename(path.vaultPath).toLowerCase() === WRITING_RULE_FILENAME.toLowerCase();
 		return {
-			...(writingRule ? { approval: { title: '删除文件', target: generic ? path.absolutePath : path.displayPath, humanRequired: true,
-				reason: '可信的写作规则会影响此目录后续的聊天任务。' } } : { independent: true }),
+			...(writingRule ? { approval: { title: 'Delete file', target: generic ? path.absolutePath : path.displayPath, humanRequired: true as const,
+				reason: 'Trusted writing rules affect future chats in this directory.' } } : { independent: true as const }),
 			run: () => withFileCommit(path, async () => {
 				const current = await recheckToolPath(ctx, path, 'write');
-				const fingerprint = await sourceFingerprint(ctx, current);
-				if (reading && reading !== fingerprint) throw new Error('文件已变化，请重新读取。');
-				// 受保护位置在删除前自动留存当前字节。
-				const backup = sensitive ? (await saveFileBackup(ctx, current)).backup : undefined;
-				const latest = await recheckToolPath(ctx, current, 'write');
-				if (current.stat?.mtimeMs !== latest.stat?.mtimeMs || current.stat?.ctimeMs !== latest.stat?.ctimeMs
-					|| current.stat?.size !== latest.stat?.size) throw new Error('文件已变化，请重新读取。');
-				ctx.signal.throwIfAborted();
-				const change = ctx.recordFileChange && !generic && !sensitive && latest.vaultPath?.toLowerCase().endsWith('.md')
-					? captureNoteChange(latest.vaultPath, await readToolFile(ctx, latest), '') : undefined;
-				ctx.signal.throwIfAborted();
-				await unlink(latest.absolutePath);
-				await ctx.recordFileChange?.({ path: latest.displayPath, ...(generic && { absolutePath: latest.absolutePath }), operation: 'deleted', change, backup, ...(ctx.toolName && { tool: ctx.toolName }) });
-				ctx.readFiles.delete(latest.absolutePath);
-				return `已删除 ${path.displayPath}。` + (backup ? `\n删除前的版本已备份到 ${backup}。` : '');
+				// 同一份原文同时用于核对已读版本和生成变更记录，最后一次身份检查后不再读取。
+				const note = ctx.recordFileChange && !generic && !sensitive && current.vaultPath?.toLowerCase().endsWith('.md')
+					? current.vaultPath : undefined;
+				const before = note ? await readToolFile(ctx, current, 'disk') : undefined;
+				if (!sensitive && reading !== (before === undefined ? await sourceFingerprint(ctx, current) : fileFingerprint(before))) {
+					throw new Error('File changed. Read it again.');
+				}
+				const change = note ? captureNoteChange(note, before, '') : undefined;
+				const backup = sensitive ? (await saveFileBackup(ctx, current, reading)).backup : undefined;
+				try {
+					const latest = await recheckToolPath(ctx, current, 'write');
+					if (!path.stat || !latest.stat || !sameVersion(latest.stat, path.stat)) throw new Error('File changed. Read it again.');
+					checkFileCommit(ctx, latest);
+					await unlink(latest.absolutePath);
+				} catch (error) {
+					if (backup) await recordBackupOnly(ctx, path.displayPath, backup);
+					throw error;
+				}
+				if (ctx.completion) ctx.completion.fileCommitted = true;
+				ctx.readFiles.delete(path.absolutePath);
+				await recordAfterCommit(ctx, 'file-change', () => ctx.recordFileChange?.({
+					path: path.displayPath, ...(generic && { absolutePath: path.absolutePath }), operation: 'deleted', change, backup,
+					bytes: { before: path.stat?.size },
+					...(ctx.toolName && { tool: ctx.toolName }), ...(ctx.toolCallId && { callId: ctx.toolCallId }),
+				}));
+				return { path: path.displayPath, ...(backup !== undefined && { backup }) };
 			}),
 		};
 	},
-}, {
+	render: (output) => `Deleted ${output.path}.` + (output.backup ? `\nBacked up the original before deletion to ${output.backup}.` : ''),
+});
+
+const restoreTool = defineTool({
 	name: restoreToolName,
 	destructive: true,
 	description: 'Full access only. Restore one file from a BackupFile copy. The backup must belong to that exact path. Current bytes are backed up first so the restore can itself be undone. Identical content is left untouched.',
-	inputSchema: restoreSchema,
+	inputSchema: restoreInputSchema,
+	outputSchema: restoreOutputSchema,
 	isReadOnly: false,
+	effects: ['file-write', 'outside-vault'],
+	asyncPreparation: true,
+	beforeValidate: requireFullAccess,
+	fieldError: fileFieldError,
 	async prepare(input, ctx) {
-		if (ctx.permissions.executionMode !== 'full-access') throw new Error('此工具只在完全访问模式下可用。');
-		const fields = fileToolInput(input, ['file_path', 'backup_path']);
-		const backupPath = requiredText(fields, 'backup_path');
+		const backupPath = nonEmptyText(input.backup_path, 'backup_path');
 		// 目标可能已被删除，恢复时要能重新建出来。
-		const path = await resolveToolPath(ctx, requiredText(fields, 'file_path'), 'write', { allowMissing: true });
-		if (path.stat && !path.stat.isFile()) throw new Error('请选择一个普通文件。');
-		if (authorizedLineRange(ctx, path)) throw new Error('本次仅授权了部分行，请选择整个文件。');
-		if (await ctx.projectRules?.include(path.absolutePath)) throw new Error('已发现适用的项目规则，请核对后重新提交恢复。');
+		const path = await resolveToolPath(ctx, nonEmptyText(input.file_path, 'file_path'), 'write', { allowMissing: true });
+		if (path.stat && !path.stat.isFile()) throw new Error('Select a regular file.');
+		if (authorizedLineRange(ctx, path)) throw new Error('Only some lines are authorized. Select the whole file.');
+		if (await ctx.projectRules?.include(path.absolutePath)) throw new Error('New project rules found. Review them before resubmitting the restore.');
 		const backup = await readBackup(ctx, backupPath, path);
 		const writingRule = path.vaultPath && posix.basename(path.vaultPath).toLowerCase() === WRITING_RULE_FILENAME.toLowerCase();
 		return {
-			...(writingRule ? { approval: { title: '恢复写作规则', target: path.displayPath, humanRequired: true,
-				reason: '将用备份恢复这份写作规则。它会影响此目录后续的聊天任务。' } } : { independent: true }),
+			...(writingRule ? { approval: { title: 'Restore writing rules', target: path.displayPath, humanRequired: true as const,
+				reason: 'Restoring these rules affects future chats in this directory.' } } : { independent: true as const }),
 			run: () => withFileCommit(path, async () => {
 				const at = Date.now();
+				const source = { checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath, at,
+					...(ctx.toolCallId && { callId: ctx.toolCallId }) };
 				const outcome = await restoreBackup(ctx, path, backup).catch(async (error: unknown) => {
-					const message = error instanceof Error ? error.message : String(error);
-					await ctx.recordRollback?.({ checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath,
-						result: 'failed', at, error: message }).catch(() => {});
+					const progress = ctx.completion?.progress;
+					try { await ctx.recordRollback?.({ ...source, result: 'failed', error: toolFailure(error).message,
+						...(progress?.kind === 'backup' && { undo: progress.backup }) }); }
+					catch { ctx.completion?.issues.add('rollback'); }
 					throw error;
 				});
-				await ctx.recordRollback?.({ checkpoint: backup.checkpoint, path: path.displayPath, target: backupPath,
-					result: outcome.result, at, bytes: outcome.bytes, ...(outcome.undo && { undo: outcome.undo }) });
-				if (outcome.result === 'unchanged') return `${path.displayPath} 与该备份内容相同，未改动文件。`;
-				await ctx.recordFileChange?.({ path: path.displayPath, ...(ctx.task.request.workspace?.mode === 'directory' && { absolutePath: path.absolutePath }), operation: outcome.undo ? 'modified' : 'created',
+				await recordAfterCommit(ctx, 'rollback', () => ctx.recordRollback?.({ ...source,
+					result: outcome.result, bytes: outcome.bytes, ...(outcome.undo && { undo: outcome.undo }) }));
+				if (outcome.result === 'unchanged') return { result: 'unchanged' as const, path: path.displayPath };
+				await recordAfterCommit(ctx, 'file-change', () => ctx.recordFileChange?.({ path: path.displayPath,
+					...(ctx.task.request.workspace?.mode === 'directory' && { absolutePath: path.absolutePath }), operation: outcome.undo ? 'modified' : 'created',
 					backup: backupPath, bytes: { before: outcome.previousBytes, after: outcome.bytes },
 					beforeHash: outcome.previousHash, afterHash: backup.fingerprint,
-					omittedReason: '回退按字节恢复，前后全文见备份。', tool: ctx.toolName, callId: ctx.toolCallId });
-				return `已把 ${path.displayPath} 恢复为备份 ${backupPath} 的内容（${outcome.bytes} 字节）。`
-					+ (outcome.undo ? `\n恢复前的版本已备份到 ${outcome.undo}。` : '');
+					omittedReason: 'Restore exact bytes. See backups for both versions.', tool: ctx.toolName, callId: ctx.toolCallId }));
+				return {
+					result: 'restored' as const,
+					path: path.displayPath,
+					backup: backupPath,
+					bytes: outcome.bytes,
+					...(outcome.undo !== undefined && { undo: outcome.undo }),
+				};
 			}),
 		};
 	},
-}];
+	render(output) {
+		if (output.result === 'unchanged') return `${output.path} matches this backup. File unchanged.`;
+		return `Restored ${output.path} from backup ${output.backup} (${output.bytes} bytes).`
+			+ (output.undo ? `\nBacked up the original before restoration to ${output.undo}.` : '');
+	},
+});
+
+export const backupTools: ToolModule = () => [backupTool, deleteTool, restoreTool].map(tool => ({ ...tool }));

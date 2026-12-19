@@ -20,6 +20,7 @@ import { normalizeMcpSettings } from '../external/mcpConfig';
 import type { createMcpConnection, McpToolInfo } from '../external/mcpConnection';
 import { createMcpRun, createMcpTools } from '../external/mcpTools';
 import { webSearchToolName } from '../external/webTools';
+import { assertEnglishTool } from './toolLanguage';
 import { readTools } from '../readTools';
 import { conversationTools } from '../conversationTools';
 
@@ -46,7 +47,7 @@ void test('普通对话在内置搜索返回空结果或失败后才公开备用
 	const backup = remote.find(tool => tool.mcp.remoteName === 'web_search_prime')!;
 	const issue = remote.find(tool => tool.mcp.remoteName === 'read_issue')!;
 	const registry = createToolRegistry([() => [{ name: webSearchToolName, description: '内置网页搜索', inputSchema: {},
-		isReadOnly: true, prepare: () => ({ run: () => '{"results":[]}' }) }], () => createMcpTools(manager), deferredTools(() => registry.all())]);
+		isReadOnly: true, effects: [], prepare: () => ({ run: () => '{"results":[]}' }) }], () => createMcpTools(manager), deferredTools(() => registry.all())]);
 	const context = createContextBuilder(registry);
 	for (const loading of ['direct', 'deferred'] as const) {
 		await manager.setLoading(loading, 4_000);
@@ -164,6 +165,9 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	await manager.setLoading('auto', 100_000);
 	const shared = createMcpRun(manager);
 	const inventory = createMcpTools(manager);
+	const resources = inventory.filter(tool => tool.mcp.kind === 'resource');
+	assert.equal(resources.length, 2);
+	resources.forEach(assertEnglishTool);
 	const projectedNames = (slots: number) => shared.project(inventory, 80_000, true, false, slots).map(tool => tool.name);
 	assert.ok(projectedNames(50).includes(alias));
 	assert.doesNotMatch(shared.directory() ?? '', /Example \/ record/u);
@@ -259,7 +263,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	await setImmediate();
 	assert.equal(run.mcpRun.canReplay(found), false);
 	assert.equal(run.mcpRun.canReplay(legacy), false);
-	assert.throws(() => run.mcpRun?.beforeSend(), /发送前/);
+	assert.throws(() => run.mcpRun?.beforeSend(), /changed before sending/);
 	assert.equal((await proxy(alias, { i: 'stale' })).isError, true);
 	const filtered = await visibleSearchResult();
 	assert.match(filtered ?? '', /ListConversations/u);
@@ -280,7 +284,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	run.conversationTools = undefined;
 	// 服务停用后没有可搜的工具，通道本身也不再常驻。
 	assert.deepEqual((await prepare()).tools, []);
-	assert.match(run.mcpRun.changes().join('\n'), /已断开/);
+	assert.match(run.mcpRun.changes().join('\n'), /disconnected/);
 	assert.deepEqual(run.mcpRun.instructions(), []);
 
 	await manager.setEnabled(server.id, true);
@@ -418,7 +422,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	});
 	assert.equal(revoked.isError, true);
 	assert.equal(callCount(), beforeManual + 1);
-	assert.throws(() => dialog.mcpRun?.beforeSend(), /已变化/u);
+	assert.throws(() => dialog.mcpRun?.beforeSend(), /changed/u);
 	assert.equal((await assemble()).tools.some(({ name }) => name === unknown.name), false);
 
 	await manager.setToolReadOnly(server.id, 'unknown', mark.signature, true);
@@ -510,18 +514,192 @@ void test('点选 MCP 后仅公开该服务器的工具，溢出搜索、审批�
 	assert.ok(!limited.some(({ name }) => name === 'search_tools'));
 	assert.ok(request.tools.some(({ name }) => name === 'search_tools'));
 	assert.ok(!limited.some(({ name }) => name === second.name));
-	assert.match((await execute('search_tools', { query: 'foreign' }, undefined, overflow)).content, /没有更多匹配/);
+	assert.match((await execute('search_tools', { query: 'foreign' }, undefined, overflow)).content, /No more matching/);
 	const discovered = (await execute('search_tools', { query: 'second' }, undefined, overflow)).content;
 	assert.match(discovered, /Selected \/ second/);
 	assert.doesNotMatch(discovered, /<\/?system-reminder>/u);
 	assert.deepEqual((JSON.parse(discovered) as { tools: { inputSchema: unknown }[] }).tools[0]?.inputSchema, visible.inputSchema);
 	assert.deepEqual(overflow.mcpRun.project(registry.all(), 2_400), limited);
 	assert.deepEqual((await build()).tools, request.tools);
-	await assert.rejects(context.build({ ...run, permissions: { ...run.permissions, canCallTool: () => false } }, [], 40_000), /当前聊天无法调用/);
+	await assert.rejects(context.build({ ...run, permissions: { ...run.permissions, canCallTool: () => false } }, [], 40_000), /MCP tools unavailable/);
 	await manager.setToolEnabled(target.id, 'first', false);
 	await manager.setToolEnabled(target.id, 'second', false);
 	assert.equal((await build()).tools.some(({ name }) => name.startsWith('mcp__')), false);
-	await assert.rejects(context.build({ ...run, mcpRun: createMcpRun(manager, target.id) }, [], 40_000), /没有可用工具/);
+	await assert.rejects(context.build({ ...run, mcpRun: createMcpRun(manager, target.id) }, [], 40_000), /No tools available/);
 	await manager.setEnabled(target.id, false);
-	await assert.rejects(context.build({ ...run, mcpRun: createMcpRun(manager, target.id) }, [], 40_000), /已停用或移除/);
+	await assert.rejects(context.build({ ...run, mcpRun: createMcpRun(manager, target.id) }, [], 40_000), /disabled or removed/);
+});
+
+void test('MCP 动态声明保留服务端方言与原参数，执行时复核权限，错误回执不泄漏也不重试', async t => {
+	const settings = normalizeMcpSettings({ loading: 'direct', servers: [
+		{ id: 'remote', name: 'External', type: 'http', url: 'https://example.test/mcp', enabled: true },
+	] });
+	const inputSchema = { type: 'object', $schema: 'urn:external:dialect', properties: { i: { $ref: 'urn:external:argument' } } };
+	const tools = [{ name: 'send', description: '服务端说明', inputSchema }];
+	const load = async () => ({ tools, resources: true });
+	const calls: unknown[] = [];
+	const response = { content: 'response', isError: true, images: [{ type: 'image' as const, mimeType: 'image/png', data: 'AA==' }] };
+	const manager = createMcpManager({ settings: () => settings, commit: async () => {},
+		cwd: process.cwd(), clientInfo: { name: 'fixture', version: '1' }, openBrowser: () => {},
+		storage: { getSecret: () => null, setSecret: () => {} },
+		connect: () => ({ start: load, login: load, listTools: async () => tools, close: async () => {}, redact: value => value,
+			listResources: async () => ({ content: 'resources', isError: false }),
+			readResource: async uri => ({ content: uri, isError: false }),
+			async callTool(_name, args) {
+				calls.push(args);
+				return calls.length === 1 ? response : { content: 'private', isError: false, generatedMedia: [] };
+			} }),
+	});
+	t.after(() => manager.dispose());
+	manager.reconcile();
+	const signal = new AbortController().signal;
+	await manager.waitForServer('remote', signal);
+	const run = await createRunContext(createTask({ conversationId: 'fixture', instruction: 'test', refs: [] }),
+		{ cwd: process.cwd(), model: { providerId: 'p', model: 'm' }, signal, observer: {} }, 'fixture-config', () => true, false, 'ask');
+	let allowed = true;
+	const ctx = { ...run, app: {} as App, permissions: { ...run.permissions, canCallTool: () => allowed }, readDelivery: createReadDelivery() };
+	const remote = createMcpTools(manager);
+	const send = remote.find(tool => tool.mcp.remoteName === 'send')!;
+	assert.deepEqual(send.inputSchema, inputSchema);
+	assert.match(send.description, /服务端说明/u);
+	assert.ok(!send.concurrentSafe && !send.isReadOnly);
+	const input = { i: { id: 1 }, intent: 'payload' };
+	const pending = await send.prepare(input, ctx);
+	assert.equal(pending.approvalIdentity, send.mcp.binding);
+	assert.equal(pending.approval?.after, JSON.stringify(input, null, 2));
+	allowed = false;
+	await assert.rejects(async () => pending.run(), /permissions changed/u);
+	assert.equal(calls.length, 0);
+	allowed = true;
+	assert.deepEqual(await (await send.prepare(input, ctx)).run(), response);
+	assert.deepEqual(calls, [input]);
+	await assert.rejects(async () => (await send.prepare({}, ctx)).run(), (error: unknown) => {
+		assert.ok(error instanceof Error && 'code' in error);
+		assert.equal(error.code, 'mcp-result-processing-failed');
+		assert.doesNotMatch(error.message, /private/u);
+		return true;
+	});
+	assert.equal(calls.length, 2);
+	const list = remote.find(tool => tool.name.includes('__list_resources_'))!;
+	const read = remote.find(tool => tool.name.includes('__read_resource_'))!;
+	assert.throws(() => list.prepare({ extra: true }, ctx), /arguments/u);
+	assert.throws(() => read.prepare({ uri: 1 }, ctx), /resource URI/u);
+	assert.deepEqual(await (await list.prepare(undefined, ctx)).run(), { content: 'resources', isError: false });
+	assert.deepEqual(await (await read.prepare({ uri: 'test://1' }, ctx)).run(), { content: 'test://1', isError: false });
+});
+
+for (const loaded of [false, true]) {
+	void test('检索组队后新增 MCP 只完成本地检索，目录预加载 ' + String(loaded), async t => {
+		const settings = normalizeMcpSettings({ servers: [
+			{ id: 'late', name: 'Late', type: 'http', url: 'https://example.test/mcp', required: true, enabled: false },
+		] });
+		const manager = createMcpManager({ settings: () => settings, commit: async () => {}, cwd: process.cwd(),
+			clientInfo: { name: 'fixture', version: '1' }, openBrowser: () => {},
+			storage: { getSecret: () => null, setSecret: () => {} }, connect: () => assert.fail('测试不发出外部请求') });
+		t.after(() => manager.dispose());
+		let waits = 0;
+		manager.waitForRequired = async () => { waits++; await setImmediate(); };
+		const registry = createToolRegistry([deferredTools(() => registry.all())]);
+		const executor = createToolExecutor(registry);
+		const mcpRun = createMcpRun(manager);
+		mcpRun.project(registry.all(), 40_000, loaded);
+		const task = createTask({ conversationId: 'fixture', instruction: '找工具', refs: [] });
+		const run = await createRunContext(task, { cwd: process.cwd(), model: { providerId: 'fixture', model: 'test' },
+			signal: new AbortController().signal, observer: {} }, 'fixture-config');
+		const ctx = { ...run, app: {} as App, readDelivery: createReadDelivery(), mcpRun };
+		const calls = ['one', 'two'].map(id => ({ id, name: 'search_tools', input: { query: 'tool_' + id } }));
+		const group = await executor.prepareConcurrentGroup!(calls, ctx);
+		assert.ok(group);
+		settings.servers[0]!.enabled = true;
+		const results = await Promise.all(group.map(execute => execute()));
+		assert.equal(waits, 0);
+		for (const result of results) assert.match(result.content, /Search again/u);
+		assert.equal(await executor.prepareConcurrentGroup!(calls, ctx), undefined);
+		for (const call of calls) await executor.execute(call, ctx);
+		assert.equal(waits, loaded ? 0 : 2);
+	});
+}
+
+void test('单次检索撤权不把共享服务永久记为故障，下一次独立授权可以连接', async t => {
+	const settings = normalizeMcpSettings({ servers: [
+		{ id: 'probe', name: 'Probe', type: 'http', url: 'https://probe.test/mcp', enabled: true, required: true },
+	] });
+	let connects = 0;
+	const load = async () => { connects++; return { tools: [], resources: false }; };
+	const manager = createMcpManager({ settings: () => settings, commit: async () => {}, cwd: process.cwd(),
+		clientInfo: { name: 'fixture', version: '1' }, openBrowser: () => {},
+		storage: { getSecret: () => null, setSecret: () => {} },
+		connect: () => ({ start: load, login: load, listTools: async () => [],
+			listResources: async () => ({ content: '', isError: false }), readResource: async () => ({ content: '', isError: false }),
+			callTool: async () => ({ content: '', isError: false }), close: async () => {}, redact: value => value }),
+	});
+	t.after(() => manager.dispose());
+	const signal = new AbortController().signal;
+	const run = createMcpRun(manager);
+	let allowed = true;
+	const attempt = run.ready(() => allowed, signal, () => {});
+	allowed = false;
+	await assert.rejects(attempt);
+	assert.equal(connects, 0);
+	await assert.rejects(run.ready(() => true, signal, () => { throw new Error('当前任务不允许外发'); }));
+	assert.equal(connects, 0);
+	await run.ready(() => true, signal, () => {});
+	assert.equal(connects, 1);
+});
+
+void test('已发现的资源在审批前排除空白地址，按连接派发事实区分本地失败和结果未知', async t => {
+	for (const type of ['http', 'stdio']) {
+		const secrets = new Map<string, string>();
+		let settings = normalizeMcpSettings({ loading: 'deferred', servers: [
+			{ id: 'read', name: 'Read', type, enabled: type === 'http', ...(type === 'http' ? { url: 'https://read.test/mcp' } : { command: 'fixture' }) },
+		] });
+		let phase = '', approvals = 0, sent = 0, entered = 0, allowed = true;
+		const load = async () => ({ tools: [], resources: true });
+		const manager = createMcpManager({ settings: () => settings, commit: async next => { settings = next; }, cwd: process.cwd(),
+			clientInfo: { name: 'fixture', version: '1' }, openBrowser: () => {},
+			storage: { getSecret: key => secrets.get(key) ?? null, setSecret: (key, value) => { secrets.set(key, value); } },
+			connect: () => ({ start: load, login: load, listTools: async () => [], close: async () => {}, redact: value => value,
+				get reportsDispatch() { return phase === 'legacy' ? undefined : true as const; },
+				listResources: async () => ({ content: '', isError: false }), callTool: async () => ({ content: '', isError: false }),
+				async readResource(uri, _signal, _owner, verify) {
+					entered++;
+					if (phase === 'local' || phase === 'legacy') throw new Error('connection failed');
+					if (phase === 'before') allowed = false;
+					verify?.();
+					sent++;
+					if (phase === 'lost') throw new Error('response lost');
+					if (phase === 'after') allowed = false;
+					return { content: uri, isError: false };
+				} }),
+		});
+		t.after(() => manager.dispose());
+		if (type === 'stdio') await manager.setEnabled('read', true);
+		manager.reconcile();
+		const signal = new AbortController().signal;
+		await manager.waitForServer('read', signal);
+		const registry = createToolRegistry([() => createMcpTools(manager), deferredTools(() => registry.all())]);
+		const executor = createToolExecutor(registry);
+		const mcpRun = createMcpRun(manager);
+		const run = await createRunContext(createTask({ conversationId: 'read', instruction: 'test', refs: [] }),
+			{ cwd: process.cwd(), model: { providerId: 'p', model: 'm' }, signal, observer: {} }, 'test', () => true, false, 'ask');
+		const ctx = { ...run, app: {} as App, mcpRun, approve: async () => { approvals++; return true; },
+			permissions: { ...run.permissions, canCallTool: () => allowed, canSendOutbound: () => type === 'http' } };
+		const name = registry.all().find(tool => tool.name.includes('__read_resource_'))!.name;
+		mcpRun.project(registry.all(), 80_000, true);
+		mcpRun.search({ query: 'read_resource' }, () => true);
+		mcpRun.project(registry.all(), 80_000, true);
+		for (phase of ['blank', 'local', 'before', 'lost', 'legacy', 'after', 'ok']) {
+			sent = entered = approvals = 0;
+			allowed = true;
+			const uri = phase === 'blank' ? '   ' : 'test://example';
+			const result = await executor.execute({ name: 'call_tool', id: phase, input: { name, arguments: { uri } } }, ctx);
+			assert.equal(approvals, phase === 'blank' ? 0 : 1, result.content);
+			assert.equal(entered, approvals);
+			assert.equal(sent, ['lost', 'after', 'ok'].includes(phase) ? 1 : 0);
+			assert.equal(result.isError, phase !== 'ok');
+			if (phase === 'blank') { assert.match(result.content, /resource URI/u); assert.ok(!result.execution?.externalRequest); }
+			else assert.equal(result.execution?.externalRequest?.state, ['local', 'before'].includes(phase) ? 'not-sent'
+				: ['lost', 'legacy'].includes(phase) ? 'uncertain' : 'responded', result.content);
+		}
+	}
 });

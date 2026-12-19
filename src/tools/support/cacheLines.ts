@@ -6,7 +6,7 @@ import type { ResolvedToolPath } from './pathUtils';
 
 /** 按打开时的长度读取，命令继续输出不会拖住当前请求；超长单行只保留调用方所需的前缀。 */
 export async function* cacheLineBatches(ctx: ToolContext, path: ResolvedToolPath, maxLineChars: number): AsyncGenerator<string[]> {
-	if (!path.cacheOutput) throw new Error('请选择当前聊天的输出文件。');
+	if (!path.cacheOutput) throw new Error('Select an output file from this chat.');
 	const { file, size } = await openToolFile(path);
 	try {
 		const buffer = Buffer.alloc(64 * 1024);
@@ -17,10 +17,10 @@ export async function* cacheLineBatches(ctx: ToolContext, path: ResolvedToolPath
 		while (position < size) {
 			ctx.signal.throwIfAborted();
 			const { bytesRead } = await file.read(buffer, 0, Math.min(buffer.length, size - position), position);
-			if (!bytesRead) throw new Error('输出文件已变化，请重新读取。');
+			if (!bytesRead) throw new Error('Output file changed. Read it again.');
 			position += bytesRead;
 			let chunk = decoder.decode(buffer.subarray(0, bytesRead), { stream: position < size });
-			if (chunk.includes('\0')) throw new Error('输出包含二进制数据，无法按文本处理。');
+			if (chunk.includes('\0')) throw new Error('Binary output cannot be read as text.');
 			if (afterCR && chunk.startsWith('\n')) chunk = chunk.slice(1);
 			afterCR = chunk.endsWith('\r');
 			const lines = chunk.split(TEXT_LINE_BREAK);

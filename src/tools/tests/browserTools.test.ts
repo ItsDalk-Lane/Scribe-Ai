@@ -15,9 +15,10 @@ import { createToolCoordinator } from '../../runtime/toolCoordinator';
 import { createRunState } from '../../runtime/runState';
 import { createReadDelivery } from '../../runtime/readDelivery';
 import { createTask } from '../../orchestration/taskManager';
-import type { RunContext, ToolApproval, ToolCall, ToolContext } from '../../types';
+import type { ConversationAudit, RunContext, ToolApproval, ToolCall, ToolContext } from '../../types';
 import { createToolExecutor } from '../executor';
-import { rememberViewerOrigin, revealBrowserApproval, timedViewerRequest } from '../external/browserHost';
+import { timedViewerRequest } from '../external/browserHost';
+import { inBrowserPane, openViewer, showViewer } from '../external/browserPane';
 import { browserTools } from '../external/browserTools';
 
 import { browserPageScript, type PageRequest, type BrowserSnapshot, type ExtractResult } from '../external/browserPage';
@@ -50,15 +51,17 @@ function fixture(t: TestContext, enabled = true) {
 		},
 		getURL: () => page.location.href,
 		isLoadingMainFrame: () => false,
+		focus() {},
+		sendInputEvent() {},
 		executeJavaScriptInIsolatedWorld: (world: number, [script]: { code: string }[]) => {
 			assert.notEqual(world, 0);
 			return Promise.resolve(script && structuredClone(runInNewContext(script.code, {
 				URL: page.URL, window: page, document: page.document, location: page.location, crypto: page.crypto, NodeFilter: page.NodeFilter,
-				Event: page.Event, getComputedStyle: page.getComputedStyle.bind(page),
+				Event: page.Event, HTMLInputElement: page.HTMLInputElement, getComputedStyle: page.getComputedStyle.bind(page),
 			}) as unknown));
 		},
 	};
-	const webview = { isConnected: true, getWebContentsId: () => 1, ownerDocument: {
+	const webview = { focus() {}, isConnected: true, getWebContentsId: () => 1, ownerDocument: {
 		defaultView: { electron: { remote: { webContents: { fromId: () => guest } } } },
 	} };
 	const leaf = { detach: () => { closed = true; }, view: { containerEl: { querySelector: () => webview } } };
@@ -102,9 +105,9 @@ void test('网页命令分别传输时仍须先检查来源、期限和文档身
 	const act = { ...identity, kind: 'act', control, step: { ref: control.ref, action: 'click' } } as const;
 	const check = { ...identity, kind: 'verify' } as const;
 	for (const command of [query, act, check]) {
-		assert.match((await invoke({ ...command, expires: 0 })).error ?? '', /超时/u);
-		assert.match((await invoke({ ...command, origin: 'https://other.example' })).error ?? '', /地址已变化/u);
-		assert.match((await invoke({ ...command, page: 'different' })).error ?? '', /页面已跳转/u);
+		assert.match((await invoke({ ...command, expires: 0 })).error ?? '', /timed out/iu);
+		assert.match((await invoke({ ...command, origin: 'https://other.example' })).error ?? '', /Address changed/u);
+		assert.match((await invoke({ ...command, page: 'different' })).error ?? '', /Page navigated/u);
 	}
 	assert.equal(clicks, 0);
 	assert.equal((await invoke(check)).value, true);
@@ -162,7 +165,7 @@ void test('observation reuses an open tab only after approval and a filter batch
 	const tab = listed.tabs[0]!.tab;
 	const premature = await execute('BrowserAct', { tab, url: origin + '/items' });
 	assert.equal(premature.isError, true);
-	assert.match(premature.content, /BrowserRead.*无需再次导航/u);
+	assert.match(premature.content, /BrowserRead.*Skip navigation/u);
 	assert.equal(approvals.length, 0);
 	assert((await execute('BrowserRead', { tab }, { ...ctx, approve: async () => false })).isError);
 	const observed = await execute('BrowserRead', { tab });
@@ -202,10 +205,11 @@ void test('if a step replaces the next control, the batch stops and reports only
 	const ref = observed.snapshot?.controls.find(control => control.label === 'Apply filters')?.ref;
 	assert(ref);
 	const result = await execute('BrowserAct', { tab: 'tab-1', steps: [{ action: 'click', ref }, { action: 'click', ref }] });
-	assert(!result.isError, result.content);
+	assert.ok(result.isError, result.content);
+	assert.deepEqual(result.execution?.progress, { kind: 'browser', completed: 1, total: 2, stop: 'stopped' });
 	const change = JSON.parse(result.content) as ToolPayload;
 	assert.equal(change.completed, 1);
-	assert.match(change.stopped ?? '', /第 2 步/u);
+	assert.match(change.stopped ?? '', /Step 2/u);
 	assert.equal(clicks, 1);
 });
 
@@ -215,7 +219,7 @@ void test('关闭核心插件时两个入口都提示启用位置，重新启用
 	for (const [name, args] of [['BrowserRead', {}], ['BrowserAct', { url: origin }]] as const) {
 		const result = await execute(name, args);
 		assert(result.isError);
-		assert.match(result.content, /设置 → 核心插件 → 网页浏览器/u);
+		assert.match(result.content, /Settings → Core plugins → Web viewer/u);
 	}
 	assert.equal(approvals.length, 0);
 	enable();
@@ -243,7 +247,7 @@ void test('长结果及控件可以翻过初始快照窗口，并按翻页后的
 	assert.match(first.content, /"nextControlOffset":2,"nextTextOffset":2/u);
 	assert((await execute('BrowserRead', { tab, limit: 101 })).isError);
 	const bad = await execute('BrowserRead', { tab, unsupported: 'private-data' });
-	assert.match(bad.content, /不支持 unsupported.*可用字段/u);
+	assert.match(bad.content, /Unsupported: unsupported.*Available fields/u);
 	assert.doesNotMatch(bad.content, /private-data/u);
 	const read = await execute('BrowserRead', { tab, controlOffset: 300, textOffset: 600 });
 	assert(!read.isError, read.content);
@@ -376,7 +380,7 @@ void test('等待动态内容和数量稳定，可以计数、超时重试及取
 	assert.deepEqual(payload(result.content).rows, [{ text: '完成' }]);
 	const fail = await execute('BrowserExtract', { tab, selector, minCount: 2, timeoutMs: 120, retries: 1 });
 	assert(fail.isError);
-	assert.match(fail.content, /超时/u);
+	assert.match(fail.content, /timed out/iu);
 	const controller = new AbortController();
 	const cancel = execute('BrowserExtract', { tab, selector, minCount: 2 }, { ...ctx, signal: controller.signal });
 	controller.abort();
@@ -542,7 +546,7 @@ void test('任务内暂存五十页只落一个文件，先验网络批准、同
 		size += Buffer.byteLength(result.content);
 		if (start === 1) {
 			const missing = await execute('BrowserMerge', target);
-			assert.ok(missing.isError && missing.content.includes('第 11 项'));
+			assert.ok(missing.isError && missing.content.includes('Missing staged record 11'));
 			assert.match((await execute('BrowserExtract', batch(1))).content, /"reused":10/u);
 			assert.ok((await execute('BrowserExtract', { ...batch(1), selector: 'p' })).isError);
 		}
@@ -697,14 +701,14 @@ void test('目录引用分五批生成 50 页，未传回正文，末页独立�
 	}
 	assert.deepEqual(loads, [...pages.map(p => p.url), pages[49]!.url]);
 	const wrongMode = await execute('BrowserExtract', { tab, selector, verifyLast: true, saveTo: '单页.json' });
-	assert.ok(wrongMode.isError && wrongMode.content.includes('原 batch 或 pages'));
+	assert.ok(wrongMode.isError && wrongMode.content.includes('original batch or pages'));
 	const lateCheck = await execute('BrowserExtract', { tab, selector, stableMs: 0, verifyLast: true,
 		batch: { catalogId, prefix, start: 41, count: 10 } });
 	assert.match(lateCheck.content, /"verifiedLast":true/u);
 	assert.ok(payload(lateCheck.content).completed.every(row => row.skipped));
 	assert.deepEqual(loads.slice(51), [pages[49]!.url]);
 	const wrongRows = await execute('BrowserExtract', { tab, selector, paragraphsPerPage: 1, saveTo: '不应写入.json' });
-	assert.ok(wrongRows.isError && wrongRows.content.includes('实际段数 2'));
+	assert.ok(wrongRows.isError && wrongRows.content.includes('Paragraphs found: 2'));
 	await assert.rejects(readFile(join(cwd, '不应写入.json')), { code: 'ENOENT' });
 	const receipt = await measured('BrowserMerge', { prefix, expectedCount: 50, minChars: 2000, maxChars: 6000, saveTo: '全部.txt' });
 	assert.equal(payload(receipt).paragraphCount, 100);
@@ -712,7 +716,7 @@ void test('目录引用分五批生成 50 页，未传回正文，末页独立�
 	assert.match(receipt, /"outputTailMatched":true/u);
 	assert.match(receipt, /"minParagraphs":2,"maxParagraphs":2/u);
 	const invalid = await execute('BrowserMerge', { prefix, expectedCount: 50, paragraphsPerPage: 3, saveTo: '段数不符.txt' });
-	assert.ok(invalid.isError && invalid.content.includes('实际段数 2'));
+	assert.ok(invalid.isError && invalid.content.includes('actual paragraphs: 2'));
 	const text = await readFile(join(cwd, '全部.txt'), 'utf8');
 	const expected = pages.map(p => p.title + '\n\n　　段落 ' + p.sequence + '\n　　' + '文'.repeat(2100) + '末尾').join('\n\n────────\n\n');
 	assert.equal(text.slice(text.indexOf('\n\n') + 2), expected + '\n');
@@ -733,7 +737,7 @@ void test('不同网址给出相同正文时保留两篇并在合并回执中标
 	const report = JSON.parse(result.content) as { duplicateCount: number; duplicateText: number[][]; warning: string };
 	assert.equal(report.duplicateCount, 1);
 	assert.deepEqual(report.duplicateText, [[1, 2]]);
-	assert.match(report.warning, /不同网址的正文完全相同/u);
+	assert.match(report.warning, /Different URLs returned identical text/u);
 	assert.match(await readFile(join(cwd, '合并.txt'), 'utf8'), /第1篇[\s\S]*段落 same[\s\S]*第2篇[\s\S]*段落 same/u);
 });
 
@@ -754,10 +758,10 @@ void test('目录拒绝跨站、重复、私密参数和超范围，批次不绕
 	const args = { tab, selector: '.content-text', title: '批量保存', batch, stableMs: 0, paragraphsPerPage: 2 };
 	const wrong = await execute('BrowserExtract', { ...args, saveTo: '收件箱' });
 	assert.ok(wrong.isError);
-	assert.match(wrong.content, /省略外层 saveTo .*batch.prefix/u);
+	assert.match(wrong.content, /omit outer saveTo .*batch.prefix/u);
 	const missing = await execute('BrowserExtract', { ...args, batch: { ...batch, prefix: '不存在/页-' } });
 	assert.ok(missing.isError);
-	assert.match(missing.content, /父目录不存在.*已有目录.*文件名前缀/u);
+	assert.match(missing.content, /Parent directory does not exist.*filename prefix.*existing folder/u);
 	assert.doesNotMatch(missing.content, /ENOENT|realpath/u);
 	for (const invalid of [{ count: 2 }, { start: 0 }, { count: 11 }, { catalogId: 'other' }, { prefix: '../outside-' }]) {
 		assert((await execute('BrowserExtract', { ...args, batch: { ...batch, ...invalid } })).isError);
@@ -780,26 +784,139 @@ void test('目录拒绝跨站、重复、私密参数和超范围，批次不绕
 	assert((await execute('BrowserMerge', { prefix: '资料-', files: ['资料-001.json'], expectedCount: 1, saveTo: '合并.txt' })).isError);
 });
 
-void test('浏览器盖住聊天时只为同一任务的下一次确认返回，已切换标签则不抢焦点', async () => {
-	const parent = {};
-	const leaf = (type: string) => ({ view: { getViewType: () => type }, parent }) as unknown as WorkspaceLeaf;
-	const task = createTask({ conversationId: 'fixture', instruction: '观察网页', refs: [] });
-	const chat = leaf('scribe-chat-view');
-	const viewer = leaf('webviewer');
-	let current = viewer;
-	const revealed: WorkspaceLeaf[] = [];
-	const app = { workspace: { getMostRecentLeaf: () => current, getLeavesOfType: () => [chat],
-		revealLeaf: (target: WorkspaceLeaf) => { revealed.push(target); } } } as unknown as App;
-	rememberViewerOrigin(task, chat, viewer);
-	await revealBrowserApproval(app, { ...task });
-	assert.equal(revealed.length, 0);
-	await revealBrowserApproval(app, task);
-	await revealBrowserApproval(app, task);
-	assert.deepEqual(revealed, [chat]);
-	rememberViewerOrigin(task, chat, viewer);
-	current = leaf('markdown');
-	await revealBrowserApproval(app, task);
-	assert.deepEqual(revealed, [chat]);
+void test('网页在右侧分栏打开并复用该分栏，不抢走当前标签与输入焦点，关闭分栏后重建', async t => {
+	const win = new Window();
+	t.after(() => win.happyDOM.close());
+	const doc = win.document;
+	doc.body.append(doc.createRange().createContextualFragment('<div><textarea></textarea></div>'));
+	const noteContainer = doc.body.lastElementChild as unknown as HTMLElement;
+	const editor = noteContainer.querySelector('textarea') as unknown as HTMLElement;
+	editor.focus();
+
+	type MockGroup = { children: MockLeaf[]; active?: MockLeaf; selectTab(target: MockLeaf): void };
+	type MockLeaf = {
+		parent: MockGroup;
+		view: { getViewType(): string; containerEl: HTMLElement & { isShown(): boolean } };
+		setViewState(state: { type: string; active?: boolean; state?: Record<string, unknown> }): Promise<void>;
+	};
+	const makeGroup = (): MockGroup => {
+		const group: MockGroup = { children: [], selectTab(target) { group.active = target; } };
+		return group;
+	};
+	const makeLeaf = (group: MockGroup, type: string): MockLeaf => {
+		doc.body.append(doc.createRange().createContextualFragment('<div></div>'));
+		const container = doc.body.lastElementChild as unknown as HTMLElement & { isShown(): boolean };
+		container.isShown = () => group.active === leaf;
+		let viewType = type;
+		const leaf: MockLeaf = {
+			parent: group,
+			view: { getViewType: () => viewType, containerEl: container },
+			async setViewState(next) {
+				await Promise.resolve();
+				assert.equal(next.active, false);
+				viewType = next.type;
+			},
+		};
+		group.children.push(leaf);
+		group.active = leaf;
+		return leaf;
+	};
+
+	const leftGroup = makeGroup();
+	const noteLeaf: MockLeaf = {
+		parent: leftGroup,
+		view: { getViewType: () => 'markdown', containerEl: Object.assign(noteContainer, { isShown: () => leftGroup.active === noteLeaf }) },
+		async setViewState() { await Promise.resolve(); },
+	};
+	leftGroup.children.push(noteLeaf);
+	leftGroup.active = noteLeaf;
+
+	const groups: MockGroup[] = [leftGroup];
+	let activeLeaf: MockLeaf = noteLeaf;
+	let splits = 0;
+	let inGroupAdds = 0;
+	let reveals = 0;
+	const setActiveCalls: Array<{ leaf: MockLeaf; focus?: boolean }> = [];
+	const app = {
+		workspace: {
+			rootSplit: {},
+			getMostRecentLeaf: () => activeLeaf,
+			iterateAllLeaves(cb: (leaf: MockLeaf) => void) {
+				for (const g of groups) for (const l of g.children) cb(l);
+			},
+			iterateRootLeaves(cb: (leaf: MockLeaf) => void) {
+				for (const g of groups) for (const l of g.children) cb(l);
+			},
+			createLeafBySplit(anchor: MockLeaf, direction: string) {
+				assert.equal(anchor, noteLeaf);
+				assert.equal(direction, 'vertical');
+				splits++;
+				const right = makeGroup();
+				groups.push(right);
+				const created = makeLeaf(right, 'empty');
+				// 模拟 Obsidian 创建分栏时顺带激活新标签并抢走 DOM 焦点的行为。
+				activeLeaf = created;
+				const decoy = doc.createRange().createContextualFragment('<input>').firstElementChild as unknown as HTMLElement;
+				created.view.containerEl.append(decoy);
+				decoy.focus();
+				return created;
+			},
+			createLeafInTabGroup(group: MockGroup) {
+				inGroupAdds++;
+				const created = makeLeaf(group, 'empty');
+				activeLeaf = created;
+				return created;
+			},
+			setActiveLeaf(leaf: MockLeaf, params?: { focus?: boolean }) {
+				setActiveCalls.push({ leaf, focus: params?.focus });
+				activeLeaf = leaf;
+			},
+			revealLeaf: async (leaf: MockLeaf) => {
+				await Promise.resolve();
+				reveals++;
+				leaf.parent.active = leaf;
+				activeLeaf = leaf;
+			},
+		},
+	} as unknown as App;
+
+	const first = await openViewer(app, 'webviewer', { url: 'https://a.example' }) as unknown as MockLeaf;
+	assert.equal(splits, 1);
+	assert.equal(inGroupAdds, 0);
+	assert.equal(inBrowserPane(app, first as unknown as WorkspaceLeaf), true);
+	assert.equal(activeLeaf, noteLeaf);
+	assert.equal(doc.activeElement, editor);
+	assert.equal(setActiveCalls.at(-1)?.focus, false);
+
+	const second = await openViewer(app, 'webviewer', { url: 'https://b.example' }) as unknown as MockLeaf;
+	assert.equal(splits, 1);
+	assert.equal(inGroupAdds, 1);
+	assert.equal(second.parent, first.parent);
+	assert.equal(second.parent.active, second);
+	assert.equal(activeLeaf, noteLeaf);
+	assert.equal(doc.activeElement, editor);
+
+	// 读取第一个网页时只切换右侧分栏内部标签，不惊动左侧笔记也不走 revealLeaf。
+	assert.equal(await showViewer(app, first as unknown as WorkspaceLeaf), true);
+	assert.equal(first.parent.active, first);
+	assert.equal(reveals, 0);
+	assert.equal(activeLeaf, noteLeaf);
+	assert.equal(doc.activeElement, editor);
+
+	// 用户手动开在左侧笔记同一标签组里的网页，隐藏时不切过去以免盖住笔记。
+	const manual = makeLeaf(leftGroup, 'webviewer');
+	leftGroup.active = noteLeaf;
+	assert.equal(await showViewer(app, manual as unknown as WorkspaceLeaf), false);
+	assert.equal(leftGroup.active, noteLeaf);
+	assert.equal(reveals, 0);
+
+	// 关掉整个浏览器分栏后，下一次打开网页重新在右侧新建分栏。
+	first.parent.children.length = 0;
+	const third = await openViewer(app, 'webviewer', { url: 'https://c.example' }) as unknown as MockLeaf;
+	assert.equal(splits, 2);
+	assert.notEqual(third.parent, first.parent);
+	assert.equal(activeLeaf, noteLeaf);
+	assert.equal(doc.activeElement, editor);
 });
 
 void test('样页取证只用当前已核对的文档，复核强制重开。保存前与续跑都检查字数上下限', async t => {
@@ -820,7 +937,7 @@ void test('样页取证只用当前已核对的文档，复核强制重开。保
 	assert.match(ok.content, /"verifiedLast":true/u);
 	assert.match(ok.content, /目录标题/u);
 	const stale = await execute('BrowserExtract', { ...input, maxChars: 1000 });
-	assert.ok(stale.isError && stale.content.includes('字数异常'));
+	assert.ok(stale.isError && stale.content.includes('unexpected character count'));
 	assert.deepEqual(loads, [url, url]);
 });
 
@@ -873,7 +990,7 @@ void test('同轮多批网页取证和合并逐步审批，已核实回执为唯
 	assert.match(results[2]!.content, /"outputTailMatched":true/u);
 	const text = await readFile(join(cwd, merge.saveTo), 'utf8');
 	// 毫秒可以是 999，独立核对采集时间和正文，避免用时间中的数字判断是否混入网页内容。
-	const [header, first, last] = /^采集时间（UTC） (\S+) 至 (\S+)\n\n/u.exec(text) ?? [];
+	const [header, first, last] = /^Collected \(UTC\) (\S+) to (\S+)\n\n/u.exec(text) ?? [];
 	assert.ok(header && first && last && first <= last);
 	assert.equal(new Date(first).toISOString(), first);
 	assert.equal(new Date(last).toISOString(), last);
@@ -991,12 +1108,419 @@ void test('网页调用完成即释放等待，超时、原始异常和用户取
 	assert.equal(await timedViewerRequest(signal, async () => '页面', 50), '页面');
 	await assert.rejects(timedViewerRequest(signal, async () => { throw error; }), value => value === error);
 	const expired = timedViewerRequest(signal, () => delay(40), 5);
-	await assert.rejects(expired, /网页响应超时/u);
+	await assert.rejects(expired, /Page response timed out/u);
 	assert.equal(signal.aborted, false);
 	let started = false;
 	const cancelled = timedViewerRequest(signal, async () => { started = true; });
 	controller.abort();
-	await assert.rejects(cancelled, /网页操作已取消/u);
+	await assert.rejects(cancelled, /Browser action cancelled/u);
 	await assert.rejects(timedViewerRequest(signal, async () => { started = true; }), { name: 'AbortError' });
 	assert.equal(started, false);
+});
+
+void test('截图回执保留独立图片引用，拒绝时不截图，批准后再次核对页面', async t => {
+	const { guest, execute, ctx } = fixture(t);
+	const cwd = await realpath(await mkdtemp(join(tmpdir(), 'scribe-browser-image-')));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+	let captures = 0;
+	Object.assign(guest, { async capturePage() {
+		captures++;
+		return { toPNG: () => png };
+	} });
+	await execute('BrowserRead', {});
+	const input = { tab: 'tab-1', screenshot: true };
+	const denied = await execute('BrowserRead', input, { ...ctx, cwd, approve: async () => false });
+	assert.ok(denied.isError);
+	assert.equal(captures, 0);
+	const result = await execute('BrowserRead', input, { ...ctx, cwd });
+	assert.equal(result.isError, false, result.content);
+	assert.equal(captures, 1);
+	assert.deepEqual(JSON.parse(result.content), { tab: 'tab-1', source: origin + '/items', screenshot: 'Current viewport' });
+	assert.equal(result.imageRefs?.length, 1);
+	assert.deepEqual(await readFile(join(cwd, result.imageRefs[0]!.path)), png);
+});
+
+void test('网页工具拒绝错误步骤和嵌套参数，不能申请授权、加载页面或尝试写入', async t => {
+	const { approvals, execute, ctx, loads, page } = fixture(t);
+	const tab = 'tab-1';
+	await execute('BrowserRead', {});
+	await execute('BrowserRead', { tab });
+	const prior = approvals.length;
+	const input = { ...ctx, permissions: { ...ctx.permissions, executionMode: 'ask' as const } };
+	const calls = [
+		['BrowserRead', { tab, limit: 0 }],
+		['BrowserRead', { tab: 'only', summaryOnly: true, extra: undefined }],
+		['BrowserAct', { tab, steps: [{ action: 'wait', text: 'Catalog', extra: 'private' }] }],
+		['BrowserAct', { tab, steps: [{ action: 'wait', text: '😀'.repeat(161) }] }],
+		['BrowserAct', { tab, navigation: 'reload', steps: [{ action: 'wait', text: 'Catalog' }] }],
+		['BrowserExtract', { tab, selector: 'p', fields: { title: 'textContent', other: 'textContent' } }],
+		['BrowserExtract', { tab, selector: 'p', pages: [{ url: origin, sequence: 1, saveTo: 'x.json', extra: 'private' }] }],
+		['BrowserMerge', { saveTo: 'out.txt', files: ['x.json', 2] }],
+	] as const;
+	for (const [name, args] of calls) {
+		const result = await execute(name, args, input);
+		assert.equal(result.isError, true, name + ': ' + result.content);
+		assert.doesNotMatch(result.content, /private/u);
+	}
+	assert.equal(approvals.length, prior);
+	assert.deepEqual(loads, []);
+	assert.equal(page.location.pathname, '/items');
+	const waited = await execute('BrowserAct', { tab, steps: [{ action: 'wait', text: ' '.repeat(200) + 'Catalog', value: undefined }] });
+	assert.equal(waited.isError, false, waited.content);
+	assert.match(waited.content, /"completed":1/u);
+	// 和声明校验一致，以 Unicode 码点计量，裁剪空白后刚好达到上限仍合法。
+	const text = '😀'.repeat(160);
+	page.document.querySelector('p')!.textContent = text;
+	const full = await execute('BrowserAct', { tab, steps: [{ action: 'wait', text }] });
+	assert.equal(full.isError, false, full.content);
+});
+
+void test('浏览器类型校验保留标签排他锁和只读调用的串行边界', async t => {
+	const { execute, executor, ctx, guest } = fixture(t);
+	await execute('BrowserRead', {});
+	const tab = 'tab-1';
+	const call = { id: 'one', name: 'BrowserRead', input: { tab } };
+	assert.equal(executor.concurrentCall?.(call, ctx), false);
+	assert.equal(await executor.prepareConcurrentGroup?.([call, { ...call, id: 'two' }], ctx), undefined);
+	await execute('BrowserRead', { tab });
+	let entered!: () => void, release!: () => void;
+	const busy = new Promise<void>(resolve => { entered = resolve; });
+	const resume = new Promise<void>(resolve => { release = resolve; });
+	const original = guest.executeJavaScriptInIsolatedWorld;
+	const hold = t.mock.method(guest, 'executeJavaScriptInIsolatedWorld', async (...args: Parameters<typeof original>) => {
+		entered();
+		await resume;
+		return original(...args);
+	});
+	const first = execute('BrowserRead', { tab });
+	try {
+		assert.ok(await Promise.race([busy.then(() => true), first.then(() => false)]), '首次读取未进入页面');
+		const second = await execute('BrowserRead', { tab });
+		assert.ok(second.isError);
+		assert.match(second.content, /Tab busy with another action/u);
+	} finally {
+		release();
+		hold.mock.restore();
+	}
+	assert.equal((await first).isError, false);
+	assert.equal((await execute('BrowserRead', { tab })).isError, false);
+});
+
+void test('类型化校验保留动态范围、安全整数、空白文本、旧 undefined 字段和动作参数语义', async t => {
+	const { tab, page, execute, cwd } = await extractionFixture(t);
+	page.document.querySelector('main')!.append(page.document.createRange().createContextualFragment(
+		'<input type="text" aria-label="Search" value="old"><a href="/item/1">项目一</a><a href="/item/2">项目二</a>'));
+	const observed = JSON.parse((await execute('BrowserRead', { tab })).content) as ToolPayload;
+	const controls = observed.snapshot!.controls;
+	const search = controls.find(c => c.label === 'Search')!.ref;
+	const select = controls.find(c => c.label?.startsWith('Category'))!.ref;
+	const apply = controls.find(c => c.label === 'Apply filters')!.ref;
+	const unsafe = Number.MAX_SAFE_INTEGER + 1;
+	const index = await execute('BrowserExtract', { tab, selector: 'a[href^="/item/"]', catalog: true, stableMs: 0 });
+	assert.equal(index.isError, false, index.content);
+	const { catalogId } = JSON.parse(index.content) as { catalogId: string };
+
+	const rejected: readonly [string, object, RegExp][] = [
+		['BrowserRead', { tab, controlOffset: unsafe }, /Offset must be a nonnegative integer/u],
+		['BrowserRead', { tab, textOffset: unsafe }, /Offset must be a nonnegative integer/u],
+		['BrowserRead', { tab, optionsFor: select, optionOffset: unsafe }, /Offset must be a nonnegative integer/u],
+		['BrowserRead', { tab, optionsFor: '   ' }, /optionsFor must be nonempty text/u],
+		['BrowserRead', { tab, limit: 101 }, /limit must be 1–100/u],
+		['BrowserAct', { url: '   ' }, /url must be nonempty text/u],
+		['BrowserAct', { tab, steps: [{ action: 'click', ref: apply, value: 'x' }] }, /Step must be/u],
+		['BrowserAct', { tab, steps: [{ action: 'fill', ref: search }] }, /value must be nonempty text/u],
+		['BrowserAct', { tab, steps: [{ action: 'select', ref: select, value: '   ' }] }, /value must be nonempty text/u],
+		['BrowserAct', { tab, steps: [{ action: 'wait' }] }, /text must be nonempty text/u],
+		['BrowserAct', { tab, steps: [{ action: 'scroll' }] }, /value must be nonempty text/u],
+		['BrowserAct', { tab, steps: [{ action: 'key', value: 'Enter', ref: '   ' }] }, /ref must be nonempty text/u],
+		['BrowserExtract', { tab, selector: 'a', catalog: true, limit: 501 }, /Supply an integer from 1 to 500/u],
+		['BrowserExtract', { tab, selector: 'a', timeoutMs: 200, stableMs: 200 }, /Supply an integer from 0 to 199/u],
+		['BrowserExtract', { tab, selector: 'a', timeoutMs: 99 }, /Supply an integer from 100 to 60000/u],
+		['BrowserExtract', { tab, selector: 'a', retries: 4 }, /Supply an integer from 0 to 3/u],
+		['BrowserExtract', { tab, selector: 'a', paragraphsPerPage: 5001 }, /Supply an integer from 1 to 5000/u],
+		['BrowserExtract', { tab, selector: 'a', minCount: 0 }, /Supply an integer from 1 to 5000/u],
+		['BrowserExtract', { tab, selector: 'a', offset: unsafe }, /Supply an integer from 0 to 1000000/u],
+		['BrowserExtract', { tab, selector: 'a', batch: { catalogId, extra: 'secret' } }, /Check batch/u],
+		['BrowserExtract', { tab, selector: 'a', batch: { catalogId: '   ' } }, /catalogId must be nonempty text/u],
+		['BrowserExtract', { tab, selector: 'a', batch: { catalogId, prefix: '   ' } }, /prefix must be nonempty text/u],
+		['BrowserExtract', { tab, selector: 'a', batch: { catalogId, start: 3 } }, /Supply an integer from 1 to 2/u],
+		['BrowserExtract', { tab, selector: 'a', batch: { catalogId, start: 2, count: 2 } }, /Batch outside catalog range/u],
+		['BrowserMerge', { saveTo: 'out.txt', files: ['a.json'], afterBatch: 'yes' }, /afterBatch must be a boolean/u],
+		['BrowserMerge', { saveTo: '   ', files: ['a.json'] }, /saveTo must be nonempty text/u],
+		['BrowserMerge', { saveTo: 'out.txt', files: ['   '] }, /Specify 1–500 JSON paths/u],
+		['BrowserMerge', { saveTo: 'out.txt', files: ['a.json'], expectedCount: 501 }, /Supply an integer from 1 to 500/u],
+		['BrowserMerge', { saveTo: 'out.txt', files: ['a.json'], header: '   ' }, /header must be nonempty text/u],
+		['BrowserMerge', { saveTo: 'out.txt', prefix: '   ', expectedCount: 1 }, /prefix must be nonempty text/u],
+		['BrowserMerge', { saveTo: 'out.txt', catalogId: '   ', expectedCount: 1 }, /catalogId must be nonempty text/u],
+		['BrowserMerge', { saveTo: 'out.txt', files: ['a.json'], minChars: 2000, maxChars: 100 }, /Supply an integer from 2000 to \d+/u],
+	];
+	for (const [name, args, pattern] of rejected) {
+		const res = await execute(name, args);
+		assert.equal(res.isError, true, name + ': ' + JSON.stringify(args));
+		assert.match(res.content, pattern, name + ': ' + res.content);
+		assert.doesNotMatch(res.content, /secret/u);
+	}
+
+	const cleared = await execute('BrowserAct', { tab, steps: [{ action: 'fill', ref: search, value: '' }] });
+	assert.equal(cleared.isError, false, cleared.content);
+	assert.equal((JSON.parse(cleared.content) as ToolPayload).completed, 1, cleared.content);
+	assert.equal((page.document.querySelector('input[type="text"]') as unknown as { value: string }).value, '');
+
+	const legacyBatch = await execute('BrowserExtract', {
+		tab, selector: '.content-text', stableMs: 0,
+		batch: { catalogId, prefix: undefined, start: undefined, count: undefined },
+	});
+	assert.equal(legacyBatch.isError, false, legacyBatch.content);
+	assert.match(legacyBatch.content, /"staged":true.*"count":2/u);
+
+	const legacyPages = await execute('BrowserExtract', {
+		tab, selector: '.content-text', stableMs: 0,
+		pages: [{ url: origin + '/item/1', sequence: 1, saveTo: 'legacy.json', title: undefined }],
+	});
+	assert.equal(legacyPages.isError, false, legacyPages.content);
+	assert.equal(payload(await readFile(join(cwd, 'legacy.json'), 'utf8')).count, 2);
+});
+
+void test('BrowserExtract 与 BrowserMerge 通过 prepareFileMutation 写入并登记变更与指纹，条件变化时阻断', async t => {
+	const { tab, ctx, cwd, execute } = await extractionFixture(t);
+	const recorded: { path: string; operation: string; tool?: string }[] = [];
+	const tracked: ToolContext = {
+		...ctx,
+		recordFileChange: async change => { recorded.push({ path: change.path, operation: change.operation, tool: change.tool }); },
+	};
+	const saved = await execute('BrowserExtract', {
+		tab, selector: '.content-text', stableMs: 0,
+		pages: [{ url: origin + '/doc/1', sequence: 1, saveTo: 'doc-1.json', title: '文档一' }],
+	}, tracked);
+	assert.equal(saved.isError, false, saved.content);
+	const merged = await execute('BrowserMerge', { files: ['doc-1.json'], expectedCount: 1, saveTo: 'doc.txt' }, tracked);
+	assert.equal(merged.isError, false, merged.content);
+	assert.deepEqual(recorded, [
+		{ path: 'doc-1.json', operation: 'created', tool: 'BrowserExtract' },
+		{ path: 'doc.txt', operation: 'created', tool: 'BrowserMerge' },
+	]);
+	assert.ok(tracked.readFiles.has(join(cwd, 'doc-1.json')));
+	assert.ok(tracked.readFiles.has(join(cwd, 'doc.txt')));
+
+	const blocked = await execute('BrowserMerge', { files: ['doc-1.json'], expectedCount: 1, saveTo: 'blocked.txt' }, {
+		...tracked, createOnlyPath: 'other.md',
+	});
+	assert.equal(blocked.isError, true);
+	await assert.rejects(readFile(join(cwd, 'blocked.txt')), { code: 'ENOENT' });
+});
+
+void test('外发否决允许原页观察，阻止重新导航', async t => {
+	const { execute, ctx, loads } = fixture(t);
+	ctx.permissions.canSendOutbound = () => false;
+	const tab = 'tab-1';
+	await execute('BrowserRead', {});
+	const observed = await execute('BrowserRead', { tab });
+	assert.equal(observed.isError, false, observed.content);
+	const result = await execute('BrowserAct', { tab, url: origin + '/next' });
+	assert.match(result.content, /Outbound requests/u);
+	assert.deepEqual(loads, []);
+});
+
+void test('页面核验后撤权不得关闭标签，批次拒绝、取消和响应丢失均保留已确认进度', async t => {
+	for (const mode of ['close', 'deny', 'second', 'lost', 'abort']) {
+		const { ctx, guest, page, execute } = fixture(t);
+		let enabled = true, allowed = true, clicks = 0, calls = 0;
+		const controller = new AbortController();
+		ctx.signal = controller.signal;
+		ctx.permissions = { ...ctx.permissions, executionMode: 'ask', canCallTool: () => enabled, canSendOutbound: () => allowed };
+		const tab = 'tab-1';
+		await execute('BrowserRead', {});
+		const observation = JSON.parse((await execute('BrowserRead', { tab })).content) as ToolPayload;
+		const ref = observation.snapshot!.controls.find(item => item.label === 'Apply filters')!.ref;
+		page.document.querySelector('button')!.addEventListener('click', () => {
+			clicks++;
+			if (mode === 'second') allowed = false;
+		});
+		const invoke = guest.executeJavaScriptInIsolatedWorld;
+		guest.executeJavaScriptInIsolatedWorld = async (...args) => {
+			calls++;
+			if (mode === 'abort' && calls === 3) { controller.abort(); throw new Error('cancel'); }
+			const value = await invoke(...args);
+			if (mode === 'close') enabled = false;
+			if (mode === 'lost' && clicks) throw new Error('lost');
+			return value;
+		};
+		if (mode === 'deny') allowed = false;
+		const ends: Extract<ConversationAudit, { kind: 'tool' }>[] = [];
+		ctx.recordAudit = async event => { if (event.kind === 'tool' && event.phase === 'end') ends.push(event); };
+		const step = { action: 'click', ref };
+		const steps = mode === 'second' ? [step, step] : mode === 'abort' ? [step, { action: 'wait', text: 'later' }] : [step];
+		const result = await execute('BrowserAct', mode === 'close' ? { tab, navigation: 'close' } : { tab, steps });
+		assert.ok(result.isError, result.content);
+		assert.equal(ctx.app.workspace.getLeavesOfType('webviewer').length, 1);
+		assert.equal(clicks, mode === 'deny' || mode === 'close' ? 0 : 1);
+		assert.equal(ends.length, 1);
+		const [end] = ends;
+		assert.equal(end?.ok, false);
+		if (mode === 'close') continue;
+		assert.equal(calls, mode === 'abort' ? 3 : clicks + 1);
+		assert.deepEqual(result.execution?.progress, { kind: 'browser', total: steps.length, completed: steps.length - 1,
+			stop: mode === 'lost' ? 'uncertain' : mode === 'abort' ? 'stopped' : 'denied' });
+		assert.deepEqual(end.progress, result.execution.progress);
+		assert.equal(end.code, mode === 'lost' ? 'browser-outcome-unknown' : mode === 'deny' ? 'tool-not-authorized' : 'browser-partial');
+	}
+});
+
+void test('等待文字每次轮询都核对权限和原页面，已开始的赋值失败按结果未知交付', async t => {
+	for (const mode of ['revoke', 'navigate', 'fill']) {
+		const { ctx, guest, page, execute } = fixture(t);
+		page.document.querySelector('main')!.append(page.document.createRange().createContextualFragment(
+			'<input type="number" value="37" aria-label="Amount">'));
+		const field = page.document.querySelector('input[type="number"]')!;
+		let enabled = true, calls = 0;
+		ctx.permissions = { ...ctx.permissions, canCallTool: () => enabled };
+		const tab = 'tab-1';
+		await execute('BrowserRead', {});
+		const snapshot = (JSON.parse((await execute('BrowserRead', { tab })).content) as ToolPayload).snapshot!;
+		const ref = snapshot.controls.find(row => row.label === 'Amount')!.ref;
+		const invoke = guest.executeJavaScriptInIsolatedWorld;
+		guest.executeJavaScriptInIsolatedWorld = async (...args) => {
+			const response = await invoke(...args);
+			if (++calls === 2) {
+				if (mode === 'revoke') enabled = false;
+				if (mode === 'navigate') page.happyDOM.setURL(origin + '/next');
+				page.document.querySelector('p')!.textContent = 'Ready';
+			}
+			return response;
+		};
+		const ends: Extract<ConversationAudit, { kind: 'tool' }>[] = [];
+		ctx.recordAudit = async e => { if (e.kind === 'tool' && e.phase === 'end') ends.push(e); };
+		const step = mode === 'fill' ? { action: 'fill', ref, value: 'bad' } : { action: 'wait', text: 'Ready' };
+		const result = await execute('BrowserAct', { tab, steps: [step] });
+		assert.equal(calls, 2);
+		assert.ok(result.isError);
+		assert.deepEqual(result.execution?.progress, { kind: 'browser', total: 1, completed: 0,
+			stop: mode === 'fill' ? 'uncertain' : mode === 'revoke' ? 'denied' : 'stopped' });
+		assert.equal(ends[0]?.ok, false);
+		assert.deepEqual(ends[0]?.progress, result.execution.progress);
+		if (mode === 'fill') {
+			assert.ok('value' in field && field.value === '');
+			assert.match(result.content, /Check before retrying/u);
+			assert.equal(ends[0]?.code, 'browser-outcome-unknown');
+		}
+	}
+});
+
+void test('关闭等候期间或控件聚焦后撤权，后续脚本和按键均不派发', async t => {
+	for (const mode of ['close', 'focus', 'normal']) {
+		const { ctx, guest, execute } = fixture(t);
+		let allowed = true, calls = 0, keys = 0;
+		ctx.permissions = { ...ctx.permissions, canCallTool: () => allowed };
+		const tab = 'tab-1';
+		await execute('BrowserRead', {});
+		const observation = JSON.parse((await execute('BrowserRead', { tab })).content) as ToolPayload;
+		const ref = observation.snapshot!.controls.find(item => item.label === 'Apply filters')!.ref;
+		if (mode === 'close') guest.isLoadingMainFrame = () => { const waiting = allowed; allowed = false; return waiting; };
+		guest.sendInputEvent = () => { keys++; };
+		const invoke = guest.executeJavaScriptInIsolatedWorld;
+		guest.executeJavaScriptInIsolatedWorld = async (...args) => {
+			const response = await invoke(...args);
+			if (++calls === 2 && mode === 'focus') allowed = false;
+			return response;
+		};
+		const result = await execute('BrowserAct', mode === 'close' ? { tab, navigation: 'close' }
+			: { tab, steps: [{ action: 'key', ref, value: 'Tab' }] });
+		assert.equal(ctx.app.workspace.getLeavesOfType('webviewer').length, 1);
+		assert.equal(keys, mode === 'normal' ? 2 : 0);
+		if (mode === 'focus') assert.match(result.content, /Focus may have changed. No key was sent/u);
+		assert.equal(result.isError, mode !== 'normal', result.content);
+		if (mode !== 'normal') {
+			assert.equal(allowed, false);
+			assert.equal(calls, mode === 'close' ? 0 : 2);
+		}
+	}
+});
+
+void test('窗口隐藏或标签被遮挡时截图直接报错不拉起窗口，按键步骤临时借用焦点并还原', async t => {
+	const { ctx, guest, execute } = fixture(t);
+	const cwd = await realpath(await mkdtemp(join(tmpdir(), 'scribe-browser-focus-')));
+	t.after(() => rm(cwd, { recursive: true, force: true }));
+	const hostWin = new Window();
+	t.after(() => hostWin.happyDOM.close());
+	const hostDoc = hostWin.document;
+	hostDoc.body.append(hostDoc.createRange().createContextualFragment(
+		'<div class="chat"><textarea></textarea></div><div class="viewer"><button></button></div>'));
+	const chatEl = hostDoc.querySelector('.chat') as unknown as HTMLElement;
+	const chatInput = hostDoc.querySelector('.chat textarea') as unknown as HTMLElement;
+	const viewerEl = hostDoc.querySelector('.viewer') as unknown as HTMLElement;
+	const webviewEl = hostDoc.querySelector('.viewer button') as unknown as HTMLElement;
+	chatInput.focus();
+
+	let hidden = true;
+	let shown = true;
+	let windowShown = 0;
+	let captures = 0;
+	let keys = 0;
+	Object.defineProperty(hostDoc, 'visibilityState', { configurable: true, get: () => hidden ? 'hidden' : 'visible' });
+	const leaf = ctx.app.workspace.getLeavesOfType('webviewer')[0]! as unknown as {
+		view: { containerEl: HTMLElement & { isShown?(): boolean } };
+	};
+	const chatLeaf = { view: { containerEl: chatEl } } as unknown as WorkspaceLeaf;
+	Object.assign(viewerEl, {
+		isShown: () => shown,
+		querySelector: () => ({
+			focus: () => { webviewEl.focus(); },
+			isConnected: true,
+			getWebContentsId: () => 1,
+			ownerDocument: {
+				visibilityState: hidden ? 'hidden' : 'visible',
+				defaultView: { electron: { remote: { getCurrentWindow: () => ({ show: () => { windowShown++; }, focus: () => { windowShown++; } }), webContents: { fromId: () => guest } } } },
+			},
+		}),
+	});
+	leaf.view.containerEl = viewerEl;
+	let activeLeaf: WorkspaceLeaf = chatLeaf;
+	Object.assign(ctx.app.workspace, {
+		getMostRecentLeaf: () => activeLeaf,
+		iterateAllLeaves(cb: (item: WorkspaceLeaf) => void) { cb(chatLeaf); cb(leaf as unknown as WorkspaceLeaf); },
+		setActiveLeaf(next: WorkspaceLeaf) { activeLeaf = next; },
+		revealLeaf: async (next: WorkspaceLeaf) => { await Promise.resolve(); activeLeaf = next; },
+	});
+	Object.assign(guest, {
+		capturePage: async () => { await Promise.resolve(); captures++; return { toPNG: () => Buffer.from([1]) }; },
+		sendInputEvent: () => { keys++; },
+	});
+
+	await execute('BrowserRead', {});
+	const tab = 'tab-1';
+	// 窗口隐藏时截图报错，不拉起窗口也不调用 capturePage。
+	const hiddenShot = await execute('BrowserRead', { tab, screenshot: true }, { ...ctx, cwd });
+	assert.equal(hiddenShot.isError, true);
+	assert.match(hiddenShot.content, /hidden or minimized/u);
+	assert.equal(windowShown, 0);
+	assert.equal(captures, 0);
+
+	// 窗口可见但标签在非浏览器分栏中被遮挡时，截图报错不强切标签。
+	hidden = false;
+	shown = false;
+	const obscuredShot = await execute('BrowserRead', { tab, screenshot: true }, { ...ctx, cwd });
+	assert.equal(obscuredShot.isError, true);
+	assert.match(obscuredShot.content, /hidden behind another tab/u);
+	assert.equal(captures, 0);
+	assert.equal(activeLeaf, chatLeaf);
+	assert.equal(hostDoc.activeElement, chatInput);
+
+	// 窗口隐藏时按键直接报错；可见时临时切去按键，结束后立即把活动标签和输入焦点还给聊天框。
+	shown = true;
+	const read = JSON.parse((await execute('BrowserRead', { tab })).content) as ToolPayload;
+	const ref = read.snapshot!.controls.find(item => item.label === 'Apply filters')!.ref;
+	hidden = true;
+	const hiddenKey = await execute('BrowserAct', { tab, steps: [{ action: 'key', ref, value: 'Enter' }] });
+	assert.equal(hiddenKey.isError, true);
+	assert.match(hiddenKey.content, /hidden or minimized/u);
+	assert.equal(keys, 0);
+
+	hidden = false;
+	const okKey = await execute('BrowserAct', { tab, steps: [{ action: 'key', ref, value: 'Enter' }] });
+	assert.equal(okKey.isError, false, okKey.content);
+	assert.equal(keys, 2);
+	assert.equal(activeLeaf, chatLeaf);
+	assert.equal(hostDoc.activeElement, chatInput);
+	assert.equal(windowShown, 0);
 });

@@ -27,5 +27,5 @@ export function parseSkillReadReceipt(content: string): SkillReadReceipt | undef
 }
 
 export function skillReadName(content: string, receipt: SkillReadReceipt): string | undefined {
-	return receipt.name || /^读取技能 (.+?)（.*） · /u.exec(content)?.[1];
+	return receipt.name || /^(?:Read skill (.+?) \(.*\)|读取技能 (.+?)（.*）) · /u.exec(content)?.slice(1).find(Boolean);
 }

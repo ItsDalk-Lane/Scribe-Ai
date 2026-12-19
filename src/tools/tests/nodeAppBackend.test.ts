@@ -17,7 +17,7 @@ void test('Node 后端通过进程管道使用声明过的工具，并可由任�
 	assert.deepEqual(output, { result: { name: 'lookup', args: input }, bits: 32 });
 	const blocked = 'module.exports = ({tools}) => tools.undeclared({});';
 	await assert.rejects(runNodeAppBackend(blocked, {}, [], async () => assert.fail('未声明的工具不能进入宿主'), AbortSignal.timeout(8_000), staging),
-		/轻应用后端/u);
+		/Mini app backend/u);
 	await assert.rejects(runNodeAppBackend('module.exports = () => new Promise(() => {});', {}, [], async () => null,
 		AbortSignal.timeout(150), staging), { name: 'TimeoutError' });
 });

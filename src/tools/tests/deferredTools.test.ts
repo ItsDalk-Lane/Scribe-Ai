@@ -9,7 +9,7 @@ import { createRunContext } from '../../orchestration/runContext';
 import { createReadDelivery } from '../../runtime/readDelivery';
 import type { App } from 'obsidian';
 import type { ConversationToolAccess } from '../conversationTools';
-import type { PreparedTool, ToolContext } from '../../types';
+import type { ToolContext } from '../../types';
 
 const app = { vault: { configDir: 'fixture-vault-config' } } as unknown as App;
 
@@ -17,7 +17,7 @@ function fixture(intent?: 'plan') {
 	const asked: string[] = [];
 	const access: ConversationToolAccess = {
 		allows: (name) => !intent && name !== 'SendToMainConversation',
-		prepare: (name): PreparedTool => name === 'DeleteConversation'
+		prepare: (...[name]) => name === 'DeleteConversation'
 			? { approval: { title: '删除对话', target: '旧对话 · old', humanRequired: true, reason: '无法撤销。' },
 				run: () => { asked.push('deleted'); return '已删除'; } }
 			: { independent: true, run: () => JSON.stringify({ referenceOnly: true, conversations: [] }) },
@@ -33,6 +33,23 @@ function fixture(intent?: 'plan') {
 	};
 	return { registry, executor, run, asked };
 }
+
+void test('英文工具说明不会替换技能写入的中文审批文案', async () => {
+	const { registry, run } = fixture();
+	const ctx = await run();
+	const skillRun = { canUse: (name: string): boolean => name === 'propose_skill' || name === 'install_skill' } as ToolContext['skillRun'];
+	const permissions = { ...ctx.permissions, executionMode: undefined };
+	for (const [name, input, target] of [
+		['propose_skill', { content: '草稿' }, /^Let the user inspect, edit and save the complete SKILL\.md draft/u],
+		['install_skill', { source: 'example' }, /^Preview a package from the official curated list/u],
+	] as const) {
+		const tool = registry.find(name)!;
+		assert.equal(tool.isReadOnly, false);
+		const { approval } = await tool.prepare(input, { ...ctx, skillRun, permissions });
+		assert.equal(approval?.title, 'Review skill');
+		assert.match(approval.target, target);
+	}
+});
 
 void test('延迟通道按真实工具执行审批与场景过滤', async () => {
 	const { registry, executor, run, asked } = fixture();
@@ -65,6 +82,33 @@ void test('延迟通道按真实工具执行审批与场景过滤', async () => 
 	assert.equal((await call('call_tool', { name: 'Write', arguments: {} })).isError, true);
 });
 
+void test('工具搜索兼容旧版空查询和分页参数，执行时重新筛选授权范围', async () => {
+	const { executor, registry, run } = fixture();
+	const ctx = await run();
+	const search = (input: unknown) => executor.execute({ id: 'find', name: 'search_tools', input }, ctx);
+	const first = await search({ query: '', offset: 0 });
+	assert.equal(first.isError, false, first.content);
+	assert.match(first.content, /"tools":\[\{/u);
+	for (const input of [{}, { query: null }, { query: false, offset: '1' }, { query: '  ', offset: -1, extra: true },
+		{ offset: 1.2 }, { offset: Number.MAX_SAFE_INTEGER + 1 }, { i: '列出工具' }]) {
+		assert.equal((await search(input)).content, first.content);
+	}
+	for (const input of [null, [], 'query', { query: 'x'.repeat(513) }]) assert.equal((await search(input)).isError, true);
+	const normalized = await search({ query: '  ListConversations  ', intent: '查找' });
+	assert.match(normalized.content, /ListConversations/u);
+	const tool = registry.find('search_tools')!;
+	const canCall = ctx.permissions.canCallTool.bind(ctx.permissions);
+	let visible = true;
+	ctx.permissions.canCallTool = candidate => canCall(candidate) && (visible || candidate.name !== 'ListConversations');
+	const prepared = await tool.prepare({ query: 'listconversations' }, ctx);
+	visible = false;
+	const result = await prepared.run();
+	assert.ok(typeof result === 'string');
+	assert.doesNotMatch(result, /ListConversations/u);
+	visible = true;
+	assert.equal((await search({ query: 'listconversations' })).content, normalized.content);
+});
+
 void test('计划模式下对话工具既搜不到也调不了', async () => {
 	const { executor, run, asked } = fixture('plan');
 	const ctx = await run();
@@ -73,4 +117,41 @@ void test('计划模式下对话工具既搜不到也调不了', async () => {
 	assert.doesNotMatch(searched.content, /DeleteConversation/u);
 	assert.equal((await call('call_tool', { name: 'DeleteConversation', arguments: { conversation_id: 'old' } })).isError, true);
 	assert.deepEqual(asked, []);
+});
+
+void test('调用通道必须经过宿主并保留真实工具、审批身份与编辑内容，目标独立处理旧参数', async () => {
+	const { registry, run, executor } = fixture();
+	const ctx = await run();
+	const channel = registry.find('call_tool')!;
+	const received: unknown[] = [];
+	ctx.conversationTools = {
+		allows: () => true,
+		prepare(...[name, args]) {
+			received.push([name, args]);
+			return { approval: { title: '审阅', target: name, editableNote: true }, approvalIdentity: 'bound', run: edited => edited ?? 'original' };
+		},
+	};
+	const update = { name: 'UpdateConversation', arguments: { title: 'title', archived: undefined, i: 'x' } };
+	await assert.rejects(async () => channel.prepare({ name: update.name, arguments: { title: 'title' } }, ctx), /executor/u);
+	const result = await executor.execute({ id: 'update', name: 'call_tool', input: update }, {
+		...ctx, approve: async (preview, identity) => {
+			assert.equal(preview.target, 'UpdateConversation');
+			assert.equal(identity, 'bound');
+			return { allow: true, editedContent: 'edited' };
+		},
+	});
+	assert.equal(result.content, 'edited');
+	assert.deepEqual(received, [['UpdateConversation', { title: 'title' }]]);
+	for (const args of [undefined, null, { cursor: undefined }]) {
+		const input = { name: 'ListConversations', arguments: args };
+		const result = await executor.execute({ id: 'list', name: 'call_tool', input }, { ...ctx, approve: async () => true });
+		assert.equal(result.isError, false, result.content);
+		assert.deepEqual(received.at(-1), ['ListConversations', {}]);
+	}
+	for (const args of [[], false, { other: undefined }, { cursor: false }]) {
+		const invalid = await executor.execute({ id: 'bad', name: 'call_tool', input: { name: 'ListConversations', arguments: args } }, ctx);
+		assert.equal(invalid.isError, true);
+		assert.match(invalid.content, /arguments/u);
+	}
+	assert.equal(received.length, 4);
 });

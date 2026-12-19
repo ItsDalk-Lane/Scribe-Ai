@@ -1,42 +1,53 @@
+import { hostReceipt } from './support/hostReceipt';
 import { clearTimeout, setTimeout } from 'node:timers';
 import type { ToolDefinition } from '../types';
 import type { ShellJobs, ShellJobView } from './external/shellJobs';
-import { fileToolInput, requiredText } from './support/fileAccess';
+import { defineTool, objectSchema, omitUnsetOptions, type InferSchema } from './defineTool';
+import { jobOutput, jobState } from './external/shellResults';
+import { nonEmptyText } from './support/toolInput';
 
-const jobId = { type: 'string', description: '原聊天中后台命令返回的任务编号。' };
-const unavailable = '在当前聊天找不到此后台任务。';
+const jobId = { type: 'string', description: 'Job ID returned by a background command in the original chat.' } as const;
+const unavailable = 'Background job not found in this chat.';
 const statusLabels: Record<ShellJobView['status'], string> = {
-	running: '正在运行', stopping: '正在停止', success: '成功', failed: '失败',
-	'timed-out': '超时', stopped: '已停止', 'start-failed': '启动失败',
+	running: 'running', stopping: 'stopping', success: 'succeeded', failed: 'failed',
+	'timed-out': 'timed out', stopped: 'stopped', 'start-failed': 'failed to start',
 };
 
-function jobStatus(job: ShellJobView): string {
-	return `后台任务编号：${job.id}。状态：${statusLabels[job.status]}。`;
+function jobFieldError(field: string): string {
+	if (field === 'wait_ms') return 'wait_ms must be an integer from 0 to 120000.';
+	if (field === 'final') return 'final must be a boolean.';
+	return 'job_id must be nonempty text.';
+}
+
+function jobWarning(job: ShellJobView) {
+	return job.execution?.completionIssues?.length ? { incomplete: true } : {};
+}
+
+function jobStatus(job: InferSchema<typeof jobState>): string {
+	return `Background job ID: ${job.id}. Status: ${statusLabels[job.status]}.`;
 }
 
 export function taskTools(jobs: ShellJobs): ToolDefinition[] {
-	return [{
+	return [defineTool({
 		name: 'ShellJobOutput',
 		isVisible: (ctx) => jobs.hasJobs(ctx.task.request.conversationId),
-		description: '按编号查看本聊天的后台命令状态、新增输出或已保存的首尾结果。任务结束不会主动通知，用 wait_ms 阻塞等待结束再取结果，避免连续轮询。子 Agent 只能查看自己发起的命令。结束后可用 final 查看完整保留结果。',
+		description: 'Check a background command in this chat by ID for status, new output or saved head and tail. No automatic completion notice. Use wait_ms to await completion instead of polling. Subagents can only inspect their own jobs. Set final after completion for all retained output.',
 		isReadOnly: true,
+		effects: ['history-read'],
 		// The ring may hold 256 KiB; the shared 12,500-token model budget does the final bound.
 		maxResultSizeChars: 300_000,
-		inputSchema: {
-			type: 'object',
-			properties: { job_id: jobId, final: { type: 'boolean', description: '为 true 时取任务结束后的完整保留结果。' },
-				wait_ms: { type: 'integer', minimum: 0, maximum: 120_000, description: '等待任务结束的毫秒数，省略则立即返回当前状态。' } },
-			required: ['job_id'],
-			additionalProperties: false,
-		},
-		prepare(input, ctx) {
-			const args = fileToolInput(input, ['job_id', 'final', 'wait_ms']);
-			const id = requiredText(args, 'job_id').trim();
-			if (args.final !== undefined && typeof args.final !== 'boolean') throw new Error('final 必须是布尔值。');
-			const wait = args.wait_ms === undefined ? 0 : args.wait_ms;
-			if (typeof wait !== 'number' || !Number.isSafeInteger(wait) || wait < 0 || wait > 120_000) {
-				throw new Error('wait_ms 必须是 0 至 120000 之间的整数。');
-			}
+		inputSchema: objectSchema({
+			job_id: jobId, final: { type: 'boolean', description: 'Return all retained output once the job ends.' },
+			wait_ms: { type: 'integer', minimum: 0, maximum: 120_000, description: 'Milliseconds to wait for completion. Omit to return the current status immediately.' },
+		}, ['job_id']),
+		reportUnknownFields: true,
+		outputSchema: jobOutput,
+		adaptLegacyInput: omitUnsetOptions,
+		fieldError: jobFieldError,
+		resultError: 'command',
+		prepare(args, ctx) {
+			const id = nonEmptyText(args.job_id, 'job_id').trim();
+			const wait = args.wait_ms ?? 0;
 			const owner = ctx.task.request.conversationId;
 			const { subagentId } = ctx;
 			return {
@@ -60,40 +71,48 @@ export function taskTools(jobs: ShellJobs): ToolDefinition[] {
 					if (!job) {
 						const saved = await jobs.getSaved(owner, id, subagentId);
 						if (!saved) throw new Error(unavailable);
-						return `${jobStatus(saved)}\n${saved.content}`;
+						return { id: saved.id, status: saved.status, output: saved.content, ...jobWarning(saved) };
 					}
 					const paths = jobs.outputPaths(owner, id, subagentId);
-					const complete = paths.length ? `\n完整输出：${paths.join('；')}` : '';
 					const lost = jobs.outputLosses(owner, id, subagentId);
-					// 全文被丢弃时，结构化记下丢了多少，而不是让调用方以为输出完整。
-					const facts = lost.length ? { execution: { lostOutput: lost, truncated: true } } : undefined;
-					const wrap = (content: string) => facts ? { content, ...facts } : content;
-					if (args.final === true) return wrap(`${jobStatus(job)}\n${job.content ?? '任务结束后可查看最终结果。'}${complete}`);
+					const state = { id: job.id, status: job.status, paths, ...jobWarning(job), ...(lost.length && { lostOutput: lost }) };
+					if (args.final) return { ...state, output: job.content ?? 'Final results are available when the job finishes.' };
 					const output = jobs.read(owner, id, 'model', subagentId);
 					if (!output) throw new Error(unavailable);
-					const added = [output.stdout, output.stderr && `错误输出\n${output.stderr}`].filter(Boolean).join('\n');
-					return wrap(`${jobStatus(job)}\n${added || '暂无新增输出。'}${complete}`);
+					const added = [output.stdout, output.stderr && `Standard error\n${output.stderr}`].filter(Boolean).join('\n');
+					return { ...state, output: added || 'No new output.' };
 				},
 			};
 		},
-	}, {
+		render(job) {
+			const complete = job.paths?.length ? `\nFull output: ${job.paths.join('; ')}` : '';
+			const warning = job.incomplete ? '\nPost-command recording or processing was incomplete. Check the result before retrying to avoid duplicate execution.' : '';
+			const content = `${jobStatus(job)}${warning}\n${job.output}${complete}`;
+			return job.lostOutput ? hostReceipt({ content, execution: { lostOutput: job.lostOutput, truncated: true } }) : content;
+		},
+	}), defineTool({
 		name: 'ShellJobStop',
 		isVisible: (ctx) => jobs.hasJobs(ctx.task.request.conversationId),
-		description: '按编号停止本聊天发起的后台命令，并返回最终状态。子 Agent 只能停止自己发起的命令。已结束的任务只返回原有状态。',
+		description: 'Stop a background command from this chat by ID and return its final status. Subagents can only stop their own jobs. Finished jobs return their existing status.',
 		isReadOnly: false,
-		inputSchema: { type: 'object', properties: { job_id: jobId }, required: ['job_id'], additionalProperties: false },
-		prepare(input, ctx) {
-			const args = fileToolInput(input, ['job_id']);
-			const id = requiredText(args, 'job_id').trim();
+		effects: ['subprocess'],
+		inputSchema: objectSchema({ job_id: jobId }, ['job_id']),
+		reportUnknownFields: true,
+		outputSchema: jobState,
+		fieldError: jobFieldError,
+		resultError: 'command',
+		prepare(args, ctx) {
+			const id = nonEmptyText(args.job_id, 'job_id').trim();
 			return {
 				independent: true,
 				async run() {
 					const owner = ctx.task.request.conversationId;
 					const job = await jobs.stop(owner, id, ctx.subagentId) ?? await jobs.getSaved(owner, id, ctx.subagentId);
 					if (!job) throw new Error(unavailable);
-					return jobStatus(job);
+					return { id: job.id, status: job.status };
 				},
 			};
 		},
-	}];
+		render: jobStatus,
+	})];
 }

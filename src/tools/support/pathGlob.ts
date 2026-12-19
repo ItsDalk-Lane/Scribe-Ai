@@ -27,7 +27,7 @@ export function compilePathGlob(pattern: string): (path: string) => boolean {
 			expression.push(token.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'));
 		}
 	}
-	if (groups !== 0) throw new Error('文件名模式中的花括号未闭合。');
+	if (groups !== 0) throw new Error('Unclosed brace in filename pattern.');
 	const regex = RE2JS.compile(expression.join(''), RE2JS.DOTALL);
 	return (path) => regex.testExact(path);
 }

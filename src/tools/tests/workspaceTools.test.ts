@@ -93,7 +93,7 @@ void test('轻应用沿用只读程序取证和视图写入审批，审批后变
 		assets.set('view.html', '<h2>新版</h2>');
 		return true;
 	});
-	assert.match(stale.content, /版本已变化/u);
+	assert.match(stale.content, /version changed/u);
 	await assert.rejects(readFile(join(cwd, rejectedPath)), { code: 'ENOENT' });
 });
 
@@ -130,7 +130,7 @@ void test('Node 轻应用的上游查询沿用 MCP 审批，拒绝后不发送�
 		approvals.push(approval.kind ?? 'view');
 		return allow;
 	} });
-	assert.match((await open(false)).content, /未批准/u);
+	assert.match((await open(false)).content, /did not approve/u);
 	assert.deepEqual(approvals, ['mcp']);
 	assert.equal(upstreamCalls, 0);
 	const result = await open(true);
@@ -181,7 +181,7 @@ void test('ordinary chat passes combined native queries through in the active va
 	assert.ok(request.tools.some(({ name }) => name === obsidianSearchToolName));
 	const toolsPolicy = /<tools>([\s\S]*?)<\/tools>/u.exec(request.system ?? '')?.[1];
 	const nativeSearch = toolsPolicy?.split('。').find((line) => line.includes(obsidianSearchToolName));
-	assert.match(nativeSearch ?? '', /标签.*属性/u);
+	assert.match(nativeSearch ?? '', /tags.*properties/u);
 
 	for (const query of [
 		'tag:#AI', '[/^scribe$/]', '[/./:/^acsd$/]',
@@ -278,7 +278,7 @@ void test('历史出处保留交付时的行，并在换版、授权收窄和路
 	assert.deepEqual((await historical(entries[1]!.id, 2, 1)).original, recovered.original);
 	base.permissions = { ...base.permissions, canRead: () => false };
 	assert.deepEqual((await historical('note-source:list')).entries, []);
-	await assert.rejects(read(id), /出处/u);
+	await assert.rejects(read(id), /source/u);
 });
 
 void test('自然问题只推断用户点名的字段，完整取证后可核验一次同版，换版、主动分页和编辑仍普通读取', async (t) => {
@@ -352,7 +352,7 @@ void test('压缩后仅内联唯一旧行，遇到歧义、路径不符或授权
 	run.task.request.instruction += '以当时读到的版本为准。';
 	const focused = await builder.build(run, [taskMessage(run.task.request)], 50_000);
 	assert.ok(focused.contextCompactionId);
-	assert.ok(focused.messages.some(m => m.content.includes('已在聊天中留存')));
+	assert.ok(focused.messages.some(m => m.content.includes('already saved in chat')));
 	assert.ok(focused.messages.every(m => !m.content.includes('记录正文仍在本地')));
 	assert.match(run.history.at(-2)!.content, /记录正文仍在本地/u);
 	run.task.request.instruction += '同时汇总我的工作记录。';
@@ -520,7 +520,26 @@ void test('整页交付前重新核对每一份笔记的授权，未请求正文
 		});
 		assert.ok(changed);
 		assert.equal(reply.isError, true, reply.content);
-		assert.match(reply.content, /读取范围/u);
+		assert.match(reply.content, /readable range/u);
 		assert.doesNotMatch(reply.content, /Plan\/A\.md|复核记录/u);
 	}
+});
+
+void test('轻应用的聊天限制优先于参数校验，非法输入不会读取资源或打开审批', async t => {
+	const { layer, app, createRun } = await fixture(t);
+	const run = await createRun();
+	run.task.request.conversationId = randomUUID();
+	let reads = 0;
+	const skillRun = { canUse: () => true, appAsset: async () => { reads++; return ''; } } as unknown as ToolContext['skillRun'];
+	const tool = layer.registry.find('OpenSkillApp')!;
+	const ctx = { ...run, app, skillRun, approve: async () => assert.fail('不应审批') };
+	const rejected = tool.prepare(null, { ...ctx, sideChat: true });
+	assert.ok(rejected instanceof Promise);
+	await assert.rejects(rejected, /cannot open mini apps/u);
+	for (const input of [{ skill: 'app', data: [] }, { skill: 'app', tools: ['Write'] },
+		{ skill: 'app', data: { text: '大'.repeat(1400) } }, { skill: 'app', data: { a: NaN } }]) {
+		const result = await layer.executor.execute({ id: 'bad', name: tool.name, input }, ctx);
+		assert.equal(result.isError, true);
+	}
+	assert.equal(reads, 0);
 });

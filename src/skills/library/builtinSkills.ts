@@ -25,7 +25,8 @@ export function getBuiltinSkillPackages(): SkillPackage[] {
     source: {
       kind: "builtin",
       origin: `${asset.repository}/tree/main/${asset.upstreamPath}`,
-      version: asset.revision,
+      // The upstream revision stays pinned when only Scribe’s compatibility notes change.
+      version: asset.adaptedFiles.length ? `${asset.revision}+scribe.en.1` : asset.revision,
     },
     files: asset.files.map((file) => ({
       path: file.path,

@@ -28,7 +28,14 @@ void test('内置技能随许可安装，修改保护、停用、卸载和恢复
 			assert.equal(list.length, 8);
 			assert.ok(list.every((skill) => skill.source.kind === 'builtin' && skill.enabled && !skill.error));
 			for (const skill of list) {
-				assert.ok((await lib.listFiles(skill.name)).some((path) => /^LICENSE/iu.test(path)));
+				const files = await lib.listFiles(skill.name);
+				assert.ok(files.some((path) => /^LICENSE/iu.test(path)));
+				if (files.includes('SCRIBE-COMPATIBILITY.md')) {
+					assert.doesNotMatch(await lib.readFile(skill.name, 'SCRIBE-COMPATIBILITY.md'), /\p{Script=Han}/u);
+					assert.match(skill.source.version ?? '', /\+scribe\.en\./u);
+				}
+				const notes = (await lib.readFile(skill.name, 'SKILL.md')).split('## Scribe usage notes')[1];
+				if (notes) assert.doesNotMatch(notes, /\p{Script=Han}/u);
 			}
 			const vizFiles = await lib.listFiles('visualize');
 			assert.ok(vizFiles.includes('assets/visualize.css') && vizFiles.includes('assets/visualize.html'));
@@ -57,10 +64,15 @@ void test('内置技能随许可安装，修改保护、停用、卸载和恢复
 				version: 1; entries: Array<{ name: string; source: { kind: string; origin?: string; version?: string } }>;
 			};
 			const defuddle = registryData.entries.find((entry) => entry.name === 'defuddle')!;
+			const knap = registryData.entries.find((entry) => entry.name === 'knap')!;
+			knap.source.version = 'previous-packaged-version';
+			const customized = saved + '\n我的规则 $&\n';
+			await writeFile(main, customized);
 			defuddle.source.origin = 'https://github.com/kepano/obsidian-skills/tree/main/skills/defuddle';
 			defuddle.source.version = '0000000000000000000000000000000000000000';
 			await writeFile(registryPath, JSON.stringify(registryData, null, 2));
 			const upgraded = (await createSkillLibrary(root).list()).find((skill) => skill.name === 'defuddle');
+			assert.equal(await readFile(main, 'utf8'), customized);
 			assert.ok(upgraded && upgraded.source.kind === 'builtin' && upgraded.source.version !== '0000000000000000000000000000000000000000');
 		} finally { await close(); }
 });

@@ -6,9 +6,11 @@ import { RE2JS } from 're2js';
 import { excludedProjectDirectory } from '../orchestration/context/projectRules';
 import { SCRIBE_DATA_DIRECTORY, SKILL_LIBRARY } from '../orchestration/storage/paths';
 import type { PreparedTool, ToolContext, ToolModule } from '../types';
+import { defineTool, objectSchema, omitUnsetOptions, textOutput } from './defineTool';
 import { programTextAllowed } from './readTools';
 import { cacheLineBatches } from './support/cacheLines';
-import { fileToolInput, MAX_TEXT_BYTES, readToolFile, requiredText, TEXT_LINE_BREAK } from './support/fileAccess';
+import { MAX_TEXT_BYTES, readToolFile, TEXT_LINE_BREAK } from './support/fileAccess';
+import { nonEmptyText } from './support/toolInput';
 import { lineWindow, type LineCursor } from './support/lineWindow';
 import { compilePathGlob } from './support/pathGlob';
 import { assertReadAccess, authorizedLineRange, fileVersion, isWithinPath, recheckToolPath, resolveToolPath } from './support/pathUtils';
@@ -24,31 +26,26 @@ interface PathMatcher {
 	matches(path: string): boolean;
 	prefix: string;
 }
-type GrepMode = 'files_with_matches' | 'content' | 'count';
+const globTypes = ['file', 'directory'] as const;
+const grepModes = ['files_with_matches', 'content', 'count'] as const;
+type GlobType = typeof globTypes[number];
 
-function optionalText(input: Record<string, unknown>, key: string): string | undefined {
-	return input[key] === undefined ? undefined : requiredText(input, key);
+function optionalText(value: string | undefined, key: string): string | undefined {
+	return value === undefined ? undefined : nonEmptyText(value, key);
 }
 
-function integerOption(input: Record<string, unknown>, key: string, fallback: number): number {
-	const value = input[key] === undefined ? fallback : input[key];
-	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-		throw new Error(`参数 ${key} 必须是非负整数。`);
-	}
-	return value;
-}
-
-function booleanOption(input: Record<string, unknown>, key: string, fallback: boolean): boolean {
-	const value = input[key] === undefined ? fallback : input[key];
-	if (typeof value !== 'boolean') throw new Error(`参数 ${key} 必须是布尔值。`);
-	return value;
+// 参数声明已限制整数和下界。未声明上界的分页数还要能在 JavaScript 中精确表示。
+function safeInteger(value: number | undefined, key: string, fallback: number): number {
+	const resolved = value ?? fallback;
+	if (!Number.isSafeInteger(resolved)) throw new Error(`${key} must be a nonnegative integer.`);
+	return resolved;
 }
 
 function globMatcher(pattern: string): PathMatcher {
 	const normalized = pattern.replace(/\\/g, '/');
 	if (normalized.length > 512 || normalized.startsWith('/') || normalized.includes('\0')
 		|| normalized.split('/').includes('..')) {
-		throw new Error('请在 pattern 中使用相对文件名模式，并在 path 中指定搜索位置。');
+		throw new Error('Use a relative filename pattern in pattern and specify the search location in path.');
 	}
 
 	const matches = compilePathGlob(normalized);
@@ -60,13 +57,18 @@ function globMatcher(pattern: string): PathMatcher {
 	};
 }
 
+interface SearchScope {
+	target?: ResolvedToolPath;
+	roots: (ResolvedToolPath | undefined)[];
+}
+
 async function* searchFiles(
 	ctx: ToolContext,
-	target: ResolvedToolPath | undefined,
+	scope: SearchScope,
 	matcher: PathMatcher,
 	omit: () => void,
 	limitReached: () => void,
-	mode: 'file' | 'directory' | 'grep',
+	mode: GlobType | 'grep',
 	recursive = true,
 ): AsyncGenerator<ResolvedToolPath> {
 	const seen = new Set<string>();
@@ -81,11 +83,7 @@ async function* searchFiles(
 		stopped = true;
 		return false;
 	};
-	function* scopes() {
-		if (target) { yield target.requestedPath; return; }
-		if (ctx.task.request.conversationKind !== 'dialog') yield ctx.cwd;
-		for (const ref of ctx.task.request.refs) yield ref.path;
-	}
+	const { target, roots } = scope;
 	const approvedRoot = target?.requiresApproval ? target.absolutePath : undefined;
 
 	async function* walk(directory: ResolvedToolPath, base: string, depth = 0): AsyncGenerator<ResolvedToolPath> {
@@ -135,10 +133,11 @@ async function* searchFiles(
 		}
 	}
 
-	for (const scope of scopes()) {
+	for (const prepared of roots) {
 		if (stopped) return;
 		try {
-			const root = target ? await recheckToolPath(ctx, target, 'read') : await resolveToolPath(ctx, scope, 'read');
+			if (!prepared) { omit(); continue; }
+			const root = await recheckToolPath(ctx, prepared, 'read');
 			if (root.stat?.isDirectory()) yield* walk(root, root.absolutePath);
 			else if (mode !== 'directory' && root.stat?.isFile() && !seen.has(root.absolutePath) && matcher.matches(basename(root.absolutePath))) {
 				if (!consume(mode === 'grep' ? root.stat.size : 0)) return;
@@ -147,14 +146,14 @@ async function* searchFiles(
 			}
 		} catch (error) {
 			ctx.signal.throwIfAborted();
-			if (target || scope === ctx.cwd) throw error;
+			if (target || prepared?.requestedPath === ctx.cwd) throw error;
 			omit();
 		}
 	}
 }
 
-async function globSearch(ctx: ToolContext, target: ResolvedToolPath | undefined, matches: PathMatcher,
-	mode: 'file' | 'directory', recursive: boolean, offset: number, limit: number): Promise<string> {
+async function globSearch(ctx: ToolContext, scope: SearchScope, matches: PathMatcher,
+	mode: GlobType, recursive: boolean, offset: number, limit: number): Promise<string> {
 	type Hit = { displayPath: string; modified: number; source?: ResolvedToolPath };
 	const base = ctx.cwd.endsWith(sep) ? ctx.cwd : ctx.cwd + sep;
 	const results: Hit[] = [];
@@ -163,7 +162,7 @@ async function globSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 	let found = 0;
 	let omitted = 0;
 	let incomplete = false;
-	for await (const file of searchFiles(ctx, target, matches, () => omitted++, () => { incomplete = true; }, mode, recursive)) {
+	for await (const file of searchFiles(ctx, scope, matches, () => omitted++, () => { incomplete = true; }, mode, recursive)) {
 		const { displayPath, requestedPath, absolutePath } = file;
 		const modified = file.stat?.mtimeMs ?? 0;
 		// 普通规范路径可由显示名精确还原；只有别名、审批和缓存需要另存交付时的权限上下文。
@@ -187,16 +186,16 @@ async function globSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 		paths.push(file.displayPath);
 	}
 	const next = offset + paths.length;
-	const label = mode === 'directory' ? '目录' : '文件';
+	const label = mode === 'directory' ? (found === 1 ? 'directory' : 'directories') : (found === 1 ? 'file' : 'files');
 	ctx.programmaticSearchPage?.({ paths, complete: next >= found && !incomplete && omitted === 0,
 		...((incomplete || omitted) && { partial: true }), ...(next < found && { nextOffset: next }) });
 	return [
-		found ? `${incomplete ? '已观测到' : '找到'} ${found} 个${label}${!offset && found > limit ? `，仅显示最近修改的 ${limit} 个` : ''}。` : `${incomplete ? '已观测范围内' : ''}未找到匹配${label}。`,
-		...(!found && mode === 'directory' ? ['仅匹配目录名，未检查其中的文件。核对目录本身用准确目录名，列文件用 path 指定目录并省略 type。'] : []),
-		...(incomplete ? ['搜索范围超出遍历量、读取量或时间上限，结果不完整。请缩小搜索目录。'] : []),
+		found ? `${incomplete ? 'Observed' : 'Found'} ${found} ${label}${!offset && found > limit ? `, showing only the ${limit} most recently modified` : ''}.` : `No matching ${label}${incomplete ? ' in the observed scope' : ''}.`,
+		...(!found && mode === 'directory' ? ['Only directory names were matched. Use an exact name to check a directory. To list files, specify path and omit type.'] : []),
+		...(incomplete ? ['Incomplete search. Traversal, read or time limit reached. Narrow the directory.'] : []),
 		...paths,
-		...(next < found ? [`还有匹配结果，可用 offset=${next} 继续查看。`] : []),
-		...(omitted ? [`跳过 ${omitted} 个无法访问的位置。`] : []),
+		...(next < found ? [`More matches available. Continue with offset=${next}.`] : []),
+		...(omitted ? [`Skipped ${omitted} inaccessible locations.`] : []),
 	].join('\n');
 }
 
@@ -216,7 +215,7 @@ function lineTest(pattern: string, ignoreCase: boolean): { test: (line: string) 
 interface GrepOptions {
 	fileMatches: PathMatcher;
 	regex: ReturnType<typeof lineTest>;
-	mode: GrepMode;
+	mode: typeof grepModes[number];
 	showLineNumbers: boolean;
 	limit: number;
 	offset: number;
@@ -312,7 +311,7 @@ async function grepFile(ctx: ToolContext, file: ResolvedToolPath, options: GrepO
 					const current = await recheckToolPath(ctx, file, 'read');
 					const [from, to] = authorizedLineRange(ctx, current) ?? [1, Infinity];
 					version = fileVersion(file);
-					if (!version || version !== fileVersion(current) || !programTextAllowed(ctx, current.displayPath) || first !== from || last !== to) throw new Error('匹配期间文件或授权发生变化。');
+					if (!version || version !== fileVersion(current) || !programTextAllowed(ctx, current.displayPath) || first !== from || last !== to) throw new Error('File or permissions changed during matching.');
 				}
 				const hit = version && body !== undefined ? { version, body, line: index + 1, text: line }
 					: `${file.displayPath}:${options.showLineNumbers ? `${index + 1}:` : ''}${line}`;
@@ -326,7 +325,7 @@ async function grepFile(ctx: ToolContext, file: ResolvedToolPath, options: GrepO
 	return true;
 }
 
-async function grepSearch(ctx: ToolContext, target: ResolvedToolPath | undefined, options: GrepOptions): Promise<string> {
+async function grepSearch(ctx: ToolContext, scope: SearchScope, options: GrepOptions): Promise<string> {
 	const results: string[] = [];
 	let omitted = 0;
 	let longLines = 0;
@@ -379,20 +378,20 @@ async function grepSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 			const end = length + row.length;
 			matches.lines.push({ path: file.displayPath, line: hit.line, start: length, end, version: hit.version });
 		}
-		const output = row.length > remaining ? `${row.slice(0, Math.max(0, remaining - 8))}…（行已截断）` : row;
+		const output = row.length > remaining ? `${row.slice(0, Math.max(0, remaining - 18))}… (line truncated)` : row;
 		results.push(output);
 		length += output.length + 1;
 		used += (size > remaining ? output.length : size) + 1;
 		return true;
 	}
 	const page: GrepPage = { accept, skipLine: () => { longLines++; } };
-	for await (const file of searchFiles(ctx, target, options.fileMatches, () => omitted++, () => { incomplete = true; }, 'grep')) {
+	for await (const file of searchFiles(ctx, scope, options.fileMatches, () => omitted++, () => { incomplete = true; }, 'grep')) {
 		try {
 			// 续页仍枚举候选，核对路径、版本和行授权。核对通过后可跳过此前文件的正文。
 			const range = authorizedLineRange(ctx, file);
 			let startLine = 1;
 			if (hash && matches) {
-				if (file.cacheOutput || !programTextAllowed(ctx, file.displayPath)) throw new Error('只能引用程序获准读取的本地文本。');
+				if (file.cacheOutput || !programTextAllowed(ctx, file.displayPath)) throw new Error('Cite only authorized local text.');
 				const version = fileVersion(file);
 				if (!version) incomplete = true;
 				hash.update(JSON.stringify([file.requestedPath, file.absolutePath, file.displayPath, version, range]));
@@ -418,99 +417,116 @@ async function grepSearch(ctx: ToolContext, target: ResolvedToolPath | undefined
 		...((incomplete || omitted || longLines || clipped) && { partial: true }),
 		complete: !truncated && !incomplete && !omitted && !longLines && !clipped });
 	// 分页回调可能保留文件名数组，提示只进入文本回执。
-	let content = results.length ? results.join('\n') : incomplete ? '已观测范围内未找到匹配结果。' : '未找到匹配结果。';
-	if (incomplete) content += '\n搜索范围超出遍历量、读取量或时间上限，结果不完整。请缩小搜索目录。';
-	if (truncated) content += '\n还有匹配结果，可用 offset=' + (options.offset + results.length) + ' 继续查看。';
-	if (longLines) content += '\n跳过 ' + longLines + ' 行过长的输出，这些行未参与匹配。';
-	if (omitted) content += '\n跳过 ' + omitted + ' 个无法读取的位置、过大的文件或非文本文件。';
+	let content = results.length ? results.join('\n') : incomplete ? 'No matches in the observed scope.' : 'No matches.';
+	if (incomplete) content += '\nIncomplete search. Traversal, read or time limit reached. Narrow the directory.';
+	if (truncated) content += '\nMore matches available. Continue with offset=' + (options.offset + results.length) + '.';
+	if (longLines) content += '\nSkipped ' + longLines + ' overlong lines without matching them.';
+	if (omitted) content += '\nSkipped ' + omitted + ' unreadable locations, oversized files or non-text files.';
 	return content;
 }
 
 const schema = {
 	pattern: { type: 'string' },
-	path: { type: 'string', description: '相对或绝对路径。默认搜笔记库和授权位置，跳过库根配置与插件数据目录，可显式指定。' },
-};
+	path: { type: 'string', description: 'Defaults to vault and approved paths. Specify config or plugin data explicitly.' },
+} as const;
 
 async function prepareSearch(
 	ctx: ToolContext, path: string | undefined, title: string, pattern: string,
-	run: (target: ResolvedToolPath | undefined) => Promise<string>,
-): Promise<PreparedTool> {
+	run: (scope: SearchScope) => Promise<string>,
+) {
 	const target = path === undefined ? undefined : await resolveToolPath(ctx, path, 'read',
 		{ requestApproval: !ctx.programmaticRead, readCache: !ctx.programmaticRead });
+	// 默认搜索还会走用户引用。冻结实际范围，执行时逐根复核，不能临时加入新引用。
+	const roots: SearchScope['roots'] = [];
+	if (target) roots.push(target);
+	else {
+		if (ctx.task.request.conversationKind !== 'dialog') roots.push(await resolveToolPath(ctx, ctx.cwd, 'read'));
+		for (const path of ctx.task.request.refs.map(ref => ref.path)) {
+			try { roots.push(await resolveToolPath(ctx, path, 'read')); }
+			catch { ctx.signal.throwIfAborted(); roots.push(undefined); }
+		}
+	}
+	const external = roots.some(root => root && (root.vaultPath === undefined || root.requiresApproval));
 	return {
+		effects: external ? ['file-read', 'directory-read', 'outside-vault'] : ['file-read', 'directory-read'],
+		// 库外范围（包括父子目录和单文件）一律串行。库内只读搜索允许范围重叠。
+		parallel: !external,
 		approval: target?.requiresApproval ? {
-			kind: 'access', ...(ctx.task.request.workspace?.mode === 'directory' && { workspace: ctx.cwd }), title: ctx.task.request.workspace?.mode === 'directory' ? title.replace('库外', '工作区外') : title, target: target.absolutePath, reason: `${ctx.task.request.workspace?.mode === 'directory' ? title.replace('库外', '工作区外') : title}。匹配模式为 ${JSON.stringify(pattern)}。`,
+			kind: 'access', ...(ctx.task.request.workspace?.mode === 'directory' && { workspace: ctx.cwd }), title: ctx.task.request.workspace?.mode === 'directory' ? title.replace('outside vault', 'outside workspace') : title, target: target.absolutePath, reason: `${ctx.task.request.workspace?.mode === 'directory' ? title.replace('outside vault', 'outside workspace') : title}. Pattern: ${JSON.stringify(pattern)}.`,
 		} : undefined,
 		async run() {
 			if (target && ctx.projectRules) {
 				const current = await recheckToolPath(ctx, target, 'read');
 				await ctx.projectRules.include(current.absolutePath, current.stat?.isDirectory());
 			}
-			return run(target);
+			return run({ target, roots });
 		},
-	};
+	} satisfies PreparedTool;
 }
 
-export const searchTools: ToolModule = () => [
-	{
-		name: 'Glob',
-		concurrentSafe: true,
-		description: '按名称找文件或目录（包括空目录）。支持 *、**、?、{a,b}。默认递归，按最近修改排序。recursive=false 只列指定目录这一层。',
-		isReadOnly: true,
-		maxResultSizeChars: RESULT_CHARACTERS,
-		inputSchema: { type: 'object', properties: { ...schema, type: { type: 'string', enum: ['file', 'directory'] },
-			recursive: { type: 'boolean' }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: MATCHING_FILES_LIMIT },
-		}, required: ['pattern'], additionalProperties: false },
-		prepare(input, ctx) {
-			const args = fileToolInput(input, ['pattern', 'path', 'type', 'recursive', 'offset', 'limit']);
-			const mode = optionalText(args, 'type') ?? 'file';
-			if (mode !== 'file' && mode !== 'directory') throw new Error('type 请选择 file 或 directory。');
-			const limit = integerOption(args, 'limit', MATCHING_FILES_LIMIT);
-			if (!limit || limit > MATCHING_FILES_LIMIT) throw new Error('limit 应为 1 到 100。');
-			const offset = integerOption(args, 'offset', 0);
-			const recursive = booleanOption(args, 'recursive', true);
-			const pattern = requiredText(args, 'pattern');
-			const matches = globMatcher(pattern);
-			const path = optionalText(args, 'path');
-			return prepareSearch(ctx, path, '搜索库外文件名', pattern, (target) => globSearch(ctx, target, matches, mode, recursive, offset, limit));
-		},
+const globTool = defineTool({
+	name: 'Glob',
+	concurrentSafe: true,
+	description: 'Match names (*, **, ?, {a,b}), newest first. Set recursive=false for one level.',
+	isReadOnly: true,
+	effects: ['file-read', 'directory-read', 'outside-vault'],
+	classify: () => ({ parallel: true, effects: ['file-read', 'directory-read'] }),
+	maxResultSizeChars: RESULT_CHARACTERS,
+	inputSchema: objectSchema({
+		...schema,
+		type: { type: 'string', enum: globTypes },
+		recursive: { type: 'boolean' },
+		offset: { type: 'integer', minimum: 0 },
+		limit: { type: 'integer', minimum: 1, maximum: MATCHING_FILES_LIMIT },
+	}, ['pattern']),
+	...textOutput,
+	adaptLegacyInput: omitUnsetOptions,
+	prepare(input, ctx) {
+		const mode = input.type ?? 'file';
+		const limit = input.limit ?? MATCHING_FILES_LIMIT;
+		const offset = safeInteger(input.offset, 'offset', 0);
+		const recursive = input.recursive ?? true;
+		const pattern = nonEmptyText(input.pattern, 'pattern');
+		const matches = globMatcher(pattern);
+		const path = optionalText(input.path, 'path');
+		return prepareSearch(ctx, path, 'Search filenames outside vault', pattern, (target) => globSearch(ctx, target, matches, mode, recursive, offset, limit));
 	},
-	{
-		name: 'Grep',
-		concurrentSafe: true,
-		description: '用 RE2 正则搜索授权位置里的 UTF-8 文本，可返回文件名、匹配行或每个文件的匹配行数。',
-		isReadOnly: true,
-		maxResultSizeChars: RESULT_CHARACTERS,
-		inputSchema: {
-			type: 'object',
-			properties: {
-				...schema,
-				glob: { type: 'string', description: '可选的文件名模式，例如 *.{md,txt}。' },
-				output_mode: { type: 'string', enum: ['files_with_matches', 'content', 'count'] },
-				'-i': { type: 'boolean', description: '忽略大小写。' },
-				'-n': { type: 'boolean', description: '在匹配行前显示行号，默认显示。' },
-				head_limit: { type: 'integer', minimum: 0, description: '默认显示 250 项。0 表示仅按结果长度限制。' },
-				offset: { type: 'integer', minimum: 0, description: '跳过开头的匹配项，用于分页。' },
-			},
-			required: ['pattern'],
-			additionalProperties: false,
-		},
-		prepare(input, ctx) {
-			const args = fileToolInput(input, ['pattern', 'path', 'glob', 'output_mode', '-i', '-n', 'head_limit', 'offset']);
-			const pattern = requiredText(args, 'pattern');
-			if (pattern.length > 1024) throw new Error('Grep 正则表达式过长，请使用更短的模式。');
-			const mode = optionalText(args, 'output_mode') ?? 'files_with_matches';
-			if (mode !== 'files_with_matches' && mode !== 'content' && mode !== 'count') throw new Error('Grep 输出模式无效。');
-			const glob = optionalText(args, 'glob');
-			const options: GrepOptions = {
-				fileMatches: globMatcher(glob ?? '**'),
-				regex: lineTest(pattern, booleanOption(args, '-i', false)),
-				mode,
-				showLineNumbers: booleanOption(args, '-n', true),
-				limit: integerOption(args, 'head_limit', ctx.programmaticRead && mode === 'files_with_matches' ? MATCHING_FILES_LIMIT : GREP_DEFAULT_LIMIT),
-				offset: integerOption(args, 'offset', 0),
-			};
-			return prepareSearch(ctx, optionalText(args, 'path'), '搜索库外文件内容', pattern, (target) => grepSearch(ctx, target, options));
-		},
+});
+
+const grepTool = defineTool({
+	name: 'Grep',
+	concurrentSafe: true,
+	description: 'RE2 search in authorized UTF-8 files. Offset skips matches.',
+	isReadOnly: true,
+	effects: ['file-read', 'directory-read', 'outside-vault'],
+	classify: () => ({ parallel: true, effects: ['file-read', 'directory-read'] }),
+	maxResultSizeChars: RESULT_CHARACTERS,
+	inputSchema: objectSchema({
+		...schema,
+		glob: { type: 'string' },
+		output_mode: { type: 'string', enum: grepModes },
+		'-i': { type: 'boolean', description: 'Ignore case.' },
+		'-n': { type: 'boolean', description: 'Line numbers (default on).' },
+		head_limit: { type: 'integer', minimum: 0, description: '250 by default, 0 for size cap only.' },
+		offset: { type: 'integer', minimum: 0 },
+	}, ['pattern']),
+	...textOutput,
+	adaptLegacyInput: omitUnsetOptions,
+	prepare(input, ctx) {
+		const pattern = nonEmptyText(input.pattern, 'pattern');
+		if (pattern.length > 1024) throw new Error('Grep regex is too long. Shorten the pattern.');
+		const mode = input.output_mode ?? 'files_with_matches';
+		const glob = optionalText(input.glob, 'glob');
+		const options: GrepOptions = {
+			fileMatches: globMatcher(glob ?? '**'),
+			regex: lineTest(pattern, input['-i'] ?? false),
+			mode,
+			showLineNumbers: input['-n'] ?? true,
+			limit: safeInteger(input.head_limit, 'head_limit', ctx.programmaticRead && mode === 'files_with_matches' ? MATCHING_FILES_LIMIT : GREP_DEFAULT_LIMIT),
+			offset: safeInteger(input.offset, 'offset', 0),
+		};
+		return prepareSearch(ctx, optionalText(input.path, 'path'), 'Search file contents outside vault', pattern, (target) => grepSearch(ctx, target, options));
 	},
-];
+});
+
+export const searchTools: ToolModule = () => [globTool, grepTool];

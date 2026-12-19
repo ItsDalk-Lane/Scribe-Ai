@@ -5,7 +5,8 @@ import { buildSkillPackage, normalizeSkillImportName, SKILL_IMPORT_MAX_BYTES, SK
 import { safeResourcePath } from './vaultAdapter';
 import type { SkillPackage } from './contracts';
 
-async function githubData(path: string, limit: number, signal?: AbortSignal, redirects = 0): Promise<unknown> {
+async function githubData(path: string, limit: number, signal?: AbortSignal, checkOutbound?: () => void, redirects = 0): Promise<unknown> {
+	checkOutbound?.();
 	const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
 		const req = get('https://api.github.com' + path, {
 			headers: { 'User-Agent': 'Scribe-Ai-Skill-Import', Accept: 'application/vnd.github+json' }, signal,
@@ -19,7 +20,7 @@ async function githubData(path: string, limit: number, signal?: AbortSignal, red
 		const destination = new URL(response.headers.location ?? '', 'https://api.github.com' + path);
 		if (redirects < 3 && destination.origin === 'https://api.github.com' && !destination.username && !destination.password
 			&& (destination.pathname.startsWith('/repositories/') || destination.pathname.startsWith('/repos/'))) {
-			return githubData(destination.pathname + destination.search, limit, signal, redirects + 1);
+			return githubData(destination.pathname + destination.search, limit, signal, checkOutbound, redirects + 1);
 		}
 		throw new Error('GitHub 将下载请求转向了不支持的位置。');
 	}
@@ -38,8 +39,8 @@ async function githubData(path: string, limit: number, signal?: AbortSignal, red
 	} finally { response.destroy(); }
 	return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
 }
-async function githubJson(path: string, limit: number, signal?: AbortSignal) {
-	const value = await githubData(path, limit, signal);
+async function githubJson(path: string, limit: number, signal?: AbortSignal, checkOutbound?: () => void) {
+	const value = await githubData(path, limit, signal, checkOutbound);
 	if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('GitHub 返回的资料无效。');
 	return value as Record<string, unknown>;
 }
@@ -49,7 +50,8 @@ function sha(value: unknown): string {
 }
 interface TreeItem { path: string; mode: string; type: string; sha: string; size?: number }
 
-async function pinnedFile(url: string, size: number, digest: string, signal?: AbortSignal): Promise<Uint8Array> {
+async function pinnedFile(url: string, size: number, digest: string, signal?: AbortSignal, checkOutbound?: () => void): Promise<Uint8Array> {
+	checkOutbound?.();
 	const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
 		const request = get(url, { signal, timeout: 30_000 }, resolve);
 		request.once('error', reject);
@@ -72,7 +74,7 @@ async function pinnedFile(url: string, size: number, digest: string, signal?: Ab
 	if (offset !== size || hash.digest('hex') !== digest) throw new Error('GitHub 文件与固定版本的指纹不一致。');
 	return data;
 }
-export async function githubPackage(input: string, signal?: AbortSignal): Promise<SkillPackage> {
+export async function githubPackage(input: string, signal?: AbortSignal, checkOutbound?: () => void): Promise<SkillPackage> {
 	const address = new URL(input);
 	if (address.origin !== 'https://github.com' || address.username || address.password || address.search || address.hash) throw new Error('请输入公开 GitHub 仓库或其中的技能文件夹地址。');
 	const parts = address.pathname.replace(/^\/|\/$/gu, '').split('/').map(decodeURIComponent);
@@ -80,15 +82,15 @@ export async function githubPackage(input: string, signal?: AbortSignal): Promis
 	if (!owner || !repository || ![owner, repository].every((part) => /^[a-zA-Z0-9_.-]+$/u.test(part) && part !== '.' && part !== '..') ||
 		(view !== undefined && (view !== 'tree' || !ref)) || subpath.some((part) => part.includes('/') || !safeResourcePath(part))) throw new Error('请输入公开 GitHub 仓库或其中的技能文件夹地址。');
 	const base = '/repos/' + owner + '/' + repository;
-	const branch = ref ?? (await githubJson(base, 100000, signal)).default_branch;
+	const branch = ref ?? (await githubJson(base, 100000, signal, checkOutbound)).default_branch;
 	if (!branch || typeof branch !== 'string') throw new Error('未找到默认分支。');
-	const commit = await githubJson(base + '/commits/' + encodeURIComponent(branch), 8 * 1024 * 1024, signal);
+	const commit = await githubJson(base + '/commits/' + encodeURIComponent(branch), 8 * 1024 * 1024, signal, checkOutbound);
 	const pinned = sha(commit.sha);
 	const metadata = commit.commit as { tree?: { sha?: string } } | undefined;
 	const rootTree = sha(metadata?.tree?.sha);
 	let tree = rootTree;
 	async function children(treeId: string, recursive = false): Promise<TreeItem[]> {
-		const data = await githubJson(base + '/git/trees/' + treeId + (recursive ? '?recursive=1' : ''), 8 * 1024 * 1024, signal);
+		const data = await githubJson(base + '/git/trees/' + treeId + (recursive ? '?recursive=1' : ''), 8 * 1024 * 1024, signal, checkOutbound);
 		if (data.truncated || !Array.isArray(data.tree)) throw new Error('GitHub 无法完整列出此文件夹。请选择具体技能文件夹。');
 		return data.tree as TreeItem[];
 	}
@@ -118,9 +120,9 @@ export async function githubPackage(input: string, signal?: AbortSignal): Promis
 			if (stack) {
 				const names = item.path === 'LICENSE' ? ['LICENSE'] : [...subpath, ...item.path.split('/')];
 				return pinnedFile(`https://raw.githubusercontent.com/${owner}/${repository}/${pinned}/${names.map(encodeURIComponent).join('/')}`,
-					size, sha(item.sha), signal);
+					size, sha(item.sha), signal, checkOutbound);
 			}
-			const data = await githubJson(base + '/git/blobs/' + sha(item.sha), 2 * size + 10000, signal);
+			const data = await githubJson(base + '/git/blobs/' + sha(item.sha), 2 * size + 10000, signal, checkOutbound);
 			if (data.encoding !== 'base64' || typeof data.content !== 'string') throw new Error('无法读取技能文件。');
 			return new Uint8Array(Buffer.from(data.content, 'base64'));
 		} };
@@ -137,8 +139,8 @@ export async function githubPackage(input: string, signal?: AbortSignal): Promis
 	return buildSkillPackage(files, { kind: 'github', origin, displayPath: origin, version: pinned }, name, signal);
 }
 
-export async function listCuratedSkills(signal?: AbortSignal): Promise<string[]> {
-	const entries = await githubData('/repos/openai/skills/contents/skills/.curated', 1024 * 1024, signal);
+export async function listCuratedSkills(signal?: AbortSignal, checkOutbound?: () => void): Promise<string[]> {
+	const entries = await githubData('/repos/openai/skills/contents/skills/.curated', 1024 * 1024, signal, checkOutbound);
 	if (!Array.isArray(entries)) throw new Error('精选技能列表格式无效。');
 	return entries.flatMap((item: unknown) => {
 		if (!item || typeof item !== 'object' || !('type' in item) || item.type !== 'dir' || !('name' in item)) return [];

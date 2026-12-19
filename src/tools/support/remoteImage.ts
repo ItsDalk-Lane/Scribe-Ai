@@ -30,22 +30,22 @@ function publicAddress(address: string): boolean {
 }
 
 export function publicImageUrl(value: string): URL {
-	return publicMediaUrl(value, '图片');
+	return publicMediaUrl(value, 'image');
 }
 
 /** 交给服务方抓取的网页链接，与网络图片共用同一套公开地址校验。 */
 export function publicWebUrl(value: string): URL {
-	return publicMediaUrl(value, '网页');
+	return publicMediaUrl(value, 'web page');
 }
 
 function publicMediaUrl(value: string, label: string): URL {
 	const url = URL.parse(value);
 	if (!url || value.length > 8_192 || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-		throw new Error(`请提供不含登录凭据的公开 HTTP 或 HTTPS ${label}链接。`);
+		throw new Error(`Provide a public HTTP or HTTPS ${label} URL without credentials.`);
 	}
 	const hostname = url.hostname.replace(/^\[|\]$/gu, '').replace(/\.$/u, '');
 	if (isIP(hostname) ? !publicAddress(hostname) : !hostname.includes('.') || /\.(?:localhost|local|internal|home\.arpa)$/iu.test(hostname)) {
-		throw new Error(`${label}链接必须指向公开网络地址。`);
+		throw new Error(`The ${label} URL must point to a public network address.`);
 	}
 	url.hash = '';
 	return url;
@@ -57,7 +57,7 @@ const publicLookup: LookupFunction = (hostname, options, callback) => {
 		if (error) { callback(error, ''); return; }
 		const publicAddresses = addresses.filter(({ address }) => publicAddress(address));
 		const first = publicAddresses[0];
-		if (!first) { callback(new Error('链接必须指向公开网络地址。'), ''); return; }
+		if (!first) { callback(new Error('URL must point to a public network address.'), ''); return; }
 		if (options.all) callback(null, publicAddresses);
 		else callback(null, first.address, first.family);
 	});
@@ -78,13 +78,14 @@ export async function imageDownloadProxy(
 }
 const fetchMedia = createNodeFetch(imageDownloadProxy, { lookup: publicLookup, observer: observeOutbound });
 
-export async function openRemoteMedia(url: URL, signal: AbortSignal, media: 'image' | 'video' | 'audio', sameOriginOnly = false, fetcher: typeof fetch = fetchMedia, diagnosticOwner?: string) {
-	const label = media === 'image' ? '图片' : media === 'video' ? '视频' : '音频';
+export async function openRemoteMedia(url: URL, signal: AbortSignal, media: 'image' | 'video' | 'audio', sameOriginOnly = false, fetcher: typeof fetch = fetchMedia, diagnosticOwner?: string, verify?: () => void) {
+	const label = media;
 	const origin = url.origin;
 	for (let redirects = 0; redirects <= 5; redirects++) {
 		url = publicMediaUrl(url.href, label);
-		if (sameOriginOnly && url.origin !== origin) throw new Error(`${label}链接跳转到其他网站，请直接读取最终${label}地址。`);
-		const response = await diagnosticFetch(fetcher, diagnosticOwner)(url, { signal, redirect: 'manual', headers: { Accept: `${media}/*` } });
+		if (sameOriginOnly && url.origin !== origin) throw new Error(`The ${label} URL redirects to another site. Read the final ${label} URL directly.`);
+		verify?.();
+		const response = await diagnosticFetch(fetcher, diagnosticOwner, verify)(url, { signal, redirect: 'manual', headers: { Accept: `${media}/*` } });
 		const location = response.headers.get('location');
 		if (location && [301, 302, 303, 307, 308].includes(response.status)) {
 			await response.body?.cancel();
@@ -94,21 +95,21 @@ export async function openRemoteMedia(url: URL, signal: AbortSignal, media: 'ima
 		const type = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
 		if (!response.ok || !response.body || (type && !type.startsWith(`${media}/`) && type !== 'application/octet-stream')) {
 			await response.body?.cancel();
-			throw new Error(`链接没有返回可读取的${label}（HTTP ${response.status}）。`);
+			throw new Error(`URL returned no readable ${label} (HTTP ${response.status}).`);
 		}
 		return { body: response.body, length: Number(response.headers.get('content-length')) };
 	}
-	throw new Error(`${label}链接跳转次数过多。`);
+	throw new Error(`Too many ${label} URL redirects.`);
 }
 
-export async function readRemoteImage(url: URL, parent: AbortSignal, sameOriginOnly = false, fetcher: typeof fetch = fetchMedia, diagnosticOwner?: string) {
+export async function readRemoteImage(url: URL, parent: AbortSignal, sameOriginOnly = false, fetcher: typeof fetch = fetchMedia, diagnosticOwner?: string, verify?: () => void) {
 	const timeout = new ToolDeadline(parent, 20_000);
 	const { signal } = timeout;
 	try {
-		const { body, length } = await openRemoteMedia(url, signal, 'image', sameOriginOnly, fetcher, diagnosticOwner);
+		const { body, length } = await openRemoteMedia(url, signal, 'image', sameOriginOnly, fetcher, diagnosticOwner, verify);
 		if (length > MAX_IMAGE_BYTES) {
 			await body.cancel();
-			throw new Error('单张图片不能超过 5 MiB。');
+			throw new Error('Images must not exceed 5 MiB each.');
 		}
 		const reader = body.getReader();
 		const chunks: Uint8Array[] = [];
@@ -119,7 +120,7 @@ export async function readRemoteImage(url: URL, parent: AbortSignal, sameOriginO
 				const { value, done } = await reader.read();
 				if (done) break;
 				size += value.byteLength;
-				if (size > MAX_IMAGE_BYTES) throw new Error('单张图片不能超过 5 MiB。');
+				if (size > MAX_IMAGE_BYTES) throw new Error('Images must not exceed 5 MiB each.');
 				chunks.push(value);
 			}
 		} finally {

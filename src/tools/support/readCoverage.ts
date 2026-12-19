@@ -22,7 +22,7 @@ export function readCoverage() {
 		},
 		observe(tool: string, step: number, input: unknown, result: ToolResult, page?: Page, matches?: ToolContext['programmaticMatches']) {
 			if (matches?.resume && !matches.verified) {
-				throw new Error('按行续页时匹配内容、文件或可见范围发生变化，请从第一页重新核验。');
+				throw new Error('Matching content, file or visible range changed during pagination. Recheck from page one.');
 			}
 			if (result.isError) { failed++; return; }
 			const args = input as Record<string, unknown>;
@@ -66,8 +66,8 @@ export function readCoverage() {
 			}
 			return { failed, gaps: gaps.size, pending,
 				guidance: pending.some(gap => gap.tool === 'SearchPages')
-					? '存在失败、截断或未读完的页。SearchPages 请从头用 for await 遍历，其他查询用 offset=nextOffset 继续。'
-					: '存在失败、截断或未读完的页。全量结论前先补查。同一查询用 offset=nextOffset 继续。' };
+					? 'Failed, truncated or unread pages. Restart SearchPages with for await or continue other queries with offset=nextOffset.'
+					: 'Failed, truncated or unread pages. Check them before drawing exhaustive conclusions. Continue with offset=nextOffset.' };
 		},
 	};
 }

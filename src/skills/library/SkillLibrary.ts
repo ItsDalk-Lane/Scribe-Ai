@@ -132,6 +132,7 @@ export class SkillLibrary {
       preserveEnabled?: boolean;
       updateBaseline?: boolean;
       signal?: AbortSignal;
+      checkAccess?: () => void;
     } = {}
   ): Promise<void> {
     return this.serial(async () => {
@@ -219,7 +220,8 @@ export class SkillLibrary {
         },
         files,
         hasPrevious ? exactFingerprintFiles(current) : undefined,
-        options.signal
+        options.signal,
+        options.checkAccess
       );
     });
   }
@@ -254,7 +256,8 @@ export class SkillLibrary {
     operation: Operation,
     files?: SkillPackageFile[],
     expected?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    checkAccess?: () => void
   ): Promise<void> {
     operation.beforeText = this.registryText;
     operation.previousFingerprint = expected;
@@ -294,6 +297,7 @@ export class SkillLibrary {
         await assertScribePath(this.vault, previous);
         await assertScribePath(this.vault, backup);
         signal?.throwIfAborted();
+        checkAccess?.();
         await adapter.rename(previous, backup);
       }
       if (files) {
@@ -303,6 +307,7 @@ export class SkillLibrary {
         if (await adapter.exists(target))
           throw new Error(t("The destination was created by another operation."));
         signal?.throwIfAborted();
+        checkAccess?.();
         await adapter.rename(stage, target);
       }
       signal?.throwIfAborted();

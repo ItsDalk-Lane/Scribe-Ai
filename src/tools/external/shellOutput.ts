@@ -47,7 +47,7 @@ function captureStream() {
 			if (size <= STREAM_LIMIT) return Buffer.concat([head.subarray(0, Math.min(size, half)), tail]).toString('utf8');
 			// 跳过被截断的半个 UTF-8 字符，避免在保留的文字里插入乱码。
 			const beginning = new StringDecoder('utf8').write(head);
-			return `${beginning}\n…（命令输出中间已截断）\n${fromUtf8Boundary(tail).toString('utf8')}`;
+			return `${beginning}\n… (middle of command output truncated)\n${fromUtf8Boundary(tail).toString('utf8')}`;
 		},
 		preview() {
 			const headEnd = Math.min(size, half);
@@ -68,7 +68,7 @@ function captureStream() {
 			const end = finished ? bytes.length : completeUtf8End(bytes);
 			const current = fromUtf8Boundary(bytes.subarray(0, end)).toString('utf8');
 			const text = skipped > 0
-				? [new StringDecoder('utf8').write(headPart), `…（已省略 ${skipped} 字节的新增输出）`, current].filter(Boolean).join('\n')
+				? [new StringDecoder('utf8').write(headPart), `… (${skipped} bytes of new output omitted)`, current].filter(Boolean).join('\n')
 				: current;
 			return { text, cursor: size - bytes.length + end };
 		},

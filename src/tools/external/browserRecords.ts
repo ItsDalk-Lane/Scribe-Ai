@@ -1,8 +1,11 @@
 import { Buffer } from 'node:buffer';
-import type { PreparedTool, ToolContext, ToolDefinition } from '../../types';
-import { checkTextSize, fileFingerprint, fileToolInput, MAX_TEXT_BYTES, prepareFileChange, readToolFile, requiredText } from '../support/fileAccess';
+import type { PreparedTool, ToolContext } from '../../types';
+import { checkTextSize, fileFingerprint, MAX_TEXT_BYTES, prepareFileMutation, readToolFile } from '../support/fileAccess';
+import { nonEmptyText } from '../support/toolInput';
 import { isSensitiveFile } from '../support/fileBackups';
 import { authorizedLineRange, recheckToolPath, resolveToolPath, type ResolvedToolPath } from '../support/pathUtils';
+import { defineTool, omitUnsetOptions, type InferSchema, type ToolFieldError } from '../defineTool';
+import { mergeResult } from './browserResults';
 import type { ExtractField, ExtractResult } from './browserPage';
 
 export interface Extraction {
@@ -22,9 +25,31 @@ export interface PageRecord extends Extraction, ExtractResult, PageInfo {
 	checksum: string;
 }
 
-export function integer(value: unknown, fallback: number, min: number, max: number) {
+function integerHint(min: number, max: number) {
+	return `Supply an integer from ${min} to ${max}.`;
+}
+
+export const recordFieldError: ToolFieldError = (field, property) => {
+	if (property?.type === 'boolean') return field + ' must be a boolean.';
+	if (field === 'files') return 'Specify 1–500 JSON paths.';
+	if (field === 'pages') return 'Supply 1–10 pages with URL, sequence and save path.';
+	if (field === 'fields') return 'Specify the field name and extraction method.';
+	if (field === 'batch') return 'Check batch catalog ID, filename prefix, start and count.';
+	if (field === 'tab') return 'Tab unavailable. List current tabs with BrowserRead and retry.';
+	if (field === 'selector') return 'Supply a CSS selector of 1–512 characters.';
+	if (field === 'minCount') return 'minCount must be an integer from 1 to 5000, or 0 to 1000000 for counts.';
+	if (field === 'stableMs') return 'Stability wait must be an integer from 0 to 10000 below the timeout.';
+	if (property?.type === 'integer') {
+		const maximum = property.maximum ?? (field === 'minChars' || field === 'maxChars' ? MAX_TEXT_BYTES
+			: field === 'paragraphsPerPage' ? 5000 : field === 'expectedCount' ? 500 : 1_000_000);
+		return integerHint(property.minimum ?? 0, maximum);
+	}
+	return `${field} must be nonempty text.`;
+};
+
+export function integer(value: number | undefined, fallback: number, min: number, max: number) {
 	if (value === undefined) return fallback;
-	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) throw new Error(`请输入 ${min} 至 ${max} 的整数。`);
+	if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(integerHint(min, max));
 	return value;
 }
 
@@ -39,7 +64,7 @@ export function pageRecord(query: Extraction, result: ExtractResult, source: str
 }
 
 export function numberedPath(prefix: string, sequence: number) {
-	if (prefix.length > 1_024 || /[\r\n\0]/u.test(prefix)) throw new Error('请提供有效的 JSON 路径前缀。');
+	if (prefix.length > 1_024 || /[\r\n\0]/u.test(prefix)) throw new Error('Supply a valid JSON path prefix.');
 	return prefix + String(sequence).padStart(3, '0') + '.json';
 }
 
@@ -53,10 +78,10 @@ export function stagedPage(ctx: ToolContext, catalogId: string, sequence: number
 export function stagePage(ctx: ToolContext, catalogId: string, record: PageRecord) {
 	const batch = stagedPages.get(ctx.task) ?? { bytes: 0, records: new Map<string, PageRecord>() };
 	const key = catalogId + '/' + record.sequence;
-	if (!record.sequence || batch.records.has(key)) throw new Error('该序号已有暂存内容，请核对后继续。');
+	if (!record.sequence || batch.records.has(key)) throw new Error('Sequence already staged. Check before proceeding.');
 	const bytes = Buffer.byteLength(JSON.stringify(record));
 	if (batch.records.size >= 500 || batch.bytes + bytes > 4 * MAX_TEXT_BYTES) {
-		throw new Error('本任务暂存已达上限。先合并已取范围，其余内容用 prefix 保存分项 JSON。');
+		throw new Error('Staging limit reached. Merge staged pages first and save remaining JSON files with prefix.');
 	}
 	batch.records.set(key, record);
 	batch.bytes += bytes;
@@ -99,14 +124,13 @@ export interface BrowserBatch {
 	steering?: AbortSignal;
 }
 
-export function previousBatch(ctx: ToolContext, required: unknown, id: string | undefined) {
-	if (required === undefined || required === false) return;
-	if (required !== true) throw new Error('afterBatch 必须为布尔值。');
+export function previousBatch(ctx: ToolContext, required: boolean | undefined, id: string | undefined) {
+	if (!required) return;
 	const prior = ctx.browserBatch?.previous;
 	if (!prior || prior.id !== id || ctx.browserBatch?.steering?.aborted || prior.mode !== ctx.permissions.executionMode
 		|| stagedPage(ctx, prior.id, prior.end)?.checksum !== prior.checksum
 		|| (prior.verified && !verifiedEnds.get(ctx.task)?.has(prior.checksum))) {
-		throw new Error('没有紧邻的同目录成功暂存回执，或任务、授权、核验状态已变化。请检查已完成范围后再决定下一步。');
+		throw new Error('No immediately preceding successful staging receipt for this catalog, or task, authorization or verification changed. Check the completed range before proceeding.');
 	}
 	return prior;
 }
@@ -114,11 +138,11 @@ export function previousBatch(ctx: ToolContext, required: unknown, id: string | 
 export function verifyReopenedPage(ctx: ToolContext, checksum: string, saved: PageRecord | undefined, source: string, fresh: ExtractResult) {
 	if (!saved || saved.checksum !== checksum || source !== saved.source || fresh.firstIsHeading !== saved.firstIsHeading
 		|| textHash(fresh, saved.fields) !== textHash(saved, saved.fields)) {
-		throw new Error('重开末页的来源或正文与本地记录不一致。');
+		throw new Error('Reopened last page source or text differs from local record.');
 	}
 	const key = Object.keys(saved.fields).find(name => saved.fields[name] === 'textContent');
 	const tail = key && fresh.rows.at(-1)?.[key];
-	if (!tail) throw new Error('末页缺少可复核的末段。');
+	if (!tail) throw new Error('No verifiable last paragraph on the last page.');
 	const checks = verifiedEnds.get(ctx.task) ?? new Map<string, { length: number; hash: string }>();
 	if (checks.size >= 500) checks.delete(checks.keys().next().value!);
 	checks.set(checksum, { length: tail.length, hash: fileFingerprint(tail) });
@@ -138,7 +162,7 @@ export async function recordPath(ctx: ToolContext, name: string, mode: 'read' | 
 	const path = await resolveToolPath(ctx, name, mode, { allowMissing: mode === 'write' });
 	if (![path.requestedVaultPath, path.vaultPath].every(p => p?.toLowerCase().endsWith(extension) && !/(^|\/)\./u.test(p))
 		|| isSensitiveFile(ctx, path) || authorizedLineRange(ctx, path)) {
-		throw new Error(`请选择工作区中获准完整访问的普通 ${extension} 文件。`);
+		throw new Error(`Choose a regular ${extension} file with full workspace access.`);
 	}
 	return path;
 }
@@ -146,18 +170,18 @@ export async function recordPath(ctx: ToolContext, name: string, mode: 'read' | 
 // The outer tool approves the complete list of destinations before any navigation.
 // Only create new files at the exact locations in that preview.
 export async function createOutput(ctx: ToolContext, target: ResolvedToolPath, content: string) {
-	if (target.stat) throw new Error('目标文件已存在，请使用新路径。');
-	const change = await prepareFileChange(ctx, target.requestedPath, () => content, { allowMissing: true, createAt: target.absolutePath });
+	if (target.stat) throw new Error('Target exists. Use a new path.');
+	const change = await prepareFileMutation(ctx, target.requestedPath, () => content, { allowMissing: true, createAt: target.absolutePath });
 	if (change.approval?.humanRequired || change.approval?.editableNote
 		|| (change.approval && change.approval.target !== target.displayPath && change.approval.target !== target.absolutePath)) {
-		throw new Error('写入目标或审批条件已变化。');
+		throw new Error('Write target or approval conditions changed.');
 	}
 	await change.run();
 }
 
 export async function loadRecord(ctx: ToolContext, path: ResolvedToolPath): Promise<PageRecord> {
 	const file = await recheckToolPath(ctx, path, 'read');
-	if (authorizedLineRange(ctx, file)) throw new Error('读取提取记录需要完整文件权限。');
+	if (authorizedLineRange(ctx, file)) throw new Error('Reading extraction records requires full file access.');
 	const raw = await readToolFile(ctx, file);
 	try {
 		const parsed = JSON.parse(raw) as PageRecord;
@@ -167,68 +191,82 @@ export async function loadRecord(ctx: ToolContext, path: ResolvedToolPath): Prom
 			&& Array.isArray(data.rows) && data.count === data.rows.length && data.count > 0
 			&& data.characterCount === characters(data.rows, data.fields)) return parsed;
 	} catch { /* Report the path without echoing untrusted file contents. */ }
-	throw new Error(`${path.displayPath} 不是有效的网页提取记录或校验失败。`);
+	throw new Error(`${path.displayPath} is an invalid or unverified extraction record.`);
 }
 
 export function outputApproval(ctx: ToolContext, title: string, target: string, after: string, network = false): Pick<PreparedTool, 'approval' | 'independent'> {
 	return ctx.permissions.executionMode === 'full-access' ? { independent: true } : {
 		approval: { title, target, after, effects: network ? ['network', 'vault-write'] : ['vault-write'],
-			reason: '仅创建所列文件，不覆盖已有内容。网页正文保留在本地。' },
+			reason: 'Create only listed files without overwriting. Web text stays local.' },
 	};
 }
 
-export const numberSchema = { type: 'integer', minimum: 1 };
-export function characterLimits(args: Record<string, unknown>) {
+export const textSchema = { type: 'string', minLength: 1 } as const;
+export const numberSchema = { type: 'integer', minimum: 1 } as const;
+const mergeInput = {
+	type: 'object', required: ['saveTo'], additionalProperties: false, properties: {
+		catalogId: textSchema, prefix: textSchema, files: { type: 'array', minItems: 1, maxItems: 500, items: textSchema }, saveTo: textSchema, header: textSchema,
+		afterBatch: { type: 'boolean' }, start: numberSchema, expectedCount: numberSchema, paragraphsPerPage: numberSchema, minChars: numberSchema, maxChars: numberSchema,
+	},
+} as const;
+
+export function characterLimits(args: Pick<InferSchema<typeof mergeInput>, 'minChars' | 'maxChars'>) {
 	const min = integer(args.minChars, 1, 1, MAX_TEXT_BYTES);
 	const max = integer(args.maxChars, MAX_TEXT_BYTES, min, MAX_TEXT_BYTES);
 	return (count: number, source: string) => {
-		if (count < min || count > max) throw new Error(source + ' 字数异常（' + count + '），预期 ' + min + ' 至 ' + max + '。');
+		if (count < min || count > max) throw new Error(source + ' unexpected character count (' + count + '), expected ' + min + ' to ' + max + '.');
 	};
 }
 
-const textSchema = { type: 'string', minLength: 1 };
-export const mergeTool: ToolDefinition = {
+export const mergeTool = defineTool({
 	name: 'BrowserMerge', isReadOnly: false,
-	description: '合并暂存 catalogId 或 prefix/files 分项 JSON 为新 UTF-8 TXT。指定 saveTo、expectedCount，start 默认1。核对序号、来源、段数和字数。afterBatch=true 继承同轮连续成功暂存的 catalogId，范围须吻合。verifiedOutput 表示逐字回读，lastPage.outputTailMatched 表示重开末页的末段一致。',
-	inputSchema: { type: 'object', required: ['saveTo'], additionalProperties: false, properties: {
-		catalogId: textSchema, prefix: textSchema, files: { type: 'array', minItems: 1, maxItems: 500, items: textSchema }, saveTo: textSchema, header: textSchema,
-		afterBatch: { type: 'boolean' }, start: numberSchema, expectedCount: numberSchema, paragraphsPerPage: numberSchema, minChars: numberSchema, maxChars: numberSchema,
-	} },
-	async prepare(input, ctx) {
-		const args = fileToolInput(input, ['catalogId', 'prefix', 'files', 'saveTo', 'header', 'afterBatch', 'start', 'expectedCount', 'paragraphsPerPage', 'minChars', 'maxChars']);
+	effects: ['history-read', 'file-read', 'file-write'],
+	classify({ files, prefix }) {
+		// 暂存批次来自当前任务，最终输出仍需写入文件并复读核验。
+		return files || prefix !== undefined ? { parallel: false, effects: ['file-read', 'file-write'] } : { parallel: false };
+	},
+	description: 'Merge staged catalogId entries or JSON from prefix/files into a new UTF-8 TXT file. Set saveTo and expectedCount. The default start is 1. Check sequence, sources, paragraph and character counts. Use afterBatch=true to inherit catalogId from consecutive successful batches this turn with a matching range. verifiedOutput indicates exact readback. lastPage.outputTailMatched confirms the reopened last page ends with the same paragraph.',
+	inputSchema: mergeInput,
+	reportUnknownFields: true,
+	fieldError: recordFieldError,
+	outputSchema: mergeResult,
+	asyncPreparation: true,
+	adaptLegacyInput: omitUnsetOptions,
+	resultError: 'browser',
+	async prepare(args, ctx) {
 		const start = integer(args.start, 1, 1, 1_000_000);
 		const id = args.catalogId === undefined
-			? (args.afterBatch === true ? ctx.browserBatch?.previous?.id : undefined) : requiredText(args, 'catalogId');
+			? (args.afterBatch === true ? ctx.browserBatch?.previous?.id : undefined) : nonEmptyText(args.catalogId, 'catalogId');
 		const prior = previousBatch(ctx, args.afterBatch, id);
 		if ([args.files, args.prefix, id].filter(v => v !== undefined).length !== 1) {
-			throw new Error('暂存的 catalogId、已保存的 prefix 和 files 三选一。');
+			throw new Error('Choose one of staged catalogId, saved prefix or files.');
 		}
 		if (prior && (prior.start !== start || args.expectedCount !== prior.end - start + 1)) {
-			throw new Error('合并范围必须与本轮连续暂存的起点和总数完全一致。');
+			throw new Error('Range must match the start and count of consecutive pages staged this turn.');
 		}
 		let sources: (string | PageRecord)[];
 		if (args.files !== undefined) {
-			if (!Array.isArray(args.files) || !args.files.length || args.files.length > 500 || args.files.some(x => typeof x !== 'string' || !x.trim())) throw new Error('请指定 1 至 500 个 JSON 路径。');
-			sources = args.files as string[];
+			if (args.files.some(x => !x.trim())) throw new Error('Specify 1–500 JSON paths.');
+			sources = args.files;
+			if (integer(args.expectedCount, sources.length, 1, 500) !== sources.length) throw new Error('Unexpected extraction record count.');
 		} else {
-			if (args.expectedCount === undefined) throw new Error('请传 expectedCount 指定合并条数。');
+			if (args.expectedCount === undefined) throw new Error('Supply expectedCount for the merge.');
 			const count = integer(args.expectedCount, 1, 1, 500);
-			const prefix = id ? undefined : requiredText(args, 'prefix');
+			const prefix = args.prefix === undefined ? undefined : nonEmptyText(args.prefix, 'prefix');
 			sources = Array.from({ length: count }, (_, i) => {
-				if (!id) return numberedPath(prefix!, start + i);
-				const record = stagedPage(ctx, id, start + i);
-				if (!record) throw new Error('本任务缺少第 ' + (start + i) + ' 项暂存记录。请核对范围或用原目录补取。分项 JSON 请用 prefix。');
+				if (prefix !== undefined) return numberedPath(prefix, start + i);
+				const record = stagedPage(ctx, id!, start + i);
+				if (!record) throw new Error('Missing staged record ' + (start + i) + '. Check the range or retrieve from the original catalog. Use prefix for JSON files.');
 				return record;
 			});
 		}
-		if (integer(args.expectedCount, sources.length, 1, 500) !== sources.length) throw new Error('提取记录数量与预期不符。');
 		const paragraphs = args.paragraphsPerPage === undefined ? undefined : integer(args.paragraphsPerPage, 1, 1, 5000);
 		const checkCount = characterLimits(args);
-		const header = args.header === undefined ? '' : requiredText(args, 'header') + '\n';
-		const output = await recordPath(ctx, requiredText(args, 'saveTo'), 'write', '.txt');
-		if (output.stat) throw new Error('目标 TXT 已存在，请使用新路径。');
+		const header = args.header === undefined ? '' : nonEmptyText(args.header, 'header') + '\n';
+		const output = await recordPath(ctx, nonEmptyText(args.saveTo, 'saveTo'), 'write', '.txt');
+		if (output.stat) throw new Error('Target TXT already exists. Use a new path.');
 		return {
-			...outputApproval(ctx, '合并网页提取记录', output.displayPath,
+			...outputApproval(ctx, 'Merge web extraction records', output.displayPath,
 				sources.map(item => typeof item === 'string' ? item : item.sequence + ' ' + item.source).join('\n') + '\n→ ' + output.displayPath),
 			async run() {
 				const sections = new Map<number, string>();
@@ -242,18 +280,18 @@ export const mergeTool: ToolDefinition = {
 				const times: string[] = [];
 				for (const item of sources) {
 					ctx.signal.throwIfAborted();
-					if (id && typeof item !== 'string' && stagedPage(ctx, id, item.sequence!) !== item) throw new Error('暂存页已变化，请核实范围后重新合并。');
-					const file = typeof item === 'string' ? item : '暂存第 ' + item.sequence + ' 项';
+					if (id && typeof item !== 'string' && stagedPage(ctx, id, item.sequence!) !== item) throw new Error('Staged page changed. Verify range and merge again.');
+					const file = typeof item === 'string' ? item : 'Staged item ' + item.sequence + ' ';
 					const record = typeof item === 'string' ? await loadRecord(ctx, await recordPath(ctx, item, 'read')) : item;
 					const { sequence, title, source, fields } = record;
 					if (!sequence || !Number.isSafeInteger(sequence) || sequence < start || sequence >= start + sources.length
-						|| sections.has(sequence) || urls.has(source)) throw new Error(`${file} 序号缺失、越界或与其他记录重复，或来源重复。`);
+						|| sections.has(sequence) || urls.has(source)) throw new Error(`${file} has a missing, out-of-range or duplicate sequence, or a duplicate source.`);
 					const key = Object.keys(fields).find(k => fields[k] === 'textContent');
-					if (!title.trim() || !key || record.rows.some(row => typeof row[key] !== 'string' || !row[key].trim())) throw new Error(`${file} 缺少标题或有效正文。`);
+					if (!title.trim() || !key || record.rows.some(row => typeof row[key] !== 'string' || !row[key].trim())) throw new Error(`${file} lacks a title or valid text.`);
 					// 精确匹配数按原始选择器校验。排版时只省去语义确定且与标题相同的首个标题，保留同文正文。
-					if (paragraphs && record.count !== paragraphs) throw new Error(file + ' 实际段数 ' + record.count + '，要求每页 ' + paragraphs + ' 段，未合并。');
+					if (paragraphs && record.count !== paragraphs) throw new Error(file + ' actual paragraphs: ' + record.count + ', expected ' + paragraphs + ' per page. Merge cancelled.');
 					const rows = record.firstIsHeading === true && record.rows[0]?.[key]?.trim() === title.trim() ? record.rows.slice(1) : record.rows;
-					if (!rows.length) throw new Error(file + ' 只有标题，请核对正文选择器。');
+					if (!rows.length) throw new Error(file + ' contains only a title. Check the body selector.');
 					const length = rows === record.rows ? record.characterCount : characters(rows, fields);
 					checkCount(length, file);
 					fewestRows = Math.min(fewestRows, rows.length);
@@ -266,7 +304,7 @@ export const mergeTool: ToolDefinition = {
 					longest = Math.max(longest, length);
 					const section = title + '\n\n' + rows.map(row => '　　' + row[key]).join('\n');
 					bytes += Buffer.byteLength(section);
-					if (bytes > MAX_TEXT_BYTES) throw new Error('合并结果超过 2 MB，请分卷处理。');
+					if (bytes > MAX_TEXT_BYTES) throw new Error('Merged result exceeds 2 MB. Split into volumes.');
 					sections.set(sequence, section);
 					if (sequence === end) endChecksum = record.checksum;
 					urls.add(source);
@@ -276,7 +314,7 @@ export const mergeTool: ToolDefinition = {
 				}
 				times.sort();
 				const body = Array.from({ length: sources.length }, (_, i) => sections.get(start + i)).join('\n\n────────\n\n');
-				const text = header + '采集时间（UTC） ' + times[0] + ' 至 ' + times[times.length - 1] + '\n\n' + body + '\n';
+				const text = header + 'Collected (UTC) ' + times[0] + ' to ' + times[times.length - 1] + '\n\n' + body + '\n';
 				checkTextSize(text);
 				if (prior) previousBatch(ctx, true, id);
 				await createOutput({ ...ctx, toolName: 'BrowserMerge' }, output, text);
@@ -284,19 +322,20 @@ export const mergeTool: ToolDefinition = {
 				const saved = await recordPath(ctx, output.requestedPath, 'read', '.txt');
 				const readback = saved.absolutePath === output.absolutePath ? await readToolFile(ctx, saved) : undefined;
 				if (readback !== text) {
-					throw new Error('合并文件已写入，但回读结果不一致，请核对 ' + output.displayPath + '。');
+					throw new Error('Merged file written but verification differs. Check ' + output.displayPath + '.');
 				}
 				// 从成品独立取末段对应的字符，避免内嵌换行被误当成段界。
 				const proof = endChecksum && verifiedEnds.get(ctx.task)?.get(endChecksum);
 				if (proof && fileFingerprint(readback.slice(-1 - proof.length, -1)) !== proof.hash) {
-					throw new Error('合并文件已写入，但成品末段与重开的末页不一致，请核对 ' + output.displayPath + '。');
+					throw new Error('Merged file written but the final paragraph differs from the reopened page. Check ' + output.displayPath + '.');
 				}
-				return JSON.stringify({ savedTo: output.displayPath, verifiedOutput: true, start, count: sources.length, characterCount, paragraphCount,
-					...(proof && { lastPage: { sequence: end, reopened: true, outputTailMatched: true } }),
+				return { savedTo: output.displayPath, verifiedOutput: true as const, start, count: sources.length, characterCount, paragraphCount,
+					...(proof && { lastPage: { sequence: end, reopened: true as const, outputTailMatched: true as const } }),
 					minParagraphs: fewestRows, maxParagraphs: mostRows,
 					minChars: shortest, maxChars: longest, ...(repeated.length && { duplicateCount: repeated.length, duplicateText: repeated.slice(0, 10),
-						warning: '不同网址的正文完全相同。已保留各篇，请核对所列序号是否重复加载了同一页。' }), checksum: fileFingerprint(text) });
+						warning: 'Different URLs returned identical text. All pages were retained. Check the listed sequence numbers for repeated page loads.' }), checksum: fileFingerprint(text) };
 			},
 		};
 	},
-};
+	render: result => JSON.stringify(result),
+});

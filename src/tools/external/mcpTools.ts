@@ -1,10 +1,17 @@
+import { trackExternal } from '../support/completion';
+import { checkOutbound } from '../toolErrors';
+import { legacyToolSearch } from '../toolCompatibility';
+import { toolMetadata } from '../toolMetadata';
 import { Buffer } from 'node:buffer';
 import { neutralizePromptTags } from '../../orchestration/context/promptXml';
+import { defineTool, objectSchema, textOutput, type InferSchema, type ToolOperation } from '../defineTool';
+import { toolSearchInput } from '../toolDiscovery';
+import { imageContentSchema } from '../support/fileToolResults';
 import { withToolIntent } from '../support/toolInput';
 import { mcpDigest } from './mcp';
 import type { McpToolInfo } from './mcpConnection';
 import type { McpLiveServer, McpManager } from './mcp';
-import type { ImageToolOutput, ToolDefinition, ToolSpec } from '../../types';
+import type { McpToolMetadata, ToolContext, ToolDefinition, ToolSpec } from '../../types';
 
 const searchName = 'search_mcp_tools';
 
@@ -19,15 +26,16 @@ function alias(server: McpLiveServer['server'], name: string, kind: string): str
 	return `mcp__${slug(server.name, 16)}__${slug(name, 24)}_${suffix}`;
 }
 
-function objectArgs(input: unknown): Record<string, unknown> {
-	if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('MCP 工具参数必须是对象。');
-	return input as Record<string, unknown>;
-}
-
-type McpOutput = ImageToolOutput & { isError: boolean };
-type McpTool = ToolDefinition & { mcp: NonNullable<ToolDefinition['mcp']> & {
-	serverId?: string; connectionKey?: string; remoteName?: string;
-} };
+// 外部 Schema 可能采用不同草案、引用和扩展。它原样用于发现和绑定，不能作为本地可信声明编译。
+// 只约束传输边界和连接层已经转换好的回执，保留 i、intent 等远端业务字段。
+const remoteArgs = { type: 'object', additionalProperties: true } as const;
+const listResourcesArgs = { type: 'object', properties: {}, additionalProperties: false } as const;
+const readResourceArgs = objectSchema({ uri: { type: 'string' } }, ['uri']);
+const remoteOutput = objectSchema({
+	content: { type: 'string' }, isError: { type: 'boolean' }, images: { type: 'array', items: imageContentSchema },
+}, ['content', 'isError']);
+type McpOutput = InferSchema<typeof remoteOutput>;
+type McpTool = ToolDefinition & { mcp: McpToolMetadata };
 
 function isWebSearch(tool: McpTool): boolean {
 	if (tool.mcp.kind !== 'tool') return false;
@@ -72,83 +80,116 @@ function spec({ name, description, inputSchema, mcp }: McpTool): ToolSpec {
 // Preserve JSON Schema argument literals when presenting the definition as model-visible text.
 const discoveryJson = (value: unknown) => JSON.stringify(value).replaceAll('<', '\\u003c');
 
-function remoteTool(
-	live: McpLiveServer, kind: 'tool' | 'resource', name: string, definition: Omit<ToolSpec, 'name'>,
-	invoke: (args: Record<string, unknown>, signal: AbortSignal, diagnosticOwner: string) => Promise<McpOutput>, signature?: string, readOnly = false,
-	dialogReadOnly = false,
-): McpTool {
+type RemoteTarget = McpLiveServer['tools'][number] | 'list_resources' | 'read_resource';
+
+function remoteTool(live: McpLiveServer, target: RemoteTarget): McpTool {
+	const { connection, server } = live;
+	const remote = typeof target === 'string' ? undefined : target;
+	const kind = remote ? 'tool' : 'resource';
+	const name = typeof target === 'string' ? target : target.tool.name;
+	const signature = remote?.signature;
+	const dialogReadOnly = remote?.dialogReadOnly ?? false;
+	const readOnly = remote ? isReadOnlyMcpTool(remote.tool) : false;
 	const label = live.server.name + ' / ' + name;
 	const binding = mcpDigest([live.generation, kind, name, signature, ...(dialogReadOnly ? [true] : [])]);
-	const tool: McpTool = {
-		name: alias(live.server, name, kind), ...definition,
+	const spec = {
+		name: alias(server, name, kind),
+		outputSchema: remoteOutput, emptyInput: true as const,
+		render: (result: McpOutput) => Promise.resolve(result),
+		resultError: 'mcp' as const,
 		isReadOnly: readOnly,
+		effects: ['subprocess', 'network'] as const,
+		maxResultSizeChars: 100_000,
+		beforeValidate(_ctx: ToolContext, input: unknown) {
+			if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('MCP arguments must be an object.');
+		},
+	};
+	// 三种入口共享审批和连接复核。各分支只接收由自己的参数声明推导出的值。
+	function prepare(args: Record<string, unknown>, ctx: ToolContext,
+		invoke: (signal: AbortSignal, owner: string, verify: () => void) => Promise<McpOutput>): ToolOperation<McpOutput> {
+		const { signal, permissions, task, diagnosticOwner } = ctx;
+		const combined = AbortSignal.any([signal, live.signal]);
+		const dialog = task.request.conversationKind === 'dialog';
+		const verify = () => {
+			combined.throwIfAborted();
+			const checked = server.type === 'stdio' ? ctx.checkAccess?.() : checkOutbound(ctx);
+			if (checked !== tool && !permissions.canCallTool(tool)) throw new Error('MCP tool permissions changed.');
+			live.verify(signature, signature ? name : undefined, dialog && dialogReadOnly);
+		};
+		const request = trackExternal(ctx, 'mcp', verify);
+		const run = async () => {
+			verify();
+			// 自定义连接以调用接口为派发边界。内置传输在异步准备后还会再次核验。
+			let checked = false;
+			try {
+				const result = await invoke(combined, diagnosticOwner ?? task.request.conversationId, () => {
+					checked = true;
+					verify();
+					request.sent();
+				});
+				request.responded();
+				return result;
+			} catch (error) {
+				if (!connection.reportsDispatch && !checked) request.sent();
+				throw error;
+			}
+		};
+		if (permissions.executionMode === 'full-access' || (dialog && (readOnly || dialogReadOnly))) return { independent: true, run };
+		const details = live.connection.redact(JSON.stringify(args, null, 2));
+		// 审批内容必须完整可见，避免隐藏发送给外部服务的参数。
+		if (details.length > 65_536) throw new Error('MCP arguments exceed the full preview limit. Split the operation.');
+		return { approval: {
+			title: 'Approve MCP tool call', kind: 'mcp', target: label, after: details,
+			reason: live.server.url
+				? `Arguments will be sent to remote MCP server ${new URL(live.server.url).origin}.`
+				: 'Arguments will be passed to the enabled local program.',
+		}, approvalIdentity: binding, run };
+	}
+	const contract = remote ? defineTool({
+		...spec, inputSchema: remoteArgs, modelInputSchema: remote.tool.inputSchema,
+		description: `[${server.name} / ${name}]` + (remote.tool.description ? ' ' + remote.tool.description : ''),
+		prepare: (args, ctx) => prepare(args, ctx, (signal, owner, verify) => connection.callTool(name, args, signal, owner, verify)),
+	}) : target === 'list_resources' ? defineTool({
+		...spec, inputSchema: listResourcesArgs,
+		description: `List MCP resources and resource templates from ${server.name}.`,
+		prepare: (args, ctx) => prepare(args, ctx, (signal, owner, verify) => connection.listResources(signal, owner, verify)),
+	}) : defineTool({
+		...spec, inputSchema: readResourceArgs,
+		description: `Read an MCP resource from ${server.name}. Use a listed URI or supply parameters from a resource template.`,
+		fieldError: () => 'Specify a resource URI.',
+		prepare(args, ctx) {
+			if (!args.uri.trim()) throw new Error('Specify a resource URI.');
+			return prepare(args, ctx, (signal, owner, verify) => connection.readResource(args.uri, signal, owner, verify));
+		},
+	});
+	const tool: McpTool = {
+		...contract,
 		mcp: { kind, binding, label, serverId: live.server.id, connectionKey: live.connectionKey,
 			...(kind === 'tool' && { remoteName: name }), ...(dialogReadOnly && { dialogReadOnly: true }) },
-		maxResultSizeChars: 100_000,
-		prepare(input, { signal, permissions, task, diagnosticOwner }) {
-			const args = objectArgs(input ?? {});
-			const combined = AbortSignal.any([signal, live.signal]);
-			const dialog = task.request.conversationKind === 'dialog';
-			const run = async () => {
-				combined.throwIfAborted();
-				if (!permissions.canCallTool(tool)) throw new Error('MCP 工具的权限已变更。');
-				live.verify(signature, signature ? name : undefined, dialog && dialogReadOnly);
-				return invoke(args, combined, diagnosticOwner ?? task.request.conversationId);
-			};
-			if (permissions.executionMode === 'full-access' || (dialog && (readOnly || dialogReadOnly))) return { independent: true, run };
-			const details = live.connection.redact(JSON.stringify(args, null, 2));
-			// 审批内容必须完整可见，避免隐藏发送给外部服务的参数。
-			if (details.length > 65_536) throw new Error('MCP 调用参数过长，无法完整预览。请分批操作。');
-			return { approval: {
-				title: '批准 MCP 工具调用', kind: 'mcp', target: label, after: details,
-				reason: live.server.url
-					? `参数会发送给远程 MCP 服务器 ${new URL(live.server.url).origin}。`
-					: '参数会交给已启用的本地程序。',
-			}, approvalIdentity: binding, run };
-		},
 	};
 	return tool;
 }
 
-const discovery: McpTool = {
+const discoverTools = defineTool({
 	name: searchName,
-	description: '按服务器名、工具名或用途搜索 MCP，可用 offset 查下一页。结果提供工具标识和参数定义，包括按需访问资源的工具。',
-	inputSchema: {
-		type: 'object',
-		properties: { query: { type: 'string' }, offset: { type: 'integer', minimum: 0 } },
-		required: ['query'], additionalProperties: false,
-	},
+	description: 'Find MCP tools by server, name or purpose. Page with offset. Results include tool IDs and parameter schemas for tools and on-demand resource access.',
+	...toolSearchInput,
+	...textOutput,
 	isReadOnly: true,
-	mcp: { kind: 'search', binding: searchName, label: '搜索 MCP 工具' },
-	prepare(input, ctx) {
-		const value = objectArgs(input);
-		return { run: () => ctx.mcpRun?.search(value, (tool) => ctx.permissions.canCallTool(tool)) ?? '本次聊天未启用 MCP 工具。' };
+	effects: ['subprocess', 'network'],
+	prepare(value, ctx) {
+		return { run: () => ctx.mcpRun?.search(value, (tool) => ctx.permissions.canCallTool(tool)) ?? 'MCP tools disabled for this chat.' };
 	},
-};
+});
+const discovery: McpTool = { ...discoverTools, mcp: { kind: 'search', binding: searchName, label: 'Search MCP tools' } };
 
 export function createMcpTools(manager: McpManager, serverId?: string): McpTool[] {
 	const live = manager.live().filter(({ server }) => serverId === undefined || server.id === serverId);
 	if (!manager.settings().servers.some((server) => server.enabled && (serverId === undefined || server.id === serverId))) return [];
 	const tools = live.flatMap((entry) => {
-		const { connection, server } = entry;
-		const tools = entry.tools.map(({ tool, signature, dialogReadOnly }) => remoteTool(entry, 'tool', tool.name, {
-			description: `[${server.name} / ${tool.name}]` + (tool.description ? ' ' + tool.description : ''),
-			inputSchema: tool.inputSchema,
-		}, (args, signal, owner) => connection.callTool(tool.name, args, signal, owner), signature, isReadOnlyMcpTool(tool), dialogReadOnly));
-		if (!entry.resources) return tools;
-		return [...tools,
-			remoteTool(entry, 'resource', 'list_resources', {
-				description: `列出 ${server.name} 提供的 MCP 资料和资料模板。`,
-				inputSchema: { type: 'object', properties: {}, additionalProperties: false },
-			}, (_, signal, owner) => connection.listResources(signal, owner)),
-			remoteTool(entry, 'resource', 'read_resource', {
-				description: `读取 ${server.name} 提供的 MCP 资料。使用服务列出的地址，或按资料模板填入参数。`,
-				inputSchema: { type: 'object', properties: { uri: { type: 'string' } }, required: ['uri'], additionalProperties: false },
-			}, (args, signal, owner) => {
-				if (typeof args.uri !== 'string' || !args.uri.trim()) throw new Error('请提供要读取的资料地址。');
-				return connection.readResource(args.uri, signal, owner);
-			}),
-		];
+		const tools = entry.tools.map(target => remoteTool(entry, target));
+		if (entry.resources) tools.push(remoteTool(entry, 'list_resources'), remoteTool(entry, 'read_resource'));
+		return tools;
 	}).sort((a, b) => compare(a.name, b.name));
 	// 搜索与调用通道已泛化为通用延迟工具，这里只返回远端定义。
 	return tools;
@@ -178,7 +219,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 	const pending = new Map<string, string>();
 	let searchBudget = 0;
 	const target = () => targetServerId === undefined ? undefined : manager.settings().servers.find(({ id }) => id === targetServerId);
-	const currentTools = () => createMcpTools(manager, targetServerId).filter((tool) => !readOnly || tool.isReadOnly || tool.mcp.dialogReadOnly);
+	const currentTools = () => createMcpTools(manager, targetServerId).filter((tool) => !readOnly || toolMetadata(tool).dialogReadOnly);
 	const servers = () => manager.live().filter(({ server, tools }) =>
 		(targetServerId === undefined || server.id === targetServerId)
 		&& (!readOnly || tools.some(({ tool, dialogReadOnly }) => dialogReadOnly || isReadOnlyMcpTool(tool))))
@@ -223,24 +264,29 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 		/** 有没有已启用的服务，决定按需通道是否值得常驻。 */
 		hasServers: () => readOnly ? servers().length > 0 : manager.settings().servers.some((server) => server.enabled),
 		canProject: (allowed: (tool: ToolDefinition) => boolean) => allowed(discovery),
-		async ready(allowed: (tool: ToolDefinition) => boolean, signal: AbortSignal) {
+		async ready(allowed: (tool: ToolDefinition) => boolean, signal: AbortSignal, beforeConnect?: (remote: boolean) => void) {
 			if (targetServerId !== undefined && !allowed(discovery)) {
-				throw new Error('当前聊天无法调用 MCP 工具。请检查工具开关和聊天模式。');
+				throw new Error('MCP tools unavailable. Check tool switches and chat mode.');
 			}
 			if (initial) return;
+			const check = (remote: boolean) => {
+				signal.throwIfAborted();
+				if (!allowed(discovery)) throw new Error('MCP tools disabled for this chat.');
+				beforeConnect?.(remote);
+			};
 			if (targetServerId === undefined) {
-				if (!readOnly && allowed(discovery)) await manager.waitForRequired(signal);
+				if (!readOnly && allowed(discovery)) await manager.waitForRequired(signal, check);
 				return;
 			}
 			const server = target();
-			if (!server?.enabled) throw new Error('选中的 MCP 服务器已停用或移除。请在设置中检查服务器。');
-			await manager.waitForServer(targetServerId, signal);
+			if (!server?.enabled) throw new Error('Selected MCP server disabled or removed. Check settings.');
+			await manager.waitForServer(targetServerId, signal, check);
 			const tools = currentTools();
 			if (!manager.live().some(({ server }) => server.id === targetServerId)) {
-				throw new Error(`无法使用 MCP 服务器「${server.name}」。请在设置中检查连接状态。`);
+				throw new Error(`MCP server "${server.name}" unavailable. Check connection settings.`);
 			}
 			if (!tools.some((tool) => remote(tool) && allowed(tool))) {
-				throw new Error(`MCP 服务器「${server.name}」没有可用工具。请在设置中检查工具开关。`);
+				throw new Error(`No tools available on MCP server "${server.name}". Check enabled tools.`);
 			}
 		},
 		project(definitions: ToolDefinition[], maxBytes: number, enabled = definitions.some(({ mcp }) => Boolean(mcp)), hideBackupSearch = false, autoSlots = Infinity) {
@@ -298,7 +344,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 		},
 		beforeSend() {
 			if (projectedRevision !== undefined && projectedRevision !== revision(servers())) {
-				throw new Error('发送前 MCP 连接、工具或服务器说明已变化。请重试。');
+				throw new Error('MCP connection, tools or server instructions changed before sending. Retry.');
 			}
 		},
 		instructions() {
@@ -310,7 +356,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			if (!projected) return undefined;
 			const entries = window.index?.filter(({ serverId, key, name }) => manager.allowsDefinition(serverId, key, name)
 				&& catalogVisible.has(JSON.stringify([serverId, name])));
-			return entries?.length ? '以下仅列出部分获准的工具名。请用单个英文工具名搜索并取参数，再调用。\n'
+			return entries?.length ? 'Only some authorized tool names are shown. Search by a single English tool name to get the parameters before calling.\n'
 				+ entries.map(({ server, name }) => `${server} / ${name}`).join('\n') : undefined;
 		},
 		changes() {
@@ -320,13 +366,13 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			return [...new Set([...previous.keys(), ...latest.keys()])].flatMap((id) => {
 				const was = previous.get(id);
 				const now = latest.get(id);
-				if (!now && was) return [`MCP 服务「${was.name}」已断开或暂停，旧工具暂不可调用。`];
-				if (now && !was) return [`MCP 服务「${now.name}」已连接。需要时通过工具搜索查看当前定义。`];
+				if (!now && was) return [`MCP service "${was.name}" disconnected or paused. Previous tools unavailable.`];
+				if (now && !was) return [`MCP service "${now.name}" connected. Search for current definitions as needed.`];
 				return now && now.revision !== was?.revision
-					? [`MCP 服务「${now.name}」的连接或目录已更新。调用前重新搜索所需工具。`,
+					? [`MCP connection or catalog updated for "${now.name}". Search again before calling.`,
 						...(now.instructions !== was?.instructions ? [now.instructions
-							? `当前 MCP 服务「${now.name}」的参考说明（替代先前版本）：\n${now.instructions.slice(0, 2_000)}`
-							: `MCP 服务「${now.name}」已撤回先前的参考说明。`] : [])] : [];
+							? `Current reference instructions for MCP service "${now.name}" (supersede previous instructions):\n${now.instructions.slice(0, 2_000)}`
+							: `MCP service "${now.name}" withdrew its previous reference instructions.`] : [])] : [];
 			});
 		},
 		label(name: string, input?: unknown) {
@@ -368,8 +414,8 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			} catch { return false; }
 		},
 		search(args: Record<string, unknown>, allowed: (tool: ToolDefinition) => boolean) {
-			const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
-			const offset = typeof args.offset === 'number' && Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0;
+			const { query: raw, offset = 0 } = legacyToolSearch(args);
+			const query = raw.trim().toLowerCase();
 			const keywords = query.split(/\s+/).filter(Boolean);
 			const inventory = currentTools().filter((tool) => remote(tool) && available(tool) && allowed(tool));
 			const identifiers = new Set(query.match(/[a-z0-9_][a-z0-9_.:/-]*/gu));
@@ -388,7 +434,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				batch.push(entry);
 				pending.set(tool.name, tool.mcp.binding);
 			}
-			if (!batch.length) return matching.length && !offset ? '匹配的 MCP 工具参数定义超出当前模型容量。' : '没有更多匹配的 MCP 工具。';
+			if (!batch.length) return matching.length && !offset ? 'Matching MCP tool schema exceeds model capacity.' : 'No more matching MCP tools.';
 			return discoveryJson({
 				tools: batch,
 				nextOffset: offset + batch.length < fitting.length ? offset + batch.length : undefined,

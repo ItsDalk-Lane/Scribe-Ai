@@ -10,7 +10,9 @@ import type { ExecutionMode, RunContext, ToolApproval, ToolLayer } from '../../t
 import { createToolLayer } from '..';
 import type { createMcpConnection } from '../external/mcpConnection';
 import { normalizeWebSearchSettings, WEB_SEARCH_PROVIDERS, type WebSearchProvider, type WebSearchSettings } from '../external/webSearchSettings';
+import { classifyTool, finalizeBehavior } from '../toolBehavior';
 import { createWebSearchService } from '../external/webTools';
+import { assertEnglishTool } from './toolLanguage';
 
 const query = 'Obsidian developer documentation plugin API';
 const resultUrl = 'https://docs.obsidian.md/';
@@ -173,7 +175,7 @@ void test('搜索服务按所选服务商发送参数，处理免费服务、协
 	while (calls.length < 5 && Date.now() < deadline) await setTimeout(10);
 	controller.abort();
 	assert.equal(calls.length, 5, 'the search request was not issued before the deadline');
-	assert.match((await pending).content, /任务已停止/);
+	assert.match((await pending).content, /Task stopped/);
 });
 
 void test('服务方失败时带上错误说明，并按状态码区分密钥余额、临时故障和不应原样重试', async () => {
@@ -186,22 +188,22 @@ void test('服务方失败时带上错误说明，并按状态码区分密钥余
 		return result.content;
 	};
 	for (const [status, body, expected] of [
-		[401, serverError('Authentication Fails, invalid api key'), /HTTP 401.*密钥缺失或无效.*服务说明：Authentication Fails, invalid api key/],
-		[402, serverError('Insufficient Balance'), /HTTP 402.*余额不足.*充值.*服务说明：Insufficient Balance/],
-		[429, '', /HTTP 429.*限速.*稍等后再重试/],
-		[504, '', /HTTP 504.*暂时不可用.*稍等后再重试/],
-		[400, serverError("'count' must be between 1 and 50"), /HTTP 400.*不修改请求请勿重试.*服务说明：'count' must be between 1 and 50/],
+		[401, serverError('Authentication Fails, invalid api key'), /HTTP 401.*Missing or invalid API key.*Service detail: Authentication Fails, invalid api key/],
+		[402, serverError('Insufficient Balance'), /HTTP 402.*Insufficient balance.*Add funds.*Service detail: Insufficient Balance/],
+		[429, '', /HTTP 429.*Rate limit.*Retry later/],
+		[504, '', /HTTP 504.*temporarily unavailable.*Retry later/],
+		[400, serverError("'count' must be between 1 and 50"), /HTTP 400.*Change the request before retrying.*Service detail: 'count' must be between 1 and 50/],
 	] as const) {
 		failWith(status, body);
 		assert.match(await failure(), expected, String(status));
 	}
 	// 服务方说明里带出密钥时抹掉；Tavily 把说明放在 detail 里。
 	failWith(401, serverError('rejected key deepseek-fixture'));
-	assert.match(await failure(), /服务说明：rejected key \[已隐藏\]/);
+	assert.match(await failure(), /Service detail: rejected key \[redacted\]/);
 	assert.doesNotMatch(await failure(), /deepseek-fixture/);
 	select('tavily');
 	failWith(401, JSON.stringify({ detail: { error: 'Tavily key invalid' } }));
-	assert.match(await failure(), /HTTP 401.*服务说明：Tavily key invalid/);
+	assert.match(await failure(), /HTTP 401.*Service detail: Tavily key invalid/);
 
 	// 成功结果里带出密钥同样抹掉，不让它进入模型上下文和对话记录。
 	select('deepseek');
@@ -210,7 +212,7 @@ void test('服务方失败时带上错误说明，并按状态码区分密钥余
 	const leaked = await call(layer, 'web_search', { query }, run);
 	assert.equal(leaked.isError, false);
 	assert.doesNotMatch(leaked.content, /deepseek-fixture/);
-	assert.match(leaked.content, /DeepSeek excerpt \[已隐藏\]/);
+	assert.match(leaked.content, /DeepSeek excerpt \[redacted\]/);
 });
 
 void test('解除搜索密钥链接后重开设置也不会复用模型密钥，重新链接后可搜索', async () => {
@@ -226,7 +228,7 @@ void test('解除搜索密钥链接后重开设置也不会复用模型密钥，
 	assert.equal(service.credentialId('zhipu-coding'), undefined);
 	assert.equal(layer.registry.find('web_search'), undefined);
 	const signal = new AbortController().signal;
-	await assert.rejects(service.test('zhipu-coding', signal), /关联 .*API 密钥/);
+	await assert.rejects(service.test('zhipu-coding', signal), /Link an API key for/);
 	assert.equal(calls.length, 0);
 
 	settings.webSearch!.credentialIds['zhipu-coding'] = 'zhipu-key';
@@ -247,7 +249,7 @@ void test('高级设置控制结果条数与摘要截断，截断处留下标记
 	longSummary('x'.repeat(300));
 	settings.webSearch!.summaryLimit = 50;
 	assert.equal(await firstSummary(), 'DeepSeek excerpt' + 'x'.repeat(34)
-		+ '…（摘要已截断，仅保留前 50 个字符，完整内容需打开来源链接）');
+		+ '… (summary truncated to 50 characters. Open the source link for full content.)');
 
 	settings.webSearch!.summaryLimit = 0;
 	assert.equal(await firstSummary(), 'DeepSeek excerpt' + 'x'.repeat(300));
@@ -283,7 +285,7 @@ void test('DeepSeek 搜索随请求附上触发它的原始问题并在审批中
 
 	assert.equal((await search({ instruction: long })).isError, false);
 	assert.equal(asked[0]?.originalQuestion, expected);
-	assert.match(asked[0]?.reason ?? '', /^搜索词和本轮原始问题会发送给 https:\/\/api\.deepseek\.com。$/);
+	assert.match(asked[0]?.reason ?? '', /^The search query and original question for this turn will be sent to https:\/\/api\.deepseek\.com\.$/);
 	assert.deepEqual(calls[0]?.args, { query, count: 5, need_content: false, ori_question: expected });
 
 	// 子助手用真实用户指令，而不是派工文字。
@@ -294,13 +296,13 @@ void test('DeepSeek 搜索随请求附上触发它的原始问题并在审批中
 	await search({ instruction: '   ' });
 	assert.deepEqual(calls[2]?.args, { query, count: 5, need_content: false });
 	assert.equal(asked[2]?.originalQuestion, undefined);
-	assert.match(asked[2]?.reason ?? '', /^搜索词会发送给 https:\/\/api\.deepseek\.com。$/);
+	assert.match(asked[2]?.reason ?? '', /^The search query will be sent to https:\/\/api\.deepseek\.com\.$/);
 
 	// 原始问题里带出密钥时不发送，卡片也如实说明只发搜索词。
 	await search({ instruction: '我的密钥是 deepseek-fixture，帮我查一下' });
 	assert.deepEqual(calls[3]?.args, { query, count: 5, need_content: false });
 	assert.equal(asked[3]?.originalQuestion, undefined);
-	assert.match(asked[3]?.reason ?? '', /^搜索词会发送给 https:\/\/api\.deepseek\.com。$/);
+	assert.match(asked[3]?.reason ?? '', /^The search query will be sent to https:\/\/api\.deepseek\.com\.$/);
 
 	settings.webSearch!.localization = '203.0.113.7';
 	await search({ instruction: '查一下' });
@@ -311,18 +313,20 @@ void test('DeepSeek 搜索随请求附上触发它的原始问题并在审批中
 	await search({ instruction: '查一下' });
 	assert.deepEqual(calls[5]?.args, { query, search_depth: 'basic', max_results: 5, auto_parameters: false });
 	assert.equal(asked[5]?.originalQuestion, undefined);
-	assert.match(asked[5]?.reason ?? '', /^搜索词会发送给 https:\/\/api\.tavily\.com。$/);
+	assert.match(asked[5]?.reason ?? '', /^The search query will be sent to https:\/\/api\.tavily\.com\.$/);
 });
 
 void test('只有选择 DeepSeek 时搜索工具才说明原始问题、搜索语法和结果字段', () => {
 	const { select, layer } = fixture();
 	select('tavily');
 	const plain = layer.registry.find('web_search')?.description ?? '';
-	assert.equal(/site:|原始问题|rerank_score/u.test(plain), false);
+	assert.equal(/site:|original question|rerank_score/u.test(plain), false);
 	select('deepseek');
 	const rich = layer.registry.find('web_search')?.description ?? '';
+	assertEnglishTool(layer.registry.find('web_search')!);
+	assertEnglishTool(layer.registry.find('web_fetch')!);
 	assert.ok(rich.startsWith(plain));
-	for (const term of ['site:github.com', '-site:example.com', 'lang:zh,en', 'after:2025-01-01', 'before:2026-06-01', '原始问题', 'authority', 'rerank_score', 'site_name']) {
+	for (const term of ['site:github.com', '-site:example.com', 'lang:zh,en', 'after:2025-01-01', 'before:2026-06-01', 'original question', 'authority', 'rerank_score', 'site_name']) {
 		assert.ok(rich.includes(term), term);
 	}
 });
@@ -349,10 +353,10 @@ void test('只有 DeepSeek 提供网页抓取：公网链接才进入审批，�
 	const denied = await call(layer, 'web_fetch', { url: `${pageUrl}#anchor` }, await runContext('ask'), async (approval) => { asked.push(approval); return false; });
 	assert.equal(denied.isError, true);
 	assert.equal(asked[0]?.kind, 'web-fetch');
-	assert.equal(asked[0]?.title, '批准抓取网页');
+	assert.equal(asked[0]?.title, 'Approve web fetch');
 	assert.equal(asked[0]?.target, 'DeepSeek');
 	assert.equal(asked[0]?.after, pageUrl, '锚点不发送');
-	assert.match(asked[0]?.reason ?? '', /^链接会发送给 https:\/\/api\.deepseek\.com，由对方抓取网页并返回正文。$/);
+	assert.match(asked[0]?.reason ?? '', /^The URL will be sent to https:\/\/api\.deepseek\.com to fetch and return the page text\.$/);
 	assert.equal(calls.length, 0, '拒绝后不发送');
 
 	// 审批后才改换服务商，发送前的复核会拦下。
@@ -369,7 +373,7 @@ void test('只有 DeepSeek 提供网页抓取：公网链接才进入审批，�
 	// 网页正文里带出密钥时同样抹掉。
 	setPage('token deepseek-fixture here');
 	const masked = await call(layer, 'web_fetch', { url: pageUrl }, await runContext('full-access'));
-	assert.deepEqual(JSON.parse(masked.content), { source: 'DeepSeek', url: pageUrl, title: 'Obsidian', content: 'token [已隐藏] here' });
+	assert.deepEqual(JSON.parse(masked.content), { source: 'DeepSeek', url: pageUrl, title: 'Obsidian', content: 'token [redacted] here' });
 });
 
 void test('抓取失败时区分没有正文、安全策略与限速，完全访问不再审批，取消不留下结果', async () => {
@@ -379,15 +383,15 @@ void test('抓取失败时区分没有正文、安全策略与限速，完全访
 	const grab = async () => call(layer, 'web_fetch', { url: pageUrl }, await runContext('full-access', { signal: pendingSignal }),
 		async () => assert.fail('完全访问不应再次审批'));
 	setPage('  ');
-	assert.match((await grab()).content, /没有返回可用的正文/);
+	assert.match((await grab()).content, /No usable page text returned/);
 	// 抓取走自己的地址，不落到搜索接口上。
 	assert.deepEqual(calls.map(({ destination }) => destination), [fetchEndpoint]);
 	failWith(404, serverError('Failed to fetch'));
-	assert.match((await grab()).content, /HTTP 404.*抓不到可用的网页正文.*服务说明：Failed to fetch/);
+	assert.match((await grab()).content, /HTTP 404.*No usable page text.*Service detail: Failed to fetch/);
 	failWith(403, '');
-	assert.match((await grab()).content, /HTTP 403.*安全策略拒绝/);
+	assert.match((await grab()).content, /HTTP 403.*denied by service safety policy/);
 	failWith(429, '');
-	assert.match((await grab()).content, /HTTP 429.*限速.*稍等后再重试/);
+	assert.match((await grab()).content, /HTTP 429.*Rate limit.*Retry later/);
 	failWith(undefined);
 	waitForAbort();
 	const controller = new AbortController();
@@ -398,7 +402,7 @@ void test('抓取失败时区分没有正文、安全策略与限速，完全访
 	while (calls.length < 5 && Date.now() < deadline) await setTimeout(10);
 	controller.abort();
 	assert.equal(calls.length, 5, 'the fetch request was not issued before the deadline');
-	assert.match((await pending).content, /任务已停止/);
+	assert.match((await pending).content, /Task stopped/);
 });
 
 void test('搜索结果个数、截断长度和本地化 IP 在旧配置缺失或无效时回落默认值', () => {
@@ -482,10 +486,12 @@ void test('长搜索按相关原文节选，序号只在原任务和原配置下
 	assert.doesNotMatch(result.content, /deepseek-fixture|\\u[dD][89a-fA-F]/u);
 	const expand = (indices: unknown, ctx = run) =>
 		call(layer, 'web_search', { ...input, expand: indices }, ctx, () => assert.fail('展开不得再次申请联网'));
+	run.permissions.canSendOutbound = () => false;
 	const full = await expand([4, 2, 4]);
+	run.permissions.canSendOutbound = () => true;
 	assert.equal(full.isError, false, full.content.slice(0, 100));
 	assert.deepEqual((JSON.parse(full.content) as { results: unknown[] }).results, [4, 2].map(i =>
-		({ index: i, ...rows[i - 1], summary: rows[i - 1]!.summary.replace('deepseek-fixture', '[已隐藏]') })));
+		({ index: i, ...rows[i - 1], summary: rows[i - 1]!.summary.replace('deepseek-fixture', '[redacted]') })));
 	assert.equal((await expand([2], await runContext('ask'))).isError, true);
 	for (const bad of [[], 1, [6], [0], [2, '3']]) assert.equal((await expand(bad)).isError, true);
 	settings.webSearch!.summaryLimit = 50;
@@ -495,4 +501,65 @@ void test('长搜索按相关原文节选，序号只在原任务和原配置下
 	const unlimited = await call(layer, 'web_search', input, run);
 	assert.doesNotMatch(unlimited.content, /shortened|deepseek-fixture/u);
 	assert.match(unlimited.content, /🌱{3300}/u);
+});
+
+void test('网页缓存展开不产生外发，联网搜索保留网络影响，两者均保持串行', async () => {
+	const { layer, select, calls } = fixture();
+	select('exa');
+	const ctx = { ...await runContext('full-access'), app: {} as App };
+	const tool = layer.registry.find('web_search')!;
+	for (const input of [{ query }, { query, expand: [1] }]) {
+		const initial = classifyTool(tool, input, ctx);
+		const prepared = await tool.prepare(input, ctx);
+		const final = finalizeBehavior(tool, initial, prepared);
+		assert.deepEqual(initial.effects, input.expand ? [] : ['network']);
+		assert.deepEqual(final.effects, initial.effects);
+		assert.equal(final.parallel, false);
+	}
+	assert.equal(calls.length, 0);
+});
+
+void test('切换搜索服务动态更新声明，已准备用旧凭据的搜索和抓取不会发出', async () => {
+	const { select, layer, calls } = fixture();
+	select('deepseek');
+	const tool = layer.registry.find('web_search')!;
+	const grab = layer.registry.find('web_fetch')!;
+	const ctx = { ...await runContext('ask'), app: {} as App };
+	assert.match(tool.description, /original question/u);
+	const queryOp = await tool.prepare({ query: '   资料   ', expand: undefined, legacy: true }, ctx);
+	const pageOp = await grab.prepare({ url: '  ' + pageUrl + '#section ' }, ctx);
+	assert.equal(queryOp.approval?.after, '资料');
+	assert.equal(pageOp.approval?.after, pageUrl);
+	select('tavily');
+	assert.doesNotMatch(tool.description, /original question/u);
+	assert.equal(layer.registry.find('web_fetch'), undefined);
+	for (const op of [queryOp, pageOp]) await assert.rejects(async () => op.run(), /changed/u);
+	assert.equal(calls.length, 0);
+});
+
+void test('搜索按 Unicode 字符计数，展开索引、外发权限、密钥和公开地址在发送前核验', async () => {
+	const { select, layer, calls, setPage } = fixture();
+	select('deepseek');
+	const ctx = await runContext('ask');
+	const search = layer.registry.find('web_search')!;
+	const fetch = layer.registry.find('web_fetch')!;
+	const disabled = { ...ctx, app: {} as App, permissions: { ...ctx.permissions, canSendOutbound: () => false } };
+	for (const tool of [search, fetch]) assert.throws(() => tool.prepare(null, disabled), /disabled/u);
+	const short = await fetch.prepare({ url: 'http:.a' }, { ...ctx, app: {} as App });
+	assert.equal(short.approval?.after, 'http://.a/');
+	const blocked = async () => assert.fail('无效参数不应进入审批');
+	for (const input of [{ query: '🍃'.repeat(129) }, { query: 'deepseek-fixture' }, { query, expand: [Number.MAX_SAFE_INTEGER + 1] }]) {
+		assert((await call(layer, 'web_search', input, ctx, blocked)).isError);
+	}
+	for (const url of ['http://localhost', 'http://127.0.0.1/', pageUrl + '?key=deepseek-fixture']) {
+		assert((await call(layer, 'web_fetch', { url }, ctx, blocked)).isError);
+	}
+	assert.equal(calls.length, 0);
+	const valid = await call(layer, 'web_search', { query: '   ' + '🍃'.repeat(128) + '   ' }, ctx);
+	assert.equal(valid.isError, false, valid.content);
+	setPage('普通正文 deepseek-fixture');
+	const result = await call(layer, 'web_fetch', { url: pageUrl }, ctx);
+	assert.match(result.content, /普通正文 \[redacted\]/u);
+	assert.doesNotMatch(result.content, /deepseek-fixture/u);
+	assert.equal(calls.length, 2);
 });

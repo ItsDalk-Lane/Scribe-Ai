@@ -20,6 +20,11 @@ export function fileVersion({ stat }: ResolvedToolPath): string | undefined {
 	return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
 }
 
+export function sameVersion(now: Stats, before: Stats): boolean {
+	return now.isFile() && now.nlink === 1 && now.dev === before.dev && now.ino === before.ino
+		&& now.size === before.size && now.mtimeMs === before.mtimeMs && now.ctimeMs === before.ctimeMs;
+}
+
 /** 目录范围按路径段判断，避免同名前缀混入。 */
 function relativeWithin(directory: string, target: string): string | undefined {
 	const suffix = relative(directory, target);
@@ -43,14 +48,14 @@ export function normalizeVaultRelativePath(path: string): string | undefined {
 }
 
 export function toolAbsolutePath(cwd: string, input: string): string {
-	if (!input.trim() || input.includes('\0')) throw new Error('文件路径无效。');
+	if (!input.trim() || input.includes('\0')) throw new Error('Invalid file path.');
 	if (process.platform === 'win32') {
 		const windowsPath = input.replace(/\//g, '\\');
 		if (/^\\\\[?.]\\/.test(windowsPath) || /^[A-Za-z]:(?!\\)/.test(windowsPath)
 			|| windowsPath.replace(/^[A-Za-z]:/, '').includes(':')
 			|| windowsPath.split('\\').some((part) => part !== '.' && part !== '..'
 				&& (/[. ]$/.test(part) || /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³])(?:\.|$)/i.test(part)))) {
-			throw new Error('文件路径无效。');
+			throw new Error('Invalid file path.');
 		}
 	}
 	return resolve(cwd, input);
@@ -93,7 +98,7 @@ export async function resolveToolPath(
 		if (!limited || target === requestedPath) return;
 		const inScope = isWithinPath(canonicalVault, target) || (canonicalVault !== ctx.cwd && isWithinPath(ctx.cwd, target));
 		if ((requestedVaultPath !== undefined) !== inScope) {
-			throw new Error(generic ? '链接不能跨越工作区边界。请直接指定目标路径。' : '链接不能跨越笔记库边界。请直接指定目标路径。');
+			throw new Error(generic ? 'Links cannot cross workspace boundaries. Specify the target path directly.' : 'Links cannot cross vault boundaries. Specify the target path directly.');
 		}
 	};
 	let requiresApproval = false;
@@ -105,7 +110,7 @@ export async function resolveToolPath(
 			requiresApproval = true;
 			return;
 		}
-		throw new Error('此路径未包含在本次任务授权的资料中。');
+		throw new Error('Path is outside the materials authorized for this task.');
 	};
 	if (!cachePath) checkPermission(requestedPath);
 	let absolutePath: string;
@@ -113,23 +118,23 @@ export async function resolveToolPath(
 	try {
 		absolutePath = await realpath(requestedPath);
 		if (cachePath) {
-			if (relative(cachePath, absolutePath) !== '') throw new Error('缓存文件的位置已变化。');
+			if (relative(cachePath, absolutePath) !== '') throw new Error('Cached file moved.');
 		} else {
 			checkLinkScope(absolutePath);
 			checkPermission(absolutePath);
 		}
 		fileStat = await stat(absolutePath);
-		if (cachePath && (!fileStat.isFile() || fileStat.nlink !== 1)) throw new Error('缓存文件的位置无效。');
+		if (cachePath && (!fileStat.isFile() || fileStat.nlink !== 1)) throw new Error('Invalid cached file location.');
 	} catch (error) {
 		if (!hasFileErrorCode(error, 'ENOENT')) throw error;
-		if (!options?.allowMissing) throw new Error('指定的文件或文件夹不存在。');
+		if (!options?.allowMissing) throw new Error('File or directory does not exist.');
 		const existing = await lstat(requestedPath).catch((failure: unknown) => {
 			if (!hasFileErrorCode(failure, 'ENOENT')) throw failure;
 			return undefined;
 		});
-		if (existing) throw new Error('目标已存在或指向不存在的位置。');
+		if (existing) throw new Error('Target exists or points to a missing location.');
 		const parent = await realpath(dirname(requestedPath)).catch((failure: unknown) => {
-			if (hasFileErrorCode(failure, 'ENOENT')) throw new Error('父目录不存在。写文件不会自动建目录。若用户未指定该子目录，可直接在获准的已有目录中使用文件名前缀。');
+			if (hasFileErrorCode(failure, 'ENOENT')) throw new Error('Parent directory does not exist. Writes do not create folders. If the user did not specify this subdirectory, use a filename prefix in an authorized existing folder.');
 			throw failure;
 		});
 		absolutePath = resolve(parent, basename(requestedPath));
@@ -137,7 +142,7 @@ export async function resolveToolPath(
 		checkPermission(absolutePath);
 	}
 	if (operation === 'write' && fileStat?.isFile() && fileStat.nlink > 1) {
-		throw new Error('此文件有多个硬链接，无法单独修改这个位置。');
+		throw new Error('Multiple hard links prevent editing this location independently.');
 	}
 	ctx.signal.throwIfAborted();
 	const vaultPath = absolutePath === requestedPath ? canonicalRelative : vaultRelative(canonicalVault, absolutePath);
@@ -152,9 +157,21 @@ export async function recheckToolPath(
 		...options, requestApproval: path.requiresApproval, readCache: path.cacheOutput,
 	});
 	if (current.absolutePath !== path.absolutePath || current.stat?.ino !== path.stat?.ino || current.stat?.dev !== path.stat?.dev) {
-		throw new Error('文件或文件夹的位置或状态已变化，请重新确认。');
+		throw new Error('File or folder location or state changed. Confirm again.');
 	}
 	return current;
+}
+
+/** 写入回调可能在宿主队列中等待。这里只复用原来已审批的同一目标，不再申请权限。 */
+export function checkFileCommit(ctx: Pick<ToolContext, 'signal' | 'permissions' | 'checkAccess'>, path: ResolvedToolPath) {
+	ctx.signal.throwIfAborted();
+	ctx.checkAccess?.();
+	const { permissions } = ctx;
+	for (const target of new Set([path.requestedPath, path.absolutePath])) {
+		if (!permissions.canWrite(target) && !(path.requiresApproval && permissions.canRequestPath?.(target, 'write'))) {
+			throw new Error('File write permission changed.');
+		}
+	}
 }
 
 export async function openToolFile(path: ResolvedToolPath) {
@@ -163,7 +180,7 @@ export async function openToolFile(path: ResolvedToolPath) {
 		const current = await file.stat();
 		if (!current.isFile() || current.ino !== path.stat?.ino || current.dev !== path.stat?.dev
 			|| (path.cacheOutput && current.nlink !== 1)) {
-			throw new Error('文件位置或状态已变化，请重新确认。');
+			throw new Error('File location or state changed. Confirm again.');
 		}
 		return { file, size: current.size };
 	} catch (error) {
@@ -212,6 +229,6 @@ export function assertReadAccess(ctx: ToolContext, path: ResolvedToolPath, from?
 	const range = from === undefined ? undefined : authorizedLineRange(ctx, path);
 	if (!allowed(path.absolutePath) || (path.requestedPath !== path.absolutePath && !allowed(path.requestedPath))
 		|| (range && from !== undefined && (from < range[0] || (to ?? Infinity) > range[1]))) {
-		throw new Error('读取期间文件或行范围的授权已变化，请按当前权限重新读取。');
+		throw new Error('File or line access changed during reading. Reread under current permissions.');
 	}
 }

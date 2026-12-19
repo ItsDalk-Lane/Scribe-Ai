@@ -42,5 +42,5 @@ export function searchPreview<T extends { summary: string }>(query: string, rows
 		shortened.push(i + 1);
 		return { ...row, summary: excerpt(chars, cap, terms) };
 	});
-	return { results, shortened, hint: 'shortened 为节选序号（从1起）。需要时用原 query 和 expand:[序号] 在本任务内展开已取摘要，无需联网。' };
+	return { results, shortened, hint: 'shortened lists 1-based excerpt indices. Use the original query with expand:[index] in this task to expand cached summaries without network access.' };
 }

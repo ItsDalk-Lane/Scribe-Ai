@@ -1,16 +1,23 @@
+import { deferredToolNames } from './toolCatalog';
+export { deferredToolNames } from './toolCatalog';
+import { checkOutbound } from './toolErrors';
+import { adaptInvocation } from './toolCompatibility';
 import { conversationSearch, conversationToolNames } from './conversationTools';
 import { isDeepStrictEqual } from 'node:util';
-import { toolExecutionInput } from './support/toolInput';
+import { createForwardParser, defineTool, objectSchema, textOutput } from './defineTool';
+import { registerModule, unscopedTool } from './toolRegistry';
+import { modelToolSpec, toolExecutionInput } from './support/toolInput';
 import { obsidianSearchToolName } from './workspaceTools';
 import { viewerEnabled } from './external/browserHost';
-import { browserToolNames, requestedTool, toolKeywords } from './toolDiscovery';
+import { browserToolNames, requestedTool, toolKeywords, toolSearchInput } from './toolDiscovery';
 import { sceneTools } from './toolVisibility';
-import type { Message, ToolContext, ToolDefinition, ToolModule } from '../types';
+import type { Message, RegisteredTool, ToolContext, ToolDefinition, ToolModule } from '../types';
 
 export const deferredSearchName = 'search_tools';
 export const deferredInvokeName = 'call_tool';
 
 interface ToolSearchPage {
+	notice?: string;
 	tools: unknown[];
 	offset?: number;
 	nextOffset?: number;
@@ -21,31 +28,25 @@ function searchJson(page: ToolSearchPage): string {
 }
 
 /** 兼容既有调用通道，其他本机工具通过搜索直接加载独立定义，不经通道执行。 */
-export const deferredToolNames: ReadonlySet<string> = new Set([...conversationToolNames, 'list_skills', ...browserToolNames]);
-
 export function isDeferredTool(name: string): boolean {
 	return deferredToolNames.has(name);
 }
 
-function objectArgs(input: unknown): Record<string, unknown> {
-	if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('工具参数必须是对象。');
-	return input as Record<string, unknown>;
-}
+const invokeSchema = objectSchema({
+	name: { type: 'string' }, arguments: { type: 'object', additionalProperties: true },
+}, ['name', 'arguments']);
+
+const parseInvocation = createForwardParser(invokeSchema, adaptInvocation);
 
 /** 执行时按同一套场景重新判定，避免沿用组装请求时的旧许可。 */
 function candidates(all: readonly ToolDefinition[], ctx: ToolContext): ToolDefinition[] {
-	return sceneTools(all, ctx).filter(tool => !tool.mcp && tool.name !== deferredSearchName && tool.name !== deferredInvokeName
-		&& ctx.permissions.canCallTool(tool));
-}
-
-function definition(tool: ToolDefinition) {
-	return { name: tool.name, description: tool.description, inputSchema: tool.inputSchema };
+	return sceneTools(all, ctx, 'execute').filter(tool => !tool.mcp && tool.name !== deferredSearchName && tool.name !== deferredInvokeName);
 }
 
 export function replayDeferredSearch(content: string, builtins: readonly ToolDefinition[],
 	mcp: ToolContext['mcpRun'], allowed: ToolContext['permissions']['canCallTool']): string {
 	if (!content.startsWith('{')) return content;
-	const unavailable = '按需工具定义已变更或不再获准。需要时请重新搜索。';
+	const unavailable = 'Deferred tool changed or access revoked. Search again if needed.';
 	try {
 		const page = JSON.parse(content) as ToolSearchPage;
 		if (!Array.isArray(page.tools)) return unavailable;
@@ -54,7 +55,7 @@ export function replayDeferredSearch(content: string, builtins: readonly ToolDef
 			if ('tool' in entry) return mcp?.canReplay(JSON.stringify({ tools: [entry] }), allowed) === true;
 			const builtin = builtins.find(({ name, mcp }) => !mcp && name === entry.name && name !== deferredInvokeName && name !== deferredSearchName);
 			return Boolean(builtin && allowed(builtin) && (isDeepStrictEqual(entry, { name: builtin.name, direct: true })
-				|| (isDeferredTool(builtin.name) && isDeepStrictEqual(entry, definition(builtin)))));
+				|| (isDeferredTool(builtin.name) && isDeepStrictEqual(entry, modelToolSpec(builtin)))));
 		});
 		if (tools.length === page.tools.length) return content;
 		// 筛掉条目后，原始续页位置仍保留，但剩余条目不再对应连续偏移。
@@ -92,6 +93,11 @@ export function discoveredTools(current: readonly Message[]): Set<string> | unde
 function relevance(tool: ToolDefinition, words: string[], conversations: ReadonlySet<string> | undefined): number {
 	const name = tool.name.toLowerCase();
 	if (words.includes(name)) return 100;
+	const phrase = words.join(' ');
+	if ((tool.name === 'ReadFiles' || tool.name === 'BatchFiles' || tool.name === 'BatchTasks' || tool.name === 'Bash' || tool.name === 'PowerShell')
+		&& requestedTool(tool.name, phrase)) return 89;
+	if (tool.name === 'ArchiveConversations' && conversations?.has(tool.name)) return 96;
+	if (tool.name === 'run_code' && requestedTool(tool.name, phrase)) return 87;
 	if (conversations) {
 		if (tool.name === 'SearchChatHistory' && /(?:历史|记录|本轮|当前|history|current)/iu.test(words.join(' '))) return 95;
 		return conversations.has(tool.name) ? 90 : 0;
@@ -100,7 +106,6 @@ function relevance(tool: ToolDefinition, words: string[], conversations: Readonl
 	const description = (name + ' ' + keywords + ' ' + tool.description).toLowerCase();
 	if (words.every(word => keywords.includes(word) || name.includes(word))) return 70;
 	if (words.every(word => description.includes(word))) return 50;
-	const phrase = words.join(' ');
 	const tokens = new Set(phrase.match(/[a-z_]\w*/gu));
 	if (tokens.has(name)) return 85;
 	// 区分创建目录、写文件和建待办。仍只在当前场景可用且获准的候选中排序。
@@ -120,19 +125,60 @@ function relevance(tool: ToolDefinition, words: string[], conversations: Readonl
 	return 0;
 }
 
+/** 通道只解析一层。内置参数去掉模型意图，远端同名字段属于服务自身。 */
+export function resolveDeferred(input: unknown, ctx: ToolContext, lookup: (name: string) => RegisteredTool | undefined) {
+	const args = parseInvocation(input, ctx.callOrigin);
+	const target = resolveDeferredTarget(args.name, ctx, lookup);
+	return { target, route: args.name, input: target.tool.mcp ? args.arguments : toolExecutionInput(args.arguments, ctx.callOrigin) };
+}
+
+/** 复用已校验的路由名，每次都按当前场景、权限和连接重新绑定目标。 */
+export function resolveDeferredTarget(name: string, ctx: ToolContext, lookup: (name: string) => RegisteredTool | undefined) {
+	if (name === obsidianSearchToolName && ctx.task.request.workspace?.mode === 'directory') {
+		throw new Error('Unavailable in generic workspace mode.');
+	}
+	const target = isDeferredTool(name) ? lookup(name) : undefined;
+	if (!target && !isDeferredTool(name) && !name.startsWith('mcp__')) {
+		const direct = lookup(name);
+		if (direct && !direct.tool.mcp && candidates([direct.tool], ctx).length) {
+			throw new Error(`Call ${name} directly by name, without call_tool. No further search needed.`);
+		}
+	}
+	if (target && candidates([target.tool], ctx).length) {
+		return target;
+	}
+	// 远端按需选择和直接加载分别绑定，轻应用还可能限定服务范围。
+	// 只在本次同步解析内复用同一对象的裁决，适配器返回其他对象时必须再核对。
+	let checked: ToolDefinition | undefined;
+	const remote = ctx.mcpRun?.resolve(name, tool => {
+		const allowed = ctx.permissions.canCallTool(tool);
+		checked = allowed ? tool : undefined;
+		return allowed;
+	});
+	if (remote?.mcp && remote.name === name && (remote === checked || ctx.permissions.canCallTool(remote))) {
+		return unscopedTool(remote);
+	}
+	throw new Error('Unavailable tool or undiscovered MCP tool. Use search_tools first.');
+}
+
 export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule {
-	return () => [{
+	const search = defineTool({
 		name: deferredSearchName,
-		description: '按用途或名称找工具，可空格分隔多个名称。direct=true 的工具下一步直接调用，返回参数定义的用 call_tool。用原查询和 nextOffset 翻页。',
-		inputSchema: { type: 'object', properties: { query: { type: 'string' }, offset: { type: 'integer', minimum: 0 } },
-			required: ['query'], additionalProperties: false },
+		description: 'Search by purpose or names. Call direct=true by name, others via call_tool. Page with query and nextOffset.',
+		...toolSearchInput,
+		...textOutput,
 		isReadOnly: true,
+		effects: ['history-read', 'network', 'subprocess'],
 		concurrentSafe: true,
+		classify(_input, ctx) {
+			// 本机目录可并发。连接服务可能启动进程或发起网络请求。
+			return ctx.mcpRun?.hasServers() ? { parallel: false } : { parallel: true, effects: ['history-read'] };
+		},
 		prepare(input, ctx) {
-			const args = objectArgs(input);
-			const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
-			if (query.length > 512) throw new Error('请用 512 个字符以内的用途或工具名称查询。');
-			const offset = typeof args.offset === 'number' && Number.isSafeInteger(args.offset) && args.offset >= 0 ? args.offset : 0;
+			const localOnly = !ctx.mcpRun?.hasServers();
+			const query = input.query.trim().toLowerCase();
+			if (query.length > 512) throw new Error('Search by purpose or tool name in at most 512 characters.');
+			const offset = input.offset ?? 0;
 			const words = query.split(/[\s,，、]+/u).filter(Boolean);
 			const conversations = conversationSearch(query);
 			return { run: async () => {
@@ -141,7 +187,8 @@ export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule 
 				const available = candidates(definitions, ctx);
 				const invoke = definitions.find(tool => tool.name === deferredInvokeName);
 				const channel = Boolean(invoke && allowed(invoke));
-				const exact = words.length > 0 && words.every(word => available.some(tool => tool.name.toLowerCase() === word));
+				// 精确工具名即使刚被撤权，也不能退化成在其他工具的说明文字中模糊搜索。
+				const exact = words.length > 0 && words.every(word => definitions.some(tool => !tool.mcp && tool.name.toLowerCase() === word));
 				const ranked = available.map(tool => ({ tool, rank: relevance(tool, words, conversations) }))
 					.filter(({ rank }) => exact ? rank === 100 : rank > 0)
 					.sort((a, b) => b.rank - a.rank);
@@ -150,15 +197,21 @@ export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule 
 				const matching = ranked.filter(({ rank }) => rank >= threshold);
 				const batch = matching.slice(offset, offset + 5).map(({ tool }) => {
 					const directBrowser = browserToolNames.has(tool.name) && ctx.app && viewerEnabled(ctx.app);
-					return channel && isDeferredTool(tool.name) && !directBrowser ? definition(tool) : { name: tool.name, direct: true };
+					const directChat = ctx.callOrigin === 'model' && conversationToolNames.has(tool.name);
+					return channel && isDeferredTool(tool.name) && !directBrowser && !directChat ? modelToolSpec(tool) : { name: tool.name, direct: true };
 				});
 				if (offset + batch.length < matching.length) {
 					return searchJson({ tools: batch, offset, nextOffset: offset + batch.length });
 				}
 				// 统一偏移先经过内置候选，再进入 MCP 目录。MCP 的页长可能还受参数预算限制。
-				const remoteSearch = !exact && channel && ctx.mcpRun?.canProject(allowed) ? ctx.mcpRun : undefined;
+				// 准备时只获本地并发资格的调用不能在启动后升级到外部连接，也不能重放已执行的组员。
+				if (localOnly && !exact && channel && ctx.mcpRun?.hasServers()) {
+					const notice = 'MCP configuration changed. Only local tools searched. Search again for server tools.';
+					return batch.length ? searchJson({ tools: batch, notice }) : notice;
+				}
+				const remoteSearch = !localOnly && !exact && channel && ctx.mcpRun?.canProject(allowed) ? ctx.mcpRun : undefined;
 				// 冷启动时本机已有可用结果，无需为检索本机能力等待外部服务。已连接的候选仍一起返回。
-				if (!batch.length && remoteSearch?.hasServers()) await remoteSearch.ready(allowed, ctx.signal);
+				if (!batch.length && remoteSearch?.hasServers()) await remoteSearch.ready(allowed, ctx.signal, remote => remote ? checkOutbound(ctx) : ctx.checkAccess?.());
 				const mcp = remoteSearch?.search({ query, offset: Math.max(0, offset - matching.length) }, allowed);
 				if (mcp?.startsWith('{')) {
 					const remote = JSON.parse(mcp) as ToolSearchPage;
@@ -166,34 +219,24 @@ export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule 
 						nextOffset: remote.nextOffset === undefined ? undefined : matching.length + remote.nextOffset });
 				}
 				if (batch.length) return searchJson({ tools: batch, offset });
-				return mcp ?? '没有更多匹配的按需工具。';
+				return mcp ?? 'No more matching deferred tools.';
 			} };
 		},
-	}, {
+	});
+	const invoke = defineTool({
 		name: deferredInvokeName,
-		description: '调用查询到的工具，arguments 不含 intent。沿用真实权限与审批。',
-		inputSchema: { type: 'object', properties: { name: { type: 'string' }, arguments: { type: 'object', additionalProperties: true } },
-			required: ['name', 'arguments'], additionalProperties: false },
+		description: 'Invoke a discovered tool. Omit intent from arguments. Its permissions and approvals still apply.',
+		inputSchema: invokeSchema,
+		...textOutput,
+		asyncPreparation: true,
 		isReadOnly: false,
+		effects: ['tool-call'],
 		// 通道可能触达删除对话这类不可逆操作，按最高风险标记。
 		destructive: true,
 		maxResultSizeChars: 100_000,
-		async prepare(input, ctx) {
-			const args = objectArgs(input);
-			if (typeof args.name !== 'string') throw new Error('请提供要调用的工具名。');
-			if (args.name === obsidianSearchToolName && ctx.task.request.workspace?.mode === 'directory') {
-				throw new Error('该能力在通用工作区模式下不可用。');
-			}
-			const builtin = isDeferredTool(args.name) && candidates(all(), ctx).find((tool) => tool.name === args.name);
-			if (builtin) {
-				if (!ctx.permissions.canCallTool(builtin)) throw new Error('当前任务无法调用这个工具。');
-				return { ...await builtin.prepare(toolExecutionInput(args.arguments ?? {}), { ...ctx, toolName: builtin.name }), resolvedTool: builtin };
-			}
-			const remote = ctx.mcpRun?.resolve(args.name, (tool) => ctx.permissions.canCallTool(tool));
-			if (remote) return { ...await remote.prepare(objectArgs(args.arguments ?? {}), { ...ctx, toolName: remote.name }), resolvedTool: remote };
-			throw new Error('当前场景没有这个工具，或 MCP 工具尚未搜索。请先用 search_tools 查询。');
-		},
-	}];
+		prepare() { throw new Error('Deferred tools must run through the executor.'); },
+	});
+	return registerModule('channel', () => [search, { ...invoke }]);
 }
 /** 历史记录与界面按真实工具名判断，经通道调用时先解包。 */
 export function unwrapToolCall<T extends { name: string; input?: unknown }>(call: T): T {

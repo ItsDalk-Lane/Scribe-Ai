@@ -210,15 +210,15 @@ export function createSkillLibrary(vaultRoot: string, options: DependencyChecks 
 		}),
 		searchSystem: async (signal) => searchSystemSkills({ skillsDirectory: directory, installed: await queued(list), signal }),
 		previewLocal: async (path, kind = 'local', signal) => { const pkg = await readSkillPackage(path, kind, signal); return queued(() => preview(pkg)); },
-		previewGithub: async (url, signal) => { const pkg = await githubPackage(url, signal); return queued(() => preview(pkg)); },
+		previewGithub: async (url, signal, checkOutbound) => { const pkg = await githubPackage(url, signal, checkOutbound); return queued(() => preview(pkg)); },
 		previewDraft: (content) => queued(async () => {
 			const draft = prepareSkillImportDescription(content);
 			return preview({ name: draft.name, source: { kind: 'agent' }, files: [{ path: 'SKILL.md', data: new TextEncoder().encode(draft.content) }] });
 		}),
-		install: (item, signal) => queued(async () => {
+		install: (item, signal, checkAccess) => queued(async () => {
 			const { pkg, expected } = selected(item);
 			if (item.status === 'conflict') throw new Error('这个名称已被其他来源使用。');
-			await store.install(pkg, { replace: expected !== undefined, expectedFingerprint: expected, signal });
+			await store.install(pkg, { replace: expected !== undefined, expectedFingerprint: expected, signal, checkAccess });
 			previews.delete(item);
 		}),
 		previewPackage: (preview) => {

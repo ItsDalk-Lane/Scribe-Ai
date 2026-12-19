@@ -1,47 +1,139 @@
+import { checkOutbound } from './toolErrors';
 import { listCuratedSkills } from '../skills/library/github';
-import type { SkillRun, ToolDefinition } from '../types';
-import { fileToolInput, requiredText } from './support/fileAccess';
+import type { ToolContext, ToolDefinition } from '../types';
+import { defineTool, objectSchema, omitUnsetOptions, textOutput } from './defineTool';
+import { nonEmptyText } from './support/toolInput';
+import { registerModule } from './toolRegistry';
 
-const text = { type: 'string' };
-const offset = { type: 'integer', minimum: 0 };
-interface SkillTool {
-	name: string;
-	description: string;
-	fields: Record<string, typeof text & { description?: string }>;
-	required?: string[];
-	write?: boolean;
-	run(skills: SkillRun, input: Record<string, unknown>, signal: AbortSignal): Promise<string>;
-}
-function page(input: Record<string, unknown>) {
-	const value = input.offset ?? 0;
-	if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) throw new Error('页码无效。');
-	return value;
+const text = { type: 'string' } as const;
+const offset = { type: 'integer', minimum: 0 } as const;
+
+function skillFieldError(field: string): string {
+	return field === 'offset' ? 'Invalid page number.' : `${field} must be nonempty text.`;
 }
 
-const definitions: SkillTool[] = [
-	{ name: 'list_skills', description: '列出当前可用技能的名称、来源、用途和标识。用 offset 翻页，查看清单中省略的技能。用返回的技能标识填写 id 可列出配套文件名，此时省略 offset。', fields: { offset, id: text },
-		run(skills, input) {
-			if (input.id === undefined) return skills.list(page(input));
-			if (input.offset !== undefined) throw new Error('列出技能文件时请省略 offset。');
-			return skills.files(requiredText(input, 'id'));
-		} },
-	{ name: 'read_skill', description: '读取技能操作说明，读主文件时一并列出配套文件名。需要配套文本时填写技能目录内的相对路径 file，续读传回上一页给出的 offset。',
-		fields: {
-			id: { type: 'string', description: '清单中的技能名称，也可填写 list_skills 返回的标识。' },
-			source: { type: 'string', description: '同名时填写清单中的来源。若来源仍无法区分，改用 list_skills 返回的标识并省略 source。' },
-			file: text, offset,
-		}, required: ['id'],
-		run: (s, a) => s.read(requiredText(a, 'id'), a.file === undefined ? 'SKILL.md' : requiredText(a, 'file'), page(a),
-			a.source === undefined ? undefined : requiredText(a, 'source')) },
-	{ name: 'propose_skill', description: '把完整的 SKILL.md 草稿交给用户检查、修改并点击保存。', write: true, fields: { content: text }, required: ['content'],
-		run: (s, a) => s.propose(requiredText(a, 'content')) },
-	{ name: 'install_skill', description: '从官方精选名称、公开 GitHub 技能目录网址或 mcode-stack/ronny、mcode-stack/jiachen、mcode-stack/req-tpm、mcode-stack/youfang 预览安装包，用户选择目标并确认后安装。', write: true,
-		fields: { source: text }, required: ['source'], run: (s, a) => s.install(requiredText(a, 'source')) },
-	{ name: 'list_curated_skills', description: '从 OpenAI 的公开 GitHub 精选目录获取可以安装的技能名称。', fields: {},
-		async run(_s, _a, signal) {
-			return (await listCuratedSkills(signal)).join('\n');
-		} },
-];
+function page(value: number | undefined): number {
+	const resolved = value ?? 0;
+	if (!Number.isSafeInteger(resolved)) throw new Error('Invalid page number.');
+	return resolved;
+}
+
+function skillAccess(name: string) {
+	return {
+		name,
+		beforeValidate(ctx: ToolContext) {
+			if (!ctx.skillRun?.canUse(name)) throw new Error('Skill operation disabled for this task.');
+		},
+		adaptLegacyInput(input: Readonly<Record<string, unknown>>, fields: readonly string[]) {
+			const args = omitUnsetOptions(input, fields);
+			// 旧调用用 null 取首页。按 ID 列文件时仍禁止同时指定页码。
+			if (args.offset === null && (name === 'read_skill' || (name === 'list_skills' && args.id === undefined))) delete args.offset;
+			return args;
+		},
+		reportUnknownFields: true,
+		fieldError: skillFieldError,
+	} as const;
+}
+
+function skillApproval(ctx: ToolContext, target: string) {
+	return !ctx.permissions.executionMode ? { approval: { title: 'Review skill', target } } : undefined;
+}
+
+const listSkills = defineTool({
+	...skillAccess('list_skills'),
+	description: 'List available skills with names, sources, purposes and IDs. Page with offset to find omitted skills. To list companion files, supply a returned id and omit offset.',
+	isReadOnly: true,
+	effects: ['directory-read', 'file-read'],
+	inputSchema: objectSchema({ offset, id: text }, []),
+	...textOutput,
+	prepare(input, ctx) {
+		const skills = ctx.skillRun!;
+		if (input.id === undefined) {
+			const start = page(input.offset);
+			return { independent: true, run: () => skills.list(start) };
+		}
+		if (input.offset !== undefined) throw new Error('Omit offset when listing skill files.');
+		const id = nonEmptyText(input.id, 'id');
+		return { independent: true, run: () => skills.files(id) };
+	},
+});
+
+const readSkill = defineTool({
+	...skillAccess('read_skill'),
+	description: 'Read a skill or relative companion file. Resume at returned offset.',
+	isReadOnly: true,
+	effects: ['file-read', 'directory-read'],
+	// 目录缓存整体替换、调用方展开成新对象，技能库读写走串行队列。
+	concurrentSafe: true,
+	inputSchema: objectSchema({
+		id: { type: 'string', description: 'Skill name or list_skills ID.' },
+		source: { type: 'string', description: 'Disambiguate names with source or ID.' },
+		file: text,
+		offset,
+	}, ['id']),
+	...textOutput,
+	prepare(input, ctx) {
+		const skills = ctx.skillRun!;
+		const id = nonEmptyText(input.id, 'id');
+		const file = input.file === undefined ? 'SKILL.md' : nonEmptyText(input.file, 'file');
+		const start = page(input.offset);
+		const source = input.source === undefined ? undefined : nonEmptyText(input.source, 'source');
+		return { independent: true, run: () => skills.read(id, file, start, source) };
+	},
+});
+
+const proposeSkill = defineTool({
+	...skillAccess('propose_skill'),
+	description: 'Submit a complete SKILL.md draft for the user to review, edit and save.',
+	isReadOnly: false,
+	effects: ['file-write', 'user-interaction'],
+	inputSchema: objectSchema({ content: text }, ['content']),
+	...textOutput,
+	resultError: 'state',
+	prepare(input, ctx) {
+		const skills = ctx.skillRun!;
+		const content = nonEmptyText(input.content, 'content');
+		return {
+			independent: true,
+			...skillApproval(ctx, 'Let the user inspect, edit and save the complete SKILL.md draft.'),
+			run: () => skills.propose(content, ctx.checkAccess),
+		};
+	},
+});
+
+const installSkill = defineTool({
+	...skillAccess('install_skill'),
+	description: 'Preview a skill by curated name, public GitHub directory URL, or mcode-stack/ronny, mcode-stack/jiachen, mcode-stack/req-tpm or mcode-stack/youfang. Install after the user selects a destination and confirms.',
+	isReadOnly: false,
+	effects: ['network', 'file-write', 'user-interaction'],
+	inputSchema: objectSchema({ source: text }, ['source']),
+	...textOutput,
+	resultError: 'state',
+	prepare(input, ctx) {
+		const skills = ctx.skillRun!;
+		const source = nonEmptyText(input.source, 'source');
+		return {
+			independent: true,
+			...skillApproval(ctx, 'Preview a package from the official curated list, a public GitHub skill directory or mcode-stack/ronny, mcode-stack/jiachen, mcode-stack/req-tpm or mcode-stack/youfang. Install after the user selects a destination and confirms.'),
+			run: () => skills.install(source, () => checkOutbound(ctx), ctx.checkAccess),
+		};
+	},
+});
+
+const listCurated = defineTool({
+	...skillAccess('list_curated_skills'),
+	description: 'List installable skill names from OpenAI’s public curated GitHub directory.',
+	isReadOnly: true,
+	effects: ['network'],
+	inputSchema: objectSchema({}, []),
+	outputSchema: { type: 'array', items: text },
+	prepare(_input, ctx) {
+		return { independent: true, run: () => listCuratedSkills(ctx.signal, () => checkOutbound(ctx)) };
+	},
+	render: names => names.join('\n'),
+});
+
+const definitions: ToolDefinition[] = [listSkills, readSkill, proposeSkill, installSkill, listCurated];
 
 export const skillToolNames = new Set(definitions.map((tool) => tool.name));
 export const readOnlySkillTools = ['list_skills', 'read_skill'];
@@ -54,18 +146,4 @@ export function isSkillReadResult(name?: string) {
 	return name === 'read_skill' || isSkillListing(name);
 }
 
-export function skillTools(): ToolDefinition[] {
-	return definitions.map((def) => ({
-		name: def.name, description: def.description, isReadOnly: !def.write,
-		// 目录缓存整体替换、调用方展开成新对象，技能库读写走串行队列。
-		...(def.name === 'read_skill' && { concurrentSafe: true as const }),
-		inputSchema: { type: 'object', properties: def.fields, required: def.required ?? [], additionalProperties: false },
-		prepare(raw, ctx) {
-			const skills = ctx.skillRun;
-			if (!skills || !skills.canUse(def.name)) throw new Error('当前任务未启用这项技能操作。');
-			const args = fileToolInput(raw, Object.keys(def.fields));
-			return { independent: true, ...(def.write && !ctx.permissions.executionMode && { approval: { title: '审阅技能', target: def.description } }),
-				run: () => def.run(skills, args, ctx.signal) };
-		},
-	}));
-}
+export const skillTools = registerModule('standard', () => definitions.map(tool => ({ ...tool })), { exemption: 'skill-confirmation' });

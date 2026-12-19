@@ -128,6 +128,8 @@ export interface Message {
 	estimatedUsage?: ModelUsageReceipt['estimatedUsage'];
 	usageStatus?: ModelUsageReceipt['usageStatus'];
 	toolDurationMs?: number;
+	/** 并发调用占用的未重叠时长，单次耗时仍由 toolDurationMs 保留。 */
+	toolActiveMs?: number;
 	/** 关联的审批号，可回到成对的审批请求与决定。 */
 	approvalId?: string;
 	execution?: ToolExecutionFacts;
@@ -136,6 +138,7 @@ export interface Message {
 	noteChange?: NoteChange;
 	/** A read page with a version fingerprint, eligible for reuse only if delivered intact. */
 	fileRead?: FileReadPage;
+	fileReads?: FileReadPage[];
 	/** 命令前后比对观测到的改动文件，相对工作目录；命令失败也可能有改动。 */
 	changedPaths?: string[];
 	/** assistant 消息中由模型发起的工具调用 */
@@ -281,6 +284,7 @@ export interface Task {
 
 export interface ToolSpec {
 	name: string;
+	/** 内置工具给模型的说明、参数注释和示例统一使用英文。审批文案独立维护，外部工具保留服务端原文。 */
 	description: string;
 	/** JSON Schema 形式的入参描述 */
 	inputSchema: Record<string, unknown>;
@@ -293,7 +297,7 @@ export interface ToolCall {
 	input: unknown;
 }
 
-export const TOOL_NOT_APPROVED = '用户未批准本次操作。';
+export const TOOL_NOT_APPROVED = 'The user did not approve this operation.';
 
 export type ToolReviewStatus = 'approved' | 'denied' | 'incomplete';
 export class ToolReviewDeniedError extends Error {}
@@ -308,6 +312,7 @@ export interface ToolResult {
 	isError: boolean;
 	durationMs?: number;
 	fileRead?: FileReadPage;
+	fileReads?: FileReadPage[];
 	shellStatus?: ShellStatus;
 	approvalReview?: ToolReviewStatus;
 	noteChange?: NoteChange;
@@ -318,6 +323,8 @@ export interface ToolResult {
 }
 
 export interface GeneratedMediaRef {
+	/** 仅旧存档可缺省。由发布时实际写入的字节生成。 */
+	integrity?: { bytes: number; sha256: string };
 	kind: 'image' | 'video' | 'audio';
 	path: string;
 	/** 原始 PCM 文件本身不包含采样率。 */
@@ -350,7 +357,7 @@ export interface ProgrammaticReadPage {
 }
 
 export interface ReadDelivery {
-	remember(message: Message, page: FileReadPage): void;
+	remember(message: Message, page: FileReadPage, versions?: Map<string, string>): void;
 	accept(messages: Message[]): void;
 	hasFullRead(path: string, fingerprint: string): boolean;
 }
@@ -403,8 +410,9 @@ export type ConversationAudit =
 	| { kind: 'prompt-sources'; at: number; requestId: string; send?: number; sections: import('./orchestration/context/promptXml').PromptSection[] }
 	| { kind: 'command'; at: number; callId: string; tool: string; command: string; startedAt: number; status: string; facts: ToolExecutionFacts; changedPaths: string[]; observation: 'compared' | 'incomplete' | 'read-only' }
 	| { kind: 'side-queue'; at: number; messageId: string; sideId?: string; phase: 'transferred' | 'accepted' | 'consumed' | 'failed'; reason?: string }
-	| { kind: 'tool'; at: number; callId: string; tool: string; phase: 'start' | 'end'; input?: unknown; approvalId?: string; ok?: boolean; outcome?: 'interrupted'; code?: string; readOnly: boolean; destructive: boolean }
-	| { kind: 'checkpoint'; at: number; id: string; path: string; backup: string };
+	| (ToolCompletionFacts & { kind: 'tool'; at: number; callId: string; tool: string; phase: 'start' | 'end'; input?: unknown;
+		approvalId?: string; ok?: boolean; outcome?: 'interrupted'; code?: string; readOnly: boolean; destructive: boolean })
+	| { kind: 'checkpoint'; at: number; id: string; callId?: string; path: string; backup: string };
 
 /** 只读程序内的下一处命中。只保留位置和此前文件的身份摘要。 */
 export interface MatchCursor {
@@ -413,9 +421,86 @@ export interface MatchCursor {
 	digest: string;
 }
 
-export interface ToolContext {
+export type ToolCallOrigin = 'model' | 'history' | 'internal' | 'legacy';
+
+export interface ToolCallContext {
+	/** 后台视频重开时用于核对发起模型的工具开关，不携带凭据或请求正文。 */
+	callerModel?: Pick<ModelRequest, 'providerId' | 'model'>;
+	/** 来源只由宿主指定。没有标记的旧进程内调用按兼容协议处理。 */
+	callOrigin?: ToolCallOrigin;
+	task: Task;
+	app: App;
+	signal: AbortSignal;
+	sideChat?: boolean;
+	subagentId?: string;
+	toolCallId?: string;
+	toolName?: string;
+	diagnosticOwner?: string;
+}
+
+export interface ToolFileAccess {
+	vaultRoot?: string;
+	cwd: string;
+	checkWorkspace?: () => Promise<void>;
+	projectRules?: RunContext['projectRules'];
+	readFiles: Map<string, string>;
+	readDelivery: ReadDelivery;
+	readNoteAnnotations?: (path: string, doc: string, lines?: [number, number]) => Promise<string | undefined>;
+	checkUnboundAnnotationEdit?: (path: string, doc: string, quote: string) => void;
+	prepareAnnotationEdit?: import('./orchestration/annotations/service').AnnotationService['prepareEdit'];
+	recordFileChange?: (receipt: FileChangeReceipt) => Promise<void>;
+	recordRollback?: (record: RollbackRecord) => Promise<void>;
+	createOnlyPath?: string;
+	beforeFileCommit?: () => Promise<void>;
+	noteSourceMessages?: () => Iterable<Message | import('./orchestration/context/promptContext').PromptCheckpoint>;
+	allowEvidenceConfirmation?: boolean;
+}
+
+export interface ToolApprovalContext {
+	/** 宿主绑定到当前调用的同步复核。只能否决，不能申请新的权限。 */
+	/** 执行器复核后返回本次绑定的目标，旧入口无返回值时仍须单独校验。 */
+	checkAccess?: () => ToolDefinition | void;
+	permissions: PermissionPolicy;
+	approve?: (approval: ToolApproval, identity?: string, approvalId?: string) => Promise<ApprovalResult>;
+	retryApproval?: { approval: ToolApproval; identity: string; approvalId: string };
+	saveApprovalMode?: (mode: ExecutionMode) => Promise<void>;
+	recordApproval?: (record: ApprovalRecord) => Promise<void>;
+}
+
+export interface ToolCollaboration {
 	automationDraft?: true;
+	historySearch?: RunContext['historySearch'];
+	askUser?: (questions: readonly import('./tools/askUserQuestion').UserQuestion[]) => Promise<import('./tools/askUserQuestion').QuestionResponse>;
+	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
+	memory?: RunContext['memory'];
+	goalReport?: RunContext['goalReport'];
+	chatTasks?: RunChatTasks;
+	plan?: import('./tools/planTools').RunPlanTools;
+	skillRun?: SkillRun;
+	subagents?: SubagentToolAccess;
+}
+
+export interface ToolServices {
+	/** 每项写入前重新判断新指令和目录规则，不能以外层工具的准入替代。 */
+	batchAdmission?: (call: ToolCall) => string | undefined | Promise<string | undefined>;
+	batchSteering?: AbortSignal;
+	/** 仅宿主批量入口发出的单项操作。 */
+	batchEntry?: { textVerified?: true };
+	mcpRun?: McpRun;
+	dialogAttachments?: RunContext['dialogAttachments'];
+	attachmentReports?: ReadonlyMap<string, string>;
 	browserBatch?: import('./tools/external/browserRecords').BrowserBatch;
+	onShellOutput?: (output: ShellOutputPreview) => void;
+}
+
+export interface ToolAuditContext {
+	recordRequest?: RunContext['recordRequest'];
+	recordAudit?: (audit: ConversationAudit) => Promise<void>;
+	/** 仅属于本次调用。文件落盘与附属记录写入是两个独立的事实。 */
+	completion?: { progress?: ToolProgress; fileCommitted?: true; issues: Set<ToolCompletionIssue>; externalRequest?: ExternalRequestFacts; verifyDelivery?: () => void };
+}
+
+export interface ProgrammaticReadContext {
 	programmaticRead?: true;
 	readProgramFile?: (ctx: ToolContext, path: import('./tools/support/pathUtils').ResolvedToolPath) =>
 		Promise<string | ({ text: string } & import('./tools/support/lineWindow').LineCursor)>;
@@ -434,55 +519,35 @@ export interface ToolContext {
 	};
 	programmaticSearchBatch?: import('./tools/workspaceTools').SearchBatch;
 	programmaticSearchPage?: (page: { paths?: string[]; nextOffset?: number; complete: boolean; partial?: true }, onDelivered?: () => void) => void;
-	sideChat?: boolean;
-	allowEvidenceConfirmation?: boolean;
-	noteSourceMessages?: () => Iterable<Message | import('./orchestration/context/promptContext').PromptCheckpoint>;
-	historySearch?: RunContext['historySearch'];
-	vaultRoot?: string;
-	checkWorkspace?: () => Promise<void>;
-	projectRules?: RunContext['projectRules'];
-	dialogAttachments?: RunContext['dialogAttachments'];
-	attachmentReports?: ReadonlyMap<string, string>;
-	recordRequest?: RunContext['recordRequest'];
-	recordAudit?: (audit: ConversationAudit) => Promise<void>;
-	diagnosticOwner?: string;
-	askUser?: (questions: readonly import('./tools/askUserQuestion').UserQuestion[]) => Promise<import('./tools/askUserQuestion').QuestionResponse>;
-	readNoteAnnotations?: (path: string, doc: string, lines?: [number, number]) => Promise<string | undefined>;
-	checkUnboundAnnotationEdit?: (path: string, doc: string, quote: string) => void;
-	prepareAnnotationEdit?: import('./orchestration/annotations/service').AnnotationService['prepareEdit'];
-	recordFileChange?: (receipt: FileChangeReceipt) => Promise<void>;
-	recordApproval?: (record: ApprovalRecord) => Promise<void>;
-	saveApprovalMode?: (mode: ExecutionMode) => Promise<void>;
-	recordRollback?: (record: RollbackRecord) => Promise<void>;
-	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
-	memory?: RunContext['memory'];
-	goalReport?: RunContext['goalReport'];
-	chatTasks?: RunChatTasks;
-	plan?: import('./tools/planTools').RunPlanTools;
-	mcpRun?: McpRun;
-	skillRun?: SkillRun;
-	subagents?: SubagentToolAccess;
-	subagentId?: string;
-	toolCallId?: string;
-	toolName?: string;
-	createOnlyPath?: string;
-	beforeFileCommit?: () => Promise<void>;
-	task: Task;
-	app: App;
-	signal: AbortSignal;
-	permissions: PermissionPolicy;
-	readFiles: Map<string, string>;
-	readDelivery: ReadDelivery;
-	cwd: string;
-	approve?: (approval: ToolApproval, identity?: string, approvalId?: string) => Promise<ApprovalResult>;
-	retryApproval?: { approval: ToolApproval; identity: string };
-	onShellOutput?: (output: ShellOutputPreview) => void;
 }
+
+/** 运行时仍传递同一对象。只需要部分能力的组件依赖对应接口。 */
+export interface ToolContext extends ToolCallContext, ToolFileAccess, ToolApprovalContext,
+	ToolCollaboration, ToolServices, ToolAuditContext, ProgrammaticReadContext {}
 
 /** 操作的副作用范围。命令处按实际沙箱状态精确给出，其余按审批类别给出。 */
 export type ToolEffect = 'network' | 'outside-vault' | 'subprocess' | 'vault-write';
 
+/** 由本地命令准备阶段生成。不得从模型输入或审批标题推断。 */
+export interface CommandScope {
+	shell: 'Bash' | 'PowerShell';
+	binary: string;
+	sandbox: 'vault-write' | 'unrestricted';
+	directoryId: string;
+	background: boolean;
+	timeout: number;
+}
+
+export interface CommandRule {
+	workspace?: string;
+	cwd: string;
+	command: string;
+	/** 旧记录没有范围，仅供展示和移除。 */
+	scope?: CommandScope;
+}
+
 export interface ToolApproval {
+	commandScope?: CommandScope;
 	workspace?: string;
 	effects?: ToolEffect[];
 	title: string;
@@ -532,35 +597,103 @@ export interface ImageToolOutput {
 	generatedVideoJobId?: string;
 }
 
+/** 本地行为分类可比审批存档更细。只有原有 ToolEffect 会进入审批记录。 */
+export const toolImpacts = [
+	'network', 'outside-vault', 'subprocess', 'vault-write', 'file-read', 'file-write', 'file-delete', 'history-read',
+	'conversation-write', 'task-write', 'memory-write', 'user-interaction', 'agent-control', 'browser-control',
+	'directory-read', 'tool-call', 'unknown',
+] as const;
+export type ToolImpact = typeof toolImpacts[number];
+
+/** 调用前基于静态声明与入参的纯判断结果。只可收紧，不能突破工具的静态上界。 */
+export interface ToolBehaviorHint {
+	parallel?: boolean;
+	effects?: readonly ToolImpact[];
+	/** 若为 true，要求准备结果给出非空 resourceKeys 才允许并发。 */
+	requireResourceKey?: boolean;
+}
+
+/** 准备前的动态行为初判。 */
+export interface ToolBehaviorInitial {
+	parallel: boolean;
+	effects: readonly ToolImpact[];
+	requireResourceKey: boolean;
+}
+
+/** 准备后的动态行为终判（结合真实审批、资源键与解析后的真实工具）。 */
+export interface ToolBehaviorFinal {
+	parallel: boolean;
+	resourceKeys: readonly string[];
+	effects: readonly ToolImpact[];
+	destructive: boolean;
+}
+
+/** 宿主将已校验的业务输出转换成交付内容，执行器另行核定身份、审批和完成状态。 */
+export type ToolDelivery = string | ImageToolOutput | FileDelivery | CommandDelivery;
+export type FileDelivery = { content: string; fileReads: FileReadPage[] } | { content: string; fileRead: FileReadPage } | { content: string; noteChange: NoteChange };
+export type CommandDelivery =
+	| { content: string; shellStatus: ShellStatus; execution?: ToolExecutionFacts; changedPaths?: string[] }
+	| { content: string; execution: ToolExecutionFacts };
+
 export interface PreparedTool {
-	/** 经延迟通道调用时，风险标记与审计按这个真实工具计。 */
-	resolvedTool?: ToolDefinition;
-	/** 文件读取的并发去重键（设备号/inode）；非文件工具没有。 */
-	parallelReadKey?: string;
+	/** 本次准备命中的通用资源键（如文件 dev/ino），供并发去重与冲突隔离。 */
+	resourceKeys?: readonly string[];
+	/** 准备阶段明确的真实副作用（用于无审批的直放路径或细化上界）。 */
+	effects?: readonly ToolImpact[];
+	/** 准备阶段确认本次调用不可并发（只可收紧）。 */
+	parallel?: boolean;
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
-	run(editedContent?: string): Promise<string | { content: string; fileRead: FileReadPage } | { content: string; shellStatus: ShellStatus; execution?: ToolExecutionFacts; changedPaths?: string[] } | { content: string; execution: ToolExecutionFacts } | { content: string; noteChange: NoteChange } | ImageToolOutput> | string;
+	run(editedContent?: string): Promise<ToolDelivery> | string;
 }
 
-export interface ToolDefinition extends ToolSpec {
-	mcp?: { kind: 'tool' | 'resource' | 'search' | 'invoke'; binding: string; label: string; dialogReadOnly?: true };
+/** 工具自身声明的静态边界。注册来源与身份由注册表确定，不从这里授予权限。 */
+export interface ToolMetadata {
 	isReadOnly: boolean;
 	/** 可能造成不可逆后果（删除、任意命令）。只读工具一律为假。 */
 	destructive?: boolean;
 	/** 内部标记：可与同批独立调用并发。缺省即不并发，不进模型可见 schema。 */
 	concurrentSafe?: true;
+	/** 静态副作用上界；参数级纯判断与准备阶段可按真实路径细化。 */
+	effects?: readonly ToolImpact[];
 	maxResultSizeChars?: number;
+}
+
+type ToolPreparation = (input: unknown, ctx: ToolContext) => Promise<PreparedTool> | PreparedTool;
+
+/** 仅保存在本地，外部服务的参数声明和本次连接的授权绑定相互独立。 */
+export interface McpToolMetadata {
+	kind: 'tool' | 'resource' | 'search' | 'invoke';
+	binding: string;
+	label: string;
+	dialogReadOnly?: true;
+	serverId?: string;
+	connectionKey?: string;
+	remoteName?: string;
+}
+
+export type ToolBehaviorContext = Pick<ToolContext, 'task' | 'dialogAttachments' | 'callOrigin'> & {
+	mcpRun?: Pick<NonNullable<ToolContext['mcpRun']>, 'hasServers'>;
+};
+
+export interface ToolDefinition extends ToolSpec, ToolMetadata {
+	mcp?: McpToolMetadata;
+	/** 基于入参与只读上下文的纯判断，只可收紧并发或细化影响范围，不得产生副作用。 */
+	classify?: (input: unknown, ctx: ToolBehaviorContext) => ToolBehaviorHint | undefined;
+	/** 供并发分组的只读探测入口（不触发审批或远程/写入路径）；缺省回退到 prepare。 */
+	prepareConcurrent?: ToolPreparation;
 	isAvailable?(): boolean;
 	/** 按本次运行判断是否值得展示，例如尚无后台命令或尚无下级分工。 */
 	isVisible?(ctx: import('./tools/toolVisibility').ToolScene): boolean;
-	prepare(input: unknown, ctx: ToolContext): Promise<PreparedTool> | PreparedTool;
+	prepare: ToolPreparation;
 }
 
 /* ───────────── 模型 ───────────── */
 
 export interface ModelRequest {
 	focusedTools?: true;
+	calculationDelivery?: true;
 	/** Local bookkeeping carried through SDK callbacks in the Electron renderer. */
 	diagnosticOwner?: string;
 	requestCapture?: import('./communication/diagnostics').RequestCapture;
@@ -651,6 +784,7 @@ export interface ModelRequestSnapshot {
 
 /** 一次文件级回退的事实。undo 指向恢复前内容的备份，使回退本身可再撤销。 */
 export interface RollbackRecord {
+	callId?: string;
 	checkpoint: string;
 	path: string;
 	target: string;
@@ -661,8 +795,46 @@ export interface RollbackRecord {
 	error?: string;
 }
 
+export type ToolProgress =
+	| { kind: 'archive'; archived: boolean; ids: string[]; failed: string[]; total: number }
+	| { kind: 'batch'; completed: number; total: number; operation: string }
+	| { kind: 'backup'; backup: string }
+	| { kind: 'publication'; id: string; operation: 'create' | 'fork'; status: 'present' | 'unknown' }
+	| { kind: 'memory'; action: 'saved' | 'removed' }
+	| { kind: 'deleted'; ids: string[] }
+	| { kind: 'delivery'; id: string; status: 'created' | 'started' | 'accepted' }
+	| { kind: 'conversation'; id: string; archived?: boolean; renamed?: true; forked?: true; pending?: 'rename' | 'workspace' | 'mode' }
+	| { kind: 'browser'; completed: number; total: number; stop?: 'denied' | 'stopped' | 'uncertain' };
+
+export interface ExternalRequestFacts {
+	kind: 'media' | 'mcp';
+	state: 'not-sent' | 'uncertain' | 'responded';
+	/** 仅供核对。展示必须使用经过路径和归属复核的独立引用。 */
+	saved?: GeneratedMediaRef;
+	videoJobId?: string;
+	deliveryFailed?: true;
+}
+
+export const toolCompletionIssues = [
+	'file-change', 'checkpoint', 'rollback', 'cleanup', 'annotation', 'command-audit', 'command-observation',
+	'tool-audit-end', 'error-audit',
+] as const;
+export type ToolCompletionIssue = typeof toolCompletionIssues[number];
+
+/** 工具结束审计与可恢复的消息共用同一组执行事实。 */
+interface ToolCompletionFacts {
+	/** 仅由宿主更新。已发生的步骤在取消、回执失败和恢复时也不能丢弃。 */
+	progress?: ToolProgress;
+	operation?: string;
+	impacts?: ToolImpact[];
+	externalRequest?: ExternalRequestFacts;
+	/** 在提交后的回执异常或记录不完整时，明确目标文件已经变更。 */
+	fileCommitted?: true;
+	completionIssues?: ToolCompletionIssue[];
+}
+
 /** 一次工具执行的事实。命令类必须有退出码与输出字节数；外置必须给出路径。 */
-export interface ToolExecutionFacts {
+export interface ToolExecutionFacts extends ToolCompletionFacts {
 	/** 本机检索器报告的范围，不由模型或检索到的文本填写。 */
 	searchPage?: { complete: boolean; nextOffset?: number; partial?: true };
 	exitCode?: number | null;
@@ -685,6 +857,8 @@ export interface ToolExecutionFacts {
 /** 审批的请求侧与决定侧，按 approvalId 成对。拒绝与预批准短路同样留证。 */
 export interface ApprovalRecord {
 	approvalId: string;
+	/** 人工重试所对应的自动拒绝记录。 */
+	retryOf?: string;
 	callId: string;
 	toolName: string;
 	phase: 'request' | 'decision';
@@ -705,7 +879,7 @@ export interface ApprovalRecord {
 	instruction?: string;
 	switchMode?: ExecutionMode;
 	/** 命中或写入的「始终允许」规则。 */
-	rule?: { cwd: string; command: string };
+	rule?: CommandRule;
 	durationMs?: number;
 }
 
@@ -793,7 +967,21 @@ export interface ModelResponse {
 	raw: AssistantRecord;
 }
 
-export class ContextOverflowError extends Error {}
+export interface ContextOverflowLimits {
+	maxContextTokens?: number;
+	actualInputTokens?: number;
+	maxBodyBytes?: number;
+}
+
+export class ContextOverflowError extends Error {
+	readonly limits?: ContextOverflowLimits;
+	constructor(message?: string, limits?: ContextOverflowLimits) {
+		super(message);
+		if (limits && (limits.maxContextTokens !== undefined || limits.actualInputTokens !== undefined || limits.maxBodyBytes !== undefined)) {
+			this.limits = limits;
+		}
+	}
+}
 export class RetryableModelError extends Error {}
 
 export interface ModelStream extends AsyncIterable<ModelStreamEvent> {
@@ -996,6 +1184,8 @@ export interface ModelCatalogDetails {
 	type?: ModelCatalogModelType;
 	connectionProtocol?: string;
 	contextWindow?: number;
+	/** 本地推理服务当前实际加载的上下文长度（运行时上限，优先约束预算）。 */
+	loadedContextWindow?: number;
 	maxTokens?: number;
 	reasoning?: boolean;
 	tools?: boolean;
@@ -1026,6 +1216,12 @@ export interface ModelCatalogEvidence {
 	conflict?: true;
 }
 
+export interface ModelCatalogNotice {
+	source: 'models.dev' | 'pi';
+	status: 'stale-fallback' | 'failed';
+	reason?: 'timeout' | 'network' | 'http' | 'invalid';
+}
+
 export interface ModelCatalogResult {
 	models: string[];
 	specializedModels?: string[];
@@ -1034,6 +1230,7 @@ export interface ModelCatalogResult {
 	updatedAt?: string;
 	stale?: true;
 	partial?: true;
+	notices?: readonly ModelCatalogNotice[];
 }
 
 export type ModelConnectionIssue = 'unknown-provider' | 'missing-protocol' | 'unsupported-protocol' | 'missing-address' | 'invalid-address' | 'incompatible-address';
@@ -1125,6 +1322,7 @@ export type CredentialStore = PiCredentialStore & {
 export interface CommunicationLayer {
 	models: ModelService;
 	modelCatalog: import('./orchestration/storage/modelCatalogStore').ModelCatalogStore;
+	publicCatalogCache?: import('./communication/publicCatalogCache').PublicCatalogCache;
 	transport: Transport;
 	credentials: CredentialStore;
 }
@@ -1134,9 +1332,21 @@ export interface CommunicationLayer {
 /** 各模块提供工具定义，校验、授权和结果处理统一走执行入口 */
 export type ToolModule = () => ToolDefinition[];
 
+/** 注册来源只用于本地决策，不随模型声明、审批记录或工具参数传递。 */
+export interface RegisteredTool {
+	tool: ToolDefinition;
+	/** 仅由注册模块分配，复制工具定义不会继承。 */
+	exemption?: 'job-stop' | 'skill-confirmation' | 'browser-preview';
+	source: 'builtin' | 'dynamic' | 'mcp';
+	category: 'standard' | 'skill-app' | 'batch' | 'task' | 'plan' | 'conversation' | 'channel' | 'web' | 'media' | 'shell' | 'automation' | 'mcp';
+	id: string;
+	version: string;
+}
+
 export interface ToolRegistry {
 	all(): ToolDefinition[];
 	find(name: string): ToolDefinition | undefined;
+	lookup?(name: string): RegisteredTool | undefined;
 }
 
 export interface ToolExecutor {
@@ -1165,6 +1375,13 @@ export interface ToolLayer {
 /* ───────────── 第二层：编排层接口 ───────────── */
 
 export class MissingConversationError extends Error {}
+
+/** 存储层已尝试发布主记录，异常时不能再把它当成一次普通的未执行。 */
+export class ConversationPublicationError extends Error {
+	constructor(readonly id: string, readonly status: 'present' | 'unknown', readonly cause: unknown) {
+		super('对话 ' + id + (status === 'present' ? ' 已写入，后续处理未完成。' : ' 写入结果待核实。') + '请先查看记录，避免重复创建。');
+	}
+}
 
 export interface HistoryRead {
 	signal: AbortSignal;
@@ -1201,7 +1418,7 @@ export interface HistoryPage {
 export interface ConversationStore {
 	workspaceLocked?(id: string): Promise<boolean>;
 	workspaceRecord?(id: string): Promise<import('./orchestration/workspace').WorkspaceRecord | undefined>;
-	saveWorkspace?(id: string, record: import('./orchestration/workspace').WorkspaceRecord, guarded: (previous: import('./orchestration/workspace').WorkspaceRecord | undefined, locked: boolean) => Promise<() => void>): Promise<void>;
+	saveWorkspace?(id: string, record: import('./orchestration/workspace').WorkspaceRecord, guarded: (previous: import('./orchestration/workspace').WorkspaceRecord | undefined, locked: boolean) => Promise<() => void>, check?: () => void): Promise<void>;
 	subagentThreads: {
 		read(rootId: string, agentId: string, legacy?: SavedSubagentEntry[]): Promise<SavedSubagentEntry[]>;
 		append(rootId: string, agentId: string, records: SavedSubagentEntry[]): Promise<void>;
@@ -1212,12 +1429,12 @@ export interface ConversationStore {
 	readPlanDraft(id: string, taskId: string): Promise<import('./interaction/chatPlan').PlanDraft | undefined>;
 	savePlanDraft(id: string, taskId: string, draft: import('./interaction/chatPlan').PlanDraft, expectedRevision?: string): Promise<import('./interaction/chatPlan').PlanDraft>;
 	shellJobHistory: ShellJobHistory;
-	list(onlyId?: string, read?: HistoryRead): Promise<ConversationSummary[]>;
+	list(onlyId?: string, read?: Omit<HistoryRead, 'archived'> & { archived?: boolean }): Promise<ConversationSummary[]>;
 	historyPage?(query: HistoryQuery): Promise<HistoryPage>;
 	observeHistory?(): () => void;
 	getSummary(id: string): Promise<ConversationSummary | undefined>;
 	mostRecent?(): Promise<ConversationSummary | undefined>;
-	createEmpty(id: string, title?: string): Promise<void>;
+	createEmpty(id: string, title?: string, check?: () => void, created?: () => void): Promise<void>;
 	/** 可选的单次恢复提示。摘要与工作区核验并行，文件发生变化时返回空，由调用方单独读取。 */
 	load(id: string, onSummary?: (summary: Promise<ConversationSummary | undefined>) => void): Promise<ConversationSnapshot>;
 	modelTraces?: import('./orchestration/storage/modelTrace').ModelTraces;
@@ -1225,12 +1442,12 @@ export interface ConversationStore {
 		ReturnType<typeof import('./orchestration/storage/conversationDetails').readConversationDetail>;
 	loadGoal(id: string): Promise<ChatGoal | null | undefined>;
 	saveGoal(id: string, goal: ChatGoal | null): Promise<void>;
-	rename(id: string, title: string, expected?: ConversationSummary): Promise<void>;
-	setArchived(id: string, archived: boolean, expected?: ConversationSummary): Promise<void>;
+	rename(id: string, title: string, expected?: ConversationSummary, check?: () => void): Promise<void>;
+	setArchived(id: string, archived: boolean, expected?: ConversationSummary, check?: () => void): Promise<void>;
 	prepareDeletion?(id: string, expected: ConversationSummary, stop: () => Promise<void>,
 		commands?: readonly { taskId: string; callId?: string }[]): Promise<ConversationSummary>;
 	saveManualCompaction(id: string, summary: HistorySummary): Promise<void>;
-	delete(id: string, expected?: ConversationSummary, signal?: AbortSignal): Promise<void>;
+	delete(id: string, expected?: ConversationSummary, signal?: AbortSignal, check?: () => void, removed?: () => void): Promise<void>;
 	/** 超过保留期没有新写入的对话压缩归档；0 表示永久保留明文。 */
 	archiveInactive(retentionDays: number, now?: number, cleanDiagnostics?: (id: string) => boolean, isCurrent?: () => boolean): Promise<void>;
 	lastOpened(): Promise<string | undefined>;
@@ -1244,7 +1461,7 @@ export interface ConversationStore {
 	rejectQueued(id: string, messageId: string, reason: string): Promise<void>;
 	consumeSideQueue?(id: string, messageId: string, taskId: string, sideId: string): Promise<void>;
 	reorderQueued(id: string, messageIds: string[]): Promise<void>;
-	fork(id: string, taskId?: string): Promise<ConversationSnapshot>;
+	fork(id: string, taskId?: string, check?: () => void, inherited?: import('./orchestration/workspace').WorkspaceRecord): Promise<ConversationSnapshot>;
 	replaceFrom(id: string, taskId: string, entries: ConversationEntry[], messageId?: string): Promise<void>;
 }
 
@@ -1635,7 +1852,7 @@ export interface PermissionPolicy {
 	canWrite(path: string): boolean;
 	canCallTool(tool: ToolDefinition): boolean;
 	canSendOutbound(): boolean;
-	/** 已记住的命令在本项目内可直接放行，不再请求审批。 */
+	/** 仅匹配本地已记录的完整命令及其实际执行范围。 */
 	isPreApproved?(this: void, approval: ToolApproval): boolean;
 }
 
@@ -1700,6 +1917,8 @@ export interface RunContext {
 		save(text: string, receiptGroups?: ReceiptGroup[]): Promise<void>;
 	};
 	task: Task;
+	/** Runtime UI language for this run's status-line instructions and fallback statuses; never persisted. */
+	uiLanguage?: import('./interaction/uiLanguage').UiLanguage;
 	sideChat?: boolean;
 	sideReferenceCount?: number;
 	replaySideSkill?: (message: Message) => Promise<string | undefined> | undefined;
@@ -1721,7 +1940,7 @@ export interface RunContext {
 	readFiles: Map<string, string>;
 	readDelivery: ReadDelivery;
 	history?: Message[];
-	historySources?: ReadonlyMap<Message, { source: CompactionSource; original?: Message }>;
+	historySources?: ReadonlyMap<Message, { source: CompactionSource; original?: Message; originals?: Message[] }>;
 	agreements?: string[];
 	constraintLedger?: () => import('./orchestration/context/chatConstraints').ChatConstraint[];
 	softContextBytes?: number;
@@ -1788,6 +2007,7 @@ export interface ModelCoordinator {
 		goalReportRequired?: true;
 		deliveredResults?: ReadonlySet<string>;
 		offeredTools?: ReadonlySet<string>;
+		calculationDelivery?: true;
 		toolsAvailable?: boolean;
 	}>;
 }
@@ -1795,10 +2015,10 @@ export interface ModelCoordinator {
 export interface ToolCoordinator {
 	runCalls(
 		state: RunState,
-		ctx: RunContext,
+		ctx: RunContext & Pick<ToolCallContext, 'callOrigin'>,
 		approve: ToolContext['approve'],
 		skip?: (call: ToolCall) => string | undefined | Promise<string | undefined>,
-	): AsyncIterable<{ call: ToolCall; result: ToolResult; skipped?: boolean; group?: number }>;
+	): AsyncIterable<{ call: ToolCall; result: ToolResult; skipped?: boolean; group?: number; activeMs?: number }>;
 }
 
 export interface AgentLoop {

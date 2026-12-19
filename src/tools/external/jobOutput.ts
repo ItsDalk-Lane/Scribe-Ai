@@ -14,7 +14,7 @@ const LIVE_JOB_BYTES = 262_144;
 const SETTLED_JOB_BYTES = 16_384;
 /** DSH executor memory cap per stream; a full spill starts once this is exceeded. */
 const SPILL_TRIGGER_BYTES = 64_000;
-const GAP = '…（较早的输出已丢弃）\n';
+const GAP = '… (earlier output discarded)\n';
 
 interface RingChunk {
 	at: number;
@@ -286,5 +286,5 @@ export class JobOutputRing {
 
 /** Prefix a read whose cursor fell behind the retained window. */
 export function renderRingRead(read: RingRead): string {
-	return read.dropped > 0 ? `…（已省略 ${read.dropped} 字节的新增输出）\n${read.text}` : read.text;
+	return read.dropped > 0 ? `… (${read.dropped} bytes of new output omitted)\n${read.text}` : read.text;
 }

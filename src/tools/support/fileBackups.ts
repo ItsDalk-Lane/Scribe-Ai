@@ -5,13 +5,14 @@ import { open, realpath, rename, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, posix, relative, resolve, sep } from 'node:path';
 import { ensureStoredDirectory, storageStat } from '../../orchestration/storage/jsonFile';
+import { recordAfterCommit } from './completion';
 import { conversationDirectory, SCRIBE_DATA_DIRECTORY, scribeConversationPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
 import { privateProjectPath, withinWorkspace } from '../../orchestration/workspace';
-import { hasFileErrorCode, openToolFile, recheckToolPath } from './pathUtils';
+import { sameVersion, checkFileCommit, openToolFile, recheckToolPath } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
 
-const missingBackup = '备份目录在保存期间发生变化，请重试。';
+const missingBackup = 'Backup directory changed while saving. Retry.';
 
 function protectedNotePath(name: string | undefined, config: string) {
 	if (name === undefined) return true;
@@ -36,11 +37,6 @@ export function isSensitiveFile(ctx: ToolContext, path: ResolvedToolPath): boole
 		|| (path.requestedVaultPath !== path.vaultPath && protectedNotePath(path.vaultPath, config));
 }
 
-function sameVersion(now: Stats, before: Stats): boolean {
-	return now.isFile() && now.nlink === 1 && now.dev === before.dev && now.ino === before.ino
-		&& now.size === before.size && now.mtimeMs === before.mtimeMs && now.ctimeMs === before.ctimeMs;
-}
-
 async function hashFile(file: FileHandle, stat: Stats, signal: AbortSignal, copy?: FileHandle): Promise<string> {
 	const hash = createHash('sha256');
 	const stream = file.createReadStream({ autoClose: false, signal }) as AsyncIterable<Buffer>;
@@ -48,13 +44,13 @@ async function hashFile(file: FileHandle, stat: Stats, signal: AbortSignal, copy
 		hash.update(chunk);
 		if (copy) await copy.writeFile(chunk, { signal });
 	}
-	if (!sameVersion(await file.stat(), stat)) throw new Error('文件在读取期间发生变化，请重试。');
+	if (!sameVersion(await file.stat(), stat)) throw new Error('File changed while reading. Retry.');
 	signal.throwIfAborted();
 	return hash.digest('hex');
 }
 
 export async function sourceFingerprint(ctx: ToolContext, path: ResolvedToolPath, copy?: FileHandle): Promise<string> {
-	if (!path.stat?.isFile()) throw new Error('请选择一个普通文件。');
+	if (!path.stat?.isFile()) throw new Error('Select a regular file.');
 	const { file } = await openToolFile(path);
 	try {
 		return await hashFile(file, path.stat, ctx.signal, copy);
@@ -64,7 +60,7 @@ export async function sourceFingerprint(ctx: ToolContext, path: ResolvedToolPath
 }
 
 async function backupDirectory(ctx: ToolContext, create = false) {
-	if (!/^[a-z0-9][a-z0-9-]{0,95}$/iu.test(ctx.task.id)) throw new Error('备份任务编号无效。');
+	if (!/^[a-z0-9][a-z0-9-]{0,95}$/iu.test(ctx.task.id)) throw new Error('Invalid backup task ID.');
 	const vault = await realpath(ctx.vaultRoot ?? ctx.cwd);
 	const paths = scribeConversationPaths(vault);
 	const conversation = conversationDirectory(paths.conversations, ctx.diagnosticOwner ?? ctx.task.request.conversationId);
@@ -75,17 +71,30 @@ async function backupDirectory(ctx: ToolContext, create = false) {
 		if (create) await ensureStoredDirectory(path);
 		const stat = await storageStat(path);
 		if (!stat?.isDirectory() || (uid !== undefined && (stat.uid !== uid || (stat.mode & 0o022) !== 0))
-			|| relative(path, await realpath(path)) !== '') throw new Error('当前笔记库的备份目录不可用。');
+			|| relative(path, await realpath(path)) !== '') throw new Error('Vault backup directory unavailable.');
 	}
 	ctx.signal.throwIfAborted();
 	return { vault, directory };
 }
 
-function backupFilename(path: ResolvedToolPath, fingerprint: string): string {
-	return createHash('sha256').update(JSON.stringify([path.absolutePath, fingerprint])).digest('hex') + '.bak';
+export function backupFilename(absolutePath: string, fingerprint: string): string {
+	return createHash('sha256').update(JSON.stringify([absolutePath, fingerprint])).digest('hex') + '.bak';
 }
 
-export async function saveFileBackup(ctx: ToolContext, path: ResolvedToolPath) {
+export function recordBackup(ctx: ToolContext, path: string, backup: string) {
+	return recordAfterCommit(ctx, 'checkpoint', () => ctx.recordAudit?.({
+		kind: 'checkpoint', id: ctx.task.id, at: Date.now(), path, backup,
+		...(ctx.toolCallId && { callId: ctx.toolCallId }),
+	}));
+}
+
+// 自动备份已发布、目标操作未能确认时，只记录实际完成的备份。
+export function recordBackupOnly(ctx: ToolContext, path: string, backup: string) {
+	if (ctx.completion) ctx.completion.progress = { kind: 'backup', backup };
+	return recordBackup(ctx, path, backup);
+}
+
+export async function saveFileBackup(ctx: ToolContext, path: ResolvedToolPath, expected?: string) {
 	const { vault, directory } = await backupDirectory(ctx, true);
 	const temporary = join(directory, randomUUID() + '.tmp');
 	const copy = await open(temporary, 'wx', 0o600);
@@ -94,18 +103,20 @@ export async function saveFileBackup(ctx: ToolContext, path: ResolvedToolPath) {
 		try {
 			const current = await recheckToolPath(ctx, path, 'write');
 			fingerprint = await sourceFingerprint(ctx, current, copy);
+			if (expected && expected !== fingerprint) throw new Error('File changed. Read it again.');
 			await copy.sync();
 		} finally {
 			await copy.close();
 		}
 		if ((await backupDirectory(ctx)).directory !== directory) throw new Error(missingBackup);
-		const backup = join(directory, backupFilename(path, fingerprint));
+		const backup = join(directory, backupFilename(path.absolutePath, fingerprint));
+		checkFileCommit(ctx, path);
 		await rename(temporary, backup);
 		return { source: path.displayPath, ...(ctx.task.request.workspace?.mode === 'directory' && { target: path.absolutePath }), backup: ctx.task.request.workspace?.mode === 'directory'
 			? backup : relative(vault, backup).split(sep).join('/') };
-	} finally {
-		await unlink(temporary).catch((error: unknown) => {
-			if (!hasFileErrorCode(error, 'ENOENT')) throw error;
-		});
+	} catch (error) {
+		// 改名成功时临时文件已不存在。只有失败时清理，保留原始错误。
+		await unlink(temporary).catch(() => {});
+		throw error;
 	}
 }

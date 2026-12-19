@@ -1,25 +1,35 @@
+import { registerModule } from './toolRegistry';
 import type { ToolDefinition, ToolModule } from '../types';
-import { fileToolInput, requiredText } from './support/fileAccess';
+import { defineTool, objectSchema, omitUnsetOptions, textOutput, type InferSchema } from './defineTool';
+import { nonEmptyText } from './support/toolInput';
 import { MAX_GOAL_CRITERIA, validGoalCriteria } from '../interaction/chatGoal';
 import { structuredPlanBody } from '../interaction/chatPlan';
 
 export const submitPlanToolName = 'SubmitPlan';
 
-function planMarkdown(input: unknown): string {
-	const args = fileToolInput(input, ['markdown', 'title', 'body', 'criteria', 'decisions']);
-	// 已保存的工具调用和旧客户端仍可提交原有格式。
-	if (Object.keys(args).length === 1 && args.markdown !== undefined) return requiredText(args, 'markdown');
-	const title = requiredText(args, 'title').trim();
-	const body = structuredPlanBody(requiredText(args, 'body').trim());
-	const decisions = args.decisions === undefined ? '' : structuredPlanBody(requiredText(args, 'decisions', true).trim());
-	const criteria: unknown = Array.isArray(args.criteria) ? args.criteria.map((item: unknown) =>
-		typeof item === 'string' ? item.trim() : item) : args.criteria;
-	if (args.markdown !== undefined || /[\r\n]/u.test(title) || !validGoalCriteria(criteria) || criteria.some((item) => /[\r\n]/u.test(item))) {
-		throw new Error('请提供单行标题和逐项列出的验收条件。');
+const planInput = objectSchema({
+	title: { type: 'string', description: 'One-line title.' },
+	body: { type: 'string', description: 'Markdown context and steps. Give title, criteria and decisions separately.' },
+	criteria: { type: 'array', minItems: 1, maxItems: MAX_GOAL_CRITERIA, description: 'Verifiable criteria.', items: { type: 'string' } },
+	decisions: { type: 'string', description: 'Decisions for the user.' },
+}, ['title', 'body', 'criteria']);
+// 旧模型的单字段计划在主对话与侧聊中仍可提交。仅展示结构化协议，两种格式不能混用。
+const submittedPlan = {
+	type: 'object', oneOf: [planInput, objectSchema({ markdown: { type: 'string' } }, ['markdown'])],
+} as const;
+
+function planMarkdown(args: InferSchema<typeof submittedPlan>): string {
+	if ('markdown' in args) return nonEmptyText(args.markdown, 'markdown');
+	const title = nonEmptyText(args.title, 'title').trim();
+	const body = structuredPlanBody(nonEmptyText(args.body, 'body').trim());
+	const decisions = args.decisions === undefined ? '' : structuredPlanBody(args.decisions.trim());
+	const criteria = args.criteria.map(item => item.trim());
+	if (/[\r\n]/u.test(title) || !validGoalCriteria(criteria) || criteria.some((item) => /[\r\n]/u.test(item))) {
+		throw new Error('Provide a one-line title and individual acceptance criteria.');
 	}
-	if (!body) throw new Error('请在正文中填写方案步骤。');
-	return [`# ${title}`, body, ...(decisions ? [`## 待你决定\n${decisions}`] : []),
-		'## 验收条件\n' + criteria.map((criterion) => '- ' + criterion).join('\n')].join('\n\n');
+	if (!body) throw new Error('Include steps in the plan body.');
+	return [`# ${title}`, body, ...(decisions ? [`## Decisions for you\n${decisions}`] : []),
+		'## Acceptance criteria\n' + criteria.map((criterion) => '- ' + criterion).join('\n')].join('\n\n');
 }
 
 export interface RunPlanTools {
@@ -31,35 +41,30 @@ export interface RunPlanTools {
 	submit(markdown: string): Promise<string>;
 }
 
-const noArguments = { type: 'object', properties: {}, additionalProperties: false };
-const definitions: ToolDefinition[] = [{
-	name: 'EnterPlanMode', description: '将本轮收紧为只读计划模式。需要先调查和让用户确认方案时使用。切换后无法自行恢复执行。',
-	isReadOnly: false, inputSchema: noArguments,
-	prepare(input, { plan }) {
-		fileToolInput(input, []);
-		if (!plan?.canEnter()) throw new Error('当前任务无法进入计划模式。');
+const noArguments = { type: 'object', properties: {}, additionalProperties: false } as const;
+const definitions: ToolDefinition[] = [defineTool({
+	name: 'EnterPlanMode', description: 'Switch this turn to read-only planning for investigation and user approval. You cannot switch back on your own.',
+	isReadOnly: false, effects: ['task-write'], inputSchema: noArguments,
+	...textOutput, resultError: 'state',
+	prepare(_, { plan }) {
+		if (!plan?.canEnter()) throw new Error('Cannot enter Plan mode in this task.');
 		return { independent: true, run: () => plan.enter() };
 	},
-}, {
-	name: submitPlanToolName, description: '完成调查和待办后提交完整计划。提交成功后交付计划卡片并结束本轮，等待用户批准或修订。',
-	isReadOnly: false,
-	inputSchema: { type: 'object', properties: {
-		title: { type: 'string', description: '单行计划标题。' },
-		body: { type: 'string', description: '用 Markdown 写背景和执行步骤。标题、验收条件和待决定事项分别填入对应字段，由插件排版。' },
-		criteria: { type: 'array', minItems: 1, maxItems: MAX_GOAL_CRITERIA, description: '逐项填写可核对的验收条件。', items: { type: 'string' } },
-		decisions: { type: 'string', description: '有需要时说明待用户决定的事项。' },
-	}, required: ['title', 'body', 'criteria'], additionalProperties: false },
-	prepare(input, { task, plan }) {
-		if (task.request.intent !== 'plan' || !plan) throw new Error('只能在计划模式下提交计划。');
-		const markdown = planMarkdown(input);
-		return { independent: true, run: () => plan.submit(markdown) };
+}), defineTool({
+	name: submitPlanToolName, description: 'After research and tasks, submit the full plan, show its card and end the turn for approval or revision.',
+	isReadOnly: false, effects: ['task-write'],
+	inputSchema: submittedPlan, modelInputSchema: planInput,
+	adaptLegacyInput: raw => raw.markdown === undefined ? omitUnsetOptions(raw, ['decisions', 'markdown']) : raw,
+	...textOutput, resultError: 'state',
+	beforeValidate({ task, plan }) {
+		if (task.request.intent !== 'plan' || !plan) throw new Error('Submit plans only in Plan mode.');
 	},
-}];
+	prepare(input, { plan }) {
+		const markdown = planMarkdown(input);
+		return { independent: true, run: () => plan!.submit(markdown) };
+	},
+})];
 
 export const planToolNames = new Set(definitions.map(({ name }) => name));
 export const planDraftToolNames = new Set([...planToolNames].filter((name) => name !== 'EnterPlanMode'));
-export const planTools: ToolModule = () => definitions;
-
-export function isPlanMutation(tool: ToolDefinition) {
-	return !tool.isReadOnly && definitions.includes(tool);
-}
+export const planTools: ToolModule = registerModule('plan', () => definitions);

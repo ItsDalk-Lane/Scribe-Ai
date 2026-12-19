@@ -22,6 +22,26 @@ async function fixture(t: TestContext) {
 	return { vault, outside, ctx };
 }
 
+void test('库内并发校验与串行快照一致，保留受限文件的未知状态，收齐末批再比较', async t => {
+	const { vault, ctx } = await fixture(t);
+	await mkdir(join(vault, 'nested'));
+	for (let i = 0; i < 11; i++) await writeFile(join(vault, i % 2 ? 'nested' : '', i + '.md'), String(i));
+	const blocked = join(vault, 'nested', '1.md');
+	const guarded = { ...ctx, permissions: { ...ctx.permissions, canRead: (path: string) => path !== blocked } };
+	const parallel = { ...guarded, programmaticConcurrency: 4 };
+	const before = await snapshotShellVault(parallel);
+	const serial = await snapshotShellVault(guarded);
+	assert.deepEqual([...before.files], [...serial.files]);
+	assert.equal(before.files.size, 11);
+	assert.equal(before.incomplete, true);
+	assert.equal(before.files.get('nested/1.md'), undefined);
+	await writeFile(blocked, 'unreadable');
+	await writeFile(join(vault, 'nested', '9.md'), 'updated');
+	await unlink(join(vault, '4.md'));
+	const changes = shellVaultChanges(before, await snapshotShellVault(parallel), 'Bash');
+	assert.deepEqual(changes.map(c => [c.path, c.operation]).sort(), [['4.md', 'deleted'], ['nested/9.md', 'modified']]);
+});
+
 void test('shell snapshot of an external working directory reports absolute created/modified/deleted paths', async (t) => {
 	const { vault, outside, ctx } = await fixture(t);
 	await writeFile(join(outside, 'keep.txt'), 'same');

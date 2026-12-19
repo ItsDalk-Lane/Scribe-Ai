@@ -59,7 +59,7 @@ export type PageRequest = { origin: string; expires: number } & (
 	| { kind: 'scroll'; direction: string; ref?: string; page: string; location: string }
 	| { kind: 'verify'; page: string; location: string }
 	| { kind: 'keyboard'; page: string; location: string }
-	| { kind: 'wait'; text: string }
+	| { kind: 'wait'; text: string; page: string; location: string }
 	| { kind: 'options'; page: string; location: string; control: BrowserControl; offset: number }
 	| { kind: 'act'; page: string; location: string; control: BrowserControl; step: ElementStep }
 );
@@ -68,7 +68,7 @@ export type PageRequest = { origin: string; expires: number } & (
 // 所有命令先检查来源、时限与页面身份，单纯核验时到此为止。
 function checkedPage(request: PageRequest) {
 	if ((location.origin === 'null' ? window.origin : location.origin) !== request.origin || Date.now() > request.expires) {
-		throw new Error('网页地址已变化，或操作已超时。请重新查看标签。');
+		throw new Error('Address changed or action timed out. Inspect the tab again.');
 	}
 	const world = window as Window & { scribeBrowserPage?: {
 		page: string; next: number; refs: WeakMap<Element, string>; controls: Map<string, Element>;
@@ -78,7 +78,7 @@ function checkedPage(request: PageRequest) {
 		next: 1, refs: new WeakMap<Element, string>(), controls: new Map<string, Element>(),
 	};
 	if ('page' in request && (state.page !== request.page || location.href !== request.location)) {
-		throw new Error('页面已跳转，请重新读取快照。');
+		throw new Error('Page navigated. Refresh the snapshot.');
 	}
 	return state;
 }
@@ -163,7 +163,7 @@ function extractRows(request: Extract<PageRequest, { kind: 'extract' }>, tools: 
 	const { privateField, compact, destination, visible, ignored } = tools;
 	let matches: NodeListOf<Element>;
 	try { matches = document.querySelectorAll(request.selector); }
-	catch { throw new Error('CSS 选择器无效。'); }
+	catch { throw new Error('Invalid CSS selector.'); }
 	const rows: ExtractResult['rows'] = [];
 	let firstIsHeading = false;
 	let count = 0, size = 0;
@@ -203,7 +203,7 @@ function extractRows(request: Extract<PageRequest, { kind: 'extract' }>, tools: 
 		if (element.closest(excluded) || !visible(element)) continue;
 		count++;
 		if (request.countOnly || count <= start || (request.limit !== undefined && rows.length >= request.limit)) continue;
-		if (rows.length >= 5000) throw new Error('匹配超过 5000 项，请缩小选择范围。');
+		if (rows.length >= 5000) throw new Error('Over 5000 matches. Narrow the selection.');
 		if (request.catalog && !moreHeadings) observeGroup(element, rows.length + 1);
 		if (!rows.length) firstIsHeading = !!element.closest('h1,h2,h3,h4,h5,h6,[role=heading]');
 		const row: Record<string, string> = {};
@@ -211,13 +211,13 @@ function extractRows(request: Extract<PageRequest, { kind: 'extract' }>, tools: 
 			let value = '';
 			if (field === 'textContent') {
 				value = visibleText(element, 2_097_152);
-				if (value.length > 2_097_152) throw new Error('单项文本过长，请缩小选择范围。');
+				if (value.length > 2_097_152) throw new Error('Item text too long. Narrow the selection.');
 			} else if (field === 'href') {
 				const url = destination(element.getAttribute('href'));
 				if (/^https?:\/\//u.test(url)) value = url;
 			} else value = element.getAttribute(field) ?? '';
 			size += value.length;
-			if (size > 2_097_152) throw new Error('提取结果过大，请缩小选择范围。');
+			if (size > 2_097_152) throw new Error('Extraction too large. Narrow the selection.');
 			row[key] = request.trim ? value.trim() : value;
 		}
 		rows.push(row);
@@ -229,20 +229,21 @@ function extractRows(request: Extract<PageRequest, { kind: 'extract' }>, tools: 
 		...((request.limit !== undefined || start > 0) && { total: count, ...(end < count && { nextOffset: end }) }) };
 }
 
-function updatePage(request: ControlRequest, state: PageState, tools: Controls): OptionPage | boolean | BrowserSnapshot['viewport'] {
+function updatePage(request: ControlRequest, state: PageState, tools: Controls, start: () => void): OptionPage | boolean | BrowserSnapshot['viewport'] {
 	const { privateField, destination, visible, eligible, describe, optionName } = tools;
 	if (request.kind === 'keyboard') {
 		const active = document.activeElement;
-		if (active?.matches('iframe, frame') || active?.closest(privateField)) throw new Error('请先定位要接收按键的普通控件。');
-		if (active?.matches('a[href]') && !/^https?:/u.test(destination(active.getAttribute('href')))) throw new Error('当前链接不支持键盘操作。');
+		if (active?.matches('iframe, frame') || active?.closest(privateField)) throw new Error('Focus a regular control before sending keys.');
+		if (active?.matches('a[href]') && !/^https?:/u.test(destination(active.getAttribute('href')))) throw new Error('This link does not support keyboard actions.');
 		window.focus();
 		return true;
 	}
 	if (request.kind === 'scroll') {
 		const element = request.ref ? state.controls.get(request.ref) : document.scrollingElement;
-		if (!element?.isConnected || !visible(element)) throw new Error('滚动目标不可用，请重新观察。');
+		if (!element?.isConnected || !visible(element)) throw new Error('Scroll target unavailable. Inspect again.');
 		const horizontal = request.direction === 'left' || request.direction === 'right';
 		const sign = request.direction === 'up' || request.direction === 'left' ? -1 : 1;
+		start();
 		element.scrollBy({ left: horizontal ? sign * element.clientWidth : 0, top: horizontal ? 0 : sign * element.clientHeight, behavior: 'instant' });
 		return { x: element.scrollLeft, y: element.scrollTop };
 	}
@@ -250,14 +251,14 @@ function updatePage(request: ControlRequest, state: PageState, tools: Controls):
 	const element = state.controls.get(ref);
 	if (!element?.isConnected || !eligible(element)
 		|| element.matches(':disabled') || element.closest('[aria-disabled=true]')) {
-		throw new Error('目标控件已消失、隐藏或不可用，请重新读取快照。');
+		throw new Error('Control missing, hidden or disabled. Refresh the snapshot.');
 	}
 	const current = describe(element, ref);
 	if (current.label !== label || current.role !== role || current.destinationKey !== destinationKey) {
-		throw new Error('目标控件已经变化，请重新读取快照。');
+		throw new Error('Control changed. Refresh the snapshot.');
 	}
 	if (request.kind === 'options') {
-		if (element.localName !== 'select') throw new Error('请选择原生下拉框。自定义菜单可展开后查看快照。');
+		if (element.localName !== 'select') throw new Error('Choose a native dropdown. Expand custom menus before taking a snapshot.');
 		const list = (element as HTMLSelectElement).options;
 		const options: OptionPage['options'] = [];
 		for (let i = request.offset; i < Math.min(list.length, request.offset + 20); i++) {
@@ -271,16 +272,18 @@ function updatePage(request: ControlRequest, state: PageState, tools: Controls):
 	const { step } = request;
 	if (step.action === 'focus') { element.focus(); return true; }
 	if (step.action === 'click') {
-		if (target && !/^https?:\/\//u.test(target)) throw new Error('只允许使用 HTTP 或 HTTPS 的网页链接。');
+		if (target && !/^https?:\/\//u.test(target)) throw new Error('Only HTTP and HTTPS links are allowed.');
+		start();
 		element.click();
 	} else if (step.action === 'select') {
-		if (element.localName !== 'select') throw new Error('此目标不是原生下拉框。请展开后点击对应选项。');
+		if (element.localName !== 'select') throw new Error('Not a native dropdown. Expand and click an option.');
 		const select = element as HTMLSelectElement;
 		const options = Array.from(select.options).filter(option => !option.disabled && !option.closest('optgroup:disabled'));
 		const labelMatches = options.filter(option => optionName(option) === step.value);
 		const matches = labelMatches.length ? labelMatches : options.filter(option => option.value === step.value);
 		const [option] = matches;
-		if (matches.length !== 1 || !option) throw new Error('找不到唯一匹配的下拉选项，请按页面标签选择。');
+		if (matches.length !== 1 || !option) throw new Error('No unique matching option. Select by page label.');
+		start();
 		if (select.multiple) option.selected = true;
 		else select.selectedIndex = option.index;
 		element.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
@@ -289,12 +292,15 @@ function updatePage(request: ControlRequest, state: PageState, tools: Controls):
 		const field = element as HTMLInputElement | HTMLTextAreaElement;
 		if (element.localName === 'textarea' || (element.localName === 'input'
 			&& ['text', 'search', 'email', 'tel', 'url', 'number', 'date', 'month', 'week', 'time', 'datetime-local'].includes(field.type))) {
-			if (field.readOnly) throw new Error('此输入框是只读的。');
+			if (field.readOnly) throw new Error('Read-only input.');
 			const prototype = element.localName === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+			start();
 			Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(field, step.value);
-			if (field.validity.badInput || (step.value && !field.value)) throw new Error('此输入框拒绝了该值。');
-		} else if (element.isContentEditable) element.textContent = step.value;
-		else throw new Error('请选择可填写的普通输入框。');
+			if (field.validity.badInput || (step.value && !field.value)) throw new Error('Input rejected this value.');
+		} else if (element.isContentEditable) {
+			start();
+			element.textContent = step.value;
+		} else throw new Error('Choose an editable regular input.');
 		element.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
 		element.dispatchEvent(new Event('change', { bubbles: true }));
 	}
@@ -405,11 +411,11 @@ export function browserPageScript(request: PageRequest): string {
 	if (request.kind === 'extract') run = `(${extractRows.toString()})(request, (${textTools.toString()})())`;
 	else if (request.kind !== 'verify') {
 		const action = request.kind === 'snapshot' || request.kind === 'wait' ? readPage : updatePage;
-		run = `(${action.toString()})(request, state, (${controlTools.toString()})((${textTools.toString()})()))`;
+		run = `(${action.toString()})(request, state, (${controlTools.toString()})((${textTools.toString()})()), () => { started = true; })`;
 	}
-	return `(() => { try {
+	return `(() => { let started = false; try {
 		const request = ${JSON.stringify(request)};
 		const state = (${checkedPage.toString()})(request);
 		return { value: ${run} };
-	} catch (error) { return { error: String(error.message || error) }; } })()`;
+	} catch (error) { return { error: String(error.message || error), started }; } })()`;
 }

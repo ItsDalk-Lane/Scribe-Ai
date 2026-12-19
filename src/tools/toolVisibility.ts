@@ -15,7 +15,7 @@ export type ToolScene = Pick<ToolContext, 'task' | 'permissions' | 'skillRun' | 
 	& { canDescribeTool?: RunContext['canDescribeTool'] };
 
 /** 本场景可用的工具。执行按需调用时重新算一遍，权限中途变化立即生效。 */
-export function sceneTools(all: readonly ToolDefinition[], ctx: ToolScene): ToolDefinition[] {
+export function sceneTools(all: readonly ToolDefinition[], ctx: ToolScene, purpose: 'describe' | 'execute' = 'describe'): ToolDefinition[] {
 	return all.filter((tool) => {
 		const { name } = tool;
 		if (name === obsidianSearchToolName && ctx.task?.request.workspace?.mode === 'directory') return false;
@@ -29,8 +29,9 @@ export function sceneTools(all: readonly ToolDefinition[], ctx: ToolScene): Tool
 		// 进入计划后按当前许可判定，不再展示这一轮根本执行不了的操作。
 		if (name === 'EnterPlanMode' && !ctx.plan?.canEnter()) return false;
 		if (name === 'SubmitPlan' && ctx.task.request.intent !== 'plan') return false;
-		const allowed = ctx.canDescribeTool ? ctx.canDescribeTool(tool) : ctx.permissions.canCallTool(tool);
-		if (!allowed || !subagentToolVisible(name, ctx.subagents)) return false;
+		if (ctx.canDescribeTool && !ctx.canDescribeTool(tool)) return false;
+		if ((!ctx.canDescribeTool || purpose === 'execute') && !ctx.permissions.canCallTool(tool)) return false;
+		if (!subagentToolVisible(name, ctx.subagents)) return false;
 		return tool.isVisible?.(ctx) ?? true;
 	}).map(tool => ctx.task?.request.workspace?.mode === 'directory' ? workspaceToolDescription(tool) : tool);
 }

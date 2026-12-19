@@ -1,11 +1,13 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
-import { completeNoteEvidence, evidenceNames, noteEvidence, rememberNoteEvidence } from './noteEvidence';
+import { completeNoteEvidence, evidenceNames, noteEvidence, noteFieldSchema, rememberNoteEvidence } from './noteEvidence';
 import { isSensitiveFile } from './support/fileBackups';
 import type { App } from 'obsidian';
 import type { ToolContext, ToolModule } from '../types';
-import { fileFingerprint, fileToolInput, readToolFile, requiredText } from './support/fileAccess';
+import { defineTool, objectSchema, omitUnsetOptions, type InferSchema } from './defineTool';
+import { fileFingerprint, readToolFile } from './support/fileAccess';
+import { nonEmptyText } from './support/toolInput';
 import { assertReadAccess, authorizedLineRange, isWithinPath, normalizeVaultRelativePath, recheckToolPath, resolveToolPath, type ResolvedToolPath } from './support/pathUtils';
 
 export const obsidianSearchToolName = 'ObsidianSearch';
@@ -35,9 +37,9 @@ const queryToken = /\\.|"(?:\\.|[^"\\])*"|(?<![^\s:[(])\/(?:\\.|[^/\\\r\n])+\/|(
 function nativePaths(output: string): string[] {
 	if (output === 'No matches found.') return [];
 	let paths: unknown;
-	try { paths = JSON.parse(output); } catch { throw new Error('Obsidian 原生搜索返回了无法识别的结果。'); }
+	try { paths = JSON.parse(output); } catch { throw new Error('Unrecognized native Obsidian search result.'); }
 	if (!Array.isArray(paths) || !paths.every((path) => typeof path === 'string')) {
-		throw new Error('Obsidian 原生搜索返回了无法识别的结果。');
+		throw new Error('Unrecognized native Obsidian search result.');
 	}
 	return paths;
 }
@@ -54,7 +56,7 @@ export interface SearchBatch {
 	};
 }
 
-const batchChanged = '批量搜索期间目录、文件或授权已变化，请从第一页重新核验。';
+const batchChanged = 'Directory, files or permissions changed during the batch. Recheck from page one.';
 
 function visibleFile(ctx: ToolContext, target: ResolvedToolPath, path: string, absoluteFolder?: string) {
 	return target.vaultPath === path && target.stat?.isFile() && !isSensitiveFile(ctx, target) && !authorizedLineRange(ctx, target)
@@ -96,7 +98,11 @@ async function searchMatches(ctx: ToolContext, search: NativeSearchHandler, flag
 	}
 	ctx.signal.throwIfAborted();
 	paths.length = matches?.size ?? 0;
-	if (paths.length > 1) paths.sort(new Intl.Collator(undefined, { numeric: true }).compare);
+	if (paths.length > 1) {
+		// Intl.Collator returns a bound comparison function. Sorting needs no receiver or wrapper.
+		const order: { compare(this: void, left: string, right: string): number } = new Intl.Collator(undefined, { numeric: true });
+		paths.sort(order.compare);
+	}
 	return { paths, aliases, digest: hash?.digest('hex'), retain: paths.length <= 4096 && retain };
 }
 
@@ -123,50 +129,85 @@ async function requestedNames(ctx: ToolContext, paths: string[], offset: number)
 	return undefined;
 }
 
-export const workspaceTools = (app?: App): ReturnType<ToolModule> => [{
+const text = { type: 'string' } as const;
+const nonNegativeInteger = { type: 'integer', minimum: 0 } as const;
+const positiveInteger = { type: 'integer', minimum: 1 } as const;
+const obsidianSearchInputSchema = objectSchema({
+	query: { type: 'string' },
+	path: { type: 'string', description: 'Folder (default whole vault).' },
+	properties: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Exact top-level YAML keys.' },
+	sections: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Exact headings.' },
+	offset: { type: 'integer', minimum: 0 },
+}, ['query']);
+const noteEvidenceSchema = objectSchema({
+	path: text,
+	version: text,
+	fields: { type: 'array', items: noteFieldSchema },
+}, ['path', 'version', 'fields']);
+const noteErrorSchema = objectSchema({ path: text, error: text }, ['path', 'error']);
+const noteResultSchema = { oneOf: [noteEvidenceSchema, noteErrorSchema] } as const;
+const searchSummaryOutputSchema = objectSchema({
+	query: text,
+	folder: text,
+	total: nonNegativeInteger,
+	paths: { type: 'array', items: text },
+	nextOffset: positiveInteger,
+}, ['query', 'total', 'paths']);
+const searchEvidenceOutputSchema = objectSchema({
+	query: text,
+	folder: text,
+	total: nonNegativeInteger,
+	paths: { type: 'array', items: text },
+	notes: { type: 'array', items: noteResultSchema },
+	complete: { type: 'boolean' },
+	coverage: text,
+	nextOffset: positiveInteger,
+}, ['query', 'total', 'paths', 'notes', 'complete', 'coverage']);
+const obsidianSearchOutputSchema = {
+	oneOf: [searchSummaryOutputSchema, searchEvidenceOutputSchema],
+} as const;
+type NoteResult = InferSchema<typeof noteResultSchema>;
+type ObsidianSearchOutput = InferSchema<typeof obsidianSearchOutputSchema>;
+
+function searchFieldError(field: string): string {
+	if (field === 'properties' || field === 'sections') return 'Provide up to eight nonempty property names or section headings.';
+	if (field === 'offset') return 'Search offset must be a nonnegative integer.';
+	return `${field} must be nonempty text.`;
+}
+
+const obsidianSearchTool = defineTool({
 	name: obsidianSearchToolName,
-	description: '用 Obsidian 原生查询搜索当前库内 Markdown 笔记的实际标签、属性、章节、块或任务状态。'
-		+ '将用户自然语言转换为查询。支持组合、OR、分组、排除及原生属性比较。'
-		+ '例如 tag:#AI、[/^scribe$/]（存在这个属性）、[/./:/^acsd$/]（任意属性的值匹配 acsd）。'
-		+ '文件名、路径和正文可作为组合条件。跨笔记取证时同时传 properties 和/或 sections，一页返回原文和行号。仅枚举文件用 Glob，仅查原始文本和匹配行用 Grep。',
+	description: 'Query Markdown by tag, property, section, block or task (e.g. tag:#AI OR [status:open]). Request properties or sections for numbered excerpts.',
 	isReadOnly: true,
+	effects: ['file-read'],
 	concurrentSafe: true,
-	isAvailable: () => Boolean(nativeSearch(app)),
-	inputSchema: {
-		type: 'object',
-		properties: {
-			query: { type: 'string', description: '一条完整的 Obsidian 原生查询，包含至少一个标签、属性、章节、块或任务条件。' },
-			path: { type: 'string', description: '可选的当前库内文件夹路径。省略则搜索整个当前库。' },
-			properties: { type: 'array', items: { type: 'string' }, maxItems: 8, description: '精确的 YAML 顶层属性名。' },
-			sections: { type: 'array', items: { type: 'string' }, maxItems: 8, description: '精确的小节标题，返回标题及正文行号。' },
-			offset: { type: 'integer', minimum: 0, description: '从第几条匹配后继续读取。第一页省略，后续使用返回的 nextOffset。' },
-		},
-		required: ['query'],
-		additionalProperties: false,
-	},
-	prepare(input, ctx) {
-		const args = fileToolInput(input, ['query', 'path', 'offset', 'properties', 'sections']);
-		const query = requiredText(args, 'query').trim();
-		if (query.length > 4096 || query.includes('\0') || /[\r\n]/u.test(query)) throw new Error('请提供不超过 4096 字符的单行 Obsidian 查询。');
+	inputSchema: obsidianSearchInputSchema,
+	outputSchema: obsidianSearchOutputSchema,
+	adaptLegacyInput: omitUnsetOptions,
+	reportUnknownFields: true,
+	fieldError: searchFieldError,
+	prepare(args, ctx) {
+		const query = nonEmptyText(args.query, 'query').trim();
+		if (query.length > 4096 || query.includes('\0') || /[\r\n]/u.test(query)) throw new Error('Use a single-line Obsidian query of up to 4096 characters.');
 		let structured = false;
 		for (const match of query.matchAll(queryToken)) {
 			if (match.groups?.structure) { structured = true; break; }
 		}
 		if (!structured) {
-			throw new Error('请至少指定一个标签、属性、章节、块或任务条件。只按文件名或路径查文件请用 Glob，只查原始文本请用 Grep。');
+			throw new Error('Specify a tag, property, heading, block or task filter. Use Glob for filenames and paths or Grep for raw text.');
 		}
 		const selected = { properties: evidenceNames(args.properties), sections: evidenceNames(args.sections) };
-		const rawPath = args.path === undefined ? undefined : requiredText(args, 'path');
+		const rawPath = args.path === undefined ? undefined : nonEmptyText(args.path, 'path');
 		const folder = rawPath === undefined ? undefined : normalizeVaultRelativePath(rawPath);
-		if (rawPath !== undefined && !folder) throw new Error('请使用当前笔记库内的文件夹路径。');
-		const offset = args.offset === undefined ? 0 : args.offset;
-		if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) throw new Error('搜索结果偏移量必须是非负整数。');
+		if (rawPath !== undefined && !folder) throw new Error('Supply a folder path within this vault.');
+		const offset = args.offset ?? 0;
+		if (!Number.isSafeInteger(offset)) throw new Error('Search offset must be a nonnegative integer.');
 		return {
-			async run() {
+			async run(): Promise<ObsidianSearchOutput> {
 				const search = nativeSearch(ctx.app);
-				if (!search) throw new Error('当前 Obsidian 的原生搜索入口不可用。');
+				if (!search) throw new Error('Native Obsidian search unavailable.');
 				const target = folder ? await resolveToolPath(ctx, folder, 'read') : undefined;
-				if (target && (!target.vaultPath || !target.stat?.isDirectory())) throw new Error('请选择当前笔记库内的文件夹。');
+				if (target && (!target.vaultPath || !target.stat?.isDirectory())) throw new Error('Select a folder in this vault.');
 				const batch = ctx.programmaticSearchBatch;
 				const prior = batch?.pending;
 				const flags: NativeSearchFlags = { query, format: 'json', ...(folder && { path: folder }) };
@@ -192,8 +233,7 @@ export const workspaceTools = (app?: App): ReturnType<ToolModule> => [{
 						ctx.programmaticSource?.(current, [1, Infinity]);
 					}
 				}
-				// 计算字节预算时已经得到完整的 JSON 对象，交付页面时可以直接沿用。
-				const notes: string[] = [];
+				const notes: NoteResult[] = [];
 				const confirmations = requested && !ctx.programmaticRead && ctx.allowEvidenceConfirmation !== false
 					? new Map<string, { stat: NonNullable<ResolvedToolPath['stat']>; serialized: string; complete: boolean }>() : undefined;
 				let allComplete = true;
@@ -213,22 +253,23 @@ export const workspaceTools = (app?: App): ReturnType<ToolModule> => [{
 						if (!permitted(current) || !current.stat || current.stat.ctimeMs !== file.stat?.ctimeMs
 							|| current.stat.mtimeMs !== file.stat.mtimeMs || current.stat.size !== file.stat.size) {
 							allComplete = false;
-							notes.push(JSON.stringify({ path, error: '取证期间文件状态已变化。' }));
+							notes.push({ path, error: 'File state changed during evidence collection.' });
 							continue;
 						}
-						const note = { path, version: fileFingerprint(content), fields: noteEvidence(content, properties, sections) };
+						const fields = noteEvidence(content, properties, sections);
+						const note = { path, version: fileFingerprint(content), fields };
 						const serialized = JSON.stringify(note);
 						used += Buffer.byteLength(serialized);
 						if (index > 0 && used > evidencePageBytes) { paths.length = index; break; }
-						const complete = completeNoteEvidence(note.fields);
+						const complete = completeNoteEvidence(fields);
 						confirmations?.set(path, { stat: current.stat, serialized, complete });
 						allComplete &&= complete;
-						notes.push(serialized);
+						notes.push(note);
 					} catch {
 						ctx.signal.throwIfAborted();
 						if (prior?.matches) throw new Error(batchChanged);
 						allComplete = false;
-						notes.push(JSON.stringify({ path, error: '无法读取或验证这份笔记。' }));
+						notes.push({ path, error: 'Cannot read or verify the note.' });
 					}
 				}
 				const complete = notes.length === paths.length && allComplete;
@@ -260,13 +301,22 @@ export const workspaceTools = (app?: App): ReturnType<ToolModule> => [{
 				else onDelivered?.();
 				const header = { query, ...(folder && { folder }), total: matches.length, paths };
 				const continuation = next < matches.length ? { nextOffset: next } : undefined;
-				if (!requested) return JSON.stringify({ ...header, ...continuation });
-				const tail = JSON.stringify({ complete,
-					coverage: '本页已检查指定顶层属性、正文中的同名提及和同名小节。matches 的 quote 从 firstLine 起逐行对应。bodyMentions 是正文提及，需结合原句判断。'
-						+ (complete ? '列出的字段和出处已齐；若已覆盖所问项目且无续页，直接交付。' : '仅对有缺口的项目按行补读。'),
-					...continuation });
-				return JSON.stringify(header).slice(0, -1) + ',"notes":[' + notes.join(',') + '],' + tail.slice(1);
+				if (!requested) return { ...header, ...continuation };
+				return {
+					...header,
+					notes,
+					complete,
+					coverage: 'This page checked top-level properties, mentions in prose and matching headings. Each matches quote starts at firstLine. Interpret bodyMentions in context.'
+						+ (complete ? 'Fields and sources listed. If they answer the question and no pages remain, deliver the result directly.' : 'Read individual lines only to fill gaps.'),
+					...continuation,
+				};
 			},
 		};
 	},
+	render: output => JSON.stringify(output),
+});
+
+export const workspaceTools = (app?: App): ReturnType<ToolModule> => [{
+	...obsidianSearchTool,
+	isAvailable: () => Boolean(nativeSearch(app)),
 }];

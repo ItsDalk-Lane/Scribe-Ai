@@ -26,7 +26,7 @@ export async function macShellSandboxArgs(ctx: ToolContext, vaultWrite = false):
 	const data = scribeDataPaths(storage);
 	for (const path of [data.root, data.skills]) {
 		const entry = await storageStat(path);
-		if (entry && !entry.isDirectory()) throw new Error('插件数据目录位置已变化，无法启动受限终端。');
+		if (entry && !entry.isDirectory()) throw new Error('Plugin data directory moved. Cannot start restricted shell.');
 	}
 	const protectedPaths = new Set([resolve(storage, ctx.app.vault.configDir)]);
 	for (const ref of ctx.task.request.refs) {

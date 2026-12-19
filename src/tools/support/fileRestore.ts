@@ -5,14 +5,9 @@ import { basename, dirname, join } from 'node:path';
 import { openStoredFile } from '../../orchestration/storage/jsonFile';
 import { fileBackupParts, localBackupPath, scribeConversationPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
-import { hasFileErrorCode, recheckToolPath } from './pathUtils';
+import { checkFileCommit, recheckToolPath, sameVersion } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
-import { saveFileBackup, sourceFingerprint } from './fileBackups';
-
-/** 备份文件名是「绝对路径 + 内容指纹」的寻址哈希，可据此验证归属与完整性。 */
-function expectedName(absolutePath: string, fingerprint: string): string {
-	return createHash('sha256').update(JSON.stringify([absolutePath, fingerprint])).digest('hex') + '.bak';
-}
+import { backupFilename, recordBackupOnly, saveFileBackup, sourceFingerprint } from './fileBackups';
 
 export interface BackupContent {
 	checkpoint: string;
@@ -26,23 +21,23 @@ export async function readBackup(ctx: ToolContext, backupPath: string, target: R
 	const localPath = localBackupPath(root, backupPath);
 	const parts = localPath && fileBackupParts(localPath);
 	const owner = ctx.diagnosticOwner ?? ctx.task.request.conversationId;
-	if (!localPath || !parts || (parts.conversation && parts.conversation !== owner)) throw new Error('备份路径无效，请使用 BackupFile 生成的路径。');
+	if (!localPath || !parts || (parts.conversation && parts.conversation !== owner)) throw new Error('Invalid backup path. Use a path returned by BackupFile.');
 	const checkpoint = parts.task;
 	const actual = parts.conversation ? join(root, localPath)
 		: join(scribeConversationPaths(root).conversations, owner, 'backups', parts.task, parts.file);
-	if (await realpath(actual) !== actual) throw new Error('备份路径已变化。');
+	if (await realpath(actual) !== actual) throw new Error('Backup path changed.');
 	const { file, stat } = await openStoredFile(actual, true);
 	let bytes: Buffer;
 	try {
 		bytes = await file.readFile();
-		if (bytes.length !== stat.size) throw new Error('备份文件在读取期间发生变化，请重试。');
+		if (bytes.length !== stat.size) throw new Error('Backup changed while reading. Retry.');
 	} finally {
 		await file.close();
 	}
 	ctx.signal.throwIfAborted();
 	const fingerprint = createHash('sha256').update(bytes).digest('hex');
-	if (expectedName(target.absolutePath, fingerprint) !== basename(backupPath)) {
-		throw new Error('这份备份不属于该文件，或内容已变化。请重新核对备份列表。');
+	if (backupFilename(target.absolutePath, fingerprint) !== basename(backupPath)) {
+		throw new Error('Backup belongs to another file or its contents changed. Check the backup list.');
 	}
 	return { checkpoint, bytes, fingerprint };
 }
@@ -63,26 +58,35 @@ export interface RestoreOutcome {
 export async function restoreBackup(ctx: ToolContext, target: ResolvedToolPath, backup: BackupContent): Promise<RestoreOutcome> {
 	const current = await recheckToolPath(ctx, target, 'write', { allowMissing: true });
 	const existing = current.stat?.isFile() ? await sourceFingerprint(ctx, current) : undefined;
-	if (existing === backup.fingerprint) return { result: 'unchanged', bytes: backup.bytes.length };
-	const undo = existing === undefined ? undefined : (await saveFileBackup(ctx, current)).backup;
-	ctx.signal.throwIfAborted();
-	const latest = await recheckToolPath(ctx, current, 'write', { allowMissing: true });
-	if ((latest.stat?.mtimeMs ?? undefined) !== (current.stat?.mtimeMs ?? undefined)
-		|| (latest.stat?.size ?? undefined) !== (current.stat?.size ?? undefined)) {
-		throw new Error('文件在恢复前发生变化，请重新核对。');
+	const verify = async () => {
+		const final = await recheckToolPath(ctx, current, 'write', { allowMissing: true });
+		if (target.stat && (!final.stat || !sameVersion(final.stat, target.stat))) {
+			throw new Error('File changed before restoration. Recheck.');
+		}
+		return final;
+	};
+	if (existing === backup.fingerprint) {
+		checkFileCommit(ctx, await verify());
+		return { result: 'unchanged', bytes: backup.bytes.length };
 	}
-	const temporary = join(dirname(latest.absolutePath), `.${randomUUID()}.scribe-restore.tmp`);
-	const handle = await open(temporary, 'wx', 0o600);
+	const undo = existing === undefined ? undefined : (await saveFileBackup(ctx, current, existing)).backup;
+	const temporary = join(dirname(current.absolutePath), `.${randomUUID()}.scribe-restore.tmp`);
 	try {
-		try { await handle.writeFile(backup.bytes); await handle.sync(); } finally { await handle.close(); }
-		await rename(temporary, latest.absolutePath);
+		const handle = await open(temporary, 'wx', 0o600);
+		try {
+			try { await handle.writeFile(backup.bytes); await handle.sync(); } finally { await handle.close(); }
+			checkFileCommit(ctx, await verify());
+			await rename(temporary, current.absolutePath);
+		} catch (error) {
+			await unlink(temporary).catch(() => {});
+			throw error;
+		}
 	} catch (error) {
-		await unlink(temporary).catch((failure: unknown) => {
-			if (!hasFileErrorCode(failure, 'ENOENT')) throw failure;
-		});
+		if (undo) await recordBackupOnly(ctx, current.displayPath, undo);
 		throw error;
 	}
-	ctx.readFiles.delete(latest.absolutePath);
+	if (ctx.completion) ctx.completion.fileCommitted = true;
+	ctx.readFiles.delete(current.absolutePath);
 	return { result: 'restored', bytes: backup.bytes.length, previousBytes: current.stat?.size,
 		previousHash: existing, ...(undo && { undo }) };
 }

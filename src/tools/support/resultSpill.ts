@@ -9,8 +9,8 @@ import { truncate } from './truncate';
 export const MAX_INLINE_TOKENS = 12_500;
 const CHARS_PER_TOKEN = 4;
 const BLOCK_OVERHEAD = 4;
-const GAP = '\n…（输出中间已省略）…\n';
-const RETRIEVAL = '用 Read 工具按 offset/limit 读取，或用 Grep 搜索。';
+const GAP = '\n… (middle of output omitted) …\n';
+const RETRIEVAL = 'Use Read with offset/limit, or search with Grep.';
 
 export const TOOL_SPILL_PREFIX = 'scribe-ai-tools-';
 export const SHELL_SPILL_PREFIX = 'scribe-ai-shell-';
@@ -98,20 +98,20 @@ export function boundToolResult(text: string, toolName: string, location?: Spill
 	const path = saveResult(text, location);
 	if (path === undefined) {
 		if (!Number.isFinite(maxChars)) return { content: text, spillFailed: true };
-		const notice = '\n（完整输出未能保存。请缩小查询范围后重试。）';
+		const notice = '\n(Full output could not be saved. Narrow the query and retry.)';
 		const limit = Math.min(maxChars, (MAX_INLINE_TOKENS - BLOCK_OVERHEAD) * CHARS_PER_TOKEN);
 		if (limit <= notice.length + 48) return { content: safeHead(notice, limit), spillFailed: true };
 		return { content: truncate(text, limit - notice.length - 48) + notice, spillFailed: true };
 	}
 	const totalBytes = Buffer.byteLength(text, 'utf8');
-	const worstNotice = `\n\n（已省略 ${totalBytes} 字节。完整结果：${path}。${RETRIEVAL}）`;
+	const worstNotice = `\n\n(Omitted ${totalBytes} bytes. Full result: ${path}. ${RETRIEVAL})`;
 	const reserved = estimateResultTokens(worstNotice) + estimateResultTokens(GAP);
 	let contentChars = Math.max(0, Math.min(maxChars - worstNotice.length - GAP.length, (MAX_INLINE_TOKENS - reserved) * CHARS_PER_TOKEN));
 	for (let attempt = 0; attempt < 6; attempt++) {
 		const head = safeHead(text, Math.ceil(contentChars / 2));
 		const tail = safeTail(text, contentChars - head.length);
 		const omitted = totalBytes - Buffer.byteLength(head, 'utf8') - Buffer.byteLength(tail, 'utf8');
-		const notice = `\n\n（已省略 ${omitted} 字节。完整结果：${path}。${RETRIEVAL}）`;
+		const notice = `\n\n(Omitted ${omitted} bytes. Full result: ${path}. ${RETRIEVAL})`;
 		const result = `${head}${GAP}${tail}${notice}`;
 		if (result.length <= maxChars && estimateResultTokens(result) <= MAX_INLINE_TOKENS) return { content: result, spill: { path, totalBytes } };
 		contentChars = Math.floor(contentChars * 0.9);

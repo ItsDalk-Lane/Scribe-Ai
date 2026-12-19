@@ -14,11 +14,11 @@ const contentTypes: Record<string, string> = {
 };
 export async function prepareLocalHtml(raw: string, ctx: ToolContext) {
 	const url = /^file:/iu.test(raw) ? new URL(raw) : undefined;
-	if (url?.host || /^[\\/]{2}/u.test(raw)) throw new Error('请提供本机 HTML 文件路径。');
+	if (url?.host || /^[\\/]{2}/u.test(raw)) throw new Error('Supply a local HTML path.');
 	const path = url ? fileURLToPath(url) : raw;
-	if (!/\.html?$/iu.test(path)) throw new Error('请提供 HTTP(S) 地址或本地 HTML 文件路径。');
+	if (!/\.html?$/iu.test(path)) throw new Error('Supply an HTTP(S) URL or local HTML path.');
 	const target = await resolveToolPath(ctx, path, 'read', { requestApproval: true });
-	if (!target.stat?.isFile() || authorizedLineRange(ctx, target)) throw new Error('打开本地 HTML 需要完整文件读取权限。');
+	if (!target.stat?.isFile() || authorizedLineRange(ctx, target)) throw new Error('Opening local HTML requires whole-file access.');
 	const directory = dirname(target.absolutePath);
 	const fileUrl = pathToFileURL(target.absolutePath);
 	if (url) { fileUrl.search = url.search; fileUrl.hash = url.hash; }
@@ -32,14 +32,14 @@ export async function prepareLocalHtml(raw: string, ctx: ToolContext) {
 			const readContext = { ...ctx, signal: controller.signal };
 			async function serve(route: string, response: ServerResponse, head: boolean) {
 				const name = decodeURIComponent(new URL(route, origin).pathname.slice(token.length));
-				if (!name || name.split(/[\\/\\\\]/u).some(part => !part || part.startsWith('.') || part.includes(':'))) throw new Error('无效路径');
+				if (!name || name.split(/[\\/\\\\]/u).some(part => !part || part.startsWith('.') || part.includes(':'))) throw new Error('Invalid path');
 				const requested = resolve(directory, name);
 				const type = contentTypes[extname(requested).toLowerCase()];
-				if (!type || !isWithinPath(directory, requested)) throw new Error('不支持的资源');
+				if (!type || !isWithinPath(directory, requested)) throw new Error('Unsupported resource');
 				const file = requested === target.absolutePath ? await recheckToolPath(readContext, target, 'read')
 					: await resolveToolPath(readContext, requested, 'read');
 				if (!isWithinPath(directory, file.absolutePath) || authorizedLineRange(readContext, file)
-					|| !file.stat?.isFile() || file.stat.nlink !== 1) throw new Error('资源不可用');
+					|| !file.stat?.isFile() || file.stat.nlink !== 1) throw new Error('Resource unavailable');
 				const { file: handle } = await openToolFile(file);
 				try {
 					response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
@@ -57,7 +57,7 @@ export async function prepareLocalHtml(raw: string, ctx: ToolContext) {
 			});
 			await new Promise<void>((done, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', done); });
 			const listening = server.address();
-			if (!listening || typeof listening === 'string') { server.close(); throw new Error('本地 HTML 预览启动失败。'); }
+			if (!listening || typeof listening === 'string') { server.close(); throw new Error('Local HTML preview failed to start.'); }
 			origin = 'http://127.0.0.1:' + listening.port;
 			const address = new URL(token + encodeURIComponent(basename(target.absolutePath)), origin);
 			address.search = fileUrl.search; address.hash = fileUrl.hash;

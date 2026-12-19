@@ -49,12 +49,14 @@ interface CallResult extends ImageToolOutput {
 }
 
 export interface McpConnection {
+	/** 只由本地连接实现声明。所有实际派发前都会调用 verify。 */
+	readonly reportsDispatch?: true;
 	start(): Promise<Catalog>;
 	login(): Promise<Catalog>;
 	listTools(signal?: AbortSignal): Promise<McpToolInfo[]>;
-	callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, diagnosticOwner?: string): Promise<CallResult>;
-	listResources(signal: AbortSignal, diagnosticOwner?: string): Promise<CallResult>;
-	readResource(uri: string, signal: AbortSignal, diagnosticOwner?: string): Promise<CallResult>;
+	callTool(name: string, args: Record<string, unknown>, signal: AbortSignal, diagnosticOwner?: string, verify?: () => void): Promise<CallResult>;
+	listResources(signal: AbortSignal, diagnosticOwner?: string, verify?: () => void): Promise<CallResult>;
+	readResource(uri: string, signal: AbortSignal, diagnosticOwner?: string, verify?: () => void): Promise<CallResult>;
 	listPrompts?(this: void, signal: AbortSignal): Promise<McpPromptInfo[]>;
 	getPrompt?(this: void, name: string, args: Record<string, string>, signal: AbortSignal, diagnosticOwner?: string): Promise<string>;
 	redact(text: string): string;
@@ -62,6 +64,7 @@ export interface McpConnection {
 }
 
 interface ConnectionOptions {
+	beforeDispatch?: () => void;
 	diagnosticOwner?: string;
 	server: McpServerDraft;
 	cwd: string;
@@ -74,7 +77,7 @@ interface ConnectionOptions {
 }
 
 type RpcId = string | number;
-type RequestScope = { signal: AbortSignal; timeout: number; diagnosticOwner?: string };
+type RequestScope = { signal: AbortSignal; timeout: number; diagnosticOwner?: string; verify?: () => void };
 const rpcId = (value: unknown): value is RpcId => typeof value === 'number' || typeof value === 'string';
 
 const networkFetch: typeof fetch = createNodeFetch(undefined, { timeouts: { firstByteMs: 0, streamIdleMs: 0 }, observer: observeOutbound });
@@ -108,7 +111,7 @@ function fragments(values: Array<string | undefined>): string[] {
 }
 
 function hideSecrets(text: string, sensitive: string[]): string {
-	return sensitive.reduce((safe, secret) => safe.split(secret).join('[已隐藏]'), text);
+	return sensitive.reduce((safe, secret) => safe.split(secret).join('[redacted]'), text);
 }
 
 async function whileActive<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -116,7 +119,7 @@ async function whileActive<T>(promise: Promise<T>, signal: AbortSignal): Promise
 	const cancelled = new Promise<never>((_resolve, reject) => {
 		abort = () => {
 			const reason: unknown = signal.reason;
-			reject(reason instanceof Error ? reason : new Error('MCP 操作已取消。'));
+			reject(reason instanceof Error ? reason : new Error('MCP operation cancelled.'));
 		};
 		signal.addEventListener('abort', abort, { once: true });
 		if (signal.aborted) abort();
@@ -134,7 +137,7 @@ async function paginate<T>(request: (params: { cursor?: string }) => Promise<{ e
 		const page = await request(cursor ? { cursor } : {});
 		for (const item of page.entries) results.push(item);
 		cursor = page.nextCursor;
-		if (cursor && cursors.has(cursor)) throw new Error('服务器返回了重复的分页标记。');
+		if (cursor && cursors.has(cursor)) throw new Error('Server returned a repeated pagination cursor.');
 		if (cursor) cursors.add(cursor);
 	} while (cursor);
 	return results;
@@ -157,10 +160,10 @@ async function readMcpServiceError(response: Response): Promise<string | undefin
 	if (response.status !== 200 || !/^application\/json\b/i.test(response.headers.get('content-type') ?? '')) return;
 	const body: unknown = await response.clone().json().catch(() => undefined);
 	if (!body || typeof body !== 'object' || 'jsonrpc' in body || !('success' in body) || body.success !== false) return;
-	const code = 'code' in body && typeof body.code === 'number' ? `（${body.code}）` : '';
+	const code = 'code' in body && typeof body.code === 'number' ? ` (${body.code})` : '';
 	const message = 'msg' in body && typeof body.msg === 'string' ? body.msg
 		: 'message' in body && typeof body.message === 'string' ? body.message : '';
-	return `MCP 服务商拒绝了请求${code}${message ? `，${message}` : '。'}`;
+	return `MCP provider rejected the request${code}${message ? `, ${message}` : '.'}`;
 }
 
 /** 少数服务把整份 JSON 再编码成字符串。只移除确定的外层和字符串外空白，不经数字转换重写原值。 */
@@ -177,7 +180,7 @@ function displayToolText(text: string) {
 }
 
 function resourceContent(resource: { uri: string; mimeType?: string } & ({ text: string } | { blob: string })): string {
-	return `${resource.uri}\n${'text' in resource ? resource.text : `二进制内容（${resource.mimeType ?? '未知格式'}）`}`;
+	return `${resource.uri}\n${'text' in resource ? resource.text : `Binary content (${resource.mimeType ?? 'unknown format'})`}`;
 }
 
 function toolImages() {
@@ -202,9 +205,10 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 	const { server, cwd, clientInfo, oauth, openBrowser, onClose, onToolsChanged } = options;
 	const controller = new AbortController();
 	const lifetime = AbortSignal.any([options.signal, controller.signal]);
-	const requests = new AsyncScope<AbortSignal>();
+	const requests = new AsyncScope<RequestScope>();
 	let issuing: RequestScope | undefined;
 	function dispatch<T>(scope: RequestScope, send: () => Promise<T>) {
+		if (server.type === 'stdio') scope.verify?.();
 		const previous = issuing;
 		issuing = scope;
 		try { return send(); }
@@ -251,35 +255,37 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 	const redact = (value: string): string => hideSecrets(value, credentials());
 	const safeError = (error: unknown): Error => authFailure(error) ? new McpAuthRequiredError()
 		: new Error(redact(error instanceof Error ? error.message : String(error)).slice(0, 2000));
-	const scoped = async <T>(timeout: number, taskSignal: AbortSignal | undefined, run: (scope: RequestScope) => Promise<T>, diagnosticOwner?: string): Promise<T> => {
+	const scoped = async <T>(timeout: number, taskSignal: AbortSignal | undefined, run: (scope: RequestScope) => Promise<T>, diagnosticOwner?: string, verify?: () => void): Promise<T> => {
 		const deadline = AbortSignal.timeout(timeout);
 		const signal = AbortSignal.any(taskSignal ? [deadline, lifetime, taskSignal] : [deadline, lifetime]);
 		signal.throwIfAborted();
-		const scope: RequestScope = { timeout: timeout + 100, signal, diagnosticOwner };
-		try { return await whileActive(requests.run(signal, () => run(scope)), signal); }
+		const scope: RequestScope = { timeout: timeout + 100, signal, diagnosticOwner, verify };
+		try { return await whileActive(requests.run(scope, () => run(scope)), signal); }
 		catch (error) {
-			if (deadline.aborted && !taskSignal?.aborted && !lifetime.aborted) throw new Error('等待 MCP 服务器响应超时。');
+			if (deadline.aborted && !taskSignal?.aborted && !lifetime.aborted) throw new Error('MCP server response timed out.');
 			throw safeError(error);
 		}
 	};
 
 	function remoteTransport(url: URL, provider?: OAuthClientProvider, onChallenge?: (challenge: McpOAuthChallenge) => void) {
-		if (url.username || url.password || !isSecureServiceUrl(url)) throw new Error('远程 MCP 服务需要 HTTPS。本机回环地址允许 HTTP。');
+		if (url.username || url.password || !isSecureServiceUrl(url)) throw new Error('Remote MCP requires HTTPS. HTTP is allowed on loopback.');
 		const operations = new Map<RpcId, RequestScope>();
 		const fetchMcp: typeof fetch = async (input, init) => {
 			const request = new Request(input, init);
 			const target = new URL(request.url);
-			if (!isSecureServiceUrl(target)) throw new Error('远程 MCP 请求需要 HTTPS。');
+			if (!isSecureServiceUrl(target)) throw new Error('Remote MCP requests require HTTPS.');
 			const message = rpcBody(init?.body);
 			const accept = request.headers.get('Accept') ?? '';
 			const mcpRequest = target.origin === url.origin && (Boolean(message) || accept.includes('text/event-stream') || request.method === 'DELETE');
 			if (mcpRequest) headers.forEach((value, key) => {
 				if (!onChallenge || key !== 'authorization') request.headers.set(key, value);
 			});
-			if (!mcpRequest && provider && !oauthTargetAllowed(url, target)) throw new Error('OAuth 请求地址必须使用安全连接。');
+			if (!mcpRequest && provider && !oauthTargetAllowed(url, target)) throw new Error('OAuth endpoints require a secure connection.');
 			const operation = mcpRequest && rpcId(message?.id) ? operations.get(message.id) : undefined;
-			const current = operation?.signal ?? (!mcpRequest || message?.id !== undefined ? requests.getStore() : undefined);
-			const fetch = diagnosticFetch(networkFetch, operation?.diagnosticOwner ?? options.diagnosticOwner);
+			const requestScope = operation ?? (!mcpRequest || message?.id !== undefined ? requests.getStore() : undefined);
+			const current = requestScope?.signal;
+			const fetch = diagnosticFetch(networkFetch, requestScope?.diagnosticOwner ?? options.diagnosticOwner,
+				requestScope?.verify ?? options.beforeDispatch);
 			const response = await fetch(request, { signal: AbortSignal.any(current
 				? [current, lifetime, request.signal] : [lifetime, request.signal]) });
 			if (mcpRequest && onChallenge && response.status === 401) onChallenge(extractWWWAuthenticateParams(response));
@@ -310,11 +316,11 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 
 	function makeTransport(onChallenge?: (challenge: McpOAuthChallenge) => void) {
 		if (server.type === 'stdio') {
-			if (!server.command) throw new Error('请输入本地启动命令。');
+			if (!server.command) throw new Error('Enter a local launch command.');
 			return new StdioClientTransport({ command: server.command, args: restoreMcpArgumentSecrets(server.args, server.secrets?.args),
 				cwd: server.cwd ? resolve(cwd, server.cwd) : cwd, env: localMcpEnvironment(envValues, server.secrets?.env), stderr: 'ignore' });
 		}
-		if (!endpoint) throw new Error('请输入服务器地址。');
+		if (!endpoint) throw new Error('Enter a server address.');
 		const url = new URL(endpoint);
 		const provider = !onChallenge && !headers.has('Authorization') && oauthURLAllowed(url)
 			? savedOAuthProvider(oauthSettings, scopedOAuth, lifetime) : undefined;
@@ -330,7 +336,7 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 		const sensitive = credentials();
 		const names = new Set<string>();
 		return listed.flatMap(({ name, description, inputSchema, annotations }): McpToolInfo[] => {
-			if (names.has(name)) throw new Error('MCP 服务器返回了重复的工具名称。');
+			if (names.has(name)) throw new Error('MCP server returned duplicate tool names.');
 			names.add(name);
 			const schema = JSON.stringify(inputSchema);
 			if (sensitive.some((value) => name.includes(value) || schema.includes(value))) return [];
@@ -349,7 +355,7 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 			client = undefined;
 			if (live === candidate) {
 				live = undefined;
-				onClose(lastError ?? new Error('MCP 连接已中断。'));
+				onClose(lastError ?? new Error('MCP connection lost.'));
 			}
 		};
 		candidate.onerror = (error) => {
@@ -365,7 +371,7 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 				return onChallenge ? [] : catalog(candidate, scope);
 			});
 			lifetime.throwIfAborted();
-			if (client !== candidate) throw lastError ?? new Error('MCP 连接已中断。');
+			if (client !== candidate) throw lastError ?? new Error('MCP connection lost.');
 			if (!onChallenge) live = candidate;
 			const version = candidate.getServerVersion()?.version;
 			const instructions = candidate.getInstructions();
@@ -379,7 +385,7 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 	}
 
 	function ready(): Client {
-		if (!live || lifetime.aborted) throw new Error('MCP 服务器尚未连接。');
+		if (!live || lifetime.aborted) throw new Error('MCP server disconnected.');
 		return live;
 	}
 
@@ -399,11 +405,12 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 	lifetime.addEventListener('abort', stop, { once: true });
 
 	return {
+		reportsDispatch: true,
 		start: () => connect(),
 		async login() {
-			if (server.type === 'stdio' || !endpoint) throw new Error('此服务器无法使用浏览器登录。');
+			if (server.type === 'stdio' || !endpoint) throw new Error('Browser sign-in unavailable on this server.');
 			const serverUrl = new URL(endpoint);
-			if (!oauthURLAllowed(serverUrl) || headers.has('Authorization')) throw new Error('浏览器登录需要安全的连接地址，且不能同时使用访问令牌。');
+			if (!oauthURLAllowed(serverUrl) || headers.has('Authorization')) throw new Error('Browser sign-in requires a secure address without an access token.');
 			let challenge: McpOAuthChallenge | undefined;
 			try { await connect((value) => { challenge = value; }); }
 			catch (error) { if (!authFailure(error)) throw error; }
@@ -411,7 +418,7 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 			try { await loginMcpOAuth({ serverUrl, settings: oauthSettings, store: scopedOAuth, challenge, openBrowser, fetch: networkFetch, signal: lifetime }); }
 			catch (error) {
 				lifetime.throwIfAborted();
-				throw new Error(error instanceof McpAuthRequiredError ? error.message : 'MCP 登录未完成，请检查服务器的登录设置后重试。');
+				throw new Error(error instanceof McpAuthRequiredError ? error.message : 'MCP sign-in incomplete. Check server authentication settings and retry.');
 			}
 			return connect();
 		},
@@ -432,13 +439,13 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 		getPrompt: (name, args, signal, diagnosticOwner) => scoped(operationMs, signal, async (scope) => {
 			const { messages } = await dispatch(scope, () => ready().getPrompt({ name, arguments: args }, scope));
 			const text = messages.map(({ content }) => {
-				if (content.type !== 'text') throw new Error('此 MCP 模板包含当前输入框无法展开的非文本内容。');
+				if (content.type !== 'text') throw new Error('This MCP template contains non-text content unsupported by this input.');
 				return redact(content.text);
 			}).join('\n\n');
-			if (!text.trim() || Buffer.byteLength(text) > 128_000) throw new Error('此 MCP 模板没有可用文本，或文本长度超出上限。');
+			if (!text.trim() || Buffer.byteLength(text) > 128_000) throw new Error('MCP template contains no usable text or exceeds the length limit.');
 			return text;
 		}, diagnosticOwner),
-		callTool: (name, args, signal, diagnosticOwner) => scoped(operationMs, signal, async (scope) => {
+		callTool: (name, args, signal, diagnosticOwner, verify) => scoped(operationMs, signal, async (scope) => {
 			const { content, structuredContent, isError } = await dispatch(scope, () => ready().callTool({ name, arguments: args }, undefined, scope)) as CallToolResult;
 			const media = toolImages();
 			const text = content.map((item) => {
@@ -450,8 +457,8 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 					case 'resource_link': return JSON.stringify({ uri: item.uri, name: item.name, description: item.description, mimeType: item.mimeType });
 					case 'image':
 						media.add(item.data);
-						return `图片（${item.mimeType}）`;
-					case 'audio': return `音频（${item.mimeType}）`;
+						return `Image (${item.mimeType})`;
+					case 'audio': return `Audio (${item.mimeType})`;
 				}
 			});
 			if (structuredContent) {
@@ -459,8 +466,8 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 				if (!text.includes(output)) text.push(output);
 			}
 			return { content: redact(text.join('\n\n')), isError: isError === true, ...(media.images.length && { images: media.images }) };
-		}, diagnosticOwner),
-		listResources: (signal, diagnosticOwner) => scoped(operationMs, signal, async (scope) => {
+		}, diagnosticOwner, verify),
+		listResources: (signal, diagnosticOwner, verify) => scoped(operationMs, signal, async (scope) => {
 			const current = ready();
 			const [resources, templates] = await Promise.all([
 				optionalResourceList(paginate(async (params) => {
@@ -473,8 +480,8 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 				}, scope.signal)),
 			]);
 			return { content: redact(JSON.stringify({ resources, templates })), isError: false };
-		}, diagnosticOwner),
-		readResource: (uri, signal, diagnosticOwner) => scoped(operationMs, signal, async (scope) => {
+		}, diagnosticOwner, verify),
+		readResource: (uri, signal, diagnosticOwner, verify) => scoped(operationMs, signal, async (scope) => {
 			const result = await dispatch(scope, () => ready().readResource({ uri }, scope));
 			const media = toolImages();
 			for (const item of result.contents) {
@@ -482,7 +489,7 @@ export function createMcpConnection(options: ConnectionOptions): McpConnection {
 			}
 			return { content: redact(result.contents.map(resourceContent).join('\n\n')), isError: false,
 				...(media.images.length && { images: media.images }) };
-		}, diagnosticOwner),
+		}, diagnosticOwner, verify),
 		redact,
 		close,
 	};

@@ -109,7 +109,7 @@ export async function requestedHistoricalLine(ctx: ToolContext) {
 				if (!ctx.permissions.canSendOutbound() || !canReadSource(ctx, file, path)
 					|| fileFingerprint(await readToolFile(ctx, file)) !== currentVersion
 					|| !canReadSource(ctx, await recheckToolPath(ctx, file, 'read'), path)) {
-					throw new SkillAccessChangedError('历史笔记的读取授权或现版内容已变化，请重新核对。');
+					throw new SkillAccessChangedError('Access or the current note changed. Recheck the historical note.');
 				}
 			},
 		};
@@ -117,7 +117,7 @@ export async function requestedHistoricalLine(ctx: ToolContext) {
 }
 
 export async function readNoteSource(ctx: ToolContext, key: string, offset: number | undefined, limit: number | undefined) {
-	if (!ctx.noteSourceMessages || !ctx.permissions.canSendOutbound()) throw new Error('当前任务没有可用的历史笔记出处。');
+	if (!ctx.noteSourceMessages || !ctx.permissions.canSendOutbound()) throw new Error('No historical note source available for this task.');
 	const listing = key === 'note-source:list';
 	const entries = [], seen = new Set<string>();
 	const start = Math.max(1, offset ?? 1);
@@ -151,5 +151,5 @@ export async function readNoteSource(ctx: ToolContext, key: string, offset: numb
 		} catch { ctx.signal.throwIfAborted(); }
 	}
 	if (listing) return JSON.stringify({ entries });
-	throw new Error('该出处不在当前对话可读取的已交付原文中。');
+	throw new Error('This source is outside the original text delivered and readable in this conversation.');
 }

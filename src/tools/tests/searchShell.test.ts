@@ -14,11 +14,15 @@ import { createContextBuilder } from '../../orchestration/context/contextBuilder
 import { createReadDelivery } from '../../runtime/readDelivery';
 import { createPermissionPolicy } from '../../orchestration/policies/permissions';
 import { createRunContext } from '../../orchestration/runContext';
+import { connectPlanRun } from '../../orchestration/context/planRun';
+import { isMainEntry } from '../../orchestration/storage/taskStore';
+import { matchesCommand } from '../support/commandApproval';
 import { createConversationStore } from '../../orchestration/storage/conversationStore';
 import { scribeDataPaths } from '../../orchestration/storage/paths';
-import type { NoteRef, ShellOutputPreview, ToolApproval, ToolContext } from '../../types';
+import type { ApprovalRecord, NoteRef, ShellOutputPreview, ToolApproval, ToolContext } from '../../types';
 import { createToolLayer, createToolRegistry } from '..';
 import { createToolExecutor } from '../executor';
+import { assertEnglishTool } from './toolLanguage';
 import { hasMacShellSandbox, macShellSandboxArgs } from '../external/macosShellSandbox';
 import { JobOutputRing, renderRingRead } from '../external/jobOutput';
 import { ShellJobs, FOREGROUND_WAIT_MS } from '../external/shellJobs';
@@ -88,7 +92,7 @@ void test('关闭模型工具开关后，三档权限都隐藏全部工具并在
 		for (const { name } of registry.all()) {
 			const result = await guarded.execute({ id: name, name, input: {} }, { ...ctx, permissions: run.permissions });
 			assert.equal(result.isError, true);
-			assert.equal(result.content, `未授权使用工具：${name}`);
+			assert.equal(result.content, `Tool not authorized: ${name}`);
 		}
 	}
 });
@@ -113,8 +117,11 @@ void test('Windows advertises the PowerShell version it selects, preferring 7 ov
 		cwd: ctx.cwd, signal: ctx.signal, model: { providerId: 'test', model: 'test' }, observer: {},
 	}, ctx.app.vault.configDir);
 	const builder = createContextBuilder(registry);
-	const versionHint = async () => (await builder.build(run, [], 100_000)).tools
-		.find(({ name }) => name === 'PowerShell')?.description;
+	const versionHint = async () => {
+		const tool = (await builder.build(run, [], 100_000)).tools.find(({ name }) => name === 'PowerShell');
+		if (tool) assertEnglishTool(tool);
+		return tool?.description;
+	};
 	const binaries = new Set(['pwsh.exe', 'powershell.exe']);
 	const access = fs.accessSync;
 	const mock = t.mock.method(fs, 'accessSync', (path: fs.PathLike, mode?: number) => {
@@ -129,9 +136,9 @@ void test('Windows advertises the PowerShell version it selects, preferring 7 ov
 	process.env.SystemRoot = ctx.cwd;
 	syncBuiltinESMExports();
 	try {
-		assert.match(await versionHint() ?? '', /^使用真实的 PowerShell 7 /);
+		assert.match(await versionHint() ?? '', /\bPowerShell 7\b/u);
 		binaries.delete('pwsh.exe');
-		assert.match(await versionHint() ?? '', /^使用真实的 Windows PowerShell 5\.1 /);
+		assert.match(await versionHint() ?? '', /\bWindows PowerShell 5\.1\b/u);
 		binaries.delete('powershell.exe');
 		assert.equal(await versionHint(), undefined);
 	} finally {
@@ -170,6 +177,99 @@ void test('Glob and Grep search the vault and authorized external locations', as
 	assert.equal((await execute(ctx, 'Grep', { pattern: '(' })).isError, true);
 });
 
+void test('文件搜索保留分页、大小写和零上限语义，参数无效时不进入路径审批', async (t) => {
+	const { ctx, denied } = await fixture(t);
+	await writeFile(join(ctx.cwd, 'sample.md'), 'Hit\nhit\nhit\n');
+	const query = { pattern: '^hit$', output_mode: 'content', '-i': true, '-n': false, head_limit: 0, offset: 1 };
+	const page = await execute(ctx, 'Grep', { ...query, intent: '检索' });
+	assert.equal(page.content, 'sample.md:hit\nsample.md:hit');
+	assert.equal((await execute(ctx, 'Grep', { pattern: 'hit', output_mode: 'count', i: '计数' })).content, 'sample.md:2');
+	const calls = [{ id: 'glob', name: 'Glob', input: { path: '.', pattern: '*.md', limit: 1, recursive: false } },
+		{ id: 'grep', name: 'Grep', input: { ...query, path: '.' } }];
+	const group = await executor.prepareConcurrentGroup!(calls, ctx);
+	assert.ok(group);
+	const results = await Promise.all(group.map(run => run()));
+	assert.equal(results[0]?.content, 'Found 1 file.\nsample.md');
+	assert.equal(results[1]?.content, page.content);
+	for (const name of ['Glob', 'Grep']) {
+		const input = { pattern: name === 'Glob' ? '*.md' : 'hit' };
+		const unset = name === 'Glob' ? { type: undefined, recursive: undefined, limit: undefined }
+			: { glob: undefined, output_mode: undefined, '-i': undefined, '-n': undefined, head_limit: undefined };
+		const legacy = Object.freeze({ ...input, ...unset, offset: undefined, path: undefined });
+		const current = await execute(ctx, name, input);
+		assert.equal(current.isError, false, current.content);
+		assert.equal((await execute(ctx, name, legacy)).content, current.content);
+		for (const invalid of [{ offset: null }, { unknown: undefined }, { pattern: undefined }]) {
+			assert.equal((await execute(ctx, name, { ...input, ...invalid })).isError, true);
+		}
+	}
+
+	let approvals = 0;
+	ctx.permissions = await createPermissionPolicy(ctx.cwd, ctx.app.vault.configDir, [], () => true, 'auto-review');
+	ctx.approve = async () => { approvals++; return false; };
+	for (const [name, inputs] of [
+		['Glob', [{ type: 'link' }, { limit: 0 }, { limit: 101 }, { recursive: 'true' }, { offset: Number.MAX_SAFE_INTEGER + 1 }]],
+		['Grep', [{ output_mode: 'all' }, { head_limit: -1 }, { head_limit: 1.5 }, { '-i': 1 }, { '-n': 'false' }, { offset: '2' }]],
+	] as const) {
+		for (const input of [...inputs, { pattern: '  ' }, { '<forged>': 'secret' }]) {
+			const result = await execute(ctx, name, { pattern: 'hit', path: denied, ...input });
+			assert.equal(result.isError, true);
+			assert.doesNotMatch(result.content, /secret|forged/u);
+		}
+	}
+	assert.equal(approvals, 0);
+});
+
+void test('文本检索默认分页，显式零上限仍受字符预算限制', async (t) => {
+	const { ctx } = await fixture(t);
+	const input = { pattern: 'hit', path: 'many.txt', output_mode: 'content' };
+	const file = join(ctx.cwd, input.path);
+	await writeFile(file, 'hit\n'.repeat(251));
+	assert.match((await execute(ctx, 'Grep', input)).content, /offset=250/u);
+	const unlimited = await execute(ctx, 'Grep', { ...input, head_limit: 0 });
+	assert.equal(unlimited.content.split('\n').length, 251);
+	assert.match(unlimited.content, /many\.txt:251:hit$/u);
+	await writeFile(file, ('hit' + 'x'.repeat(150) + '\n').repeat(251));
+	const bounded = await execute(ctx, 'Grep', { ...input, head_limit: 0 });
+	assert.ok(bounded.content.length <= 30_000);
+	assert.match(bounded.content, /offset=\d+/u);
+});
+
+void test('文件搜索遇到库外审批时退出并发，拒绝、撤权和程序化调用均不能越权', async (t) => {
+	const { ctx, denied } = await fixture(t);
+	await writeFile(join(denied, 'outside.md'), 'outside-marker');
+	let enabled = true;
+	ctx.permissions = await createPermissionPolicy(ctx.cwd, ctx.app.vault.configDir, [], () => enabled, 'auto-review');
+	for (const name of ['Glob', 'Grep']) {
+		const input = { pattern: name === 'Glob' ? '*.md' : 'outside-marker', path: denied };
+		const calls = [{ id: 'local', name: 'Glob', input: { pattern: '*' } }, { id: 'external', name, input }];
+		const approvals: ToolApproval[] = [];
+		let decision: 'deny' | 'allow' | 'revoke' = 'deny';
+		ctx.approve = async preview => {
+			approvals.push(preview);
+			if (decision === 'revoke') enabled = false;
+			return decision !== 'deny';
+		};
+		assert.equal(await executor.prepareConcurrentGroup!(calls, ctx), undefined);
+		assert.equal((await execute({ ...ctx, programmaticRead: true }, name, input)).isError, true);
+		assert.equal(approvals.length, 0);
+		assert.match((await execute(ctx, name, input)).content, /did not approve/u);
+		decision = 'revoke';
+		assert.match((await execute(ctx, name, input)).content, /not authorized/u);
+		enabled = true;
+		decision = 'allow';
+		const result = await execute(ctx, name, input);
+		assert.equal(result.isError, false, result.content);
+		assert.match(result.content, /outside\.md/u);
+		assert.equal(approvals.length, 3);
+		for (const approval of approvals) {
+			assert.equal(approval.kind, 'access');
+			assert.equal(approval.target, denied);
+			assert.ok(approval.reason?.includes(input.pattern));
+		}
+	}
+});
+
 void test('Bash uses the vault by default and runs the exact approved command in an outside directory', { skip: !available('Bash') }, async (t) => {
 	const { ctx, outside, denied } = await fixture(t);
 	const command = "printf 'scribe verified' > marker.txt";
@@ -180,7 +280,7 @@ void test('Bash uses the vault by default and runs the exact approved command in
 	};
 	const refused = await execute(ctx, 'Bash', { command });
 	assert.equal(refused.isError, true);
-	assert.equal(refused.content, '用户未批准本次操作。');
+	assert.equal(refused.content, 'The user did not approve this operation.');
 	assert.equal(refused.shellStatus, undefined);
 	await assert.rejects(readFile(join(ctx.cwd, 'marker.txt')), { code: 'ENOENT' });
 	const result = await execute(ctx, 'Bash', { command });
@@ -189,8 +289,12 @@ void test('Bash uses the vault by default and runs the exact approved command in
 	assert.equal(await readFile(join(ctx.cwd, 'marker.txt'), 'utf8'), 'scribe verified');
 	assert.equal((await execute(ctx, 'Bash', { command, cwd: outside })).isError, false);
 	assert.equal(await readFile(join(outside, 'marker.txt'), 'utf8'), 'scribe verified');
+	const folder = fs.statSync(outside);
+	assert.ok(approvals[2]?.commandScope?.binary);
 	assert.deepEqual(approvals[2], { title: 'Bash', kind: 'shell', target: outside, after: command, humanRequired: true,
-		effects: ['subprocess', 'outside-vault', 'network'], reason: '此命令申请访问库外资料或联网。' });
+		commandScope: { shell: 'Bash', binary: approvals[2].commandScope.binary, sandbox: 'unrestricted',
+			directoryId: JSON.stringify([folder.dev, folder.ino]), timeout: 120000, background: false },
+		effects: ['subprocess', 'outside-vault', 'network'], reason: 'This command requests external files or network access.' });
 	assert.equal((await execute(ctx, 'Bash', { command, cwd: denied })).isError, true);
 	assert.equal((await execute(ctx, 'Bash', { command: 'echo text\u202E' })).isError, true);
 	assert.equal(approvals.length, 3);
@@ -200,11 +304,11 @@ void test('配置受限终端前会重新核对插件私有目录和技能目录
 	const { ctx } = await fixture(t);
 	const data = scribeDataPaths(ctx.cwd);
 	await writeFile(data.root, '');
-	await assert.rejects(macShellSandboxArgs(ctx), /数据目录位置已变化/u);
+	await assert.rejects(macShellSandboxArgs(ctx), /Plugin data directory moved/u);
 	await rm(data.root);
 	await mkdir(data.root);
 	await writeFile(data.skills, '');
-	await assert.rejects(macShellSandboxArgs(ctx), /数据目录位置已变化/u);
+	await assert.rejects(macShellSandboxArgs(ctx), /Plugin data directory moved/u);
 });
 
 void test('macOS Bash restricts vault commands until a single escalation is approved in every mode', {
@@ -267,6 +371,7 @@ void test('macOS Bash restricts vault commands until a single escalation is appr
 	assert.equal(local.isError, false, local.content);
 	assert.equal(await readFile(join(ctx.cwd, 'note.md'), 'utf8'), 'work');
 	assert.equal(approvals[2]?.kind, 'vault-shell');
+	assert.equal(approvals[2]?.commandScope?.sandbox, 'vault-write');
 	assert.equal(approvals[2]?.humanRequired, undefined);
 	assert.equal((await execute(ctx, 'Bash', { command: 'printf changed > AGENTS.md', vault_write: true })).isError, true);
 	await assert.rejects(readFile(join(ctx.cwd, 'AGENTS.md')), { code: 'ENOENT' });
@@ -302,7 +407,7 @@ void test('Bash without a native vault boundary requires approval before running
 	};
 	const result = await execute(ctx, 'Bash', { command: 'printf work > note.md' });
 	assert.equal(result.isError, true);
-	assert.match(approvals[0]?.reason ?? '', /无法限制/);
+	assert.match(approvals[0]?.reason ?? '', /cannot restrict/);
 	assert.equal(approvals[0]?.humanRequired, true);
 	await assert.rejects(readFile(join(ctx.cwd, 'note.md')), { code: 'ENOENT' });
 });
@@ -326,7 +431,7 @@ void test('stopping Bash terminates a running command', { skip: !available('Bash
 	const result = await running;
 	assert.equal(result.isError, true);
 	assert.equal(result.shellStatus, 'stopped');
-	assert.match(result.content, /已停止/);
+	assert.match(result.content, /Command stopped/);
 	assert.match(result.content, /停止前的诊断/);
 	await assert.rejects(readFile(join(ctx.cwd, 'finished.txt')), { code: 'ENOENT' });
 });
@@ -380,12 +485,12 @@ void test('model tool results keep a 12,500-token preview and a full copy under 
 	// 外置位置与原始字节数现在是结构化事实，不再只藏在提示文字里。
 	assert.equal(bounded.spill?.totalBytes, Buffer.byteLength(text, 'utf8'));
 	assert.ok(bounded.spill?.path);
-	assert.equal(bounded.spill?.path, /完整结果：([^。]+)/.exec(result)?.[1]);
+	assert.equal(bounded.spill?.path, /Full result: (.+?)\. Use Read/.exec(result)?.[1]);
 	assert.match(result, /开头/);
 	assert.match(result, /末尾/);
-	assert.match(result, /完整结果/);
+	assert.match(result, /Full result/);
 	assert.ok(estimateResultTokens(result) <= MAX_INLINE_TOKENS);
-	const path = /完整结果：([^。]+)/.exec(result)?.[1];
+	const path = /Full result: (.+?)\. Use Read/.exec(result)?.[1];
 	assert.ok(path);
 	assert.ok(path.startsWith(join(cacheDirectory, 'test', 'worker-one', 'scribe-ai-tools-')));
 	assert.equal(basename(path), 'result.txt');
@@ -400,19 +505,19 @@ void test('the executor saves the complete tool result even when a tool has a sh
 	const cacheDirectory = scribeDataPaths(ctx.cwd).cache;
 	const text = '开头\n' + '长正文'.repeat(30_000) + '\n末尾';
 	const output = createToolExecutor(createToolRegistry([() => [{
-		name: 'Fixture', description: 'Fixture', inputSchema: {}, isReadOnly: true, maxResultSizeChars: 800,
+		name: 'Fixture', description: 'Fixture', inputSchema: {}, isReadOnly: true, effects: [], maxResultSizeChars: 800,
 		prepare: () => ({ run: () => text }),
 	}]]), cacheDirectory);
 	const result = await output.execute({ name: 'Fixture', id: 'large', input: {} }, ctx);
 	assert.equal(result.isError, false);
 	assert.ok(result.content.length <= 800);
 	assert.match(result.content, /开头[\s\S]*末尾/);
-	const path = /完整结果：([^。]+)/.exec(result.content)?.[1];
+	const path = /Full result: (.+?)\. Use Read/.exec(result.content)?.[1];
 	assert.ok(path);
 	assert.equal(await readFile(path, 'utf8'), text);
 	const blocked = await output.execute({ name: 'Fixture', id: 'bad-cache', input: {} },
 		{ ...ctx, task: { ...ctx.task, request: { ...ctx.task.request, conversationId: '../invalid' } } });
-	assert.match(blocked.content, /完整输出未能保存/);
+	assert.match(blocked.content, /Full output could not be saved/);
 	assert.ok(blocked.content.length <= 800);
 });
 
@@ -440,7 +545,7 @@ void test('startup removes expired cache outputs for this vault and leaves fresh
 	const cacheDirectory = scribeDataPaths(ctx.cwd).cache;
 	const text = '完整工具返回内容'.repeat(10_000);
 	const save = (directory: string, conversationId: string) => {
-		const path = /完整结果：([^。]+)/.exec(boundToolResult(text, 'Grep', { cacheDirectory: directory, conversationId }).content)?.[1];
+		const path = /Full result: (.+?)\. Use Read/.exec(boundToolResult(text, 'Grep', { cacheDirectory: directory, conversationId }).content)?.[1];
 		assert.ok(path);
 		return path;
 	};
@@ -503,7 +608,7 @@ void test('background reads preserve split UTF-8, skip consumed bytes and mark g
 	assert.equal(output.readSince(cursor, false).stdout, '');
 	output.addStdout(Buffer.from('界'.repeat(6_000) + '\n末尾'));
 	const next = output.readSince(cursor, false).stdout;
-	assert.match(next, /^界+\n…（已省略 \d+ 字节的新增输出）\n[\s\S]*末尾$/u);
+	assert.match(next, /^界+\n… \(\d+ bytes of new output omitted\)\n[\s\S]*末尾$/u);
 	assert.doesNotMatch(next, /�/u);
 	assert.equal(output.readSince(cursor, true).stdout, '');
 });
@@ -516,11 +621,11 @@ void test('job output keeps a 256 KiB live window, 16 KiB settled tail and the f
 	const total = 300_000;
 	ring.appendText('stdout', 'a'.repeat(total));
 	const live = ring.text().stdout;
-	assert.match(live, /较早的输出已丢弃/);
+	assert.match(live, /earlier output discarded/);
 	assert.ok(Buffer.byteLength(live, 'utf8') <= 262_144 + 40);
 	const read = ring.readFrom({ stdout: 0, stderr: 0 }).stdout;
 	assert.equal(read.lossy, true);
-	assert.match(renderRingRead(read), /已省略 \d+ 字节的新增输出/);
+	assert.match(renderRingRead(read), /\d+ bytes of new output omitted/);
 	assert.ok(Buffer.byteLength(read.text, 'utf8') <= 262_144);
 	const paths = ring.paths();
 	assert.ok(paths[0]);
@@ -658,7 +763,7 @@ void test('PowerShell background results and their read state survive reopening'
 	while (shellJobs.get(owner, started.id)?.status === 'running' && Date.now() < deadline) await setTimeout(25);
 	const job = shellJobs.get(owner, started.id);
 	assert.equal(job?.status, 'failed', job?.content);
-	assert.match(job?.content ?? '', /退出状态 3[\s\S]*最终输出[\s\S]*最后诊断/);
+	assert.match(job?.content ?? '', /exit status 3[\s\S]*最终输出[\s\S]*最后诊断/);
 	assert.deepEqual(shellJobs.listUnread(owner), [{ id: started.id, status: 'failed' }]);
 	await shellJobs.dispose();
 	const reopen = () => new ShellJobs(createConversationStore(directory).shellJobHistory);
@@ -835,10 +940,10 @@ for (const [name, commands] of Object.entries(longCommands)) {
 		const result = await execute(ctx, name, { command: commands.join('; ') });
 		assert.equal(result.shellStatus, 'failed', result.content);
 		assert.equal(result.isError, true);
-		assert.match(result.content, /退出状态 7/);
-		assert.match(result.content, /输出开头[\s\S]*输出中间已截断[\s\S]*输出末尾/);
-		assert.match(result.content, /错误开头[\s\S]*输出中间已截断[\s\S]*最后两行\r?\n最后一行\s*$/);
-		assert.equal(result.content.match(/输出中间已截断/g)?.length, 2);
+		assert.match(result.content, /exit status 7/);
+		assert.match(result.content, /输出开头[\s\S]*middle of command output truncated[\s\S]*输出末尾/);
+		assert.match(result.content, /错误开头[\s\S]*middle of command output truncated[\s\S]*最后两行\r?\n最后一行\s*$/);
+		assert.equal(result.content.match(/middle of command output truncated/g)?.length, 2);
 		assert.doesNotMatch(result.content, /�/);
 		assert.ok(Buffer.byteLength(result.content) < 30_000);
 	});
@@ -849,7 +954,7 @@ void test('Bash distinguishes a timeout from a failed launch', { skip: !availabl
 	ctx.approve = async () => true;
 	const timedOut = await execute(ctx, 'Bash', { command: 'sleep 30', timeout: 100 });
 	assert.equal(timedOut.shellStatus, 'timed-out', timedOut.content);
-	assert.match(timedOut.content, /已超时/);
+	assert.match(timedOut.content, /timed out/);
 
 	const spawn = childProcess.spawn;
 	const mock = t.mock.method(childProcess, 'spawn', () => spawn(join(ctx.cwd, 'missing-shell')));
@@ -857,7 +962,7 @@ void test('Bash distinguishes a timeout from a failed launch', { skip: !availabl
 	try {
 		const result = await execute(ctx, 'Bash', { command: 'printf hello' });
 		assert.equal(result.shellStatus, 'start-failed', result.content);
-		assert.match(result.content, /启动失败.*\n.*ENOENT/);
+		assert.match(result.content, /failed to start.*\n.*ENOENT/);
 	} finally {
 		mock.mock.restore();
 		syncBuiltinESMExports();
@@ -874,7 +979,7 @@ void test('外置保存失败时明确记下全文丢失，而不是只写成功
 	const bounded = boundToolResult(text, 'Bash', undefined, 2_000);
 	assert.equal(bounded.spillFailed, true);
 	assert.ok(bounded.content.length < text.length);
-	assert.match(bounded.content, /完整输出未能保存/u);
+	assert.match(bounded.content, /Full output could not be saved/u);
 });
 
 void test('库根搜索默认避开插件记录和配置，保留显式授权路径，能列空目录并按页取证', async t => {
@@ -889,14 +994,14 @@ void test('库根搜索默认避开插件记录和配置，保留显式授权路
 		await writeFile(join(dir, 'test.log'), 'search-probe');
 	}
 	assert.equal((await execute(ctx, 'Grep', { pattern: 'search-probe' })).content, '项目/test.log');
-	assert.equal((await execute(ctx, 'Glob', { pattern: '**/*.log' })).content, '找到 1 个文件。\n项目/test.log');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '**/*.log' })).content, 'Found 1 file.\n项目/test.log');
 	assert.match((await execute(ctx, 'Glob', { pattern: '.scribe-ai/*.log' })).content, /\.scribe-ai\/test.log/u);
 	assert.match((await execute(ctx, 'Grep', { pattern: 'search-probe', path: privateRoot })).content, /\.scribe-ai\/test.log/u);
 	ctx.task.request.refs = [{ path: privateRoot }];
 	assert.match((await execute(ctx, 'Glob', { pattern: '*.log' })).content, /\.scribe-ai\/test.log/u);
 	ctx.task.request.refs = [];
 	const top = await execute(ctx, 'Glob', { pattern: '*', type: 'directory', recursive: false });
-	assert.match(top.content, /找到 2 个目录/u);
+	assert.match(top.content, /Found 2 directories/u);
 	assert.match(top.content, /收件箱/u);
 	assert.doesNotMatch(top.content, /空目录/u);
 	const pages: { paths?: string[]; nextOffset?: number; complete: boolean }[] = [];
@@ -906,11 +1011,298 @@ void test('库根搜索默认避开插件记录和配置，保留显式授权路
 	assert.deepEqual(pages.map(page => page.complete), [false, false, true]);
 	assert.deepEqual(new Set(pages.flatMap(page => page.paths)), new Set(['收件箱', '项目', '项目/空目录']));
 	assert((await execute(ctx, 'Glob', { pattern: '*', limit: 0 })).isError);
-	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/空目录/*' })).content, '未找到匹配文件。');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/空目录/*' })).content, 'No matching files.');
 	await writeFile(join(ctx.cwd, '项目/空目录/test.log'), 'nested');
-	assert.match((await execute(ctx, 'Glob', { pattern: '项目/空目录/**', type: 'directory' })).content, /仅匹配目录名，未检查其中的文件/u);
-	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/*.log', path: '.', recursive: false })).content, '找到 1 个文件。\n项目/test.log');
-	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/**/*.log', recursive: false })).content, '找到 1 个文件。\n项目/test.log');
-	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/空目录/*.log', recursive: false })).content, '找到 1 个文件。\n项目/空目录/test.log');
-	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/*', type: 'directory', recursive: false })).content, '找到 1 个目录。\n项目/空目录');
+	assert.match((await execute(ctx, 'Glob', { pattern: '项目/空目录/**', type: 'directory' })).content, /Only directory names were matched/u);
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/*.log', path: '.', recursive: false })).content, 'Found 1 file.\n项目/test.log');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/**/*.log', recursive: false })).content, 'Found 1 file.\n项目/test.log');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/空目录/*.log', recursive: false })).content, 'Found 1 file.\n项目/空目录/test.log');
+	assert.equal((await execute(ctx, 'Glob', { pattern: '项目/*', type: 'directory', recursive: false })).content, 'Found 1 directory.\n项目/空目录');
+});
+
+void test('未启用后台支持时隐藏后台参数，旧调用可传 false，错误仍异步返回', async t => {
+	const { ctx } = await fixture(t);
+	const [command] = shellTools();
+	assert.ok(command);
+	assert.doesNotMatch(JSON.stringify(command.inputSchema), /run_in_background/u);
+	const input = { command: 'echo ok', cwd: ' ', run_in_background: false, timeout: undefined };
+	const rejected = command.prepare({ ...input, run_in_background: true }, ctx);
+	assert.ok(rejected instanceof Promise);
+	await assert.rejects(rejected, /Background execution unavailable/u);
+	if (command.isAvailable?.()) await command.prepare(input, ctx);
+	for (const bad of [{ timeout: 0 }, { timeout: 600001 }, { elevated: 1 }, { vault_write: 'yes' }, { command: 'echo \u202eX' }]) {
+		await assert.rejects(async () => command.prepare({ ...input, ...bad }, ctx), /timeout|boolean|control characters/u);
+	}
+});
+
+void test('模拟 PowerShell 解释器，先批准准确命令再编码执行，分别保留两个输出流与退出码', async t => {
+	const { ctx } = await fixture(t);
+	const originalAccess = fs.accessSync;
+	const access = t.mock.method(fs, 'accessSync', (path: fs.PathLike, mode?: number) => {
+		const file = typeof path === 'string' ? basename(path) : '';
+		if (/^pwsh(?:\.exe)?$|^powershell\.exe$/iu.test(file)) return;
+		if (/^bash(?:\.exe)?$/iu.test(file)) throw new Error('不提供 Bash');
+		return originalAccess(path, mode);
+	});
+	const spawn = childProcess.spawn;
+	const calls: string[][] = [];
+	const mocked = t.mock.method(childProcess, 'spawn', (_binary: string, args: string[], options: childProcess.SpawnOptions) => {
+		calls.push(args);
+		// 只运行测试替身，不把工具提供的命令传给本机解释器。
+		return spawn(process.execPath, ['-e', 'process.stdout.write("abc"); process.stderr.write("err"); process.exitCode=7'], options);
+	});
+	syncBuiltinESMExports();
+	try {
+		const command = 'Write-Output "第一行"\nWrite-Output "第二行"';
+		const { executor: runner } = createToolLayer();
+		ctx.permissions = { ...ctx.permissions, executionMode: 'ask' };
+		const call = { id: 'ps', name: 'PowerShell', input: { command, timeout: 5_000 } };
+		assert.equal(runner.concurrentCall?.(call, ctx), false);
+		assert((await runner.execute(call, { ...ctx, approve: async () => false })).isError);
+		assert.equal(calls.length, 0);
+		const result = await runner.execute(call, { ...ctx, approve: async preview => {
+			assert.equal(preview.after, command);
+			assert.equal(preview.kind, 'shell');
+			assert.equal(preview.humanRequired, true);
+			return true;
+		} });
+		assert.equal(calls.length, 1, result.content);
+		assert.deepEqual(calls[0]?.slice(0, -1), ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand']);
+		assert.ok(Buffer.from(calls[0].at(-1)!, 'base64').toString('utf16le').endsWith(command));
+		assert.equal(result.shellStatus, 'failed', result.content);
+		assert.deepEqual([result.execution?.exitCode, result.execution?.stdoutBytes, result.execution?.stderrBytes], [7, 3, 3]);
+		assert.match(result.content, /abc\nStandard error\nerr/u);
+	} finally {
+		mocked.mock.restore();
+		access.mock.restore();
+		syncBuiltinESMExports();
+	}
+});
+
+void test('后台工具拒绝错误等待参数和越权停止，不提前消费增量输出', async t => {
+	const { ctx } = await fixture(t);
+	const layer = createToolLayer();
+	const jobs = layer.shellJobs;
+	t.after(() => jobs.dispose());
+	const owner = ctx.task.request.conversationId;
+	const stream = captureShellOutput();
+	const id = jobs.start(owner, 'Bash', stream, async () => {
+		stream.addStdout(Buffer.from('one'));
+		return { content: 'finished', shellStatus: 'success' };
+	}, 'fixture', 'worker-a');
+	const run = (name: string, input: object, subagentId = 'worker-a') => layer.executor.execute(
+		{ id: name, name, input: { job_id: ' ' + id + ' ', ...input } }, { ...ctx, subagentId });
+	for (const extra of [{ wait_ms: -1 }, { wait_ms: 120001 }, { final: 0 }, { unexpected: 'private' }]) {
+		const failed = await run('ShellJobOutput', extra);
+		assert.ok(failed.isError);
+		assert.doesNotMatch(failed.content, /private/u);
+	}
+	assert.ok((await run('ShellJobStop', {}, 'worker-b')).isError);
+	assert.match((await run('ShellJobOutput', { final: true, wait_ms: 1000 })).content, /finished/u);
+	assert.match((await run('ShellJobOutput', { wait_ms: undefined })).content, /one/u);
+	assert.match((await run('ShellJobOutput', {})).content, /No new output/u);
+});
+
+void test('实际命令经计划适配后仍按授权范围放行，撤销或进入计划模式后不再命中', { skip: !installedShells.length }, async t => {
+	const { ctx } = await fixture(t);
+	const name = installedShells[0]!;
+	const input = { command: 'echo scoped', elevated: true };
+	const records: ApprovalRecord[] = [];
+	let enabled = true;
+	const run = await createRunContext(ctx.task, {
+		cwd: ctx.cwd, model: { providerId: 'test', model: 'test' }, observer: {}, signal: ctx.signal,
+	}, ctx.app.vault.configDir, () => true, false, 'ask', (cwd, command, scope) => enabled
+		&& records.some(record => record.outcome === 'always-allow' && record.rule && matchesCommand(record.rule, cwd, command, undefined, scope)));
+	connectPlanRun(run, { append: async () => {}, readPlanDraft: async () => undefined,
+		savePlanDraft: async () => assert.fail('unexpected draft') }, ctx.app.vault.configDir, () => true, () => true, () => {});
+	ctx.permissions = run.permissions;
+	ctx.recordApproval = async record => {
+		assert.ok(isMainEntry(JSON.parse(JSON.stringify({ type: 'approval', taskId: ctx.task.id, approval: record }))));
+		records.push(record);
+	};
+	ctx.approve = async () => ({ allow: true, remember: true });
+	const first = await execute(ctx, name, input);
+	assert.equal(first.isError, false, first.content);
+	assert.equal(records.at(-1)?.rule?.scope?.shell, name);
+	let asked = 0;
+	ctx.approve = async () => { asked++; return false; };
+	assert.equal((await execute(ctx, name, input)).isError, false);
+	assert.equal(records.at(-1)?.outcome, 'pre-approved');
+	assert.equal(asked, 0);
+	for (const args of [{ ...input, run_in_background: true }, { ...input, timeout: 3000 }, { ...input, command: input.command + ' changed' }]) {
+		assert.equal((await execute(ctx, name, args)).isError, true);
+	}
+	assert.equal(asked, 3);
+	ctx.recordAudit = async row => {
+		if (row.kind === 'tool' && row.phase === 'start') enabled = false;
+	};
+	const revoked = await execute(ctx, name, input);
+	assert.equal(revoked.isError, true);
+	assert.match(revoked.content, /permissions have changed/u);
+	enabled = true;
+	await run.plan!.enter();
+	assert.equal(ctx.permissions.canCallTool(registry.find(name)!), false);
+	assert.equal(ctx.permissions.isPreApproved?.({ title: name, target: ctx.cwd, kind: 'shell',
+		after: input.command, commandScope: records[1]!.rule!.scope }), false);
+	assert.equal((await execute(ctx, name, input)).isError, true);
+	assert.equal(asked, 3);
+});
+
+void test('前台命令退出后审计和首条变更记录失败，不改变退出码、不漏记其他变更', { skip: !available('Bash') }, async t => {
+	const { ctx } = await fixture(t);
+	ctx.permissions = await createPermissionPolicy(ctx.cwd, ctx.app.vault.configDir, [], () => true, 'full-access');
+	const changes: string[] = [];
+	const audits: import('../../types').ConversationAudit[] = [];
+	ctx.recordFileChange = async change => {
+		changes.push(change.path);
+		if (changes.length === 1) throw new Error('PRIVATE_LOG');
+	};
+	ctx.recordAudit = row => {
+		audits.push(row);
+		if (row.kind === 'command') throw new Error('PRIVATE_LOG');
+		return Promise.resolve();
+	};
+	for (const exit of [0, 7]) {
+		audits.length = 0;
+		changes.length = 0;
+		const result = await execute(ctx, 'Bash', { command: `printf ${exit} > one.md; printf ${exit} > two.md; exit ${exit}` });
+		assert.equal(result.isError, exit !== 0, result.content);
+		assert.equal(result.shellStatus, exit === 0 ? 'success' : 'failed');
+		assert.equal(result.execution?.exitCode, exit);
+		assert.deepEqual(result.execution?.completionIssues, ['command-audit', 'file-change']);
+		assert.deepEqual(changes.sort(), ['one.md', 'two.md']);
+		assert.deepEqual(result.changedPaths?.sort(), changes);
+		assert.equal(await readFile(join(ctx.cwd, 'two.md'), 'utf8'), String(exit));
+		const end = audits.find(row => row.kind === 'tool' && row.phase === 'end');
+		assert.ok(end && end.kind === 'tool');
+		assert.equal(end.ok, !result.isError);
+		assert.equal(end.code, result.shellStatus);
+		assert.deepEqual(end.completionIssues, result.execution?.completionIssues);
+		assert.doesNotMatch(JSON.stringify({ result, audits }), /PRIVATE_LOG/u);
+	}
+});
+
+void test('只读沙箱的实际限制与命令、开始、结束及返回结果一致，仍然串行调度', { skip: !available('Bash') || !hasMacShellSandbox() }, async t => {
+	const { ctx } = await fixture(t);
+	ctx.permissions = await createPermissionPolicy(ctx.cwd, ctx.app.vault.configDir, [], () => true, 'ask');
+	const records: Array<[boolean | undefined, boolean | undefined]> = [];
+	ctx.recordAudit = async row => {
+		if (row.kind === 'tool') records.push([row.readOnly, row.destructive]);
+		if (row.kind === 'command') records.push([row.facts.readOnly, row.facts.destructive]);
+	};
+	const call = { id: 'read', name: 'Bash', input: { command: 'printf ok' } };
+	assert.equal(executor.concurrentCall?.(call, ctx), false);
+	const result = await executor.execute(call, ctx);
+	assert.equal(result.isError, false, result.content);
+	assert.equal(result.approvalId, undefined);
+	records.push([result.execution?.readOnly, result.execution?.destructive]);
+	assert.deepEqual(records, Array(4).fill([true, false]));
+});
+
+void test('后台命令完成后记录故障保留真实终态，查询显示独立警告', { skip: !available('Bash') }, async t => {
+	const { ctx } = await fixture(t);
+	const { executor, shellJobs } = createToolLayer();
+	t.after(() => shellJobs.dispose());
+	ctx.approve = async () => true;
+	ctx.recordAudit = async row => { if (row.kind === 'command') throw new Error('PRIVATE_LOG'); };
+	const start = await executor.execute({ id: 'start', name: 'Bash', input: {
+		command: 'printf done', run_in_background: true,
+	} }, ctx);
+	assert.equal(start.isError, false, start.content);
+	const owner = ctx.task.request.conversationId;
+	const job = shellJobs.list(owner)[0]!;
+	const output = await executor.execute({ id: 'check', name: 'ShellJobOutput', input: { job_id: job.id, final: true, wait_ms: 5000 } }, ctx);
+	assert.equal(shellJobs.get(owner, job.id)?.status, 'success');
+	assert.deepEqual(shellJobs.get(owner, job.id)?.execution?.completionIssues, ['command-audit']);
+	assert.match(output.content, /succeeded.*\n.*incomplete.*\n.*done/su);
+	assert.doesNotMatch(output.content, /PRIVATE_LOG/u);
+});
+
+for (const scenario of ['规则撤销', '自动审核后关闭', '人工重试后关闭', '收紧模式', '后台关闭', '替换目录', '工作区替换目录', '链接改向', '正常'] as const) {
+	void test('命令扫描期间的最终裁决 ' + scenario, { skip: !available('Bash') }, async t => {
+		const { ctx } = await fixture(t);
+		const generic = scenario === '工作区替换目录';
+		const cwd = join(ctx.cwd, 'work');
+		const other = join(ctx.cwd, 'other');
+		await mkdir(cwd);
+		await mkdir(other);
+		const link = join(ctx.cwd, 'alias');
+		const redirect = scenario === '链接改向';
+		if (redirect) await symlink(cwd, link, 'junction');
+		if (generic) ctx.task.request.workspace = { mode: 'directory', path: ctx.cwd };
+		let enabled = true;
+		let rule = scenario === '规则撤销';
+		let mode: 'auto-review' | 'full-access' | 'ask' = scenario === '收紧模式' ? 'full-access'
+			: scenario === '自动审核后关闭' || scenario === '人工重试后关闭' ? 'auto-review' : 'ask';
+		ctx.permissions = await createPermissionPolicy(ctx.cwd, 'plugin-config', [], () => enabled, () => mode, true, () => rule);
+		ctx.recordFileChange = async () => {};
+		let approvals = 0;
+		ctx.approve = async (approval, identity, approvalId) => {
+			approvals++;
+			if (scenario === '人工重试后关闭' && !ctx.retryApproval) {
+				ctx.retryApproval = { approval, identity: identity!, approvalId: approvalId! };
+				return false;
+			}
+			return true;
+		};
+		const input = { command: 'printf original', cwd: redirect ? link : cwd, elevated: true, run_in_background: scenario === '后台关闭' };
+		if (scenario === '人工重试后关闭') assert.ok((await execute(ctx, 'Bash', input)).isError);
+		let scanned = false;
+		const method = generic ? 'opendir' : 'readdir';
+		const read = fs.promises[method];
+		const intercept = t.mock.method(fs.promises, method, async (...args: unknown[]) => {
+			if (args[0] === ctx.cwd && !scanned) {
+				scanned = true;
+				if (scenario.endsWith('替换目录')) {
+					await fs.promises.rename(cwd, cwd + '-old');
+					await mkdir(cwd);
+				} else if (redirect) {
+					await fs.promises.unlink(link);
+					await symlink(other, link, 'junction');
+				} else if (scenario === '规则撤销') rule = false;
+				else if (scenario === '收紧模式') mode = 'ask';
+				else if (scenario !== '正常') enabled = false;
+			}
+			return Reflect.apply(read, fs.promises, args) as ReturnType<typeof read>;
+		});
+		const spawn = t.mock.method(childProcess, 'spawn');
+		syncBuiltinESMExports();
+		try {
+			const result = await execute(ctx, 'Bash', input);
+			assert.ok(scanned, result.content);
+			assert.equal(approvals, ['规则撤销', '收紧模式'].includes(scenario) ? 0 : scenario === '人工重试后关闭' ? 2 : 1);
+			if (scenario === '正常') {
+				assert.match(result.content, /original/u);
+				assert.equal(spawn.mock.callCount(), 1);
+			} else {
+				assert.equal(spawn.mock.callCount(), 0, result.content);
+				assert.ok(result.isError);
+				assert.match(result.content, /directory|permissions|not authorized/u);
+			}
+		} finally {
+			intercept.mock.restore();
+			spawn.mock.restore();
+			syncBuiltinESMExports();
+		}
+	});
+}
+
+void test('库外搜索范围包括默认引用与真实目标，显式库内查询仍可并发', async t => {
+	const { ctx, outside } = await fixture(t);
+	await writeFile(join(outside, 'item.md'), 'found');
+	for (const mode of ['ask', 'full-access', 'auto-review'] as const) {
+		ctx.permissions = await createPermissionPolicy(ctx.cwd, 'config', ctx.task.request.refs, () => true, mode);
+		const pair = (path?: string) => ['Glob', 'Grep'].map(name => ({ id: name, name,
+			input: { pattern: name === 'Glob' ? '*.md' : 'found', ...(path && { path }) } }));
+		for (const path of [outside, undefined]) {
+			const calls = pair(path);
+			assert.equal(await executor.prepareConcurrentGroup!(calls, ctx), undefined);
+			for (const call of calls) {
+				const result = await executor.execute(call, ctx);
+				assert.ok(result.execution?.impacts?.includes('outside-vault'));
+				assert.match(result.content, /item.md/u);
+			}
+		}
+		assert.ok(await executor.prepareConcurrentGroup!(pair(ctx.cwd), ctx));
+	}
 });

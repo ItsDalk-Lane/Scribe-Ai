@@ -25,9 +25,9 @@ export interface ManagedSkillLibrary {
 	restore(name: string, expectedStatus?: BuiltinStatus['status'], expectedRevision?: string): Promise<void>;
 	searchSystem(signal?: AbortSignal): Promise<{ candidates: SystemCandidate[]; warnings: string[] }>;
 	previewLocal(path: string, kind?: 'system' | 'local', signal?: AbortSignal): Promise<ImportPreview>;
-	previewGithub(url: string, signal?: AbortSignal): Promise<ImportPreview>;
+	previewGithub(url: string, signal?: AbortSignal, checkOutbound?: () => void): Promise<ImportPreview>;
 	previewDraft(content: string): Promise<ImportPreview>;
-	install(preview: ImportPreview, signal?: AbortSignal): Promise<void>;
+	install(preview: ImportPreview, signal?: AbortSignal, checkAccess?: () => void): Promise<void>;
 	previewPackage(preview: ImportPreview): SkillPackage;
 	discard(preview: ImportPreview): void;
 	saveMetadata(name: string, patch: Pick<LibrarySkill, 'displayName'|'shortDescription'|'icon'|'brandColor'|'defaultPrompt'|'paths'>, expected: LibrarySkill): Promise<void>;

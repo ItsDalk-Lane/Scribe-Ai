@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, resolve, win32 } from 'node:path';
 import type { SkillPackage } from './library/contracts';
 import { hasFileErrorCode, isWithinPath } from '../tools/support/pathUtils';
 
-export async function installSharedPackage(pkg: SkillPackage, target: string, shared: () => string[], signal: AbortSignal) {
+export async function installSharedPackage(pkg: SkillPackage, target: string, shared: () => string[], signal: AbortSignal, checkAccess?: () => void) {
 	if (!shared().includes(target) || !isAbsolute(target) || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(pkg.name)) throw new Error('共享位置或技能名称已失效。');
 	const root = await realpath(target);
 	if (root !== resolve(target)) throw new Error('共享目录的位置已变化，请重新选择。');
@@ -28,6 +28,7 @@ export async function installSharedPackage(pkg: SkillPackage, target: string, sh
 			await writeFile(path, file.data, { flag: 'wx' });
 		}
 		await check();
+		checkAccess?.();
 		await rename(stage, destination);
 	} finally { await rm(stage, { recursive: true, force: true }); }
 }

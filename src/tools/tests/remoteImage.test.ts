@@ -26,9 +26,9 @@ void test('explicit public image links become image content; private and redirec
 	assert.deepEqual(requests, ['https://images.example.com/a.png', 'https://images.example.com/raw?id=9']);
 	await request?.load(signal);
 	assert.equal(requests.length, 2);
-	assert.throws(() => publicImageUrl('http://2130706433/image.png'), /公开网络/u);
-	assert.throws(() => publicImageUrl('http://fetch:test@images.example.com/a.png'), /登录凭据/u);
-	await assert.rejects(readRemoteImage(new URL('https://images.example.com/private'), signal, false, fetcher), /公开网络/u);
+	assert.throws(() => publicImageUrl('http://2130706433/image.png'), /public network/u);
+	assert.throws(() => publicImageUrl('http://fetch:test@images.example.com/a.png'), /without credentials/u);
+	await assert.rejects(readRemoteImage(new URL('https://images.example.com/private'), signal, false, fetcher), /public network/u);
 	assert.equal(requests.length, 3);
 });
 
@@ -40,5 +40,5 @@ void test('a local HTTPS proxy can resolve a synthetic hostname without allowing
 	assert.equal(await imageDownloadProxy(url, select, async () => [{ address: '192.168.1.3', family: 4 }]), undefined);
 	assert.equal(await imageDownloadProxy(url, async () => ({ ...local, proxy: new URL('http://proxy.example.com:7897') }),
 		async () => [{ address: '198.18.0.196', family: 4 }]), undefined);
-	assert.throws(() => publicImageUrl('https://198.18.0.196/image.png'), /公开网络/u);
+	assert.throws(() => publicImageUrl('https://198.18.0.196/image.png'), /public network/u);
 });

@@ -1,3 +1,4 @@
+import { hostReceipt } from '../support/hostReceipt';
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import type { ChildProcess, ChildProcessByStdio } from 'node:child_process';
@@ -6,8 +7,12 @@ import { realpath, stat } from 'node:fs/promises';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { clearInterval, clearTimeout, setInterval, setTimeout } from 'node:timers';
-import type { PreparedTool, ShellStatus, ToolContext, ToolDefinition } from '../../types';
-import { fileToolInput, requiredText } from '../support/fileAccess';
+import type { PreparedTool, ShellStatus, ToolCompletionIssue, ToolContext, ToolDefinition } from '../../types';
+import { defineTool, objectSchema, omitUnsetOptions } from '../defineTool';
+import { recordCompletion } from '../support/completion';
+import { nonEmptyText } from '../support/toolInput';
+import { commandResult } from './shellResults';
+import { registerModule } from '../toolRegistry';
 import { resolveToolPath } from '../support/pathUtils';
 import { workspaceWording } from '../../orchestration/context/workspacePrompt';
 import { hasMacShellSandbox, macSandboxExecutable, macShellSandboxArgs } from './macosShellSandbox';
@@ -96,7 +101,7 @@ function stopProcessTree(child: ChildProcess): void {
 }
 
 function startFailure(error: unknown) {
-	return { shellStatus: 'start-failed' as const, content: `命令启动失败。\n${error instanceof Error ? error.message : String(error)}` };
+	return { shellStatus: 'start-failed' as const, content: `Command failed to start.\n${error instanceof Error ? error.message : String(error)}` };
 }
 
 function runShell(
@@ -150,9 +155,9 @@ function runShell(
 			cleanup();
 			const { stdout, stderr } = output.text();
 			const retry = shellStatus === 'failed' && sandboxArgs
-				? '命令在受限环境中运行。先核对已执行的步骤，修改库内笔记优先使用文件工具；确需命令写入时用 vault_write 申请，访问库外或联网用 elevated 申请。'
+				? 'Command ran in a restricted environment. Check completed steps first. Prefer file tools for vault edits. Request vault_write for necessary command writes or elevated for outside access or networking.'
 				: '';
-			const content = [summary, retry, stdout, stderr && `错误输出\n${stderr}`].filter(Boolean).join('\n');
+			const content = [summary, retry, stdout, stderr && `Standard error\n${stderr}`].filter(Boolean).join('\n');
 			resolve({ content, shellStatus, exitCode });
 		};
 		child.stdout.on('data', output.addStdout);
@@ -174,8 +179,8 @@ function runShell(
 		});
 		child.once('close', (code, exitSignal) => {
 			const shellStatus = termination ?? (code === 0 ? 'success' : 'failed');
-			const summary = shellStatus === 'timed-out' ? '命令已超时。'
-				: shellStatus === 'stopped' ? '命令已停止。' : `命令退出状态 ${code ?? exitSignal ?? '未知'}。`;
+			const summary = shellStatus === 'timed-out' ? 'Command timed out.'
+				: shellStatus === 'stopped' ? 'Command stopped.' : `Command exit status ${code ?? exitSignal ?? 'unknown'}.`;
 			finish(shellStatus, summary, code);
 		});
 	});
@@ -225,58 +230,60 @@ function monitorCommandWorkspace(ctx: ToolContext, original: Stats, lost: AbortC
 	};
 }
 
+const foreground = objectSchema({
+	command: { type: 'string', description: 'Complete command to run.' },
+	cwd: { type: 'string', description: 'Working directory. Omit or leave blank to use the vault root.' },
+	vault_write: { type: 'boolean', description: 'Set true to write ordinary vault files in the offline sandbox. Ignored in full access mode.' },
+	elevated: { type: 'boolean', description: 'Set true only for network access or files outside the vault. Ignored in full access mode.' },
+	timeout: {
+		type: 'integer', minimum: 1, maximum: MAX_TIMEOUT,
+		description: `Foreground timeout in ms (default ${DEFAULT_TIMEOUT}, maximum ${MAX_TIMEOUT}). After up to ${FOREGROUND_WAIT_MS / 1000} seconds, a running command handed to the background is no longer subject to this timeout.`,
+	},
+}, ['command']);
+const commandInput = objectSchema({
+	...foreground.properties,
+	run_in_background: {
+		type: 'boolean', description: `Set true only if the user explicitly requests an immediate background run. Background jobs have no timeout. Otherwise wait up to ${FOREGROUND_WAIT_MS / 1000} seconds, then hand off the same running command and return its job ID if a slot is available.`,
+	},
+}, ['command']);
+
 function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
-	return {
+	const tool = defineTool({
 		name,
-		get description() {
+		description() {
 			const binary = process.platform === 'win32' && name === 'PowerShell' ? executable(name) : undefined;
 			// Windows 只在 PowerShell 7 安装目录和系统自带的 5.1 目录中查找。
 			const interpreter = binary ? (basename(binary) === 'pwsh.exe' ? 'PowerShell 7' : 'Windows PowerShell 5.1') : name;
-			return `使用真实的 ${interpreter} 执行无需交互输入的本地命令。前两档可在笔记库内只读离线运行，写入、访问库外或联网按模式审批。完全访问下不使用沙箱。编辑或删除敏感文件时使用专用文件工具。`;
+			return `Run noninteractive local commands with ${interpreter}. In the two restricted modes, offline reads in the vault are allowed. Writes, external paths and network access follow the mode’s approval rules. Full access runs without a sandbox. Use dedicated file tools to edit or delete sensitive files.`;
 		},
 		isReadOnly: false,
+		effects: ['subprocess', 'vault-write', 'outside-vault', 'network'],
 		// 任意命令可能删除文件或改动库外内容，按不可逆对待。
 		destructive: true,
 		isAvailable: () => executable(name) !== undefined,
 		maxResultSizeChars: 30_000,
-		inputSchema: {
-			type: 'object',
-			properties: {
-				command: { type: 'string', description: '要执行的完整命令。' },
-				cwd: { type: 'string', description: '工作目录。省略或留空时使用当前笔记库。' },
-				vault_write: { type: 'boolean', description: '需要在离线沙箱内写入普通笔记库文件时设为 true。完全访问下忽略此参数。' },
-				elevated: { type: 'boolean', description: '仅在命令需要访问库外文件或联网时设为 true。完全访问下忽略此参数。' },
-				timeout: {
-					type: 'integer', minimum: 1, maximum: MAX_TIMEOUT,
-					description: `命令最长运行毫秒数，默认 ${DEFAULT_TIMEOUT}，最长 ${MAX_TIMEOUT}。前台最多等 ${FOREGROUND_WAIT_MS / 1000} 秒，仍在运行就移交后台继续，移交后不再受这个时限约束。`,
-				},
-				...(jobs && { run_in_background: {
-					type: 'boolean', description: `仅在用户明确要求立即后台运行时设为 true；后台任务没有运行时限。否则前台最多等待 ${FOREGROUND_WAIT_MS / 1000} 秒，仍在运行且有后台名额时移交原命令并返回编号。`,
-				} }),
-			},
-			required: ['command'],
-			additionalProperties: false,
+		inputSchema: commandInput,
+		// 不展示未启用的后台参数。旧调用传 false 仍有效，传 true 由准备阶段明确拒绝。
+		modelInputSchema: jobs ? commandInput : foreground,
+		reportUnknownFields: true,
+		outputSchema: commandResult,
+		asyncPreparation: true,
+		adaptLegacyInput: omitUnsetOptions,
+		resultError: 'command',
+		fieldError(field) {
+			if (field === 'timeout') return `timeout must be an integer from 1 to ${MAX_TIMEOUT} milliseconds.`;
+			if (field === 'command' || field === 'cwd') return `${field} must be nonempty text.`;
+			return `${field} must be a boolean.`;
 		},
-		async prepare(input, ctx) {
-			const args = fileToolInput(input, ['command', 'cwd', 'elevated', 'vault_write', 'timeout', 'run_in_background']);
-			const command = requiredText(args, 'command');
-			if (hidesCommandText(command)) throw new Error('命令包含会妨碍确认的不可见控制符。');
-			if (args.elevated !== undefined && typeof args.elevated !== 'boolean') throw new Error('elevated 必须是布尔值。');
-			if (args.vault_write !== undefined && typeof args.vault_write !== 'boolean') throw new Error('vault_write 必须是布尔值。');
-			if (args.run_in_background !== undefined && typeof args.run_in_background !== 'boolean') {
-				throw new Error('run_in_background 必须是布尔值。');
-			}
+		async prepare(args, ctx) {
+			const command = nonEmptyText(args.command, 'command');
+			if (hidesCommandText(command)) throw new Error('Command contains invisible control characters that prevent confirmation.');
 			const background = args.run_in_background === true ? jobs : undefined;
-			if (args.run_in_background && !background) throw new Error('后台运行不可用。');
-			const timeout = args.timeout === undefined ? DEFAULT_TIMEOUT : args.timeout;
-			if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT) {
-				throw new Error(`timeout 必须是 1 至 ${MAX_TIMEOUT} 之间的毫秒整数。`);
-			}
+			if (args.run_in_background && !background) throw new Error('Background execution unavailable.');
+			const timeout = args.timeout ?? DEFAULT_TIMEOUT;
 			const binary = executable(name);
-			if (!binary) throw new Error(`找不到 ${name} 解释器。`);
-			const cwdArg = args.cwd;
-			const requestedCwd = cwdArg === undefined || (typeof cwdArg === 'string' && !cwdArg.trim())
-				? ctx.cwd : requiredText(args, 'cwd');
+			if (!binary) throw new Error(`Cannot find the ${name} interpreter.`);
+			const requestedCwd = args.cwd?.trim() ? args.cwd : ctx.cwd;
 			const { permissions } = ctx;
 			const mode = permissions.executionMode;
 			const limited = mode === 'ask' || mode === 'auto-review';
@@ -289,21 +296,23 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 			const cwd = await resolveToolPath(cwdContext, requestedCwd, 'read');
 			const generic = ctx.task.request.workspace?.mode === 'directory';
 			if (await ctx.projectRules?.include(cwd.absolutePath, true)) {
-				throw new Error('已发现命令目录适用的项目规则。请核对下一次请求中提供的规则，再提交命令。');
+				throw new Error('Project rules found for the command directory. Review the rules in the next request before resubmitting.');
 			}
-			if (!cwd.stat?.isDirectory()) throw new Error('命令工作目录必须是文件夹。');
+			if (!cwd.stat?.isDirectory()) throw new Error('Command working directory must be a folder.');
 			const inVault = cwd.vaultPath !== undefined && permissions.canRead(cwd.requestedPath) && permissions.canRead(cwd.absolutePath);
 			const restricted = limited && inVault && !args.elevated && name === 'Bash' && hasMacShellSandbox();
 			const vaultWrite = mode !== 'full-access' && args.vault_write === true;
-			if (vaultWrite && !restricted) throw new Error(generic ? '当前命令无法限制在工作区内。请使用文件编辑工具，或另行申请解除限制。' : '当前命令无法限制在笔记库内。请使用文件编辑工具，或另行申请解除限制。');
-			const reason = restricted && vaultWrite ? '此命令可修改或删除库内笔记。执行范围限于当前笔记库，网络仍关闭。'
+			if (vaultWrite && !restricted) throw new Error(generic ? 'Cannot restrict the command to the workspace. Use file tools or request elevated access separately.' : 'Cannot restrict the command to the vault. Use file tools or request elevated access separately.');
+			const reason = restricted && vaultWrite ? 'Command can modify or delete vault notes. Execution is limited to the current vault with networking disabled.'
 				: (!inVault || args.elevated
-					? '此命令申请访问库外资料或联网。'
-					: '此系统或命令环境无法限制在笔记库内，运行前需要确认。');
+					? 'This command requests external files or network access.'
+					: 'This system or shell cannot restrict execution to the vault. Confirm before running.');
 			const beyondReadOnly = !restricted || vaultWrite;
 			const permission: Pick<PreparedTool, 'approval' | 'independent'> = mode === 'full-access' || !beyondReadOnly
 				? { independent: true }
 				: { approval: { title: name, target: cwd.absolutePath, after: command, kind: restricted ? 'vault-shell' : 'shell',
+					commandScope: { shell: name, binary, sandbox: restricted ? 'vault-write' : 'unrestricted',
+						directoryId: JSON.stringify([cwd.stat.dev, cwd.stat.ino]), background: Boolean(background), timeout },
 					...(generic && { workspace: ctx.cwd }),
 					effects: restricted ? (vaultWrite ? ['subprocess', 'vault-write'] as const : ['subprocess'] as const)
 						: ['subprocess', 'outside-vault', 'network'] as const,
@@ -311,13 +320,20 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 				} };
 			return {
 				...permission,
-				...(permission.approval && { approvalIdentity: JSON.stringify([binary, cwd.stat.dev, cwd.stat.ino, timeout, Boolean(background)]) }),
+				effects: restricted ? (vaultWrite ? ['subprocess', 'vault-write'] : ['subprocess'])
+					: ['subprocess', 'vault-write', 'outside-vault', 'network'],
+				...(permission.approval && { approvalIdentity: JSON.stringify(permission.approval.commandScope) }),
 				async run() {
-					const current = await resolveToolPath(cwdContext, requestedCwd, 'read');
-					if (!current.stat?.isDirectory() || current.absolutePath !== cwd.absolutePath
-						|| current.stat.ino !== cwd.stat?.ino || current.stat.dev !== cwd.stat?.dev) {
-						throw new Error('工作目录已变化，请重新确认命令。');
-					}
+					const checkDirectory = async () => {
+						const current = await resolveToolPath(cwdContext, requestedCwd, 'read');
+						if (!current.stat?.isDirectory() || current.absolutePath !== cwd.absolutePath
+							|| current.stat.ino !== cwd.stat?.ino || current.stat.dev !== cwd.stat?.dev
+							|| (inVault && (!permissions.canRead(current.requestedPath) || !permissions.canRead(current.absolutePath)))) {
+							throw new Error('Working directory changed. Confirm command again.');
+						}
+						return current;
+					};
+					const current = await checkDirectory();
 					const sandboxArgs = restricted ? await macShellSandboxArgs(ctx, vaultWrite) : undefined;
 					ctx.signal.throwIfAborted();
 					const output = captureShellOutput(background ? undefined : ctx.onShellOutput);
@@ -329,15 +345,18 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 					const before = observe ? await snapshotShellVault(ctx, ctx.cwd, generic ? EXTERNAL_FILE_LIMIT : undefined) : undefined;
 					const beforeExt = externalBase ? await snapshotShellVault(ctx, externalBase, EXTERNAL_FILE_LIMIT) : undefined;
 					ctx.signal.throwIfAborted();
-					await ctx.checkWorkspace?.();
 					if (workspaceDirectory) {
-						const [checkedWorkspace, checkedCwd] = await Promise.all([stat(ctx.cwd), stat(current.absolutePath)]);
-						if (checkedWorkspace.dev !== workspaceDirectory.dev || checkedWorkspace.ino !== workspaceDirectory.ino
-							|| checkedCwd.dev !== current.stat.dev || checkedCwd.ino !== current.stat.ino) {
-							throw new Error('工作区或命令工作目录已变化，请重新确认命令。');
+						const checkedWorkspace = await stat(ctx.cwd);
+						if (checkedWorkspace.dev !== workspaceDirectory.dev || checkedWorkspace.ino !== workspaceDirectory.ino) {
+							throw new Error('Workspace or working directory changed. Confirm again.');
 						}
 					}
+					// 重新解析原始路径，既检查链接改向，也检查原位置是否换了目录。
+					await checkDirectory();
 					const run = (signal: AbortSignal, deadline?: number) => {
+						ctx.signal.throwIfAborted();
+						ctx.checkAccess?.();
+						if (executable(name) !== binary) throw new Error('Interpreter changed. Confirm again.');
 						const startedAt = Date.now();
 						const finishOutput = ctx.recordAudit ? saveShellStreams(ctx, output) : undefined;
 						const lost = workspaceDirectory && new AbortController();
@@ -345,35 +364,42 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 						const execution = runShell(name, binary, command, commandSignal, current.absolutePath, deadline, output, sandboxArgs);
 						const stopMonitoring = workspaceDirectory && lost && monitorCommandWorkspace(ctx, workspaceDirectory, lost);
 						return { ...execution, result: execution.result.then(async (result) => {
-							await stopMonitoring?.();
+							const issues = new Set<ToolCompletionIssue>();
+							if (stopMonitoring) await recordCompletion(issues, 'cleanup', stopMonitoring);
 							const unavailable = lost?.signal.aborted;
 							const status = unavailable ? 'stopped' : result.shellStatus;
 							const external = finishOutput?.();
 							const facts = { exitCode: result.exitCode ?? null, ...output.facts(), ...external, cwd: current.absolutePath,
 								readOnly, destructive: !readOnly,
 								sandbox: restricted ? (vaultWrite ? 'vault-write' : 'read-only') : mode === 'full-access' ? 'none' : 'unsandboxed' };
-							const after = !unavailable && before && await snapshotShellVault(ctx, ctx.cwd, generic ? EXTERNAL_FILE_LIMIT : undefined);
+							const observeAfter = (root: string, limit?: number) => snapshotShellVault(ctx, root, limit).catch(() => {
+								issues.add('command-observation');
+								return undefined;
+							});
+							const after = !unavailable && before && await observeAfter(ctx.cwd, generic ? EXTERNAL_FILE_LIMIT : undefined);
 							const afterExt = !unavailable && beforeExt && externalBase !== undefined
-								? await snapshotShellVault(ctx, externalBase, EXTERNAL_FILE_LIMIT) : undefined;
-							const complete = Boolean(before && after && !before.incomplete && !after.incomplete && !beforeExt?.incomplete && !afterExt?.incomplete);
+								? await observeAfter(externalBase, EXTERNAL_FILE_LIMIT) : undefined;
+							const complete = Boolean(before && after && (!beforeExt || afterExt) && !before.incomplete && !after.incomplete && !beforeExt?.incomplete && !afterExt?.incomplete);
 							const changes = [
 								...(before && after ? shellVaultChanges(before, after, name, ctx.toolCallId) : []),
 								...(beforeExt && afterExt && externalBase ? shellVaultChanges(beforeExt, afterExt, name, ctx.toolCallId, externalBase) : []),
 							];
-							if (ctx.toolCallId) await ctx.recordAudit?.({
-								kind: 'command', callId: ctx.toolCallId, tool: name, command, startedAt, at: Date.now(),
+							const callId = ctx.toolCallId;
+							if (callId) await recordCompletion(issues, 'command-audit', () => ctx.recordAudit?.({
+								kind: 'command', callId, tool: name, command, startedAt, at: Date.now(),
 								status, facts, changedPaths: changes.map(({ path }) => path),
 								observation: readOnly && !unavailable ? 'read-only'
 									: complete
 										? 'compared' : 'incomplete',
-							});
-							for (const change of changes) await ctx.recordFileChange?.(change);
-							const content = unavailable ? `原工作区不可用，命令已停止。文件变更观测不完整。\n${result.content}` : generic && !readOnly
+							}));
+							for (const change of changes) await recordCompletion(issues, 'file-change', () => ctx.recordFileChange?.(change));
+							const content = unavailable ? `Original workspace unavailable. Command stopped. File change observations incomplete.\n${result.content}` : generic && !readOnly
 								? result.content + '\n' + (complete
-									? (changes.length ? `已观测到 ${changes.length} 项文件变更。` : '已核对范围内没有文件变更。')
-									: `文件变更观测不完整，已确认 ${changes.length} 项变更。`)
+									? (changes.length ? `Observed ${changes.length} file changes.` : 'No file changes in the checked scope.')
+									: `File change observations incomplete. Confirmed changes: ${changes.length}.`)
 								: result.content;
-							return { ...result, shellStatus: status, content, execution: facts, ...(changes.length && { changedPaths: changes.map(({ path }) => path) }) };
+							const execution = issues.size ? { ...facts, completionIssues: [...issues] } : facts;
+							return { ...result, shellStatus: status, content, execution, ...(changes.length && { changedPaths: changes.map(({ path }) => path) }) };
 						}) };
 					};
 					const owner = ctx.task.request.conversationId;
@@ -388,11 +414,16 @@ function shellTool(name: ShellName, jobs?: ShellJobs): ToolDefinition {
 							sandbox: restricted ? (vaultWrite ? 'vault-write' : 'read-only') : mode === 'full-access' ? 'none' : 'unsandboxed',
 							...result.execution } };
 					}
-					return `后台任务编号：${result}。后台任务没有运行时限。用 ShellJobOutput 查看已有及新增输出或最终结果，用 ShellJobStop 停止。`;
+					return { jobId: result };
 				},
 			};
 		},
-	};
+		render(result) {
+			if ('jobId' in result) return `Background job ID: ${result.jobId}. No runtime limit. Use ShellJobOutput for existing, new or final output and ShellJobStop to stop.`;
+			return hostReceipt(result);
+		},
+	});
+	return tool;
 }
 
 export function configuredShellTool(preference?: 'bash' | 'powershell'): ShellName {
@@ -408,4 +439,10 @@ export function commandExecutionAvailable(preference?: 'bash' | 'powershell'): b
 
 export function shellTools(jobs?: ShellJobs, preference?: 'bash' | 'powershell'): ToolDefinition[] {
 	return [shellTool(configuredShellTool(preference), jobs)];
+}
+
+export function shellModule(jobs?: ShellJobs, preference?: 'bash' | 'powershell') {
+	return registerModule('shell', () => shellTools(jobs, preference), {
+		accepts: name => name === 'Bash' || name === 'PowerShell',
+	});
 }

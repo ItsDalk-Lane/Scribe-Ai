@@ -1,105 +1,165 @@
+import { registerModule } from './toolRegistry';
 import type { ChatTask, ChatTaskUpdate } from '../orchestration/storage/chatTasks';
 import type { ToolContext, ToolDefinition, ToolModule } from '../types';
-import { fileToolInput, requiredText } from './support/fileAccess';
+import { defineTool, isPlainObject, objectSchema, omitUnsetOptions } from './defineTool';
+import { nonEmptyText } from './support/toolInput';
 
 // TaskGet 已并入 TaskList，旧名保留供历史记录恢复。
 export const chatTaskReadTools = new Set(['TaskList', 'TaskGet']);
-export const chatTaskToolNames = new Set([...chatTaskReadTools, 'TaskCreate', 'TaskUpdate']);
+export const chatTaskToolNames = new Set([...chatTaskReadTools, 'TaskCreate', 'TaskUpdate', 'BatchTasks']);
 
-const taskId = { type: 'string', description: '清单中的任务编号。' };
+const taskId = { type: 'string', description: 'Task ID in the checklist.' } as const;
 const details = {
-	subject: { type: 'string', description: '简短的行动标题。' },
-	description: { type: 'string', description: '工作范围和可核对的完成条件。' },
-	activeForm: { type: 'string', description: '执行时展示的简短进度，如“正在核对引文”。' },
-};
-const blockedBy = { type: 'array', items: taskId, description: '必须先完成的任务编号。' };
-const blocks = { type: 'array', items: taskId, description: '需要等本项完成的任务编号。' };
+	subject: { type: 'string', description: 'Short action title.' },
+	description: { type: 'string', description: 'Scope and verifiable completion criteria.' },
+	activeForm: { type: 'string', description: 'Short progress label, such as “Checking citations”.' },
+} as const;
+const blockedBy = { type: 'array', items: taskId, description: 'IDs of tasks that must finish first.' } as const;
+const blocks = { type: 'array', items: taskId, description: 'IDs of tasks that must wait for this task.' } as const;
 const statuses = ['pending', 'in_progress', 'completed', 'deleted'] as const;
 const planStatuses = ['pending', 'deleted'];
-const createFields = { ...details, blockedBy, blocks };
-const updateFields = { taskId, ...details, status: { type: 'string', enum: statuses }, addBlockedBy: blockedBy, addBlocks: blocks };
+const createFields = { ...details, blockedBy, blocks } as const;
+const updateFields = { taskId, ...details, status: { type: 'string', enum: statuses }, addBlockedBy: blockedBy, addBlocks: blocks } as const;
 
-function schema(properties: Record<string, unknown>, required: string[]) {
-	return { type: 'object', properties, required, additionalProperties: false };
-}
+const taskSummarySchema = objectSchema({
+	id: taskId, subject: details.subject, status: { type: 'string', enum: ['pending', 'in_progress', 'completed', 'stopped'] },
+	owner: { type: 'string' }, blockedBy, blocks, awaitingPlanApproval: { const: true },
+}, ['id', 'subject', 'status', 'blockedBy', 'blocks']);
+
+const taskDetailSchema = objectSchema({ ...taskSummarySchema.properties, ...details }, [...taskSummarySchema.required, 'description']);
+const taskDeletedSchema = objectSchema({ id: taskId, deleted: { const: true } }, ['id', 'deleted']);
+const taskListOutputSchema = {
+	oneOf: [
+		taskDetailSchema,
+		objectSchema({ batch: { type: 'integer' }, tasks: { type: 'array', items: taskSummarySchema } }, ['tasks']),
+	],
+} as const;
+const taskUpdateOutputSchema = {
+	oneOf: [taskDetailSchema, taskDeletedSchema],
+} as const;
 
 function access(ctx: ToolContext) {
-	if (!ctx.chatTasks || ctx.task.request.intent === 'review') throw new Error('当前任务无法访问聊天清单。');
+	if (!ctx.chatTasks || ctx.task.request.intent === 'review') throw new Error('Chat task list unavailable.');
 	return ctx.chatTasks;
 }
 
-function optionalIds(args: Record<string, unknown>, field: string): string[] | undefined {
-	const ids = args[field];
+function taskFieldError(field: string): string {
+	if (field === 'status') return 'Invalid task status.';
+	if (field === 'blockedBy' || field === 'blocks' || field === 'addBlockedBy' || field === 'addBlocks') {
+		return `${field} must be a list of task IDs.`;
+	}
+	return `${field} must be nonempty text.`;
+}
+
+function optionalIds(ids: string[] | undefined, field: string): string[] | undefined {
 	if (ids === undefined) return;
-	if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === 'string' && Boolean(id.trim()))) {
-		throw new Error(`参数 ${field} 必须是任务编号列表。`);
+	if (!ids.every((id) => Boolean(id.trim()))) {
+		throw new Error(`${field} must be a list of task IDs.`);
 	}
 	return ids;
 }
 
-function taskInfo(task: ChatTask, full: boolean) {
+function taskSummary(task: ChatTask) {
 	const { id, subject, status, owner, blockedBy, blocks, planRunId } = task;
-	return { id, subject, status, owner, blockedBy, blocks, ...(planRunId && { awaitingPlanApproval: true }),
-		...(full && { description: task.description, activeForm: task.activeForm }) };
+	return { id, subject, status, ...(owner !== undefined && { owner }), blockedBy, blocks,
+		...(planRunId && { awaitingPlanApproval: true as const }) };
+}
+
+function taskDetail(task: ChatTask) {
+	return { ...taskSummary(task), description: task.description,
+		...(task.activeForm !== undefined && { activeForm: task.activeForm }) };
 }
 
 export async function latestTaskList(store: NonNullable<ToolContext['chatTasks']>) {
 	const batch = (await store.list()).at(-1);
-	return { batch: batch?.id, tasks: batch?.tasks.map((task) => taskInfo(task, false)) ?? [] };
+	return { ...(batch && { batch: batch.id }), tasks: batch?.tasks.map(taskSummary) ?? [] };
 }
 
-const definitions: ToolDefinition[] = [{
-	name: 'TaskList', concurrentSafe: true, description: '当前批次状态和变更已随上下文交付。传 taskId 查看单项完整要求；清单标有 remaining 时可不传编号查询全批。', isReadOnly: true,
-	inputSchema: schema({ taskId }, []),
+const definitions: ToolDefinition[] = [defineTool({
+	name: 'TaskList',
+	concurrentSafe: true,
+	description: 'The context includes the current batch status and changes. Pass taskId for full requirements, or omit it to list the batch when the checklist shows remaining.',
+	isReadOnly: true,
+	effects: ['history-read'],
+	inputSchema: objectSchema({ taskId }, []),
+	outputSchema: taskListOutputSchema,
 	prepare(input, ctx) {
-		const args = fileToolInput(input, ['taskId']);
 		const store = access(ctx);
-		if (args.taskId !== undefined) {
-			const id = requiredText(args, 'taskId');
-			return { run: async () => JSON.stringify(taskInfo(await store.get(id), true)) };
+		if (input.taskId !== undefined) {
+			const id = nonEmptyText(input.taskId, 'taskId');
+			return { run: async () => taskDetail(await store.get(id)) };
 		}
-		return { run: async () => JSON.stringify(await latestTaskList(store)) };
+		return { run: () => latestTaskList(store) };
 	},
-}, {
-	name: 'TaskCreate', description: '在本聊天清单中新增待办。可用已有编号设置先后依赖。', isReadOnly: false,
-	inputSchema: schema(createFields, ['subject', 'description']),
+	render: (output) => JSON.stringify(output),
+}), defineTool({
+	name: 'TaskCreate',
+	description: 'Add a task to this chat’s checklist. Use existing task IDs to set dependencies.',
+	isReadOnly: false,
+	effects: ['task-write'],
+	inputSchema: objectSchema(createFields, ['subject', 'description']),
+	outputSchema: taskDetailSchema,
+	adaptLegacyInput: omitUnsetOptions,
+	fieldError: taskFieldError,
+	reportUnknownFields: true,
+	resultError: 'task',
 	prepare(input, ctx) {
-		const args = fileToolInput(input, Object.keys(createFields));
 		const store = access(ctx);
-		const task = { subject: requiredText(args, 'subject'), description: requiredText(args, 'description'),
-			...(args.activeForm !== undefined && { activeForm: requiredText(args, 'activeForm') }),
-			blockedBy: optionalIds(args, 'blockedBy'), blocks: optionalIds(args, 'blocks') };
-		return { independent: true, run: async () => JSON.stringify(taskInfo(await store.create(task), true)) };
+		const task = {
+			subject: nonEmptyText(input.subject, 'subject'),
+			description: nonEmptyText(input.description, 'description'),
+			...(input.activeForm !== undefined && { activeForm: nonEmptyText(input.activeForm, 'activeForm') }),
+			blockedBy: optionalIds(input.blockedBy, 'blockedBy'),
+			blocks: optionalIds(input.blocks, 'blocks'),
+		};
+		return { independent: true, run: async () => taskDetail(await store.create(task)) };
 	},
-}, {
-	name: 'TaskUpdate', description: '修改任务要求或依赖。开始时用 in_progress 认领，核实完成用 completed，放回待办用 pending，移除用 deleted。', isReadOnly: false,
-	inputSchema: schema(updateFields, ['taskId']),
+	render: (output) => JSON.stringify(output),
+}), defineTool({
+	name: 'TaskUpdate',
+	description: 'Update requirements or dependencies. Use in_progress to claim a task, completed after verification, pending to return it to the queue, or deleted to remove it.',
+	isReadOnly: false,
+	effects: ['task-write'],
+	inputSchema: objectSchema(updateFields, ['taskId']),
+	outputSchema: taskUpdateOutputSchema,
+	// 老客户端有时显式传入 undefined，须先按原始键数检查删除和空更新。
+	beforeValidate(ctx, raw) {
+		access(ctx);
+		if (!isPlainObject(raw)) return;
+		const keys = Object.keys(raw);
+		if (!keys.includes('taskId')) return;
+		if (keys.length === 1) throw new Error('Specify fields to change.');
+		if (raw.status === 'deleted' && keys.length !== 2 && keys.every(key => Object.prototype.hasOwnProperty.call(updateFields, key))) {
+			throw new Error('Specify only ID and status to delete a task.');
+		}
+	},
+	adaptLegacyInput: omitUnsetOptions,
+	fieldError: taskFieldError,
+	reportUnknownFields: true,
+	resultError: 'task',
 	prepare(input, ctx) {
-		const args = fileToolInput(input, Object.keys(updateFields));
-		const store = access(ctx);
-		const change: ChatTaskUpdate = { id: requiredText(args, 'taskId') };
-		if (Object.keys(args).length === 1) throw new Error('请指定要更改的任务字段。');
-		for (const field of ['subject', 'description', 'activeForm'] as const) {
-			if (args[field] !== undefined) change[field] = requiredText(args, field);
+		const store = ctx.chatTasks!;
+		const change: ChatTaskUpdate = { id: nonEmptyText(input.taskId, 'taskId') };
+		if (input.subject !== undefined) change.subject = nonEmptyText(input.subject, 'subject');
+		if (input.description !== undefined) change.description = nonEmptyText(input.description, 'description');
+		if (input.activeForm !== undefined) change.activeForm = nonEmptyText(input.activeForm, 'activeForm');
+		if (input.addBlockedBy !== undefined) change.addBlockedBy = optionalIds(input.addBlockedBy, 'addBlockedBy');
+		if (input.addBlocks !== undefined) change.addBlocks = optionalIds(input.addBlocks, 'addBlocks');
+		if (input.status !== undefined) {
+			if (ctx.task.request.intent === 'plan' && !planStatuses.includes(input.status)) {
+				throw new Error('The plan requires user confirmation before execution.');
+			}
+			change.status = input.status;
 		}
-		if (args.addBlockedBy !== undefined) change.addBlockedBy = optionalIds(args, 'addBlockedBy');
-		if (args.addBlocks !== undefined) change.addBlocks = optionalIds(args, 'addBlocks');
-		if (args.status !== undefined) {
-			const status = statuses.find((item) => item === args.status);
-			if (!status) throw new Error('任务状态无效。');
-			if (ctx.task.request.intent === 'plan' && !planStatuses.includes(status)) throw new Error('计划需要用户确认后才能执行。');
-			if (status === 'deleted' && Object.keys(args).length !== 2) throw new Error('删除任务时只需指定编号和状态。');
-			change.status = status;
-		}
-		return { independent: true, run: async () => {
-			const task = await store.update(change);
-			return JSON.stringify(change.status === 'deleted' ? { id: task.id, deleted: true } : taskInfo(task, true));
-		} };
+		return {
+			independent: true,
+			run: async () => {
+				const task = await store.update(change);
+				return change.status === 'deleted' ? { id: task.id, deleted: true as const } : taskDetail(task);
+			},
+		};
 	},
-}];
+	render: (output) => JSON.stringify(output),
+})];
 
-export const chatTaskTools: ToolModule = () => definitions;
-
-export function isChatTaskMutation(tool: ToolDefinition) {
-	return !tool.isReadOnly && definitions.includes(tool);
-}
+export const chatTaskTools: ToolModule = registerModule('task', () => definitions);

@@ -73,7 +73,7 @@ void test('网页搜索与图片下载等到正文处理结束才撤销超时，
 		return service.test('deepseek', parent.signal);
 	};
 	await run('search', false);
-	await assert.rejects(run('search', true), /网页搜索已取消或超时/u);
+	await assert.rejects(run('search', true), /Web search cancelled or timed out/u);
 	await assert.rejects(run('image', false), /图片响应中断/u);
 	await assert.rejects(run('image', true), { name: 'TimeoutError' });
 	assert.deepEqual(seen.map(signal => signal.aborted), [false, true, false, true]);
