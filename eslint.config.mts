@@ -41,7 +41,7 @@ export default defineConfig(
 		'tsconfig.json',
 	]),
 	{
-		ignores: ['docs/site/**'],
+		ignores: ['docs/site/**', 'output/**/*.mjs'],
 		languageOptions: {
 			globals: {
 				...globals.browser,
@@ -55,9 +55,9 @@ export default defineConfig(
 			},
 		},
 	},
-	{ ignores: ['docs/site/**'], extends: [obsidianmd.configs.recommended] },
+	{ ignores: ['docs/site/**', 'output/**/*.mjs'], extends: [obsidianmd.configs.recommended] },
 	{
-		files: ['docs/site/**/*.mjs'],
+		files: ['docs/site/**/*.mjs', 'output/**/*.mjs'],
 		extends: [js.configs.recommended],
 		languageOptions: { globals: globals.nodeBuiltin },
 	},
