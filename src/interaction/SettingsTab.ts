@@ -127,6 +127,20 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 			addPanelLocation('sideChatLocation', tr('side-chat-location'), tr('side-chat-location-description'));
 			addPanelLocation('subagentLocation', tr('subagent-location'), tr('subagent-location-description'));
 
+			new Setting(generalGroup)
+				.setName(tr('browser-mode'))
+				.setDesc(tr('browser-mode-description'))
+				.addDropdown((dropdown) =>
+					dropdown
+						.addOption('headless', tr('browser-mode-headless'))
+						.addOption('split-pane', tr('browser-mode-split-pane'))
+						.setValue(settings.browserMode)
+						.onChange(async (value) => {
+							settings.browserMode = value === 'split-pane' ? 'split-pane' : 'headless';
+							await this.plugin.saveSettings();
+						}),
+				);
+
 			if (process.platform === 'win32') {
 				new Setting(generalGroup)
 					.setName(text.shellPreference)

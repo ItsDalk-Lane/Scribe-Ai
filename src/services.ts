@@ -30,6 +30,7 @@ import { createModelCoordinator } from './runtime/modelCoordinator';
 import { createRunState } from './runtime/runState';
 import { createToolCoordinator } from './runtime/toolCoordinator';
 import { createToolLayer } from './tools';
+import { browserAvailable } from './tools/external/browserHeadless';
 import { createMcpManager } from './tools/external/mcp';
 import { normalizeMcpSettings } from './tools/external/mcpConfig';
 import type { McpSettings } from './tools/external/mcpConfig';
@@ -101,12 +102,12 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	});
 	const media = createMediaTools({ settings, secrets: app.secretStorage, fetcher: mediaFetch, videos: mediaVideos, conversations,
 		refreshRadiusLogin: (signal, check) => baseModels.refreshRadiusMediaLogin(signal, check) });
-	const tools = createToolLayer(conversations.shellJobHistory, mcp, cacheDirectory, webSearch.tools, app, media, settings.shellPreference, automationDraft);
+	const tools = createToolLayer(conversations.shellJobHistory, mcp, cacheDirectory, webSearch.tools, app, media, settings.shellPreference, automationDraft, () => settings.browserMode);
 
 	// 第五层：通信层（仅负责模型服务接入）
 	const credentials = createCredentialStore(app, settings.communication);
 	const transport = createTransport(settings.communication, app.secretStorage);
-	const publicCatalogCache = createPublicCatalogCache({ cacheFilePath: join(cacheDirectory, 'models-dev-catalog.json') });
+	const publicCatalogCache = createPublicCatalogCache({ files: createCatalogFiles(cwd) });
 	const runtimeCatalog = createRuntimeModelCatalog(settings, () => modelService,
 		(provider, model, base) => modelCatalog.details(provider, model, base));
 	// 用量账本独立于对话保存；连接测试等服务实例之外创建的模型服务不经过这里，不计入。
@@ -157,7 +158,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	const completion = createCompletionService(settings, app.secretStorage, undefined, baseModels);
 
 	// 核心循环接通模型通信和工具执行。
-	const context = createContextBuilder(tools.registry, app);
+	const context = createContextBuilder(tools.registry, app, () => browserAvailable(app, settings.browserMode));
 	const models = createModelCoordinator(communication.models, context);
 	const toolCoordinator = createToolCoordinator(app, tools.executor, () => settings.toolConcurrency);
 	const runtime: RuntimeLayer = {

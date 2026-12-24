@@ -1,14 +1,28 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { diffArrays } from 'diff';
-import type { App, EventRef, WorkspaceLeaf } from 'obsidian';
+import type { App } from 'obsidian';
 import type { Task, ToolContext, ToolDefinition, ToolModule, ToolProgress } from '../../types';
 import { checkOutbound } from '../toolErrors';
 import { defineTool, isPlainObject, omitUnsetOptions, type InferSchema } from '../defineTool';
 import { nonEmptyText } from '../support/toolInput';
 import { actionResult, extractionResult, observation, presentFields, renderExtraction, renderObservation, type OptionPage, type ScrollPosition } from './browserResults';
 import { snapshotCatalog } from './browserCatalog';
-import { ViewerCommandError, browserUrl, navigateViewer, readyViewer, timedViewerRequest, runInViewer, sourceUrl, viewerEnabled, viewerFrames, viewerGuest, viewerUrl, webViewerType } from './browserHost';
-import { keepFocus, openViewer, showViewer, viewerWindowHidden } from './browserPane';
+import {
+	ViewerCommandError,
+	browserUrl,
+	navigateViewer,
+	readyHandle,
+	runInViewer,
+	sourceUrl,
+	timedViewerRequest,
+	viewerFrames,
+	type BrowserMode,
+	type Guest,
+	type ViewerBackend,
+	type ViewerHandle,
+} from './browserHost';
+import { createWebViewerBackend } from './browserPane';
+import { createHeadlessBackend, HeadlessQuotaError } from './browserHeadless';
 import type { BrowserControl, BrowserSnapshot, BrowserStep } from './browserPage';
 
 import { adaptExtractInput, extractDescription, extractSchema, prepareExtraction } from './browserExtract';
@@ -117,7 +131,7 @@ function browserSteps(input: InferSchema<typeof actionInput>['steps']): BrowserS
 	});
 }
 
-type Viewer = Awaited<ReturnType<typeof readyViewer>>;
+type Viewer = Guest;
 type Frame = ReturnType<typeof viewerFrames>[number];
 interface ControlSession {
 	origin: string;
@@ -128,6 +142,11 @@ interface ControlSession {
 	batchNavigation?: true;
 }
 type LocalMount = Awaited<ReturnType<Awaited<ReturnType<typeof prepareLocalHtml>>['mount']>>;
+
+export interface BrowserToolsOptions {
+	getMode?: () => BrowserMode;
+	headless?: ViewerBackend;
+}
 
 function frameById(guest: Viewer, id: number | undefined) {
 	if (id === undefined) return undefined;
@@ -145,85 +164,128 @@ async function waitForText(poll: () => Promise<unknown>, signal: AbortSignal) {
 	throw new Error('Timed out waiting for text.');
 }
 
-export function browserTools(app?: App) {
-	const tabIds = new WeakMap<WorkspaceLeaf, string>();
-	const access = new WeakMap<Task, WeakMap<WorkspaceLeaf, ControlSession>>();
-	const busy = new WeakSet<WorkspaceLeaf>();
-	const mounts = new Map<WorkspaceLeaf, LocalMount>();
-	let layout: EventRef | undefined;
+export function browserTools(app?: App, options: BrowserToolsOptions = {}) {
+	const getMode = options.getMode ?? (() => 'headless');
+	const tabIds = new WeakMap<ViewerHandle, string>();
+	const access = new WeakMap<Task, WeakMap<ViewerHandle, ControlSession>>();
+	const busy = new WeakSet<ViewerHandle>();
+	const mounts = new Map<ViewerHandle, LocalMount>();
+	const webViewer = app ? createWebViewerBackend(app) : undefined;
+	const headless = app ? (options.headless ?? createHeadlessBackend(app, { isBusy: handle => busy.has(handle) })) : undefined;
+	const cleanupMount = (handle: ViewerHandle) => {
+		mounts.get(handle)?.close();
+		mounts.delete(handle);
+	};
+	const offWebClosed = webViewer?.onClosed(cleanupMount);
+	const offHeadlessClosed = headless?.onClosed(cleanupMount);
 	let disposed = false;
 	let nextTab = 1;
-	const tabId = (leaf: WorkspaceLeaf) => {
-		let id = tabIds.get(leaf);
-		if (!id) { id = 'tab-' + nextTab++; tabIds.set(leaf, id); }
+	const tabId = (handle: ViewerHandle) => {
+		let id = tabIds.get(handle);
+		if (!id) { id = 'tab-' + nextTab++; tabIds.set(handle, id); }
 		return id;
 	};
-	const available = () => Boolean(app && 'internalPlugins' in app);
+	const available = () => Boolean(app && ('internalPlugins' in app || headless?.isAvailable()));
 	const visible = ({ task, sideChat, subagentId }: Pick<ToolContext, 'task' | 'sideChat' | 'subagentId'>) =>
 		!sideChat && !subagentId && !task.request.intent && task.request.conversationKind !== 'dialog';
 	const check = (ctx: ToolContext) => {
 		if (!app || !visible(ctx) || disposed) throw new Error('Use the browser in execution mode in the main chat.');
-		if (!viewerEnabled(app)) throw new Error('Ask the user to enable Settings → Core plugins → Web viewer in Obsidian, then retry.');
+		const headlessReady = getMode() === 'headless' && Boolean(headless?.isAvailable());
+		const webViewerReady = Boolean(webViewer?.isAvailable());
+		if (!headlessReady && !webViewerReady) {
+			throw new Error('Ask the user to enable Settings → Core plugins → Web viewer in Obsidian, then retry.');
+		}
 		return app;
 	};
-	const findTab = (host: App, id: string | undefined) => {
-		const leaf = host.workspace.getLeavesOfType(webViewerType).find(item => tabIds.get(item) === id);
-		if (!leaf) throw new Error(invalidTab);
-		return leaf;
+	const backendFor = (handle: ViewerHandle): ViewerBackend => {
+		const backend = handle.kind === 'headless' ? headless : webViewer;
+		if (!backend) throw new Error(invalidTab);
+		return backend;
+	};
+	const allHandles = (): ViewerHandle[] => [
+		...(webViewer?.isAvailable() ? webViewer.listHandles() : []),
+		...(headless ? headless.listHandles() : []),
+	];
+	const findTab = (id: string | undefined) => {
+		const handle = allHandles().find(item => tabIds.get(item) === id);
+		if (!handle) throw new Error(invalidTab);
+		return handle;
+	};
+	const ready = (handle: ViewerHandle, signal: AbortSignal) => {
+		const backend = backendFor(handle);
+		return readyHandle(() => backend.isAlive(handle), () => backend.getGuest(handle), signal);
 	};
 	const sessions = (task: Task) => {
 		let tabs = access.get(task);
 		if (!tabs) { tabs = new WeakMap(); access.set(task, tabs); }
 		return tabs;
 	};
-	const source = (leaf: WorkspaceLeaf, raw: string) => sourceUrl(mounts.get(leaf)?.source(raw) ?? raw);
-	async function capture(leaf: WorkspaceLeaf, guest: Viewer, origin: string, ctx: ToolContext, frame?: Frame, controlOffset = 0, textOffset = 0) {
+	const source = (handle: ViewerHandle, raw: string) => sourceUrl(mounts.get(handle)?.source(raw) ?? raw);
+	async function capture(handle: ViewerHandle, guest: Viewer, origin: string, ctx: ToolContext, frame?: Frame, controlOffset = 0, textOffset = 0) {
 		const snapshot = await runInViewer(guest, { kind: 'snapshot', origin, controlOffset, textOffset }, ctx.signal, frame, ctx.checkAccess) as BrowserSnapshot;
-		snapshot.source = source(leaf, frame && frame.url !== 'about:srcdoc' ? frame.url : guest.getURL());
+		snapshot.source = source(handle, frame && frame.url !== 'about:srcdoc' ? frame.url : guest.getURL());
 		for (const control of snapshot.controls) {
-			if (control.target) control.displayTarget = source(leaf, control.target).slice(0, 500);
+			if (control.target) control.displayTarget = source(handle, control.target).slice(0, 500);
 		}
 		return snapshot;
 	}
-	function frames(leaf: WorkspaceLeaf, guest: Viewer) {
-		const items = viewerFrames(guest).map(f => ({ frame: f.frameTreeNodeId, name: f.name, url: source(leaf, f.url) }));
+	function frames(handle: ViewerHandle, guest: Viewer) {
+		const items = viewerFrames(guest).map(f => ({ frame: f.frameTreeNodeId, name: f.name, url: source(handle, f.url) }));
 		return items.length ? { frames: items } : {};
 	}
 	// 打开和读取主页面共享目录证据。摘要只省略长字段，不要求再访问一次才能取得样页网址。
-	function mainPage(task: Task, leaf: WorkspaceLeaf, guest: Viewer, snapshot: BrowserSnapshot, summaryOnly: boolean, limit = pageSize) {
-		const tab = tabId(leaf);
+	function mainPage(task: Task, handle: ViewerHandle, guest: Viewer, snapshot: BrowserSnapshot, summaryOnly: boolean, limit = pageSize) {
+		const tab = tabId(handle);
 		const catalog = snapshotCatalog(task, snapshot);
 		return presentFields(summaryOnly
 			? { tab, catalog, source: snapshot.source, selectorHints: snapshot.selectorHints, frameLayout: snapshot.frameLayout,
 				...((snapshot.limited || snapshot.moreControls || snapshot.moreText) && { limited: true }) }
-			: { tab, catalog, snapshot: snapshotPage(snapshot, limit), ...frames(leaf, guest) });
+			: { tab, catalog, snapshot: snapshotPage(snapshot, limit), ...frames(handle, guest) });
 	}
-	async function useTab<T>(leaf: WorkspaceLeaf, run: () => Promise<T>): Promise<T> {
-		if (busy.has(leaf)) throw new Error('Tab busy with another action. Retry later.');
-		busy.add(leaf);
-		try { return await run(); } finally { busy.delete(leaf); }
+	async function useTab<T>(handle: ViewerHandle, run: () => Promise<T>): Promise<T> {
+		if (busy.has(handle)) throw new Error('Tab busy with another action. Retry later.');
+		busy.add(handle);
+		try { return await run(); } finally { busy.delete(handle); }
 	}
-	async function verifySession(ctx: ToolContext, leaf: WorkspaceLeaf, session: ControlSession) {
-		const guest = await readyViewer(check(ctx), leaf, ctx.signal);
-		if (sessions(ctx.task).get(leaf) !== session || guest.getURL() !== session.mainUrl) throw new Error('Tab changed. Read again.');
+	async function verifySession(ctx: ToolContext, handle: ViewerHandle, session: ControlSession) {
+		check(ctx);
+		const guest = await ready(handle, ctx.signal);
+		if (sessions(ctx.task).get(handle) !== session || guest.getURL() !== session.mainUrl) throw new Error('Tab changed. Read again.');
 		const { page, location } = session.snapshot;
 		await runInViewer(guest, { kind: 'verify', origin: session.frameOrigin ?? session.origin, page, location }, ctx.signal, frameById(guest, session.frameId), ctx.checkAccess);
 		return guest;
 	}
-	async function load(ctx: ToolContext, leaf: WorkspaceLeaf, guest: Viewer, url: URL) {
-		if (!source(leaf, url.href).startsWith('file:')) checkOutbound(ctx);
+	async function load(ctx: ToolContext, handle: ViewerHandle, guest: Viewer, url: URL) {
+		if (!source(handle, url.href).startsWith('file:')) checkOutbound(ctx);
 		else ctx.checkAccess?.();
 		const tabs = sessions(ctx.task);
-		tabs.delete(leaf);
+		tabs.delete(handle);
 		await timedViewerRequest(ctx.signal, () => guest.loadURL(url.href), 30_000);
-		const current = await readyViewer(check(ctx), leaf, ctx.signal);
+		check(ctx);
+		const current = await ready(handle, ctx.signal);
 		const mainUrl = current.getURL();
 		if (browserUrl(mainUrl)?.origin !== url.origin) return;
-		const snapshot = await capture(leaf, current, url.origin, ctx);
+		const snapshot = await capture(handle, current, url.origin, ctx);
 		if (snapshot.location !== mainUrl || current.getURL() !== mainUrl) throw new Error('Page navigated. Read again.');
 		const session = { origin: url.origin, mainUrl, snapshot };
-		tabs.set(leaf, session);
+		tabs.set(handle, session);
 		return session;
+	}
+	async function openHandle(address: URL, title: string): Promise<ViewerHandle> {
+		const preferHeadless = getMode() === 'headless' && Boolean(headless?.isAvailable());
+		if (preferHeadless && headless) {
+			try {
+				return await headless.open(address, title);
+			} catch (error) {
+				// 配额满时直接报错；若因宿主环境构造失败且 Web viewer 可用，自动降级到右侧分栏。
+				if (error instanceof HeadlessQuotaError || !webViewer?.isAvailable()) throw error;
+				return await webViewer.open(address, title);
+			}
+		}
+		if (!webViewer?.isAvailable()) {
+			throw new Error('Ask the user to enable Settings → Core plugins → Web viewer in Obsidian, then retry.');
+		}
+		return await webViewer.open(address, title);
 	}
 	const tools: ToolDefinition[] = [{
 		...mergeTool, isAvailable: available, isVisible: visible,
@@ -246,22 +308,22 @@ export function browserTools(app?: App) {
 		resultError: 'browser',
 		render: renderExtraction,
 		async prepare(args, ctx) {
-			const leaf = findTab(app!, args.tab);
-			const initial = sessions(ctx.task).get(leaf);
+			const handle = findTab(args.tab);
+			const initial = sessions(ctx.task).get(handle);
 			if (!initial || initial.frameId !== undefined) throw new Error('Read the main tab with BrowserRead or open a page with BrowserAct first.');
-			return prepareExtraction(args, ctx, initial.origin, run => useTab(leaf, async () => {
+			return prepareExtraction(args, ctx, initial.origin, run => useTab(handle, async () => {
 				let session = initial;
 				return run(async (url, reopen) => {
-					const guest = await verifySession(ctx, leaf, session);
+					const guest = await verifySession(ctx, handle, session);
 					// 刚观察过的同址样页已核验所属标签和文档，可原地取证。复核末页时强制重开。
 					if (url && (reopen || session.batchNavigation || session.mainUrl !== url)) {
-						const next = await load(ctx, leaf, guest, new URL(url));
+						const next = await load(ctx, handle, guest, new URL(url));
 						if (!next || next.mainUrl !== url) throw new Error('Redirect detected. Paused. Inspect the tab again.');
 						session = next;
 						// 批次内部打开的页面可能因超时留在半成品状态。续跑时应重载失败页。
 						session.batchNavigation = true;
 					}
-					return { guest, origin: session.origin, page: session.snapshot.page, location: session.mainUrl, source: raw => source(leaf, raw) };
+					return { guest, origin: session.origin, page: session.snapshot.page, location: session.mainUrl, source: raw => source(handle, raw) };
 				});
 			}));
 		},
@@ -294,7 +356,6 @@ export function browserTools(app?: App) {
 		},
 		render: renderObservation,
 		prepare(args, ctx) {
-			const host = app!;
 			const limit = args.limit ?? pageSize;
 			if (args.limit !== undefined && (args.optionsFor !== undefined || args.screenshot)) {
 				throw new Error('limit must be 1–100 for text or control snapshots only.');
@@ -303,24 +364,33 @@ export function browserTools(app?: App) {
 			const controlOffset = offset(args.controlOffset), textOffset = offset(args.textOffset);
 			const only = args.tab === 'only';
 			if (only && Object.keys(args).length !== 1 && args.summaryOnly !== true) throw new Error('The sole tab supports summary only.');
-			const leaves = only ? host.workspace.getLeavesOfType(webViewerType) : undefined;
-			if (args.tab === undefined || (leaves && (leaves.length !== 1 || !viewerUrl(leaves[0]!)))) {
+			const handles = only ? allHandles() : undefined;
+			const soleUrl = handles?.length === 1 ? backendFor(handles[0]!).getUrl(handles[0]!) : undefined;
+			if (args.tab === undefined || (handles && (handles.length !== 1 || !soleUrl))) {
 				if (!only && Object.keys(args).length) throw new Error('Specify the tab to inspect.');
-				return { run: () => ({ tabs: host.workspace.getLeavesOfType(webViewerType).flatMap(leaf => {
-					const address = viewerUrl(leaf);
+				return { run: () => ({ tabs: allHandles().flatMap(handle => {
+					const backend = backendFor(handle);
+					const address = backend.getUrl(handle);
 					if (!address) return [];
-					const title = viewerGuest(leaf)?.getTitle?.() || leaf.view.getDisplayText?.() || '';
-					return [{ tab: tabId(leaf), origin: mounts.has(leaf) && source(leaf, address.href).startsWith('file:') ? 'file://' : address.origin, title: (title === address.href ? source(leaf, title) : title).slice(0, 150), url: source(leaf, address.href) }];
+					const title = backend.getTitle(handle);
+					return [{
+						tab: tabId(handle),
+						origin: mounts.has(handle) && source(handle, address.href).startsWith('file:') ? 'file://' : address.origin,
+						title: (title === address.href ? source(handle, title) : title).slice(0, 150),
+						url: source(handle, address.href),
+						...(handle.kind === 'headless' && { headless: true as const }),
+					}];
 				}) }) };
 			}
-			const leaf = leaves?.[0] ?? findTab(host, args.tab);
-			const address = viewerUrl(leaf);
+			const handle = handles?.[0] ?? findTab(args.tab);
+			const backend = backendFor(handle);
+			const address = backend.getUrl(handle);
 			if (!address) throw new Error('No readable page in this tab.');
 			// 授权等待期间可能切换或新增标签。单标签快捷读取只绑定当时的原标签和完整网址。
 			const checkOnly = () => {
 				if (!only) return;
-				const current = host.workspace.getLeavesOfType(webViewerType);
-				if (current.length !== 1 || current[0] !== leaf || viewerUrl(leaf)?.href !== address.href) {
+				const current = allHandles();
+				if (current.length !== 1 || current[0] !== handle || backend.getUrl(handle)?.href !== address.href) {
 					throw new Error('Tab or URL changed. Check the target.');
 				}
 			};
@@ -329,12 +399,12 @@ export function browserTools(app?: App) {
 				if (Object.keys(args).some(key => !['tab', 'optionsFor', 'optionOffset'].includes(key))) throw new Error('Use only tab, optionsFor and optional optionOffset to inspect options.');
 				const ref = nonEmptyText(args.optionsFor, 'optionsFor');
 				const start = offset(args.optionOffset);
-				const session = sessions(ctx.task).get(leaf);
+				const session = sessions(ctx.task).get(handle);
 				const control = session?.snapshot.controls.find(item => item.ref === ref);
 				if (!session || !control) throw new Error('Read a snapshot containing the target dropdown first.');
-				return { run: () => useTab(leaf, async () => {
+				return { run: () => useTab(handle, async () => {
 					check(ctx);
-					const guest = await readyViewer(host, leaf, ctx.signal);
+					const guest = await ready(handle, ctx.signal);
 					if (guest.getURL() !== session.mainUrl) throw new Error('Tab navigated. Inspect again.');
 					const frame = frameById(guest, session.frameId);
 					return await runInViewer(guest, { kind: 'options', origin: session.frameOrigin ?? session.origin,
@@ -342,41 +412,39 @@ export function browserTools(app?: App) {
 				}) };
 			}
 			if (args.optionOffset !== undefined) throw new Error('Supply dropdown ID optionsFor for option pagination.');
-			const existingGuest = viewerGuest(leaf);
+			const existingGuest = backend.getGuest(handle);
 			const frame = args.frame !== undefined && existingGuest ? frameById(existingGuest, args.frame) : undefined;
 			if (args.frame !== undefined && !frame) throw new Error('Read the tab and select a frame from the snapshot.');
 			const tabs = sessions(ctx.task);
-			const prior = tabs.get(leaf);
+			const prior = tabs.get(handle);
 			const origin = frame?.origin ?? address.origin;
 			const approved = prior?.origin === address.origin && (origin === address.origin || prior.frameOrigin === origin);
 			return {
-				...(!approved && { approval: { kind: 'browser' as const, title: 'Allow reading browser tab', target: source(leaf, frame?.url ?? address.href),
+				...(!approved && { approval: { kind: 'browser' as const, title: 'Allow reading browser tab', target: source(handle, frame?.url ?? address.href),
 					humanRequired: true as const, reason: 'Page content read by this task, including requested screenshots, goes to the current chat model.' } }),
-				run: () => useTab(leaf, async () => {
+				run: () => useTab(handle, async () => {
 					check(ctx);
 					checkOnly();
-					const shown = await showViewer(host, leaf);
-					const guest = await readyViewer(host, leaf, ctx.signal);
+					const readState = await backend.prepareRead(handle, Boolean(args.screenshot));
+					const guest = await ready(handle, ctx.signal);
 					checkOnly();
 					if (browserUrl(guest.getURL())?.origin !== address.origin) throw new Error('Tab changed sites. Inspect again.');
 					const target = frameById(guest, args.frame);
-					const snapshot = await capture(leaf, guest, origin, ctx, target, controlOffset, textOffset);
+					const snapshot = await capture(handle, guest, origin, ctx, target, controlOffset, textOffset);
 					checkOnly();
 					if (target && target.origin !== origin) throw new Error('Frame changed sites. Inspect again.');
-					tabs.set(leaf, { origin: address.origin, mainUrl: guest.getURL(), frameId: target?.frameTreeNodeId, frameOrigin: target?.origin, snapshot });
+					tabs.set(handle, { origin: address.origin, mainUrl: guest.getURL(), frameId: target?.frameTreeNodeId, frameOrigin: target?.origin, snapshot });
 					if (args.screenshot) {
-						// 截图只拍可见画面。不把 Obsidian 窗口拉到前台，也不切换用户正在看的标签。
-						if (viewerWindowHidden(leaf)) throw new Error('Obsidian window is hidden or minimized, so no screenshot was taken. Use the text snapshot, or ask the user to show Obsidian and retry.');
-						if (!shown) throw new Error('Tab is hidden behind another tab, so no screenshot was taken. Use the text snapshot, or reopen the URL with BrowserAct without tab to show it in the browser pane.');
-						const image = await timedViewerRequest(ctx.signal, () => { ctx.checkAccess?.(); return guest.capturePage(); });
+						if (!readState.ok) throw new Error(readState.reason ?? 'Screenshot unavailable for this tab.');
+						const image = await backend.captureScreenshot(handle, guest, ctx.signal, ctx.checkAccess);
 						const png = image.toPNG();
 						const bytes = png.length > MAX_IMAGE_BYTES ? image.toJPEG(80) : png;
 						ctx.signal.throwIfAborted();
 						await runInViewer(guest, { kind: 'verify', origin, page: snapshot.page, location: snapshot.location }, ctx.signal, undefined, ctx.checkAccess);
-						return { tab: tabId(leaf), source: snapshot.source, screenshot: 'Current viewport', image: imageContent(bytes) };
+						return { tab: tabId(handle), source: snapshot.source, screenshot: 'Current viewport', image: imageContent(bytes) };
 					}
-					if (target) return { tab: tabId(leaf), snapshot: snapshotPage(snapshot, limit) };
-					return mainPage(ctx.task, leaf, guest, snapshot, only || args.summaryOnly === true, limit);
+					if (target) return { tab: tabId(handle), snapshot: snapshotPage(snapshot, limit) };
+					return mainPage(ctx.task, handle, guest, snapshot, only || args.summaryOnly === true, limit);
 				}),
 			};
 		},
@@ -408,7 +476,6 @@ export function browserTools(app?: App) {
 		render: result => 'stopped' in result && result.stopped
 			? Promise.resolve({ content: JSON.stringify(result), isError: true }) : JSON.stringify(result),
 		async prepare(args, ctx) {
-			const host = app!;
 			if (args.summaryOnly !== undefined && args.url === undefined) throw new Error('summaryOnly applies only to opening a URL.');
 			const tabs = sessions(ctx.task);
 			const direct = ctx.permissions.executionMode === 'full-access';
@@ -416,7 +483,7 @@ export function browserTools(app?: App) {
 				const raw = nonEmptyText(args.url, 'url');
 				if (raw.length > 8192 || args.steps !== undefined || args.navigation !== undefined) throw new Error('Opening a URL cannot be combined with other actions.');
 				const web = browserUrl(raw);
-				const existing = args.tab === undefined ? undefined : findTab(host, args.tab);
+				const existing = args.tab === undefined ? undefined : findTab(args.tab);
 				const prior = existing && tabs.get(existing);
 				if (existing && !web) throw new Error('Reusing a tab requires HTTP(S).');
 				if (existing && !prior) throw new Error('Listing tabs grants no action permission. Use BrowserRead with tab first. Skip navigation if already on target.');
@@ -438,30 +505,26 @@ export function browserTools(app?: App) {
 							return mainPage(ctx.task, existing, guest, next.snapshot, args.summaryOnly === true);
 						});
 						const mount = await local?.mount();
-						let leaf: WorkspaceLeaf;
+						let handle: ViewerHandle;
 						const address = web ?? mount!.address;
 						try {
 							check(ctx); ctx.signal.throwIfAborted();
 							if (web) checkOutbound(ctx);
 							else ctx.checkAccess?.();
-							leaf = await openViewer(host, webViewerType, { url: address.href, title: display, navigate: true });
+							handle = await openHandle(address, display);
 							if (mount) {
 								check(ctx);
-								mounts.set(leaf, mount);
-								layout ??= host.workspace.on('layout-change', () => {
-									const live = new Set(host.workspace.getLeavesOfType(webViewerType));
-									for (const [owner, preview] of mounts) if (!live.has(owner)) { preview.close(); mounts.delete(owner); }
-								});
+								mounts.set(handle, mount);
 							}
 						} catch (error) { mount?.close(); throw error; }
-						const tab = tabId(leaf);
+						const tab = tabId(handle);
 						try {
-							const guest = await readyViewer(host, leaf, ctx.signal);
+							const guest = await ready(handle, ctx.signal);
 							const origin = browserUrl(guest.getURL())?.origin;
 							if (origin !== address.origin) return presentFields({ tab, origin, needsAccess: true as const });
-							const snapshot = await capture(leaf, guest, origin, ctx);
-							tabs.set(leaf, { origin, mainUrl: guest.getURL(), snapshot });
-							return mainPage(ctx.task, leaf, guest, snapshot, args.summaryOnly === true);
+							const snapshot = await capture(handle, guest, origin, ctx);
+							tabs.set(handle, { origin, mainUrl: guest.getURL(), snapshot });
+							return mainPage(ctx.task, handle, guest, snapshot, args.summaryOnly === true);
 						} catch {
 							ctx.signal.throwIfAborted();
 							return { tab, pending: 'Page opened without a snapshot. Inspect later with BrowserRead.' };
@@ -469,24 +532,25 @@ export function browserTools(app?: App) {
 					},
 				};
 			}
-			const leaf = findTab(host, args.tab);
-			const session = tabs.get(leaf);
-			if (!session || viewerUrl(leaf)?.href !== session.mainUrl) throw new Error('Get a fresh snapshot of the target tab with BrowserRead first.');
+			const handle = findTab(args.tab);
+			const backend = backendFor(handle);
+			const session = tabs.get(handle);
+			if (!session || backend.getUrl(handle)?.href !== session.mainUrl) throw new Error('Get a fresh snapshot of the target tab with BrowserRead first.');
 			const before = session.snapshot;
 			const navigation = args.navigation;
 			if (navigation === 'close' && args.steps === undefined) return {
-				...(direct ? { independent: true } : { approval: { kind: 'browser', title: 'Close browser tab', target: source(leaf, session.mainUrl), reason: 'Unsaved page content may be lost.' } }),
-				run: () => useTab(leaf, async () => {
-					const guest = await verifySession(ctx, leaf, session);
+				...(direct ? { independent: true } : { approval: { kind: 'browser', title: 'Close browser tab', target: source(handle, session.mainUrl), reason: 'Unsaved page content may be lost.' } }),
+				run: () => useTab(handle, async () => {
+					const guest = await verifySession(ctx, handle, session);
 					check(ctx);
 					ctx.checkAccess?.();
 					ctx.signal.throwIfAborted();
-					if (tabs.get(leaf) !== session || guest.getURL() !== session.mainUrl || viewerGuest(leaf) !== guest) throw new Error(invalidTab);
-					leaf.detach();
-					tabs.delete(leaf);
-					mounts.get(leaf)?.close();
-					mounts.delete(leaf);
-					return { tab: tabId(leaf), closed: true as const };
+					if (tabs.get(handle) !== session || guest.getURL() !== session.mainUrl || backend.getGuest(handle) !== guest) throw new Error(invalidTab);
+					backend.close(handle);
+					tabs.delete(handle);
+					mounts.get(handle)?.close();
+					mounts.delete(handle);
+					return { tab: tabId(handle), closed: true as const };
 				}),
 			};
 			if (navigation !== undefined && args.steps !== undefined) throw new Error('Choose one navigation action.');
@@ -502,10 +566,10 @@ export function browserTools(app?: App) {
 					kind: 'browser', title: 'Approve Obsidian browser action', target: before.source, after: navigation ?? preview,
 					reason: 'Actions run in the current session. The site may process clicks and form contents.',
 				} }),
-				run: () => useTab(leaf, async () => {
+				run: () => useTab(handle, async () => {
 					check(ctx);
-					if (tabs.get(leaf) !== session) throw new Error('New snapshot available. Resubmit.');
-					const guest = await readyViewer(host, leaf, ctx.signal);
+					if (tabs.get(handle) !== session) throw new Error('New snapshot available. Resubmit.');
+					const guest = await ready(handle, ctx.signal);
 					if (guest.getURL() !== session.mainUrl) throw new Error('Tab navigated. Inspect again.');
 					const frame = frameById(guest, session.frameId);
 					const origin = session.frameOrigin ?? session.origin;
@@ -521,10 +585,10 @@ export function browserTools(app?: App) {
 					};
 					const checkAction = (local = false) => {
 						ctx.signal.throwIfAborted();
-						if (tabs.get(leaf) !== session || guest.getURL() !== session.mainUrl || viewerGuest(leaf) !== guest) throw new Error(invalidTab);
+						if (tabs.get(handle) !== session || guest.getURL() !== session.mainUrl || backend.getGuest(handle) !== guest) throw new Error(invalidTab);
 						try {
 							check(ctx);
-							if (local || (source(leaf, session.mainUrl).startsWith('file:') && !session.frameOrigin)) ctx.checkAccess?.();
+							if (local || (source(handle, session.mainUrl).startsWith('file:') && !session.frameOrigin)) ctx.checkAccess?.();
 							else checkOutbound(ctx);
 						} catch (error) { denied = true; throw error; }
 					};
@@ -534,7 +598,7 @@ export function browserTools(app?: App) {
 						const detail = denied ? 'Action unauthorized.' : uncertain ? 'Action may have executed. Check before retrying to avoid duplicates.'
 							: ctx.signal.aborted ? 'Task stopped.' : error instanceof Error ? error.message : 'Inspect the page again.';
 						const focus = focusing && !dispatched ? ' Focus may have changed. No key was sent. Check the page before retrying.' : '';
-						return { tab: tabId(leaf), completed, total, stopped: 'Step ' + (completed + 1) + ' unconfirmed. ' + detail + focus };
+						return { tab: tabId(handle), completed, total, stopped: 'Step ' + (completed + 1) + ' unconfirmed. ' + detail + focus };
 					};
 					const checkRead = () => checkAction(true);
 					const startAction = () => { checkAction(); dispatched = true; };
@@ -558,15 +622,10 @@ export function browserTools(app?: App) {
 							} else if (step.action === 'scroll') scrollPosition = await runInViewer(guest, { kind: 'scroll', direction: step.value, ref: step.ref, ...identity }, ctx.signal, frame, startAction) as ScrollPosition;
 							else if (step.action === 'key') {
 								checkAction();
-								if (viewerWindowHidden(leaf)) throw new Error('Obsidian window is hidden or minimized. Key input needs a visible window. Use click or fill, or ask the user to show Obsidian.');
-								focusing = true;
-								// 按键必须让网页拿到键盘焦点。只临时借用，按完即把标签和焦点还给用户。
-								const restore = keepFocus(host, leaf);
-								try {
-									await host.workspace.revealLeaf(leaf);
-									checkAction();
-									leaf.view.containerEl.querySelector<HTMLElement>('webview')?.focus();
-									guest.focus();
+								await backend.withKeyFocus(handle, guest, {
+									onFocusStart: () => { focusing = true; },
+									checkBeforeFocus: () => checkAction(),
+								}, async () => {
 									if (step.ref) await runInViewer(guest, { kind: 'act', ...identity, control: controls.get(step.ref)!, step: { action: 'focus', ref: step.ref } }, ctx.signal, frame, checkAction);
 									await runInViewer(guest, { kind: 'keyboard', ...identity }, ctx.signal, frame, checkAction);
 									if (guest.focusedFrame?.frameTreeNodeId !== (frame ?? guest.mainFrame)?.frameTreeNodeId) throw new Error('Keyboard focus changed. Refocus.');
@@ -578,27 +637,27 @@ export function browserTools(app?: App) {
 									focusing = false;
 									// 按键事件经进程间通道异步送达，稍等再移走焦点，避免页面在处理前先失焦。
 									await delay(80, undefined, { signal: ctx.signal }).catch(() => {});
-								} finally { restore(); }
+								});
 							} else await runInViewer(guest, { kind: 'act', ...identity, control: controls.get(step.ref)!, step }, ctx.signal, frame, startAction);
 							completed++;
 							record();
 						} catch (error) { return stop(error); }
 					}
-					const summary = { tab: tabId(leaf), completed, total, ...(scrollPosition ? { scrollPosition } : {}) };
+					const summary = { tab: tabId(handle), completed, total, ...(scrollPosition ? { scrollPosition } : {}) };
 					try {
-						const current = await readyViewer(host, leaf, ctx.signal);
+						const current = await ready(handle, ctx.signal);
 						ctx.checkAccess?.();
 						const mainUrl = current.getURL();
 						const nextOrigin = browserUrl(mainUrl)?.origin;
-						if (nextOrigin !== session.origin) { tabs.delete(leaf); return presentFields({ ...summary, origin: nextOrigin, needsAccess: true }); }
+						if (nextOrigin !== session.origin) { tabs.delete(handle); return presentFields({ ...summary, origin: nextOrigin, needsAccess: true }); }
 						const nextFrame = navigation ? undefined : frameById(current, session.frameId);
-						if (nextFrame && nextFrame.origin !== origin) { tabs.delete(leaf); return { ...summary, needsAccess: true }; }
-						const snapshot = await capture(leaf, current, nextFrame?.origin ?? nextOrigin, ctx, nextFrame,
+						if (nextFrame && nextFrame.origin !== origin) { tabs.delete(handle); return { ...summary, needsAccess: true }; }
+						const snapshot = await capture(handle, current, nextFrame?.origin ?? nextOrigin, ctx, nextFrame,
 							navigation ? 0 : before.controlOffset, navigation ? 0 : before.textOffset);
-						tabs.set(leaf, { origin: nextOrigin, mainUrl, snapshot, frameId: nextFrame?.frameTreeNodeId, frameOrigin: nextFrame?.origin });
-						return { ...summary, ...snapshotDiff(before, snapshot), ...(!nextFrame && frames(leaf, current)) };
+						tabs.set(handle, { origin: nextOrigin, mainUrl, snapshot, frameId: nextFrame?.frameTreeNodeId, frameOrigin: nextFrame?.origin });
+						return { ...summary, ...snapshotDiff(before, snapshot), ...(!nextFrame && frames(handle, current)) };
 					} catch {
-						ctx.signal.throwIfAborted(); tabs.delete(leaf);
+						ctx.signal.throwIfAborted(); tabs.delete(handle);
 						return { ...summary, pending: 'Use BrowserRead to inspect the latest page before continuing.' };
 					}
 				}),
@@ -608,7 +667,10 @@ export function browserTools(app?: App) {
 	const module: ToolModule = registerModule('standard', () => [...tools], { exemption: 'browser-preview' });
 	return Object.assign(module, { dispose(this: void) {
 		disposed = true;
-		if (layout) app?.workspace.offref(layout);
+		offWebClosed?.();
+		offHeadlessClosed?.();
+		webViewer?.dispose();
+		headless?.dispose();
 		for (const mount of mounts.values()) mount.close();
 		mounts.clear();
 	} });

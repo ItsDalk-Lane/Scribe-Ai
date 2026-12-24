@@ -18,6 +18,8 @@ import { structuredOutputTool } from './structuredOutputTool';
 import type { McpManager } from './external/mcp';
 import { createMcpTools } from './external/mcpTools';
 import { browserTools } from './external/browserTools';
+import { browserAvailable } from './external/browserHeadless';
+import type { BrowserMode } from './external/browserHost';
 import { deferredTools } from './deferredTools';
 import { ShellJobs } from './external/shellJobs';
 import type { ShellJobHistory } from './external/shellJobs';
@@ -34,10 +36,11 @@ export { createToolRegistry };
 
 /** 工具层的统一出口：能力清单 + 统一执行入口 */
 export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cacheDirectory?: string, web: ToolModule = () => [], app?: App,
-	media: ToolModule = () => [], shellPreference?: 'bash' | 'powershell', automationDraft: ToolModule = () => []): ToolLayer {
+	media: ToolModule = () => [], shellPreference?: 'bash' | 'powershell', automationDraft: ToolModule = () => [],
+	browserMode?: () => BrowserMode): ToolLayer {
 	const shellJobs = new ShellJobs(history, cacheDirectory);
 	const external = { web, shell: shellModule(shellJobs, shellPreference), mcp: () => mcp ? createMcpTools(mcp) : [] };
-	const browser = browserTools(app);
+	const browser = browserTools(app, browserMode ? { getMode: browserMode } : undefined);
 	const jobTools = taskTools(shellJobs);
 	const registry: ToolRegistry = createToolRegistry([
 		readTools,

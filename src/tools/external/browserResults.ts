@@ -31,7 +31,7 @@ const screenshot = objectSchema({ tab: text, source: text, screenshot: text,
 
 export const observation = {
 	oneOf: [
-		objectSchema({ tabs: { type: 'array', items: objectSchema({ tab: text, origin: text, title: text, url: text },
+		objectSchema({ tabs: { type: 'array', items: objectSchema({ tab: text, origin: text, title: text, url: text, headless: yes },
 			['tab', 'origin', 'title', 'url']) } }, ['tabs']),
 		options, screenshot, ...pages,
 	],

@@ -1,4 +1,13 @@
-import type { App, Workspace, WorkspaceLeaf, WorkspaceParent } from 'obsidian';
+import type { App, EventRef, Workspace, WorkspaceLeaf, WorkspaceParent } from 'obsidian';
+import {
+	timedViewerRequest,
+	viewerEnabled,
+	viewerGuest,
+	viewerUrl,
+	webViewerType,
+	type ViewerBackend,
+	type ViewerHandle,
+} from './browserHost';
 
 // 智能体打开的网页集中放在编辑区右侧的独立分栏里：网页保持可见以便读取和截图，
 // 但当前标签、编辑器光标和聊天输入框的焦点始终留在用户原来的位置。
@@ -116,4 +125,117 @@ export async function showViewer(app: App, leaf: WorkspaceLeaf): Promise<boolean
 
 export function viewerWindowHidden(leaf: WorkspaceLeaf): boolean {
 	return leaf.view?.containerEl?.ownerDocument?.visibilityState === 'hidden';
+}
+
+export function createWebViewerBackend(app: App): ViewerBackend {
+	const handles = new WeakMap<WorkspaceLeaf, ViewerHandle>();
+	const tracked = new Set<ViewerHandle>();
+	const closedListeners = new Set<(handle: ViewerHandle) => void>();
+	let layoutRef: EventRef | undefined;
+
+	const handleFor = (leaf: WorkspaceLeaf): ViewerHandle => {
+		let handle = handles.get(leaf);
+		if (!handle) {
+			handle = { kind: 'webviewer', leaf };
+			handles.set(leaf, handle);
+		}
+		tracked.add(handle);
+		return handle;
+	};
+
+	const ensureLayoutWatch = () => {
+		if (layoutRef || typeof app.workspace?.on !== 'function') return;
+		layoutRef = app.workspace.on('layout-change', () => {
+			const live = new Set(app.workspace.getLeavesOfType(webViewerType));
+			for (const handle of Array.from(tracked)) {
+				if (handle.leaf && live.has(handle.leaf)) continue;
+				tracked.delete(handle);
+				for (const listener of closedListeners) {
+					try { listener(handle); } catch { /* 单个监听器异常不影响其余清理。 */ }
+				}
+			}
+		});
+	};
+
+	return {
+		kind: 'webviewer',
+		isAvailable() {
+			return viewerEnabled(app);
+		},
+		listHandles() {
+			return app.workspace.getLeavesOfType(webViewerType).map(handleFor);
+		},
+		isAlive(handle) {
+			return Boolean(handle.leaf && app.workspace.getLeavesOfType(webViewerType).includes(handle.leaf));
+		},
+		getGuest(handle) {
+			return handle.leaf ? viewerGuest(handle.leaf) : undefined;
+		},
+		getUrl(handle) {
+			return handle.leaf ? viewerUrl(handle.leaf) : undefined;
+		},
+		getTitle(handle) {
+			const leaf = handle.leaf;
+			if (!leaf) return '';
+			return viewerGuest(leaf)?.getTitle?.() || leaf.view.getDisplayText?.() || '';
+		},
+		async open(url, title) {
+			const leaf = await openViewer(app, webViewerType, { url: url.href, title, navigate: true });
+			return handleFor(leaf);
+		},
+		close(handle) {
+			handle.leaf?.detach();
+			tracked.delete(handle);
+		},
+		async prepareRead(handle, screenshot) {
+			const leaf = handle.leaf;
+			if (!leaf) return { ok: false, reason: 'Browser tab closed.' };
+			const shown = await showViewer(app, leaf);
+			if (!screenshot) return { ok: true };
+			// 截图只拍可见画面。不把 Obsidian 窗口拉到前台，也不切换用户正在看的标签。
+			if (viewerWindowHidden(leaf)) {
+				return { ok: false, reason: 'Obsidian window is hidden or minimized, so no screenshot was taken. Use the text snapshot, or ask the user to show Obsidian and retry.' };
+			}
+			if (!shown) {
+				return { ok: false, reason: 'Tab is hidden behind another tab, so no screenshot was taken. Use the text snapshot, or reopen the URL with BrowserAct without tab to show it in the browser pane.' };
+			}
+			return { ok: true };
+		},
+		captureScreenshot(_handle, guest, signal, checkAccess) {
+			return timedViewerRequest(signal, () => {
+				checkAccess?.();
+				return guest.capturePage();
+			});
+		},
+		async withKeyFocus(handle, guest, hooks, run) {
+			const leaf = handle.leaf;
+			if (!leaf) throw new Error('Browser tab closed.');
+			if (viewerWindowHidden(leaf)) {
+				throw new Error('Obsidian window is hidden or minimized. Key input needs a visible window. Use click or fill, or ask the user to show Obsidian.');
+			}
+			hooks.onFocusStart();
+			// 按键必须让网页拿到键盘焦点。只临时借用，按完即把标签和焦点还给用户。
+			const restore = keepFocus(app, leaf);
+			try {
+				await app.workspace.revealLeaf(leaf);
+				hooks.checkBeforeFocus();
+				leaf.view.containerEl.querySelector<HTMLElement>('webview')?.focus();
+				guest.focus();
+				return await run();
+			} finally { restore(); }
+		},
+		onClosed(listener) {
+			closedListeners.add(listener);
+			ensureLayoutWatch();
+			return () => { closedListeners.delete(listener); };
+		},
+		dispose() {
+			if (layoutRef) {
+				app.workspace.offref?.(layoutRef);
+				layoutRef = undefined;
+			}
+			tracked.clear();
+			closedListeners.clear();
+		},
+	};
 }

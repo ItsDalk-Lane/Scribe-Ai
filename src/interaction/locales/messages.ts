@@ -1182,4 +1182,8 @@ export const messages = {
 	'annotation-confirm': ['Confirm', '确认', '確認'],
 	'smooth-caret': ['Smooth caret', '平滑光标', '平滑游標'],
 	'smooth-caret-description': ['The caret glides when it moves and breathes when it stops. Applies to the note editor, the chat input and the annotation input. Turn off to use the system caret.', '光标移动时滑行，停下后呼吸闪烁。作用于笔记编辑器、聊天输入框和批注输入框。关闭后使用系统光标。', '游標移動時滑行，停下後呼吸閃爍。作用於筆記編輯器、聊天輸入框和批註輸入框。關閉後使用系統游標。'],
+	'browser-mode': ['Agent browser mode', '智能体浏览器模式', '智慧體瀏覽器模式'],
+	'browser-mode-description': ['How the agent opens web pages. Headless mode runs in an offscreen window without taking focus and shares Web viewer cookies; falls back to a split pane if unavailable.', '控制智能体打开网页的方式。无头模式在后台离屏窗口中运行，不抢焦点并与 Web viewer 共享登录状态；不可用时自动降级到右侧分栏。', '控制智慧體開啟網頁的方式。無頭模式在背景離屏視窗中執行，不搶焦點並與 Web viewer 共用登入狀態；無法使用時自動降級到右側分欄。'],
+	'browser-mode-headless': ['Headless (background)', '无头模式（后台运行）', '無頭模式（背景執行）'],
+	'browser-mode-split-pane': ['Right split pane', '右侧分栏（可见）', '右側分欄（可見）'],
 } as const satisfies Record<string, Localized<string>>;

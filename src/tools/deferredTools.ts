@@ -8,10 +8,11 @@ import { createForwardParser, defineTool, objectSchema, textOutput } from './def
 import { registerModule, unscopedTool } from './toolRegistry';
 import { modelToolSpec, toolExecutionInput } from './support/toolInput';
 import { obsidianSearchToolName } from './workspaceTools';
-import { viewerEnabled } from './external/browserHost';
+import type { App } from 'obsidian';
+import { browserAvailable } from './external/browserHeadless';
 import { browserToolNames, requestedTool, toolKeywords, toolSearchInput } from './toolDiscovery';
 import { sceneTools } from './toolVisibility';
-import type { Message, RegisteredTool, ToolContext, ToolDefinition, ToolModule } from '../types';
+import type { RegisteredTool, ToolContext, ToolDefinition, ToolModule } from '../types';
 
 export const deferredSearchName = 'search_tools';
 export const deferredInvokeName = 'call_tool';
@@ -161,7 +162,7 @@ export function resolveDeferredTarget(name: string, ctx: ToolContext, lookup: (n
 	throw new Error('Unavailable tool or undiscovered MCP tool. Use search_tools first.');
 }
 
-export function deferredTools(all: () => readonly ToolDefinition[]): ToolModule {
+export function deferredTools(all: () => readonly ToolDefinition[], isBrowserEnabled?: (app: App) => boolean): ToolModule {
 	const search = defineTool({
 		name: deferredSearchName,
 		description: 'Search by purpose or names. Call direct=true by name, others via call_tool. Page with query and nextOffset.',

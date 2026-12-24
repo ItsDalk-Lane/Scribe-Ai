@@ -621,7 +621,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				const tool = registry.find(name);
 				return Boolean(tool && describe(tool) && ctx.permissions.canCallTool(tool) && (tool.isVisible?.(ctx) ?? true));
 			};
-			const browser = !generic && !dialog && !intent && !ctx.sideChat && !ctx.subagentId && !original.target && app && viewerEnabled(app)
+			const browser = !generic && !dialog && !intent && !ctx.sideChat && !ctx.subagentId && !original.target && app
+				&& (isBrowserEnabled ? isBrowserEnabled() : browserAvailable(app))
 				? browserRequest(instructionText) : undefined;
 			const focusBrowser = browser === 'focus' && focused && !original.refs.length && !ctx.delegatedRun
 				&& canOffer(deferredSearchName) && canOffer('BrowserRead') && canOffer('BrowserAct') && canOffer('BrowserExtract');

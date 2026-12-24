@@ -173,6 +173,13 @@ void test('both settings entries use the same Base UI navigation and native sett
 		assert.equal(settings.smoothCaret, true);
 		await set(caret, false);
 		assert.equal(settings.smoothCaret, false);
+		const browserModeSelect = rowFor(general, 'Agent browser mode')?.querySelector('select');
+		assert.ok(browserModeSelect, 'Agent browser mode is rendered in General');
+		assert.equal(browserModeSelect.value, settings.browserMode);
+		await set(browserModeSelect, 'split-pane');
+		assert.equal(settings.browserMode, 'split-pane');
+		await set(browserModeSelect, 'headless');
+		assert.equal(settings.browserMode, 'headless');
 		for (const [label, key] of mediaFolders) {
 			const input = rowFor(general, label)?.querySelector('input');
 			assert.ok(input, `${label} is rendered in General`);
@@ -391,5 +398,5 @@ void test('both settings entries use the same Base UI navigation and native sett
 		warning = deferred<LibrarySkill[]>();
 		nextWarning = warning;
 	}
-	assert.equal(saved, 6);
+	assert.equal(saved, 10);
 });

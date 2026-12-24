@@ -6,7 +6,12 @@ import { browserPageScript, type PageRequest } from './browserPage';
 
 export const webViewerType = 'webviewer';
 
-interface ViewerFrame {
+export interface CapturedImage {
+	toPNG(): Buffer;
+	toJPEG(quality: number): Buffer;
+	isEmpty?(): boolean;
+}
+export interface ViewerFrame {
 	frameTreeNodeId: number;
 	framesInSubtree: ViewerFrame[];
 	url: string;
@@ -24,11 +29,45 @@ export interface Guest {
 	reload(): void;
 	focus(): void;
 	sendInputEvent(event: { type: 'keyDown' | 'keyUp'; keyCode: string; modifiers?: string[] }): void;
-	capturePage(): Promise<{ toPNG(): Buffer; toJPEG(quality: number): Buffer }>;
+	capturePage(): Promise<CapturedImage>;
 	getURL(): string;
 	loadURL(url: string): Promise<void>;
 	isLoadingMainFrame(): boolean;
 	executeJavaScriptInIsolatedWorld(world: number, scripts: { code: string }[]): Promise<unknown>;
+}
+
+export type BrowserMode = 'headless' | 'split-pane';
+
+export interface ViewerHandle {
+	readonly kind: 'webviewer' | 'headless';
+	readonly leaf?: WorkspaceLeaf;
+}
+
+export interface ScreenshotCheck {
+	readonly ok: boolean;
+	readonly reason?: string;
+}
+
+export interface KeyFocusHooks {
+	onFocusStart(): void;
+	checkBeforeFocus(): void;
+}
+
+export interface ViewerBackend {
+	readonly kind: 'webviewer' | 'headless';
+	isAvailable(): boolean;
+	listHandles(): ViewerHandle[];
+	isAlive(handle: ViewerHandle): boolean;
+	getGuest(handle: ViewerHandle): Guest | undefined;
+	getUrl(handle: ViewerHandle): URL | undefined;
+	getTitle(handle: ViewerHandle): string;
+	open(url: URL, title: string): Promise<ViewerHandle>;
+	close(handle: ViewerHandle): void;
+	prepareRead(handle: ViewerHandle, screenshot: boolean): Promise<ScreenshotCheck>;
+	captureScreenshot(handle: ViewerHandle, guest: Guest, signal: AbortSignal, checkAccess?: () => void): Promise<CapturedImage>;
+	withKeyFocus<T>(handle: ViewerHandle, guest: Guest, hooks: KeyFocusHooks, run: () => Promise<T>): Promise<T>;
+	onClosed(listener: (handle: ViewerHandle) => void): () => void;
+	dispose(): void;
 }
 
 type BrowserWindow = Window & { electron?: { remote?: { webContents?: { fromId(id: number): Guest | undefined } } } };
@@ -83,16 +122,28 @@ export function viewerUrl(leaf: WorkspaceLeaf): URL | undefined {
 	} catch { return undefined; }
 }
 
-export async function readyViewer(app: App, leaf: WorkspaceLeaf, signal: AbortSignal): Promise<Guest> {
+export async function readyHandle(
+	isAlive: () => boolean,
+	getGuest: () => Guest | undefined,
+	signal: AbortSignal,
+): Promise<Guest> {
 	const deadline = Date.now() + 10_000;
 	do {
 		signal.throwIfAborted();
-		if (!app.workspace.getLeavesOfType(webViewerType).includes(leaf)) throw new Error('Browser tab closed.');
-		const guest = viewerGuest(leaf);
+		if (!isAlive()) throw new Error('Browser tab closed.');
+		const guest = getGuest();
 		if (guest && browserUrl(guest.getURL()) && !guest.isLoadingMainFrame()) return guest;
 		await delay(70, undefined, { signal });
 	} while (Date.now() < deadline);
 	throw new Error('Page not ready. Check that the tab can load in Obsidian and inspect it again.');
+}
+
+export async function readyViewer(app: App, leaf: WorkspaceLeaf, signal: AbortSignal): Promise<Guest> {
+	return readyHandle(
+		() => app.workspace.getLeavesOfType(webViewerType).includes(leaf),
+		() => viewerGuest(leaf),
+		signal,
+	);
 }
 
 /** 读取常在几毫秒内结束。完成、异常和取消都应释放本次的超时计时器。 */
