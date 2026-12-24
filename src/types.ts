@@ -2071,6 +2071,11 @@ export interface LegacyWritingRules {
 }
 
 export interface ScribeSettings {
+	embeddingLimits?: import('./communication/embeddingLimits').EmbeddingLimits;
+	/** 本地知识库在聊天侧的检索偏好；索引范围与模型保存在库内独立配置。 */
+	knowledge?: import('./orchestration/knowledgeSettings').KnowledgeRetrievalSettings;
+	/** 长期记忆：启用即主聊天默认使用；默认关闭。 */
+	memory?: import('./orchestration/memory/settings').MemorySettings;
 	mcp?: McpSettings;
 	webSearch?: WebSearchSettings;
 	/** 编辑器自动补全（DeepSeek 中间填充通道）的配置。 */

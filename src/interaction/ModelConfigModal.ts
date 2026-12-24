@@ -823,6 +823,18 @@ export class ScribeModelConfigModal extends Modal {
 		const provider = this.provider;
 		const model = this.draftModel;
 		try {
+			if (this.draftType === 'embedding') {
+				const slot = this.options.providerCredentialId ?? this.plugin.services.settings.communication.credentialIds[provider.id];
+				const budget = this.plugin.services.embeddings?.budget;
+				const account = slot || provider.id;
+				if (budget?.status(account)?.pause?.reason === 'quota') await budget.retry(account);
+				const control = budget?.control(account);
+				const result = await checkEmbeddings(this.draftService, provider.id, model, controller.signal, control);
+				if (this.testController !== controller) return;
+				status.setText(tr(result.related ? 'embedding-test-ok' : 'embedding-test-weak', { n: result.dimensions }));
+				status.className = 'scribe-connection-status' + (result.related ? ' is-success' : '');
+				return;
+			}
 			const unknown = !provider.models.some(({ id }) => id === model) && !this.catalogSource.catalog?.details?.has(model);
 			if (unknown) {
 				const { catalogAddress: baseUrl, protocol } = this.catalogSource;

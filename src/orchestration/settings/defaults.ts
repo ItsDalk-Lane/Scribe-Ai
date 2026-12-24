@@ -288,6 +288,7 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 		...(stored.slashPresets !== undefined ? { slashPresets: normalizePresets(stored.slashPresets) } : {}),
 		...(writingRules ? { writingRules } : {}),
 		...(writingRulesBackup ? { writingRulesBackup } : {}),
+		...(stored.embeddingLimits && { embeddingLimits: normalizeEmbeddingLimits(stored.embeddingLimits) }),
 		communication: {
 			credentialIds: strings(stored.communication?.credentialIds),
 			proxyUrl: typeof stored.communication?.proxyUrl === 'string' ? stored.communication.proxyUrl : '',

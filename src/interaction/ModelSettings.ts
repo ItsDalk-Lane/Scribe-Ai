@@ -8,17 +8,22 @@ import {
 } from 'obsidian';
 import { drawIcon } from '../ui/host/drawIcon';
 import {
-	createHostBadge, createHostButton, createHostDialogContainer, createHostIcon, createHostInput,
+	createHostBadge, createHostButton, createHostDialogContainer, createHostDialogLayout, createHostIcon, createHostInput,
 	createHostSegmentedRadio, createHostSegmentedRadioGroup,
 } from '../ui/host/nativeControls';
 import { setTooltip } from '../ui/host/tooltip';
 import { dialogClass, emptyStateClass, listItemClass } from '../ui/presentation';
+import { tr } from './locales/translate';
+import { formField } from './modelConfigFields';
+import { normalizeEmbeddingLimits } from '../communication/embeddingLimits';
 import { API_PROTOCOLS } from '../communication/providers';
 import { providerCategory, type ProviderCategory } from './providerCategories';
+import { normalizeSearch, providerSearch } from './modelSearch';
 import { groupProviders } from './providerGroups';
 import { paintProviderIcon } from './paintProviderIcon';
 import type ScribeAiPlugin from '../main';
 import type { ModelProviderInfo } from '../types';
+import { removalText } from './retrievalUi';
 import { confirmAction } from './ConfirmModal';
 import { modelCatalogAddress, modelDetailsForConnection, modelTypeForConnection, renderModelCapabilityIcons } from './modelCapabilityIcons';
 import { createHelpIcon } from './settingsHelp';
@@ -26,9 +31,48 @@ import { ScribeModelConfigModal } from './ModelConfigModal';
 import { ConfigureProviderModal } from './ProviderConfigModal';
 import { updateOverflowTitle } from './overflowTitle';
 import { removeProviderSettings } from './providerSettings';
-import { isProviderEnabled, isTextModel, reconcileDefaultModel } from '../orchestration/settings/modelAvailability';
-import { AGENT_PLAN_PROVIDER_ID, isModelOffered } from '../orchestration/settings/mediaSettings';
+import { isProviderEnabled, reconcileDefaultModel } from '../orchestration/settings/modelAvailability';
+import { AGENT_PLAN_PROVIDER_ID, configuredModelType, isModelOffered } from '../orchestration/settings/mediaSettings';
 import type { UiText } from './uiText';
+
+function embeddingBudgetDialog(app: App, plugin: ScribeAiPlugin, signal?: AbortSignal) {
+	const modal = new Modal(app).setTitle(tr('embedding-budget'));
+	const close = () => modal.close();
+	modal.onOpen = () => {
+		signal?.addEventListener('abort', close, { once: true });
+		modal.contentEl.addClass('scribe-dialog-content', 'scribe-ui-host-fields');
+		const { body, actions } = createHostDialogLayout(modal.contentEl);
+		const { settings, retrieval } = plugin.services;
+		const limits = normalizeEmbeddingLimits(settings.embeddingLimits);
+		body.createDiv({ cls: 'scribe-dialog-muted', text: tr('embedding-budget-hint') });
+		const field = (name: string, current: number, max: number) => {
+			const input = createHostInput(formField(body, name), { type: 'number', value: String(current),
+				attr: { 'aria-label': name, min: '1', max: String(max), step: '1', required: 'required' } });
+			return input;
+		};
+		const tokens = field(tr('embedding-month'), limits.monthlyTokens, 1_000_000_000);
+		const rate = field(tr('embedding-rpm'), limits.requestsPerMinute, 600);
+		body.createDiv({ cls: 'scribe-dialog-muted', text: tr('embedding-estimate') });
+		const cancel = createHostButton(actions, '', 'default');
+		cancel.setText(tr('cancel'));
+		cancel.addEventListener('click', close);
+		const save = createHostButton(actions, '', 'primary');
+		save.setText(tr('save'));
+		save.addEventListener('click', () => {
+			if (!tokens.reportValidity() || !rate.reportValidity()) return;
+			const old = settings.embeddingLimits;
+			save.disabled = cancel.disabled = true;
+			settings.embeddingLimits = { monthlyTokens: tokens.valueAsNumber, requestsPerMinute: rate.valueAsNumber };
+			void plugin.saveSettings().then(() => { retrieval.limitsChanged(); close(); }, () => {
+				settings.embeddingLimits = old;
+				save.disabled = cancel.disabled = false;
+				new Notice(tr('source-save-error'));
+			});
+		});
+	};
+	modal.onClose = () => signal?.removeEventListener('abort', close);
+	modal.open();
+}
 
 /** 显示名可改，索引始终是 provider.id */
 function providerLabel(plugin: ScribeAiPlugin, providerId: string, fallback: string): string {
@@ -72,6 +116,9 @@ export function renderModelSettings(
 	title.createSpan({ text: text.modelsTitle });
 	createHelpIcon(title, text.modelsDescription);
 	const actions = header.createDiv({ cls: 'scribe-models-header-actions' });
+	const limits = createHostButton(actions, '', 'ghost');
+	limits.setText(tr('embedding-budget'));
+	limits.addEventListener('click', () => embeddingBudgetDialog(app, plugin, settingsSignal));
 	const addProv = createHostButton(actions, 'scribe-add-provider-trigger');
 	createHostIcon(addProv, 'plus', drawIcon);
 	addProv.createSpan({ text: text.addProvider });
@@ -267,6 +314,7 @@ class AddProviderModal extends Modal {
 	}
 
 	private refresh = (): void => {};
+	private unsubscribe?: () => void;
 	private readonly closeOnSettingsLeave = () => this.close();
 
 	onOpen(): void {
@@ -354,12 +402,18 @@ class AddProviderModal extends Modal {
 			}).open();
 		};
 
+		const { settings, communication } = this.plugin.services;
+		const lookup = providerSearch(settings, communication.modelCatalog);
+		this.unsubscribe = communication.modelCatalog.subscribeProtocols?.(() => {
+			lookup.clear();
+			if (search.value) render();
+		});
 		const render = () => {
 			grid.empty();
 			const { services } = this.plugin;
 			const groups = groupProviders(services.communication.models.providers()
 			.filter((provider) => !Object.prototype.hasOwnProperty.call(services.settings.customProviders, provider.id)));
-			const query = search.value.trim().toLowerCase();
+			const query = normalizeSearch(search.value);
 			// 自建入口不分类，只在「全部服务商」中出现
 			const customEntries = ([
 				['custom', this.text.customEndpoint, this.text.customEndpointDescription, 'plug'],
@@ -369,11 +423,10 @@ class AddProviderModal extends Modal {
 				const card = createCard(name, detail, (tile) => { createHostIcon(tile, icon, drawIcon, 'md'); }, () => openCustom(kind));
 				card.setAttribute('aria-label', name);
 			}
-			const matched = groups.filter((group) => !query
-				|| group.label.toLowerCase().includes(query)
-				|| group.providers.some((provider) => provider.id.toLowerCase().includes(query)
-					|| provider.label.toLowerCase().includes(query)
-					|| provider.models.some((model) => model.id.toLowerCase().includes(query))));
+			const matched = groups.flatMap(group => {
+				const match = lookup.find(group, query);
+				return match ? [{ ...group, ...match }] : [];
+			});
 			const visible = matched.filter((group) => category === 'all'
 				|| providerCategory(group.providers[0]?.id ?? group.id) === category);
 			for (const tab of tabs) {
@@ -384,15 +437,14 @@ class AddProviderModal extends Modal {
 			}
 			empty.hidden = visible.length > 0 || (category === 'all' && customEntries.length > 0);
 			for (const group of visible) {
-				const provider = group.providers[0];
-				if (!provider) continue;
+				const { provider, initialModelQuery } = group;
 				const detail = group.providers.length > 1
 					? this.text.providerEndpoints.replace('{count}', String(group.providers.length))
 					: provider.id;
 				const pick = () => {
 					new ConfigureProviderModal(this.app, this.plugin, provider, this.text, {
 						mode: 'new',
-						variants: group.providers,
+						variants: group.providers, initialModelQuery,
 						settingsSignal: this.settingsSignal,
 						onSaved: () => {
 							this.onSaved();
@@ -405,12 +457,13 @@ class AddProviderModal extends Modal {
 			}
 		};
 		search.addEventListener('input', render);
-		this.refresh = render;
+		this.refresh = () => { lookup.clear(); render(); };
 		render();
 	}
 
 	onClose(): void {
 		this.settingsSignal?.removeEventListener('abort', this.closeOnSettingsLeave);
+		this.unsubscribe?.();
 		this.contentEl.empty();
 	}
 }

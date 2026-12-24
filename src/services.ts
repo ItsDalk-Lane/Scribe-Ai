@@ -134,6 +134,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	const modelCatalog = createModelCatalogStore(settings, baseModels);
 	const modelService: ModelService = {
 		...baseModels,
+		embed: request => baseModels.embed!({ ...request, control: embeddings.budget.control(embeddings.account(request.providerId)) }),
 		withPreparedModels: runtimeCatalog.withPreparedModels,
 		prepareModel: runtimeCatalog.prepareModel,
 		send: (request, onUsage) => runtimeCatalog.withPreparedModels(async () => {

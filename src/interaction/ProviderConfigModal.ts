@@ -14,12 +14,13 @@ import { createCredentialStore, credentialIdForProvider, isOAuthCredentialId, re
 import { isVolcengineSubscriptionProvider } from '../communication/extraProviders';
 import { createModelService } from '../communication/providers';
 import type ScribeAiPlugin from '../main';
-import { AGENT_PLAN_PROVIDER_ID, knownMediaModelType, CONFIGURED_MODEL_TYPES, confirmedCatalogModelType, isModelOffered,
-	MEDIA_MODELS } from '../orchestration/settings/mediaSettings';
-import { mediaAdapters } from '../communication/mediaRegistry';
+import { knownMediaModelType, confirmedCatalogModelType, isModelOffered } from '../orchestration/settings/mediaSettings';
+import { embeddingDiscovery, isEmbeddingSearch, modelChoices, normalizeSearch, providerSearch, searchModelChoices } from './modelSearch';
+import { groupProviders } from './providerGroups';
 import { reconcileDefaultModel } from '../orchestration/settings/modelAvailability';
 import { rememberModelDetails, type ModelCatalogStore } from '../orchestration/storage/modelCatalogStore';
 import type { ConfiguredModelType, ModelCatalogResult, ModelOverride, ModelProviderInfo } from '../types';
+import { removalText, confirmModelChanges } from './retrievalUi';
 import { confirmAction } from './ConfirmModal';
 import { renderCredentialLink } from './credentialLink';
 import { modelCatalogAddress, modelDetailsForConnection, modelTypeForConnection, renderModelCapabilityIcons } from './modelCapabilityIcons';
@@ -70,6 +71,7 @@ interface ConfigureOptions {
 	custom?: boolean;
 	/** 添加服务商时可选择同一厂商的不同端点 */
 	variants?: ModelProviderInfo[];
+	initialModelQuery?: string;
 	settingsSignal?: AbortSignal;
 	onSaved: () => void;
 }
@@ -111,6 +113,7 @@ export class ConfigureProviderModal extends Modal {
 	private addedListEl: HTMLElement | null = null;
 	private saveButtons: ButtonComponent[] = [];
 	private panelType: ConfiguredModelType = 'text';
+	private visibleType?: ConfiguredModelType;
 	private readonly panelTitleId = 'scribe-provider-models-' + crypto.randomUUID();
 	private panelQuery = '';
 	private panelManual = '';
@@ -145,7 +148,7 @@ export class ConfigureProviderModal extends Modal {
 		const cached = this.variantDrafts.get(provider.id);
 		const custom = settings.customProviders[provider.id];
 		const active = settings.providerId === provider.id ? settings.model : '';
-		const firstModel = active || (this.options.mode === 'new' ? provider.models[0]?.id : undefined);
+		const firstModel = active || (this.options.mode === 'new' && !this.options.initialModelQuery ? provider.models[0]?.id : undefined);
 		this.draftModels = cached?.models ?? [...(settings.providerModels[provider.id] ?? (firstModel ? [firstModel] : []))];
 		this.draftOverrides = cached?.overrides ?? { ...(settings.modelOverrides[provider.id] ?? {}) };
 		this.draftActiveModel = cached?.activeModel ?? active;
@@ -234,14 +237,18 @@ export class ConfigureProviderModal extends Modal {
 		return modelCatalogAddress(this.provider, this.draftBaseUrl, this.isCustomProvider());
 	}
 
-	private modelDetails(modelId: string) {
-		return modelDetailsForConnection(this.provider, modelId, {
+	private draftConnection() {
+		return {
 			baseUrl: this.draftBaseUrl,
 			protocol: this.draftProtocol,
 			catalogAddress: this.catalogAddress(),
 			catalog: this.modelCatalog,
 			overrides: this.draftOverrides,
-		});
+		};
+	}
+
+	private modelDetails(modelId: string) {
+		return modelDetailsForConnection(this.provider, modelId, this.draftConnection());
 	}
 
 	private confirmedModelType(modelId: string, evidence = this.modelDetails(modelId)) {
@@ -311,7 +318,8 @@ export class ConfigureProviderModal extends Modal {
 		this.loginButton = null;
 		this.fetchButton = null;
 		this.addedListEl = null;
-		this.panelQuery = this.panelManual = '';
+		this.panelQuery = this.options.initialModelQuery ?? '';
+		this.panelManual = '';
 		this.pickerAutoOpen = undefined;
 		const layout = createHostDialogContainer(this.contentEl);
 		const headerTitle = this.renderHeader(layout, `${this.text.configureProvider} ${this.draftName}`, this.text.configureProviderDescription);
@@ -390,6 +398,13 @@ export class ConfigureProviderModal extends Modal {
 		}, 'scribe-full-input');
 		baseUrlInput.placeholder = this.provider.baseUrl || this.text.baseUrlNone;
 		applyPreset = (url) => {
+			const selected = LOCAL_PRESETS.find(preset => preset.url === url);
+			if (selected && this.options.mode === 'new' && (this.draftName === this.provider.label
+				|| LOCAL_PRESETS.some(preset => preset.label === this.draftName))) {
+				this.draftName = nameInput.value = selected.label;
+				headerTitle.setText(`${this.text.configureProvider} ${this.draftName}`);
+				renderNameNote();
+			}
 			this.draftBaseUrl = url;
 			baseUrlInput.value = url;
 			this.resetModelCatalog();
@@ -758,8 +773,29 @@ export class ConfigureProviderModal extends Modal {
 		};
 	};
 
+	private embeddingHint(query: string): string | undefined {
+		if (!isEmbeddingSearch(query) || this.isCustomProvider()) return;
+		const mode = embeddingDiscovery(this.provider.id);
+		if (mode) return mode === 'fetch' && this.modelCatalog?.source === 'provider' ? undefined : tr(`embedding-search-${mode}`);
+		const { settings, communication } = this.plugin.services;
+		const group = groupProviders(this.options.variants ?? communication.models.providers())
+			.find(group => group.providers.some(provider => provider.id === this.provider.id));
+		if (group && group.providers.length > 1) {
+			const domestic = this.provider.id.endsWith('-cn');
+			const other = group.providers.filter(provider => provider.id !== this.provider.id)
+				.sort((a, b) => Number(b.id.endsWith('-cn') === domestic) - Number(a.id.endsWith('-cn') === domestic));
+			const match = providerSearch(settings, communication.modelCatalog).find({ ...group, providers: other }, query);
+			if (match?.initialModelQuery) {
+				const variant = match.provider.label;
+				return this.options.variants ? tr('embedding-select-variant', { variant })
+					: tr('embedding-add-variant', { group: group.label, variant });
+			}
+		}
+		return undefined;
+	}
+
 	private renderPickerContents() {
-		const normalized = this.panelQuery.trim().toLowerCase();
+		const normalized = normalizeSearch(this.panelQuery);
 		const catalog = this.modelCatalog;
 		const status = catalog?.source === 'provider' ? this.text.modelsFromProvider
 			: catalog?.source === 'pi' ? this.text.modelsFromPi
@@ -769,33 +805,18 @@ export class ConfigureProviderModal extends Modal {
 		const checkedAt = catalog?.updatedAt ? new Date(catalog.updatedAt) : undefined;
 		const freshness = catalog ? [catalog.stale && this.text.modelsStale, catalog.partial && this.text.modelsPartial,
 			checkedAt && Number.isFinite(checkedAt.getTime()) ? checkedAt.toLocaleString() : ''] : [];
-		const arkModels = this.provider.id === AGENT_PLAN_PROVIDER_ID ? Object.values(MEDIA_MODELS).flat() : [];
-		const mediaModels = mediaAdapters.flatMap((adapter) => adapter.providerId === this.provider.id ? adapter.models : []);
-		const availableSpecialized = catalog?.specializedModels ?? [...catalog?.details ?? []]
-			.flatMap(([id, { type }]) => type && type !== 'text' ? [id] : []);
-		const specialized = availableSpecialized.filter((id) => {
-			const type = this.confirmedModelType(id);
-			return type !== undefined && type !== 'text';
-		});
-		const ids = [...new Set([
-			...this.draftModels, ...(catalog?.models ?? []), ...specialized, ...arkModels, ...mediaModels, ...(catalog ? this.customIds : []),
-		])];
-		const items = ids.flatMap((model) => {
-			const evidence = this.modelDetails(model);
-			const type = modelTypeForConnection(this.provider.id, model, evidence);
-			// 未接通的专用模型不进入候选，对应的类型标签页也随之消失。
-			return isModelOffered(this.provider.id, model, this.confirmedModelType(model, evidence))
-				? [{ model, evidence, type: type ?? 'text' }] : [];
-		});
-		const typesWithModels = new Set(items.map(({ type }) => type));
-		const types = CONFIGURED_MODEL_TYPES.filter((type) => typesWithModels.has(type));
-		const activeType = types.includes(this.panelType) ? this.panelType : types[0];
-		if (activeType) this.panelType = activeType;
-		const visible = items.filter(({ model, type }) => type === activeType && (!normalized || model.toLowerCase().includes(normalized)));
+		const items = modelChoices(this.provider, this.draftConnection(), this.draftModels, this.customIds);
+		const { types, activeType, visible } = searchModelChoices(items, normalized, this.panelType);
+		this.visibleType = activeType;
 		const missingCapabilities = catalog && visible.some(({ evidence: { details, bundled }, type }) => type === 'text' && !bundled
 			&& details?.inputModalities === undefined && details?.reasoning === undefined && details?.tools === undefined
 			&& details?.videoInput === undefined && details?.structuredOutput === undefined && details?.jsonOutput === undefined);
 		const notices = this.catalogNoticeText(catalog?.notices);
+		const hint = !visible.length && !this.fetchRequest ? this.embeddingHint(normalized) : undefined;
+		if (!hint && catalog?.embeddingNotice && (activeType === 'embedding' || !types.includes('embedding'))) {
+			notices.push(tr(`embedding-notice-${catalog.embeddingNotice}`));
+		}
+		if (activeType === 'embedding') notices.push(`${visible.length} ${this.text.modelTypeLabels.embedding}`);
 		const panelStatus = [status, ...freshness, ...notices, missingCapabilities && this.text.modelsMissingCapabilities, this.catalogMessage].filter(Boolean).join(' · ');
 		const showEmpty = !visible.length && !this.fetchRequest && !(this.catalogMessage && !catalog);
 		return renderModelPickerPanel({

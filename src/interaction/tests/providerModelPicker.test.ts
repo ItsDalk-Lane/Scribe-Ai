@@ -163,6 +163,15 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	const search = getSearch();
 	const manual = getManual();
 	assert.ok(search.classList.contains('scribe-ui-input') && manual.classList.contains('scribe-ui-input'));
+	// The default tab is Text. Users can search by ID or by capability without first choosing a tab.
+	for (const query of ['verified-embedding', ' EMBEDDING ', '嵌入', '向量模型', '嵌入模型', '向量化', 'embeddings']) {
+		input(search, query);
+		await waitFor(() => assert.deepEqual(rows(panel), ['verified-embedding'], query));
+		assert.equal(typeTab(panel, 'embedding').getAttribute('aria-selected'), 'true');
+	}
+	input(search, '');
+	await waitFor(() => assert.deepEqual(rows(panel), ['verified-chat', 'untyped-chat']));
+	assert.equal(typeTab(panel, 'text').getAttribute('aria-selected'), 'true');
 	input(search, 'missing');
 	assert.ok(within(panel).getByText(text.noModelsMatch).classList.contains('scribe-ui-empty-state'));
 	input(manual, 'manual-fixture-model');

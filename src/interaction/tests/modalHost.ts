@@ -8,7 +8,7 @@ export function mockModalHost(t: TestContext) {
 		load: (url, context, next) => url === 'test:modal-host' ? {
 			format: 'commonjs', shortCircuit: true, source: `
 				Object.assign(global, {
-					Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node,
+					DOMParser: window.DOMParser, Element: window.Element, HTMLElement: window.HTMLElement, Node: window.Node,
 					MutationObserver: window.MutationObserver,
 					getComputedStyle: window.getComputedStyle.bind(window),
 					requestAnimationFrame: window.requestAnimationFrame.bind(window),
@@ -38,6 +38,11 @@ export function mockModalHost(t: TestContext) {
 				Object.assign(window, helpers);
 				Object.assign(window.HTMLElement.prototype, {
 					createEl(tag, options) { return append(this, tag, options); },
+					createSvg(tag, options) {
+						const svg = this.ownerDocument.createElementNS('http://www.w3.org/2000/svg', tag);
+						for (const [key, value] of Object.entries(options?.attr ?? {})) svg.setAttribute(key, value);
+						return this.appendChild(svg);
+					},
 					createDiv(options) { return append(this, 'div', options); },
 					createSpan(options) { return append(this, 'span', options); },
 					setText(value) { this.textContent = value; },
