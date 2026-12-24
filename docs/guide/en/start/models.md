@@ -36,6 +36,24 @@ The test sends a short request. A successful answer confirms basic text chat. Ch
 
 For local servers such as Ollama, LM Studio, or llama.cpp, start the server first. Confirm that the address points to a machine you trust. If your connection uses a network proxy, set and save the proxy URL under **Advanced → Network**.
 
+## Add and test an embedding model
+
+Open the provider in **Models**, fetch models, select an **Embedding** entry and save. Open the model to edit its supported fields. Dimensions control the width of each vector. Changing dimensions requires new vectors for the services using that model. Batch size and timeout changes preserve the vector space.
+
+- Qwen China, QwenCloud, Alibaba Cloud Model Studio and their respective subscriptions use separate endpoints and credentials. Fetching models does not switch a subscription to pay-as-you-go.
+- Set the resource URL and deployment name for Azure. Use the account ID for Cloudflare Workers AI and specify the gateway ID when using AI Gateway. Check the Bedrock region and identity, and the Vertex AI project, location and credentials. Baseten BEI uses the compatible address provided by a dedicated deployment.
+- Check account access for documented candidates. Test the embedding connection with fixed Chinese samples to check vector shape, order, dimensions and semantic relevance. Tests can incur charges. The app checks the provider, plan, endpoint and model. Restricted and unverified plans are disabled in the source picker. Legacy overrides no longer grant permission. Turning on a service consents to sending that source's notes, chats or documents to the selected cloud service.
+
+### Embedding budgets and recovery
+
+Set **Models → Embedding budget** to control monthly input tokens and requests per minute. The defaults are 1,000,000 tokens and 60 embedding requests per minute per cloud credential. Models, the knowledge base, history search, queries and embedding tests share a credential’s limits within this vault on this device. The built-in model and loopback endpoints are exempt. Verify the upstream plan when using a custom proxy.
+
+The app reserves the UTF-8 byte count plus four per text and reconciles it with reported usage. Without a receipt the estimate remains. The local calendar month may differ from your billing cycle. [OpenCode Go](https://opencode.ai/docs/console/go/) also checks the five-hour, weekly and monthly limits before each embedding request. Turn off **Use balance** in OpenCode to avoid extra charges if other activity consumes the remaining allowance.
+
+The local knowledge base and history search display pauses and retry times. After a rate limit or a known reset time the app resumes automatically. For exhausted credit with no reset time, top up and choose **Retry pending**. Keyword search remains available while paused. On restart, indexing reuses completed cloud batches and processes missing or modified passages.
+
+Choose extraction, deep and embedding models in **Services → Local knowledge base**, and the embedding model in **Services → History search**. To use the built-in model, download it in **Advanced → Built-in models**. [Use the knowledge base and history search in chat](../workflows/projects.md)
+
 ## Understand the model fields
 
 - **Context window.** The amount of material a model can process in one request. It affects the history, references, and tool results that can fit. The unit is a token, which is how a model measures the content it processes.

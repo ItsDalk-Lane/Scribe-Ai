@@ -21,7 +21,7 @@ Open **Usage** from the Scribe Ai ribbon menu. Filter usage by date and model. U
 | Peak day | The date with the highest token total within the range |
 | Cache hit rate | Cache reads divided by prompt tokens, using requests that report both values |
 
-Some providers may not report usage for every request. Use the provider's billing records to confirm actual charges.
+Some providers may not report usage for every request. Use the provider's billing records to confirm actual charges. Hover over the total tokens value to split it by source. Sources are conversations, knowledge base, memory review, quick actions and annotations, and inline completion. Knowledge base extraction and deep retrieval calls count under Knowledge base, not conversations or quick actions. Long-term memory review calls count under **Memory review**, not main conversations, and obey the per-call input limit, up to 1500 output tokens per call, up to 3 attempts including retries, and daily/monthly call limits in long-term memory settings. When a provider reports no price, only calls and tokens are shown; Scribe does not guess a cost. Long-term memory settings show separate current-month and total calls, tokens and reported cost. Embedding calls are not in this model usage ledger. They are metered by the knowledge base's own usage and by the embedding budget.
 
 ## Inspect a model request
 
@@ -33,7 +33,9 @@ Some providers may not report usage for every request. Use the provider's billin
    ![① Select By request to list individual calls. ② Click a row to open that request.](../../../readme/en/usage-request-list.png)
 
 3. Open a record to check available input, output, and tool definitions. Use **Show full input** or **Show only changes**. Check the attempt and send numbers if there was a retry.
-4. Verify that the expected model received the request and that the relevant references and tool results were included. Some calls record usage or partial details only.
+4. Verify that the expected model received the request and that the relevant references and tool results were included. Some calls record usage or partial details only. Standalone knowledge traces keep model, outcome, usage and duration metadata only; they do not store document text, extracted summaries or authorization details.
+
+5. For requests with prefix diagnostics, review dispatch outcome (confirmed, empty, failed or cancelled) separately from the last confirmed candidate kept after failures; provider-reported cache reads/writes are separate from local estimates. **Same-content estimate** and **conservative reusable estimate** are shown separately, along with message-layer reuse (reusable, uncertain or unknown); changes to thinking, tool choice, media or structured output are marked uncertain. You can also check the stable prefix boundary, temporary-tail changes, transport (full, thread create/continue and whether the thread was rebuilt), and previous/current cache breakpoints. Matching local bytes does not prove a provider cache hit; use the provider-reported cache reads as the source of truth.
 
    ![① The header shows the model, outcome, and reported usage. ② Expand Input to see what was sent. ③ Expand Output to see what the model returned.](../../../readme/en/usage-request-detail.png)
 

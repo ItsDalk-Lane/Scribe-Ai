@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>记忆中心 · Scribe Ai 交互原型</title>
+<style>
+:root{color-scheme:light dark;--bg:#eeeef2;--paper:#fff;--soft:#f7f7fa;--ink:#22232b;--dim:#696a79;--line:#e5e5ed;--ac:#694fc0;--mark:#eeebfa;--green:#157055;--warn:#a75417;--red:#b3334c;--font:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+@media(prefers-color-scheme:dark){:root{--bg:#19191e;--paper:#25252c;--soft:#2b2b33;--ink:#efeff5;--dim:#b1b2bf;--line:#41414c;--ac:#baa4ff;--mark:#3a3357;--green:#79d9af;--warn:#f2b170;--red:#ff95a6}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 var(--font);color:var(--ink);background:var(--bg)}button,input,textarea,select{color:inherit;font:inherit}button,select{cursor:pointer}button,input:not([type=checkbox]),textarea,select{border:1px solid var(--line);background:var(--paper);border-radius:7px;padding:6px 12px;max-width:100%}button{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}button:hover,select:hover{background:var(--soft);border-color:var(--dim)}button:disabled{opacity:.43;cursor:default}button.primary{background:#6a50bc;border-color:transparent;color:#fff}button.primary:hover{background:#5941a6}.lite{background:transparent;border-color:transparent;color:var(--dim)}.bad{color:var(--red)}.link{color:var(--ac);border:0;background:none;padding:3px 0}.good{color:var(--green)}.warn{color:var(--warn)}:focus-visible{outline:2px solid var(--ac);outline-offset:2px}input{accent-color:var(--ac)}input[type=checkbox]{width:16px;height:16px;vertical-align:middle;margin:0 6px 0 0}input[type=number]{width:108px;text-align:right;font-variant-numeric:tabular-nums}svg{width:17px;height:17px;flex:none;vertical-align:-3px}h1,h2,h3,p{margin:0}h1{font-size:20px;letter-spacing:-.5px}h2{font-size:23px;font-weight:650;line-height:1.43;overflow-wrap:anywhere}h3{font-size:15px;font-weight:600}small,.sub{color:var(--dim);font-size:12.5px}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.spread{justify-content:space-between}.push{margin-left:auto}.mono{font-variant-numeric:tabular-nums}body>main{background:var(--paper);width:min(1088px,96vw);margin:3vh auto 10px;box-shadow:0 14px 42px #18172b16,0 1px 3px #18172b0a;border:1px solid var(--line);border-radius:15px;overflow:hidden}header{padding:21px 26px 13px;gap:16px!important}.logo{color:var(--ac);display:flex;align-items:center}.logo svg{width:25px;height:25px}.scope{display:inline-flex;align-items:center;gap:6px;padding-left:15px;border-left:1px solid var(--line);color:var(--dim)}.scope select{color:var(--ink);padding:5px 7px;border-color:transparent;background:var(--soft)}nav{display:flex;padding:0 25px;border-bottom:1px solid var(--line);gap:28px;overflow-x:auto}nav button{background:none;border:0;border-radius:0;border-bottom:2.5px solid transparent;padding:9px 0 11px;color:var(--dim)}nav button:hover{color:var(--ink);background:none;border-color:transparent}nav button[aria-pressed=true]{font-weight:600;color:var(--ac);border-color:var(--ac)}.body{height:clamp(500px,68vh,720px);display:flex}.rail{width:36%;border-right:1px solid var(--line);background:var(--soft);display:flex;flex-direction:column}.finder{padding:18px 17px 11px}.finder label{position:relative;display:block}.finder svg{position:absolute;left:10px;top:10px;color:var(--dim)}#search{width:100%;padding-left:34px}.chips{margin-top:12px;display:flex;gap:3px;flex-wrap:wrap}.chips button{color:var(--dim);border:0;background:none;font-size:13px;padding:4px 9px;gap:4px}.chips button[aria-pressed=true]{color:var(--ac);background:var(--mark);font-weight:600}.items{overflow:auto;flex:1;padding:0 11px 14px}.item{border:1px solid transparent;background:transparent;text-align:left;display:block;width:100%;padding:12px 13px;white-space:normal}.item[aria-pressed=true]{background:var(--mark);border-color:transparent}.item[aria-pressed=true] strong,.icon{color:var(--ac)}.item strong{font-weight:550;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:81%;display:block}.item p{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim);margin:3px 0 6px}.item small{font-size:12px}.line{height:1px;background:var(--line);margin:0 12px}.detail,.single{flex:1;min-width:0;padding:25px 32px;overflow:auto}.single{padding:27px max(26px,9%)}.detail p,.box p,.single p{overflow-wrap:anywhere;white-space:pre-line}.meta{font-size:13px;color:var(--dim);margin-bottom:14px}.tag{font-size:12px;padding:2px 7px;border-radius:5px;background:var(--soft);color:var(--dim)}.hint{background:var(--soft);border-left:3px solid var(--ac);margin:18px 0;padding:13px 16px;border-radius:0 6px 6px 0}.hint p{margin-top:5px;line-height:1.75}.field{display:grid;grid-template-columns:105px 1fr;gap:18px;margin:14px 0;align-items:baseline}.field .k{color:var(--dim)}.field div{min-width:0;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:16px;margin-top:22px}.actions button{font-size:13px;padding:6px 10px}.section{margin:18px 0 8px;padding:0 0 8px;border-bottom:1px solid var(--line)}.split{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--line);padding:12px 0}.split div{min-width:0;overflow-wrap:anywhere}.split>small{flex:none}.bottom{padding:14px 25px;border-top:1px solid var(--line);display:flex;align-items:center;gap:32px}.meter{flex:1;min-width:0}.meter .row{font-size:12px}.track{height:4px;border-radius:3px;background:var(--line);margin-top:6px}.track div{height:100%;background:var(--ac);border-radius:inherit}.track.teal div{background:var(--green)}body>footer{max-width:min(1088px,95vw);margin:12px auto 22px;font-size:12.5px;color:var(--dim)}.empty{padding:50px 15px;text-align:center;color:var(--dim)}dialog{background:var(--paper);color:var(--ink);border-radius:14px;border:1px solid var(--line);padding:25px;width:min(550px,94vw);max-height:94vh;box-shadow:0 18px 50px #13172630}dialog::backdrop{background:#11132755}dialog input[type=text],dialog textarea,dialog select{display:block;width:100%;margin:5px 0 12px}dialog textarea{min-height:78px;resize:vertical;line-height:1.5}dialog h2{font-size:19px;margin-bottom:12px}dialog label{display:block;font-size:13px}.col2{display:grid;grid-template-columns:1fr 1fr;gap:12px}.pop{position:fixed;z-index:9;bottom:25px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--paper);border-radius:8px;padding:10px 18px;box-shadow:0 4px 14px #0002;max-width:90vw}.back{display:none}.switchline{padding:12px 0}.note{margin-top:12px;color:var(--dim);font-size:13px}.space{height:12px}.light{font-weight:400}.trouble{color:var(--warn);padding:9px 0}.danger{background:var(--red);color:var(--paper)}.single h2{font-size:19px}.single form .split>input{flex-shrink:0}.spacer{margin-bottom:8px}
+@media(max-width:850px){.scope{padding-left:0;border:none}.rail{width:40%}.scope span{display:none}.detail{padding:20px}.bottom{gap:18px}.field{grid-template-columns:88px 1fr;gap:10px}.chips button{padding-inline:7px}}
+@media(max-width:700px){body>main{width:100%;margin:0;box-shadow:none;border:0;border-radius:0}header{padding:14px 15px 8px;gap:10px!important}header .push{margin-left:0;width:100%}.scope{margin-left:auto}.scope select{max-width:165px}nav{gap:20px;padding:0 14px}nav button{font-size:13px}.body{height:auto;min-height:52vh}.rail{width:100%;border:0}.detail{display:none}.viewDetail .rail{display:none}.viewDetail .detail,.back{display:block}.back{margin:0 0 12px}.bottom{padding:13px 15px;gap:10px;flex-wrap:wrap}.bottom .meter{min-width:40%}.bottom>button{display:none}.single{padding:20px 15px}.field{grid-template-columns:76px 1fr}.actions .push{margin-left:0}.split{flex-wrap:wrap}.meta{gap:7px}.item{padding:10px}.pop{width:max-content}.col2{display:block}body>footer{padding-inline:8px}.meter .row{flex-direction:column;align-items:flex-start;gap:1px}h2{font-size:21px}.row{gap:7px}}
+</style>
+</head>
+<body>
+<main>
+<header class="row"><div class="logo" id="logo"></div><h1>记忆中心</h1>
+<label class="scope"><span>当前工作区</span><select id="workspace" aria-label="当前工作区"><option>写作工作室</option><option>产品研发</option><option>库根工作区</option></select></label>
+<div class="row push"><button data-action="newpin" id="newpin">新增常驻</button><button data-action="new" class="primary">＋ 新增记忆</button></div></header>
+<nav id="nav" aria-label="功能页"></nav>
+<div id="page" class="body"></div>
+<div id="bottom" class="bottom"></div>
+</main>
+<footer class="row spread"><span>Scribe Ai 交互原型　示例数据仅在本页临时保存，不连接模型或笔记库。</span><button class="link" data-action="reset">重置演示</button></footer>
+<dialog id="modal" aria-labelledby="dlgTitle"></dialog>
+<div id="toast" class="pop" role="status" hidden></div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
+const path={pin:'M15 3l6 6M5 14l5 5M7 16l-5 6M7 14l8-10 5 5-10 8M5 14l-1-1c2-2 4-2 6-2M10 19l1 1c2-2 2-4 2-6',search:'M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0',stack:'M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5',clock:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M12 7v5l3 2',check:'M4 12l5 5 11-11',edit:'M14 5l5 5M4 20l5-1L21 7l-5-5L4 14z',arrow:'M4 12h16m-6-6 6 6-6 6',list:'M4 6h16M4 12h16M4 18h10'};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"><path d="'+path[k]+'"/></svg>';
+$('logo').innerHTML=icon('stack');$('newpin').innerHTML=icon('pin')+'新增常驻';
+const personal='个人共享',session='本对话',writing='写作工作室',dev='产品研发',root='库根工作区',tabs=['记忆列表','本轮发送','整理与历史','设置'];
+const base=()=>({core:true,auto:true,cap:1200,fast:800,limit:3,vec:true});
+let by={},defaults=base(),master=true,w=writing,tab=0,filter=0,query='',pick=1,n=20,detail=false,mode='主 Agent',undo=null,log=[],timer;
+function seed(id,title,body,scope,pin,type,cond,source,extra={}){
+return {id,title,body,short:body,scope,pin,type,cond,source,active:true,ws:w,...extra}}
+let rows=[
+seed(1,'引用资料时保留出处','引用外部资料时，在对应段落保留来源链接。区分原文、作者观点和自己的推断。',writing,true,'认知','整理素材、撰写正文及审阅引用时','写作规范讨论 · 第 6 轮',{sourceText:'我希望看到每处引用来自哪里，尤其不要把自己的推断写成原作者的观点。'}),
+seed(2,'中文表达与解释深度','默认用中文交流。保留技术概念，首次出现时用一句自然中文说明含义。',personal,true,'认知','所有对话','用户直接录入'),
+seed(3,'本书的读者与选材标准','面向具备基础知识的编辑和研究人员，优先采用有可核实出处的一手材料。',writing,false,'认知','本书稿件','读者定位讨论 · 第 3 轮'),
+seed(4,'对照资料的核验顺序','先查原始出处，再对照发布日期和适用范围，保留不同版本之间的差异。',writing,false,'经验','比较多份资料','资料核对 · 第 12 轮'),
+seed(5,'章节顺序的调整记录','第二章的调研方法移到附录，正文保留结论及必要的限制。',writing,false,'经历','修改第二章时','定稿会议 · 第 9 轮'),
+seed(6,'标题是否保留英文','上一份稿件保留了英文标题，需要核实这条规则是否长期适用。',writing,false,'认知','拟定标题','自动提取 · 待核实',{pending:true}),
+seed(7,'兼容性要求','修改公开接口前列出受影响的调用方，兼顾已有项目的升级路径。',dev,true,'认知','规划版本升级','用户直接录入'),
+seed(8,'验收要包含恢复流程','覆盖中途退出、重试和恢复，不只验证首次运行。',dev,false,'经验','制定验收用例','验收记录 · 第 4 轮'),
+seed(9,'优先标明原始笔记位置','整理库内资料前先记录来源笔记的路径。',root,true,'认知','整理笔记','用户直接录入')];
+const settings=()=>by[w]||defaults;
+const visible=()=>rows.filter(r=>r.scope===w || r.scope===personal || (r.scope===session && r.ws===w));
+const valid=r=>r.active&&!r.pending&&!expired(r);
+const size=r=>Math.ceil(new TextEncoder().encode(r.short).length/2)+12;
+const count=(a)=>a.length?18+a.reduce((t,r)=>t+size(r),0):0;
+function trial(){
+const cfg=settings(),a=[],b=[],skip=[],off=['侧聊','子代理'].includes(mode);
+for(let r of visible()){
+ let cause=!valid(r)?(r.pending?'待确认':expired(r)?'已过期':'已停用'):!master?'总开关关闭':off?'入口未授权':mode==='普通对话'&&r.scope!==session&&r.scope!==personal?'范围不符':r.pin&&!cfg.core?'常驻关闭':!r.pin&&!cfg.auto?'快速召回关闭':'';
+ if(!cause&&r.pin&&count([...a,r])>cfg.cap)cause='常驻超额';
+ if(!cause&&!r.pin&&(![3,4,8].includes(r.id)))cause='与示例任务无关';
+ if(!cause&&!r.pin&&(count([...b,r])>cfg.fast||b.length>=cfg.limit))cause='召回已满';
+ if(cause)skip.push({r,cause});else (r.pin?a:b).push(r);
+}
+return {a,b,skip}
+}
+function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('toast').hidden=true,2600)}
+function record(action,r){log.unshift({w:w,text:esc(action)+'　'+esc(r.title)});toast(action)}
+const canUndo=()=>undo&&undo[2]===w;
+const expired=r=>r.until && (Date.now()>new Date(r.until+'T23:59:59.999').getTime());
+function meter(t,x,cap,cls=''){return '<div class="meter"><div class="row spread"><span>'+t+'</span><span class="mono">'+x+' / '+cap+'</span></div><div class="track '+cls+'"><div style="width:'+Math.min(100,100*x/cap)+'%"></div></div></div>'}
+function meters(){const {a,b}=trial(),s=settings();$('bottom').innerHTML=meter('常驻 · 估算 Token',count(a),s.cap)+meter('快速召回 · 估算 Token',count(b),s.fast,'teal')+'<button data-action="tab" data-id="3" class="lite">调整预算 '+icon('arrow')+'</button>'}
+function act(a,t,id='',cls=''){return '<button data-action="'+a+'" data-id="'+id+'" class="'+cls+'">'+t+'</button>'}
+const status=r=>r.pending?'待确认':expired(r)?'已过期':!r.active?'已停用':r.pin?'常驻':'按需';
+const matches=()=>visible().filter(r=>[true,r.pin&&valid(r),!r.pin&&valid(r),!!r.pending][filter]&&[r.title,r.body,r.cond,r.scope].join(' ').includes(query.trim()));
+function fillList(){
+let all=visible(),list=matches();if(!list.some(r=>r.id===pick))pick=list[0]?.id;
+$('chips').innerHTML=['全部','常驻','按需','待确认'].map((key,i)=>'<button data-action="filter" data-id="'+i+'" aria-pressed="'+(i===filter)+'">'+key+' '+[all.length,all.filter(r=>r.pin&&valid(r)).length,all.filter(r=>!r.pin&&valid(r)).length,all.filter(r=>r.pending).length][i]+'</button>').join('');
+$('items').innerHTML=list.map(r=>'<button class="item" aria-pressed="'+(r.id===pick)+'" data-action="select" data-id="'+r.id+'"><span class="row spread"><strong>'+esc(r.title)+'</strong><span class="icon">'+(r.pin?icon('pin'):r.pending?icon('clock'):'')+'</span></span><p>'+esc(r.short)+'</p><small class="row spread"><span>'+r.scope+' · '+r.type+'</span><span class="'+(r.pending?'warn':'')+'">'+status(r)+'</span></small></button>').join('<div class="line"></div>')||'<div class="empty">没有匹配的记忆<br>'+act('clear','清除筛选','','link')+'</div>';
+const r=list.find(x=>x.id===pick),d=$('detail');if(!r){d.innerHTML='<div class="empty">选择或新建一条记忆</div>';return}
+const {a,b,skip}=trial(),cause=skip.find(i=>i.r===r)?.cause;
+d.innerHTML=act('back','‹ 返回列表','','link back')+
+ '<div class="row meta"><span class="'+(valid(r)?'good':'warn')+'">'+(valid(r)?icon('check')+' 有效':status(r))+'</span><span>·</span>'+r.type+'<span>·</span>'+r.scope+'<span class="push">'+act('edit',icon('edit')+' 编辑',r.id,'lite')+'</span></div>'+
+ '<h2>'+esc(r.title)+'</h2><div class="hint"><div class="row spread"><span class="sub">加载给模型的短文</span><small>约 '+size(r)+' Token</small></div><p>'+esc(r.short)+'</p></div>'+
+ (r.body!==r.short?'<details><summary>完整内容</summary><p>'+esc(r.body)+'</p></details>':'')+
+ field('加载方式',r.pending?'等待确认':(r.pin?'常驻记忆':'按需召回')+'　'+act('pin',r.pin?'取消常驻':'设为常驻',r.id,'link'))+
+ field('适用条件',esc(r.cond||'当前范围内适用'))+
+ (r.until?field('有效期',esc(r.until)+' 当天结束'):'' )+field('来源',esc(r.source)+(r.sourceText?'　'+act('source','查看原话',r.id,'link') :''))+
+ field('发送预览',cause?'<span class="warn">'+cause+'</span>':(a.includes(r)?'位置一 · 常驻':'位置二 · 快速召回')+'　'+act('tab','查看预览',1,'link'))+
+ (r.pin&&valid(r)?field('常驻顺序',act('up','↑ 上移',r.id,'lite')+act('down','↓ 下移',r.id,'lite')):'')+
+ '<div class="actions">'+(r.pending?act('accept','确认记忆',r.id,'primary')+act('forget','拒绝',r.id):act('disable',r.active?'停用':'恢复',r.id)+act('forget','忘记',r.id,'bad'))+
+ (canUndo()?act('undo','撤销忘记','','link push'):'')+'</div>';
+}
+function field(k,t){return '<div class="field"><span class="k">'+k+'</span><div>'+t+'</div></div>'}
+function panel(html){$('page').innerHTML='<section class="single">'+html+'</section>'}
+function segment(h,arr){return '<h3 class="section">'+h+'　<span class="light sub">'+arr.length+' 条'+(arr.length?' · 约 '+count(arr)+' Token':'')+'</span></h3>'+(arr.map(r=>'<div class="split"><div><b>'+esc(r.title)+'</b><p>'+esc(r.short)+'</p></div>'+act('open','查看',r.id,'link')+'</div>').join('')||'<p class="sub">空块，在请求中省略。</p>')}
+function preview(){
+const t=trial();panel('<div class="row spread"><h2>本轮发送预览</h2><select aria-label="会话入口" id="mode">'+['主 Agent','普通对话','侧聊','子代理'].map(m=>'<option '+(m===mode?'selected':'')+'>'+m+'</option>').join('')+'</select></div>'+
+ '<p class="note">原型只模拟范围、预算和示例相关性，不会真的发送。普通对话只加载个人与本对话。侧聊和子代理不继承记忆。</p>'+
+ '<div class="hint">示例任务　'+(w===writing?'核对本书参考资料的出处和适用范围。':w===dev?'整理新版本的升级与验收要求。':'整理笔记。')+'</div>'+
+ segment('位置一　历史之后，任务之前',t.a)+segment('位置二　收尾提醒之后',t.b)+
+ '<h3 class="section">未装入的记忆</h3>'+t.skip.map(x=>'<div class="split"><div>'+esc(x.r.title)+'</div><small>'+x.cause+'</small></div>').join('')+
+ '<p class="note">以上是本地管理视图，未装入内容不会发给所选入口。此示例没有主动工具回执。</p>');
+$('mode').onchange=e=>{mode=e.target.value;render()}
+}
+function history(){
+panel('<h2>整理与历史</h2><p class="note">以下仅为本页的模拟操作记录。</p><h3 class="section">待确认</h3>'+ (visible().filter(r=>r.pending).map(r=>'<div class="split"><div>'+esc(r.title)+'</div>'+act('open','查看依据',r.id,'link')+'</div>').join('')||'<p class="sub">暂无待确认记录。</p>')+'<div class="row spread section"><h3>本次演示的变更</h3>'+(canUndo()?act('undo','撤销忘记','','link'):'')+'</div>'+ (log.filter(l=>l.w===w).map(l=>'<p class="switchline">'+l.text+'</p>').join('')||'<p class="sub">还没有手工变更。</p>')+'<div class="hint">自动提取、后台整理、历史导入和深度模型未连接。实际产品授权与回退流程见实施规格。</div>')
+}
+function config(){
+panel('<h2>记忆设置</h2><p class="note">本地演示只改变下方的估算与预览，刷新页面可恢复初始值。</p>'+
+ '<form id="cfg"><div class="split"><label><input id="master" type="checkbox" '+(master?'checked':'')+'>启用长期记忆</label><small>影响所有入口</small></div>'+
+ '<div class="row spread section"><h3>加载预算</h3><select aria-label="配置范围" id="settingScope"><option value="all">全库默认值</option><option value="local" '+(by[w]?'selected':'')+'>仅'+w+'</option></select></div><div id="limits"></div>'+
+ '<h3 class="section">后台与深度模型</h3><p class="sub">模拟状态为未授权。真实产品需分别配置接收方、费用与用量上限。</p>'+
+ '<div class="actions"><button class="primary" type="submit">保存设置</button><button type="button" id="inherit">此工作区恢复继承</button></div></form>');
+function load(){
+const local=$('settingScope').value==='local',s=local?settings():defaults;
+$('limits').innerHTML='<div class="split"><label><input id="core" type="checkbox" '+(s.core?'checked':'')+'>常驻记忆　<small>200–20,000 Token</small></label><input type="number" aria-label="常驻预算" id="cap" min="200" max="20000" required value="'+s.cap+'"></div>'+
+'<div class="split"><label><input id="auto" type="checkbox" '+(s.auto?'checked':'')+'>快速召回　<small>200–50,000 Token</small></label><input type="number" aria-label="召回预算" id="fast" min="200" max="50000" required value="'+s.fast+'"></div>'+
+'<div class="split"><label for="limit">每次输入最多召回　<small>1–10 条</small></label><input type="number" id="limit" min="1" max="10" required value="'+s.limit+'"></div>'+
+'<div class="split"><label><input id="vec" type="checkbox" '+(s.vec?'checked':'')+'>使用内置本地向量模型</label><small>BGE · 未安装时保留文字检索</small></div>';
+$('inherit').disabled=!by[w]}
+load();$('settingScope').onchange=load;
+$('cfg').onsubmit=e=>{e.preventDefault();master=$('master').checked;const s={core:$('core').checked,auto:$('auto').checked,vec:$('vec').checked,cap:+$('cap').value,fast:+$('fast').value,limit:+$('limit').value};if($('settingScope').value==='all')defaults=s;else by[w]=s;render();toast('已保存演示设置')};
+$('inherit').onclick=()=>{delete by[w];render();toast('已恢复全库默认值')}
+}
+function render(){
+$('nav').innerHTML=tabs.map((t,i)=>'<button data-action="tab" data-id="'+i+'" aria-pressed="'+(tab===i)+'">'+t+'</button>').join('');
+$('page').className='body'+(detail&&tab===0?' viewDetail':'');
+if(tab===0){$('page').innerHTML='<div class="rail"><div class="finder"><label>'+icon('search')+'<input id="search" type="search" placeholder="搜索记忆与适用条件" aria-label="搜索记忆"></label><div id="chips" class="chips"></div></div><div class="items" id="items"></div></div><div class="detail" id="detail"></div>';
+$('search').value=query;$('search').oninput=e=>{query=e.target.value;fillList()};fillList()}else if(tab===1)preview();else if(tab===2)history();else config();meters()
+}
+function edit(r,pin){
+const m=$('modal'),s=r?.scope||w; m.innerHTML='<form id="entry"><div class="row spread"><h2 id="dlgTitle">'+(r?'编辑记忆':pin?'新增常驻':'新增记忆')+'</h2></div>'+
+'<label>标题<input id="tit" type="text" maxlength="80" placeholder="可选，留空时使用内容首行" value="'+esc(r?.title)+'"></label>'+
+'<label>记忆内容<textarea id="body" required placeholder="写下要保留的结论">'+esc(r?.body)+'</textarea></label>'+
+'<label>加载短文<input id="short" type="text" placeholder="留空时使用记忆内容" value="'+esc(r&&r.body!==r.short?r.short:'')+'"></label>'+
+'<div class="col2"><label>作用范围<select id="range">'+[w,personal,session].map(k=>'<option '+(k===s?'selected':'')+'>'+k+'</option>').join('')+'</select></label><label>类别<select id="kind">'+['认知','经历'].map(k=>'<option '+(r?.type===k?'selected':'')+'>'+k+'</option>').join('')+'</select></label></div>'+
+'<label>适用条件<input id="cond" type="text" value="'+esc(r?.cond)+'" placeholder="可选"></label>'+
+'<div class="row spread spacer"><label>有效期　<input type="date" id="until" value="'+esc(r?.until)+'"></label><small>留空时长期有效</small></div>'+
+'<label><input id="pinned" type="checkbox" '+(pin?'checked':'')+'>设为常驻记忆</label><div class="note" id="estimate"></div>'+
+'<label id="share" class="trouble" hidden><input id="agree" type="checkbox">确认让本笔记库所有工作区及普通对话使用这条内容</label>'+
+'<div class="actions"><button type="button" data-action="close">取消</button><button type="submit" class="primary push">保存记忆</button></div></form>';
+function estimate(){
+const r0=$('range').value,wide=(r0===personal&&r?.scope!==personal)||(r0===w&&r?.scope===session);
+$('share').hidden=!wide;$('agree').required=wide;$('agree').nextSibling.textContent=r0===personal?'确认让本笔记库所有工作区及普通对话使用这条内容':'确认从本对话扩大至当前工作区';
+const z=size({short:$('short').value.trim()||$('body').value.trim()}),on=$('pinned').checked;
+const chosen=trial().a.filter(a=>a.id!==r?.id);
+$('estimate').textContent=(r0===personal?'当前笔记库中的主 Agent 与普通对话':r0===session?'仅当前对话':'仅'+w+'的主 Agent')+'　·　单条估算 '+z+' Token'+(on&&count([...chosen,{short:$('short').value||$('body').value}])>settings().cap?'　·　总量超出常驻预算，请调整顺序或缩短内容。':'')}
+$('entry').oninput=estimate;estimate();m.showModal();
+$('entry').onsubmit=e=>{e.preventDefault();const body=$('body').value.trim();if(!body){$('body').focus();return}
+const revised=!!r&&(body!==r.body||$('short').value.trim()!==(r.short===r.body?'':r.short)||$('range').value!==r.scope||$('cond').value.trim()!==(r.cond||'')||$('tit').value.trim()!==r.title||$('kind').value!==(r.type==='经验'?'认知':r.type));
+const obj={...(r&&!revised?r:{}),id:r?.id??++n,title:$('tit').value.trim()||body.split('\n')[0].slice(0,32),body,short:$('short').value.trim()||body,scope:$('range').value,ws:w,until:$('until').value,cond:$('cond').value.trim(),pin:$('pinned').checked,type:r&&!revised?r.type:$('kind').value,active:r?.active??true,pending:r?.pending??false,source:r&&!revised?r.source:'用户直接录入'};
+if(r)rows[rows.indexOf(r)]=obj;else rows.push(obj);m.close();pick=obj.id;tab=0;filter=0;query='';detail=true;record('已保存',obj);render()}
+}
+function showDialog(title,msg,button){$('modal').innerHTML='<h2 id="dlgTitle">'+esc(title)+'</h2><p>'+esc(msg)+'</p><div class="actions">'+act('close','关闭')+(button||'')+'</div>';$('modal').showModal()}
+$('workspace').onchange=e=>{w=e.target.value;pick=undefined;query='';filter=0;detail=false;render()};
+document.addEventListener('click',e=>{
+const b=e.target.closest('[data-action]');if(!b)return;const a=b.dataset.action,id=+b.dataset.id,r=rows.find(x=>x.id===id);
+if(a==='reset'){location.reload();return}
+if(a==='close'){$('modal').close();return}
+if(a==='new'||a==='newpin'||a==='edit'){edit(r,r?.pin||a==='newpin');return}
+if(a==='tab'){tab=id;detail=false}
+if(a==='filter'||a==='clear'){filter=id||0;detail=false;if(a==='clear')query=''}
+if(a==='select'||a==='open'){if(a==='open'){filter=0;query=''}tab=0;pick=id;detail=true}
+if(a==='back')detail=false;
+if(a==='pin'){if(!r.pin){edit(r,true);return}r.pin=false;filter=0;record('已取消常驻',r)}
+if(a==='disable'){r.active=!r.active;filter=0;record(r.active?'已恢复':'已停用',r)}
+if(a==='accept'){r.pending=false;r.source='用户确认';filter=0;record('已确认',r)}
+if(a==='source'){showDialog(r.source,r.sourceText);return}
+if(a==='forget'){showDialog('移除这条记忆？','此项将退出加载列表。原始聊天保留。可在整理与历史中撤销。',act('remove','确认移除',id,'bad'));return}
+if(a==='remove'){$('modal').close();undo=[r,rows.indexOf(r),w];rows.splice(undo[1],1);record('已移除',r);detail=false}
+if(a==='undo'&&canUndo()){rows.splice(undo[1],0,undo[0]);record('已撤销移除',undo[0]);undo=null}
+if(a==='up'||a==='down'){let p=visible().filter(x=>x.pin&&valid(x)),other=p[p.indexOf(r)+(a==='up'?-1:1)];if(!other){toast('已到列表边界');return}let k=rows.indexOf(r),j=rows.indexOf(other);[rows[k],rows[j]]=[rows[j],rows[k]];record('已调整常驻顺序',r)}
+render();
+});
+render();
+</script>
+</body>
+</html>

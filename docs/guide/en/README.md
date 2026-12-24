@@ -18,7 +18,8 @@ This guide is written for **1.2.4** and covers reviewing Agent actions, expandin
 | --- | --- |
 | [Chats and history](workflows/chats.md) | Regular chat, Agent chat, side chat, queues, history, and export |
 | [References and attachments](workflows/attachments.md) | Notes and selections, paths and line numbers, images, PDF, Office documents, and video |
-| [Workspaces](workflows/projects.md) | Local folders, instructions, and memory |
+| [Workspaces](workflows/projects.md) | Local folders, instructions, local knowledge base, and history search |
+| [Long-term memory](workflows/memory.md) | Memory center, review authorization, history distillation, cleanup and skill suggestions, legacy import, and purging |
 | [Agent tasks, plans, and goals](workflows/agent.md) | Review changes, approve a plan, track a checklist, and verify a goal |
 | [Editor, quick actions, and annotations](workflows/editor.md) | Work on selected text, use completion, and create comments or remarks |
 | [Skills and subagents](workflows/skills.md) | Add and use skills, define roles, and monitor background assistants |
@@ -34,7 +35,7 @@ This guide is written for **1.2.4** and covers reviewing Agent actions, expandin
 | [Permissions and approvals](reference/permissions.md) | Execution modes, the approval card, shell access, and backups |
 | [Data and outgoing requests](reference/data.md) | Where data lives, where it goes, credentials, logs, and migration |
 | [Usage and model request traces](reference/usage.md) | Tokens, cache hit rates, and request details by session or call |
-| [Settings and commands](reference/commands.md) | All eight settings tabs and sixteen slash commands |
+| [Settings and commands](reference/commands.md) | All eight settings tabs and seventeen slash commands |
 | [Troubleshooting](reference/troubleshooting.md) | Missing models, incomplete answers, blocked tools, and schedules that do not run |
 
 ## Pick a task

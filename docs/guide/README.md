@@ -18,7 +18,8 @@ Scribe Ai 把模型接到桌面版 Obsidian。你可以从一篇笔记开始提�
 | --- | --- |
 | [对话与历史](workflows/chats.md) | 普通对话、Agent 对话、侧聊、排队消息、对话历史、导出 |
 | [引用资料与分析附件](workflows/attachments.md) | 引用笔记或选区、路径和行号、图片、PDF、Office 文件和视频 |
-| [工作区](workflows/projects.md) | 本机目录工作区、写作指令和记忆 |
+| [工作区](workflows/projects.md) | 本机目录工作区、写作指令、本地知识库和历史检索 |
+| [长期记忆](workflows/memory.md) | 记忆中心、自动学习与复盘授权、历史提炼、整理与技能建议、旧版主题导入、彻底清除 |
 | [Agent 任务、计划与目标](workflows/agent.md) | 查看差异、批准计划、跟踪清单、持续目标与验收 |
 | [编辑器、快捷操作与批注](workflows/editor.md) | 选中文字处理、自动补全、评论、备注和批注定位 |
 | [技能与子 Agent](workflows/skills.md) | 安装和调用技能、查看子任务、定义角色、监看后台助手 |
@@ -34,7 +35,7 @@ Scribe Ai 把模型接到桌面版 Obsidian。你可以从一篇笔记开始提�
 | [执行权限与审批](reference/permissions.md) | 三种执行模式、审批卡、命令权限、敏感文件与备份 |
 | [数据存放与发送范围](reference/data.md) | 数据目录、凭据、外部接收方、日志与迁移 |
 | [用量和模型调用轨迹](reference/usage.md) | Token 统计、缓存命中、按会话和按调用回查 |
-| [设置与命令索引](reference/commands.md) | 八个设置页、十六个斜杠命令和宿主入口 |
+| [设置与命令索引](reference/commands.md) | 八个设置页、十七个斜杠命令和宿主入口 |
 | [故障排查](reference/troubleshooting.md) | 模型不可用、结果引用不对、审批卡住、任务未触发等问题 |
 
 ## 按任务阅读

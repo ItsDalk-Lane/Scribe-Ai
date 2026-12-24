@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "module": "NodeNext",
+    "target": "ES2022",
+    "skipLibCheck": true
+  },
+  "include": [
+    "check.mjs"
+  ]
+}

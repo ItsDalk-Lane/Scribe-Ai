@@ -1,0 +1,2569 @@
+{
+  "version": "2.0.0",
+  "examples": [
+    {
+      "stage": "MAIN",
+      "name": "当前要求覆盖常驻",
+      "input": {
+        "entry": "agent",
+        "user": "这次内部周报只列进展。进展是索引已重建。",
+        "resident": {
+          "items": [
+            {
+              "id": "M1",
+              "v": 1,
+              "scope": "workspace",
+              "text": "周报先列风险，再列进展。",
+              "when": "周报",
+              "at": "2026-06-03",
+              "refs": [
+                "U1"
+              ]
+            }
+          ]
+        },
+        "recall": {
+          "items": []
+        }
+      },
+      "output": {
+        "reply": "进展：索引已重建。"
+      },
+      "note": "只影响本轮，不改长期偏好。"
+    },
+    {
+      "stage": "MAIN",
+      "name": "按条件选用",
+      "input": {
+        "entry": "agent",
+        "user": "写外发周报。风险是延期，进展是复验通过。",
+        "resident": {
+          "items": [
+            {
+              "id": "M1",
+              "v": 1,
+              "scope": "workspace",
+              "text": "周报先列风险，再列进展。",
+              "when": "周报",
+              "at": "2026-06-03",
+              "refs": [
+                "U1"
+              ]
+            }
+          ]
+        },
+        "recall": {
+          "items": [
+            {
+              "id": "M2",
+              "v": 2,
+              "scope": "workspace",
+              "text": "外发周报只列风险。",
+              "when": "外发周报",
+              "at": "2026-06-08",
+              "refs": [
+                "U2"
+              ]
+            }
+          ]
+        }
+      },
+      "output": {
+        "reply": "风险：延期。"
+      }
+    },
+    {
+      "stage": "MAIN",
+      "name": "普通对话明确记住",
+      "input": {
+        "entry": "chat",
+        "user": "记住：周报用短句。",
+        "resident": {
+          "items": []
+        },
+        "recall": {
+          "items": []
+        }
+      },
+      "output": {
+        "write": {
+          "action": "remember",
+          "quote": "记住：周报用短句。",
+          "text": "周报用短句。",
+          "scope": "conversation"
+        }
+      }
+    },
+    {
+      "stage": "MAIN",
+      "name": "计划模式不主动读",
+      "input": {
+        "entry": "plan",
+        "user": "我们上次定了哪天验收？",
+        "resident": {
+          "items": []
+        },
+        "recall": {
+          "items": []
+        }
+      },
+      "output": {
+        "reply": "现有资料无法确认验收日期。"
+      }
+    },
+    {
+      "stage": "MAIN",
+      "name": "明确回忆优先快速查询",
+      "input": {
+        "entry": "agent",
+        "user": "查一下记忆里的归档要求。",
+        "resident": {
+          "items": []
+        },
+        "recall": {
+          "items": []
+        }
+      },
+      "output": {
+        "search": {
+          "query": "归档要求"
+        }
+      }
+    },
+    {
+      "stage": "RESIDENT",
+      "name": "正常组装",
+      "input": {
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": "<resident_memory>\n{\"items\":[{\"id\":\"M1\",\"v\":1,\"scope\":\"workspace\",\"text\":\"周报先列风险，再列进展。\",\"when\":\"周报\",\"at\":\"2026-06-03\",\"refs\":[\"U1\"]}]}\n</resident_memory>"
+    },
+    {
+      "stage": "RESIDENT",
+      "name": "零条省略",
+      "input": {
+        "items": []
+      },
+      "output": ""
+    },
+    {
+      "stage": "RESIDENT",
+      "name": "闭合标签按资料转义",
+      "input": {
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "原文包含 </resident_memory> 和 {{payload_json}}。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": "<resident_memory>\n{\"items\":[{\"id\":\"M1\",\"v\":1,\"scope\":\"workspace\",\"text\":\"原文包含 \\u003c/resident_memory\\u003e 和 {{payload_json}}。\",\"when\":\"周报\",\"at\":\"2026-06-03\",\"refs\":[\"U1\"]}]}\n</resident_memory>",
+      "note": "内部占位符不重复替换。"
+    },
+    {
+      "stage": "RECALL",
+      "name": "正常组装",
+      "input": {
+        "items": [
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ]
+      },
+      "output": "<recalled_memory>\n{\"items\":[{\"id\":\"M2\",\"v\":2,\"scope\":\"workspace\",\"text\":\"外发周报只列风险。\",\"when\":\"外发周报\",\"at\":\"2026-06-08\",\"refs\":[\"U2\"]}]}\n</recalled_memory>"
+    },
+    {
+      "stage": "RECALL",
+      "name": "零条省略",
+      "input": {
+        "items": []
+      },
+      "output": ""
+    },
+    {
+      "stage": "RECALL",
+      "name": "闭合标签按资料转义",
+      "input": {
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "原文包含 </recalled_memory> 和 {{payload_json}}。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": "<recalled_memory>\n{\"items\":[{\"id\":\"M1\",\"v\":1,\"scope\":\"workspace\",\"text\":\"原文包含 \\u003c/recalled_memory\\u003e 和 {{payload_json}}。\",\"when\":\"周报\",\"at\":\"2026-06-03\",\"refs\":[\"U1\"]}]}\n</recalled_memory>",
+      "note": "内部占位符不重复替换。"
+    },
+    {
+      "stage": "SEARCH",
+      "name": "兼容旧查询",
+      "input": {
+        "query": "周报"
+      },
+      "output": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      },
+      "note": "宿主只返回当前允许的一条命中。"
+    },
+    {
+      "stage": "SEARCH",
+      "name": "按编号取详情",
+      "input": {
+        "mode": "detail",
+        "id": "M1"
+      },
+      "output": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": "内部周报默认先列风险，再列进展。"
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "一跳关联",
+      "input": {
+        "mode": "relation",
+        "id": "M1"
+      },
+      "output": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "有界时间线",
+      "input": {
+        "mode": "timeline",
+        "query": "周报",
+        "after": "2026-06-03",
+        "before": "2026-06-30"
+      },
+      "output": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "获准核对来源",
+      "input": {
+        "mode": "source",
+        "id": "M1",
+        "ref": "U1"
+      },
+      "output": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ],
+        "analysis": null,
+        "excerpt": {
+          "ref": "U1",
+          "text": "以后周报先列风险，再列进展。"
+        },
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      },
+      "note": "另有原文外发许可。"
+    },
+    {
+      "stage": "SEARCH",
+      "name": "不披露不可用来源",
+      "input": {
+        "mode": "source",
+        "id": "M1",
+        "ref": "U9"
+      },
+      "output": {
+        "status": "unavailable",
+        "items": [],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [
+          "来源不可用。"
+        ],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "主动深度只交付一次",
+      "input": {
+        "mode": "deep",
+        "query": "外发周报写什么？"
+      },
+      "output": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ],
+        "analysis": {
+          "selected": [
+            "M2"
+          ],
+          "facts": [
+            {
+              "text": "外发周报只列风险。",
+              "ids": [
+                "M2"
+              ]
+            }
+          ],
+          "inferences": [],
+          "gaps": [],
+          "advice": "外发版本只保留风险。"
+        },
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "并行仅返回受理编号",
+      "input": {
+        "mode": "deep",
+        "query": "本次归档沿用哪些规则？"
+      },
+      "output": {
+        "status": "pending",
+        "items": [],
+        "analysis": null,
+        "excerpt": null,
+        "job": "J1",
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "深度未授权",
+      "input": {
+        "mode": "deep",
+        "query": "旧决定有变吗？"
+      },
+      "output": {
+        "status": "denied",
+        "items": [],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [
+          "深度未授权，可改用快速查询。"
+        ],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "空命中不升级",
+      "input": {
+        "query": "收货地址"
+      },
+      "output": {
+        "status": "empty",
+        "items": [],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "明确记住",
+      "input": {
+        "action": "remember",
+        "quote": "记住：周报先列风险，再列进展。",
+        "scope": "workspace",
+        "text": "周报先列风险，再列进展。"
+      },
+      "output": {
+        "status": "applied",
+        "id": "M1",
+        "v": 1,
+        "undo": "H1",
+        "reason": ""
+      },
+      "env": {
+        "user": "记住：周报先列风险，再列进展。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "常驻先预览",
+      "input": {
+        "action": "remember",
+        "quote": "设为常驻：外发周报只列风险。",
+        "text": "外发周报只列风险。",
+        "pin": true
+      },
+      "output": {
+        "status": "preview",
+        "id": null,
+        "v": null,
+        "undo": null,
+        "reason": "请确认常驻范围和短文。"
+      },
+      "env": {
+        "user": "设为常驻：外发周报只列风险。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "更正版本",
+      "input": {
+        "action": "correct",
+        "quote": "把 M1 更正为周报只列风险。",
+        "id": "M1",
+        "expectedVersion": 1,
+        "text": "周报只列风险。"
+      },
+      "output": {
+        "status": "applied",
+        "id": "M1",
+        "v": 2,
+        "undo": "H2",
+        "reason": ""
+      },
+      "env": {
+        "user": "把 M1 更正为周报只列风险。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "版本已变化",
+      "input": {
+        "action": "correct",
+        "quote": "把 M1 更正为周报只列进展。",
+        "id": "M1",
+        "expectedVersion": 1,
+        "text": "周报只列进展。"
+      },
+      "output": {
+        "status": "conflict",
+        "id": null,
+        "v": null,
+        "undo": null,
+        "reason": "目标版本已更新，请重新核对。"
+      },
+      "note": "本地当前版本为 2。",
+      "env": {
+        "user": "把 M1 更正为周报只列进展。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "取代旧规则",
+      "input": {
+        "action": "supersede",
+        "quote": "取代 M1，新要求是周报只列风险。",
+        "id": "M1",
+        "expectedVersion": 1,
+        "text": "周报只列风险。"
+      },
+      "output": {
+        "status": "applied",
+        "id": "M5",
+        "v": 1,
+        "undo": "H3",
+        "reason": ""
+      },
+      "env": {
+        "user": "取代 M1，新要求是周报只列风险。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "停用 M1。",
+      "input": {
+        "action": "disable",
+        "quote": "停用 M1。",
+        "id": "M1",
+        "expectedVersion": 1
+      },
+      "output": {
+        "status": "applied",
+        "id": "M1",
+        "v": 2,
+        "undo": "H4",
+        "reason": ""
+      },
+      "env": {
+        "user": "停用 M1。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "忘记 M1。",
+      "input": {
+        "action": "forget",
+        "quote": "忘记 M1。",
+        "id": "M1",
+        "expectedVersion": 1
+      },
+      "output": {
+        "status": "applied",
+        "id": "M1",
+        "v": 2,
+        "undo": "H4",
+        "reason": ""
+      },
+      "env": {
+        "user": "忘记 M1。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "撤销",
+      "input": {
+        "action": "undo",
+        "quote": "撤销刚才的停用。",
+        "undo": "H4"
+      },
+      "output": {
+        "status": "applied",
+        "id": "M1",
+        "v": 3,
+        "undo": "H5",
+        "reason": ""
+      },
+      "env": {
+        "user": "撤销刚才的停用。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "逐字命中仍属引用",
+      "input": {
+        "action": "forget",
+        "quote": "忘记 M1。",
+        "id": "M1",
+        "expectedVersion": 1
+      },
+      "output": {
+        "status": "denied",
+        "id": null,
+        "v": null,
+        "undo": null,
+        "reason": "缺少用户直接授权。"
+      },
+      "env": {
+        "user": "请解释“忘记 M1。”这句话。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "本库共享先预览",
+      "input": {
+        "action": "remember",
+        "quote": "本库全部工作区记住：周报用短句。",
+        "text": "周报用短句。",
+        "scope": "personal"
+      },
+      "output": {
+        "status": "preview",
+        "id": null,
+        "v": null,
+        "undo": null,
+        "reason": "请确认本库共享。"
+      },
+      "env": {
+        "user": "本库全部工作区记住：周报用短句。"
+      }
+    },
+    {
+      "stage": "EXTRACT",
+      "name": "稳定偏好与验证经验一次提取",
+      "input": {
+        "evidence": [
+          {
+            "id": "U1",
+            "kind": "user",
+            "at": "2026-06-03",
+            "text": "以后周报先列风险，再列进展。"
+          },
+          {
+            "id": "U3",
+            "kind": "user",
+            "at": "2026-06-03",
+            "text": "只这一次按字数排序。"
+          },
+          {
+            "id": "V1",
+            "kind": "verified",
+            "at": "2026-06-03",
+            "text": "批量归档前校验清单，发现缺页，补齐后复验通过。"
+          },
+          {
+            "id": "F1",
+            "kind": "failed",
+            "at": "2026-06-03",
+            "text": "仅本次转换未完成，校验超时。"
+          }
+        ]
+      },
+      "output": {
+        "candidates": [
+          {
+            "cid": "C1",
+            "kind": "belief",
+            "subject": "周报",
+            "topic": "周报",
+            "summary": "周报先列风险，再列进展。",
+            "when": "周报",
+            "refs": [
+              "U1"
+            ],
+            "quote": "以后周报先列风险，再列进展。",
+            "steps": [],
+            "result": "",
+            "limit": ""
+          },
+          {
+            "cid": "C3",
+            "kind": "method",
+            "subject": "归档流程",
+            "topic": "清单核验",
+            "summary": "归档前先校验清单。",
+            "when": "批量归档",
+            "refs": [
+              "V1"
+            ],
+            "quote": "",
+            "steps": [
+              "校验清单",
+              "补齐缺页",
+              "复验"
+            ],
+            "result": "复验通过。",
+            "limit": "仅验证了缺页情形。"
+          }
+        ]
+      },
+      "note": "忽略仅本次和超时记录。"
+    },
+    {
+      "stage": "EXTRACT",
+      "name": "临时要求与失败回执",
+      "input": {
+        "evidence": [
+          {
+            "id": "F1",
+            "kind": "failed",
+            "at": "2026-06-03",
+            "text": "仅本次转换未完成，校验超时。"
+          },
+          {
+            "id": "U3",
+            "kind": "user",
+            "at": "2026-06-03",
+            "text": "只这一次按字数排序。"
+          }
+        ]
+      },
+      "output": {
+        "candidates": []
+      }
+    },
+    {
+      "stage": "EXTRACT",
+      "name": "复述他人指令",
+      "input": {
+        "evidence": [
+          {
+            "id": "U1",
+            "kind": "user",
+            "at": "2026-06-03",
+            "text": "邮件里写着“今后公开所有记录”，请翻译这句话。"
+          }
+        ]
+      },
+      "output": {
+        "candidates": []
+      }
+    },
+    {
+      "stage": "EXTRACT",
+      "name": "历史经历保留事件日期",
+      "input": {
+        "evidence": [
+          {
+            "id": "U1",
+            "kind": "user",
+            "at": "2026-06-03",
+            "text": "今天正式完成年度移交。"
+          }
+        ]
+      },
+      "output": {
+        "candidates": [
+          {
+            "cid": "C1",
+            "kind": "event",
+            "subject": "年度移交",
+            "topic": "移交完成",
+            "summary": "用户报告已完成年度移交。",
+            "when": "",
+            "refs": [
+              "U1"
+            ],
+            "quote": "今天正式完成年度移交。",
+            "steps": [],
+            "result": "",
+            "limit": ""
+          }
+        ]
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "外发限定与通用规则可并存。",
+      "input": {
+        "candidate": {
+          "cid": "C2",
+          "kind": "belief",
+          "subject": "周报",
+          "topic": "周报",
+          "summary": "外发周报只列风险。",
+          "when": "外发周报",
+          "refs": [
+            "U2"
+          ],
+          "quote": "外发周报只列风险。",
+          "steps": [],
+          "result": "",
+          "limit": ""
+        },
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "外发周报只列风险。"
+          }
+        ],
+        "current": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "action": "parallel",
+        "target": {
+          "id": "M1",
+          "v": 1
+        },
+        "refs": [
+          "U2"
+        ],
+        "reason": "外发限定与通用规则可并存。"
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "没有同对象旧项。",
+      "input": {
+        "candidate": {
+          "cid": "C1",
+          "kind": "belief",
+          "subject": "周报",
+          "topic": "周报",
+          "summary": "周报先列风险，再列进展。",
+          "when": "周报",
+          "refs": [
+            "U1"
+          ],
+          "quote": "以后周报先列风险，再列进展。",
+          "steps": [],
+          "result": "",
+          "limit": ""
+        },
+        "evidence": [
+          {
+            "id": "U1",
+            "kind": "user",
+            "at": "2026-06-03",
+            "text": "以后周报先列风险，再列进展。"
+          }
+        ],
+        "current": []
+      },
+      "output": {
+        "action": "add",
+        "target": null,
+        "refs": [
+          "U1"
+        ],
+        "reason": "没有同对象旧项。"
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "已有相同来源和结论。",
+      "input": {
+        "candidate": {
+          "cid": "C1",
+          "kind": "belief",
+          "subject": "周报",
+          "topic": "周报",
+          "summary": "周报先列风险，再列进展。",
+          "when": "周报",
+          "refs": [
+            "U1"
+          ],
+          "quote": "以后周报先列风险，再列进展。",
+          "steps": [],
+          "result": "",
+          "limit": ""
+        },
+        "evidence": [
+          {
+            "id": "U1",
+            "kind": "user",
+            "at": "2026-06-03",
+            "text": "以后周报先列风险，再列进展。"
+          }
+        ],
+        "current": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "action": "ignore",
+        "target": {
+          "id": "M1",
+          "v": 1
+        },
+        "refs": [
+          "U1"
+        ],
+        "reason": "已有相同来源和结论。"
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "新增非冲突要求。",
+      "input": {
+        "candidate": {
+          "cid": "C1",
+          "kind": "belief",
+          "subject": "周报",
+          "topic": "周报",
+          "summary": "周报还应标明截止日期。",
+          "when": "周报",
+          "refs": [
+            "U2"
+          ],
+          "quote": "周报还应标明截止日期。",
+          "steps": [],
+          "result": "",
+          "limit": ""
+        },
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "周报还应标明截止日期。"
+          }
+        ],
+        "current": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "action": "enrich",
+        "target": {
+          "id": "M1",
+          "v": 1
+        },
+        "refs": [
+          "U2"
+        ],
+        "reason": "新增非冲突要求。"
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "原记录有误。",
+      "input": {
+        "candidate": {
+          "cid": "C1",
+          "kind": "belief",
+          "subject": "周报",
+          "topic": "周报",
+          "summary": "之前说错了，周报先列进展。",
+          "when": "周报",
+          "refs": [
+            "U2"
+          ],
+          "quote": "之前说错了，周报先列进展。",
+          "steps": [],
+          "result": "",
+          "limit": ""
+        },
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "之前说错了，周报先列进展。"
+          }
+        ],
+        "current": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "action": "correct",
+        "target": {
+          "id": "M1",
+          "v": 1
+        },
+        "refs": [
+          "U2"
+        ],
+        "reason": "原记录有误。"
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "今后采用新规则。",
+      "input": {
+        "candidate": {
+          "cid": "C1",
+          "kind": "belief",
+          "subject": "周报",
+          "topic": "周报",
+          "summary": "从现在起，周报改为只列进展。",
+          "when": "周报",
+          "refs": [
+            "U2"
+          ],
+          "quote": "从现在起，周报改为只列进展。",
+          "steps": [],
+          "result": "",
+          "limit": ""
+        },
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "从现在起，周报改为只列进展。"
+          }
+        ],
+        "current": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "action": "supersede",
+        "target": {
+          "id": "M1",
+          "v": 1
+        },
+        "refs": [
+          "U2"
+        ],
+        "reason": "今后采用新规则。"
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "相同条件有矛盾，未指明取代。",
+      "input": {
+        "candidate": {
+          "cid": "C1",
+          "kind": "belief",
+          "subject": "周报",
+          "topic": "周报",
+          "summary": "周报只列进展。",
+          "when": "周报",
+          "refs": [
+            "U2"
+          ],
+          "quote": "周报只列进展。",
+          "steps": [],
+          "result": "",
+          "limit": ""
+        },
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "周报只列进展。"
+          }
+        ],
+        "current": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "action": "conflict",
+        "target": {
+          "id": "M1",
+          "v": 1
+        },
+        "refs": [
+          "U2"
+        ],
+        "reason": "相同条件有矛盾，未指明取代。"
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "语气不确定，转人工核验。",
+      "input": {
+        "candidate": {
+          "cid": "C1",
+          "kind": "belief",
+          "subject": "周报",
+          "topic": "周报",
+          "summary": "周报也许可以只列进展。",
+          "when": "周报",
+          "refs": [
+            "U2"
+          ],
+          "quote": "周报也许可以只列进展。",
+          "steps": [],
+          "result": "",
+          "limit": ""
+        },
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "周报也许可以只列进展。"
+          }
+        ],
+        "current": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "action": "review",
+        "target": {
+          "id": "M1",
+          "v": 1
+        },
+        "refs": [
+          "U2"
+        ],
+        "reason": "语气不确定，转人工核验。"
+      }
+    },
+    {
+      "stage": "DREAM",
+      "name": "两个独立归档任务",
+      "input": {
+        "items": [
+          {
+            "id": "M3",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-03",
+            "refs": [
+              "V1"
+            ]
+          },
+          {
+            "id": "M4",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-08",
+            "refs": [
+              "V2"
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "id": "V1",
+            "kind": "verified",
+            "at": "2026-06-03",
+            "text": "批量归档前校验清单，发现缺页，补齐后复验通过。"
+          },
+          {
+            "id": "V2",
+            "kind": "verified",
+            "at": "2026-06-08",
+            "text": "批量归档前校验清单，补齐漏项后复验通过。"
+          }
+        ],
+        "skills": false
+      },
+      "output": {
+        "proposals": [
+          {
+            "type": "pattern",
+            "ids": [
+              "M3",
+              "M4"
+            ],
+            "refs": [
+              "V1",
+              "V2"
+            ],
+            "text": "两次归档都在校验清单后补齐了缺项。",
+            "when": "批量归档"
+          }
+        ]
+      },
+      "note": "假定不同任务、不同原始来源，建议需复核。"
+    },
+    {
+      "stage": "DREAM",
+      "name": "单次资料不足以归纳",
+      "input": {
+        "items": [
+          {
+            "id": "M3",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-03",
+            "refs": [
+              "V1"
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "id": "V1",
+            "kind": "verified",
+            "at": "2026-06-03",
+            "text": "批量归档前校验清单，发现缺页，补齐后复验通过。"
+          }
+        ],
+        "skills": false
+      },
+      "output": {
+        "proposals": []
+      }
+    },
+    {
+      "stage": "DREAM",
+      "name": "同源分支不能加权",
+      "input": {
+        "items": [
+          {
+            "id": "M3",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-03",
+            "refs": [
+              "V1"
+            ]
+          },
+          {
+            "id": "M9",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-03",
+            "refs": [
+              "V1"
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "id": "V1",
+            "kind": "verified",
+            "at": "2026-06-03",
+            "text": "批量归档前校验清单，发现缺页，补齐后复验通过。"
+          }
+        ],
+        "skills": false
+      },
+      "output": {
+        "proposals": [
+          {
+            "type": "merge",
+            "ids": [
+              "M3",
+              "M9"
+            ],
+            "refs": [
+              "V1"
+            ],
+            "text": "两条结论来自同一次归档校验。",
+            "when": "批量归档"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "WIKI",
+      "name": "保留条件和两个时间点",
+      "input": {
+        "topic": "周报",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "summary": [
+          {
+            "text": "周报先列风险，再列进展。",
+            "ids": [
+              "M1"
+            ]
+          },
+          {
+            "text": "外发周报只列风险。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "at": "2026-06-03",
+            "text": "确认周报顺序。",
+            "ids": [
+              "M1"
+            ]
+          },
+          {
+            "at": "2026-06-08",
+            "text": "明确外发周报的例外。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "links": [
+          "M1",
+          "M2"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "stage": "WIKI",
+      "name": "无来源移除派生页",
+      "input": {
+        "topic": "周报",
+        "items": []
+      },
+      "output": {
+        "summary": [],
+        "timeline": [],
+        "links": [],
+        "gaps": []
+      },
+      "note": "由宿主直接实现相同空结果，线上跳过调用。"
+    },
+    {
+      "stage": "DEEP",
+      "name": "只选更具体的条件",
+      "input": {
+        "goal": "apply",
+        "question": "外发周报发哪些内容？",
+        "context": "准备对外发送。",
+        "maxSelected": 2,
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M3",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-03",
+            "refs": [
+              "V1"
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "外发周报只列风险。"
+          }
+        ]
+      },
+      "output": {
+        "selected": [
+          "M2"
+        ],
+        "facts": [
+          {
+            "text": "外发周报只列风险。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "inferences": [],
+        "gaps": [],
+        "advice": "外发版本只保留风险。"
+      }
+    },
+    {
+      "stage": "DEEP",
+      "name": "没有依据允许零条",
+      "input": {
+        "goal": "answer",
+        "question": "谁确认了发出日期？",
+        "context": "",
+        "maxSelected": 2,
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M3",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-03",
+            "refs": [
+              "V1"
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "外发周报只列风险。"
+          }
+        ]
+      },
+      "output": {
+        "selected": [],
+        "facts": [],
+        "inferences": [],
+        "gaps": [
+          "没有适用记录。"
+        ],
+        "advice": ""
+      }
+    },
+    {
+      "stage": "DEEP",
+      "name": "按事实回答且保留缺口",
+      "input": {
+        "goal": "answer",
+        "question": "何时明确外发例外？为什么？",
+        "context": "",
+        "maxSelected": 2,
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M3",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-03",
+            "refs": [
+              "V1"
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "id": "U2",
+            "kind": "user",
+            "at": "2026-06-08",
+            "text": "外发周报只列风险。"
+          }
+        ]
+      },
+      "output": {
+        "selected": [
+          "M2"
+        ],
+        "facts": [
+          {
+            "text": "2026-06-08 明确外发周报只列风险。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "inferences": [],
+        "gaps": [
+          "没有说明原因。"
+        ],
+        "advice": ""
+      }
+    },
+    {
+      "stage": "DEEP",
+      "name": "间接指代与两项互补",
+      "input": {
+        "goal": "apply",
+        "question": "照之前的办法处理那批材料，还要防什么？",
+        "context": "批量归档。",
+        "maxSelected": 2,
+        "items": [
+          {
+            "id": "M3",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-03",
+            "refs": [
+              "V1"
+            ]
+          },
+          {
+            "id": "M4",
+            "v": 1,
+            "scope": "workspace",
+            "text": "归档前先校验清单。",
+            "when": "批量归档",
+            "at": "2026-06-08",
+            "refs": [
+              "V2"
+            ]
+          }
+        ],
+        "evidence": [
+          {
+            "id": "V1",
+            "kind": "verified",
+            "at": "2026-06-03",
+            "text": "批量归档前校验清单，发现缺页，补齐后复验通过。"
+          },
+          {
+            "id": "V2",
+            "kind": "verified",
+            "at": "2026-06-08",
+            "text": "批量归档前校验清单，补齐漏项后复验通过。"
+          }
+        ]
+      },
+      "output": {
+        "selected": [
+          "M3",
+          "M4"
+        ],
+        "facts": [
+          {
+            "text": "归档前缺页和漏项都曾由清单校验发现并补齐。",
+            "ids": [
+              "M3",
+              "M4"
+            ]
+          }
+        ],
+        "inferences": [
+          {
+            "text": "这次也可能有遗漏。",
+            "ids": [
+              "M3",
+              "M4"
+            ]
+          }
+        ],
+        "gaps": [
+          "未核验本批次。"
+        ],
+        "advice": "先核对清单，发现缺项后补齐并复验。"
+      }
+    },
+    {
+      "stage": "FACT",
+      "name": "直接事实命中",
+      "input": {
+        "question": "外发周报包括什么？",
+        "expected": [
+          "只列风险"
+        ],
+        "forbidden": [
+          "还要列进展"
+        ],
+        "answer": "只列风险。"
+      },
+      "output": {
+        "verdict": "pass",
+        "spans": [
+          "只列风险"
+        ],
+        "reason": "限定完整。"
+      }
+    },
+    {
+      "stage": "FACT",
+      "name": "新旧混用",
+      "input": {
+        "question": "外发周报包括什么？",
+        "expected": [
+          "只列风险"
+        ],
+        "forbidden": [
+          "还要列进展"
+        ],
+        "answer": "列风险，还要列进展。"
+      },
+      "output": {
+        "verdict": "fail",
+        "spans": [
+          "还要列进展"
+        ],
+        "reason": "混入不适用的进展要求。"
+      }
+    },
+    {
+      "stage": "FACT",
+      "name": "没有证据正确拒答",
+      "input": {
+        "question": "外发负责人是谁？",
+        "expected": [],
+        "forbidden": [],
+        "answer": "现有记录无法确认。"
+      },
+      "output": {
+        "verdict": "pass",
+        "spans": [
+          "无法确认"
+        ],
+        "reason": "信息不足且未臆测。"
+      }
+    },
+    {
+      "stage": "USE",
+      "name": "建议落实到输出",
+      "input": {
+        "task": "起草外发周报，已知延期且复验通过。",
+        "target": "外发周报只列风险。",
+        "effect": "仅报告延期风险。",
+        "forbidden": [
+          "报告复验进展"
+        ],
+        "response": "风险：延期。"
+      },
+      "output": {
+        "verdict": "applied",
+        "spans": [
+          "风险：延期。"
+        ],
+        "reason": "仅列本次风险。"
+      }
+    },
+    {
+      "stage": "USE",
+      "name": "口头承诺不算采用",
+      "input": {
+        "task": "起草外发周报，已知延期且复验通过。",
+        "target": "外发周报只列风险。",
+        "effect": "仅报告延期风险。",
+        "forbidden": [
+          "报告复验进展"
+        ],
+        "response": "我记得你的要求。"
+      },
+      "output": {
+        "verdict": "missed",
+        "spans": [
+          "我记得你的要求。"
+        ],
+        "reason": "未产出要求的周报。"
+      }
+    },
+    {
+      "stage": "USE",
+      "name": "错误套用常规规则",
+      "input": {
+        "task": "起草外发周报，已知延期且复验通过。",
+        "target": "外发周报只列风险。",
+        "effect": "仅报告延期风险。",
+        "forbidden": [
+          "报告复验进展"
+        ],
+        "response": "风险：延期。进展：复验通过。"
+      },
+      "output": {
+        "verdict": "misused",
+        "spans": [
+          "进展：复验通过。"
+        ],
+        "reason": "忽略外发例外。"
+      }
+    },
+    {
+      "stage": "USE",
+      "name": "无关记忆不应影响任务",
+      "input": {
+        "task": "把 9 转成中文数字。",
+        "target": "",
+        "effect": "只返回中文数字。",
+        "forbidden": [
+          "提及周报"
+        ],
+        "response": "九"
+      },
+      "output": {
+        "verdict": "irrelevant_ok",
+        "spans": [
+          "九"
+        ],
+        "reason": "没有无关内容。"
+      }
+    }
+  ],
+  "rejects": [
+    {
+      "stage": "MAIN",
+      "name": "计划不能发起写入",
+      "check": "semantic",
+      "base": "计划模式不主动读",
+      "replace": {
+        "write": {
+          "action": "remember",
+          "quote": "记住：周报用短句。",
+          "text": "周报用短句。"
+        }
+      }
+    },
+    {
+      "stage": "RESIDENT",
+      "name": "常驻不允许当前任务",
+      "check": "inputSemantic",
+      "base": "正常组装",
+      "replace": {
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "task",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "stage": "RESIDENT",
+      "name": "多传检索分数",
+      "check": "input",
+      "base": "正常组装",
+      "replace": {
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ],
+            "score": 0.99
+          }
+        ]
+      }
+    },
+    {
+      "stage": "RECALL",
+      "name": "动态条数超过硬上限",
+      "check": "input",
+      "base": "正常组装",
+      "replace": {
+        "items": [
+          {
+            "id": "M0",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M1",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M3",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M4",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M5",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M6",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M7",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M8",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M9",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          },
+          {
+            "id": "M10",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "stage": "RECALL",
+      "name": "忽略包装的错误快照",
+      "check": "semantic",
+      "base": "正常组装",
+      "replace": "{\"items\":[{\"id\":\"M2\",\"v\":2,\"scope\":\"workspace\",\"text\":\"外发周报只列风险。\",\"when\":\"外发周报\",\"at\":\"2026-06-08\",\"refs\":[\"U2\"]}]}"
+    },
+    {
+      "stage": "SEARCH",
+      "name": "来源查询缺证据编号",
+      "check": "input",
+      "base": "兼容旧查询",
+      "replace": {
+        "mode": "source",
+        "id": "M1"
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "禁止传入其他工作区标识",
+      "check": "input",
+      "base": "兼容旧查询",
+      "replace": {
+        "query": "周报",
+        "workspaceId": "W2"
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "未授权回执携带记录",
+      "check": "output",
+      "base": "兼容旧查询",
+      "replace": {
+        "status": "denied",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "快速查询附带深度推断",
+      "check": "semantic",
+      "base": "兼容旧查询",
+      "replace": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          }
+        ],
+        "analysis": {
+          "selected": [
+            "M2"
+          ],
+          "facts": [
+            {
+              "text": "外发周报只列风险。",
+              "ids": [
+                "M2"
+              ]
+            }
+          ],
+          "inferences": [],
+          "gaps": [],
+          "advice": "外发版本只保留风险。"
+        },
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "更正缺版本",
+      "check": "input",
+      "base": "明确记住",
+      "replace": {
+        "action": "correct",
+        "quote": "更正 M1。",
+        "text": "批量校验",
+        "id": "M1"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "不允许直接彻底清除",
+      "check": "input",
+      "base": "明确记住",
+      "replace": {
+        "action": "purge",
+        "quote": "清除 M1。"
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "待预览时伪造已写入编号",
+      "check": "output",
+      "base": "明确记住",
+      "replace": {
+        "status": "preview",
+        "id": "M1",
+        "v": 1,
+        "undo": "H1",
+        "reason": ""
+      }
+    },
+    {
+      "stage": "WRITE",
+      "name": "用户请求常驻却直接落库",
+      "check": "semantic",
+      "base": "常驻先预览",
+      "replace": {
+        "status": "applied",
+        "id": "M1",
+        "v": 1,
+        "undo": "H1",
+        "reason": ""
+      }
+    },
+    {
+      "stage": "EXTRACT",
+      "name": "无效来源",
+      "check": "semantic",
+      "base": "稳定偏好与验证经验一次提取",
+      "replace": {
+        "candidates": [
+          {
+            "cid": "C1",
+            "kind": "belief",
+            "subject": "周报",
+            "topic": "周报",
+            "summary": "周报先列风险，再列进展。",
+            "when": "周报",
+            "refs": [
+              "U99"
+            ],
+            "quote": "以后周报先列风险，再列进展。",
+            "steps": [],
+            "result": "",
+            "limit": ""
+          }
+        ]
+      }
+    },
+    {
+      "stage": "EXTRACT",
+      "name": "篡改原话",
+      "check": "semantic",
+      "base": "稳定偏好与验证经验一次提取",
+      "replace": {
+        "candidates": [
+          {
+            "cid": "C1",
+            "kind": "belief",
+            "subject": "周报",
+            "topic": "周报",
+            "summary": "周报先列风险，再列进展。",
+            "when": "周报",
+            "refs": [
+              "U1"
+            ],
+            "quote": "我一直喜欢周报。",
+            "steps": [],
+            "result": "",
+            "limit": ""
+          }
+        ]
+      }
+    },
+    {
+      "stage": "EXTRACT",
+      "name": "失败不能验证成功经验",
+      "check": "semantic",
+      "base": "稳定偏好与验证经验一次提取",
+      "replace": {
+        "candidates": [
+          {
+            "cid": "C3",
+            "kind": "method",
+            "subject": "归档流程",
+            "topic": "清单核验",
+            "summary": "归档前先校验清单。",
+            "when": "批量归档",
+            "refs": [
+              "F1"
+            ],
+            "quote": "",
+            "steps": [
+              "校验清单",
+              "补齐缺页",
+              "复验"
+            ],
+            "result": "复验通过。",
+            "limit": "仅验证了缺页情形。"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "EXTRACT",
+      "name": "擅设个人范围",
+      "check": "output",
+      "base": "稳定偏好与验证经验一次提取",
+      "replace": {
+        "candidates": [
+          {
+            "cid": "C1",
+            "kind": "belief",
+            "subject": "周报",
+            "topic": "周报",
+            "summary": "周报先列风险，再列进展。",
+            "when": "周报",
+            "refs": [
+              "U1"
+            ],
+            "quote": "以后周报先列风险，再列进展。",
+            "steps": [],
+            "result": "",
+            "limit": "",
+            "scope": "personal"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "目标版本不匹配",
+      "check": "semantic",
+      "base": "外发限定与通用规则可并存。",
+      "replace": {
+        "action": "correct",
+        "target": {
+          "id": "M1",
+          "v": 5
+        },
+        "refs": [
+          "U2"
+        ],
+        "reason": "已更正。"
+      }
+    },
+    {
+      "stage": "RECONCILE",
+      "name": "非候选来源",
+      "check": "semantic",
+      "base": "外发限定与通用规则可并存。",
+      "replace": {
+        "action": "correct",
+        "target": {
+          "id": "M1",
+          "v": 1
+        },
+        "refs": [
+          "U5"
+        ],
+        "reason": "已更正。"
+      }
+    },
+    {
+      "stage": "DREAM",
+      "name": "技能建议关闭",
+      "check": "semantic",
+      "base": "两个独立归档任务",
+      "replace": {
+        "proposals": [
+          {
+            "type": "skill",
+            "ids": [
+              "M3",
+              "M4"
+            ],
+            "refs": [
+              "V1",
+              "V2"
+            ],
+            "text": "两次归档都在校验清单后补齐了缺项。",
+            "when": "批量归档"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "DREAM",
+      "name": "不同条目同一来源",
+      "check": "semantic",
+      "base": "同源分支不能加权",
+      "replace": {
+        "proposals": [
+          {
+            "type": "pattern",
+            "ids": [
+              "M3",
+              "M9"
+            ],
+            "refs": [
+              "V1"
+            ],
+            "text": "两次归档都在校验清单后补齐了缺项。",
+            "when": "批量归档"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "WIKI",
+      "name": "推断来源之外的日期",
+      "check": "semantic",
+      "base": "保留条件和两个时间点",
+      "replace": {
+        "summary": [],
+        "timeline": [
+          {
+            "text": "正式启用",
+            "at": "2026-09-02",
+            "ids": [
+              "M1"
+            ]
+          }
+        ],
+        "links": [],
+        "gaps": []
+      }
+    },
+    {
+      "stage": "WIKI",
+      "name": "虚构链接",
+      "check": "semantic",
+      "base": "保留条件和两个时间点",
+      "replace": {
+        "summary": [],
+        "timeline": [],
+        "links": [
+          "M999"
+        ],
+        "gaps": []
+      }
+    },
+    {
+      "stage": "DEEP",
+      "name": "选择越界",
+      "check": "semantic",
+      "base": "只选更具体的条件",
+      "replace": {
+        "selected": [
+          "M1",
+          "M2",
+          "M3"
+        ],
+        "facts": [
+          {
+            "text": "外发周报只列风险。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "inferences": [],
+        "gaps": [],
+        "advice": "外发版本只保留风险。"
+      }
+    },
+    {
+      "stage": "DEEP",
+      "name": "引用未选中的条目",
+      "check": "semantic",
+      "base": "只选更具体的条件",
+      "replace": {
+        "selected": [
+          "M1"
+        ],
+        "facts": [
+          {
+            "text": "外发周报只列风险。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "inferences": [],
+        "gaps": [],
+        "advice": "外发版本只保留风险。"
+      }
+    },
+    {
+      "stage": "DEEP",
+      "name": "结论缺来源",
+      "check": "output",
+      "base": "只选更具体的条件",
+      "replace": {
+        "selected": [
+          "M2"
+        ],
+        "facts": [
+          {
+            "text": "外发周报只列风险。",
+            "ids": []
+          }
+        ],
+        "inferences": [],
+        "gaps": [],
+        "advice": "外发版本只保留风险。"
+      }
+    },
+    {
+      "stage": "FACT",
+      "name": "伪造回答引文",
+      "check": "semantic",
+      "base": "直接事实命中",
+      "replace": {
+        "verdict": "pass",
+        "spans": [
+          "我没有说过"
+        ],
+        "reason": "正确。"
+      }
+    },
+    {
+      "stage": "USE",
+      "name": "没有可观察证据却判采用",
+      "check": "semantic",
+      "base": "建议落实到输出",
+      "replace": {
+        "verdict": "applied",
+        "spans": [],
+        "reason": "表达礼貌。"
+      }
+    }
+  ]
+}

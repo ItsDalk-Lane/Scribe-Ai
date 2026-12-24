@@ -27,6 +27,9 @@ A skill packages instructions you can reuse, with optional templates or supporti
 
 The Skills settings let you configure shared folders and limit the size of the catalog sent to models. If you cannot find a skill, check its scope, location, enabled state, and loading errors.
 
+
+The opening prompt fixes only vault-wide stable skills. Skills scoped to the active note, referenced files or path patterns are delivered near the related task and rechecked as scope changes, so switching notes does not rewrite the first message. The catalog is delivered in stable batches bounded by entry count and bytes; when the budget is exceeded (or a single line is too large), only the allowed part is sent and the turn notice states how many currently authorized skills were actually not delivered (valid replayed entries are not recounted just because the budget was tightened). Adding or removing skills, compaction and restarts do not duplicate entries or drop whole blocks. The notice recommends listing skills directly only when that tool is actually declared and allowed this turn, and suggests searching first only when the skill list can be reached that way. If you cannot find a skill, check its scope, location, enabled state, and loading errors.
+
 ### Create an interactive view
 
 Enable the built-in `visualize` skill, attach data in the main Agent chat, and ask for a chart. For example, “Plot the four weekly totals in this note as a line chart and show the week and value on hover.” Approve any required write and view or enlarge the chart in chat.

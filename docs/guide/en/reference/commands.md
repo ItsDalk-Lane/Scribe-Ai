@@ -11,13 +11,13 @@ Open **Obsidian Settings → Scribe Ai**.
 | Tab | Settings |
 | --- | --- |
 | General | Placement of chat and panels, confirmation for deletion and archiving, smooth caret, media output folders, and Windows shell choice |
-| Personalization | Vault instructions, trusted folder instructions, and long-term memory |
-| Models | Providers, credentials, protocols, model capabilities, and context limits |
-| Services | Media, document analysis, web search, completion, quick actions, and annotations |
+| Personalization | Vault instructions, trusted folder instructions, long-term memory switch, and entries to open the memory center and long-term memory settings |
+| Models | Providers, credentials, protocols, embedding options and testing, model capabilities, and context limits |
+| Services | Media, document analysis, web search, local knowledge base, history search, completion, quick actions, and annotations |
 | Skills | View, enable, create, or import skills, shared directories, and skill catalog limits |
 | Subagents | Delegation modes, lower-cost read-only routing, concurrency, depth, and roles |
 | MCP | Add, import, or export servers, enable individual tools, and control how definitions are loaded |
-| Advanced | Model proxy, command permissions, app data and logs, retention, tool concurrency, caching, and plugin version |
+| Advanced | Built-in model installation and removal, model proxy, command permissions, app data and logs, retention, tool concurrency, caching, and plugin version |
 
 ## Slash commands
 
@@ -30,6 +30,7 @@ Type `/` at the start of the composer to see the commands available there. Some 
 | `/plan [task]` | Switch to Plan mode, optionally sending the task | Agent |
 | `/goal [objective]` | Start a goal, or use `edit`, `pause`, `resume`, and `clear` | Agent |
 | `/review [instruction]` | Review a note or recorded changes | Agent |
+| `/knowledge [question]` | Search the authorized local knowledge base and answer with sources. Supports `deep` retrieval. Aliases `/kb`, `/知识库`, and `/知識庫` | Agent and regular |
 | `/diff` | View recorded file changes | Agent |
 | `/approve` | Inspect a blocked operation and allow one eligible retry | Agent |
 | `/skills` | Browse and select skills | Agent and Agent side chat |
@@ -44,11 +45,11 @@ Type `/` at the start of the composer to see the commands available there. Some 
 | `/config` | Open plugin settings | Agent and regular |
 | `/clear [title]` | Start a new chat with an optional title | Agent and regular |
 
-For example, use `/export Research/Interview Notes.md`. Create the parent folder first. Choose another filename if it already exists.
+For example, use `/export Research/Interview Notes.md`. Create the parent folder first. Choose another filename if it already exists. For example, enter `/knowledge deep termination clauses` to search the knowledge base. A manual command runs its lookup once before the first model request, returns the tool message first, and then lets the model answer from verified excerpts.
 
 ## Obsidian command palette and ribbon
 
-Search the command palette for **Scribe Ai** to find **Open agent chat**, **Manage background assistants**, and **View annotations whose note is missing**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
+Search the command palette for **Scribe Ai** to find **Open agent chat**, **Manage background assistants**, **View annotations whose note is missing**, **Open memory center**, and **Open long-term memory settings**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
 
 ![① Open the Obsidian command palette and search for Scribe Ai. ② Select Manage background assistants to see subtasks that need attention.](../../../readme/en/commands-command-palette.png)
 
