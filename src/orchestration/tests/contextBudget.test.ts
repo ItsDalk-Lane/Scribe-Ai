@@ -238,9 +238,9 @@ void test('本地窄范围任务补入已使用的读取能力，查询无匹配
 	};
 	assert.deepEqual(await visible(), ['Read', 'search_tools']);
 	append('search_tools', '{"tools":[{"name":"Grep","direct":true}]}');
-	assert.deepEqual(await visible(), ['Read', 'Grep', 'search_tools']);
+	assert.deepEqual(await visible(), ['Grep', 'Read', 'search_tools']);
 	append('Grep', '附件.md');
-	assert.deepEqual(await visible(), ['Read', 'Grep', 'search_tools']);
+	assert.deepEqual(await visible(), ['Grep', 'Read', 'search_tools']);
 	append('search_tools', '没有更多匹配的按需工具。');
 	assert.ok((await visible()).includes('Glob'));
 });
@@ -927,8 +927,10 @@ void test('聚焦任务临时隐藏目录不写入撤销事件，下一轮仍可
 		await result.beforeSend?.('https://fixture.test/chat');
 		return result.messages.map(promptText).join('\n');
 	};
-	assert.match(await build('分析工作需求'), /校稿：核对事实[\s\S]*排版助手/u);
-	assert.doesNotMatch(await build('不要使用工具，直接说结论'), /排版助手|核对事实|目录已撤销/u);
+	const delivered = await build('分析工作需求');
+	assert.match(delivered, /<available-skills>[\s\S]*校稿：核对事实[\s\S]*<available-subagents>[\s\S]*排版助手/u);
+	// 已交付过的目录保持在原前缀位置；聚焦或显式禁用工具不再让目录忽隐忽现。
+	assert.match(await build('不要使用工具，直接说结论'), /校稿：核对事实[\s\S]*排版助手/u);
 	assert.equal(checkpoints.filter(item => item.section.text.includes('目录已撤销')).length, 0);
 	assert.match(await build('继续工作'), /校稿：核对事实[\s\S]*排版助手/u);
 	guidance = '';
@@ -1280,21 +1282,24 @@ void test('数据结构随明确选中的整目录提供，限制范围、排除
 	assert.match(JSON.stringify(narrative.messages), /data\.items\(data\.tables\.json,/u);
 	assert.doesNotMatch(JSON.stringify(narrative.messages), /value-of-tag/u);
 	assert.match(JSON.stringify(narrative.messages), /INSIDE each group/u);
-	assert.match(JSON.stringify(compute?.inputSchema), /byId\.has\(id\) → boolean/u);
+	// 声明保持稳定完整；按任务的示例和规则只放在本轮尾部提示里。
+	assert.match(JSON.stringify(compute?.inputSchema), /"source"/u);
+	assert.match(JSON.stringify(compute?.inputSchema), /"deliver"/u);
+	assert.match(JSON.stringify(compute?.inputSchema), /"verify"/u);
+	assert.match(JSON.stringify(narrative.messages), /byId\.has\(id\) → boolean/u);
 	assert.match(JSON.stringify(narrative.messages), /data\.assert\(byId\.has\(id\)/u);
-	assert.doesNotMatch(JSON.stringify(compute?.inputSchema), /deliver/u);
 	for (const term of ['data.group(', 'data.index(', 'data.field(', 'data.selector(', 'pick.finish()']) {
-		assert.ok(JSON.stringify(compute?.inputSchema).includes(term), term);
+		assert.ok(JSON.stringify(narrative.messages).includes(term), term);
 	}
 	assert.doesNotMatch(narrative.system ?? '', /exact JSON answer/u);
 	assert.match(JSON.stringify(narrative.messages), /small bounded search/u);
-	assert.doesNotMatch(JSON.stringify(compute?.inputSchema), /data\.select\(/u);
+	assert.doesNotMatch(JSON.stringify(narrative.messages), /data\.select\(/u);
 	const ready = await builder.build(ctx, [taskMessage(ctx.task.request),
 		{ role: 'assistant', content: '', toolCalls: [{ id: 'compute', name: 'run_code', input: { source: { path: 'scope' }, code: 'return 1' } }] },
 		{ role: 'tool', toolName: 'run_code', toolCallId: 'compute', content: '{"result":1}' }], dialogBudget(100_000));
 	assert.deepEqual(ready.tools.map(t => t.name).sort(), ['run_code', 'search_tools']);
 	assert.doesNotMatch(JSON.stringify(ready.messages), /small bounded search/u);
-	assert.match(ready.system ?? '', /requested format/u);
+	assert.match(JSON.stringify(ready.messages), /requested format/u);
 	assert.match(JSON.stringify(ready.messages), /unconfirmed/u);
 	const independently = JSON.stringify((await build(summary('请分两次独立调用并复算'))).messages);
 	assert.match(independently, /requested verification procedure/u);
@@ -1310,7 +1315,7 @@ void test('数据结构随明确选中的整目录提供，限制范围、排除
 	assert.doesNotMatch(mixed, /parsed rows:|Nested item totals/u);
 	children.splice(0, repeated.length);
 	const english = await build('Analyze all data files in "scope". Group by field and choose the best per group. Read only.');
-	assert.match(JSON.stringify(english.tools.find(t => t.name === 'run_code')?.inputSchema), /data\.select\(/u);
+	assert.match(JSON.stringify(english.messages), /data\.select\(/u);
 	assert.doesNotMatch(JSON.stringify(english.messages), /byId\.has/u);
 	for (const rule of ['失效的优惠券排除', '排除无效记录', '禁止重复累计字段中标记的支出', '缺席的成员排除后再汇总']) {
 		assert.match(JSON.stringify((await build(summary(rule))).messages), /caseNumber/u, rule);
@@ -1339,21 +1344,23 @@ void test('数据结构随明确选中的整目录提供，限制范围、排除
 	assert.match(text, /dayCode/u);
 	assert.doesNotMatch(text, /value-of-|nestedSecret|outsideSecret/u);
 	const script = request.tools.find(tool => tool.name === 'run_code');
-	assert.deepEqual(script?.inputSchema.required, ['source', 'code', 'intent']);
-	assert.doesNotMatch(script?.description ?? '', /tools\.TextFiles/u);
+	assert.deepEqual(script?.inputSchema.required, ['intent']);
+	assert.match(JSON.stringify(script?.inputSchema.properties), /"source"/u);
+	assert.match(JSON.stringify(script?.inputSchema.properties), /"verify"/u);
+	assert.match(script?.description ?? '', /tools\.TextFiles/u);
 	assert.ok(!request.tools.some(tool => tool.name === 'Write'));
 	await request.beforeSend?.('https://fixture.test/chat');
 	const afterListing = await builder.build(ctx, [taskMessage(ctx.task.request),
 		{ role: 'assistant', content: '', toolCalls: [{ id: 'list', name: 'Glob', input: { path: 'scope', pattern: '*' } }] },
 		{ role: 'tool', toolName: 'Glob', toolCallId: 'list', content: 'scope/log.jsonl' }], dialogBudget(100_000));
-	assert.deepEqual(afterListing.tools.find(t => t.name === 'run_code')?.inputSchema.required, ['source', 'code', 'intent']);
+	assert.deepEqual(afterListing.tools.find(t => t.name === 'run_code')?.inputSchema.required, ['intent']);
 	const recover = (message: string, id = 'calc') => builder.build(ctx, [
 		taskMessage(ctx.task.request),
 		{ role: 'assistant', content: '', toolCalls: [{ id, name: 'run_code', input: { source: { path: 'scope' }, code: 'return data.values' } }] },
 		{ role: 'tool', toolName: 'run_code', toolCallId: 'calc', content: message, isError: true },
 	], dialogBudget(100_000));
 	const retry = await recover('Results differ with reversed file order.');
-	assert.deepEqual(retry.tools.find(t => t.name === 'run_code')?.inputSchema.required, ['source', 'code', 'intent']);
+	assert.deepEqual(retry.tools.find(t => t.name === 'run_code')?.inputSchema.required, ['intent']);
 	assert.match(JSON.stringify(retry.messages), /No valid answer yet/u);
 	assert.doesNotMatch(JSON.stringify((await recover('File not found')).messages), /No valid answer yet/u);
 	assert.doesNotMatch(JSON.stringify((await recover('Compilation failed', 'other')).messages), /No valid answer yet/u);

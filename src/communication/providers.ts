@@ -108,6 +108,8 @@ import type {
 } from '../types';
 
 import { promptText } from '../orchestration/context/promptXml';
+import type { ToolTransport } from '../tools/toolWindow';
+import { applyAnthropicDeferredToolSearch, supportsAnthropicDeferredToolSearch } from './anthropicToolSearch';
 
 // 文件上传与解析最多各用 120 秒，模型请求的默认首字节超时不适用于这个端点。
 const fileUploadFetch = createNodeFetch(undefined, {
@@ -118,7 +120,13 @@ const fileUploadFetch = createNodeFetch(undefined, {
 function toPiMessage(message: Message, images?: ImageContent[]): PiMessage {
 	const timestamp = Date.now();
 	const text = promptText(message);
-	if (message.role === 'system') return { role: 'system', content: text, timestamp };
+	if (message.role === 'system') return {
+		role: 'system', content: text, timestamp,
+		...(message.toolsAdded?.length && { toolsAdded: message.toolsAdded.map(({ name, description, inputSchema }) => ({
+			name, description, parameters: inputSchema,
+		})) }),
+		...(message.toolsRemoved?.length && { toolsRemoved: message.toolsRemoved.map((name) => ({ name })) }),
+	};
 	if (message.role === 'user') return { role: 'user', content: images?.length
 		? [...(text ? [{ type: 'text' as const, text: text }] : []), ...images] : text, timestamp };
 	if (message.role === 'tool') {
@@ -156,6 +164,50 @@ function toPiMessage(message: Message, images?: ImageContent[]): PiMessage {
 		stopReason: message.toolCalls?.length ? 'toolUse' : 'stop',
 		timestamp,
 	};
+}
+
+/** 按最终解析出的模型能力决定声明方式，不能只按服务商或协议名字猜。 */
+export function toolTransportForModel(model: Pick<Model<Api>, 'api' | 'compat'>): ToolTransport {
+	const compat = model.compat as Record<string, unknown> | undefined;
+	const mid = compat?.supportsMidConvoSystemMessages === true;
+	switch (model.api) {
+		case 'anthropic-messages':
+			return mid && compat?.supportsMidConvoToolChanges === true ? 'native-changes' : 'flat';
+		case 'openai-responses':
+		case 'azure-openai-responses':
+		case 'openai-codex-responses':
+			// 与本地 openai-responses-shared 的 getResponsesToolSupport 一致：
+			// additional_tools 需要 mid，而 tool search 本身就是增量追加能力。
+			if (mid && compat?.supportsAdditionalTools === true) return 'native-changes';
+			if (compat?.supportsToolSearch === true) return 'native-additions';
+			return 'flat';
+		case 'openai-completions':
+			return mid && compat?.supportsMidConvoToolAdditions === true ? 'native-additions' : 'flat';
+		default:
+			return 'flat';
+	}
+}
+
+const incrementalToolCompatKeys = [
+	'supportsMidConvoToolChanges', 'supportsMidConvoToolAdditions', 'supportsAdditionalTools', 'supportsToolSearch',
+] as const;
+
+/** 改写地址或 cloneFrom 后只撤销未确认的增量工具能力，其它推理、严格模式等兼容项保持原样。 */
+function stripUnconfirmedIncrementalToolCompat(compat: Model<Api>['compat']): Model<Api>['compat'] | undefined {
+	if (!compat) return compat;
+	const record = compat as Record<string, unknown>;
+	if (!incrementalToolCompatKeys.some((key) => record[key] === true)) return compat;
+	const next = { ...record };
+	for (const key of incrementalToolCompatKeys) delete next[key];
+	return next;
+}
+
+function openAiGpt54OrLater(id: string): boolean {
+	const match = /^gpt-(\d+)(?:\.(\d+))?(?:$|[-_])/iu.exec(id);
+	if (!match) return false;
+	const major = Number(match[1]);
+	const minor = Number(match[2] ?? 0);
+	return major > 5 || (major === 5 && minor >= 4);
 }
 
 function toContext(request: ModelRequest, toolsEnabled: boolean, images?: Map<number, ImageContent[]>): Context {
@@ -641,6 +693,29 @@ export function createModelService(
 		return !registered.has(providerId) && !override?.baseUrl
 			&& !(provider && configured && normalizeModelAddress(configured) !== normalizeModelAddress(providerBaseUrl(provider)));
 	};
+	const confirmedOfficialRoute = (providerId: string, provider: Provider<Api>, exact: Model<Api> | undefined,
+		override: ModelOverride | undefined, api: string) => Boolean(exact && provider
+		&& builtinProviderIds.has(providerId) && !extraProviderIds.has(providerId) && !additionalProviderIds.has(providerId)
+		&& !registered.has(providerId) && ownConnection(providerId, provider, override)
+		&& exact.provider === providerId && exact.api === api);
+	/** 仅已确认的 OpenAI 官方 Responses 路由补客户端 tool_search 能力，保留更强的已有 compat。 */
+	const routeCompat = (providerId: string, provider: Provider<Api>, exact: Model<Api> | undefined,
+		override: ModelOverride | undefined, api: string): Model<Api>['compat'] | undefined => {
+		if (!exact || exact.api !== api) return undefined;
+		const confirmed = confirmedOfficialRoute(providerId, provider, exact, override, api);
+		let compat = exact.compat;
+		if (confirmed && providerId === 'openai' && exact.api === 'openai-responses' && api === 'openai-responses'
+			&& openAiGpt54OrLater(exact.id)
+			&& (exact.compat as Record<string, unknown> | undefined)?.supportsMidConvoSystemMessages === true
+			&& (exact.compat as Record<string, unknown> | undefined)?.supportsToolSearch !== true) {
+			compat = { ...(exact.compat ?? {}), supportsToolSearch: true };
+		}
+		return confirmed ? compat : stripUnconfirmedIncrementalToolCompat(compat);
+	};
+	const anthropicDeferredRoute = (providerId: string, provider: Provider<Api> | undefined, override: ModelOverride | undefined,
+		model: Model<Api> | undefined) => Boolean(provider && model && providerId === 'anthropic' && !registered.has(providerId)
+		&& ownConnection(providerId, provider, override) && model.api === 'anthropic-messages'
+		&& supportsAnthropicDeferredToolSearch(model.id, model.compat as Record<string, unknown> | undefined));
 
 	/** 能否关闭推理：本连接的目录说明优先；官方连接沿用本服务商的内置记录；自建、另填地址或手动添加的型号看任一内置服务商的同名记录。 */
 	function offSupport(providerId: string, id: string, details: ModelCatalogDetails | undefined, exact: Model<Api> | undefined, own: boolean) {
@@ -677,9 +752,10 @@ export function createModelService(
 			details?.loadedContextWindow,
 		);
 		const knownMaxTokens = override?.maxTokens || details?.maxTokens || knownBundled?.maxTokens || 0;
+		const compat = exact ? routeCompat(providerId, provider, exact, override, api) : undefined;
 		const model: Model<Api> = exact
 			? {
-				...exact, api, baseUrl, ...(exact.api !== api && { compat: undefined }),
+				...exact, api, baseUrl, ...(exact.api !== api ? { compat: undefined } : compat !== exact.compat ? { compat } : {}),
 				contextWindow: knownContextWindow,
 				maxTokens: knownMaxTokens || PROTOCOL_REQUIRED_MAX_TOKENS_FALLBACK,
 			}
@@ -1058,6 +1134,62 @@ export function createModelService(
 			return response;
 		};
 		const fetchModel = confirmedFetch;
+		const anthropicDeferredToolSearch = anthropicDeferredRoute(request.providerId, provider, route.override, model);
+		const deferredToolCandidates = request.toolSearchDeferred === undefined ? undefined : new Set(request.toolSearchDeferred);
+		const shapePayload: NonNullable<SimpleStreamOptions['onPayload']> = async (payload, activeModel) => {
+			const outgoing = await onPayload?.(payload, activeModel);
+			let final = outgoing ?? payload;
+			if (anthropicDeferredToolSearch) final = applyAnthropicDeferredToolSearch(final, deferredToolCandidates);
+			// 在稳定内容边界补滚动缓存断点：尾部临时提示上的断点移到它们之前（仅 Anthropic、未达 4 断点上限时生效）。
+			let transientEnd = request.messages.length;
+			while (transientEnd > 0 && request.messages[transientEnd - 1]!.transient) transientEnd--;
+			const transientTail = transientEnd < request.messages.length
+				? request.messages.slice(transientEnd).map((message) => promptText(message)) : undefined;
+			pendingTransientTail = transientTail;
+			const residentMessage = activeModel.api === 'anthropic-messages'
+				? request.messages.find((message) => message.role === 'user' && message.residentMemory === true) : undefined;
+			const residentMemoryMessage = residentMessage
+				? findAnthropicMessageByText(final, 'user', promptText(residentMessage)) : undefined;
+			const previousBaseline = prefixHost?.previousBaseline;
+			const preview = (previousBaseline && previousBaseline.route === routeKey)
+				|| (activeModel.api === 'anthropic-messages' && request.sessionId && threadMirrors.has(request.sessionId))
+				? preparePrefixPayload(final, { api: activeModel.api, route: routeKey }) : undefined;
+			let previousBreakpoints: { position: number; fingerprint: string }[] = [];
+			if (previousBaseline && previousBaseline.route === routeKey) {
+				// 与首差异比对各用同一保守判定：同路由、同档位、同系统、同常驻工具，且工具表只做合法尾部延迟追加；
+				// 历史内容本身再由断点指纹逐项复核。
+				if (preview && canReusePreviousBreakpoints(previousBaseline, preview)) {
+					previousBreakpoints = messageBreakpointReferences(previousBaseline.cacheBreakpoints);
+				}
+			}
+			// 线程增量续接只发送后缀：按镜像的线程状态确认本次确实会续接，并告诉断点排布哪些消息会被裁去。
+			let threadContinue: { prefixMessages: number } | undefined;
+			if (activeModel.api === 'anthropic-messages' && request.sessionId && options.disableContinuation !== true && preview) {
+				const mirror = threadMirrors.get(request.sessionId);
+				const prefixCount = mirror ? mirror.messageCount + 1 : -1;
+				if (mirror && preview.messageCount > prefixCount && preview.itemHashes.length >= mirror.messageCount
+					&& preview.itemBlockCounts?.length === preview.messageCount) {
+					const subsetHash = createHash('sha256')
+						.update(`msgs:${mirror.messageCount}:${preview.itemHashes.slice(0, mirror.messageCount).join(':')}`)
+						.digest('hex').slice(0, 32);
+					const messages = (final as Record<string, unknown>).messages;
+					const reply = Array.isArray(messages) ? messages[mirror.messageCount] as Record<string, unknown> | undefined : undefined;
+					const optionsMatch = preview.systemHash === mirror.systemHash && preview.toolsHash === mirror.toolsHash
+						&& Object.entries(preview.optionHashes).every(([category, hash]) =>
+							category === 'media' || mirror.optionHashes[category] === hash);
+					if (subsetHash === mirror.messagesHash && reply?.role === 'assistant' && optionsMatch) {
+						threadContinue = { prefixMessages: prefixCount };
+					}
+				}
+			}
+			final = addRollingCacheBreakpoint(final, activeModel.api, {
+				...(transientTail ? { transientTail } : {}),
+				...(previousBreakpoints.length ? { previous: previousBreakpoints } : {}),
+				...(residentMemoryMessage !== undefined && { residentMemoryMessage }),
+				...(threadContinue && { threadContinue }),
+			});
+			return final === payload ? outgoing : final;
+		};
 		const options: SimpleStreamOptions = {
 			...(file && { apiKey: file.apiKey }),
 			signal: controller.signal,
@@ -1461,16 +1593,23 @@ export function createModelService(
 				specialized.add(id);
 				return false;
 			});
-			return {
+			return supplementEmbeddings(providerId, baseUrl, {
 				models: modelIds,
 				source,
 				specializedModels: source === 'bundled' ? undefined : [...specialized],
 				details,
 				partial: official?.partial,
 				...(notices && { notices }),
-			};
+			}, official);
 		},
 		listCustomModels: readCustomModelCatalog,
+		toolTransport: (selection) => {
+			const route = requestModel(selection.providerId, selection.model);
+			if (!route.model) return 'flat';
+			const mode = toolTransportForModel(route.model);
+			return mode === 'flat' && anthropicDeferredRoute(selection.providerId, route.provider, route.override, route.model)
+				? 'native-deferred' : mode;
+		},
 		modelCapabilities: (providerId, id) => {
 			const route = requestModel(providerId, id);
 			if (!route.model) return { structuredOutput: false, imageInput: false };

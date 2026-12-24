@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import type { Context } from '@earendil-works/pi-ai';
 import { matchedMemoryPrefix, promptMessage, promptText } from '../../orchestration/context/promptXml';
 import type { Message, ModelRequest } from '../../types';
@@ -52,4 +53,32 @@ void test('context composition counts authorized outgoing content and names the 
 	const minimal = contextComposition(request, { messages: outgoing.messages.slice(0, 1), tools: [] });
 	assert.equal(minimal.mcpTools, undefined);
 	assert.equal(minimal.weights.systemTools, undefined);
+});
+
+
+void test('增量工具事件按工具定义计重，不挤占或错位后续消息归属', () => {
+	const added = { name: 'mcp__server__lookup', description: 'Lookup fixture', parameters: { type: 'object', properties: { q: { type: 'string' } } } };
+	const messages: Message[] = [
+		{ role: 'user', content: 'Do the task.' },
+		{ role: 'system', content: '', toolsAdded: [{ name: 'mcp__server__lookup', description: 'Lookup fixture', inputSchema: added.parameters }] },
+		{ role: 'user', content: '', promptSections: [{ tag: 'memory-index', text: JSON.stringify({ topic: 'pref', summary: 'Prefer Markdown' }) }] },
+	];
+	const request: ModelRequest = {
+		providerId: 'test', model: 'test', tools: [{ name: 'Read', description: 'Read', inputSchema: { type: 'object' } }],
+		messages, contextSources: { mcpTools: new Map([['mcp__server__lookup', 'server / lookup']]) },
+	};
+	const outgoing: Context = {
+		systemPrompt: 'System.',
+		messages: messages.map((message, index) => message.role === 'system'
+			? { role: 'system' as const, content: '', toolsAdded: [added], timestamp: 0 }
+			: message.role === 'user' && message.promptSections
+				? { role: 'user' as const, content: promptText(message), timestamp: 0 }
+				: { role: 'user' as const, content: message.content, timestamp: 0 }),
+		tools: [{ name: 'Read', description: 'Read', parameters: { type: 'object' } }],
+	};
+	const measured = contextComposition(request, outgoing);
+	assert.deepEqual(measured.mcpTools?.map(({ name }) => name), ['server · lookup']);
+	assert.equal(measured.weights.mcpTools, estimateTextTokens(JSON.stringify(added)));
+	assert.ok(measured.memoryFiles?.some(({ name }) => name === 'pref.txt'));
+	assert.ok(measured.weights.messages! < estimateTextTokens(JSON.stringify(outgoing.messages)), '工具定义不应重复计入普通消息');
 });

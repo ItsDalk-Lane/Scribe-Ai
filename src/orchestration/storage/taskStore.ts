@@ -1145,6 +1145,12 @@ export function createConversationReplay(id: string) {
 				if (item.checkpoint.after > state.messages.length) throw new ConversationRecordError('上下文检查点超出已保存的消息范围。');
 				(run.promptCheckpoints ??= []).push(item.checkpoint);
 				break;
+			case 'tool-window':
+				if (isSavedToolWindow(item.window) && item.window.after <= state.messages.length) (run.toolWindows ??= []).push(item.window);
+				break;
+			case 'context-delivery':
+				if (isSavedContextDelivery(item.delivery) && item.delivery.after <= state.messages.length) (run.deliveries ??= []).push(item.delivery);
+				break;
 			case 'run-summary':
 				if (item.summary.throughMessage > state.messages.length || item.summary.throughMessage <= (run.runSummary?.throughMessage ?? 1)) {
 					throw new ConversationRecordError('任务交接摘要超出已保存的进度范围。');

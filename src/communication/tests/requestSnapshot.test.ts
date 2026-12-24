@@ -91,9 +91,9 @@ void test('请求快照与服务端实收正文逐字段一致，且不含凭据
 	// 系统提示词、工具定义、消息序列都在快照里，可直接对照。
 	const body = snapshot.body as { system: unknown; tools: unknown[]; messages: unknown[]; max_tokens: number };
 	assert.match(JSON.stringify(body.system), /固定的系统提示词全文/u);
-	// SDK 会自行追加占位工具：插件层只传了 1 个，模型实际看到 2 个。快照必须记线上那份。
+	// 改写地址后未确认的增量声明能力已关闭，SDK 不再追加占位工具：插件层传 1 个，线上也是 1 个。
 	assert.equal(body.tools.length, (JSON.parse(received[0]!.body) as { tools: unknown[] }).tools.length);
-	assert.equal(body.tools.length, 2);
+	assert.equal(body.tools.length, 1);
 	assert.equal((body.tools[0] as { name: string }).name, 'Read');
 	assert.match(JSON.stringify(body.messages), /用户原话/u);
 	assert.equal(body.max_tokens, 512);

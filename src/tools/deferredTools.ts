@@ -66,30 +66,6 @@ export function replayDeferredSearch(content: string, builtins: readonly ToolDef
 	}
 }
 
-// 仅消费当前运行的真实工具回执。可见性和权限仍在本次组装时取交集。
-export function discoveredTools(current: readonly Message[]): Set<string> | undefined {
-	// 未检索与检索无结果需要区分，后者应允许模型换一种办法。
-	let result: Set<string> | undefined;
-	// 只查看最近一次模型回复之后的工具回执。并行检索共享下一次调用机会，此后只优先保留实际使用过的工具。
-	for (let i = current.length - 1; i >= 0; i--) {
-		const message = current[i]!;
-		if (message.role === 'assistant') break;
-		if (message.role !== 'tool' || message.toolName !== deferredSearchName) continue;
-		result ??= new Set<string>();
-		if (message.skipped || message.isError || !message.content.startsWith('{')) continue;
-		try {
-			const page = JSON.parse(message.content) as ToolSearchPage;
-			if (!Array.isArray(page.tools)) continue;
-			for (const item of page.tools) {
-				if (!item || typeof item !== 'object' || !('name' in item) || typeof item.name !== 'string') continue;
-				if ('direct' in item && item.direct === true) result.add(item.name);
-				else result.add(deferredInvokeName);
-			}
-		} catch { /* 存量、截断或非结构化结果不恢复定义。 */ }
-	}
-	return result;
-}
-
 /** 自然语言优先匹配用途，精确名避免命中在说明里提及这个工具的其他工具。 */
 function relevance(tool: ToolDefinition, words: string[], conversations: ReadonlySet<string> | undefined): number {
 	const name = tool.name.toLowerCase();
@@ -197,9 +173,12 @@ export function deferredTools(all: () => readonly ToolDefinition[], isBrowserEna
 				const threshold = (ranked[0]?.rank ?? 0) >= 70 ? 50 : 0;
 				const matching = ranked.filter(({ rank }) => rank >= threshold);
 				const batch = matching.slice(offset, offset + 5).map(({ tool }) => {
-					const directBrowser = browserToolNames.has(tool.name) && ctx.app && viewerEnabled(ctx.app);
+					const directBrowser = browserToolNames.has(tool.name) && ctx.app && (isBrowserEnabled ? isBrowserEnabled(ctx.app) : browserAvailable(ctx.app));
 					const directChat = ctx.callOrigin === 'model' && conversationToolNames.has(tool.name);
-					return channel && isDeferredTool(tool.name) && !directBrowser && !directChat ? modelToolSpec(tool) : { name: tool.name, direct: true };
+					const direct = !isDeferredTool(tool.name)
+						|| (browserToolNames.has(tool.name) ? Boolean(directBrowser)
+							: conversationToolNames.has(tool.name) ? Boolean(directChat) : true);
+					return channel && isDeferredTool(tool.name) && !direct ? modelToolSpec(tool) : { name: tool.name, direct: true };
 				});
 				if (offset + batch.length < matching.length) {
 					return searchJson({ tools: batch, offset, nextOffset: offset + batch.length });

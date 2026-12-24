@@ -77,12 +77,23 @@ export interface ModelUsageEvent {
 export interface ConversationMessageSource { conversationId: string; title: string; sideChat?: true; sideChatId?: string }
 
 export interface Message {
+	/** 仅本次请求携带的临时尾部提示；不进入历史，也不作为稳定前缀缓存断点位置。 */
+	transient?: true;
+	/** 只由发送层生成：本次请求的长期记忆常驻独立块，用于缓存断点识别跨轮历史边界；不写入历史。 */
+	residentMemory?: true;
+	reading?: import('./orchestration/semantic/service').ReadingSnapshot;
+	/** 插话等真实输入随消息携带的冻结长期记忆授权，仅作本地授权核对。 */
+	memoryGrant?: TaskMemoryGrant;
 	requestAttempt?: number;
 	requestSend?: number;
 	usageReportStatus?: 'reported' | 'not-reported';
 	conversationSource?: ConversationMessageSource;
 	/** 只由发送层生成，原始消息记录不使用此字段。 */
 	promptSections?: import('./orchestration/context/promptXml').PromptSection[];
+	/** 只由发送层生成的原生工具新增事件，放在首次发现后的消息边界，不写入历史记录。 */
+	toolsAdded?: ToolSpec[];
+	/** 只由发送层生成的原生工具移除事件。 */
+	toolsRemoved?: string[];
 	auditPromptSections?: import('./orchestration/context/promptXml').PromptSection[];
 	/** 原始内容各段的长度，用于在发送时区分指令、所选资料与聊天引文。 */
 	taskPrompt?: { instruction: number; references: number; quotes: number; assignment?: true; notice?: true; approvedPlan?: [number, number] };
@@ -725,6 +736,8 @@ export interface ModelRequest {
 	system?: string;
 	messages: Message[];
 	tools: ToolSpec[];
+	/** 旧版 Claude 延迟工具搜索可引用的窗口新增工具；用于把搜索回执转为 tool_reference。 */
+	toolSearchDeferred?: readonly string[];
 	signal?: AbortSignal;
 	maxTokens?: number;
 	temperature?: number;
@@ -1288,6 +1301,8 @@ export interface ModelService {
 	canRunWithoutReasoning?(this: void, providerId: string, model: string): boolean;
 	modelOrigin?(model: RunContext['model']): string | undefined;
 	contextLimits?(model: RunContext['model']): Pick<ProviderModelInfo, 'contextWindow' | 'maxTokens'> | undefined;
+	/** 最终模型与协议是否支持原生的对话中工具新增/变更事件；只看能力标记，不按服务商名称推断。 */
+	toolTransport?(this: void, model: RunContext['model']): import('./tools/toolWindow').ToolTransport;
 	modelPrice?(model: RunContext['model']): { input: number; output: number; cacheRead: number; cacheWrite: number; endpoint: string } | undefined;
 	login(providerId: string, interaction: AuthInteraction, options?: LoginOptions): Promise<Credential>;
 	listProviderModels(providerId: string, signal?: AbortSignal): Promise<ModelCatalogResult>;
@@ -1939,6 +1954,8 @@ export interface RunContext {
 	/** 独立服务的密钥读取入口；文件解析按槽位直取，不经服务商映射。 */
 	credentials?: Pick<CredentialStore, 'readSecret'>;
 	manualSummary?: string;
+	/** 手动摘要覆盖到的最后任务编号；同一摘要边界重复请求时不反复重整窗口。 */
+	manualSummaryBoundary?: string;
 	skillRun?: SkillRun;
 	subagents?: SubagentToolAccess;
 	subagentId?: string;
@@ -1967,6 +1984,18 @@ export interface RunContext {
 	uiLanguage?: import('./interaction/uiLanguage').UiLanguage;
 	sideChat?: boolean;
 	sideReferenceCount?: number;
+	/** 跨轮复用的工具声明窗口；隔离场景每轮独立宿主。 */
+	toolWindow?: import('./tools/toolWindow').ToolWindowHost;
+	/** 本次请求采用的原生或扁平声明方式。 */
+	toolTransport?: import('./tools/toolWindow').ToolTransport;
+	/** 会话记录里仍有效的工具声明窗口，按记录顺序；由运行入口取自对话快照。 */
+	savedToolWindows?: readonly import('./tools/toolWindow').SavedToolWindow[];
+	/** 请求实际发出后把主聊天的工具声明窗口追加到会话记录。 */
+	recordToolWindow?: (window: import('./tools/toolWindow').SavedToolWindow) => Promise<void>;
+	/** 主聊天跨轮沿用的已交付上下文（记忆提醒、共享待办、附带材料）；隔离场景不提供。 */
+	delivered?: import('./orchestration/context/contextDelivery').DeliveryHost;
+	/** 主会话前缀稳定性诊断与缓存保温记录宿主；子代理、侧聊、审查与辅助调用不提供。 */
+	prefixStability?: PrefixDiagnosticHost;
 	replaySideSkill?: (message: Message) => Promise<string | undefined> | undefined;
 	delegatedRun?: boolean;
 	permissions: PermissionPolicy;

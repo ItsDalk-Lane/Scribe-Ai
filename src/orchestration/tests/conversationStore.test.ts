@@ -466,10 +466,11 @@ void test('archive can be reversed and manual compaction follows the saved fork 
 	const original = await reopened.load(id);
 	assert.equal(original.runs.length, 3);
 	assert.deepEqual(original.manualCompaction, summary);
-	const { history, manualSummary } = conversationHistory(original);
+	const { history, manualSummary, manualSummaryBoundary } = conversationHistory(original);
 	assert.doesNotMatch(JSON.stringify(history), /过时记录/u);
 	assert.match(JSON.stringify(history), /新内容/u);
 	assert.equal(manualSummary, summary.text);
+	assert.equal(manualSummaryBoundary, summary.throughTaskId);
 	assert.equal((await reopened.fork(id, 'old')).manualCompaction, undefined);
 	const branch = await reopened.fork(id, 'middle');
 	assert.deepEqual((await reopened.load(branch.id)).manualCompaction, summary);

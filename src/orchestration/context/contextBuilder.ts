@@ -158,7 +158,7 @@ function bytes(value: unknown): number {
 const messageOverhead = 32;
 
 function messageBytes(message: Message): number {
-	const { role, toolCalls, toolCallId, toolName, isError, rawAssistant } = message;
+	const { role, toolCalls, toolCallId, toolName, isError, rawAssistant, toolsAdded, toolsRemoved } = message;
 	const blocks = rawAssistant?.content.map((block) => {
 		if (block.type !== 'thinking' || block.durationMs === undefined) return block;
 		const { durationMs: _duration, ...sent } = block;
@@ -167,7 +167,83 @@ function messageBytes(message: Message): number {
 	if (blocks) return messageOverhead + bytes(blocks);
 	const extra = promptExpansion(message);
 	const content = extra === undefined ? promptText(message) : message.content;
-	return messageOverhead + (extra ?? 0) + bytes({ role, content, toolCalls, toolCallId, toolName, isError });
+	return messageOverhead + (extra ?? 0) + bytes({ role, content, toolCalls, toolCallId, toolName, isError,
+		...(toolsAdded?.length && { toolsAdded }), ...(toolsRemoved?.length && { toolsRemoved }) });
+}
+
+function insertToolEvents(messages: Message[], events: readonly ToolWindowEvent[]): { messages: Message[]; missing: boolean } {
+	if (!events.length) return { messages, missing: false };
+	const groups = new Map<number, { removed: string[]; tools: ToolSpec[] }>();
+	for (const event of events) {
+		const at = anchorBoundary(messages, event.anchor);
+		if (at === undefined) return { messages, missing: true };
+		const group = groups.get(at) ?? { removed: [], tools: [] };
+		if (event.removed?.length) group.removed.push(...event.removed);
+		if (event.tools?.length) group.tools.push(...event.tools);
+		groups.set(at, group);
+	}
+	const result: Message[] = [];
+	let cursor = 0;
+	for (const index of [...groups.keys()].sort((a, b) => a - b)) {
+		while (cursor < index) result.push(messages[cursor++]!);
+		const group = groups.get(index)!;
+		const removed = [...new Set(group.removed)];
+		if (!group.tools.length && !removed.length) continue;
+		result.push({ role: 'system', content: '',
+			...(group.tools.length && { toolsAdded: group.tools }),
+			...(removed.length && { toolsRemoved: removed }) });
+	}
+	while (cursor < messages.length) result.push(messages[cursor++]!);
+	return { messages: result, missing: false };
+}
+
+function currentTailReserve(messages: readonly Message[], instruction: string): number {
+	let total = 0;
+	for (let index = 1; index < messages.length; index++) {
+		const message = messages[index]!;
+		if (message.role === 'tool') {
+			const directory = toolDirectoryPreview(message);
+			total += directory
+				? messageBytes({ ...message, content: directory.render(1) })
+				: messageBytes({ ...message, content: toolResultPreview(message, instruction, true).render(0) });
+		} else total += messageBytes(message);
+	}
+	return total;
+}
+
+function toolEventReserve(events: readonly ToolWindowEvent[]): number {
+	let total = 0;
+	for (const event of events) {
+		total += messageOverhead + bytes({ role: 'system', content: '',
+			...(event.tools?.length && { toolsAdded: event.tools }),
+			...(event.removed?.length && { toolsRemoved: event.removed }) });
+	}
+	return total;
+}
+
+function parseToolSearchMessages(messages: readonly Message[], fromIndex: number,
+	keys: readonly (string | undefined)[]): { anchor: string; entries: Record<string, unknown>[] }[] {
+	const batches = new Map<string, Record<string, unknown>[]>();
+	for (let index = Math.max(0, fromIndex); index < messages.length; index++) {
+		const message = messages[index]!;
+		if (message.role !== 'tool' || message.skipped || message.isError) continue;
+		if (message.toolName !== deferredSearchName && message.toolName !== 'search_mcp_tools') continue;
+		if (!message.content.startsWith('{')) continue;
+		let page: unknown;
+		try { page = JSON.parse(message.content); } catch { continue; }
+		const tools = page && typeof page === 'object' && Array.isArray((page as { tools?: unknown }).tools)
+			? (page as { tools: unknown[] }).tools : undefined;
+		if (!tools) continue;
+		let end = index;
+		while (end + 1 < messages.length && messages[end + 1]?.role === 'tool') end++;
+		const anchor = keys[end] ?? keys[index];
+		if (!anchor) continue;
+		const entries = tools.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object'
+			&& !Array.isArray(entry) && typeof (entry as { name?: unknown }).name === 'string');
+		if (!entries.length) continue;
+		batches.set(anchor, [...batches.get(anchor) ?? [], ...entries]);
+	}
+	return [...batches.entries()].map(([anchor, entries]) => ({ anchor, entries }));
 }
 
 function historyBytes(messages: Message[]): number {
@@ -678,40 +754,300 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const last = current.at(-1);
 			if (last?.role === 'tool' && last.isError && !last.skipped && typeof last.execution?.exitCode === 'number'
 				&& (last.toolName === 'Bash' || last.toolName === 'PowerShell')) used.add(last.toolName);
+			// 只有显式禁用、只读等隔离模式使用独立窗口；任务聚焦只作为推荐，不重置或收缩已有会话窗口。
+			const toolMode: ToolTransport = ctx.toolTransport ?? 'flat';
+			const eventTransport = toolMode === 'native-changes' || toolMode === 'native-additions';
+			const surface = `${dialog ? 'dialog:' : ''}${noTools ? 'none' : ctx.goalCommand ? 'command' : responseSchema ? 'schema'
+				: ctx.subagents?.inspecting ? 'inspect' : answering ? 'answering' : 'default'}`;
+			// 会话记录里的窗口只在主场景沿用；候选集要按旧窗口里的名称生成，还原定义要等候选集生成之后。
+			const restored = surface === 'default' ? ctx.toolWindow?.restored : undefined;
+			const readWindowState = (): ToolWindowState | undefined => {
+				if (ctx.toolWindow) return surface === 'default'
+					? ctx.toolWindow.state ?? (restored && restoredToolWindow(restored)) : ctx.toolWindow.isolated?.[surface];
+				return localWindows.get(ctx)?.get(surface);
+			};
+			const previousState = readWindowState();
+			const sameLayout = Boolean(previousState && previousState.mode === toolMode && previousState.surface === surface);
+			const reuseWindow = Boolean(previousState && sameLayout);
+			const historyLength = ctx.history?.length ?? 0;
+			const combinedMessages = [...(ctx.history ?? []), ...current];
+			const combinedAnchorKeys = messageAnchorKeys(combinedMessages);
+			const validAnchors = new Set(combinedAnchorKeys.filter((key): key is string => Boolean(key)));
+			const recentUsed = new Set<string>(used);
+			let recentToolCount = 0;
+			for (let index = combinedMessages.length - 1; index >= 0 && recentToolCount < 12; index--) {
+				const message = combinedMessages[index]!;
+				if (message.role !== 'tool' || message.skipped || message.isError || !message.toolName) continue;
+				recentUsed.add(message.toolName);
+				recentToolCount++;
+			}
+			// 已处理的回执含两层：随窗口保存的，和只在本轮记为已见的（重复搜索没有新增）；预筛时一并跳过，旧回执不会再经推荐路径加回。
+			const priorProcessed = new Set([...(previousState?.processed ?? []), ...(previousState?.redundant ?? [])]);
+			const lastAssistantIndex = current.findLastIndex((message) => message.role === 'assistant');
+			const recentStart = lastAssistantIndex >= 0 ? lastAssistantIndex + 1 : 0;
+			const recentMessages = current.slice(recentStart);
+			const currentDiscoveryEntries = parseToolSearchMessages(combinedMessages, historyLength + recentStart, combinedAnchorKeys);
+			const recentSearch = recentMessages.some((message) => message.role === 'tool' && !message.skipped && !message.isError
+				&& (message.toolName === deferredSearchName || message.toolName === 'search_mcp_tools'));
+			const currentDirectNames = new Set<string>();
+			let currentUsesChannel = false;
+			for (const { anchor, entries } of currentDiscoveryEntries) {
+				if (priorProcessed.has(anchor)) continue;
+				for (const entry of entries) {
+					const name = entry.name as string;
+					if (entry.direct === true) {
+						const registered = registry.find(name);
+						if (!name.startsWith('mcp__') && !registered?.mcp) currentDirectNames.add(name);
+					} else currentUsesChannel = true;
+				}
+			}
+			const discovered = recentSearch || currentUsesChannel ? new Set<string>(currentDirectNames) : undefined;
+			if (discovered && currentUsesChannel) discovered.add(deferredInvokeName);
+			const suggested = new Set(discovered ?? []);
+			if (advice) suggested.add(advice.name);
 			const localTools = focusedToolNames(primaryTools, expanded || Boolean(advice), advice ? suggested : discovered, used);
+			// 重启后续聊：已加载过的 MCP 服务可能仍在重连。按身份/重要程度与历史耗时动态有界等待，超时后只发可用项，不覆盖已保存的身份与顺序。
+			// 等待与恢复只通过本地运行事件给用户看，不把服务身份或状态写进模型提示/临时尾部。
+			if (ctx.delivered && ctx.mcpRun && !responseSchema && !ctx.goalCommand && !noTools && !ctx.subagents?.inspecting
+				&& !ctx.sideChat && !ctx.subagentId && !ctx.delegatedRun && !ctx.isolatedAgent && ctx.permissions.canSendOutbound()) {
+				const identities: { server: string; connection: string; name?: string; important?: boolean; fingerprint?: string }[] = [];
+				const savedFingerprints = new Map<string, string>();
+				for (const declaration of [...(restored?.initial ?? []), ...(restored?.events.flatMap((event) => event.tools ?? []) ?? [])]) {
+					savedFingerprints.set(declaration.name, declaration.fingerprint);
+				}
+				for (const [name, identity] of Object.entries(restored?.mcp ?? {})) {
+					identities.push({ server: identity.server, connection: identity.connection, name: identity.tool, important: true,
+						...(savedFingerprints.get(name) && { fingerprint: savedFingerprints.get(name)! }) });
+				}
+				for (const spec of [...(previousState?.initial ?? []), ...(previousState?.events.flatMap((event) => event.tools ?? []) ?? [])]) {
+					if (spec.pending) identities.push({ ...spec.pending.identity, name: spec.pending.identity.tool, important: true,
+						fingerprint: spec.pending.fingerprint });
+				}
+				for (const records of ctx.delivered.saved.values()) for (const delivery of records) {
+					if (delivery.kind !== 'mcp') continue;
+					for (const entry of delivery.entries) identities.push({ server: entry.server, connection: entry.connection, ...(entry.kind === 'tool' && { name: entry.name }) });
+				}
+				if (identities.length) {
+					const statuses = await ctx.mcpRun.waitForRestore(identities, ctx.signal, ctx.mcpRestoreWaitMs, (remote) => {
+						ctx.signal.throwIfAborted();
+						if (remote && !ctx.permissions.canSendOutbound()) throw new Error('未授权连接远程 MCP 服务。');
+					}, () => ctx.observer.onEvent?.({ type: 'mcp-restore', phase: 'waiting' }));
+					// 按服务归并状态，避免同一服务的多个工具重复计数，也保留混合结果的每一种原因。
+					const reasonServers = new Map<McpRestoreReason, Set<string>>();
+					const noteReason = (reason: McpRestoreReason, server: string) => {
+						const servers = reasonServers.get(reason) ?? new Set<string>();
+						servers.add(server);
+						reasonServers.set(reason, servers);
+					};
+					for (const { server, state } of statuses) {
+						if (state === 'disabled') noteReason('disabled', server);
+						else if (state === 'revoked') noteReason('revoked', server);
+						else if (state === 'auth') noteReason('auth', server);
+						else if (state === 'failed') noteReason('failed', server);
+						else if (state === 'definition-changed') noteReason('definition-changed', server);
+						else if (state === 'timed-out' || state === 'reconnecting') noteReason('timed-out', server);
+						else if (state === 'recovered') noteReason('recovered', server);
+					}
+					const reasonOrder: McpRestoreReason[] = ['disabled', 'revoked', 'auth', 'failed', 'definition-changed', 'timed-out', 'recovered'];
+					const failureReasons: McpRestoreReason[] = ['disabled', 'revoked', 'auth', 'failed', 'definition-changed', 'timed-out'];
+					const countReason = (reason: McpRestoreReason) => reasonServers.get(reason)?.size ?? 0;
+					const reasons = reasonOrder.filter((reason) => countReason(reason) > 0);
+					const counts = Object.fromEntries(reasonOrder.filter((reason) => countReason(reason) > 0)
+						.map((reason) => [reason, countReason(reason)])) as Partial<Record<McpRestoreReason, number>>;
+					const recovered = countReason('recovered');
+					const unavailable = new Set(failureReasons.flatMap((reason) => [...reasonServers.get(reason) ?? []])).size;
+					const timedOut = countReason('timed-out') > 0;
+					const status = { reasons, counts, ...(recovered && { recovered }), ...(unavailable && { unavailable }) };
+					if (timedOut) ctx.observer.onEvent?.({ type: 'mcp-restore', phase: 'timed-out', ...status });
+					else if (unavailable) ctx.observer.onEvent?.({ type: 'mcp-restore', phase: 'unavailable', ...status });
+					else if (recovered) ctx.observer.onEvent?.({ type: 'mcp-restore', phase: 'recovered', ...status });
+				}
+			}
 			if (!ctx.goalCommand && !noTools && !localTools && !ctx.subagents?.inspecting) {
 				await ctx.mcpRun?.ready((tool) => ctx.permissions.canCallTool(tool), ctx.signal, remote => {
 					ctx.signal.throwIfAborted();
 					if (remote && !ctx.permissions.canSendOutbound()) throw new Error('未授权连接远程 MCP 服务。');
 				});
 			}
+			const discoveryBatches: ToolWindowDiscovery[] = [];
+			const discoveredDirectNames = new Set<string>();
+			for (const { anchor, entries } of currentDiscoveryEntries) {
+				if (priorProcessed.has(anchor)) continue;
+				const names: string[] = [];
+				for (const entry of entries) {
+					if (entry.direct !== true) continue;
+					const name = entry.name as string;
+					const registered = registry.find(name);
+					if (name.startsWith('mcp__') || registered?.mcp) {
+						if (!ctx.mcpRun || !ctx.mcpRun.canReplay(JSON.stringify({ tools: [entry] }), allowed)) continue;
+						if (!ctx.mcpRun.admit?.(name, allowed)) continue;
+						names.push(name);
+					} else {
+						if (Object.keys(entry).length !== 2 || !registered || !allowed(registered) || !describe(registered)) continue;
+						names.push(name);
+					}
+				}
+				const unique = [...new Set(names)];
+				if (!unique.length) continue;
+				discoveryBatches.push({ anchor, names: unique });
+				for (const name of unique) discoveredDirectNames.add(name);
+			}
+			const freshDiscoveredNames = discoveryBatches.flatMap((batch) => batch.names);
 			const scene = responseSchema || ctx.goalCommand || noTools ? [] : sceneTools(registry.all(), ctx);
 			const visibleTools = scene
-				.filter(({ name }) => (!answering || canUseToolWhileAnswering(name)) && (!localTools || localTools.includes(name))
+				.filter(({ name }) => (!answering || canUseToolWhileAnswering(name)) && (!localTools || reuseWindow || localTools.includes(name))
 					&& (!ctx.subagents?.inspecting || answering || name === 'read_subagent_result'));
-			const projectMcp = !ctx.goalCommand && !noTools && !localTools && !ctx.subagents?.inspecting && !responseSchema && !answering;
+			const projectMcpSurface = !ctx.goalCommand && !noTools && !ctx.subagents?.inspecting && !responseSchema && !answering;
+			const projectMcp = projectMcpSurface && (!localTools || reuseWindow);
 			const native = visibleTools.filter(tool => !tool.mcp);
 			const names = native.map(({ name }) => name);
 			const listTool = native.find(({ name }) => name === 'TaskList');
 			const taskList = ctx.chatTasks && listTool && ctx.permissions.canCallTool(listTool) ? await boundedTaskList(ctx.chatTasks) : undefined;
 			const conversations = conversationSearch(text.toLowerCase());
-			const selected = localTools || answering ? new Set(names) : taskToolNames(names, {
-				text, analyzeData: aggregate, browser: Boolean(browser), discovered: suggested,
-				used,
-				searchedWeb: current.some(m => m.role === 'tool' && m.toolName === webSearchToolName && !m.isError && !m.skipped),
-				conversations: conversations && conversations.size < 5 ? conversations : undefined,
-				hasSkills: Boolean(skills?.guidance || original.skillMentions?.length), hasChildren: Boolean(ctx.subagents?.hasChildren?.()),
-				hasTasks: Boolean(taskList?.tasks.length || taskList?.remaining), sideChat: Boolean(ctx.sideChat), generic, hasMcp: ctx.mcpRun?.hasServers() ?? false,
-			});
+			for (const name of discoveredDirectNames) suggested.add(name);
+			const selected = localTools ? new Set(names.filter((name) => localTools.includes(name)))
+				: answering ? new Set(names)
+				: taskToolNames(names, {
+					text, analyzeData: aggregate, browser: Boolean(browser), discovered: suggested,
+					used,
+					searchedWeb: current.some(m => m.role === 'tool' && m.toolName === webSearchToolName && !m.isError && !m.skipped),
+					conversations: conversations && conversations.size < 5 ? conversations : undefined,
+					hasSkills: Boolean(skills?.guidance || original.skillMentions?.length), hasChildren: Boolean(ctx.subagents?.hasChildren?.()),
+					hasTasks: Boolean(taskList?.tasks.length || taskList?.remaining), sideChat: Boolean(ctx.sideChat), generic, hasMcp: ctx.mcpRun?.hasServers() ?? false,
+				});
+			// 工具声明窗口：按最终模型能力选择原生事件或扁平追加，跨轮复用并在真实压缩换窗时同步重整。
+			// 远端工具的身份与声明都取自本次组装已按权限过滤的场景：每次组装只建一次表，不按名称重建远端目录。
+			let remoteTools: Map<string, ToolDefinition & { mcp: McpToolMetadata }> | undefined;
+			const remotes = () => remoteTools ??= new Map(scene.filter((tool): tool is ToolDefinition & { mcp: McpToolMetadata } => Boolean(tool.mcp))
+				.map((tool) => [tool.name, tool]));
+			const previousActiveSpecs = previousState && sameLayout ? replayToolSpecs(previousState.initial, previousState.events).filter((tool) => !tool.pending) : [];
+			const mcpInclude = new Map<string, string>();
+			// 会话记录不带连接代号：只预校验旧清单里带稳定身份的远端工具，身份与定义指纹都未变才改绑到当前连接。
+			const rebound = new Map<string, string>();
+			for (const name of Object.keys(restored?.mcp ?? {})) {
+				const live = remotes().get(name);
+				if (!live) continue;
+				const binding = reboundMcpBinding(restored!, name, live.mcp, mcpDeclaration(live));
+				if (binding) rebound.set(name, binding);
+			}
+			if (previousState && sameLayout) {
+				for (const spec of previousActiveSpecs) {
+					const binding = restored ? rebound.get(spec.name) : previousState.mcpBindings?.[spec.name];
+					if (binding && (spec.name.startsWith('mcp__') || registry.find(spec.name)?.mcp)) mcpInclude.set(spec.name, binding);
+				}
+				if (!restored) for (const spec of replayToolSpecs(previousState.initial, previousState.events)) {
+					if (!spec.pending || mcpInclude.has(spec.name)) continue;
+					const live = remotes().get(spec.name);
+					if (!live) continue;
+					const binding = pendingMcpBinding(spec.pending.identity, spec.pending.fingerprint, live.mcp, mcpDeclaration(live));
+					if (binding) mcpInclude.set(spec.name, binding);
+				}
+			}
+			// 重启后沿用已保存的 MCP 目录字节上限，避免因预算口径波动在重启时重算目录名单。
+			ctx.mcpRun?.restoreCatalogRoom?.(restored?.mcpCatalogRoom);
 			const mcpSlots = selected.has(deferredSearchName) ? Math.max(0, defaultToolLimit - selected.size) : undefined;
-			const mcpTools = ctx.mcpRun?.project(visibleTools, maxBytes / 4, projectMcp && ctx.mcpRun.canProject(describe), hideBackupSearch, mcpSlots) ?? [];
-			const tools = native.filter(tool => selected.has(tool.name))
-				.map((tool) => subagentRequestTool(tool, ctx.subagents, answering))
-				.map(tool => programRequestTool(tool, ctx.readFiles, aggregate, { calculation, delivery: calculationDelivery, examples: summarizing ? '' : guide?.examples ?? '', wholeFolder }))
-				.map(tool => ctx.subagentId && tool.name === 'Read' ? { ...tool,
-					description: tool.description + ' Read known paths directly. Verify quotes in context, then report.' } : tool)
-				.map(withToolIntent);
-			const allowed = (tool: Parameters<typeof describe>[0]) => ctx.permissions.canCallTool(tool);
+			const hasMcpActive = previousActiveSpecs.some(({ name }) => name.startsWith('mcp__') || Boolean(registry.find(name)?.mcp));
+			const hasMcpDiscovery = [...discoveredDirectNames].some((name) => name.startsWith('mcp__') || Boolean(registry.find(name)?.mcp));
+			const mcpDefinitions = scene.filter(({ name }) => (!answering || canUseToolWhileAnswering(name))
+				&& (!ctx.subagents?.inspecting || answering || name === 'read_subagent_result'));
+			const mcpEnabled = projectMcpSurface && (projectMcp || hasMcpActive || hasMcpDiscovery);
+			const mcpTools = ctx.mcpRun?.project(mcpDefinitions, maxBytes / 4, mcpEnabled && ctx.mcpRun.canProject(describe), hideBackupSearch,
+				projectMcp && !localTools ? mcpSlots : 0, mcpInclude.size ? mcpInclude : undefined) ?? [];
+			const nativeByName = new Map(native.map((tool) => [tool.name, tool]));
+			const mcpByName = new Map(mcpTools.map((spec) => [spec.name, spec]));
+			const prepareNative = (tool: ToolDefinition): ToolSpec => {
+				const grouped = subagentRequestTool(tool, ctx.subagents, answering);
+				const read = ctx.subagentId && grouped.name === 'Read'
+					? { ...grouped, description: grouped.description + ' Read known paths directly. Verify quotes in context, then report.' }
+					: grouped;
+				return withToolIntent(read);
+			};
+			// 保留原本按任务、名称和阶段选择工具的目的；已声明的工具只追加新需要的能力，不轮换移除。
+			const requiredNames = new Set<string>();
+			const recommendation = localTools ?? selected;
+			for (const name of recommendation) if (nativeByName.has(name) || mcpByName.has(name)) requiredNames.add(name);
+			// 原生延迟搜索：已有窗口只追加明确要求、流程必需或真实搜索到的工具；效率建议与任务推断只在本轮尾部提示去搜索，
+			// 不擅自改动常驻声明，也不伪造搜索回执。非原生通道保持只追加到压缩换窗。
+			const deferredToolHints = new Set<string>();
+			const searchAvailable = nativeByName.has(deferredSearchName) && canOffer(deferredSearchName);
+			if (toolMode === 'native-deferred' && reuseWindow && searchAvailable) {
+				const explicitTokens = new Set(text.toLowerCase().match(/[a-z_]\w*/gu) ?? []);
+				const activeNames = new Set(previousActiveSpecs.map(({ name }) => name));
+				const hardRequired = (name: string) => controlToolNames.has(name)
+					|| name === deferredSearchName
+					|| (name === deferredInvokeName && (ctx.mcpRun?.hasServers() ?? false))
+					|| discoveredDirectNames.has(name) || freshDiscoveredNames.includes(name)
+					|| explicitTokens.has(name.toLowerCase());
+				for (const name of [...requiredNames]) {
+					if (activeNames.has(name) || hardRequired(name)) continue;
+					requiredNames.delete(name);
+					deferredToolHints.add(name);
+				}
+			}
+			const candidateNames = new Set<string>([
+				...selected, ...requiredNames, ...discoveredDirectNames,
+				...(conversations ?? []),
+				...previousActiveSpecs.map(({ name }) => name),
+				...mcpTools.map(({ name }) => name),
+			]);
+			const candidates = new Map<string, ToolWindowCandidate>();
+			for (const name of candidateNames) {
+				const mcp = mcpByName.get(name);
+				if (mcp) {
+					const binding = registry.find(name)?.mcp?.binding;
+					candidates.set(name, { spec: mcp, ...(binding && { mcpBinding: binding }) });
+					continue;
+				}
+				const tool = nativeByName.get(name);
+				if (tool) candidates.set(name, { spec: prepareNative(tool) });
+			}
+			let anchorTail = combinedMessages.length - 1;
+			while (anchorTail >= historyLength) {
+				const message = combinedMessages[anchorTail]!;
+				if (message.role === 'user' && message.taskPrompt && !message.id?.startsWith('steer:')) { anchorTail--; continue; }
+				break;
+			}
+			let turnAnchor = 'start';
+			for (let index = anchorTail; index >= 0; index--) {
+				const key = combinedAnchorKeys[index];
+				if (key) { turnAnchor = key; break; }
+			}
+			// 普通会话固定使用通用模板，计算/分析等任务专用指导只进本轮尾部提醒，避免跨任务切换模板破坏前缀。
+			const promptKind: SystemPromptKind = dialog ? 'dialog' : ctx.isolatedAgent || ctx.subagentId ? 'child' : 'chat';
+			const initialNames = [...selected, ...mcpTools.map(({ name }) => name)];
+			const keepNames = [...requiredNames, ...used,
+				...(sameLayout ? previousActiveSpecs.map(({ name }) => name) : [])];
+			// 残留的占位只在服务仍重连且身份有效、或当前候选已出现时保留；否则撤下，不借旧缓存恢复权限。
+			const pendingStillValid = (spec: ToolSpec): boolean => {
+				if (!spec.pending) return true;
+				if (candidates.has(spec.name)) return true;
+				return ctx.mcpRun?.serverState?.(spec.pending.identity.server) === 'connecting'
+					&& ctx.mcpRun?.savedDefinitionAllowed?.({ ...spec.pending.identity, name: spec.name }) === true;
+			};
+			const prunePending = (state: ToolWindowState | undefined): ToolWindowState | undefined => {
+				if (!state) return state;
+				if (![...state.initial, ...state.events.flatMap((event) => event.tools ?? [])].some((tool) => tool.pending)) return state;
+				return { ...state,
+					initial: state.initial.filter(pendingStillValid),
+					events: state.events.flatMap((event) => {
+						const tools = event.tools?.filter(pendingStillValid);
+						if (event.tools && !tools?.length && !event.removed?.length) return [];
+						return [{ ...event, ...(tools?.length ? { tools } : { tools: undefined }), ...(event.removed?.length && { removed: [...event.removed] }) }];
+					}),
+				};
+			};
+			// 候选集生成后，再把会话记录里的声明换成当前有效定义；找不到或定义、身份已变的工具不进入窗口。
+			// 仍在重连的已保存远端工具保留原位置占位，连上且定义一致后原位恢复，不需要重新搜索。
+			const recovered = restored ? restoredToolWindow(restored, candidates, rebound, {
+				pending: (_name, identity) => ctx.mcpRun?.canRestorePending?.({ ...identity, name: identity.tool }) ?? false,
+			}) : prunePending(previousState);
+			let toolPlan = planToolWindow({
+				previous: recovered, mode: toolMode, surface, reset: !sameLayout,
+				initialNames, keepNames, alwaysNames: [...requiredNames], requiredNames: [...requiredNames],
+				turnAnchor, discoveries: discoveryBatches, candidates, validAnchors,
+			});
+			let tools: ToolSpec[] = toolPlan.active;
+			let finalPlan = toolPlan;
 			const replayToolSearch = (message: Message): Message => {
 				if (message.role !== 'tool' || message.isError) return message;
 				let content = message.content;
@@ -946,8 +1282,18 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 						+ (contract ? ' Use source.path and deliver=true. Return only these requested keys ' + JSON.stringify([...contract.fields.keys()]) : '')
 					: 'Prefer a specialized query when sufficient. Otherwise use a single run_code to read, validate and compute the answer. Use source with data for structured inputs, or omit source for manual I/O. Resolve dependencies before processing rows. Avoid exploratory calls.' });
 			}
+			if ((calculationDelivery || wholeFolder || summarizing) && tools.some(t => t.name === 'run_code')) {
+				tail.push({ tag: 'system-reminder', text: 'The host records files, coverage and validation separately. Use the computed results to answer in the requested format. Return only the exact JSON answer the user requested. Never invent missing inputs or silently guess ambiguous results.' });
+			}
 			if (calculation && guide?.guidance && tools.some(t => t.name === 'run_code')) {
 				tail.push({ tag: 'system-reminder', text: guide.guidance });
+			}
+			if (aggregate && guide?.examples && !attempts.length && tools.some(t => t.name === 'run_code')) {
+				tail.push({ tag: 'system-reminder', text: 'Suggested run_code patterns: ' + guide.examples });
+			}
+			if (!explicitProgram && tools.some(t => t.name === 'run_code')
+				&& current.some(m => m.role === 'tool' && m.toolName === 'run_code' && !m.isError && !m.skipped && /"evidence":"PTC-\d+"/u.test(m.content))) {
+				tail.push({ tag: 'system-reminder', text: 'To re-verify cited lines from an earlier receipt, call run_code with verify set to its evidence ID and omit code. Otherwise run code normally.' });
 			}
 			if (calculation && retryCalculation && tools.some(tool => tool.name === 'run_code')) {
 				tail.push({ tag: 'system-reminder', text: 'No valid answer yet. Correct the script directly using run_code with source and data. The inputs are already parsed. Resolve dependencies and any required ordering BEFORE consuming records. Do not guess results from a failed run or switch to manual file APIs for a calculation error.' });
@@ -1267,11 +1613,40 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const modeInProtectedMessages = currentUpdates.some((item) => item.key === 'mode'
 				&& (item.after === 1 || item.after === outgoing.length));
 			const recoveryBytes = recovery && !modeInProtectedMessages ? messageBytes(promptMessage(recovery)) : 0;
-			const available = maxBytes - inputBytes(request) - historyBytes(prefix) - historyBytes([...checkpointMessages.values()])
-				- (tailNote ? messageBytes(tailNote) : 0) - recoveryBytes
-				- (taskList ? messageBytes(promptMessage(fullTaskList(taskList))) : 0);
-			const overheadBytes = maxBytes - available;
+			let eventReserve = eventTransport ? toolEventReserve(finalPlan.state.events) : 0;
+			const fixedBudgetBytes = () => inputBytes(request) + historyBytes(prefix) + historyBytes([...checkpointMessages.values()])
+				+ (residentMemoryNote ? messageBytes(residentMemoryNote) : 0)
+				+ (tailNote ? messageBytes(tailNote) : 0) + recoveryBytes
+				+ (taskList ? messageBytes(promptMessage(fullTaskList(taskList))) : 0) + eventReserve;
+			let available = maxBytes - fixedBudgetBytes();
 			const firstBytes = messageBytes(outgoing[0] ?? promptMessage());
+			// 摘要放不下时与旧行为一致地省略固定摘要，不因它挤掉本轮提问或历史。
+			if (manualSummaryIncluded && available < firstBytes) {
+				prefix = openingPrefix;
+				manualSummaryIncluded = false;
+				available = maxBytes - fixedBudgetBytes();
+			}
+			const tailReserve = currentTailReserve([...outgoing, ...directed], instructionText);
+			let retainedDiscoveredNames = freshDiscoveredNames;
+			if (available < firstBytes) {
+				// 声明挤占硬预算时先同步重整窗口，保留当前任务、刚发现和活跃工具，避免直接撑爆请求；
+				// 若硬容量仍不够，按发现顺序保留放得下的新工具，而不是让整个请求失败。
+				for (let take = freshDiscoveredNames.length; take >= 0; take--) {
+					retainedDiscoveredNames = freshDiscoveredNames.slice(0, take);
+					finalPlan = planToolWindow({
+						previous: finalPlan.state, mode: toolMode, surface, reset: true,
+						initialNames: [], keepNames: [...requiredNames, ...recentUsed],
+						alwaysNames: [...new Set([...requiredNames, ...retainedDiscoveredNames])],
+						turnAnchor, discoveries: [], candidates, validAnchors,
+					});
+					tools = finalPlan.active;
+					request.tools = finalPlan.requestTools;
+					eventReserve = eventTransport ? toolEventReserve(finalPlan.state.events) : 0;
+					available = maxBytes - fixedBudgetBytes();
+					if (available >= firstBytes + tailReserve) break;
+				}
+			}
+			const overheadBytes = maxBytes - available;
 			if (reviewMaterial && available < firstBytes) {
 				throw new ContextBudgetError('选中的笔记改动超出模型容量，请减少检查内容或更换模型。', { minimumBytes: overheadBytes + firstBytes, budgetBytes: maxBytes });
 			}
@@ -1373,12 +1748,123 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				if (!checkpoint || messages[index + 1]?.role === 'tool') return [message];
 				return [message, checkpoint];
 			});
-			request.messages = [...prefix, ...placed, ...(tailNote ? [tailNote] : [])];
+			let baseMessages = [...prefix, ...placed, ...(tailNote ? [tailNote] : [])];
+			const retainedAnchors = new Set(messageAnchorKeys(baseMessages).filter((key): key is string => Boolean(key)));
+			let finalEvents: ToolWindowEvent[] = eventTransport ? visibleToolEvents(finalPlan.state.events) : [];
+			const anchorsMissing = eventTransport && finalEvents.some((event) => anchorBoundary(baseMessages, event.anchor) === undefined);
+			const manualWindowKey = ctx.manualSummary
+				? JSON.stringify([
+					ctx.manualSummaryBoundary ?? (ctx.history?.[0] ? ctx.historySources?.get(ctx.history[0])?.source.taskId ?? null : null),
+					createHash('sha256').update(ctx.manualSummary).digest('hex'),
+				])
+				: undefined;
+			const previousWindowKey = previousState?.windowKey;
+			let previousHadManual = false;
+			let previousManualFit: string | null = null;
+			let sameManual = false;
+			if (previousWindowKey) {
+				try {
+					const parsed: unknown = JSON.parse(previousWindowKey);
+					if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'manual' in parsed) {
+						const record = parsed as { manual?: unknown; fit?: unknown };
+						previousHadManual = true;
+						if (record.manual === manualWindowKey) {
+							sameManual = true;
+							previousManualFit = typeof record.fit === 'string' ? record.fit : null;
+						}
+					}
+				} catch { /* 旧格式窗口标识按新窗口处理。 */ }
+			}
+			const nextManualWindowKey = manualWindowKey !== undefined
+				? JSON.stringify({ manual: manualWindowKey, fit: fitted.windowKey ?? (sameManual ? previousManualFit : null) })
+				: undefined;
+			const windowKeyChanged = manualWindowKey !== undefined
+				? nextManualWindowKey !== previousWindowKey
+				: (fitted.windowSwitched && fitted.windowKey !== undefined && fitted.windowKey !== previousWindowKey) || previousHadManual;
+			if (windowKeyChanged || anchorsMissing) {
+				// 真实压缩/摘要换窗，或锚点随历史改写消失：在本次请求同步重整为稳定首批；
+				// 优先当前任务、刚发现和近期使用的工具，不无限沿用旧的过期发现。
+				finalPlan = planToolWindow({
+					previous: toolPlan.state, mode: toolMode, surface, reset: true,
+					initialNames: [], keepNames: [...requiredNames, ...recentUsed],
+					alwaysNames: [...new Set([...requiredNames, ...retainedDiscoveredNames])],
+					turnAnchor, discoveries: discoveryBatches, candidates, validAnchors: retainedAnchors,
+				});
+				tools = finalPlan.active;
+				request.tools = finalPlan.requestTools;
+				finalEvents = eventTransport ? visibleToolEvents(finalPlan.state.events) : [];
+			}
+			if (manualWindowKey !== undefined) finalPlan.state.windowKey = nextManualWindowKey;
+			else if (fitted.windowKey !== undefined) finalPlan.state.windowKey = fitted.windowKey;
+			else if (previousHadManual) delete finalPlan.state.windowKey;
+			if (eventTransport && finalEvents.length) {
+				const inserted = insertToolEvents(baseMessages, finalEvents);
+				if (inserted.missing) {
+					// 极少数锚点仍不可用时，直接按当前有效工具同步重整，不保留悬空事件。
+					finalPlan = planToolWindow({
+						previous: finalPlan.state, mode: toolMode, surface, reset: true,
+						initialNames: [], keepNames: [...requiredNames, ...recentUsed],
+						alwaysNames: [...requiredNames],
+						turnAnchor, discoveries: [], candidates, validAnchors: retainedAnchors,
+					});
+					tools = finalPlan.active;
+					request.tools = finalPlan.requestTools;
+					finalEvents = [];
+					baseMessages = [...prefix, ...placed, ...(tailNote ? [tailNote] : [])];
+				} else baseMessages = inserted.messages;
+			}
+			request.messages = baseMessages;
+			if (residentMemoryNote) {
+				// 紧跟全部保留历史（含摘要）之后、本轮第一条任务消息之前；没有内容或被禁用时完全省略。
+				let at = outgoing[0] ? request.messages.indexOf(outgoing[0]) : -1;
+				if (at < 0) at = tailNote && request.messages.at(-1) === tailNote ? request.messages.length - 1 : request.messages.length;
+				request.messages = [...request.messages.slice(0, at), residentMemoryNote, ...request.messages.slice(at)];
+			}
+			let toolsCommitted = false;
+			let windowRecord: Promise<void> | undefined;
+			// 内存窗口同步更新；会话记录随提交返回给派发路径等待，内容不变或没有记录入口时没有写入。
+			const commitTools = (): void | Promise<void> => {
+				if (toolsCommitted) return;
+				const room = ctx.mcpRun?.catalogRoom?.();
+				if (room === undefined) delete finalPlan.state.mcpCatalogRoom;
+				else finalPlan.state.mcpCatalogRoom = room;
+				if (ctx.toolWindow) {
+					if (surface === 'default') {
+						ctx.toolWindow.state = finalPlan.state;
+						ctx.toolWindow.restored = undefined;
+						windowRecord = persistToolWindow(ctx.toolWindow, finalPlan.state, after, (name) => remotes().get(name)?.mcp);
+					} else (ctx.toolWindow.isolated ??= {})[surface] = finalPlan.state;
+				} else {
+					let states = localWindows.get(ctx);
+					if (!states) localWindows.set(ctx, states = new Map<string, ToolWindowState>());
+					states.set(surface, finalPlan.state);
+				}
+				ctx.mcpRun?.commitDiscovery?.();
+				commitImageDelivery?.();
+				toolsCommitted = true;
+				for (const effect of dispatchEffects) effect();
+				const delivered = commitDeliveries(ctx.delivered, pending);
+				return delivered && windowRecord ? Promise.all([windowRecord, delivered]).then(() => undefined) : windowRecord ?? delivered;
+			};
+			request.commitTools = commitTools;
+			const advanceWindowKey = fitted.windowKey ?? (manualWindowKey !== undefined ? nextManualWindowKey : undefined);
+			request.onDispatch = async () => {
+				if (advanceWindowKey && ctx.mcpRun) ctx.mcpRun.advanceWindow(advanceWindowKey);
+				await commitTools();
+			};
 			if (taskList && outgoing[0]?.role === 'user') {
-				const previous = fitted.compacted || ctx.promptResuming ? undefined : taskDeliveries.get(ctx.task);
+				// 仅缩短回执不算换窗：本轮的增量链照旧，只看锚点是否仍在请求里、余量是否放得下。
+				// 真实压缩换窗或溢出重建优先于同一轮内存里的旧状态：一律按当前有界清单重新开始，不带入可能已不在上下文里的旧清单。
+				const previous = fitted.windowSwitched || reason === 'overflow' ? undefined : taskDeliveries.get(ctx.task) ?? savedTasks(ctx);
 				const delivery = placeTaskList(previous, taskList, outgoing, request.messages, after,
 					() => maxBytes - inputBytes(request), messageBytes);
-				taskDeliveries.set(ctx.task, delivery);
+				if (hosted) dispatchEffects.push(() => taskDeliveries.set(ctx.task, delivery));
+				else taskDeliveries.set(ctx.task, delivery);
+				if (delivery.appended || delivery.restarted) {
+					pending.push({ kind: 'tasks', after, latest: delivery.latest,
+						...(delivery.restarted && { reset: true as const, ...(delivery.base && { base: delivery.base }) }),
+						...(delivery.appended && { update: delivery.appended }) });
+				}
 			}
 			if (fitted.compacted && !review) {
 				const latestStates = new Map([...recorded, ...values].filter(({ after }) => after > 0).map((item) => [item.key, item]));

@@ -132,7 +132,7 @@ void test('并发与串行检索对计划、目标、权限、按需通道及审
 	assert.match(serialPlan[0]!.result.content, /EnterPlanMode/u);
 	assert.match(serialGoal[0]!.result.content, new RegExp(reportGoalToolName, 'u'));
 	assert.match(serialSkill[0]!.result.content, /list_skills/u);
-	assert.match(serialSkill[0]!.result.content, /"inputSchema"/u, '允许 call_tool 时按需工具应返回完整 schema');
+	assert.match(serialSkill[0]!.result.content, /"direct":true/u, '允许 call_tool 时普通内置工具也直接按名称调用');
 
 	// 并发只读路径与串行路径产出必须完全一致，且同样写入工具起止审计。
 	audits.length = 0;
@@ -166,7 +166,7 @@ void test('并发与串行检索对计划、目标、权限、按需通道及审
 	assert.equal(concurrentRestricted[0]!.result.content, serialRestricted[0]!.result.content);
 	assert.doesNotMatch(concurrentRestricted[0]!.result.content, /EnterPlanMode/u);
 	assert.equal(concurrentRestricted[1]!.result.content, serialNoChannel[0]!.result.content);
-	assert.match(concurrentRestricted[1]!.result.content, /"direct":true/u, '禁用 call_tool 后按需工具不再走通道 schema');
+	assert.match(concurrentRestricted[1]!.result.content, /"direct":true/u, '禁用 call_tool 后按需工具仍按独立声明返回');
 
 	blockedTools.delete(deferredInvokeName);
 	const channelBatch = await runBatch([

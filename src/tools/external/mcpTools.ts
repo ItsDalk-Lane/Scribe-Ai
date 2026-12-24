@@ -9,6 +9,7 @@ import { toolSearchInput } from '../toolDiscovery';
 import { imageContentSchema } from '../support/fileToolResults';
 import { withToolIntent } from '../support/toolInput';
 import { mcpDigest } from './mcp';
+import { declarationFingerprint } from '../toolWindow';
 import type { McpToolInfo } from './mcpConnection';
 import type { McpLiveServer, McpManager } from './mcp';
 import type { McpToolMetadata, ToolContext, ToolDefinition, ToolSpec } from '../../types';
@@ -72,7 +73,8 @@ function sortedEntries(value: object): [string, unknown][] {
 	return Object.entries(value).sort(([a], [b]) => compare(a, b));
 }
 
-function spec({ name, description, inputSchema, mcp }: McpTool): ToolSpec {
+/** 远端工具发给模型的声明。会话记录恢复时由组装方拿场景里的定义调用它核对指纹，不必重建远端目录。 */
+export function mcpDeclaration({ name, description, inputSchema, mcp }: McpTool): ToolSpec {
 	return mcp.serverId === undefined ? withToolIntent({ name, description, inputSchema })
 		: { name, description: neutralizePromptTags(description), inputSchema: schemaAnnotations(inputSchema) as Record<string, unknown> };
 }
@@ -206,9 +208,19 @@ interface McpServerSnapshot {
 export interface McpPromptWindow {
 	tools?: McpTool[];
 	servers?: McpServerSnapshot[];
-	index?: { serverId: string; key: string; server: string; name: string }[];
+	/** 可发现工具目录的字节上限，随连接快照确定一次；名单本身每次投影按实时场景重算。 */
+	catalogRoom?: number;
 	compaction?: string;
 }
+
+/** 消息参考块里 MCP 内容的当前快照：仍授权的服务说明与可发现工具，各带稳定身份（服务编号与连接配置指纹）。 */
+export interface McpReference {
+	instructions: { server: string; connection: string; name: string; text: string }[];
+	tools: { server: string; connection: string; name: string; label: string }[];
+}
+
+/** 可发现工具目录的开头说明；目录每行是“服务 / 工具”。 */
+export const mcpCatalogHeader = 'Only some authorized tool names are shown. Search by a single English tool name to get the parameters before calling.\n';
 
 export function createMcpRun(manager: McpManager, targetServerId?: string, readOnly = false, window: McpPromptWindow = {}) {
 	let published = window.tools;
@@ -232,6 +244,10 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 	let projected: ReturnType<typeof servers> | undefined;
 	let projectedRevision: string | undefined;
 	let catalogVisible = new Set<string>();
+	/** 本次请求获准场景里的全部远端工具（含已直接声明的）；已交付的目录条目回放前据此核对。 */
+	let scene = new Set<string>();
+	/** 本次获准场景里的远端工具，按名称排序；目录候选每次从这里面按实时授权挑选。 */
+	let catalogTools: McpTool[] = [];
 	const helpers = (tool: McpTool) => tool.mcp.serverId === undefined;
 	const remote = (tool: McpTool) => tool.mcp.serverId !== undefined;
 	const definitionAllowed = ({ mcp }: McpTool) => mcp.serverId !== undefined && mcp.connectionKey !== undefined
@@ -244,12 +260,88 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 
 	function fit(items: McpTool[], limit: number): McpTool[] {
 		return items.filter((tool) => {
-			const size = Buffer.byteLength(JSON.stringify(spec(tool)));
+			const size = Buffer.byteLength(JSON.stringify(mcpDeclaration(tool)));
 			if (size > limit) return false;
 			limit -= size;
 			return true;
 		});
 	}
+
+	/**
+	 * 目录候选按实时场景计算：本次获准、仍可发现（没有在这次请求里直接声明）的远端工具，按名称排序，受同一字节上限约束。
+	 * 名单不再冻结在首次投影：同一进程里晚连上的服务、后来启用的工具同样进入目录，重启后算出的名单也与此一致。
+	 * 已交付的目录由会话记录原样回放，这里的增减只体现为后面追加的增量。
+	 */
+	const catalog = () => {
+		const entries: McpReference['tools'] = [];
+		if (!projected || window.catalogRoom === undefined) return entries;
+		let room = window.catalogRoom;
+		for (const { mcp } of catalogTools) {
+			if (!mcp.serverId || !mcp.connectionKey || !mcp.remoteName || !catalogVisible.has(JSON.stringify([mcp.serverId, mcp.remoteName]))) continue;
+			const server = projected.find(({ id }) => id === mcp.serverId)?.name;
+			if (!server) continue;
+			room -= Buffer.byteLength(`${server} / ${mcp.remoteName}\n`);
+			if (room < 0) break;
+			entries.push({ server: mcp.serverId, connection: mcpDigest(mcp.connectionKey), name: mcp.remoteName, label: `${server} / ${mcp.remoteName}` });
+		}
+		return entries;
+	};
+
+	interface McpRestoreIdentity {
+		server: string; connection: string; name?: string; important?: boolean; fingerprint?: string;
+	}
+	type McpRestoreState = 'ready' | 'recovered' | 'reconnecting' | 'timed-out' | 'disabled' | 'revoked'
+		| 'failed' | 'auth' | 'definition-changed';
+	let lastRestoreStatuses: { server: string; name?: string; state: McpRestoreState }[] = [];
+	const liveDeclarationFingerprint = (identity: McpRestoreIdentity): string | undefined => {
+		if (!identity.name) return undefined;
+		const tool = createMcpTools(manager).find((candidate) => candidate.mcp.serverId === identity.server
+			&& (candidate.mcp.remoteName === identity.name || candidate.mcp.kind === identity.name));
+		return tool ? declarationFingerprint(mcpDeclaration(tool)) : undefined;
+	};
+	const restoreStatuses = (identities: readonly McpRestoreIdentity[], options: { wasConnecting?: ReadonlySet<string> } = {}) => {
+		const seen = new Set<string>();
+		const restored = new Map<string, boolean>();
+		const wasRestored = (serverId: string): boolean => {
+			if (restored.has(serverId)) return restored.get(serverId)!;
+			const value = manager.consumeRestored(serverId);
+			restored.set(serverId, value);
+			return value;
+		};
+		const statuses: { server: string; name?: string; state: McpRestoreState }[] = [];
+		for (const identity of identities) {
+			const key = JSON.stringify([identity.server, identity.name ?? '']);
+			if (seen.has(key)) continue;
+			seen.add(key);
+			const state = manager.savedConnectionState(identity.server, identity.connection, identity.name);
+			let value: McpRestoreState;
+			if (state === 'disabled') value = 'disabled';
+			else if (state === 'changed') value = 'definition-changed';
+			else if (state === 'revoked') value = 'revoked';
+			else {
+				const server = manager.serverState(identity.server);
+				if (server === 'connecting') value = options.wasConnecting && !options.wasConnecting.has(identity.server) ? 'timed-out' : 'reconnecting';
+				else if (server === 'auth') value = 'auth';
+				else if (server === 'error') value = 'failed';
+				else if (server === 'disabled') value = 'disabled';
+				else if (server === 'ready') {
+					// 先消费恢复标记，避免 wasConnecting 为真时短路跳过清理而在下一轮重复标为恢复。
+					const restoredFlag = wasRestored(identity.server);
+					const recovered = Boolean(options.wasConnecting?.has(identity.server)) || restoredFlag;
+					if (identity.fingerprint !== undefined) {
+						const live = liveDeclarationFingerprint(identity);
+						if (live === undefined) value = 'revoked';
+						else if (live !== identity.fingerprint) value = 'definition-changed';
+						else value = recovered ? 'recovered' : 'ready';
+					} else value = recovered ? 'recovered' : 'ready';
+				} else value = 'disabled';
+			}
+			// waitForRestore 等待结束后仍在连接的记录统一标成“超时暂缺（仍在重连）”。
+			if (value === 'reconnecting' && options.wasConnecting?.has(identity.server)) value = 'timed-out';
+			statuses.push({ server: identity.server, ...(identity.name && { name: identity.name }), state: value });
+		}
+		return statuses;
+	};
 
 	return {
 		advanceWindow(compaction: string) {
@@ -257,9 +349,55 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 			window.compaction = compaction;
 			window.servers = undefined;
 			window.tools = undefined;
-			window.index = undefined;
+			window.catalogRoom = undefined;
 			// The in-flight request still uses its offered bindings. Rebuild on the next projection.
 		},
+		/** 可发现工具目录的字节上限：本次连接快照确定一次，重启后可从会话记录沿用，直到真实压缩换窗。 */
+		catalogRoom: () => window.catalogRoom,
+		restoreCatalogRoom(room?: number) {
+			if (window.catalogRoom === undefined && Number.isSafeInteger(room) && Number(room) > 0) window.catalogRoom = room;
+		},
+		serverState: (serverId: string) => manager.serverState(serverId),
+		savedDefinitionAllowed: (identity: { server: string; connection: string; name?: string }) =>
+			manager.allowsSavedDefinition(identity.server, identity.connection, identity.name),
+		/** 仅所在服务仍在连接、且保存的服务身份与连接配置仍有效时，才保留占位等待原位恢复。 */
+		canRestorePending: (identity: { server: string; connection: string; name?: string }) =>
+			manager.serverState(identity.server) === 'connecting'
+			&& manager.allowsSavedDefinition(identity.server, identity.connection, identity.name),
+		/** 有界等待已保存或待恢复服务重连；禁用、撤权、配置变化和故障不会进入等待。 */
+		async waitForRestore(identities: readonly McpRestoreIdentity[], signal: AbortSignal,
+			timeoutMs?: number, beforeConnect?: (remote: boolean) => void, onWait?: () => void) {
+			const eligible = identities.filter((identity) => manager.allowsSavedDefinition(identity.server, identity.connection, identity.name));
+			const ids = [...new Set(eligible.map(({ server }) => server))];
+			const wasConnecting = new Set(ids.filter((id) => manager.serverState(id) === 'connecting'));
+			if (ids.length) {
+				const explicit = timeoutMs !== undefined;
+				if (explicit) {
+					if (timeoutMs > 0) await manager.waitForServers(ids, signal, timeoutMs, beforeConnect, { onWait });
+				} else {
+					// 已加载工具与仅说明/目录引用分开估算，并行等待各自期限，低优先级慢连接不借用重要工具的长预算。
+					const important = eligible.filter(({ important }) => important);
+					const importantIds = new Set(important.map(({ server }) => server));
+					const other = eligible.filter(({ server }) => !importantIds.has(server));
+					const importantBudget = important.length ? manager.estimateRestoreWait(important) : 0;
+					const otherBudget = other.length ? manager.estimateRestoreWait(other) : 0;
+					const budgets = new Map<string, number>();
+					for (const id of ids) budgets.set(id, importantIds.has(id) ? importantBudget : otherBudget);
+					const total = Math.max(0, ...budgets.values());
+					if (total > 0) await manager.waitForServers(ids, signal, total, beforeConnect, { fromConnectStart: true, onWait, serverTimeouts: budgets });
+				}
+			}
+			const statuses = restoreStatuses(identities, { wasConnecting });
+			const pending = [...new Set(statuses.filter(({ state }) => state === 'timed-out' || state === 'reconnecting').map(({ server }) => server))];
+			if (pending.length) manager.markRestorePending(pending);
+			lastRestoreStatuses = statuses;
+			return statuses;
+		},
+		restoreStatuses(identities: readonly McpRestoreIdentity[]) {
+			return restoreStatuses(identities);
+		},
+		lastRestoreStatuses: () => lastRestoreStatuses,
+		serverLabel: (serverId: string) => manager.settings().servers.find((server) => server.id === serverId)?.name ?? serverId,
 		targetName: () => target()?.name,
 		/** 有没有已启用的服务，决定按需通道是否值得常驻。 */
 		hasServers: () => readOnly ? servers().length > 0 : manager.settings().servers.some((server) => server.enabled),
@@ -289,7 +427,8 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				throw new Error(`No tools available on MCP server "${server.name}". Check enabled tools.`);
 			}
 		},
-		project(definitions: ToolDefinition[], maxBytes: number, enabled = definitions.some(({ mcp }) => Boolean(mcp)), hideBackupSearch = false, autoSlots = Infinity) {
+		project(definitions: ToolDefinition[], maxBytes: number, enabled = definitions.some(({ mcp }) => Boolean(mcp)), hideBackupSearch = false, autoSlots = Infinity,
+			include?: ReadonlyMap<string, string>) {
 			// 聚焦场景不预发远端定义，但主动查询仍须有预算。
 			searchBudget = Math.min(16_000, Math.floor(maxBytes));
 			offered = new Map();
@@ -306,41 +445,72 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				targetServerId === undefined || helpers(tool) || tool.mcp.serverId === targetServerId);
 			const current = new Map(all.map((tool) => [tool.name, tool]));
 			catalogVisible = new Set(all.filter(available).flatMap(({ mcp }) => mcp.remoteName && mcp.serverId ? [JSON.stringify([mcp.serverId, mcp.remoteName])] : []));
+			scene = new Set(catalogVisible);
+			catalogTools = all.filter(({ mcp }) => mcp.kind === 'tool').sort((a, b) => compare(a.name, b.name));
 			if (!published) {
 				const control = all.filter(helpers);
 				const candidates = all.filter(({ mcp }) => mcp.kind === 'tool').sort((a, b) => compare(a.name, b.name));
-				const total = candidates.reduce((size, tool) => size + JSON.stringify(spec(tool)).length, 0);
+				const total = candidates.reduce((size, tool) => size + Buffer.byteLength(JSON.stringify(mcpDeclaration(tool))), 0);
 				const { loading, threshold } = manager.settings();
 				const direct = targetServerId !== undefined || loading === 'direct' || (loading === 'auto' && total <= threshold);
 				published = window.tools = fit([...control, ...(direct ? candidates : [])], maxBytes);
-				if (candidates.length && (loading === 'auto' || published.length < control.length + candidates.length)) {
-					let room = Math.min(2_600, maxBytes / 5);
-					window.index = candidates.flatMap(({ mcp }) => {
-						if (!mcp.serverId || !mcp.connectionKey || !mcp.remoteName) return [];
-						const server = projected?.find(({ id }) => id === mcp.serverId)?.name;
-						if (!server) return [];
-						const item = { serverId: mcp.serverId, key: mcp.connectionKey, server, name: mcp.remoteName };
-						room -= Buffer.byteLength(`${server} / ${item.name}\n`);
-						return room >= 0 ? [item] : [];
-					});
-				}
 			}
+			// 目录的字节上限随连接快照确定一次，之后的请求沿用，名单本身按实时场景重算。
+			window.catalogRoom ??= Math.max(0, Math.min(2_600, Math.floor(maxBytes / 5)));
 			for (const [name, binding] of pending) selected.set(name, binding);
-			pending.clear();
+			const validRemote = (tool: McpTool) => {
+				const { name, mcp } = tool;
+				if (!available(tool) || !definitionAllowed(tool)) return false;
+				if (readOnly && !toolMetadata(tool).dialogReadOnly) return false;
+				if (readOnly && mcp.dialogReadOnly && current.get(name)?.mcp.binding !== mcp.binding) return false;
+				if (projected?.some(({ id }) => id === mcp.serverId) && !current.has(name)) return false;
+				return current.get(name)?.mcp.binding === mcp.binding;
+			};
+			const chosen: McpTool[] = [];
+			const chosenNames = new Set<string>();
+			let usedBytes = 2;
+			const add = (tool: McpTool) => {
+				const entrySize = Buffer.byteLength(JSON.stringify(mcpDeclaration(tool))) + (chosen.length ? 1 : 0);
+				if (usedBytes + entrySize > maxBytes) return false;
+				chosen.push(tool);
+				chosenNames.add(tool.name);
+				usedBytes += entrySize;
+				return true;
+			};
+			// 顺序：刚发现的工具优先，其后保留之前有效的声明，最后按自动名额补齐；全程严格受字节预算约束。
+			for (const [name, binding] of pending) {
+				const tool = all.find((candidate) => candidate.name === name);
+				if (!tool || !remote(tool) || tool.mcp.binding !== binding || !validRemote(tool)) continue;
+				selected.set(name, binding);
+				if (!chosenNames.has(name)) add(tool);
+			}
+			for (const [name, binding] of include ?? []) {
+				const tool = all.find((candidate) => candidate.name === name);
+				if (!tool || !remote(tool) || tool.mcp.binding !== binding || !validRemote(tool)) continue;
+				selected.set(name, binding);
+				if (!chosenNames.has(name)) add(tool);
+			}
 			// 连接快照跨轮复用，自动模式的剩余名额必须随当前任务重算。用户点选与显式直出沿用原配置。
 			const countLimited = targetServerId === undefined && manager.settings().loading === 'auto';
-			const visible = published.filter((tool) => {
-				const { name, mcp } = tool;
-				if (mcp.serverId === undefined) return true;
-				if (!available(tool) || !definitionAllowed(tool)) return false;
-				if (readOnly && mcp.dialogReadOnly) return current.get(name)?.mcp.binding === mcp.binding;
-				// Revisions keep the old declaration in the window; canInvoke still verifies the live binding.
-				return !projected?.some(({ id }) => id === mcp.serverId) || current.has(name);
-			}).slice(0, countLimited ? autoSlots : Infinity);
-			for (const { mcp } of visible) catalogVisible.delete(JSON.stringify([mcp.serverId, mcp.remoteName]));
-			offered = new Map(visible.map((tool) => [tool.name, tool]));
+			const autoLimit = countLimited ? Math.max(0, Math.floor(autoSlots)) : Infinity;
+			let autoCount = 0;
+			for (const tool of published) {
+				if (chosenNames.has(tool.name)) continue;
+				if (tool.mcp.serverId === undefined) {
+					if (!available(tool)) continue;
+				} else if (!validRemote(tool)) continue;
+				if (autoCount >= autoLimit) break;
+				if (!add(tool)) continue;
+				autoCount++;
+			}
+			for (const { mcp } of chosen) catalogVisible.delete(JSON.stringify([mcp.serverId, mcp.remoteName]));
+			offered = new Map(chosen.map((tool) => [tool.name, tool]));
 			projectedRevision = revision(projected);
-			return visible.map(spec);
+			return chosen.map(mcpDeclaration);
+		},
+		/** 请求实际发出后清掉已处理的发现队列；之后只按窗口里保留的绑定跨轮复用。 */
+		commitDiscovery() {
+			pending.clear();
 		},
 		beforeSend() {
 			if (projectedRevision !== undefined && projectedRevision !== revision(servers())) {
@@ -354,10 +524,26 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 		},
 		directory() {
 			if (!projected) return undefined;
-			const entries = window.index?.filter(({ serverId, key, name }) => manager.allowsDefinition(serverId, key, name)
-				&& catalogVisible.has(JSON.stringify([serverId, name])));
-			return entries?.length ? 'Only some authorized tool names are shown. Search by a single English tool name to get the parameters before calling.\n'
-				+ entries.map(({ server, name }) => `${server} / ${name}`).join('\n') : undefined;
+			const entries = catalog();
+			return entries.length ? mcpCatalogHeader + entries.map(({ label }) => label).join('\n') : undefined;
+		},
+		/** 本次请求不带 MCP 时为 undefined。说明取当前在线的内容，与目录条目一起带稳定身份，供会话记录保存与回放核对。 */
+		reference(): McpReference | undefined {
+			if (!projected) return undefined;
+			return {
+				instructions: projected.flatMap(({ id, name, key, instructions }) => instructions && manager.allowsDefinition(id, key)
+					? [{ server: id, connection: mcpDigest(key), name, text: instructions }] : []),
+				tools: catalog(),
+			};
+		},
+		/**
+		 * 已交付的参考块条目此刻是否仍获授权：服务在线且仍启用、连接配置未变、工具仍启用，
+		 * 目录条目还须仍在本次请求获准的场景里。重连（连接代号变化）与工具改为直接声明都不影响。
+		 */
+		authorized(entry: { server: string; connection: string; name?: string }): boolean {
+			const live = projected?.find(({ id }) => id === entry.server);
+			if (!live || mcpDigest(live.key) !== entry.connection || !manager.allowsDefinition(live.id, live.key, entry.name)) return false;
+			return entry.name === undefined || scene.has(JSON.stringify([entry.server, entry.name]));
 		},
 		changes() {
 			if (!initial || !projected) return [];
@@ -386,6 +572,14 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 		canInvoke(tool: ToolDefinition) {
 			return tool.mcp !== undefined && offered.get(tool.name)?.mcp.binding === tool.mcp.binding;
 		},
+		/** 发现回执仍有效时，恢复这次运行对该远程工具的调用绑定。 */
+		admit(name: string, allowed: (tool: ToolDefinition) => boolean) {
+			const tool = currentTools().find((candidate) => remote(candidate) && available(candidate) && candidate.name === name);
+			if (!tool || !allowed(tool) || !definitionAllowed(tool)) return false;
+			selected.set(name, tool.mcp.binding);
+			pending.set(name, tool.mcp.binding);
+			return true;
+		},
 		resolve(name: unknown, allowed: (tool: ToolDefinition) => boolean) {
 			if (typeof name !== 'string') return;
 			return currentTools().find((tool) => remote(tool) && available(tool) && tool.name === name && allowed(tool)
@@ -408,7 +602,11 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 					if (!entry || typeof entry !== 'object' || !('name' in entry) || typeof entry.name !== 'string') return false;
 					const tool = current.get(entry.name);
 					if (!tool) return false;
-					if ('inputSchema' in entry) return JSON.stringify({ ...spec(tool), tool: tool.mcp.label }) === JSON.stringify(entry);
+					if ('inputSchema' in entry) {
+						const { direct, ...definition } = entry as Record<string, unknown>;
+						return (direct === undefined || direct === true)
+							&& JSON.stringify({ ...mcpDeclaration(tool), tool: tool.mcp.label }) === JSON.stringify(definition);
+					}
 					return JSON.stringify({ name: tool.name, tool: tool.mcp.label, description: tool.description }) === JSON.stringify(entry);
 				});
 			} catch { return false; }
@@ -423,7 +621,7 @@ export function createMcpRun(manager: McpManager, targetServerId?: string, readO
 				|| Boolean(mcp.remoteName && identifiers.has(mcp.remoteName.toLowerCase())));
 			const matching = exact.length ? exact : inventory.filter((tool) =>
 				keywords.every((keyword) => (tool.mcp.label + ' ' + tool.name + ' ' + tool.description).toLowerCase().includes(keyword)));
-			const definitions = (tool: McpTool) => ({ ...spec(tool), tool: tool.mcp.label });
+			const definitions = (tool: McpTool) => ({ ...mcpDeclaration(tool), tool: tool.mcp.label, direct: true });
 			const fitting = matching.filter((tool) => Buffer.byteLength(discoveryJson(definitions(tool))) + 64 <= searchBudget);
 			const batch: ReturnType<typeof definitions>[] = [];
 			let remaining = searchBudget - 64;

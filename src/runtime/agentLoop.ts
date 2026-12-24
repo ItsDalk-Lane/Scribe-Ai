@@ -170,17 +170,20 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 	return {
 		async run(context, initialState) {
 			const { target } = context.task.request;
-			const shared = mcp && !target && !context.sideChat && !context.subagentId && !context.delegatedRun && !context.task.request.intent
-				&& context.task.request.conversationKind !== 'dialog';
+			const shared = Boolean(!target && !context.sideChat && !context.subagentId && !context.delegatedRun && !context.isolatedAgent
+				&& !context.task.request.intent && context.task.request.conversationKind !== 'dialog');
 			const key = JSON.stringify([context.task.request.conversationId, context.model, context.cwd, context.permissions.executionMode]);
-			const window = shared ? windows.get(key) ?? {} : undefined;
+			const window = shared && mcp ? windows.get(key) ?? {} : undefined;
 			if (window) {
 				windows.delete(key);
 				windows.set(key, window);
 				if (windows.size > 128) windows.delete(windows.keys().next().value!);
 			}
-			const ctx = mcp ? { ...context, mcpRun: createMcpRun(mcp, target?.kind === 'mcp' ? target.id : undefined,
-				context.task.request.conversationKind === 'dialog', window) } : context;
+			// 跨轮窗口只认会话记录：改写、替换或分叉后不会留下内存里已被删去的未来状态，重启与淘汰后也能复原。
+			const toolWindow: ToolWindowHost = shared ? restoreToolWindowHost(context) : {};
+			const base = { ...context, toolWindow: context.toolWindow ?? toolWindow };
+			const ctx = mcp ? { ...base, mcpRun: createMcpRun(mcp, target?.kind === 'mcp' ? target.id : undefined,
+				context.task.request.conversationKind === 'dialog', window) } : base;
 			let state = initialState;
 			const { signal, observer, task, collaboration } = ctx;
 			const resuming = initialState.status === 'interrupted';

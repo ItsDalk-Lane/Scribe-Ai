@@ -86,13 +86,14 @@ export class InitialContextBudgetError extends ContextBudgetError {
 	}
 }
 
-export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'contextLimits' | 'tracksDispatch'>, context: ContextBuilder): ModelCoordinator {
+export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'contextLimits' | 'tracksDispatch' | 'toolTransport'>, context: ContextBuilder): ModelCoordinator {
 	const modelCalibrations = new Map<string, LearnedContextLimits>();
 	const conversationCalibrations = new Map<string, LearnedContextLimits>();
 	return {
 		nextTurn: async (state, ctx) => {
 			ctx.signal.throwIfAborted();
 			ctx.checkModel?.();
+			ctx.toolTransport = service.toolTransport?.(ctx.model) ?? ctx.toolTransport ?? 'flat';
 			const limits = service.contextLimits?.(ctx.model);
 			const { contextWindow = 0, maxTokens = 0 } = limits ?? {};
 			const hasConfiguredWindow = Number.isFinite(contextWindow) && contextWindow > 0;
@@ -474,6 +475,11 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					ctx.resumeEvidence?.accept(request.messages);
 					await ctx.promptContext?.acceptNotes(request.messages);
 					await ctx.skillRun?.accept(request.messages);
+					const offeredNames = new Set(request.tools.map(({ name }) => name));
+					for (const message of request.messages) {
+						for (const name of message.toolsRemoved ?? []) offeredNames.delete(name);
+						for (const tool of message.toolsAdded ?? []) offeredNames.add(tool.name);
+					}
 					const deliveredResults = new Set((ctx.inbox?.() ?? []).flatMap((note) => {
 						if (note.kind !== 'result' || note.review?.status !== 'passed') return [];
 						const text = collaborationUpdatePrefix + JSON.stringify([note]);
@@ -483,8 +489,8 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					return { ...response, id: messageId, attempt: requested - 1, send: capture?.lastDispatch?.send ?? Math.max(0, (capture?.sends ?? 1) - 1),
 						deliveredResults, toolsAvailable: request.tools.length > 0,
 						...(request.calculationDelivery && { calculationDelivery: true as const }),
-						...(request.focusedTools && { offeredTools: new Set(request.tools.map(({ name }) => name)) }),
-						goalReportRequired: request.tools.some(({ name }) => name === reportGoalToolName) ? true : undefined };
+						...(request.focusedTools && { offeredTools: offeredNames }),
+						goalReportRequired: [...offeredNames].includes(reportGoalToolName) ? true : undefined };
 				} catch (error) {
 					const { response: http } = attempt.capture ?? {};
 					delete attempt.capture;

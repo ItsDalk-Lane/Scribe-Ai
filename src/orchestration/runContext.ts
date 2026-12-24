@@ -21,12 +21,12 @@ import type { ExecutionMode, RunContext, Task } from '../types';
 const sideChatTools = new Set([deferredSearchName, ...readOnlySkillTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName]);
 
 const dialogTools = new Set(['Read', 'Glob', 'Grep', obsidianSearchToolName, webSearchToolName, webFetchToolName,
-	deferredSearchName, deferredInvokeName]);
+	knowledgeLookupToolName, deferredSearchName, deferredInvokeName, 'WriteMemory']);
 
 export async function createRunContext(
 	task: Task,
 	options: Pick<RunContext, 'cwd' | 'model' | 'signal' | 'observer' | 'checkModel' | 'reviewTool' | 'resumeReview' | 'history' | 'agreements' | 'record'
-		| 'vaultRoot' | 'checkWorkspace' | 'takeSteering' | 'rejectSteering' | 'writingRules' | 'manualSummary'>,
+		| 'vaultRoot' | 'checkWorkspace' | 'takeSteering' | 'rejectSteering' | 'writingRules' | 'manualSummary' | 'manualSummaryBoundary'>,
 	configDir: string,
 	toolsEnabled: () => boolean = () => true,
 	sideChat = false,

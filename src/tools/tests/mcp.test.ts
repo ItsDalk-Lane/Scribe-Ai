@@ -1,16 +1,16 @@
-import { deferredTools } from '../deferredTools';
+import { deferredSearchName, deferredTools } from '../deferredTools';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
 import test from 'node:test';
 import type { App } from 'obsidian';
-import { createContextBuilder, inputBytes } from '../../orchestration/context/contextBuilder';
+import { createContextBuilder, inputBytes, taskMessage } from '../../orchestration/context/contextBuilder';
 import { toolDirectoryPreview } from '../../orchestration/context/toolResultBudget';
 import { createRunContext } from '../../orchestration/runContext';
 import { createTask } from '../../orchestration/taskManager';
 import { createAgentLoop } from '../../runtime/agentLoop';
 import { bindAgent } from '../../runtime/createAgent';
 import { createToolCoordinator } from '../../runtime/toolCoordinator';
-import type { ModelResponse } from '../../types';
+import type { Message, ModelResponse, RunContext, ToolDefinition } from '../../types';
 import { ToolReviewDeniedError } from '../../types';
 import { createReadDelivery } from '../../runtime/readDelivery';
 import { createToolRegistry } from '..';
@@ -64,13 +64,16 @@ void test('普通对话在内置搜索返回空结果或失败后才公开备用
 		assert.match(mcp.search({ query: 'read_issue' }, () => true), /Backup \/ read_issue/u);
 		const afterResult = async (content: string, isError: boolean) => context.build(run,
 			[{ role: 'tool', toolName: webSearchToolName, toolCallId: 'search', content, isError }], 40_000);
+		let discoveredBackup = false;
 		for (const [content, isError] of [['{"results":[]}', false], ['搜索失败', true]] as const) {
 			const fallback = await afterResult(content, isError);
-			assert.equal(fallback.tools.some(({ name }) => name === backup.name), loading === 'direct');
+			assert.equal(fallback.tools.some(({ name }) => name === backup.name), loading === 'direct' || discoveredBackup);
 			assert.match(mcp.search({ query: 'web_search_prime' }, () => true), /Backup \/ web_search_prime/u);
+			discoveredBackup = true;
 		}
 		const enough = await afterResult('{"results":[{"url":"https://example.test/guide"}]}', false);
-		assert.deepEqual(enough.tools.map(({ name }) => name), [webSearchToolName]);
+		assert.ok(enough.tools.some(({ name }) => name === webSearchToolName));
+		assert.ok(!enough.tools.some(({ name }) => name === backup.name));
 		assert.ok(!mcp.canInvoke(backup));
 		assert.equal(mcp.resolve(backup.name, () => true), undefined);
 	}
@@ -210,10 +213,14 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 	assert.deepEqual(run.mcpRun.instructions(), [{ server: 'Example', instructions: 'fixture server instructions' }]);
 	assert.equal((await proxy(alias, { i: 'not yet shown' }, async () => true)).isError, true);
 	request = await prepare();
-	assert.deepEqual(request.tools, initialTools);
-	assert.equal((await invoke(alias, {}, async () => true)).isError, true);
+	assert.ok(request.tools.some(({ name }) => name === alias));
+	for (const tool of initialTools) assert.ok(request.tools.some(({ name }) => name === tool.name));
+	// 已发现的远程工具直接按独立声明调用，同时旧转发入口仍可用。
+	const directReceipt = await invoke(alias, { i: 'direct-native' }, async () => true);
+	assert.equal(directReceipt.isError, false, directReceipt.content);
+	assert.equal(calls, 1);
 	assert.equal((await proxy(alias, { i: 'denied' }, () => Promise.resolve(false))).isError, true);
-	assert.equal(calls, 0);
+	assert.equal(calls, 1);
 	const remoteArgs = { i: 'token-fixture', intent: 'server parameter' };
 	const receipt = await proxy(alias, remoteArgs, (approval) => {
 		assert.equal(approval.kind, 'mcp');
@@ -278,7 +285,7 @@ void test('MCP 按需发现保留原参数，遵循聊天权限模式并复核�
 		return true;
 	});
 	assert.equal(blocked.isError, true);
-	assert.equal(calls, 3);
+	assert.equal(calls, 4);
 	assert.equal(closing, 1);
 	assert.equal(manager.isConnected('Example'), false);
 	run.conversationTools = undefined;
@@ -510,16 +517,20 @@ void test('点选 MCP 后仅公开该服务器的工具，溢出搜索、审批�
 
 	const overflow = { ...run, mcpRun: createMcpRun(manager, target.id) };
 	const limited = overflow.mcpRun.project(registry.all(), 2_400);
+	const projectedBytes = (tools: unknown[]) => Buffer.byteLength(JSON.stringify(tools));
 	// 通道已泛化为内置工具，不再由 MCP 投影提供。
 	assert.ok(!limited.some(({ name }) => name === 'search_tools'));
 	assert.ok(request.tools.some(({ name }) => name === 'search_tools'));
 	assert.ok(!limited.some(({ name }) => name === second.name));
+	assert.ok(projectedBytes(limited) <= 2_400, '自动补齐同样不能超过字节预算');
 	assert.match((await execute('search_tools', { query: 'foreign' }, undefined, overflow)).content, /No more matching/);
 	const discovered = (await execute('search_tools', { query: 'second' }, undefined, overflow)).content;
 	assert.match(discovered, /Selected \/ second/);
 	assert.doesNotMatch(discovered, /<\/?system-reminder>/u);
 	assert.deepEqual((JSON.parse(discovered) as { tools: { inputSchema: unknown }[] }).tools[0]?.inputSchema, visible.inputSchema);
-	assert.deepEqual(overflow.mcpRun.project(registry.all(), 2_400), limited);
+	const discoveredProjection = overflow.mcpRun.project(registry.all(), 2_400);
+	assert.ok(discoveredProjection.some(({ name }) => name === second.name), '新发现的工具优先进入声明');
+	assert.ok(projectedBytes(discoveredProjection) <= 2_400, '包含新发现后的总字节仍须在预算内');
 	assert.deepEqual((await build()).tools, request.tools);
 	await assert.rejects(context.build({ ...run, permissions: { ...run.permissions, canCallTool: () => false } }, [], 40_000), /MCP tools unavailable/);
 	await manager.setToolEnabled(target.id, 'first', false);
@@ -702,4 +713,84 @@ void test('已发现的资源在审批前排除空白地址，按连接派发事
 				: ['lost', 'legacy'].includes(phase) ? 'uncertain' : 'responded', result.content);
 		}
 	}
+});
+
+
+void test('聚焦任务发现 MCP 工具后跨轮可用，撤权立即失效且重新授权后可恢复', async t => {
+	let settings = normalizeMcpSettings({ loading: 'deferred', servers: [
+		{ id: 'focused', name: 'Focused', type: 'http', url: 'https://focused.test/mcp', enabled: true },
+	] });
+	const schema = { type: 'object', properties: { i: { type: 'string' } }, required: ['i'], additionalProperties: false };
+	const catalog = [{ name: 'lookup', description: 'focused lookup record', inputSchema: schema, annotations: { readOnlyHint: true } }];
+	const manager = createMcpManager({
+		settings: () => settings, commit: async next => { settings = next; },
+		cwd: process.cwd(), clientInfo: { name: 'fixture', version: '1' }, openBrowser: () => {},
+		storage: { getSecret: () => null, setSecret: () => {} },
+		connect: (() => ({
+			start: async () => ({ tools: catalog, resources: false }),
+			login: async () => ({ tools: catalog, resources: false }),
+			listTools: async () => catalog,
+			listResources: async () => ({ content: '', isError: false }),
+			readResource: async () => ({ content: '', isError: false }),
+			callTool: async () => ({ content: 'ok', isError: false }),
+			close: async () => {}, redact: (value: string) => value,
+		})) satisfies typeof createMcpConnection,
+	});
+	t.after(() => manager.dispose());
+	manager.reconcile();
+	const signal = new AbortController().signal;
+	await manager.waitForServer('focused', signal);
+	const alias = createMcpTools(manager).find(({ mcp }) => mcp.remoteName === 'lookup')!.name;
+	const registry = createToolRegistry([readTools, () => createMcpTools(manager), deferredTools(() => registry.all())]);
+	const context = createContextBuilder(registry);
+	const host: NonNullable<RunContext['toolWindow']> = {};
+	const focusedInstruction = '只根据本轮提供的材料，整理结论，只在聊天中交付。';
+	const make = async (instruction: string, history: Message[] = [], allowAlias = true) => {
+		const task = createTask({ conversationId: 'focused-mcp', instruction, refs: [{ path: '附件.md' }] });
+		const ctx = await createRunContext(task, { cwd: process.cwd(), model: { providerId: 'fixture', model: 'fixture' }, signal, observer: {}, history },
+			'fixture-vault-config', () => true, false, 'ask');
+		const base = ctx.permissions;
+		ctx.permissions = { ...base, canCallTool: (tool) => (tool.name === alias ? allowAlias : true) };
+		ctx.toolWindow = host;
+		ctx.mcpRun = createMcpRun(manager);
+		return { ctx, task };
+	};
+	const initial = await make(focusedInstruction);
+	await context.build(initial.ctx, [taskMessage(initial.ctx.task.request)], 60_000);
+	const search = initial.ctx.mcpRun!.search({ query: 'lookup' }, () => true);
+	assert.match(search, /Focused \/ lookup/u);
+	const turn1Messages: Message[] = [taskMessage(initial.ctx.task.request),
+		{ role: 'assistant', id: 'assistant:focused:1', content: '', toolCalls: [
+			{ id: 'find-focused', name: deferredSearchName, input: { query: 'lookup' } }] },
+		{ role: 'tool', toolCallId: 'find-focused', toolName: deferredSearchName, content: search }];
+	const request1 = await context.build(initial.ctx, turn1Messages, 60_000);
+	await request1.commitTools?.();
+	assert.ok(request1.tools.some(({ name }) => name === alias), '聚焦任务发现后也应直接提供该 MCP 工具');
+
+	const reply: Message = { role: 'assistant', id: 'assistant:focused:2', content: '已完成。' };
+	const turn2 = await make(focusedInstruction, [...turn1Messages, reply]);
+	const request2 = await context.build(turn2.ctx, [taskMessage(turn2.ctx.task.request)], 60_000);
+	assert.ok(request2.tools.some(({ name }) => name === alias), '跨轮继续保留该 MCP 声明');
+
+	const allowedTurn = await make(focusedInstruction, [...turn1Messages, reply], true);
+	const allowedRequest = await context.build(allowedTurn.ctx, [taskMessage(allowedTurn.ctx.task.request)], 60_000);
+	assert.ok(allowedRequest.tools.some(({ name }) => name === alias));
+	const originalPermissions = allowedTurn.ctx.permissions;
+	allowedTurn.ctx.permissions = { ...originalPermissions,
+		canCallTool: (tool: ToolDefinition) => tool.name !== alias };
+	await assert.rejects(async () => allowedRequest.beforeSend?.('https://fixture.test/v1/messages'), /发送前工具权限已变化/u);
+	const afterRevoke = await context.build(allowedTurn.ctx, [taskMessage(allowedTurn.ctx.task.request)], 60_000);
+	await afterRevoke.commitTools?.();
+	assert.ok(!afterRevoke.tools.some(({ name }) => name === alias), '撤权后发送与组装都立即移除声明');
+
+	const regranted = await make(focusedInstruction, [...turn1Messages, reply], true);
+	await context.build(regranted.ctx, [taskMessage(regranted.ctx.task.request)], 60_000);
+	const searchAgain = regranted.ctx.mcpRun!.search({ query: 'lookup' }, () => true);
+	const turn3Messages: Message[] = [taskMessage(regranted.ctx.task.request),
+		{ role: 'assistant', id: 'assistant:focused:3', content: '', toolCalls: [
+			{ id: 'find-again', name: deferredSearchName, input: { query: 'lookup' } }] },
+		{ role: 'tool', toolCallId: 'find-again', toolName: deferredSearchName, content: searchAgain }];
+	const request3 = await context.build(regranted.ctx, turn3Messages, 60_000);
+	await request3.commitTools?.();
+	assert.ok(request3.tools.some(({ name }) => name === alias), '重新授权并重新发现后恢复可用');
 });

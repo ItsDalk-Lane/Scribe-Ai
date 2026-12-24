@@ -67,13 +67,15 @@ function recorder(service: Pick<ModelService, 'modelOrigin'>, decide: (request: 
 		requests.push(request);
 		const response = decide(request);
 		const origin = service.modelOrigin?.(request);
-		const address = origin ? origin + '/chat/completions' : undefined;
+		const address = origin ? origin + '/v1/chat/completions' : undefined;
 		const confirmed = address ? request.beforeSend?.(address) : undefined;
 		return {
 			async *[Symbol.asyncIterator]() {
 				await confirmed;
 				// 真实派发才记下发送地址，侧聊据此沿用主聊已批准的接收方。
 				if (address) await request.onTransmission?.(address);
+				// 与真实服务一致：请求实际发出后才提交窗口与派发状态。
+				if (address) await request.onDispatch?.(address, 0);
 				if (response.content) yield { type: 'text_delta', delta: response.content, contentIndex: 0 };
 			},
 			result: () => Promise.resolve(response),
@@ -607,7 +609,7 @@ void test('普通任务不常驻低频工具，命中后只加载所需原生定
 	assert.equal(requests.length, 4);
 });
 
-void test('并行查到的本机能力只在紧接的请求一起展开，用过的保留，闲置候选退回预算', async t => {
+void test('并行查到的本机能力持续保留，用过的保留，新工具继续可用', async t => {
 	const queries = ['TaskCreate TaskList TaskUpdate BackupFile RestoreFile', 'BrowserAct BrowserRead BrowserExtract BrowserMerge Glob', 'Bash run_code'];
 	let step = 0;
 	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
@@ -621,7 +623,7 @@ void test('并行查到的本机能力只在紧接的请求一起展开，用过
 			return calls([{ name: 'Glob', id: 'use', input: { pattern: '*.md' } }]);
 		}
 		assert.ok(!request.messages.find(message => message.toolCallId === 'use')?.isError);
-		assert.ok(names.length <= 20 && names.includes('Glob') && !names.includes('BrowserMerge'), names.join());
+		assert.ok(names.includes('Glob') && names.includes('BrowserMerge'), '已声明工具保留：' + names.join());
 		return emptyModelResponse('核对完毕。');
 	});
 	const { sessions } = await assembly(t, stream, true, [], true);
@@ -647,7 +649,7 @@ void test('明确网页任务首轮直接提供内置浏览器，站点无关，
 			return calls([{ name: 'search_tools', id: 'find', input: { query: 'BrowserExtract' } }]);
 		}
 		if (step === 4) {
-			assert.ok(!names.includes('BrowserExtract'), '空结果仍保留上一个查询的候选');
+			assert.ok(names.includes('BrowserExtract'), '空结果不清除已声明的工具');
 			return emptyModelResponse('查询结束。');
 		}
 		if (step === 5) {
@@ -691,7 +693,7 @@ void test('按用途直接选择批量取证、终端、备份与委派，清单
 	}
 });
 
-void test('网页任务按需打开命令后保留系统前缀，命令返回非零状态仍能核对，下一次查询让位给新工具', async t => {
+void test('网页任务按需打开命令后保留系统前缀，命令返回非零状态仍能核对，后续查询只追加新工具', async t => {
 	let step = 0;
 	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
 		const names = request.tools.map(t => t.name);
@@ -705,7 +707,7 @@ void test('网页任务按需打开命令后保留系统前缀，命令返回非
 				assert.ok(names.includes('Bash'));
 				return calls([{ name: 'search_tools', id: 'find-read', input: { query: 'Read' } }]);
 			default:
-				assert.ok(names.includes('Read') && !names.includes('Bash'));
+				assert.ok(names.includes('Read') && names.includes('Bash'));
 				assert.match(request.messages.find(m => m.toolCallId === 'find-command')!.content, /"Bash"/u);
 				return emptyModelResponse('已核对可用能力。');
 		}
@@ -719,7 +721,7 @@ void test('网页任务按需打开命令后保留系统前缀，命令返回非
 	assert.deepEqual(requests[1]!.tools, requests[2]!.tools);
 });
 
-void test('中英文用途查询连续切换，前两位命中后下轮可用，旧候选不逐轮累积', async t => {
+void test('中英文用途查询连续切换，前两位命中后下轮可用，旧候选持续保留', async t => {
 	let seed = true;
 	const cases = [
 		['用终端运行命令', 'Bash'], ['extract paragraphs from a browser page', 'BrowserExtract'],
@@ -742,7 +744,6 @@ void test('中英文用途查询连续切换，前两位命中后下轮可用，
 	const { stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
 		if (seed) return emptyModelResponse('首轮记录。');
 		const available = request.tools.map(tool => tool.name);
-		assert.ok(available.length <= 20, available.join(','));
 		if (index) {
 			const [query, expected] = cases[index - 1]!;
 			const result = request.messages.find(m => m.toolCallId === 'find-' + index);
@@ -752,7 +753,7 @@ void test('中英文用途查询连续切换，前两位命中后下轮可用，
 			assert.ok(page.tools.slice(0, 2).some(tool => tool.name === expected), detail);
 			if (/mkdir|创建文件夹/u.test(query)) assert.ok(!page.tools.some(tool => ['TaskCreate', 'Write'].includes(tool.name)), detail);
 			assert.ok(available.includes(expected), detail + ' / ' + available.join(','));
-			if (index === 2) assert.ok(!available.includes('Bash'));
+			if (index === 2) assert.ok(available.includes('Bash'));
 		}
 		const entry = cases[index++];
 		return entry ? calls([{ name: 'search_tools', id: 'find-' + index, input: { query: entry[0] } }]) : emptyModelResponse('已检查。');
@@ -1067,7 +1068,7 @@ async function runSeries(t: TestContext, instruction: string, steps: [string, un
 	return { ...env, requests, receipts };
 }
 
-void test('脚本拿到首份可复核证据后才向模型提供复核参数', async t => {
+void test('run_code 声明参数保持稳定，复核提示随证据回执进入尾部', async t => {
 	const { requests, receipts } = await runSeries(t, '统计文件夹中所有笔记的数量，并核对第一行。', [
 		['run_code', { code: 'return await tools.IntegerStats({pattern:"*.txt",field:"size"});' }],
 		['run_code', { code: 'const [r]=await tools.ReadMany(["a.txt"]); return {result:1,citations:[{source:r.source,line:1}]};' }],
@@ -1075,11 +1076,10 @@ void test('脚本拿到首份可复核证据后才向模型提供复核参数', 
 	], async ({ cwd }) => writeFile(join(cwd, 'a.txt'), 'size 12'));
 	for (const receipt of receipts) assert.equal(receipt.isError, false, receipt.content);
 	const inputs = requests.map(r => r.tools.find(x => x.name === 'run_code')!.inputSchema);
-	for (const input of inputs.slice(0, 2)) {
-		assert.deepEqual(input.required, ['code', 'intent']);
-		assert.doesNotMatch(JSON.stringify(input.properties), /"verify"/u);
-	}
-	assert.match(JSON.stringify(inputs[2]!.properties), /"verify"/u);
+	for (const input of inputs) assert.deepEqual(input, inputs[0]);
+	assert.match(JSON.stringify(inputs[0]!.properties), /"verify"/u);
+	assert.match(JSON.stringify(inputs[0]!.properties), /"source"/u);
+	assert.match(JSON.stringify(requests[2]!.messages), /re-verify cited lines/u);
 	assert.match(receipts[2]!.content, /"verified":true/u);
 });
 

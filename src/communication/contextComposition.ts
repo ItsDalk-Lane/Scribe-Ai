@@ -65,14 +65,19 @@ export function contextComposition(request: ModelRequest, outgoing: Context, wit
 	}
 	add('systemPrompt', outgoing.systemPrompt ? estimateTextTokens(outgoing.systemPrompt) : 0);
 	if (request.responseSchema) add('systemPrompt', estimateTextTokens(JSON.stringify(request.responseSchema)));
-	for (const tool of outgoing.tools ?? []) {
-		const weight = estimateTextTokens(JSON.stringify(tool));
-		const name = request.contextSources?.mcpTools?.get(tool.name);
-		if (name) items('mcpTools', [{ name, weight }]);
+	const addTool = (name: string, tool: unknown, weight: number) => {
+		const label = request.contextSources?.mcpTools?.get(name);
+		if (label) items('mcpTools', [{ name: label, weight }]);
 		else add('systemTools', weight);
-	}
+	};
+	for (const tool of outgoing.tools ?? []) addTool(tool.name, tool, estimateTextTokens(JSON.stringify(tool)));
 	for (const [index, message] of outgoing.messages.entries()) {
 		const original = request.messages[index];
+		const added = 'toolsAdded' in message && Array.isArray(message.toolsAdded) ? message.toolsAdded : [];
+		for (const tool of added) {
+			const name = typeof tool?.name === 'string' ? tool.name : '';
+			if (name) addTool(name, tool, estimateTextTokens(JSON.stringify(tool)));
+		}
 		let attributed = original?.rawAssistant ? 0 : (original?.promptSections ?? []).reduce((sum, section) => sum + sectionWeight(section), 0);
 		if (original?.role === 'tool' && !original.isError) {
 			if (original.toolName === 'MemoryRead' || original.toolName === 'MemorySearch') {
