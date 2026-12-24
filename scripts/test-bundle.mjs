@@ -1,7 +1,7 @@
 import esbuild from 'esbuild';
 import { spawnSync } from 'node:child_process';
 import { builtinModules } from 'node:module';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
 import { glob, mkdtemp, rm } from 'node:fs/promises';
 import { createAnthropicResourcesPlugin } from './anthropic-resources-plugin.mjs';
@@ -10,20 +10,23 @@ import { createNodeFetchPlugin } from './node-fetch-plugin.mjs';
 import { nodeEntries } from './node-entries-plugin.mjs';
 import { createReactDomPlugin } from './react-dom-plugin.mjs';
 import { runWithMemoryWatchdog } from './test-watchdog.mjs';
+import { buildDigest } from './build-id.mjs';
 
 const suite = process.argv[2] ?? 'all';
-if (!['all', 'agent', 'communication', 'powershell'].includes(suite)) throw new Error(`Unknown test suite: ${suite}`);
+if (!['all', 'agent', 'communication', 'powershell', 'paired-restart'].includes(suite)) throw new Error(`Unknown test suite: ${suite}`);
 const powershell = suite === 'powershell';
-const tests = powershell ? [path.join('src', 'tools', 'tests', 'searchShell.test.ts')] : [];
+const tests = powershell ? [path.join('src', 'tools', 'tests', 'searchShell.test.ts')]
+	: suite === 'paired-restart' ? [path.join('src', 'runtime', 'tests', 'pairedRestartCache.test.ts')] : [];
 if (powershell) {
 	if (process.platform !== 'win32') throw new Error('The PowerShell suite requires Windows.');
-} else {
+} else if (suite !== 'paired-restart') {
 	for await (const file of glob('src/**/*.test.{ts,tsx}')) {
 		const communication = file.startsWith(path.join('src', 'communication') + path.sep);
 		if (suite === 'all' || suite === (communication ? 'communication' : 'agent')) tests.push(file);
 	}
 }
 tests.sort();
+const buildId = await buildDigest();
 if (!tests.length) throw new Error(`No tests found for suite: ${suite}`);
 const outdir = await mkdtemp(path.join(tmpdir(), 'scribe-tests-'));
 try {
@@ -35,7 +38,7 @@ try {
 		platform: 'node',
 		format: 'cjs',
 		target: 'node22',
-		define: { 'process.env.NODE_ENV': '"production"' },
+		define: { 'process.env.NODE_ENV': '"production"', __SCRIBE_BUILD_ID__: JSON.stringify(buildId) },
 		// The focused shell bundle does not load the model adapters required by the Node fetch plugin.
 		plugins: [nodeEntries, ...(powershell ? [] : [createNodeFetchPlugin()]),
 			createMcpValidationPlugin(), createReactDomPlugin(), createAnthropicResourcesPlugin()],
@@ -46,6 +49,9 @@ try {
 		logLevel: 'silent',
 	});
 	const bundles = tests.map((file) => path.join(outdir, path.relative('src', file).replace(/\.tsx?$/u, '.cjs')));
+	// 高并发机器上并行测试的临时文件 I/O 竞争更重，all/agent 将文件并发限制到 6；低并发沿用默认。
+	const concurrency = (suite === 'all' || suite === 'agent') && availableParallelism() - 1 > 6
+		? ['--test-concurrency=6'] : [];
 	if (powershell) {
 		const titles = [
 			'reports both live streams and returns the approved command result',
@@ -64,7 +70,7 @@ try {
 			throw new Error('Expected exactly four passing PowerShell tests with zero skips.');
 		}
 	} else {
-		const exitCode = await runWithMemoryWatchdog(process.execPath, ['--test', ...bundles]);
+		const exitCode = await runWithMemoryWatchdog(process.execPath, ['--test', ...concurrency, ...bundles]);
 		if (exitCode !== 0) process.exitCode = Number(exitCode);
 	}
 } finally {
