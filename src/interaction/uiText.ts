@@ -290,6 +290,18 @@ export interface UiText {
 	chatResumeRules: string;
 	chatRunning: string;
 	chatReconnecting: string;
+	chatMcpWaiting: string;
+	chatMcpTimedOut: string;
+	chatMcpUnavailable: string;
+	chatMcpRecovered: string;
+	chatMcpReasonDisabled: string;
+	chatMcpReasonRevoked: string;
+	chatMcpReasonAuth: string;
+	chatMcpReasonFailed: string;
+	chatMcpReasonChanged: string;
+	chatMcpReasonTimedOut: string;
+	chatMcpReasonRecovered: string;
+	chatMcpReasonSeparator: string;
 	chatWaitingForConnection: string;
 	chatRetryConnection: string;
 	chatStopped: string;
@@ -809,6 +821,18 @@ const EN = (): UiText => english ??= {
 	chatResumeRules: 'Task rules',
 	chatRunning: 'Running',
 	chatReconnecting: 'Reconnecting to the model',
+	chatMcpWaiting: 'Waiting for external tool services to reconnect',
+	chatMcpTimedOut: 'Some external tool services timed out and are temporarily unavailable',
+	chatMcpUnavailable: 'Some external tool services are unavailable for this turn',
+	chatMcpRecovered: 'External tool services reconnected',
+	chatMcpReasonDisabled: 'disabled',
+	chatMcpReasonRevoked: 'access revoked',
+	chatMcpReasonAuth: 'sign-in required',
+	chatMcpReasonFailed: 'connection failed',
+	chatMcpReasonChanged: 'definition or connection changed',
+	chatMcpReasonTimedOut: 'still reconnecting after timeout',
+	chatMcpReasonRecovered: 'reconnected',
+	chatMcpReasonSeparator: ', ',
 	chatWaitingForConnection: 'Model service unavailable. Progress is saved.',
 	chatRetryConnection: 'Retry connection',
 	chatStopped: 'Stopped',
@@ -1331,6 +1355,18 @@ const ZH_CN = (): UiText => simplifiedChinese ??= {
 	chatResumeRules: '任务规则',
 	chatRunning: '正在运行',
 	chatReconnecting: '正在重连模型服务',
+	chatMcpWaiting: '正在等待外部工具服务重新连接',
+	chatMcpTimedOut: '部分外部工具服务重连超时，本次暂缺',
+	chatMcpUnavailable: '部分外部工具服务暂不可用，本次暂缺',
+	chatMcpRecovered: '外部工具服务已恢复连接',
+	chatMcpReasonDisabled: '已停用',
+	chatMcpReasonRevoked: '权限已撤回',
+	chatMcpReasonAuth: '需要登录',
+	chatMcpReasonFailed: '连接故障',
+	chatMcpReasonChanged: '定义或连接已变化',
+	chatMcpReasonTimedOut: '超时后仍在重连',
+	chatMcpReasonRecovered: '已恢复连接',
+	chatMcpReasonSeparator: '、',
 	chatWaitingForConnection: '模型服务暂未恢复，任务进度已保留',
 	chatRetryConnection: '重试连接',
 	chatStopped: '已停止',
@@ -1853,6 +1889,18 @@ const ZH_TW = (): UiText => traditionalChinese ??= {
 	chatResumeRules: '任務規則',
 	chatRunning: '執行中',
 	chatReconnecting: '正在重新連線至模型服務',
+	chatMcpWaiting: '正在等待外部工具服務重新連線',
+	chatMcpTimedOut: '部分外部工具服務重新連線逾時，本次暫缺',
+	chatMcpUnavailable: '部分外部工具服務暫不可用，本次暫缺',
+	chatMcpRecovered: '外部工具服務已恢復連線',
+	chatMcpReasonDisabled: '已停用',
+	chatMcpReasonRevoked: '權限已撤銷',
+	chatMcpReasonAuth: '需要登入',
+	chatMcpReasonFailed: '連線故障',
+	chatMcpReasonChanged: '定義或連線已變更',
+	chatMcpReasonTimedOut: '逾時後仍在重新連線',
+	chatMcpReasonRecovered: '已恢復連線',
+	chatMcpReasonSeparator: '、',
 	chatWaitingForConnection: '模型服務尚未恢復，已保留任務進度',
 	chatRetryConnection: '重試連線',
 	chatStopped: '已停止',

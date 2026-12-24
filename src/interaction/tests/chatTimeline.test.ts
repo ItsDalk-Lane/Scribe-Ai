@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyTimelineChange, restoredTimelineExpansion, timelineRows, toggleTimelineExpansion } from '../chatTimeline';
+import { applyTimelineChange, mcpRestoreNotice, restoredTimelineExpansion, timelineRows, toggleTimelineExpansion } from '../chatTimeline';
 import type { NoticeRow, TimelineChange, TimelineItem, ToolRow } from '../chatTimeline';
 
 const messageId = 'assistant:task:1';
@@ -62,4 +62,29 @@ void test('open rows reload by key and the mapping has a finite size', () => {
 	expanded = toggleTimelineExpansion(expanded, 'tool-399');
 	assert.equal(expanded.size, 255);
 	assert.equal(expanded.has('tool-399'), false);
+});
+
+void test('MCP restore notices stay local with stable row and no service identity', () => {
+	const waiting = mcpRestoreNotice({ type: 'mcp-restore', phase: 'waiting' });
+	assert.deepEqual({ id: waiting.id, code: waiting.code, tone: waiting.tone, resolved: waiting.resolved },
+		{ id: 'mcp-restore', code: 'mcp-waiting', tone: 'info', resolved: undefined });
+	const timedOut = mcpRestoreNotice({ type: 'mcp-restore', phase: 'timed-out', unavailable: 2 });
+	assert.deepEqual({ code: timedOut.code, tone: timedOut.tone }, { code: 'mcp-timed-out', tone: 'warning' });
+	const recovered = mcpRestoreNotice({ type: 'mcp-restore', phase: 'recovered', recovered: 1 });
+	assert.deepEqual({ code: recovered.code, tone: recovered.tone, resolved: recovered.resolved },
+		{ code: 'mcp-recovered', tone: 'info', resolved: true });
+	const unavailable = mcpRestoreNotice({ type: 'mcp-restore', phase: 'unavailable', unavailable: 1 });
+	assert.equal(unavailable.code, 'mcp-unavailable');
+	const mixed = mcpRestoreNotice({ type: 'mcp-restore', phase: 'unavailable', recovered: 1, unavailable: 2,
+		reasons: ['disabled', 'revoked', 'auth', 'failed', 'definition-changed', 'timed-out', 'recovered'],
+		counts: { disabled: 1, recovered: 1 } });
+	assert.equal(mixed.code, 'mcp-unavailable');
+	assert.equal(mixed.tone, 'warning');
+	assert.equal(mixed.resolved, undefined);
+	assert.deepEqual(mixed.reasons, ['disabled', 'revoked', 'auth', 'failed', 'definition-changed', 'timed-out', 'recovered'], '混合原因全部保留');
+	const updated = applyTimelineChange([], { type: 'put', item: waiting });
+	const resolved = applyTimelineChange(updated, { type: 'put', item: recovered });
+	assert.equal(resolved.length, 1, '等待状态原地更新为恢复结果');
+	assert.doesNotMatch(JSON.stringify(resolved), /Alpha|Beta|server|https?:/iu, '本地提示不携带服务身份或网络地址');
+	assert.doesNotMatch(JSON.stringify(mixed), /Alpha|Beta|server|https?:/iu, '混合原因事件也不携带服务身份或网络地址');
 });

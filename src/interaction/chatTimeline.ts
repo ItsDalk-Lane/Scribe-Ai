@@ -1,4 +1,4 @@
-import type { Message, NoteRef, RunEvent, ShellOutputPreview, SkillMention, ToolCall, ToolResult } from '../types';
+import type { McpRestoreReason, Message, NoteRef, RunEvent, ShellOutputPreview, SkillMention, ToolCall, ToolResult } from '../types';
 import { isSubagentTool } from '../tools/subagentTools';
 import { isConversationSend } from './conversationPresentation';
 import { displayToolCall, toolPresentation } from './toolPresentation';
@@ -12,8 +12,9 @@ export type ToolRow = {
 };
 export type NoticeRow = {
 	kind: 'notice'; id: string;
-	code: 'reconnect' | 'connection' | 'context' | 'failed' | 'cancelled' | 'interrupted' | 'limit' | 'partial' | 'collaboration';
-	tone: 'info' | 'warning' | 'error'; detail?: string; resolved?: boolean; messageId?: string;
+	code: 'reconnect' | 'connection' | 'context' | 'failed' | 'cancelled' | 'interrupted' | 'limit' | 'partial' | 'collaboration'
+		| 'mcp-waiting' | 'mcp-timed-out' | 'mcp-unavailable' | 'mcp-recovered';
+	tone: 'info' | 'warning' | 'error'; detail?: string; reasons?: McpRestoreReason[]; resolved?: boolean; messageId?: string;
 };
 export type SubagentRow = { kind: 'subagent'; id: string; activity: NonNullable<Message['subagentActivity']>; content: string };
 /** 用户插话按正常用户气泡显示；live 表示模型刚读到、尚未写入记录。 */
@@ -40,6 +41,16 @@ export function retryNotice(event: Extract<RunEvent, { type: 'model-retry' }>): 
 	const messageId = attemptGroup(event.messageId);
 	const code = event.reason === 'context' ? 'context' : event.waiting ? 'connection' : 'reconnect';
 	return { kind: 'notice', id: `retry:${messageId}`, code, tone: 'warning', messageId };
+}
+
+/** 本地 MCP 连接等待/恢复提示：只显示状态，不携带服务名称或身份。 */
+export function mcpRestoreNotice(event: Extract<RunEvent, { type: 'mcp-restore' }>): NoticeRow {
+	const code = event.phase === 'waiting' ? 'mcp-waiting' : event.phase === 'recovered' ? 'mcp-recovered'
+		: event.phase === 'timed-out' ? 'mcp-timed-out' : 'mcp-unavailable';
+	return { kind: 'notice', id: 'mcp-restore', code,
+		tone: event.phase === 'recovered' || event.phase === 'waiting' ? 'info' : 'warning',
+		...(event.reasons?.length && { reasons: [...event.reasons] }),
+		...(event.phase === 'recovered' && { resolved: true }) };
 }
 
 export function applyTimelineChange(items: readonly TimelineItem[], change: TimelineChange): readonly TimelineItem[] {

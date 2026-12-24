@@ -11,7 +11,7 @@ import type { App, FileSystemAdapter } from 'obsidian';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
-import type { RunStep, SavedRun, SkillRegistry, SubagentSnapshot, TaskRequest } from '../../types';
+import type { McpRestoreReason, RunStep, SavedRun, SkillRegistry, SubagentSnapshot, TaskRequest } from '../../types';
 import { isToolNotApproved } from '../../tools/support/approvalDecision';
 import type { SkillReadReceipt } from '../../skills/readReceipt';
 import { abbreviatedNumber, completedMessages, messageTime, runUsage } from '../chatMetrics';
@@ -220,7 +220,23 @@ function TimelineNotice({ item, live, lastStep }: { item: NoticeRow; live?: bool
 		limit: text.chatRunLimit,
 		partial: text.chatDeliveryUnverified,
 		collaboration: subagentUiText().error,
+		'mcp-waiting': text.chatMcpWaiting,
+		'mcp-timed-out': text.chatMcpTimedOut,
+		'mcp-unavailable': text.chatMcpUnavailable,
+		'mcp-recovered': text.chatMcpRecovered,
 	}[item.code];
+	const reasonLabel: Record<McpRestoreReason, string> = {
+		disabled: text.chatMcpReasonDisabled,
+		revoked: text.chatMcpReasonRevoked,
+		auth: text.chatMcpReasonAuth,
+		failed: text.chatMcpReasonFailed,
+		'definition-changed': text.chatMcpReasonChanged,
+		'timed-out': text.chatMcpReasonTimedOut,
+		recovered: text.chatMcpReasonRecovered,
+	};
+	const reasonDetail = item.reasons && !(item.code === 'mcp-recovered' && item.reasons.length === 1)
+		? item.reasons.map((reason) => reasonLabel[reason]).join(text.chatMcpReasonSeparator) : undefined;
+	const detail = [item.detail, reasonDetail].filter(Boolean).join(' · ');
 	const icon = item.resolved ? 'circle-check'
 		: { error: 'circle-alert', warning: 'triangle-alert', info: 'info' }[item.tone];
 	const alert = live && item.tone === 'error';
@@ -234,7 +250,7 @@ function TimelineNotice({ item, live, lastStep }: { item: NoticeRow; live?: bool
 		}}
 			role={alert ? 'alert' : undefined}>
 			<Icon name={icon} />
-			<span id={described ? labelId : undefined}>{label}{item.detail && item.detail !== label && <> · {item.detail}</>}
+			<span id={described ? labelId : undefined}>{label}{detail && detail !== label && <> · {detail}</>}
 				{item.resolved && <> · {text.chatResolved}</>}</span>
 		</div>
 	);

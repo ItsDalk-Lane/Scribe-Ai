@@ -1,7 +1,7 @@
 import type { ConversationSummary, SessionController } from '../types';
 
 /** 恢复有内容的会话时只需其标题和归档状态。没有指针时直接沿用选出最近会话所用的列表。 */
-export async function restoreChat(sessions: Pick<SessionController, 'openConversation' | 'listConversations'>) {
+export async function restoreChat(sessions: Pick<SessionController, 'openConversation' | 'listConversations' | 'prepareConversation'>) {
 	let failed = false;
 	let listed: ConversationSummary[] | undefined;
 	let selected: ConversationSummary[] | Promise<ConversationSummary[] | undefined> | undefined;
@@ -9,7 +9,7 @@ export async function restoreChat(sessions: Pick<SessionController, 'openConvers
 	const recent = await sessions.openConversation(undefined, (id, rows, summary) => {
 		listed = rows;
 		if (id && !rows) selected = summary?.id === id ? [summary] : sessions.listConversations(id).catch(unavailable);
-	}).catch(unavailable);
+	}, { prepare: false }).catch(unavailable);
 	const current = await selected;
 	const archived = (rows?: ConversationSummary[]) => rows?.some(row => row.id === recent?.id && row.archived);
 	// 空白页本身就要展示最近对话。指针失效或单条摘要有问题时也以完整列表为准。
@@ -17,8 +17,9 @@ export async function restoreChat(sessions: Pick<SessionController, 'openConvers
 		listed = await sessions.listConversations().catch(unavailable);
 	}
 	const rows = listed ?? current ?? [];
-	return { conversation: archived(rows) || archived(current) ? undefined : recent ?? undefined,
-		rows, complete: listed !== undefined, failed };
+	const conversation = archived(rows) || archived(current) ? undefined : recent ?? undefined;
+	if (conversation) await sessions.prepareConversation?.(conversation);
+	return { conversation, rows, complete: listed !== undefined, failed };
 }
 
 export interface TabPaneState {

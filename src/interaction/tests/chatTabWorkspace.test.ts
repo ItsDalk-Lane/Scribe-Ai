@@ -338,3 +338,27 @@ void test('从同一次回放取得摘要时不再读盘，编号不匹配时重
 		assert.equal(result.failed, false);
 	}
 });
+
+void test('会话恢复在确认有效且未归档后才调用共享准备入口，不提前阻塞打开', async () => {
+	for (const archived of [false, true]) {
+		const prepared: string[] = [];
+		const optionsSeen: unknown[] = [];
+		const saved: ConversationSnapshot = { id: 'active', runs: [{
+			request: { conversationId: 'active', refs: [], instruction: '问题' }, model: { providerId: 'test', model: 'fixture' },
+			state: { taskId: 'run', turn: 1, status: 'done', messages: [], pendingCalls: [] },
+		}] };
+		const summaries: ConversationSummary[] = [{ id: 'active', title: '标题', updatedAt: 1, ...(archived && { archived: true }) }];
+		const result = await restoreChat({
+			async openConversation(_id, onSelected, options) {
+				optionsSeen.push(options);
+				onSelected?.('active', summaries);
+				return saved;
+			},
+			async listConversations() { return summaries; },
+			async prepareConversation(snapshot) { prepared.push(snapshot.id); },
+		});
+		assert.deepEqual(optionsSeen, [{ prepare: false }], '自动恢复延后到确认有效后统一准备');
+		assert.deepEqual(prepared, archived ? [] : ['active'], '归档或作废选择不触发准备');
+		assert.equal(result.conversation?.id, archived ? undefined : 'active');
+	}
+});

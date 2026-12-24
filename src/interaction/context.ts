@@ -1,7 +1,7 @@
 import type { ApprovalResult, AuxiliaryUsage, Message, RunEvent, RunState, RunStep, SavedRun, ToolApproval } from '../types';
 import { toolSignature } from '../tools/support/toolSignature';
 import { recordedTimeline, steerRow, toolRowId } from './chatTurnContent';
-import { applyTimelineChange, attemptGroup, blockId, retryNotice } from './chatTimeline';
+import { applyTimelineChange, attemptGroup, blockId, mcpRestoreNotice, retryNotice } from './chatTimeline';
 import type { NoticeRow, TimelineItem, ToolRow } from './chatTimeline';
 
 export interface ChatApproval extends ToolApproval {
@@ -132,6 +132,8 @@ export function updateExecution(previous: ChatExecution, event: RunEvent): ChatE
 			return previous.state ? { ...previous, state: { ...previous.state, auxiliaryUsage: event.auxiliaryUsage } } : previous;
 		case 'model-intent':
 			return previous.modelIntent === event.intent ? previous : { ...previous, modelIntent: event.intent, modelRetry: undefined };
+		case 'mcp-restore':
+			return { ...previous, items: put(previous.items, mcpRestoreNotice(event)) };
 		case 'model-retry': {
 			const items = previous.items.map((row): TimelineItem => {
 				if (row.kind === 'thinking' && row.messageId === event.messageId && row.pending) return { ...row, pending: false };

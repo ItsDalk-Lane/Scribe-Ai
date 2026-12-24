@@ -1112,6 +1112,9 @@ export interface RunState {
 	error?: string;
 }
 
+/** 本地 MCP 恢复结果的原因分类；只传枚举与按服务去重的计数，不带服务名称或地址。 */
+export type McpRestoreReason = 'disabled' | 'revoked' | 'auth' | 'failed' | 'definition-changed' | 'timed-out' | 'recovered';
+
 export type RunEvent =
 	| { type: 'state'; state: RunState }
 	| { type: 'auxiliary-usage'; auxiliaryUsage: AuxiliaryUsage[] }
@@ -1119,6 +1122,7 @@ export type RunEvent =
 	| { type: 'context-compaction'; compaction: ContextCompaction }
 	| { type: 'model-retry'; messageId: string; waiting: boolean; reason?: 'context' }
 	| { type: 'model-intent'; intent: string }
+	| { type: 'mcp-restore'; phase: 'waiting' | 'recovered' | 'timed-out' | 'unavailable'; reasons?: McpRestoreReason[]; counts?: Partial<Record<McpRestoreReason, number>>; recovered?: number; unavailable?: number }
 	| { type: 'text-delta'; messageId: string; contentIndex: number; text: string; segmentSummary?: string }
 	| { type: 'thinking-delta'; messageId: string; contentIndex: number; text: string }
 	| { type: 'thinking-end'; messageId: string; contentIndex: number; durationMs: number }
@@ -1128,7 +1132,7 @@ export type RunEvent =
 	| { type: 'steer'; message: Message & { id: string }; dropped?: true };
 
 export type RunCheckpoint = Exclude<RunEvent, {
-	type: 'text-delta' | 'thinking-delta' | 'thinking-end' | 'model-retry' | 'model-intent' | 'tool-output' | 'auxiliary-usage' | 'steer';
+	type: 'text-delta' | 'thinking-delta' | 'thinking-end' | 'model-retry' | 'model-intent' | 'mcp-restore' | 'tool-output' | 'auxiliary-usage' | 'steer';
 }>;
 
 export interface SavedRetry {
@@ -1914,7 +1918,9 @@ export interface SessionController {
 	isBusy(conversationId?: string): boolean;
 	listConversations(onlyId?: string, read?: HistoryRead): Promise<ConversationSummary[]>;
 	historyPage?(query: HistoryQuery): Promise<HistoryPage>;
-	openConversation(id?: string, onSelected?: (id: string | undefined, listed?: ConversationSummary[], current?: ConversationSummary) => void): Promise<ConversationSnapshot | null>;
+	openConversation(id?: string, onSelected?: (id: string | undefined, listed?: ConversationSummary[], current?: ConversationSummary) => void, options?: { prepare?: boolean }): Promise<ConversationSnapshot | null>;
+	/** 真正选中旧会话后共用的本地准备入口（只提前准备有效范围内曾用且仍授权的 MCP 连接，不改 lastOpened）。 */
+	prepareConversation?(snapshot: ConversationSnapshot): Promise<void>;
 	forkConversation(id: string, taskId: string, rememberConversation?: boolean): Promise<ConversationSnapshot>;
 	renameConversation(id: string, title: string, expected?: ConversationSummary): Promise<void>;
 	deleteConversation(id: string, expected?: ConversationSummary): Promise<void>;

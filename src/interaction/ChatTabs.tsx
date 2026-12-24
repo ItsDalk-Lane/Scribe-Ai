@@ -383,6 +383,7 @@ export default function ChatTabs({ plugin, registerTabOpener, historyTrigger }: 
 			if (summary && sessions.activity.indexRevision() === revision) setIndex(previous => mergeSummary(previous, id, summary));
 			else void refresh(id).catch(() => {});
 			show(newPane(localState.loadExecutionMode(id), snapshot));
+			void sessions.prepareConversation?.(snapshot);
 		} finally {
 			if (opening.current?.version === version) opening.current = undefined;
 		}

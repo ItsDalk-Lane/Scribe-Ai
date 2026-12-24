@@ -34,6 +34,14 @@ void test('Obsidian language selects command titles, skill UI, goals and named p
 		assert.equal(uiLanguage(), example.locale);
 		assert.equal(uiText().openChatCommand, example.command);
 		const labels = uiText();
+		assert.equal(labels.chatMcpWaiting, { en: 'Waiting for external tool services to reconnect', 'zh-CN': '正在等待外部工具服务重新连接', 'zh-TW': '正在等待外部工具服務重新連線' }[example.locale]);
+		assert.equal(labels.chatMcpRecovered, { en: 'External tool services reconnected', 'zh-CN': '外部工具服务已恢复连接', 'zh-TW': '外部工具服務已恢復連線' }[example.locale]);
+		assert.ok(labels.chatMcpTimedOut && labels.chatMcpUnavailable);
+		const reasons = [labels.chatMcpReasonDisabled, labels.chatMcpReasonRevoked, labels.chatMcpReasonAuth,
+			labels.chatMcpReasonFailed, labels.chatMcpReasonChanged, labels.chatMcpReasonTimedOut, labels.chatMcpReasonRecovered];
+		assert.ok(reasons.every(Boolean));
+		assert.equal(new Set(reasons).size, 7, '七种 MCP 恢复原因在三语下都有不同文案');
+		assert.ok(labels.chatMcpReasonSeparator.trim());
 		assert.equal(uiText(), labels);
 		if (seen.has(example.locale)) assert.equal(labels, seen.get(example.locale));
 		seen.set(example.locale, labels);

@@ -85,7 +85,7 @@ type SideRuntime = ReturnType<typeof createSideRuntime> & {
 };
 type SaveApprovalMode = (id: string, taskId: string, mode: ExecutionMode) => Promise<void>;
 type RunModels = Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' | 'modelCapabilities' | 'modelType' | 'prepareModel' | 'withPreparedModels' | 'tracksDispatch'>
-	& Partial<Pick<ModelService, 'modelConnection'>>;
+	& Partial<Pick<ModelService, 'modelConnection' | 'cancelCacheWarming' | 'resetPrefixSession' | 'thinkingOptions'>>;
 const readOnlyTools = new Set([deferredSearchName, ...readOnlySkillTools, ...chatTaskReadTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName, programmaticReadName, ...subagentToolNames]);
 
 interface Steering {
@@ -894,6 +894,24 @@ async function runTask(
 }
 
 /** 提交和续做共用一个运行入口，每段对话同时只运行一个任务。 */
+/** 从会话记录提取曾使用的 MCP 服务身份，供打开会话时提前准备授权可直连的连接。 */
+/** 只从当前有效范围（新鲜计划与最近手动压缩之后）的最近工具窗口提取实际加载过的 MCP 身份；不遍历压缩前记录，也不把仅列出的目录当成已用服务。 */
+function savedMcpIdentities(snapshot: ConversationSnapshot): { server: string; connection: string; name?: string; important?: boolean }[] {
+	const runs = runsAfterManualCompaction(historyAfterFreshPlan(snapshot));
+	let latestWindow: NonNullable<SavedRun['toolWindows']>[number] | undefined;
+	for (let index = runs.length - 1; index >= 0 && !latestWindow; index--) {
+		const windows = runs[index]!.toolWindows ?? [];
+		if (windows.length) latestWindow = windows.at(-1);
+	}
+	const identities = new Map<string, { server: string; connection: string; name?: string; important?: boolean }>();
+	for (const identity of Object.values(latestWindow?.mcp ?? {})) {
+		if (!identity.server || !identity.connection) continue;
+		const key = JSON.stringify([identity.server, identity.connection, identity.tool ?? '']);
+		identities.set(key, { server: identity.server, connection: identity.connection, name: identity.tool, important: true });
+	}
+	return [...identities.values()];
+}
+
 export function createSessionController(
 	app: App,
 	settings: ScribeSettings,
@@ -1319,6 +1337,27 @@ export function createSessionController(
 	}
 	const workspaceVault = () => (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const projectLocation = (id: string) => readWorkspace(conversations, id, workspaceVault(), localState);
+	/** 打开旧会话后共用的 MCP 准备入口：只准备当前有效范围里曾加载过、仍授权且工作区有效的服务；不改 lastOpened、不阻塞打开。 */
+	async function prepareConversation(snapshot: ConversationSnapshot): Promise<void> {
+		if (disposed || !mcp || !snapshot.runs.length) return;
+		const key = snapshot.id.toLowerCase();
+		if (deleting.has(key) || archiving.has(key)) return;
+		if (snapshot.workspaceStatus?.error) return;
+		if (localState) {
+			try {
+				const workspace = await projectLocation(snapshot.id);
+				if (workspace.mode === 'directory') {
+					await checkWorkspace(workspace, localState.memoryScope);
+					if (!commandExecutionAvailable(settings.shellPreference)) return;
+					if (!workspaceSigned(workspace, localState)
+						&& localState.workspaceReceipt?.('version-' + workspace.version) !== workspaceReceipt({ workspace })) return;
+				}
+			} catch { return; }
+		}
+		const identities = savedMcpIdentities(snapshot);
+		if (!identities.length) return;
+		try { mcp.prepareSaved(identities); } catch { /* 提前准备失败不影响打开会话。 */ }
+	}
 	let workspaceWrites = Promise.resolve();
 	let workspaceChanges = 0;
 	let removingWorkspace = false;
@@ -1469,7 +1508,8 @@ export function createSessionController(
 		},
 		listConversations: (onlyId, read) => conversations.list(onlyId, read),
 		historyPage: conversations.historyPage?.bind(conversations),
-		async openConversation(id, onSelected) {
+		prepareConversation,
+		async openConversation(id, onSelected, options = {}) {
 			const recent = id ?? await conversations.lastOpened();
 			const latest = recent === undefined && conversations.mostRecent ? await conversations.mostRecent() : undefined;
 			const listed = recent !== undefined || latest ? undefined : conversations.mostRecent ? [] : await conversations.list();
@@ -1484,6 +1524,7 @@ export function createSessionController(
 					await conversations.setLastOpened(id);
 				}
 				if (!saved.kind && workspaceStatus) saved.workspaceStatus = await workspaceStatus(selected, saved);
+				if (options.prepare !== false) await prepareConversation(saved);
 				return saved;
 			} finally {
 				// 读取失败时仍保留已选中的编号，供界面恢复列表。
@@ -1703,6 +1744,7 @@ export function createSessionController(
 				}, app.vault.configDir, () => (settings.modelOverrides[selection.providerId]?.[selection.model]?.capabilities?.tools
 					?? models?.modelCapabilities?.(selection.providerId, selection.model).tools) !== false, false, mode,
 					localState && ((path, command, scope) => localState.isCommandApproved(path, command, undefined, scope)));
+				ctx.reasoningLevels = thinkingOptions?.(selection).levels;
 				ctx.hookToolBudget = maxIterations;
 				ctx.uiLanguage = getUiLanguage?.();
 				ctx.record = transcript.record;

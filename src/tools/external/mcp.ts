@@ -34,7 +34,14 @@ interface ConnectionEntry {
 	error?: string;
 	refreshing?: Promise<void>;
 	refreshAgain?: boolean;
+	startedAt?: number;
+	restore?: boolean;
 }
+
+/** 本机保存的历史连接耗时常量：只存连接配置摘要与有限时长，不保存明文配置。 */
+const connectHistoryKey = 'scribe-ai-mcp-connect-history';
+const maxConnectHistory = 64;
+const maxConnectSamples = 5;
 
 interface ManagerOptions {
 	settings(this: void): McpSettings;
@@ -54,6 +61,34 @@ function connectionKey({ type, command, args, cwd, url, envVars, envHeaders, bea
 	oauthScopes, oauthCallbackPort, startupTimeout, toolTimeout, secretKey, secretRefs }: McpServer): string {
 	return mcpDigest([type, command, args, cwd, url, envVars, envHeaders, bearerTokenEnv, oauthClientId,
 		oauthScopes, oauthCallbackPort, startupTimeout, toolTimeout, secretKey, secretRefs]);
+}
+
+function connectionHistoryKey(server: McpServer): string {
+	return mcpDigest(connectionKey(server));
+}
+
+function readConnectHistory(storage: McpSecretStorage): Map<string, number[]> {
+	const history = new Map<string, number[]>();
+	try {
+		const raw = storage.getSecret(connectHistoryKey);
+		if (!raw) return history;
+		const parsed: unknown = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return history;
+		for (const entry of parsed.slice(-maxConnectHistory)) {
+			if (!Array.isArray(entry) || entry.length !== 2) continue;
+			const [digest, durations] = entry as [unknown, unknown];
+			if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/u.test(digest) || !Array.isArray(durations)) continue;
+			const samples = durations.filter((value): value is number => typeof value === 'number'
+				&& Number.isFinite(value) && value >= 0 && value <= 60_000).slice(-maxConnectSamples);
+			if (samples.length) history.set(digest, samples);
+		}
+	} catch { /* 历史耗时损坏或不可读时降级为无历史。 */ }
+	return history;
+}
+
+/** 连接配置的稳定指纹（只含配置字段摘要），供调用方核对已保存身份而不暴露地址或凭据。 */
+export function mcpConnectionFingerprint(server: McpServer): string {
+	return mcpDigest(connectionKey(server));
 }
 
 function oauthKey(server: McpServer): string {
@@ -107,6 +142,7 @@ export interface McpLiveServer {
 
 export function createMcpManager(options: ManagerOptions) {
 	const entries = new Map<string, ConnectionEntry>();
+	const pendingRestore = new Set<string>();
 	const listeners = new Set<() => void>();
 	let queue = Promise.resolve();
 	let disposed = false;
@@ -115,6 +151,21 @@ export function createMcpManager(options: ManagerOptions) {
 	const lookup = (id: string) => settings().servers.find((server) => server.id === id);
 	const connect = options.connect ?? createMcpConnection;
 	const notify = () => listeners.forEach((listener) => listener());
+	const connectHistory = readConnectHistory(options.storage);
+	const rememberConnectDuration = (key: string, duration: number): void => {
+		if (!Number.isFinite(duration) || duration < 0) return;
+		const list = connectHistory.get(key) ?? [];
+		list.push(Math.min(duration, 60_000));
+		if (list.length > maxConnectSamples) list.shift();
+		if (!connectHistory.has(key) && connectHistory.size >= maxConnectHistory) {
+			const oldest = connectHistory.keys().next().value;
+			if (oldest !== undefined) connectHistory.delete(oldest);
+		}
+		connectHistory.set(key, list);
+		try {
+			options.storage.setSecret(connectHistoryKey, JSON.stringify([...connectHistory]));
+		} catch { /* 持久化失败只影响下次启动的等待估算。 */ }
+	};
 	const erase = (key: string | undefined) => { if (key) removeSecret(options.storage, key); };
 	const readOnlyKey = (id: string) => 'scribe-ai-mcp-read-only-' + mcpDigest([options.cwd, id]).slice(0, 32);
 	function readOnlyMarks(id: string): Map<string, string> {
@@ -165,6 +216,7 @@ export function createMcpManager(options: ManagerOptions) {
 
 	function release(id: string) {
 		const entry = entries.get(id);
+		pendingRestore.delete(id);
 		if (!entry) return;
 		entries.delete(id);
 		entry.controller.abort();
@@ -184,7 +236,7 @@ export function createMcpManager(options: ManagerOptions) {
 		const id = server.id;
 		release(id);
 		const controller = new AbortController();
-		const entry: ConnectionEntry = { key: connectionKey(server), generation: randomUUID(), controller, state: 'connecting' };
+		const entry: ConnectionEntry = { key: connectionKey(server), generation: randomUUID(), controller, state: 'connecting', startedAt: Date.now() };
 		entries.set(id, entry);
 		const current = () => entries.get(id) === entry && !controller.signal.aborted;
 		const refresh = () => {
@@ -242,6 +294,7 @@ export function createMcpManager(options: ManagerOptions) {
 			entry.catalog = catalog;
 			checkReadOnlyMarks(id, entry);
 			entry.state = 'ready';
+			if (entry.startedAt !== undefined) rememberConnectDuration(connectionHistoryKey(server), Date.now() - entry.startedAt);
 		}).catch((error: unknown) => {
 			if (current()) fail(entry, error);
 		}).finally(() => { beforeConnect = undefined; if (current()) notify(); });
