@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import { createModelService } from '../../communication/providers';
+import { decodedLines } from '../../orchestration/storage/sharedContent';
 import type { ConversationEntry } from '../../types';
 import { readTools } from '../../tools/readTools';
 import { fixture, sessionsFor } from './agentFixture';
@@ -65,10 +66,11 @@ void test('旧会话恢复后按原 ID 回传工具结果，执行新工具，�
 	assert.match(requests[1]?.find(m => m.tool_call_id === 'next_call')?.content ?? '', /新资料 293/u);
 	const disk = await readFile(file, 'utf8');
 	assert.ok(disk.startsWith(prefix));
-	const newCalls = disk.slice(prefix.length).trim().split('\n').flatMap(line => {
-		const entry = JSON.parse(line) as ConversationEntry;
-		return entry.type === 'messages' ? entry.messages.flatMap(m => m.rawAssistant ? [m.rawAssistant] : []) : [];
-	});
+	const records: ConversationEntry[] = [];
+	for await (const line of decodedLines(Buffer.from(disk))) records.push(JSON.parse(line) as ConversationEntry);
+	assert.deepEqual(records.slice(0, oldRecords.length), oldRecords);
+	const newCalls = records.slice(oldRecords.length).flatMap(entry =>
+		entry.type === 'messages' ? entry.messages.flatMap(m => m.rawAssistant ? [m.rawAssistant] : []) : []);
 	assert.ok(newCalls.some(raw => raw.version === 1 && raw.stopReason === 'tool-calls' && raw.protocol === 'openai-completions'
 		&& raw.content.some(block => block.type === 'toolCall' && block.id === 'next_call' && block.input.file_path === 'new.md' && !('arguments' in block))));
 	const reopened = await sessions.openConversation(conversationId);

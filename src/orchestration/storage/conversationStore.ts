@@ -38,9 +38,9 @@ import { isSavedVideoJob, parseVideoJobs, VIDEO_JOBS_LIMIT, VIDEO_JOBS_SUFFIX } 
 import type { SavedVideoJob } from './mediaVideoRecords';
 import { collectModelTrace, type TracePosition } from './modelTrace';
 import { decodeTraceIndex, readTraceDetails, traceIndexVersion, type TraceIndexEntry } from './traceIndex';
+import { ContentWriter, contentReader, diagnosticMetadata, isDeltaLine, isSharedLine, segmentByteLimit as SEGMENT_LIMIT } from './sharedContent';
 
 const titleLimit = 120;
-const recordBlockBytes = 65_536;
 const goalSuffix = '.goal.json';
 const goalSizeLimit = 1024 * 1024;
 const planSizeLimit = 16_000;
@@ -194,6 +194,7 @@ interface SummaryRead {
 }
 
 interface RecordReadOptions {
+	fullDiagnostics?: boolean;
 	counter?: { n: number };
 	onLine?: (path: string, offset: number, bytes: number) => void;
 	signal?: AbortSignal;
@@ -214,32 +215,42 @@ async function readRange(file: FileHandle, buffer: Buffer, position: number, len
 	return length === buffer.length ? buffer : buffer.subarray(0, length);
 }
 
-// 文件句柄由外层统一关闭。直接逐块读取，避免流水线销毁读取流时再次关闭同一个句柄。
-async function* archiveBlocks(file: FileHandle) {
-	for (;;) {
-		// 解压器可能仍在使用上一个输入块。
-		const buffer = Buffer.allocUnsafe(recordBlockBytes);
-		const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
-		if (!bytesRead) return;
-		yield bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead);
-	}
+interface BlockReadOptions {
+	position?: number;
+	counter?: { n: number };
+	onLine?: (offset: number, bytes: number) => void;
+	archived?: string;
+	aliases?: ReadonlyMap<string, string>;
+	signal?: AbortSignal;
+	fullDiagnostics?: boolean;
+	inspect?: (line: string) => void;
 }
 
-// 归档的字节位置一律指向解压后的正文。即使观察者提前结束，也让解压器核对尾部校验码。
-async function inflate(file: FileHandle, consume: (chunk: Buffer) => void | Promise<void>) {
-	await pipeline(archiveBlocks(file), createGunzip({ chunkSize: recordBlockBytes }),
-		async (source: AsyncIterable<Buffer>) => {
-			for await (const chunk of source) await consume(chunk);
-		});
-}
-
-async function scanBlocks(file: FileHandle, size: number, visit: RecordVisitor, position = 0, counter = { n: 0 },
-	onLine?: (offset: number, bytes: number) => void, archived = false, aliases?: ReadonlyMap<string, string>, signal?: AbortSignal): Promise<boolean> {
+async function scanBlocks(file: FileHandle, size: number, visit: RecordVisitor, options: BlockReadOptions = {}): Promise<boolean> {
+	const { counter = { n: 0 }, onLine, archived, aliases, signal, fullDiagnostics = true, inspect } = options;
+	let position = options.position ?? 0;
 	let lineStart = position;
 	let decoder: TextDecoder | undefined;
 	let parts: string[] | undefined;
-	function consume(chunk: Buffer): boolean {
+	// 归档只能向前解压。保留本段已经过的块供回读，明文段则直接按位置读取。
+	const blocks: { start: number; chunk: Buffer }[] = [];
+	const restore = contentReader(async (start, length) => {
 		signal?.throwIfAborted();
+		const bytes = Buffer.allocUnsafe(length);
+		if (!archived) return readRange(file, bytes, start, length);
+		let used = 0;
+		for (const block of blocks) {
+			const from = start + used - block.start;
+			if (from >= block.chunk.length) continue;
+			if (from < 0) break;
+			used += block.chunk.copy(bytes, used, from, from + length - used);
+			if (used === length) return bytes;
+		}
+		throw new ConversationRecordError('对话归档缺少共享内容。');
+	});
+	async function consume(chunk: Buffer): Promise<boolean> {
+		signal?.throwIfAborted();
+		if (archived && position < SEGMENT_LIMIT) blocks.push({ start: position, chunk });
 		let from = 0;
 		for (let end = chunk.indexOf(10); end !== -1; end = chunk.indexOf(10, from)) {
 			let line: string;
@@ -255,10 +266,18 @@ async function scanBlocks(file: FileHandle, size: number, visit: RecordVisitor, 
 			} else line = chunk.toString('utf8', from, end);
 			from = end + 1;
 			const number = ++counter.n;
-			if (onLine) {
-				onLine(lineStart, position + from - lineStart);
-				lineStart = position + from;
+			onLine?.(lineStart, position + from - lineStart);
+			if (isSharedLine(line) || isDeltaLine(line)) {
+				try {
+					const metadata = fullDiagnostics || isDeltaLine(line) ? undefined : diagnosticMetadata(line);
+					line = metadata ?? await restore(line, lineStart);
+				} catch (error) {
+					signal?.throwIfAborted();
+					throw Object.assign(new ConversationRecordError(`无法读取对话记录的第 ${number} 行。共享内容校验失败。`), { cause: error });
+				}
 			}
+			lineStart = position + from;
+			if (inspect) inspect(/\\(?:u[0-9a-fA-F]{4}|\/)/u.test(line) ? JSON.stringify(JSON.parse(line)) : line);
 			const entry = parseConversationEntry(line, number, true);
 			if (entry && visit(aliases?.size ? projectAssetPaths(entry, aliases) : entry) === false) return false;
 		}
@@ -336,14 +355,14 @@ async function scanConversation(paths: string[], visit: RecordVisitor, { counter
 }
 
 // 两个投影共用原始事件。先取列表字段，再让完整回放处理编辑、截断与队列变更。
-async function replayRecords(id: string, paths: string[], summary?: ReturnType<typeof createSummary>) {
+async function replayRecords(id: string, paths: string[], summary?: ReturnType<typeof createSummary>, fullDiagnostics = false) {
 	const replay = createConversationReplay(id);
 	let populated = false;
 	await scanConversation(paths, entry => {
 		populated = true;
 		summary?.observe(entry);
 		replay.observe(entry);
-	}, { summary });
+	}, { summary, fullDiagnostics });
 	const snapshot = replay.finish();
 	// 占位文件和未写完的首行都没有可回放的记录，不能当作已保存的空会话。
 	if (populated && !snapshot.runs.length && !snapshot.queue?.length && !snapshot.subagents?.length) snapshot.emptySaved = true;
@@ -407,7 +426,7 @@ export async function verifyConversationBody(path: string, id: string): Promise<
 
 async function readAllRecords(paths: string[]): Promise<ConversationEntry[]> {
 	const entries: ConversationEntry[] = [];
-	await scanConversation(paths, entry => { entries.push(entry); });
+	await scanConversation(paths, entry => { entries.push(entry); }, { fullDiagnostics: true });
 	return entries;
 }
 
@@ -445,14 +464,17 @@ async function readThroughTask(paths: string[], id: string, taskId: string) {
 const envelopeKeys = ['seq', 'at', 'rv', 'vis', 'sk'] as const;
 
 /** 信封写在行首，续写时只读一小段就能接上序号。 */
-function serialize(entries: ConversationEntry[], firstSeq = 1): string {
+function serialize(entries: ConversationEntry[], firstSeq = 1, writer = new ContentWriter(), offset = 0): string {
 	const at = Date.now();
 	return entries.map((entry, index) => {
 		const payload: Record<string, unknown> = { ...entry };
 		for (const key of envelopeKeys) delete payload[key];
-		return JSON.stringify({
+		const row = {
 			seq: firstSeq + index, at: entry.at ?? at, rv: RECORD_VERSION, vis: visibilityOf(entry.type), sk: isSkippableType(entry.type), ...payload,
-		});
+		} as ConversationEntry;
+		const line = writer.encode(row, JSON.stringify(row), offset);
+		offset += Buffer.byteLength(line) + 1;
+		return line;
 	}).join('\n') + '\n';
 }
 
@@ -524,11 +546,43 @@ async function appendPosition(file: FileHandle, stat: Stats, path: string) {
 	return { position, firstSeq: await nextSeq(file, position) };
 }
 
+// 只在同一段同一版本上续用。序列化开始便取出，整批同步成功后才能放回。
+const writers = new Map<string, { version: string; writer: ContentWriter }>();
+
+async function takeWriter(path: string, file: FileHandle, stat: Stats, end: number) {
+	const cached = writers.get(path);
+	writers.delete(path);
+	if (cached && end === stat.size && cached.version === fileVersion(stat)) return cached.writer;
+	const writer = new ContentWriter();
+	if (end && end <= SEGMENT_LIMIT) {
+		const data = await readRange(file, Buffer.allocUnsafe(end), 0, end);
+		if (!isUtf8(data)) return writer;
+		for (let from = 0; from < end;) {
+			const newline = data.indexOf(10, from);
+			if (newline < 0) throw new ConversationRecordError('对话记录的末行不完整。');
+			try { writer.seed(data.toString('utf8', from, newline), from, data); }
+			catch {
+				// 重建可选缓存失败不应挡住已在运行的任务收尾。原始行不变，回放仍会准确报错。
+				return new ContentWriter();
+			}
+			from = newline + 1;
+		}
+	}
+	return writer;
+}
+
+async function rememberWriter(path: string, file: FileHandle, writer: ContentWriter, size: number) {
+	const stat = await file.stat().catch(() => undefined);
+	if (!stat || stat.size !== size || size > SEGMENT_LIMIT) return;
+	if (writers.size >= 4) writers.delete(writers.keys().next().value!);
+	writers.set(path, { version: fileVersion(stat), writer });
+}
+
 async function appendRecords(path: string, entries: ConversationEntry[], header: (() => Promise<SessionHeader>) | undefined,
 	segments: string[], stopping?: Hash, created?: { stat?: Stats }): Promise<void> {
 	const last = segments.at(-1);
 	// 归档段不续写；能续写的段先修尾行，再判断加上这批会不会超上限。
-	if (last && !last.endsWith('.gz')) {
+	if (last && !isArchive(last)) {
 		const opened = await openRegularFile(last, constants.O_RDWR | constants.O_APPEND);
 		try {
 			const { position, firstSeq: next } = await appendPosition(opened.file, opened.stat, last);
@@ -536,12 +590,18 @@ async function appendRecords(path: string, entries: ConversationEntry[], header:
 			const firstSeq = !position && segments.length > 1
 				? (await segmentTail(segments[segments.length - 2]!)).seq + 1 : next;
 			if (!position && segments.length > 1 && firstSeq === 1) throw new ConversationRecordError('对话记录缺少上一段的序号。');
-			const payload = serialize(entries, firstSeq);
-			if (!entries.length || position === 0 || position + Buffer.byteLength(payload) <= SEGMENT_LIMIT) {
-				const lead: ConversationEntry[] = position ? [] : segments.length > 1
-					? [{ type: 'segment', segment: segments.length, firstSeq }] : header ? [await header()] : [];
-				const body = lead.length ? serialize([...lead, ...entries], firstSeq) : payload;
-				if (body.trim()) { await opened.file.appendFile(body, 'utf8'); await opened.file.sync(); stopping?.update(body); }
+			const lead: ConversationEntry[] = position ? [] : segments.length > 1
+				? [{ type: 'segment', segment: segments.length, firstSeq }] : header ? [await header()] : [];
+			const writer = await takeWriter(last, opened.file, opened.stat, position);
+			const body = serialize(lead.length ? [...lead, ...entries] : entries, firstSeq, writer, position);
+			const end = position + Buffer.byteLength(body);
+			if (!entries.length || position === 0 || end <= SEGMENT_LIMIT) {
+				if (body.trim()) {
+					await opened.file.appendFile(body, 'utf8');
+					await opened.file.sync();
+					stopping?.update(body);
+					await rememberWriter(last, opened.file, writer, end);
+				}
 				return;
 			}
 		} finally { await opened.file.close(); }
@@ -557,9 +617,11 @@ async function appendRecords(path: string, entries: ConversationEntry[], header:
 			? [{ type: 'segment', segment: index, firstSeq }] : header ? [await header()] : [];
 		const batch = [...lead, ...entries];
 		if (!batch.length) return;
-		const body = serialize(batch, firstSeq);
+		const writer = new ContentWriter();
+		const body = serialize(batch, firstSeq, writer);
 		await appendSegmentBody(opened.file, body, index === 1 ? created : undefined);
 		stopping?.update(body);
+		await rememberWriter(target, opened.file, writer, Buffer.byteLength(body));
 	} finally { await opened.file.close(); }
 }
 
@@ -2373,6 +2435,8 @@ export function createConversationStore(directory: string, recordMigrationChange
 				}
 				signal?.throwIfAborted();
 				if (recordMigrationChange) check?.();
+				// 删除会话时一并释放正文切片，包括这段对话的子线程和旧分段。
+				writers.clear();
 				if (perConversation) {
 					await rm(directoryFor(id), { recursive: true, force: true });
 					deletedLogs.add(path.toLowerCase());

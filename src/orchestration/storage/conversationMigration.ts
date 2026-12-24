@@ -85,15 +85,22 @@ export async function migrateConversationDirectories(vault: string, store: Conve
 		for await (const file of regularFiles(join(directory, 'subagents'))) files.push(file);
 		const diagnostics = join(directory, conversationDiagnosticName(id));
 		for (const file of files) {
-			if (!/\.(?:jsonl(?:\.gz)?|json|md)$/u.test(file) || file.endsWith('asset-paths.json') || file === diagnostics) continue;
+			if (!/\.(?:jsonl(?:\.(?:gz|br))?|json|md)$/u.test(file) || file.endsWith('asset-paths.json') || file === diagnostics) continue;
 			const bytes = await readFile(file);
-			const body = (file.endsWith('.gz') ? gunzipSync(bytes) : bytes).toString('utf8');
-			for (const path of assetPaths(body.replaceAll('\\\\', '\\'))) {
-				if (path.startsWith(`.scribe-ai/cache/${id}/`) || path.startsWith(`.scribe-ai/conversations/${id}/`)) referenced.add(path);
+			const content = decodeArchive(file, bytes);
+			const collect = (body: string) => {
+				for (const path of assetPaths(body.replaceAll('\\\\', '\\'))) {
+					if (path.startsWith(`.scribe-ai/cache/${id}/`) || path.startsWith(`.scribe-ai/conversations/${id}/`)) referenced.add(path);
+				}
+			};
+			if (!/\.jsonl(?:\.(?:gz|br))?$/u.test(file)) {
+				const body = content.toString('utf8');
+				collect(body);
+				if (file.endsWith('.json')) for (const path of structuredAssetPaths(JSON.parse(body))) referenced.add(path);
+				continue;
 			}
-			if (file.endsWith('.json')) for (const path of structuredAssetPaths(JSON.parse(body))) referenced.add(path);
-			if (!/\.jsonl(?:\.gz)?$/u.test(file)) continue;
-			for (const line of body.split('\n')) {
+			for await (const line of decodedLines(content, true)) {
+				collect(line);
 				try {
 					const item = JSON.parse(line) as { task?: { id?: string }; record?: { entry?: { task?: { id?: string } } } } | null;
 					for (const path of structuredAssetPaths(item)) referenced.add(path);

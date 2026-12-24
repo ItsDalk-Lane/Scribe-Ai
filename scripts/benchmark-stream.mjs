@@ -14,6 +14,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
+import { decodedLines } from '../src/orchestration/storage/sharedContent.ts';
 import { createAnthropicResourcesPlugin } from './anthropic-resources-plugin.mjs';
 import { createMcpValidationPlugin } from './mcp-validation-plugin.mjs';
 import { createNodeFetchPlugin } from './node-fetch-plugin.mjs';
@@ -146,7 +147,7 @@ export async function streamFixture(runtime, directory) {
 		}
 		assert.equal(result.reportedUsage.output, n);
 		const file = await readFile(path.join(root, id, id + '.jsonl'));
-		const rows = file.toString().trim().split('\n').map(JSON.parse);
+		const rows = await Array.fromAsync(decodedLines(file), line => JSON.parse(line));
 		assert.equal(rows[0].type, 'session');
 		assert.equal(rows.length, entries.length + 1);
 		for (const [i, item] of entries.entries()) {

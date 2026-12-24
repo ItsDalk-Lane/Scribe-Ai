@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
+import { decodedLines } from '../../orchestration/storage/sharedContent';
 import { captureRequest } from '../../communication/requestSnapshot';
 import { meteredService } from '../../orchestration/meteredService';
 import { readTools } from '../../tools/readTools';
@@ -11,6 +12,12 @@ import { RetryableModelError } from '../../types';
 import type { ToolExecutionFacts } from '../../types';
 import type { ConversationEntry, ApprovalRecord, ApprovalResult, ModelRequest, ModelRequestSnapshot, ModelStream, RunBoundary, RunFailure, StreamBatch, StreamDelta, ModelStreamEvent } from '../../types';
 import { emptyModelResponse, fakeStream, fixture, sessionsFor } from './agentFixture';
+
+async function recordedRows<T = Record<string, unknown>>(body: string) {
+	const rows: T[] = [];
+	for await (const line of decodedLines(Buffer.from(body))) rows.push(JSON.parse(line) as T);
+	return rows;
+}
 
 void test('主聊天每次请求的完整请求体落进会话记录，且不含凭据', async (t) => {
 	const { app, cwd } = await fixture(t);
@@ -34,7 +41,7 @@ void test('主聊天每次请求的完整请求体落进会话记录，且不含
 	assert.equal(sent.length, 1);
 
 	const body = await readFile(join(cwd, 'transcripts', 'request-record.jsonl'), 'utf8');
-	const records = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+	const records = await recordedRows(body);
 	const saved = records.filter((record) => record.type === 'request');
 	assert.equal(saved.length, 1);
 	const snapshot = saved[0]!.snapshot as ModelRequestSnapshot;
@@ -79,7 +86,7 @@ void test('失败与重试链结构化落盘：错误码、可重试性、等待
 	assert.equal(result.status, 'done');
 
 	const body = await readFile(join(cwd, 'transcripts', 'retry-record.jsonl'), 'utf8');
-	const records = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+	const records = await recordedRows(body);
 	const failures = records.filter((record) => record.type === 'failure');
 	assert.equal(failures.length, 1);
 	const failure = failures[0]!.failure as RunFailure;
@@ -137,7 +144,7 @@ void test('流式增量可确定性回放为最终消息，并记下结束原因
 	assert.equal(result.status, 'done');
 
 	const body = await readFile(join(cwd, 'transcripts', 'stream-ok.jsonl'), 'utf8');
-	const records = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+	const records = await recordedRows(body);
 	// 文本增量按序拼回就是最终回复；工具参数增量同样完整。
 	assert.equal(deltasOf(records, 'text'), '你好');
 	assert.equal(deltasOf(records, 'tool-input'), '{"a":1}');
@@ -165,7 +172,7 @@ void test('断流前已产出的增量留在记录里，并标明失败收尾', 
 	assert.equal(result.status, 'failed');
 
 	const body = await readFile(join(cwd, 'transcripts', 'stream-broken.jsonl'), 'utf8');
-	const records = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+	const records = await recordedRows(body);
 	assert.equal(deltasOf(records, 'text'), '已经说出的部分');
 	const batches = records.filter((record) => record.type === 'stream').map((record) => record.batch as StreamBatch);
 	assert.equal(batches.at(-1)!.end?.outcome, 'error');
@@ -176,7 +183,7 @@ void test('断流前已产出的增量留在记录里，并标明失败收尾', 
 
 async function boundariesOf(cwd: string, id: string): Promise<RunBoundary[]> {
 	const body = await readFile(join(cwd, 'transcripts', `${id}.jsonl`), 'utf8');
-	return body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+	return (await recordedRows(body))
 		.filter((record) => record.type === 'boundary').map((record) => record.boundary as RunBoundary);
 }
 
@@ -246,7 +253,7 @@ void test('审批请求与决定成对落盘：允许一次、始终允许、拒
 			{ approve: async () => item.decision }).result;
 
 		const body = await readFile(join(cwd, 'transcripts', `approval-${item.name}.jsonl`), 'utf8');
-		const records = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+		const records = await recordedRows(body);
 		const approvals = records.filter((record) => record.type === 'approval').map((record) => record.approval as ApprovalRecord);
 		const request = approvals.find((entry) => entry.phase === 'request');
 		const decision = approvals.find((entry) => entry.phase === 'decision');
@@ -275,7 +282,7 @@ void test('审批请求与决定成对落盘：允许一次、始终允许、拒
 /** 取这段对话里第一条工具消息。 */
 async function firstToolMessage(cwd: string, id: string): Promise<{ approvalId?: string; execution?: ToolExecutionFacts }> {
 	const body = await readFile(join(cwd, 'transcripts', `${id}.jsonl`), 'utf8');
-	return body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>)
+	return (await recordedRows(body))
 		.flatMap((record) => record.type === 'messages' ? record.messages as { role: string; approvalId?: string; execution?: ToolExecutionFacts }[] : [])
 		.find((message) => message.role === 'tool') ?? {};
 }
@@ -328,7 +335,7 @@ void test('前台命令暂停后正式续做保留运行链、文件改动和完
 	assert.ok(stdout);
 	assert.equal((await readFile(stdout)).length, 40_000);
 	const body = await readFile(join(cwd, 'transcripts', conversationId + '.jsonl'), 'utf8');
-	const rows = body.trimEnd().split('\n').map((row) => JSON.parse(row) as ConversationEntry);
+	const rows = await recordedRows<ConversationEntry>(body);
 	const runs = rows.flatMap((row) => row.type === 'audit' && row.audit.kind === 'run' ? [row.audit] : []);
 	assert.deepEqual(runs.map((row) => [row.phase, row.status]), [['start', undefined], ['end', 'interrupted'], ['start', undefined], ['end', 'done']]);
 	assert.equal(runs[2]?.resumed, true);
@@ -348,7 +355,7 @@ void test('主聊天的文件变更留下路径、操作、字节数与前后全
 		{ approve: async () => true }).result;
 
 	const body = await readFile(join(cwd, 'transcripts', 'file-change.jsonl'), 'utf8');
-	const records = body.trimEnd().split('\n').map((line) => JSON.parse(line) as Record<string, unknown>);
+	const records = await recordedRows(body);
 	const changes = records.filter((record) => record.type === 'file-change');
 	assert.equal(changes.length, 1);
 	const receipt = changes[0]!.receipt as { path: string; operation: string; bytes?: { after?: number }; omittedReason?: string; change?: { after?: string } };

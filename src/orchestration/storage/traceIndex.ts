@@ -40,7 +40,8 @@ export function decodeTraceIndex(value: unknown): Map<string, TraceIndexEntry> |
 /** Read only the original records selected by the index. Compressed segments are inflated once per open detail. */
 export async function readTraceDetails(paths: string[], requests: IndexedRequest[], aliases: Map<string, string>, signal: AbortSignal) {
 	const files = new Map<number, { file: FileHandle; bytes: number; archive?: Buffer }>();
-	const readRange = async ([segment, offset, bytes]: TracePosition) => {
+	const readers = new Map<number, ReturnType<typeof contentReader>>();
+	const readRange = async ([segment, offset, bytes]: TracePosition, wholeLine = true) => {
 		signal.throwIfAborted();
 		const path = paths[segment];
 		if (!path) throw new Error('调用记录分段已变化。');
@@ -62,7 +63,7 @@ export async function readTraceDetails(paths: string[], requests: IndexedRequest
 				read += bytesRead;
 			}
 		}
-		if (data[bytes - 1] !== 10) throw new Error('调用记录边界已变化。');
+		if (wholeLine && data[bytes - 1] !== 10) throw new Error('调用记录边界已变化。');
 		return data;
 	};
 	const decode = (line: string, offset: number) => {
@@ -70,9 +71,19 @@ export async function readTraceDetails(paths: string[], requests: IndexedRequest
 		const entry = saved.type === 'subagent' && saved.record.kind === 'run' ? saved.record.entry : saved;
 		return { saved, entry };
 	};
+	const restoreLine = (segment: number, offset: number, line: string) => {
+		let restore = readers.get(segment);
+		if (!restore) {
+			restore = contentReader((start, length) => readRange([segment, start, length], false));
+			readers.set(segment, restore);
+		}
+		return restore(line, offset);
+	};
 	const record = async (location: TracePosition) => {
 		const data = await readRange(location);
-		return decode(data.toString('utf8', 0, data.length - 1), location[1]);
+		let line = data.toString('utf8', 0, data.length - 1);
+		if (isSharedLine(line) || isDeltaLine(line)) line = await restoreLine(location[0], location[1], line);
+		return decode(line, location[1]);
 	};
 	try {
 		const details: TraceDetail[] = [];
@@ -87,7 +98,10 @@ export async function readTraceDetails(paths: string[], requests: IndexedRequest
 				const data = await readRange(location);
 				let from = 0;
 				for (let end = data.indexOf(10); end !== -1; end = data.indexOf(10, from)) {
-					const { entry } = decode(data.toString('utf8', from, end), location[1] + from);
+					const offset = location[1] + from;
+					let line = data.toString('utf8', from, end);
+					if (isDeltaLine(line)) line = await restoreLine(location[0], offset, line);
+					const { entry } = decode(line, offset);
 					if (entry.type === 'stream') detail.batches.push(entry.batch);
 					else if (entry.type === 'audit' && entry.audit.kind === 'auxiliary-stream') detail.batches.push(entry.audit.batch);
 					else throw new Error('缺少调用流式输出。');

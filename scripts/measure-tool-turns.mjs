@@ -1,5 +1,5 @@
-import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
+import { readFile } from 'node:fs/promises';
+import { decodedLines } from '../src/orchestration/storage/sharedContent.ts';
 import { measureTaskRows } from './benchmark-browser.mjs';
 
 // 只在请求与用量能逐一配对时分摊成本。后续工具请求可能是新步骤，不能自动算作重复核验。
@@ -78,7 +78,7 @@ if (import.meta.main) {
 	const files = process.argv.slice(2);
 	if (!files.length) throw new Error('请按时间顺序提供同一对话的本地 JSONL 记录。');
 	async function* lines() {
-		for (const file of files) yield* createInterface({ input: createReadStream(file), crlfDelay: Infinity });
+		for (const file of files) yield* decodedLines(await readFile(file));
 	}
 	for await (const result of measureTurns(lines())) console.log(JSON.stringify(result));
 }

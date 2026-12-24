@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { decodedLines } from '../src/orchestration/storage/sharedContent.ts';
 
 // 只在本机生成固定样本。没有外部依赖，也不连接模型、读取插件设置或改动库。
 const titles = ['芦苇滩', '石板桥', '南观景台', '雾松林', '高山栈道', '白沙塘'];
@@ -118,7 +119,7 @@ if (import.meta.main) {
 		console.log(JSON.stringify(result));
 		if (!result.ok) process.exitCode = 1;
 	} else if (operation === 'measure' && file) {
-		const result = measureRun(readFileSync(file, 'utf8'));
+		const result = measureRun((await Array.fromAsync(decodedLines(readFileSync(file)))).join('\n'));
 		console.log(JSON.stringify(result));
 		if (!result.completeUsage) process.exitCode = 1;
 	} else {
