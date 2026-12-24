@@ -282,6 +282,7 @@ export function createMediaVideoJobs(options: {
 
 	return {
 		list: listJobs,
+		hasActiveCache: () => !!(temporary.size || submitting.size || recovering.size || polling.size),
 		markTemporary(id: string) { temporary.set(id, new Map()); },
 		subscribe(conversationId: string, listener: () => void) {
 			const subscribers = changes.get(conversationId) ?? new Set();

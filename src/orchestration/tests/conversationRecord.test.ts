@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { appendFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { gunzipSync } from 'node:zlib';
+import { brotliDecompressSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -215,15 +215,15 @@ void test('不活跃满保留期后归档，归档后仍可读，再追加开新
 	assert.ok((await readdir(directory)).includes(`${id}.jsonl`));
 
 	await store.archiveInactive(30, Date.now() + 400 * 86_400_000);
-	assert.deepEqual((await readdir(directory)).sort(), [`${id}.jsonl.gz`]);
+	assert.deepEqual((await readdir(directory)).sort(), [`${id}.jsonl.br`]);
 	assert.deepEqual((await store.load(id)).runs.map(({ state }) => state.taskId), ['first']);
 	assert.deepEqual((await store.list()).map(({ id: chatId }) => chatId), [id]);
 
 	// 归档后再追加：开新的明文段，不去解压重写旧段。
 	await store.append(id, [start(id, 'second', '继续')]);
-	assert.deepEqual((await readdir(directory)).sort(), [`${id}.jsonl.gz`, `${id}.seg2.jsonl`]);
+	assert.deepEqual((await readdir(directory)).sort(), [`${id}.jsonl.br`, `${id}.seg2.jsonl`]);
 	// 归档段原样保留，内容解压后与归档前逐字节相同。
-	assert.equal(gunzipSync(await readFile(join(directory, `${id}.jsonl.gz`))).toString('utf8'), plain);
+	assert.equal(brotliDecompressSync(await readFile(join(directory, `${id}.jsonl.br`))).toString('utf8'), plain);
 	assert.deepEqual((await store.load(id)).runs.map(({ state }) => state.taskId), ['first', 'second']);
 });
 

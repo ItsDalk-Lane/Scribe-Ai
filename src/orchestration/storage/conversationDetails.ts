@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createGunzip } from 'node:zlib';
+import { archiveDecoder, isArchive } from './conversationArchive';
 import { openStoredFile } from './jsonFile';
 
 const invalidPath = '对话详情路径无效或已变化。';
@@ -45,13 +45,13 @@ export async function readConversationDetail(root: string, relativePath: string,
 		const checked = await resolveDetail(root, relativePath);
 		if (checked.stat.dev !== opened.stat.dev || checked.stat.ino !== opened.stat.ino
 			|| checked.stat.dev !== stat.dev || checked.stat.ino !== stat.ino) throw new Error(invalidPath);
-		const compressed = path.endsWith('.gz');
+		const compressed = isArchive(path);
 		const limit = limits.bytes;
 		const buffer = Buffer.alloc(limit + 1);
 		let size = 0;
 		if (compressed) {
 			const input = opened.file.createReadStream({ autoClose: false, signal });
-			const decoded = createGunzip();
+			const decoded = archiveDecoder(path);
 			input.on('error', (error) => decoded.destroy(error));
 			input.pipe(decoded);
 			let skip = offset;

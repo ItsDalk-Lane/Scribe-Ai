@@ -1,24 +1,32 @@
 import { Buffer } from 'node:buffer';
 import type { FileHandle } from 'node:fs/promises';
-import { gunzipSync } from 'node:zlib';
+import { decodeArchive, isArchive } from './conversationArchive';
 import { projectAssetPaths } from './conversationAssets';
 import { openStoredFile } from './jsonFile';
 import type { IndexedConversation, IndexedRequest, TraceDetail, TracePosition } from './modelTrace';
 import { parseConversationEntry } from './taskStore';
 import { conversationIdPattern } from './paths';
+import { isPrefixVerdict, isPrefixWarmingSummary } from '../../communication/prefixStability';
+import { isSavedCacheWarmingEvent } from '../../communication/cacheWarmer';
+import { contentReader, isDeltaLine, isSharedLine } from './sharedContent';
 
-export const traceIndexVersion = 2;
+export const traceIndexVersion = 3;
 export interface TraceIndexEntry { revision: string; session: IndexedConversation }
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
 const position = (v: unknown): boolean => Array.isArray(v) && v.length === 3 && v.every(integer) && (v[2] ?? 0) > 0;
+function validPrefix(value: unknown): boolean {
+	if (value === undefined) return true;
+	return object(value) && isPrefixVerdict(value.verdict)
+		&& (value.warming === undefined || isPrefixWarmingSummary(value.warming));
+}
 function validRequest(r: unknown) {
 	if (!object(r) || !object(r.records)) return false;
 	const p = r.records;
 	return typeof r.key === 'string' && typeof r.identity === 'string' && typeof r.providerId === 'string' && typeof r.model === 'string'
 		&& typeof r.source === 'string' && typeof r.status === 'string' && integer(r.at) && r.at <= 8.64e15 && integer(r.attempt) && integer(r.send)
 		&& [r.endedAt, r.prompt, r.output, r.cacheRead, r.total, r.httpStatus].every(v => v === undefined || integer(v))
-		&& (r.thread === undefined || typeof r.thread === 'string') && position(p.snapshot)
+		&& (r.thread === undefined || typeof r.thread === 'string') && validPrefix(r.prefix) && position(p.snapshot)
 		&& (p.batches === undefined || Array.isArray(p.batches) && p.batches.every(position))
 		&& (p.message === undefined || object(p.message) && integer(p.message.index) && position(p.message.position))
 		&& [p.rawOutput, p.error].every(v => v === undefined || position(v));
@@ -50,7 +58,7 @@ export async function readTraceDetails(paths: string[], requests: IndexedRequest
 			const { file, stat } = await openStoredFile(path, true);
 			source = { file, bytes: stat.size };
 			files.set(segment, source);
-			if (path.endsWith('.gz')) source.archive = gunzipSync(await file.readFile());
+			if (isArchive(path)) source.archive = decodeArchive(path, await file.readFile());
 		}
 		if (offset + bytes > (source.archive?.length ?? source.bytes)) throw new Error('调用记录位置已变化。');
 		let data: Buffer;

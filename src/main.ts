@@ -168,9 +168,15 @@ export default class ScribeAiPlugin extends Plugin {
 			this.registerFileExplorerChatMenu(menu, files, source);
 		}));
 		this.register(() => catalog.dispose());
-		let cleanupActive = true;
+		let cleanupActive = true, maintaining = false;
 		this.register(() => { cleanupActive = false; });
-		queueMicrotask(() => { if (cleanupActive) void sweepRetainedFiles(this, () => cleanupActive); });
+		const maintain = (archiveOnly: boolean) => {
+			if (!cleanupActive || maintaining) return;
+			maintaining = true;
+			void sweepRetainedFiles(this, () => cleanupActive, archiveOnly).finally(() => { maintaining = false; });
+		};
+		queueMicrotask(() => maintain(false));
+		this.registerInterval(window.setInterval(() => { maintain(true); }, 6 * 60 * 60 * 1000));
 
 		this.registerView(CHAT_VIEW_TYPE, (leaf) => new ChatView(leaf, this));
 		this.registerView(SIDE_CHAT_VIEW_TYPE, (leaf) => new SideChatView(leaf, this));

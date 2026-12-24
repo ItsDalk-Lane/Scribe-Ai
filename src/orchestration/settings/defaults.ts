@@ -41,13 +41,17 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 	thinkingByModel: {},
 	customProviders: {},
 	chatLocation: 'right-sidebar',
+	browserMode: 'headless',
 	toolConcurrency: 4,
 	confirmChatRemoval: true,
 	smoothCaret: false,
 	logRetentionDays: 30,
+	conversationArchiveDays: 1,
 	spillCleanupDays: 30,
 	subagents: DEFAULT_SUBAGENT_SETTINGS,
 	skillSettings: normalizeSkillSettings(),
+	knowledge: { ...DEFAULT_KNOWLEDGE_RETRIEVAL_SETTINGS },
+	memory: { ...DEFAULT_MEMORY_SETTINGS },
 	mcp: normalizeMcpSettings(undefined),
 	webSearch: normalizeWebSearchSettings(),
 	completion: normalizeCompletionSettings(),
@@ -261,6 +265,10 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 		logRetentionDays: typeof stored.logRetentionDays === 'number' && Number.isSafeInteger(stored.logRetentionDays) && stored.logRetentionDays >= 0
 			? stored.logRetentionDays
 			: DEFAULT_SETTINGS.logRetentionDays,
+		conversationArchiveDays: typeof stored.conversationArchiveDays === 'number'
+			&& Number.isSafeInteger(stored.conversationArchiveDays) && stored.conversationArchiveDays >= 0
+			? stored.conversationArchiveDays
+			: DEFAULT_SETTINGS.conversationArchiveDays,
 		spillCleanupDays: typeof stored.spillCleanupDays === 'number'
 			&& Number.isSafeInteger(stored.spillCleanupDays)
 			&& stored.spillCleanupDays >= 0

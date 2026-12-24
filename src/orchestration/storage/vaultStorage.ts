@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { chmod, copyFile, mkdtemp, readdir, realpath, rename, rm, rmdir, unlink, utimes } from 'node:fs/promises';
-import { createGunzip } from 'node:zlib';
+import { archiveDigest, isArchive } from './conversationArchive';
 import { join, relative } from 'node:path';
 import { hasFileErrorCode, isWithinPath } from '../../tools/support/pathUtils';
 import { ensureStoredDirectory, openStoredFile, readStoredJson, storageStat, writeStoredJson } from './jsonFile';
@@ -21,6 +21,7 @@ interface ConversationFile {
 	name: string;
 	size: number;
 	hash: string;
+	body?: { size: number; hash: string };
 	mtime: Date;
 }
 
@@ -43,7 +44,9 @@ async function listFiles(directory: string): Promise<ConversationFile[] | undefi
 		try {
 			const hash = createHash('sha256');
 			for await (const chunk of file.createReadStream({ autoClose: false })) hash.update(chunk as Buffer);
-			files.push({ name, size: stat.size, hash: hash.digest('hex'), mtime: stat.mtime });
+			// 回执核对源文件本身。迁移后可能已换用另一种归档，正文另按解压后的字节核对。
+			const body = /\.jsonl\.(?:gz|br)$/u.test(name) ? await archiveDigest(file, name) : undefined;
+			files.push({ name, size: stat.size, hash: hash.digest('hex'), body, mtime: stat.mtime });
 		} finally {
 			await file.close();
 		}
@@ -62,13 +65,17 @@ async function migratedPath(directory: string, file: string): Promise<string | u
 	if (!id) return;
 	const moved = join(directory, id, file);
 	if (await storageStat(moved)) return moved;
-	if (file.endsWith('.jsonl') && await storageStat(moved + '.gz')) return moved + '.gz';
+	if (/\.jsonl(?:\.(?:gz|br))?$/u.test(file)) {
+		const plain = moved.replace(/\.(?:gz|br)$/u, '');
+		for (const suffix of ['', '.gz', '.br']) if (await storageStat(plain + suffix)) return plain + suffix;
+	}
 	return undefined;
 }
 
 async function verifyCopies(directory: string, source: ConversationFile[]): Promise<void> {
-	for (const { name, size, hash } of source) {
-		const path = await migratedPath(directory, name);
+	for (const item of source) {
+		const { size, hash } = item.body ?? item;
+		const path = await migratedPath(directory, item.name);
 		if (!path || !(await matchesBody(path, size, hash))) throw new Error('旧聊天与新位置的副本不一致。');
 	}
 }
@@ -76,20 +83,9 @@ async function verifyCopies(directory: string, source: ConversationFile[]): Prom
 async function matchesBody(path: string, size: number, digest: string): Promise<boolean> {
 	const { file, stat } = await openStoredFile(path);
 	try {
-		if (path.endsWith('.jsonl.gz')) {
-			const hash = createHash('sha256');
-			let remaining = size;
-			const raw = file.createReadStream({ autoClose: false });
-			const gzip = raw.pipe(createGunzip());
-			try {
-				for await (const data of gzip) {
-					const chunk = data as Buffer;
-					const bytes = Math.min(chunk.length, remaining);
-					hash.update(chunk.subarray(0, bytes));
-					remaining -= bytes;
-				}
-			} finally { raw.destroy(); }
-			return remaining === 0 && hash.digest('hex') === digest;
+		if (isArchive(path)) {
+			const body = await archiveDigest(file, path, size);
+			return body.size === size && body.hash === digest;
 		}
 		if (stat.size < size) return false;
 		const hash = createHash('sha256');
@@ -101,18 +97,23 @@ async function matchesBody(path: string, size: number, digest: string): Promise<
 async function verifyMigratedBodies(directory: string, edits: string, files: ConversationFile[]): Promise<void> {
 	const editDir = await storageStat(edits);
 	if (editDir && !editDir.isDirectory()) throw new Error('聊天迁移回执目录无效。');
-	for (const source of files.filter(({ name }) => name.endsWith('.jsonl'))) {
-		const id = source.name.slice(0, -6);
+	const verifiedEdits = new Set<string>();
+	for (const source of files.filter(({ name }) => /\.jsonl(?:\.(?:gz|br))?$/u.test(name))) {
+		const plain = source.name.replace(/\.(?:gz|br)$/u, '');
+		const id = legacyConversationId(plain) ?? plain.slice(0, -6);
+		if (plain !== id + '.jsonl' && verifiedEdits.has(id)) continue;
 		const path = await migratedPath(directory, source.name);
-		const receipt = editDir ? await readStoredJson(join(edits, source.name + '.json')) : undefined;
+		const receipt = editDir ? await readStoredJson(join(edits, id + '.jsonl.json')) : undefined;
 		if (!path) {
 			if (receipt === null) continue;
 			throw new Error('迁移后的聊天记录缺失，已保留旧副本。');
 		}
-		const recorded = record(receipt) && typeof receipt.hash === 'string' && typeof receipt.size === 'number'
+		const recorded = plain === id + '.jsonl' && record(receipt) && typeof receipt.hash === 'string' && typeof receipt.size === 'number'
 			&& Number.isSafeInteger(receipt.size) && receipt.size >= 0 && await matchesBody(path, receipt.size, receipt.hash);
-		if (!recorded && !await matchesBody(path, source.size, source.hash)) throw new Error('迁移后的聊天内容与记录不符，已保留旧副本。');
-		await verifyConversationBody(path, id);
+		const body = source.body ?? source;
+		if (!recorded && !await matchesBody(path, body.size, body.hash)) throw new Error('迁移后的聊天内容与记录不符，已保留旧副本。');
+		if (plain === id + '.jsonl') await verifyConversationBody(path, id);
+		if (recorded) verifiedEdits.add(id);
 	}
 }
 

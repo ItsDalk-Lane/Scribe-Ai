@@ -301,6 +301,10 @@ export class ShellJobs {
 		return Boolean(this.history) && !this.temporary.has(conversationId) && !this.loadedResults.has(conversationId);
 	}
 
+	hasActiveCache(): boolean {
+		return this.temporary.size > 0 || [...this.jobs.values()].some(({ view }) => view.status === 'running' || view.status === 'stopping');
+	}
+
 	list(conversationId: string): ShellJobView[] {
 		return [...this.jobs.values()].filter(({ owner }) => owner === conversationId).map(({ view }) => view);
 	}

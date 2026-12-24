@@ -1,13 +1,14 @@
 import { realpath, readFile, readdir, rmdir } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { decodeArchive } from './conversationArchive';
+import { decodedLines } from './sharedContent';
 import { assetPaths, copyConversationAssets, loadAssetPaths, removeVerifiedSource, saveAssetPaths, structuredAssetPaths, verifiedCopy } from './conversationAssets';
 import { ensurePrivateStoredDirectory, storageStat } from './jsonFile';
 import { conversationDiagnosticName, conversationDirectory, conversationIdPattern, scribeDataPaths } from './paths';
 import type { ConversationStore } from '../../types';
 
 export function legacyConversationId(name: string): string | undefined {
-	const id = /^([a-z0-9-]+)\.(?:(?:seg\d+\.)?jsonl(?:\.gz)?|title|archived|(?:goal|compaction|shell-jobs|media-videos)\.json|plan\.[\w-]+\.md|[\w-]+\.progress\.json)$/iu.exec(name)?.[1];
+	const id = /^([a-z0-9-]+)\.(?:(?:seg\d+\.)?jsonl(?:\.(?:gz|br))?|title|archived|(?:goal|compaction|shell-jobs|media-videos)\.json|plan\.[\w-]+\.md|[\w-]+\.progress\.json)$/iu.exec(name)?.[1];
 	return id && conversationIdPattern.test(id) ? id : undefined;
 }
 
@@ -131,7 +132,7 @@ export async function migrateConversationDirectories(vault: string, store: Conve
 		await store.mediaVideoHistory?.list(id);
 		await store.shellJobHistory.list(id);
 		for (const { name } of await list(join(directory, 'subagents'))) {
-			const agent = /^([\w-]+)\.jsonl(?:\.gz)?$/u.exec(name)?.[1];
+			const agent = /^([\w-]+)\.jsonl(?:\.(?:gz|br))?$/u.exec(name)?.[1];
 			if (agent) await store.subagentThreads.read(id, agent);
 		}
 	}

@@ -21,6 +21,11 @@ export interface ModelsDevFetchResult {
 export interface PublicCatalogCacheOptions {
 	/** 磁盘持久化缓存文件路径；未传时仅使用进程内内存缓存。 */
 	cacheFilePath?: string;
+	files?: {
+		read(): Promise<unknown>;
+		write(entry: StoredModelsDevEntry): Promise<void>;
+		maintain: (current: () => boolean) => Promise<void>;
+	};
 	ttlMs?: number;
 	timeoutMs?: number;
 	now?: () => number;
@@ -28,6 +33,7 @@ export interface PublicCatalogCacheOptions {
 
 export interface PublicCatalogCache {
 	readModelsDev(fetch: Transport['fetch'], signal?: AbortSignal): Promise<ModelsDevFetchResult>;
+	maintain?(current: () => boolean): Promise<void>;
 	clear(): void;
 }
 
@@ -81,25 +87,24 @@ export function createPublicCatalogCache(options: PublicCatalogCacheOptions = {}
 	const filePath = options.cacheFilePath;
 
 	let memory: StoredModelsDevEntry | undefined;
-	let diskLoaded = !filePath;
+	let loading: Promise<StoredModelsDevEntry | undefined> | undefined;
 	let inflight: Promise<ModelsDevFetchResult> | undefined;
 
 	async function loadDisk(): Promise<StoredModelsDevEntry | undefined> {
-		if (diskLoaded || !filePath) return memory;
-		diskLoaded = true;
 		try {
-			const text = await readFile(filePath, 'utf8');
-			const parsed = parseStoredEntry(JSON.parse(text));
-			if (parsed) memory = parsed;
+			const stored: unknown = options.files ? await options.files.read()
+				: filePath ? JSON.parse(await readFile(filePath, 'utf8')) : undefined;
+			return parseStoredEntry(stored);
 		} catch {
 			// 首次冷启动或缓存文件损坏时静默回退到联网下载。
 		}
-		return memory;
+		return undefined;
 	}
 
 	async function persistDisk(entry: StoredModelsDevEntry): Promise<void> {
-		if (!filePath) return;
 		try {
+			if (options.files) return await options.files.write(entry);
+			if (!filePath) return;
 			await mkdir(dirname(filePath), { recursive: true });
 			const temp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
 			await writeFile(temp, JSON.stringify(entry), 'utf8');
@@ -125,6 +130,7 @@ export function createPublicCatalogCache(options: PublicCatalogCacheOptions = {}
 					lastModified: response.headers.get('last-modified') || stale.lastModified,
 				};
 				memory = refreshed;
+				loading = undefined;
 				await persistDisk(refreshed);
 				return { data: refreshed.data };
 			}
@@ -143,6 +149,7 @@ export function createPublicCatalogCache(options: PublicCatalogCacheOptions = {}
 				data: parsed,
 			};
 			memory = entry;
+			loading = undefined;
 			await persistDisk(entry);
 			return { data: entry.data };
 		} catch (error) {
@@ -161,9 +168,10 @@ export function createPublicCatalogCache(options: PublicCatalogCacheOptions = {}
 	}
 
 	return {
+		maintain: options.files?.maintain,
 		async readModelsDev(fetch, signal) {
 			signal?.throwIfAborted();
-			const existing = memory ?? await awaitWithSignal(loadDisk(), signal);
+			const existing = memory ?? await awaitWithSignal(loading ??= loadDisk(), signal);
 			signal?.throwIfAborted();
 			if (existing && now() - existing.fetchedAt < ttlMs) {
 				return { data: existing.data };
@@ -179,7 +187,7 @@ export function createPublicCatalogCache(options: PublicCatalogCacheOptions = {}
 		},
 		clear() {
 			memory = undefined;
-			diskLoaded = !filePath;
+			loading = undefined;
 			inflight = undefined;
 		},
 	};

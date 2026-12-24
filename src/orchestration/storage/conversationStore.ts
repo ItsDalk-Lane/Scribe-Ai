@@ -1,16 +1,17 @@
 import { byRecent, createHistoryOrder, HistoryChanged, type HistoryCapture, type HistoryProof, type HistoryProjection, type HistoryRank, type OrderUpdate } from './historyOrder';
 import { conversationPreview, latestConversationReply } from '../conversationReply';
-import { conversationDirectory, conversationIdPattern as idPattern, runProgressFilename } from './paths';
+import { conversationDiagnosticName, conversationDirectory, conversationIdPattern as idPattern, runProgressFilename } from './paths';
 import { aliasFile, assetPaths, copyConversationAssets, loadAssetPaths, projectAssetPaths, saveAssetPaths } from './conversationAssets';
 import { ensurePrivateStoredDirectory, openStoredFile, readStoredJson, storageStat, writeStoredText as writeAtomically } from './jsonFile';
 import { readConversationDetail } from './conversationDetails';
 import { validWorkspace, type WorkspaceRecord } from '../workspace';
 import { recordConversationVersion, sameConversation } from '../conversationVersion';
 import { createHash, randomUUID, type Hash } from 'node:crypto';
-import { Buffer } from 'node:buffer';
+import { Buffer, isUtf8 } from 'node:buffer';
 import { constants, lstatSync, realpathSync, type Dirent, type Stats } from 'node:fs';
 import { access, link, lstat, mkdir, open, readdir, realpath, rm, unlink } from 'node:fs/promises';
-import { createGunzip, createGzip } from 'node:zlib';
+import { createBrotliCompress } from 'node:zlib';
+import { archiveBlocks, archiveDecoder, archiveDigest, archiveFlag, archiveSuffix, firstBrotli, inflate, isArchive, recordBlockBytes, textCompression } from './conversationArchive';
 import { pipeline } from 'node:stream/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -52,12 +53,10 @@ const deletedLogs = new Set<string>();
 const taskSubscribers = new Map<string, Set<() => void>>();
 const subagentIndexes = new Map<string, ReturnType<typeof createSubagentRecordIndex>>();
 const noFollow = constants.O_NOFOLLOW ?? 0;
-/** 单段上限；超过就滚到下一段，读取跨段合并。 */
-const SEGMENT_LIMIT = 32 * 1024 * 1024;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
-const segmentPattern = /^(.+?)(?:\.seg(\d+))?\.jsonl(\.gz)?$/u;
+const segmentPattern = /^(.+?)(?:\.seg(\d+))?\.jsonl(\.(?:gz|br))?$/u;
 
-/** 第一段沿用原名，后续段加 .segN；归档段再加 .gz。 */
+/** 第一段沿用原名，后续段加 .segN；归档段再加 .br，兼容旧 .gz。 */
 function segmentName(id: string, index: number): string {
 	return index <= 1 ? `${id}.jsonl` : `${id}.seg${index}.jsonl`;
 }
@@ -87,7 +86,9 @@ async function segmentsFor(path: string, listed?: readonly (Dirent | string)[]):
 		if (!match || match[1] !== id) continue;
 		const index = match[2] ? Number(match[2]) : 1;
 		if (!Number.isSafeInteger(index) || index < 1 || (index === 1 && match[2])) throw new ConversationRecordError('对话分段编号无效。');
-		if (!indexed.has(index) || !file.endsWith('.gz')) indexed.set(index, file);
+		// 发布到核验完成之间两个文件可能同时存在。明文优先于 Gzip，Gzip 优先于 Brotli。
+		const previous = indexed.get(index);
+		if (!previous || archiveFlag(file) < archiveFlag(previous)) indexed.set(index, file);
 	}
 	const paths = [];
 	for (let index = 1; index <= indexed.size; index++) {
@@ -290,19 +291,21 @@ async function scanBlocks(file: FileHandle, size: number, visit: RecordVisitor, 
 	}
 	if (archived) {
 		let reading = true;
-		await inflate(file, chunk => { if (reading) reading = consume(chunk); });
+		await inflate(file, archived, async chunk => { if (reading) reading = await consume(chunk); });
+		if (inspect && lineStart !== position) throw new ConversationRecordError('归档末行不完整，保留附件。');
 		return reading;
 	}
 	if (position >= size) return true;
 	const buffer = Buffer.allocUnsafe(Math.min(recordBlockBytes, size - position));
 	while (position < size) {
 		const chunk = await readRange(file, buffer, position, Math.min(buffer.length, size - position));
-		if (!consume(chunk)) return false;
+		if (!await consume(chunk)) return false;
 	}
+	if (inspect && lineStart !== position) throw new ConversationRecordError('对话末行不完整，保留附件。');
 	return true;
 }
 
-async function scanConversation(paths: string[], visit: RecordVisitor, { counter = { n: 0 }, onLine, signal, summary, aliasesPresent }: RecordReadOptions = {}) {
+async function scanConversation(paths: string[], visit: RecordVisitor, { counter = { n: 0 }, onLine, signal, summary, aliasesPresent, fullDiagnostics = false }: RecordReadOptions = {}) {
 	if (!paths.length) return;
 	const directory = dirname(paths[0]!);
 	const privateDirectory = basename(directory) === 'subagents' ? dirname(directory) : directory;
@@ -316,18 +319,21 @@ async function scanConversation(paths: string[], visit: RecordVisitor, { counter
 	for (const original of paths) {
 		signal?.throwIfAborted();
 		let path = original;
-		let archived = path.endsWith('.gz');
-		let opened = archived ? await openRegularFile(path) : await openIfExists(path);
-		if (!opened) {
-			// 枚举后可能恰好完成了归档，不能跳过中间段或拿首段的时间代替末段。
-			path += '.gz';
+		let opened = await openIfExists(path);
+		// 枚举后恰好完成归档，或旧 Gzip 已转换成 Brotli。不得跳过中间段。
+		if (!opened && !isArchive(path)) {
+			path = original + '.gz';
 			opened = await openIfExists(path);
-			if (!opened) {
-				if (paths.length === 1) return;
-				throw new ConversationRecordError('对话记录缺少分段。');
-			}
-			archived = true;
 		}
+		if (!opened && path.endsWith('.gz')) {
+			path = path.slice(0, -3) + '.br';
+			opened = await openIfExists(path);
+		}
+		if (!opened) {
+			if (!isArchive(original) && paths.length === 1) return;
+			throw new ConversationRecordError('对话记录缺少分段。');
+		}
+		const archived = isArchive(path) ? path : undefined;
 		const { file, stat } = opened;
 		if (summary) {
 			summary.file = stat;
@@ -344,7 +350,7 @@ async function scanConversation(paths: string[], visit: RecordVisitor, { counter
 				if (previous) await previous;
 				signal?.throwIfAborted();
 			}
-			if (!await scanBlocks(file, stat.size, consume, 0, counter, report, archived, aliases, signal)) return;
+			if (!await scanBlocks(file, stat.size, consume, { counter, onLine: report, archived, aliases, signal, fullDiagnostics })) return;
 		} finally {
 			release?.();
 			if (rejected) {
@@ -371,7 +377,7 @@ async function replayRecords(id: string, paths: string[], summary?: ReturnType<t
 
 /** 上一段末尾的序号与体积，决定新段从哪里接上、以及要不要换段。 */
 async function segmentTail(path: string): Promise<{ seq: number; size: number }> {
-	if (path.endsWith('.gz')) {
+	if (isArchive(path)) {
 		const { file, stat } = await openRegularFile(path);
 		try {
 			// 只记每行的序号前缀和最后一个非空行的位置，不展开整份归档。
@@ -380,7 +386,7 @@ async function segmentTail(path: string): Promise<{ seq: number; size: number }>
 			let number = 1;
 			let seq = 1;
 			let content = false;
-			await inflate(file, chunk => {
+			await inflate(file, path, chunk => {
 				for (let from = 0; from < chunk.length;) {
 					const newline = chunk.indexOf(10, from);
 					const end = newline < 0 ? chunk.length : newline;
@@ -408,8 +414,8 @@ async function segmentTail(path: string): Promise<{ seq: number; size: number }>
 }
 
 export async function verifyConversationBody(path: string, id: string): Promise<void> {
-	if (path.endsWith('.gz')) {
-		await replayRecords(id, [path]);
+	if (isArchive(path)) {
+		await replayRecords(id, [path], undefined, true);
 		return;
 	}
 	const { file, stat } = await openRegularFile(path);
@@ -682,35 +688,44 @@ async function existingArchive(target: string, checkCurrent: () => void) {
 }
 
 // 两条安装路径都只写自己独占创建的文件。复制回退同样按块写入，不跟随替换后的路径。
-async function writeArchive(input: FileHandle, output: FileHandle, original: Stats, compress: boolean) {
+async function writeArchive(input: FileHandle, output: FileHandle, original: Stats, sourcePath?: string) {
 	const source = archiveBlocks(input);
 	const write = async (chunks: AsyncIterable<Buffer>) => {
 		for await (const chunk of chunks) await output.writeFile(chunk);
 	};
-	if (compress) await pipeline(source, createGzip(), write);
-	else await pipeline(source, write);
+	if (!sourcePath) await pipeline(source, write);
+	else if (isArchive(sourcePath)) await pipeline(source, archiveDecoder(sourcePath), createBrotliCompress(textCompression), write);
+	else await pipeline(source, createBrotliCompress(textCompression), write);
 	// 列表按末段修改时间排序，压缩不能把旧会话变成最近会话。
 	await output.utimes(original.atimeMs / 1000, original.mtimeMs / 1000);
 	await output.sync();
 	return output.stat();
 }
 
-/** 压缩和逐字节回读均限制在当前块。只核对最终装好的单链接文件，核对成功前始终保留明文。 */
+/** 压缩和回读都分块进行。只核对最终装好的单链接文件，核对成功前始终保留原件。 */
 async function archiveSegment(path: string, checkCurrent: () => void, expected?: Stats) {
 	checkCurrent();
 	const source = await openRegularFile(path);
-	const target = path + '.gz';
+	const gzip = path.endsWith('.gz');
+	const target = (gzip ? path.slice(0, -3) : path) + '.br';
 	const temporary = target + '-' + randomUUID() + '.tmp';
 	let created: Stats | undefined;
 	try {
 		if (expected && fileVersion(expected) !== fileVersion(source.stat)) throw new Error('归档前对话记录已变化。');
+		// 强退可能留下半行或尚未写入段头的空文件。保留可写段，让续写流程修复尾部并接回原序号。
+		const size = source.stat.size;
+		if (!size || (!gzip && (await readRange(source.file, Buffer.allocUnsafe(1), size - 1, 1))[0] !== 10)) return;
+		// 上一版归档可能尚未完成。避免移除明文后把不确定的旧段重新暴露为当前段。
+		if (!gzip && await storageStat(path + '.gz')) return;
+		const originalBody = gzip ? await archiveDigest(source.file, path) : undefined;
+		if (originalBody && originalBody.last !== 10) return;
 		const existing = await existingArchive(target, checkCurrent);
 		let written: Stats | undefined;
 		if (!existing) {
 			const output = await openRegularFile(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
 			created = output.stat;
 			let packed: Stats;
-			try { packed = await writeArchive(source.file, output.file, source.stat, true); }
+			try { packed = await writeArchive(source.file, output.file, source.stat, path); }
 			finally { await output.file.close(); }
 			if (fileVersion(await lstat(path)) !== fileVersion(source.stat)
 				|| fileVersion(await lstat(temporary)) !== fileVersion(packed)) throw new Error('归档期间对话记录已变化。');
@@ -726,7 +741,7 @@ async function archiveSegment(path: string, checkCurrent: () => void, expected?:
 					if (fileVersion(input.stat) !== fileVersion(packed)) throw new Error('归档临时文件已变化。');
 					checkCurrent();
 					const copy = await openRegularFile(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
-					try { written = await writeArchive(input.file, copy.file, source.stat, false); }
+					try { written = await writeArchive(input.file, copy.file, source.stat); }
 					finally { await copy.file.close(); }
 				} finally { await input.file.close(); }
 			}
@@ -777,7 +792,7 @@ async function archiveSegment(path: string, checkCurrent: () => void, expected?:
 		let verified = await verify(existing ?? await openRegularFile(target));
 		if (existing && written) verified = await verify(await openRegularFile(target));
 		const installed = await lstat(target);
-		if (!installed.isFile() || installed.nlink !== 1 || fileVersion(installed) !== fileVersion(verified)
+		if ((!gzip && await storageStat(path + '.gz')) || !installed.isFile() || installed.nlink !== 1 || fileVersion(installed) !== fileVersion(verified)
 			|| fileVersion(await lstat(path)) !== fileVersion(source.stat)) throw new Error('归档期间对话记录已变化。');
 		checkCurrent();
 		await unlink(path);
@@ -1036,8 +1051,74 @@ export function createConversationStore(directory: string, recordMigrationChange
 			await ordered(id, 'root', () => ensurePrivateStoredDirectory(directory));
 		}
 	}
-	const sessionHeader = async (id: string): Promise<SessionHeader> => ({
-		type: 'session', conversationId: id, createdAt: Date.now(), ...await environment?.(id),
+	// 清理不能依赖列表可见性。逐个核实实际目录，包含未发出消息、子线程、诊断快照和后台任务。
+	async function cacheReferences(deleting?: string) {
+		const found = new Set<string>();
+		const versions = new Map<string, string>();
+		const inspect = (text: string) => {
+			// 兼容 JSON 转义路径、Windows 反斜线和工具输出里紧跟路径的换行。
+			const normalized = text.replaceAll('\\\\', '/').replace(/\\[nrtbf]/gu, ' ');
+			for (const path of assetPaths(normalized)) found.add(path);
+			if (text.includes('\\')) for (const path of assetPaths(text.replace(/\\+/gu, '/'))) found.add(path);
+		};
+		async function scan(directory: string, id: string, threads = false) {
+			const stat = checkedDirectory(directory);
+			if (!stat) throw new Error('清理期间会话目录已变化。');
+			versions.set(directory, fileVersion(stat));
+			const files = await readdir(directory, { withFileTypes: true });
+			const groups = new Map<string, string[]>();
+			for (const { name } of files) {
+				const path = join(directory, name);
+				if (!threads && name === 'subagents') {
+					await scan(path, id, true);
+					continue;
+				}
+				if (!threads && name === conversationDiagnosticName(id)) continue;
+				const match = segmentPattern.exec(name);
+				if (match) {
+					const owner = match[1]!;
+					const parts = groups.get(owner) ?? [];
+					parts.push(name);
+					groups.set(owner, parts);
+				} else if (!/\.(?:json|md)$/u.test(name)) continue;
+				const { file, stat } = await openRegularFile(path);
+				try {
+					versions.set(path, fileVersion(stat));
+					if (match) {
+						await scanBlocks(file, stat.size, () => {}, { archived: isArchive(path) ? path : undefined, inspect });
+					} else {
+						if (stat.size > SEGMENT_LIMIT) throw new Error('无法完整核对会话附件引用。');
+						const text = await file.readFile('utf8');
+						inspect(name.endsWith('.json') ? JSON.stringify(JSON.parse(text)) : text);
+					}
+				} finally { await file.close(); }
+			}
+			for (const [owner, names] of groups) {
+				const parts = await segmentsFor(join(directory, owner + '.jsonl'), names);
+				if (parts.length !== names.length) throw new Error('存在尚未核实的重复分段，保留附件。');
+			}
+		}
+		const base = checkParents();
+		if (!base) throw new Error('无法核对对话目录。');
+		versions.set(root, fileVersion(base));
+		for (const entry of await listDirectory(root)) {
+			if (entry.isSymbolicLink() && idPattern.test(entry.name)) throw new Error('无法核对链接指向的会话。');
+			if (entry.isDirectory() && idPattern.test(entry.name) && entry.name.toLowerCase() !== deleting?.toLowerCase()) {
+				await scan(join(root, entry.name), entry.name);
+			}
+		}
+		// 引用扫描有异步让出点。期间新增、替换或追加任何来源，都放弃本轮删除。
+		function recheck() {
+			for (const [path, version] of versions) {
+				if (writeQueue.has(path.toLowerCase()) || fileVersion(lstatSync(path)) !== version) throw new Error('核对期间对话已变化，保留附件。');
+			}
+		}
+		return { paths: found, recheck };
+	}
+
+	const sessionHeader = async (id: string, lineage?: { forkedFrom?: string; forkRoot?: string }): Promise<SessionHeader> => ({
+		type: 'session', conversationId: id, createdAt: Date.now(), ...(lineage?.forkedFrom ? { forkedFrom: lineage.forkedFrom } : {}),
+		...(lineage?.forkRoot ? { forkRoot: lineage.forkRoot } : {}), ...await environment?.(id),
 	});
 	const logPath = (id: string) => {
 		checkId(id);
@@ -1303,7 +1384,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 	async function readBoard(id: string, path: string) {
 		const segments = await segmentsFor(path);
 		const last = segments.at(-1);
-		const opened = last && !last.endsWith('.gz') ? await openIfExists(last) : undefined;
+		const opened = last && !isArchive(last) ? await openIfExists(last) : undefined;
 		const cached = boards.get(path);
 		// 末段仍是同一个明文文件且只增长时，才沿用上次的增量前缀。
 		const prefix = opened && cached && cached.segment === last && opened.stat.ino === cached.ino && opened.stat.dev === cached.dev
@@ -1314,7 +1395,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 		boards.delete(path);
 		try {
 			const visit = (entry: ConversationEntry) => board.observe(entry);
-			if (prefix && opened) await scanBlocks(opened.file, opened.stat.size, visit, prefix.size, counter);
+			if (prefix && opened) await scanBlocks(opened.file, opened.stat.size, visit, { position: prefix.size, counter });
 			else await scanConversation(segments, visit, { counter });
 			if (opened && last) {
 				const { stat } = opened;
@@ -1370,17 +1451,17 @@ export function createConversationStore(directory: string, recordMigrationChange
 	function fileLayout(info: SummarySource) {
 		const parts = info.segments.length;
 		const first = info.segments[0], last = info.segments.at(-1);
-		const flags = (first?.endsWith('.gz') ? 1 : 0) | (parts > 1 && last?.endsWith('.gz') ? 2 : 0)
+		const flags = archiveFlag(first) | (parts > 1 ? archiveFlag(last) << 1 : 0)
 			| (info.aliases ? 4 : 0) | (info.workspace ? 8 : 0) | (info.goal ? 16 : 0);
 		// 旧分段可以有前导零，不能从段号推导出不同的文件名。
-		const canonical = !last || parts === 1 || basename(last) === segmentName(info.id, parts) + (flags & 2 ? '.gz' : '');
+		const canonical = !last || parts === 1 || basename(last) === segmentName(info.id, parts) + archiveSuffix(flags >> 1);
 		return { parts, flags, canonical };
 	}
 
 	function summarySegments(directory: string, id: string, { parts, flags }: HistoryProof) {
 		if (!parts) return [];
-		const first = join(directory, segmentName(id, 1) + (flags & 1 ? '.gz' : ''));
-		return parts === 1 ? [first] : [first, join(directory, segmentName(id, parts) + (flags & 2 ? '.gz' : ''))];
+		const first = join(directory, segmentName(id, 1) + archiveSuffix(flags));
+		return parts === 1 ? [first] : [first, join(directory, segmentName(id, parts) + archiveSuffix(flags >> 1))];
 	}
 
 	function capturedProof(info: SummarySource, capture: HistoryCapture): HistoryProof | undefined {
@@ -1550,9 +1631,9 @@ export function createConversationStore(directory: string, recordMigrationChange
 			if (prior && prior.directory === stamp) {
 				({ parts, flags } = prior);
 				archived = !!saved?.archived;
-				if (parts === 1 && flags <= 1) {
+				if (parts === 1 && (flags <= 1 || flags === firstBrotli)) {
 					signal.throwIfAborted();
-					const file = await storageStat(join(directory, id + (flags ? '.jsonl.gz' : '.jsonl')));
+					const file = await storageStat(join(directory, id + '.jsonl' + archiveSuffix(flags)));
 					if (!file) throw new HistoryChanged(id);
 					const version = regular(file) ? fileVersion(file) : undefined;
 					if (version === prior.version && (saved?.state === 'hidden' || saved?.updatedAt === file.mtimeMs)) return;
@@ -1561,7 +1642,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 						proof: version ? { directory: stamp, parts, flags, version } : undefined });
 					return;
 				}
-				if (parts === 1) first = last = join(directory, id + (flags & 1 ? '.jsonl.gz' : '.jsonl'));
+				if (parts === 1) first = last = join(directory, id + '.jsonl' + archiveSuffix(flags));
 				else if (parts) [first, last] = summarySegments(directory, id, prior);
 			} else {
 				const info = await summarySource(id, undefined, undefined, directory);
@@ -1591,7 +1672,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 			// 日志能独立生成摘要且正文和分组来源都没变时，目标文件增删或改写不影响排序。
 			// 日志发生变化时必须重新考虑目标回退，包括以前没有摘要的会话。
 			const primary = !!(saved && !saved.state && saved.updatedAt === logTime && prior && (prior.primary || !(prior.flags & 16))
-				&& parts > 0 && parts === prior.parts && (prior.flags & 15) === (flags & 15) && prior.version === version);
+				&& parts > 0 && parts === prior.parts && (prior.flags & ~16) === (flags & ~16) && prior.version === version);
 			const goalTime = (flags & 16) && !primary ? await versionOf(join(directory, id + goalSuffix)) : undefined;
 			const proof: HistoryProof | undefined = reusable ? { directory: canonical ? stamp : undefined, parts, flags, version,
 				...(primary && { primary: true as const }) } : undefined;
@@ -1949,6 +2030,7 @@ export function createConversationStore(directory: string, recordMigrationChange
 		},
 		historyPage: order?.page,
 		observeHistory: order?.observe,
+		reclaimHistoryPages: order?.reclaim,
 		async list(onlyId, read) {
 			const signal = read?.signal;
 			signal?.throwIfAborted();
@@ -2027,12 +2109,13 @@ export function createConversationStore(directory: string, recordMigrationChange
 				await ordered(id, 'defer', () => writeAtomically(goalPath(id), data));
 			});
 		},
+		cacheReferences: perConversation ? cacheReferences : undefined,
 		async assetReferences(id) {
 			const found = new Set<string>();
 			const collect = async (path: string) => {
 				await scanConversation(await segmentsFor(path), record => {
 					for (const file of assetPaths(JSON.stringify(record).replaceAll('\\\\', '\\'))) found.add(file);
-				});
+				}, { fullDiagnostics: true });
 			};
 			await collect(logPath(id));
 			for (const { name } of await listDirectory(threadDirectory(id))) {
@@ -2470,10 +2553,41 @@ export function createConversationStore(directory: string, recordMigrationChange
 			changedTasks(path);
 			if (!perConversation && cacheDirectory) await removeConversationSpills(cacheDirectory, id, referenced, () => retainedImagePaths(store, id));
 		},
-		async archiveInactive(retentionDays, now = Date.now(), cleanDiagnostics, isCurrent = () => true) {
-			if (!(retentionDays > 0) || !isCurrent()) return;
-			const cutoff = now - retentionDays * MS_PER_DAY;
+		async archiveInactive(idleDays, now = Date.now(), cleanDiagnostics, isCurrent = () => true) {
+			if ((!(idleDays > 0) && !cleanDiagnostics) || !isCurrent()) return;
+			const cutoff = now - idleDays * MS_PER_DAY;
 			let failure: { error: unknown } | undefined;
+			// 与子线程续写使用相同的父会话、子线程锁顺序。子线程也可能在主对话停止后继续生成。
+			async function archiveThreads(id: string, checkParent: () => void) {
+				const directory = threadDirectory(id);
+				const before = checkedDirectory(directory);
+				if (!before) return;
+				const check = () => {
+					checkParent();
+					const current = checkedDirectory(directory);
+					if (!current || before.dev !== current.dev || before.ino !== current.ino) throw new Error('子线程归档目录已变化。');
+				};
+				const threads = new Set<string>();
+				for (const file of await listDirectory(directory)) {
+					const agent = file.isFile() && primaryId(file.name);
+					if (agent && idPattern.test(agent)) threads.add(agent);
+				}
+				for (const agent of threads) {
+					const path = threadPath(id, agent);
+					await enqueue(path, async () => {
+						check();
+						const segments = await segmentsFor(path);
+						const last = segments.at(-1);
+						if (!last || segments.every(segment => segment.endsWith('.br'))) return;
+						const stat = await storageStat(last);
+						if (!stat || stat.mtimeMs > cutoff) return;
+						for (const segment of segments) {
+							if (segment.endsWith('.br')) continue;
+							if (await archiveSegment(segment, check, segment === last ? stat : undefined)) writers.delete(segment);
+						}
+					});
+				}
+			}
 			async function maintain(id: string, directory: string, path: string) {
 				if (!isCurrent() || deletedLogs.has(path.toLowerCase())) return;
 				// 只向读取开始前已经打开、读取完成时仍在核对的同一次查询移交结果。
@@ -2492,13 +2606,24 @@ export function createConversationStore(directory: string, recordMigrationChange
 				if (!isCurrent()) return;
 				const cleaned = perConversation && cleanDiagnostics && files.some(name => /^\.?diagnostics\.jsonl$/iu.test(name))
 					&& cleanDiagnostics(id);
+				if (!(idleDays > 0)) return;
 				const segments = await segmentsFor(path, files);
 				const last = segments.at(-1);
 				if (!last) return;
 				const stat = await storageStat(last);
 				if (!stat || !isCurrent()) return;
+				const checkCurrent = () => {
+					if (!isCurrent()) throw new Error('对话归档已取消。');
+					if (!before) return;
+					const current = checkParents() && checkedDirectory(directory);
+					if (!current || current.dev !== before.dev || current.ino !== before.ino) throw new Error('归档目录已变化。');
+				};
+				if (perConversation && stat.mtimeMs <= cutoff && files.some(name => name === 'subagents')) {
+					try { await archiveThreads(id, checkCurrent); }
+					catch (error) { failure ??= { error }; }
+				}
 				// 要被压缩、目录发生变动或缺少独立文件凭据的会话留给查询自行核对。
-				if (stat.mtimeMs > cutoff || segments.every(segment => segment.endsWith('.gz'))) {
+				if (stat.mtimeMs > cutoff || segments.every(segment => segment.endsWith('.br'))) {
 					if (!cleaned && samples && !samples.full && order?.sampling === samples && before && segments.length === 1 && stat.isFile()
 						&& stat.nlink === 1 && (!process.getuid || stat.uid === process.getuid())) {
 						// 列目录时可能已经看到读取目录版本之后新增的分组来源，不能沿用旧的单段判断。
@@ -2510,17 +2635,11 @@ export function createConversationStore(directory: string, recordMigrationChange
 							if (name === workspace || name === goal || name.toLowerCase() === aliasFile) return;
 							if (name === archive) archived = true;
 						}
-						samples.add(id, { directory: fileVersion(before), compressed: last.endsWith('.gz'),
+						samples.add(id, { directory: fileVersion(before), archiveFlag: archiveFlag(last),
 							archived, version: fileVersion(stat), updatedAt: stat.mtimeMs });
 					}
 					return;
 				}
-				const checkCurrent = () => {
-					if (!isCurrent()) throw new Error('对话归档已取消。');
-					if (!before) return;
-					const current = checkParents() && checkedDirectory(directory);
-					if (!current || current.dev !== before.dev || current.ino !== before.ino) throw new Error('归档目录已变化。');
-				};
 				let updatedAt: number | undefined = stat.mtimeMs;
 				let installedVersion: string | undefined;
 				await ordered(id, {
@@ -2532,8 +2651,11 @@ export function createConversationStore(directory: string, recordMigrationChange
 					},
 				}, async () => {
 					for (const segment of segments) {
-						if (segment.endsWith('.gz')) continue;
-						const { original, installed } = await archiveSegment(segment, checkCurrent, segment === last ? stat : undefined);
+						if (segment.endsWith('.br')) continue;
+						const archived = await archiveSegment(segment, checkCurrent, segment === last ? stat : undefined);
+						if (!archived) { updatedAt = undefined; continue; }
+						const { original, installed } = archived;
+						writers.delete(segment);
 						if (segment === last) updatedAt = fileVersion(stat) === fileVersion(original) ? installed.mtimeMs : undefined;
 						if (segments.length === 1) installedVersion = fileVersion(installed);
 					}

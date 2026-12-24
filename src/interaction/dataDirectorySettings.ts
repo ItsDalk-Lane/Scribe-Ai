@@ -11,6 +11,18 @@ import { uiText } from './uiText';
 
 const RETENTION_DAYS = [7, 30, 90, 180, 0] as const;
 
+function cacheIdle(plugin: ScribeAiPlugin) {
+	const { orchestration, mediaVideos, tools } = plugin.services;
+	return !orchestration.sessions.isBusy() && !tools.shellJobs.hasActiveCache() && !mediaVideos?.hasActiveCache();
+}
+
+async function maintainIndexes(plugin: ScribeAiPlugin, current: () => boolean) {
+	const { communication, orchestration } = plugin.services;
+	// 可重建的公共目录、历史排序分页相互独立。异常时各自保留原件。
+	await communication.publicCatalogCache?.maintain?.(current).catch(() => {});
+	await orchestration.conversations.reclaimHistoryPages?.(current).catch(() => {});
+}
+
 /** 缓存清理统计会话及工具输出子目录。 */
 function directoryBytes(path: string): number {
 	let entries;
@@ -72,25 +84,29 @@ export function renderDataDirectorySettings(panel: HTMLElement, plugin: ScribeAi
 		setting.addButton((button) => button.setButtonText(text.openDirectory).onClick(() => openDirectory(paths.data, path)));
 	}
 
-	const label = (days: number) => days ? `${days} ${text.days}` : text.keepForever;
-	const retention = (name: string, description: string, current: number, apply: (days: number) => Promise<void>) => {
+	const retention = (name: string, description: string, current: number, apply: (days: number) => void,
+		choices: readonly number[] = RETENTION_DAYS, disabled = text.keepForever) => {
+		const label = (days: number) => !days ? disabled : days === 1 ? '24 h' : `${days} ${text.days}`;
 		new Setting(panel).setName(name).setDesc(description).addDropdown((dropdown) => {
-			for (const days of RETENTION_DAYS) dropdown.addOption(String(days), label(days));
+			for (const days of choices) dropdown.addOption(String(days), label(days));
 			// 旧配置里可能存过选项之外的天数，保留它以免下拉框显示为空。
-			if (!(RETENTION_DAYS as readonly number[]).includes(current)) dropdown.addOption(String(current), label(current));
+			if (!choices.includes(current)) dropdown.addOption(String(current), label(current));
 			dropdown.setValue(String(current)).onChange(async (value) => {
-				await apply(Number(value));
+				apply(Number(value));
 				await plugin.saveSettings();
 			});
 		});
 	};
-	retention(text.logRetentionDays, text.logRetentionDescription, settings.logRetentionDays, async (days) => {
+	retention(text.logRetentionDays, text.logRetentionDescription, settings.logRetentionDays, (days) => {
 		settings.logRetentionDays = days;
 		logs.sweep(days);
 	});
-	retention(text.spillCleanupDays, text.spillCleanupDaysDescription, settings.spillCleanupDays, async (days) => {
+	retention(text.spillCleanupDays, text.spillCleanupDaysDescription, settings.spillCleanupDays, (days) => {
 		settings.spillCleanupDays = days;
 	});
+	retention(text.conversationArchiveDays, text.conversationArchiveDescription, settings.conversationArchiveDays, (days) => {
+		settings.conversationArchiveDays = days;
+	}, [1, 3, ...RETENTION_DAYS], text.disableArchive);
 
 	new Setting(panel).setName(text.toolConcurrency).setDesc(text.toolConcurrencyDescription).addDropdown((dropdown) => {
 		for (const value of [1, 2, 3, 4, 5, 6, 7, 8]) dropdown.addOption(String(value), String(value));
@@ -110,8 +126,13 @@ export function renderDataDirectorySettings(panel: HTMLElement, plugin: ScribeAi
 	cache.addButton((button) => button.setButtonText(text.clearCache).setClass('mod-warning').onClick(async () => {
 		button.setDisabled(true);
 		try {
+			const services = plugin.services;
+			const current = () => plugin.services === services && cacheIdle(plugin);
+			if (!current()) throw new Error('缓存仍在使用。');
+			await maintainIndexes(plugin, current);
+			await clearSpillFiles(paths.cache, () => retainedImagePaths(services.orchestration.conversations), current);
+			if (!current()) throw new Error('缓存仍在使用。');
 			logs.clear();
-			await clearSpillFiles(paths.cache, () => retainedImagePaths(plugin.services.orchestration.conversations));
 			new Notice(text.cacheCleared);
 		} catch {
 			new Notice(text.cacheClearFailed);
@@ -122,26 +143,32 @@ export function renderDataDirectorySettings(panel: HTMLElement, plugin: ScribeAi
 	}));
 }
 
-/** 启动时按保留期清理日志与临时结果 */
-export async function sweepRetainedFiles(plugin: ScribeAiPlugin, isActive = () => true): Promise<void> {
+/** 启动时复用一次目录遍历。运行期间只压缩闲置对话，不额外触发日志或临时文件删除。 */
+export async function sweepRetainedFiles(plugin: ScribeAiPlugin, isActive = () => true, archiveOnly = false): Promise<void> {
 	const { settings, logs, paths, orchestration } = plugin.services;
 	const now = Date.now();
 	const days = settings.logRetentionDays;
-	const current = () => isActive() && settings.logRetentionDays === days;
+	const idle = settings.conversationArchiveDays;
+	const current = () => isActive() && settings.conversationArchiveDays === idle
+		&& (archiveOnly || settings.logRetentionDays === days);
 	if (!current()) return;
 	let cleanDiagnostics: ((id: string) => boolean) | undefined;
 	try {
-		if (logs.beginSweep) cleanDiagnostics = logs.beginSweep(days, now);
-		else logs.sweep(days, now);
+		if (!archiveOnly) {
+			if (logs.beginSweep) cleanDiagnostics = logs.beginSweep(days, now);
+			else logs.sweep(days, now);
+		}
 	} catch { /* 全局诊断目录异常不影响经过独立权限核对的会话。 */ }
 	try {
-		await orchestration.conversations.archiveInactive(days, now, cleanDiagnostics, current);
-		if (!isActive()) return;
+		await orchestration.conversations.archiveInactive(idle, now, cleanDiagnostics, current);
+	} catch { /* 保留原始对话，留待下次核对。 */ }
+	if (archiveOnly || !isActive()) return;
+	await maintainIndexes(plugin, isActive);
+	try {
 		const spillDays = settings.spillCleanupDays;
-		await sweepSpillFiles({ cacheDirectory: paths.cache, cleanupPeriodDays: spillDays }, async () => {
-			const retained = await retainedImagePaths(orchestration.conversations);
-			if (!isActive() || settings.spillCleanupDays !== spillDays) throw new Error('清理期间保留设置已变化。');
-			return retained;
-		});
+		await sweepSpillFiles({
+			cacheDirectory: paths.cache, cleanupPeriodDays: spillDays,
+			current: () => isActive() && settings.spillCleanupDays === spillDays && cacheIdle(plugin),
+		}, () => retainedImagePaths(orchestration.conversations));
 	} catch { /* 清理失败时留待下次。 */ }
 }

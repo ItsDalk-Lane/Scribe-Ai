@@ -1427,6 +1427,9 @@ export interface HistoryPage {
 }
 
 export interface ConversationStore {
+	/** 仅在内存中跟踪尚未发送的附件。服务层包装同一存储时共享这份登记。 */
+	readonly cacheDrafts?: Set<{ owner: string; refs: NoteRef[] }>;
+	retrieval?: import('./orchestration/semantic/service').Retrieval;
 	workspaceLocked?(id: string): Promise<boolean>;
 	workspaceRecord?(id: string): Promise<import('./orchestration/workspace').WorkspaceRecord | undefined>;
 	saveWorkspace?(id: string, record: import('./orchestration/workspace').WorkspaceRecord, guarded: (previous: import('./orchestration/workspace').WorkspaceRecord | undefined, locked: boolean) => Promise<() => void>, check?: () => void): Promise<void>;
@@ -1459,13 +1462,15 @@ export interface ConversationStore {
 		commands?: readonly { taskId: string; callId?: string }[]): Promise<ConversationSummary>;
 	saveManualCompaction(id: string, summary: HistorySummary): Promise<void>;
 	delete(id: string, expected?: ConversationSummary, signal?: AbortSignal, check?: () => void, removed?: () => void): Promise<void>;
-	/** 超过保留期没有新写入的对话压缩归档；0 表示永久保留明文。 */
-	archiveInactive(retentionDays: number, now?: number, cleanDiagnostics?: (id: string) => boolean, isCurrent?: () => boolean): Promise<void>;
+	/** 按最后写入时间无损压缩。0 关闭压缩，不影响独立的诊断日志清理。 */
+	archiveInactive(idleDays: number, now?: number, cleanDiagnostics?: (id: string) => boolean, isCurrent?: () => boolean): Promise<void>;
 	lastOpened(): Promise<string | undefined>;
 	setLastOpened(id: string): Promise<void>;
 	append(id: string, entries: ConversationEntry[], consumption?: { messages: QueuedMessage[]; fifo?: boolean }): Promise<void>;
 	getQueued(id: string): Promise<QueuedMessage[]>;
 	assetReferences?(id: string): Promise<Set<string>>;
+	cacheReferences?(deleting?: string): Promise<{ paths: Set<string>; recheck: () => void }>;
+	reclaimHistoryPages?(current: () => boolean): Promise<void>;
 	enqueue(id: string, message: QueuedMessage): Promise<void>;
 	editQueued(id: string, messageId: string, instruction: string, skillMentions?: SkillMention[]): Promise<void>;
 	deleteQueued(id: string, messageId: string): Promise<void>;

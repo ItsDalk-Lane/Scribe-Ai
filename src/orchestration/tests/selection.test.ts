@@ -44,6 +44,15 @@ void test('log retention defaults to 30 days, accepts 0 for permanent and reject
 	assert.equal(normalizeSettings({ logRetentionDays: 1.5 }).logRetentionDays, 30);
 });
 
+void test('闲置压缩和诊断日志保留期分别设定，禁用其中一项不影响另一项', () => {
+	assert.equal(normalizeSettings({ logRetentionDays: 0 }).conversationArchiveDays, 1);
+	assert.equal(normalizeSettings({ conversationArchiveDays: 0 }).conversationArchiveDays, 0);
+	assert.equal(normalizeSettings({ conversationArchiveDays: 0 }).logRetentionDays, 30);
+	assert.equal(normalizeSettings({ conversationArchiveDays: 7 }).conversationArchiveDays, 7);
+	assert.equal(normalizeSettings({ conversationArchiveDays: -2 }).conversationArchiveDays, 1);
+	assert.equal(normalizeSettings({ conversationArchiveDays: 1.5 }).conversationArchiveDays, 1);
+});
+
 function reply(content: string): ModelStream {
 	const raw: AssistantRecord = {
 		version: 1,

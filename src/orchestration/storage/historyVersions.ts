@@ -12,7 +12,7 @@ export function writeGroup(id: string) {
 interface Sample {
 	directory: string;
 	version: string;
-	compressed: boolean;
+	archiveFlag: number;
 	archived: boolean;
 	updatedAt: number;
 }
@@ -39,7 +39,7 @@ export class HistorySamples {
 		const proof = row.proof;
 		return !!proof && proof.directory === sample.directory && proof.parts === 1
 			&& !!row.archived === sample.archived
-			&& proof.flags === Number(sample.compressed) && proof.version === sample.version
+			&& proof.flags === sample.archiveFlag && proof.version === sample.version
 			&& (row.state === 'hidden' || row.updatedAt === sample.updatedAt);
 	}
 }

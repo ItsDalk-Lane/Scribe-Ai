@@ -1,10 +1,12 @@
+import { firstBrotli, isArchive, validArchiveFlags } from './conversationArchive';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, watch, type BigIntStats, type FSWatcher } from 'node:fs';
+import { constants, lstatSync, unlinkSync, watch, type BigIntStats, type FSWatcher } from 'node:fs';
 import { lstat, open, readdir, unlink } from 'node:fs/promises';
 import { basename, isAbsolute, join } from 'node:path';
 import type { ConversationSummary, HistoryPage, HistoryQuery } from '../../types';
 import { ensurePrivateStoredDirectory, openStoredFile, storageStat, writeStoredText } from './jsonFile';
 import { conversationIdPattern } from './paths';
+import { sameVersion } from '../../tools/support/pathUtils';
 import { aliasFile } from './conversationAssets';
 import { HistorySamples, writeGroup, writerGroups } from './historyVersions';
 
@@ -84,8 +86,8 @@ function validRank(value: HistoryRank) {
 		&& (value.state === undefined || ((value.state === 'bound' || (value.state === 'hidden' && value.updatedAt === 0))
 			&& value.workspacePath === undefined && !value.proof?.primary))
 		&& (value.proof === undefined || (value.proof && Number.isSafeInteger(value.proof.parts) && value.proof.parts >= 0
-			&& Number.isInteger(value.proof.flags) && value.proof.flags >= 0 && value.proof.flags < 32
-			&& (value.proof.parts > 0 || !(value.proof.flags & 3)) && (value.proof.parts > 1 || !(value.proof.flags & 2))
+			&& Number.isInteger(value.proof.flags) && value.proof.flags >= 0 && value.proof.flags < 128
+			&& validArchiveFlags(value.proof.flags, value.proof.parts)
 			&& (value.proof.primary === undefined || value.proof.primary === true)
 			&& typeof value.proof.version === 'string' && value.proof.version.length <= 2048
 			&& (value.proof.directory === undefined || typeof value.proof.directory === 'string')))
@@ -303,23 +305,42 @@ function createPages(folder: string) {
 		signatures.set(data, signature);
 		await unlink(anchor).catch(() => {});
 		if (!changes) return;
+		if (rebuild || changes.replaced.size) {
+			await reclaim(() => !signal?.aborted, rebuild ? undefined : changes.replaced).catch(() => {});
+		}
+	}
+
+	// 与分页发布共用目录锁。读取已经提交的指针，不能凭上一次查询留在内存里的页号清理。
+	async function reclaim(current: () => boolean, replaced?: Set<string>) {
+		const before = await storageStat(catalog);
+		if (!before?.isFile() || !current()) return;
+		const data = await read();
 		const used = new Set(data.blocks.map(block => block.key));
-		if (rebuild) for (const name of await readdir(folder)) {
-			if (!/^[a-f0-9]{64}\.page$/u.test(name)) continue;
-			const key = name.slice(0, 64);
+		const candidates = replaced ?? new Set((await readdir(folder))
+			.filter(name => /^[a-f0-9]{64}\.page$/u.test(name)).map(name => name.slice(0, 64)).filter(key => !used.has(key)));
+		// 独立清理先确认当前目录指向的每一页都可读。发布时只处理刚刚核实并替换的页。
+		if (!replaced && candidates.size) for (const block of data.blocks) {
+			if (!current()) return;
+			await load(block, edits());
+		}
+		for (const key of candidates) {
 			if (used.has(key)) continue;
-			// 只回收可以确认为本索引内容寻址分页的孤立文件。
-			const stale = await readText(pathFor(key), 16 * 1024 * 1024).catch(() => undefined);
+			if (!current()) return;
+			const path = pathFor(key);
+			const stat = await storageStat(path);
+			if (!stat?.isFile() || stat.nlink !== 1 || stat.mtimeMs > before.mtimeMs) continue;
+			const stale = await readText(path, 16 * 1024 * 1024).catch(() => undefined);
 			if (!stale || hash(stale) !== key) continue;
 			try {
 				const rows: unknown = JSON.parse(stale);
-				if (Array.isArray(rows) && rows.length && rows.length <= pageSize && rows.every(validRank)) changes.replaced.add(key);
-			} catch { /* 无法确认来源的文件不回收。 */ }
+				if (!Array.isArray(rows) || !rows.length || rows.length > pageSize || !rows.every(validRank)) continue;
+				if (!current() || !sameVersion(lstatSync(catalog), before)) return;
+				if (sameVersion(lstatSync(path), stat)) unlinkSync(path);
+			} catch { /* 无法确认归属或文件已变化时保留。 */ }
 		}
-		for (const key of changes.replaced) if (!used.has(key)) await unlink(pathFor(key)).catch(() => {});
 	}
 
-	return { catalog, read, load, replace, save, moved, current, signature: (data: Directory) => signatures.get(data) };
+	return { catalog, read, load, replace, save, reclaim, moved, current, signature: (data: Directory) => signatures.get(data) };
 }
 
 type Pages = ReturnType<typeof createPages>;
@@ -582,12 +603,12 @@ export function createHistoryOrder(root: string, source: HistorySource) {
 		if (!id || !conversationIdPattern.test(id) || nested || (!file && id === 'last-opened')) return;
 		if (file === id + '.title' || file === id + '.shell-jobs.json') return touch(id, false);
 		if (file && file.toLowerCase() !== aliasFile && (!file.startsWith(id + '.') ||
-			!(/^(?:(?:seg\d+\.)?jsonl(?:\.gz)?|goal\.json|archived|workspace\.json)$/u.test(file.slice(id.length + 1))))) return;
+			!(/^(?:(?:seg\d+\.)?jsonl(?:\.(?:gz|br))?|goal\.json|archived|workspace\.json)$/u.test(file.slice(id.length + 1))))) return;
 		const writing = writingRanks.get(id);
 		if (writing && file) {
 			// 自己改归档状态时，并发的日志、工作区修改不能跟着被确认。压缩同理。
 			const expected = writing.kind === 'archive' ? file === id + '.archived'
-				: writing.kind === 'compress' ? file.endsWith('.jsonl') || file.endsWith('.jsonl.gz')
+				: writing.kind === 'compress' ? file.endsWith('.jsonl') || isArchive(file)
 				: file === id + '.jsonl' || file === id + '.workspace.json';
 			if (!expected) writing.conflict = true;
 		}
@@ -989,8 +1010,8 @@ export function createHistoryOrder(root: string, source: HistorySource) {
 		if (!hint || !('before' in hint)) return hint;
 		// 只有原版确为同一份单段日志时才复用压缩前的分组，安装后的版本仍交给原始读取器核对。
 		if (!row || row.state || row.updatedAt !== hint.before || !hint.installed || row.proof?.parts !== 1
-			|| row.proof.flags !== 0 || row.proof.version !== hint.original) return;
-		return { ...rankOf(row), updatedAt: hint.updatedAt, proof: { parts: 1, flags: 1, version: hint.installed } };
+			|| row.proof.flags > 1 || row.proof.version !== hint.original) return;
+		return { ...rankOf(row), updatedAt: hint.updatedAt, proof: { parts: 1, flags: firstBrotli, version: hint.installed } };
 	}
 
 	async function readOne(id: string, read: (capture?: HistoryCapture) => Promise<ConversationSummary | undefined>) {
@@ -1796,5 +1817,12 @@ export function createHistoryOrder(root: string, source: HistorySource) {
 		}
 	}
 
-	return { change, page, observe, get sampling() { return sampling; }, readOne };
+	function reclaim(current: () => boolean) {
+		return lock(async () => {
+			const identity = source.check([root, folder]);
+			if (identity) await pages.reclaim(() => current() && source.check([root, folder]) === identity);
+		});
+	}
+
+	return { change, page, observe, reclaim, get sampling() { return sampling; }, readOne };
 }

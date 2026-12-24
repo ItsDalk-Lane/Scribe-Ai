@@ -42,8 +42,9 @@ export function rememberAudit(run: SavedRun, entry: ConversationEntry): void {
 					operation, impacts, progress: message.execution.progress, externalRequest: message.execution.externalRequest,
 					completionIssues: message.execution.completionIssues, fileCommitted: message.execution.fileCommitted };
 			}
+			// 思考结束时的异步检查点可能晚于正文增量落盘。空正文并未接管已保存的回复。
 			if (entry.messages.some((message) => message.role === 'assistant' && (message.id === open.draft?.id
-				|| message.id !== open.draft?.id && !message.incomplete && !message.local))) delete open.draft;
+				? !message.incomplete || !!message.content : !message.incomplete && !message.local))) delete open.draft;
 			break;
 		case 'retry':
 			if (open.draft?.id === entry.retry.event.messageId) delete open.draft;
@@ -92,16 +93,25 @@ export function restoreInterruptedDraft(run: SavedRun): void {
 	const texts = blocks.filter(({ kind }) => kind === 'text');
 	const original = texts.map(({ text }) => text).join('');
 	const content = splitResponseIntent(original, true)?.content ?? original;
-	const thinkingBlocks = blocks.flatMap((block) => block.kind === 'thinking' && block.text.trim()
-		? [{ type: 'thinking' as const, thinking: block.text, contentIndex: block.contentIndex, durationMs: Math.max(0, block.lastAt - block.at) }] : []);
 	const messages = run.state.messages;
 	const last = messages.at(-1);
 	const previous = last?.id === draft.id ? latestIncompleteReply(messages.slice(0, -1)) : latestIncompleteReply(messages);
 	const remaining = previous ? newContinuationText(previous, content) : content;
-	if (!remaining && !thinkingBlocks.length) return;
+	// 保留已完成思考的原始耗时与元数据。只有新正文或后续思考需要再写一次恢复记录。
+	const saved = last?.id === draft.id && last.incomplete ? last.thinkingBlocks : undefined;
+	const thinking = new Map(saved?.map(block => [block.contentIndex, block]));
+	let added = false;
+	for (const { kind, text, contentIndex, at, lastAt } of blocks) {
+		if (kind !== 'thinking' || !text.trim()) continue;
+		const earlier = thinking.get(contentIndex);
+		if (earlier && (earlier.redacted || text.length <= earlier.thinking.length || !text.startsWith(earlier.thinking))) continue;
+		thinking.set(contentIndex, { type: 'thinking', thinking: text, contentIndex, durationMs: Math.max(0, lastAt - at) });
+		added = true;
+	}
+	if (!remaining && !added) return;
 	const message: Message = { id: draft.id, role: 'assistant', incomplete: true, content: remaining,
 		...(texts[0]?.contentIndex && { textIndex: texts[0].contentIndex }),
-		...(thinkingBlocks.length && { thinkingBlocks }) };
+		...(thinking.size && { thinkingBlocks: [...thinking.values()] }) };
 	if (last?.id === draft.id && last.incomplete) messages[messages.length - 1] = message;
 	else messages.push(message);
 	run.recoveredReply = message;
