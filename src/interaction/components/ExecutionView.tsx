@@ -18,6 +18,7 @@ import type { InspectSubagent } from './SubagentsPanel';
 import HeadingNavigator, { topWithin } from './HeadingNavigator';
 import TranscriptSelection from './TranscriptSelection';
 import TurnNavigator from './TurnNavigator';
+import type { MemoryChatActions, MemoryFeedbackEntry } from './MemoryFeedbackRow';
 
 function turnAtScroll(column: HTMLDivElement | null, top: number) {
 	const rows = column?.children;
@@ -37,10 +38,10 @@ function turnAtScroll(column: HTMLDivElement | null, top: number) {
 export default function ExecutionView({
 	app, localState, skills, execution, history, reports, loading, conversationId, liveRequest, liveModel, editingId, onEdit, onFork,
 	onQuoteSelection, onSideChatSelection, temporary = false, automaticReview = false, renderActivity,
-	submissions, inspectSubagent, subagentNames, trailingActivity, questionVisible = false, editingSteerId, onSteerEdit,
+	submissions, inspectSubagent, subagentNames, trailingActivity, questionVisible = false, editingSteerId, onSteerEdit, knowledgeHost, memoryActions, memoryFeedback,
 }: {
 	app: App; skills: SkillRegistry; execution: ChatExecution; history: DisplayedRun[]; loading: boolean; conversationId: string | null;
-	localState?: LocalState;
+	localState?: LocalState; knowledgeHost?: KnowledgeHost; memoryActions?: MemoryChatActions; memoryFeedback?: ReadonlyMap<string, readonly MemoryFeedbackEntry[]>;
 	liveRequest?: TaskRequest; liveModel?: SavedRun['model']; editingId?: string;
 	reports?: SubagentSnapshot['reports'];
 	onEdit?: (taskId: string) => void; onFork?: (taskId: string) => void;
@@ -159,13 +160,14 @@ export default function ExecutionView({
 			subagentReport={reports?.[id] ?? subagentReport}
 			submissions={submissions} inspectSubagent={inspectSubagent} subagentNames={subagentNames}
 			onEdit={onEdit && (() => onEdit(id))} onFork={onFork && (() => onFork(id))} readOnly={temporary}
-			editingSteerId={editingSteerId} onSteerEdit={onSteerEdit && ((row) => onSteerEdit(id, row))} {...run} />),
+			editingSteerId={editingSteerId} onSteerEdit={onSteerEdit && ((row) => onSteerEdit(id, row))} knowledgeHost={knowledgeHost}
+			memoryActions={memoryActions} memoryFeedback={memoryFeedback} {...run} />),
 		[restored, app, skills, expanded, toggleExpanded, editingId, renderActivity, reports, submissions, inspectSubagent,
-			subagentNames, onEdit, onFork, temporary, editingSteerId, onSteerEdit]);
+			subagentNames, onEdit, onFork, temporary, editingSteerId, onSteerEdit, knowledgeHost, memoryActions, memoryFeedback]);
 	const turns = liveId ? [...savedTurns, <ChatTurn key={liveId} app={app} skills={skills} execution={execution}
 		completedActivity={renderActivity?.(liveId)} subagentReport={liveReport}
 		submissions={submissions} inspectSubagent={inspectSubagent} subagentNames={subagentNames}
-		request={liveRequest} model={liveModel} expanded={expanded} toggleExpanded={toggleExpanded} readOnly={temporary} automaticReview={automaticReview} live />] : savedTurns;
+		request={liveRequest} model={liveModel} expanded={expanded} toggleExpanded={toggleExpanded} readOnly={temporary} automaticReview={automaticReview} knowledgeHost={knowledgeHost} memoryActions={memoryActions} memoryFeedback={memoryFeedback} live />] : savedTurns;
 
 	const jumpTo = useCallback((id: string, target = Array.from(content.current?.querySelectorAll<HTMLElement>(':scope > .scribe-chat-run') ?? [])
 		.find((row) => row.dataset.taskId === id)) => {

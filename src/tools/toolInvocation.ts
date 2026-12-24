@@ -114,6 +114,10 @@ export function canSkipPreview(operation: ReadyInvocation, ctx: ToolContext) {
 	if (category === 'task' || category === 'plan') return !behavior.destructive && behavior.effects.every(effect => effect === 'task-write');
 	if (category === 'conversation') return !mode && !behavior.destructive;
 	if (category === 'web' && dialog) return !behavior.destructive && behavior.effects.every(effect => effect === 'network');
+	// 当前用户指令的原文核对在工具准备阶段完成；通过后按记忆写入豁免直接执行，不额外弹审批。
+	if (exemption === 'memory-write') {
+		return tool.name === 'WriteMemory' && behavior.effects.every(effect => effect === 'memory-write');
+	}
 	if (mode !== 'ask' && mode !== 'auto-review') return false;
 	const args = input as Record<string, unknown> | undefined;
 	if (category === 'shell') return sandboxRead(operation);

@@ -23,10 +23,14 @@ export interface PromptSource {
 export type PromptSection = {
 	tag: Exclude<(typeof tags)[number], 'system-prompt'>;
 	text: string;
+	/** 作为子标签内嵌的受控段落（目前只有 <memories>），正文统一转义后渲染。 */
+	nested?: { tag: 'memories'; text: string }[];
 	scopePath?: string;
 	messageIndex?: number;
 	source?: PromptSource;
 	sources?: PromptSource[];
+	/** 技能目录逐项元数据（与 text 的每一行同序）：稳定身份与版本指纹，用于逐项冻结与复核。 */
+	catalog?: { id: string; version: string; projectScoped?: boolean }[];
 };
 export const matchedMemoryPrefix = 'Matched memory index for this turn\n';
 const reserved = new RegExp(`<(?=\\/?(?:${tags.join('|')})(?:[\\s/>]|$))`, 'giu');
@@ -89,8 +93,8 @@ export function promptExpansion(message: Message): number | undefined {
 	}
 	if (!promptSections?.length) return tagExpansion(content);
 	if (promptSections.length !== 1) return;
-	const { tag, text } = promptSections[0]!;
-	if (typeof text !== 'string' || tags.indexOf(tag) <= 0) return;
+	const { tag, text, nested } = promptSections[0]!;
+	if (nested?.length || typeof text !== 'string' || tags.indexOf(tag) <= 0) return;
 	const expansion = xmlExpansion(tag, text);
 	if (expansion === undefined) return;
 	// 非空正文与附加段之间有两个换行，资料本身不重复计外围引号。
@@ -121,10 +125,15 @@ export function promptText(message: Message): string {
 	}
 	sections.push(...message.promptSections ?? []);
 	let result = taskPrompt && message.role === 'user' ? '' : neutralizePromptTags(content);
-	for (const { tag, text } of sections) {
+	for (const { tag, text, nested } of sections) {
 		if (typeof text !== 'string' || tags.indexOf(tag) <= 0) continue;
 		if (result) result += '\n\n';
-		result += `<${tag}>\n${xmlText(text)}\n</${tag}>`;
+		const parts: string[] = [];
+		if (text) parts.push(xmlText(text));
+		for (const child of nested ?? []) {
+			if (child.tag === 'memories') parts.push(`<memories>\n${xmlText(child.text)}\n</memories>`);
+		}
+		result += `<${tag}>\n${parts.join('\n')}\n</${tag}>`;
 	}
 	return result;
 }

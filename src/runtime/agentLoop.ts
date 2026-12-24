@@ -514,9 +514,16 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						ctx.skillRun?.rememberCommitted(state.messages);
 						for (;;) {
 							const requestState = steering.length ? { ...baseRequest, messages: [...baseRequest.messages, ...steering] } : baseRequest;
-							try { response = await models.nextTurn(requestState, { ...modelContext, promptMessageCount: messages.length,
-								promptResuming: restoring, ...(check && !inbox?.length && { promptDeliveryCheck: deliveryReminder(check) }),
-								...(canPromptProgress && { promptProgressUpdate: true }) }); break; } catch (error) {
+							try {
+								const turnRequestContext = { ...modelContext, promptMessageCount: messages.length,
+									promptResuming: restoring, ...(check && !inbox?.length && { promptDeliveryCheck: deliveryReminder(check) }),
+									...(canPromptProgress && { promptProgressUpdate: true }) };
+								response = await models.nextTurn(requestState, turnRequestContext);
+								// 上下文组装按实时授权计算结果；工具执行沿用同一份结果，避免复制请求上下文后丢失。
+								requestContext.memoryAuthorized = turnRequestContext.memoryAuthorized;
+								ctx.memoryAuthorized = turnRequestContext.memoryAuthorized;
+								break;
+							} catch (error) {
 							// 只在模型请求尚未发出时移除插话并继续原任务。
 				if (error instanceof SkillSteeringError) {
 					const index = steering.findIndex((message) => message.id === error.messageId);

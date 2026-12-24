@@ -109,6 +109,7 @@ export function mockModalHost(t: TestContext) {
 					unregister() { this.handle = undefined; }
 				};
 				exports.Component = class { load() {} unload() {} registerDomEvent() {} register() {} };
+				exports.Plugin = class { constructor(app, manifest) { this.app = app; this.manifest = manifest; } };
 				exports.MarkdownRenderer = { async render(_app, text, el) { el.textContent = text; } };
 				exports.ItemView = class {
 					constructor(leaf) { this.contentEl = leaf?.contentEl; }

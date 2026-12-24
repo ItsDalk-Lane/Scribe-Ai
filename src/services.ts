@@ -1,12 +1,18 @@
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { loadPdfJs, type App, type FileSystemAdapter, type PluginManifest } from 'obsidian';
 import { observeOutbound } from './communication/outboundLog';
-import type { App, FileSystemAdapter, PluginManifest } from 'obsidian';
 import { nodeRequire } from './communication/nodeRequire';
 import { diagnostics } from './communication/diagnostics';
+import { EmbeddingService } from './orchestration/semantic/backend';
+import { Retrieval, trackConversationChanges } from './orchestration/semantic/service';
 import { createConversationLogStore } from './orchestration/storage/conversationLog';
-import { scribeDataPaths } from './orchestration/storage/paths';
+import { SCRIBE_DATA_DIRECTORY, scribeDataPaths } from './orchestration/storage/paths';
+import { createKnowledgeHost } from './orchestration/knowledgeHost';
+import { createPdfJsLoader } from './orchestration/knowledge';
 import { createCredentialStore } from './communication/credentials';
 import { createModelService } from './communication/providers';
+import { createCatalogFiles } from './orchestration/storage/catalogFiles';
 import { createPublicCatalogCache } from './communication/publicCatalogCache';
 import { createTransport } from './communication/transport';
 import { createNodeFetch } from './communication/nodeFetch';
@@ -14,11 +20,24 @@ import { createContextBuilder } from './orchestration/context/contextBuilder';
 import type { SkillReviewActions } from './orchestration/context/skills';
 import { createSkillRegistry } from './orchestration/context/skills';
 import { createSessionController } from './orchestration/sessionController';
-import { isTextModel, reconcileDefaultModel } from './orchestration/settings/modelAvailability';
+import { pluginBuildId } from './buildInfo';
+import { isModelAvailable, isTextModel, reconcileDefaultModel } from './orchestration/settings/modelAvailability';
 import { createRuntimeModelCatalog } from './orchestration/settings/runtimeModelCatalog';
 import { AGENT_PLAN_PROVIDER_ID, selectedMedia } from './orchestration/settings/mediaSettings';
 import { createMediaVideoJobs } from './orchestration/mediaVideoJobs';
 import { createAnnotations } from './orchestration/annotations/service';
+import { createLongTermMemoryService } from './orchestration/memory/runtime';
+import { createMemoryVaultDrive } from './orchestration/memory/drive';
+import { createFileMemoryJournal } from './orchestration/memory/journal';
+import { createLocalMemoryEmbedder } from './orchestration/memory/vector';
+import { createMemoryRetrospectiveService, withMemoryCommitObserver } from './orchestration/memory/retrospective';
+import { createFileRetrospectiveStateStore } from './orchestration/memory/retrospectiveState';
+import { createFileConsolidationStateStore } from './orchestration/memory/consolidationState';
+import { createMemoryConsolidationService } from './orchestration/memory/consolidation';
+import { createMemorySkillPort } from './orchestration/memory/skillPort';
+import { createMemoryConsolidationTrigger, type MemoryConsolidationTrigger } from './orchestration/memory/consolidationTrigger';
+import { normalizeMemoryConsolidationSettings, memoryRoots, normalizeMemoryRecallSettings } from './orchestration/memory/settings';
+import { DEFAULT_MEMORY_ROOT } from './orchestration/memory/paths';
 import { mediaConnection } from './orchestration/settings/mediaConnection';
 import type { LocalState } from './orchestration/storage/localState';
 import { createModelCatalogStore } from './orchestration/storage/modelCatalogStore';
@@ -143,11 +162,84 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 			return baseModels.send(request, onUsage);
 		}),
 	};
+	let memoryConsolidationTrigger: MemoryConsolidationTrigger | undefined;
+	const longTermMemory = createLongTermMemoryService({
+		vaultRoot: cwd,
+		drive: createMemoryVaultDrive(app.vault),
+		journal: (memoryRoot) => createFileMemoryJournal(cwd, memoryRoot),
+		enabled: () => settings.memory?.enabled === true,
+		conversationStore: conversations,
+		authorizeSource: (ref, snapshot) => retrieval.authorizeMemorySource(ref, snapshot),
+		embedder: createLocalMemoryEmbedder(embeddings),
+		memoryRoot: () => settings.memory?.root ?? DEFAULT_MEMORY_ROOT,
+		configuredRoots: () => memoryRoots(settings.memory),
+		recallSettings: () => normalizeMemoryRecallSettings(settings.memory?.recall),
+		onMemoryWrite: (event) => memoryConsolidationTrigger?.notifyMemoryWrite(event),
+		onMemoryRemoved: (event) => memoryConsolidationTrigger?.notifyMemoryRemoved(event),
+	});
+	const memoryRetrospective = createMemoryRetrospectiveService({
+		vaultRoot: cwd,
+		memory: longTermMemory,
+		conversationStore: conversations,
+		authorizeSource: (ref, snapshot) => retrieval.authorizeMemorySource(ref, snapshot),
+		masterEnabled: () => settings.memory?.enabled === true,
+		settings: () => settings.memory?.retrospective,
+		models: {
+			send: (request, onUsage) => modelService.send(request, onUsage),
+			modelConnection: (providerId, model) => modelService.modelConnection(providerId, model),
+			modelType: (providerId, model) => modelService.modelType?.(providerId, model),
+			modelPrice: choice => modelService.modelPrice?.({ providerId: choice.providerId, model: choice.model }),
+		},
+		memoryRoot: () => settings.memory?.root ?? DEFAULT_MEMORY_ROOT,
+		isModelAvailable: choice => isModelAvailable(settings, choice, modelService.modelType),
+		receiverIdentity: choice => {
+			let route: ReturnType<typeof modelService.modelConnection>;
+			try { route = modelService.modelConnection(choice.providerId, choice.model); } catch { return undefined; }
+			if (!route || route.issue) return undefined;
+			// 只记录凭据内容的不可逆摘要，不持久化密钥本身。
+			const secretDigest = (id: string | undefined) => {
+				if (!id) return '';
+				try {
+					const secret = app.secretStorage.getSecret(id);
+					return secret ? createHash('sha256').update(secret).digest('hex') : '';
+				} catch {
+					return '';
+				}
+			};
+			const credentialId = settings.communication.credentialIds[choice.providerId];
+			const proxyId = settings.communication.proxyCredentialId;
+			return createHash('sha256').update(JSON.stringify([
+				'retro', choice.providerId, choice.model, route.api, route.baseUrl,
+				settings.communication.baseUrls[choice.providerId] ?? '',
+				settings.communication.protocols[choice.providerId] ?? '',
+				credentialId ?? '', secretDigest(credentialId),
+				settings.communication.proxyUrl ?? '', proxyId ?? '', secretDigest(proxyId),
+				settings.modelOverrides[choice.providerId]?.[choice.model]?.baseUrl ?? '',
+				settings.modelOverrides[choice.providerId]?.[choice.model]?.protocol ?? '',
+			])).digest('hex');
+		},
+		state: createFileRetrospectiveStateStore(cwd),
+		onCandidatesSaved: (event) => memoryConsolidationTrigger?.notifyRetrospectiveSaved(event),
+	});
+	conversations = withMemoryCommitObserver(conversations, memoryRetrospective);
+	const knowledge = createKnowledgeHost({
+		vaultRoot: cwd,
+		vault: app.vault,
+		settings,
+		models: modelService,
+		embeddings,
+		configDir: app.vault.configDir,
+		deviceId: localState.memoryScope,
+		pluginDataDir: SCRIBE_DATA_DIRECTORY,
+		memoryRoots: () => memoryRoots(settings.memory),
+		readLegacyPreferences: () => localState.retrievalPreferences?.(),
+		loadPdfJs: createPdfJsLoader(() => loadPdfJs()),
+	});
 	const reconcileCatalogModel = () => {
 		if (!isTextModel(settings, settings, modelService.modelType)) reconcileDefaultModel(settings, modelService.modelType);
 	};
 	reconcileCatalogModel();
-	modelCatalog.subscribeProtocols(reconcileCatalogModel);
+	modelCatalog.subscribeProtocols(() => { reconcileCatalogModel(); retrieval.modelsChanged(); knowledge.modelsChanged(); void memoryRetrospective.refresh().catch(() => undefined); });
 	const communication: CommunicationLayer = {
 		models: modelService,
 		modelCatalog,
@@ -169,19 +261,42 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	};
 
 	const skills = createSkillRegistry(app, settings, saveSettings, skillReview, mcp.isConnected);
+	const consolidationSettings = () => normalizeMemoryConsolidationSettings(settings.memory?.consolidation);
+	const memoryConsolidation = createMemoryConsolidationService({
+		vaultRoot: cwd,
+		memory: longTermMemory,
+		conversationStore: conversations,
+		authorizeSource: (ref, snapshot) => retrieval.authorizeMemorySource(ref, snapshot),
+		skills: createMemorySkillPort({
+			library: skills.library,
+			review: skillReview,
+			sharedDirectories: () => skills.options().sharedDirectories ?? [],
+			vaultRoot: cwd,
+			configDir: app.vault.configDir,
+			onChanged: () => skills.notify(),
+		}),
+		enabled: () => settings.memory?.enabled === true && consolidationSettings().enabled,
+		skillsEnabled: () => consolidationSettings().skillsEnabled,
+		memoryRoot: () => settings.memory?.root ?? DEFAULT_MEMORY_ROOT,
+		state: createFileConsolidationStateStore(cwd),
+	});
+	memoryConsolidationTrigger = createMemoryConsolidationTrigger({
+		service: memoryConsolidation,
+		enabled: () => settings.memory?.enabled === true && consolidationSettings().enabled,
+	});
 	const interactiveViews = createInteractiveViewHost(cwd, skills);
 	const annotations = createAnnotations(app, settings, paths.annotations);
 	const mergedConversations = { ...conversations, modelTraces: mergeModelTraces(conversations.modelTraces, standaloneTraces.traces) };
 	const orchestration: OrchestrationLayer = {
 		sessions: createSessionController(
 			app, settings, runtime, conversations, communication.models.thinkingOptions, communication.models, tools.shellJobs, skills, onConversationDeleted, localState, mediaVideos,
-			annotations, uiLanguage,
+			annotations, uiLanguage, longTermMemory, knowledge, mcp,
 		),
 		context,
 		skills,
 		conversations: mergedConversations,
 	};
 
-	return { app, settings, paths: { data: paths.root, logs: paths.logs, cache: paths.conversations }, logs,
+	return { app, settings, embeddings, knowledge, localSearch: retrieval.notes, memory: retrieval.chats, retrieval, longTermMemory, memoryRetrospective, memoryConsolidation, memoryConsolidationTrigger, paths: { data: paths.root, logs: paths.logs, cache: paths.conversations }, logs,
 		localState, communication, tools, webSearch, completion, interactiveViews, mediaVideos, orchestration, runtime, usageLedger, annotations };
 }

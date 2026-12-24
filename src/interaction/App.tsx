@@ -37,6 +37,7 @@ import { subagentIsActive } from './components/SubagentsPanel';
 import type { InspectSubagent } from './components/SubagentsPanel';
 import { QuestionCard } from './components/QuestionCard';
 import { useQuestionRequest } from './useQuestionRequest';
+import { captureMemoryGrant, captureReading } from './retrievalUi';
 import TaskInput from './components/TaskInput';
 import { prepareSkillMentions, sliceSkillMentions } from './components/skillMentionText';
 import type { SkillDraft } from './components/skillMentionText';
@@ -779,11 +780,19 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			if (!resume && genericWorkspace) request = { ...request, workspace: location?.workspace };
 			if (dialog) request.conversationKind = 'dialog';
 			else if (draft) request.skillNotePaths ??= services.orchestration.skills.notePaths(draft.refs);
+			if (!resume && !queued && !command && draft) {
+				captureMemoryGrant(plugin, request, queuedModelDestination(choice, services.communication.models.modelConnection));
+			}
 			if (noteDialog) {
 				await noteDialog.verify(request.refs, request.chatQuotes ?? []);
 				if (mounted.current && active.current === submission && !submission.stopped) await noteDialog.onSend();
 			}
 			if (!mounted.current || active.current !== submission || submission.stopped) return;
+			if (!resume && !queued && !command && !noteDialog && services.retrieval) {
+				const models = services.communication.models;
+				const destination = queuedModelDestination(choice, models.modelConnection);
+				captureReading(plugin, request, destination);
+			}
 			const options: SessionRunOptions = { model: choice, rememberConversation: false, executionMode: submission.executionMode, goal: command?.goal,
 				interactiveTitle: !dialog && !command && !resume ? currentTitle : undefined };
 			if (queued && confirmQueue) options.confirmQueuedDestination = (previous, current, signal) => new Promise((resolve) => {
@@ -1424,6 +1433,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const rootWorkspace = rootPath ? { ...workspaceItem(rootPath), name: services.app.vault.getName?.() ?? workspaceItem(rootPath).name } : undefined;
 	const activeDirectory = location?.workspace ?? conversation.workspace;
 	const currentWorkspace = activeDirectory?.mode === 'directory' ? workspaceItem(activeDirectory.path) : rootWorkspace;
+	useEffect(() => {
+		if (selected) plugin.setActiveChatWorkspace?.(currentWorkspace?.path);
+	}, [plugin, selected, currentWorkspace?.path]);
 	const groupRevision = activity.groupRevision();
 	const directoryPath = activeDirectory?.mode === 'directory' ? activeDirectory.path : undefined;
 	const { groups, workspaceItems, reservedPaths } = useMemo(() => {
@@ -1488,7 +1500,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				managingHistory={managingHistory} addQuote={addQuote} askSideChatQuote={askSideChatQuote}
 				busy={busy} hasActiveAgents={hasActiveAgents} editTurn={editTurn} forkTurn={forkTurn} readOnly={workspaceReadOnly}
 				selected={selected} open={open} subagents={subagents} questionVisible={Boolean(displayedQuestion)}
-				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics} />}
+				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics}
+				openLinkedConversation={(link, taskId, role) => plugin.openLinkedConversation(link, taskId, role)} />}
 			</InteractiveViewContext.Provider>
 			</ConversationLinks.Provider>
 			<ChatComposerStatus composerMode={composerMode} plan={plan} eligiblePlan={eligiblePlan} services={services}

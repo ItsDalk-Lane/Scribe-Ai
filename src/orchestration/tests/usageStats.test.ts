@@ -85,6 +85,26 @@ void test('a heatmap selection keeps the original time cutoffs on its first and 
 	assert.equal(summarizeUsage(records, selected, 'day').tokens, 4000);
 });
 
+void test('knowledge usage stays separate from conversations, quick actions and completion', () => {
+	const summary = summarizeUsage([
+		record(at(5), 100, { kind: 'main' }),
+		record(at(5), 200, { kind: 'knowledge' }),
+		record(at(5), 300, { kind: 'quick-action' }),
+		record(at(5), 400, { kind: 'completion' }),
+		record(at(5), 500, { kind: 'review' }),
+		record(at(5), 600, { kind: 'document' }),
+		record(at(5), 700, { kind: 'memory-retro' }),
+	], { start: at(5), end: at(5, 23) }, 'day');
+	assert.deepEqual({
+		conversation: summary.bySource.conversation,
+		completion: summary.bySource.completion,
+		quickAction: summary.bySource.quickAction,
+		knowledge: summary.bySource.knowledge,
+		memoryRetro: summary.bySource.memoryRetro,
+	}, { conversation: 1200, completion: 400, quickAction: 300, knowledge: 200, memoryRetro: 700 });
+	assert.equal(summary.tokens, 2800);
+});
+
 void test('the chart switches from bars to the heatmap after 30 days', () => {
 	assert.equal(usageDaySpan(at(3), at(3, 23)), 1);
 	assert.equal(usageDaySpan(at(1, 12), at(3)), 3);

@@ -97,6 +97,7 @@ export function taskMessage(request: TaskRequest): Message {
 	const notice = request.subagentNotice;
 	return {
 		role: 'user',
+		...(request.memoryGrant && { memoryGrant: request.memoryGrant }),
 		...(request.conversationSource && { conversationSource: request.conversationSource }),
 		...(imageRefs.length && { imageRefs }),
 		...(skillMentions?.length && { skillMentions }),
@@ -1003,19 +1004,18 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 						text: "More than 2 minutes have elapsed since the last progress update to the user. If executable steps remain, write [SCRIBE_PROGRESS] on a standalone first line, briefly state what you will do next in the user's language, and call tools in the same turn without stopping at the progress update. If you are done, blocked, or need a user decision, give the final reply directly without the progress marker. Neither this reminder nor interim progress updates are retained in later context." });
 				}
 				if (review && reviewMaterial) tail.push({ tag: 'selected-material', text: 'Selected note change records for this turn\n' + reviewMaterial });
-			const matches = memoryIndex ? await ctx.memory?.search(ctx.task.request.instruction) : undefined;
+			const skilled = skills?.messages ?? current;
 			const additions: PromptSection[] = [];
-			if (outputRules.length) additions.push({ tag: 'system-reminder',
-				text: 'The application has checked applicable rules for the explicitly specified output locations; the full rule text is in <project-rules> on this message. Follow those rules directly for the specified paths without searching directories or re-reading rule files.'
-					+ (newOutputs.length ? ` Verified uncreated output file(s) ${JSON.stringify(newOutputs)}; you may submit writes directly according to the rules.` : '') }, ...outputRules);
-			if (matches?.length) additions.push({ tag: 'reference-material', text: matchedMemoryPrefix + JSON.stringify(matches) });
+			if (outputRuleAdditions.length) additions.push(...outputRuleAdditions);
 			const plan = !current[0]?.taskPrompt?.approvedPlan && approvedPlanContent(ctx.task.request);
 			if (plan) additions.push({ tag: 'approved-plan', text: plan.markdown });
-			const skilled = skills?.messages ?? current;
-			const supplied = await ctx.memory?.project(skilled) ?? skilled;
+			const supplied = skilled;
 				const outgoing = supplied.flatMap((rawMessage, index) => {
 					const command = applicationGoalMessage(rawMessage);
 					if (command !== undefined) return command ? [command] : [];
+					if (rawMessage.role === 'tool' && (rawMessage.toolName?.startsWith('Memory') || rawMessage.toolName === 'HistorySearch'
+						|| (!isKnowledgeLookupContent(rawMessage.content) && rawMessage.toolName !== knowledgeLookupToolName
+							&& rawMessage.content.includes('<!--scribe-recall:') && (!ctx.recall || rawMessage.toolName !== 'SearchLocal')))) return { ...rawMessage, content: 'Historical reference unavailable.' };
 					const message = replayToolSearch(omitProgressUpdate(rawMessage));
 					const explicit = skills?.instructionsByMessage?.get(index === 0 ? '' : message.id ?? '-');
 					const notice = index === 0 ? ctx.task.request.subagentNotice : undefined;
@@ -1066,7 +1066,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				}
 				if (index < (ctx.sideReferenceCount ?? 0)) {
 					const safeSections = message.promptSections?.filter((section) => !section.scopePath || activePaths.has(section.scopePath));
-					const calls = message.toolCalls?.map(({ name, id, input }) => ctx.memory?.enabled() || !name.startsWith('Memory')
+					const calls = message.toolCalls?.map(({ name, id, input }) => !name.startsWith('Memory') && name !== 'WriteMemory'
 						? { name, id, input } : { name, id });
 					const data = JSON.stringify({ role: message.role, content: promptText(safeSections ? { ...message, promptSections: safeSections } : message),
 						...(calls?.length && { calls }),
@@ -1105,61 +1105,133 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const replayHistory = modified ?? historyInput;
 			const attachedNotes: SelectedNote[] = [];
 			let checkHistoricalLine: (() => Promise<void>) | undefined;
+			let memoryValidation: {
+				refs: MemoryEntryRef[];
+				modelKey: string;
+				workspacePath: string;
+				recipientKey: string;
+				destination?: QueuedModelDestination;
+			} | undefined;
+			const verifyAccess = async (address?: string, _destinationFingerprint?: string) => {
+				if (!ctx.permissions.canSendOutbound()) {
+					throw new SkillAccessChangedError('发送前外发授权已撤销。');
+				}
+				await ctx.checkWorkspace?.();
+				if (ctx.task.request.intent !== intent || ctx.permissions.executionMode !== modeAtAssembly) {
+					throw new SkillAccessChangedError('发送前执行模式已变化。');
+				}
+				if (resumed && versions) {
+					const currentVersions = await resumed.versions();
+					if ([...versions].some(([id, valid]) => currentVersions.get(id) !== valid)) {
+						throw new SkillAccessChangedError('发送前续做资料的版本或授权已变化。');
+					}
+				}
+				if (taskList && listTool && !allowed(listTool)) throw new SkillAccessChangedError('发送前任务清单的读取权限已变化。');
+				if (autoAllowed && read && !ctx.permissions.canCallTool(read)) throw new SkillAccessChangedError('发送前技能工具已停用。');
+				if (tools.length) {
+					const liveTools = new Map(sceneTools(registry.all(), ctx).map((tool) => [tool.name, tool]));
+					for (const { name } of tools) {
+						const live = liveTools.get(name);
+						if (!live || !allowed(live) || (ctx.canDescribeTool && !ctx.canDescribeTool(live))) {
+							throw new SkillAccessChangedError('发送前工具权限已变化。');
+						}
+						if (live.mcp && !ctx.mcpRun?.canInvoke(live)) {
+							throw new SkillAccessChangedError('发送前 MCP 工具授权或定义已变化。');
+						}
+					}
+				}
+				await skills?.beforeSend?.();
+				if (checkHistoricalLine) {
+					const readNote = registry.find('Read');
+					if (!readNote || !allowed(readNote)) throw new SkillAccessChangedError('笔记读取权限已变化。');
+					await checkHistoricalLine();
+				}
+				for (const note of attachedNotes) await note.beforeSend();
+				for (const check of replayChecks) await check();
+				for (const check of ctx.attachmentReportChecks ?? []) await check();
+				for (const [message, original] of sideSkills) {
+					if (await ctx.replaySideSkill?.(message) !== original) throw new SkillAccessChangedError('发送前历史技能授权已变化。');
+				}
+				ctx.mcpRun?.beforeSend();
+				if (writingRules && ctx.writingRulesCurrent && !await ctx.writingRulesCurrent()) {
+					throw new SkillAccessChangedError('发送前写作规则已变化。');
+				}
+				if (recall && (recall.hasEvidence || recallReplayChecks.length) && !await recall.valid(address)) {
+					throw new SkillAccessChangedError('发送前检索资料或授权已变化。');
+				}
+				if (knowledgeProjection?.hasEvidence && !knowledgeProjection.valid()) throw new SkillAccessChangedError('发送前知识库检索资料或授权已变化。');
+				if (memoryValidation) {
+					const modelKey = JSON.stringify([ctx.model.providerId, ctx.model.model, ctx.model.reasoning ?? null]);
+					const currentWorkspace = memoryWorkspacePath(ctx);
+					const currentRecipientKey = memoryRecipientBinding({
+						providerId: ctx.model.providerId, model: ctx.model.model, destination: ctx.modelDestination,
+					});
+					const currentGrant = !memoryGrantRequired || (
+						ctx.task.request.memoryGrant?.allowed === true && ctx.task.request.memoryGrant.recipient === currentRecipientKey
+					);
+					const addressAllowed = memoryAddressAllowed(address, memoryValidation.destination);
+					const allowed = memoryEligible && Boolean(ctx.memory?.enabled()) && ctx.permissions.canSendOutbound()
+						&& modelKey === memoryValidation.modelKey && currentWorkspace === memoryValidation.workspacePath
+						&& currentRecipientKey === memoryValidation.recipientKey && addressAllowed && currentGrant
+						&& !ctx.subagentId && !ctx.sideChat && !ctx.delegatedRun && !ctx.isolatedAgent && ctx.task.request.intent !== 'review'
+						&& !ctx.task.request.automation
+						&& await ctx.memory!.validate(memoryValidation.refs, { workspacePath: currentWorkspace }).catch(() => false);
+					if (!allowed) {
+						throw new SkillAccessChangedError(addressAllowed
+							? '发送前长期记忆的作用域、权限、模型或版本已变化。'
+							: '发送前模型接收地址与已授权接收方不一致。');
+					}
+				}
+				for (const { path, text } of changedDirectories) {
+					if (!(await ctx.directoryRules?.forPath(path) ?? []).some((rule) => rule.path === path && rule.text === text)) {
+						throw new SkillAccessChangedError('发送前目录规则或信任已变化。');
+					}
+				}
+				for (const check of workspaceRuleChecks.values()) {
+					if (!ctx.permissions.canRead(check.path)) throw new SkillAccessChangedError('发送前项目规则或权限已变化。');
+					const currentText = await ctx.projectRules?.inspectFolder?.(check.folder).catch((error: unknown) => {
+						ctx.signal.throwIfAborted();
+						return undefined;
+					});
+					if (currentText !== check.text) throw new SkillAccessChangedError('发送前项目规则或权限已变化。');
+				}
+				if (outputRuleItems.length) {
+					if (!ctx.directoryRules?.trusted()) throw new SkillAccessChangedError('发送前目录规则信任已变化。');
+					for (const item of outputRuleItems) {
+						if (!ctx.permissions.canWrite(toolAbsolutePath(ctx.cwd, item.target)) || !ctx.permissions.canRead(toolAbsolutePath(ctx.cwd, item.path))) {
+							throw new SkillAccessChangedError('发送前输出路径权限已变化。');
+						}
+						const rules = await ctx.directoryRules.forPath(item.target, item.directory);
+						if (!rules.some((rule) => rule.path === item.path && directoryRuleFingerprint(rule.text) === item.fingerprint)) {
+							throw new SkillAccessChangedError('发送前输出路径规则或版本已变化。');
+						}
+					}
+				}
+				for (const path of activePaths) if (!await canReplayActiveNote(ctx, path)) {
+					throw new SkillAccessChangedError('发送前打开笔记的授权或位置已变化。');
+				}
+				if (revalidateImages && !await revalidateImages()) {
+					throw new SkillAccessChangedError('发送前历史图片的来源、权限或接收方已变化。');
+				}
+			};
 			const request: ModelRequest = {
 				...ctx.model,
 				...((noTools || localTools) && { focusedTools: true as const }),
 				...(calculationDelivery && { calculationDelivery: true as const }),
-				system: workspaceSystem ?? buildSystemPrompt(
-					dialog ? 'dialog' : ctx.isolatedAgent || ctx.subagentId ? 'child' : calculationDelivery ? 'calculation' : wholeFolder || summarizing ? 'analysis' : noTools || localTools ? 'focused' : 'chat',
-					statusLanguage,
-				),
+				system: workspaceSystem ?? buildSystemPrompt(promptKind, statusLanguage),
 				messages: [],
-				tools: [...tools, ...mcpTools],
+				tools: finalPlan.requestTools,
 				...(responseSchema && { responseSchema }),
 				signal: ctx.signal,
 				sessionId: review ? ctx.task.id : ctx.subagentId ?? ctx.task.request.conversationId,
-				async beforeSend() {
-					await ctx.checkWorkspace?.();
-					if (ctx.task.request.intent !== intent || ctx.permissions.executionMode !== modeAtAssembly) {
-						throw new SkillAccessChangedError('发送前执行模式已变化。');
-					}
-					if (resumed && versions) {
-						const currentVersions = await resumed.versions();
-						if ([...versions].some(([id, valid]) => currentVersions.get(id) !== valid)) {
-							throw new SkillAccessChangedError('发送前续做资料的版本或授权已变化。');
-						}
-					}
-					if (taskList && listTool && !allowed(listTool)) throw new SkillAccessChangedError('发送前任务清单的读取权限已变化。');
-					if (autoAllowed && read && !ctx.permissions.canCallTool(read)) throw new SkillAccessChangedError('发送前技能工具已停用。');
-					if (tools.length) {
-						const liveTools = new Set(sceneTools(registry.all(), ctx).map(({ name }) => name));
-						if (tools.some(({ name }) => !liveTools.has(name))) throw new SkillAccessChangedError('发送前工具权限已变化。');
-					}
-					await skills?.beforeSend?.();
-					if (checkHistoricalLine) {
-						const readNote = registry.find('Read');
-						if (!readNote || !allowed(readNote)) throw new SkillAccessChangedError('笔记读取权限已变化。');
-						await checkHistoricalLine();
-					}
-					for (const note of attachedNotes) await note.beforeSend();
-					for (const check of ctx.attachmentReportChecks ?? []) await check();
-					for (const [message, original] of sideSkills) {
-						if (await ctx.replaySideSkill?.(message) !== original) throw new SkillAccessChangedError('发送前历史技能授权已变化。');
-					}
-					ctx.mcpRun?.beforeSend();
-					if (writingRules && ctx.writingRulesCurrent && !await ctx.writingRulesCurrent()) {
-						throw new SkillAccessChangedError('发送前写作规则已变化。');
-					}
-					if (memoryVersion !== ctx.memory?.version()) throw new SkillAccessChangedError('发送前记忆设置或内容已变化。');
-					for (const { path, text } of changedDirectories) {
-						if (!(await ctx.directoryRules?.forPath(path) ?? []).some((rule) => rule.path === path && rule.text === text)) {
-							throw new SkillAccessChangedError('发送前目录规则或信任已变化。');
-						}
-					}
-					for (const path of activePaths) if (!await canReplayActiveNote(ctx, path)) {
-						throw new SkillAccessChangedError('发送前打开笔记的授权或位置已变化。');
-					}
+				async revalidateForWarming(address: string) {
+					await verifyAccess(address);
+					return true;
+				},
+				async beforeSend(address?: string, destinationFingerprint?: string) {
+					await verifyAccess(address, destinationFingerprint);
 					await journal?.record(updates);
+					if (mcpUpdateValue) await journal?.repeat(mcpUpdateValue);
 					if (journal && changedDirectories.length) {
 						const sentRules = new Set(request.messages.flatMap(({ promptSections }) => promptSections ?? [])
 							.filter(({ tag }) => tag === 'project-rules').map(({ text }) => text));

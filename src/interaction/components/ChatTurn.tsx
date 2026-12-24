@@ -40,9 +40,13 @@ import { chatDuration, UsagePopover } from './ChatMetrics';
 import type { InspectSubagent } from './SubagentsPanel';
 import { SkillActivityRow } from './SkillActivityRow';
 import { ToolActivityGroup, ToolActivityRow } from './ToolActivityRow';
+import { KnowledgeActivityRow } from './KnowledgeActivityRow';
+import { knowledgeLookupToolName } from '../../orchestration/knowledge/chatRun';
+import type { KnowledgeHost } from '../../orchestration/knowledgeHost';
 import WorkingRow from './WorkingRow';
+import { MemoryFeedbackRow, memoryFeedbackFromTimeline, type MemoryChatActions, type MemoryFeedbackEntry } from './MemoryFeedbackRow';
 
-type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'conversationSource' | 'subagentNotice' | 'workspace'>;
+type SubmittedPrompt = Pick<TaskRequest, 'instruction' | 'refs' | 'selection' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'conversationSource' | 'subagentNotice' | 'workspace' | 'conversationKind'>;
 
 function Timestamp({ timestamp }: { timestamp?: number }) {
 	const labelId = useId();
@@ -251,7 +255,7 @@ function lastStepLabel(step: RunStep, items: readonly TimelineItem[]): string {
 export default memo(function ChatTurn({
 	app, skills, execution, live, request, step, model, editing, onEdit, onFork, expanded, toggleExpanded, readOnly, automaticReview,
 	completedActivity, subagentReport, submissions, inspectSubagent, subagentNames, childChat = false, parentAgentId = 'root',
-	editingSteerId, onSteerEdit,
+	editingSteerId, onSteerEdit, knowledgeHost, memoryActions, memoryFeedback: externalMemoryFeedback,
 }: {
 	app: App; skills: SkillRegistry; execution: ChatExecution; live?: boolean; request?: SubmittedPrompt; step?: RunStep;
 	model?: SavedRun['model']; editing?: boolean; onEdit?: () => void; onFork?: () => void; readOnly?: boolean; automaticReview?: boolean;
@@ -261,6 +265,9 @@ export default memo(function ChatTurn({
 	submissions?: SubagentSnapshot['submissions']; inspectSubagent?: InspectSubagent;
 	subagentNames?: ReadonlyMap<string, string>;
 	editingSteerId?: string; onSteerEdit?: (row: SteerRow) => void;
+	knowledgeHost?: KnowledgeHost;
+	memoryActions?: MemoryChatActions;
+	memoryFeedback?: ReadonlyMap<string, readonly MemoryFeedbackEntry[]>;
 }) {
 	const text = uiText();
 	const { state, modelRetry } = execution;
@@ -285,6 +292,11 @@ export default memo(function ChatTurn({
 		const receipt = conversationReceipt(item.call, item.result);
 		return receipt ? [receipt.id] : [];
 	}))], [execution.items]);
+	const memoryFeedback = useMemo(() => {
+		const entries = [...(state?.taskId ? externalMemoryFeedback?.get(state.taskId) ?? [] : []), ...memoryFeedbackFromTimeline(execution.items)];
+		const seen = new Set<string>();
+		return entries.filter(entry => { if (seen.has(entry.key)) return false; seen.add(entry.key); return true; });
+	}, [execution.items, externalMemoryFeedback, state?.taskId]);
 	const messages = useMemo(() => completedMessages(state?.messages ?? []), [state?.messages]);
 	const generatedMedia = useMemo(() => [...new Map((state?.messages ?? [])
 		.flatMap((message) => message.generatedMedia ?? []).map((media) => [media.path, media])).values()], [state?.messages]);
@@ -439,11 +451,13 @@ export default memo(function ChatTurn({
 					onToggle={() => toggleExpanded(`notice:${notice.id}`)} />
 				: (request?.instruction || user) && <UserMessage app={app} request={request} source={source} content={request?.instruction || user}
 					timestamp={state?.createdAt} editing={editing} onEdit={onEdit} readOnly={readOnly || Boolean(request?.selection)} />}
-			{!editing && (hasProcess || hasReply || showActivity || usage || Boolean(generatedMedia.length || videoJobs.length || createdConversations.length)) && <div className="scribe-assistant-turn" role="group" aria-label={text.chatAssistant}>
+			{!editing && (hasProcess || hasReply || showActivity || usage || memoryFeedback.length > 0 || Boolean(generatedMedia.length || videoJobs.length || createdConversations.length)) && <div className="scribe-assistant-turn" role="group" aria-label={text.chatAssistant}>
 				{hasProcess && (foldProcess
 					? <TurnProcess key={running ? 'live' : 'finished'} summary={summary} initiallyOpen={running} render={renderTimeline} />
 					: renderTimeline())}
 				{hasReply && <AnswerContent app={app} content={answer} views={running ? 'pending' : 'ready'} />}
+				{!editing && <MemoryFeedbackRow entries={memoryFeedback} workspacePath={turnRoot}
+					actions={memoryActions} canUndo={!readOnly && !running} />}
 				{Boolean(generatedMedia.length) && <GeneratedMedia app={app} media={generatedMedia} />}
 				{videoJobs.map((id) => <GeneratedVideoJobCard key={id} app={app} id={id} />)}
 				{showActivity && <WorkingRow key={state.taskId} state={state}

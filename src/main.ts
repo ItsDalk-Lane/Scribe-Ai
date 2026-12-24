@@ -29,10 +29,15 @@ import { ScribeAiSettingTab } from './interaction/SettingsTab';
 import { registerSmoothCaret } from './interaction/smoothCaret';
 import { registerRibbonMenu } from './interaction/ribbonMenu';
 import { openScribeSettings } from './interaction/slashActions';
+import { openMemories, openMemorySettings } from './interaction/MemoryManager';
 import { slashCommandText } from './interaction/slashCommandText';
 import { uiText } from './interaction/uiText';
 import { isModelAvailable, isPdfAnalysisModelAvailable, reconcileDefaultModel, setProviderEnabled } from './orchestration/settings/modelAvailability';
+import { normalizePromptCacheSettings } from './orchestration/settings/defaults';
 import { normalizeMediaSettings, type MediaSettings } from './orchestration/settings/mediaSettings';
+import { normalizeMemorySettings, planMemoryRootChange, setMemoryEnabled, updateMemoryConsolidationSettings, updateMemoryRecallSettings, updateMemoryRetrospectiveSettings, type MemoryConsolidationSettings, type MemoryRecallSettings, type MemoryRetrospectiveSettings } from './orchestration/memory/settings';
+import { validateMemoryRoot } from './orchestration/memory/paths';
+import { normalizeKnowledgeRetrievalSettings, readKnowledgeRetrievalSettings, type KnowledgeRetrievalSettings } from './orchestration/knowledgeSettings';
 import { updateChatThinking } from './orchestration/settings/thinking';
 import { initializePluginStorage } from './orchestration/storage/pluginStorage';
 import { retireProxyCredential, storeProxyCredentials } from './communication/proxy';
@@ -63,6 +68,18 @@ export default class ScribeAiPlugin extends Plugin {
 	readonly noteDialogs = new NoteDialogs(this);
 	readonly activeNote = new ActiveNote(this.app);
 	private settingsSave = Promise.resolve();
+	private settingsPage?: ScribeAiSettingTab;
+	/** 最近聚焦的活动聊天工作区；无聊天时回退库根。 */
+	activeChatWorkspacePath?: string;
+
+	setActiveChatWorkspace(path?: string): void {
+		this.activeChatWorkspacePath = path;
+	}
+
+	async openSettingsPage(section: 'knowledge' | 'notes' | 'chats' | 'advanced' | 'models' | 'personalization') {
+		this.settingsPage?.selectPage(section);
+		await openScribeSettings(this);
+	}
 	private settingsListeners = new Set<() => void>();
 	private writeSettings!: (settings: ScribeSettings) => Promise<void>;
 	private readonly annotationView = new PositionedView(this.app.workspace, ANNOTATION_VIEW, close => openAnnotationModal(this, close));
@@ -206,7 +223,8 @@ export default class ScribeAiPlugin extends Plugin {
 			} },
 		]);
 
-		this.addSettingTab(new ScribeAiSettingTab(this.app, this));
+		this.settingsPage = new ScribeAiSettingTab(this.app, this);
+		this.addSettingTab(this.settingsPage);
 		registerSmoothCaret(this);
 		// 补全扩展常驻注册，读取已校验的配置，避免每次按键重新归一。
 		this.registerEditorExtension(completionExtension(this.services.completion,
@@ -221,7 +239,7 @@ export default class ScribeAiPlugin extends Plugin {
 		// 批注文件第一次读到后，为找不到所属笔记的旧路径找候选笔记。
 		this.register(annotations.onLoaded(() => associateFoundNotes(this)));
 		// Obsidian stores users' hotkeys against these published command IDs.
-		type PublishedCommandId = 'open-chat' | 'view-annotations-without-note' | 'manage-background-assistants';
+		type PublishedCommandId = 'open-chat' | 'view-annotations-without-note' | 'manage-background-assistants' | 'open-memory-center' | 'open-memory-settings';
 		const commands = {
 			'open-chat': { name: uiText().openChatCommand, callback: () => void this.activateChatView() },
 			'view-annotations-without-note': { name: tr('annotations-orphans-command'), callback: () => openOrphanAnnotations(this) },
@@ -229,6 +247,8 @@ export default class ScribeAiPlugin extends Plugin {
 				this.agentSupervisor?.close();
 				this.agentSupervisor = openSubagentSupervisor(this);
 			} },
+			'open-memory-center': { name: tr('memory-center-command'), callback: () => openMemories(this) },
+			'open-memory-settings': { name: tr('memory-settings-command'), callback: () => openMemorySettings(this) },
 		} satisfies Record<PublishedCommandId, Pick<Command, 'name' | 'callback'>>;
 		for (const [id, command] of Object.entries(commands)) this.addCommand({ id, ...command });
 		this.registerEditorExtension(quickActionEditor(this));
@@ -245,11 +265,16 @@ export default class ScribeAiPlugin extends Plugin {
 		this.automationView.dispose();
 		this.conversationViews.closeModals();
 		this.automation?.dispose();
+		this.services?.communication.models.dispose?.();
 		diagnostics.useSink(undefined);
 		this.services?.orchestration.sessions.dispose();
 		this.services?.tools.mcp?.dispose();
 		this.services?.tools.disposeBrowser?.();
 		this.services?.interactiveViews?.dispose();
+		this.services?.knowledge?.dispose();
+		this.services?.memoryConsolidationTrigger?.dispose();
+		this.services?.memoryConsolidation?.dispose();
+		this.services?.memoryRetrospective?.dispose();
 	}
 
 	private openAutomation() {
@@ -343,7 +368,7 @@ export default class ScribeAiPlugin extends Plugin {
 			sourceLabel: item.sourceLabel, start, end: start + token.length }] : [] });
 	}
 
-	async openLinkedConversation({ conversationId, sideChatId }: Pick<ConversationMessageSource, 'conversationId' | 'sideChatId'>) {
+	async openLinkedConversation({ conversationId, sideChatId }: Pick<ConversationMessageSource, 'conversationId' | 'sideChatId'>, taskId?: string, role?: 'user' | 'assistant') {
 		const text = uiText();
 		try {
 			const row = (await this.services.orchestration.sessions.listConversations(conversationId)).find(({ id }) => id === conversationId);
@@ -358,6 +383,12 @@ export default class ScribeAiPlugin extends Plugin {
 			const view = this.app.workspace.getLeavesOfType(CHAT_VIEW_TYPE)[0]?.view;
 			if (!(view instanceof ChatView)) throw new Error(text.chatHistoryError);
 			await view.openSavedConversation(conversationId);
+			if (taskId) view.containerEl.ownerDocument.defaultView?.requestAnimationFrame(() => {
+				const turn = view.containerEl.querySelector<HTMLElement>('[data-task-id="' + CSS.escape(taskId) + '"]');
+				const target = role && turn?.querySelector<HTMLElement>(role === 'assistant'
+					? '.scribe-assistant-turn > .scribe-answer-markdown' : '.scribe-user-prompt');
+				(target || turn)?.scrollIntoView({ block: 'center' });
+			});
 		} catch (error) {
 			new Notice(error instanceof MissingConversationError ? text.chatLinkedDeleted : text.chatHistoryError);
 		}
@@ -532,6 +563,103 @@ export default class ScribeAiPlugin extends Plugin {
 			const { settings } = this.services;
 			await this.writeSettings({ ...settings, ...update });
 			Object.assign(settings, update);
+		});
+	}
+
+	async saveMemorySettings(enabled: boolean): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const memory = setMemoryEnabled(settings.memory, enabled);
+			await this.writeSettings({ ...settings, memory });
+			settings.memory = memory;
+			if (!enabled) {
+				this.services.longTermMemory?.clearTemporary();
+				this.services.communication.models.cancelCacheWarming?.('permission-invalid');
+			}
+			await this.services.memoryRetrospective?.refresh().catch(() => undefined);
+		});
+	}
+
+	/** 切换记忆根目录；旧目录记入历史排除，不自动迁移或重学旧记忆。 */
+	async saveMemoryRoot(root: string): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const current = normalizeMemorySettings(settings.memory);
+			const target = (() => { try { return validateMemoryRoot(typeof root === 'string' ? root.trim() : ''); } catch { return undefined; } })();
+			const candidates: { path: string; content: string }[] = [];
+			const adapter = this.app.vault.adapter;
+			let readFailed = false;
+			for (const file of this.app.vault.getFiles?.() ?? []) {
+				if (!target || (file.path !== target && !file.path.startsWith(target + '/'))) continue;
+				let content: unknown;
+				try {
+					if (typeof (this.app.vault as { read?: unknown }).read === 'function') content = await this.app.vault.read(file);
+					else if (typeof adapter.read === 'function') content = await adapter.read(file.path);
+					else content = undefined;
+				} catch {
+					readFailed = true;
+					break;
+				}
+				if (typeof content !== 'string') {
+					readFailed = true;
+					break;
+				}
+				candidates.push({ path: file.path, content });
+			}
+			if (readFailed) throw new Error(tr('memory-root-read-failed'));
+			const planned = planMemoryRootChange(current, root, candidates);
+			if (!planned.ok) {
+				if (planned.reason === 'too-many-roots') throw new Error(tr('memory-root-history-limit', { limit: planned.limit }));
+				throw new Error(tr('memory-root-not-empty'));
+			}
+			if (JSON.stringify(planned.memory) === JSON.stringify(current)) return;
+			const memory = planned.memory;
+			await this.writeSettings({ ...settings, memory });
+			settings.memory = memory;
+			// 旧目录条目留在原处并继续被知识库与笔记索引排除，不自动带入新目录；旧运行与预览立即失效。
+			this.services.longTermMemory?.clearTemporary();
+			await this.services.knowledge?.reconcile().catch(() => undefined);
+			await this.services.memoryRetrospective?.refresh().catch(() => undefined);
+		});
+	}
+
+	async saveMemoryRecallSettings(update: Partial<MemoryRecallSettings>): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const memory = updateMemoryRecallSettings(settings.memory, update);
+			await this.writeSettings({ ...settings, memory });
+			settings.memory = memory;
+		});
+	}
+
+	/** 整理与技能建议独立开关的最小设置入口；完整管理界面留待阶段 5。 */
+	async saveMemoryConsolidationSettings(update: Partial<MemoryConsolidationSettings>): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const memory = updateMemoryConsolidationSettings(settings.memory, update);
+			await this.writeSettings({ ...settings, memory });
+			settings.memory = memory;
+		});
+	}
+
+	/** 阶段 3 的最小设置入口：复盘独立开关、授权、接收方与额度；完整管理界面留待阶段 5。 */
+	async saveMemoryRetrospectiveSettings(update: Partial<MemoryRetrospectiveSettings>): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const memory = updateMemoryRetrospectiveSettings(settings.memory, update);
+			await this.writeSettings({ ...settings, memory });
+			settings.memory = memory;
+			await this.services.memoryRetrospective?.refresh().catch(() => undefined);
+		});
+	}
+
+	async saveKnowledgeSettings(update: (current: KnowledgeRetrievalSettings) => KnowledgeRetrievalSettings): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings } = this.services;
+			const knowledge = normalizeKnowledgeRetrievalSettings(update(readKnowledgeRetrievalSettings(settings)));
+			await this.writeSettings({ ...settings, knowledge });
+			settings.knowledge = knowledge;
+			this.services.knowledge?.modelsChanged();
 		});
 	}
 

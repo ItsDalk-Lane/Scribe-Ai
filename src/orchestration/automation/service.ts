@@ -501,7 +501,7 @@ export function createAutomationService({
 				run.failure = 'conversation';
 			} else {
 				const { rule } = task;
-				const request = { conversationId: run.conversationId, refs: [], instruction: automationPrompt(rule) };
+				const request = { conversationId: run.conversationId, refs: [], instruction: automationPrompt(rule), automation: true as const };
 				const submitted = sessions.submit(request, {}, undefined, {
 					model: rule.model, executionMode: rule.mode, rememberConversation: false, requireExistingConversation,
 				});

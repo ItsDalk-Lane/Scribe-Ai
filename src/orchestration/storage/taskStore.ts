@@ -790,6 +790,8 @@ export function isSessionHeader(value: unknown): value is SessionHeader {
 	if (!record(value) || value.type !== 'session') return false;
 	const list = (item: unknown) => Array.isArray(item) && item.length <= 10_000 && item.every(text);
 	return identifier(value.conversationId) && value.conversationId.length <= 96 && count(value.createdAt)
+		&& (value.forkedFrom === undefined || identifier(value.forkedFrom) && value.forkedFrom.length <= 96)
+		&& (value.forkRoot === undefined || identifier(value.forkRoot) && value.forkRoot.length <= 96)
 		&& (value.vaultId === undefined || text(value.vaultId))
 		&& (value.vaultRoot === undefined || text(value.vaultRoot))
 		&& (value.pluginVersion === undefined || text(value.pluginVersion))
@@ -968,6 +970,18 @@ export function createConversationReplay(id: string) {
 	let position = 0;
 	let header = false;
 	let kind: ConversationSnapshot['kind'];
+	let forkedFrom: string | undefined;
+	let forkRoot: string | undefined;
+	let prefixBaseline: SavedPrefixBaseline | undefined;
+	let hadInvalidPrefixBaseline = false;
+	let hasPriorMainRequest = false;
+	let lastCacheWarming: SavedCacheWarmingEvent | undefined;
+	let lastWarmedAt: number | undefined;
+	let lastPrefixDiagnosticAt: number | undefined;
+	/** 最近一次有成功响应（或旧记录未标明结果）的主会话派发时刻，用于恢复候选基准时刻。 */
+	let lastPrefixConfirmedAt: number | undefined;
+	/** 最近一次已确认实际派发的主会话请求时刻（含进程中断还没来得及写最终诊断的请求）。 */
+	let lastMainDispatchedAt: number | undefined;
 	const observe = (item: ConversationEntry) => {
 		const at = position++;
 		if (item.type === 'start' && item.task.request.conversationKind === 'dialog'
@@ -1002,6 +1016,8 @@ export function createConversationReplay(id: string) {
 				throw new ConversationRecordError('会话头必须是首条记录，且只有一条。');
 			}
 			header = true;
+			if (typeof item.forkedFrom === 'string') forkedFrom = item.forkedFrom;
+			if (typeof item.forkRoot === 'string') forkRoot = item.forkRoot;
 			return;
 		}
 		if (item.type === 'segment') return;

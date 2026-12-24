@@ -37,8 +37,8 @@ function projectMessages(messages: Message[], preservePositions: boolean, preser
 		if (cleaned.role === 'assistant') {
 			omittedCalls = undefined;
 			const raw = cleaned.rawAssistant?.content;
-			if (cleaned.toolCalls?.some(call => call.name === 'MemorySave')
-				|| raw?.some(block => block.type === 'toolCall' && block.name === 'MemorySave')) {
+			if (cleaned.toolCalls?.some(call => call.name === 'MemorySave' || call.name === 'WriteMemory')
+				|| raw?.some(block => block.type === 'toolCall' && (block.name === 'MemorySave' || block.name === 'WriteMemory'))) {
 				omittedCalls = new Set(cleaned.toolCalls?.map(call => call.id));
 				for (const block of raw ?? []) if (block.type === 'toolCall') omittedCalls.add(block.id);
 				return cleaned.content ? { role: 'assistant', content: cleaned.content }
@@ -50,8 +50,14 @@ function projectMessages(messages: Message[], preservePositions: boolean, preser
 				|| isSkillReadResult(cleaned.toolName) ? 'This historical item must be re-queried under current permissions.'
 				: `Earlier tool result (${cleaned.toolName}, ${cleaned.isError ? 'failed' : 'completed'})\n${cleaned.content}` });
 		}
+		// 旧会话可能把常驻记忆索引写进历史消息段落：现在只按当前位置重新生成，历史里一律剔除。
+		if (cleaned.promptSections?.some((section) => section.tag === 'memory-index')) {
+			const promptSections = cleaned.promptSections.filter((section) => section.tag !== 'memory-index');
+			const { promptSections: _removed, ...rest } = cleaned;
+			return promptSections.length ? { ...rest, promptSections } : rest;
+		}
 		return cleaned.role === 'tool' && isSkillReadResult(cleaned.toolName)
-			? { ...cleaned, content: '(History) Previous skill content was omitted; re-read it under this turn’s permissions if needed.' } : cleaned;
+			? { ...cleaned, content: omittedSkillContent } : cleaned;
 	};
 	let result: Message[] | undefined;
 	for (let i = 0; i < messages.length; i++) {

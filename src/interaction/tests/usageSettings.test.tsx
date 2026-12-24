@@ -398,6 +398,8 @@ void test('非对话请求写入独立轻量轨迹并合并进用量页，总消
 	assert.match(tipText, /Conversations.*300/u);
 	assert.match(tipText, /Quick actions & annotations.*150/u);
 	assert.match(tipText, /Inline completion.*50/u);
+	assert.match(tipText, /Knowledge base.*100/u);
+	assert.match(tipText, /Memory review.*120/u);
 
 	// 点开独立轨迹条目可查看原始输入与输出。
 	click(within(panel).getByRole('button', { name: 'Quick action' }));

@@ -2219,13 +2219,18 @@ export function createConversationStore(directory: string, recordMigrationChange
 					} else if (record.kind === 'request') record.request.agentId = entry.agentId;
 					else if (record.kind === 'schedule') record.task.request.conversationId = branchId;
 				};
+				const parentHeader = entries[0]?.type === 'session' ? entries[0] : undefined;
+				const forkRoot = parentHeader?.forkRoot ?? parentHeader?.forkedFrom ?? id;
 				for (const entry of entries) {
-					if (entry.type === 'session') entry.conversationId = branchId;
-					else if (entry.type === 'subagent') remapThread(entry);
+					if (entry.type === 'session') {
+						entry.conversationId = branchId;
+						entry.forkedFrom = id;
+						entry.forkRoot = forkRoot;
+					} else if (entry.type === 'subagent') remapThread(entry);
 					else remapRun(entry);
 				}
-				// 新文件必须自带会话头；旧对话分叉时就地补一条。
-				if (entries[0]?.type !== 'session') entries.unshift(await sessionHeader(branchId));
+				// 新文件必须自带会话头；旧对话分叉时就地补一条，并保留原始来源关联。
+				if (entries[0]?.type !== 'session') entries.unshift(await sessionHeader(branchId, { forkedFrom: id, forkRoot }));
 				let branch = await replayConversation(branchId, entries);
 				await ensureDirectory(branchId);
 				const copiedDrafts: string[] = [];

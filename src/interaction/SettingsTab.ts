@@ -68,15 +68,17 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 		const settingsPage: SettingDefinitionRender = {
 			name: this.plugin.manifest.name,
 			aliases: [
-				text.generalTab, text.chatLocation, tr('annotations-view-location'), tr('usage-view-location'), tr('automation-location'), text.confirmChatRemoval,
+				text.generalTab, text.chatLocation, tr('annotations-view-location'), tr('usage-view-location'), tr('automation-location'), tr('browser-mode'), text.confirmChatRemoval,
 				tr('smooth-caret'),
-				text.personalizationTab, text.customInstructions, tr('long-term-memory'),
+				text.personalizationTab, text.customInstructions,
+				tr('long-term-memory'), tr('memory-center-title'), tr('memory-settings-title'),
+				tr('service-knowledge'), tr('service-chats'), tr('source-model'), tr('builtin-group'),
 				text.modelsTab, text.models, tr('model-providers'),
 				tr('services'), tr('media-settings'), tr('document-analysis'), tr('file-analysis'),
 				tr('video-analysis'), tr('pdf-analysis'), tr('web-search'), tr('context-compression'),
 				tr('media-generation-and-speech'), tr('media-output-folders'),
 				tr('skills'), subagents.tab, subagents.roles, 'MCP',
-				text.advancedTab, text.proxyUrl, text.dataDirectory, text.clearCache,
+				text.advancedTab, text.proxyUrl, tr('prompt-cache-section'), tr('prompt-cache-retention'), tr('prompt-cache-warming'), text.dataDirectory, text.clearCache,
 				tr('current-plugin-version'),
 			],
 			render: ({ settingEl, controlEl }) => {

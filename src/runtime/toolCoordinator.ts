@@ -66,7 +66,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner,
 				signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace,
 				projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordAudit: ctx.recordAudit,
-				readNoteAnnotations: ctx.readNoteAnnotations, memory: ctx.memory, historySearch: ctx.historySearch,
+				readNoteAnnotations: ctx.readNoteAnnotations, recall: ctx.recall, knowledge: ctx.knowledge, memory: ctx.memory, memoryAuthorized: ctx.memoryAuthorized, historySearch: ctx.historySearch,
 				skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 				chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
 				attachmentReports: ctx.attachmentReports, dialogAttachments: ctx.dialogAttachments,
@@ -221,7 +221,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 							retrySignal.throwIfAborted();
 							spent = true;
 							ctx.checkModel?.();
-							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval,
+							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval, memory: ctx.memory, memoryAuthorized: ctx.memoryAuthorized,
 								readFiles: new Map(), readDelivery, approve: async () => true, recordAudit: ctx.recordAudit,
 								recordApproval: ctx.recordApproval, recordFileChange: ctx.recordFileChange, recordRollback: ctx.recordRollback });
 						},

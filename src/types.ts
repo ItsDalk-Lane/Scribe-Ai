@@ -194,7 +194,17 @@ export interface TaskTarget {
 
 export type Workspace = import('./orchestration/workspace').Workspace;
 
+export interface TaskMemoryGrant {
+	allowed: boolean;
+	recipient: string;
+}
+
 export interface TaskRequest {
+	reading?: import('./orchestration/semantic/service').ReadingSnapshot;
+	/** 用户通过 /knowledge 明确触发的只读知识库检索；仅由界面写入并与本轮问题一致。 */
+	knowledgeLookup?: { query: string; mode?: 'fast' | 'deep'; limit?: number };
+	/** 提交/入队/插话时冻结的长期记忆授权与聊天接收方；缺省按旧任务保守不注入。 */
+	memoryGrant?: TaskMemoryGrant;
 	workspace?: Workspace;
 	conversationKind?: 'dialog';
 	conversationSource?: ConversationMessageSource;
@@ -209,6 +219,8 @@ export interface TaskRequest {
 	revisesPlanTaskId?: string;
 	reviewMaterial?: string;
 	goalRound?: true;
+	/** 自动化/后台托管的非前台任务不得隐式取得长期记忆。 */
+	automation?: true;
 	goalContext?: string;
 	/** 子助手按名称和来源继承已投递的用户选择。 */
 	inheritedSkills?: Pick<SkillMention, 'name' | 'id'>[];
@@ -472,7 +484,10 @@ export interface ToolCollaboration {
 	historySearch?: RunContext['historySearch'];
 	askUser?: (questions: readonly import('./tools/askUserQuestion').UserQuestion[]) => Promise<import('./tools/askUserQuestion').QuestionResponse>;
 	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
+	recall?: RunContext['recall'];
+	knowledge?: RunContext['knowledge'];
 	memory?: RunContext['memory'];
+	memoryAuthorized?: RunContext['memoryAuthorized'];
 	goalReport?: RunContext['goalReport'];
 	chatTasks?: RunChatTasks;
 	plan?: import('./tools/planTools').RunPlanTools;
@@ -1347,7 +1362,7 @@ export type ToolModule = () => ToolDefinition[];
 export interface RegisteredTool {
 	tool: ToolDefinition;
 	/** 仅由注册模块分配，复制工具定义不会继承。 */
-	exemption?: 'job-stop' | 'skill-confirmation' | 'browser-preview';
+	exemption?: 'job-stop' | 'skill-confirmation' | 'browser-preview' | 'memory-write';
 	source: 'builtin' | 'dynamic' | 'mcp';
 	category: 'standard' | 'skill-app' | 'batch' | 'task' | 'plan' | 'conversation' | 'channel' | 'web' | 'media' | 'shell' | 'automation' | 'mcp';
 	id: string;
@@ -1507,6 +1522,9 @@ export interface SessionHeader {
 	type: 'session';
 	conversationId: string;
 	createdAt: number;
+	/** 分叉的直接父会话与最初根会话，用于沿用旧版原话撤回来源。 */
+	forkedFrom?: string;
+	forkRoot?: string;
 	vaultId?: string;
 	vaultRoot?: string;
 	pluginVersion?: string;
@@ -1753,6 +1771,8 @@ export interface SubagentToolAccess {
 }
 
 export interface ConversationSnapshot {
+	forkedFrom?: string;
+	forkRoot?: string;
 	workspaceStatus?: import('./orchestration/workspace').WorkspaceStatus;
 	workspace?: Workspace;
 	kind?: TaskRequest['conversationKind'];
@@ -1984,7 +2004,17 @@ export interface RunContext {
 	writingRules?: string;
 	writingRulesCurrent?: () => Promise<string | undefined>;
 	canDescribeTool?: PermissionPolicy['canCallTool'];
-	memory?: import('./orchestration/context/longTermMemory').MemoryRun;
+	recall?: import('./orchestration/semantic/recall').Recall;
+	/** 长期记忆运行时；只在主聊天/主助手提供，子代理、侧聊、审查与受限任务不注入。 */
+	memory?: import('./orchestration/memory/runtime').MemoryRun;
+	/** 真实会话入口要求请求携带冻结授权；缺省用于直接组装测试。 */
+	memoryGrantRequired?: true;
+	/** 本轮实时开关与冻结授权取交集后的结果，供工具可见性和执行核对。 */
+	memoryAuthorized?: boolean;
+	/** 本轮已确认的模型接收方，用于发送前核验带记忆请求的实际地址。 */
+	modelDestination?: QueuedModelDestination;
+	/** 当前模型实际支持的思考档位（用于兼容旧版把档位计入工具窗口路由的记录）。 */
+	reasoningLevels?: readonly string[];
 	directoryRules?: import('./orchestration/context/writingRules').DirectoryRules;
 	promptContext?: import('./orchestration/context/promptContext').RunPromptContext;
 	promptMessageCount?: number;

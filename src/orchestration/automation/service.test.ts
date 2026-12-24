@@ -99,6 +99,7 @@ void test('a restart coalesces missed runs, persists the outcome and reuses the 
 	assert.equal(reopened.snapshot().tasks[0]?.running?.scheduledFor, Date.UTC(2026, 11, 13, 9));
 	assert.equal(f.sent[0]?.options?.executionMode, 'auto-review');
 	assert.equal(f.sent[0]?.options?.rememberConversation, false);
+	assert.equal(f.sent[0]?.request.automation, true);
 	f.stop();
 	await f.settled(reopened);
 	const conversationId = f.sent[0].request.conversationId;

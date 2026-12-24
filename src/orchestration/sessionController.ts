@@ -10,7 +10,11 @@ import type { Delivery, ManagedRun, ReviewEvidence } from './conversationManagem
 import { createDialogAttachments } from './context/dialogAttachments';
 import { createDialogAttachmentAnalysis } from './context/dialogAttachmentAnalysis';
 import { createRunPromptContext } from './context/promptContext';
-import { createLongTermMemory } from './context/longTermMemory';
+import { createRecall, workspaceKey } from './semantic/recall';
+import { createKnowledgeCommandCall, createKnowledgeRun } from './knowledge/chatRun';
+import type { KnowledgeHost } from './knowledgeHost';
+import { createLongTermMemoryService, type LongTermMemoryService } from './memory/runtime';
+import { freezeMemoryGrant, memoryGrantWasDenied } from './memory/grant';
 import { createDirectoryRules } from './context/writingRules';
 import type { LocalState } from './storage/localState';
 import { guardModelConnection, queuedModelDestination, sameQueuedDestination, withPreparedModels } from './settings/modelConnection';
@@ -69,7 +73,7 @@ import type { ModelRequestSnapshot } from '../types';
 import { createFileTally } from './context/fileTally';
 import type { HookTurn } from './automation/hookRules';
 import type {
-	ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
+	ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskMemoryGrant, TaskRequest,
 } from '../types';
 
 type SideRuntime = ReturnType<typeof createSideRuntime> & {
@@ -160,6 +164,8 @@ function failedRun(task: Task, signal: AbortSignal, error: unknown): RunState {
 		error: signal.aborted ? undefined : error instanceof Error ? error.message : String(error),
 	};
 }
+
+const memoryGrantWrappedStores = new WeakSet<object>();
 
 async function runTask(
 	task: Task,
@@ -261,6 +267,7 @@ async function runTask(
 	let started = false;
 	let claimedTask = false;
 	let state: RunState;
+	let memoryRun: ReturnType<LongTermMemoryService['createRun']> | undefined;
 	try {
 		if (delivery && !sameQueuedDestination(delivery.route, route)) throw new Error('Target recipient changed. Resubmit.');
 		const conversationId = task.request.conversationId;
@@ -364,11 +371,24 @@ async function runTask(
 					nextSteeringSignal: () => steering.changed.signal,
 					rejectSteering: (ids: string[], reason?: string) => rejectSteering(steering, ids, reason),
 				} : {}),
-				...(intent !== 'review' && conversationHistory(modelHistory, Boolean(side), workspace, vaultRoot)),
+				...(intent !== 'review' && conversationHistory(modelHistory, Boolean(side), workspace, vaultRoot, sharedChat, sharedChat)),
 			}, app.vault.configDir, () => toolsEnabledAtStart && toolsEnabled(), Boolean(sideSnapshot), () => runMode,
 			localState && ((commandCwd, command, scope) => localState.isCommandApproved(commandCwd, command, generic ? cwd : undefined, scope)));
 			if (interactive && !dialog && !generic && !intent && !task.request.goalRound
 				&& !task.request.conversationSource && !task.request.subagentNotice) ctx.automationDraft = true;
+			if (longTermMemory && !child && !side && !sideSnapshot && !delivery && !ctx.subagentId && !ctx.isolatedAgent
+				&& intent !== 'review' && !task.request.goalRound && !task.request.conversationSource
+				&& !task.request.subagentNotice && !task.request.selection && !task.request.automation) {
+				memoryRun = longTermMemory.createRun({
+					workspacePath: workspace.path,
+					conversationId: task.request.conversationId,
+					taskId: task.id,
+				});
+				ctx.memory = memoryRun;
+			}
+			ctx.modelDestination = delivery?.route ?? route ?? queued?.message.destination;
+			ctx.reasoningLevels = models?.thinkingOptions?.(selection).levels;
+			ctx.memoryGrantRequired = true;
 			ctx.previousWorkspace = saved.runs.at(-1)?.request.workspace ?? (saved.runs.length ? vaultWorkspace(vaultRoot) : undefined);
 			if (!generic && annotations) {
 				const sharedNotes = new Map<string, [number, number] | undefined>();
@@ -758,6 +778,9 @@ async function runTask(
 			steering.accepting = false;
 			rejectSteering(steering, steering.pending.keys());
 		}
+		// 每个任务结束释放自己的存储订阅，临时引用表保留在服务层供后续任务按会话重建。
+		memoryRun?.dispose();
+		memoryRun = undefined;
 	}
 	if (restored && review && !review.committed) {
 		if (started) await transcript.end(runSignal.aborted ? 'interrupted' : 'failed', state.error);
@@ -811,7 +834,49 @@ export function createSessionController(
 	/** 笔记批注：引用笔记时把批注段落紧接在笔记原文之后。 */
 	annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>,
 	getUiLanguage?: () => UiLanguage,
+	longTermMemory?: LongTermMemoryService,
+	knowledge?: KnowledgeHost,
+	/** 主聊天打开旧会话时提前准备已授权 MCP 连接（不阻塞打开、不调用工具）。 */
+	mcp?: Pick<import('../tools/external/mcp').McpManager, 'prepareSaved'>,
 ): SessionController {
+	if (models && thinkingOptions && !models.thinkingOptions) models = { ...models, thinkingOptions };
+	let fallbackLongTermMemory: LongTermMemoryService | undefined;
+	const memoryService = () => longTermMemory ?? (fallbackLongTermMemory ??= createLongTermMemoryService({
+		vaultRoot: (app.vault.adapter as FileSystemAdapter).getBasePath(),
+		enabled: () => settings.memory?.enabled === true,
+		conversationStore: conversations,
+		memoryRoot: () => settings.memory?.root ?? 'Scribe 记忆',
+		authorizeSource: (ref, snapshot) => {
+			const retrieval = conversations.retrieval;
+			return retrieval && typeof retrieval.authorizeMemorySource === 'function'
+				? retrieval.authorizeMemorySource(ref, snapshot)
+				: { allowed: true };
+		},
+	}));
+	const memoryForRun = () => longTermMemory ?? (settings.memory?.enabled === true ? memoryService() : fallbackLongTermMemory);
+	const clearMemoryTemporary = () => {
+		longTermMemory?.clearTemporary();
+		fallbackLongTermMemory?.clearTemporary();
+	};
+	if (conversations && typeof conversations.enqueue === 'function' && !memoryGrantWrappedStores.has(conversations)) {
+		memoryGrantWrappedStores.add(conversations);
+		const originalEnqueue = conversations.enqueue.bind(conversations);
+		conversations.enqueue = async (id, message) => {
+			if (message.request.memoryGrant !== undefined) return originalEnqueue(id, message);
+			const destination = message.destination
+				?? queuedModelDestination({ providerId: settings.providerId, model: settings.model }, models?.modelConnection);
+			const grant = freezeMemoryGrant(settings, message.request, {
+				providerId: destination?.providerId, model: destination?.model, destination,
+			});
+			if (grant.allowed) message.request.memoryGrant = grant;
+			else {
+				// 队列需要把“入队时关闭”的拒绝一起保存，避免之后打开开关或插话时追授。
+				message.request.memoryGrant = grant;
+				clearMemoryTemporary();
+			}
+			return originalEnqueue(id, message);
+		};
+	}
 	const activity = createConversationActivity();
 	const active = new Map<string, ManagedRun & { conversationId: string; controller: AbortController; steering: Steering }>();
 	const archiving = new Set<string>();
@@ -913,7 +978,7 @@ export function createSessionController(
 	const subagents = createSubagentController(settings, conversations,
 		(task, model, signal, observer, executionMode, child) => logScope.run(task.request.conversationId.toLowerCase(),
 				() => runTask(task, app, settings, runtime, conversations, model, signal, observer, {
-					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(),
+					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(),
 					restored: child.restored && { run: child.restored, conversation: child.snapshot },
 				})), (model, restored) => restored ? restoredModel(modelChoice(model)) : selectedModel(model), models,
 		shellJobs && ((id, agents) => shellJobs.stopSubagents(id, agents)),
@@ -1141,7 +1206,7 @@ export function createSessionController(
 			try {
 				const run = launch(target, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime, conversations, model,
 					signal, activityObserver(eventBridge.observer, target), { steering, managed, management, delivery, rememberConversation: false,
-						executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.() }));
+						executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun() }));
 				commit?.record({ kind: 'delivery', id: target, status: 'started' });
 				void run.result.then(
 					(state) => eventBridge.finish(state),
@@ -1155,12 +1220,13 @@ export function createSessionController(
 			}
 		},
 	});
-	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination']) {
+	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination'], memoryGrant?: TaskMemoryGrant) {
 		return new Promise<void>((resolve, reject) => {
-			const request = steering.workspace?.mode === 'directory'
+			const baseRequest = steering.workspace?.mode === 'directory'
 				? { ...message.request, workspace: steering.workspace, imageSourcePath: undefined, skillNotePaths: [] }
 				: forwarded || message.request.skillNotePaths || !skills ? message.request
 					: { ...message.request, skillNotePaths: skills.notePaths(message.request.refs, '') };
+			const request = memoryGrant ? { ...baseRequest, memoryGrant } : baseRequest;
 			steering.pending.set(message.id, { message, request, resolve, reject, forwarded, evidence, targetDestination });
 			const changed = steering.changed;
 			steering.changed = new AbortController();
@@ -1489,7 +1555,7 @@ export function createSessionController(
 						};
 						return runTask(task, app, settings, runtime, conversations, model, controller.signal,
 							observer,
-							{ sideSnapshot, side, skills, models, localState, annotations, executionMode: mode, management, uiLanguage: getUiLanguage?.(),
+							{ sideSnapshot, side, skills, models, localState, annotations, executionMode: mode, management, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(),
 								async saveApprovalMode(id, taskId, next) {
 									await saveApprovalMode(id, taskId, next);
 									mode = next;
@@ -1566,8 +1632,22 @@ export function createSessionController(
 		},
 		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, requireExistingConversation, interactiveTitle } = {}) {
 			const selection = initialSelection(model);
+			const memoryDeniedAtCapture = memoryGrantWasDenied(request);
 			const task = mainTask(request, replaceFromTaskId !== undefined);
+			// Queued/UI turns carry the exact snapshot captured at submission. Never widen a background task.
+			if (rememberConversation !== false && !task.request.reading && conversations.retrieval && !request.goalRound && !request.conversationSource
+				&& !request.subagentNotice && !request.selection && request.intent !== 'review' && !goal) {
+				task.request.reading = conversations.retrieval.capture(modelRoute(selection), workspaceKey(request.workspace));
+			}
+			if (task.request.memoryGrant === undefined) {
+				const grant = freezeMemoryGrant(settings, task.request, {
+					providerId: selection.providerId, model: selection.model, destination: modelRoute(selection),
+				});
+				if (grant.allowed && !memoryDeniedAtCapture) task.request.memoryGrant = grant;
+				else clearMemoryTemporary();
+			}
 			if (replaceFromTaskId && subagents.busy(request.conversationId)) throw new Error('请先停止这段对话的子任务。');
+			if (replaceFromTaskId !== undefined) models?.cancelCacheWarming?.('session-switched', request.conversationId);
 			const submitted = launch(request.conversationId, task.id, async (signal, steering, managed) => {
 				if (requireExistingConversation && !(await conversations.list(request.conversationId)).some(row =>
 					row.id === request.conversationId && !row.archived && !row.kind)) throw new MissingConversationError('目标对话已删除、归档或不可用。');
@@ -1649,7 +1729,7 @@ export function createSessionController(
 			}
 			try {
 				if (message.request.selection) throw new Error('选区问答已停用，请新建普通提问。');
-				if (message.request.target || message.request.intent) throw new Error('这条消息需要单独发送。');
+				if (message.request.target || message.request.intent || message.request.knowledgeLookup) throw new Error('这条消息需要单独发送。');
 				if (pdfSources(message.request).length || fileAttachmentSources(message.request, false).length) {
 					throw new Error('含文档附件的消息需作为独立任务重新发送。');
 				}
@@ -1664,7 +1744,16 @@ export function createSessionController(
 					throw new Error('通用工作区的资料需要完整路径，请重新添加。');
 				}
 				running.steering.workspace = workspace;
-				await acceptSteering(running.steering, message);
+				let memoryGrant: TaskMemoryGrant | undefined;
+				if (message.request.memoryGrant === undefined) {
+					const destination = running.steering.destination ?? message.destination;
+					const grant = freezeMemoryGrant(settings, message.request, {
+						providerId: destination?.providerId, model: destination?.model, destination,
+					});
+					if (grant.allowed) memoryGrant = grant;
+					else clearMemoryTemporary();
+				}
+				await acceptSteering(running.steering, message, undefined, undefined, undefined, memoryGrant);
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);
 				try { await conversations.rejectQueued(conversationId, message.id, reason); }
