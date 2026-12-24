@@ -528,3 +528,40 @@ void test('两分钟提醒后只给进度时补查一次，拒绝和空转后不
 		}
 	}
 });
+
+void test('进度瞬态不破坏前缀缓存：进度只往后追加，更早的历史字节逐字冻结', async t => {
+	const { app, cwd } = await fixture(t);
+	const tagged = '[SCRIBE_PROGRESS]\n接下来核对第二篇。';
+	const conclusion = '两篇笔记日期一致。';
+	const read = (id: string) => responseWithRaw('', [{ id, name: 'Read', input: { file_path: id + '.md' } }]);
+	const task = createTask({ conversationId: 'progress-cache', instruction: '这两篇笔记的日期是否一致？', refs: [] });
+	const requests: ModelRequest[] = [];
+	// 纯进度回复（不带工具）走瞬态通道：整条进度消息不进入后续模型上下文。
+	const steps = [read('a'), responseWithRaw(tagged, []), read('b'), responseWithRaw(conclusion, [])];
+	const models = createModelCoordinator({ stream(request) {
+		requests.push(request);
+		assert.ok(requests.length <= steps.length);
+		return fakeStream(steps[requests.length - 1]!);
+	} }, createContextBuilder(createToolRegistry([readTools])));
+	const ctx = await createRunContext(task, {
+		cwd, model: { providerId: 'fake', model: 'fake' }, signal: new AbortController().signal, observer: {},
+	}, app.vault.configDir);
+	const loop = createAgentLoop(models, {
+		async *runCalls(state) {
+			for (const call of state.pendingCalls) yield { call, result: { callId: call.id, durationMs: PROGRESS_UPDATE_INTERVAL_MS, content: 'ok', isError: false } };
+		},
+	});
+	const state = await loop.run(ctx, createRunState(ctx));
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(requests.length, 4);
+	// 进度正文与标记不进入后续模型上下文（瞬态通道）。
+	assert.ok(!requestContains(requests[2]!, '接下来核对第二篇'));
+	assert.ok(!requestContains(requests[2]!, '[SCRIBE_PROGRESS]'));
+	// 前缀缓存合同：后一次请求的历史前缀（去掉各自尾部提醒）与前一次逐字一致，
+	// 进度绝不改写更早的字节，纯进度消息整条移除而不留空壳。
+	const frozen = requests[1]!.messages.slice(0, -1);
+	assert.ok(frozen.length > 0);
+	assert.equal(JSON.stringify(requests[2]!.messages.slice(0, frozen.length)), JSON.stringify(frozen));
+	const assistants = (request: ModelRequest) => request.messages.filter(message => message.role === 'assistant').length;
+	assert.equal(assistants(requests[2]!), assistants(requests[1]!), '纯进度消息整条瞬态移除，不新增空壳');
+});

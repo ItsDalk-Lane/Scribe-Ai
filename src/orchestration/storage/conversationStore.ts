@@ -1787,17 +1787,19 @@ export function createConversationStore(directory: string, recordMigrationChange
 				});
 				return { thread, scan, position: () => position };
 			});
-			const { requests, title, createdAt } = await collectModelTrace(logs, signal);
+			const { requests, title, createdAt, lastWarming } = await collectModelTrace(logs, signal, id);
 			const renamed = await readSmallText(titlePath(id), titleLimit * 4).catch(() => undefined);
 			const after = await traceFiles(id, signal);
 			if (files.revision === after.revision) return { files, row: { revision: files.revision,
-				session: { id, createdAt, title: renamed && renamed.length <= titleLimit ? renamed : title ?? '', requests } } };
+				session: { id, createdAt, title: renamed && renamed.length <= titleLimit ? renamed : title ?? '', requests,
+					...(lastWarming && { lastWarming }) } } };
 			files = after;
 		}
 		throw new Error('读取期间会话记录发生变化。');
 	}
 
 	const store: ConversationStore = {
+		cacheDrafts: new Set(),
 		modelTraces: {
 			async list(signal, showCached) {
 				await loadTraceIndex();

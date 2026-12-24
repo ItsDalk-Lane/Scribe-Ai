@@ -136,6 +136,28 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		baseUrls: () => settings.communication.baseUrls,
 		protocols: () => settings.communication.protocols,
 		modelOverrides: () => settings.modelOverrides,
+		promptCache: () => settings.promptCache,
+		buildId: pluginBuildId(manifest),
+		isModelRouteUsable: (providerId, model) => isModelAvailable(settings, { providerId, model }, baseModels.modelType),
+		routeAuthDigest: (providerId, model) => {
+			// 仅用于内存比对凭据与代理是否变化，绝不落盘任何密钥或原文；无法读取密钥存储时抛错让保温侧禁用而不阻断主请求。
+			const secretDigest = (id: string | undefined) => {
+				if (!id) return '';
+				const secret = app.secretStorage.getSecret(id);
+				return secret ? createHash('sha256').update(secret).digest('hex') : '';
+			};
+			const credentialId = settings.communication.credentialIds[providerId];
+			const proxyId = settings.communication.proxyCredentialId;
+			return createHash('sha256').update(JSON.stringify([
+				'warm-auth-v1', providerId, model,
+				settings.communication.baseUrls[providerId] ?? '',
+				settings.communication.protocols[providerId] ?? '',
+				credentialId ?? '', secretDigest(credentialId),
+				settings.communication.proxyUrl ?? '', proxyId ?? '', secretDigest(proxyId),
+				settings.modelOverrides[providerId]?.[model]?.baseUrl ?? '',
+				settings.modelOverrides[providerId]?.[model]?.protocol ?? '',
+			])).digest('hex');
+		},
 		publicCatalogCache,
 		catalogProtocol: (providerId, model) => runtimeCatalog.active()
 			? runtimeCatalog.protocol(providerId, model) : modelCatalog.protocol(providerId, model),

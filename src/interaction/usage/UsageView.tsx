@@ -23,8 +23,8 @@ export const USAGE_VIEW = 'scribe-usage-view';
 export const USAGE_VIEW_ICON = 'chart-column-decreasing';
 export const usageViewTitle = () => usageSettingsText().title;
 
-function UsagePage({ ledger, traces, app, providerLabel }: {
-	ledger: UsageLedger; traces?: ModelTraces; app: ScribeAiPlugin['app']; providerLabel: (id: string) => string;
+function UsagePage({ ledger, traces, app, providerLabel, currentBootId }: {
+	ledger: UsageLedger; traces?: ModelTraces; app: ScribeAiPlugin['app']; providerLabel: (id: string) => string; currentBootId?: string;
 }) {
 	const { text } = useUsageLocale();
 	const [records, setRecords] = useState<readonly UsageRecord[]>();
@@ -80,6 +80,7 @@ function UsagePage({ ledger, traces, app, providerLabel }: {
 				: <UsageBarChart buckets={full.buckets} granularity={window.granularity} metric={metric} />}
 		</section>}
 		{traces && <UsageTrace app={app} traces={traces} revision={records} providerLabel={providerLabel} ledgerTokens={shown.tokens}
+			currentBootId={currentBootId}
 			filter={{ ...scope, ...(range.preset === 'all' && !selectedWindow && { start: 0 }), ...selectedWindow }} />}
 	</div>;
 }
@@ -89,7 +90,8 @@ function UsageContent({ plugin }: { plugin: ScribeAiPlugin }) {
 	const label = (id: string) => settings.communication.providerNames[id] ?? settings.customProviders[id]?.label
 		?? communication.models.providers().find((provider) => provider.id === id)?.label ?? id;
 	return <UsageLocaleProvider><UsageHoverProvider>
-		<UsagePage ledger={usageLedger} traces={orchestration?.conversations.modelTraces} app={plugin.app} providerLabel={label} />
+		<UsagePage ledger={usageLedger} traces={orchestration?.conversations.modelTraces} app={plugin.app} providerLabel={label}
+			currentBootId={communication.models.runtimeInstanceId} />
 	</UsageHoverProvider></UsageLocaleProvider>;
 }
 

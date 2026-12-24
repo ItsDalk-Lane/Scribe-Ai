@@ -431,6 +431,7 @@ export type ConversationAudit =
 	| { kind: 'model-usage-checkpoint'; at: number; requestId: string; send: number; attempt: number; receipt: ModelUsageReceipt }
 	| { kind: 'media-usage'; at: number; requestId: string; send: number; receipt: ModelUsageReceipt; rawUsage?: unknown }
 	| { kind: 'prompt-sources'; at: number; requestId: string; send?: number; sections: import('./orchestration/context/promptXml').PromptSection[] }
+	| { kind: 'prefix-break'; at: number; requestId: string; sessionId: string; reason: 'static' | 'system' | 'tools' | 'history' | 'shrink'; atMessage?: number }
 	| { kind: 'command'; at: number; callId: string; tool: string; command: string; startedAt: number; status: string; facts: ToolExecutionFacts; changedPaths: string[]; observation: 'compared' | 'incomplete' | 'read-only' }
 	| { kind: 'side-queue'; at: number; messageId: string; sideId?: string; phase: 'transferred' | 'accepted' | 'consumed' | 'failed'; reason?: string }
 	| (ToolCompletionFacts & { kind: 'tool'; at: number; callId: string; tool: string; phase: 'start' | 'end'; input?: unknown;
@@ -717,13 +718,43 @@ export interface ToolDefinition extends ToolSpec, ToolMetadata {
 
 /* ───────────── 模型 ───────────── */
 
+export interface PrefixDiagnosticHost {
+	sessionId: string;
+	previousBaseline?: import('./communication/prefixStability').SavedPrefixBaseline;
+	hadInvalidBaseline?: boolean;
+	hasPriorHistory?: boolean;
+	previousWarming?: import('./communication/cacheWarmer').SavedCacheWarmingEvent;
+	/** 最近一次同会话主请求的实际派发时刻（含失败请求），仅本地诊断用。 */
+	lastDispatchAt?: number;
+	/** 最近一次成功保温的时刻（跨重启保留，仅本地诊断用）。 */
+	lastWarmedAt?: number;
+	onBaselineCommitted?: (baseline: import('./communication/prefixStability').SavedPrefixBaseline) => void;
+	onDispatch?: (at: number) => void;
+	onWarmingEvent?: (event: import('./communication/cacheWarmer').SavedCacheWarmingEvent) => void;
+	canWarm?: () => boolean;
+	recordDiagnostic(diagnostic: import('./communication/prefixStability').SavedPrefixDiagnostic): Promise<void>;
+	recordWarming(event: import('./communication/cacheWarmer').SavedCacheWarmingEvent): Promise<void>;
+}
+
 export interface ModelRequest {
+	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
+	/** 长期记忆只记录引用与版本，不保存正文。 */
+	memoryTrace?: import('./orchestration/memory/render').MemoryTrace[];
+	memoryWrite?: true;
+	/** 提示中包含授权检索到的本地原文；没有会话记录接管时，独立调用轨迹只保留发送元数据。 */
+	containsLocalEvidence?: true;
 	focusedTools?: true;
 	calculationDelivery?: true;
+	/** 主会话前缀稳定性诊断与缓存保温状态宿主；子代理、侧聊与辅助调用不提供。 */
+	prefixDiagnostic?: PrefixDiagnosticHost;
+	/** 空闲缓存保温重放前的非交互式权限与路由复核；不得弹窗或绕过权限。 */
+	revalidateForWarming?: (address: string) => Promise<boolean>;
 	/** Local bookkeeping carried through SDK callbacks in the Electron renderer. */
 	diagnosticOwner?: string;
 	requestCapture?: import('./communication/diagnostics').RequestCapture;
 	onDispatch?: (address: string, send: number) => Promise<void>;
+	/** 请求实际发出后提交本轮规划的工具声明窗口；试组装或发送前失败不会调用。返回的写入需要等完成。 */
+	commitTools?: () => void | Promise<void>;
 	auditApprovalId?: string;
 	beforeSend?: (address: string, destinationFingerprint?: string) => Promise<void>;
 	/** 地址及授权检查通过，即将向模型发出网络请求。 */
@@ -1311,6 +1342,18 @@ export interface ModelService {
 	/** 用量回调更新当前尝试的累计快照，同一次请求的多次回调只保留最新值。 */
 	send(request: ModelRequest, onUsage?: (usage: ModelUsageReceipt) => void): Promise<ModelResponse>;
 	stream(request: ModelRequest, onUsage?: (receipt: ModelUsageReceipt) => void): ModelStream;
+	/** 当前模型服务实例的启动标识，用于区分重启前后的保温与诊断记录。 */
+	readonly runtimeInstanceId?: string;
+	/** 读取当前进程内空闲缓存保温状态（仅内存元数据，不含正文或凭据）。 */
+	cacheWarmingStatus?(): import('./communication/cacheWarmer').CacheWarmingRuntimeStatus;
+	/** 订阅空闲缓存保温状态变更（供设置界面刷新）。 */
+	subscribeCacheWarming?(listener: () => void): () => void;
+	/** 主动取消待触发或进行中的缓存保温（关闭开关、变更设置、切换或删除会话、权限变化时调用）。 */
+	cancelCacheWarming?(reason?: import('./communication/cacheWarmer').CacheWarmingReason, sessionId?: string): void;
+	/** 清理指定会话的内存前缀基准与保温记录（删除会话时调用）。 */
+	resetPrefixSession?(sessionId: string): void;
+	/** 卸载或停止服务时释放定时器与在途保温请求。 */
+	dispose?(): void;
 	/** 上传文档到服务商的 Files API，供随后的独立解析请求按 file_id 引用。 */
 	uploadFile?(request: FileUploadRequest): Promise<UploadedFile>;
 }
@@ -1592,6 +1635,10 @@ export type MainConversationEntry =
 	| { type: 'history-summary'; taskId: string; summary: HistorySummary }
 	| { type: 'run-summary'; taskId: string; summary: RunSummary }
 	| { type: 'prompt-context'; taskId: string; checkpoint: import('./orchestration/context/promptContext').PromptCheckpoint }
+	| { type: 'tool-window'; taskId: string; window: import('./tools/toolWindow').SavedToolWindow }
+	| { type: 'context-delivery'; taskId: string; delivery: import('./orchestration/context/contextDelivery').SavedContextDelivery }
+	| { type: 'prefix-diagnostic'; taskId: string; diagnostic: import('./communication/prefixStability').SavedPrefixDiagnostic }
+	| { type: 'cache-warming'; taskId: string; event: import('./communication/cacheWarmer').SavedCacheWarmingEvent }
 	| { type: 'video-item' | 'pdf-item' | 'file-item'; taskId: string; item: SavedMediaAnalysisItem }
 	| { type: 'video-analysis'; taskId: string; content: string; sources?: VideoSourceKind[]; keys?: string[] }
 	| { type: 'file-analysis'; taskId: string; content: string; includesPdf?: boolean; includesImages?: boolean; keys?: string[] }
@@ -1799,6 +1846,17 @@ export interface ConversationSnapshot {
 	runs: SavedRun[];
 	queue?: QueuedMessage[];
 	manualCompaction?: HistorySummary;
+	/** 本会话最近一次确认成功的主会话请求前缀候选基准（不可逆分段指纹，不随分叉继承）。 */
+	prefixBaseline?: import('./communication/prefixStability').SavedPrefixBaseline;
+	/** 本会话最近一次实际派发的主会话请求时刻（含失败、取消等未确认请求）。 */
+	prefixDispatchAt?: number;
+	lastWarmedAt?: number;
+	/** 本会话存在格式损坏或版本不兼容的旧前缀基准，供首次重建时避免误报。 */
+	hadInvalidPrefixBaseline?: true;
+	/** 本会话在无 P2 前缀基准前已有实际主会话记录（旧会话），供首次重建时避免误报。 */
+	hasPriorMainRequest?: true;
+	/** 本会话最近一次非敏感缓存保温生命周期事件。 */
+	lastCacheWarming?: import('./communication/cacheWarmer').SavedCacheWarmingEvent;
 }
 
 export interface ConversationSummary {
@@ -2208,9 +2266,21 @@ export interface ScribeSettings {
 	/** 自建服务商（自定义端点 / 本地模型）：label、地址与协议由用户填写 */
 	customProviders: Record<string, CustomProviderSettings>;
 	communication: CommunicationSettings;
+	/** 提示词前缀缓存：retention 缓存档位（缺省 short，long 为 1 小时档）；warming 空闲保温开关（缺省关闭）。 */
+	promptCache?: { retention?: 'short' | 'long' | 'none'; warming?: boolean };
 }
 
 export interface ScribeServices {
+	embeddings: import('./orchestration/semantic/backend').EmbeddingService;
+	/** 本地知识库宿主；SQLite 不可用时返回不可用诊断，不影响聊天与其他功能。 */
+	knowledge: import('./orchestration/knowledgeHost').KnowledgeHost;
+	localSearch: import('./orchestration/semantic/sourceIndex').SourceIndex;
+	memory: import('./orchestration/semantic/sourceIndex').SourceIndex;
+	retrieval: import('./orchestration/semantic/service').Retrieval;
+	longTermMemory?: import('./orchestration/memory/runtime').LongTermMemoryService;
+	memoryRetrospective?: import('./orchestration/memory/retrospective').MemoryRetrospectiveService;
+	memoryConsolidation?: import('./orchestration/memory/consolidation').MemoryConsolidationService;
+	memoryConsolidationTrigger?: import('./orchestration/memory/consolidationTrigger').MemoryConsolidationTrigger;
 	mediaVideos?: import('./orchestration/mediaVideoJobs').MediaVideoJobs;
 	app: App;
 	settings: ScribeSettings;

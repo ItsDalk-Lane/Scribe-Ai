@@ -967,9 +967,16 @@ export function createSessionController(
 	const savedModes = new Map<string, ExecutionMode>();
 	const savedMode = (id: string) => localState?.savedExecutionMode(id) ?? savedModes.get(id);
 	const modeFor = (id: string) => savedMode(id) ?? 'ask';
+	const canWarmConversation = (id: string, expectedMode?: ExecutionMode) => {
+		const key = id.toLowerCase();
+		if (disposed || deleting.has(key) || archiving.has(key) || conversationIsBusy(key)) return false;
+		if (expectedMode !== undefined && savedMode(id) !== undefined && savedMode(id) !== expectedMode) return false;
+		return true;
+	};
 	async function saveMode(id: string, mode: ExecutionMode, check?: () => void) {
 		if (localState) await localState.saveExecutionMode(mode, id, false, check);
 		else savedModes.set(id, mode);
+		models?.cancelCacheWarming?.('permission-invalid', id);
 	}
 	const saveApprovalMode: SaveApprovalMode = async (id, taskId, mode) => {
 		await saveMode(id, mode);
@@ -1036,6 +1043,7 @@ export function createSessionController(
 				if (conversationIsBusy(key) || subagents.busy(id) || shellJobs?.list(id).some(({ status }) => status === 'running' || status === 'stopping')) {
 					throw new Error('运行中的对话不能归档。');
 				}
+				models?.cancelCacheWarming?.('session-switched', id);
 			}
 			await conversations.setArchived(id, archived, expected, check);
 		} finally {
@@ -1067,6 +1075,7 @@ export function createSessionController(
 		activity.conversationDeleted(id);
 		subagents.forget(id);
 		shellJobs?.forgetConversation(id);
+		models?.resetPrefixSession?.(id);
 		await onConversationDeleted?.(id);
 	}
 	async function removeConversation(id: string, expected?: ConversationSummary) {
@@ -1781,7 +1790,7 @@ export function createSessionController(
 				const task = { ...createTask({ ...run.request, refs }), id: taskId };
 				return runTask(task, app, settings, runtime, conversations, restoredModel(run.model), signal, activityObserver(observer, task.request.conversationId), {
 					managed, restored: { run, conversation }, steering, rememberConversation,
-					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(),
+					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(), knowledge, canWarmConversation,
 				});
 			});
 		},
@@ -1795,6 +1804,7 @@ export function createSessionController(
 		},
 		dispose() {
 			disposed = true;
+			models?.cancelCacheWarming?.('unload');
 			turnEndListeners.clear();
 			for (const { controller } of active.values()) controller.abort(pauseRun);
 			closeSideChats.forEach((close) => { void close(); });

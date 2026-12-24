@@ -32,6 +32,16 @@ export function normalizeSkillSettings(raw?: Partial<SkillSettings>): SkillSetti
 	};
 }
 
+export function normalizePromptCacheSettings(raw: unknown): ScribeSettings['promptCache'] {
+	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+	const item = raw as { retention?: unknown; warming?: unknown };
+	const retention = item.retention === 'short' || item.retention === 'long' || item.retention === 'none'
+		? item.retention : undefined;
+	const warming = item.warming === true ? true : undefined;
+	if (!retention && !warming) return undefined;
+	return { ...(retention && { retention }), ...(warming && { warming }) };
+}
+
 export const DEFAULT_SETTINGS: ScribeSettings = {
 	providerId: '',
 	model: '',
@@ -311,6 +321,7 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 			baseUrls: strings(stored.communication?.baseUrls),
 			protocols: strings(stored.communication?.protocols),
 		},
+		...(normalizePromptCacheSettings(stored.promptCache) && { promptCache: normalizePromptCacheSettings(stored.promptCache) }),
 	};
 	if ((!providerId && !model) || !isProviderEnabled(settings, providerId) || configuredModelType(settings, providerId, model) !== 'text') {
 		reconcileDefaultModel(settings);

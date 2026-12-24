@@ -476,6 +476,9 @@ export default class ScribeAiPlugin extends Plugin {
 				Object.assign(settings, selected);
 			}
 		});
+		this.services.communication.models.cancelCacheWarming?.('settings-changed');
+		this.services.retrieval?.modelsChanged();
+		this.services.knowledge?.modelsChanged();
 	}
 
 	async saveProviderAvailability(providerId: string, enabled: boolean): Promise<void> {
@@ -487,6 +490,27 @@ export default class ScribeAiPlugin extends Plugin {
 			await this.writeSettings(next);
 			settings.disabledProviderIds = next.disabledProviderIds;
 			reconcileDefaultModel(settings, communication.models.modelType);
+		});
+		this.services.communication.models.cancelCacheWarming?.('settings-changed');
+		this.services.retrieval?.modelsChanged();
+		this.services.knowledge?.modelsChanged();
+	}
+
+	async savePromptCacheSettings(update: (current: NonNullable<ScribeSettings['promptCache']>) => ScribeSettings['promptCache']): Promise<void> {
+		await this.enqueueSettingsSave(async () => {
+			const { settings, communication } = this.services;
+			const previous = normalizePromptCacheSettings(settings.promptCache);
+			const next = normalizePromptCacheSettings(update({ ...previous }));
+			const nextSettings: ScribeSettings = { ...settings };
+			if (next) nextSettings.promptCache = next;
+			else delete nextSettings.promptCache;
+			await this.writeSettings(nextSettings);
+			if (next) settings.promptCache = next;
+			else delete settings.promptCache;
+			if (next?.warming !== true) communication.models.cancelCacheWarming?.('disabled');
+			else if ((next.retention ?? 'short') !== (previous?.retention ?? 'short')) {
+				communication.models.cancelCacheWarming?.('settings-changed');
+			}
 		});
 	}
 
@@ -501,6 +525,7 @@ export default class ScribeAiPlugin extends Plugin {
 			retireProxyCredential(previousId, updated, this.app.secretStorage);
 			Object.assign(settings.communication, updated);
 			communication.transport.configure(settings.communication);
+			communication.models.cancelCacheWarming?.('settings-changed');
 		});
 	}
 
@@ -518,6 +543,7 @@ export default class ScribeAiPlugin extends Plugin {
 			const { settings } = this.services;
 			await this.writeSettings({ ...settings, mcp });
 			settings.mcp = mcp;
+			this.services.communication.models.cancelCacheWarming?.('permission-invalid');
 		});
 	}
 

@@ -19,6 +19,7 @@ import type {
 	Provider,
 	SimpleStreamOptions,
 	ThinkingLevel,
+	CacheRetention,
 } from '@earendil-works/pi-ai';
 import { builtinModels } from '@earendil-works/pi-ai/providers/all';
 import { registerLazyOAuthFlows } from '@earendil-works/pi-ai/lazy-oauth';
@@ -321,6 +322,7 @@ class PiModelStream implements ModelStream {
 		private pdfInput: boolean,
 		private publishUsage: ((receipt: import('../types').ModelUsageReceipt) => Promise<void>) | undefined,
 		private onOutcome?: (outcome: { status: 'ended' | 'limit' | 'failed' | 'cancelled'; output?: string; error?: string }) => void,
+		private onFinalize?: (outcome: { status: 'ended' | 'limit' | 'failed' | 'cancelled'; response?: ModelResponse }) => Promise<void> | void,
 	) {}
 
 	private close() {
@@ -375,14 +377,16 @@ class PiModelStream implements ModelStream {
 				: response.stopReason === 'error' ? 'failed'
 					: result.stopReason === 'limit' ? 'limit' : 'ended';
 			this.onOutcome?.({ status: outcomeStatus, output: result.content, error: response.errorMessage });
-			if (!this.structuredOutput) return result;
-			if (result.stopReason === 'end' && !result.toolCalls.length) {
+			if (this.structuredOutput && result.stopReason === 'end' && !result.toolCalls.length) {
 				try { JSON.parse(result.content); } catch { throw new Error('模型未返回有效的结构化 JSON。'); }
 			}
-			return { ...result, structuredOutput: true };
+			try { await this.onFinalize?.({ status: outcomeStatus, response: result }); } catch { /* 诊断收尾不得阻断主请求 */ }
+			return this.structuredOutput ? { ...result, structuredOutput: true } : result;
 		} catch (cause) {
 			const cancelled = this.controller.signal.aborted;
-			this.onOutcome?.({ status: cancelled ? 'cancelled' : 'failed', error: cause instanceof Error ? cause.message : String(cause) });
+			const status = cancelled ? 'cancelled' : 'failed';
+			this.onOutcome?.({ status, error: cause instanceof Error ? cause.message : String(cause) });
+			try { await this.onFinalize?.({ status }); } catch { /* 诊断收尾不得阻断主请求 */ }
 			throw cause;
 		} finally {
 			this.close();
@@ -514,6 +518,18 @@ interface ModelServiceOptions {
 	protocols?: () => Record<string, string>;
 	/** 每模型覆盖配置，优先级高于服务商级 baseUrls/protocols */
 	modelOverrides?: () => Record<string, Record<string, ModelOverride>>;
+	/** 前缀缓存偏好：retention 映射服务商缓存档位（缺省 short）；warming 为空闲保温开关（缺省关闭）。 */
+	promptCache?: () => { retention?: CacheRetention; warming?: boolean } | undefined;
+	/** 运行时核验模型与服务商是否仍可用，防止保温重放已停用或切换的路由。 */
+	isModelRouteUsable?: (providerId: string, model: string) => boolean;
+	/** 路由连接与凭据的不可逆摘要（仅内存比对，不落盘），用于检测凭据或代理变化后立即终止保温。 */
+	routeAuthDigest?: (providerId: string, model: string) => string | undefined;
+	/** 服务实例启动标识，用于区分重启前后的保温与前缀基准记录（测试可注入）。 */
+	runtimeInstanceId?: string;
+	/** 插件构建标识（随本地诊断记录保存，不注入模型输入）。 */
+	buildId?: string;
+	/** 自定义时钟（测试可注入）。 */
+	now?: () => number;
 	/** 自建服务商（自定义端点/本地模型）：按设置现算，模型 ID 由用户手填 */
 	customProviders?: () => CustomProviderDef[];
 	/** 跨服务实例共享的第三方模型目录缓存（含内存/磁盘与 ETag 条件请求）。 */
@@ -528,10 +544,174 @@ interface ModelServiceOptions {
 		kind: import('../types').ModelUsageKind; status: 'ended' | 'limit' | 'failed' | 'cancelled';
 		httpStatus?: number; receipt: import('../types').ModelUsageReceipt;
 		system?: string; messages: ReadonlyArray<{ role: string; content: string }>; output?: string; error?: string;
+		redactContent?: boolean;
 	}) => Promise<void>;
 }
 
 /** pi-ai 负责全部内置 Provider 的协议与能力差异，本层只转换插件契约并注入连接条件。 */
+function parseWireBody(body: unknown): Record<string, unknown> | undefined {
+	if (body === undefined || body === null) return undefined;
+	if (typeof body === 'string') {
+		try { const parsed: unknown = JSON.parse(body); return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined; }
+		catch { return undefined; }
+	}
+	if (Buffer.isBuffer(body)) {
+		try { const parsed: unknown = JSON.parse(body.toString('utf8')); return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : undefined; }
+		catch { return undefined; }
+	}
+	if (typeof body === 'object' && !Array.isArray(body)) return body as Record<string, unknown>;
+	return undefined;
+}
+
+interface ThreadMirrorState {
+	/** 上一次实际发送请求转换后的消息数与归一化消息哈希，用来判断 SDK 线程是否仍可续接。 */
+	messageCount: number;
+	messagesHash: string;
+	blockCounts: number[];
+	totalBytes: number;
+	/** 上一次请求的 pi 上下文快照（仅哈希与条数在内存保留），用于无转换误差地确认逻辑前缀未变。 */
+	contextCount: number;
+	contextHash: string;
+	/** SDK 线程指纹同样覆盖系统、工具、关键选项与原始上下文；这些变化时不能假定仍会续接。 */
+	systemHash: string;
+	toolsHash: string;
+	optionHashes: Record<string, string>;
+	requestKey: string;
+}
+
+function hashPiContextMessages(messages: readonly PiMessage[]): string {
+	const payload = JSON.stringify(messages, (key, value: unknown) => key === 'timestamp' ? undefined : value);
+	return createHash('sha256').update(payload).digest('hex').slice(0, 32);
+}
+
+/** 预测 pi 上下文按 Anthropic 协议转换后的消息块位置（只保留角色与块是否可标记，不保存正文）。 */
+function predictAnthropicMessages(messages: readonly PiMessage[], model: Model<Api>): { role: string; blocks: boolean[] }[] {
+	const out: { role: string; blocks: boolean[] }[] = [];
+	const compat = model.compat as Record<string, unknown> | undefined;
+	const allowEmptySignature = compat?.allowEmptySignature === true;
+	for (let index = 0; index < messages.length; index++) {
+		const raw = messages[index] as unknown as Record<string, unknown>;
+		const role = raw.role;
+		if (role === 'system') {
+			const text = typeof raw.content === 'string' ? raw.content : '';
+			if (text.trim()) out.push({ role: 'system', blocks: [true] });
+			continue;
+		}
+		if (role === 'user') {
+			const content = raw.content;
+			if (typeof content === 'string') {
+				if (content.trim()) out.push({ role: 'user', blocks: [true] });
+				continue;
+			}
+			if (Array.isArray(content)) {
+				const blocks: boolean[] = [];
+				for (const item of content) {
+					if (!item || typeof item !== 'object') continue;
+					const entry = item as Record<string, unknown>;
+					if (entry.type === 'text') { if (typeof entry.text === 'string' && entry.text.trim()) blocks.push(true); }
+					else blocks.push(true);
+				}
+				if (blocks.length) out.push({ role: 'user', blocks });
+			}
+			continue;
+		}
+		if (role === 'assistant') {
+			const content = Array.isArray(raw.content) ? raw.content as unknown[] : [];
+			const sameModel = raw.provider === model.provider && raw.api === model.api && raw.model === model.id;
+			const blocks: boolean[] = [];
+			for (const item of content) {
+				if (!item || typeof item !== 'object') continue;
+				const block = item as Record<string, unknown>;
+				if (block.type === 'text') {
+					if (typeof block.text === 'string' && block.text.trim()) blocks.push(true);
+				} else if (block.type === 'thinking') {
+					if (!sameModel) continue;
+					if (block.redacted || (typeof block.thinkingSignature === 'string' && block.thinkingSignature.trim())) {
+						blocks.push(false);
+						continue;
+					}
+					if (typeof block.thinking !== 'string' || !block.thinking.trim()) continue;
+					blocks.push(allowEmptySignature ? false : true);
+				} else blocks.push(true);
+			}
+			if (blocks.length) out.push({ role: 'assistant', blocks });
+			continue;
+		}
+		if (role === 'toolResult') {
+			const blocks: boolean[] = [];
+			let j = index;
+			const extras: boolean[] = [];
+			while (j < messages.length && (messages[j] as unknown as Record<string, unknown>).role === 'toolResult') {
+				const msg = messages[j] as unknown as Record<string, unknown>;
+				blocks.push(true);
+				if (msg.isError === true && Array.isArray(msg.content)) {
+					const images = msg.content.filter((item) => item && typeof item === 'object' && (item as Record<string, unknown>).type === 'image').length;
+					if (images) { extras.push(true); for (let n = 0; n < images; n++) extras.push(true); }
+				}
+				j++;
+			}
+			out.push({ role: 'user', blocks: [...blocks, ...extras] });
+			index = j - 1;
+		}
+	}
+	return out;
+}
+
+function wireTransportInfo(body: unknown, api: string): { transport?: PrefixTransport; wireMessageCount?: number; record?: Record<string, unknown> } {
+	const record = parseWireBody(body);
+	if (!record) return {};
+	const list = Array.isArray(record.messages) ? record.messages
+		: Array.isArray(record.input) ? record.input
+			: typeof record.input === 'string' ? [record.input] : undefined;
+	const wireMessageCount = list?.length;
+	if (api === 'anthropic-messages') {
+		const thread = record.thread;
+		const type = thread && typeof thread === 'object' && !Array.isArray(thread) ? (thread as { type?: unknown }).type : undefined;
+		const transport: PrefixTransport = type === 'continue' ? 'thread-continue' : type === 'create' ? 'thread-create' : 'full';
+		return { transport, ...(wireMessageCount !== undefined && { wireMessageCount }), record };
+	}
+	if (typeof record.previous_response_id === 'string' && record.previous_response_id.length > 0) {
+		return { transport: 'thread-continue', ...(wireMessageCount !== undefined && { wireMessageCount }), record };
+	}
+	return { transport: 'full', ...(wireMessageCount !== undefined && { wireMessageCount }), record };
+}
+
+/** 从最终实际发送体提取传输方式与真实写入的断点位置（线程增量会把位置映射回完整逻辑输入）。 */
+function wireBreakpointEvidence(body: unknown, api: string, prepared: PreparedPrefixInput | undefined, logicalBody: unknown): {
+	transport?: PrefixTransport;
+	wireMessageCount?: number;
+	cacheBreakpoints?: SavedCacheBreakpoint[];
+} {
+	const info = wireTransportInfo(body, api);
+	if (!info.transport || api !== 'anthropic-messages' || !info.record) {
+		return { ...(info.transport && { transport: info.transport }), ...(info.wireMessageCount !== undefined && { wireMessageCount: info.wireMessageCount }) };
+	}
+	const wireBreakpoints = extractAnthropicCacheBreakpoints(info.record).slice(0, 8);
+	if (info.transport !== 'thread-continue' || !prepared) {
+		return { transport: info.transport, ...(info.wireMessageCount !== undefined && { wireMessageCount: info.wireMessageCount }),
+			cacheBreakpoints: wireBreakpoints };
+	}
+	// 线程续接只发送完整输入的后缀：按归一化消息哈希对齐到逻辑位置，映射失败时不记录不可信断点。
+	const wirePrepared = preparePrefixPayload(info.record, { api });
+	if (!wirePrepared || wirePrepared.messageCount > prepared.messageCount) {
+		return { transport: info.transport, ...(info.wireMessageCount !== undefined && { wireMessageCount: info.wireMessageCount }), cacheBreakpoints: [] };
+	}
+	const offset = prepared.messageCount - wirePrepared.messageCount;
+	const matches = wirePrepared.itemHashes.every((hash, index) => prepared.itemHashes[offset + index] === hash);
+	if (!matches || !prepared.itemBlockCounts) {
+		return { transport: info.transport, ...(info.wireMessageCount !== undefined && { wireMessageCount: info.wireMessageCount }), cacheBreakpoints: [] };
+	}
+	const blockOffset = prepared.itemBlockCounts.slice(0, offset).reduce((sum, count) => sum + count, 0);
+	const mapped = wireBreakpoints.map((breakpoint): SavedCacheBreakpoint | undefined => {
+		if (breakpoint.segment !== 'messages') return breakpoint;
+		const position = breakpoint.position + blockOffset;
+		const fingerprint = anthropicBlockFingerprint(logicalBody, position);
+		return fingerprint ? { ...breakpoint, position, fingerprint } : undefined;
+	}).filter((breakpoint): breakpoint is SavedCacheBreakpoint => breakpoint !== undefined);
+	return { transport: info.transport, ...(info.wireMessageCount !== undefined && { wireMessageCount: info.wireMessageCount }),
+		cacheBreakpoints: mapped.slice(0, 8) };
+}
+
 export function createModelService(
 	credentials: CredentialStore,
 	transport: Transport,
@@ -547,7 +727,94 @@ export function createModelService(
 			return access(path).then(() => true, () => false);
 		},
 	} });
+	const builtinProviderIds = new Set(models.getProviders().map((provider) => provider.id));
+	const extraProviderIds = new Set(EXTRA_PROVIDERS.map((provider) => provider.id));
+	const additionalProviderIds = new Set((serviceOptions.additionalProviders ?? []).map((provider) => provider.id));
 	const bundledFileModel = models.getModel(FILE_PARSING_MODEL.providerId, FILE_PARSING_MODEL.model);
+	const runtimeInstanceId = serviceOptions.runtimeInstanceId ?? randomUUID();
+	const buildId = serviceOptions.buildId ?? 'unknown';
+	const now = serviceOptions.now ?? (() => Date.now());
+	const warmExpectedBases = new WeakMap<CacheWarmingCaptureMeta, URL | undefined>();
+	// 空闲缓存保温：重放走干净选项（剥离原请求捕获、用量、前缀追踪），但仍通过安全地址与非交互权限核验。
+	const cacheWarmer = new CacheWarmer({
+		enabled: () => serviceOptions.promptCache?.()?.warming === true,
+		bootId: runtimeInstanceId,
+		now,
+		replay: (warmModel, warmContext, warmOptions, meta, guard) => {
+			const warmController = new AbortController();
+			const parentSignal = warmOptions.signal;
+			const onWarmAbort = () => warmController.abort(parentSignal?.reason);
+			if (parentSignal?.aborted) onWarmAbort();
+			else parentSignal?.addEventListener('abort', onWarmAbort, { once: true });
+			const expectedBase = meta ? warmExpectedBases.get(meta) : undefined;
+			let blockedReason: CacheWarmingReason | undefined;
+			const warmConfirmation: ModelRequestConfirmation = {
+				expectedBase,
+				controller: warmController,
+				beforeSend: async (address: string) => {
+					if (serviceOptions.promptCache?.()?.warming !== true) {
+						blockedReason = 'disabled';
+						throw new Error('缓存保温已关闭。');
+					}
+					const revalidate = guard ?? meta?.revalidate;
+					if (revalidate) {
+						let check: { ok: true } | { ok: false; reason: CacheWarmingReason };
+						try {
+							check = await revalidate(address);
+						} catch {
+							check = { ok: false, reason: 'permission-invalid' };
+						}
+						if (!check.ok) {
+							blockedReason = check.reason;
+							throw new Error(`Cache warming blocked: ${check.reason}`);
+						}
+					}
+				},
+			};
+			const warmFetch: typeof fetch = async (input, init) => {
+				const url = new URL(input instanceof Request ? input.url : input);
+				if (warmModel.api === 'anthropic-messages' && url.pathname.endsWith('/v1/oauth/token') && isSecureServiceUrl(url)) {
+					return transport.fetch(input, init);
+				}
+				if (transport.fetch === nodeFetch) {
+					return modelNodeFetch(input, { ...init, signal: warmController.signal }, warmConfirmation);
+				}
+				await confirmModelRequest(url, warmConfirmation);
+				warmController.signal.throwIfAborted();
+				return transport.fetch(input, { ...init, signal: warmController.signal });
+			};
+			bindRequestConfirmation(warmConfirmation);
+			const stream = models.streamSimple(warmModel, warmContext, {
+				...warmOptions,
+				signal: warmController.signal,
+				onResponse: undefined,
+				onProviderStreamEvent: undefined,
+				...(warmModel.api === 'bedrock-converse-stream' ? {} : { fetch: warmFetch }),
+			});
+			const cleanupWarm = () => {
+				parentSignal?.removeEventListener('abort', onWarmAbort);
+				releaseRequestConfirmation(warmController.signal);
+			};
+			return {
+				result: () => stream.result().finally(cleanupWarm),
+				blockedReason: () => blockedReason,
+			};
+		},
+	});
+	// 前缀稳定性可观测：仅对实际派发的主会话请求按分段指纹比对并持久化基准。
+	const prefixTracker = new PrefixTracker();
+	// 镜像 pi-ai 进程内线程续接状态，用来在发请求前判断是否需要本次改走全量；只保留哈希与计数。
+	const threadMirrors = new Map<string, ThreadMirrorState>();
+	// 同一进程启动内已向某会话回报过“已重启”，后续失败重试不再持续误报。
+	const prefixBootSeen = new Map<string, string>();
+	const rememberThreadMirror = (sessionId: string, state: ThreadMirrorState): void => {
+		threadMirrors.delete(sessionId);
+		threadMirrors.set(sessionId, state);
+		while (threadMirrors.size > 128) {
+			const oldest = threadMirrors.keys().next().value;
+			if (oldest !== undefined) threadMirrors.delete(oldest);
+		}
+	};
 	for (const provider of serviceOptions.additionalProviders ?? []) models.setProvider(provider);
 	// 目录外第一方服务商：带完整元数据注册成普通 Provider，与内置服务商共用请求/覆盖/聚合逻辑
 	const zeroCost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -1064,22 +1331,255 @@ export function createModelService(
 		};
 		let unrecordedSend = 0;
 		let latestDispatch = -1;
+		const prefixHost = request.prefixDiagnostic;
+		const routeKey = prefixRouteKey({
+			providerId: request.providerId,
+			model: model.id,
+			api: model.api,
+			baseUrl: connection.baseUrl,
+		});
+		const promptCacheAtStart = serviceOptions.promptCache?.();
+		const initialRetention = promptCacheAtStart?.retention ?? 'short';
+		const warmingEnabledAtStart = Boolean(prefixHost && promptCacheAtStart?.warming === true);
+		let initialAuthDigest: string | undefined;
+		let authCheckUnavailable = false;
+		// 保温关闭时不读取凭据摘要；开启时若核验钩子异常也不得妨碍主请求，仅禁止本次保温。
+		if (warmingEnabledAtStart && serviceOptions.routeAuthDigest) {
+			try {
+				initialAuthDigest = serviceOptions.routeAuthDigest(request.providerId, request.model);
+			} catch {
+				authCheckUnavailable = true;
+			}
+		}
+		if (prefixHost) {
+			if (warmingEnabledAtStart) warmingToken = cacheWarmer.beginRequest(prefixHost.sessionId);
+			else cacheWarmer.cancelForNewRequest(prefixHost.sessionId);
+		}
+		let pendingWarmingSnapshot = prefixHost ? cacheWarmer.latestSessionEvent(prefixHost.sessionId) : undefined;
+		let pendingPrefix: PreparedPrefixInput | undefined;
+		let pendingLogicalBody: unknown;
+		let pendingTransientTail: readonly string[] | undefined;
+		let currentContext: Context | undefined;
+		let currentContinuationDisabled = false;
+		let currentRequestKey: string | undefined;
+		interface PendingPrefixRecord {
+			send: number; at: number; requestId: string; attempt: number;
+			prepared: PreparedPrefixInput; wire: ReturnType<typeof wireBreakpointEvidence>;
+			previousBaseline?: SavedPrefixBaseline; previousWarming?: SavedCacheWarmingEvent;
+			previousAt?: number; warmingEnabled: boolean; retention: PrefixCacheRetention;
+			consumedWarming?: SavedCacheWarmingEvent; completed: boolean;
+			context?: Context; continuationDisabled: boolean; requestKey?: string;
+		}
+		const pendingPrefixRecords = new Map<number, PendingPrefixRecord>();
+		let latestPendingPrefixSend = -1;
+		const finalizePrefixRecord = async (send: number, outcome: {
+			status: 'ended' | 'limit' | 'failed' | 'cancelled'; response?: ModelResponse;
+		}): Promise<void> => {
+			const record = pendingPrefixRecords.get(send);
+			if (!record || record.completed) return;
+			record.completed = true;
+			pendingPrefixRecords.delete(send);
+			const host = prefixHost;
+			if (!host) return;
+			let status: PrefixOutcome;
+			if (outcome.status === 'failed') status = 'failed';
+			else if (outcome.status === 'cancelled') status = 'cancelled';
+			else {
+				// 空结果和只有失败/取消的流不能证明服务商写入了这段缓存，不推进可用候选。
+				const response = outcome.response;
+				const empty = !response || (response.content.trim() === '' && response.toolCalls.length === 0);
+				status = empty ? 'empty' : 'confirmed';
+			}
+			const confirmed = status === 'confirmed';
+			const usage = reportedUsage.read();
+			const providerCache: PrefixProviderCache = {
+				...(usage.cacheRead !== undefined && { read: usage.cacheRead }),
+				...(usage.cacheWrite !== undefined && { write: usage.cacheWrite }),
+			};
+			const hasProviderCache = providerCache.read !== undefined || providerCache.write !== undefined;
+			try {
+				const committed = prefixTracker.commit(host.sessionId, record.prepared, {
+					persistedBaseline: record.previousBaseline,
+					hadInvalidBaseline: host.hadInvalidBaseline,
+					hasPriorHistory: host.hasPriorHistory,
+					requestId: record.requestId,
+					attempt: record.attempt,
+					send,
+					at: record.at,
+					bootId: runtimeInstanceId,
+					warmingEnabled: record.warmingEnabled,
+					...(record.wire.transport && { transport: record.wire.transport }),
+					...(record.wire.cacheBreakpoints !== undefined && { cacheBreakpoints: record.wire.cacheBreakpoints }),
+					confirmed,
+					...(hasProviderCache && { providerCache }),
+				});
+				const consumedWarming = record.consumedWarming;
+				const warming = summarizeWarmingForNextRequest({
+					enabledNow: serviceOptions.promptCache?.()?.warming === true,
+					currentBootId: runtimeInstanceId,
+					previousEvent: record.previousWarming,
+					previousBaseline: committed.previous,
+					inProcessEvent: consumedWarming,
+				});
+				const previous = committed.previous;
+				let restarted = previous?.bootId !== undefined ? previous.bootId !== runtimeInstanceId : undefined;
+				const seenBoot = prefixBootSeen.get(host.sessionId);
+				if (seenBoot === runtimeInstanceId) {
+					if (restarted === true) restarted = false;
+				} else {
+					prefixBootSeen.delete(host.sessionId);
+					prefixBootSeen.set(host.sessionId, runtimeInstanceId);
+					while (prefixBootSeen.size > 128) {
+						const oldest = prefixBootSeen.keys().next().value;
+						if (oldest !== undefined) prefixBootSeen.delete(oldest);
+					}
+				}
+				const transport = record.wire.transport;
+				// 连续两次新建或重建都按实际传输方式标记，不再要求前一次是续接或检测到重启。
+				const threadRebuilt = transport && previous?.transport !== undefined
+					? transport === 'thread-create' && previous.transport !== 'full'
+					: undefined;
+				const currentBreakpoints = committed.baseline.cacheBreakpoints;
+				const previousBreakpoints = previous?.cacheBreakpoints;
+				const breakpoints = currentBreakpoints?.length || previousBreakpoints?.length
+					? { ...(previousBreakpoints ? { previous: previousBreakpoints } : {}), current: currentBreakpoints ?? [],
+						lookbackPositions: ANTHROPIC_CACHE_LOOKBACK_POSITIONS }
+					: undefined;
+				const stablePrefix = record.prepared.stableMessageCount !== undefined ? {
+					messages: record.prepared.stableMessageCount,
+					...(record.prepared.stableBlockCount !== undefined && { blocks: record.prepared.stableBlockCount }),
+				} : undefined;
+				const diagnostic: SavedPrefixDiagnostic = {
+					version: PREFIX_FINGERPRINT_VERSION,
+					requestId: committed.baseline.requestId,
+					attempt: committed.baseline.attempt,
+					send: committed.baseline.send,
+					at: committed.baseline.at,
+					sessionId: host.sessionId,
+					api: model.api,
+					verdict: committed.verdict,
+					outcome: status,
+					...(confirmed && committed.baselineChanged && { baseline: committed.baseline }),
+					warming,
+					...(committed.optionsChanged.length && { options: { changed: committed.optionsChanged } }),
+					pluginBuild: buildId,
+					recordVersion: PREFIX_RECORD_VERSION,
+					cacheRetention: record.retention,
+					...(record.previousAt !== undefined && { previousAt: record.previousAt }),
+					...(committed.previousSuccessfulAt !== undefined && { previousSuccessfulAt: committed.previousSuccessfulAt }),
+					...(host.lastWarmedAt !== undefined && { lastWarmedAt: host.lastWarmedAt }),
+					...(restarted !== undefined && { restarted }),
+					...(transport !== undefined && { transport }),
+					...(threadRebuilt !== undefined && { threadRebuilt }),
+					...(record.wire.wireMessageCount !== undefined && { wireMessageCount: record.wire.wireMessageCount }),
+					logicalMessageCount: record.prepared.messageCount,
+					...(breakpoints && { breakpoints }),
+					...(committed.toolChanges && { tools: committed.toolChanges }),
+					...(committed.differences && { differences: committed.differences }),
+					...(committed.estimatedStableTokens !== undefined && { estimatedStableTokens: committed.estimatedStableTokens }),
+					...(committed.reusableStableTokens !== undefined && { reusableStableTokens: committed.reusableStableTokens }),
+					...(committed.messageReuse !== undefined && { messageReuse: committed.messageReuse }),
+					...(hasProviderCache && { providerCache }),
+					...(stablePrefix && { stablePrefix }),
+				};
+				await host.recordDiagnostic(diagnostic);
+				if (confirmed) {
+					prefixTracker.markPersisted(host.sessionId, committed.baseline);
+					host.onBaselineCommitted?.(committed.baseline);
+					if (consumedWarming && pendingWarmingSnapshot === consumedWarming) {
+						cacheWarmer.consumeSessionEvent(host.sessionId, consumedWarming);
+						pendingWarmingSnapshot = undefined;
+					}
+					if (model.api === 'anthropic-messages' && request.sessionId && record.context) {
+						if (record.wire.transport === 'thread-create' || record.wire.transport === 'thread-continue') {
+							const totalBytes = (record.prepared.systemBytes ?? 0) + (record.prepared.toolsBytes ?? 0)
+								+ (record.prepared.itemBytes?.reduce((sum, bytes) => sum + bytes, 0) ?? 0);
+							rememberThreadMirror(request.sessionId, {
+								messageCount: record.prepared.messageCount,
+								messagesHash: record.prepared.messagesHash,
+								blockCounts: [...(record.prepared.itemBlockCounts ?? [])],
+								totalBytes,
+								contextCount: record.context.messages.length,
+								contextHash: hashPiContextMessages(record.context.messages),
+								systemHash: record.prepared.systemHash,
+								toolsHash: record.prepared.toolsHash,
+								optionHashes: { ...record.prepared.optionHashes },
+								requestKey: record.requestKey ?? '',
+							});
+						} else if (record.wire.transport === 'full' && !record.continuationDisabled) {
+							threadMirrors.delete(request.sessionId);
+						}
+					}
+				}
+			} catch { /* 前缀诊断或基准落盘异常不得阻断主聊天 */ }
+			try { host.onDispatch?.(record.at); } catch { /* 诊断计时回调异常不影响主请求 */ }
+		};
+		const finalizeLatestPrefix = async (outcome: {
+			status: 'ended' | 'limit' | 'failed' | 'cancelled'; response?: ModelResponse;
+		}): Promise<void> => {
+			const latest = latestPendingPrefixSend;
+			if (latest >= 0) await finalizePrefixRecord(latest, outcome);
+			for (const [other, record] of [...pendingPrefixRecords]) {
+				if (other === latest || record.completed) continue;
+				await finalizePrefixRecord(other, { status: 'failed' });
+			}
+		};
 		const recordWire = async (outgoing: Pick<OutgoingRequest, 'address' | 'method' | 'headers' | 'body'>): Promise<TransmissionObserver> => {
 			const send = capture ? capture.sends ?? 0 : unrecordedSend++;
 			const address = outgoing.address;
+			const wireFallbackPrefix = !pendingPrefix && prefixHost
+				? preparePrefixPayload(outgoing.body, { api: model.api, route: routeKey,
+					...(pendingTransientTail?.length && { transientTail: pendingTransientTail }) }) : undefined;
+			const wireFallbackBody = !pendingPrefix ? outgoing.body : pendingLogicalBody;
 			const observe = await captureRequest(capture, { providerId: request.providerId, model: model.id, api: model.api,
 				baseUrl: connection.baseUrl, ...outgoing, source: 'wire', ...(model.api === 'bedrock-converse-stream' && { policy: 'bedrock-sdk' }) }).catch(recordingFailed);
 			return async (event) => {
 				try {
+					// 可信实际派发时刻必须在等待日志/审计落盘之前取，避免异步写盘吃掉保温余量。
+					const observedAt = event.phase === 'dispatched' ? now() : undefined;
 					await observe?.(event);
 					if (event.status !== undefined && usageSend?.send === send) usageSend.status = event.status;
+					if (event.phase === 'response' && event.status !== undefined && event.status >= 400) {
+						await finalizePrefixRecord(send, { status: 'failed' });
+					} else if (event.phase === 'error') {
+						await finalizePrefixRecord(send, { status: 'failed' });
+					} else if (event.phase === 'cancelled') {
+						await finalizePrefixRecord(send, { status: 'cancelled' });
+					}
 					if (event.phase === 'dispatched' && latestDispatch < send) {
 						latestDispatch = send;
 						// 同源重定向会紧接着为跳转后的地址再发一次，跳转本身不算一次模型请求。
 						const redirected = usageSend?.status !== undefined && redirectStatuses.has(usageSend.status);
 						if (!redirected) {
+							dispatchedMain = true;
 							settleUsage();
-							usageSend = { send, at: Date.now(), address, receipt: {} };
+							usageSend = { send, at: observedAt ?? now(), address, receipt: {} };
+							mainDispatchedAt = usageSend.at;
+							if (prefixHost) {
+								const prepared = pendingPrefix ?? wireFallbackPrefix;
+								if (prepared) {
+									// 断点与传输方式以最终实际发送体为准；线程增量只映射真实发送的断点。
+									const wire = wireBreakpointEvidence(outgoing.body, model.api, prepared, wireFallbackBody);
+									pendingPrefixRecords.set(send, {
+										send,
+										at: observedAt ?? now(),
+										requestId: capture?.requestId ?? `req:${send}`,
+										attempt: capture?.attempt ?? 0,
+										prepared, wire,
+										previousBaseline: prefixHost.previousBaseline,
+										previousWarming: prefixHost.previousWarming,
+										previousAt: prefixHost.lastDispatchAt ?? prefixHost.previousBaseline?.at,
+										warmingEnabled: serviceOptions.promptCache?.()?.warming === true,
+										retention: promptCacheAtStart?.retention ?? 'short',
+										consumedWarming: pendingWarmingSnapshot,
+										completed: false,
+										context: currentContext,
+										continuationDisabled: currentContinuationDisabled,
+										requestKey: currentRequestKey,
+									});
+									latestPendingPrefixSend = send;
+								}
+							}
 						} else if (usageSend) {
 							usageSend.send = send;
 							usageSend.address = address;
@@ -1108,7 +1608,7 @@ export function createModelService(
 				return modelNodeFetch(input, { ...init, diagnosticOwner: request.diagnosticOwner }, confirmation, recordWire);
 			}
 			await confirmModelRequest(url, confirmation);
-			const observe = await recordWire(capture
+			const observe = await recordWire(capture || prefixHost
 				? { address: url.toString(), ...await outgoingOf(input, init) }
 				: { address: url.toString(), method: 'POST', headers: {} });
 			if (controller.signal.aborted) await observe?.({ phase: 'cancelled' });
@@ -1200,17 +1700,24 @@ export function createModelService(
 			reasoning,
 			...(request.requireReasoningOff && !request.tools.length && model.api === 'openai-codex-responses' && { toolChoice: 'none' as const }),
 			onPayload: async (payload, activeModel) => {
-				const outgoing = await onPayload?.(payload, activeModel);
-				const final = outgoing ?? payload;
+				const shaped = await shapePayload(payload, activeModel);
+				const final = shaped ?? payload;
 				if (onUsage || audit || recordUsage) promptEstimate = estimatePromptTokens(activeModel.api, final);
-
-				return outgoing;
+				if (prefixHost) {
+					pendingPrefix = preparePrefixPayload(final, {
+						api: activeModel.api, route: routeKey,
+						...(pendingTransientTail?.length && { transientTail: pendingTransientTail }),
+					});
+					pendingLogicalBody = final;
+				}
+				return shaped;
 			},
 			onResponse: (response) => {
 				// 已由实际发送的观察者记录的响应，不能被较晚到达的 SDK 通知覆盖。
 				if (!closed && !capture?.response) noteResponse(capture, response.status, response.headers);
 			},
 			sessionId: request.sessionId,
+			...(serviceOptions.promptCache?.()?.retention && { cacheRetention: serviceOptions.promptCache?.()?.retention }),
 			maxRetries: request.maxRetries ?? 2,
 			maxRetryDelayMs: 60_000,
 			// shortcut: SDK total timeout is capped at 24.8 days; remove when SDK supports disabling it.
@@ -1234,19 +1741,153 @@ export function createModelService(
 				messages: request.messages.map((message, index) => index === messageIndex
 					? { ...message, content: marker + message.content } : message),
 			} : request;
+			const shouldDisableContinuation = (context: Context): boolean => {
+				if (model.api !== 'anthropic-messages' || !request.sessionId) return false;
+				const retention = options.cacheRetention ?? serviceOptions.promptCache?.()?.retention ?? 'short';
+				if (retention === 'none') return false;
+				const mirror = threadMirrors.get(request.sessionId);
+				if (!mirror) return false;
+				const previousBaseline = prefixHost?.previousBaseline;
+				if (!previousBaseline || previousBaseline.route !== routeKey || previousBaseline.api !== 'anthropic-messages') return false;
+				const messageBreakpoints = (previousBaseline.cacheBreakpoints ?? [])
+					.filter((item) => item.segment === 'messages' && item.fingerprint !== undefined);
+				if (!messageBreakpoints.length) return false;
+				const oldPosition = Math.max(...messageBreakpoints.map((item) => item.position));
+				if (context.messages.length <= mirror.contextCount + 1) return false;
+				if (hashPiContextMessages(context.messages.slice(0, mirror.contextCount)) !== mirror.contextHash) return false;
+				if (!currentRequestKey || currentRequestKey !== mirror.requestKey) return false;
+				const predicted = predictAnthropicMessages(context.messages, model);
+				if (predicted.length <= mirror.messageCount + 1) return false;
+				const prefixBlockTotal = predicted.slice(0, mirror.messageCount).reduce((sum, message) => sum + message.blocks.length, 0);
+				if (prefixBlockTotal !== mirror.blockCounts.reduce((sum, count) => sum + count, 0)) return false;
+				const reply = predicted[mirror.messageCount];
+				if (!reply || reply.role !== 'assistant' || !reply.blocks.length) return false;
+				let position = prefixBlockTotal + reply.blocks.length;
+				let firstMarkable: number | undefined;
+				outer: for (let index = mirror.messageCount + 1; index < predicted.length; index++) {
+					for (const markable of predicted[index]!.blocks) {
+						position++;
+						if (markable) { firstMarkable = position; break outer; }
+					}
+				}
+				if (firstMarkable === undefined) return false;
+				if (firstMarkable - oldPosition <= ANTHROPIC_CACHE_LOOKBACK_POSITIONS - 1) return false;
+				// 只有旧前缀本身足够大、重新上传成本高于收益时才本次改走全量。
+				return mirror.totalBytes >= 512;
+			};
 			const start = (images?: Map<number, ImageContent[]>) => {
 				controller.signal.throwIfAborted();
 				const context = toContext(input, features.tools, images);
 				request.onContextComposition?.(contextComposition(request, context, Boolean(video || pdf || file)));
 				bindRequestConfirmation(confirmation);
-				return models.streamSimple(model, context, options);
+				currentContext = context;
+				currentContinuationDisabled = false;
+				currentRequestKey = createHash('sha256').update(JSON.stringify([model.provider, model.baseUrl ?? '', model.id, context.systemPrompt ?? '',
+					context.tools, options.reasoning ?? null, options.toolChoice ?? null, options.cacheRetention ?? null, schema ?? null])).digest('hex').slice(0, 32);
+				if (options.disableContinuation !== true && shouldDisableContinuation(context)) {
+					options.disableContinuation = true;
+					currentContinuationDisabled = true;
+				}
+				const stream = models.streamSimple(model, context, options);
+				if (prefixHost && warmingEnabledAtStart && warmingToken !== undefined) {
+					const warmEligible = !file && !pdf && !video && !schema && !request.images;
+					const recordWarmEvent = async (event: import('./cacheWarmer').SavedCacheWarmingEvent) => {
+						prefixHost.onWarmingEvent?.(event);
+						await prefixHost.recordWarming(event);
+					};
+					if (!warmEligible || authCheckUnavailable) {
+						void stream.result().then((settled) => {
+							if (!dispatchedMain || settled.stopReason === 'error' || settled.stopReason === 'aborted') {
+								cacheWarmer.abandonRequest(warmingToken);
+								return;
+							}
+							cacheWarmer.noteIneligible({
+								sessionId: prefixHost.sessionId,
+								providerId: request.providerId,
+								modelId: model.id,
+								recordEvent: recordWarmEvent,
+							}, authCheckUnavailable ? 'permission-invalid' : 'ineligible', warmingToken);
+						}, () => {
+							cacheWarmer.abandonRequest(warmingToken);
+						});
+					} else {
+						const warmMeta: CacheWarmingCaptureMeta = {
+							sessionId: prefixHost.sessionId,
+							providerId: request.providerId,
+							modelId: model.id,
+							isDispatched: () => dispatchedMain,
+							dispatchedAt: () => mainDispatchedAt,
+							recordEvent: recordWarmEvent,
+							revalidate: async (outgoingAddress?: string): Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }> => {
+								if (authCheckUnavailable) return { ok: false, reason: 'permission-invalid' };
+								if (serviceOptions.promptCache?.()?.warming !== true) return { ok: false, reason: 'disabled' };
+								const currentRetention = serviceOptions.promptCache?.()?.retention ?? 'short';
+								if (currentRetention === 'none' || currentRetention !== initialRetention) {
+									return { ok: false, reason: 'settings-changed' };
+								}
+								if (prefixHost.canWarm) {
+									let canWarm = false;
+									try { canWarm = prefixHost.canWarm(); } catch { return { ok: false, reason: 'permission-invalid' }; }
+									if (!canWarm) return { ok: false, reason: 'session-switched' };
+								}
+								if (serviceOptions.isModelRouteUsable) {
+									let usable = false;
+									try { usable = serviceOptions.isModelRouteUsable(request.providerId, request.model); }
+									catch { return { ok: false, reason: 'permission-invalid' }; }
+									if (!usable) return { ok: false, reason: 'route-changed' };
+								}
+								try { checkModelType(); } catch { return { ok: false, reason: 'route-changed' }; }
+								let currentRoute: ReturnType<typeof requestModel>;
+								try { currentRoute = requestModel(request.providerId, request.model); }
+								catch { return { ok: false, reason: 'route-changed' }; }
+								if (!currentRoute.model || !currentRoute.provider) return { ok: false, reason: 'route-changed' };
+								const currentRouteKey = prefixRouteKey({
+									providerId: request.providerId,
+									model: currentRoute.model.id,
+									api: currentRoute.model.api,
+									baseUrl: currentRoute.connection.baseUrl,
+								});
+								if (currentRouteKey !== routeKey) return { ok: false, reason: 'route-changed' };
+								if (serviceOptions.routeAuthDigest) {
+									let currentAuthDigest: string | undefined;
+									try { currentAuthDigest = serviceOptions.routeAuthDigest(request.providerId, request.model); }
+									catch { return { ok: false, reason: 'permission-invalid' }; }
+									if (currentAuthDigest !== initialAuthDigest) return { ok: false, reason: 'permission-invalid' };
+								}
+								if (request.revalidateForWarming) {
+									try {
+										const allowed = await request.revalidateForWarming(outgoingAddress ?? connection.baseUrl);
+										if (!allowed) return { ok: false, reason: 'permission-invalid' };
+									} catch {
+										return { ok: false, reason: 'permission-invalid' };
+									}
+								}
+								return { ok: true };
+							},
+						};
+						warmExpectedBases.set(warmMeta, expectedBase);
+						const warmOptions: SimpleStreamOptions = {
+							temperature: options.temperature,
+							reasoning: options.reasoning,
+							...(options.toolChoice !== undefined && { toolChoice: options.toolChoice }),
+							sessionId: options.sessionId,
+							...(options.cacheRetention !== undefined && { cacheRetention: options.cacheRetention }),
+							onPayload: shapePayload,
+							timeoutMs: 60_000,
+							transport: 'sse',
+						};
+						cacheWarmer.note(model, context, warmOptions, stream.result(), warmMeta, warmingToken);
+					}
+				}
+				return stream;
 			};
 			const onImage = capture && ((messageIndex: number, path: string, data: string) => {
 				(capture.inputs ??= []).push({ kind: 'image', messageIndex, path, fingerprint: createHash('sha256').update(data, 'base64').digest('hex') });
 			});
 			const source = vision && request.images ? request.images.load(controller.signal, onImage).then(start) : start();
 			return new PiModelStream(source, controller, cleanup, reportedUsage, confirmation, Boolean(schema), Boolean(pdf), publishUsage,
-				outcome => { if (usageSend) usageSend.outcome = outcome; });
+				outcome => { if (usageSend) usageSend.outcome = outcome; },
+				outcome => finalizeLatestPrefix(outcome));
 		} catch (error) {
 			cleanup();
 			throw error;
@@ -1621,6 +2262,19 @@ export function createModelService(
 		},
 		stream,
 		tracksDispatch: true,
+		runtimeInstanceId,
+		cacheWarmingStatus: () => cacheWarmer.status(),
+		subscribeCacheWarming: (listener) => cacheWarmer.subscribe(listener),
+		cancelCacheWarming: (reason, sessionId) => cacheWarmer.cancel(reason, sessionId),
+		resetPrefixSession: (sessionId) => {
+			prefixTracker.reset(sessionId);
+			threadMirrors.delete(sessionId);
+			cacheWarmer.forgetSession(sessionId);
+		},
+		dispose: () => {
+			cacheWarmer.dispose();
+			prefixTracker.clear();
+		},
 		send(request, onUsage) {
 			const streaming = stream(request, onUsage);
 			const capture = request.requestCapture;

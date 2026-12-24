@@ -54,8 +54,90 @@ function RowTitle({ children }: { children: ReactNode }) {
 	return <Button variant="ghost" size="sm" className="scribe-trace-row-title">{children}</Button>;
 }
 
-export function UsageTrace({ app, traces, filter, revision, providerLabel, ledgerTokens }: {
-	app: App; traces: ModelTraces; filter: UsageFilter; revision: unknown; providerLabel: ProviderLabel; ledgerTokens?: number;
+function prefixTone(verdict: NonNullable<TraceRequest['prefix']>['verdict']) {
+	return verdict.kind === 'append' || verdict.kind === 'identical' ? 'done'
+		: verdict.kind === 'break' ? (verdict.category === 'transient-tail' ? 'neutral' : 'stopped') : 'neutral';
+}
+
+function warmingTone(warming: NonNullable<NonNullable<TraceRequest['prefix']>['warming']>) {
+	return warming.state === 'warmed' ? 'done'
+		: warming.state === 'stopped-on-unload' || warming.state === 'stopped-on-restart' ? 'stopped'
+			: warming.state === 'failed' ? 'error' : 'neutral';
+}
+
+function RequestPrefixBadges({ request }: { request: TraceRequest }) {
+	const { f } = useUsageLocale();
+	const { prefixVerdict, warmingSummary } = traceText(f.language);
+	const info = request.prefix;
+	if (!info) return null;
+	return <div className="scribe-trace-badges" data-testid="prefix-diagnostics">
+		<Badge tone={prefixTone(info.verdict)}>{prefixVerdict(info.verdict)}</Badge>
+		{info.warming && <Badge tone={warmingTone(info.warming)}>{warmingSummary(info.warming)}</Badge>}
+	</div>;
+}
+
+function RequestPrefixDetails({ request }: { request: TraceRequest }) {
+	const { f } = useUsageLocale();
+	const { label, prefixOptions, diffCategory, cacheRetention, transportMode, toolChanges, systemEvidence, messageEvidence,
+		messageReuse, outcome } = traceText(f.language);
+	const info = request.prefix;
+	if (!info) return null;
+	const unknown = label('prefixUnknown');
+	// 距上次派发/保温以本次诊断提交时刻为准；旧记录缺少该时刻时降级为请求快照时刻。
+	const diagnosticAt = info.diagnosticAt ?? request.at;
+	const since = (at: number | undefined) => at === undefined ? unknown : formatDuration(Math.max(0, diagnosticAt - at));
+	const yesNo = (value: boolean | undefined) => value === undefined ? unknown : value ? label('prefixYes') : label('prefixNo');
+	const breakpointLabel = (item: { segment: string; position: number }) =>
+		item.segment === 'messages' ? `#${item.position}` : `${item.segment}#${item.position}`;
+	const breakpoints = info.breakpoints;
+	const currentBreakpoints = breakpoints?.current ?? [];
+	const previousBreakpoints = breakpoints?.previous;
+	const lookback = breakpoints ? label('prefixLookback').replace('{count}', String(breakpoints.lookbackPositions)) : '';
+	const ranges = breakpoints ? currentBreakpoints.filter((item) => item.segment === 'messages').map((item) =>
+		label('prefixLookbackRange').replace('{position}', String(item.position))
+			.replace('{from}', String(Math.max(1, item.position - (breakpoints.lookbackPositions - 1))))) : [];
+	const category = info.verdict.kind === 'break' && info.verdict.category ? diffCategory(info.verdict.category) : undefined;
+	const toolText = toolChanges(info.tools);
+	const build = [info.pluginBuild ?? unknown, info.recordVersion === undefined ? unknown : `v${info.recordVersion}`].join(' · ');
+	return <div className="scribe-trace-prefix-details" data-testid="prefix-details">
+		{info.options?.changed.length ? <p>{prefixOptions(info.options.changed)}</p> : null}
+		<p>{label('prefixPreviousInput')}: {info.previousInput === undefined ? label('unknownNotReported') : number(info.previousInput)}</p>
+		<p>{label('prefixProviderCacheRead')}: {request.cacheRead === undefined ? label('unknownNotReported') : number(request.cacheRead)}</p>
+		<p>{label('prefixEstimatedStable')}: {info.estimatedStableTokens === undefined ? unknown : number(info.estimatedStableTokens)}</p>
+		<p>{label('prefixReusableStable')}: {info.reusableStableTokens === undefined ? unknown : number(info.reusableStableTokens)}</p>
+		<p>{label('prefixMessageReuse')}: {messageReuse(info.messageReuse)}</p>
+		<p>{label('prefixOutcome')}: {outcome(info.outcome)}</p>
+		<p>{label('prefixProviderCacheWrite')}: {info.providerCache?.write === undefined ? label('unknownNotReported') : number(info.providerCache.write)}</p>
+		<p>{label('prefixSincePreviousDispatch')}: {since(info.previousAt)}</p>
+		<p>{label('prefixPreviousSuccessfulAt')}: {since(info.previousSuccessfulAt)}</p>
+		<p>{label('prefixSinceLastWarmed')}: {since(info.lastWarmedAt)}</p>
+		<p>{label('prefixStableBoundary')}: {info.stablePrefix === undefined ? unknown
+			: label('prefixStableBoundaryValue').replace('{messages}', String(info.stablePrefix.messages))
+				.replace('{blocks}', info.stablePrefix.blocks === undefined ? unknown : String(info.stablePrefix.blocks))}</p>
+		<p>{label('prefixCacheRetention')}: {cacheRetention(info.cacheRetention)}</p>
+		<p>{label('prefixRestarted')}: {yesNo(info.restarted)}</p>
+		<p>{label('prefixTransport')}: {transportMode(info.transport)}{info.threadRebuilt === true ? ` (${label('transportThreadRebuilt')})` : ''}</p>
+		{info.transport === 'thread-continue' ? <p>{label('transportThreadNote')}</p> : null}
+		{info.logicalMessageCount !== undefined || info.wireMessageCount !== undefined ? <p>
+			{label('prefixMessageCounts')
+				.replace('{logical}', info.logicalMessageCount === undefined ? unknown : String(info.logicalMessageCount))
+				.replace('{wire}', info.wireMessageCount === undefined ? unknown : String(info.wireMessageCount))}
+		</p> : null}
+		{category ? <p>{label('prefixCategory')}: {category}</p> : null}
+		<p>{label('prefixSystemEvidence')}: {systemEvidence(info.differences?.systemChanged)}</p>
+		<p>{label('prefixMessageEvidence')}: {messageEvidence(info.differences?.messages)}</p>
+		<p>{label('prefixPreviousBreakpoints')}: {!breakpoints ? unknown : previousBreakpoints === undefined ? unknown
+			: previousBreakpoints.length ? previousBreakpoints.map(breakpointLabel).join(', ') : label('prefixNoBreakpoints')}</p>
+		<p>{label('prefixCurrentBreakpoints')}: {!breakpoints ? unknown
+			: currentBreakpoints.length ? currentBreakpoints.map(breakpointLabel).join(', ') : label('prefixNoBreakpoints')}</p>
+		<p>{breakpoints ? `${lookback}${ranges.length ? ` · ${ranges.join(' · ')}` : ''}` : unknown}</p>
+		<p>{label('prefixToolChanges')}: {toolText}</p>
+		<p>{label('prefixBuild')}: {build}</p>
+	</div>;
+}
+
+export function UsageTrace({ app, traces, filter, revision, providerLabel, ledgerTokens, currentBootId }: {
+	app: App; traces: ModelTraces; filter: UsageFilter; revision: unknown; providerLabel: ProviderLabel; ledgerTokens?: number; currentBootId?: string;
 }) {
 	const { f } = useUsageLocale();
 	const { label, source } = traceText(f.language);
@@ -124,7 +206,7 @@ export function UsageTrace({ app, traces, filter, revision, providerLabel, ledge
 		};
 		dialog.current = modal;
 		modal.open();
-		root.render(<UsageLocaleProvider><TraceDetails traces={traces} selection={selection} titleId={detailTitleId} /></UsageLocaleProvider>);
+		root.render(<UsageLocaleProvider><TraceDetails traces={traces} selection={selection} titleId={detailTitleId} currentBootId={currentBootId} /></UsageLocaleProvider>);
 	};
 
 	return <section className="scribe-usage-card scribe-trace" aria-labelledby={headingId}>
@@ -174,7 +256,7 @@ export function UsageTrace({ app, traces, filter, revision, providerLabel, ledge
 							<small>{providerLabel(request.providerId)}</small>
 							<small className="scribe-trace-narrow-session">{title}</small></td>
 						<td><RequestBadges request={request} /></td><td>{number(request.prompt)} {label('in')} · {number(request.output)} {label('out')}
-							<small>{label('cache')} {number(request.cacheRead)}</small></td><td>{elapsed(request)}</td>
+							<small>{label('cache')} {request.cacheRead === undefined ? label('unknownNotReported') : number(request.cacheRead)}</small></td><td>{elapsed(request)}</td>
 						<td><span className="scribe-trace-model-end"><span>{title}</span><Icon name="chevron-right" /></span></td>
 					</tr>;
 				})}</tbody>
@@ -275,7 +357,7 @@ function RequestFacts({ request, single = false }: { request: TraceRequest; sing
 		<RequestBadges request={request} showSource={!single || request.source !== 'main'} />
 		{!single && <span className="scribe-trace-request-model">{request.model}</span>}
 		<span className="scribe-trace-request-metrics"><span>{number(request.prompt)} {label('in')} · {number(request.output)} {label('out')}</span>
-			<span>{label('cache')} {number(request.cacheRead)}</span><span>{elapsed(request)}</span><TraceTime at={request.at} seconds /></span>
+			<span>{label('cache')} {request.cacheRead === undefined ? label('unknownNotReported') : number(request.cacheRead)}</span><span>{elapsed(request)}</span><TraceTime at={request.at} seconds /></span>
 	</>;
 }
 
@@ -293,6 +375,8 @@ function DetailRequest({ request, numberInSession, previous, input }: {
 	const parts = (items: TracePart[], at: number) => items.map((part, index) =>
 		<DetailPart key={index} part={part} at={at} duration={elapsed(request)} />);
 	const content = <>
+		<RequestPrefixBadges request={request} />
+		<RequestPrefixDetails request={request} />
 		<TraceGroup className="scribe-trace-io" heading={label('input')} action={canToggle && <Button variant="ghost" size="sm"
 			onClick={event => updateDisclosure(event.currentTarget, () => setFull(!full))}>{label(full ? 'showAdded' : 'showFull')}</Button>}>
 			{parts(shown.system, request.at)}
@@ -316,9 +400,9 @@ function DetailRequest({ request, numberInSession, previous, input }: {
 	</article>;
 }
 
-function TraceDetails({ traces, selection, titleId }: { traces: ModelTraces; selection: TraceSelection; titleId: string }) {
+function TraceDetails({ traces, selection, titleId, currentBootId }: { traces: ModelTraces; selection: TraceSelection; titleId: string; currentBootId?: string }) {
 	const { f } = useUsageLocale();
-	const { label } = traceText(f.language);
+	const { label, sessionWarmingNote } = traceText(f.language);
 	const [details, setDetails] = useState<TraceDetail[]>();
 	const [failed, setFailed] = useState(false);
 	const [limit, setLimit] = useState(pageSize);
@@ -342,11 +426,13 @@ function TraceDetails({ traces, selection, titleId }: { traces: ModelTraces; sel
 	}, [details, limit]);
 	const rows = details ?? (request ? [request] : session.requests);
 	const tokenTotal = total(rows);
+	const warmingNote = !request && session.lastWarming ? sessionWarmingNote(session.lastWarming, currentBootId) : undefined;
 	return <div className="scribe-trace-detail">
 		<header className="scribe-trace-detail-header">
 			<h2 id={titleId}>{session.title || label('untitled')}</h2>
 			{request ? <div className="scribe-trace-single-meta"><RequestFacts request={details?.[0] ?? request} single /></div>
 				: <p>{label('requests').replace('{count}', exactNumber(rows.length))}{tokenTotal !== undefined && ` · ${number(tokenTotal)} ${label('tokens')}`}</p>}
+			{warmingNote && <p className="scribe-trace-summary" role="status">{warmingNote}</p>}
 		</header>
 		{failed && <EmptyState as="div" role="alert">{label('loadFailed')}</EmptyState>}
 		{!details && !failed && <div className="scribe-usage-loading" role="status" aria-label={label('loading')}><Spinner /></div>}

@@ -439,6 +439,10 @@ function auditEntry(value: unknown): boolean {
 		case 'prompt-sources':
 			return identifier(value.requestId) && Array.isArray(value.sections)
 				&& value.sections.every((item: unknown) => record(item) && text(item.tag) && text(item.text));
+		case 'prefix-break':
+			return identifier(value.requestId) && identifier(value.sessionId)
+				&& ['static', 'system', 'tools', 'history', 'shrink'].some((reason) => reason === value.reason)
+				&& (value.atMessage === undefined || count(value.atMessage));
 		case 'command':
 			return identifier(value.callId) && text(value.tool) && text(value.command) && count(value.startedAt) && text(value.status)
 				&& executionFacts(value.facts) && Array.isArray(value.changedPaths) && value.changedPaths.every(text)

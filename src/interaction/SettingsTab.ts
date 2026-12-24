@@ -234,6 +234,104 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 				.addButton((button) => button.setButtonText(tr('save-proxy')).onClick(() => saveProxy()))
 				.addButton((button) => button.setButtonText(tr('unlink-proxy-credentials')).onClick(() => saveProxy(true)));
 
+			const promptCache = panel.createDiv({ cls: 'scribe-settings-group' });
+			promptCache.createDiv({ cls: 'scribe-settings-group-title', text: tr('prompt-cache-section') });
+			const warmingReasonText = (reason?: string) => {
+				switch (reason) {
+					case 'disabled': return tr('prompt-cache-warming-reason-disabled');
+					case 'unreplayable': return tr('prompt-cache-warming-reason-unreplayable');
+					case 'no-ttl': return tr('prompt-cache-warming-reason-no-ttl');
+					case 'uneconomical': return tr('prompt-cache-warming-reason-uneconomical');
+					case 'ineligible': return tr('prompt-cache-warming-reason-ineligible');
+					case 'idle-limit': return tr('prompt-cache-warming-reason-idle-limit');
+					case 'new-request': return tr('prompt-cache-warming-reason-new-request');
+					case 'session-switched': return tr('prompt-cache-warming-reason-session-switched');
+					case 'settings-changed': return tr('prompt-cache-warming-reason-settings-changed');
+					case 'route-changed': return tr('prompt-cache-warming-reason-route-changed');
+					case 'permission-invalid': return tr('prompt-cache-warming-reason-permission-invalid');
+					case 'unload': return tr('prompt-cache-warming-reason-unload');
+					default: return tr('prompt-cache-warming-reason-request-failed');
+				}
+			};
+			const formatWarmingStatus = () => {
+				const state = this.plugin.services.communication.models.cacheWarmingStatus?.();
+				if (!state) {
+					return settings.promptCache?.warming === true
+						? tr('prompt-cache-warming-status-idle') : tr('prompt-cache-warming-status-off');
+				}
+				if (state.phase === 'scheduled' && state.dueAt !== undefined) {
+					const time = new Date(state.dueAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+					return tr('prompt-cache-warming-status-scheduled', { model: state.model ?? '—', time });
+				}
+				if (state.phase === 'warming') {
+					return tr('prompt-cache-warming-status-warming', { model: state.model ?? '—' });
+				}
+				if (!state.enabled) {
+					return state.lastEvent?.state === 'stopped'
+						? tr('prompt-cache-warming-status-stopped') : tr('prompt-cache-warming-status-off');
+				}
+				const last = state.lastEvent;
+				if (!last || last.state === 'disabled') return tr('prompt-cache-warming-status-idle');
+				if (last.state === 'warmed') return tr('prompt-cache-warming-status-warmed', { model: last.model ?? '—' });
+				if (last.state === 'skipped') return tr('prompt-cache-warming-status-skipped', { reason: warmingReasonText(last.reason) });
+				if (last.state === 'cancelled') return tr('prompt-cache-warming-status-cancelled', { reason: warmingReasonText(last.reason) });
+				if (last.state === 'stopped') return tr('prompt-cache-warming-status-stopped');
+				if (last.state === 'failed') return tr('prompt-cache-warming-status-failed');
+				return tr('prompt-cache-warming-status-idle');
+			};
+			const savePromptCache = async (update: (current: NonNullable<typeof settings.promptCache>) => typeof settings.promptCache) => {
+				if (typeof this.plugin.savePromptCacheSettings === 'function') {
+					await this.plugin.savePromptCacheSettings(update);
+					return;
+				}
+				const next = update({ ...settings.promptCache });
+				if (next && (next.retention || next.warming)) settings.promptCache = next;
+				else delete settings.promptCache;
+				await this.plugin.saveSettings();
+			};
+			let statusSetting: Setting | undefined;
+			const refreshWarmingStatus = () => { statusSetting?.setDesc(formatWarmingStatus()); };
+			new Setting(promptCache)
+				.setName(tr('prompt-cache-retention'))
+				.setDesc(tr('prompt-cache-retention-description'))
+				.addDropdown((dropdown) => dropdown
+					.addOption('short', tr('prompt-cache-retention-short'))
+					.addOption('long', tr('prompt-cache-retention-long'))
+					.addOption('none', tr('prompt-cache-retention-none'))
+					.setValue(settings.promptCache?.retention ?? 'short')
+					.onChange(async (value) => {
+						const retention = value === 'long' || value === 'none' ? value : undefined;
+						try {
+							await savePromptCache((current) => ({ ...current, retention }));
+						} catch {
+							dropdown.setValue(settings.promptCache?.retention ?? 'short');
+							new Notice(text.saveFailed);
+						}
+						refreshWarmingStatus();
+					}));
+			new Setting(promptCache)
+				.setName(tr('prompt-cache-warming'))
+				.setDesc(tr('prompt-cache-warming-description'))
+				.addToggle((toggle) => toggle
+					.setValue(settings.promptCache?.warming === true)
+					.onChange(async (enabled) => {
+						toggle.setDisabled(true);
+						try {
+							await savePromptCache((current) => ({ ...current, warming: enabled || undefined }));
+						} catch {
+							new Notice(text.saveFailed);
+						} finally {
+							toggle.setValue(settings.promptCache?.warming === true).setDisabled(false);
+							refreshWarmingStatus();
+						}
+					}));
+			statusSetting = new Setting(promptCache)
+				.setName(tr('prompt-cache-warming-status'))
+				.setDesc(formatWarmingStatus());
+			this.cacheWarmingDispose = this.plugin.services.communication.models.subscribeCacheWarming?.(() => {
+				if (isCurrent()) refreshWarmingStatus();
+			});
+
 			const permissions = panel.createDiv({ cls: 'scribe-settings-group' });
 			permissions.createDiv({ cls: 'scribe-settings-group-title', text: tr('command-permissions') });
 			const approvedRows = permissions.createDiv();

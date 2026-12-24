@@ -1,9 +1,45 @@
 import type { ConversationEntry, Message, ModelRequestSnapshot, ModelUsageReceipt, StreamBatch } from '../../types';
 import { recordedMessageUsage } from '../../communication/reportedUsage';
+import { isSavedPrefixDiagnostic, type PrefixCacheDiagnostics, type PrefixCacheRetention, type PrefixDifferenceEvidence, type PrefixMessageReuse,
+	type PrefixOptionCategory, type PrefixOutcome, type PrefixProviderCache, type PrefixToolChanges, type PrefixTransport, type PrefixVerdict,
+	type PrefixWarmingSummary } from '../../communication/prefixStability';
+import { isSavedCacheWarmingEvent, type SavedCacheWarmingEvent } from '../../communication/cacheWarmer';
 import { usageRecord } from './usageLedger';
 
-export type TraceSource = 'main' | 'subagent' | 'summary' | 'review' | 'goal-review' | 'pdf' | 'document' | 'video' | 'media' | 'quick-action' | 'completion' | 'other';
+export type TraceSource = 'main' | 'subagent' | 'summary' | 'review' | 'goal-review' | 'pdf' | 'document' | 'video' | 'media' | 'quick-action' | 'completion' | 'knowledge' | 'other';
 export type TraceStatus = 'running' | 'ended' | 'tools' | 'limit' | 'failed' | 'cancelled';
+
+export interface TracePrefixInfo {
+	verdict: PrefixVerdict;
+	/** 诊断提交时刻；用于与上次派发/保温做差，缺失时界面降级为请求快照时刻。 */
+	diagnosticAt?: number;
+	warming?: PrefixWarmingSummary;
+	/** 仅模型选项变化类别（工具选择、思考预算、推理强度、缓存设置、关键媒体），独立于内容段。 */
+	options?: { changed: PrefixOptionCategory[] };
+	/** 上一次同会话主请求的服务商实报输入量；未报告或缺省为未知。 */
+	previousInput?: number;
+	pluginBuild?: string;
+	recordVersion?: number;
+	previousAt?: number;
+	lastWarmedAt?: number;
+	restarted?: boolean;
+	cacheRetention?: PrefixCacheRetention;
+	transport?: PrefixTransport;
+	threadRebuilt?: boolean;
+	wireMessageCount?: number;
+	logicalMessageCount?: number;
+	breakpoints?: PrefixCacheDiagnostics;
+	tools?: PrefixToolChanges;
+	/** 同路由系统与消息层的独立证据，不受首差异结论遮罩。 */
+	differences?: PrefixDifferenceEvidence;
+	estimatedStableTokens?: number;
+	reusableStableTokens?: number;
+	messageReuse?: PrefixMessageReuse;
+	outcome?: PrefixOutcome;
+	providerCache?: PrefixProviderCache;
+	previousSuccessfulAt?: number;
+	stablePrefix?: { messages: number; blocks?: number };
+}
 
 export interface TraceRequest {
 	key: string;
@@ -18,9 +54,13 @@ export interface TraceRequest {
 	send: number;
 	status: TraceStatus;
 	prompt?: number;
+	/** 服务商实报的输入 token（含缓存读写）；估算值只进 prompt，不参与前后输入量对照。 */
+	reportedPrompt?: number;
 	output?: number;
 	cacheRead?: number;
 	total?: number;
+	/** 本地前缀稳定性诊断与衔接保温状态（与服务商实际 cacheRead 严格区分）。 */
+	prefix?: TracePrefixInfo;
 }
 
 export interface TraceDetail extends TraceRequest {
@@ -37,6 +77,8 @@ export interface TraceConversation {
 	title: string;
 	createdAt?: number;
 	requests: TraceRequest[];
+	/** 本会话最近一次缓存保温生命周期记录（不含正文或凭据）。 */
+	lastWarming?: SavedCacheWarmingEvent;
 }
 
 export interface TraceList { sessions: TraceConversation[]; unreadable: number }
@@ -86,7 +128,7 @@ function setUsage(row: TraceRequest, receipt: ModelUsageReceipt) {
 }
 
 /** Join facts by conversation thread, task, request, attempt and actual send. Keep bodies only for the open detail. */
-export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
+export async function collectModelTrace(logs: Log[], signal: AbortSignal, conversationId?: string) {
 	const pending = new Map<string, Pending>();
 	const collected: Pending[] = [];
 	const latestSent = new Map<string, Pending>();
@@ -95,6 +137,7 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 	const separateThreads = new Set(logs.flatMap(log => log.thread ? [log.thread] : []));
 	let title: string | undefined;
 	let createdAt: number | undefined;
+	let lastWarming: SavedCacheWarmingEvent | undefined;
 	for (const log of logs) {
 		await log.scan(saved => {
 			signal.throwIfAborted();
@@ -172,6 +215,15 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 							if (current.request.status === 'running' && (current.httpStatus ?? 0) >= 200) current.request.status = 'ended';
 						}
 					}
+				} else if (audit.kind === 'prefix-break' && !thread && (!conversationId || audit.sessionId === conversationId)) {
+					const current = latestSent.get(base(audit.requestId)) ?? pending.get(key(audit.requestId, 0, 0));
+					if (current && !current.request.prefix) {
+						const reason = audit.reason === 'static' ? 'system' : audit.reason;
+						const segment = reason === 'system' ? 'system' : reason === 'tools' ? 'tools' : 'messages';
+						current.request.prefix = {
+							verdict: { kind: 'break', reason, segment, ...(audit.atMessage !== undefined && { atMessage: audit.atMessage }) },
+						};
+					}
 				} else if (audit.kind === 'auxiliary-output' || (audit.kind === 'error' && audit.phase === 'auxiliary')) {
 					const current = latestSent.get(base(audit.kind === 'auxiliary-output' ? audit.requestId : audit.id));
 					if (!current) return;
@@ -182,6 +234,47 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 						if (current.request.status !== 'cancelled') current.request.status = 'failed';
 						current.request.records.error = log.position();
 					}
+				}
+			} else if (entry.type === 'prefix-diagnostic') {
+				if (!thread && isSavedPrefixDiagnostic(entry.diagnostic)
+					&& (!conversationId || entry.diagnostic.sessionId === conversationId)) {
+					const diagnostic = entry.diagnostic;
+					const { requestId, attempt, send, verdict, warming, options } = diagnostic;
+					const current = pending.get(key(requestId, attempt, send));
+					if (current) current.request.prefix = {
+						verdict,
+						diagnosticAt: diagnostic.at,
+						...(warming && { warming }),
+						...(options?.changed.length && { options }),
+						...(diagnostic.pluginBuild !== undefined && { pluginBuild: diagnostic.pluginBuild }),
+						...(diagnostic.recordVersion !== undefined && { recordVersion: diagnostic.recordVersion }),
+						...(diagnostic.previousAt !== undefined && { previousAt: diagnostic.previousAt }),
+						...(diagnostic.lastWarmedAt !== undefined && { lastWarmedAt: diagnostic.lastWarmedAt }),
+						...(diagnostic.restarted !== undefined && { restarted: diagnostic.restarted }),
+						...(diagnostic.cacheRetention !== undefined && { cacheRetention: diagnostic.cacheRetention }),
+						...(diagnostic.transport !== undefined && { transport: diagnostic.transport }),
+						...(diagnostic.threadRebuilt !== undefined && { threadRebuilt: diagnostic.threadRebuilt }),
+						...(diagnostic.wireMessageCount !== undefined && { wireMessageCount: diagnostic.wireMessageCount }),
+						...(diagnostic.logicalMessageCount !== undefined && { logicalMessageCount: diagnostic.logicalMessageCount }),
+						...(diagnostic.breakpoints !== undefined && { breakpoints: diagnostic.breakpoints }),
+						...(diagnostic.tools !== undefined && { tools: diagnostic.tools }),
+						...(diagnostic.differences !== undefined && { differences: diagnostic.differences }),
+						...(diagnostic.estimatedStableTokens !== undefined && { estimatedStableTokens: diagnostic.estimatedStableTokens }),
+						...(diagnostic.reusableStableTokens !== undefined && { reusableStableTokens: diagnostic.reusableStableTokens }),
+						...(diagnostic.messageReuse !== undefined && { messageReuse: diagnostic.messageReuse }),
+						...(diagnostic.outcome !== undefined && { outcome: diagnostic.outcome }),
+						...(diagnostic.providerCache !== undefined && { providerCache: diagnostic.providerCache }),
+						...(diagnostic.previousSuccessfulAt !== undefined && { previousSuccessfulAt: diagnostic.previousSuccessfulAt }),
+						...(diagnostic.stablePrefix !== undefined && { stablePrefix: diagnostic.stablePrefix }),
+					};
+					if (warming?.state === 'disabled' || warming?.state === 'disabled-before-restart') {
+						lastWarming = undefined;
+					}
+				}
+			} else if (entry.type === 'cache-warming') {
+				if (!thread && isSavedCacheWarmingEvent(entry.event)
+					&& (!conversationId || entry.event.sessionId === conversationId)) {
+					lastWarming = entry.event;
 				}
 			} else if (entry.type === 'auxiliary-usage' && entry.usage.requestId) {
 				const { usage } = entry;
@@ -218,5 +311,16 @@ export async function collectModelTrace(logs: Log[], signal: AbortSignal) {
 		request.status = end.outcome === 'aborted' ? 'cancelled' : end.outcome === 'error' ? 'failed'
 			: end.stopReason === 'tool-calls' ? 'tools' : end.stopReason === 'limit' ? 'limit' : 'ended';
 	}
-	return { title, createdAt, requests: rows.map(({ request }) => request) };
+	// 用相邻主请求的服务商实报输入量对照本次实际缓存读取；未报告时保持未知，不推算命中或过期。
+	const lastMainPrompt = new Map<string, number | undefined>();
+	for (const { request } of rows) {
+		if (request.source !== 'main') continue;
+		const threadKey = request.thread ?? '';
+		if (request.prefix && lastMainPrompt.has(threadKey)) {
+			const previousPrompt = lastMainPrompt.get(threadKey);
+			if (previousPrompt !== undefined) request.prefix.previousInput = previousPrompt;
+		}
+		lastMainPrompt.set(threadKey, request.reportedPrompt);
+	}
+	return { title, createdAt, requests: rows.map(({ request }) => request), ...(lastWarming && { lastWarming }) };
 }
