@@ -7,7 +7,8 @@ import { normalizePanelLocation } from '../orchestration/settings/panelLocation'
 import { renderDataDirectorySettings } from './dataDirectorySettings';
 import { renderModelSettings } from './ModelSettings';
 import { renderMcpSettings } from './McpSettings';
-import { renderServiceSettings } from './ServiceSettings';
+import { renderBuiltinModel } from './retrievalUi';
+import { renderServiceSettings, selectServiceTab } from './ServiceSettings';
 import { renderMediaDirectorySettings } from './mediaSettingsUi';
 import { renderSubagentSettings } from './SubagentSettings';
 import { CustomInstructionsEditor, renderWritingRulesSettings } from './WritingRulesSettings';
@@ -27,6 +28,25 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 	private mcpDispose?: () => void;
 	private modelsController?: AbortController;
 	private servicesDispose?: () => void;
+	private builtinDispose?: () => void;
+	private cacheWarmingDispose?: () => void;
+	private navigatePage?: (section: SettingsSection) => void;
+	selectPage(page: 'knowledge' | 'notes' | 'chats' | 'advanced' | 'models' | 'personalization') {
+		// 旧 notes 入口保留兼容，实际落到新的「本地知识库」页。
+		const target = page === 'notes' ? 'knowledge' : page;
+		const source = target === 'knowledge' || target === 'chats';
+		if (source) {
+			selectServiceTab(target);
+			if (this.activeSection === 'services') {
+				const tab = this.settingsContainer?.querySelector<HTMLElement>('#scribe-ai-service-tab-' + target);
+				tab?.click();
+				tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+			}
+		}
+		const section = source ? 'services' : target;
+		if (this.navigatePage) this.navigatePage(section);
+		else this.activeSection = section;
+	}
 	private settingsContainer?: HTMLElement;
 	private settingDescriptionsDispose?: () => void;
 	private settingsTabs?: ReturnType<typeof mountSettingsTabs>;

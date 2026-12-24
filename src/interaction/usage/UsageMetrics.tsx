@@ -14,9 +14,12 @@ export function UsageMetrics({ summary, metric, onMetric }: { summary: UsageSumm
 	const { text, f } = useUsageLocale();
 	const hover = useUsageHover();
 	const peakAt = summary.peakDay ? localTime(summary.peakDay, '00:00') : undefined;
-	const hasNonConversation = summary.bySource.completion > 0 || summary.bySource.quickAction > 0;
+	const hasNonConversation = summary.bySource.completion > 0 || summary.bySource.quickAction > 0 || summary.bySource.knowledge > 0
+		|| summary.bySource.memoryRetro > 0;
 	const sourceRows = hasNonConversation ? [
 		...(summary.bySource.conversation > 0 ? [{ label: text.sourceConversation, value: exactNumber(summary.bySource.conversation) }] : []),
+		...(summary.bySource.knowledge > 0 ? [{ label: text.sourceKnowledge, value: exactNumber(summary.bySource.knowledge) }] : []),
+		...(summary.bySource.memoryRetro > 0 ? [{ label: text.sourceMemoryRetro, value: exactNumber(summary.bySource.memoryRetro) }] : []),
 		...(summary.bySource.quickAction > 0 ? [{ label: text.sourceQuickAction, value: exactNumber(summary.bySource.quickAction) }] : []),
 		...(summary.bySource.completion > 0 ? [{ label: text.sourceCompletion, value: exactNumber(summary.bySource.completion) }] : []),
 	] : [];

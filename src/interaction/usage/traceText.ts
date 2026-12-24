@@ -68,6 +68,7 @@ const sources: Record<TraceSource, Localized<string>> = {
 	media: ['Media', '媒体', '媒體'],
 	'quick-action': ['Quick action', '快捷操作', '快捷操作'],
 	completion: ['Inline completion', '行内补全', '行內補全'],
+	knowledge: ['Knowledge base', '知识库', '知識庫'],
 	other: ['Other', '其他', '其他'],
 };
 const statuses: Record<TraceStatus, Localized<string>> = {

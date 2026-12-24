@@ -16,6 +16,7 @@ const descriptions: Record<SlashCommandName, Localized<string>> = {
 	mcp: ['Browse MCP services', '浏览 MCP 服务', '瀏覽 MCP 服務'],
 	agents: ['Choose a subagent role for this task', '为这次任务选择子 Agent 角色', '為這次任務選擇子 Agent 角色'],
 	review: ['Review notes or changes and report findings', '审阅笔记或修改并列出问题', '審閱筆記或修改並列出問題'],
+	knowledge: ['Search the local knowledge base and answer with sources', '检索本地知识库并结合来源回答', '檢索本機知識庫並結合來源回答'],
 	compact: ['Compress earlier history used by the model', '压缩后续发送给模型的旧聊天内容', '壓縮後續傳送給模型的舊聊天內容'],
 	config: ['Open Scribe Ai settings', '打开 Scribe Ai 设置', '開啟 Scribe Ai 設定'],
 	recap: ['Summarize what happened in this chat', '总结这次聊天的进展', '總結這次聊天的進度'],

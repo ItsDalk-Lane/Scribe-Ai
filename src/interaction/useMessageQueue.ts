@@ -128,7 +128,8 @@ export function useMessageQueue(store: ConversationStore, onSaveError: () => voi
 			try {
 				await store.editQueued(message.request.conversationId, message.id, instruction, skillMentions);
 				update(owner, owner.rows.map((row) => row.id === message.id
-					? { ...row, request: { ...row.request, instruction, skillMentions } } : row));
+					? { ...row, request: { ...row.request, instruction, skillMentions,
+						...(row.request.knowledgeLookup ? { knowledgeLookup: { ...row.request.knowledgeLookup, query: instruction.trim() } } : {}) } } : row));
 			} finally {
 				endUpdate();
 			}

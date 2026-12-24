@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Notice } from 'obsidian';
 import type { App } from 'obsidian';
 import type { LocalState } from '../../orchestration/storage/localState';
+import type { KnowledgeHost } from '../../orchestration/knowledgeHost';
 import type { SavedRun, SkillRegistry, SubagentSnapshot, TaskRequest } from '../../types';
 import { chatTurnPreview } from '../chatTurnContent';
 import { toggleTimelineExpansion } from '../chatTimeline';

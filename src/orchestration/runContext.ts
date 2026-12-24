@@ -12,6 +12,7 @@ import { planDraftToolNames } from '../tools/planTools';
 import { subagentToolNames } from '../tools/subagentTools';
 import { isWithinPath } from '../tools/support/pathUtils';
 import { createPermissionPolicy, type ApprovedCommandLookup } from './policies/permissions';
+import { knowledgeLookupToolName } from './knowledge/chatRun';
 import { viewDirectoryPath } from './storage/interactiveViews';
 import { conversationIdPattern } from './storage/paths';
 import { createReadDelivery } from '../runtime/readDelivery';

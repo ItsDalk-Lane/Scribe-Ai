@@ -76,7 +76,7 @@ import { createNodeFetch, diagnosticFetch, modelNodeFetch, nodeFetch } from './n
 import { diagnostics } from './diagnostics';
 import { toLogEntry } from './events';
 import { captureRequest, noteResponse, outgoingOf, providerRequestId } from './requestSnapshot';
-import { isLoopbackHost, isSecureServiceUrl } from './serviceAddress';
+import { isLoopbackHost, isSecureServiceUrl, traceServiceAddress } from './serviceAddress';
 import { captureReportedUsage, reportedCost } from './reportedUsage';
 import { usageCheckpoints } from './usageCheckpoints';
 import { estimatePromptTokens } from './inputUsage';
@@ -913,25 +913,40 @@ export function createModelService(
 			if (recordStandaloneTrace && !request.requestCapture) {
 				const traceStatus = settled.outcome?.status
 					?? ((settled.status ?? 0) >= 400 ? 'failed' : controller.signal.aborted ? 'cancelled' : 'ended');
+				const redact = request.containsLocalEvidence === true || kind === 'knowledge';
 				void recordStandaloneTrace({
 					at: settled.at, endedAt, providerId: request.providerId, model: request.model, api: model.api,
-					baseUrl: connection.baseUrl, address: settled.address, kind, status: traceStatus,
+					baseUrl: redact ? traceServiceAddress(connection.baseUrl) : connection.baseUrl,
+					address: redact ? traceServiceAddress(settled.address) : settled.address,
+					kind, status: traceStatus,
 					...(settled.status !== undefined && { httpStatus: settled.status }),
 					receipt: settled.receipt,
-					...(request.system && { system: request.system }),
-					messages: request.messages.map(({ role, content }) => ({ role, content })),
-					...(settled.outcome?.output !== undefined && { output: settled.outcome.output }),
-					...(settled.outcome?.error && { error: settled.outcome.error }),
+					// 知识库或含本地证据的请求不把正文、输出、错误详情或地址参数交给轨迹存储。
+					...(redact ? {
+						redactContent: true,
+						messages: [],
+					} : {
+						...(request.system && { system: request.system }),
+						messages: request.messages.map(({ role, content }) => ({ role, content })),
+						...(settled.outcome?.output !== undefined && { output: settled.outcome.output }),
+						...(settled.outcome?.error && { error: settled.outcome.error }),
+					}),
 				}).catch(() => {});
 			}
 		};
 		let closed = false;
 		let detached = false;
+		let dispatchedMain = false;
+		let mainDispatchedAt: number | undefined;
+		let warmingToken: number | undefined;
 		const cleanup = (settle = true) => {
 			if (!detached) {
 				detached = true;
 				parent?.removeEventListener('abort', onAbort);
 				releaseRequestConfirmation(controller.signal);
+			}
+			if (!dispatchedMain && warmingToken !== undefined) {
+				cacheWarmer.abandonRequest(warmingToken);
 			}
 			if (!settle || closed) return;
 			closed = true;

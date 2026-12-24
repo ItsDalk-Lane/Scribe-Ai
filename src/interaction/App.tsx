@@ -54,6 +54,7 @@ import { isImageFile } from '../tools/support/imageData';
 import { chooseSlashAgent, chooseSlashMcp, exportSlash, getSlashTargets, readOnlyMcpTargets, openScribeSettings, reviewChanges,
 	showSlashDiff, showSlashSummary, showSlashWarnings, slashNoteChanges } from './slashActions';
 import { parseSlashCommand, readSlashDraft, slashCommandAcceptsArgs, slashCommandAllowed, slashGoalActions } from './slashCommands';
+import { parseKnowledgeQuery } from './knowledgeCommand';
 import type { SlashCommand, SlashCommandName, SlashSubcommand } from './slashCommands';
 import type { SlashUi } from './slashUi';
 import { readPresets, showSlashPresets } from './slashPresets';
@@ -93,6 +94,7 @@ interface ComposerDraft extends SkillDraft {
 	quotes: string[];
 	skillScope?: string[];
 	imageSourcePath?: string;
+	knowledgeLookup?: TaskRequest['knowledgeLookup'];
 }
 
 function draftRequest(draft: ComposerDraft, conversationId: string, intent?: TaskRequest['intent'], revisesPlanTaskId?: string): TaskRequest {
@@ -107,6 +109,7 @@ function draftRequest(draft: ComposerDraft, conversationId: string, intent?: Tas
 		skillScope: draft.skillScope,
 		...(draft.skillMentions?.length ? { skillMentions: draft.skillMentions } : {}),
 		...(draft.quotes.length ? { chatQuotes: draft.quotes } : {}),
+		...(draft.knowledgeLookup ? { knowledgeLookup: draft.knowledgeLookup } : {}),
 	};
 }
 
@@ -953,20 +956,22 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		return created;
 	}
 
-	async function submitDraft(value: string, mentions: SkillMention[], scope: string[]) {
-		if (location?.error || changingWorkspace.current || navigating.current) return;
+	async function submitDraft(value: string, mentions: SkillMention[], scope: string[], knowledgeLookup?: TaskRequest['knowledgeLookup']): Promise<boolean> {
+		if (location?.error || changingWorkspace.current || navigating.current) return false;
 		const imageSourcePath = imageLinkSource(services.app, value,
 			editing ? history.find(({ state }) => state.taskId === editing.taskId)?.request.imageSourcePath : undefined);
-		const draft = { instruction: value, refs, quotes, skillMentions: mentions, skillScope: scope, target, imageSourcePath };
+		const draft: ComposerDraft = { instruction: value, refs, quotes, skillMentions: mentions, skillScope: scope, target, imageSourcePath,
+			...(knowledgeLookup ? { knowledgeLookup } : {}) };
 		if (value.trim()) {
 			if (composerMode === 'goal') {
-				if (await createGoal(draft) && mounted.current) clearDraft(draft, true);
-				return;
+				const created = await createGoal(draft);
+				if (created && mounted.current) clearDraft(draft, true);
+				return created;
 			}
 			const current = active.current;
 			if (current) {
 				const choice = chatModel.choice;
-				if (enqueueing.current) return;
+				if (enqueueing.current) return false;
 				const models = services.communication.models;
 				const hasPdf = refs.some(pdfAttachmentPath);
 				const hasFile = refs.some(fileAttachmentPath) || imageFallback;
@@ -1055,11 +1060,12 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (editing && ['plan', 'review', 'compact', 'recap', 'goal'].includes(name)) {
 			return tr('finish-or-cancel-editing-this-message-first');
 		}
-		if (['review', 'compact', 'recap'].includes(name) || (name === 'plan' && args)) {
+		if (['review', 'compact', 'recap', 'knowledge'].includes(name) || (name === 'plan' && args)) {
 			if (!chatModel.choice) return text.chatModelMissing;
 			if (chatModel.isSaving()) return tr('the-model-selection-is-being-saved');
 		}
-		if (composerMode && (name === 'mcp' || name === 'agents')) return tr('close-the-plan-or-goal-label-first');
+		if (name === 'knowledge' && target) return tr('remove-the-selected-service-or-subagent-first');
+		if (composerMode && (name === 'mcp' || name === 'agents' || name === 'knowledge')) return tr('close-the-plan-or-goal-label-first');
 		if ((name === 'plan' || (name === 'goal' && !goalAction)) && target) {
 			return tr('remove-the-selected-service-or-subagent-first');
 		}
@@ -1319,6 +1325,31 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			}
 			case 'diff': return showSlashDiff(noteChanges(), controls.ui);
 			case 'review': return reviewNotes(args, controls, subcommand);
+			case 'knowledge': {
+				let raw = args;
+				if (!raw.trim()) {
+					const entered = await controls.ui.prompt(tr('knowledge-command-prompt'), '', false);
+					if (entered === undefined || !mounted.current || !visible.current) return false;
+					raw = entered;
+				}
+				const parsed = parseKnowledgeQuery(raw);
+				if (!parsed) throw new Error(tr('knowledge-command-ask-question'));
+				const scope = dialog ? [] : skillScope ?? services.orchestration.skills.scope(refs);
+				let mentions: SkillMention[] = [];
+				if (inputText === instruction && raw === args) {
+					const draft = slashDraft(command, inputText);
+					const sliced = sliceSkillMentions({ instruction: command.args, skillMentions: draft.skillMentions ?? [] },
+						parsed.start, parsed.start + parsed.query.length);
+					mentions = await prepareSkillMentions({ instruction: parsed.query, skillMentions: sliced }, services.orchestration.skills, scope);
+				} else {
+					mentions = dialog ? [] : await prepareSkillMentions({ instruction: parsed.query }, services.orchestration.skills, scope);
+				}
+				if (!mounted.current || !visible.current || navigating.current) return false;
+				return await submitDraft(parsed.query, mentions, scope, {
+					query: parsed.query,
+					...(parsed.mode ? { mode: parsed.mode } : {}),
+				});
+			}
 		}
 	}
 
@@ -1512,7 +1543,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					setInstruction(value); setSkillMentions(mentions);
 					if (scope || !value) setSkillScope(scope);
 				}}
-				onSubmit={submitDraft}
+				onSubmit={(value, mentions, scope) => submitDraft(value, mentions, scope).then(() => {})}
 				queueDuringRun={!dialog || !background}
 				onContinueQueue={!location?.error && !oldWorkspaceQueue && queue.paused && head && !head.request.selection ? () => void continueQueue() : undefined}
 				queueContinuingDisabled={queue.rows.some(({ pending }) => pending)}

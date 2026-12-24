@@ -62,7 +62,7 @@ export interface AuxiliaryUsage extends ModelUsageReceipt {
 }
 
 /** 模型请求在用量账本里的类别。 */
-export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document' | 'quick-action' | 'completion';
+export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document' | 'quick-action' | 'completion' | 'knowledge' | 'memory-retro';
 
 /** 一次实际发出的模型请求结算后交给用量账本的数据。 */
 export interface ModelUsageEvent {
@@ -1864,6 +1864,10 @@ export interface PermissionPolicy {
 	executionMode?: ExecutionMode;
 	canRequestPath?(this: void, path: string, operation: 'read' | 'write'): boolean;
 	canRead(path: string): boolean;
+	/** Applies only to a separately enabled and authorized note index. Never grants file tool access. */
+	canRetrieveNote?(path: string): boolean;
+	/** 独立于文件读取权限的知识库检索范围；不含私有/配置目录，并遵守显式行区间限制。 */
+	canRetrieveKnowledge?(path: string): boolean;
 	readLines?(path: string): [number, number] | undefined;
 	canWrite(path: string): boolean;
 	canCallTool(tool: ToolDefinition): boolean;
@@ -1889,9 +1893,15 @@ export interface RunContext {
 	goalReport?: { criterionCount: number; recorded(): boolean };
 	mechanicalGoal?: true;
 	goalCommand?: ToolCall;
+	/** 本轮明确 /knowledge 命令在首次模型请求前执行一次的本地工具调用。 */
+	knowledgeCommand?: ToolCall;
+	/** 本地知识库只读检索运行时；仅在主聊天与普通对话中提供。 */
+	knowledge?: import('./orchestration/knowledge/chatRun').KnowledgeRun;
 	testCleanup?: () => Promise<{ targets: ConversationSummary[]; unmarked: number }>;
 	plan?: import('./tools/planTools').RunPlanTools;
 	mcpRun?: McpRun;
+	/** 重启后续聊时等待已加载 MCP 服务重连的上限（毫秒）；缺省有界短等待。 */
+	mcpRestoreWaitMs?: number;
 	videoAnalysis?: { sources: readonly VideoSourceKind[]; read(previewBytes: number): Promise<import('./orchestration/context/analysisReports').AnalysisReport[]> };
 	pdfAnalysis?: (previewBytes: number) => Promise<import('./orchestration/context/analysisReports').AnalysisReport[]>;
 	fileAnalysis?: (previewBytes: number) => Promise<import('./orchestration/context/analysisReports').AnalysisReport[]>;

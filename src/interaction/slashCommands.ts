@@ -3,7 +3,7 @@ import { slashCommandLabels } from './slashCommandMeta';
 
 const commandNames = [
 	'clear', 'side', 'plan', 'goal', 'config', 'compact', 'skills', 'mcp', 'agents', 'presets',
-	'recap', 'export', 'review', 'diff', 'approve', 'warnings',
+	'recap', 'export', 'review', 'knowledge', 'diff', 'approve', 'warnings',
 ] as const;
 
 export type SlashCommandName = typeof commandNames[number];
@@ -12,15 +12,16 @@ export type SlashCommandSurface = 'main' | 'side' | 'dialog' | 'dialog-side';
 const aliases: Readonly<Record<string, SlashCommandName>> = {
 	btw: 'side',
 	subagents: 'agents',
+	kb: 'knowledge',
 };
 
 const localizedNames = Object.fromEntries(commandNames.flatMap((name) =>
 	slashCommandLabels[name].map((label) => [label.toLowerCase(), name]))) as Readonly<Record<string, SlashCommandName>>;
 const sideCommands = new Set<SlashCommandName>(['skills', 'mcp', 'export', 'warnings']);
-const dialogCommands = new Set<SlashCommandName>(['presets', 'side', 'config', 'compact', 'recap', 'export', 'warnings', 'clear', 'mcp']);
+const dialogCommands = new Set<SlashCommandName>(['presets', 'side', 'config', 'compact', 'recap', 'export', 'warnings', 'clear', 'mcp', 'knowledge']);
 const dialogSideCommands = new Set<SlashCommandName>(['export', 'warnings']);
 const acceptsArgs = new Set<SlashCommandName>([
-	'review', 'plan', 'goal', 'side', 'export', 'clear',
+	'review', 'knowledge', 'plan', 'goal', 'side', 'export', 'clear',
 ]);
 export const slashGoalActions = ['clear', 'edit', 'pause', 'resume'] as const;
 

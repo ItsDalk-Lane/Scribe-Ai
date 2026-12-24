@@ -9,3 +9,15 @@ export function isSecureServiceUrl(url: URL): boolean {
 	if (url.protocol === 'https:') return true;
 	return url.protocol === 'http:' && isLoopbackHost(url.hostname);
 }
+
+/** 脱敏地址只保留 http(s) 的 origin 与 pathname，去掉用户信息、查询参数和片段；无法解析时返回 undefined。 */
+export function publicServiceAddress(value: string): string | undefined {
+	const url = URL.parse(value);
+	if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || !url.hostname) return undefined;
+	return url.origin + url.pathname;
+}
+
+/** 独立调用轨迹使用的地址：无法解析时写入安全占位，绝不回写原文。 */
+export function traceServiceAddress(value: string): string {
+	return publicServiceAddress(value) ?? 'redacted';
+}

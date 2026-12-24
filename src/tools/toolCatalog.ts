@@ -107,9 +107,9 @@ export const deferredToolNames: ReadonlySet<string> = new Set([...entries].filte
 
 // 这些能力不需要启用额外的计划、协作、技能或外部服务上下文。
 export const supplementaryToolNames: ReadonlySet<string> = new Set(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'ObsidianSearch', 'AskUserQuestion',
-	'Bash', 'PowerShell', 'web_search', 'web_fetch'] satisfies (keyof typeof catalog)[]);
+	'Bash', 'PowerShell', 'web_search', 'web_fetch', 'KnowledgeLookup'] satisfies (keyof typeof catalog)[]);
 
-export const commonToolNames = ['search_tools', 'Read', 'Write', 'Edit', 'Glob', 'ObsidianSearch', 'Grep', 'web_search', 'AskUserQuestion'] as const satisfies readonly (keyof typeof catalog)[];
+export const commonToolNames = ['search_tools', 'Read', 'Write', 'Edit', 'Glob', 'ObsidianSearch', 'Grep', 'KnowledgeLookup', 'web_search', 'AskUserQuestion'] as const satisfies readonly (keyof typeof catalog)[];
 export const controlToolNames: ReadonlySet<string> = new Set(['SubmitPlan', 'ReportGoal', 'report_to_parent', 'contact_subagent', 'wait_agent',
 	'review_subagent_result', 'read_subagent_result'] satisfies (keyof typeof catalog)[]);
 

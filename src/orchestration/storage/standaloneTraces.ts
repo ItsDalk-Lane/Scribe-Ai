@@ -3,6 +3,7 @@ import { constants } from 'node:fs';
 import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Message, ModelRequestSnapshot, ModelUsageEvent, ModelUsageKind } from '../../types';
+import { traceServiceAddress } from '../../communication/serviceAddress';
 import { hasFileErrorCode } from '../../tools/support/pathUtils';
 import { ensureStoredDirectory, openStoredFile } from './jsonFile';
 import type { ModelTraces, TraceConversation, TraceDetail, TraceList, TraceRequest, TraceSource, TraceStatus } from './modelTrace';
@@ -63,7 +64,7 @@ function clipText(value: string | undefined): string | undefined {
 
 function sourceForKind(kind: ModelUsageKind): TraceSource {
 	if (kind === 'quick-action' || kind === 'completion' || kind === 'summary' || kind === 'review'
-		|| kind === 'pdf' || kind === 'document' || kind === 'video') return kind;
+		|| kind === 'pdf' || kind === 'document' || kind === 'video' || kind === 'knowledge') return kind;
 	return 'other';
 }
 
@@ -218,6 +219,8 @@ export function openStandaloneTraces(directory: string): StandaloneTraceStore {
 	return {
 		record(entry) {
 			const usage = usageRecord({ at: entry.endedAt, providerId: entry.providerId, model: entry.model, kind: entry.kind, receipt: entry.receipt });
+			// 知识库与带本地证据的请求可能含原文或提炼摘要，只留元数据，地址同时去掉凭证参数，不写正文与输出。
+			const redact = entry.redactContent === true || entry.kind === 'knowledge';
 			const stored: StoredStandaloneTrace = {
 				id: randomUUID(),
 				at: entry.at,
@@ -225,8 +228,8 @@ export function openStandaloneTraces(directory: string): StandaloneTraceStore {
 				providerId: entry.providerId,
 				model: entry.model,
 				api: entry.api,
-				baseUrl: entry.baseUrl,
-				address: entry.address,
+				baseUrl: redact ? traceServiceAddress(entry.baseUrl) : entry.baseUrl,
+				address: redact ? traceServiceAddress(entry.address) : entry.address,
 				source: sourceForKind(entry.kind),
 				status: entry.status,
 				...(entry.httpStatus !== undefined && { httpStatus: entry.httpStatus }),

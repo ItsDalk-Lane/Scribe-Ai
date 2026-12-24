@@ -276,6 +276,8 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 			: DEFAULT_SETTINGS.spillCleanupDays,
 		subagents: normalizeSubagentSettings(stored.subagents),
 		skillSettings: normalizeSkillSettings(stored.skillSettings),
+		knowledge: normalizeKnowledgeRetrievalSettings(stored.knowledge),
+		memory: normalizeMemorySettings(stored.memory),
 		mcp: normalizeMcpSettings(stored.mcp),
 		webSearch: normalizeWebSearchSettings(stored.webSearch),
 		completion: normalizeCompletionSettings(stored.completion),

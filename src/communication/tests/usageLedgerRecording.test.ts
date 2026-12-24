@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import http from 'node:http';
+import { join } from 'node:path';
 import test from 'node:test';
 import { meteredService } from '../../orchestration/meteredService';
-import { usageRecord } from '../../orchestration/storage/usageLedger';
+import { createProductionKnowledgeGateway } from '../../orchestration/knowledge/gateway';
+import { openStandaloneTraces } from '../../orchestration/storage/standaloneTraces';
+import { usageMonthFile, usageRecord } from '../../orchestration/storage/usageLedger';
+import { normalizeSettings } from '../../orchestration/settings/defaults';
+import type { EmbeddingService } from '../../orchestration/semantic/backend';
+import { tempDir } from '../../orchestration/knowledge/tests/helpers';
 import { nodeFetch } from '../nodeFetch';
 import { createModelService } from '../providers';
 import type { CredentialStore, ModelResponse, ModelService, ModelUsageEvent, Transport } from '../../types';
@@ -92,6 +99,74 @@ void test('旁路请求把目标验收并入审核类别，主聊重试归为主
 		await meteredService(inner, kind, async () => {}).send(request);
 		assert.equal(seen.at(-1), expected);
 	}
+});
+
+void test('知识库请求按 knowledge 记入用量，独立轨迹携带脱敏标记', async () => {
+	const events: ModelUsageEvent[] = [];
+	const traces: {
+		kind: string; redactContent?: boolean; system?: string; messages?: ReadonlyArray<{ role: string; content: string }>;
+		output?: string; error?: string;
+	}[] = [];
+	const service = createModelService(credentials, { fetch: async () => complete(), configure() {}, logs: () => [] }, {
+		customProviders: () => [provider],
+		recordUsage: async (event) => { events.push(event); },
+		recordStandaloneTrace: async (trace) => { traces.push(trace); },
+	});
+	await service.send({
+		...request, usageKind: 'knowledge', containsLocalEvidence: true,
+		system: '机密原文系统提示', messages: [{ role: 'user', content: '机密原文片段' }],
+	});
+	await settled(events, 1);
+	assert.equal(events[0]!.kind, 'knowledge');
+	assert.equal(usageRecord(events[0]!).kind, 'knowledge');
+	for (let i = 0; traces.length < 1 && i < 400; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+	assert.equal(traces.length, 1);
+	assert.equal(traces[0]!.kind, 'knowledge');
+	assert.equal(traces[0]!.redactContent, true);
+	assert.equal(traces[0]!.system, undefined);
+	assert.deepEqual(traces[0]!.messages, []);
+	assert.equal(traces[0]!.output, undefined);
+	assert.equal(traces[0]!.error, undefined);
+});
+
+void test('知识库生产适配的独立轨迹真实落盘后仍不含地址参数与正文', async (t) => {
+	const root = await tempDir(t, 'scribe-knowledge-trace-');
+	const traceProvider = {
+		id: 'trace-fixture', label: 'Trace fixture',
+		baseUrl: 'https://fixture.invalid/v1?fixture=URL_METADATA',
+		protocol: 'openai-completions', models: ['chat'],
+	};
+	const settings = normalizeSettings(null);
+	settings.providerModels['trace-fixture'] = ['chat'];
+	settings.customProviders['trace-fixture'] = traceProvider;
+	const traces = openStandaloneTraces(join(root, 'traces'));
+	const delivered: Array<{ baseUrl: string; address: string }> = [];
+	const pending: Promise<void>[] = [];
+	const models = createModelService(credentials, { fetch: async () => complete(), configure() {}, logs: () => [] }, {
+		customProviders: () => [traceProvider],
+		recordUsage: async () => {},
+		recordStandaloneTrace: async (entry) => {
+			delivered.push({ baseUrl: entry.baseUrl, address: entry.address });
+			pending.push(traces.record(entry));
+		},
+	});
+	const gateway = createProductionKnowledgeGateway({ settings, models, embeddings: {} as EmbeddingService });
+	const response = await gateway.complete({
+		choice: { providerId: 'trace-fixture', model: 'chat' }, purpose: 'extract',
+		system: 'SYNTHETIC-system', user: 'SYNTHETIC-source',
+		signal: new AbortController().signal, authorize: () => {}, maxTokens: 128,
+	});
+	assert.equal(response.content, '好的');
+	for (let i = 0; delivered.length < 1 && i < 400; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+	assert.equal(delivered.length, 1);
+	assert.equal(delivered[0]!.baseUrl, 'https://fixture.invalid/v1');
+	assert.equal(delivered[0]!.address, 'https://fixture.invalid/v1/chat/completions');
+	assert.doesNotMatch(delivered[0]!.address, /URL_METADATA|[?#]/u);
+	await Promise.all(pending);
+	const raw = await readFile(join(root, 'traces', usageMonthFile(Date.now())), 'utf8');
+	assert.doesNotMatch(raw, /URL_METADATA|SYNTHETIC|fixture=/u);
+	assert.match(raw, /"source":"knowledge"/u);
+	assert.match(raw, /"baseUrl":"https:\/\/fixture\.invalid\/v1"/u);
 });
 
 void test('同源重定向的跳转不另算一次请求', async (t) => {

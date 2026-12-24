@@ -1,0 +1,258 @@
+export * from './types';
+export {
+	createKnowledgeAccess,
+	knowledgeDocumentAllowed,
+	type KnowledgeAccessOptions,
+} from './chatAccess';
+export {
+	applyCategories,
+	directoryName,
+	documentKindForPath,
+	fileNameWithoutExtension,
+	isHiddenName,
+	isPathWithinDirectory,
+	isTempFileName,
+	normalizeDirectoryPath,
+	normalizeDocumentPath,
+	normalizeVaultRelativePath,
+	resolveDocumentKind,
+} from './formats';
+export {
+	MAX_VECTOR_DIMENSIONS,
+	chunkContentHash,
+	decodeVector,
+	encodeVector,
+	entityContentHash,
+	knowledgePointContentHash,
+	relationContentHash,
+	sha256Hex,
+	titleContentHash,
+	versionFingerprint,
+} from './hashing';
+export {
+	DEFAULT_MAX_BLOCKS,
+	DEFAULT_MAX_CHARS_PER_CHUNK,
+	DEFAULT_MAX_CHUNKS,
+	DEFAULT_MAX_FILE_BYTES,
+	DEFAULT_MAX_ITEMS,
+	resolveParseLimits,
+	type KnowledgeParseLimits,
+	type ResolvedParseLimits,
+} from './limits';
+export {
+	evaluateScopePath,
+	readScopedFile,
+	requireCanonicalVaultRoot,
+	scanKnowledgeScope,
+} from './scope';
+export {
+	chunkDocumentBlocks,
+	finalizeChunks,
+	normalizeNewlines,
+	splitTextIntoPieces,
+} from './chunking';
+export { splitSentences } from './text';
+export {
+	BATCH_MAX_CHUNKS,
+	BATCH_FALLBACK_CONTEXT_WINDOW,
+	BATCH_FALLBACK_MAX_OUTPUT,
+	BATCH_SAFETY_RATIO,
+	BATCH_OUTPUT_PROTOCOL_OVERHEAD,
+	planExtractionBatches,
+	type BatchCandidate,
+	type ExtractionBatch,
+	type ExtractionBatchPlanOptions,
+} from './batching';
+export {
+	KNOWLEDGE_PARSER_VERSION,
+	documentInputFromParsed,
+	parseDocument,
+	parseKnowledgeFile,
+	type KnowledgeParseInput,
+	type KnowledgeParseOptions,
+} from './parse';
+export { createPdfJsLoader, parsePdf, type PdfDocumentProxy, type PdfJsLib, type PdfJsLoader, type PdfPageProxy, type PdfTextItem, type PdfViewport, type PdfRenderTask } from './pdf';
+export {
+	DEFAULT_RENDER_SCALE,
+	DEFAULT_MAX_PAGES,
+	DEFAULT_MAX_IMAGE_BYTES,
+	pdfRenderSupport,
+	renderPdfPages,
+	type RenderedPdfPage,
+	type RenderCanvas,
+	type CanvasFactory,
+	type RenderPdfPagesOptions,
+} from './transcribe/render';
+export {
+	buildTranscriptionNote,
+	transcriptionNotePath,
+	type TranscriptionNoteInput,
+	type TranscriptionPage,
+} from './transcribe/note';
+export {
+	KnowledgeTranscriptionService,
+	transcriptionSystemPrompt,
+	TRANSCRIBE_IMAGE_TOKEN_ESTIMATE,
+	TRANSCRIBE_DEFAULT_MAX_TOKENS,
+	type KnowledgeTranscriptionOptions,
+	type TranscribeModels,
+	type TranscribeModelChoice,
+	type TranscribeOptions,
+	type TranscribePreview,
+	type TranscribeProgress,
+	type TranscribeResult,
+} from './transcribe/service';
+export { parseDocx } from './docx';
+export { parseXlsx } from './xlsx';
+export { parseMarkdown } from './markdown';
+export { parseText } from './text';
+export { KNOWLEDGE_SCHEMA_VERSION } from './schema';
+export {
+	KnowledgeDatabase,
+	type KnowledgeGraphWriteResult,
+} from './database';
+export {
+	openKnowledgeDatabase,
+	type OpenKnowledgeDatabaseOptions,
+	type OpenKnowledgeDatabaseResult,
+} from './open';
+export {
+	KnowledgeSearchIndex,
+	tokenizeSearchQuery,
+	tokenizeSearchText,
+} from './search';
+export {
+	loadNodeSqlite,
+	resolveSqliteModule,
+	type SqliteDatabase,
+	type SqliteLoadHooks,
+	type SqliteModule,
+	type SqliteModuleLoader,
+	type SqliteParameter,
+	type SqliteStatement,
+} from './sqlite';
+export {
+	DEFAULT_EMBEDDING_REF,
+	DEFAULT_KNOWLEDGE_LIMITS,
+	authorizationState,
+	grantAuthorization,
+	initializeKnowledgeConfig,
+	isAuthorized,
+	isScopeCoveredBy,
+	knowledgeConfigFingerprint,
+	knowledgeConfigPath,
+	knowledgeModelBindingDigest,
+	loadKnowledgeConfig,
+	normalizeKnowledgeScope,
+	reconcileAuthorization,
+	saveKnowledgeConfig,
+	scopeOptionsFrom,
+	scopeSnapshot,
+	validateKnowledgeConfig,
+	type KnowledgeAuthorization,
+	type KnowledgeAuthorizationState,
+	type KnowledgeBuildLimits,
+	type KnowledgeConfig,
+	type KnowledgeModelBinding,
+	type KnowledgeModelChoice,
+	type KnowledgeScopeSnapshot,
+} from './config';
+export {
+	KNOWLEDGE_EXTRACTION_PROMPT_VERSION,
+	buildChunkExtractionBundle,
+	entityEmbeddingText,
+	extractionMatches,
+	extractionModelId,
+	extractionResponseSchema,
+	extractionSystemPrompt,
+	extractionUserPrompt,
+	batchExtractionSystemPrompt,
+	batchExtractionUserPrompt,
+	batchExtractionResponseSchema,
+	parseBatchExtractionContent,
+	type BatchExtractionChunk,
+	type BatchExtractionParseResult,
+	knowledgePointEmbeddingText,
+	parseExtractionContent,
+	parseExtractionResponse,
+	parseJsonResponse,
+	parseQueryEntitiesContent,
+	parseRerankContent,
+	queryEntitiesResponseSchema,
+	queryEntitiesSystemPrompt,
+	relationEmbeddingText,
+	rerankResponseSchema,
+	rerankSystemPrompt,
+	rerankUserPrompt,
+	type ChunkExtractionBundle,
+	type ExtractedEntity,
+	type ExtractedKnowledgePoint,
+	type ExtractedRelation,
+	type ParsedExtraction,
+} from './extraction';
+export {
+	ProductionKnowledgeGateway,
+	createProductionKnowledgeGateway,
+	estimateTextTokens,
+	type KnowledgeCompletionRequest,
+	type KnowledgeEmbeddingBindingInfo,
+	type KnowledgeEmbeddingRequest,
+	type KnowledgeGateway,
+	type KnowledgeReceiverBindingInfo,
+	type ProductionGatewayOptions,
+} from './gateway';
+export {
+	ESTIMATED_EXTRACTION_OUTPUT_BASE,
+	ESTIMATED_EXTRACTION_OUTPUT_CAP,
+	ESTIMATED_EXTRACTION_OUTPUT_RATIO,
+	estimateExtractionOutputTokens,
+	preScanKnowledge,
+	type KnowledgePreScanEmbedding,
+	type KnowledgePreScanExtraction,
+	type KnowledgePreScanOptions,
+	type KnowledgePreScanResult,
+} from './estimator';
+export {
+	DEFAULT_KNOWLEDGE_SEARCH_LIMIT,
+	MAX_KNOWLEDGE_SEARCH_LIMIT,
+	createSearchReceipt,
+	parseSearchReceipt,
+	runKnowledgeRetrieval,
+	verifySearchReceipt,
+	type KnowledgeDegradedReason,
+	type KnowledgeHitScores,
+	type KnowledgeReceiptReadItem,
+	type KnowledgeReceiptReadResult,
+	type KnowledgeRetrievalAccess,
+	type KnowledgeRetrievalDeps,
+	type KnowledgeRetrievalHooks,
+	type KnowledgeSearchHit,
+	type KnowledgeSearchMode,
+	type KnowledgeSearchOptions,
+	type KnowledgeSearchReceipt,
+	type KnowledgeSearchReceiptItem,
+	type KnowledgeSearchResult,
+	type KnowledgeSearchStage,
+	type KnowledgeSearchStatus,
+	type KnowledgeReceiptVerifyDeps,
+} from './retrieval';
+export {
+	KnowledgeService,
+	openKnowledgeService,
+	type KnowledgeBuildPhase,
+	type KnowledgeConfigPatch,
+	type KnowledgeFileDetail,
+	type KnowledgeFileEvent,
+	type KnowledgeFileFilter,
+	type KnowledgeFileSummary,
+	type KnowledgeReconcileSummary,
+	type KnowledgeServiceIssue,
+	type KnowledgeServiceOpenResult,
+	type KnowledgeServiceOptions,
+	type KnowledgeServiceStatus,
+	type KnowledgeUsageBreakdown,
+	type KnowledgeUsageSummary,
+	type KnowledgeVectorStatus,
+	type KnowledgeVaultFile,
+	type KnowledgeVaultLike,
+} from './service';

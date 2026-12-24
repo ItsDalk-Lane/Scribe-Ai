@@ -6,6 +6,7 @@ import { conversationTools } from './conversationTools';
 import { chatTaskTools } from './chatTaskTools';
 import { createToolExecutor } from './executor';
 import { goalTools } from './goalTool';
+import { knowledgeTools } from './knowledgeTools';
 import { memoryTools } from './memoryTools';
 import { planTools } from './planTools';
 import { readFilesTool } from './readFiles';
@@ -62,13 +63,14 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 		subagentTools,
 		structuredOutputTool,
 		skillTools,
+		knowledgeTools,
 		memoryTools,
 		external.web,
 		browser,
 		media,
 		external.shell,
 		registerModule('mcp', external.mcp, { accepts: isDirectMcpToolName }),
-		deferredTools(() => registry.all()),
+		deferredTools(() => registry.all(), host => browserAvailable(host, browserMode?.() ?? 'headless')),
 	]);
 	const executor: ToolExecutor = createToolExecutor(registry, cacheDirectory);
 	return { registry, executor, external, shellJobs, mcp, disposeBrowser: browser.dispose };

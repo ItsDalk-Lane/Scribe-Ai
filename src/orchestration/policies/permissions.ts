@@ -5,6 +5,7 @@ import { realpath } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { CommandScope, ExecutionMode, NoteRef, PermissionPolicy } from '../../types';
 import { commandRule } from '../../tools/support/commandApproval';
+import { knowledgeDocumentAllowed } from '../knowledge/chatAccess';
 import { scribeDataRoot } from '../storage/paths';
 
 function includesPath(root: string, target: string): boolean {
@@ -71,6 +72,8 @@ export async function createPermissionPolicy(
 			privateRoots.some((root) => includesPath(root, candidate) && candidate !== root))
 		: [];
 	const inVault = (path: string) => roots.some((root) => includesPath(root, path));
+	const knowledgeRoot = storageRoot ?? cwd;
+	const knowledgeWorkspace = storageRoot && resolve(cwd) !== resolve(knowledgeRoot) ? cwd : undefined;
 	type Grant = { ref: NoteRef; path: string; real?: string };
 	const explicit: Grant[] = [];
 	// 同一引用可以出现多次，保留每一次的真实路径解析和原有先后顺序。
@@ -173,6 +176,18 @@ export async function createPermissionPolicy(
 				&& !anyReference(path, ({ ref }) => Boolean(ref.lines)));
 		},
 		canRead: (path) => access(path, false),
+		// A dialog cannot open arbitrary files. The opt-in retrieval service may only
+		// select public Markdown in the current workspace, subject to explicit line limits.
+		canRetrieveNote: (path) => /\.md$/iu.test(path) && inVault(path) && !isProtected(path)
+			&& !under(privateKeys, pathKey(path)) && (referencesOnly || access(path, false)),
+		// 知识库检索权限独立于文件读取权限，覆盖五类公开文档并遵守显式行区间限制。
+		canRetrieveKnowledge: (path) => knowledgeDocumentAllowed({
+			root: knowledgeRoot,
+			...(configDir ? { configDir } : {}),
+			...(knowledgeWorkspace ? { workspacePath: knowledgeWorkspace } : {}),
+			referenceRoot: cwd,
+			currentRefs: refs,
+		}, path),
 		readLines: (path) => {
 			if (!explicit.length) return;
 			let first: NoteRef['lines'];

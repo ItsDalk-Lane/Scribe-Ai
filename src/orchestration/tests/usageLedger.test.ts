@@ -29,6 +29,76 @@ async function temporary(t: { after: (run: () => unknown) => unknown }) {
 	return root;
 }
 
+void test('knowledge usage records stay compatible and standalone traces keep metadata only', async (t) => {
+	assert.equal(isUsageRecord(entry(1, { kind: 'knowledge' })), true);
+	assert.equal(isUsageRecord(entry(1, { kind: 'quick-action' })), true);
+	const root = await temporary(t);
+	const { openStandaloneTraces } = await import('../storage/standaloneTraces');
+	const standalone = openStandaloneTraces(join(root, 'traces'));
+	const at = new Date(2026, 11, 3, 9).getTime();
+	await standalone.record({
+		at, endedAt: at + 100, providerId: 'p', model: 'm', api: 'openai-completions',
+		baseUrl: 'https://example.invalid', address: 'https://example.invalid/v1/chat/completions',
+		kind: 'knowledge', status: 'ended', httpStatus: 200,
+		receipt: { reportedUsage: { prompt: 10, output: 5, total: 15 } },
+		system: '机密原文-系统提示', messages: [{ role: 'user', content: '机密原文-片段' }],
+		output: '机密提炼摘要', error: '错误含机密原文',
+	});
+	const raw = await readFile(join(root, 'traces', usageMonthFile(at)), 'utf8');
+	assert.doesNotMatch(raw, /机密原文|机密提炼摘要/u);
+	assert.match(raw, /"source":"knowledge"/u);
+	assert.match(raw, /"total":15/u);
+	const signal = new AbortController().signal;
+	const list = await standalone.traces.list(signal);
+	const session = list.sessions.find((item) => item.id === '__standalone__:knowledge');
+	assert.ok(session);
+	const details = await standalone.traces.read(session.id, session.requests[0]!.key, signal);
+	assert.equal(details.length, 1);
+	assert.deepEqual(details[0]!.snapshot.body, { messages: [] });
+	assert.equal(details[0]!.message, undefined);
+	assert.equal(details[0]!.error, undefined);
+});
+
+void test('standalone traces redact knowledge and local-evidence addresses without changing ordinary requests', async (t) => {
+	const root = await temporary(t);
+	const { openStandaloneTraces } = await import('../storage/standaloneTraces');
+	const standalone = openStandaloneTraces(join(root, 'traces'));
+	const at = new Date(2026, 11, 3, 9).getTime();
+	const receipt = { reportedUsage: { prompt: 4, output: 2, total: 6 } };
+	await standalone.record({
+		at, endedAt: at + 1, providerId: 'p', model: 'm', api: 'openai-completions',
+		baseUrl: 'https://user:pass@example.invalid/v1?fixture=URL_METADATA#frag',
+		address: 'not a url URL_METADATA',
+		kind: 'knowledge', status: 'ended', receipt,
+		system: '机密原文', messages: [{ role: 'user', content: '机密原文' }], output: '机密摘要', error: '机密错误',
+	});
+	await standalone.record({
+		at: at + 10, endedAt: at + 11, providerId: 'p', model: 'm', api: 'openai-completions',
+		baseUrl: 'https://example.invalid/v1?fixture=URL_METADATA',
+		address: 'https://example.invalid/v1/chat?fixture=URL_METADATA#frag',
+		kind: 'main', status: 'ended', receipt, redactContent: true,
+		messages: [{ role: 'user', content: '机密原文' }],
+	});
+	const raw = await readFile(join(root, 'traces', usageMonthFile(at)), 'utf8');
+	assert.doesNotMatch(raw, /URL_METADATA|user:pass|frag|机密/u);
+	const [knowledge, localEvidence] = raw.trim().split('\n').map((line) => JSON.parse(line) as { baseUrl: string; address: string });
+	assert.equal(knowledge?.baseUrl, 'https://example.invalid/v1');
+	assert.equal(knowledge?.address, 'redacted');
+	assert.equal(localEvidence?.baseUrl, 'https://example.invalid/v1');
+	assert.equal(localEvidence?.address, 'https://example.invalid/v1/chat');
+
+	const normal = openStandaloneTraces(join(root, 'normal'));
+	const normalAt = at + 20;
+	await normal.record({
+		at: normalAt, endedAt: normalAt + 1, providerId: 'p', model: 'm', api: 'openai-completions',
+		baseUrl: 'https://example.invalid/v1?route=keep', address: 'https://example.invalid/v1/chat?route=keep',
+		kind: 'quick-action', status: 'ended', receipt, messages: [],
+	});
+	const kept = JSON.parse((await readFile(join(root, 'normal', usageMonthFile(normalAt)), 'utf8')).trim()) as { baseUrl: string; address: string };
+	assert.equal(kept.baseUrl, 'https://example.invalid/v1?route=keep');
+	assert.equal(kept.address, 'https://example.invalid/v1/chat?route=keep');
+});
+
 void test('usage ledger appends one line per request into monthly files and restores them in time order', async (t) => {
 	const root = await temporary(t);
 	const ledger = openUsageLedger(join(root, 'usage'));

@@ -400,11 +400,16 @@ export default memo(function ChatTurn({
 					<ToolActivityGroup key={first.id} call={first.call} count={members.length}
 						shellOutput={showShellOutput && !showRows ? members.at(-1)?.shellOutput : undefined}
 						expanded={groupExpanded} onToggle={() => toggleExpanded(row.id)}>
-						{members.map((item) => <ToolActivityRow key={item.id} app={app} workspaceRoot={request?.workspace?.mode === 'directory' ? turnRoot : undefined}
-							call={item.call} result={item.result} skipped={item.skipped} resolved={item.resolved}
-								shellOutput={showShellOutput && showRows ? item.shellOutput : undefined}
-							status={status} statusLabel={running ? statusLabel : text.chatInterrupted}
-							expanded={expanded.has(item.id)} onToggle={() => toggleExpanded(item.id)} />)}
+						{members.map((item) => item.call.name === knowledgeLookupToolName
+							? <KnowledgeActivityRow key={item.id} app={app} call={item.call} result={item.result} skipped={item.skipped} resolved={item.resolved}
+								status={status} statusLabel={running ? statusLabel : text.chatInterrupted}
+								expanded={expanded.has(item.id)} onToggle={() => toggleExpanded(item.id)}
+								knowledgeHost={knowledgeHost} request={request} />
+							: <ToolActivityRow key={item.id} app={app} workspaceRoot={request?.workspace?.mode === 'directory' ? turnRoot : undefined}
+								call={item.call} result={item.result} skipped={item.skipped} resolved={item.resolved}
+									shellOutput={showShellOutput && showRows ? item.shellOutput : undefined}
+								status={status} statusLabel={running ? statusLabel : text.chatInterrupted}
+								expanded={expanded.has(item.id)} onToggle={() => toggleExpanded(item.id)} />)}
 					</ToolActivityGroup>
 				);
 			}

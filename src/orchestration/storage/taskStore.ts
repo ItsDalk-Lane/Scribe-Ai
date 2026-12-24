@@ -262,7 +262,15 @@ function request(value: unknown): value is TaskRequest {
 			&& value.inheritedConstraints.every((item: unknown) => record(item) && text(item.key) && text(item.text)
 				&& Buffer.byteLength(item.text) <= 340 && identifier(item.taskId) && (item.kind === 'rule' || item.kind === 'pending'))))
 		&& (value.selection === undefined || validSelection(value.selection))
-		&& (value.chatQuotes === undefined || (Array.isArray(value.chatQuotes) && value.chatQuotes.every(text)));
+		&& (value.chatQuotes === undefined || (Array.isArray(value.chatQuotes) && value.chatQuotes.every(text)))
+		&& (value.knowledgeLookup === undefined || (record(value.knowledgeLookup)
+			&& text(value.knowledgeLookup.query) && value.knowledgeLookup.query.length <= 4_000
+			&& value.knowledgeLookup.query.trim() === value.instruction.trim()
+			&& (value.knowledgeLookup.mode === undefined || value.knowledgeLookup.mode === 'fast' || value.knowledgeLookup.mode === 'deep')
+			&& (value.knowledgeLookup.limit === undefined || (count(value.knowledgeLookup.limit)
+				&& Number(value.knowledgeLookup.limit) >= 1 && Number(value.knowledgeLookup.limit) <= 20))
+			&& value.intent === undefined && !value.goalRound && !value.automation && !value.subagentNotice
+			&& (!record(value.target) || value.target.kind !== 'agent')));
 }
 
 function validSelection(value: unknown): boolean {
@@ -884,7 +892,9 @@ export function replayQueueEntry(id: string, queue: Map<string, QueuedMessage>, 
 		case 'queue-edit': {
 			const previous = queue.get(item.messageId);
 			if (!previous) throw new ConversationRecordError('找不到要编辑的排队消息。');
-			queue.set(item.messageId, { ...previous, request: { ...previous.request, instruction: item.instruction, ...(item.skillMentions ? { skillMentions: item.skillMentions } : previous.request.skillMentions ? { skillMentions: [] } : {}) } });
+			queue.set(item.messageId, { ...previous, request: { ...previous.request, instruction: item.instruction,
+				...(previous.request.knowledgeLookup ? { knowledgeLookup: { ...previous.request.knowledgeLookup, query: item.instruction.trim() } } : {}),
+				...(item.skillMentions ? { skillMentions: item.skillMentions } : previous.request.skillMentions ? { skillMentions: [] } : {}) } });
 			break;
 		}
 		case 'queue-delete':

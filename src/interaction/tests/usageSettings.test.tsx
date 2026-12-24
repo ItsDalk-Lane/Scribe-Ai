@@ -355,10 +355,19 @@ void test('非对话请求写入独立轻量轨迹并合并进用量页，总消
 		receipt: { reportedUsage: { prompt: 40, output: 10, total: 50 }, usageStatus: 'final' },
 		messages: [{ role: 'user', content: '{"prefix":"你好","suffix":""}' }], output: '世界',
 	});
+	await standalone.record({
+		at: at(3, 12), endedAt: at(3, 12) + 300, providerId: 'p', model: 'm', api: 'openai-completions',
+		baseUrl: 'https://example.invalid', address: 'https://example.invalid/v1/chat/completions',
+		kind: 'knowledge', status: 'ended', httpStatus: 200,
+		receipt: { reportedUsage: { prompt: 80, output: 20, total: 100 }, usageStatus: 'final' },
+		system: '机密知识原文', messages: [{ role: 'user', content: '机密知识原文' }], output: '机密提炼结果',
+	});
 	const merged = mergeModelTraces(conversations.modelTraces, standalone.traces);
 	const ledger = [
 		entry(at(3, 9), 150, { kind: 'quick-action' }),
 		entry(at(3, 10), 50, { kind: 'completion' }),
+		entry(at(3, 12), 100, { kind: 'knowledge' }),
+		entry(at(3, 13), 120, { kind: 'memory-retro' }),
 		entry(at(3, 11), 300, { kind: 'main' }),
 	];
 	const { panel, click, page } = await openUsage(t, ledger, {}, false, merged);
@@ -368,10 +377,17 @@ void test('非对话请求写入独立轻量轨迹并合并进用量页，总消
 	};
 	await waitFor('.scribe-trace tbody tr');
 	const rows = Array.from(panel.querySelectorAll('.scribe-trace-by-session tbody tr')).map(row => row.textContent ?? '');
-	assert.equal(rows.length, 2);
+	assert.equal(rows.length, 3);
 	assert.ok(rows.some(text => text.includes('Quick action') && text.includes('150')));
 	assert.ok(rows.some(text => text.includes('Inline completion') && text.includes('50')));
-	// 账本总消耗（500）高于当前轨迹（200）时给出轻量说明。
+	assert.ok(rows.some(text => text.includes('Knowledge base') && text.includes('100')));
+	// 知识库轨迹文件不写入原文或输出。
+	for (const name of await readdir(join(sandbox, 'traces'))) {
+		if (!name.endsWith('.jsonl')) continue;
+		const body = await readFile(join(sandbox, 'traces', name), 'utf8');
+		assert.doesNotMatch(body, /机密知识原文|机密提炼结果/u);
+	}
+	// 账本总消耗（720，含独立归类的记忆复盘 120）高于当前轨迹（300）时给出轻量说明。
 	assert.match(panel.querySelector('.scribe-trace-summary')?.textContent ?? '', /deleted conversations/u);
 
 	// 悬停总消耗数值时展示按来源拆分的明细。

@@ -116,7 +116,7 @@ void test('the popup promotes exact matches, shows aliases on search and respect
 	assert.equal(slashCommandMatches('RECAP', 'main')[0]?.token, 'recap');
 	assert.equal(slashCommandMatches('bt', 'main')[0]?.name, 'side');
 	assert.deepEqual(slashCommandMatches('', 'main').map(({ name }) => name), [
-		'clear', 'side', 'plan', 'goal', 'config', 'compact', 'skills', 'mcp', 'agents', 'presets', 'recap', 'export', 'review', 'diff', 'approve', 'warnings',
+		'clear', 'side', 'plan', 'goal', 'config', 'compact', 'skills', 'mcp', 'agents', 'presets', 'recap', 'export', 'review', 'knowledge', 'diff', 'approve', 'warnings',
 	]);
 	assert.deepEqual(slashCommandMatches('', 'side').map(({ name }) => name), ['skills', 'mcp', 'export', 'warnings']);
 	assert.equal(slashCommandAllowed('side', 'side'), false);

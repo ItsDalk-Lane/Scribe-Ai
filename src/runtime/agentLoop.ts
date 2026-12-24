@@ -7,6 +7,7 @@ import { relative, resolve } from 'node:path';
 import { taskMessage } from '../orchestration/context/contextBuilder';
 import { directoryWriteGuard } from '../orchestration/context/promptContext';
 import { pauseRun } from '../orchestration/runResume';
+import { knowledgeLookupToolName } from '../orchestration/knowledge/chatRun';
 import { SkillSteeringError } from '../skills/mentions';
 import type { McpManager } from '../tools/external/mcp';
 import { createMcpRun, type McpPromptWindow } from '../tools/external/mcpTools';
@@ -361,8 +362,17 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 				const runLocalCall = async (call: ToolCall, saved = false) => {
 					if (!saved) await update({ pendingCalls: [call], messages: [...state.messages,
 						{ role: 'assistant', id: assistantMessageId(state), content: '', toolCalls: [call] }] });
-					for await (const { result, skipped } of tools.runCalls(state, { ...requestContext, callOrigin: saved ? 'history' : 'internal',
-						resumeCreate: saved ? ctx.resumeCreate : undefined }, approve,
+					// 显式 /knowledge 由应用执行，不受模型工具能力开关或自动检索偏好影响，但仍由工具自身核对授权与权限。
+					const command = !saved && ctx.knowledgeCommand?.id === call.id && ctx.knowledge !== undefined;
+					const basePermissions = requestContext.permissions;
+					const permissions = command ? {
+						...basePermissions,
+						get executionMode() { return basePermissions.executionMode; },
+						canCallTool: (tool: Parameters<typeof basePermissions.canCallTool>[0]) =>
+							tool.name === knowledgeLookupToolName || basePermissions.canCallTool(tool),
+					} : basePermissions;
+					for await (const { result, skipped } of tools.runCalls(state, { ...requestContext, permissions,
+						callOrigin: saved ? 'history' : 'internal', resumeCreate: saved ? ctx.resumeCreate : undefined }, approve,
 						saved ? skipContinuation : undefined)) {
 						if (signal.reason === pauseRun && canPauseBeforeReceipt(result)) signal.throwIfAborted();
 						await update({ pendingCalls: [], messages: [...state.messages, toolResultMessage(call, result, skipped)] });
@@ -386,8 +396,15 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					await update({ turn: next.turn, status: 'done', messages: [...state.messages,
 						{ role: 'assistant', id: assistantMessageId(next), content }] });
 				};
+				const knowledgeCall = ctx.knowledgeCommand;
+				const knowledgeDone = knowledgeCall && state.messages.some((message) =>
+					message.toolCallId === knowledgeCall.id || message.toolCalls?.some((item) => item.id === knowledgeCall.id));
+				if (knowledgeCall && !knowledgeDone) {
+					await runLocalCall(knowledgeCall);
+					signal.throwIfAborted();
+				}
 				const acknowledgement = !resuming && !ctx.subagentId && !ctx.submission && !ctx.delegatedRun
-					&& !ctx.goalCommand && !ctx.testCleanup && chatAcknowledgement(task.request);
+					&& !ctx.goalCommand && !ctx.knowledgeCommand && !ctx.testCleanup && chatAcknowledgement(task.request);
 				if (acknowledgement && !ctx.inbox?.().length && !collaboration?.pending().blocking && !(await readSteering(ctx)).length) {
 					await finishLocal(acknowledgement);
 					return state;

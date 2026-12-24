@@ -72,11 +72,13 @@ function sourceOf(id: string, thread?: string): TraceSource {
 	const [prefix, kind] = id.split(':');
 	if (prefix === 'aux') return auxiliary.has(kind as TraceSource) ? kind as TraceSource : 'other';
 	if (prefix === 'media') return 'media';
+	if (prefix === 'knowledge') return 'knowledge';
 	return thread ? 'subagent' : 'main';
 }
 
 function setUsage(row: TraceRequest, receipt: ModelUsageReceipt) {
 	const { prompt, output, cacheRead, total } = usageRecord({ ...row, kind: 'main', receipt });
+	if (prompt !== undefined) row.reportedPrompt = prompt;
 	row.prompt = prompt ?? receipt.estimatedUsage?.prompt ?? row.prompt;
 	row.output = output ?? row.output;
 	row.cacheRead = cacheRead ?? row.cacheRead;
