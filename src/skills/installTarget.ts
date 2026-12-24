@@ -32,3 +32,16 @@ export async function installSharedPackage(pkg: SkillPackage, target: string, sh
 		await rename(stage, destination);
 	} finally { await rm(stage, { recursive: true, force: true }); }
 }
+
+/** 共享技能目录必须先排除 Obsidian 配置目录（真实路径与规范化路径都检查）。 */
+export async function assertSkillSharedDirectory(path: string, vaultRoot: string, configDir: string): Promise<string> {
+	const actual = await realpath(path);
+	const root = await realpath(vaultRoot);
+	const config = isAbsolute(configDir) ? configDir : join(root, configDir);
+	const canonicalConfig = await realpath(config).catch(() => config);
+	if (isWithinPath(config, actual) || isWithinPath(canonicalConfig, actual)) {
+		throw new Error('请选择 Obsidian 配置目录以外的技能文件夹。');
+	}
+	if (actual !== resolve(path)) throw new Error('共享目录的位置已变化，请重新选择。');
+	return actual;
+}

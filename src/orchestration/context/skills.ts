@@ -1,17 +1,15 @@
 import { join } from 'node:path';
-import { realpath } from 'node:fs/promises';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { createSkillLibrary } from '../../skills/library';
 import { checkDependency } from '../../skills/library/dependencies';
 import type { ImportPreview } from '../../skills/library/contracts';
 import { createLiveSkillCache, discoverLiveSkills, skillDirectory, skillNotePaths, skillScope, skillText } from '../../skills/discovery';
 import type { DiscoveredSkill, SkillScanIssue } from '../../skills/discovery';
-import { installSharedPackage } from '../../skills/installTarget';
+import { assertSkillSharedDirectory, installSharedPackage } from '../../skills/installTarget';
 import { skillReadDigest } from '../../skills/readReceipt';
 import type { SkillReadReceipt } from '../../skills/readReceipt';
 import type { NoteRef, ScribeSettings } from '../../types';
 import { normalizeSkillSettings } from '../settings/defaults';
-import { isWithinPath } from '../../tools/support/pathUtils';
 
 export const INSTALLER_ID = 'scribe:skill-installer';
 const installerGuide = 'Help the user list official curated skills or install an official curated skill or a specified skill directory from a public GitHub repository. Use list_curated_skills to list curated skills and install_skill to install one. Pass a repository directory URL or curated skill name; the installation preview lets the user choose where to save it.';
@@ -93,11 +91,7 @@ export function createSkillRegistry(app: App, settings: ScribeSettings, save: ()
 		return statuses.length ? source + (legacy ? '\n\n当前依赖状态\n' : '\n\nCurrent dependency status\n') + statuses.join('\n') : source;
 	}
 	async function sharedDirectory(path: string) {
-		const actual = await realpath(path);
-		const config = join(await realpath(cwd), app.vault.configDir);
-		const canonicalConfig = await realpath(config).catch(() => config);
-		if (isWithinPath(config, actual) || isWithinPath(canonicalConfig, actual)) throw new Error('请选择 Obsidian 配置目录以外的技能文件夹。');
-		return actual;
+		return assertSkillSharedDirectory(path, cwd, app.vault.configDir);
 	}
 	async function commit(preview: ImportPreview, signal: AbortSignal, target?: string, checkAccess?: () => void) {
 		signal.throwIfAborted();

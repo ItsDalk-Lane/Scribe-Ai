@@ -14,6 +14,8 @@ export interface DiscoveredSkill extends SkillInfo {
 	managed?: string;
 	dependencies?: LibraryDependency[];
 	paths?: string[];
+	/** 仅随当前活动笔记/引用所在子目录范围可见的局部技能。 */
+	projectScoped?: true;
 }
 
 export interface SkillScanIssue { path: string; reason: string }
@@ -200,7 +202,7 @@ export async function discoverLiveSkills(cwd: string, configDir: string, scope: 
 	const note = (path: string, message: string) => {
 		if (issues && !issuePaths.has(path)) { issues.push({ path, reason: message }); issuePaths.add(path); }
 	};
-	type SkillRoot = { label: string; vaultRoot?: boolean };
+	type SkillRoot = { label: string; vaultRoot?: boolean; shared?: boolean };
 	const candidates = new Map<string, SkillRoot & { shared: boolean }>();
 	const folders = new Set(['']);
 	for (const leaf of scope) {
@@ -234,7 +236,7 @@ export async function discoverLiveSkills(cwd: string, configDir: string, scope: 
 		else if (!roots.has(link.actual)) roots.set(link.actual, link.source);
 	}
 	const found = new Map<string, DiscoveredSkill>();
-	for (const [base, { label, vaultRoot }] of roots) {
+	for (const [base, { label, vaultRoot, shared: sharedRoot }] of roots) {
 		const queue = [{ path: base, depth: 0 }], seen = new Set<string>();
 		let remaining = maxEntries, clipped = false;
 		for (let i = 0; i < queue.length; i++) {
@@ -258,7 +260,8 @@ export async function discoverLiveSkills(cwd: string, configDir: string, scope: 
 						if ('error' in entry) { note(id, entry.error); continue; }
 						const { value, warning } = entry;
 						found.set(id, { ...value, id, sourceLabel: label + ' · ' + (relative(base, item.path) || basename(dir)),
-							...(vaultRoot && { sourceKind: 'vault' }), enabled: !disabled.has(id) });
+							...(vaultRoot && { sourceKind: 'vault' }), ...(!vaultRoot && !sharedRoot && { projectScoped: true as const }),
+							enabled: !disabled.has(id) });
 						if (warning) note(join(dir, 'agents/openai.yaml'), warning);
 					} catch (error) { note(id, reason(error)); }
 					continue;
