@@ -90,7 +90,14 @@ export function createRuntimeModelCatalog(settings: ScribeSettings, models: () =
 		active: () => scope.getStore() !== undefined,
 		withPreparedModels,
 		prepareModel,
-		details: (id: string, model: string, baseUrl?: string) => lookup(id, model, baseUrl, true)?.details,
+		details: (id: string, model: string, baseUrl?: string) => {
+			const prepared = lookup(id, model, baseUrl, true);
+			if (prepared) return prepared.details;
+			// An agent prepares the chat model. Recall in that same task also needs the saved embedding connection.
+			if (!scope.getStore()?.users || settings.providerModelDetails?.[id]?.models[model]?.type !== 'embedding') return;
+			const embedding = localDetails?.(id, model, baseUrl);
+			return embedding?.type === 'embedding' ? embedding : undefined;
+		},
 		protocol: (id: string, model: string) => lookup(id, model)?.protocol,
 	};
 }

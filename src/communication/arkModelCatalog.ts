@@ -36,11 +36,16 @@ function tokenCount(match?: RegExpExecArray | null): number | undefined {
 function parsePayg(markdown: string): DocumentedModel[] {
 	const models: DocumentedModel[] = [];
 	let section: ModelCatalogModelType | undefined;
+	let depth = 0;
 	let current: DocumentedModel | undefined;
 	for (const line of markdown.split('\n')) {
-		const heading = /^#\s+(.+)$/u.exec(line)?.[1]?.trim();
+		const heading = /^(#{1,2})\s+(.+)$/u.exec(line);
 		if (heading) {
-			section = PAYG_SECTIONS.get(heading);
+			const kind = PAYG_SECTIONS.get(heading[2]!.trim());
+			if (kind || heading[1]!.length <= depth) {
+				section = kind;
+				depth = heading[1]!.length;
+			}
 			current = undefined;
 		}
 		if (!section) continue;

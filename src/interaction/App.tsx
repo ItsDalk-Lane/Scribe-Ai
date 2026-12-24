@@ -1004,31 +1004,37 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					destinations = await (models.withPreparedModels ? models.withPreparedModels(resolveDestination) : resolveDestination());
 				} catch (cause) {
 					if (mounted.current && visible.current) setError(cause instanceof Error ? cause.message : text.chatFailed);
-					return;
+					return false;
 				} finally {
 					enqueueing.current = false;
 				}
-				if (!mounted.current || !visible.current || navigating.current) return;
+				if (!mounted.current || !visible.current || navigating.current) return false;
 				if (!destinations?.destination) {
 					setError(tr('set-an-explicit-endpoint-for-this-model-before-queuing'));
-					return;
+					return false;
 				}
 				const request = draftRequest(draft, conversationId, planned ? 'plan' : undefined, planDraftRun.current);
 				if (dialog) request.conversationKind = 'dialog';
 				else if (genericWorkspace) request.workspace = location?.workspace;
 				else request.skillNotePaths = services.orchestration.skills.notePaths(refs);
+				captureMemoryGrant(plugin, request, destinations.destination, true);
 				if (noteDialog) {
 					await noteDialog.verify(request.refs, request.chatQuotes ?? []);
 					await noteDialog.onSend();
-					if (!mounted.current || !visible.current) return;
+					if (!mounted.current || !visible.current) return false;
 				}
+				if (!noteDialog) captureReading(plugin, request, destinations.destination);
+				if (!mounted.current || !visible.current || navigating.current || current !== active.current) return false;
 				queue.add(request, Promise.resolve(conversationId), destinations.destination, destinations.pdfDestination, destinations.fileDestination);
 				clearDraft(draft);
 				setError('');
+				return true;
 			} else {
 				void perform(draft);
+				return true;
 			}
 		}
+		return false;
 	}
 
 	function slashUnavailable(name: SlashCommandName, args: string): string | undefined {

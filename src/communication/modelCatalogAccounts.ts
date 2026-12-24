@@ -1,5 +1,7 @@
 import type { AuthResult, Credential } from '@earendil-works/pi-ai';
 import type { ModelCatalogResult, Transport } from '../types';
+import { signedBedrockHeaders, vertexHeaders } from './embeddingAuth';
+import { mergeEmbeddingCatalog } from './embeddingCatalog';
 import { fetchCatalogJson, fetchModelList, ModelCatalogHttpError } from './modelCatalog';
 
 export const ACCOUNT_CATALOGS = new Set([
@@ -37,12 +39,14 @@ async function readBedrockProfiles(fetch: Transport['fetch'], origin: URL, heade
 async function fetchBedrockCatalog(fetch: Transport['fetch'], origin: URL, headers: Headers, signal: AbortSignal,
 	nonChat?: ReadonlySet<string>, knownChat?: ReadonlySet<string>): Promise<ModelCatalogResult> {
 	headers.set('user-agent', 'Scribe-Ai');
-	const [foundations, profiles] = await Promise.allSettled([
+	const [foundations, profiles, vectors] = await Promise.allSettled([
 		fetchModelList(fetch, new URL('/foundation-models?byOutputModality=TEXT', origin), headers, signal, 'amazon-bedrock', nonChat),
 		readBedrockProfiles(fetch, origin, headers, signal),
+		fetchModelList(fetch, new URL('/foundation-models?byOutputModality=EMBEDDING', origin), headers, signal, 'amazon-bedrock'),
 	]);
 	signal.throwIfAborted();
 	const baseCatalog = foundations.status === 'fulfilled' ? foundations.value : undefined;
+	const embeddings = vectors.status === 'fulfilled' ? vectors.value : undefined;
 	const baseModels = new Set(baseCatalog?.models);
 	const models = new Set(baseModels);
 	const details = new Map(baseCatalog?.details);
@@ -58,19 +62,28 @@ async function fetchBedrockCatalog(fetch: Transport['fetch'], origin: URL, heade
 			const targets = profile.models.map((target) => typeof target?.modelArn === 'string'
 				? /^arn:aws(?:-[a-z-]+)?:bedrock:[a-z0-9-]+::foundation-model\/([a-z0-9.:-]+)$/iu.exec(target.modelArn)?.[1] : undefined);
 			const target = targets[0];
-			// Application profiles can also point at embedding models.
-			if (!target || targets.some((model) => model !== target) || nonChat?.has(target)
+			if (!target || targets.some(model => model !== target)) continue;
+			// A system profile preserves the model ID in its suffix, so the request schema is known.
+			// Application ARNs are configured on the underlying model to retain that same schema.
+			if (embeddings?.details?.get(target)?.type === 'embedding') {
+				if (profile.type === 'SYSTEM_DEFINED' && id.endsWith('.' + target) && !embeddings.unavailable?.includes(target)) {
+					details.set(id, { ...embeddings.details.get(target), type: 'embedding' });
+					models.delete(id);
+				}
+				continue;
+			}
+			if (nonChat?.has(target)
 				|| !(baseModels.has(target) || knownChat?.has(target) || knownChat?.has(id))) continue;
 			models.add(id);
 			details.set(id, { ...details.get(target), type: 'text' });
 		}
 	}
-	if (foundations.status === 'rejected' && !models.size) {
+	if (foundations.status === 'rejected' && !models.size && !embeddings?.details?.size) {
 		throw foundations.reason instanceof Error ? foundations.reason : new Error('Bedrock foundation model catalog is unavailable');
 	}
-	return { models: [...models], details, source: 'provider',
+	return mergeEmbeddingCatalog({ models: [...models], details, source: 'provider',
 		...((foundations.status === 'rejected' || profiles.status === 'rejected') && { partial: true }),
-	};
+	}, embeddings);
 }
 
 export async function fetchAccountModelCatalog(
@@ -87,14 +100,13 @@ export async function fetchAccountModelCatalog(
 			if (!key || address?.protocol !== 'https:' || address.username || address.password || address.port
 				|| (address.hostname !== 'dashscope-us.aliyuncs.com' && !/^[a-z0-9-]+\.[a-z0-9-]+\.maas\.aliyuncs\.com$/u.test(address.hostname))
 				|| !/^\/compatible-mode\/v1\/?$/u.test(address.pathname)) return;
-			url = new URL('/api/v1/models?capabilities=TG&page_no=1&page_size=100', address);
 			headers.set('authorization', `Bearer ${key}`);
-			try {
-				return await fetchModelList(fetch, url, headers, signal, providerId, nonChat);
-			} catch {
-				signal.throwIfAborted();
-				return; // 当前地址仍可提供兼容目录。
-			}
+			const [text, ...vectors] = await Promise.allSettled(['TG', 'TR', 'ME'].map(capability =>
+				fetchModelList(fetch, new URL(`/api/v1/models?capabilities=${capability}&page_no=1&page_size=100`, address), headers, signal, providerId, nonChat)));
+			signal.throwIfAborted();
+			let result: ModelCatalogResult = text?.status === 'fulfilled' ? text.value : { models: [], source: 'provider', partial: true };
+			for (const page of vectors) result = mergeEmbeddingCatalog(result, page.status === 'fulfilled' ? page.value : undefined);
+			return text?.status === 'fulfilled' || result.details?.size ? result : undefined;
 		}
 		case 'kimi-coding': {
 			const origin = 'https://api.kimi.com';
@@ -123,6 +135,8 @@ export async function fetchAccountModelCatalog(
 		case 'cloudflare-ai-gateway':
 		case 'cloudflare-workers-ai': {
 			if (baseUrl && (address?.protocol !== 'https:' || !['api.cloudflare.com', 'gateway.ai.cloudflare.com'].includes(address.hostname))) return;
+			// A dedicated upstream URL may use an upstream API key, not a Cloudflare account token.
+			if (address?.hostname === 'gateway.ai.cloudflare.com' && /\/openai\/?$/u.test(address.pathname)) return;
 			const fromAddress = address?.hostname === 'api.cloudflare.com'
 				? /^\/client\/v4\/accounts\/([a-f0-9]+)\/ai(?:\/|$)/u.exec(address.pathname)?.[1]
 				: address?.hostname === 'gateway.ai.cloudflare.com' ? /^\/v1\/([a-f0-9]+)\//u.exec(address.pathname)?.[1] : undefined;
@@ -139,9 +153,20 @@ export async function fetchAccountModelCatalog(
 			const region = regionFromAddress
 				?? resolved?.env?.AWS_REGION ?? resolved?.env?.AWS_DEFAULT_REGION
 				?? (credential?.type === 'api_key' ? credential.env?.AWS_REGION ?? credential.env?.AWS_DEFAULT_REGION : undefined) ?? 'us-east-1';
-			if (!key || !/^[a-z]{2}(?:-gov)?-[a-z]+-\d+$/u.test(region)) return;
-			headers.set('authorization', `Bearer ${key}`);
-			return fetchBedrockCatalog(fetch, new URL(`https://bedrock.${region}.amazonaws.com`), headers, signal, nonChat, knownChat);
+			if (!/^[a-z]{2}(?:-gov)?-[a-z]+-\d+$/u.test(region)) return;
+			const profile = credential?.type === 'api_key' ? credential.env?.AWS_PROFILE : undefined;
+			if (!key && !profile) return;
+			if (key) headers.set('authorization', `Bearer ${key}`);
+			// Sign the actual URL for every page, including the output filter and pagination token.
+			const send: Transport['fetch'] = key ? fetch : async (input, init) => {
+				const request = new Request(input, init);
+				const fields: Record<string, string> = {};
+				request.headers.forEach((value, name) => { fields[name] = value; });
+				const signed = await signedBedrockHeaders(new URL(request.url), request.method, fields, profile);
+				signal.throwIfAborted();
+				return fetch(input, { ...init, headers: signed, redirect: 'error' });
+			};
+			return fetchBedrockCatalog(send, new URL(`https://bedrock.${region}.amazonaws.com`), headers, signal, nonChat, knownChat);
 		}
 		case 'openai-codex': {
 			if (credential?.type !== 'oauth' || !key || typeof credential.accountId !== 'string' || !credential.accountId) return;
@@ -167,8 +192,12 @@ export async function fetchAccountModelCatalog(
 		}
 		case 'google-vertex': {
 			// Vertex 目录只接受 Google Cloud OAuth，不能使用 Gemini 或 Vertex Express 的 API key。
-			if (credential?.type !== 'oauth' || !key) return;
 			url = new URL('https://aiplatform.googleapis.com/v1beta1/publishers/google/models');
+			if (credential?.type === 'api_key' && !key && credential.env?.GOOGLE_CLOUD_PROJECT) {
+				const auth = await vertexHeaders(credential);
+				signal.throwIfAborted();
+				headers.set('authorization', auth.authorization);
+			} else if (credential?.type !== 'oauth' || !key) return;
 			break;
 		}
 		default: return;

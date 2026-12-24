@@ -1894,7 +1894,10 @@ void test('Provider groups preserve distinct billing products even at a shared e
 	const minimax = groups.find((group) => group.label === 'MiniMax');
 	const zai = groups.find((group) => group.label === 'Z.AI');
 	assert.deepEqual(bailian?.providers.map((provider) => provider.id), [
-		'bailian-token-plan', 'bailian-coding-plan', 'bailian-payg', 'qwen-token-plan', 'qwen-token-plan-cn',
+		'bailian-token-plan', 'bailian-coding-plan', 'bailian-payg',
+	]);
+	assert.deepEqual(groups.find(group => group.label === '千问')?.providers.map(provider => provider.id), [
+		'qwen-payg-cn', 'qwen-payg', 'qwen-token-plan', 'qwen-token-plan-cn',
 		'qwen-token-plan-individual', 'qwen-token-plan-individual-cn',
 	]);
 	assert.equal(openai?.providers.length, 2);

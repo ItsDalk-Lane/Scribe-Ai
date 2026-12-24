@@ -110,9 +110,17 @@ export async function captureRequest(capture: RequestCapture | undefined, info: 
 		taskId: capture.taskId, requestId: capture.requestId, attempt: capture.attempt, send, at: Date.now(), delivery: 'prepared',
 		providerId: info.providerId, model: info.model, api: info.api, baseUrl: diagnosticAddress(info.baseUrl),
 		address: diagnosticAddress(info.address), method: info.method, source: info.source,
+		...(capture.retrievalTrace?.length && { retrievalTrace: capture.retrievalTrace }), ...(capture.memoryWrite && { memoryWrite: true }),
+		...(capture.memoryTrace?.length && { memoryTrace: capture.memoryTrace }),
 		headers, approvalId: capture.approvalId, contextCompactionId: capture.contextCompactionId, media: capture.media, inputs: capture.inputs?.map((source) => ({ ...source })), ...readBody(info.body, contentType),
 	};
-	const sources = capture.sources;
+	// A request with live local evidence must not become a second permanent copy of that evidence.
+	if (capture.containsLocalEvidence) {
+		delete snapshot.body;
+		delete snapshot.bodyBase64;
+		snapshot.bodyText = '[Request body omitted because it includes local search excerpts.]';
+	}
+	const sources = capture.containsLocalEvidence ? undefined : capture.sources;
 	const provenance = sources?.length && capture.audit ? {
 		kind: 'prompt-sources' as const, requestId: capture.requestId, send, at: snapshot.at, sections: sources,
 	} : undefined;

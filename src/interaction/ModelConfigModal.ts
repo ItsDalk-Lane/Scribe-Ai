@@ -1,5 +1,6 @@
 import { preserveDisclosurePosition } from '../ui/host/disclosurePosition';
 import { App, ButtonComponent, DropdownComponent, Menu, Modal, Notice } from 'obsidian';
+import { tr } from './locales/translate';
 import { drawIcon } from '../ui/host/drawIcon';
 import {
 	createHostBadge, createHostButton, createHostDialogContainer, createHostIcon, createHostIconButton, createHostInput,
@@ -10,6 +11,10 @@ import { makeSortable } from '../ui/host/sortable';
 import { dialogClass } from '../ui/presentation';
 import { createCredentialStore } from '../communication/credentials';
 import { isOpenCodeProvider } from '../communication/openCodeModels';
+import { modelReferences, confirmModelChanges } from './retrievalUi';
+import { checkEmbeddings, embeddingTestError, renderEmbeddingFields } from './embeddingFields';
+import { embeddingOptions, type EmbeddingOptions } from '../communication/embeddingProfiles';
+import { embeddingRoute } from '../communication/embeddingConnection';
 import { createModelService } from '../communication/providers';
 import { supportsResponseSchema } from '../communication/modelFeatures';
 import { nativeVideoFormat, videoTakesOnlyUrls } from '../communication/modelVideo';
@@ -70,6 +75,30 @@ function describeControl(element: HTMLElement, description: string): void {
 export class ScribeModelConfigModal extends Modal {
 	private draftModel: string;
 	private draftType: ConfiguredModelType;
+	private readonly embeddingDrafts = new Map<string, EmbeddingOptions>();
+
+	private embeddingDraft() {
+		const key = this.typeRoute();
+		let draft = this.embeddingDrafts.get(key);
+		if (!draft) {
+			draft = embeddingOptions(this.provider.id, this.draftModel, this.draftModel === this.model ? this.savedOverride?.embedding : undefined,
+				this.draftBaseUrl || this.catalogSource.baseUrl);
+			this.embeddingDrafts.set(key, draft);
+		}
+		return draft;
+	}
+
+	private validDraft() {
+		if (this.draftType !== 'embedding') return true;
+		const invalid = this.contentEl.querySelector<HTMLInputElement>('input:invalid');
+		if (!invalid) return true;
+		invalid.reportValidity();
+		return false;
+	}
+
+	private testLabel() {
+		return this.draftType === 'embedding' ? tr('embedding-test') : this.text.testConnection;
+	}
 	private confirmedType?: ConfiguredModelType;
 	private readonly manualTypes = new Map<string, ConfiguredModelType>();
 	private readonly fixedMediaType: keyof typeof ARK_MEDIA_CONNECTIONS | undefined;
@@ -179,12 +208,17 @@ export class ScribeModelConfigModal extends Modal {
 
 	/** 自动连接值只在界面提示，显式填写的协议和地址才保存为覆盖项。 */
 	private currentOverride(): ModelOverride {
-		const override = { ...(this.draftType === 'text' ? this.draftOverride : this.savedOverride) };
+		const override: ModelOverride = this.draftType === 'embedding' ? {} : { ...(this.draftType === 'text' ? this.draftOverride : this.savedOverride) };
+		delete override.embedding;
 		if (override.capabilities && Object.keys(override.capabilities).length) override.capabilities = { ...override.capabilities };
 		else delete override.capabilities;
 		delete override.type;
 		const manualType = this.manualTypes.get(this.typeRoute());
 		if (!this.confirmedType && manualType) override.type = manualType;
+		if (this.draftType === 'embedding') {
+			override.type = 'embedding';
+			override.embedding = embeddingOptions(this.provider.id, this.draftModel, this.embeddingDraft(), this.draftBaseUrl || this.catalogSource.baseUrl);
+		}
 		delete override.baseUrl;
 		delete override.protocol;
 		const baseUrl = this.draftBaseUrl.trim();
@@ -226,10 +260,10 @@ export class ScribeModelConfigModal extends Modal {
 		const status = title.createSpan({ cls: 'scribe-connection-status' });
 		const label = this.plugin.services.settings.communication.providerNames[this.provider.id] ?? this.provider.label;
 		heading.createDiv({ cls: 'scribe-dialog-muted', text: label });
-		const testButton = new ButtonComponent(header).setButtonText(this.text.testConnection);
+		const testButton = new ButtonComponent(header).setButtonText(this.testLabel());
 		testButton.onClick(() => {
 			refreshConnection();
-			void this.testConnection(testButton, status);
+			if (this.validDraft()) void this.testConnection(testButton, status);
 		});
 
 		const scroll = layout.createDiv({ cls: dialogClass('body', 'scribe-dialog-scroll scribe-model-config-body') });
@@ -310,9 +344,9 @@ export class ScribeModelConfigModal extends Modal {
 			this.configuration = prefillModelConfiguration(this.draftOverride, details, bundled, off);
 			syncModelType();
 			syncTypeReset();
-			const chatModel = this.draftType === 'text';
-			testButton.buttonEl.toggleClass('scribe-hidden', !chatModel);
-			status.toggleClass('scribe-hidden', !chatModel);
+			const canTest = this.draftType === 'text' || this.draftType === 'embedding';
+			testButton.buttonEl.toggleClass('scribe-hidden', !canTest);
+			status.toggleClass('scribe-hidden', !canTest);
 			if (this.fixedMediaType) {
 				connectionHint.toggleClass('scribe-hidden', true);
 				return;
@@ -343,19 +377,23 @@ export class ScribeModelConfigModal extends Modal {
 			const videoFormat = nativeVideoFormat(connection, this.draftModel);
 			videoHint?.setText(this.configuration.input.includes('video') ? videoTakesOnlyUrls(videoFormat) ? this.text.capabilityStatus.videoUrl
 				: videoFormat ? '' : this.text.capabilityConnectionUnsupported : '');
-			const key = JSON.stringify([this.draftModel, this.draftType, this.draftProtocol, connection]);
+			const key = JSON.stringify([this.draftModel, this.draftType, this.draftProtocol, connection, this.draftType === 'embedding' && this.embeddingDraft()]);
 			if (key === lastConnection) return;
 			lastConnection = key;
 			this.testController?.abort();
 			this.testController = null;
 			this.testCatalog = undefined;
 			status.setText('');
-			status.className = chatModel ? 'scribe-connection-status' : 'scribe-connection-status scribe-hidden';
-			testButton.setButtonText(this.text.testConnection);
+			status.className = canTest ? 'scribe-connection-status' : 'scribe-connection-status scribe-hidden';
+			testButton.setButtonText(this.testLabel());
 			testButton.setDisabled(!this.draftModel || Boolean(connection.issue));
 			const automatic = protocolDropdown.selectEl.options[0];
+			const route = this.draftType === 'embedding'
+				? embeddingRoute(this.provider.id, this.draftModel, connection, this.embeddingDraft()) : undefined;
+			protocolDropdown.setDisabled(!!route && !this.draftProtocol && !this.options.customProvider
+				&& !this.plugin.services.settings.customProviders[this.provider.id]);
 			if (automatic) automatic.text = this.draftProtocol ? this.text.modelProtocolAuto
-				: connection.api ? this.text.modelProtocolAutomatic.replace('{protocol}', () => connection.api)
+				: connection.api ? this.text.modelProtocolAutomatic.replace('{protocol}', () => route?.api ?? connection.api)
 					: this.text.modelProtocolUnknown;
 			baseUrlInput.placeholder = connection.addressFromAuth
 				? this.text.modelAddressFromAuth : connection.baseUrl || this.text.modelAddressUnknown;
@@ -374,7 +412,7 @@ export class ScribeModelConfigModal extends Modal {
 			});
 			return () => button.toggleClass('scribe-hidden', !isManual());
 		};
-		const syncTypeReset = resetControl(typeControl, this.text.modelType, () => this.manualTypes.has(this.typeRoute()),
+		const syncTypeReset = resetControl(typeControl, this.text.modelType, () => !this.confirmedType && this.manualTypes.has(this.typeRoute()),
 			() => { this.manualTypes.delete(this.typeRoute()); }, () => typeGroup.querySelector<HTMLInputElement>('input:checked:not(:disabled)') ?? undefined);
 		const renderTypeFields = () => {
 			typeFields.empty();
@@ -387,6 +425,13 @@ export class ScribeModelConfigModal extends Modal {
 			}
 			for (const profile of this.mediaProfiles) renderProviderMediaFields(typeFields, profile, this.draftModel, this.draftProviderMedia);
 			if (this.fixedMediaType || this.mediaProfiles.length) return;
+			if (this.draftType === 'embedding') {
+				renderEmbeddingFields(typeFields, this.provider.id, this.draftModel, this.draftBaseUrl || this.catalogSource.baseUrl,
+					this.embeddingDraft(), refreshConnection);
+				const refs = modelReferences(this.plugin, this.provider.id, this.draftModel);
+				if (refs) typeFields.createDiv({ cls: 'scribe-dialog-muted', text: tr('source-model-users', refs) });
+				return;
+			}
 			if (this.draftType !== 'text') {
 				typeFields.createDiv({ text: this.text.modelTypeUnavailable, cls: 'scribe-dialog-muted' });
 				return;
@@ -469,7 +514,7 @@ export class ScribeModelConfigModal extends Modal {
 				syncThinkingReset();
 			};
 		};
-		let renderedType: ConfiguredModelType | undefined;
+		let renderedType: string | undefined;
 		let renderedConfirmedType: ConfiguredModelType | undefined;
 		const modelTypeRadios = new Map<ConfiguredModelType, HTMLInputElement>();
 		const syncModelType = () => {
@@ -508,8 +553,9 @@ export class ScribeModelConfigModal extends Modal {
 				typeHint.setText(this.confirmedType ? this.text.modelTypeConfirmed : this.text.modelTypeManual);
 			}
 			for (const [type, input] of modelTypeRadios) input.checked = this.draftType === type;
-			if (renderedType === this.draftType) return;
-			renderedType = this.draftType;
+			const renderKey = this.draftType === 'embedding' ? 'embedding:' + this.typeRoute() : this.draftType;
+			if (renderedType === renderKey) return;
+			renderedType = renderKey;
 			renderTypeFields();
 		};
 		this.unsubscribeProtocols?.();
@@ -768,7 +814,7 @@ export class ScribeModelConfigModal extends Modal {
 	}
 
 	private async testConnection(button: ButtonComponent, status: HTMLElement): Promise<void> {
-		if (!this.draftModel || this.draftType !== 'text' || knownMediaModelType(this.provider.id, this.draftModel)) return;
+		if (!this.draftModel || (this.draftType !== 'text' && this.draftType !== 'embedding') || knownMediaModelType(this.provider.id, this.draftModel)) return;
 		this.testController?.abort();
 		const controller = this.testController = new AbortController();
 		button.setDisabled(true);
@@ -804,19 +850,21 @@ export class ScribeModelConfigModal extends Modal {
 			status.className = 'scribe-connection-status is-success';
 		} catch (error) {
 			if (this.testController !== controller) return;
-			status.setText(`${this.text.connectionFailed}: ${error instanceof Error ? error.message : String(error)}`);
+			const message = this.draftType === 'embedding' ? embeddingTestError(error) : error instanceof Error ? error.message : String(error);
+			status.setText(`${this.text.connectionFailed}: ${message}`);
 			status.className = 'scribe-connection-status is-error';
 		} finally {
 			if (this.testController === controller) {
 				this.testController = null;
 				this.testCatalog = undefined;
 				button.setDisabled(false);
-				button.setButtonText(this.text.testConnection);
+				button.setButtonText(this.testLabel());
 			}
 		}
 	}
 
 	private async save(): Promise<void> {
+		if (!this.validDraft()) return;
 		if (!this.draftModel) {
 			new Notice(this.text.invalidModelConfiguration);
 			return;
@@ -849,6 +897,8 @@ export class ScribeModelConfigModal extends Modal {
 				return;
 			}
 			const next = applyModelDraft(list, settings.modelOverrides[this.provider.id] ?? {}, change);
+			if (!await confirmModelChanges(this.plugin, this.provider.id, next.models, next.overrides)
+				|| this.options.settingsSignal?.aborted) return;
 			settings.providerModels[this.provider.id] = next.models;
 			if (settings.providerId === this.provider.id && settings.model === this.model) settings.model = this.draftModel;
 			if (Object.keys(next.overrides).length) settings.modelOverrides[this.provider.id] = next.overrides;

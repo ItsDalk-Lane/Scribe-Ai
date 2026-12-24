@@ -136,7 +136,14 @@ async function assembly(t: TestContext, stream: ModelService['stream'], configur
 		models, tools: coordinator };
 	const skills = createSkillRegistry(app, settings, async () => {}, { draft: async () => false, install: async () => false }, mcp.isConnected);
 	const localState = await initializeLocalState(join(root, 'state.json'), app, [], directory);
-	if (configured) await localState.saveMemoryEnabled(true);
+	if (configured) {
+		const { recipientKey } = await import('../semantic/service');
+		const route = queuedModelDestination({ providerId, model }, service.modelConnection);
+		store.retrieval = { stamp: () => 1, recipient: recipientKey,
+			capture: () => ({ at: Date.now(), recipient: recipientKey(route), chats: 'yes' }),
+			canRead: () => true, chats: { search: async () => ({ items: [] }), verify: async () => true, markRecalled() {} },
+		} as unknown as NonNullable<typeof store.retrieval>;
+	}
 	// 辅助请求（摘要、审核、媒体）不在量测范围内，真发出去就当作搭建错误。
 	const sessions = createSessionController(app, settings, runtime, store, service.thinkingOptions,
 		{ ...service, send: () => assert.fail('量测不应发起辅助模型请求') }, tools.shellJobs, skills, undefined, localState);
@@ -182,6 +189,67 @@ async function mainRound(t: TestContext, executionMode: 'ask' | 'full-access', c
 	assert.equal(requests.length, 1, '主对话一轮只应发出一次请求');
 	return requests[0]!;
 }
+
+void test('主聊天授权检索时能读到原文，下一轮和保存的工具回执不留副本', async t => {
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request =>
+		request.messages.some(m => m.toolCallId === 'retrieve') || !request.tools.some(tool => tool.name === 'SearchLocal') ? emptyModelResponse('已核实偏好。')
+			: calls([{ id: 'retrieve', name: 'SearchLocal', input: { query: '写作偏好', scope: 'chats' } }]));
+	const { sessions, store } = await assembly(t, stream, true);
+	const index = store.retrieval!;
+	const evidence = { source: 'chats', id: 'other-chat', role: 'user', title: '样本', key: 'id', score: 1, cosine: 0.9,
+		hash: 'hash', text: '验收专用紫杉色-679' } as const;
+	index.chats.search = async () => ({ items: [evidence], model: 'test', duration: 12, hybrid: true });
+	index.chats.verify = async () => true;
+	const conversationId = await sessions.createConversation();
+	const submit = () => sessions.submit({ conversationId, instruction: '查找我上次的写作偏好。', refs: [] }, asking,
+		undefined, { executionMode: 'ask' }).result;
+	const state = await submit();
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(requests.length, 2);
+	assert.equal(requests[1]!.containsLocalEvidence, true);
+	assert.match(requests[1]!.messages.find(m => m.toolCallId === 'retrieve')?.content ?? '', /验收专用紫杉色-679/u);
+	assert.doesNotMatch(JSON.stringify((await store.load(conversationId)).runs[0]!.state.messages), /验收专用紫杉色-679/u);
+	index.canRead = () => false;
+	const later = await submit();
+	assert.equal(later.status, 'done', later.error);
+	assert.doesNotMatch(JSON.stringify(requests[2]!.messages), /验收专用紫杉色-679/u);
+});
+
+void test('主聊不再自动注入聊天原话，只有主动调用 SearchLocal 才按需展开且会话和请求记录不留原文', async t => {
+	let queries = 0;
+	const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+		if (request.messages.some(m => m.role === 'tool' && m.toolCallId === 'manual-probe')) return emptyModelResponse('已核实。');
+		return request.messages.map(promptText).join('\n').includes('主动补查')
+			? calls([{ id: 'manual-probe', name: 'SearchLocal', input: { query: '写作偏好', scope: 'chats' } }])
+			: emptyModelResponse('已核实。');
+	});
+	const { sessions, store } = await assembly(t, stream, true);
+	const index = store.retrieval!;
+	index.chats.search = async () => {
+		queries++;
+		return { model: 'test', duration: queries, hybrid: true, items: [{ source: 'chats', id: 'other-chat', role: 'user', title: '样本', key: 'id', score: 1,
+			cosine: 0.9, hash: 'hash', text: '独立偏好紫杉色-981' }] };
+	};
+	index.chats.verify = async () => true;
+
+	const automaticId = await sessions.createConversation();
+	const automatic = await sessions.submit({ conversationId: automaticId, instruction: '查找我上次的写作偏好。', refs: [] }, asking, undefined, { executionMode: 'ask' }).result;
+	assert.equal(automatic.status, 'done', automatic.error);
+	assert.equal(queries, 0, '聊天历史启用后也不能每轮自动召回');
+	assert.equal(requests.length, 1);
+	assert.doesNotMatch(requests[0]!.messages.map(promptText).join('\n'), /独立偏好紫杉色-981/u);
+
+	const manualId = await sessions.createConversation();
+	const manual = await sessions.submit({ conversationId: manualId, instruction: '主动补查写作偏好。', refs: [] }, asking, undefined, { executionMode: 'ask' }).result;
+	assert.equal(manual.status, 'done', manual.error);
+	assert.equal(queries, 1, '只有主动调用 SearchLocal 才查询历史原话');
+	assert.equal(requests.length, 3);
+	assert.doesNotMatch(requests[1]!.messages.map(promptText).join('\n'), /独立偏好紫杉色-981/u);
+	assert.match(requests[2]!.messages.map(promptText).join('\n'), /独立偏好紫杉色-981/u);
+	assert.equal(requests[2]!.containsLocalEvidence, true);
+	assert.doesNotMatch(JSON.stringify((await store.load(automaticId)).runs[0]!.state.messages), /独立偏好紫杉色-981/u);
+	assert.doesNotMatch(JSON.stringify(await store.load(manualId)), /独立偏好紫杉色-981/u);
+});
 
 const print = process.env.SCRIBE_TOOL_SURFACE === '1';
 
@@ -284,7 +352,7 @@ void test('工具面基线：子助手（只读探索与可写分工）', async 
 	}
 });
 
-void test('工具面基线：主对话（已开搜索与长期记忆）', async (t) => {
+void test('工具面基线：主对话（已开搜索与本地检索）', async (t) => {
 	guard(t, '主对话 ask 完整配置', await mainRound(t, 'ask', true), { count: 10, maxChars: 5_900, maxBytes: 7_000 });
 });
 
@@ -612,7 +680,8 @@ void test('按用途直接选择批量取证、终端、备份与委派，清单
 		['把现有文档备份一份。', 'BackupFile'],
 		['请派人做独立核对。', 'spawn_agent'],
 		['进入只读计划模式。', 'EnterPlanMode'],
-		['请记住我的写作偏好。', 'MemorySave'],
+		['查找我上次的写作偏好。', 'SearchLocal'],
+		['请用本地检索工具补查我的笔记。', 'SearchLocal'],
 	] as const) {
 		const conversationId = await sessions.createConversation();
 		const state = await sessions.submit({ conversationId, instruction, refs: [] }, asking, undefined, { executionMode: 'full-access' }).result;
@@ -659,7 +728,7 @@ void test('中英文用途查询连续切换，前两位命中后下轮可用，
 		['批量修改多个文件', 'BatchFiles'], ['批量新建待办', 'BatchTasks'], ['归档所有对话', 'ArchiveConversations'],
 		['统计全部对话标题', 'run_code'], ['后台运行两分钟', 'Bash'],
 		['make a backup copy of this file', 'BackupFile'], ['从备份恢复文件', 'RestoreFile'],
-		['把写作偏好保存到长期记忆', 'MemorySave'], ['新增待办', 'TaskCreate'],
+		['语义检索', 'SearchLocal'], ['新增待办', 'TaskCreate'],
 		['create a task', 'TaskCreate'], ['按属性和标签检索笔记', 'ObsidianSearch'],
 		['固定结构化输出 JSON schema', 'set_response_schema'], ['向用户提问并澄清需求', 'AskUserQuestion'],
 		['搜索历史聊天记录', 'SearchChatHistory'], ['查询联网搜索', 'web_search'],

@@ -23,7 +23,6 @@ const phrases = {
 	question: ['Questions {n}', '提问 {n} 次', '提問 {n} 次'],
 	chat: ['Chat actions {n}', '管理对话 {n} 次', '管理對話 {n} 次'],
 	history: ['Chat reads {n}', '查看对话 {n} 次', '查看對話 {n} 次'],
-	memory: ['Memory actions {n}', '操作记忆 {n} 次', '操作記憶 {n} 次'],
 	skill: ['Skill reads {n}', '查阅技能 {n} 次', '查閱技能 {n} 次'],
 	skillChange: ['Skill actions {n}', '管理技能 {n} 次', '管理技能 {n} 次'],
 	app: ['Apps opened {n}', '打开轻应用 {n} 次', '開啟輕應用 {n} 次'],

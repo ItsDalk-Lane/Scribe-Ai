@@ -326,6 +326,13 @@ void test('Bailian US uses the native paginated directory and allows compatible 
 		const url = new URL(new Request(input).url);
 		assert.equal(url.origin, 'https://dashscope-us.aliyuncs.com');
 		assert.equal(url.pathname, '/api/v1/models');
+		if (url.searchParams.get('capabilities') !== 'TG') {
+			const task = url.searchParams.get('capabilities');
+			assert.ok(task === 'TR' || task === 'ME');
+			return rejected || incomplete ? new Response(null, { status: 403 }) : Response.json({ output: {
+				models: [{ model: task === 'TR' ? 'text-embedding-v4' : 'qwen3-vl-embedding' }],
+			} });
+		}
 		assert.equal(url.searchParams.get('capabilities'), 'TG');
 		assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer bailian-us-fixture');
 		const page = Number(url.searchParams.get('page_no'));
@@ -338,7 +345,10 @@ void test('Bailian US uses the native paginated directory and allows compatible 
 		});
 	};
 	const load = () => fetchAccountModelCatalog('bailian-payg', base, key, undefined, fetch, signal);
-	assert.deepEqual((await load())?.models, ['qwen-us-1', 'qwen-us-2']);
+	const full = await load();
+	assert.deepEqual(full?.models, ['qwen-us-1', 'qwen-us-2']);
+	assert.equal(full?.details?.get('text-embedding-v4')?.type, 'embedding');
+	assert.equal(full?.details?.get('qwen3-vl-embedding')?.type, 'embedding');
 	assert.equal(requests.length, 2);
 	rejected = true;
 	assert.equal(await load(), undefined);
@@ -446,6 +456,10 @@ void test('Bedrock reads eligible foundation models and active same-account infe
 		assert.equal(url.hostname, 'bedrock.eu-west-1.amazonaws.com');
 		assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer bedrock-fixture');
 		if (url.pathname === '/foundation-models') {
+			if (url.searchParams.get('byOutputModality') === 'EMBEDDING') return denyFoundations
+				? new Response(null, { status: 403 }) : Response.json({ modelSummaries: [
+					{ modelId: 'amazon.titan-embed-text-v2:0', inputModalities: ['TEXT'], outputModalities: ['EMBEDDING'] },
+				] });
 			assert.equal(url.searchParams.get('byOutputModality'), 'TEXT');
 			return denyFoundations ? new Response(null, { status: 403 }) : Response.json({ modelSummaries: [
 				{ modelId: 'anthropic.chat', inputModalities: ['TEXT', 'IMAGE'], outputModalities: ['TEXT'], responseStreamingSupported: true },
@@ -472,7 +486,8 @@ void test('Bedrock reads eligible foundation models and active same-account infe
 	assert.deepEqual(full?.models, ['anthropic.chat', 'eu.anthropic.chat', appProfile]);
 	assert.deepEqual(full?.details?.get(appProfile), { type: 'text', inputModalities: ['text', 'image'], outputModalities: ['text'] });
 	assert.equal(full?.partial, undefined);
-	assert.equal(calls.length, 3);
+	assert.equal(calls.length, 4);
+	assert.equal(full?.details?.get('amazon.titan-embed-text-v2:0')?.type, 'embedding');
 	denyProfiles = true;
 	const onlyFoundations = await read();
 	assert.deepEqual(onlyFoundations?.models, ['anthropic.chat']);

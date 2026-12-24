@@ -36,7 +36,8 @@ export function scribeDataPaths(vaultRoot: string) {
 		state: join(root, 'state.json'),
 		conversations,
 		logs: join(root, 'logs'),
-		memory: join(root, 'memory'),
+		memory: join(root, 'memory'), // Historical user files remain private after retirement.
+		retrieval: join(root, 'retrieval'),
 		// 独立维护的模型用量账本，按月追加；不随对话删除。
 		usage: join(root, 'usage'),
 		// 笔记的评论与备注，集中保存，不改动笔记正文。

@@ -151,7 +151,10 @@ void test('the provider picker preserves candidate selection, drafts and catalog
 	const tabList = within(panel).getByRole('tablist', { name: text.modelType });
 	assert.ok(manualRow && (manualRow.compareDocumentPosition(tabList) & Node.DOCUMENT_POSITION_FOLLOWING));
 	// Types without an integration on this provider never become candidates, so their tabs do not exist.
-	assert.deepEqual(within(tabList).getAllByRole('tab').map(tab => tab.textContent), [text.modelTypeLabels.text]);
+	assert.deepEqual(within(tabList).getAllByRole('tab').map(tab => tab.textContent), [text.modelTypeLabels.text, text.modelTypeLabels.embedding]);
+	click(typeTab(panel, 'embedding'));
+	assert.deepEqual(rows(panel), ['verified-embedding']);
+	click(typeTab(panel, 'text'));
 	assert.deepEqual(rows(panel), ['verified-chat', 'untyped-chat']);
 	assert.ok(within(panel).getByRole('checkbox', { name: 'verified-chat' }).classList.contains('scribe-ui-checkbox'));
 	assert.ok(within(panel).getAllByRole('listitem').every(row => row.classList.contains('scribe-ui-list-item')));

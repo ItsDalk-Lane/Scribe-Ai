@@ -3,7 +3,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
-import { createLongTermMemory, emptyMemoryIndex, memoryReceipt } from '../../orchestration/context/longTermMemory';
 import { promptText } from '../../orchestration/context/promptXml';
 import { createRunContext } from '../../orchestration/runContext';
 import { initializeLocalState } from '../../orchestration/storage/localState';
@@ -13,7 +12,7 @@ import { createToolRegistry } from '../../tools';
 import { createToolExecutor } from '../../tools/executor';
 import { memoryTools } from '../../tools/memoryTools';
 import { writeTools } from '../../tools/writeTools';
-import type { ModelRequest, ModelResponse, ModelStream } from '../../types';
+import type { Message, ModelRequest, ModelResponse, ModelStream } from '../../types';
 import { emptyModelResponse, fakeStream, fixture, sessionsFor } from './agentFixture';
 import { testSecretStorage } from '../../orchestration/tests/testSecretStorage';
 
@@ -39,91 +38,32 @@ async function preferences(cwd: string) {
 	return initializeLocalState(paths.state, { secretStorage: testSecretStorage(), loadLocalStorage: () => null, saveLocalStorage: () => {} }, []);
 }
 
-void test('记忆与历史检索可并发，准备后撤权仍会阻止执行，写入保留人工审批', async (t) => {
+void test('本地检索和本轮历史只读并发，准备后撤权时一并阻止，不再注册主题记忆工具', async t => {
 	const { app, cwd } = await fixture(t);
-	const state = await preferences(cwd);
-	await state.saveMemoryEnabled(true);
-	const memory = createLongTermMemory(cwd, state);
 	let enabled = true;
 	const task = createTask({ conversationId: 'memory', instruction: '核对', refs: [] });
 	const run = await createRunContext(task, { cwd, signal: new AbortController().signal, observer: {},
 		model: { providerId: 'p', model: 'm' } }, app.vault.configDir, () => enabled, false, 'auto-review');
-	const executor = createToolExecutor(createToolRegistry([memoryTools]));
+	const registry = createToolRegistry([memoryTools]);
+	assert.deepEqual(registry.all().map(t => t.name), ['SearchChatHistory', 'SearchLocal', 'SearchMemory', 'WriteMemory']);
+	const executor = createToolExecutor(registry);
 	const searches: string[] = [];
-	const ctx = { ...run, app, memory, historySearch(query: string, offset: number) {
-		searches.push(query);
-		return JSON.stringify({ query, offset });
-	} };
-	const read = { name: 'MemoryRead', id: 'read', input: { intent: '读取索引' } };
+	const ctx = { ...run, app, historySearch(query: string) { searches.push(query); return query; },
+		recall: { enabled: () => enabled, lookup: async (q: string) => { searches.push(q); return q; },
+			binding: () => ({ recipient: '', workspace: '', reading: { at: 0, recipient: '' } }),
+			replayLines: async () => ({ lines: [] }),
+			project: async (messages: Message[]) => ({ messages, context: undefined, hasEvidence: false, trace: [], memoryWrite: undefined, dispatched() {}, valid: async () => enabled }) } };
+	const local = { name: 'SearchLocal', id: 'read', input: { query: '原话', intent: '搜索' } };
 	const search = { name: 'SearchChatHistory', id: 'search', input: { query: '  引用  ', offset: 3, i: '检索' } };
-	const save = { name: 'MemorySave', id: 'save', input: { topic: 'style', summary: '偏好', content: '简洁' } };
-	const group = await executor.prepareConcurrentGroup!([read, search], ctx);
+	const group = await executor.prepareConcurrentGroup!([local, search], ctx);
 	assert.ok(group);
-	assert.deepEqual(searches, []);
 	enabled = false;
 	for (const execute of group) assert.match((await execute()).content, /not authorized/u);
 	assert.deepEqual(searches, []);
 	enabled = true;
-	assert.equal((await executor.execute(read, ctx)).content, memoryReceipt('Searched the long-term memory index.', emptyMemoryIndex));
-	assert.equal((await executor.execute(search, ctx)).content, '{"query":"引用","offset":3}');
-	assert.deepEqual(searches, ['引用']);
-	assert.equal(await executor.prepareConcurrentGroup!([read, save], ctx), undefined);
-	const approvals: boolean[] = [];
-	const denied = await executor.execute(save, { ...ctx, approve: async preview => {
-		approvals.push(Boolean(preview.humanRequired));
-		return false;
-	} });
-	assert.equal(denied.isError, true);
-	assert.deepEqual(approvals, [true]);
-	assert.equal(await memory.read('style'), undefined);
-	const saved = await executor.execute(save, { ...ctx, approve: async () => true });
-	assert.equal(saved.isError, false, saved.content);
-	const byTopic = await executor.execute({ ...read, input: { topic: 'style' } }, ctx);
-	assert.equal(byTopic.content, memoryReceipt('Verified long-term memory topic.', await memory.read('style')));
-	const byQuery = await executor.execute({ ...read, input: { query: '偏好' } }, ctx);
-	assert.equal(byQuery.content, memoryReceipt('Searched the long-term memory index.', await memory.search('偏好')));
-});
-
-void test('real conversation sends opted-in memory references and resolves just the requested body', async (t) => {
-	const { app, cwd } = await fixture(t);
-	const state = await preferences(cwd);
-	const memory = createLongTermMemory(cwd, state);
-	const body = 'Memory body marker 85723';
-	await memory.save('citation', '固定引用格式', body, null, true);
-	const done = emptyModelResponse('处理完成。');
-	const messages = (request: ModelRequest) => request.messages.map(promptText).join('\n');
-	let step = 0;
-	const sessions = sessionsFor(app, model((request) => {
-		const text = messages(request);
-		switch (++step) {
-			case 1:
-			case 4:
-				assert.doesNotMatch(text, /<memory-index>|85723/u);
-				assert.ok(!request.tools.some(({ name }) => name.startsWith('Memory') || name === 'HistorySearch'));
-				return done;
-			case 2:
-				assert.match(text, /<memory-index>[\s\S]*固定引用格式/u);
-				assert.doesNotMatch(text, /85723/u);
-				assert.ok(request.tools.some(({ name }) => name === 'MemoryRead'));
-				return emptyModelResponse('', [{ id: 'memory-read', name: 'MemoryRead', input: { topic: 'citation' } }]);
-			case 3:
-				assert.match(text, /Memory body marker 85723/u);
-				return done;
-			default: throw new Error('unexpected model turn');
-		}
-	}), [memoryTools], undefined, undefined, state);
-	const request = (instruction: string) => ({ instruction, conversationId: 'memory-conversation', refs: [] });
-	const first = await sessions.submit(request('先给摘要。')).result;
-	assert.equal(first.status, 'done', first.error);
-	await state.saveMemoryEnabled(true);
-	const second = await sessions.submit(request('查出固定引用格式。')).result;
-	assert.equal(second.status, 'done', second.error);
-	assert.equal(second.messages.find(({ toolCallId }) => toolCallId === 'memory-read')?.isError, false);
-	assert.doesNotMatch(JSON.stringify(second.messages), /85723/u);
-	await state.saveMemoryEnabled(false);
-	const final = await sessions.submit(request('告诉我你仍能看到的资料。')).result;
-	assert.equal(final.status, 'done', final.error);
-	assert.equal(step, 4);
+	assert.equal((await executor.execute(local, ctx)).content, '原话');
+	assert.equal((await executor.execute(search, ctx)).content, '引用');
+	assert.deepEqual(searches, ['原话', '引用']);
 });
 
 void test('trusted directory rules reach the model before a first write in that directory', async (t) => {

@@ -28,6 +28,7 @@ import { createOAuthInteraction } from './oauthInteraction';
 import { ScribeModelConfigModal } from './ModelConfigModal';
 import { updateOverflowTitle } from './overflowTitle';
 import { renderModelPickerEmpty, renderModelPickerPanel, renderModelPickerPopover, renderModelPickerRow, renderModelPickerTab, type PickerAutoOpen } from './providerModelPicker';
+import { tr } from './locales/translate';
 import { removeProviderSettings } from './providerSettings';
 import type { UiText } from './uiText';
 
@@ -266,6 +267,7 @@ export class ConfigureProviderModal extends Modal {
 			? this.draftModels.filter((model) => model !== modelId)
 			: [...this.draftModels, modelId];
 		if (removing) delete this.draftOverrides[modelId];
+		else this.preserveEmbeddingType(modelId);
 		this.renderPanelRows();
 		this.renderAddedList();
 		this.refreshSaveState();
@@ -725,11 +727,20 @@ export class ConfigureProviderModal extends Modal {
 		}));
 	}
 
+	private preserveEmbeddingType(id: string) {
+		if (this.confirmedModelType(id) === 'embedding' || (!this.confirmedModelType(id) && this.visibleType === 'embedding')) {
+			this.draftOverrides[id] = { ...this.draftOverrides[id], type: 'embedding' };
+		}
+	}
+
 	private addCustomModel(): void {
 		const id = this.panelManual.trim();
 		if (!id) return;
 		if (!this.provider.models.some((entry) => entry.id === id)) this.customIds.add(id);
-		if (!this.isAdded(id)) this.draftModels = [...this.draftModels, id];
+		if (!this.isAdded(id)) {
+			this.draftModels = [...this.draftModels, id];
+			this.preserveEmbeddingType(id);
+		}
 		this.panelManual = '';
 		if (this.manualInput) this.manualInput.value = '';
 		this.addModelButton?.setDisabled(true);
@@ -818,12 +829,18 @@ export class ConfigureProviderModal extends Modal {
 				model,
 				selectable: Boolean(catalog || knownMediaModelType(this.provider.id, model)),
 				added: this.isAdded(model),
-				mountCapabilities: (host) => renderModelCapabilityIcons(host, evidence, this.text.modelCapabilityLabels, drawIcon, setTooltip),
+				mountCapabilities: (host) => {
+					if (activeType === 'embedding' && evidence.details?.evidence?.type?.source === 'docs') {
+						host.createSpan({ text: tr('embedding-documented'), cls: 'scribe-dialog-muted' });
+						return;
+					}
+					return renderModelCapabilityIcons(host, evidence, this.text.modelCapabilityLabels, drawIcon, setTooltip);
+				},
 				removeLabel: this.text.removeModel,
 				toggle: () => this.toggleModel(model),
 			})),
-			empty: showEmpty ? renderModelPickerEmpty(normalized ? this.text.noModelsMatch
-				: catalog ? this.text.noModelsDiscovered : this.text.noModelsAdded) : null,
+			empty: showEmpty ? renderModelPickerEmpty(hint ?? (normalized ? this.text.noModelsMatch
+				: catalog ? this.text.noModelsDiscovered : this.text.noModelsAdded)) : null,
 		});
 	}
 
@@ -843,6 +860,10 @@ export class ConfigureProviderModal extends Modal {
 			const providerId = provider.id;
 			const fetched = this.fetchedCatalog;
 			const offered = this.offeredModels();
+			for (const id of offered) if (this.confirmedModelType(id) === 'embedding') this.preserveEmbeddingType(id);
+			const before = settings.communication.baseUrls[providerId] ?? settings.customProviders[providerId]?.baseUrl ?? provider.baseUrl;
+			if (!await confirmModelChanges(this.plugin, providerId, offered, this.draftOverrides, before !== (baseUrl || provider.baseUrl))
+				|| this.options.settingsSignal?.aborted) return;
 			settings.providerModels[providerId] = offered;
 			if (Object.keys(this.draftOverrides).length) settings.modelOverrides[providerId] = { ...this.draftOverrides };
 			else delete settings.modelOverrides[providerId];
@@ -891,7 +912,7 @@ export class ConfigureProviderModal extends Modal {
 	private remove(): void {
 		confirmAction(this.app, {
 			title: this.text.removeProvider,
-			message: this.text.removeProviderConfirm.replace('{provider}', this.draftName.trim() || this.provider.label),
+			message: removalText(this.plugin, this.text.removeProviderConfirm.replace('{provider}', this.draftName.trim() || this.provider.label), this.provider.id),
 			confirmText: this.text.remove,
 			cancelText: this.text.cancel,
 			onConfirm: async () => {

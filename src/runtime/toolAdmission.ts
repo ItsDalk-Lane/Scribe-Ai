@@ -25,7 +25,7 @@ async function canSteerWithRefs(ctx: RunContext, refs: NoteRef[]): Promise<boole
 export async function readSteering(ctx: RunContext) {
 	const messages: (Message & { id: string })[] = [];
 	for (const { id, request } of ctx.takeSteering?.() ?? []) {
-		if (!request.refs.length || await canSteerWithRefs(ctx, request.refs)) messages.push({ ...taskMessage(request), id: `steer:${id}`, steerAt: Date.now() });
+		if (!request.refs.length || await canSteerWithRefs(ctx, request.refs)) messages.push({ ...taskMessage(request), ...(request.reading && { reading: request.reading }), id: `steer:${id}`, steerAt: Date.now() });
 		else ctx.rejectSteering?.([id]);
 	}
 	ctx.signal.throwIfAborted();

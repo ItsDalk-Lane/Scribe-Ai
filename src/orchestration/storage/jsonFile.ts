@@ -63,13 +63,17 @@ export async function writeStoredJson(path: string, data: unknown, check?: () =>
 }
 
 export async function writeStoredText(path: string, text: string, check?: () => void, revalidate?: () => Promise<unknown>): Promise<void> {
+	await writeStoredFile(path, text, check, revalidate);
+}
+
+export async function writeStoredFile(path: string, data: string | Uint8Array, check?: () => void, revalidate?: () => Promise<unknown>): Promise<void> {
 	const directory = dirname(path);
 	const temporary = join(directory, `.write-${randomUUID()}.tmp`);
 	if (!(await lstat(directory)).isDirectory()) throw new Error('Scribe Ai 的数据目录无效。');
 	const file = await open(temporary, 'wx', 0o600);
 	try {
 		try {
-			await file.writeFile(text, 'utf8');
+			await file.writeFile(data);
 			await file.sync();
 		} finally {
 			await file.close();

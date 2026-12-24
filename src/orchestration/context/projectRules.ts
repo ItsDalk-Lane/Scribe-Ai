@@ -51,6 +51,30 @@ export function createProjectRules(root: string, signal: AbortSignal, canRead: (
 		return undefined;
 	}
 
+	/** 只读核对某个目录当前的规则文件（不进入本次交付、不占用读取预算），用于回放历史检查点。 */
+	async function inspectFolder(folder: string): Promise<string | undefined> {
+		if (!withinWorkspace(root, folder)) return undefined;
+		const path = join(folder, filename);
+		if (!canRead(path)) return undefined;
+		try {
+			if (await realpath(folder) !== folder) return undefined;
+			const info = await lstat(path);
+			if (!info.isFile() || info.nlink !== 1 || info.size > fileLimit) return undefined;
+			const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+			try {
+				const actual = await handle.stat();
+				if (!actual.isFile() || actual.dev !== info.dev || actual.ino !== info.ino || actual.nlink !== 1
+					|| await realpath(path) !== path) return undefined;
+				const bytes = Buffer.alloc(fileLimit + 1);
+				const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+				const after = await handle.stat();
+				if (bytesRead !== info.size || after.mtimeMs !== info.mtimeMs || after.ctimeMs !== info.ctimeMs) return undefined;
+				const content = bytes.subarray(0, bytesRead).toString('utf8').trim();
+				return content ? `Applicable directory ${folder}\nRule file ${path}\n${content}` : undefined;
+			} finally { await handle.close(); }
+		} catch { return undefined; }
+	}
+
 	async function include(path: string, directory = false): Promise<boolean> {
 		if (!withinWorkspace(root, path)) return false;
 		const folders: string[] = [];

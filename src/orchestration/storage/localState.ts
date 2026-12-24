@@ -22,7 +22,6 @@ const expansionKey = 'scribe-ai:timeline-expanded';
 const oauthDeviceIdKey = 'oauth-device-id';
 const localProfileKey = 'scribe-ai-local-profile';
 const workspacePrefix = 'scribe-ws-';
-const memoryScopePattern = /^[a-f0-9]{64}$/u;
 const goalKey = (id: string) => `scribe-ai:chat-goal:${id}`;
 export const executionModeKey = (id?: string) => id ? `scribe-ai:execution-mode:${id}` : 'scribe-ai:last-execution-mode';
 const globalLegacyKeys = [executionModeKey(), expansionKey, oauthDeviceIdKey];
@@ -42,12 +41,11 @@ function noteDialogSize(value: unknown): NoteDialogSize | undefined {
 }
 
 interface StoredState {
+	retrieval?: unknown;
 	device: string;
 	contextScope?: string;
-	legacyMemoryScope?: string;
 	trustDirectoryRules?: true;
 	workspaceGroups?: WorkspaceGroup[];
-	longTermMemory?: true;
 	lastExecutionMode: ExecutionMode;
 	conversationModes: Record<string, ExecutionMode>;
 	noteDialogs?: Record<string, string[]>;
@@ -132,19 +130,14 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 	const workspaceKey = (id: string) => workspacePrefix + createHash('sha256').update(JSON.stringify([contextScope, id])).digest('hex').slice(0, 48);
 	const saved = record(await readStoredJson(path));
 	const sameContext = saved.device === device && saved.contextScope === contextScope;
-	const legacyScope = sameContext ? saved.legacyMemoryScope
-		: typeof saved.device === 'string' && memoryScopePattern.test(saved.device) ? saved.contextScope : undefined;
-	const legacyMemoryScope = typeof legacyScope === 'string' && memoryScopePattern.test(legacyScope)
-		&& legacyScope !== contextScope ? legacyScope : undefined;
 	const oldMode = (id?: string) => executionMode(legacyValue(app, executionModeKey(id)));
 	const storedModes = record(saved.conversationModes);
 	let state: StoredState = {
+		...(sameContext && saved.retrieval !== undefined && { retrieval: saved.retrieval }),
 		device,
 		contextScope,
-		...(legacyMemoryScope && { legacyMemoryScope }),
 		...(sameContext && (Array.isArray(saved.workspaceGroups) || Array.isArray(saved.workspacePaths)) && { workspaceGroups: storedWorkspaceGroups(saved) }),
 		...(sameContext && saved.trustDirectoryRules === true && { trustDirectoryRules: true as const }),
-		...(sameContext && saved.longTermMemory === true && { longTermMemory: true as const }),
 		lastExecutionMode: (sameContext ? executionMode(saved.lastExecutionMode) : oldMode()) ?? 'ask',
 		conversationModes: Object.fromEntries((sameContext ? Object.keys(storedModes) : ids).flatMap((id) => {
 			const mode = sameContext ? executionMode(storedModes[id]) : oldMode(id);
@@ -243,14 +236,16 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 		if (legacy) await store.saveGoal(id, legacy);
 		return { goal: legacy ?? restoreChatGoal(recorded), migrated: Boolean(legacy) };
 	}
-	const contextSetting = (key: 'trustDirectoryRules' | 'longTermMemory') =>
+	const contextSetting = (key: 'trustDirectoryRules') =>
 		state[key] === true && persisted[key] === true;
-	const saveContextSetting = (key: 'trustDirectoryRules' | 'longTermMemory', enabled: boolean) => {
+	const saveContextSetting = (key: 'trustDirectoryRules', enabled: boolean) => {
 		contextVersion++;
 		return save((current) => ({ ...current, [key]: enabled ? true : undefined })).finally(() => { contextVersion++; });
 	};
 	return {
 		memoryScope: contextScope,
+		retrievalPreferences: () => persisted.retrieval,
+		saveRetrievalPreferences: (retrieval: unknown) => save(current => ({ ...current, retrieval })),
 		workspaceReceipt: (id: string) => app.secretStorage.getSecret(workspaceKey(id)),
 		saveWorkspaceReceipt: (id: string, record: string) => app.secretStorage.setSecret(workspaceKey(id), record),
 		signWorkspace: (payload: string) => createHmac('sha256', device).update('workspace-version:' + payload).digest('hex'),
@@ -269,14 +264,9 @@ export async function initializeLocalState(path: string, app: LocalStorage, conv
 			next.splice(index < 0 ? next.length : index, index < 0 ? 0 : 1, ...(group ? [group] : []));
 			return { ...current, workspaceGroups: next };
 		}),
-		legacyMemoryScope: () => state.legacyMemoryScope,
-		clearLegacyMemoryScope: () => save((current) => current.legacyMemoryScope
-			? { ...current, legacyMemoryScope: undefined } : current),
 		contextVersion: () => contextVersion,
 		directoryRulesTrusted: () => contextSetting('trustDirectoryRules'),
 		saveDirectoryRulesTrust: (enabled: boolean) => saveContextSetting('trustDirectoryRules', enabled),
-		memoryEnabled: () => contextSetting('longTermMemory'),
-		saveMemoryEnabled: (enabled: boolean) => saveContextSetting('longTermMemory', enabled),
 		loadExecutionMode(id?: string): ExecutionMode {
 			return id ? executionMode(state.conversationModes[id]) ?? 'ask' : state.lastExecutionMode;
 		},

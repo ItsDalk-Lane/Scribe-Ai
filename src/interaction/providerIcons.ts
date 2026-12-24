@@ -86,6 +86,8 @@ const BRAND_ICONS: Record<string, ProviderIcon> = {
 
 // CC Switch 的火山方舟和 OpenCode 图标分别用于同品牌的套餐。
 const SHARED_BRAND: Record<string, string> = {
+	'qwen-payg-cn': 'qwen-token-plan-cn',
+	'qwen-payg': 'qwen-token-plan',
 	'zai-payg': 'zai',
 	'zai-payg-cn': 'zai-coding-cn',
 	'opencode-go': 'opencode',

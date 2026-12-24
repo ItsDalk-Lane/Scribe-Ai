@@ -22,6 +22,8 @@ const PROVIDER_CATEGORIES: Record<string, ProviderCategory> = {
 	'zai-payg': 'domestic',
 	'zai-payg-cn': 'domestic',
 	'ant-ling': 'domestic',
+	'qwen-payg-cn': 'domestic',
+	'qwen-payg': 'domestic',
 	'qwen-token-plan': 'domestic',
 	'qwen-token-plan-cn': 'domestic',
 	'qwen-token-plan-individual': 'domestic',

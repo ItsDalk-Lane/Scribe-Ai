@@ -3,7 +3,6 @@ import { workspaceToolDescription } from '../orchestration/context/workspaceProm
 import { reportGoalToolName } from '../interaction/chatGoal';
 import { chatTaskToolNames } from './chatTaskTools';
 import { conversationToolNames } from './conversationTools';
-import { memoryToolNames } from './memoryTools';
 import { planToolNames } from './planTools';
 import { skillToolNames } from './skillTools';
 import { subagentToolVisible } from './subagentTools';

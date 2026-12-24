@@ -304,7 +304,8 @@ export function chatTurnContent(execution: ChatExecution) {
 	const userMessages = messages.filter(({ role, subagentActivity, id }) => role === 'user' && !subagentActivity && !id?.startsWith('steer:'));
 	const user = userMessages.map(({ content }) => content).join('\n\n');
 	const userSource = userMessages[0]?.conversationSource;
-	const rows = timelineRows(execution.items.filter((item) => item.kind !== 'text' || !item.final))
+	const rows = timelineRows(execution.items.filter(item => (item.kind !== 'text' || !item.final)
+		&& (item.kind !== 'tool' || item.call.name !== 'SearchLocal')))
 		.filter((row) => row.kind !== 'text' || row.content.trim());
 	const answer = finalReply(execution.items);
 	const hasReply = Boolean(answer.trim());

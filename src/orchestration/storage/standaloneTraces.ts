@@ -30,6 +30,8 @@ export interface StandaloneTraceInput {
 	messages: ReadonlyArray<{ role: string; content: string }>;
 	output?: string;
 	error?: string;
+	/** 含本地证据原文的请求只保留调用元数据，不写入正文与输出。 */
+	redactContent?: boolean;
 }
 
 interface StoredStandaloneTrace {
@@ -233,10 +235,12 @@ export function openStandaloneTraces(directory: string): StandaloneTraceStore {
 				...(usage.output !== undefined && { output: usage.output }),
 				...(usage.cacheRead !== undefined && { cacheRead: usage.cacheRead }),
 				...(usage.total !== undefined && { total: usage.total }),
-				...(entry.system && { system: clipText(entry.system) }),
-				messages: entry.messages.map(message => ({ role: message.role, content: clipText(message.content) ?? '' })),
-				...(entry.output !== undefined && { outputText: clipText(entry.output) }),
-				...(entry.error && { error: clipText(entry.error) }),
+				messages: redact ? [] : entry.messages.map(message => ({ role: message.role, content: clipText(message.content) ?? '' })),
+				...(redact ? {} : {
+					...(entry.system && { system: clipText(entry.system) }),
+					...(entry.output !== undefined && { outputText: clipText(entry.output) }),
+					...(entry.error && { error: clipText(entry.error) }),
+				}),
 			};
 			return enqueue(async () => {
 				await ensureStoredDirectory(directory);

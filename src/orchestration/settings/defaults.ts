@@ -11,6 +11,10 @@ import { DEFAULT_SUBAGENT_SETTINGS, normalizeSubagentSettings } from './subagent
 import { chatModelKey, isThinkingLevel } from './thinking';
 import { normalizePresets } from '../../interaction/slashPresets';
 import { isProviderEnabled, reconcileDefaultModel } from './modelAvailability';
+import { normalizeEmbeddingLimits } from '../../communication/embeddingLimits';
+import { DEFAULT_KNOWLEDGE_RETRIEVAL_SETTINGS, normalizeKnowledgeRetrievalSettings } from '../knowledgeSettings';
+import { embeddingOptions } from '../../communication/embeddingProfiles';
+import { DEFAULT_MEMORY_SETTINGS, normalizeMemorySettings } from '../memory/settings';
 import { mediaFields, mediaOptions } from '../../communication/mediaApi';
 import { modelMediaAdapters } from '../../communication/mediaRegistry';
 import { arkMediaModelType, CONFIGURED_MODEL_TYPES, configuredModelType, normalizeMediaSettings,
@@ -161,6 +165,11 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 			for (const [modelId, override] of Object.entries(perProvider as Record<string, unknown>)) {
 				if (!override || typeof override !== 'object' || Array.isArray(override)) continue;
 				const modelOverride = { ...override as ModelOverride };
+				if (modelOverride.embedding) {
+					const parsed = embeddingOptions(providerId, modelId, modelOverride.embedding, modelOverride.baseUrl);
+					if (Object.keys(parsed).length) modelOverride.embedding = parsed;
+					else delete modelOverride.embedding;
+				}
 				const savedMedia = modelOverride.mediaOptions;
 				delete modelOverride.mediaOptions;
 				for (const adapter of modelMediaAdapters(providerId, modelId)) {

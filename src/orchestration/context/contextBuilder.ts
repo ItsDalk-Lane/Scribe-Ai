@@ -599,9 +599,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 				&& (explicitWritingTargets(instructionText, ctx.cwd).files.size > 0
 					|| /按这个顺序实际用工具执行[^。]*Write[^。]*Read[^。]*Write/u.test(instructionText) && /终端不用/u.test(instructionText));
 			const advice = nextToolAdvice(current);
-			const discovered = discoveredTools(current);
-			const suggested = new Set(discovered);
-			if (advice) suggested.add(advice.name);
 			const expanded = current.some(({ role, toolName, isError, skipped }) => role === 'tool' && toolName === deferredSearchName && !isError && !skipped);
 			const explicitProgram = /(?:程序化(?:只读(?:沙盒|工具)|工具调用|取证)|\b(?:PTC|run_code)\b)/iu.test(purpose);
 			// A literal tag and a request for cited fields can be answered in one native query.
@@ -1041,7 +1038,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App): Context
 			const historyOriginal = ctx.history ?? [];
 			const sideSkills = new Map<Message, string>();
 			const historyInput = ctx.sideReferenceCount === undefined ? historyOriginal : await projectReceipts(
-				await ctx.memory?.project(historyOriginal) ?? historyOriginal, (message) => ctx.replaySideSkill?.(message)?.then((recovered) => {
+				historyOriginal, (message) => ctx.replaySideSkill?.(message)?.then((recovered) => {
 					if (recovered === undefined) return message;
 					sideSkills.set(message, recovered);
 					return { ...message, content: recovered };

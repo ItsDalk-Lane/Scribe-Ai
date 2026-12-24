@@ -122,7 +122,7 @@ function toolFallbackKey(name: string): ToolFallbackKey {
 		case 'Edit': case 'NotebookEdit': return 'edit';
 		case 'DeleteFile': return 'delete';
 		case 'RestoreFile': case 'ListBackups': return 'backup';
-		case 'Glob': case 'Grep': case 'ObsidianSearch': case 'SearchHistory': case 'SearchConversations': case 'HistorySearch': case 'MemorySearch': return 'search';
+		case 'Glob': case 'Grep': case 'ObsidianSearch': case 'SearchHistory': case 'SearchConversations': case 'HistorySearch': case 'MemorySearch': case 'SearchLocal': case 'SearchChatHistory': return 'search';
 		case 'Bash': case 'PowerShell': return 'shell';
 		case 'web_search': return 'webSearch';
 		case 'web_fetch': return 'webFetch';

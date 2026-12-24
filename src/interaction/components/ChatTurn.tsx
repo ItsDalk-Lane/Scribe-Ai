@@ -312,7 +312,7 @@ export default memo(function ChatTurn({
 	const duration = state?.createdAt && end ? chatDuration(end - state.createdAt) : undefined;
 	// 失败计数与工具卡片的 error 状态一致：跳过、未批准、审核拦截、已停止和已解决的不算。
 	const failedTools = useMemo(() => execution.items.filter((item) => {
-		if (item.kind !== 'tool' || !item.result?.isError || item.skipped || item.resolved) return false;
+		if (item.kind !== 'tool' || item.call.name === 'SearchLocal' || !item.result?.isError || item.skipped || item.resolved) return false;
 		const { shellStatus, approvalReview, content } = item.result;
 		return shellStatus !== 'stopped' && (Boolean(shellStatus)
 			|| !isToolNotApproved(content) && approvalReview !== 'denied' && approvalReview !== 'incomplete');

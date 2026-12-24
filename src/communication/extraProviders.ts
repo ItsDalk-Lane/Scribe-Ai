@@ -151,6 +151,17 @@ const ARK_PLAN_TEXT_MODELS: ExtraProviderModel[] = [
 ];
 
 export const EXTRA_PROVIDERS: ExtraProviderDef[] = [
+	// 按量凭据、工作区和目录与 Token Plan 独立。地区可通过服务商地址切换。
+	...(['cn', 'intl'] as const).map((region): ExtraProviderDef => ({
+		id: region === 'cn' ? 'qwen-payg-cn' : 'qwen-payg',
+		name: region === 'cn' ? '千问中国（按量付费）' : 'QwenCloud（按量付费）',
+		baseUrl: region === 'cn' ? 'https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1'
+			: 'https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1',
+		api: 'openai-completions',
+		cloneFrom: region === 'cn' ? 'qwen-token-plan-cn' : 'qwen-token-plan',
+		cloneModelIds: BAILIAN_PAYG_MODELS.filter(id => id.startsWith('qwen')),
+		models: [QWEN4_MAX],
+	})),
 	{
 		id: 'zai-payg',
 		name: 'Z.AI 国际（按量付费）',

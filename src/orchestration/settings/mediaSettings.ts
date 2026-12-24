@@ -66,7 +66,7 @@ export function confirmedCatalogModelType(details?: ModelCatalogDetails, bundled
  * 类型未知或由用户手动指定的模型照常列出。
  */
 export function isModelOffered(providerId: string, model: string, confirmedType: ConfiguredModelType | undefined): boolean {
-	return confirmedType === undefined || confirmedType === 'text'
+	return confirmedType === undefined || confirmedType === 'text' || confirmedType === 'embedding'
 		|| arkMediaModelType(providerId, model) !== undefined || modelMediaAdapters(providerId, model).length > 0;
 }
 

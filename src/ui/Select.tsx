@@ -59,7 +59,7 @@ function optionLabels(children: ReactNode) {
 }
 
 export function Select({ children, value, defaultValue, onValueChange, onItemSelect, name, form, autoComplete, required, readOnly,
-	id, size, disabled, className, onKeyDown, onKeyUp, placeholder, trigger, popupLabel, popupClassName,
+	id, size, disabled, className, onKeyDown, onKeyUp, onMouseDown, placeholder, trigger, popupLabel, popupClassName,
 	side, sideOffset, alignOffset, matchAnchorWidth, collisionArea,
 	loopFocus, openOnArrowKeyDown = true, ...triggerAttributes }: SelectProps) {
 	const generatedId = useId();
@@ -75,6 +75,13 @@ export function Select({ children, value, defaultValue, onValueChange, onItemSel
 	}, [disabled]);
 	const anchor = useRef<HTMLButtonElement>(null);
 	const { actionsRef, acceptChange } = useOverlayEscape(open);
+	// In a detached settings window the main document can be fully occluded. Its
+	// animation frames stop, including Base UI's deferred mouse press and exit.
+	const wasOpen = useRef(false);
+	useLayoutEffect(() => {
+		if (wasOpen.current && !open && anchor.current?.ownerDocument.defaultView?.opener) actionsRef.current?.unmount();
+		wasOpen.current = open;
+	}, [open, actionsRef]);
 	const closeWhenHidden = useCallback(() => {
 		itemPress.current = undefined;
 		setOpen(false);
@@ -103,6 +110,12 @@ export function Select({ children, value, defaultValue, onValueChange, onItemSel
 		}}>
 		<Parts.Trigger {...triggerAttributes} ref={anchor} form={form} render={trigger ?? <Button size={size}/>}
 			className={trigger ? className : className ? 'scribe-ui-select-trigger ' + className : 'scribe-ui-select-trigger'}
+			onMouseDown={event => {
+				onMouseDown?.(event);
+				if (disabled || event.button !== 0 || event.defaultPrevented || !event.currentTarget.ownerDocument.defaultView?.opener) return;
+				event.preventBaseUIHandler();
+				setOpen(value => !value);
+			}}
 			onKeyDown={event => {
 				onKeyDown?.(event);
 				keepComposition(event);

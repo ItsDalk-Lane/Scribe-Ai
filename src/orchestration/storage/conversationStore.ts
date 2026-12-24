@@ -682,18 +682,25 @@ async function archiveSegment(path: string, checkCurrent: () => void, expected?:
 			try {
 				if (written && (written.dev !== check.stat.dev || written.ino !== check.stat.ino
 					|| written.size !== check.stat.size || written.mtimeMs !== check.stat.mtimeMs)) throw new Error('已安装的归档已变化。');
-				let position = 0;
-				const buffer = Buffer.allocUnsafe(recordBlockBytes);
-				await inflate(check.file, async chunk => {
-					for (let offset = 0; offset < chunk.length;) {
-						const length = Math.min(buffer.length, chunk.length - offset);
-						const raw = await readRange(source.file, buffer, position, length);
-						if (raw.compare(chunk, offset, offset + length) !== 0) throw new Error('归档后的对话记录与原文不一致。');
-						position += length;
-						offset += length;
-					}
-				});
-				if (position !== source.stat.size || fileVersion(await lstat(path)) !== fileVersion(source.stat)
+				if (originalBody) {
+					// Gzip 不能按解压偏移随机访问。两份归档分别解压，核对完整字节数和 SHA-256。
+					const restored = await archiveDigest(check.file, target);
+					if (restored.size !== originalBody.size || restored.hash !== originalBody.hash) throw new Error('转存后的归档与原文不一致。');
+				} else {
+					let position = 0;
+					const buffer = Buffer.allocUnsafe(recordBlockBytes);
+					await inflate(check.file, target, async chunk => {
+						for (let offset = 0; offset < chunk.length;) {
+							const length = Math.min(buffer.length, chunk.length - offset);
+							const raw = await readRange(source.file, buffer, position, length);
+							if (raw.compare(chunk, offset, offset + length) !== 0) throw new Error('归档后的对话记录与原文不一致。');
+							position += length;
+							offset += length;
+						}
+					});
+					if (position !== source.stat.size) throw new Error('归档后的对话记录长度与原文不一致。');
+				}
+				if (fileVersion(await lstat(path)) !== fileVersion(source.stat)
 					|| fileVersion(await lstat(target)) !== fileVersion(check.stat)) throw new Error('归档期间对话记录已变化。');
 				if (expected && check === existing && check.stat.mtimeMs !== source.stat.mtimeMs) {
 					// 上次复制中断时，先证实内容相同才恢复末段排序时间。时间变动之后重新打开并核对。

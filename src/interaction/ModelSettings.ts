@@ -86,7 +86,7 @@ export function renderModelSettings(
 	const removeProvider = (provider: ModelProviderInfo) => {
 		confirmAction(app, {
 			title: text.removeProvider,
-			message: text.removeProviderConfirm.replace('{provider}', providerLabel(plugin, provider.id, provider.label)),
+			message: removalText(plugin, text.removeProviderConfirm.replace('{provider}', providerLabel(plugin, provider.id, provider.label)), provider.id),
 			confirmText: text.remove,
 			cancelText: text.cancel,
 			onConfirm: async () => {
@@ -101,7 +101,8 @@ export function renderModelSettings(
 	const renderCard = (provider: ModelProviderInfo, saved: string[]) => {
 		// 未接通的专用模型不能用于任何功能，不出现在服务商的模型列表里。
 		const models = saved.filter((model) => isModelOffered(provider.id, model, modelService.modelType?.(provider.id, model)));
-		const hasChatModels = models.some((model) => isTextModel(settings, { providerId: provider.id, model }, modelService.modelType));
+		const hasModels = models.some(model => ['text', 'embedding'].includes(
+			modelService.modelType?.(provider.id, model) ?? configuredModelType(settings, provider.id, model)));
 		const label = providerLabel(plugin, provider.id, provider.label);
 		const card = list.createEl('li', { cls: 'scribe-provider-card' });
 		const isOpen = openState.has(provider.id);
@@ -128,8 +129,8 @@ export function renderModelSettings(
 
 		const actions = cardHeader.createDiv({ cls: 'scribe-provider-actions' });
 		new ToggleComponent(actions)
-			.setValue(hasChatModels && isProviderEnabled(settings, provider.id))
-			.setDisabled(!hasChatModels)
+			.setValue(hasModels && isProviderEnabled(settings, provider.id))
+			.setDisabled(!hasModels)
 			.setTooltip(text.includeProviderModels)
 			.onChange(async (enabled) => {
 				try {
@@ -184,7 +185,7 @@ export function renderModelSettings(
 					.setClass('scribe-danger-icon')
 					.onClick(() => confirmAction(app, {
 						title: text.removeModel,
-						message: text.removeModelConfirm.replace('{model}', model),
+						message: removalText(plugin, text.removeModelConfirm.replace('{model}', model), provider.id, model),
 						confirmText: text.remove,
 						cancelText: text.cancel,
 						onConfirm: async () => {

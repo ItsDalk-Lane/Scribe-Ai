@@ -8,6 +8,10 @@ export const logScope = new AsyncScope<string>();
 
 /** 本次模型请求的归属与落盘入口；发送层据此把完整请求体交回会话记录。 */
 export interface RequestCapture {
+	containsLocalEvidence?: true;
+	retrievalTrace?: ModelRequestSnapshot['retrievalTrace'];
+	memoryTrace?: ModelRequestSnapshot['memoryTrace'];
+	memoryWrite?: true;
 	taskId: string;
 	requestId: string;
 	attempt: number;

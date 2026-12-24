@@ -1,3 +1,5 @@
+import { isQwenPayg } from '../../communication/embeddingProfiles';
+import { supplementEmbeddings } from '../../communication/embeddingCatalog';
 import { isVolcengineSubscriptionProvider } from '../../communication/extraProviders';
 import { documentedModelDetails, mergeModelCatalogDetails, sourceModelCatalogDetails, stripProtocolCatalogDetails,
 	stripProtocolCatalogMap } from '../../communication/modelCatalog';
@@ -12,6 +14,8 @@ type CatalogReader = Pick<ModelService, 'listProviderModels' | 'listCustomModels
 const sourcePriority: Record<Catalog['source'], number> = { provider: 4, docs: 3, pi: 2, 'models.dev': 1, bundled: 0 };
 
 export interface ModelCatalogStore {
+	/** Active connection only. Reads local catalog metadata without network or credential access. */
+	snapshot(provider: ModelProviderInfo): Catalog | undefined;
 	read(providerId: string, baseUrl?: string, credentialId?: string, protocol?: string): Promise<Catalog | undefined>;
 	fetchConnection(provider: ModelProviderInfo, options: CatalogConnection, models: CatalogReader, signal: AbortSignal): Promise<Catalog | undefined>;
 	rememberConnection(provider: ModelProviderInfo, options: CatalogConnection, result: Catalog): Promise<void>;
@@ -132,8 +136,8 @@ function bundledCatalog(provider: ModelProviderInfo): Catalog {
 		reasoning: model.reasoning, thinkingLevels: model.thinkingLevels, inputModalities: model.input, outputModalities: ['text'],
 	}]));
 	for (const [id, type] of provider.nonChatModelTypes ?? []) if (!details.has(id)) details.set(id, { type });
-	return { source: 'bundled', models: provider.models.map(({ id }) => id),
-		details: mergeModelCatalogDetails(details, documentedModelDetails(provider.id)) };
+	return supplementEmbeddings(provider.id, provider.baseUrl, { source: 'bundled', models: provider.models.map(({ id }) => id),
+		details: mergeModelCatalogDetails(details, documentedModelDetails(provider.id)) });
 }
 
 export function createModelCatalogStore(settings: CatalogSettings, models: Pick<ModelService, 'providers'>): ModelCatalogStore {
@@ -144,7 +148,19 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 	const catalogs = new Map<string, Entry>();
 	const listeners = new Set<() => void>();
 	let disposed = false;
-	const providerById = (id: string) => models.providers().find((provider) => provider.id === id);
+	// Model resolution and each dispatch guard consult the catalog. Built-in provider
+	// metadata is immutable for this service, so do not reconstruct every provider per batch.
+	const providers = new Map<string, ModelProviderInfo>();
+	const providerById = (id: string) => {
+		if (settings.customProviders[id]) {
+			const entry = settings.customProviders[id];
+			const cached = providers.get(id);
+			if (cached?.baseUrl === entry.baseUrl && cached.protocol === entry.protocol) return cached;
+		} else if (providers.has(id)) return providers.get(id);
+		const match = models.providers().find(provider => provider.id === id);
+		if (match) providers.set(id, match);
+		return match;
+	};
 	const match = (entry: Entry, current: CatalogConnection) => {
 		if (catalogConnectionKey(entry.options) === catalogConnectionKey(current)) return true;
 		const base = address(entry.options.baseUrl);
@@ -173,22 +189,28 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 		catalogs.clear();
 		if (changed) notify();
 	};
+	const resolveLocal = (provider: ModelProviderInfo, selected: CatalogConnection) => {
+		const id = provider.id;
+		const live = find(id, selected)?.result;
+		// 没有在线目录时用保存时记下的资料补齐，新目录到达后以新目录为准；切换协议时仍可提供内置固有规格。
+		if (live) return live;
+		const offline = selected.baseUrl === undefined && !settings.customProviders[id] ? bundledCatalog(provider) : undefined;
+		if (offline && selected.protocol) offline.details = stripProtocolCatalogMap(offline.details);
+		// 官方分区地址的型号与默认区域可能不同。只补充该区域已确认的嵌入候选。
+		const region = selected.baseUrl && isQwenPayg(id) && !settings.customProviders[id]
+			? supplementEmbeddings(id, selected.baseUrl, { source: 'docs', models: [] }) : undefined;
+		const local = region?.specializedModels?.length ? region : offline;
+		const saved = savedDetails(settings, id, selected);
+		if (!saved) return local;
+		const details = mergeModelCatalogDetails(local?.details, new Map(Object.entries(saved.models)));
+		return { ...(local ?? { models: [], source: saved.source, stale: true as const }), details };
+	};
 	return {
+		snapshot: provider => resolveLocal(provider, catalogConnection(settings, provider)),
 		async read(id, baseUrl, credentialId, protocol) {
 			const provider = providerById(id);
 			if (!provider) return;
-			const selected = { baseUrl, credentialId, protocol: protocol ?? catalogConnection(settings, provider).protocol };
-			const live = find(id, selected)?.result;
-			// 没有在线目录时用保存时记下的资料补齐，新目录到达后以新目录为准；切换协议时仍可提供内置固有规格。
-			const offline = live ? undefined : baseUrl === undefined && !settings.customProviders[id]
-				? (selected.protocol
-					? { ...bundledCatalog(provider), details: stripProtocolCatalogMap(bundledCatalog(provider).details) }
-					: bundledCatalog(provider))
-				: undefined;
-			const saved = live ? undefined : savedDetails(settings, id, selected);
-			if (!saved) return live ?? offline;
-			const details = mergeModelCatalogDetails(offline?.details, new Map(Object.entries(saved.models)));
-			return { ...(offline ?? { models: [], source: saved.source, stale: true as const }), details };
+			return resolveLocal(provider, { baseUrl, credentialId, protocol: protocol ?? catalogConnection(settings, provider).protocol });
 		},
 		async fetchConnection(provider, options, reader, requestSignal) {
 			if (disposed) return;
@@ -211,6 +233,26 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 				details: mergeModelCatalogDetails(saved && new Map(Object.entries(saved.models)), known?.details,
 					incoming && sourceModelCatalogDetails(incoming.details, incoming.source, checkedAt)),
 			};
+			// An explicit withdrawal outlives a failed refresh or a fallback to the published catalog.
+			// Only a live response for this connection can make the ID available again.
+			const unavailable = new Set(known?.unavailable);
+			if (incoming?.source === 'provider') {
+				for (const id of unavailable) {
+					const entry = incoming.details?.get(id);
+					if (incoming.models.includes(id) || entry?.type && (!entry.evidence?.type || entry.evidence.type.source === 'provider')) unavailable.delete(id);
+				}
+			}
+			for (const id of incoming?.unavailable ?? []) unavailable.add(id);
+			result.unavailable = unavailable.size ? [...unavailable] : undefined;
+			if (incoming?.embeddingNotice === 'partial' && known) {
+				result.specializedModels = [...new Set([...result.specializedModels ?? [],
+					...[...known.details ?? []].filter(([, entry]) => entry.type === 'embedding').map(([id]) => id)])];
+			}
+			if (unavailable.size) {
+				for (const id of unavailable) result.details.delete(id);
+				result.models = result.models.filter(id => !unavailable.has(id));
+				result.specializedModels = result.specializedModels?.filter(id => !unavailable.has(id));
+			}
 			const entry = { providerId: provider.id, options, result, order };
 			fetched.set(result, entry);
 			publish(provider, entry);

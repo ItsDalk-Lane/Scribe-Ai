@@ -178,6 +178,7 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 
 		const renderAdvanced = () => {
 			const panel = panels.advanced;
+			this.builtinDispose = renderBuiltinModel(panel, this.plugin);
 			const network = panel.createDiv({ cls: 'scribe-settings-group' });
 			network.createDiv({ cls: 'scribe-settings-group-title', text: tr('network') });
 			let proxyInput: HTMLInputElement;
@@ -282,10 +283,16 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 			}).catch(() => {});
 		};
 
+		this.navigatePage = navigate;
 		activate(this.activeSection);
 	}
 
 	private disposeSettings(): void {
+		this.navigatePage = undefined;
+		this.builtinDispose?.();
+		this.builtinDispose = undefined;
+		this.cacheWarmingDispose?.();
+		this.cacheWarmingDispose = undefined;
 		this.settingsContainer = undefined;
 		this.skillPage?.dispose();
 		this.skillPage = undefined;

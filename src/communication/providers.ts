@@ -35,7 +35,7 @@ import * as openaiResponses from '@earendil-works/pi-ai/api/openai-responses';
 import * as piMessages from '@earendil-works/pi-ai/api/pi-messages';
 import { fetchArkPublicModelCatalog } from './arkModelCatalog';
 import { BAILIAN_TOKEN_PLAN_BASE_URL, checkMiniMaxPlanKey, EXTRA_IMAGE_LIMITS, EXTRA_PROVIDERS, MINIMAX_M_PLAN_ORIGINS, miniMaxPlanBaseUrl } from './extraProviders';
-import { documentedModelDetails, documentedRouteDetails, enrichModelsDevIntrinsicDetails, fetchLmStudioModelDetails, fetchModelList, fetchPiModelCatalog,
+import { documentedModelDetails, documentedRouteDetails, enrichModelsDevIntrinsicDetails, fetchLmStudioModelDetails, fetchOllamaModels, fetchModelList, fetchPiModelCatalog,
 	mergeModelCatalogDetails, ModelCatalogHttpError, readModelsDevCatalog, sourceModelCatalogDetails, stripProtocolCatalogDetails,
 	stripProtocolCatalogMap, thinkingOffOf } from './modelCatalog';
 import { createPublicCatalogCache, type PublicCatalogCache } from './publicCatalogCache';
@@ -43,9 +43,30 @@ import { fetchBailianTokenPlanCatalog } from './bailianModelCatalog';
 import { ACCOUNT_CATALOGS, fetchAccountModelCatalog } from './modelCatalogAccounts';
 import { fetchOfficialModelCatalog } from './modelCatalogProviders';
 import { openCodeConnection } from './openCodeModels';
+import { embeddingConnection } from './embeddingConnection';
+import { providerEmbeddings } from './embeddings';
+import { supplementEmbeddings } from './embeddingCatalog';
+import { embeddingCandidates, embeddingName, isQwenPayg } from './embeddingProfiles';
 import { resolveModelConnection } from './modelConnection';
 import { applyResponseSchema, supportsResponseSchema } from './modelFeatures';
 import { bufferedGroqSchemaFetch, needsBufferedGroqSchema } from './groqSchema';
+import { addRollingCacheBreakpoint, ANTHROPIC_CACHE_LOOKBACK_POSITIONS, anthropicBlockFingerprint, extractAnthropicCacheBreakpoints, findAnthropicMessageByText, messageBreakpointReferences, type SavedCacheBreakpoint } from './prefixCache';
+import { CacheWarmer, summarizeWarmingForNextRequest, type CacheWarmingCaptureMeta, type CacheWarmingReason, type SavedCacheWarmingEvent } from './cacheWarmer';
+import {
+	PREFIX_FINGERPRINT_VERSION,
+	PREFIX_RECORD_VERSION,
+	PrefixTracker,
+	canReusePreviousBreakpoints,
+	preparePrefixPayload,
+	prefixRouteKey,
+	type PreparedPrefixInput,
+	type PrefixCacheRetention,
+	type PrefixOutcome,
+	type PrefixProviderCache,
+	type PrefixTransport,
+	type SavedPrefixBaseline,
+	type SavedPrefixDiagnostic,
+} from './prefixStability';
 import { applyModelFileRef, DEEPSEEK_FILE_CONNECTION, DEEPSEEK_FILE_ORIGIN, FILE_PARSING_MODEL } from './modelFiles';
 import { applyModelPdf, redactPdfError, supportsPdfInput } from './modelPdf';
 import { applyModelVideo, catalogVideoInput, nativeVideoFormat, videoTakesOnlyUrls } from './modelVideo';
@@ -514,8 +535,12 @@ export function createModelService(
 
 	// 自建服务商没有目录元数据：使用中性聊天模型，避免继承任意内置模型的推理/模态行为
 	const registered = new Set<string>();
+	let customVersion = '';
 	const syncCustomProviders = (): void => {
 		const defs = serviceOptions.customProviders?.() ?? [];
+		const version = JSON.stringify(defs);
+		if (version === customVersion) return;
+		customVersion = version;
 		const live = new Set<string>();
 		for (const def of defs) {
 			live.add(def.id);
@@ -594,6 +619,20 @@ export function createModelService(
 			catalogProtocol: serviceOptions.catalogProtocol?.(providerId, id),
 			providerOverride: { protocol: serviceOptions.protocols?.()[providerId], baseUrl: serviceOptions.baseUrls?.()[providerId] },
 		});
+		// A chat protocol (or lack of a unique one) never chooses the embedding endpoint.
+		const configured = serviceOptions.baseUrls?.()[providerId] || (registered.has(providerId) ? provider?.baseUrl : undefined);
+		const catalogBase = provider && !registered.has(providerId)
+			&& normalizeModelAddress(providerBaseUrl(provider)) === normalizeModelAddress(configured) ? undefined : configured;
+		const maybeEmbedding = !exact || registered.has(providerId) || !!override?.embedding || override?.type === 'embedding';
+		const type = maybeEmbedding ? serviceOptions.catalogDetails?.(providerId, id, catalogBase)?.type : undefined;
+		const embedding = type === 'embedding' || (!type && (override?.type === 'embedding' || !!override?.embedding
+			|| embeddingName(id) && embeddingCandidates(providerId, configured || provider?.baseUrl || '').includes(id)));
+		if (embedding && provider) {
+			const resource = ['google-vertex', 'amazon-bedrock', 'cloudflare-workers-ai', 'cloudflare-ai-gateway', 'azure'].includes(providerId)
+				? credentials.embeddingResources?.(providerId) : undefined;
+			return { provider, exact, override, embeddingType: type === 'embedding' || (!override?.type && !registered.has(providerId)),
+				connection: embeddingConnection(providerId, connection, useModelOverride ? override?.embedding : undefined, resource) };
+		}
 		return { provider, exact, override, connection };
 	};
 	/** 本服务商的官方连接：不是自建服务商，也没有给服务商另填地址。 */
@@ -741,6 +780,7 @@ export function createModelService(
 		}
 		const route = resolve(providerId, id);
 		const { provider, exact, connection, override } = route;
+		if (route.embeddingType) return 'embedding';
 		const details = connectionCatalogDetails(providerId, id, route);
 		const catalogType = confirmedCatalogModelType(details);
 		if (catalogType || details?.evidence?.type?.conflict) return catalogType;
@@ -1146,6 +1186,7 @@ export function createModelService(
 		const finish = async (catalog: ModelCatalogResult) => {
 			const checkedAt = new Date().toISOString();
 			const protocol = configuredProtocol || (providerId === 'azure' ? 'azure-openai-responses' : '');
+			catalog = builtinProvider ? supplementEmbeddings(providerId, endpoint, catalog, catalog) : catalog;
 			const specialized = specializedCatalogModels(catalog);
 			const allIds = [...new Set([...catalog.models, ...specialized])];
 			// 自定义地址同样走 Stage 2 Enrichment：用第三方目录/内置目录/文档补齐 Layer A 固有规格，端点实测值始终最高优先。
@@ -1182,14 +1223,20 @@ export function createModelService(
 				models: catalog.models,
 				specializedModels: specialized,
 				partial: catalog.partial,
+				...(catalog.embeddingNotice && { embeddingNotice: catalog.embeddingNotice }),
+				...(catalog.unavailable && { unavailable: catalog.unavailable }),
 				details: mergedDetails,
 				baseUrl: endpoint,
 				...(notices && { notices }),
 			};
 		};
-		if (['azure', 'cloudflare-ai-gateway', 'cloudflare-workers-ai', 'amazon-bedrock', 'bailian-payg'].includes(providerId)) {
-			const catalog = await fetchAccountModelCatalog(providerId, endpoint, credential, undefined, transport.fetch, requestSignal);
+		if (['azure', 'cloudflare-ai-gateway', 'cloudflare-workers-ai', 'amazon-bedrock', 'bailian-payg', 'google-vertex'].includes(providerId)) {
+			const catalog = await fetchAccountModelCatalog(providerId, endpoint, credential, undefined, transport.fetch, requestSignal).catch(() => undefined);
+			requestSignal.throwIfAborted();
 			if (catalog) return finish(catalog);
+			if (providerId !== 'bailian-payg' && embeddingCandidates(providerId, endpoint).length) {
+				return finish({ models: [], source: 'docs', partial: true, embeddingNotice: 'unavailable' });
+			}
 		}
 		const protocol = configuredProtocol
 			|| serviceOptions.customProviders?.().find(({ id }) => id === providerId)?.protocol
@@ -1197,22 +1244,35 @@ export function createModelService(
 			|| (providerId === 'google' ? 'google-generative-ai' : '');
 		if (credential?.type === 'api_key' && credential.key) {
 			checkMiniMaxPlanKey(providerId, credential.key);
-			if (protocol === 'anthropic-messages') headers['x-api-key'] = credential.key;
+			if (providerId === 'baseten' && url.hostname.endsWith('.api.baseten.co')) headers.authorization = 'Api-Key ' + credential.key;
+			else if (protocol === 'anthropic-messages') headers['x-api-key'] = credential.key;
 			else if (protocol === 'google-generative-ai') headers['x-goog-api-key'] = credential.key;
 			else headers.authorization = `Bearer ${credential.key}`;
 		}
 		if (protocol === 'anthropic-messages') headers['anthropic-version'] = '2023-06-01';
+		const localCompatible = protocol === 'openai-completions' && isLoopbackHost(url.hostname);
+		const ollama = localCompatible && (url.port === '11434' || /ollama/iu.test(serviceOptions.customProviders?.().find(p => p.id === providerId)?.label ?? ''));
+		if (ollama && /^\/api\/?$/u.test(url.pathname)) {
+			return finish(await fetchOllamaModels(transport.fetch, url, headers, requestSignal));
+		}
 		const read = (address: string) => fetchModelList(transport.fetch, new URL(address + '/models'), headers, requestSignal, providerId);
 		let catalog: ModelCatalogResult;
 		try {
 			catalog = await read(endpoint);
 		} catch (error) {
+			requestSignal.throwIfAborted();
+			if (builtinProvider && (isQwenPayg(providerId) || providerId === 'baseten') && embeddingCandidates(providerId, endpoint).length) {
+				return finish({ models: [], source: 'docs', partial: true, embeddingNotice: 'unavailable' });
+			}
 			if (!(error instanceof ModelCatalogHttpError) || ![404, 405].includes(error.status) || /\/v1$/iu.test(endpoint)) throw error;
 			// 与原连接保持在同一服务及路径下，验证版本前缀后才用作聊天地址。
 			endpoint += '/v1';
 			catalog = await read(endpoint);
 		}
-		if (protocol === 'openai-completions' && isLoopbackHost(url.hostname) && /^(?:\/v1)?\/?$/u.test(url.pathname)) {
+		if (localCompatible && /^(?:\/v1)?\/?$/u.test(url.pathname)) {
+			if (ollama) {
+				return finish(await fetchOllamaModels(transport.fetch, url, headers, requestSignal, catalog));
+			}
 			const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(1500)]);
 			const extra = await fetchLmStudioModelDetails(transport.fetch, url, headers, signal).catch(() => undefined);
 			if (extra?.size) {
@@ -1251,6 +1311,10 @@ export function createModelService(
 			return { input, output, cacheRead, cacheWrite, endpoint: JSON.stringify([connection.api, connection.baseUrl]) };
 		},
 		modelConnection: (providerId, id) => resolve(providerId, id).connection,
+		embed: request => {
+			const { connection, override } = resolve(request.providerId, request.model);
+			return providerEmbeddings(request, connection, credentials, transport.fetch, override?.embedding);
+		},
 		modelType,
 		modelOrigin: ({ providerId, model: id }) => {
 			const { connection } = resolve(providerId, id);
@@ -1354,13 +1418,13 @@ export function createModelService(
 					official && sourceModelCatalogDetails(officialDetails, official.source, checkedAt),
 					routeDetails,
 				);
-				return {
+				return supplementEmbeddings(providerId, baseUrl, {
 					models: official ? official.models : candidates,
 					source: official?.source ?? (plan?.models.length ? plan.source : 'bundled'),
 					details,
 					partial: official?.partial,
 					...(notices && { notices }),
-				};
+				}, official);
 			}
 			const details = mergeModelCatalogDetails(
 				sourceModelCatalogDetails(bundled, 'bundled'),

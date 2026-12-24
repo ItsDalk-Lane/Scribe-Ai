@@ -750,6 +750,9 @@ export interface RequestInputSource {
  * payload 保留用于识别旧版记录的较早捕获口径。
  */
 export interface ModelRequestSnapshot {
+	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
+	memoryTrace?: import('./orchestration/memory/render').MemoryTrace[];
+	memoryWrite?: true;
 	taskId: string;
 	/** 与本轮助手消息标识一致，便于把请求和回复对上。 */
 	requestId: string;
@@ -1135,6 +1138,7 @@ export interface ProviderModelInfo {
 
 /** 单个模型的覆盖配置；缺省字段回落到服务商配置，再回落到目录元数据 */
 export interface ModelOverride {
+	embedding?: import('./communication/embeddingProfiles').EmbeddingOptions;
 	type?: ConfiguredModelType;
 	mediaOptions?: Partial<Record<import('./communication/mediaApi').MediaOperation, import('./communication/mediaApi').MediaValues>>;
 	imageDefaults?: import('./orchestration/settings/mediaSettings').ImageOptions;
@@ -1230,6 +1234,9 @@ export interface ModelCatalogResult {
 	updatedAt?: string;
 	stale?: true;
 	partial?: true;
+	/** 目录明确停用的型号不能由公共资料补回。 */
+	unavailable?: readonly string[];
+	embeddingNotice?: 'partial' | 'unavailable' | 'subscription';
 	notices?: readonly ModelCatalogNotice[];
 }
 
@@ -1241,9 +1248,12 @@ export interface ModelConnection {
 	source: 'catalog' | 'compatible' | 'configured' | 'unresolved';
 	issue?: ModelConnectionIssue;
 	addressFromAuth?: true;
+	/** Resolved Cloudflare routing header, part of the receiver selected for embedding. */
+	gatewayId?: string;
 }
 
 export interface ModelService {
+	embed?(request: import('./communication/embeddings').EmbeddingInput): Promise<Float32Array[]>;
 	readonly tracksDispatch?: true;
 	providers(): ModelProviderInfo[];
 	withPreparedModels?<T>(work: () => Promise<T>): Promise<T>;
@@ -1315,6 +1325,7 @@ export interface Transport {
 }
 
 export type CredentialStore = PiCredentialStore & {
+	embeddingResources?(providerId: string): import('./communication/embeddingConnection').EmbeddingResources;
 	/** 按密钥槽位直取；固定端点的独立服务不经服务商 ID 映射。 */
 	readSecret(secretId: string, options?: { signal?: AbortSignal }): Promise<Credential | undefined>;
 };
@@ -2101,6 +2112,8 @@ export interface ScribeSettings {
 	smoothCaret: boolean;
 	/** 诊断日志保留天数；超过该天数没有新写入的日志文件会被清理，0 表示永久保留。 */
 	logRetentionDays: number;
+	/** 对话闲置多少天后压缩原始记录。0 关闭自动压缩。 */
+	conversationArchiveDays: number;
 	/** Days before the one-shot startup cleanup removes spill files; 0 disables cleanup. */
 	spillCleanupDays: number;
 	/** 仅用于读取并迁移旧版配置。 */

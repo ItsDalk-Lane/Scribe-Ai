@@ -55,6 +55,11 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	onConversationDeleted: (id: string) => Promise<void>, automationDraft?: import('./types').ToolModule): ScribeServices {
 	const cwd = (app.vault.adapter as FileSystemAdapter).getBasePath();
 	const paths = scribeDataPaths(cwd);
+	const embeddings = new EmbeddingService(cwd, () => ({ settings, models: modelService }), localState.memoryScope);
+	const retrieval = new Retrieval(app, conversations, cwd, localState, embeddings, settings, saveSettings);
+	// 实际插件已由「本地知识库」取代旧笔记来源；旧开关不触发后台索引或隐式注入。
+	retrieval.retireNotes();
+	conversations = trackConversationChanges(conversations, retrieval);
 	// 诊断日志写入当前笔记库的数据目录，按对话分文件保存。
 	const logs = createConversationLogStore(paths.logs, paths.conversations);
 	diagnostics.useSink((scope, entry) => logs.append(scope, entry));

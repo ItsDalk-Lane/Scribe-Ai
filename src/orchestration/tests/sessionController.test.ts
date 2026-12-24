@@ -5985,15 +5985,14 @@ void test('workspace acceptance: cross-chat delivery uses the recipient root and
 	assert.match(result.content, /"workspace":".+[\\/]recipient-project"/u);
 });
 
-void test('workspace acceptance: legacy and project memories retain their origin in the shared current-vault store', async (t) => {
+void test('workspace acceptance: retired topics are never injected into the new workspace', async (t) => {
 	const { cwd, secrets, connect } = await fixture(t, false, true);
 	const project = join(cwd, 'memory-project');
 	await mkdir(project);
 	const local = await workspaceProfile(cwd, secrets);
-	await local.saveMemoryEnabled(true);
-	const { createLongTermMemory } = await import('../context/longTermMemory');
-	const vaultMemory = createLongTermMemory(cwd, local);
-	await vaultMemory.save('legacy', '旧笔记位置', 'docs/source.md', undefined, true);
+	const legacy = join(cwd, '.scribe-ai', 'memory', local.memoryScope);
+	await mkdir(legacy, { recursive: true });
+	await writeFile(join(legacy, 'legacy.txt'), 'legacy-secret-429');
 	const received: ModelRequest[] = [];
 	const sessions = connect(request => { received.push(request); return reply('done'); }, firstModel, undefined, undefined,
 		false, false, false, false, undefined, local);
@@ -6001,16 +6000,10 @@ void test('workspace acceptance: legacy and project memories retain their origin
 	const id = await sessions.createConversation();
 	const workspace = (await sessions.previewWorkspace!(project)).workspace;
 	await sessions.changeWorkspace!(id, workspace);
-	const projectMemory = createLongTermMemory(cwd, local, workspace);
-	await projectMemory.save('project', '项目资料所在位置', 'docs/project-source.md');
-	assert.equal((await projectMemory.read('legacy'))?.workspace, cwd);
-	assert.equal((await vaultMemory.read('project'))?.workspace, project);
-	assert.equal((await vaultMemory.read('project'))?.content, 'docs/project-source.md');
 	const result = await sessions.submit({ conversationId: id, instruction: '核对长期记忆的项目资料', refs: [] }).result;
 	assert.equal(result.status, 'done', result.error);
-	// 路径在提示词里是 JSON 字面量，Windows 的反斜杠会写成两个。
-	assert.match(requestText(received[0]), /"topic":"legacy"[^\n]+"workspace":"[^"]+[\\/]vault"/u);
-	assert.match(requestText(received[0]), /"topic":"project"[^\n]+"workspace":"[^"]+[\\/]memory-project"/u);
+	assert.doesNotMatch(requestText(received[0]), /legacy-secret-429|memory-index/u);
+	assert.equal(await readFile(join(legacy, 'legacy.txt'), 'utf8'), 'legacy-secret-429');
 	await assert.rejects(access(join(project, '.scribe-ai')), { code: 'ENOENT' });
 });
 

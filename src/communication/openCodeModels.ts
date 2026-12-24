@@ -1,4 +1,5 @@
 const OPEN_CODE_APIS = [
+	{ type: 'embeddings', api: 'openai-completions', path: 'openai/v1' },
 	{ type: 'chat-completions', api: 'openai-completions', path: 'openai/v1' },
 	{ type: 'responses', api: 'openai-responses', path: 'openai/v1' },
 	{ type: 'messages', api: 'anthropic-messages', path: 'anthropic' },

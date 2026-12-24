@@ -101,6 +101,14 @@ export default class ScribeAiPlugin extends Plugin {
 			openAutomationEditor(this, { rule });
 		}, async () => (await this.services.orchestration.skills.list([], ''))
 			.filter(skill => skill.enabled && skill.manual && skill.sourceKind !== 'installer')));
+		this.services.retrieval.attach(this);
+		// 先等旧检索偏好迁移到 v2，再异步打开知识库数据库；不支持的环境只显示不可用诊断，不影响其他功能。
+		onPluginLayoutReady(this, () => {
+			void this.services.retrieval.initialize().catch(() => undefined).finally(() => {
+				void this.services.knowledge.start().catch(() => {});
+			});
+		});
+		this.register(() => { this.services.knowledge.dispose(); });
 		const { models } = this.services.communication;
 		const { sessions } = this.services.orchestration;
 		const notes = vaultNoteSummaries(this.app.vault, async (body, rule, signal) => {

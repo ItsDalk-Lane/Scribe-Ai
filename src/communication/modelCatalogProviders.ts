@@ -2,14 +2,15 @@ import type { CredentialStore } from '@earendil-works/pi-ai';
 import type { ModelCatalogResult, Transport } from '../types';
 import { checkMiniMaxPlanKey, MINIMAX_M_PLAN_CHAT_MODELS, MINIMAX_M_PLAN_ORIGINS } from './extraProviders';
 import { fetchModelList, ModelCatalogHttpError } from './modelCatalog';
+import { mergeEmbeddingCatalog, readIndependentEmbeddings } from './embeddingCatalog';
 
 const DEFAULT_LIST_PROVIDERS = new Set([
 	'ant-ling', 'bailian-payg', 'bailian-token-plan', 'bailian-coding-plan', 'baseten',
 	'cerebras', 'deepseek', 'groq', 'huggingface', 'moonshotai', 'moonshotai-cn',
-	'meta', 'nvidia', 'openai', 'qwen-token-plan', 'qwen-token-plan-cn', 'qwen-token-plan-individual',
+	'meta', 'nvidia', 'openai', 'qwen-payg-cn', 'qwen-payg', 'qwen-token-plan', 'qwen-token-plan-cn', 'qwen-token-plan-individual',
 	'qwen-token-plan-individual-cn', 'together',
 	'volcengine-doubao', 'xiaomi', 'xiaomi-token-plan-ams', 'xiaomi-token-plan-cn',
-	'xiaomi-token-plan-sgp', 'zai', 'zai-coding-cn',
+	'xiaomi-token-plan-sgp', 'zai', 'zai-coding-cn', 'zai-payg-cn', 'zai-payg',
 ]);
 
 const OFFICIAL_LIST_URLS = new Map([
@@ -65,6 +66,18 @@ export async function fetchOfficialModelCatalog(
 	const path = versionedPath ? '/v1/models' : openRouter && key ? '/models/user' : xai ? '/language-models' : radius ? '/config' : '/models';
 	const url = new URL(explicitUrl ?? (providerId === 'cerebras' && !key
 		? 'https://api.cerebras.ai/public/v1/models' : address + path));
+	if ((openRouter && url.origin === 'https://openrouter.ai') || (huggingFace && url.origin === 'https://router.huggingface.co')) {
+		const [primary, embeddings] = await Promise.allSettled([
+			fetchModelList(fetch, url, headers, signal, providerId, nonChat),
+			readIndependentEmbeddings(providerId, fetch, signal),
+		]);
+		signal.throwIfAborted();
+		if (primary.status === 'rejected') {
+			if (embeddings.status === 'fulfilled' && embeddings.value.details?.size) return { ...embeddings.value, partial: true };
+			throw primary.reason;
+		}
+		return mergeEmbeddingCatalog(primary.value, embeddings.status === 'fulfilled' ? embeddings.value : undefined);
+	}
 	try {
 		const catalog = await fetchModelList(fetch, url, headers, signal, providerId, nonChat);
 		if (!miniMaxPlan) return catalog;

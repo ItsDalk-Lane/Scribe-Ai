@@ -1,4 +1,5 @@
 import { PI_AI_VERSION } from '@earendil-works/pi-ai';
+import { embeddingName } from './embeddingProfiles';
 import type { ModelCatalogDetails, ModelCatalogEvidence, ModelCatalogField, ModelCatalogModelType, ModelCatalogResult, ProviderModelInfo, Transport } from '../types';
 import { openCodeCatalogProtocol } from './openCodeModels';
 import { addProviderCapabilityEvidence } from './providerCapabilityEvidence';
@@ -65,6 +66,10 @@ const MODELS_DEV_PROVIDERS: ReadonlyMap<string, ModelsDevProviderMapping> = new 
 ]);
 
 interface CatalogRow {
+	pipeline_tag?: unknown;
+	kind?: unknown;
+	modelLifecycle?: { status?: unknown };
+	lifecycle_status?: unknown;
 	api?: unknown;
 	baseUrl?: unknown;
 	provider?: unknown;
@@ -203,7 +208,8 @@ const CATALOG_MODEL_TYPES: Record<string, ModelCatalogModelType> = {
 	asr: 'speech-recognition', transcribe: 'speech-recognition', transcription: 'speech-recognition',
 	'speech-to-text': 'speech-recognition', 'speech-recognition': 'speech-recognition',
 	embedding: 'embedding', embeddings: 'embedding', 'text-embedding': 'embedding', 'text-embeddings': 'embedding',
-	rerank: 'rerank', reranking: 'rerank', 're-ranking': 'rerank',
+	'feature-extraction': 'embedding', 'multimodal-embedding': 'embedding', 'embedding-model': 'embedding',
+	rerank: 'rerank', reranker: 'rerank', reranking: 'rerank', 're-ranking': 'rerank',
 	other: 'other', classification: 'other', classifier: 'other', decision: 'other', evaluation: 'other', extraction: 'other',
 	moderation: 'other', '3d-generation': 'other', '3dgeneration': 'other',
 };
@@ -233,12 +239,26 @@ function catalogModelType(row: CatalogRow, providerId = ''): ModelCatalogModelTy
 	if (providerId === 'typesafe') return 'other';
 	if (providerId === 'vercel-ai-gateway' && row.type === 'speech') return 'speech-synthesis';
 	let type: ModelCatalogModelType | undefined;
-	for (const raw of [row.type, row.model_type, row.domain]) {
+	for (const raw of [row.type, row.model_type, row.domain, row.pipeline_tag, row.kind]) {
 		if (typeof raw !== 'string') continue;
 		const normalized = raw.trim().toLowerCase().replace(/[\s_]+/gu, '-').replace(/-+/gu, '-');
 		if (!Object.prototype.hasOwnProperty.call(CATALOG_MODEL_TYPES, normalized)) continue;
 		const candidate = CATALOG_MODEL_TYPES[normalized];
 		if (!type || type === 'audio' && (candidate === 'speech-synthesis' || candidate === 'speech-recognition')) type = candidate;
+	}
+	if (!type && row.enabled !== false && row.archived !== true) {
+		const methods = catalogStrings(row.supportedGenerationMethods);
+		const task = cloudflareTask(row);
+		const operations = catalogStrings(row.request_formats);
+		if (operations?.some(op => op === 'embeddings' || op === 'embedding')
+			|| methods?.some(method => method === 'embedContent' || method === 'batchEmbedContents')
+			|| modelModalities(row).output?.includes('embedding') || row.capabilities?.embeddings === true
+			|| /^(?:(?:text |multimodal )?embeddings?|feature extraction)$/u.test(task)) return 'embedding';
+		// Many OpenAI-compatible /models endpoints supply only the ID. Keep explicit types authoritative.
+		const name = catalogId(row).split('/').pop() ?? '';
+		if (/(?:^|[-_.])rerank(?:er|ing)?(?:$|[-_.])/iu.test(name)) return 'rerank';
+		if (/^text-embedding-async-/iu.test(name)) return 'other';
+		if (embeddingName(name)) return 'embedding';
 	}
 	if ((!type || type === 'audio') && (providerId === 'xiaomi' || providerId.startsWith('xiaomi-token-plan-'))) {
 		return MIMO_SPEECH_MODELS.get(catalogId(row)) ?? type;
@@ -548,6 +568,52 @@ export async function fetchCatalogJson(fetch: Transport['fetch'], url: URL, head
 	return response.json();
 }
 
+/** Ollama aliases can hide the underlying encoder. Only query models the same local server listed. */
+export async function fetchOllamaModels(fetch: Transport['fetch'], url: URL, headers: HeadersInit,
+	signal: AbortSignal, compatible?: ModelCatalogResult): Promise<ModelCatalogResult> {
+	const details = new Map(compatible?.details);
+	if (!compatible) {
+		const body = await fetchCatalogJson(fetch, new URL('/api/tags', url), headers, signal) as { models?: { name?: unknown }[] };
+		if (!Array.isArray(body?.models)) throw new Error('Invalid Ollama model list.');
+		for (const row of body.models) {
+			const id = typeof row?.name === 'string' && row.name.trim();
+			if (id) details.set(id, embeddingName(id) ? { type: 'embedding' } : {});
+		}
+	}
+	const ids = [...details.keys()];
+	const deadline = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+	let next = 0;
+	let partial = false;
+	const requestHeaders = new Headers(headers);
+	requestHeaders.set('content-type', 'application/json');
+	const inspect = async () => {
+		while (next < ids.length && !deadline.aborted) {
+			const model = ids[next++]!;
+			try {
+				const response = await fetch(new URL('/api/show', url), { method: 'POST', redirect: 'error',
+					headers: requestHeaders,
+					body: JSON.stringify({ model }), signal: deadline });
+				if (!response.ok) {
+					await response.body?.cancel();
+					partial = true;
+					continue;
+				}
+				const { capabilities } = await response.json() as { capabilities?: unknown };
+				if (!Array.isArray(capabilities)) continue;
+				const type = capabilities.includes('embedding') ? 'embedding' : capabilities.includes('completion') ? 'text' : undefined;
+				if (type) details.set(model, { ...details.get(model), type });
+			} catch { partial = true; }
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(4, ids.length) }, inspect));
+	signal.throwIfAborted();
+	// /api/embed is native. Chat needs Ollama's /v1 compatible address.
+	const models = compatible ? ids.filter(id => details.get(id)?.type === 'text'
+		|| !details.get(id)?.type && compatible.models.includes(id)) : [];
+	return { ...compatible, source: 'provider', details, models,
+		...(partial || next < ids.length ? { partial: true, embeddingNotice: 'partial' } : {}) };
+}
+
 /** LM Studio 的 OpenAI 兼容目录只列型号，原生目录公布可用推理档位以及实际加载的上下文长度。 */
 export async function fetchLmStudioModelDetails(fetch: Transport['fetch'], url: URL, headers: HeadersInit,
 	signal: AbortSignal): Promise<Map<string, ModelCatalogDetails>> {
@@ -615,6 +681,7 @@ export async function fetchModelList(
 	const details = new Map<string, ModelCatalogDetails>();
 	const models = new Set<string>();
 	const visited = new Set<string>();
+	const unavailable = new Set<string>();
 	let current = new URL(url);
 	let returned = 0;
 
@@ -629,6 +696,21 @@ export async function fetchModelList(
 		for (const row of rows) {
 			const id = catalogId(row).replace(/^(?:publishers\/google\/)?models\//u, '');
 			if (!id) continue;
+			const state = row.modelLifecycle?.status ?? row.lifecycle_status ?? row.status;
+			if (row.enabled === false || row.archived === true || row.policy?.state === 'disabled'
+				|| (typeof state === 'string' && /^(disabled|retired|inactive|offline|archived)$/iu.test(state))) {
+				unavailable.add(id);
+				details.delete(id);
+				models.delete(id);
+				continue;
+			}
+			if (unavailable.has(id)) continue;
+			const capability = url.searchParams.get('capabilities');
+			const vectorPage = providerId === 'bailian-payg' && (capability === 'TR' || capability === 'ME')
+				|| providerId === 'amazon-bedrock' && url.searchParams.get('byOutputModality') === 'EMBEDDING'
+				|| providerId === 'openrouter' && url.pathname === '/api/v1/embeddings/models';
+			if ((vectorPage || providerId === 'baseten' && id === 'not-required' && url.hostname.endsWith('.api.baseten.co'))
+				&& !catalogModelType(row, providerId)) row.type = 'embedding';
 			const chat = isChatModel(row, id, providerId, nonChat);
 			if (chat) models.add(id);
 			if (chat || catalogModelType(row, providerId) !== undefined) addCatalogRow(details, id, row, providerId);
@@ -669,7 +751,7 @@ export async function fetchModelList(
 		}
 		const reportedTotal = workspace?.total ?? page?.total_count;
 		if (typeof reportedTotal === 'number' && returned < reportedTotal) throw new Error('Model catalog returned an incomplete list');
-		return { models: [...models], source: 'provider', details };
+		return { models: [...models], source: 'provider', details, ...(unavailable.size && { unavailable: [...unavailable] }) };
 	}
 	throw new Error('Model catalog has too many pages');
 }

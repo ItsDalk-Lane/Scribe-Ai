@@ -514,7 +514,10 @@ async function runTask(
 						ctx.projectRules = createProjectRules(cwd, runSignal, path => canLoadProjectPath(path) && ctx!.permissions.canRead(path));
 						if (ctx.goalCommand && await ctx.projectRules.include(cwd, true)) ctx.goalCommand = undefined;
 					} else ctx.directoryRules = createDirectoryRules(app.vault, () => localState.directoryRulesTrusted());
-					if (!child) ctx.memory = createLongTermMemory(vaultRoot, localState, workspace);
+				}
+				if (!child && !side && !sideSnapshot && !delivery && !task.request.selection && !task.request.subagentNotice
+					&& !task.request.conversationSource && !task.request.goalRound && conversations.retrieval && route && task.request.reading) {
+					ctx.recall = createRecall(conversations.retrieval, ctx, route);
 				}
 			}
 			ctx.previewModelUsage = transcript.previewModelUsage;

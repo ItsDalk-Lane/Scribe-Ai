@@ -3,6 +3,7 @@ import type {
 	Credential,
 	CredentialInfo,
 } from '@earendil-works/pi-ai';
+import { embeddingResources } from './embeddingConnection';
 import type { App } from 'obsidian';
 import type { CommunicationSettings, CredentialStore } from '../types';
 
@@ -84,6 +85,12 @@ export function createCredentialStore(
 	};
 
 	return {
+		embeddingResources(providerId) {
+			try {
+				const credential = read(secretId(providerId));
+				return embeddingResources(providerId, credential?.type === 'api_key' ? credential.env : undefined);
+			} catch { return {}; }
+		},
 		async read(providerId, options) {
 			checkSignal(options);
 			return read(secretId(providerId));
