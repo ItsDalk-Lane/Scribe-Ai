@@ -3854,15 +3854,229 @@ video.scribe-chat-player {
 }
 
 .scribe-ui .scribe-ui-tab-list.scribe-settings-tabs.scribe-settings-subtabs {
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	scrollbar-width: thin;
+	min-inline-size: 0;
 	gap: var(--scribe-space-1);
 	margin-block-end: var(--scribe-space-half);
 	border-bottom: 0;
 }
 
 .scribe-ui .scribe-settings-subtabs .scribe-ui-tab.scribe-settings-tab {
+	flex: none;
 	padding: var(--scribe-space-1) var(--scribe-space-2);
 	font-size: var(--scribe-font-size-subtab);
 	line-height: var(--scribe-leading-tight);
+}
+
+.scribe-source-panel,
+.scribe-source-details,
+.scribe-index-progress {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	gap: var(--scribe-space-half);
+}
+
+.scribe-source-panel {
+	gap: 8px;
+}
+
+.scribe-source-row,
+.scribe-source-path,
+.scribe-source-chips,
+.scribe-source-controls {
+	display: flex;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-source-row {
+	justify-content: space-between;
+	padding-block: var(--scribe-space-2);
+	min-block-size: var(--scribe-settings-row-height);
+	font-size: var(--scribe-font-size-sm);
+}
+
+.scribe-source-details {
+	flex: 1 1 12em;
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
+.scribe-source-controls .scribe-ui-select-trigger {
+	max-inline-size: min(25em, 100%);
+}
+
+.scribe-source-help,
+.scribe-memory-row > .scribe-source-controls {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	overflow-wrap: anywhere;
+}
+
+.scribe-index-progress {
+	font-variant-numeric: tabular-nums;
+	gap: 0;
+	padding-block-end: var(--scribe-space-2);
+}
+
+/* 本地检索设置页与记忆/知识库管理弹窗：按钮、下拉和输入框沿用宿主设置项的圆角、字重和阴影。 */
+.scribe-ui.scribe-source-panel .setting-item-control :is(.scribe-ui-button, .scribe-ui-select-trigger),
+.modal.scribe-memory-manager .scribe-ui :is(.scribe-ui-button, .scribe-ui-select-trigger, .scribe-ui-input),
+.modal.scribe-knowledge-modal .scribe-ui :is(.scribe-ui-button, .scribe-ui-select-trigger, .scribe-ui-input) {
+	padding-block: var(--scribe-space-half);
+	border: 0;
+	border-radius: var(--scribe-radius-host-button);
+	font-weight: var(--scribe-weight-host-input);
+	line-height: normal;
+	box-shadow: var(--scribe-shadow-host-input);
+}
+
+/* 弹窗正文超高时筛选栏不被压缩；弹窗控件与宿主弹窗的输入框同高。 */
+.modal.scribe-memory-manager .scribe-ui-dialog-layout > :is(.scribe-ui-input, .scribe-source-controls) {
+	flex: none;
+}
+
+.scribe-ui.scribe-source-panel .setting-item-control :is(.scribe-ui-button, .scribe-ui-select-trigger) {
+	block-size: var(--scribe-settings-control-height);
+	min-inline-size: 0;
+}
+
+.scribe-ui.scribe-source-panel .setting-item-control .scribe-ui-input {
+	block-size: var(--scribe-settings-control-height);
+	border-radius: var(--scribe-radius-host-input);
+	font-weight: var(--scribe-weight-host-input);
+	line-height: normal;
+}
+
+.modal.scribe-memory-manager .scribe-ui :is(.scribe-ui-button[data-size="md"], .scribe-ui-select-trigger, .scribe-ui-input),
+.modal.scribe-knowledge-modal .scribe-ui :is(.scribe-ui-button[data-size="md"], .scribe-ui-select-trigger, .scribe-ui-input) {
+	block-size: var(--scribe-height-host-input);
+}
+
+/* 嵌入模型下拉与其它设置页的原生下拉同内边距，并保留宿主的双箭头指示图标。 */
+.scribe-ui.scribe-source-panel .setting-item-control .scribe-ui-select-trigger.scribe-source-model-select {
+	max-inline-size: 100%;
+	padding: var(--scribe-padding-host-dropdown);
+	border-radius: var(--scribe-radius-host-input);
+	line-height: var(--scribe-leading-host-textarea);
+}
+
+.scribe-ui.scribe-source-panel .setting-item-control .scribe-ui-icon-button {
+	inline-size: var(--scribe-settings-control-height);
+}
+
+.scribe-ui.scribe-source-panel .setting-item-control :is(.scribe-ui-button, .scribe-ui-select-trigger):where(:not(:disabled, [data-variant="ghost"])):hover,
+.modal.scribe-memory-manager .scribe-ui :is(.scribe-ui-button, .scribe-ui-select-trigger, .scribe-ui-input):where(:not(:disabled, [data-variant="ghost"])):hover {
+	box-shadow: var(--scribe-shadow-host-input-hover);
+}
+
+@media (hover: hover) {
+	.scribe-ui.scribe-source-panel .setting-item-control .scribe-ui-button:disabled:hover,
+	.modal.scribe-memory-manager .scribe-ui .scribe-ui-button:disabled:hover {
+		--scribe-button-fill: var(--scribe-control-hover);
+	}
+}
+
+@media (forced-colors: active) {
+	.scribe-ui.scribe-source-panel .setting-item-control .scribe-ui-button,
+	.modal.scribe-memory-manager .scribe-ui .scribe-ui-button {
+		border: 1px solid ButtonBorder;
+	}
+}
+
+.scribe-index-progress progress {
+	inline-size: 100%;
+	block-size: var(--scribe-space-2);
+	margin-block-end: var(--scribe-space-1);
+	accent-color: var(--scribe-accent);
+}
+
+.modal.scribe-memory-manager {
+	inline-size: min(48em, 94vw);
+}
+
+.scribe-ui .scribe-ui-dialog-layout.scribe-source-dialog {
+	max-block-size: min(88vh, var(--scribe-dialog-max-height));
+	min-block-size: 0;
+	min-inline-size: 0;
+	overflow: hidden;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-source-dialog > .scribe-ui-dialog-body {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	max-block-size: 100%;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.scribe-source-dialog .scribe-ui-dialog-body {
+	overflow: auto;
+}
+.scribe-source-dialog .scribe-ui-input[type="date"] {
+	flex: 1 1 10em;
+	min-inline-size: 9em;
+}
+
+.scribe-source-chips {
+	max-block-size: 6em;
+	overflow-y: auto;
+}
+
+.scribe-source-chips .scribe-ui-button,
+.scribe-memory-group .scribe-source-row .scribe-ui-button {
+	max-inline-size: 100%;
+}
+
+.scribe-source-chips bdi,
+.scribe-memory-group .scribe-source-row bdi {
+	min-inline-size: 0;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	overflow: hidden;
+}
+
+.scribe-source-path {
+	flex-wrap: nowrap;
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-radius: var(--scribe-radius-md);
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.scribe-source-path:hover {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-memory-group {
+	border-block-start: 1px solid var(--scribe-border);
+}
+
+.scribe-memory-group .scribe-source-row .scribe-ui-button[aria-expanded] {
+	min-inline-size: 0;
+	flex: 1 1 12em;
+	justify-content: flex-start;
+}
+
+.scribe-memory-row {
+	border-inline-start: var(--scribe-space-half) solid var(--scribe-border);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	margin: 0 var(--scribe-space-1) var(--scribe-space-2);
+}
+
+.scribe-memory-text {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	margin-block: var(--scribe-space-2);
+	font-size: var(--scribe-font-size-sm);
 }
 
 .setting-group.scribe-settings-native {
@@ -3950,7 +4164,7 @@ video.scribe-chat-player {
 	display: none;
 }
 
-.scribe-settings-panel .scribe-settings-group .setting-item-control :is(button, select, input[type="text"], input[type="number"]):where(:not(.scribe-ui-input, .scribe-ui-button)) {
+.scribe-settings-panel .scribe-settings-group .setting-item-control :is(button, select, input[type="text"], input[type="number"]):where(:not(.scribe-ui-input, .scribe-ui-button, .scribe-ui-switch)) {
 	min-height: var(--scribe-settings-control-height);
 	height: var(--scribe-settings-control-height);
 	padding-block: 2px;
@@ -6410,7 +6624,7 @@ video.scribe-chat-player {
 	cursor: not-allowed;
 }
 
-.scribe-ui .scribe-skill-page .scribe-ui-switch[role="switch"] {
+:is(.scribe-ui .scribe-skill-page, .scribe-ui.scribe-source-panel) .scribe-ui-switch[role="switch"] {
 	--scribe-switch-ink: var(--scribe-switch-host-thumb);
 	flex: 0 0 var(--scribe-skill-switch-width);
 	justify-content: flex-start;
@@ -6421,7 +6635,7 @@ video.scribe-chat-player {
 	border-radius: var(--scribe-skill-switch-radius);
 }
 
-.scribe-ui .scribe-skill-page .scribe-ui-switch[role="switch"]::after {
+:is(.scribe-ui .scribe-skill-page, .scribe-ui.scribe-source-panel) .scribe-ui-switch[role="switch"]::after {
 	width: var(--scribe-skill-switch-thumb-width);
 	height: var(--scribe-skill-switch-thumb-height);
 	margin-inline-start: 0;
@@ -6429,12 +6643,12 @@ video.scribe-chat-player {
 	transition: margin-inline-start var(--scribe-skill-switch-time);
 }
 
-.scribe-ui .scribe-skill-page .scribe-ui-switch[aria-checked="true"]::after {
+:is(.scribe-ui .scribe-skill-page, .scribe-ui.scribe-source-panel) .scribe-ui-switch[aria-checked="true"]::after {
 	margin-inline-start: calc(var(--scribe-skill-switch-width) - var(--scribe-skill-switch-thumb-width) - var(--scribe-skill-switch-inset) * 2);
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.scribe-ui .scribe-skill-page .scribe-ui-switch[role="switch"]::after { transition: none; }
+	:is(.scribe-ui .scribe-skill-page, .scribe-ui.scribe-source-panel) .scribe-ui-switch[role="switch"]::after { transition: none; }
 }
 
 .scribe-skill-page :is(button,input,summary):focus-visible:where(:not(.scribe-ui-switch, .scribe-ui-button, .scribe-ui-input)), .scribe-skill-dialog-body summary:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
@@ -7523,7 +7737,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	box-shadow: var(--scribe-host-button-focus-ring);
 }
 
-.scribe-mcp-transport-select > [aria-hidden="true"] {
+:is(.scribe-mcp-transport-select, .scribe-source-model-select) > [aria-hidden="true"] {
 	display: none;
 }
 
@@ -8110,6 +8324,1692 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	visibility: hidden;
 }
 
+/* Knowledge settings, scope tree, pre-scan review and file manager */
+.scribe-knowledge-panel .scribe-settings-group {
+	overflow: hidden;
+}
+
+.scribe-knowledge-group-head {
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-knowledge-group-meta {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-regular);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.scribe-knowledge-status {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-medium);
+	white-space: nowrap;
+}
+
+.scribe-knowledge-status[data-tone="done"] { color: var(--scribe-success); }
+.scribe-knowledge-status[data-tone="active"] { color: var(--scribe-text-accent); }
+.scribe-knowledge-status[data-tone="stopped"] { color: var(--scribe-warning); }
+.scribe-knowledge-status[data-tone="error"] { color: var(--scribe-danger); }
+
+.scribe-knowledge-status-dot {
+	display: inline-block;
+	flex: none;
+	inline-size: 7px;
+	block-size: 7px;
+	border-radius: var(--scribe-radius-full);
+	background: var(--scribe-text-faint);
+}
+
+.scribe-knowledge-status[data-tone="done"] .scribe-knowledge-status-dot,
+.scribe-knowledge-status-dot[data-tone="done"] { background: var(--scribe-success); }
+.scribe-knowledge-status[data-tone="active"] .scribe-knowledge-status-dot,
+.scribe-knowledge-status-dot[data-tone="active"] { background: var(--scribe-accent); }
+.scribe-knowledge-status[data-tone="stopped"] .scribe-knowledge-status-dot,
+.scribe-knowledge-status-dot[data-tone="stopped"] { background: var(--scribe-warning); }
+.scribe-knowledge-status[data-tone="error"] .scribe-knowledge-status-dot,
+.scribe-knowledge-status-dot[data-tone="error"] { background: var(--scribe-danger); }
+
+.scribe-knowledge-state-note {
+	margin: var(--scribe-space-2) 0;
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-knowledge-warning {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	margin: var(--scribe-space-2) 0 var(--scribe-space-1);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border-inline-start: 3px solid var(--scribe-danger);
+	border-radius: var(--scribe-radius-md);
+	background: color-mix(in srgb, var(--scribe-danger) 10%, transparent);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-knowledge-warning-text {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-2);
+	flex: 1 1 14em;
+	min-inline-size: 0;
+	color: var(--scribe-text);
+	line-height: var(--scribe-leading-normal);
+}
+
+.scribe-knowledge-warning-text .scribe-ui-icon {
+	color: var(--scribe-danger);
+}
+
+.scribe-knowledge-inline-summary {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	max-inline-size: 18em;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-knowledge-panel .setting-item.scribe-knowledge-divider-row {
+	margin-block-start: var(--scribe-space-half);
+	padding-block-start: var(--scribe-space-2);
+	border-block-start: 1px solid var(--scribe-border);
+}
+
+.scribe-knowledge-type-chips {
+	display: inline-flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-knowledge-type-chip {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	box-sizing: border-box;
+	block-size: var(--scribe-settings-control-height, var(--scribe-control-sm));
+	padding: 0 var(--scribe-space-2);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-host-button);
+	background: transparent;
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-tight);
+	cursor: pointer;
+	user-select: none;
+	transition: background-color var(--scribe-duration-fast) var(--scribe-ease), border-color var(--scribe-duration-fast) var(--scribe-ease), color var(--scribe-duration-fast) var(--scribe-ease);
+}
+
+.scribe-knowledge-type-chip:hover {
+	background: var(--scribe-surface-hover);
+	color: var(--scribe-text);
+}
+
+.scribe-knowledge-type-chip[data-checked="true"] {
+	border-color: color-mix(in srgb, var(--scribe-accent) 48%, transparent);
+	background: var(--scribe-surface-selected);
+	color: var(--scribe-text);
+	font-weight: var(--scribe-weight-medium);
+}
+
+.scribe-ui .scribe-knowledge-type-chips .scribe-knowledge-type-chip > .scribe-ui-checkbox[type="checkbox"] {
+	position: absolute;
+	inset: 0;
+	inline-size: 100%;
+	block-size: 100%;
+	opacity: 0;
+	border: 0;
+	background: transparent;
+}
+
+.scribe-knowledge-type-chip:has(> .scribe-ui-checkbox:focus-visible) {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-knowledge-type-chip:has(> .scribe-ui-checkbox:disabled) {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.scribe-ui .scribe-knowledge-type-chip > .scribe-ui-icon.scribe-knowledge-type-check {
+	display: none;
+	inline-size: var(--scribe-space-3);
+	block-size: var(--scribe-space-3);
+	color: var(--scribe-text-accent);
+}
+
+.scribe-ui .scribe-knowledge-type-chip[data-checked="true"] > .scribe-ui-icon.scribe-knowledge-type-check {
+	display: inline-flex;
+}
+
+.scribe-ui.scribe-source-panel .setting-item-control .scribe-ui-input.scribe-knowledge-number-input {
+	inline-size: 6em;
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+}
+
+.scribe-ui.scribe-source-panel .setting-item-control .scribe-ui-input.scribe-knowledge-number-input.is-wide {
+	inline-size: 9.5em;
+}
+
+/* Segmented radio group shared across KnowledgeSettings & KnowledgeManager */
+.scribe-ui .scribe-knowledge-segments.scribe-ui-radio-group {
+	display: inline-flex;
+	flex-wrap: nowrap;
+	align-items: center;
+	gap: var(--scribe-space-half);
+	padding: var(--scribe-space-half);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-host-button);
+	background: var(--scribe-surface-subtle);
+}
+
+.scribe-ui .scribe-knowledge-segments .scribe-ui-radio-text {
+	--scribe-segment-fill: transparent;
+	--scribe-segment-edge: transparent;
+	min-block-size: 0;
+	block-size: calc(var(--scribe-settings-control-height, var(--scribe-control-sm)) - var(--scribe-space-1) - 2px);
+	padding: 0 var(--scribe-space-2);
+	border: 0;
+	border-radius: var(--scribe-radius-sm);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	white-space: nowrap;
+}
+
+.scribe-ui .scribe-knowledge-segments .scribe-ui-radio:checked + .scribe-ui-radio-text {
+	--scribe-segment-fill: var(--scribe-control);
+	--scribe-segment-edge: transparent;
+	color: var(--scribe-text);
+	font-weight: var(--scribe-weight-medium);
+	box-shadow: var(--scribe-shadow-host-input);
+}
+
+.scribe-ui .scribe-knowledge-segments .scribe-ui-radio:focus-visible + .scribe-ui-radio-text {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+/* Index progress & compact 6-column typographic stat strip */
+.scribe-knowledge-progress {
+	padding-block: var(--scribe-space-2);
+	gap: var(--scribe-space-1);
+}
+
+.scribe-knowledge-progress-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	font-size: var(--scribe-font-size-sm);
+}
+
+.scribe-knowledge-progress-count {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.scribe-index-progress progress.scribe-knowledge-progress-bar {
+	block-size: 6px;
+	margin-block: var(--scribe-space-half);
+	border-radius: var(--scribe-radius-full);
+}
+
+.scribe-knowledge-progress-meta {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	overflow-wrap: anywhere;
+}
+
+.scribe-knowledge-error-line {
+	margin: var(--scribe-space-1) 0 0;
+	color: var(--scribe-danger);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	overflow-wrap: anywhere;
+}
+
+.scribe-knowledge-stat-strip {
+	display: grid;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	gap: var(--scribe-space-1);
+	padding-block: var(--scribe-space-2);
+	border-block: 1px solid var(--scribe-border);
+	font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+	.scribe-knowledge-stat-strip {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: var(--scribe-space-2) var(--scribe-space-1);
+	}
+}
+
+.scribe-knowledge-stat-cell {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+	min-inline-size: 0;
+}
+
+.scribe-knowledge-stat-label {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-subtab);
+	line-height: var(--scribe-leading-tight);
+}
+
+.scribe-knowledge-stat-value {
+	color: var(--scribe-text);
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-semibold);
+	line-height: var(--scribe-leading-tight);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Progressive disclosure footer inside settings cards */
+.scribe-knowledge-disclosure {
+	margin-inline: calc(-1 * var(--scribe-space-3));
+	border-block-start: 1px solid var(--scribe-border);
+}
+
+.scribe-knowledge-disclosure-summary {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	min-block-size: var(--scribe-settings-row-height);
+	padding: var(--scribe-space-1) var(--scribe-space-3);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	cursor: pointer;
+	user-select: none;
+	list-style: none;
+}
+
+.scribe-knowledge-disclosure-summary:hover {
+	background: var(--scribe-surface-hover);
+	color: var(--scribe-text);
+}
+
+.scribe-knowledge-disclosure-summary:focus-visible {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: -2px;
+}
+
+.scribe-knowledge-disclosure-label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	font-weight: var(--scribe-weight-medium);
+	white-space: nowrap;
+}
+
+.scribe-ui .scribe-knowledge-disclosure-chev.scribe-ui-icon {
+	inline-size: var(--scribe-space-3);
+	block-size: var(--scribe-space-3);
+	transition: transform var(--scribe-duration-fast) var(--scribe-ease);
+}
+
+.scribe-knowledge-disclosure[open] > .scribe-knowledge-disclosure-summary .scribe-knowledge-disclosure-chev {
+	transform: rotate(90deg);
+}
+
+.scribe-knowledge-disclosure-meta {
+	color: var(--scribe-text-faint);
+	font-size: var(--scribe-font-size-xs);
+	font-variant-numeric: tabular-nums;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-knowledge-disclosure-body {
+	padding: var(--scribe-space-1) var(--scribe-space-3) var(--scribe-space-2);
+	border-block-start: 1px solid var(--scribe-border);
+	background: color-mix(in srgb, var(--scribe-surface-subtle) 55%, transparent);
+}
+
+.scribe-knowledge-usage-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	padding-block: var(--scribe-space-1);
+}
+
+.scribe-knowledge-limits-note {
+	margin: var(--scribe-space-1) 0 0;
+}
+
+/* Shared compact tabular data table (usage, pre-scan review, vector status) */
+.scribe-knowledge-table {
+	inline-size: 100%;
+	border-collapse: collapse;
+	font-size: var(--scribe-font-size-xs);
+	font-variant-numeric: tabular-nums;
+}
+
+.scribe-knowledge-table th {
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-block-end: 1px solid var(--scribe-border);
+	color: var(--scribe-text-faint);
+	font-weight: var(--scribe-weight-medium);
+	text-align: end;
+	white-space: nowrap;
+}
+
+.scribe-knowledge-table td {
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border-block-end: 1px solid color-mix(in srgb, var(--scribe-border) 55%, transparent);
+	color: var(--scribe-text-muted);
+	text-align: end;
+	vertical-align: middle;
+}
+
+.scribe-knowledge-table th:first-child,
+.scribe-knowledge-table td:first-child {
+	padding-inline-start: 0;
+	text-align: start;
+}
+
+.scribe-knowledge-table th:last-child,
+.scribe-knowledge-table td:last-child {
+	padding-inline-end: 0;
+}
+
+.scribe-knowledge-disclosure-body .scribe-knowledge-table tbody tr:last-child td {
+	border-block-end: 0;
+	color: var(--scribe-text);
+	font-weight: var(--scribe-weight-semibold);
+}
+
+/* Shared modal shell: fit inside Obsidian's modal viewport so DialogBody scrolls and footer stays pinned */
+.modal.scribe-knowledge-modal {
+	display: flex;
+	flex-direction: column;
+	max-block-size: var(--scribe-dialog-max-height);
+	overflow: hidden;
+}
+
+.modal.scribe-knowledge-modal > :is(.modal-header, .modal-title) {
+	flex: none;
+}
+
+.modal.scribe-knowledge-modal > .modal-content {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.modal.scribe-knowledge-modal .scribe-ui-dialog-layout.scribe-source-dialog {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	max-block-size: 100%;
+	overflow: hidden;
+}
+
+/* Shared modal footer bar (status left, actions right) */
+.scribe-knowledge-dialog-foot {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	padding-block-start: var(--scribe-space-2);
+	border-block-start: 1px solid var(--scribe-border);
+}
+
+.scribe-knowledge-foot-status {
+	flex: 1 1 12em;
+	min-inline-size: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Modal 1: Scope Picker */
+.modal.scribe-knowledge-scope {
+	inline-size: min(42em, 94vw);
+}
+
+.scribe-knowledge-scope-toolbar {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-knowledge-scope-search {
+	flex: 1 1 auto;
+}
+
+.scribe-knowledge-tree-box {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-block-size: 0;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	overflow: hidden;
+}
+
+.scribe-knowledge-tree-head {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	padding: var(--scribe-space-1) var(--scribe-space-3);
+	border-block-end: 1px solid var(--scribe-border);
+	background: var(--scribe-surface-subtle);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-medium);
+}
+
+.scribe-knowledge-tree-body {
+	flex: 1 1 auto;
+	min-block-size: min(12em, 28vh);
+	max-block-size: min(24em, 46vh);
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding-block: var(--scribe-space-1);
+}
+
+.scribe-knowledge-tree,
+.scribe-knowledge-tree-children {
+	list-style: none;
+	margin: 0;
+	padding-inline-start: 0;
+}
+
+.scribe-knowledge-tree-children {
+	padding-inline-start: var(--scribe-space-4);
+}
+
+.scribe-knowledge-tree-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	min-block-size: var(--scribe-control-md);
+	padding: var(--scribe-space-half) var(--scribe-space-3);
+}
+
+.scribe-knowledge-tree-row:hover {
+	background: var(--scribe-surface-hover);
+}
+
+.scribe-knowledge-tree-row[data-scope="true"] {
+	background: var(--scribe-surface-selected);
+}
+
+.scribe-knowledge-tree-row[data-excluded="true"] .scribe-knowledge-tree-label {
+	text-decoration: line-through;
+	opacity: 0.5;
+}
+
+.scribe-knowledge-tree-left {
+	display: flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+.scribe-knowledge-tree-chevron-slot {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	inline-size: var(--scribe-control-sm);
+	block-size: var(--scribe-control-sm);
+}
+
+.scribe-knowledge-tree-row .scribe-ui-radio-label {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+.scribe-ui .scribe-knowledge-tree-row .scribe-ui-radio-text {
+	--scribe-segment-fill: transparent;
+	--scribe-segment-edge: transparent;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	flex: 1 1 auto;
+	min-block-size: var(--scribe-control-sm);
+	padding: var(--scribe-space-half) var(--scribe-space-1);
+	border: 0;
+	border-radius: var(--scribe-radius-sm);
+	background: transparent;
+	box-shadow: none;
+}
+
+.scribe-ui .scribe-knowledge-tree-row .scribe-ui-radio-text::before {
+	content: "";
+	flex: none;
+	inline-size: var(--scribe-space-3);
+	block-size: var(--scribe-space-3);
+	border: 1.5px solid var(--scribe-border-strong);
+	border-radius: var(--scribe-radius-full);
+	box-sizing: border-box;
+	background: transparent;
+}
+
+.scribe-ui .scribe-knowledge-tree-row .scribe-ui-radio:checked + .scribe-ui-radio-text {
+	--scribe-segment-fill: transparent;
+	--scribe-segment-edge: transparent;
+	font-weight: var(--scribe-weight-medium);
+}
+
+.scribe-ui .scribe-knowledge-tree-row .scribe-ui-radio:checked + .scribe-ui-radio-text::before {
+	border-color: var(--scribe-accent);
+	background: var(--scribe-accent);
+	box-shadow: var(--scribe-model-check-inset);
+}
+
+.scribe-ui .scribe-knowledge-tree-row .scribe-ui-radio:focus-visible + .scribe-ui-radio-text {
+	outline: 2px solid var(--scribe-accent);
+	outline-offset: 1px;
+}
+
+.scribe-knowledge-tree-name {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	padding: var(--scribe-space-half) var(--scribe-space-1);
+	font-size: var(--scribe-font-size-sm);
+}
+
+.scribe-knowledge-tree-radio-spacer {
+	flex: none;
+	inline-size: var(--scribe-space-3);
+}
+
+.scribe-knowledge-tree-icon {
+	color: var(--scribe-text-muted);
+}
+
+.scribe-knowledge-tree-row[data-scope="true"] .scribe-knowledge-tree-icon {
+	color: var(--scribe-text-accent);
+}
+
+.scribe-knowledge-tree-label {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-knowledge-tree-empty {
+	padding: var(--scribe-space-3);
+	text-align: center;
+}
+
+.scribe-knowledge-scope-categories {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-knowledge-exclusions {
+	flex: none;
+	gap: var(--scribe-space-1);
+}
+
+/* Modal 2: Pre-scan Review */
+.modal.scribe-knowledge-review {
+	inline-size: min(46em, 94vw);
+}
+
+.scribe-knowledge-review-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+	padding-inline-end: var(--scribe-space-half);
+}
+
+.scribe-knowledge-review-body > * {
+	flex: none;
+}
+
+.scribe-knowledge-review-banner {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border-inline-start: 3px solid var(--scribe-warning);
+	border-radius: var(--scribe-radius-md);
+	background: color-mix(in srgb, var(--scribe-warning) 10%, transparent);
+}
+
+.scribe-knowledge-review-banner[data-tone="local"] {
+	border-inline-start-color: var(--scribe-success);
+	background: color-mix(in srgb, var(--scribe-success) 10%, transparent);
+}
+
+.scribe-knowledge-review-banner > .scribe-ui-icon {
+	margin-block-start: var(--scribe-space-half);
+	color: var(--scribe-warning);
+}
+
+.scribe-knowledge-review-banner[data-tone="local"] > .scribe-ui-icon {
+	color: var(--scribe-success);
+}
+
+.scribe-knowledge-review-banner-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+	min-inline-size: 0;
+}
+
+.scribe-knowledge-review-banner-title {
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-semibold);
+	color: var(--scribe-text);
+	line-height: var(--scribe-leading-normal);
+	overflow-wrap: anywhere;
+}
+
+.scribe-knowledge-review-kpis {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 1px;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-border);
+	overflow: hidden;
+}
+
+@media (max-width: 520px) {
+	.scribe-knowledge-review-kpis {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+.scribe-knowledge-review-kpi {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	background: var(--scribe-surface-subtle);
+	min-inline-size: 0;
+}
+
+.scribe-knowledge-kpi-sub {
+	color: var(--scribe-text-faint);
+	font-size: var(--scribe-font-size-subtab);
+	line-height: var(--scribe-leading-tight);
+}
+
+.scribe-knowledge-review-warn {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border-radius: var(--scribe-radius-md);
+	background: color-mix(in srgb, var(--scribe-danger) 10%, transparent);
+	color: var(--scribe-danger);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+}
+
+.scribe-knowledge-review-warn > .scribe-ui-icon {
+	margin-block-start: var(--scribe-space-half);
+}
+
+.scribe-knowledge-review-card {
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	overflow: hidden;
+}
+
+.scribe-knowledge-review-card-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border-block-end: 1px solid var(--scribe-border);
+	background: var(--scribe-surface-subtle);
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-semibold);
+}
+
+.scribe-knowledge-review-table th,
+.scribe-knowledge-review-table td {
+	padding: var(--scribe-space-1) var(--scribe-space-3);
+}
+
+.scribe-knowledge-table.scribe-knowledge-review-table th:not(:last-child),
+.scribe-knowledge-table.scribe-knowledge-review-table td:not(.scribe-knowledge-col-num) {
+	text-align: start;
+}
+
+.scribe-knowledge-review-table th:first-child,
+.scribe-knowledge-review-table td:first-child {
+	padding-inline-start: var(--scribe-space-3);
+}
+
+.scribe-knowledge-review-table th:last-child,
+.scribe-knowledge-review-table td:last-child {
+	padding-inline-end: var(--scribe-space-3);
+}
+
+.scribe-knowledge-review-table tbody tr:last-child td {
+	border-block-end: 0;
+}
+
+.scribe-knowledge-col-role {
+	inline-size: 4.5em;
+	color: var(--scribe-text-muted);
+	font-weight: var(--scribe-weight-medium);
+	white-space: nowrap;
+}
+
+.scribe-knowledge-table.scribe-knowledge-review-table .scribe-knowledge-col-num {
+	inline-size: 1%;
+	text-align: end;
+	color: var(--scribe-text);
+	white-space: nowrap;
+}
+
+.scribe-ui .scribe-knowledge-review-table .scribe-ui-badge {
+	white-space: nowrap;
+}
+
+.scribe-knowledge-receiver-cell {
+	text-align: start;
+	color: var(--scribe-text);
+}
+
+.scribe-knowledge-receiver-model {
+	color: var(--scribe-text);
+	overflow-wrap: anywhere;
+}
+
+.scribe-knowledge-receiver-addr {
+	color: var(--scribe-text-muted);
+	font-family: var(--scribe-font-mono);
+	font-size: var(--scribe-font-size-subtab);
+	overflow-wrap: anywhere;
+}
+
+.scribe-knowledge-review-card-note {
+	margin: 0;
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border-block-start: 1px solid var(--scribe-border);
+	background: color-mix(in srgb, var(--scribe-surface-subtle) 55%, transparent);
+}
+
+/* Kept shared with MemorySuggestionsTab and KnowledgeActivityRow */
+.scribe-knowledge-detail-list {
+	list-style: none;
+	margin: 0;
+	padding-inline-start: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+}
+
+/* Modal 3: Knowledge File Manager (Master-Detail aligned with MemoryCenter) */
+.modal.scribe-knowledge-manager {
+	inline-size: min(68em, 96vw);
+	block-size: min(82vh, var(--scribe-dialog-max-height));
+}
+
+.scribe-ui .scribe-ui-dialog-layout.scribe-knowledge-manager-dialog {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	block-size: 100%;
+	max-block-size: 100%;
+}
+
+.scribe-knowledge-manager-toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-2);
+	flex: none;
+}
+
+.scribe-knowledge-manager-search {
+	flex: 1 1 14em;
+}
+
+.scribe-knowledge-excluded {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-subtle);
+	flex: none;
+}
+
+.scribe-knowledge-manager-dialog > .scribe-ui-dialog-actions {
+	flex: none;
+}
+
+.scribe-knowledge-manager-dialog > .scribe-ui-dialog-body.scribe-knowledge-manager-split {
+	display: grid;
+	grid-template-columns: minmax(16em, 20em) minmax(0, 1fr);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	overflow: hidden;
+	min-block-size: min(22em, 44vh);
+}
+
+@media (max-width: 720px) {
+	.scribe-knowledge-manager-dialog > .scribe-ui-dialog-actions {
+	flex: none;
+}
+
+.scribe-knowledge-manager-dialog > .scribe-ui-dialog-body.scribe-knowledge-manager-split {
+		grid-template-columns: minmax(0, 1fr);
+		overflow: auto;
+	}
+}
+
+.scribe-knowledge-manager-list-pane {
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+	border-inline-end: 1px solid var(--scribe-border);
+	background: color-mix(in srgb, var(--scribe-surface-subtle) 45%, transparent);
+}
+
+@media (max-width: 720px) {
+	.scribe-knowledge-manager-list-pane {
+		border-inline-end: 0;
+		border-block-end: 1px solid var(--scribe-border);
+		max-block-size: 16em;
+	}
+}
+
+.scribe-knowledge-manager-list-scroll {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	overflow: auto;
+	padding: var(--scribe-space-2);
+}
+
+.scribe-knowledge-file-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+}
+
+.scribe-ui .scribe-knowledge-file-list .scribe-ui-button.scribe-knowledge-file-row[data-size="sm"] {
+	inline-size: 100%;
+	block-size: auto;
+	min-block-size: var(--scribe-control-md);
+	padding: var(--scribe-space-2);
+	border: 0;
+	border-inline-start: 3px solid transparent;
+	border-radius: var(--scribe-radius-md);
+	justify-content: space-between;
+	align-items: flex-start;
+	gap: var(--scribe-space-2);
+	text-align: start;
+	white-space: normal;
+	box-shadow: none;
+}
+
+.scribe-ui .scribe-knowledge-file-list .scribe-ui-button.scribe-knowledge-file-row[data-selected="true"] {
+	--scribe-button-fill: var(--scribe-surface-selected);
+	--scribe-button-hover: var(--scribe-surface-selected);
+	--scribe-button-ink: var(--scribe-text);
+	background: var(--scribe-surface-selected);
+	border-inline-start-color: var(--scribe-accent);
+}
+
+.scribe-knowledge-file-main {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+.scribe-knowledge-file-name {
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-medium);
+	color: var(--scribe-text);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-knowledge-file-main small {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-subtab);
+	line-height: var(--scribe-leading-tight);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-knowledge-file-status {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--scribe-space-1);
+	flex: none;
+	padding-block-start: var(--scribe-space-half);
+}
+
+.scribe-knowledge-manager-pager {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-1);
+	padding: var(--scribe-space-2);
+	border-block-start: 1px solid var(--scribe-border);
+	flex: none;
+}
+
+.scribe-knowledge-manager-detail-pane {
+	display: flex;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+	overflow: hidden;
+}
+
+.scribe-knowledge-detail-content {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.scribe-knowledge-detail-header {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	padding: var(--scribe-space-3);
+	border-block-end: 1px solid var(--scribe-border);
+	flex: none;
+}
+
+.scribe-knowledge-detail-top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-knowledge-detail-heading {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-2);
+	min-inline-size: 0;
+}
+
+.scribe-knowledge-detail-heading h3 {
+	margin: 0;
+	font-size: var(--scribe-font-size-sm);
+	font-weight: var(--scribe-weight-semibold);
+	overflow-wrap: anywhere;
+}
+
+.scribe-knowledge-detail-actions {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-knowledge-detail-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-knowledge-detail-tabs-root {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.scribe-ui .scribe-ui-tab-list.scribe-settings-tabs.scribe-knowledge-detail-tabs {
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	padding-inline: var(--scribe-space-3);
+	margin-block-end: 0;
+	flex: none;
+}
+
+.scribe-knowledge-tab-count {
+	margin-inline-start: var(--scribe-space-1);
+	color: var(--scribe-text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.scribe-knowledge-detail-scroll {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding: var(--scribe-space-3);
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-knowledge-detail-scroll > * {
+	flex: none;
+}
+
+.scribe-knowledge-detail-scroll[hidden] {
+	display: none;
+}
+
+.scribe-knowledge-detail-card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: color-mix(in srgb, var(--scribe-surface-subtle) 45%, transparent);
+}
+
+.scribe-knowledge-detail-card-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-knowledge-detail-card-title {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-2);
+	min-inline-size: 0;
+}
+
+.scribe-knowledge-detail-card .scribe-memory-text {
+	margin-block: var(--scribe-space-1) 0;
+}
+
+.scribe-knowledge-diag-section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-knowledge-diag-section h4 {
+	margin: var(--scribe-space-1) 0 0;
+	font-size: var(--scribe-font-size-xs);
+	font-weight: var(--scribe-weight-semibold);
+}
+
+/* Memory center, settings and chat feedback */
+.modal.scribe-memory-manager.scribe-memory-center-modal {
+	inline-size: min(74em, 96vw);
+}
+
+.scribe-ui.scribe-memory-center {
+	block-size: min(88vh, var(--scribe-dialog-max-height));
+	max-block-size: min(88vh, var(--scribe-dialog-max-height));
+	min-block-size: 0;
+	min-inline-size: 0;
+	overflow: hidden;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-memory-center-header {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+	min-inline-size: 0;
+}
+
+.scribe-memory-workspace-picker {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--scribe-space-1);
+	min-inline-size: 0;
+	font-size: var(--scribe-font-size-sm);
+}
+
+.scribe-memory-workspace-picker > span {
+	color: var(--scribe-text-muted);
+	white-space: nowrap;
+}
+
+.scribe-memory-feedback {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--scribe-space-1) var(--scribe-space-3);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	overflow-wrap: anywhere;
+}
+
+.scribe-memory-center-tabs {
+	flex-wrap: wrap;
+}
+
+.scribe-memory-tab-panel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+	min-inline-size: 0;
+}
+
+.scribe-memory-center .scribe-ui-dialog-body {
+	min-block-size: min(18em, 34vh);
+	overflow: auto;
+}
+
+.scribe-memory-center-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 18em) minmax(0, 1fr);
+	gap: var(--scribe-space-3);
+	align-items: start;
+}
+
+@media (max-width: 720px) {
+	.scribe-memory-center-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.scribe-memory-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	min-inline-size: 0;
+}
+
+.scribe-memory-list-row {
+	inline-size: 100%;
+	justify-content: space-between;
+	text-align: start;
+	white-space: normal;
+}
+
+.scribe-memory-list-main {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.scribe-memory-list-main small {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-memory-detail-panel {
+	min-inline-size: 0;
+}
+
+.scribe-memory-detail {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+	min-inline-size: 0;
+}
+
+.scribe-memory-detail h3,
+.scribe-memory-detail h4,
+.scribe-memory-retro-section h4,
+.scribe-memory-suggestions h4,
+.scribe-memory-merges h4,
+.scribe-memory-skill-targets h4 {
+	margin: var(--scribe-space-2) 0 0;
+}
+
+.scribe-memory-detail-section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	border-block-start: 1px solid var(--scribe-border);
+	padding-block-start: var(--scribe-space-2);
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.scribe-memory-source-row {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	min-inline-size: 0;
+}
+
+.scribe-memory-form,
+.scribe-memory-diff,
+.scribe-memory-draft-preview,
+.scribe-memory-retro-section,
+.scribe-memory-suggestions,
+.scribe-memory-changes {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	min-inline-size: 0;
+}
+
+.scribe-memory-form {
+	gap: var(--scribe-space-2);
+}
+
+.scribe-memory-form label {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+	min-inline-size: 0;
+	font-size: var(--scribe-font-size-sm);
+}
+
+.scribe-memory-form > label > :is(.scribe-ui-input, .scribe-ui-textarea, .scribe-ui-select-trigger) {
+	inline-size: 100%;
+}
+
+.scribe-memory-legacy-item {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.scribe-memory-legacy-item small {
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-memory-retro-status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-1) var(--scribe-space-2);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-memory-retro-conversations {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+	max-block-size: 12em;
+	overflow-y: auto;
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	padding: var(--scribe-space-1);
+}
+
+.scribe-memory-retro-estimate {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-subtle);
+	padding: var(--scribe-space-2);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	overflow-wrap: anywhere;
+}
+
+.scribe-memory-diff-field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-half);
+	border-block-start: 1px solid var(--scribe-border);
+	padding-block-start: var(--scribe-space-1);
+	min-inline-size: 0;
+}
+
+.scribe-memory-diff-text {
+	margin: 0;
+	padding: var(--scribe-space-2);
+	max-block-size: 20em;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	background: var(--scribe-surface-subtle);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	user-select: text;
+}
+
+.scribe-memory-draft-target {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--scribe-space-2);
+}
+
+.scribe-memory-draft-target label {
+	flex: 1 1 10em;
+}
+
+.scribe-memory-chat-feedback {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	margin-block-start: var(--scribe-space-1);
+	color: var(--scribe-text-muted);
+	font-size: var(--scribe-font-size-xs);
+}
+
+.scribe-memory-chat-feedback-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-ui .scribe-ui-button.scribe-memory-chat-feedback-toggle[data-size="sm"] {
+	height: auto;
+	min-height: var(--scribe-control-sm);
+	block-size: auto;
+	max-inline-size: 100%;
+	justify-content: flex-start;
+	white-space: normal;
+	text-align: start;
+}
+
+.scribe-memory-chat-feedback-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	min-inline-size: 0;
+}
+
+/* 记忆中心在狭窄窗口中的独立滚动、紧凑布局与可读行高。 */
+.scribe-memory-center-tabs-root {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.scribe-memory-tab-panel {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	overflow: hidden;
+}
+
+.scribe-memory-tab-panel > .scribe-ui-dialog-body,
+.scribe-memory-center .scribe-ui-dialog-body {
+	flex: 1 1 auto;
+	min-block-size: 0;
+	max-block-size: 100%;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.scribe-ui .scribe-memory-center-tabs {
+	flex-wrap: wrap;
+	gap: var(--scribe-space-half) var(--scribe-space-1);
+	overflow: visible;
+}
+
+.scribe-ui .scribe-memory-center .scribe-settings-tabs .scribe-ui-tab.scribe-settings-tab {
+	height: auto;
+	min-block-size: var(--scribe-control-md);
+	white-space: normal;
+	line-height: var(--scribe-leading-tight);
+	text-align: center;
+}
+
+.scribe-ui .scribe-memory-center .scribe-settings-tabs .scribe-ui-tab.scribe-settings-tab[data-active] {
+	--scribe-button-fill: var(--scribe-surface-selected);
+	--scribe-button-ink: var(--scribe-text);
+	--scribe-button-edge: var(--scribe-accent);
+	background: var(--scribe-button-fill);
+	color: var(--scribe-button-ink);
+	font-weight: var(--scribe-weight-semibold);
+}
+
+.scribe-ui .scribe-ui-button.scribe-memory-list-row[data-size="sm"] {
+	height: auto;
+	min-height: var(--scribe-control-md);
+	block-size: auto;
+	max-block-size: none;
+	white-space: normal;
+	margin-block-end: 0;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--scribe-space-2);
+	padding-block: var(--scribe-space-1);
+	padding-inline: var(--scribe-space-2);
+	line-height: var(--scribe-leading-normal);
+	white-space: normal;
+	overflow: visible;
+}
+
+.scribe-ui .scribe-ui-button.scribe-memory-list-row[data-size="sm"][data-variant="primary"] {
+	--scribe-button-fill: var(--scribe-surface-selected);
+	--scribe-button-hover: var(--scribe-surface-selected);
+	--scribe-button-pressed: var(--scribe-surface-selected);
+	--scribe-button-ink: var(--scribe-text);
+	--scribe-button-edge: var(--scribe-accent);
+	background: var(--scribe-surface-selected);
+	color: var(--scribe-text);
+	border-inline-start: 3px solid var(--scribe-accent);
+}
+
+.scribe-ui .scribe-memory-list .scribe-memory-list-main {
+	flex: 1 1 auto;
+	gap: 2px;
+	min-block-size: 0;
+	line-height: var(--scribe-leading-tight);
+}
+
+.scribe-ui .scribe-memory-list .scribe-memory-list-main small {
+	color: var(--scribe-text);
+	font-size: var(--scribe-font-size-xs);
+	line-height: var(--scribe-leading-normal);
+	opacity: 0.78;
+}
+
+.scribe-memory-list-badges {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--scribe-space-half);
+	max-inline-size: 45%;
+}
+
+.scribe-memory-workspace-picker {
+	flex: 1 1 12em;
+	max-inline-size: 100%;
+}
+
+.scribe-memory-workspace-picker .scribe-ui-select-trigger {
+	min-inline-size: 0;
+	max-inline-size: min(26em, 72vw);
+}
+
+.scribe-memory-workspace-picker .scribe-ui-select-value {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.scribe-memory-supersedes {
+	gap: var(--scribe-space-2);
+}
+
+.scribe-memory-superseded-old {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-1);
+	padding: var(--scribe-space-1) var(--scribe-space-2);
+	border: 1px solid var(--scribe-border);
+	border-radius: var(--scribe-radius-md);
+	background: var(--scribe-surface-subtle);
+	min-inline-size: 0;
+}
+
+.scribe-memory-settings {
+	min-block-size: 0;
+}
+
+.scribe-memory-settings > .scribe-ui-dialog-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--scribe-space-2);
+	flex: 1 1 auto;
+	min-block-size: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.scribe-memory-settings .scribe-settings-group {
+	padding: var(--scribe-space-2) var(--scribe-space-3);
+	min-inline-size: 0;
+}
+
+.scribe-memory-settings .scribe-settings-group-title {
+	margin-inline: calc(-1 * var(--scribe-space-3));
+	padding-inline: var(--scribe-space-3);
+	min-block-size: var(--scribe-control-md);
+	flex-wrap: wrap;
+	gap: var(--scribe-space-1);
+}
+
+.scribe-memory-settings .setting-item {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--scribe-space-2);
+	padding: var(--scribe-space-2) 0;
+	border: 0;
+	min-inline-size: 0;
+}
+
+.scribe-memory-settings .setting-item-info {
+	flex: 1 1 12em;
+	min-inline-size: 0;
+	margin: 0;
+}
+
+.scribe-memory-settings .setting-item-name {
+	overflow-wrap: anywhere;
+}
+
+.scribe-memory-settings .setting-item-description {
+	line-height: var(--scribe-leading-normal);
+	overflow-wrap: anywhere;
+}
+
+.scribe-memory-settings .setting-item-control {
+	display: flex;
+	flex: 0 1 auto;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--scribe-space-1);
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	margin: 0;
+}
+
+@media (max-width: 600px) {
+	.scribe-memory-center-header,
+	.scribe-memory-feedback,
+	.scribe-memory-center .scribe-source-controls {
+		gap: var(--scribe-space-1);
+	}
+
+	.scribe-memory-center .scribe-source-controls > .scribe-ui-input,
+	.scribe-memory-center .scribe-source-controls > .scribe-ui-select,
+	.scribe-memory-center .scribe-source-controls > .scribe-ui-select-trigger {
+		flex: 1 1 9em;
+		min-inline-size: 0;
+		max-inline-size: 100%;
+	}
+
+	.scribe-memory-center-layout {
+		gap: var(--scribe-space-2);
+	}
+
+	.scribe-memory-center .scribe-ui-dialog-body {
+		padding-inline-end: var(--scribe-space-1);
+	}
+
+	.scribe-memory-settings .scribe-settings-group {
+		padding: var(--scribe-space-2);
+	}
+
+	.scribe-memory-settings .scribe-settings-group-title {
+		margin-inline: calc(-1 * var(--scribe-space-2));
+		padding-inline: var(--scribe-space-2);
+	}
+
+	.scribe-memory-settings .setting-item {
+		align-items: flex-start;
+		gap: var(--scribe-space-1);
+	}
+
+	.scribe-memory-settings .setting-item-info {
+		flex-basis: 100%;
+	}
+
+	.scribe-memory-settings .setting-item-control {
+		justify-content: flex-start;
+		flex-basis: 100%;
+	}
+
+	.scribe-memory-settings .setting-item-control > .scribe-ui-input:not([type="checkbox"]) {
+		flex: 1 1 8em;
+		min-inline-size: 0;
+		max-inline-size: 100%;
+	}
+}
+
 /* @scribe-ui:start */
 
 /* Button */
@@ -8141,7 +10041,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 
 /* Keep the host's dropdown indicator on the MCP trigger. */
-.scribe-ui .scribe-ui-button:where(:not(.scribe-mcp-transport-select)) {
+.scribe-ui .scribe-ui-button:where(:not(.scribe-mcp-transport-select, .scribe-source-model-select)) {
 	background: var(--scribe-button-fill);
 }
 
@@ -9951,20 +11851,20 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 }
 .scribe-ui .scribe-ui-switch[role="switch"]:hover:where(:not(:disabled)) { background-color: var(--scribe-switch-hover); }
 .scribe-ui .scribe-ui-switch[role="switch"]:active:where(:not(:disabled)) { border-color: var(--scribe-focus); }
-.scribe-ui .scribe-skill-page .scribe-ui-switch[role="switch"],
+:is(.scribe-ui .scribe-skill-page, .scribe-ui.scribe-source-panel) .scribe-ui-switch[role="switch"],
 .scribe-ui .scribe-mcp-row > .scribe-ui-switch[role="switch"],
 .scribe-mcp-modal .scribe-ui .scribe-ui-switch[role="switch"] {
 	--scribe-switch-fill: var(--scribe-border-strong);
 	--scribe-switch-hover: var(--scribe-hover);
 }
 
-.scribe-ui .scribe-skill-page .scribe-ui-switch[aria-checked="true"],
+:is(.scribe-ui .scribe-skill-page, .scribe-ui.scribe-source-panel) .scribe-ui-switch[aria-checked="true"],
 .scribe-ui .scribe-mcp-row > .scribe-ui-switch[aria-checked="true"],
 .scribe-mcp-modal .scribe-ui .scribe-ui-switch[aria-checked="true"] {
 	--scribe-switch-fill: var(--scribe-accent);
 }
 
-.scribe-ui .scribe-skill-page .scribe-ui-switch[role="switch"]:active:where(:not(:disabled)),
+:is(.scribe-ui .scribe-skill-page, .scribe-ui.scribe-source-panel) .scribe-ui-switch[role="switch"]:active:where(:not(:disabled)),
 .scribe-ui .scribe-mcp-row > .scribe-ui-switch[role="switch"]:active:where(:not(:disabled)),
 .scribe-mcp-modal .scribe-ui .scribe-ui-switch[role="switch"]:active:where(:not(:disabled)) {
 	background-color: var(--scribe-active);
@@ -13140,4 +15040,5 @@ details:not([open]) > :where(.scribe-disclosure-summary, .scribe-ui .markdown-re
 details[open] > :where(.scribe-disclosure-summary, .scribe-ui .markdown-rendered details > summary)::before {
 	transform: rotate(45deg);
 }
+
 /* @scribe-ui:end */
