@@ -2,6 +2,10 @@ import { removeLegacyProjectDefaults } from './legacyProjectDefaults';
 import { upgradeLegacyPiReply } from '../../communication/piConversation';
 import { rememberAudit, restoreInterruptedDraft } from './interruptedAudit';
 import { isPromptCheckpoint } from '../context/promptContext';
+import { isSavedToolWindow } from '../../tools/toolWindow';
+import { isSavedContextDelivery } from '../context/contextDelivery';
+import { isSavedPrefixDiagnostic, type SavedPrefixBaseline } from '../../communication/prefixStability';
+import { isSavedCacheWarmingEvent, type SavedCacheWarmingEvent } from '../../communication/cacheWarmer';
 import { isContextBreakdown } from '../../contextMetrics';
 import { Buffer } from 'node:buffer';
 import { MAX_REVIEW_MATERIAL_BYTES } from '../../constants';
@@ -617,6 +621,18 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& text(value.summary.text) && Buffer.byteLength(value.summary.text) <= 4_096;
 		case 'prompt-context':
 			return isPromptCheckpoint(value.checkpoint);
+		case 'tool-window':
+			// 只校验信封；窗口内容是可重建的缓存，无效时由回放忽略，不让对话本身读不出来。
+			return record(value.window);
+		case 'context-delivery':
+			// 同上：已交付的记忆提醒、共享待办、附带材料、技能正文与 MCP 参考块只是可重建的缓存。
+			return record(value.delivery);
+		case 'prefix-diagnostic':
+			// 只校验信封；前缀诊断与不可逆分段指纹是可重建的诊断记录，无效时由回放安全忽略。
+			return record(value.diagnostic);
+		case 'cache-warming':
+			// 只校验信封；缓存保温生命周期状态不含正文或凭据，无效时安全忽略。
+			return record(value.event);
 		case 'run-summary':
 			return record(value.summary) && count(value.summary.throughMessage) && value.summary.throughMessage > 1
 				&& text(value.summary.text) && Boolean(value.summary.text.trim()) && Buffer.byteLength(value.summary.text) <= 4_096;
@@ -786,7 +802,7 @@ export const RECORD_VERSION = 1;
 const knownRecordTypes = new Set([
 	'session', 'audit', 'side-file', 'side-usage', 'queue-add', 'queue-edit', 'queue-delete', 'queue-reorder',
 	'start', 'messages', 'step', 'plan-enter', 'destination', 'retry', 'history-summary', 'run-summary',
-	'prompt-context', 'video-item', 'pdf-item', 'file-item', 'video-analysis', 'file-analysis', 'context-compaction', 'auxiliary-usage',
+	'prompt-context', 'tool-window', 'context-delivery', 'prefix-diagnostic', 'cache-warming', 'video-item', 'pdf-item', 'file-item', 'video-analysis', 'file-analysis', 'context-compaction', 'auxiliary-usage',
 	'subagent-result', 'finish', 'chat-tasks', 'subagent', 'subagent-report', 'truncate-from', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'file-summary', 'rollback', 'delivery', 'queue-reject',
 ]);
 
@@ -835,7 +851,7 @@ export function visibilityOf(type: string): RecordVisibility {
 }
 
 /** 丢失后不影响对话本身重建的记录，才允许未知版本安全跳过。 */
-const skippable = new Set(['session', 'audit', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'destination', 'auxiliary-usage', 'context-compaction']);
+const skippable = new Set(['session', 'audit', 'segment', 'request', 'failure', 'stream', 'boundary', 'approval', 'file-change', 'destination', 'auxiliary-usage', 'context-compaction', 'tool-window', 'context-delivery', 'prefix-diagnostic', 'cache-warming']);
 
 export function isSkippableType(type: string): boolean {
 	return skippable.has(type);
@@ -943,6 +959,10 @@ function cutRunMessages(run: SavedRun, messageId: string) {
 	state.pendingCalls = (last?.toolCalls ?? []).filter(({ id }) => !resolved.has(id));
 	if (run.retries) run.retries = run.retries.filter(({ beforeMessage }) => beforeMessage <= at);
 	if (run.promptCheckpoints) run.promptCheckpoints = run.promptCheckpoints.filter(({ after }) => after <= at);
+	// 改写点之后才提交的工具声明窗口属于已删去的未来状态，一并丢弃。
+	if (run.toolWindows) run.toolWindows = run.toolWindows.filter(({ after }) => after <= at);
+	// 已交付的记忆提醒、共享待办、附带材料、技能正文与 MCP 参考块同理：改写点之后的记录属于已删去的未来状态。
+	if (run.deliveries) run.deliveries = run.deliveries.filter(({ after }) => after <= at);
 	if (run.runSummary && run.runSummary.throughMessage > at) run.runSummary = undefined;
 	if (state.contextCompaction?.throughMessage !== undefined && state.contextCompaction.throughMessage > at) state.contextCompaction = undefined;
 	state.status = 'interrupted';
@@ -1043,6 +1063,51 @@ export function createConversationReplay(id: string) {
 			if (audit.kind === 'manual-compaction-applied' && runs.has(audit.throughTaskId)) {
 				manualCompaction = { throughTaskId: audit.throughTaskId, text: audit.summary, ...(audit.requestId && { requestId: audit.requestId }) };
 			}
+			if (audit.kind === 'transmission' && audit.phase === 'dispatched'
+				&& !/^(?:aux|media|knowledge):/u.test(audit.requestId)) {
+				lastMainDispatchedAt = Math.max(lastMainDispatchedAt ?? 0, audit.at);
+				if (!prefixBaseline) hasPriorMainRequest = true;
+			}
+			return;
+		}
+		if (item.type === 'prefix-diagnostic') {
+			if (isSavedPrefixDiagnostic(item.diagnostic)) {
+				if (item.diagnostic.sessionId === id) {
+					// 完全相同输入的去重请求不再写基准；分别恢复最近实际派发和最近确认成功时刻。
+					lastPrefixDiagnosticAt = Math.max(lastPrefixDiagnosticAt ?? 0, item.diagnostic.at);
+					const confirmed = item.diagnostic.outcome === undefined || item.diagnostic.outcome === 'confirmed';
+					if (confirmed) {
+						lastPrefixConfirmedAt = Math.max(lastPrefixConfirmedAt ?? 0, item.diagnostic.at);
+						// 失败/取消/空结果即使附带基准也不当作成功候选。
+						if (item.diagnostic.baseline) {
+							prefixBaseline = item.diagnostic.baseline;
+							hadInvalidPrefixBaseline = false;
+						}
+					}
+					if (item.diagnostic.lastWarmedAt !== undefined) {
+						lastWarmedAt = Math.max(lastWarmedAt ?? 0, item.diagnostic.lastWarmedAt);
+					}
+					// 新一次有效主会话诊断已衔接之前的保温事实，不再把旧保温事件沿用到更晚请求。
+					lastCacheWarming = undefined;
+				}
+			} else {
+				const raw = item.diagnostic && typeof item.diagnostic === 'object' && !Array.isArray(item.diagnostic)
+					? item.diagnostic as Record<string, unknown>
+					: undefined;
+				if (!raw ? !forkedFrom : (raw.sessionId === id || (raw.sessionId === undefined && !forkedFrom))) {
+					// 最新前缀记录损坏时清空旧基准并标记 invalid，绝不拿陈旧指纹冒充上一次发送。
+					prefixBaseline = undefined;
+					hadInvalidPrefixBaseline = true;
+					lastCacheWarming = undefined;
+				}
+			}
+			return;
+		}
+		if (item.type === 'cache-warming') {
+			if (isSavedCacheWarmingEvent(item.event) && item.event.sessionId === id) {
+				lastCacheWarming = item.event;
+				if (item.event.state === 'warmed') lastWarmedAt = Math.max(lastWarmedAt ?? 0, item.event.at);
+			}
 			return;
 		}
 		if (isQueueEntry(item) || item.type === 'chat-tasks' || item.type === 'delivery') return;
@@ -1087,7 +1152,10 @@ export function createConversationReplay(id: string) {
 					const previous = state.messages.at(-1);
 					if (message.id && previous?.id === message.id && previous.incomplete) state.messages[state.messages.length - 1] = message;
 					else state.messages.push(message);
-					if (message.role === 'assistant' && !message.incomplete && !message.local) state.pendingCalls = message.toolCalls ?? [];
+					if (message.role === 'assistant' && !message.incomplete && !message.local) {
+						state.pendingCalls = message.toolCalls ?? [];
+						if (!prefixBaseline) hasPriorMainRequest = true;
+					}
 					if (message.role === 'tool') {
 						state.pendingCalls = state.pendingCalls.filter((tool) => tool.id !== message.toolCallId);
 					}
@@ -1224,8 +1292,20 @@ export function createConversationReplay(id: string) {
 	};
 	const finish = (): ConversationSnapshot => {
 		for (const run of runs.values()) restoreInterruptedDraft(run);
-		return { id, ...(kind && { kind }), runs: [...runs.values()], ...(manualCompaction && { manualCompaction }), ...(queue.size ? { queue: [...queue.values()] } : {}),
-			...(subagents.length ? { subagents } : {}), ...(sideRecords.size ? { sideRecords: [...sideRecords.values()] } : {}) };
+		// 失败/取消/空结果不推进候选基准：候选时刻只取最近确认成功（或旧记录未标明结果）的诊断，
+		// 最近实际派发时刻另取诊断与已派发审计事实的较大值（覆盖进程在最终诊断前中断的情况）。
+		const restoredBaseline = prefixBaseline && lastPrefixConfirmedAt !== undefined && lastPrefixConfirmedAt > prefixBaseline.at
+			? { ...prefixBaseline, at: lastPrefixConfirmedAt } : prefixBaseline;
+		const prefixDispatchAt = Math.max(lastPrefixDiagnosticAt ?? 0, lastMainDispatchedAt ?? 0) || undefined;
+		return { id, ...(kind && { kind }), ...(forkedFrom ? { forkedFrom } : {}), ...(forkRoot ? { forkRoot } : {}),
+			runs: [...runs.values()], ...(manualCompaction && { manualCompaction }), ...(queue.size ? { queue: [...queue.values()] } : {}),
+			...(subagents.length ? { subagents } : {}), ...(sideRecords.size ? { sideRecords: [...sideRecords.values()] } : {}),
+			...(restoredBaseline && { prefixBaseline: restoredBaseline }),
+			...(prefixDispatchAt !== undefined && { prefixDispatchAt }),
+			...(!prefixBaseline && hadInvalidPrefixBaseline && { hadInvalidPrefixBaseline: true as const }),
+			...(!prefixBaseline && !forkedFrom && hasPriorMainRequest && { hasPriorMainRequest: true as const }),
+			...(lastCacheWarming && { lastCacheWarming }),
+			...(lastWarmedAt !== undefined && { lastWarmedAt }) };
 	};
 	return { observe, finish };
 }

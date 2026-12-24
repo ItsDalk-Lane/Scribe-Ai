@@ -39,7 +39,9 @@ export function decodeTraceIndex(value: unknown): Map<string, TraceIndexEntry> |
 		if (!object(row) || typeof row.revision !== 'string' || !object(row.session)) return;
 		const s = row.session;
 		if (typeof s.id !== 'string' || !conversationIdPattern.test(s.id) || typeof s.title !== 'string'
-			|| (s.createdAt !== undefined && !integer(s.createdAt)) || !Array.isArray(s.requests) || !s.requests.every(validRequest)) return;
+			|| (s.createdAt !== undefined && !integer(s.createdAt))
+			|| (s.lastWarming !== undefined && !isSavedCacheWarmingEvent(s.lastWarming))
+			|| !Array.isArray(s.requests) || !s.requests.every(validRequest)) return;
 		result.set(s.id, { revision: row.revision, session: s as unknown as IndexedConversation });
 	}
 	return result;

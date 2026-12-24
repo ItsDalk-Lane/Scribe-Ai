@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { clearTimeout as nodeClearTimeout, setTimeout as nodeSetTimeout } from 'node:timers';
 import { isSecureServiceUrl } from '../../communication/serviceAddress';
 import { extractMcpArgumentSecrets, restoreMcpArgumentSecrets, validateMcpArgumentRefs } from './mcpArgumentSecrets';
 import { createMcpConnection, McpAuthRequiredError } from './mcpConnection';
@@ -260,6 +261,14 @@ export function createMcpManager(options: ManagerOptions) {
 		notify();
 	}
 
+	function savedDefinitionAllowed(serverId: string, connection: string, name?: string): boolean {
+		const server = lookup(serverId);
+		if (!server?.enabled || (name !== undefined && !toolEnabled(server, name))) return false;
+		const key = connectionKey(server);
+		// 工具声明窗口保存的是连接配置原文的 SHA-256，MCP 参考块保存的是 mcpDigest；两种稳定指纹都接受。
+		return mcpDigest(key) === connection || createHash('sha256').update(key).digest('hex') === connection;
+	}
+
 	function serialize(work: () => void | Promise<void>): Promise<void> {
 		const action = queue.then(() => {
 			if (disposed) throw new Error('MCP 已关闭。');
@@ -475,6 +484,177 @@ export function createMcpManager(options: ManagerOptions) {
 		allowsDefinition(serverId: string, key: string, name?: string): boolean {
 			const server = lookup(serverId);
 			return Boolean(server?.enabled && connectionKey(server) === key && (name === undefined || toolEnabled(server, name)));
+		},
+		/** 按保存的连接配置指纹核对：服务仍启用、配置未变、工具仍启用；不依赖当前是否已连上。 */
+		allowsSavedDefinition: savedDefinitionAllowed,
+		serverState(serverId: string): McpServerState | 'missing' {
+			const server = lookup(serverId);
+			if (!server) return 'missing';
+			if (!server.enabled) return 'disabled';
+			return entries.get(serverId)?.state ?? 'disabled';
+		},
+		/** 打开旧会话时提前准备曾用且当前已授权可直连的服务：只启动所需条目，不阻塞调用方，不新授权也不调用工具。 */
+		prepareSaved(identities: readonly { server: string; connection: string; name?: string }[]): void {
+			if (disposed) return;
+			const wanted = new Map<string, McpServer>();
+			for (const identity of identities) {
+				const server = lookup(identity.server);
+				if (!server?.enabled || wanted.has(server.id)) continue;
+				if (!savedDefinitionAllowed(identity.server, identity.connection, identity.name)) continue;
+				// 本地服务必须已有本机启用授权；明确配置 OAuth 且没有已保存登录凭据时不静默启动。
+				if (server.type === 'stdio' && !localApproved(server)) continue;
+				if (server.type !== 'stdio' && (server.oauthClientId || server.oauthScopes || server.oauthCallbackPort)
+					&& !/"access_token"\s*:/.test(options.storage.getSecret(oauthKey(server)) ?? '')) continue;
+				wanted.set(server.id, server);
+			}
+			for (const server of wanted.values()) {
+				if (entries.has(server.id)) continue;
+				try {
+					const entry = start(server, false);
+					entry.restore = true;
+				} catch { /* 单个服务准备失败不影响打开会话。 */ }
+			}
+		},
+		/** 按已保存身份、重要程度与历史连接耗时估算有界等待预算。 */
+		estimateRestoreWait(identities: readonly { server: string; connection: string; name?: string; important?: boolean }[]): number {
+			const wanted = new Map<string, { important: number; other: number }>();
+			for (const identity of identities) {
+				if (!savedDefinitionAllowed(identity.server, identity.connection, identity.name)) continue;
+				const counts = wanted.get(identity.server) ?? { important: 0, other: 0 };
+				if (identity.important) counts.important++;
+				else counts.other++;
+				wanted.set(identity.server, counts);
+			}
+			if (!wanted.size) return 0;
+			let important = 0, other = 0, historyMax = 0, anyHistory = false;
+			for (const [serverId, counts] of wanted) {
+				important += counts.important;
+				other += counts.other;
+				const server = lookup(serverId);
+				const history = server ? connectHistory.get(connectionHistoryKey(server)) : undefined;
+				if (history?.length) {
+					anyHistory = true;
+					historyMax = Math.max(historyMax, ...history);
+				}
+			}
+			// 影响窗口的已保存工具优先：默认给较宽的有界等待；只有目录/说明引用的服务等待更短，历史耗时更长时再放宽。
+			const floor = important > 0 ? 3_000 : 700;
+			const base = anyHistory ? Math.max(Math.round(historyMax * 1.4 + 250), floor) : floor;
+			const importance = Math.min(1_000, important * 150 + Math.min(350, other * 50));
+			return Math.max(300, Math.min(6_000, base + importance));
+		},
+		/** 启动前用于确认某个已保存身份是否仍允许连接（不触发授权界面）。 */
+		allowsSavedConnection: savedDefinitionAllowed,
+		savedConnectionState(serverId: string, connection: string, name?: string): 'disabled' | 'changed' | 'revoked' | 'ready' {
+			const server = lookup(serverId);
+			if (!server?.enabled) return 'disabled';
+			const key = connectionKey(server);
+			if (mcpDigest(key) !== connection && createHash('sha256').update(key).digest('hex') !== connection) return 'changed';
+			if (name !== undefined && !toolEnabled(server, name)) return 'revoked';
+			return 'ready';
+		},
+		connectElapsedMs(serverId: string): number | undefined {
+			const entry = entries.get(serverId);
+			return entry?.startedAt !== undefined ? Math.max(0, Date.now() - entry.startedAt) : undefined;
+		},
+		markRestorePending(ids: readonly string[]): void {
+			for (const id of ids) if (entries.has(id)) pendingRestore.add(id);
+		},
+		wasRestored(serverId: string): boolean {
+			return entries.get(serverId)?.restore === true || pendingRestore.has(serverId);
+		},
+		consumeRestored(serverId: string): boolean {
+			const entry = entries.get(serverId);
+			const pending = pendingRestore.delete(serverId);
+			if (entry?.restore !== true && !pending) return false;
+			if (entry) entry.restore = false;
+			return true;
+		},
+		/** 为已保存或待恢复的服务做有界等待：只等正在连接的服务；超时到点即返回，仍不可用的条目由调用方撤下。 */
+		async waitForServers(ids: readonly string[], signal: AbortSignal, timeoutMs = 1_000,
+			beforeConnect?: (remote: boolean) => void, options: { fromConnectStart?: boolean; onWait?: () => void; serverTimeouts?: ReadonlyMap<string, number> } = {}): Promise<void> {
+			if (disposed) return;
+			signal.throwIfAborted();
+			const waiting: { id: string; entry: ConnectionEntry }[] = [];
+			for (const id of new Set(ids)) {
+				const server = lookup(id);
+				if (!server?.enabled) continue;
+				let entry = entries.get(id);
+				if (!entry) {
+					try { beforeConnect?.(server.type !== 'stdio'); } catch { continue; }
+					entry = start(server, false, beforeConnect);
+					entry.restore = true;
+				}
+				if (entry.state === 'connecting' && entry.pending) waiting.push({ id, entry });
+			}
+			if (!waiting.length) return;
+			try { options.onWait?.(); } catch { /* 可见等待状态通知失败不影响连接等待。 */ }
+			const timers: ReturnType<typeof setTimeout>[] = [];
+			const clearTimers = () => { for (const timer of timers) nodeClearTimeout(timer); timers.length = 0; };
+			try {
+				if (options.serverTimeouts) {
+					// 按服务各自剩余的期限并行等待：重要工具与仅为说明/目录的连接互不借用预算，也不串联累加。
+					const now = Date.now();
+					await new Promise<void>((resolve, reject) => {
+						let settled = false;
+						const finish = (error?: unknown) => {
+							if (settled) return;
+							settled = true;
+							clearTimers();
+							signal.removeEventListener('abort', onAbort);
+							if (error !== undefined) reject(error instanceof Error ? error : new Error('MCP 操作已取消。'));
+							else resolve();
+						};
+						const onAbort = () => finish(signal.reason ?? new Error('MCP 操作已取消。'));
+						if (signal.aborted) { finish(signal.reason ?? new Error('MCP 操作已取消。')); return; }
+						signal.addEventListener('abort', onAbort, { once: true });
+						const waits = waiting.map(({ id, entry }) => new Promise<void>((done) => {
+							let ended = false;
+							const complete = () => { if (ended) return; ended = true; done(); };
+							const budget = options.serverTimeouts!.get(id) ?? timeoutMs;
+							const elapsed = options.fromConnectStart ? Math.max(0, now - (entry.startedAt ?? now)) : 0;
+							const remaining = Math.max(0, budget - elapsed);
+							if (remaining === 0) { complete(); return; }
+							const timer = nodeSetTimeout(complete, remaining);
+							timer.unref?.();
+							timers.push(timer);
+							void entry.pending!.then(complete, complete);
+						}));
+						void Promise.all(waits).then(() => finish());
+					});
+				} else {
+					if (options.fromConnectStart) {
+						const earliest = Math.min(...waiting.map(({ entry }) => entry.startedAt ?? Date.now()));
+						timeoutMs = Math.max(0, timeoutMs - Math.max(0, Date.now() - earliest));
+					}
+					let timer: ReturnType<typeof setTimeout> | undefined;
+					try {
+						await new Promise<void>((resolve, reject) => {
+							let settled = false;
+							const finish = (error?: unknown) => {
+								if (settled) return;
+								settled = true;
+								if (timer !== undefined) nodeClearTimeout(timer);
+								signal.removeEventListener('abort', onAbort);
+								if (error !== undefined) reject(error instanceof Error ? error : new Error('MCP 操作已取消。'));
+								else resolve();
+							};
+							const onAbort = () => finish(signal.reason ?? new Error('MCP 操作已取消。'));
+							if (signal.aborted) { finish(signal.reason ?? new Error('MCP 操作已取消。')); return; }
+							signal.addEventListener('abort', onAbort, { once: true });
+							if (timeoutMs !== undefined && timeoutMs >= 0) {
+								timer = nodeSetTimeout(() => finish(), timeoutMs);
+								timer.unref?.();
+							}
+							void Promise.all(waiting.map(({ entry }) => entry.pending!.catch(() => undefined))).then(() => finish());
+						});
+					} finally {
+						if (timer !== undefined) nodeClearTimeout(timer);
+					}
+				}
+			} finally {
+				clearTimers();
+			}
 		},
 		promptSession(serverId: string) {
 			const server = lookup(serverId);

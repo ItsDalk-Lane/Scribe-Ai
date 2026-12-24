@@ -146,4 +146,7 @@ export function isSkillReadResult(name?: string) {
 	return name === 'read_skill' || isSkillListing(name);
 }
 
+/** 历史里不再回放的技能回执占位说明：回执进入历史、以及同一任务里这份回执对当前接收方失效时，都用同一句。 */
+export const omittedSkillContent = '(History) Previous skill content was omitted; re-read it under this turn’s permissions if needed.';
+
 export const skillTools = registerModule('standard', () => definitions.map(tool => ({ ...tool })), { exemption: 'skill-confirmation' });

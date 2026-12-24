@@ -183,13 +183,17 @@ function excerpt(text: string, bytes: number): string {
 	return text.slice(0, end < text.length && newline >= end / 2 ? newline : end).trimEnd();
 }
 
-export function analysisReportSections(groups: [string, AnalysisReport[] | undefined][], budget: number, paths: readonly string[],
-	readable?: Map<string, string>, previous?: ReadonlyMap<string, AttachmentVersionHistory>): PromptSection[] {
+/** 全部报告按交付顺序排列：正文里的视频链接沿用原有顺序，带路径的报告按输入框里的附件次序。下标加一即 attachment-report:N。 */
+export function attachmentReportRows(groups: [string, AnalysisReport[] | undefined][], paths: readonly string[]) {
 	const rows = groups.flatMap(([title, reports]) => (reports ?? []).map((report) => ({ title, ...report })));
 	const order = new Map(paths.map((path, index) => [path, index]));
-	// 正文里的视频链接沿用原有顺序。带路径的报告按输入框里的附件次序交付。
 	const position = ({ source }: AnalysisReport) => source ? order.get(source.path) ?? -1 : -1;
-	rows.sort((a, b) => position(a) - position(b));
+	return rows.sort((a, b) => position(a) - position(b));
+}
+
+export function analysisReportSections(groups: [string, AnalysisReport[] | undefined][], budget: number, paths: readonly string[],
+	readable?: Map<string, string>, previous?: ReadonlyMap<string, AttachmentVersionHistory>): PromptSection[] {
+	const rows = attachmentReportRows(groups, paths);
 	const sections: { title: string; parts: string[] }[] = [];
 	const indexNotice = `There are ${rows.length} analysis reports in this turn. Use Read in attachment order to read attachment-report:1 through attachment-report:${rows.length} in full.`;
 	const reserve = readable ? Buffer.byteLength(indexNotice) + 56 : 0;

@@ -187,12 +187,36 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 				const recordRequest = ctx.recordRequest;
 				const capture: RequestCapture | undefined = recordRequest ? { taskId: ctx.task.id, requestId: messageId, attempt: attemptIndex,
 					audit: ctx.recordAudit, record: recordRequest, groups: ctx.modelLogGroups,
-					sources: requestProvenance(input), contextCompactionId: input.contextCompactionId,
+					sources: requestProvenance(input),
+					retrievalTrace: input.retrievalTrace, memoryTrace: input.memoryTrace, memoryWrite: input.memoryWrite,
+					contextCompactionId: input.contextCompactionId,
 				} : undefined;
 				attempt.capture = capture;
 				const diagnosticOwner = ctx.diagnosticOwner ?? ctx.task.request.conversationId;
 				const stream = service.stream({
 					...input, diagnosticOwner, requestCapture: capture,
+					...(ctx.prefixStability && {
+						prefixDiagnostic: ctx.prefixStability,
+						revalidateForWarming: async (address: string) => {
+							// 依赖一次性交互式恢复确认（resumeReview）或已中止的请求不可静默保温，避免触发 UI 或绕过一次性授权。
+							if (ctx.signal.aborted || review) return false;
+							try {
+								if (ctx.prefixStability?.canWarm && !ctx.prefixStability.canWarm()) return false;
+								if (!ctx.permissions.canSendOutbound()) return false;
+								ctx.checkModel?.();
+								await ctx.checkWorkspace?.();
+								if (input.revalidateForWarming) {
+									if (!await input.revalidateForWarming(address)) return false;
+								}
+								if (ctx.signal.aborted || !ctx.permissions.canSendOutbound()) return false;
+								ctx.checkModel?.();
+								await ctx.checkWorkspace?.();
+								return true;
+							} catch {
+								return false;
+							}
+						},
+					}),
 					onContextComposition: value => { composition = value; },
 					onTransmission: async (address) => {
 						await ctx.recordDestination?.(address, actualFingerprint);
@@ -202,6 +226,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						await usage.transmitted(address, ctx.signal, send);
 						sentNow = transmitted = true;
 						await input.onDispatch?.(address, send);
+						await input.commitTools?.();
 					},
 					maxRetries: 0,
 					beforeSend: async (address: string, destinationFingerprint?: string) => {
@@ -220,6 +245,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 							if (!service.tracksDispatch) {
 								await usage.transmitted(address, ctx.signal);
 								sentNow = transmitted = true;
+								await input.commitTools?.();
 							}
 						} finally {
 							reviewMs += performance.now() - waitingAt;

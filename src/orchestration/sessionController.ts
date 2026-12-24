@@ -51,6 +51,7 @@ import { createVideoAnalysis } from './context/videoAnalysis';
 import { transcodableVideo } from './context/videoEncoding';
 import { videoSourceKind, videoSources } from './context/videoAttachments';
 import { conversationHistory, historyAfterFreshPlan, runsAfterManualCompaction, sideReferenceCount } from './context/conversationHistory';
+import { contextDeliveryKey, latestDelivery } from './context/contextDelivery';
 import { createHistorySummarizer, searchHistory } from './context/historySummary';
 import { chatConstraints } from './context/chatConstraints';
 import { programmaticReadName } from '../tools/programmaticRead';
@@ -176,13 +177,14 @@ async function runTask(
 	selection: RunContext['model'],
 	signal: AbortSignal,
 	observer: RunObserver,
-	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive, uiLanguage }: {
+	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive, uiLanguage, longTermMemory, knowledge, canWarmConversation }: {
 		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; sideSnapshot?: ConversationSnapshot;
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
 		executionMode?: ExecutionMode; models?: RunModels; subagents?: ReturnType<typeof createSubagentController>; child?: ChildRunOptions; skills?: SkillRegistry; goal?: ChatGoal; localState?: LocalState;
 		saveApprovalMode?: SaveApprovalMode; annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>;
-		interactive?: boolean; uiLanguage?: UiLanguage;
+		interactive?: boolean; uiLanguage?: UiLanguage; longTermMemory?: LongTermMemoryService; knowledge?: KnowledgeHost;
+		canWarmConversation?: (id: string, expectedMode?: ExecutionMode) => boolean;
 	} = {},
 ): Promise<RunState> {
 	const { providerId, model } = selection;
@@ -348,6 +350,9 @@ async function runTask(
 			}
 			const writingRulesCurrent = generic || dialog || intent === 'review' ? undefined : () => buildWritingRulesPrompt(app.vault);
 			const writingRules = await writingRulesCurrent?.();
+			// 只有主聊天跨轮沿用已交付的上下文；侧聊、子助手、委派与计划审查等隔离场景既不记录也不回放。
+			const sharedChat = !child && !side && !sideSnapshot && !delivery && !target && !intent
+				&& task.request.conversationKind !== 'dialog';
 			ctx = await createRunContext(task, {
 				cwd, vaultRoot, checkWorkspace: check, model: selection, signal: runSignal, checkModel, observer: transcript.observed, writingRules,
 				reviewTool: reviewModels ? async (operation, _signal, approvalId) => {
@@ -525,7 +530,11 @@ async function runTask(
 				};
 			}
 			if ((!sideSnapshot || side) && intent !== 'review') {
-				const history = child || generic ? [] : runsAfterManualCompaction(modelHistory);
+				const checkpointRuns = runsAfterManualCompaction(modelHistory);
+				// 独立目录工作区只继承同一目录的历史检查点；同一目录跨日只追加，切换目录后不沿用旧目录的开场。
+				const history = child ? [] : generic
+					? sideSnapshot || side || delivery ? [] : checkpointRuns.filter((run) => run.request.workspace?.mode === 'directory' && run.request.workspace.path === workspace.path)
+					: checkpointRuns;
 				ctx.promptContext = createRunPromptContext(history, restored?.run, (checkpoint) => side ? Promise.resolve() : child
 					? child.append([{ type: 'prompt-context', taskId: task.id, checkpoint }])
 					: conversations.append(conversationId, [{ type: 'prompt-context', taskId: task.id, checkpoint }]));
@@ -551,6 +560,61 @@ async function runTask(
 			ctx.recordStream = side ? undefined : child
 				? (batch) => child.append([{ type: 'stream', taskId: task.id, batch }])
 				: (batch) => conversations.append(conversationId, [{ type: 'stream', taskId: task.id, batch }]);
+			// 跨轮工具声明窗口只取当前仍可见的记录：手动摘要之前、改写或分叉边界之外的不沿用；续做时带上被续做那一轮自己的。
+			// 已交付的记忆提醒、共享待办、附带材料、技能正文与 MCP 参考块取同一范围，按任务编号分组。
+			const deliveredRuns = [...runsAfterManualCompaction(modelHistory), ...(restored ? [loaded.runs.at(-1)!] : [])];
+			ctx.savedToolWindows = deliveredRuns.flatMap((run) => run.toolWindows ?? []);
+			ctx.recordToolWindow = (window) => conversations.append(conversationId, [{ type: 'tool-window', taskId: task.id, window }]);
+			if (sharedChat) {
+				// 续做时沿用被续做那一轮自己的记录：内容不变就不重复写。
+				const own = restored ? loaded.runs.at(-1)?.deliveries : undefined;
+				const seeded = (kind: 'tasks' | 'materials' | 'skills' | 'mcp' | 'recall' | 'directory-rules' | 'images' | 'knowledge' | 'memory-receipts' | 'receipt-fold') => {
+					const latest = latestDelivery(own, kind); return latest && contextDeliveryKey(latest);
+				};
+				ctx.delivered = {
+					saved: new Map(deliveredRuns.flatMap((run) => run.deliveries?.length ? [[run.state.taskId, run.deliveries] as const] : [])),
+					record: (deliveries) => conversations.append(conversationId,
+						deliveries.map((delivery) => ({ type: 'context-delivery', taskId: task.id, delivery }))),
+					...(own?.length && { committed: { tasks: seeded('tasks'), materials: seeded('materials'), skills: seeded('skills'), mcp: seeded('mcp'),
+						recall: seeded('recall'), 'directory-rules': seeded('directory-rules'), images: seeded('images'), knowledge: seeded('knowledge'),
+						'memory-receipts': seeded('memory-receipts'), 'receipt-fold': seeded('receipt-fold') } }),
+				};
+			}
+			// 主会话前缀稳定性诊断与缓存保温状态记录：子代理、侧聊与笔记审查隔离，不共享基准。
+			if (!child && !side && !sideSnapshot && intent !== 'review') {
+				let latestBaseline = loaded.prefixBaseline;
+				let hadInvalid = loaded.hadInvalidPrefixBaseline;
+				let hasPrior = loaded.hasPriorMainRequest;
+				let latestWarming = loaded.lastCacheWarming;
+				let latestWarmedAt = loaded.lastWarmedAt;
+				let latestDispatchAt = loaded.prefixDispatchAt ?? loaded.prefixBaseline?.at;
+				ctx.prefixStability = {
+					sessionId: conversationId,
+					get previousBaseline() { return latestBaseline; },
+					get hadInvalidBaseline() { return hadInvalid; },
+					get hasPriorHistory() { return hasPrior; },
+					get previousWarming() { return latestWarming; },
+					get lastWarmedAt() { return latestWarmedAt; },
+					get lastDispatchAt() { return latestDispatchAt; },
+					onDispatch(at) {
+						latestDispatchAt = Math.max(latestDispatchAt ?? 0, at);
+					},
+					onBaselineCommitted(baseline) {
+						latestBaseline = baseline;
+						hadInvalid = undefined;
+						hasPrior = undefined;
+						latestWarming = undefined;
+					},
+					onWarmingEvent(event) {
+						latestWarming = event;
+						if (event.state === 'warmed') latestWarmedAt = Math.max(latestWarmedAt ?? 0, event.at);
+					},
+					canWarm: () => !delivery && !review && !task.request.goalRound
+						&& (canWarmConversation ? canWarmConversation(conversationId, runMode) : true),
+					recordDiagnostic: (diagnostic) => conversations.append(conversationId, [{ type: 'prefix-diagnostic', taskId: task.id, diagnostic }]),
+					recordWarming: (event) => conversations.append(conversationId, [{ type: 'cache-warming', taskId: task.id, event }]),
+				};
+			}
 			if (!side && !child) ctx.modelLogGroups = {
 				prepared: (snapshot, audit) => conversations.append(conversationId, [
 					{ type: 'request', taskId: task.id, snapshot }, { type: 'audit', taskId: task.id, audit },
@@ -751,10 +815,21 @@ async function runTask(
 			const resumedAt = restored ? priorRuns.findIndex(({ state }) => state.taskId === restored.run.state.taskId) : -1;
 			ctx.previousAttachmentVersions = previousAttachmentVersions(resumedAt >= 0 ? priorRuns.slice(0, resumedAt) : priorRuns);
 		}
+		// 续做时已交付的报告不再重新解析（解析入口已停用等）；读取入口仍要能按会话记录恢复。
+		if (ctx && restored && !ctx.attachmentReports
+			&& latestDelivery(restored.run.deliveries, 'materials')?.items.some((item) => item.kind === 'report' && item.readable?.length)) {
+			ctx.attachmentReports = new Map();
+		}
 		if (dialog && !child) {
 			const analyze = !sideSnapshot ? createDialogAttachmentAnalysis(attachmentCtx(), settings, models, documentItems, transcript.recordUsage,
 				transcript.previewUsage, restored ? observer.confirmResume : undefined) : undefined;
 			ctx.dialogAttachments = createDialogAttachments(ctx, app.vault.configDir, modelHistory.runs, analyze);
+		}
+		if (ctx && knowledge && !child && !side && !sideSnapshot && !delivery && intent === undefined
+			&& !task.request.automation && !task.request.goalRound && !task.request.subagentNotice
+			&& !task.request.conversationSource && task.request.target?.kind !== 'agent') {
+			ctx.knowledge = createKnowledgeRun(knowledge, ctx, app.vault.configDir);
+			if (task.request.knowledgeLookup) ctx.knowledgeCommand = createKnowledgeCommandCall(task.id, task.request);
 		}
 		const agent = runtime.createAgent(ctx, restored?.run.state);
 		state = await agent.loop.run(ctx, agent.state);
@@ -1012,7 +1087,7 @@ export function createSessionController(
 			try {
 				const run = launch(request.conversationId, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime,
 					conversations, selection, signal, activityObserver(bridge.observer, request.conversationId),
-					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.() }));
+					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(), canWarmConversation }));
 				void run.result.then((state) => bridge.finish(state), () => bridge.finish());
 				return 'started';
 			} catch {
@@ -1439,7 +1514,7 @@ export function createSessionController(
 			const kind = options.kind ?? parent?.conversationKind;
 			const scoped = createSideRuntime(id, options.parentId, options.model);
 			let mode = options.mode;
-			const referenceCount = sideReferenceCount(runs);
+			const referenceCount = sideReferenceCount(runs, sideSnapshot.workspace);
 			const approvedConnections = new Map<string, string | undefined>();
 			let parentDestination = activeFor(options.parentId)?.destination;
 			for (let i = parentCount - 1; !parentDestination && i >= 0; i--) parentDestination = runs[i]!.destination;
@@ -1664,7 +1739,7 @@ export function createSessionController(
 				const resolved = models?.prepareModel ? await prepareSelection(selection, signal) : selection;
 				return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), {
 					replaceFromTaskId, steering, managed, management, rememberConversation, executionMode: executionMode ?? savedMode(task.request.conversationId),
-					models, subagents, skills, goal, localState, annotations, saveApprovalMode, interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(),
+					models, subagents, skills, goal, localState, annotations, saveApprovalMode, interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(), knowledge, canWarmConversation,
 				});
 			}, replaceFromTaskId !== undefined);
 			return observeInteractiveTurn(submitted, request, interactiveTitle);
@@ -1715,7 +1790,7 @@ export function createSessionController(
 				return runTask(task, app, settings, runtime, conversations, selection, signal, activityObserver(observer, task.request.conversationId), {
 					managed, management, queued: { message, address, onStarted() { accepted = true; onStarted(); } }, steering, rememberConversation,
 					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode,
-					interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(),
+					interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(), knowledge, canWarmConversation,
 				});
 			});
 			return observeInteractiveTurn(submitted, message.request, interactiveTitle, () => accepted);

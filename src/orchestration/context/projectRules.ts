@@ -14,7 +14,15 @@ export function excludedProjectDirectory(name: string): boolean {
 	return excluded.has(name.toLowerCase());
 }
 
-export function createProjectRules(root: string, signal: AbortSignal, canRead: (path: string) => boolean) {
+export interface ProjectRules {
+	include(path: string, directory?: boolean): Promise<boolean>;
+	context(): string;
+	incomplete(): boolean;
+	entries?(): { folder: string; path: string; text: string }[];
+	inspectFolder?(folder: string): Promise<string | undefined>;
+}
+
+export function createProjectRules(root: string, signal: AbortSignal, canRead: (path: string) => boolean): ProjectRules {
 	const delivered = new Map<string, string>();
 	const acknowledged = new Set<string>();
 	const pending = new Map<string, Promise<string | undefined>>();
@@ -99,15 +107,16 @@ export function createProjectRules(root: string, signal: AbortSignal, canRead: (
 		return added;
 	}
 
+	const entries = () => [...delivered].sort(([left], [right]) => left.split(sep).length - right.split(sep).length)
+		.map(([folder, text]) => ({ folder, path: join(folder, filename), text }));
 	return {
 		include,
+		entries,
+		inspectFolder,
 		context() {
 			for (const folder of delivered.keys()) acknowledged.add(folder);
-			return [...delivered].sort(([left], [right]) => left.split(sep).length - right.split(sep).length)
-				.map(([, text]) => text).join('\n\n');
+			return entries().map(({ text }) => text).join('\n\n');
 		},
 		incomplete: () => incomplete,
 	};
 }
-
-export type ProjectRules = ReturnType<typeof createProjectRules>;

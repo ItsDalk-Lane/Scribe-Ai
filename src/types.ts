@@ -311,6 +311,8 @@ export interface ToolSpec {
 	description: string;
 	/** JSON Schema 形式的入参描述 */
 	inputSchema: Record<string, unknown>;
+	/** 重启后仍在重连的远端工具占位：保留原身份、顺序与定义指纹，不随请求发送声明。 */
+	pending?: { fingerprint: string; identity: { server: string; tool: string; connection: string } };
 }
 
 export interface ToolCall {
@@ -620,6 +622,8 @@ export interface ImageToolOutput {
 	content: string;
 	isError?: boolean;
 	images?: ImageContent[];
+	/** 与 images 对齐的原始来源；缺省的工具图片按会话缓存副本复核。 */
+	imageSources?: (ImageSourceMeta | undefined)[];
 	generatedMedia?: GeneratedMediaRef[];
 	generatedVideoJobId?: string;
 }
@@ -998,11 +1002,18 @@ export interface RunFailure {
 	retryLimit?: number;
 }
 
+export interface ImageSourceMeta {
+	kind: 'file' | 'cache' | 'url';
+	path: string;
+	/** 文件解析后的稳定位置（库内相对路径或绝对路径）；回放时用于确认仍是同一文件。 */
+	resolved?: string;
+}
+
 export type ImageReference =
-	| { kind: 'file'; path: string }
-	| { kind: 'vault-link'; path: string; sourcePath?: string }
-	| { kind: 'url'; path: string }
-	| { kind: 'pasted' | 'tool'; path: string };
+	| { kind: 'file'; path: string; fingerprint?: string; source?: ImageSourceMeta; replayCredential?: import('./orchestration/context/contextDelivery').SavedImageCredential }
+	| { kind: 'vault-link'; path: string; sourcePath?: string; fingerprint?: string; source?: ImageSourceMeta; replayCredential?: import('./orchestration/context/contextDelivery').SavedImageCredential }
+	| { kind: 'url'; path: string; source?: ImageSourceMeta; replayCredential?: import('./orchestration/context/contextDelivery').SavedImageCredential }
+	| { kind: 'pasted' | 'tool'; path: string; fingerprint?: string; source?: ImageSourceMeta; replayCredential?: import('./orchestration/context/contextDelivery').SavedImageCredential };
 
 export type ModelVideo = { mimeType: string } & ({ data: string; url?: never } | { url: string; data?: never });
 export type VideoSourceKind = 'file' | 'link';
@@ -1691,6 +1702,9 @@ export interface SavedRun {
 	historySummary?: HistorySummary;
 	runSummary?: RunSummary;
 	promptCheckpoints?: import('./orchestration/context/promptContext').PromptCheckpoint[];
+	toolWindows?: import('./tools/toolWindow').SavedToolWindow[];
+	/** 请求真正发出时交付的记忆提醒、共享待办、附带材料、技能正文与 MCP 参考块；丢失后可按当前授权与版本重建。 */
+	deliveries?: import('./orchestration/context/contextDelivery').SavedContextDelivery[];
 	videoItems?: SavedMediaAnalysisItem[];
 	videoAnalysis?: string;
 	videoAnalysisKeys?: string[];
@@ -2073,7 +2087,10 @@ export interface RunContext {
 	readFiles: Map<string, string>;
 	readDelivery: ReadDelivery;
 	history?: Message[];
-	historySources?: ReadonlyMap<Message, { source: CompactionSource; original?: Message; originals?: Message[] }>;
+	/** taskList 标出由已交付记录回放的共享待办段落；任务清单工具不可用时不再发送。 */
+	historySources?: ReadonlyMap<Message, { source: CompactionSource; original?: Message; originals?: Message[]; taskList?: import('./orchestration/context/promptXml').PromptSection }>;
+	/** 历史里已结束任务中连续、完整的调用与回执；只在确实需要压缩时才折成计数摘要。 */
+	receiptGroups?: readonly import('./orchestration/context/receiptProjection').CompletedReceiptGroup[];
 	agreements?: string[];
 	constraintLedger?: () => import('./orchestration/context/chatConstraints').ChatConstraint[];
 	softContextBytes?: number;

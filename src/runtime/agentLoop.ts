@@ -1,4 +1,6 @@
 import { askUserQuestionName } from '../tools/askUserQuestion';
+import { flushToolWindow, restoreToolWindowHost, type ToolWindowHost } from '../tools/toolWindow';
+import { flushDeliveries } from '../orchestration/context/contextDelivery';
 import { realpath } from 'node:fs/promises';
 import { clearProgramEvidence } from '../tools/programmaticRead';
 import { clearNoteEvidence } from '../tools/noteEvidence';
@@ -760,6 +762,9 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 			} finally {
 				clearProgramEvidence(ctx.readFiles);
 				clearNoteEvidence(task);
+				// 最后一拍没写成的窗口与已交付上下文在这里补写，必须早于本轮的结束记录。
+				await flushToolWindow(toolWindow);
+				await flushDeliveries(ctx.delivered);
 			}
 			return state;
 		},

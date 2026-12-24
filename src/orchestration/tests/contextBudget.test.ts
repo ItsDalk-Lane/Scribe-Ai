@@ -559,9 +559,10 @@ void test('manual compaction supplies the saved summary to the next model reques
 	}) };
 	const next: Message = { role: 'user', content: '代号和预算是多少？' };
 	const request = await context.build(ctx, [next], dialogBudget(5_000));
-	assert.equal(request.messages.length, 1);
+	assert.equal(request.messages.length, 2);
 	assert.equal(request.messages[0]?.role, 'user');
-	assert.match(promptText(request.messages[0]), /^代号和预算是多少？[\s\S]*reference only[\s\S]*代号青鹭-481，预算 42 元/u);
+	assert.match(promptText(request.messages[0]), /reference only[\s\S]*代号青鹭-481，预算 42 元/u, '手动摘要独立固定在保留历史之前');
+	assert.equal(request.messages[1], next);
 	assert.doesNotMatch(JSON.stringify(request), /尚未经整理的原始对话/u);
 	const budget = inputBytes(await context.build(runContext(), [next], dialogBudget(5_000)));
 	assert.deepEqual((await context.build(ctx, [next], budget)).messages, [next]);

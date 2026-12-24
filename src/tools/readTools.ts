@@ -138,7 +138,8 @@ async function prepareRead(args: ReadInput, ctx: ToolContext, localReadOnly = fa
 	}
 	if (ctx.task.request.refs.some((ref) => ref.pastedImage && !ref.lines && ref.path === file)) {
 		if (args.offset !== undefined || args.limit !== undefined) throw new Error('Omit line numbers when reading images.');
-		return { run: async () => ({ kind: 'image', content: 'Read the screenshot attached to the task.', image: await readCachedImage(ctx.vaultRoot ?? ctx.cwd, file, ctx.signal) }) };
+		return { run: async () => ({ kind: 'image', content: 'Read the screenshot attached to the task.',
+			image: await readCachedImage(ctx.vaultRoot ?? ctx.cwd, file, ctx.signal), source: { kind: 'cache', path: file } }) };
 	}
 	if (/^https?:\/\//iu.test(file)) {
 		const { permissions, signal } = ctx;
@@ -152,7 +153,7 @@ async function prepareRead(args: ReadInput, ctx: ToolContext, localReadOnly = fa
 			}),
 			async run() {
 				if (!permissions.canSendOutbound()) throw new Error('This task cannot download remote images.');
-				return { kind: 'image', content: `Read remote image: ${url.origin}`, image: await readRemoteImage(url, signal, true, undefined, ctx.diagnosticOwner ?? ctx.task.request.conversationId, () => checkOutbound(ctx)) };
+				return { kind: 'image', content: `Read remote image: ${url.origin}`, image: await readRemoteImage(url, signal, true, undefined, ctx.diagnosticOwner ?? ctx.task.request.conversationId, () => checkOutbound(ctx)), source: { kind: 'url', path: url.href } };
 			},
 		};
 	}
@@ -205,7 +206,8 @@ async function prepareRead(args: ReadInput, ctx: ToolContext, localReadOnly = fa
 				if (selection || args.offset !== undefined || args.limit !== undefined) throw new Error('Reading an image requires access to the whole file. Omit line numbers.');
 				const data = await readImageFile(path, ctx.signal);
 				assertReadAccess(ctx, path, 1);
-				return { kind: 'image', content: `Read image: ${path.displayPath}`, image: data };
+				return { kind: 'image', content: `Read image: ${path.displayPath}`, image: data,
+					source: { kind: 'file', path: file, resolved: path.vaultPath ?? path.absolutePath } };
 			}
 			const requestedStart = Math.max(offset, 1);
 			const start = Math.max(requestedStart, selection?.[0] ?? 1);

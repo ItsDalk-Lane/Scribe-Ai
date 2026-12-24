@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { isGeneratedMediaCachePath, isGeneratedVideoJobId, scribeConversationPaths } from '../../orchestration/storage/paths';
 import { resolveGeneratedMediaPath } from '../../orchestration/storage/generatedMedia';
 import { MAX_IMAGES, MAX_REQUEST_IMAGE_BYTES, saveCachedImage } from './imageData';
@@ -17,12 +18,14 @@ async function deliverImages(output: ImageToolOutput, ctx: DeliveryContext, cach
 		const location = { cacheDirectory: cacheDirectory ?? scribeConversationPaths(ctx.vaultRoot ?? ctx.cwd).conversations,
 			conversationId: ctx.task.request.conversationId, subagentId: ctx.subagentId };
 		let available = MAX_REQUEST_IMAGE_BYTES;
-		for (const image of output.images.slice(0, MAX_IMAGES)) {
+		for (const [index, image] of output.images.slice(0, MAX_IMAGES).entries()) {
 			const size = Buffer.byteLength(image.data, 'base64');
 			if (size > available) break;
 			try {
-				const path = await saveCachedImage(ctx.vaultRoot ?? ctx.cwd, location, Buffer.from(image.data, 'base64'), 'image');
-				imageRefs.push({ kind: 'tool', path });
+				const bytes = Buffer.from(image.data, 'base64');
+				const path = await saveCachedImage(ctx.vaultRoot ?? ctx.cwd, location, bytes, 'image');
+				const source = output.imageSources?.[index] ?? { kind: 'cache' as const, path };
+				imageRefs.push({ kind: 'tool', path, fingerprint: createHash('sha256').update(bytes).digest('hex'), source });
 				available -= size;
 			} catch { /* Keep the text result even if an image cannot be cached. */ }
 			signal.throwIfAborted();

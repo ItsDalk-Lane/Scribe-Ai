@@ -25,6 +25,10 @@ export interface SelectedNote {
 	annotationCount?: number;
 	page?: FileReadPage;
 	beforeSend(this: void): Promise<void>;
+	/** 已交付内容的版本：整份笔记的内容指纹与实际附带的行选区，供之后的请求按版本复核回放。 */
+	version?: { fingerprint: string; lines?: [number, number]; annotations?: string };
+	/** 数据样本依据的文件及内容指纹。 */
+	sources?: { path: string; fingerprint: string }[];
 }
 
 // 明确全目录的计算有时也会限定哪些记录参与结果。只有能确定是记录条件时才展示结构。
@@ -100,7 +104,8 @@ export async function* selectedDataShapes(ctx: RunContext, app: App): AsyncGener
 	let bytes = 64 * 1024, room = 2048;
 	const seen = new Set<string>();
 	const groups = new Map<string, { path: string; table: string; delimiter?: string; hint?: string;
-		scale: ReturnType<typeof observedScale>; checks: SelectedNote['beforeSend'][]; rows: number; rejected: number }>();
+		scale: ReturnType<typeof observedScale>; checks: SelectedNote['beforeSend'][]; rows: number; rejected: number;
+		sources: { path: string; fingerprint: string }[] }>();
 	const { refs, folder, sampled } = await dataReferences(ctx, app);
 	const objective = calculationPurpose(instruction);
 	for (const ref of refs) {
@@ -121,13 +126,14 @@ export async function* selectedDataShapes(ctx: RunContext, app: App): AsyncGener
 			const key = JSON.stringify({ format, possibleLayout, firstRecord, uniform });
 			const group = groups.get(key) ?? { path, table: format, hint: uniform ? nestedArrayHint(format, firstRecord) : undefined,
 				scale: observedScale(objective, firstRecord), delimiter: possibleLayout?.delimiter,
-				checks: new Array<SelectedNote['beforeSend']>(), rows: 0, rejected: 0 };
+				checks: new Array<SelectedNote['beforeSend']>(), rows: 0, rejected: 0, sources: [] };
 			group.scale.add(parsed);
 			groups.set(key, group);
 			seen.add(path);
 			group.rows += parsed.rows.length;
 			group.rejected += parsed.issues.length;
 			const fingerprint = fileFingerprint(content);
+			group.sources.push({ path, fingerprint });
 			group.checks.push(async () => {
 				if (folder) await recheckToolPath(local, folder, 'read');
 				const file = await recheckToolPath(local, target, 'read');
@@ -160,7 +166,7 @@ export async function* selectedDataShapes(ctx: RunContext, app: App): AsyncGener
 		const size = Buffer.byteLength(text);
 		if (size > room) continue;
 		room -= size;
-		yield { path: group.path, section: { tag: 'reference-material', text }, async beforeSend() {
+		yield { path: group.path, section: { tag: 'reference-material', text }, sources: group.sources, async beforeSend() {
 			for (const check of group.checks) await check();
 		} };
 	}
@@ -218,7 +224,7 @@ export async function* selectedNotes(ctx: RunContext, app: App): AsyncGenerator<
 				throw new SkillAccessChangedError('发送前所选笔记的授权、位置或内容已变化。');
 			};
 			if (Buffer.byteLength(content) > maxNoteBytes && (!lines || Buffer.byteLength(lines.join('\n')) > maxNoteBytes)) {
-				if (annotations) yield { section: { tag: 'selected-material', text: annotations }, path, annotationCount, beforeSend };
+				if (annotations) yield { section: { tag: 'selected-material', text: annotations }, path, annotationCount, beforeSend, version: { fingerprint, annotations } };
 				continue;
 			}
 			const body = lines ? lines.join('\n') : content;
@@ -229,7 +235,8 @@ export async function* selectedNotes(ctx: RunContext, app: App): AsyncGenerator<
 				source: { kind: 'file', path, fingerprint: fileFingerprint(body) } };
 			const lineCount = allLines.length;
 			const page: FileReadPage | undefined = range ? undefined : { path: target.absolutePath, fingerprint, start: 0, end: lineCount, lineCount };
-			yield { section, page, path, annotationCount, ...(annotations && { annotations: { tag: 'selected-material', text: annotations } }), beforeSend };
+			yield { section, page, path, annotationCount, ...(annotations && { annotations: { tag: 'selected-material', text: annotations } }), beforeSend,
+				version: { fingerprint, ...(selectedLines && { lines: selectedLines }) } };
 		} catch {
 			ctx.signal.throwIfAborted();
 		}

@@ -1,8 +1,9 @@
-import { insertPromptCheckpoints, omitProgressUpdate } from './promptContext';
-import { completedReceiptGroups } from './receiptProjection';
-import { promptMessage } from './promptXml';
+import { checkpointAnchor, insertPromptCheckpoints, omitProgressUpdate } from './promptContext';
+import { savedTaskChain } from './contextDelivery';
+import { completedReceiptGroups, foldCompletedReceipts, type CompletedReceiptGroup } from './receiptProjection';
+import { promptMessage, type PromptSection } from './promptXml';
 import { Buffer } from 'node:buffer';
-import { isSkillReadResult } from '../../tools/skillTools';
+import { isSkillReadResult, omittedSkillContent } from '../../tools/skillTools';
 import type { CompactionSource, ConversationSnapshot, Message, RunContext, SavedRun, ToolCall } from '../../types';
 
 export function historyAfterFreshPlan(snapshot: ConversationSnapshot): ConversationSnapshot {
@@ -89,7 +90,11 @@ function unavailableResult(run: SavedRun, call: ToolCall, inProgress: boolean): 
 }
 
 function shouldLabelWorkspace(run: SavedRun, path?: string, active?: import('../../types').Workspace): boolean {
-	return Boolean(path && (active?.mode === 'directory' || run.request.workspace?.mode === 'directory'));
+	if (!path) return false;
+	const runDirectory = run.request.workspace?.mode === 'directory';
+	// 独立目录工作区的首次交付已在开场快照写明来源；只有与当前工作区不同（切换后）才标明旧路径归属。
+	if (!active) return runDirectory;
+	return (runDirectory || active.mode === 'directory') && path !== active.path;
 }
 
 function replayRunMessages(run: SavedRun) {
@@ -124,16 +129,16 @@ function replayRunMessages(run: SavedRun) {
 function withHistoryRules(run: SavedRun, projected: Message[], labelOrigin: boolean) {
 	const checkpoints = run.promptCheckpoints;
 	return checkpoints?.length
-		? insertPromptCheckpoints(projected, checkpoints, item => item.after > 0
+		? insertPromptCheckpoints(projected, checkpoints, item => item.after > 0 && item.key !== 'memory-index'
 			&& (!labelOrigin || !['rules', 'session', 'session-supplement'].includes(item.key)))
 		: projected;
 }
 
 /** 侧聊沿用打开时的父对话边界。保留全部资料，复用同一套补写与规则定位逻辑，无需建立出处表。 */
-export function sideReferenceCount(runs: SavedRun[]): number {
+export function sideReferenceCount(runs: SavedRun[], activeWorkspace?: import('../../types').Workspace): number {
 	let count = 0;
 	for (const run of runs) {
-		const labelOrigin = shouldLabelWorkspace(run, run.request.workspace?.path);
+		const labelOrigin = shouldLabelWorkspace(run, run.request.workspace?.path, activeWorkspace);
 		const messages = replayRunMessages(run);
 		// 未插入规则时，进度文字等内容的变化不影响消息数。
 		const visible = run.promptCheckpoints?.length
@@ -143,10 +148,17 @@ export function sideReferenceCount(runs: SavedRun[]): number {
 	return count;
 }
 
-/** 恢复对话上下文，并从用户原始指令保留明确约定。 */
-export function conversationHistory(snapshot: ConversationSnapshot, preserveMaterials = false, activeWorkspace?: import('../../types').Workspace, vaultRoot?: string): Pick<RunContext, 'history' | 'historySources' | 'agreements' | 'manualSummary'> {
+/**
+ * 恢复对话上下文，并从用户原始指令保留明确约定。
+ * replayTasks：主聊天按会话记录回放已交付的共享待办——完整清单回到当轮首条用户消息，增量回到它依据的工具批次之后。
+ * deferFolding：主聊天里已结束任务中连续、完整的调用与回执原样进入历史，只登记为可折叠的段，是否折成计数摘要由组装时按实际预算决定；
+ * 其余不跨轮回放的场景沿用原来的做法，一律折叠。
+ */
+export function conversationHistory(snapshot: ConversationSnapshot, preserveMaterials = false, activeWorkspace?: import('../../types').Workspace, vaultRoot?: string,
+	replayTasks = false, deferFolding = false): Pick<RunContext, 'history' | 'historySources' | 'agreements' | 'manualSummary' | 'manualSummaryBoundary' | 'receiptGroups'> {
 	const agreements: string[] = [];
 	const historySources = new Map<Message, { source: CompactionSource; original?: Message; originals?: Message[] }>();
+	const receiptGroups: CompletedReceiptGroup[] = [];
 	const cutoff = preserveMaterials ? -1 : compactionIndex(snapshot);
 	const history: Message[] = [];
 	for (let index = 0; index < snapshot.runs.length; index++) {
@@ -172,14 +184,25 @@ export function conversationHistory(snapshot: ConversationSnapshot, preserveMate
 		const positions = withRules === projected ? undefined : new Map<Message, number>();
 		if (positions) for (let i = 0; i < projected.length; i++) positions.set(projected[i]!, i);
 		const start = history.length;
-		const append = (message: Message, position?: number) => {
+		const append = (message: Message, position?: number, taskList?: PromptSection) => {
 			if (!preserveMaterials && message.subagentActivity) return;
 			const source = position !== undefined && position < run.state.messages.length
 				? { taskId: run.state.taskId, messageIndex: position }
 				: { taskId: run.state.taskId, derivedIndex: history.length - start };
 			historySources.set(message, { source,
-				original: source.messageIndex === undefined ? undefined : run.state.messages[source.messageIndex] });
+				original: source.messageIndex === undefined ? undefined : run.state.messages[source.messageIndex],
+				...(taskList && { taskList }) });
 			history.push(message);
+		};
+		const tasks = replayTasks ? savedTaskChain(run.deliveries) : undefined;
+		const updates = tasks?.updates ?? [];
+		let nextUpdate = 0;
+		// 增量跟在它依据的消息（连同其后连续的工具回执）之后，不拆工具批次；可折叠的回执段以它覆盖的最后一条为准。
+		const settle = (through: number) => {
+			while (nextUpdate < updates.length && checkpointAnchor(messages, updates[nextUpdate]!.after) <= through + 1) {
+				append(promptMessage(updates[nextUpdate]!.section), undefined, updates[nextUpdate]!.section);
+				nextUpdate++;
+			}
 		};
 		if (origin) append(promptMessage({ tag: 'reference-material', text: change + origin }));
 		const groups = !preserveMaterials && !run.partial
@@ -187,22 +210,36 @@ export function conversationHistory(snapshot: ConversationSnapshot, preserveMate
 			? completedReceiptGroups(withRules) : undefined;
 		for (let i = 0; i < withRules.length; i++) {
 			const group = groups?.get(i);
+			// 可折叠的回执段只登记、不改动：成员照常逐条入列，共享待办的增量仍跟在它依据的那一批之后；折叠只在实际需要压缩时发生。
+			const end = group?.end ?? i + 1;
+			const derived: number[] = [];
+			for (let j = i; j < end; j++) {
+				const message = withRules[j]!;
+				const position = positions ? positions.get(message) : j;
+				derived.push(history.length - start);
+				// 已交付的完整清单仍挂在当轮首条用户消息上。
+				const base = tasks?.base && position === 0 && message.role === 'user' ? tasks.base : undefined;
+				append(base ? { ...message, promptSections: [...message.promptSections ?? [], base] } : message, position, base);
+				if (position !== undefined) settle(position);
+			}
 			if (group) {
 				const originals: Message[] = [];
-				for (let j = i; j < group.end; j++) {
+				for (let j = i; j < end; j++) {
 					const index = positions ? positions.get(withRules[j]!) : j;
 					if (index !== undefined && run.state.messages[index]) originals.push(run.state.messages[index]);
 				}
-				historySources.set(group.summary, {
-					source: { taskId: run.state.taskId, derivedIndex: history.length - start }, originals,
-				});
-				history.push(group.summary);
-				i = group.end - 1;
-				continue;
+				receiptGroups.push({ messages: withRules.slice(i, end), derived, originals, summary: group.summary,
+					source: { taskId: run.state.taskId, derivedIndex: derived[0]! } });
 			}
-			const message = withRules[i]!;
-			append(message, positions ? positions.get(message) : i);
+			i = end - 1;
 		}
+		settle(messages.length);
 	}
-	return { history, historySources, agreements, manualSummary: cutoff >= 0 ? snapshot.manualCompaction?.text : undefined };
+	const projected = { historySources, agreements, manualSummary: cutoff >= 0 ? snapshot.manualCompaction?.text : undefined,
+		manualSummaryBoundary: cutoff >= 0 ? snapshot.manualCompaction?.throughTaskId : undefined };
+	if (!receiptGroups.length) return { ...projected, history };
+	if (deferFolding) return { ...projected, history, receiptGroups };
+	const folded = foldCompletedReceipts(history, receiptGroups)!;
+	for (const [message, entry] of folded.sources) historySources.set(message, entry);
+	return { ...projected, history: folded.history };
 }

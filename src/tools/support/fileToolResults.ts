@@ -10,18 +10,21 @@ export const filePageSchema = objectSchema({
 export const imageContentSchema = objectSchema({ type: { const: 'image' }, mimeType: text, data: text }, ['type', 'mimeType', 'data']);
 
 // 只有实际包含完整行的文本页或空文件能携带候选凭据，普通文字和图片没有这个字段。
+const imageSourceSchema = objectSchema({ kind: { enum: ['file', 'cache', 'url'] }, path: text, resolved: text }, ['kind', 'path']);
+
 export const readResultSchema = {
 	oneOf: [
 		text,
 		objectSchema({ kind: { const: 'page' }, content: text, range: filePageSchema }, ['kind', 'content', 'range']),
-		objectSchema({ kind: { const: 'image' }, content: text, image: imageContentSchema }, ['kind', 'content', 'image']),
+		objectSchema({ kind: { const: 'image' }, content: text, image: imageContentSchema, source: imageSourceSchema }, ['kind', 'content', 'image']),
 	],
 } as const;
 export type ReadResult = InferSchema<typeof readResultSchema>;
 
 export function renderRead(result: ReadResult) {
 	if (typeof result === 'string') return result;
-	if (result.kind === 'image') return Promise.resolve({ content: result.content, images: [result.image] });
+	if (result.kind === 'image') return Promise.resolve({ content: result.content, images: [result.image],
+		...(result.source && { imageSources: [result.source] }) });
 	const { start, end, lineCount } = result.range;
 	if (start > end || end > lineCount || (start === end && lineCount !== 0)) {
 		throw new Error('Read range inconsistent with file line count.');

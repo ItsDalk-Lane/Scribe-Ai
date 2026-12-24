@@ -46,6 +46,14 @@ export function isPromptCheckpoint(value: unknown): value is PromptCheckpoint {
 		&& (section.source === undefined || validSource(section.source))
 		&& (section.sources === undefined || (Array.isArray(section.sources) && section.sources.length <= 64
 			&& section.sources.every(validSource)))
+		&& (section.catalog === undefined || (Array.isArray(section.catalog) && section.catalog.length <= 512
+			&& section.catalog.every((item: unknown) => {
+				if (!item || typeof item !== 'object') return false;
+				const entry = item as { id?: unknown; version?: unknown; projectScoped?: unknown };
+				return typeof entry.id === 'string' && entry.id.length > 0 && entry.id.length <= 4_096
+					&& typeof entry.version === 'string' && /^[a-f0-9]{32,64}$/u.test(entry.version)
+					&& (entry.projectScoped === undefined || typeof entry.projectScoped === 'boolean');
+			})))
 		&& (section.scopePath === undefined || (key === 'active-note' && typeof section.scopePath === 'string'
 			&& section.scopePath.length <= 4_096 && relativeVaultPath(section.scopePath)));
 }
@@ -119,6 +127,10 @@ export function createRunPromptContext(
 	const previousNotes = noteReceipts(restored ?? history.at(-1));
 	const past = history.flatMap(({ promptCheckpoints }) => promptCheckpoints ?? []).filter((item) => !isSelectedNoteReceipt(item));
 	const committed = (restored?.promptCheckpoints ?? []).filter((item) => !isSelectedNoteReceipt(item));
+	// 每条已落盘检查点属于哪一轮：按「原任务 + 位置」核对已交付上下文时要用，本轮新组装的还没有归属。
+	const owners = new WeakMap<PromptCheckpoint, string>();
+	for (const run of history) for (const item of run.promptCheckpoints ?? []) owners.set(item, run.state.taskId);
+	for (const item of committed) owners.set(item, restored!.state.taskId);
 	const sentNotes = new Set(noteReceipts(restored).map(({ path, fingerprint }) => JSON.stringify([path, fingerprint])));
 	const noteOffers = new WeakMap<Message, PromptSection[]>();
 	const deliveredNotes = (restored?.promptCheckpoints ?? []).filter(isSelectedNoteReceipt);
@@ -152,6 +164,7 @@ export function createRunPromptContext(
 				sentNotes.add(entry);
 			}
 		},
+		ownerOf: (item: PromptCheckpoint) => owners.get(item),
 		updates(values: PromptCheckpoint[]) {
 			return values.filter((item) => isPromptCheckpoint(item) && latest.get(item.key) !== versionOf(item.section));
 		},
@@ -162,6 +175,12 @@ export function createRunPromptContext(
 				committed.push(item);
 				latest.set(item.key, versionOf(item.section));
 			}
+		},
+		/** 同样内容在新位置再交付一次（例如 MCP 参考块的增量与此前某一块一字不差）：检查点照常落盘，不受“与最近一次相同就不记”的去重影响。 */
+		async repeat(item: PromptCheckpoint) {
+			if (committed.some((saved) => saved.key === item.key && saved.after === item.after && saved.section.text === item.section.text)) return;
+			await save(item);
+			committed.push(item);
 		},
 	};
 }

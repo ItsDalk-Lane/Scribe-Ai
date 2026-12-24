@@ -6,6 +6,7 @@ import { Buffer } from 'node:buffer';
 import { setTimeout, clearTimeout } from 'node:timers';
 import { normalizeSubagentSettings, BUILTIN_SUBAGENT_ROLES } from '../settings/subagentSettings';
 import { historicalMessages, manualSummaryContext } from '../context/conversationHistory';
+import { foldCompletedReceipts } from '../context/receiptProjection';
 import { validGoalRef } from '../../interaction/chatGoal';
 import { replayConversation } from '../storage/taskStore';
 import { canResumeRun, pauseRun, wasSharedRef } from '../runResume';
@@ -19,7 +20,7 @@ import type {
 } from '../../types';
 
 type Model = RunContext['model'];
-type OriginatingRun = Pick<RunContext, 'task' | 'model' | 'history' | 'manualSummary' | 'signal' | 'permissions' | 'skillRun' | 'observer' | 'checkModel' | 'constraintLedger'>;
+type OriginatingRun = Pick<RunContext, 'task' | 'model' | 'history' | 'receiptGroups' | 'manualSummary' | 'signal' | 'permissions' | 'skillRun' | 'observer' | 'checkModel' | 'constraintLedger'>;
 type StartRecord = Extract<SubagentRecord, { kind: 'create' }>;
 type Submission = Extract<SubagentRecord, { kind: 'submission' }>;
 type RunEntry = Extract<SubagentRecord, { kind: 'run' }>['entry'];
@@ -1098,9 +1099,11 @@ export function createSubagentController(
 				...(priced && model.model === priced.model && { fallbackModel: caller.model }) };
 			identity.agentPath = agentPath(group, agentId, identity.name, identity.id);
 			const state = current();
+			// 主聊天的可折叠回执段只在放不下时才折叠；子助手继承的历史不属于主聊天的回放，沿用原来的做法一律折成计数摘要。
+			const inherited = caller.receiptGroups?.length ? foldCompletedReceipts(caller.history ?? [], caller.receiptGroups)?.history ?? caller.history ?? [] : caller.history ?? [];
 			const history = !planning() && input.fork_turns === 'all' ? historicalMessages([
 				...(caller.manualSummary ? [{ role: 'user' as const, content: manualSummaryContext(caller.manualSummary) }] : []),
-				...caller.history ?? [], ...(state?.messages ?? []).filter((message) => !message.incomplete),
+				...inherited, ...(state?.messages ?? []).filter((message) => !message.incomplete),
 			]) : undefined;
 			// 当前批次的工具仍在运行，分支仅带走已有配对结果的消息。
 			if (history && state?.pendingCalls.length) {
