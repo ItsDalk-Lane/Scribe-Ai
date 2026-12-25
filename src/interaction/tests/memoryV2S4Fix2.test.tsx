@@ -40,7 +40,7 @@ void test('S4-FIX2-UI1：旧格式写入反馈只读，V2 写入反馈保留撤�
 	const rows = within(view.container).getAllByRole('button', { name: 'Undo' });
 	assert.equal(rows.length, 1, '仅新格式 V2 反馈保留撤销按钮，旧反馈只读');
 	const text = view.container.textContent ?? '';
-	assert.match(text, /Saved to long-term memory/u);
+	assert.match(text, /Saved to memory/u);
 	assert.equal(text.includes('u_abc123'), false);
 });
 

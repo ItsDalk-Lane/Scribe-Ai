@@ -303,7 +303,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		retrieval.onSourceAccessChanged = async () => {
 			if (!lifetime.active('v2')) return;
 			try { await activeV2.handleSourcePreferencesChanged(); }
-			catch (error) { console.error('Scribe Ai 记忆 V2 来源排除同步失败。', error); }
+			catch (error) { console.error('Scribe Ai 记忆来源排除同步失败。', error); }
 		};
 	}
 	const knowledge = createKnowledgeHost({

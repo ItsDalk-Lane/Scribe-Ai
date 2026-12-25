@@ -1,4 +1,3 @@
-import { unquotedInstruction } from '../memory/userText';
 import type {
 	MemoryV2EntryKind, MemoryV2GrantEvaluation, MemoryV2GrantEvaluationInput, MemoryV2Purpose, MemoryV2PurposeEvaluation,
 	MemoryV2PurposeGrant, MemoryV2RecipientBinding, MemoryV2RecipientInput, MemoryV2ScopeType, MemoryV2TaskGrant,
@@ -41,10 +40,17 @@ export function entryPolicy(entry: MemoryV2EntryKind): EntryPolicy {
 				recallScopes: ['personal', 'workspace', 'conversation'],
 				writeScopes: [], tools: { query: false, write: false }, deepAllowed: false, autoLearnAllowed: false,
 			};
+		case 'side':
+		case 'subagent':
+			// 侧聊与子代理只读：沿用主对话的读取范围并可查询，不带写入、深度回忆与自动学习。
+			return {
+				residentScopes: ['personal', 'workspace', 'conversation'], recallScopes: ['personal', 'workspace', 'conversation'],
+				writeScopes: [], tools: { query: true, write: false }, deepAllowed: false, autoLearnAllowed: false,
+			};
 		default:
 			return emptyPolicy();
+		}
 	}
-}
 
 export function normalizeBaseUrl(raw: string | undefined): string {
 	const value = typeof raw === 'string' ? raw.trim() : '';
@@ -81,22 +87,6 @@ export function recipientMatches(a: MemoryV2RecipientBinding | undefined, b: Mem
 		&& a.baseUrl === b.baseUrl && a.fingerprint === b.fingerprint;
 }
 
-/** 本地识别“本轮不用记忆”等明确要求；引号、代码块和附件文本不能成为禁用指令。 */
-export function isRoundMemoryDisabled(raw: string | undefined): boolean {
-	if (!raw) return false;
-	const text = unquotedInstruction(raw).trim()
-		.replaceAll('輪','轮').replaceAll('這','这').replaceAll('別','别').replaceAll('關閉','关闭')
-		.replaceAll('長期','长期').replaceAll('記憶','记忆');
-	if (!text) return false;
-	const subject = /(?:本轮|这次|此次|本次|这一轮)/u;
-	const disable = /(?:不用|不要用|别用|不使用|不要使用|关闭|禁用|停用|排除|别使用)/u;
-	const memory = /(?:长期)?记忆/u;
-	if (subject.test(text) && disable.test(text) && memory.test(text)
-		&& /(?:本轮|这次|此次|本次|这一轮)[^。！？\n]{0,16}(?:不用|不要用|别用|不使用|不要使用|关闭|禁用|停用|排除|别使用)[^。！？\n]{0,10}(?:长期)?记忆/u.test(text)) return true;
-	if (/\b(?:no|without|disable|skip)\s+(?:long-term\s+)?memory\b[^.!?\n]{0,30}\b(?:this\s+turn|this\s+time|now)\b/iu.test(text)) return true;
-	return false;
-}
-
 export interface AutoLearnRun {
 	state?: { status?: string; taskId?: string; messages?: unknown[] };
 	request?: {
@@ -128,7 +118,7 @@ export function userTurnDenied(messages:readonly unknown[]|undefined,learning=fa
 		const m=raw as import('../../types').Message|undefined;
 		if (m?.role!=='user'||m.conversationSource||m.local||m.subagentActivity||m.progressUpdate||m.taskPrompt?.notice||m.taskPrompt?.assignment) return false;
 		const grant=m.memoryV2Grant;
-		return m.memoryV2Disabled||m.memoryGrant?.allowed===false||isRoundMemoryDisabled(m.content)||
+		return m.memoryV2Disabled||m.memoryGrant?.allowed===false||
 			(grant && (grant.revokedAt!==undefined || grant.purposes?.read?.decision!=='allowed' ||
 				(learning && grant.purposes?.['auto-extract']?.decision!=='allowed')));
 	}));
@@ -143,7 +133,6 @@ export function autoLearnEligibility(run: AutoLearnRun | undefined, grant: Memor
 		return { eligible: false, reason: 'excluded-entry' };
 	}
 	if (request.memoryV2Disabled || request.memoryGrant?.allowed === false || userTurnDenied(run.state.messages,true)) return { eligible: false, reason: 'explicitly-denied' };
-	if (isRoundMemoryDisabled(request.instruction)) return { eligible: false, reason: 'explicitly-denied' };
 	const effectiveGrant = grant ?? request.memoryV2Grant;
 	if (effectiveGrant) {
 		const decision = effectiveGrant.purposes['auto-extract']?.decision;
@@ -166,7 +155,6 @@ export function historyRunEligibility(run: AutoLearnRun | undefined): AutoLearnD
 		return { eligible: false, reason: 'excluded-entry' };
 	}
 	if (request.memoryV2Disabled || request.memoryGrant?.allowed === false || userTurnDenied(run.state.messages,true)) return { eligible: false, reason: 'explicitly-denied' };
-	if (isRoundMemoryDisabled(request.instruction)) return { eligible: false, reason: 'explicitly-denied' };
 	const v2 = request.memoryV2Grant;
 	if (v2 && (v2.revokedAt!==undefined || v2.purposes?.read?.decision !== 'allowed' || v2.purposes?.['auto-extract']?.decision !== 'allowed')) {
 		return { eligible: false, reason: 'explicitly-denied' };

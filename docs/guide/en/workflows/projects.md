@@ -29,9 +29,9 @@ The chosen folder is the starting point for tool operations. Check permissions f
 
 If a rule is unreadable or too long, the model sees a warning at the end of the current request. Workspace changes are handled the same way. The opening message stays stable. Rule changes and revoked permissions take effect immediately.
 
-## Use the local knowledge base and memory V2
+## Use the local knowledge base and memory
 
-Manage the knowledge base under **Services**. Memory V2 lets you find original chat messages in a workspace. Legacy note settings only prefill the knowledge base scope, exclusions and embedding model.
+Manage the knowledge base under **Services**. Memory lets you find original chat messages in a workspace. Legacy note settings only prefill the knowledge base scope, exclusions and embedding model.
 
 1. **Prepare a knowledge base embedding model.** Embeddings represent text as vectors of numbers. The knowledge base combines keyword and vector matching.
    - Choose **Download** in **Advanced → Built-in models** to install Chinese BGE and the inference runtime (about 39 MB). After verification the model runs offline. Uninstall removes the downloaded files and stops model inference while keeping the indexes.
@@ -47,7 +47,7 @@ Manage the knowledge base under **Services**. Memory V2 lets you find original c
 5. **Maintain the index.** File changes trigger incremental updates that reuse unchanged passages and vectors. A temporarily unreadable folder keeps its index but drops out of search. Scan again when access returns. Confirmed deletions and explicit exclusions remove affected entries.
    - Choose **Pause**, **Resume** or **Retry failed** in settings. Changing the extraction model rebuilds knowledge structures. Changing the embedding model regenerates vectors. A rebuild can incur new charges.
    - **Clear and disable** keeps original files, exclusions, settings and downloaded models. The database lives at `.scribe-ai/knowledge/knowledge.sqlite`. Check sync settings because vectors may contain sensitive information.
-6. **Verify a chat message.** First enable vault memory V2 in the [memory center](memory-v2.md). Then enable **Chat originals** search and allow excerpts for the chat model. The deep model requires separate excerpt access. Searching messages needs no embedding model.
+6. **Verify a chat message.** First enable vault memory in the [memory center](memory-v2.md). Then enable **Chat originals** search and allow excerpts for the chat model. The deep model requires separate excerpt access. Searching messages needs no embedding model.
 
 ### Adjust extraction requests
 

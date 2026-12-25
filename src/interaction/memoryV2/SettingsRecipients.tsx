@@ -38,7 +38,7 @@ function material(purpose: Purpose) {
 
 export function unavailableReason(panel: SettingsPanel, purpose: Purpose) {
 	const group = purpose === 'deep' ? 'deep' : 'background';
-	if (!panel.view.library.masterEnabled) return ui('Long-term memory is off.', '长期记忆已关闭。', '長期記憶已關閉。');
+	if (!panel.view.library.masterEnabled) return ui('Memory is off.', '记忆已关闭。', '記憶已關閉。');
 	if (!selectedModel(panel.plugin, purpose)) return ui('No model selected. There is no fallback model.', '尚未选择模型，不会回退到其他模型。', '尚未選擇模型，不會改用其他模型。');
 	if (!publicRoute(actualRoute(panel, purpose))) return ui(
 		'Confirm the model and connection in model settings. The destination cannot be verified.',

@@ -93,7 +93,7 @@ type SideRuntime = ReturnType<typeof createSideRuntime> & {
 type SaveApprovalMode = (id: string, taskId: string, mode: ExecutionMode) => Promise<void>;
 type RunModels = Pick<ModelService, 'send' | 'contextLimits' | 'modelOrigin' | 'modelCapabilities' | 'modelType' | 'prepareModel' | 'withPreparedModels' | 'tracksDispatch'>
 	& Partial<Pick<ModelService, 'modelConnection' | 'cancelCacheWarming' | 'resetPrefixSession' | 'thinkingOptions'>>;
-const readOnlyTools = new Set([deferredSearchName, ...readOnlySkillTools, ...chatTaskReadTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName, programmaticReadName, ...subagentToolNames]);
+const readOnlyTools = new Set([deferredSearchName, ...readOnlySkillTools, ...chatTaskReadTools, 'Read', 'Glob', 'Grep', obsidianSearchToolName, programmaticReadName, 'SearchMemory', ...subagentToolNames]);
 
 interface Steering {
 	workspace?: Workspace;
@@ -185,7 +185,7 @@ async function runTask(
 	selection: RunContext['model'],
 	signal: AbortSignal,
 	observer: RunObserver,
-	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive, uiLanguage, knowledge, canWarmConversation, onReplaceFrom, memoryV2, memoryV2Owner }: {
+	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive, uiLanguage, knowledge, canWarmConversation, onReplaceFrom, memoryV2, memoryV2Owner, captureMemoryV2Grant }: {
 		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; sideSnapshot?: ConversationSnapshot;
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
@@ -196,6 +196,9 @@ async function runTask(
 		onReplaceFrom?: (conversationId: string) => Promise<void>;
 		memoryV2?: MemoryV2Service;
 		memoryV2Owner?: string;
+		/** 子代理运行入口捕获记忆授权；缺省时子代理不启用记忆。 */
+		captureMemoryV2Grant?: (request: TaskRequest, capturedBy: 'submit' | 'queue' | 'steer', destination?: QueuedModelDestination,
+			options?: { taskId?: string; parentGrant?: TaskRequest['memoryV2Grant']; workspace?: Workspace }) => Promise<TaskRequest['memoryV2Grant'] | undefined>;
 	} = {},
 ): Promise<RunState> {
 	const { providerId, model } = selection;
@@ -360,6 +363,14 @@ async function runTask(
 		if (generic && intent === 'review') throw new Error('笔记检查在通用工作区不可用。');
 		const cwd = generic ? workspace.path : vaultRoot;
 		task.request.workspace = workspace;
+		// 主模型派生子代理时启用的记忆：运行入口按子任务与其模型捕获授权，并受派生任务授权约束，只能收窄。
+		if (child && task.request.subagentMemory && memoryV2 && captureMemoryV2Grant) {
+			const parentGrant = await memoryV2.getGrant(task.request.subagentMemory.parentGrantId).catch(() => undefined);
+			// 沿用的本对话范围以数据库授权记录登记的会话为准，请求里的会话编号不一致时不启用。
+			if (parentGrant?.conversationId === task.request.subagentMemory.conversationId) {
+				await captureMemoryV2Grant(task.request, 'submit', route, { taskId: task.id, parentGrant, workspace });
+			}
+		}
 		if (steering) steering.workspace = workspace;
 		if (!dialog && skills && intent !== 'review') {
 			const activeNote = generic || child || sideSnapshot || delivery ? '' : undefined;
@@ -413,15 +424,19 @@ async function runTask(
 			if (interactive && !dialog && !generic && !intent && !task.request.goalRound
 				&& !task.request.conversationSource && !task.request.subagentNotice) ctx.automationDraft = true;
 			ctx.modelDestination = delivery?.route ?? route ?? queued?.message.destination;
-			if (memoryV2 && !child && !side && !sideSnapshot && !delivery
+			// 侧聊与子代理取得各自的授权后启用只读记忆，范围沿用主对话或派生任务所属对话；其余入口沿用原有限制。
+			const delegatedMemory = (side || child) && task.request.memoryV2Grant !== undefined;
+			if (memoryV2 && (delegatedMemory || (!child && !side && !sideSnapshot && !delivery
 				&& !ctx.subagentId && !ctx.isolatedAgent && intent !== 'review' && !task.request.goalRound
-				&& !task.request.conversationSource && !task.request.subagentNotice && !task.request.selection && !task.request.automation) {
-				const entry = entryForRequest(task.request as never);
+				&& !task.request.conversationSource && !task.request.subagentNotice && !task.request.selection && !task.request.automation))) {
+				const entry = side ? 'side' : child ? 'subagent' : entryForRequest(task.request as never);
 				const dialogEntry = entry === 'dialog' || task.request.conversationKind === 'dialog';
+				const scopeConversationId = task.request.sideChatParentId ?? task.request.subagentMemory?.conversationId;
 				const destination = ctx.modelDestination ?? queuedModelDestination(selection, models?.modelConnection);
 				const recipient = recipientFromDestination({ providerId: settings.providerId, model: settings.model }, destination);
 				const memoryContext: MemoryV2Context = {
 					actor: memoryV2Owner ?? '', entry, conversationId: task.request.conversationId,
+					...(scopeConversationId ? { scopeConversationId } : {}),
 					...(dialogEntry ? { conversationKind: 'dialog' as const } : { workspace }),
 					...(task.id ? { taskId: task.id } : {}),
 					targetVersion: targetVersionOf(task.request),
@@ -1031,7 +1046,9 @@ export function createSessionController(
 		deepOriginalAuthorized: memoryV2Active() && settings.memoryV2?.deep?.originalTextAuthorized === true,
 	}));
 	const memoryOwnerContext = () => localState?.memoryScope ?? '';
-	const memoryV2RunOptions = () => ({ memoryV2: memoryV2Active() ? memoryV2 : undefined, memoryV2Owner: memoryOwnerContext() });
+	const memoryV2RunOptions = () => ({
+		memoryV2: memoryV2Active() ? memoryV2 : undefined, memoryV2Owner: memoryOwnerContext(), captureMemoryV2Grant: captureV2ForRequest,
+	});
 	function markUnavailable(request:TaskRequest) {
 		request.memoryV2Disabled=true;
 		delete request.memoryV2Grant;
@@ -1041,7 +1058,7 @@ export function createSessionController(
 			!memoryV2Active()) target.memoryV2Disabled=true;
 	}
 	async function captureV2ForRequest(request: TaskRequest, capturedBy: 'submit' | 'queue' | 'steer', destination?: QueuedModelDestination, options: {
-		taskId?: string; parentGrant?: TaskRequest['memoryV2Grant']; narrowGrantIds?: string[]; roundText?: string;
+		taskId?: string; parentGrant?: TaskRequest['memoryV2Grant']; narrowGrantIds?: string[];
 		workspace?: Workspace; replace?: boolean; queueGrantMissing?: boolean;
 	} = {}) {
 		if (!memoryV2Active()) return undefined;
@@ -1061,7 +1078,6 @@ export function createSessionController(
 			...(options.taskId ? { taskId: options.taskId } : {}),
 			...(options.parentGrant ? { parentGrant: options.parentGrant, parentGrantId: options.parentGrant.id } : {}),
 			...(options.narrowGrantIds?.length ? { narrowGrantIds: options.narrowGrantIds } : {}),
-			...(options.roundText !== undefined ? { roundText: options.roundText } : {}),
 			...(options.queueGrantMissing ? { queueGrantMissing: true } : {}),
 		});
 		if (!memoryV2Active()) { markUnavailable(request); return undefined; }
@@ -1114,7 +1130,7 @@ export function createSessionController(
 		} catch {
 			if (memoryV2Active()) {
 				failed?.();
-				console.error('Scribe Ai 记忆 V2 会话来源复核失败。');
+				console.error('Scribe Ai 记忆会话来源复核失败。');
 			}
 		}
 	}
@@ -1803,7 +1819,7 @@ export function createSessionController(
 					const allowedRefs = refs.filter((ref) => !isAbsolute(ref.path) || (sideSnapshot.workspace?.mode === 'directory'
 						&& withinWorkspace(sideSnapshot.workspace.path, ref.path)) || (ref.kind === 'file' && wasSharedRef(ref)));
 					const notePaths = skills?.notePaths(allowedRefs, '');
-					const task = createTask({ conversationId: id, conversationKind: kind, instruction, skillMentions, imageLinkEnd: draft.imageLinkEnd,
+					const task = createTask({ conversationId: id, conversationKind: kind, sideChatParentId: scoped.parent, instruction, skillMentions, imageLinkEnd: draft.imageLinkEnd,
 						approvedPlanTaskId: draft.approvedPlanTaskId, approvedPlanRevision: draft.approvedPlanRevision, approvedPlanMode: draft.approvedPlanMode,
 						imageSourcePath,
 						skillScope: skillScope ?? (notePaths?.length ? skills?.scope(allowedRefs, '') : parentScope),
@@ -1868,12 +1884,21 @@ export function createSessionController(
 								if (!await observer.confirmResume?.({ address, request: outgoing, source: request }, controller.signal)) {
 									throw new Error('未批准向此地址发送侧聊上下文。');
 								}
-								controller.signal.throwIfAborted();
-								approvedConnections.set(address, fingerprint);
-								await consume();
-							},
-						};
-						return runTask(task, app, settings, runtime, conversations, model, controller.signal,
+							controller.signal.throwIfAborted();
+							approvedConnections.set(address, fingerprint);
+							await consume();
+						},
+					};
+					// 侧聊记忆与主对话一致：沿用主对话最近一次授权，按侧聊自己的任务与模型重新绑定，只能收窄。
+					// 沿用的本对话范围以数据库授权记录登记的会话为准，快照里的会话编号不一致时不加载。
+					if (memoryV2Active()) {
+						let parentGrant: TaskRequest['memoryV2Grant'] | undefined;
+						for (let i = parentCount - 1; i >= 0 && !parentGrant; i--) parentGrant = runs[i]!.request.memoryV2Grant;
+						if (parentGrant?.conversationId !== request.sideChatParentId) parentGrant = undefined;
+						if (parentGrant) await captureV2ForRequest(request, 'submit', queuedModelDestination(model, models?.modelConnection),
+							{ taskId: task.id, parentGrant, workspace: inherited });
+					}
+					return runTask(task, app, settings, runtime, conversations, model, controller.signal,
 							observer,
 							{ sideSnapshot, side, skills, models, localState, annotations, executionMode: mode, management, uiLanguage: getUiLanguage?.(), ...memoryV2RunOptions(),
 								async saveApprovalMode(id, taskId, next) {
@@ -1975,7 +2000,7 @@ export function createSessionController(
 						// 真实输入入口已建立唯一权威授权：先补齐任务/工作区绑定，再按实际入口、目标、接收方与当前权限复核。
 						await bindExistingV2Grant(task.request, task.id, location);
 					} else if (!hasLegacySnapshot && !memoryDeniedAtCapture) {
-						// 旧版快照与拒绝均不能变成新的 V2 授权。只有新输入可以在此首次捕获。
+						// 旧版快照与拒绝均不能变成新的记忆授权。只有新输入可以在此首次捕获。
 						await captureV2ForRequest(task.request, 'submit', modelRoute(selection), { taskId: task.id, workspace: location, replace: true });
 					} else markUnavailable(task.request);
 					await revalidateV2Request(task.request, task.id, selection, location, entryForRequest(task.request as never));
@@ -2112,7 +2137,7 @@ export function createSessionController(
 					const existingQueued = message.request.memoryV2Grant;
 					const narrowGrantIds = existingQueued ? [existingQueued.id] : [];
 					await captureV2ForRequest(steeringRequest, 'steer', destination, {
-						taskId, parentGrant: running.steering.memoryV2Grant, roundText: message.request.instruction,
+						taskId, parentGrant: running.steering.memoryV2Grant,
 						workspace: running.steering.workspace ?? workspace, narrowGrantIds, replace: true,
 						...(existingQueued ? {} : { queueGrantMissing: true }),
 					});

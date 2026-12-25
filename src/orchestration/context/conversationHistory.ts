@@ -55,7 +55,7 @@ function projectMessages(messages: Message[], preservePositions: boolean, preser
 				inheritedBatch = new Map();
 				for (const call of cleaned.toolCalls) inheritedBatch.set(call.id, inheritedBatch.has(call.id) ? undefined : call.name);
 				return cleaned.content ? { role: 'assistant', content: cleaned.content }
-					: promptMessage({ tag: 'reference-material', text: 'A signed tool batch containing a long-term memory call was omitted from tool records.' });
+					: promptMessage({ tag: 'reference-material', text: 'A signed tool batch containing a memory call was omitted from tool records.' });
 			}
 		}
 		const inheritedResult = cleaned.role === 'tool' && cleaned.toolCallId && inheritedBatch?.has(cleaned.toolCallId);
@@ -72,7 +72,7 @@ function projectMessages(messages: Message[], preservePositions: boolean, preser
 				omittedCalls = new Set(cleaned.toolCalls?.map(call => call.id));
 				for (const block of raw ?? []) if (block.type === 'toolCall') omittedCalls.add(block.id);
 				return cleaned.content ? { role: 'assistant', content: cleaned.content }
-					: promptMessage({ tag: 'reference-material', text: 'A long-term memory write from an earlier turn was omitted from tool records.' });
+					: promptMessage({ tag: 'reference-material', text: 'A memory write from an earlier turn was omitted from tool records.' });
 			}
 		}
 		if (cleaned.role === 'assistant') {

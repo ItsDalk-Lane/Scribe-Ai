@@ -126,7 +126,7 @@ void test('深度回忆提取命中记忆中的专名补查，单纯关键词查
 	assert.equal((await service.search(ctx, { mode: 'history', query: '鹏程' }, run)).status, 'empty');
 	await service.search(ctx, { mode: 'deep', query: '鹏程' }, run);
 	assert.ok(calls[0]?.some(item => item.text === instruction), JSON.stringify(calls));
-	assert.equal(calls[0]?.find(item => item.text === summary)?.origin, '长期记忆');
+	assert.equal(calls[0]?.find(item => item.text === summary)?.origin, '记忆');
 	assert.equal(calls[0]?.find(item => item.text === instruction)?.origin, '用户原话');
 	assert.equal(calls[0]?.find(item => item.text === answer)?.origin, '助手原话');
 });

@@ -81,7 +81,7 @@ async function createHarness(t: TestContext, suffix: string, options: { delay?: 
 	return { f, store, storeDirectory: directory, service, settings, sessions, destination, requests, models, waitFor, waitForRequests, waitForGrant };
 }
 
-void test('S2-FIX3 修复1c：连续两次插话（先允许后本轮禁用）收窄整个任务链并跨重启保持，重启后学习与后续插话不能恢复', async t => {
+void test('S2-FIX3 修复1c：总开关关闭期间的插话收窄整个任务链并跨重启保持，重新开启后学习与后续插话不能恢复', async t => {
 	const h = await createHarness(t, 'fix3-chain', { delay: 1400 });
 	await h.service.updateLibrarySettings({ actor: '' }, { extractEnabled: true, extractAuthorized: true });
 	const submitted = h.sessions.submit({ conversationId: 'conv-fix3-chain', instruction: '先整理发布步骤', refs: [] }, {}, undefined, { executionMode: 'full-access' });
@@ -104,10 +104,11 @@ void test('S2-FIX3 修复1c：连续两次插话（先允许后本轮禁用）�
 	assert.equal(steerGrant1.purposes.read.decision, 'allowed', '普通插话应允许记忆');
 	await new Promise<void>(resolve => window.setTimeout(resolve, 40));
 
-	// 第二条插话：本轮不用记忆，必须收窄自身以及整条任务授权链。
+	// 第二条插话在总开关关闭期间入队：必须收窄自身以及整条任务授权链，重新开启后也不恢复。
+	await h.service.updateLibrarySettings({ actor: '' }, { masterEnabled: false });
 	const steerMessage2 = {
 		id: 'q-fix3-2', at: Date.now(),
-		request: { conversationId: 'conv-fix3-chain', instruction: '本轮不用记忆，继续整理', refs: [] },
+		request: { conversationId: 'conv-fix3-chain', instruction: '继续整理', refs: [] },
 		destination: h.destination,
 	};
 	await h.store.enqueue('conv-fix3-chain', steerMessage2);
@@ -117,6 +118,7 @@ void test('S2-FIX3 修复1c：连续两次插话（先允许后本轮禁用）�
 	const steerGrant2 = await h.waitForGrant(grant => grant.capturedBy === 'steer' && grant.parentGrantId === steerGrant1.id, '第二条插话授权');
 	assert.equal(steerGrant2.purposes.read.decision, 'denied');
 	await submitted.result;
+	await h.service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 	await h.service.dispose();
 
 	// 重开数据库与会话。
@@ -145,7 +147,7 @@ void test('S2-FIX3 修复1c：连续两次插话（先允许后本轮禁用）�
 	assert.equal(preview.available.some(item => item.taskId === submitted.taskId), false, '已撤权任务的旧快照不能进入历史提炼');
 	assert.ok(preview.skipped.some(item => item.taskId === submitted.taskId && Boolean(item.reason)));
 
-	// 后续插话即使文字正常也不能靠旧父授权重新扩权。
+	// 后续插话不能靠旧父授权重新扩权。
 	const later = await reopened.captureGrant(evalCtx, {
 		request: { conversationId: 'conv-fix3-chain', instruction: '重启后的后续普通插话', refs: [] },
 		entry: 'agent', capturedBy: 'steer', recipient, taskId: submitted.taskId,
@@ -161,19 +163,19 @@ void test('S2-FIX3 修复1d：预捕获直接提交补齐绑定后核对实际�
 		providerId: h.destination.providerId, model: h.destination.model, protocol: h.destination.api,
 		baseUrl: h.destination.baseUrl, fingerprint: h.destination.fingerprint,
 	};
-	// 预捕获后改为本轮禁用：直接提交必须撤销旧允许授权。
+	// 预捕获后请求被标记为不可用：直接提交必须撤销旧允许授权。
 	const legacyRequest = { conversationId: 'conv-fix3-pre', instruction: '先整理发布步骤', refs: [] };
 	const capturedDisabled = await h.service.captureGrant(
 		{ actor: '', conversationId: 'conv-fix3-pre', workspace: { mode: 'vault', path: h.f.cwd } },
 		{ request: legacyRequest, entry: 'agent', capturedBy: 'submit', recipient: boundRecipient },
 	);
 	assert.equal(capturedDisabled.purposes.read.decision, 'allowed');
-	const disabledRequest = { ...legacyRequest, instruction: '本轮不用记忆，继续整理', memoryV2Grant: capturedDisabled };
+	const disabledRequest = { ...legacyRequest, memoryV2Disabled: true as const, memoryV2Grant: capturedDisabled };
 	const runDisabled = h.sessions.submit(disabledRequest, {}, undefined, { executionMode: 'full-access' });
 	await runDisabled.result;
 	const savedDisabled = (await h.store.load('conv-fix3-pre')).runs.at(-1)!.request.memoryV2Grant!;
 	assert.equal(savedDisabled.id, capturedDisabled.id, '不得替换预捕获授权编号');
-	assert.notEqual(savedDisabled.purposes.read.decision, 'allowed', '改为本轮禁用后不得保存旧允许快照');
+	assert.notEqual(savedDisabled.purposes.read.decision, 'allowed', '标记为不可用后不得保存旧允许快照');
 	assert.ok(savedDisabled.revokedAt, '实际复核发现输入目标变化后必须持久撤销旧授权');
 	const dbDisabled = await h.service.getGrant(capturedDisabled.id);
 	assert.ok(dbDisabled?.revokedAt, '数据库授权必须记录撤销');
@@ -246,7 +248,7 @@ void test('S2-FIX3 修复3d：真实会话编辑改写原话、分叉与会话�
 	assert.notEqual((await h.service.getRecord(deleteCtx, deleteRecord.record.id))?.verification, 'ok');
 });
 
-void test('S2-FIX3 修复3e：真实来源排除事件触发记忆 V2 来源与记录失效', async t => {
+void test('S2-FIX3 修复3e：真实来源排除事件触发记忆来源与记录失效', async t => {
 	const { mockModalHost } = await import('../../../interaction/tests/modalHost');
 	mockModalHost(t);
 	const { fixture } = await import('../../../runtime/tests/agentFixture');
@@ -276,7 +278,7 @@ void test('S2-FIX3 修复3e：真实来源排除事件触发记忆 V2 来源与�
 		join(realRoot, 'cache-fix3-exclude'), async () => {}, {} as never, async () => {}, async () => {});
 	try {
 		const memory = services.memoryV2;
-		assert.ok(memory, '应装配记忆 V2 服务');
+		assert.ok(memory, '应装配记忆服务');
 		const workspace = { mode: 'vault' as const, path: realRoot };
 		const ctx = { actor: TEST_DEVICE, workspace, conversationId: 'conv-fix3-exclude' };
 		await memory.updateLibrarySettings({ actor: TEST_DEVICE }, { masterEnabled: true });

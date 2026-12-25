@@ -553,11 +553,11 @@ void test('S3-FIX4-WIRING 2：远端续接必须具备已授权前缀证明，�
 	assert.throws(() => verifyMemoryV2WirePayload({ residentPrompt, taskPrompt }, {
 		previous_response_id: 'resp_forged',
 		input: [{ role: 'user', content: [{ type: 'input_text', text: taskPrompt }] }],
-	}, 'openai-responses'), /记忆 V2/u, '无已授权前缀证明时不得凭 previous_response_id 允许缺失常驻块');
+	}, 'openai-responses'), /记忆/u, '无已授权前缀证明时不得凭 previous_response_id 允许缺失常驻块');
 	assert.throws(() => verifyMemoryV2WirePayload({ residentPrompt, recallPrompt, taskPrompt }, {
 		thread: { type: 'continue', previous_message_id: 'msg_forged' },
 		messages: [{ role: 'user', content: [{ type: 'text', text: recallPrompt }] }],
-	}, 'anthropic-messages'), /记忆 V2/u, '无已授权前缀证明时不得凭 thread.continue 允许缺失常驻块');
+	}, 'anthropic-messages'), /记忆/u, '无已授权前缀证明时不得凭 thread.continue 允许缺失常驻块');
 	assert.throws(() => verifyMemoryV2WirePayload({ residentPrompt, recallPrompt, taskPrompt }, {
 		previous_response_id: 'resp_valid_1',
 		input: [{ type: 'function_call_output', call_id: 'call_1', output: 'ok' }],
@@ -568,7 +568,7 @@ void test('S3-FIX4-WIRING 2：远端续接必须具备已授权前缀证明，�
 		residentInPrefix: true,
 		taskInPrefix: true,
 		recallInPrefix: false,
-	}), /记忆 V2/u, '合法续接前缀证明下，位于后缀的动态块仍必须实际出现');
+	}), /记忆/u, '合法续接前缀证明下，位于后缀的动态块仍必须实际出现');
 	assert.throws(() => verifyMemoryV2WirePayload({ taskPrompt }, {
 		previous_response_id: 'resp_valid_1',
 		input: [{ type: 'function_call_output', call_id: 'call_1', output: 'ok' }],
@@ -579,7 +579,7 @@ void test('S3-FIX4-WIRING 2：远端续接必须具备已授权前缀证明，�
 		residentInPrefix: false,
 		taskInPrefix: true,
 		recallInPrefix: false,
-	}), /记忆 V2/u, '已撤销常驻记忆不得通过旧远端续接前缀滞留在服务端上下文');
+	}), /记忆/u, '已撤销常驻记忆不得通过旧远端续接前缀滞留在服务端上下文');
 
 	// (d) 真实 Anthropic Threads 合法续接；常驻变更后自动退回经验证的完整请求，不泄漏旧常驻。
 	const threadBodies: Record<string, unknown>[] = [];

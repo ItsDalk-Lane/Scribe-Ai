@@ -139,7 +139,7 @@ void test('旧版提醒跨轮与重启均不再注入，不写旧引用，不为
 	assert.deepEqual(memoryRecords(records), []);
 });
 
-for (const scenario of ['条目被删除', '来源被撤回', '长期记忆被禁用', '换了模型接收方'] as const) {
+for (const scenario of ['条目被删除', '来源被撤回', '记忆被禁用', '换了模型接收方'] as const) {
 	void test(`记忆提醒复核：${scenario}后不再回放，不泄漏正文`, async t => {
 		const { app, entry, entries, enabled, service } = await seed(t);
 		const live = scripted(['第一轮完成。']);
@@ -151,7 +151,7 @@ for (const scenario of ['条目被删除', '来源被撤回', '长期记忆被�
 
 		if (scenario === '条目被删除') await entries.delete(entry.id);
 		if (scenario === '来源被撤回') await entries.withdrawSource(entry.evidence[0]!.source, 'source-deleted');
-		if (scenario === '长期记忆被禁用') enabled.value = false;
+		if (scenario === '记忆被禁用') enabled.value = false;
 		const later = scripted(['好的。']);
 		const options: RestartOptions = { service: later.service, memory: service(), settings: withMemory };
 		if (scenario === '换了模型接收方') {
@@ -165,8 +165,8 @@ for (const scenario of ['条目被删除', '来源被撤回', '长期记忆被�
 		assert.deepEqual(memoryRecords(await delivered(after.store, id)), []);
 
 		// 换回原来的接收方或重新启用后，仍然有效的提醒照常恢复。
-		if (scenario === '长期记忆被禁用' || scenario === '换了模型接收方') {
-			if (scenario === '长期记忆被禁用') enabled.value = true;
+		if (scenario === '记忆被禁用' || scenario === '换了模型接收方') {
+			if (scenario === '记忆被禁用') enabled.value = true;
 			const again = scripted(['好的。']);
 			const restored = restart(app, { service: again.service, memory: service(), settings: withMemory });
 			t.after(() => restored.sessions.dispose());
@@ -423,7 +423,7 @@ void test('旧记忆索引与增量检查点不再回放，旧版开关不改变
 		{ after: 1, key: 'memory-index', section: { tag: 'memory-index', text: 'OLD INCREMENT SENTINEL 旧增量索引', source: {
 			kind: 'memory', path: '.scribe-ai/long-term-memory', fingerprint: 'b'.repeat(64),
 		} } },
-		{ after: 2, key: 'memory-index', section: { tag: 'system-reminder', text: 'Previously delivered long-term memory index is no longer available.' } },
+		{ after: 2, key: 'memory-index', section: { tag: 'system-reminder', text: 'Previously delivered memory index is no longer available.' } },
 	];
 	const run: SavedRun = { request: oldRequest, model: { providerId: 'test', model: 'model-a' }, promptCheckpoints: legacyCheckpoints,
 		state: { taskId: 'task-old', turn: 1, status: 'done', pendingCalls: [], messages: [oldUser, { role: 'assistant', content: '旧回复' }] } };
@@ -440,11 +440,11 @@ void test('旧记忆索引与增量检查点不再回放，旧版开关不改变
 		} as unknown as RunContext;
 		return createContextBuilder({ all: () => [], find: () => undefined }).build(ctx, [taskMessage(request)], 200_000);
 	};
-	// 禁用长期记忆：旧索引/增量/占位都不出现。
+	// 禁用记忆：旧索引/增量/占位都不出现。
 	enabled.value = false;
 	const disabled = await buildWith('禁用后新问题', service().createRun({ workspacePath: cwd, conversationId: 'conv-legacy-mem', taskId: 'task-new' }));
 	const disabledText = disabled.messages.map(promptText).join('\n');
-	assert.doesNotMatch(disabledText, /OLD INDEX SENTINEL|OLD INCREMENT SENTINEL|Previously delivered long-term memory index/u);
+	assert.doesNotMatch(disabledText, /OLD INDEX SENTINEL|OLD INCREMENT SENTINEL|Previously delivered memory index/u);
 	assert.doesNotMatch(disabledText, /memory-index|Current preference title|当前常驻索引标记/u);
 	assert.equal(disabled.messages.some((message) => message.promptSections?.some((section) => section.tag === 'memory-index')), false);
 
@@ -453,7 +453,7 @@ void test('旧记忆索引与增量检查点不再回放，旧版开关不改变
 	const runNow = service().createRun({ workspacePath: cwd, conversationId: 'conv-legacy-mem', taskId: 'task-new' });
 	const current = await buildWith('启用后新问题', runNow);
 	const currentText = current.messages.map(promptText).join('\n');
-	assert.doesNotMatch(currentText, /OLD INDEX SENTINEL|OLD INCREMENT SENTINEL|Previously delivered long-term memory index/u);
+	assert.doesNotMatch(currentText, /OLD INDEX SENTINEL|OLD INCREMENT SENTINEL|Previously delivered memory index/u);
 	const residentIndexes = current.messages.flatMap((message, index) => message.promptSections?.some((section) => section.tag === 'memory-index') ? [index] : []);
 	assert.deepEqual(residentIndexes, []);
 	assert.doesNotMatch(currentText, /当前常驻索引标记/u);

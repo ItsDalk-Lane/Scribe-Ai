@@ -108,8 +108,8 @@ void test('S5-BG M18：普通对话与计划即使两种完成态也不入队；
 	]);
 	// 明确拒绝
 	await store.append('conv-denied', [
-		startEntry('conv-denied', 'task-x', '本轮不用记忆', { workspace: { mode: 'vault', path: vault }, memoryGrant: { allowed: false } } as never),
-		messagesEntry('task-x', ordinaryMessages('本轮不用记忆')),
+		startEntry('conv-denied', 'task-x', '明确拒绝记忆的任务', { workspace: { mode: 'vault', path: vault }, memoryGrant: { allowed: false } } as never),
+		messagesEntry('task-x', ordinaryMessages('明确拒绝记忆的任务')),
 		finishEntry('task-x', 'done'),
 	]);
 	// 缺授权（旧记录无信息）

@@ -647,7 +647,7 @@ class RuntimeMemoryRun implements MemoryRun {
 	}
 
 	async explicit(input: ExplicitMemoryWriteInput): Promise<ExplicitMemoryWriteResult> {
-		if (!this.rootAlive() || !this.enabled()) throw new MemoryError('invalid', this.disposed ? '长期记忆未启用。' : '记忆根目录已切换，当前运行已失效。');
+		if (!this.rootAlive() || !this.enabled()) throw new MemoryError('invalid', this.disposed ? '记忆未启用。' : '记忆根目录已切换，当前运行已失效。');
 		const conversationStore = this.service.sourceStore();
 		if (!conversationStore) throw new MemoryError('invalid', '找不到已提交的会话存储，无法核对用户原始指令。');
 		let snapshot: MemorySourceSnapshot;
@@ -672,8 +672,8 @@ class RuntimeMemoryRun implements MemoryRun {
 		const latest = latestUserFragment(fragments);
 		if (!latest || !latest.text.trim()) throw new MemoryError('invalid', '当前任务没有可核对的用户原始指令。');
 		const taskGrant = request.memoryGrant;
-		if (taskGrant && taskGrant.allowed !== true) throw new MemoryError('invalid', '当前任务未授权长期记忆。');
-		if (latest.memoryGrant && latest.memoryGrant.allowed !== true) throw new MemoryError('invalid', '最新用户插话未授权长期记忆。');
+		if (taskGrant && taskGrant.allowed !== true) throw new MemoryError('invalid', '当前任务未授权记忆。');
+		if (latest.memoryGrant && latest.memoryGrant.allowed !== true) throw new MemoryError('invalid', '最新用户插话未授权记忆。');
 		const instruction = latest.text;
 		const source = await createConversationSourceRef(conversationStore, {
 			conversationId: this.conversationId, taskId: this.taskId, kind: 'message',
@@ -683,7 +683,7 @@ class RuntimeMemoryRun implements MemoryRun {
 		if (authorizer) {
 			let decision: MemorySourceDecision | undefined;
 			try { decision = await authorizer(source, snapshot); } catch { decision = undefined; }
-			if (!decision || decision.allowed !== true) throw new MemoryError('invalid', '当前对话来源未授权用于长期记忆。');
+			if (!decision || decision.allowed !== true) throw new MemoryError('invalid', '当前对话来源未授权用于记忆。');
 		}
 		this.assertRoot();
 		const store = await this.store();
@@ -698,7 +698,7 @@ class RuntimeMemoryRun implements MemoryRun {
 
 	async lookup(query: string, signal?: AbortSignal): Promise<string> {
 		return this.withSourceScope(async () => {
-			if (!this.rootAlive() || !this.enabled()) throw new Error('Long-term memory is not enabled.');
+			if (!this.rootAlive() || !this.enabled()) throw new Error('Memory is not enabled.');
 			const snapshot = await this.ensureSnapshot(this.snapshotState === undefined);
 			const entries = await this.filterSourceAllowed((snapshot?.entries ?? []).filter(entry => !this.temporaryBlocked.has(entry.id)));
 			const semantic = await this.service.similarities(entries, query, signal ?? new AbortController().signal);
@@ -1241,7 +1241,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 	}
 
 	async readExplicit(request: ExplicitMemoryReadRequest): Promise<ExplicitMemoryReadResult> {
-		if (!this.enabled()) throw new Error('长期记忆未启用。');
+		if (!this.enabled()) throw new Error('记忆未启用。');
 		this.syncRoot();
 		const rootAtStart = this.memoryRoot;
 		const assertSameRoot = () => { if (!this.enabled() || this.memoryRoot !== rootAtStart) throw new Error('记忆根目录已切换，读取已失效。'); };

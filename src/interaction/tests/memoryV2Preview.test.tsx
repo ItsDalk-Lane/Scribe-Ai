@@ -14,7 +14,7 @@ const preview: MemoryV2WritePreview = {
 	status: 'preview', expiresAt: Date.now() + 60_000, reason: '需要确认常驻',
 };
 
-void test('记忆 V2 写入预览在确认前明确未保存，确认与取消只提交一次', async t => {
+void test('记忆写入预览在确认前明确未保存，确认与取消只提交一次', async t => {
 	mockModalHost(t);
 	const { MemoryV2WritePreviewContent } = await import('../memory/MemoryV2WritePreview');
 	let confirmCalls = 0;
@@ -46,7 +46,7 @@ void test('记忆 V2 写入预览在确认前明确未保存，确认与取消�
 	assert.equal(confirmCalls, 1, '已保存后重复点击不再次提交');
 });
 
-void test('记忆 V2 写入预览取消后不保存，不把预览显示为已保存', async t => {
+void test('记忆写入预览取消后不保存，不把预览显示为已保存', async t => {
 	mockModalHost(t);
 	const { MemoryV2WritePreviewContent } = await import('../memory/MemoryV2WritePreview');
 	let confirmCalls = 0;

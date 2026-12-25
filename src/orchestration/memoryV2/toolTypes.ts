@@ -1,6 +1,6 @@
 import type { MemoryV2RecipientBinding, MemoryV2ScopeType, MemoryV2TaskGrant } from './types';
 
-/** 第四阶段两个长期记忆工具与深度执行器的共享接口类型。 */
+/** 第四阶段两个记忆工具与深度执行器的共享接口类型。 */
 
 export type MemoryV2SearchMode = 'fast' | 'detail' | 'relation' | 'timeline' | 'source' | 'history' | 'deep';
 
@@ -18,7 +18,8 @@ export interface MemoryV2SearchInput {
 /** 查询与深度分析共用。来源由宿主按记录类型和消息角色填写，不采用正文自述。 */
 export interface MemoryV2ToolCard {
 	id: string;
-	origin: '长期记忆' | '用户原话' | '助手原话';
+	/** 记忆条目的来源现记为“记忆”；“长期记忆”只出现在改名前保存的回执里，读取时同样接受。 */
+	origin: '记忆' | '长期记忆' | '用户原话' | '助手原话';
 	v: number;
 	scope: MemoryV2ScopeType;
 	text: string;

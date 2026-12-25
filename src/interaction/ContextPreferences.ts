@@ -11,8 +11,8 @@ export function renderContextPreferences(container: HTMLElement, plugin: ScribeA
 	const disabled = memoryRolledBackFromV2(settings);
 	new Setting(group).setName(tr('long-term-memory')).setDesc(disabled
 		? selectUiText(['Memory is off. Both stores are retained.','记忆已停用，已保留两版数据。','記憶已停用，已保留兩版資料。'])
-		: selectUiText(['Use the memory settings below to manage V2 and its permissions.',
-			'请在下方的记忆设置中管理 V2 总开关与各项授权。','請在下方的記憶設定中管理 V2 總開關與各項授權。']));
+		: selectUiText(['Use the memory settings below to manage memory and its permissions.',
+			'请在下方的记忆设置中管理记忆总开关与各项授权。','請在下方的記憶設定中管理記憶總開關與各項授權。']));
 	new Setting(group).setName(tr('trust-folder-instructions')).setDesc(tr('allow-agents-md-files-in-relevant-vault-folders-to'))
 		.addToggle(input => input.setValue(localState.directoryRulesTrusted()).onChange(async enabled => {
 			input.setDisabled(true);

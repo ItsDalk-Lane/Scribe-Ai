@@ -363,7 +363,7 @@ export async function confirmLegacyImport(rt: MemoryV2Internal, ctx: MemoryV2Con
 	try { preview = JSON.parse(rowString(previewRow, 'payload_json')) as PreviewBinding; }
 	catch { throw new MemoryV2Error('denied', '导入预览已损坏。'); }
 	const masterEnabled = readLibrarySettings(db).masterEnabled;
-	if (!masterEnabled) throw new MemoryV2Error('denied', '长期记忆总开关未开启。', { reason: 'master-off' });
+	if (!masterEnabled) throw new MemoryV2Error('denied', '记忆总开关未开启。', { reason: 'master-off' });
 	const selected = new Set(input.selectedKeys);
 	const mapping = input.workspaceMapping ?? {};
 	const currentBinding = await workspaceBindingFor(rt, ctx);
@@ -408,7 +408,7 @@ export async function confirmLegacyImport(rt: MemoryV2Internal, ctx: MemoryV2Con
 		actorOf(rt, ctx);
 		const owner = db.prepare("SELECT value FROM meta WHERE key = 'owner_context'").get();
 		if (rowString(owner, 'value') !== actor) throw new MemoryV2Error('denied', '本地身份已变化。');
-		if (!readLibrarySettings(db).masterEnabled) throw new MemoryV2Error('denied', '长期记忆已关闭。');
+		if (!readLibrarySettings(db).masterEnabled) throw new MemoryV2Error('denied', '记忆已关闭。');
 		const claim = db.prepare("UPDATE import_previews SET consumed_at = ?, payload_json = '{}' WHERE token = ? AND owner_context = ? AND library_id = ? AND consumed_at IS NULL")
 			.run(now, input.token, actor, libraryId);
 		if (Number(claim.changes) !== 1) throw new MemoryV2Error('denied', '该预览已使用，请重新预览。');

@@ -66,10 +66,9 @@ test('each language searches the full text of its own guides and links to the co
 		}
 		const [current] = searchSections(sections, lang === 'en' ? 'memory settings' : '记忆设置');
 		assert.equal(current.path, prefix + 'workflows/memory-v2/');
-		const memory = searchSections(sections, lang === 'en' ? 'long-term memory' : '长期记忆');
+		// 旧版归档页按现名可检索到。
 		const archive = prefix + 'workflows/memory/';
-		assert.ok(memory.some(item => item.path === archive));
-		assert.ok(memory.slice(memory.findIndex(item => item.path === archive)).every(item => item.path === archive));
+		assert.ok(searchSections(sections, lang === 'en' ? 'legacy memory' : '旧版记忆').some(item => item.path === archive));
 		assert.equal(searchSections(sections, lang === 'en' ? 'Novel studio' : '小说工作台')[0].path, prefix + 'workflows/novel/');
 		const [query, expected] = samples[lang];
 		const [match] = searchSections(sections, query);

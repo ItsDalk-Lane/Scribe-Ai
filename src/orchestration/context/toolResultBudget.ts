@@ -106,7 +106,7 @@ const emptyMemoryResult = (status: MemoryV2SearchResult['status']): string => JS
 	gaps: status === 'stale' ? ['结果已失效'] : [], truncated: false, detail: null,
 });
 
-/** 记忆 V2 工具回执必须保持合法 JSON：按完整证据组（卡片及其分析结论）裁减，绝不截成普通省略文字。 */
+/** 记忆工具回执必须保持合法 JSON：按完整证据组（卡片及其分析结论）裁减，绝不截成普通省略文字。 */
 function memoryReceiptPreview(message: Message): { length: number; render: (extra: number) => string } | undefined {
 	const name = message.toolName;
 	if (name !== 'SearchMemory' && name !== 'WriteMemory') return undefined;

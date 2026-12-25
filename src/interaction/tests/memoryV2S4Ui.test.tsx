@@ -107,7 +107,7 @@ void test('S4-FIX1-UI2：聊天反馈解析新写入回执字段，仅 applied �
 	dispatchInDom(() => fireEvent.click(undos[0]!));
 	await waitFor(() => assert.deepEqual(undone[0], { entryId: 'M-10', undoToken: 'u_abc123' }));
 	const text = view.container.textContent ?? '';
-	assert.match(text, /Saved to long-term memory/u);
-	assert.match(text, /Removed from long-term memory/u);
+	assert.match(text, /Saved to memory/u);
+	assert.match(text, /Removed from memory/u);
 	assert.equal(text.includes('u_abc123'), false, '反馈不展示撤销凭据');
 });

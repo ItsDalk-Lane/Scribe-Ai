@@ -79,15 +79,15 @@ export interface ConversationMessageSource { conversationId: string; title: stri
 export interface Message {
 	/** 仅本次请求携带的临时尾部提示；不进入历史，也不作为稳定前缀缓存断点位置。 */
 	transient?: true;
-	/** 只由发送层生成：本次请求的长期记忆常驻独立块，用于缓存断点识别跨轮历史边界；不写入历史。 */
+	/** 只由发送层生成：本次请求的记忆常驻独立块，用于缓存断点识别跨轮历史边界；不写入历史。 */
 	residentMemory?: true;
 	reading?: import('./orchestration/semantic/service').ReadingSnapshot;
 	memoryV2Disabled?: true;
-	/** 插话等真实输入随消息携带的冻结长期记忆授权，仅作本地授权核对。 */
+	/** 插话等真实输入随消息携带的冻结记忆授权，仅作本地授权核对。 */
 	memoryGrant?: TaskMemoryGrant;
-	/** 插话等真实输入随消息携带的 V2 授权快照，重启后按数据库记录复核。 */
+	/** 插话等真实输入随消息携带的记忆授权快照，重启后按数据库记录复核。 */
 	memoryV2Grant?: import('./orchestration/memoryV2/types').MemoryV2TaskGrant;
-	/** 仅进程内状态使用：记忆 V2 工具回执的引用标识；持久化时转为正文引用标记。 */
+	/** 仅进程内状态使用：记忆工具回执的引用标识；持久化时转为正文引用标记。 */
 	memoryV2Receipt?: { token: string; tool: 'SearchMemory' | 'WriteMemory' };
 	requestAttempt?: number;
 	requestSend?: number;
@@ -222,14 +222,14 @@ export interface TaskMemoryGrant {
 }
 
 export interface TaskRequest {
-	/** 发送前显式关闭本轮记忆。只作本地拒绝标记，入队、插话和恢复时沿用。 */
+	/** 提交入口判定本次请求不带记忆：未选用当前记忆管线、未取得授权或服务不可用。只作本地拒绝标记，入队、插话和恢复时沿用。 */
 	memoryV2Disabled?: true;
 	reading?: import('./orchestration/semantic/service').ReadingSnapshot;
 	/** 用户通过 /knowledge 明确触发的只读知识库检索；仅由界面写入并与本轮问题一致。 */
 	knowledgeLookup?: { query: string; mode?: 'fast' | 'deep'; limit?: number };
-	/** 提交/入队/插话时冻结的长期记忆授权与聊天接收方；缺省按旧任务保守不注入。 */
+	/** 提交/入队/插话时冻结的记忆授权与聊天接收方；缺省按旧任务保守不注入。 */
 	memoryGrant?: TaskMemoryGrant;
-	/** 记忆 V2 各自目的、接收方与目标版本的持久授权记录；缺省视为旧任务无授权。 */
+	/** 记忆各自目的、接收方与目标版本的持久授权记录；缺省视为旧任务无授权。 */
 	memoryV2Grant?: import('./orchestration/memoryV2/types').MemoryV2TaskGrant;
 	workspace?: Workspace;
 	conversationKind?: 'dialog';
@@ -245,7 +245,7 @@ export interface TaskRequest {
 	revisesPlanTaskId?: string;
 	reviewMaterial?: string;
 	goalRound?: true;
-	/** 自动化/后台托管的非前台任务不得隐式取得长期记忆。 */
+	/** 自动化/后台托管的非前台任务不得隐式取得记忆。 */
 	automation?: true;
 	goalContext?: string;
 	/** 子助手按名称和来源继承已投递的用户选择。 */
@@ -266,6 +266,10 @@ export interface TaskRequest {
 	approvalSource?: string;
 	/** 本次分派或返工所属的上级任务。 */
 	subagentCallerTaskId?: string;
+	/** 侧聊请求：所属主对话编号。记忆范围与授权沿用该对话，只读。 */
+	sideChatParentId?: string;
+	/** 子代理请求：主模型派生时启用记忆。只读，范围沿用派生任务所属对话；授权在运行入口按子任务及其模型捕获。 */
+	subagentMemory?: { conversationId: string; parentGrantId: string };
 	inheritedConstraints?: import('./orchestration/context/chatConstraints').ChatConstraint[];
 	/** 运行环境替子助手发起的一轮：正文就是来稿原文，聊天里按来稿行展示而不是用户消息。 */
 	subagentNotice?: {
@@ -702,7 +706,7 @@ export interface PreparedTool {
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
-	/** 记忆 V2 工具回执的引用标识：模型请求正文为 JSON，会话持久层改存引用标记。 */
+	/** 记忆工具回执的引用标识：模型请求正文为 JSON，会话持久层改存引用标记。 */
 	memoryV2Receipt?: { token: string; tool: 'SearchMemory' | 'WriteMemory' };
 	run(editedContent?: string): Promise<ToolDelivery> | string;
 }
@@ -772,14 +776,14 @@ export interface ModelRequest {
 	/** 本轮实际允许执行的工具名（场景/权限允许集合减去硬上限裁掉或不可用的工具）；不随协议序列化。 */
 	toolExecutionAllowList?: readonly string[];
 	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
-	/** 长期记忆只记录引用与版本，不保存正文。 */
+	/** 记忆只记录引用与版本，不保存正文。 */
 	memoryTrace?: import('./orchestration/memory/render').MemoryTrace[];
 	memoryWrite?: true;
 	/** 提示中包含授权检索到的本地原文；没有会话记录接管时，独立调用轨迹只保留发送元数据。 */
 	containsLocalEvidence?: true;
-	/** 提示中包含长期记忆 V2 的参考块或工具回执；请求快照与记录对象必须显式携带此脱敏标记。 */
+	/** 提示中包含记忆的参考块或工具回执；请求快照与记录对象必须显式携带此脱敏标记。 */
 	containsMemoryEvidence?: true;
-	/** V2 记忆最终传输核对：适配器转换后的实际载荷必须与获授权快照一致；仅在发送前比对，不落盘。 */
+	/** 记忆最终传输核对：适配器转换后的实际载荷必须与获授权快照一致；仅在发送前比对，不落盘。 */
 	memoryV2Wire?: {
 		residentPrompt?: string;
 		recallPrompt?: string;
@@ -1196,7 +1200,7 @@ export interface RunObserver {
 	approve?: (approval: ToolApproval, signal: AbortSignal) => Promise<ApprovalResult>;
 	retryConnection?: (signal: AbortSignal) => Promise<void>;
 	confirmResume?: (preview: ResumePreview, signal: AbortSignal) => Promise<boolean>;
-	/** 记忆 V2 写入需要用户确认时展示可取消预览；确认与取消由宿主界面直接提交本地待办。 */
+	/** 记忆写入需要用户确认时展示可取消预览；确认与取消由宿主界面直接提交本地待办。 */
 	memoryWritePreview?: (preview: import('./orchestration/memoryV2/toolTypes').MemoryV2WritePreview, actions?: {
 		confirm(): Promise<import('./orchestration/memoryV2/toolTypes').MemoryV2WriteResult>;
 		cancel(): Promise<import('./orchestration/memoryV2/toolTypes').MemoryV2WriteResult>;
@@ -1800,6 +1804,8 @@ export interface SubagentIdentity {
 	role: string;
 	model: RunContext['model'];
 	fallbackModel?: RunContext['model'];
+	/** 主模型派生时启用记忆；同一子代理的后续轮次沿用。 */
+	memory?: true;
 }
 
 export interface SubagentNote {
@@ -2167,9 +2173,9 @@ export interface RunContext {
 	writingRulesCurrent?: () => Promise<string | undefined>;
 	canDescribeTool?: PermissionPolicy['canCallTool'];
 	recall?: import('./orchestration/semantic/recall').Recall;
-	/** 长期记忆运行时；只在主聊天/主助手提供，子代理、侧聊、审查与受限任务不注入。 */
+	/** 记忆运行时；按入口授权提供：主 Agent、普通对话、计划、侧聊与启用记忆的子代理。审查与受限任务不注入。 */
 	memory?: import('./orchestration/memory/runtime').MemoryRun;
-	/** V2 快速路径运行绑定：只给允许入口提供，子代理、侧聊、审查与受限任务不注入。 */
+	/** 记忆快速路径运行绑定：只给取得授权的入口提供；审查与受限任务不注入。 */
 	memoryV2?: import('./orchestration/memoryV2/quickTypes').MemoryV2RunContext;
 	/** 真实会话入口要求请求携带冻结授权；缺省用于直接组装测试。 */
 	memoryGrantRequired?: true;

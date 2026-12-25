@@ -674,13 +674,13 @@ void test('真实工具链 SearchMemory 能获得运行时记忆上下文并展�
 	const requests: ModelRequest[] = [];
 	const stream = modelStream(requests, (request) => {
 		if (request.messages.some(message => message.role === 'tool' && message.toolCallId === 'mem-call')) return emptyModelResponse('完成。');
-		return emptyModelResponse('', [{ id: 'mem-call', name: 'SearchMemory', input: { query: '数据库迁移失败', intent: '搜索长期记忆' } }]);
+		return emptyModelResponse('', [{ id: 'mem-call', name: 'SearchMemory', input: { query: '数据库迁移失败', intent: '搜索记忆' } }]);
 	});
 	const harness = await sessionHarness(t, { stream, memoryV2, modules: [memoryTools], root: { app, cwd, store },
 		modelConnection: () => ({ api: 'openai-completions', source: 'configured', baseUrl: 'https://model.test' }) });
 	const conversationId = await harness.sessions.createConversation();
 	const state = await harness.sessions.submit({
-		conversationId, instruction: '使用 SearchMemory 搜索长期记忆里的数据库迁移经验', refs: [],
+		conversationId, instruction: '使用 SearchMemory 搜索记忆里的数据库迁移经验', refs: [],
 	}).result;
 	assert.equal(state.status, 'done', state.error);
 	assert.equal(requests.length, 2);
@@ -851,7 +851,7 @@ void test('旧服务不得与同名 V2 查询工具同时注入，未获新许�
 	const requests: ModelRequest[] = [];
 	const stream = modelStream(requests, (request) => {
 		if (request.messages.some(message => message.role === 'tool' && message.toolCallId === 'mem-overlap')) return emptyModelResponse('完成。');
-		return emptyModelResponse('', [{ id: 'mem-overlap', name: 'SearchMemory', input: { query: '数据库迁移失败处理', intent: '搜索长期记忆' } }]);
+		return emptyModelResponse('', [{ id: 'mem-overlap', name: 'SearchMemory', input: { query: '数据库迁移失败处理', intent: '搜索记忆' } }]);
 	});
 	const harness = await sessionHarness(t, { stream, memory: service, modules: [memoryTools], root: { app, cwd, store } });
 	const conversationId = await harness.sessions.createConversation();

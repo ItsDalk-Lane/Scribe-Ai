@@ -10,7 +10,7 @@ import {
 
 async function rejectsCode(promise: Promise<unknown>, code: MemoryV2Error['code']): Promise<void> {
 	await assert.rejects(promise, (error: unknown) => {
-		assert.ok(error instanceof MemoryV2Error, '应抛出记忆 V2 错误');
+		assert.ok(error instanceof MemoryV2Error, '应抛出记忆错误');
 		assert.equal(error.code, code);
 		return true;
 	});

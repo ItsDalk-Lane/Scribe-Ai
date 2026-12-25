@@ -396,7 +396,7 @@ function derivedVisible(db: SqliteDatabase, ctx: MemoryV2Context | undefined, it
 	if (item.scope.type === 'workspace') return item.scope.key === effectiveWorkspace;
 	if (!ctx.conversationId) return false;
 	if (item.scope.type === 'conversation') {
-		return item.scope.key === conversationScopeKey(ctx.conversationId, effectiveWorkspace);
+		return item.scope.key === conversationScopeKey(ctx.scopeConversationId ?? ctx.conversationId, effectiveWorkspace);
 	}
 	if (item.scope.type === 'task') {
 		if (!ctx.taskId || !ctx.targetVersion) return false;

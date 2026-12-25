@@ -52,9 +52,9 @@ const valid=r=>r.active&&!r.pending&&!expired(r);
 const size=r=>Math.ceil(new TextEncoder().encode(r.short).length/2)+12;
 const count=(a)=>a.length?18+a.reduce((t,r)=>t+size(r),0):0;
 function trial(){
-const cfg=settings(),a=[],b=[],skip=[],off=['侧聊','子代理'].includes(mode);
+const cfg=settings(),a=[],b=[],skip=[],off=mode==='子代理';
 for(let r of visible()){
- let cause=!valid(r)?(r.pending?'待确认':expired(r)?'已过期':'已停用'):!master?'总开关关闭':off?'入口未授权':mode==='普通对话'&&r.scope!==session&&r.scope!==personal?'范围不符':r.pin&&!cfg.core?'常驻关闭':!r.pin&&!cfg.auto?'快速召回关闭':'';
+ let cause=!valid(r)?(r.pending?'待确认':expired(r)?'已过期':'已停用'):!master?'总开关关闭':off?'主模型未启用':mode==='普通对话'&&r.scope!==session&&r.scope!==personal?'范围不符':r.pin&&!cfg.core?'常驻关闭':!r.pin&&!cfg.auto?'快速召回关闭':'';
  if(!cause&&r.pin&&count([...a,r])>cfg.cap)cause='常驻超额';
  if(!cause&&!r.pin&&(![3,4,8].includes(r.id)))cause='与示例任务无关';
  if(!cause&&!r.pin&&(count([...b,r])>cfg.fast||b.length>=cfg.limit))cause='召回已满';
@@ -94,7 +94,7 @@ function panel(html){$('page').innerHTML='<section class="single">'+html+'</sect
 function segment(h,arr){return '<h3 class="section">'+h+'　<span class="light sub">'+arr.length+' 条'+(arr.length?' · 约 '+count(arr)+' Token':'')+'</span></h3>'+(arr.map(r=>'<div class="split"><div><b>'+esc(r.title)+'</b><p>'+esc(r.short)+'</p></div>'+act('open','查看',r.id,'link')+'</div>').join('')||'<p class="sub">空块，在请求中省略。</p>')}
 function preview(){
 const t=trial();panel('<div class="row spread"><h2>本轮发送预览</h2><select aria-label="会话入口" id="mode">'+['主 Agent','普通对话','侧聊','子代理'].map(m=>'<option '+(m===mode?'selected':'')+'>'+m+'</option>').join('')+'</select></div>'+
- '<p class="note">原型只模拟范围、预算和示例相关性，不会真的发送。普通对话只加载个人与本对话。侧聊和子代理不继承记忆。</p>'+
+ '<p class="note">原型只模拟范围、预算和示例相关性，不会真的发送。普通对话只加载个人与本对话。侧聊加载与主 Agent 相同的记忆。子代理由主模型派生时决定是否使用记忆，默认不加载。</p>'+
  '<div class="hint">示例任务　'+(w===writing?'核对本书参考资料的出处和适用范围。':w===dev?'整理新版本的升级与验收要求。':'整理笔记。')+'</div>'+
  segment('位置一　历史之后，任务之前',t.a)+segment('位置二　收尾提醒之后',t.b)+
  '<h3 class="section">未装入的记忆</h3>'+t.skip.map(x=>'<div class="split"><div>'+esc(x.r.title)+'</div><small>'+x.cause+'</small></div>').join('')+
@@ -106,7 +106,7 @@ panel('<h2>整理与历史</h2><p class="note">以下仅为本页的模拟操作
 }
 function config(){
 panel('<h2>记忆设置</h2><p class="note">本地演示只改变下方的估算与预览，刷新页面可恢复初始值。</p>'+
- '<form id="cfg"><div class="split"><label><input id="master" type="checkbox" '+(master?'checked':'')+'>启用长期记忆</label><small>影响所有入口</small></div>'+
+ '<form id="cfg"><div class="split"><label><input id="master" type="checkbox" '+(master?'checked':'')+'>启用记忆</label><small>影响所有入口</small></div>'+
  '<div class="row spread section"><h3>加载预算</h3><select aria-label="配置范围" id="settingScope"><option value="all">全库默认值</option><option value="local" '+(by[w]?'selected':'')+'>仅'+w+'</option></select></div><div id="limits"></div>'+
  '<h3 class="section">后台与深度模型</h3><p class="sub">模拟状态为未授权。真实产品需分别配置接收方、费用与用量上限。</p>'+
  '<div class="actions"><button class="primary" type="submit">保存设置</button><button type="button" id="inherit">此工作区恢复继承</button></div></form>');

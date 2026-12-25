@@ -113,7 +113,7 @@ async function setup(t: TestContext) {
 	return { retrieval, store, memory, service, history, rows, buildRequest, root };
 }
 
-void test('长期记忆来源判定消费排除会话、排除消息、删除标记并可按账本稳定标识匹配无 ID 首条、编辑与任务级引用', async (t) => {
+void test('记忆来源判定消费排除会话、排除消息、删除标记并可按账本稳定标识匹配无 ID 首条、编辑与任务级引用', async (t) => {
 	const { retrieval, memory, rows, service, store, buildRequest } = await setup(t);
 	const conversationRows = await rows('conv-source');
 	const firstRow = conversationRows.find(row => row.role === 'user' && row.message === 0)!;

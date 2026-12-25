@@ -16,7 +16,7 @@ export function memoryRecipientBinding(input: {
 	]);
 }
 
-/** 在提交、入队或插话时冻结长期记忆授权与聊天接收方；之后只与实时开关和接收方取交集。 */
+/** 在提交、入队或插话时冻结记忆授权与聊天接收方；之后只与实时开关和接收方取交集。 */
 export function freezeMemoryGrant(
 	settings: Pick<ScribeSettings, 'memory' | 'memoryV2' | 'providerId' | 'model'>,
 	request: TaskRequest,

@@ -460,15 +460,15 @@ void test('S3-FIX3-WIRING 1：历史同文双轮通过；角色改写、同消�
 	assert.throws(() => verifyMemoryV2WirePayload({ residentPrompt, recallPrompt, taskPrompt }, {
 		thread: { type: 'continue', previous_message_id: 'msg_1' },
 		messages: [{ role: 'user', content: [{ type: 'text', text: '<resident_memory>\n改写的常驻\n</resident_memory>' }] }],
-	}, 'anthropic-messages'), /记忆 V2/u, '续接后缀中改写常驻正文必须拒绝');
+	}, 'anthropic-messages'), /记忆/u, '续接后缀中改写常驻正文必须拒绝');
 	assert.throws(() => verifyMemoryV2WirePayload({ residentPrompt, recallPrompt, taskPrompt }, {
 		thread: { type: 'continue', previous_message_id: 'msg_1' },
 		messages: [{ role: 'assistant', content: [{ type: 'text', text: residentPrompt }] }],
-	}, 'anthropic-messages'), /记忆 V2/u, '续接后缀中常驻角色错误必须拒绝');
+	}, 'anthropic-messages'), /记忆/u, '续接后缀中常驻角色错误必须拒绝');
 	assert.throws(() => verifyMemoryV2WirePayload({ residentPrompt, recallPrompt, taskPrompt }, {
 		thread: { type: 'continue', previous_message_id: 'msg_1' },
 		messages: [{ role: 'user', content: [{ type: 'text', text: recallPrompt }] }],
-	}, 'anthropic-messages'), /记忆 V2/u, '缺少已授权前缀证明时续接后缀不得放行缺失常驻块');
+	}, 'anthropic-messages'), /记忆/u, '缺少已授权前缀证明时续接后缀不得放行缺失常驻块');
 	assert.doesNotThrow(() => verifyMemoryV2WirePayload({ residentPrompt, recallPrompt, taskPrompt }, {
 		thread: { type: 'continue', previous_message_id: 'msg_1' },
 		messages: [{ role: 'user', content: [{ type: 'text', text: recallPrompt }] }],
@@ -494,7 +494,7 @@ void test('S3-FIX3-WIRING 1：历史同文双轮通过；角色改写、同消�
 			{ role: 'system', content: '规则' },
 			{ role: 'user', content: `${residentPrompt}\n\n${residentPrompt}\n\n${taskPrompt}\n\n${recallPrompt}` },
 		],
-	}, 'openai-completions'), /记忆 V2/u, '同一合并消息中重复常驻正文必须拒绝');
+	}, 'openai-completions'), /记忆/u, '同一合并消息中重复常驻正文必须拒绝');
 
 	// (e) Anthropic 保温重放改写唯一常驻正文：不得发出改写后的保温请求。
 	t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 });

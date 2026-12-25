@@ -64,7 +64,7 @@ function Consent({ panel, kind }: { panel: SettingsPanel; kind: ConsentKind }) {
 		'允许整理模型根据独立实证提出技能建议。须经人工审核才会生效。',
 		'允許整理模型根據獨立實證提出技能建議。須經人工審核才會生效。',
 	);
-	const reason = kind === 'chat' ? (!view.library.masterEnabled ? ui('Memory is off.', '长期记忆已关闭。', '長期記憶已關閉。')
+	const reason = kind === 'chat' ? (!view.library.masterEnabled ? ui('Memory is off.', '记忆已关闭。', '記憶已關閉。')
 		: !target ? ui('No verifiable chat destination.', '无法核对主模型接收方。', '無法核對主模型接收方。') : undefined)
 		: unavailableReason(panel, purpose);
 	const save = () => apply(async ({ options }) => {

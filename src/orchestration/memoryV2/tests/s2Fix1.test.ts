@@ -26,7 +26,7 @@ const { DatabaseSync } = nodeRequire('node:sqlite') as {
 async function rejectsCode(promise: Promise<unknown>, code: MemoryV2Error['code']): Promise<MemoryV2Error> {
 	let caught: unknown;
 	try { await promise; } catch (error) { caught = error; }
-	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆 V2 错误，实际 ${String(caught)}`);
+	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆错误，实际 ${String(caught)}`);
 	assert.equal(caught.code, code, `期望错误码 ${code}，实际 ${caught.code}: ${caught.message}`);
 	return caught;
 }
@@ -504,7 +504,7 @@ void test('修复6：真实入口授权绑定实际工作区、任务、排队�
 	const { createToolExecutor } = await import('../../../tools/executor');
 	const { default: testModule } = await import('node:test');
 	void testModule;
-	for (const scenario of ['submit', 'queue', 'steer-parent-round-disabled', 'steer-parent-revoked'] as const) {
+	for (const scenario of ['submit', 'queue', 'steer-parent-revoked'] as const) {
 		await testModule.test('场景 ' + scenario, async (t: TestContext) => {
 			const f = await fixture(t);
 			const store = createConversationStore(join(f.cwd, 'transcripts-' + scenario));
@@ -586,7 +586,7 @@ void test('修复6：真实入口授权绑定实际工作区、任务、排队�
 				assert.ok(queuedGrant.workspaceKey);
 				return;
 			}
-			const parentInstruction = scenario === 'steer-parent-round-disabled' ? '这次不要使用长期记忆，先整理步骤' : '先整理发布步骤';
+			const parentInstruction = '先整理发布步骤';
 			const submitted = sessions.submit({ conversationId: 'conv-fix6s', instruction: parentInstruction, refs: [] }, {}, undefined, { executionMode: 'full-access' });
 			await waitFor(() => requests.length > 0);
 			const parentRun = (await store.load('conv-fix6s')).runs.at(-1)!;
@@ -611,7 +611,6 @@ void test('修复6：真实入口授权绑定实际工作区、任务、排队�
 			assert.equal(child.parentGrantId, parentGrant.id);
 			assert.equal(child.taskId, submitted.taskId);
 			assert.equal(child.workspaceKey, parentGrant.workspaceKey);
-			if (scenario === 'steer-parent-round-disabled') assert.equal(child.purposes.read.decision, 'denied');
 			if (scenario === 'steer-parent-revoked') assert.equal(child.purposes.read.decision, 'denied');
 			await submitted.result;
 			await steerResult;
@@ -812,7 +811,7 @@ void test('修复10：选择 V2 但服务缺失时旧开关不能启用旧写入
 	const runtime = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const connection = (providerId: string, model: string) => ({ api: 'openai-completions', baseUrl: 'https://model.test/v1', providerId, model, source: 'configured' as const });
 	const models = { ...coordinator, modelConnection: connection } as never;
-	// 不传入 memoryV2 服务：选择 V2 时不得建立旧长期记忆备用实例，也不得捕获旧授权。
+	// 不传入 memoryV2 服务：选择 V2 时不得建立旧记忆备用实例，也不得捕获旧授权。
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
 		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	const run = sessions.submit({ conversationId: 'conv-noservice', instruction: '记住：审批约定', refs: [] }, {}, undefined, { executionMode: 'full-access' });

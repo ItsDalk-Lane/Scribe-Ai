@@ -69,7 +69,7 @@ export interface MemoryConsolidationServiceOptions {
 	skills?: MemorySkillPort;
 	state?: MemoryConsolidationStateStore;
 	now?: () => number;
-	/** 长期记忆与整理总开关；关闭时保留待恢复状态，不做永久失效。 */
+	/** 记忆与整理总开关；关闭时保留待恢复状态，不做永久失效。 */
 	enabled?: () => boolean;
 	/** 技能建议独立开关。 */
 	skillsEnabled?: () => boolean;
@@ -1491,7 +1491,7 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 			const loaded = await this.loadSuggestionForAction(id, workspacePath ?? this.options.vaultRoot, expectedRevision);
 			if (!loaded.ok) return loaded.result;
 			const { suggestion, store } = loaded;
-			if (this.disposed || !this.enabled()) return { ok: false, reason: 'disabled', message: '长期记忆整理未启用。' };
+			if (this.disposed || !this.enabled()) return { ok: false, reason: 'disabled', message: '记忆整理未启用。' };
 			if (suggestion.kind === 'skill' && !this.skillsEnabled()) return { ok: false, reason: 'disabled', message: '技能建议未启用。' };
 			if (suggestion.status !== 'pending') return { ok: false, reason: 'not-confirmable', message: '当前建议不能编辑草稿。' };
 			if (suggestion.kind === 'conflict') return { ok: false, reason: 'invalid-draft', message: '冲突建议没有可编辑草稿。' };
@@ -1565,7 +1565,7 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 			const loaded = await this.loadSuggestionForAction(id, workspacePath ?? this.options.vaultRoot, expectedRevision);
 			if (!loaded.ok) return loaded.result;
 			const { suggestion, store } = loaded;
-			if (this.disposed || !this.enabled()) return { ok: false, reason: 'disabled', message: '长期记忆整理未启用。' };
+			if (this.disposed || !this.enabled()) return { ok: false, reason: 'disabled', message: '记忆整理未启用。' };
 			if (!this.skillsEnabled()) return { ok: false, reason: 'disabled', message: '技能建议未启用。' };
 			if (suggestion.kind !== 'skill') return { ok: false, reason: 'not-confirmable', message: '只有技能建议可以选择技能目标。' };
 			if (suggestion.status !== 'pending') return { ok: false, reason: 'not-confirmable', message: '当前建议不能修改目标。' };
@@ -1637,7 +1637,7 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 			if (!initial.ok) return initial.result;
 			const { suggestion } = initial;
 			if (suggestion.status === 'ignored') return { ok: true, suggestion: clone(suggestion) };
-			if (this.disposed) return { ok: false, reason: 'disabled', message: '长期记忆整理未启用。' };
+			if (this.disposed) return { ok: false, reason: 'disabled', message: '记忆整理未启用。' };
 			if (suggestion.revision !== expectedRevision) {
 				return { ok: false, reason: 'revision-conflict', message: '建议已被修改，请刷新后重试。', currentRevision: suggestion.revision };
 			}
@@ -1726,7 +1726,7 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 			? (baseContentInput ?? (await this.options.skills.read(name))?.content ?? '')
 			: '';
 		const validateBeforeSave = async (input: { content: string; destination: string }): Promise<void> => {
-			if (this.disposed || !this.enabled()) throw new MemorySkillPortConflictError('disabled', '长期记忆整理未启用。');
+			if (this.disposed || !this.enabled()) throw new MemorySkillPortConflictError('disabled', '记忆整理未启用。');
 			if (!this.skillsEnabled()) throw new MemorySkillPortConflictError('disabled', '技能建议未启用。');
 			if (request.signal?.aborted) throw new MemorySkillPortConflictError('save-cancelled', '已取消保存。');
 			if (this.now() > suggestion.expiresAt) throw new MemorySkillPortConflictError('expired', '建议已过期。');
@@ -1807,7 +1807,7 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 				// 跨区/越界与不存在统一返回通用失败，绝不携带任何草稿、标题、来源或差异。
 				return { ok: false, reason: 'not-found', message: '找不到指定的记忆整理建议。' };
 			}
-			if (this.disposed || !this.enabled()) return this.fail(suggestion, 'disabled', '长期记忆整理未启用。');
+			if (this.disposed || !this.enabled()) return this.fail(suggestion, 'disabled', '记忆整理未启用。');
 			if (suggestion.kind === 'skill' && !this.skillsEnabled()) return this.fail(suggestion, 'disabled', '技能建议未启用。');
 			if (request.signal?.aborted) return this.fail(suggestion, 'save-cancelled', '已取消确认。');
 			if (suggestion.status === 'expired') return this.fail(suggestion, 'expired', '建议已过期，请重新整理。');
@@ -2070,7 +2070,7 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 				// 越界撤销只返回通用失败，不暴露合并标题、来源或条目信息。
 				return { ok: false, reason: 'not-found', message: '找不到指定的合并记录。' };
 			}
-			if (this.disposed || !this.enabled()) return { ok: false, reason: 'disabled', message: '长期记忆整理未启用。' };
+			if (this.disposed || !this.enabled()) return { ok: false, reason: 'disabled', message: '记忆整理未启用。' };
 			if (merge.status === 'undone') return { ok: false, reason: 'already-undone', message: '该合并已撤销。' };
 			try {
 				const versions = await store.undoVersions(merge.operationId);

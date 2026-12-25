@@ -21,10 +21,10 @@ void test('个性化设置保留目录信任开关和记忆中心，旧开关退
 	assert.equal(screen.queryByRole('button', { name: 'Index settings' }), null);
 	assert.equal(screen.queryByRole('button', { name: 'Search' }), null);
 	assert.doesNotMatch(container.textContent ?? '', /saved memories/iu);
-	assert.match(container.textContent ?? '', /Long-term memory/u);
+	assert.match(container.textContent ?? '', /Memory/u);
 	const toggles = container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
 	assert.equal(toggles.length, 1);
-	assert.match(container.textContent ?? '', /V2/u);
+	assert.match(container.textContent ?? '', /memory and its permissions/iu);
 	assert.ok(screen.getAllByRole('button').length >= 2);
 	assert.equal(toggles[0]?.checked, false);
 	toggles[0].checked = true;

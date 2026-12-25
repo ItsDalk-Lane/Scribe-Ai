@@ -23,7 +23,7 @@
 | 单独执行 | `BrowserRead`、`web_fetch`、`call_tool` | 页面快照和单个网址各有上下文。转发入口只处理一个具体目标，沿用其权限和服务约定。 |
 | 单独执行 | `EnterPlanMode`、`SubmitPlan`、`ReportGoal`、`DraftAutomation`、`set_response_schema` | 每次改变一个任务阶段、验收结果、自动化草稿或答复约束。 |
 | 单独执行 | `spawn_agent`、`contact_subagent`、`manage_subagents`、`report_to_parent`、`review_subagent_result`、`read_subagent_result` | 按工作分派、接收者及交稿版本分别处理。 |
-| 单独执行 | `SearchMemory`、`KnowledgeLookup` | 前者检索当前范围的长期记忆和另行授权的聊天原话，后者核验授权知识库的文档原文与位置。两种检索的来源和授权独立。 |
+| 单独执行 | `SearchMemory`、`KnowledgeLookup` | 前者检索当前范围的记忆和另行授权的聊天原话，后者核验授权知识库的文档原文与位置。两种检索的来源和授权独立。 |
 | 单独执行 | `WriteMemory` | 按明确请求新增或更改记忆，逐次核对写入范围和权限。 |
 | 单独执行 | `read_skill`、`list_skills`、`list_curated_skills`、`propose_skill`、`install_skill`、`OpenSkillApp` | 列表可一次返回多项，正文按需读取。安装、变更和应用启动各自受来源与权限约束。 |
 | 单独执行 | `GenerateImage`、`GenerateVideo`、`SynthesizeSpeech`、`TranscribeSpeech`、`EditImage`、`EditVideo` | 按服务商支持的素材与输出数量执行。独立请求涉及费用、外发和结果归属，无法确认时不整批重发。 |

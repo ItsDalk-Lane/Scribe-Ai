@@ -35,7 +35,7 @@ async function grantFor(t: TestContext, service: MemoryV2Service, ctx: MemoryV2C
 	if (entry === 'dialog' || ctx.conversationKind === 'dialog') request.conversationKind = 'dialog';
 	if (entry === 'plan') request.intent = 'plan';
 	if (entry === 'review') request.intent = 'review';
-	if (entry === 'side') request.conversationSource = { sideChat: true, conversationId: ctx.conversationId, title: '侧聊' };
+	if (entry === 'side') request.sideChatParentId = ctx.scopeConversationId ?? ctx.conversationId;
 	if (entry === 'subagent') request.subagentCallerTaskId = 'parent-task';
 	if (entry === 'selection') request.selection = { path: 'a.md', text: '选区' };
 	if (entry === 'automation') request.automation = true;
@@ -141,12 +141,31 @@ void test('S3-QUICK 1：入口权限矩阵、作用域隔离、开关与真实�
 	assert.equal(dialogText.includes(taskA.record.id), false, '普通对话不得看见任务状态');
 	assert.equal(dialogText.includes('工作区乙偏好'), false);
 
-	// 计划模式仅只读自动块，不含任务范围；审查、侧聊、子代理、自动化、目标续轮、选区、通知均关闭。
+	// 侧聊与子代理只读：沿用主对话范围（个人、工作区、主对话的本对话），不取任务范围，也不串用其他工作区。
+	for (const entry of ['side', 'subagent'] as MemoryV2EntryKind[]) {
+		const ctx = agentContext(workspaceA, { entry, conversationId: `conv-${entry}`, scopeConversationId: 'conv-a', taskId: `task-${entry}`, targetVersion: `tv-${entry}` });
+		const grant = await grantFor(t, service, ctx, '发布前先列风险');
+		const result = await service.quickPrepare(ctx, { instruction: '发布前先列风险', grant });
+		assert.equal(result.allowed, true, `${entry} 可加载`);
+		assert.equal(result.mainRule, true, `${entry} mainRule`);
+		assert.ok(result.residentCards.some(card => card.recordId === personal.record.id), `${entry} 个人共享可见`);
+		assert.ok(result.residentCards.some(card => card.recordId === recordA.record.id), `${entry} 工作区可见`);
+		assert.ok(result.residentCards.some(card => card.recordId === conversationA.record.id), `${entry} 沿用主对话的本对话记忆`);
+		assert.equal(result.recallCards.some(card => card.recordId === taskA.record.id), false, `${entry} 不取任务范围`);
+		assert.equal(JSON.stringify(result.selection).includes(recordB.record.id), false, `${entry} selection 不含乙`);
+	}
+	// 未指定主对话时，看不到任何对话的本对话记忆。
+	const detached = agentContext(workspaceA, { entry: 'side', conversationId: 'conv-detached', taskId: 'task-detached', targetVersion: 'tv-detached' });
+	const detachedGrant = await grantFor(t, service, detached, '发布前先列风险');
+	const detachedResult = await service.quickPrepare(detached, { instruction: '发布前先列风险', grant: detachedGrant });
+	assert.equal(detachedResult.allowed, true);
+	assert.equal(JSON.stringify(detachedResult.selection).includes(conversationA.record.id), false, '没有主对话的侧聊不读取任何本对话记忆');
+	// 计划模式仅只读自动块，不含任务范围；审查、自动化、目标续轮、选区、通知均关闭。
 	const planResult = await service.quickPrepare(planCtx, { instruction: '发布前先列风险', grant: grantPlan });
 	assert.equal(planResult.allowed, true);
 	assert.ok(planResult.residentCards.some(card => card.recordId === recordA.record.id));
 	assert.equal(planResult.recallCards.some(card => card.recordId === taskA.record.id), false, '计划模式不取任务');
-	for (const entry of ['side', 'subagent', 'review', 'selection', 'automation', 'goal', 'notice'] as MemoryV2EntryKind[]) {
+	for (const entry of ['review', 'selection', 'automation', 'goal', 'notice'] as MemoryV2EntryKind[]) {
 		const ctx = agentContext(workspaceA, { entry, conversationId: `conv-${entry}`, taskId: `task-${entry}`, targetVersion: `tv-${entry}` });
 		const grant = await grantFor(t, service, ctx, '发布前先列风险');
 		const result = await service.quickPrepare(ctx, { instruction: '发布前先列风险', grant });
@@ -156,7 +175,7 @@ void test('S3-QUICK 1：入口权限矩阵、作用域隔离、开关与真实�
 		assert.equal(JSON.stringify(result.selection).includes(recordA.record.id), false, `${entry} selection 不含甲`);
 	}
 
-	// 关闭总开关、撤销读取、切换真实接收方、本轮明确禁用，均不发送。
+	// 关闭总开关、撤销读取、切换真实接收方，均不发送。
 	await service.revokeGrant(rootCtx, { grantId: grantA.id, purposes: ['read'], reason: '测试撤销' });
 	const revoked = await service.quickPrepare(ctxA, { instruction: '发布前先列风险', grant: { ...grantA, id: grantA.id, purposes: { ...grantA.purposes, read: { decision: 'allowed' } } } });
 	assert.equal(revoked.allowed, false, '撤销后 allowed 应为 false');
@@ -165,9 +184,6 @@ void test('S3-QUICK 1：入口权限矩阵、作用域隔离、开关与真实�
 	const grantA2 = await grantFor(t, service, ctxA, '发布前先列风险');
 	const switched = await service.quickPrepare(switchedCtx, { instruction: '发布前先列风险', grant: grantA2 });
 	assert.equal(switched.allowed, false, '真实接收方变化后不得沿用旧授权');
-	const deniedRound = await service.quickPrepare(ctxA, { instruction: '本轮不用记忆，发布前先列风险', grant: grantA2 });
-	assert.equal(deniedRound.allowed, false, '明确要求本轮不用记忆时本地识别并关闭');
-	assert.equal(deniedRound.residentCards.length + deniedRound.recallCards.length, 0);
 	await service.updateLibrarySettings(rootCtx, { masterEnabled: false });
 	const masterOff = await service.quickPrepare(ctxA, { instruction: '发布前先列风险', grant: grantA2 });
 	assert.equal(masterOff.allowed, false, '总开关关闭 allowed 应为 false');

@@ -6009,7 +6009,7 @@ void test('workspace acceptance: retired topics are never injected into the new 
 	const id = await sessions.createConversation();
 	const workspace = (await sessions.previewWorkspace!(project)).workspace;
 	await sessions.changeWorkspace!(id, workspace);
-	const result = await sessions.submit({ conversationId: id, instruction: '核对长期记忆的项目资料', refs: [] }).result;
+	const result = await sessions.submit({ conversationId: id, instruction: '核对记忆的项目资料', refs: [] }).result;
 	assert.equal(result.status, 'done', result.error);
 	assert.doesNotMatch(requestText(received[0]), /legacy-secret-429|memory-index/u);
 	assert.equal(await readFile(join(legacy, 'legacy.txt'), 'utf8'), 'legacy-secret-429');

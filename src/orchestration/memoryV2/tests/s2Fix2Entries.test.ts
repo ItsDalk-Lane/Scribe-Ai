@@ -132,48 +132,6 @@ void test('S2-FIX2 修复6a：排队授权撤销或缺失时转为插话不得�
 	await submitted2.result;
 });
 
-void test('S2-FIX2 修复6b：本轮不用记忆插话收窄跨重启保持，后续插话不能重新扩大权限', async t => {
-	const h = await createHarness(t, 'steer-narrow');
-	const submitted = h.sessions.submit({ conversationId: 'conv-6b', instruction: '先整理发布步骤', refs: [] }, {}, undefined, { executionMode: 'full-access' });
-	await h.waitForRequests();
-	const parentRun = (await h.store.load('conv-6b')).runs.at(-1)!;
-	const parentGrant = parentRun.request.memoryV2Grant!;
-	assert.equal(parentGrant.purposes.read.decision, 'allowed');
-	const steerMessage = {
-		id: 'q-6b-1', at: Date.now(),
-		request: { conversationId: 'conv-6b', instruction: '本轮不用记忆，继续整理', refs: [] },
-		destination: h.destination,
-	};
-	await h.store.enqueue('conv-6b', steerMessage);
-	const queued = (await h.store.getQueued('conv-6b')).find(item => item.id === 'q-6b-1')!;
-	void h.sessions.steer(submitted.taskId, queued).catch(() => undefined);
-	const child = await h.waitForSteerGrant(submitted.taskId);
-	assert.equal(child.purposes.read.decision, 'denied');
-	await submitted.result;
-	await h.service.dispose();
-
-	// 模拟重启：重新打开数据库和会话，主任务授权与后续插话都必须保持收窄。
-	const { createConversationStore } = await import('../../storage/conversationStore');
-	const reopenedStore = createConversationStore(join(h.f.cwd, 'transcripts-steer-narrow'));
-	const reopened = makeService(t, h.f.cwd, { ownerContext: '', deviceBinding: '', conversations: reopenedStore });
-	const snapshot = await reopenedStore.load('conv-6b');
-	const savedParent = snapshot.runs.find(run => run.state.taskId === submitted.taskId)!.request.memoryV2Grant!;
-	const parentEval = await reopened.evaluateTaskGrant({ actor: '', conversationId: 'conv-6b', workspace: { mode: 'vault', path: h.f.cwd } }, {
-		grant: savedParent,
-		current: { recipient, taskId: submitted.taskId, workspaceKey: savedParent.workspaceKey },
-	});
-	assert.equal(parentEval.purposes.read.allowed, false, '重启后主任务重新判定仍不得允许已收窄的读取');
-	assert.equal(parentEval.purposes['tool-write'].allowed, false, '插话收窄后主任务写入也不得恢复');
-	// 后续插话即使没有禁用表述也不能借旧父授权重新扩大。
-	const later = await reopened.captureGrant({ actor: '', conversationId: 'conv-6b', workspace: { mode: 'vault', path: h.f.cwd } }, {
-		request: { conversationId: 'conv-6b', instruction: '后续普通插话', refs: [] },
-		entry: 'agent', capturedBy: 'steer', recipient, taskId: submitted.taskId,
-		parentGrant: savedParent, parentGrantId: savedParent.id,
-	});
-	assert.notEqual(later.purposes.read.decision, 'allowed', '后续插话不能重新扩大权限');
-	await reopened.dispose();
-});
-
 void test('S2-FIX2 修复6c：已捕获并撤销的提交授权不被控制器重新捕获替换；普通对话恢复不附加库根', async t => {
 	const { fixture } = await import('../../../runtime/tests/agentFixture');
 	const { createContextBuilder } = await import('../../context/contextBuilder');

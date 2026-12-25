@@ -156,14 +156,14 @@ void test('S4-WIRING 1：主 Agent 首轮固定声明两项工具；标记正文
 				const parsed = JSON.parse(tool.content) as { status: string; items: { text: string; origin: string }[] };
 				assert.equal(parsed.status, 'ok');
 				assert.ok(parsed.items.some(item => item.text.includes(unique)));
-				assert.ok(parsed.items.every(item => item.origin === '长期记忆'));
+				assert.ok(parsed.items.every(item => item.origin === '记忆'));
 				assert.equal(tool.content.startsWith('<!--scribe-memory-v2:'), false, '模型不能看到恢复占位符');
 				return emptyModelResponse('已查。');
 			},
 		],
 	});
 	const id = await host.sessions.createConversation();
-	const result = await host.sessions.submit({ conversationId: id, instruction: '查询长期记忆中的周报规则', refs: [] }, observerWith(), undefined, { executionMode: 'full-access' }).result;
+	const result = await host.sessions.submit({ conversationId: id, instruction: '查询记忆中的周报规则', refs: [] }, observerWith(), undefined, { executionMode: 'full-access' }).result;
 	assert.equal(result.status, 'done', result.error);
 	const snapshot = await store.load(id);
 	const savedTool = snapshot.runs[0]!.state.messages.find(message => message.role === 'tool' && message.toolCallId === 'search-1');
@@ -192,9 +192,9 @@ void test('S4-WIRING 1：主 Agent 首轮固定声明两项工具；标记正文
 	assert.equal(second.status, 'done', second.error);
 });
 
-void test('S4-WIRING 2：权限矩阵限制普通对话、计划、侧聊与子代理的工具声明；原生延迟与满窗口仍保留固定工具', async t => {
+void test('S4-WIRING 2：权限矩阵限制普通对话与计划的工具声明，侧聊与子代理只声明查询；原生延迟与满窗口仍保留固定工具', async t => {
 	const { app, cwd, store, service } = await openVault(t, 'matrix');
-	// 场景可见性矩阵：普通对话仅写，计划/侧聊/子代理/审查/自动化无工具。
+	// 场景可见性矩阵：普通对话仅写；侧聊与子代理的只读访问只声明查询；计划、审查与自动化无记忆工具。
 	const dummy: ToolDefinition = {
 		name: 'Dummy', description: 'dummy', inputSchema: { type: 'object', properties: {}, additionalProperties: false },
 		isReadOnly: true, effects: [], prepare: () => ({ run: () => 'ok' }),
@@ -209,8 +209,9 @@ void test('S4-WIRING 2：权限矩阵限制普通对话、计划、侧聊与子�
 	const access = (query: boolean, write: boolean) => ({ query, write, deep: false, entry: 'agent' as const, userTexts: [], steeringTexts: [] });
 	assert.deepEqual(namesFor({ memoryV2: {}, memoryV2Access: access(true, true) }).filter(name => name.includes('Memory')), ['SearchMemory', 'WriteMemory']);
 	assert.deepEqual(namesFor({ memoryV2: {}, memoryV2Access: access(false, true) }).filter(name => name.includes('Memory')), ['WriteMemory']);
-	assert.deepEqual(namesFor({ memoryV2: {}, memoryV2Access: access(true, true), sideChat: true }).filter(name => name.includes('Memory')), []);
-	assert.deepEqual(namesFor({ memoryV2: {}, memoryV2Access: access(true, true), subagentId: 'sub' }).filter(name => name.includes('Memory')), []);
+	assert.deepEqual(namesFor({ memoryV2: {}, memoryV2Access: access(true, false), sideChat: true }).filter(name => name.includes('Memory')), ['SearchMemory']);
+	assert.deepEqual(namesFor({ memoryV2: {}, memoryV2Access: access(true, false), subagentId: 'sub' }).filter(name => name.includes('Memory')), ['SearchMemory']);
+	assert.deepEqual(namesFor({ memoryV2: {}, memoryV2Access: access(true, true), subagentId: 'sub' }).filter(name => name.includes('Memory')), ['SearchMemory', 'WriteMemory'], '入口策略在授权阶段收窄写入，场景层不重复拦截');
 	// 真实普通对话与计划模式声明。
 	const dialogHost = openS4Host(t, app, cwd, service, store, {
 		steps: [(request) => {
@@ -322,7 +323,7 @@ void test('S4-WIRING 3：写入工具真实链路先预览再确认；旧写入�
 
 void test('记忆查询缺参时明确指出所需参数，不回显输入或代为选择检索方式', () => {
 	const search = createMemoryTools(() => 'v2')().find(tool => tool.name === 'SearchMemory')!;
-	for (const [mode, hint] of [['history', '原话关键词'], ['timeline', '只查长期记忆'], ['relation', '只查长期记忆'], ['deep', '对象和问题']] as const) {
+	for (const [mode, hint] of [['history', '原话关键词'], ['timeline', '只查记忆'], ['relation', '只查记忆'], ['deep', '对象和问题']] as const) {
 		assert.throws(() => search.prepare({ mode, limit: 10, after: '2002-03-04' }, {} as never), (error: unknown) =>
 			error instanceof Error && error.message.includes(hint) && error.message.includes('query') && !error.message.includes('2002-03-04'));
 	}

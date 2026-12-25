@@ -282,8 +282,8 @@ void test('S5-FIX1-A10 关闭自动提取时：单独确认的缺授权旧记录
 	]);
 	// 明确拒绝的旧记录。
 	await h.raw.append('conv-denied', [
-		startEntry('conv-denied', 'task-denied', '本轮不用记忆', { workspace: { mode: 'vault', path: h.vault }, memoryGrant: { allowed: false } } as never),
-		messagesEntry('task-denied', ordinaryMessages('本轮不用记忆')),
+		startEntry('conv-denied', 'task-denied', '明确拒绝记忆的旧任务', { workspace: { mode: 'vault', path: h.vault }, memoryGrant: { allowed: false } } as never),
+		messagesEntry('task-denied', ordinaryMessages('明确拒绝记忆的旧任务')),
 		finishEntry('task-denied', 'done'),
 	]);
 	await h.service.updateLibrarySettings(ownerContext(), { extractEnabled: false, extractAuthorized: false });

@@ -34,7 +34,7 @@ export class Retrieval {
 	private readonly epochs = { notes: 0, chats: 0 };
 	private pending: Promise<void> = Promise.resolve();
 	private failure = false;
-	/** 原话排除、恢复或删除偏好变化后的通知，供记忆 V2 立即复核来源与依赖。 */
+	/** 原话排除、恢复或删除偏好变化后的通知，供记忆立即复核来源与依赖。 */
 	onSourceAccessChanged?: () => void | Promise<void>;
 	/** 实际插件中旧笔记来源已被本地知识库取代：禁用后台索引、隐式注入与设置入口。 */
 	private notesRetired = false;
@@ -64,7 +64,7 @@ export class Retrieval {
 		}
 		this.notes.dispose();
 	}
-	/** 只保留消息身份与排除记录。旧读取快照和服务商许可不迁移成 V2 授权。 */
+	/** 只保留消息身份与排除记录。旧读取快照和服务商许可不迁移成记忆授权。 */
 	retireChats() {
 		this.chatsRetired = true;
 		this.state = this.retiredState(this.state);
@@ -89,7 +89,7 @@ export class Retrieval {
 	searchChatHistoryExplicit(request: ExplicitChatHistoryRequest) {
 		return searchChatHistoryExplicit(this, request);
 	}
-	/** 供长期记忆校验复用的来源授权判定；读取排除配置与账本稳定标识，不启用原话索引。 */
+	/** 供记忆校验复用的来源授权判定；读取排除配置与账本稳定标识，不启用原话索引。 */
 	authorizeMemorySource(ref: MemorySourceRef, snapshot: MemorySourceSnapshot): Promise<MemorySourceDecision> {
 		if (this.chatsRetired && (this.disposed || this.failure)) {
 			return Promise.resolve({ allowed: false, reason: 'source-ledger-unavailable' });
@@ -226,7 +226,7 @@ export class Retrieval {
 	}
 
 	configure(key: Corpus, change: Partial<SourcePreferences>, action?: 'rebuild' | 'clear') {
-		if (key === 'chats' && this.chatsRetired) return Promise.reject(new Error('聊天原话由记忆 V2 管理。'));
+		if (key === 'chats' && this.chatsRetired) return Promise.reject(new Error('聊天原话由记忆管理。'));
 		if (key === 'notes' && this.notesRetired) return Promise.reject(new Error('旧笔记索引已停用，请使用本地知识库设置。'));
 		let restart = Boolean(action);
 		let dropped: string[] = [];
@@ -260,7 +260,7 @@ export class Retrieval {
 			&& (change.exclude !== undefined || change.excludedMessages !== undefined || change.deleted !== undefined);
 		if (!touchesChatExclusions) return result;
 		return result.then(async () => {
-			try { await this.onSourceAccessChanged?.(); } catch (error) { console.error('Scribe Ai 记忆 V2 来源排除同步失败。', error); }
+			try { await this.onSourceAccessChanged?.(); } catch (error) { console.error('Scribe Ai 记忆来源排除同步失败。', error); }
 		});
 	}
 
@@ -308,8 +308,8 @@ export class Retrieval {
 			if (restore) this.chats.changed(conversationId);
 			else await this.chats.pruneMessages(conversationId);
 		});
-		// 排除、恢复或永久删除原话后立即通知记忆 V2 复核来源与依赖。
-		try { await this.onSourceAccessChanged?.(); } catch (error) { console.error('Scribe Ai 记忆 V2 来源排除同步失败。', error); }
+		// 排除、恢复或永久删除原话后立即通知记忆复核来源与依赖。
+		try { await this.onSourceAccessChanged?.(); } catch (error) { console.error('Scribe Ai 记忆来源排除同步失败。', error); }
 	}
 }
 

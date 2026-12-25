@@ -31,7 +31,7 @@ function vaultWorkspace(vault: string): Workspace {
 async function rejectsCode(promise: Promise<unknown>, code: MemoryV2Error['code']): Promise<MemoryV2Error> {
 	let caught: unknown;
 	try { await promise; } catch (error) { caught = error; }
-	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆 V2 错误，实际 ${String(caught)}`);
+	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆错误，实际 ${String(caught)}`);
 	assert.equal(caught.code, code, `期望错误码 ${code}，实际 ${caught.code}: ${caught.message}`);
 	return caught;
 }
@@ -501,10 +501,13 @@ void test('S2-FIX3 修复1b：插话收窄持久作用于整条任务授权链�
 		recipient, taskId: 'task-chain', parentGrantId: grand.id, parentGrant: grand,
 	});
 	assert.equal(firstSteer.purposes.read.decision, 'allowed');
+	// 总开关关闭期间到达的插话被拒绝，并把收窄持久写回整条父链。
+	await service.updateLibrarySettings(ctx, { masterEnabled: false });
 	const secondSteer = await service.captureGrant(ctx, {
-		request: { conversationId: 'conv-chain', instruction: '本轮不用记忆，继续整理', refs: [] }, entry: 'agent', capturedBy: 'steer',
-		recipient, taskId: 'task-chain', parentGrantId: firstSteer.id, parentGrant: firstSteer, roundText: '本轮不用记忆，继续整理',
+		request: { conversationId: 'conv-chain', instruction: '继续整理', refs: [] }, entry: 'agent', capturedBy: 'steer',
+		recipient, taskId: 'task-chain', parentGrantId: firstSteer.id, parentGrant: firstSteer,
 	});
+	await service.updateLibrarySettings(ctx, { masterEnabled: true });
 	assert.equal(secondSteer.purposes.read.decision, 'denied');
 	// 直接父授权与更上层主任务授权都必须被持久收窄。
 	const storedFirst = await service.getGrant(firstSteer.id);
@@ -520,7 +523,7 @@ void test('S2-FIX3 修复1b：插话收窄持久作用于整条任务授权链�
 		grant: storedFirst, current: { recipient, taskId: 'task-chain', conversationId: 'conv-chain', entry: 'agent' },
 	});
 	assert.equal(firstEval.purposes.read.allowed, false, '第一条插话重新判定不得恢复');
-	// 后续插话即使文字正常也不能靠旧父授权重新扩权。
+	// 后续插话不能靠旧父授权重新扩权。
 	const later = await service.captureGrant(ctx, {
 		request: { conversationId: 'conv-chain', instruction: '后续普通插话', refs: [] }, entry: 'agent', capturedBy: 'steer',
 		recipient, taskId: 'task-chain', parentGrantId: storedGrand!.id, parentGrant: storedGrand,

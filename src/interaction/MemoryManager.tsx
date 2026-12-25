@@ -36,12 +36,12 @@ function settingsBridge(plugin: ScribeAiPlugin): Pick<MemoryHost,'saveMemoryV2Op
 function inactiveMemory(host: MemoryHost, onChanged?: () => void) {
 	const disabled = memoryRolledBackFromV2(host.services.settings);
 	const message = disabled
-		? selectUiText(['Memory is off. Both stores have been kept. Selecting V2 only changes which service loads next. Review the permissions in V2 settings after reloading.',
-			'记忆已停用。两版数据均已保留。选择 V2 只会变更下次加载的服务，重新加载插件后请核对记忆设置中的授权。',
-			'記憶已停用。兩版資料均已保留。選取 V2 只會變更下次載入的服務，重新載入外掛後請核對記憶設定中的授權。'])
-		: selectUiText(['V2 is unavailable. If you just changed versions, reload the plugin. You can also turn off memory and keep both stores. Legacy processing will stay off.',
-			'V2 服务不可用。刚切换版本请先重新加载插件。也可以停用记忆并保留两版数据，旧版处理会保持关闭。',
-			'V2 服務無法使用。剛切換版本請先重新載入外掛。也可以停用記憶並保留兩版資料，舊版處理會保持關閉。']);
+		? selectUiText(['Memory is off. Both stores have been kept. Selecting Memory only changes which service loads next. Review the permissions in memory settings after reloading.',
+			'记忆已停用。两版数据均已保留。选择当前记忆只会变更下次加载的服务，重新加载插件后请核对记忆设置中的授权。',
+			'記憶已停用。兩版資料均已保留。選取目前記憶只會變更下次載入的服務，重新載入外掛後請核對記憶設定中的授權。'])
+		: selectUiText(['Memory is unavailable. If you just changed versions, reload the plugin. You can also turn off memory and keep both stores. Legacy processing will stay off.',
+			'记忆服务不可用。刚切换版本请先重新加载插件。也可以停用记忆并保留两版数据，旧版处理会保持关闭。',
+			'記憶服務無法使用。剛切換版本請先重新載入外掛。也可以停用記憶並保留兩版資料，舊版處理會保持關閉。']);
 	const save = host.saveMemoryV2Runtime;
 	if (!save) { new Notice(message); return; }
 	confirmAction(host.app,{

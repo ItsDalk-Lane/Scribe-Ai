@@ -6,7 +6,7 @@ import { actorOf, libraryIdOf, readLibrarySettings, recordScopeAccess, settingsV
 import { evaluateTaskGrant, getGrant } from './grantsOps';
 import { getGrantRow } from './grantRows';
 import { inTransaction } from './db';
-import { entryPolicy, isRoundMemoryDisabled } from './grants';
+import { entryPolicy } from './grants';
 import { pauseRun } from '../runResume';
 import { safeCardAlias } from './quickSelect';
 import {
@@ -640,10 +640,6 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 				workspaceKey = binding.key;
 			} catch { return { error: result('unavailable', { reason: 'workspace-unavailable' }) }; }
 		}
-		const steering = run.steeringTexts ?? [];
-		if (isRoundMemoryDisabled(run.instruction) || steering.some(text => isRoundMemoryDisabled(text))) {
-			return { error: result('denied', { reason: 'round-disabled' }) };
-		}
 		const evaluation = await evaluateTaskGrant(rt, ctx, { grant: run.grant ?? null, current: { recipient: ctx?.recipient } });
 		if (evaluation.state === 'stale' || evaluation.state === 'missing') return { error: result('denied', { reason: evaluation.state === 'stale' ? 'stale' : 'grant-missing' }) };
 		if (!evaluation.tools.write) return { error: result('denied', { reason: 'write-denied' }) };
@@ -683,7 +679,7 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 	}
 
 	function assertGrantCommitAllowed(db: Db, grantId: string): void {
-		if (!readLibrarySettings(db).masterEnabled) throw new MemoryV2Error('denied', '长期记忆总开关未开启。', { reason: 'master-off' });
+		if (!readLibrarySettings(db).masterEnabled) throw new MemoryV2Error('denied', '记忆总开关未开启。', { reason: 'master-off' });
 		const grant = getGrantRow(db, grantId);
 		if (!grant) throw new MemoryV2Error('denied', '当前任务写入授权已失效。', { reason: 'write-denied' });
 		const revocation = grant.revocation;
@@ -707,7 +703,7 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 		if (rowNumber(current, 'expires_at') <= now()) {
 			throw new MemoryV2Error('undo-invalid', '写入预览已过期。', { reason: 'expired' });
 		}
-		if (!readLibrarySettings(db).masterEnabled) throw new MemoryV2Error('denied', '长期记忆总开关未开启。', { reason: 'master-off' });
+		if (!readLibrarySettings(db).masterEnabled) throw new MemoryV2Error('denied', '记忆总开关未开启。', { reason: 'master-off' });
 		const grantId = rowString(row, 'grant_id');
 		if (grantId) assertGrantCommitAllowed(db, grantId);
 		const targetId = rowString(row, 'target_id');
@@ -730,9 +726,6 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 	function directCommit(actor: string, ctx: MemoryV2Context, run: WriteRunOptions, onToken: (token: string) => void, grantId?: string | null) {
 		return (db: Db, mutated: { record: MemoryV2Record; operationId: string; duplicate: boolean }): void => {
 			if (run.signal?.aborted) throw new MemoryV2Error('cancelled', '写入已取消。', { reason: 'cancelled' });
-			if (isRoundMemoryDisabled(run.instruction) || (run.steeringTexts ?? []).some(text => isRoundMemoryDisabled(text))) {
-				throw new MemoryV2Error('denied', '本轮已禁用记忆。', { reason: 'round-disabled' });
-			}
 			if (grantId) assertGrantCommitAllowed(db, grantId);
 			onToken(upsertUndoToken(db, actor, mutated.operationId, ctx, mutated.duplicate));
 		};
@@ -753,13 +746,9 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 		return recordScopeAccess(db, ctx, record, workspaceKey, 'read').allowed;
 	}
 
-	/** 提交任意变更前复核取消信号、本轮禁用与当前授权。 */
+	/** 提交任意变更前复核取消信号与当前授权。 */
 	async function assertLiveWrite(ctx: MemoryV2Context, run: WriteRunOptions): Promise<void> {
 		if (run.signal?.aborted) throw new MemoryV2Error('cancelled', '写入已取消。', { reason: 'cancelled' });
-		const steering = run.steeringTexts ?? [];
-		if (isRoundMemoryDisabled(run.instruction) || steering.some(text => isRoundMemoryDisabled(text))) {
-			throw new MemoryV2Error('denied', '本轮已禁用记忆。', { reason: 'round-disabled' });
-		}
 		const evaluation = await evaluateTaskGrant(rt, ctx, { grant: run.grant ?? null, current: { recipient: ctx.recipient } });
 		if (evaluation.state === 'stale' || evaluation.state === 'missing') {
 			throw new MemoryV2Error('denied', '写入授权已失效。', { reason: evaluation.state === 'stale' ? 'stale' : 'grant-missing' });
@@ -1039,9 +1028,6 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 			// 反向变更、原操作状态、旧凭据消费与新凭据写入在同一 SQLite 事务内原子提交。
 			const undone = await undoOperation(rt, ctx, { operationId, versions }, (txDb, committed) => {
 				if (run.signal?.aborted) throw new MemoryV2Error('cancelled', '写入已取消。', { reason: 'cancelled' });
-				if (isRoundMemoryDisabled(run.instruction) || (run.steeringTexts ?? []).some(text => isRoundMemoryDisabled(text))) {
-					throw new MemoryV2Error('denied', '本轮已禁用记忆。', { reason: 'round-disabled' });
-				}
 				if (grantId) assertGrantCommitAllowed(txDb, grantId);
 				const at = now();
 				const consumed = txDb.prepare("UPDATE write_undo_tokens SET consumed_at = ?, quote = '' WHERE token = ? AND actor = ? AND consumed_at IS NULL AND expires_at > ?")

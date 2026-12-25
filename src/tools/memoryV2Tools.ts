@@ -38,7 +38,7 @@ export const searchMemoryV2: ToolDefinition = defineTool({
 				throw new ToolError('tool-input-invalid', '请在 query 中写明要核实的对象和问题。');
 			}
 			if ((raw.mode === 'timeline' || raw.mode === 'relation') && raw.id === undefined) {
-				throw new ToolError('tool-input-invalid', 'timeline 和 relation 只查长期记忆，必须提供 query 或记忆 id。无法用它们补查历史原话。');
+				throw new ToolError('tool-input-invalid', 'timeline 和 relation 只查记忆，必须提供 query 或记忆 id。无法用它们补查历史原话。');
 			}
 		}
 		return raw;
@@ -47,7 +47,7 @@ export const searchMemoryV2: ToolDefinition = defineTool({
 	isReadOnly: true,
 	effects: ['history-read', 'network'],
 	concurrentSafe: true,
-	isVisible: ctx => Boolean(ctx.memoryV2Access?.query) && !ctx.sideChat && !ctx.subagentId,
+	isVisible: ctx => Boolean(ctx.memoryV2Access?.query),
 	classify(input) {
 		const deep = (input as { mode?: string }).mode === 'deep';
 		return deep
@@ -144,7 +144,7 @@ export const memoryWriteV2: ToolDefinition = defineTool({
 	isReadOnly: false,
 	effects: ['memory-write'],
 	resultError: 'memory',
-	isVisible: ctx => Boolean(ctx.memoryV2Access?.write) && !ctx.sideChat && !ctx.subagentId,
+	isVisible: ctx => Boolean(ctx.memoryV2Access?.write),
 	async prepare(input, ctx): Promise<ToolOperation<string>> {
 		const raw = input;
 		const service = ctx.memoryV2?.service;

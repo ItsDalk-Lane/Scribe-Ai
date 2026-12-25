@@ -60,7 +60,7 @@ void test('有旧版资料时，设置只管理 V2，旧版记忆仍可从整理
 	};
 	await until(() => assert.ok(screen.queryByRole('button', { name: 'Disable & revoke' })));
 	assert.equal(screen.queryAllByText(/Previous settings & rollback|Apply selected settings|Switch back/u).length, 0);
-	for (const [label, enabled] of [['Disable & revoke', false], ['Enable V2', true]] as const) {
+	for (const [label, enabled] of [['Disable & revoke', false], ['Enable memory', true]] as const) {
 		await click(label);
 		await click('Confirm · ' + label);
 		await until(async () => {
@@ -78,7 +78,7 @@ void test('有旧版资料时，设置只管理 V2，旧版记忆仍可从整理
 	await until(() => assert.ok(screen.queryByRole('button', { name: 'Refresh preview' })));
 });
 
-void test('记忆 V2 最小管理表单：无模型新建常驻、预览确认、调序、编辑冲突、停用恢复、忘记撤销、二次确认清除与跨区只读', async t => {
+void test('记忆最小管理表单：无模型新建常驻、预览确认、调序、编辑冲突、停用恢复、忘记撤销、二次确认清除与跨区只读', async t => {
 	mockModalHost(t);
 	const { MemoryV2Content } = await import('../memoryV2/MemoryV2Center');
 	const { PortalProvider } = await import('../../ui/host/PortalProvider');

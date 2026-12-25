@@ -1190,7 +1190,7 @@
         "origin": {
           "type": "string",
           "enum": [
-            "长期记忆",
+            "记忆",
             "用户原话",
             "助手原话"
           ]
@@ -1246,7 +1246,7 @@
       "else": {
         "properties": {
           "origin": {
-            "const": "长期记忆"
+            "const": "记忆"
           }
         }
       }

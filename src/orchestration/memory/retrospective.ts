@@ -56,7 +56,7 @@ export interface MemoryRetrospectiveServiceOptions {
 	memory: { storeFor(workspacePath: string): Promise<MemoryStore> };
 	conversationStore?: RetrospectiveConversationReader;
 	authorizeSource?: MemorySourceAuthorizer;
-	/** 长期记忆总开关；关闭时复盘也停止并撤权。 */
+	/** 记忆总开关；关闭时复盘也停止并撤权。 */
 	masterEnabled: () => boolean;
 	/** 原始设置值；每次处理前读取，保证停用或切换接收方立即生效。 */
 	settings: () => unknown;
@@ -1483,7 +1483,7 @@ class MemoryRetrospectiveServiceImpl implements MemoryRetrospectiveService {
 			}
 			const settings = this.liveSettings();
 			if (!this.isActiveSetting(settings) || this.state?.revokedFor !== undefined) {
-				throw new Error('长期记忆复盘未启用或未授权。');
+				throw new Error('记忆复盘未启用或未授权。');
 			}
 			if (this.isPausedSetting(settings)) {
 				this.previews.delete(token);

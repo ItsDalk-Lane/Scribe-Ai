@@ -36,7 +36,7 @@ void test('修复10a：真实服务启动只装配 V2 或停用，不再创建�
 	const v2 = createServices(app, v2Settings, manifest, createConversationStore(join(cwd, 'conversations-v2')), localStateFixture(), join(cwd, 'cache-v2'),
 		async () => {}, {} as never, async () => {}, async () => {});
 	assert.ok(v2.memoryV2, '选择 V2 时启动真实 V2 服务');
-	assert.equal(v2.longTermMemory, undefined, 'V2 模式下不创建旧长期记忆服务');
+	assert.equal(v2.longTermMemory, undefined, 'V2 模式下不创建旧记忆服务');
 	assert.equal(v2.memoryRetrospective, undefined);
 	assert.equal(v2.memoryConsolidation, undefined);
 	const status = await v2.memoryV2.status();

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { MissingConversationError, type ConversationSnapshot, type Message } from '../../types';
 import type { MemorySourceRef } from '../memory/types';
 import { sha256, targetVersionOf } from './scope';
-import { isRoundMemoryDisabled, userTurnDenied } from './grants';
+import { userTurnDenied } from './grants';
 import { entryForRequest } from './capture';
 import { MemoryV2Error, type MemoryV2EntryKind, type MemoryV2ReceiptVerification, type MemoryV2RecipientBinding, type MemoryV2SourceLocator, type MemoryV2SourceQuery } from './types';
 
@@ -250,7 +250,7 @@ export function runExplicitlyDeniesMemory(run: SourceRun): boolean {
 		const readDecision = v2.purposes?.read?.decision;
 		if (readDecision !== 'allowed' || v2.revokedAt!==undefined) return true;
 	}
-	return isRoundMemoryDisabled(instructionOf(run));
+	return false;
 }
 
 export function runGrantId(run: SourceRun): string | undefined {

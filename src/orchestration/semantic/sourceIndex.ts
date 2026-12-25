@@ -37,7 +37,7 @@ type Dependencies = {
 };
 
 export function includedNote(path: string, exclude: string[], configDir?: string, memoryRoots?: readonly string[]) {
-	// 长期记忆目录（当前及历史）与私有元数据不能进入普通笔记索引，避免被无意重复外发。
+	// 记忆目录（当前及历史）与私有元数据不能进入普通笔记索引，避免被无意重复外发。
 	if (shouldExcludeMemoryFromNoteIndex(path, memoryRoots ? { memoryRoots } : {})) return false;
 	return /\.md$/iu.test(path) && !path.split('/').some(segment => !segment || segment.startsWith('.'))
 		&& (!configDir || !path.toLowerCase().startsWith(configDir.toLowerCase() + '/'))

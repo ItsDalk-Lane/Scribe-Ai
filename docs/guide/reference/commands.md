@@ -50,7 +50,7 @@
 
 ## Obsidian 命令面板与功能区
 
-在 Obsidian 命令面板中输入「Scribe Ai」可找到「打开 Agent 对话」、[「打开小说工作台」](../workflows/novel.md)、「查看后台助手」、「查看找不到所属笔记的批注」、「打开记忆中心」和「打开长期记忆设置」。可按自己的使用习惯在 Obsidian「快捷键」设置中绑定。
+在 Obsidian 命令面板中输入「Scribe Ai」可找到「打开 Agent 对话」、[「打开小说工作台」](../workflows/novel.md)、「查看后台助手」、「查看找不到所属笔记的批注」、「打开记忆中心」和「打开记忆设置」。可按自己的使用习惯在 Obsidian「快捷键」设置中绑定。
 
 ![① 打开 Obsidian 命令面板并搜索 Scribe Ai。② 点「查看后台助手」，会打开集中查看子任务的窗口。](../../readme/zh-CN/commands-command-palette.png)
 
