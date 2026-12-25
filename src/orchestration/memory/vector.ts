@@ -164,8 +164,9 @@ export class MemoryVectorIndex {
 	}
 
 	/** 删除或清理后同步向量索引：只保留仍有效的条目键，并让在途嵌入结果失效。 */
-	async prune(activeKeys: ReadonlySet<string>): Promise<void> {
+	async prune(loadActiveKeys: () => Promise<ReadonlySet<string>>): Promise<void> {
 		if (this.lifetime.signal.aborted) return;
+		// 没有缓存行时也要作废在途嵌入，只有需要比对的行才触发跨目录扫描。
 		this.generation++;
 		const identity = this.embedder?.identity() ?? '';
 		if (identity) {
@@ -174,6 +175,9 @@ export class MemoryVectorIndex {
 			} catch {
 				return;
 			}
+			if (!this.vectors.size) return;
+			const activeKeys = await loadActiveKeys();
+			if (this.lifetime.signal.aborted) return;
 			let changed = false;
 			for (const key of [...this.vectors.keys()]) {
 				if (activeKeys.has(key)) continue;
@@ -187,6 +191,9 @@ export class MemoryVectorIndex {
 		if (!file) return;
 		const raw = await readStoredJson(file).catch(() => undefined) as Partial<StoredVectorIndex> | undefined;
 		if (this.lifetime.signal.aborted || !raw || raw.version !== 1 || typeof raw.space !== 'string' || !Array.isArray(raw.rows)) return;
+		if (!raw.rows.length) return;
+		const activeKeys = await loadActiveKeys();
+		if (this.lifetime.signal.aborted) return;
 		const rows = raw.rows.filter((row): row is [string, string] => Array.isArray(row)
 			&& typeof row[0] === 'string' && typeof row[1] === 'string' && activeKeys.has(row[0]));
 		if (rows.length === raw.rows.length) return;

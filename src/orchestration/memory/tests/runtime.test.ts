@@ -18,7 +18,7 @@ import { createConversationSourceRef } from '../sources';
 import { normalizeSettings } from '../../settings/defaults';
 import { createTask } from '../../taskManager';
 import { includedNote } from '../../semantic/sourceIndex';
-import { memoryDrive, source as genericSource } from './helpers';
+import { memoryDrive, source as genericSource, tempVault } from './helpers';
 import { memoryEmbeddingText, memoryVectorKey, MemoryVectorIndex, type MemoryEmbedder } from '../vector';
 import { rankMemoryEntries } from '../search';
 import { buildResidentMemory, estimateMemoryTokens, fitMemoryReminder, memoryReminderMessage, RESIDENT_BUDGETS } from '../render';
@@ -494,6 +494,33 @@ void test('按需记忆检索与独立本地向量混合，回执请求不落正
 	const index = new MemoryVectorIndex(root, embedder);
 	const vectors = await index.vectorsFor([experience], new AbortController().signal);
 	assert.equal(vectors.size, 1);
+});
+
+void test('空向量索引不遍历记忆目录，关闭嵌入后仍清理磁盘上的失效向量', async (t) => {
+	const root = await tempVault(t);
+	const { service, host } = await setupService({ root });
+	t.after(async () => { service.dispose(); await service.whenStopped?.(); });
+	let scans = 0;
+	const list = host.drive.listMarkdown.bind(host.drive);
+	host.drive.listMarkdown = folder => { scans++; return list(folder); };
+	await service.pruneVectors();
+	assert.equal(scans, 0, '没有向量文件时无需读取记忆目录');
+
+	const directory = join(root, '.scribe-ai', 'long-term-memory');
+	const file = join(directory, 'vectors.json');
+	await mkdir(directory, { recursive: true });
+	const empty = { version: 1, space: 'local', rows: [] };
+	await writeFile(file, JSON.stringify(empty));
+	await service.pruneVectors();
+	assert.equal(scans, 0, '空索引不触发全量刷新');
+
+	const entry = await saveExperience(service, '/vault', { title: '有效记忆', summary: '保留对应向量' });
+	await service.pruneVectors();
+	const row = [memoryVectorKey(entry), 'AACAPw=='];
+	await writeFile(file, JSON.stringify({ ...empty, rows: [row, ['stale', 'AACAPw==']] }));
+	await service.pruneVectors();
+	assert.ok(scans > 0);
+	assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { ...empty, rows: [row] });
 });
 
 void test('长期记忆目录被旧笔记索引与知识库范围共同拦截', async (t) => {

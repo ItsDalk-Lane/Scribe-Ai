@@ -1050,7 +1050,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 		return store;
 	}
 
-	private async pruneVectorsNow(): Promise<void> {
+	private async activeVectorKeys(): Promise<Set<string>> {
 		const keys = new Set<string>();
 		for (const root of this.allRoots()) {
 			const store = await this.globalStore(root);
@@ -1059,7 +1059,11 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 			const entries = await store.list({ crossScope: true, statuses: ['active'] });
 			for (const entry of entries) keys.add(memoryVectorKey(entry));
 		}
-		await this.vectors.prune(keys);
+		return keys;
+	}
+
+	private async pruneVectorsNow(): Promise<void> {
+		await this.vectors.prune(() => this.activeVectorKeys());
 		this.vectorPruned = true;
 	}
 
