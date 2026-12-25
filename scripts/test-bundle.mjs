@@ -30,24 +30,35 @@ const buildId = await buildDigest();
 if (!tests.length) throw new Error(`No tests found for suite: ${suite}`);
 const outdir = await mkdtemp(path.join(tmpdir(), 'scribe-tests-'));
 try {
-	await esbuild.build({
-		entryPoints: tests,
-		outbase: 'src',
-		bundle: true,
-		loader: { '.png': 'dataurl' },
-		platform: 'node',
-		format: 'cjs',
-		target: 'node22',
-		define: { 'process.env.NODE_ENV': '"production"', __SCRIBE_BUILD_ID__: JSON.stringify(buildId) },
-		// The focused shell bundle does not load the model adapters required by the Node fetch plugin.
-		plugins: [nodeEntries, ...(powershell ? [] : [createNodeFetchPlugin()]),
-			createMcpValidationPlugin(), createReactDomPlugin(), createAnthropicResourcesPlugin()],
-		external: ['obsidian', 'electron', ...builtinModules],
-		outdir,
-		outExtension: { '.js': '.cjs' },
-		entryNames: '[dir]/[name]',
-		logLevel: 'silent',
-	});
+	// Each CommonJS entry embeds its own dependencies. Bound linker memory before the test runner starts.
+	const batchSize = 40;
+	for (let start = 0; start < tests.length; start += batchSize) {
+		const batch = tests.slice(start, start + batchSize);
+		if (tests.length > batchSize) {
+			console.log(`Bundling test files ${start + 1}–${start + batch.length} of ${tests.length}`);
+			// Even a UI-only batch must exercise the SDK hook checks. Only test files run below.
+			batch.push('src/communication/providers.ts');
+		}
+		await esbuild.build({
+			entryPoints: batch,
+			outbase: 'src',
+			bundle: true,
+			loader: { '.png': 'dataurl' },
+			platform: 'node',
+			format: 'cjs',
+			target: 'node22',
+			define: { 'process.env.NODE_ENV': '"production"', __SCRIBE_BUILD_ID__: JSON.stringify(buildId) },
+			// The focused shell bundle does not load the model adapters required by the Node fetch plugin.
+			plugins: [nodeEntries, ...(powershell ? [] : [createNodeFetchPlugin()]),
+				createMcpValidationPlugin(), createReactDomPlugin(), createAnthropicResourcesPlugin()],
+			external: ['obsidian', 'electron', ...builtinModules],
+			outdir,
+			outExtension: { '.js': '.cjs' },
+			entryNames: '[dir]/[name]',
+			logLevel: 'silent',
+		});
+		await esbuild.stop();
+	}
 	const bundles = tests.map((file) => path.join(outdir, path.relative('src', file).replace(/\.tsx?$/u, '.cjs')));
 	// 高并发机器上并行测试的临时文件 I/O 竞争更重，all/agent 将文件并发限制到 3；低并发沿用默认。
 	const concurrency = (suite === 'all' || suite === 'agent') && availableParallelism() - 1 > 3
