@@ -1,5 +1,4 @@
 import esbuild from 'esbuild';
-import { spawnSync } from 'node:child_process';
 import { builtinModules } from 'node:module';
 import { availableParallelism, tmpdir } from 'node:os';
 import path from 'node:path';
@@ -11,15 +10,16 @@ import { nodeEntries } from './node-entries-plugin.mjs';
 import { createReactDomPlugin } from './react-dom-plugin.mjs';
 import { runWithMemoryWatchdog } from './test-watchdog.mjs';
 import { buildDigest } from './build-id.mjs';
+import { macos, powershell, testPattern } from './platform-tests.mjs';
 
 const suite = process.argv[2] ?? 'all';
-if (!['all', 'agent', 'communication', 'powershell', 'paired-restart'].includes(suite)) throw new Error(`Unknown test suite: ${suite}`);
-const powershell = suite === 'powershell';
-const tests = powershell ? [path.join('src', 'tools', 'tests', 'searchShell.test.ts')]
+if (!['all', 'agent', 'communication', 'powershell', 'macos', 'paired-restart'].includes(suite)) throw new Error(`Unknown test suite: ${suite}`);
+if (suite === 'macos' && process.platform !== 'darwin') throw new Error('The macOS suite requires macOS.');
+if (suite === 'powershell' && process.platform !== 'win32') throw new Error('The PowerShell suite requires Windows.');
+const focused = suite === 'macos' ? macos : suite === 'powershell' ? powershell : undefined;
+const tests = focused ? Object.keys(focused).map(file => path.join('src', file))
 	: suite === 'paired-restart' ? [path.join('src', 'runtime', 'tests', 'pairedRestartCache.test.ts')] : [];
-if (powershell) {
-	if (process.platform !== 'win32') throw new Error('The PowerShell suite requires Windows.');
-} else if (suite !== 'paired-restart') {
+if (!focused && suite !== 'paired-restart') {
 	for await (const file of glob('src/**/*.test.{ts,tsx}')) {
 		const communication = file.startsWith(path.join('src', 'communication') + path.sep);
 		if (suite === 'all' || suite === (communication ? 'communication' : 'agent')) tests.push(file);
@@ -49,7 +49,7 @@ try {
 			target: 'node22',
 			define: { 'process.env.NODE_ENV': '"production"', __SCRIBE_BUILD_ID__: JSON.stringify(buildId) },
 			// The focused shell bundle does not load the model adapters required by the Node fetch plugin.
-			plugins: [nodeEntries, ...(powershell ? [] : [createNodeFetchPlugin()]),
+			plugins: [nodeEntries, ...(suite === 'powershell' ? [] : [createNodeFetchPlugin()]),
 				createMcpValidationPlugin(), createReactDomPlugin(), createAnthropicResourcesPlugin()],
 			external: ['obsidian', 'electron', ...builtinModules],
 			outdir,
@@ -63,27 +63,13 @@ try {
 	// 高并发机器上并行测试的临时文件 I/O 竞争更重，all/agent 将文件并发限制到 3；低并发沿用默认。
 	const concurrency = (suite === 'all' || suite === 'agent') && availableParallelism() - 1 > 3
 		? ['--test-concurrency=3'] : [];
-	if (powershell) {
-		const titles = [
-			'reports both live streams and returns the approved command result',
-			'background results and their read state survive reopening',
-			'hands off its running process and collected output',
-			'preserves both ends of long stdout and stderr on failure',
-		];
-		const filter = `^PowerShell (?:${titles.join('|')})$`;
-		const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', `--test-name-pattern=${filter}`, ...bundles], {
-			encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
-		});
-		if (result.error) throw result.error;
-		process.stdout.write(result.stdout);
-		if (result.status !== 0 || !/^# tests 4\r?$/mu.test(result.stdout)
-			|| !/^# pass 4\r?$/mu.test(result.stdout) || !/^# skipped 0\r?$/mu.test(result.stdout)) {
-			throw new Error('Expected exactly four passing PowerShell tests with zero skips.');
-		}
-	} else {
-		const exitCode = await runWithMemoryWatchdog(process.execPath, ['--test', ...concurrency, ...bundles]);
-		if (exitCode !== 0) process.exitCode = Number(exitCode);
+	const args = ['--test', ...concurrency];
+	if (focused || (suite === 'all' && process.env.SCRIBE_CHECK_PLATFORM_TESTS === '1')) {
+		args.push('--test-reporter=./scripts/platform-tests.mjs');
 	}
+	if (focused) args.push(`--test-name-pattern=${testPattern(process.platform)}`);
+	const exitCode = await runWithMemoryWatchdog(process.execPath, [...args, ...bundles]);
+	if (exitCode !== 0) process.exitCode = Number(exitCode);
 } finally {
 	await rm(outdir, { recursive: true, force: true, maxRetries: 3 });
 }

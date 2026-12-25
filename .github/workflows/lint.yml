@@ -11,6 +11,7 @@ jobs:
         runs-on: ubuntu-latest
 
         strategy:
+            fail-fast: false
             matrix:
                 node-version: [22.x, 24.x]
 
@@ -42,19 +43,35 @@ jobs:
             - name: Compare a clean source build with the release
               run: bash scripts/check-source-build.sh
             - run: npm run lint
+            - name: Install and verify video integration dependencies
+              run: |
+                  sudo apt-get update -qq
+                  sudo apt-get install -y --no-install-recommends ffmpeg
+                  ffmpeg -version
+                  ffprobe -version
             - run: npm test
+              env:
+                  SCRIBE_CHECK_PLATFORM_TESTS: '1'
             - run: npm run check:ui:states
 
-    powershell:
-        runs-on: windows-2025
-        timeout-minutes: 10
-
+    platform:
+        name: ${{ matrix.check }}
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 15
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    # Keep the existing required check name for Windows on Node 24.
+                    - { check: powershell, os: windows-2025, node: 24.x, suite: powershell }
+                    - { check: 'powershell (22.x)', os: windows-2025, node: 22.x, suite: powershell }
+                    - { check: 'macOS (22.x)', os: macos-latest, node: 22.x, suite: macos }
+                    - { check: 'macOS (24.x)', os: macos-latest, node: 24.x, suite: macos }
         steps:
             - uses: actions/checkout@v6
             - uses: actions/setup-node@v6
               with:
-                  node-version: 24.x
+                  node-version: ${{ matrix.node }}
                   cache: 'npm'
             - run: npm ci
-            - name: Run four PowerShell integration tests
-              run: node scripts/test-bundle.mjs powershell
+            - run: node scripts/test-bundle.mjs ${{ matrix.suite }}
