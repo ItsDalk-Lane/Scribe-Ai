@@ -436,7 +436,7 @@ void test('真实 ConversationStore 已提交记录作为来源，来源删除�
 			type: 'start',
 			task: {
 				id: 'task-real',
-				request: { conversationId: 'conv-real', instruction: '记录长期记忆', refs: [] },
+				request: { conversationId: 'conv-real', instruction: '记录记忆', refs: [] },
 				status: 'pending', createdAt: 1, updatedAt: 1,
 			},
 			model: { providerId: 'test-provider', model: 'test-model' },

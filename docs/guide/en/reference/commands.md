@@ -50,7 +50,7 @@ Type `/` at the start of the composer to see the commands available there. Regul
 
 ## Obsidian command palette and ribbon
 
-Search the command palette for **Scribe Ai** to find **Open agent chat**, [**Open novel studio**](../workflows/novel.md), **Manage background assistants**, **View annotations whose note is missing**, **Open memory center**, and **Open long-term memory settings**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
+Search the command palette for **Scribe Ai** to find **Open agent chat**, [**Open novel studio**](../workflows/novel.md), **Manage background assistants**, **View annotations whose note is missing**, **Open memory center**, and **Open memory settings**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
 
 ![① Open the Obsidian command palette and search for Scribe Ai. ② Select Manage background assistants to see subtasks that need attention.](../../../readme/en/commands-command-palette.png)
 

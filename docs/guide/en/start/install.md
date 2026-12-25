@@ -10,7 +10,7 @@ Check **Settings → Scribe Ai → Advanced**. If it says 1.2.5, also check wher
 
 | Check | [1.2.5 release](https://github.com/ItsDalk-Lane/Scribe-Ai/releases/tag/1.2.5) | Development branch covered here |
 | --- | --- | --- |
-| Research and writing | Legacy retrieval and memory | Local knowledge base, scanned PDF transcription, long-term memory V2, and Novel studio |
+| Research and writing | Legacy retrieval and memory | Local knowledge base, scanned PDF transcription, memory, and Novel studio |
 | Main Agent chat | 16 slash commands and a visible Web viewer | 17 commands including `/knowledge`. The browser runs in the background by default |
 | Standalone request logs | Calls such as quick actions can store prompts, inputs, and reply excerpts | New calls keep only usage and metadata by default. Upgrading preserves existing content |
 

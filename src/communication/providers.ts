@@ -239,7 +239,7 @@ function projectSignedMemoryBatches(messages: readonly Message[], api: string | 
 				changed = true;
 				const content = message.content.trim();
 				out.push(content ? { role: 'assistant', content }
-					: promptMessage({ tag: 'reference-material', text: 'A signed tool batch containing a long-term memory call was omitted from tool records.' }));
+					: promptMessage({ tag: 'reference-material', text: 'A signed tool batch containing a memory call was omitted from tool records.' }));
 				continue;
 			}
 			omitted = undefined;
@@ -1758,7 +1758,7 @@ export function createModelService(
 				if (other === latest || record.completed) continue;
 				await finalizePrefixRecord(other, { status: 'failed' });
 			}
-			// 仅当本次请求启用了记忆 V2（或存在需维护的记忆续接），且真正出网并正常完成、拿到真实服务端响应 ID，才记录为后续合法续接的已验证前缀。
+			// 仅当本次请求启用了记忆（或存在需维护的记忆续接），且真正出网并正常完成、拿到真实服务端响应 ID，才记录为后续合法续接的已验证前缀。
 			if (dispatchedMain && (outcome.status === 'ended' || outcome.status === 'limit')
 				&& request.sessionId && request.memoryV2Wire && pendingLogicalSnapshot && !pendingLogicalSnapshot.continuationDeclared) {
 				const responseId = (outcome.responseId || latestStreamResponseId || '').trim();
@@ -1932,7 +1932,7 @@ export function createModelService(
 					if (wireSnap?.continuationDeclared && wireSnap.continuationId) {
 						const history = verifiedContinuations.get(continuationStoreKey(request.sessionId, model.api, wireSnap.continuationId));
 						if (history && (history.verifiedResidentPrompt !== undefined || history.verifiedRecallPrompt !== undefined)) {
-							recordingFailed(new Error('记忆 V2 最终传输的远端续接前缀仍残留已停用或撤权的记忆。'));
+							recordingFailed(new Error('记忆最终传输的远端续接前缀仍残留已停用或撤权的记忆。'));
 						}
 					}
 				}

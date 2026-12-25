@@ -22,7 +22,7 @@ async function rejectsCode(promise: Promise<unknown>, code: MemoryV2Error['code'
 	});
 }
 
-void test('入口权限矩阵与工具声明固定：主 Agent、普通对话、计划各自收窄，受限入口完全关闭', () => {
+void test('入口权限矩阵与工具声明固定：主 Agent、普通对话、计划各自收窄，侧聊与子代理只读，受限入口完全关闭', () => {
 	const agent = entryPolicy('agent');
 	assert.deepEqual(agent.residentScopes, ['personal', 'workspace', 'conversation']);
 	assert.deepEqual(agent.recallScopes, ['personal', 'workspace', 'conversation', 'task']);
@@ -43,7 +43,17 @@ void test('入口权限矩阵与工具声明固定：主 Agent、普通对话、
 	assert.equal(plan.tools.query, false);
 	assert.equal(plan.tools.write, false);
 	assert.equal(plan.autoLearnAllowed, false);
-	for (const entry of ['side', 'subagent', 'review', 'selection', 'automation', 'goal', 'notice'] as const) {
+	for (const entry of ['side', 'subagent'] as const) {
+		// 侧聊与子代理只读：沿用主对话的读取范围并可查询，不带写入、深度回忆与自动学习。
+		const policy = entryPolicy(entry);
+		assert.deepEqual(policy.residentScopes, ['personal', 'workspace', 'conversation'], entry);
+		assert.deepEqual(policy.recallScopes, ['personal', 'workspace', 'conversation'], entry);
+		assert.deepEqual(policy.writeScopes, [], entry);
+		assert.deepEqual(policy.tools, { query: true, write: false }, entry);
+		assert.equal(policy.deepAllowed, false, entry);
+		assert.equal(policy.autoLearnAllowed, false, entry);
+	}
+	for (const entry of ['review', 'selection', 'automation', 'goal', 'notice'] as const) {
 		const policy = entryPolicy(entry);
 		assert.deepEqual(policy.residentScopes, [], entry);
 		assert.deepEqual(policy.recallScopes, [], entry);
@@ -164,7 +174,7 @@ void test('撤权、总开关关闭作废授权，重新打开后不恢复；换
 	const grant = await service.captureGrant(ctx, {
 		request: requestOf('记住：长期规则', { conversationId: 'conv-revoke' }), entry: 'agent', capturedBy: 'submit', recipient, taskId: 'task-revoke',
 	});
-	await service.revokeGrant(ctx, { grantId: grant.id, purposes: ['read'], reason: '本轮不用记忆' });
+	await service.revokeGrant(ctx, { grantId: grant.id, purposes: ['read'], reason: '测试撤销读取' });
 	const partial = await service.evaluateTaskGrant(ctx, { grant, current: { recipient, taskId: 'task-revoke' } });
 	assert.equal(partial.purposes.read.allowed, false);
 	assert.equal(partial.purposes.read.reason, 'revoked');
@@ -189,10 +199,13 @@ void test('插话只收窄不扩权；普通对话与旧任务无授权不受老
 	const ctx = ownerContext({ conversationId: 'conv-steer' });
 	await service.updateLibrarySettings(ctx, { masterEnabled: true });
 	const parent = await service.captureGrant(ctx, { request: requestOf('主任务'), entry: 'agent', capturedBy: 'submit', recipient, taskId: 'task-steer' });
+	// 总开关关闭期间到达的插话被拒绝，重新开启后也不恢复。
+	await service.updateLibrarySettings(ctx, { masterEnabled: false });
 	const narrowed = await service.captureGrant(ctx, {
 		request: requestOf('插话补充'), entry: 'agent', capturedBy: 'steer', recipient, taskId: 'task-steer',
-		parentGrantId: parent.id, parentGrant: parent, roundText: '本次不用记忆，继续整理',
+		parentGrantId: parent.id, parentGrant: parent,
 	});
+	await service.updateLibrarySettings(ctx, { masterEnabled: true });
 	assert.equal(narrowed.purposes.read.decision, 'denied');
 	assert.equal(narrowed.parentGrantId, parent.id);
 	assert.equal((await service.evaluateTaskGrant(ctx, { grant: narrowed, current: { recipient, taskId: 'task-steer' } })).purposes.read.allowed, false);
@@ -252,32 +265,14 @@ void test('深度与自动提取分别授权并绑定各自接收方；普通允
 	assert.equal(wrongDeep.purposes.deep.allowed, false);
 	assert.equal(wrongDeep.purposes.deep.reason, 'recipient-changed');
 	assert.equal(wrongDeep.purposes.read.allowed, true, '主模型读取不受深度接收方影响');
-	// 受限入口即使带授权标记也不能启用深度或提取。
-	const side = await service.captureGrant(ctx, { request: requestOf('旁聊', { conversationId: 'conv-deep' }), entry: 'side', capturedBy: 'submit', recipient, deepAuthorized: true, deepRecipient, extractAuthorized: true });
-	for (const purpose of ['read', 'tool-write', 'auto-extract', 'consolidate', 'deep'] as const) {
+	// 侧聊即使带深度、提取与原话授权标记，也只能读取。
+	const side = await service.captureGrant(ctx, { request: requestOf('旁聊', { conversationId: 'conv-deep' }), entry: 'side', capturedBy: 'submit', recipient,
+		deepAuthorized: true, deepRecipient, extractAuthorized: true, originalTextAuthorized: true });
+	assert.equal(side.purposes.read.decision, 'allowed');
+	assert.equal(side.originalText, undefined, '侧聊不检索聊天原话');
+	for (const purpose of ['tool-write', 'auto-extract', 'consolidate', 'deep'] as const) {
 		assert.equal(side.purposes[purpose].decision, 'denied', purpose);
 	}
-});
-
-void test('本轮不用记忆在本地识别并排除引用，不误触发翻译引述', async t => {
-	const vault = await tempVault(t);
-	const service = makeService(t, vault);
-	const ctx = ownerContext({ conversationId: 'conv-round' });
-	await service.updateLibrarySettings(ctx, { masterEnabled: true });
-	const off = await service.captureGrant(ctx, {
-		request: requestOf('这次不要使用长期记忆，帮我总结以下内容'), entry: 'agent', capturedBy: 'submit', recipient,
-	});
-	assert.equal(off.purposes.read.decision, 'denied');
-	assert.equal(off.purposes.read.reason, 'round-disabled');
-	assert.equal(off.purposes['tool-write'].decision, 'denied');
-	const quoted = await service.captureGrant(ctx, {
-		request: requestOf('请翻译“本轮不用记忆”这句话'), entry: 'agent', capturedBy: 'submit', recipient,
-	});
-	assert.equal(quoted.purposes.read.decision, 'allowed', '引号内文字不能当作本轮禁用指令');
-	const reference = await service.captureGrant(ctx, {
-		request: requestOf('总结附件内容', { refs: [{ path: '笔记.md', kind: 'file' }] }), entry: 'agent', capturedBy: 'submit', recipient,
-	});
-	assert.equal(reference.purposes.read.decision, 'allowed', '引用资料与附件中的文字不能授权禁用');
 });
 
 void test('自动学习准入：仅主 Agent 已授权完成任务；普通对话与计划两种完成态均排除', async t => {

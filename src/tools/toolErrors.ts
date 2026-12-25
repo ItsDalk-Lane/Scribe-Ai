@@ -13,7 +13,7 @@ const receiptMessages = {
 	state: 'Operation executed, but result processing failed. Check current state and records first; do not repeat.',
 	file: 'File operation executed, but result processing failed. Check actual files and records first; do not repeat.',
 	task: 'Task list operation executed, but result processing failed. Check the current chat task list first; do not repeat.',
-	memory: 'Long-term memory operation executed, but result processing failed. Check current memory first; do not repeat.',
+	memory: 'Memory operation executed, but result processing failed. Check current memory first; do not repeat.',
 	media: 'Media request executed, but result processing failed. Check media and job records in the original chat first; do not resubmit.',
 	command: 'Command operation executed, but result processing failed. Check background jobs, output, and records first; do not repeat.',
 	browser: 'Browser operation executed, but result processing failed. Check tabs and saved records first; do not repeat.',

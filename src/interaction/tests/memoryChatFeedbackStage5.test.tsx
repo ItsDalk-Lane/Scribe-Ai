@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 configure({ getElementError: message => new Error(message ?? 'element not found') });
 
-void test('对话中的长期记忆反馈只显示操作、链接详情并可撤销，不携带记忆正文', async (t) => {
+void test('对话中的记忆反馈只显示操作、链接详情并可撤销，不携带记忆正文', async (t) => {
 	mockModalHost(t);
 	const { MemoryFeedbackRow, memoryFeedbackFromTimeline, memoryFeedbackFromRecallTrace, memoryFeedbackFromRetroEvents } = await import('../components/MemoryFeedbackRow');
 	const items = [
@@ -69,7 +69,7 @@ void test('对话中的长期记忆反馈只显示操作、链接详情并可撤
 	};
 	const view = renderInDom(t, <MemoryFeedbackRow entries={entries} workspacePath="/工作区/甲" actions={actions} />);
 	const collapsedText = view.container.textContent ?? '';
-	assert.doesNotMatch(collapsedText, /隐藏的标题|隐藏摘要|entry-1|entry-2|Saved to long-term memory/u, '折叠摘要不展开逐条正文');
+	assert.doesNotMatch(collapsedText, /隐藏的标题|隐藏摘要|entry-1|entry-2|Saved to memory/u, '折叠摘要不展开逐条正文');
 	// 多条反馈默认折叠为计数，展开后才显示逐条详情与撤销。
 	assert.equal(within(view.container).queryAllByRole('button', { name: 'View details' }).length, 0);
 	const summary = within(view.container).getByRole('button', { name: /2 memory updates · used 0 · updated 2 · pending 0/u });
@@ -79,15 +79,15 @@ void test('对话中的长期记忆反馈只显示操作、链接详情并可撤
 	const details = within(view.container).getAllByRole('button', { name: 'View details' });
 	assert.equal(details.length, 2);
 	const text = view.container.textContent ?? '';
-	assert.match(text, /Saved to long-term memory/u);
-	assert.match(text, /Removed from long-term memory/u);
+	assert.match(text, /Saved to memory/u);
+	assert.match(text, /Removed from memory/u);
 	assert.doesNotMatch(text, /隐藏的标题|隐藏摘要|entry-1|entry-2/u, '反馈不把隐藏正文写进正常消息区');
 	dispatchInDom(() => fireEvent.click(details[0]!));
 	assert.deepEqual(opened, [['entry-1', '/工作区/甲']]);
 	const undos = within(view.container).getAllByRole('button', { name: 'Undo' });
 	dispatchInDom(() => fireEvent.click(undos[0]!));
 	await waitFor(() => assert.deepEqual(undone, [[{ entryId: 'entry-1', operationId: 'op-saved', versions: { 'entry-1': 1 } }, '/工作区/甲']]));
-	await waitFor(() => assert.match(document.body.textContent ?? '', /The last long-term memory change was undone\./u));
+	await waitFor(() => assert.match(document.body.textContent ?? '', /The last memory change was undone\./u));
 	// 撤销失败给出原因，不静默吞掉。
 	undoResult = { ok: false, message: '已有更新的记忆更改，没有撤销。' };
 	dispatchInDom(() => fireEvent.click(undos[1]!));
@@ -103,13 +103,13 @@ void test('对话中的长期记忆反馈只显示操作、链接详情并可撤
 	const extra = renderInDom(t, <MemoryFeedbackRow entries={[...recall, ...review]} workspacePath="/工作区/甲" actions={actions} />);
 	const extraText = extra.container.textContent ?? '';
 	assert.match(extraText, /3 memory updates · used 1 · updated 1 · pending 1/u);
-	assert.doesNotMatch(extraText, /Used long-term memory|Updated long-term memory|Update needs confirmation/u);
+	assert.doesNotMatch(extraText, /Used memory|Updated memory|Update needs confirmation/u);
 	assert.equal(within(extra.container).queryAllByRole('button', { name: 'Undo' }).length, 0);
 	assert.equal(within(extra.container).queryAllByRole('button', { name: 'View details' }).length, 0);
 	dispatchInDom(() => fireEvent.click(within(extra.container).getByRole('button', { name: /3 memory updates/u })));
 	const expandedText = extra.container.textContent ?? '';
-	assert.match(expandedText, /Used long-term memory/u);
-	assert.match(expandedText, /Updated long-term memory/u);
+	assert.match(expandedText, /Used memory/u);
+	assert.match(expandedText, /Updated memory/u);
 	assert.match(expandedText, /Update needs confirmation/u);
 	assert.doesNotMatch(expandedText, /entry-a|entry-b|entry-9|entry-unused/u);
 	assert.equal(within(extra.container).getAllByRole('button', { name: 'Undo' }).length, 2);
@@ -124,7 +124,7 @@ void test('旧召回索引和复盘事件不再订阅，历史只读反馈不得
 	const conversations = createConversationStore(join(directory, '.scribe-ai', 'conversations'));
 	await conversations.append('conv-trace', [
 		{ type: 'start', task: { id: 'task-trace', status: 'pending', createdAt: 1, updatedAt: 1,
-			request: { conversationId: 'conv-trace', instruction: '查询长期记忆', refs: [] } }, model: { providerId: 'p', model: 'm' } },
+			request: { conversationId: 'conv-trace', instruction: '查询记忆', refs: [] } }, model: { providerId: 'p', model: 'm' } },
 		{ type: 'request', taskId: 'task-trace', snapshot: {
 			taskId: 'task-trace', requestId: 'req-1', attempt: 0, send: 0, at: 2, providerId: 'p', model: 'm',
 			api: 'openai-completions', baseUrl: 'https://model.example/v1', address: 'https://model.example/v1/chat', method: 'POST',

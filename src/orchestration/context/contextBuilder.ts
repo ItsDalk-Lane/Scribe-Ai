@@ -32,7 +32,7 @@ import { promptExpansion, promptMessage, promptText } from './promptXml';
 import { estimateTokens, recallPayload, recallSectionText, residentPayload, residentSectionText } from '../memoryV2/budget';
 import { recipientFromDestination } from '../memoryV2/capture';
 import { appendMainRule, mainRuleFor, memoryQueryGuide } from '../memoryV2/prompt';
-import { isRoundMemoryDisabled, normalizeBaseUrl } from '../memoryV2/grants';
+import { normalizeBaseUrl } from '../memoryV2/grants';
 import { describeDispatch } from '../memoryV2/dispatchAudit';
 import { collectMemoryV2Selection, serializeMemoryV2DeliveryParts, type SavedMemoryV2Attempt } from '../memoryV2/quickDelivery';
 import { allMemoryV2ReceiptsAt, parseMemoryV2ReceiptMarker, serializeMemoryV2ReceiptParts, type SavedMemoryV2Receipt } from '../memoryV2/toolReceipts';
@@ -80,11 +80,11 @@ import {
 	visibleToolEvents, type ToolWindowCandidate, type ToolWindowDiscovery, type ToolWindowEvent, type ToolWindowState, type ToolTransport,
 } from '../../tools/toolWindow';
 
-/** 记忆 V2 最终传输核对与受控查询参数白名单由通信层按协议维护。 */
+/** 记忆最终传输核对与受控查询参数白名单由通信层按协议维护。 */
 import { memoryV2ProtocolFixedQuery, memoryV2ProtocolSupported } from '../../communication/memoryWire';
 
 /**
- * V2 记忆发送前复核实际接收地址：必须与获授权快照的供应商、模型、协议、规范化地址及连接指纹一致，
+ * 记忆发送前复核实际接收地址：必须与获授权快照的供应商、模型、协议、规范化地址及连接指纹一致，
  * 只允许协议固定查询参数；传入的实际地址摘要只核对自身一致性，不能以实际地址自身摘要证明已授权。
  */
 function memoryV2AddressAllowed(
@@ -846,10 +846,10 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const review = intent === 'review';
 			const generic = ctx.task.request.workspace?.mode === 'directory';
 			const dialog = ctx.task.request.conversationKind === 'dialog';
-			// 双块与主模型规则绝不进入侧聊、子代理、隔离/委派、审查、选区、自动化、目标续轮或转发通知；
+			// 侧聊与子代理只有在运行入口取得各自授权后才带有记忆服务；双块与主模型规则绝不进入隔离/委派、审查、选区、自动化、目标续轮或转发通知。
 			// 无法按真实协议结构复核最终载荷的聊天协议安全省略记忆，普通聊天照常继续。
 			const memoryV2Protocol = ctx.modelDestination?.api ?? ctx.memoryV2?.context.recipient?.protocol;
-			const memoryV2 = ctx.memoryV2 && !ctx.sideChat && !ctx.subagentId && !ctx.delegatedRun && !ctx.isolatedAgent
+			const memoryV2 = ctx.memoryV2 && !ctx.delegatedRun
 				&& intent !== 'review' && !ctx.task.request.goalRound && !ctx.task.request.conversationSource
 				&& !ctx.task.request.subagentNotice && !ctx.task.request.selection && !ctx.task.request.automation
 				&& memoryV2ProtocolSupported(memoryV2Protocol)
@@ -862,7 +862,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				const live = recipientFromDestination({ providerId: ctx.model.providerId, model: ctx.model.model }, ctx.modelDestination);
 				return live ? { ...base, recipient: live } : base;
 			};
-			// 固定工具声明与执行许可：入口、授权、开关和本轮禁用实时取交集；不依赖命中、深度或网络结果。
+		// 固定工具声明与执行许可：入口、授权、开关和请求拒绝标记实时取交集；不依赖命中、深度或网络结果。
 			let memoryV2Access: RunContext['memoryV2Access'];
 			let queryGuide: string | undefined;
 			if (memoryV2) {
@@ -873,15 +873,15 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					current: { recipient: liveContext.recipient, ...(deepReceiver ? { deepRecipient: deepReceiver } : {}) },
 				}).catch(() => undefined);
 				const settingsView = await memoryV2.service.getSettings(liveContext).catch(() => undefined);
-				const roundDisabled = ctx.task.request.memoryV2Disabled === true || isRoundMemoryDisabled(ctx.task.request.instruction) || memoryV2Steering.some(text => isRoundMemoryDisabled(text));
+			const requestDisabled = ctx.task.request.memoryV2Disabled === true;
 				const initialText = ctx.task.request.instruction.trim();
 				const userTexts = [...new Set([...(initialText ? [initialText] : []), ...memoryV2Steering.map(text => text.trim()).filter(Boolean)])];
 				const entry = liveContext.entry ?? (liveContext.conversationKind === 'dialog' ? 'dialog' : 'agent');
 				const master = settingsView?.effective.masterEnabled === true;
 				memoryV2Access = {
-					query: !roundDisabled && master && evaluation?.tools.query === true,
-					write: !roundDisabled && master && evaluation?.tools.write === true,
-					deep: !roundDisabled && master && evaluation?.deep === true && Boolean(deepReceiver)
+				query: !requestDisabled && master && evaluation?.tools.query === true,
+				write: !requestDisabled && master && evaluation?.tools.write === true,
+				deep: !requestDisabled && master && evaluation?.deep === true && Boolean(deepReceiver)
 						&& settingsView?.effective.deepEnabled === true && settingsView?.effective.deepAuthorized === true,
 					entry, userTexts, steeringTexts: memoryV2Steering,
 					resultBudgetTokens: Math.max(200, Math.min(8_000, Math.floor(maxBytes / 8))),
@@ -2004,7 +2004,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					sideSkills.set(message, recovered);
 					return { ...message, content: recovered };
 				}));
-			// 记忆 V2 工具回执：当前请求只发送紧凑 JSON，会话与交付记录只保留引用；失效时保留无正文的失效回执。
+			// 记忆工具回执：当前请求只发送紧凑 JSON，会话与交付记录只保留引用；失效时保留无正文的失效回执。
 			const paired = new Map([...memoryReceiptPairs(historyInput), ...memoryReceiptPairs(current), ...memoryReceiptPairs(outgoing)]);
 			const v2ReceiptProjections = new Map<string, { content: string; descriptor?: SavedMemoryV2Receipt; tool: 'SearchMemory' | 'WriteMemory'; saved?: SavedMemoryV2Receipt; callId?: string }>();
 			const newV2Receipts: SavedMemoryV2Receipt[] = [];
@@ -2192,7 +2192,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				}
 			});
 			const projectHistory = (rawMessage: Message, index: number): Message | undefined => {
-				// 记忆 V2 工具回执按当前引用、版本与授权投影；旧格式回执继续按安全省略处理。
+				// 记忆工具回执按当前引用、版本与授权投影；旧格式回执继续按安全省略处理。
 				const v2Projected = projectedV2Message(rawMessage);
 				if (v2Projected) return v2Projected;
 				// 已交付的点选技能正文与附带材料回到当轮首条用户消息或插话上：技能正文在前、材料在后，都排在共享待办的完整清单之前，与当初发送的顺序一致。
@@ -2435,18 +2435,18 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					};
 					const contentAllowed = validated.valid && verifyBlocks();
 					const allowed = contentAllowed && addressAllowed && ctx.permissions.canSendOutbound()
-						&& !ctx.subagentId && !ctx.sideChat && !ctx.delegatedRun && !ctx.isolatedAgent
+						&& !ctx.delegatedRun
 						&& ctx.task.request.intent !== 'review' && !ctx.task.request.automation
 						&& (!memoryV2 || memoryV2LiveContext() !== undefined);
 					if (!allowed) {
 						throw new SkillAccessChangedError(!addressAllowed
 							? '发送前模型接收地址与已授权接收方不一致。'
-							: '发送前长期记忆 V2 的内容、位置、引用、版本或权限已变化。');
+							: '发送前记忆的内容、位置、引用、版本或权限已变化。');
 					}
 				}
 				if (memoryV2 && v2ReceiptProjections.size) {
 					const liveCtx = memoryV2LiveContext();
-					if (!liveCtx) throw new SkillAccessChangedError('发送前长期记忆工具回执的授权或上下文已变化。');
+					if (!liveCtx) throw new SkillAccessChangedError('发送前记忆工具回执的授权或上下文已变化。');
 					for (const [token, entry] of v2ReceiptProjections) {
 						const currentProjection = await memoryV2.service.projectToolReceipt(liveCtx, {
 							token, tool: entry.tool, saved: entry.saved ?? entry.descriptor, grant: ctx.task.request.memoryV2Grant,
@@ -2454,7 +2454,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 							...(entry.callId ? { callId: entry.callId } : {}),
 						}).catch(() => undefined);
 						if (!currentProjection || currentProjection.content !== entry.content) {
-							throw new SkillAccessChangedError('发送前长期记忆工具回执的授权、版本或来源已变化。');
+							throw new SkillAccessChangedError('发送前记忆工具回执的授权、版本或来源已变化。');
 						}
 					}
 				}

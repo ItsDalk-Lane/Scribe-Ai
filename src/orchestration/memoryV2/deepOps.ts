@@ -8,7 +8,7 @@ import { isLocalPreSendRejected } from '../../communication/modelRequestConfirma
 import type { MemoryV2Internal } from './internal';
 import { actorOf, libraryIdOf, recordScopeAccess, settingsViewFor, workspaceBindingFor, workspaceKeyOf } from './internal';
 import { evaluateTaskGrant, getGrant } from './grantsOps';
-import { entryPolicy, isRoundMemoryDisabled, normalizeRecipientBinding, recipientMatches } from './grants';
+import { entryPolicy, normalizeRecipientBinding, recipientMatches } from './grants';
 import { loadRecord, rowNumber, rowString } from './rows';
 import { isEffectiveRecord } from './rules';
 import { createLiveSourceCheckCache, directSourcesLiveReady, recordAndDependenciesLiveReady } from './sourcesOps';
@@ -283,9 +283,6 @@ export function createDeepEngine(rt: MemoryV2Internal, options: MemoryV2DeepOpti
 		const entry = ctx.entry ?? (dialog ? 'dialog' : 'agent');
 		const policy = entryPolicy(entry);
 		if (!policy.deepAllowed) return { error: searchResult('denied') };
-		if (isRoundMemoryDisabled(run.instruction) || (run.steeringTexts ?? []).some(text => isRoundMemoryDisabled(text))) {
-			return { error: searchResult('denied') };
-		}
 		const destination = receiver();
 		if (!destination || !options.send) return { error: searchResult('unavailable') };
 		let workspaceKey: string | null = null;

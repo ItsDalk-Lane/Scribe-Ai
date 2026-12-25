@@ -16,7 +16,7 @@ export function captureReading(plugin: ScribeAiPlugin, request: TaskRequest, des
 	request.reading = index.capture(destination, workspaceKey(request.workspace));
 }
 
-/** 在新输入进入提交或队列时冻结长期记忆授权与聊天接收方；旧任务缺少该记录时保守不注入。 */
+/** 在新输入进入提交或队列时冻结记忆授权与聊天接收方；旧任务缺少该记录时保守不注入。 */
 export async function captureMemoryGrant(plugin: ScribeAiPlugin, request: TaskRequest, destination?: QueuedModelDestination, persistDenial = false) {
 	const pipeline = selectedMemoryPipeline(plugin.services.settings);
 	const v2Selected = pipeline === 'v2';
@@ -35,7 +35,6 @@ export async function captureMemoryGrant(plugin: ScribeAiPlugin, request: TaskRe
 			...(plugin.services.settings.memoryV2?.originalTextAuthorized === true ? { originalTextAuthorized: true } : {}),
 			...(plugin.services.settings.memoryV2?.deep?.originalTextAuthorized === true ? { deepOriginalAuthorized: true } : {}),
 			...(request.workspace ? { workspace: request.workspace } : {}),
-			roundText: request.instruction,
 		});
 		if (captured) request.memoryV2Grant = captured;
 	}

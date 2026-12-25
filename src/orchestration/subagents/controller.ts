@@ -21,7 +21,7 @@ import type {
 } from '../../types';
 
 type Model = RunContext['model'];
-type OriginatingRun = Pick<RunContext, 'task' | 'model' | 'history' | 'receiptGroups' | 'manualSummary' | 'signal' | 'permissions' | 'skillRun' | 'observer' | 'checkModel' | 'constraintLedger'>;
+type OriginatingRun = Pick<RunContext, 'task' | 'model' | 'history' | 'receiptGroups' | 'manualSummary' | 'signal' | 'permissions' | 'skillRun' | 'observer' | 'checkModel' | 'constraintLedger' | 'memoryV2'>;
 type StartRecord = Extract<SubagentRecord, { kind: 'create' }>;
 type Submission = Extract<SubagentRecord, { kind: 'submission' }>;
 type RunEntry = Extract<SubagentRecord, { kind: 'run' }>['entry'];
@@ -781,6 +781,8 @@ export function createSubagentController(
 		model?: string; reasoning_effort?: string; fork_turns?: 'all' | 'none'; timeout_ms?: number;
 		question_id?: string; result_id?: string; decision?: ReviewRecord['disposition']; reason?: string; error_key?: string; path?: string;
 		receipt_audit?: boolean; receipt_groups?: unknown;
+		/** 主模型判断子代理是否需要记忆；缺省关闭。 */
+		memory?: boolean;
 		/** 运行时传入：恢复中的任务不启动新子任务。 */
 		resuming?: boolean;
 	};
@@ -830,6 +832,13 @@ export function createSubagentController(
 			...(quotes && source?.chatQuotes?.length ? { chatQuotes: source.chatQuotes } : {}),
 			...(allowMcp && !planning && target?.kind === 'mcp' && { target: { ...target } }),
 			...(caller && { subagentCallerTaskId: caller.task.id, inheritedConstraints: caller.constraintLedger?.() }) });
+	}
+	/** 主模型派生时启用的子代理记忆：只读，范围与授权上限沿用派生任务；授权在运行入口按子任务与其模型捕获。 */
+	function enableMemory(task: Task, caller: OriginatingRun | undefined, enabled: boolean) {
+		const parent = caller?.task.request;
+		if (enabled && caller?.memoryV2 && parent?.memoryV2Grant) {
+			task.request.subagentMemory = { conversationId: parent.conversationId, parentGrantId: parent.memoryV2Grant.id };
+		}
 	}
 	function summarize({ id, agentPath, parentId, name, status, closed, role, model, queued, awaitingReport }: SubagentView) {
 		return { id, path: agentPath, parentId, name, status, closed, queued, awaitingReport, role, provider: model.providerId, model: model.model, reasoning: model.reasoning };
@@ -914,7 +923,9 @@ export function createSubagentController(
 				await writeReview(group, item.agentId, { ...record, disposition: 'blocked', reason: `${input.reason}\n${stopReason}` });
 				return `${stopReason} First check whether you can fix and verify it with available materials; if so, fix it yourself. Otherwise finish the remaining work, note this blocked item and its exact blocker in your final reply, and ask only one key question.`;
 			}
-			await launch(group, agent, taskFor(group, input.message!, latest.request, false, caller, !agent.create.readOnly),
+			const rework = taskFor(group, input.message!, latest.request, false, caller, !agent.create.readOnly);
+			enableMemory(rework, caller, agent.create.agent.memory === true);
+			await launch(group, agent, rework,
 				caller.permissions.executionMode, { parentSignal: caller.signal, onWork: caller.observer.onWork,
 					review: record, model: latest.model.model === agent.view.model.model ? agent.view.fallbackModel : latest.model });
 			return JSON.stringify({ result_id: note.id, status: 'returned', agent: summarize(agent.view), attempt: agent.view.runs.length });
@@ -1099,7 +1110,8 @@ export function createSubagentController(
 			const identity: SubagentIdentity = { id: randomUUID(), parentId: agentId, parentTaskId: caller.task.id,
 				rootTaskId: agentId ? find(group, agentId).view.rootTaskId : caller.task.id,
 				name: input.nickname ?? role.name, role: input.system_instructions ? 'custom' : role.name, model,
-				...(priced && model.model === priced.model && { fallbackModel: caller.model }) };
+				...(priced && model.model === priced.model && { fallbackModel: caller.model }),
+				...(input.memory === true && { memory: true as const }) };
 			identity.agentPath = agentPath(group, agentId, identity.name, identity.id);
 			const state = current();
 			// 主聊天的可折叠回执段只在放不下时才折叠；子助手继承的历史不属于主聊天的回放，沿用原来的做法一律折成计数摘要。
@@ -1124,6 +1136,7 @@ export function createSubagentController(
 			const child = newAgent(create);
 			const task = taskFor(group, input.message!, caller.task.request, Boolean(directSkills) || (!planning() && input.fork_turns === 'all'), caller, !create.readOnly);
 			// 直接分派的技能由用户选定，无需等待主模型先收到同一份说明。
+			enableMemory(task, caller, identity.memory === true);
 			if (directSkills?.length) task.request.inheritedSkills = directSkills.map(({ id, name }) => ({ id, name }));
 			await launch(group, child, task,
 				caller.permissions.executionMode, { creating: true, parentSignal: caller.signal, onWork: caller.observer.onWork });
@@ -1226,7 +1239,9 @@ export function createSubagentController(
 						&& (review.status === 'pending' || review.status === 'returned' || review.status === 'blocked')) {
 						throw new Error('This result has not passed review yet. Use review_subagent_result for pending drafts; once automatic rework stops, verify and fix it directly from the main chat.');
 					}
-					await launch(group, agent, taskFor(group, input.message!, caller.task.request, false, caller, !agent.create.readOnly),
+					const followup = taskFor(group, input.message!, caller.task.request, false, caller, !agent.create.readOnly);
+					enableMemory(followup, caller, agent.create.agent.memory === true);
+					await launch(group, agent, followup,
 						caller.permissions.executionMode, { parentSignal: caller.signal, onWork: caller.observer.onWork });
 				} else if (name === 'interrupt_agent') await stop(group, target);
 				else if (name === 'close_agent') await close(group, agent);

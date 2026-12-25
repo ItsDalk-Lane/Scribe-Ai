@@ -437,7 +437,7 @@ export async function saveMemoryCandidate(store: MemoryStore, input: MemoryCandi
 
 async function loadTarget(store: MemoryStore, id: string): Promise<MemoryEntry> {
 	const target = await store.get(id);
-	if (!target) throw new MemoryError('not-found', '找不到指定的长期记忆。');
+	if (!target) throw new MemoryError('not-found', '找不到指定的记忆。');
 	if (target.status === 'deleted') throw new MemoryError('deleted', '已删除的记忆不能继续修改。');
 	return target;
 }
@@ -623,7 +623,7 @@ async function performDisable(store: MemoryStore, input: ExplicitMemoryWriteInpu
 async function performForget(store: MemoryStore, input: ExplicitMemoryWriteInput, instruction: string): Promise<ExplicitMemoryWriteResult> {
 	if (!input.id) throw new MemoryError('invalid', '请指定要忘记的记忆。');
 	const entry = await store.get(input.id);
-	if (!entry) throw new MemoryError('not-found', '找不到指定的长期记忆。');
+	if (!entry) throw new MemoryError('not-found', '找不到指定的记忆。');
 	if (!targetMatchesInstruction(entry, instruction)) throw new MemoryError('invalid', '当前用户指令没有指向要忘记的这条记忆。');
 	await assertUniqueTarget(store, entry, instruction, false);
 	if (entry.status === 'deleted') {
@@ -642,11 +642,11 @@ async function performForget(store: MemoryStore, input: ExplicitMemoryWriteInput
  */
 export async function performExplicitMemoryWrite(request: ExplicitMemoryWriteRequest): Promise<ExplicitMemoryWriteResult> {
 	const { store, action } = request;
-	if (!store) throw new MemoryError('invalid', '长期记忆存储不可用。');
+	if (!store) throw new MemoryError('invalid', '记忆存储不可用。');
 	const instruction = typeof request.instruction === 'string' ? request.instruction : '';
 	const analysis = analyzeUserMemoryInstruction(instruction);
 	if (!actionAllowed(action, analysis)) {
-		throw new MemoryError('invalid', '当前用户指令没有明确要求这项长期记忆操作。');
+		throw new MemoryError('invalid', '当前用户指令没有明确要求这项记忆操作。');
 	}
 	if (request.quote !== undefined) {
 		const quote = textValue(request.quote, 'quote', 4_000);

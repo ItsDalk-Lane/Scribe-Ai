@@ -93,7 +93,7 @@ export function actorOf(rt: MemoryV2Internal, ctx: MemoryV2Context | undefined):
 	// 退出后的管理操作只能由本次装配持有的关闭上下文发起，旧会话和工具句柄全部失效。
 	if (rt.options.lifetime && !rt.options.lifetime.accepts(ctx)) throw new MemoryV2Error('unavailable', '本次记忆服务已退出。');
 	const actor = ctx?.actor ?? rt.ownerContext;
-	if (actor !== rt.ownerContext) throw new MemoryV2Error('denied', '只有当前本地所有者可以管理记忆 V2。', { reason: 'actor' });
+	if (actor !== rt.ownerContext) throw new MemoryV2Error('denied', '只有当前本地所有者可以管理记忆。', { reason: 'actor' });
 	return actor;
 }
 
@@ -191,7 +191,7 @@ export async function assertContextWritable(rt: MemoryV2Internal, ctx: MemoryV2C
 		throw new MemoryV2Error('denied', '跨区管理视图只读，不能写入。', { reason: 'read-only-view' });
 	}
 	if (ctx?.entry && !entryWriteAllowed(ctx.entry)) {
-		throw new MemoryV2Error('denied', '当前入口不能写入长期记忆。', { reason: 'entry-denied' });
+		throw new MemoryV2Error('denied', '当前入口不能写入记忆。', { reason: 'entry-denied' });
 	}
 	return current;
 }
@@ -251,7 +251,10 @@ export function recordScopeAccess(
 	const boundWorkspace = binding.workspace_key ?? null;
 	if (boundWorkspace !== effectiveWorkspace) return { allowed: false, reason: 'workspace-mismatch' };
 	if (record.scope.type === 'conversation') {
-		if (!binding.conversation_id || binding.conversation_id !== ctx?.conversationId) return { allowed: false, reason: 'conversation-mismatch' };
+		// 侧聊与子代理沿用主对话的本对话范围；任务范围仍按当前任务核对。
+		if (!binding.conversation_id || binding.conversation_id !== (ctx?.scopeConversationId ?? ctx?.conversationId)) {
+			return { allowed: false, reason: 'conversation-mismatch' };
+		}
 		return { allowed: true };
 	}
 	if (!binding.conversation_id || binding.conversation_id !== ctx?.conversationId
@@ -320,7 +323,7 @@ export function settingsViewFor(rt: MemoryV2Internal, db: import('../knowledge/s
 
 export function assertMasterEnabled(db: import('../knowledge/sqlite').SqliteDatabase): MemoryV2LibrarySettings {
 	const library = readLibrarySettings(db);
-	if (!library.masterEnabled) throw new MemoryV2Error('denied', '长期记忆总开关未开启。', { reason: 'master-off' });
+	if (!library.masterEnabled) throw new MemoryV2Error('denied', '记忆总开关未开启。', { reason: 'master-off' });
 	return library;
 }
 

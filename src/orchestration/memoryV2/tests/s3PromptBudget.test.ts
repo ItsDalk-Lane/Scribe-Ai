@@ -76,10 +76,12 @@ void test('S3-PROMPT 1：主模型固定规则、两个模板与规范导出一�
 	assert.equal(mainRuleFor('agent', true), MAIN_RULE_TEXT);
 	assert.equal(mainRuleFor('dialog', true), MAIN_RULE_TEXT);
 	assert.equal(mainRuleFor('plan', true), MAIN_RULE_TEXT);
+	assert.equal(mainRuleFor('side', true), MAIN_RULE_TEXT);
+	assert.equal(mainRuleFor('subagent', true), MAIN_RULE_TEXT);
 	for (const entry of ['side', 'subagent', 'review', 'selection', 'automation', 'goal', 'notice', 'agent', 'dialog', 'plan'] as MemoryV2EntryKind[]) {
 		assert.equal(mainRuleFor(entry, false), undefined, `${entry} 无权限时不加入主模型规则`);
 	}
-	for (const entry of ['side', 'subagent', 'review', 'selection', 'automation', 'goal', 'notice'] as MemoryV2EntryKind[]) {
+	for (const entry of ['review', 'selection', 'automation', 'goal', 'notice'] as MemoryV2EntryKind[]) {
 		assert.equal(mainRuleFor(entry, true), undefined, `${entry} 非目标入口不加入主模型规则`);
 	}
 	const base = '<system-prompt>\n<role>\n固定系统规则\n</role>\n</system-prompt>';

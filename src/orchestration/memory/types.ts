@@ -1,4 +1,4 @@
-/** 长期记忆的类型定义。本阶段只负责持久化与管理，不接入运行时和界面。 */
+/** 记忆的类型定义。本阶段只负责持久化与管理，不接入运行时和界面。 */
 
 export type MemoryCategory = 'preference' | 'decision' | 'experience';
 

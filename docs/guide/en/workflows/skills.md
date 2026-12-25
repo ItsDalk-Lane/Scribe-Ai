@@ -61,4 +61,6 @@ Go to **Settings → Scribe Ai → Subagents** to set the mode, concurrency, and
 
 Use **Manage background assistants** in the command palette to find work that needs attention. When delegating edits in parallel, assign separate files or explicitly bounded changes.
 
+When the main model starts a background assistant, it decides whether the assistant needs memory; memory stays off by default. With memory enabled, the assistant can only read the same scope of memory as the task that started it (personal, this workspace, and the main chat’s conversation memories) and cannot write.
+
 [Agent tasks, plans, and goals](agent.md) · [Permissions and approvals](../reference/permissions.md) · [Model request traces](../reference/usage.md)

@@ -124,7 +124,7 @@ void test('S4-DEEP-WIRING 1：真实查询工具深度模式经独立审批与�
 			assert.ok(tool);
 			const parsed = JSON.parse(tool.content) as { status: string; items: { text: string; origin: string }[]; analysis: { facts: { text: string }[] } | null };
 			assert.equal(parsed.status, 'ok');
-			assert.equal(parsed.items[0]?.origin, '长期记忆');
+			assert.equal(parsed.items[0]?.origin, '记忆');
 			assert.ok(request.system?.includes('本轮不能跨会话查原话'));
 			assert.ok(parsed.items[0].text.includes(unique));
 			assert.equal(parsed.analysis?.facts[0]?.text, '外发周报只列风险。');

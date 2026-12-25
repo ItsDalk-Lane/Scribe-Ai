@@ -26,7 +26,7 @@ export const DEFAULT_MEMORY_RETROSPECTIVE_SETTINGS: MemoryRetrospectiveSettings 
 	maxInputBytes: 12_000,
 };
 
-/** 记忆整理设置：整理合并与技能建议各有独立开关，默认在长期记忆启用后生效。 */
+/** 记忆整理设置：整理合并与技能建议各有独立开关，默认在记忆启用后生效。 */
 export interface MemoryConsolidationSettings {
 	enabled: boolean;
 	skillsEnabled: boolean;
@@ -54,7 +54,7 @@ export const DEFAULT_MEMORY_RECALL_SETTINGS: MemoryRecallSettings = {
 /** 历史记忆目录保留上限；达到上限时拒绝切换而不是静默丢弃旧排除。 */
 export const MAX_MEMORY_HISTORICAL_ROOTS = 100;
 
-/** 长期记忆设置：启用即主聊天默认使用；默认关闭，独立于旧聊天原话授权。 */
+/** 记忆设置：启用即主聊天默认使用；默认关闭，独立于旧聊天原话授权。 */
 export interface MemorySettings {
 	enabled: boolean;
 	/** 记忆 Markdown 的库内根目录；缺省使用默认目录。 */
@@ -156,7 +156,7 @@ export function normalizeMemorySettings(raw: unknown): MemorySettings {
 	};
 }
 
-/** 切换长期记忆总开关时保留其他所有新字段；关闭后自动撤销复盘授权。 */
+/** 切换记忆总开关时保留其他所有新字段；关闭后自动撤销复盘授权。 */
 export function setMemoryEnabled(raw: unknown, enabled: boolean): MemorySettings {
 	const current = normalizeMemorySettings(raw);
 	const retrospective = current.retrospective;

@@ -26,7 +26,7 @@ const { DatabaseSync } = nodeRequire('node:sqlite') as {
 async function rejectsCode(promise: Promise<unknown>, code: MemoryV2Error['code']): Promise<MemoryV2Error> {
 	let caught: unknown;
 	try { await promise; } catch (error) { caught = error; }
-	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆 V2 错误，实际 ${String(caught)}`);
+	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆错误，实际 ${String(caught)}`);
 	assert.equal(caught.code, code, `期望错误码 ${code}，实际 ${caught.code}: ${caught.message}`);
 	return caught;
 }
@@ -298,14 +298,14 @@ void test('S2-FIX2 修复4a：同工作区跨会话、任务版本变化、受�
 	assert.equal((await service.listRecords(taskCtx2)).some(item => item.id === taskRecord.record.id), false);
 
 	// 受限入口不能列出工作区或个人记录。
-	for (const entry of ['review', 'subagent', 'automation', 'selection', 'side'] as const) {
+	for (const entry of ['review', 'automation', 'selection'] as const) {
 		const restricted = ownerContext({ workspace: workspaceObject(dirA), conversationId: 'conv-A', entry });
 		const visible = await service.listRecords(restricted);
 		assert.equal(visible.length, 0, `${entry} 不得直接列出工作区记录`);
 		assert.equal(await service.getRecord(restricted, workspaceRecord.record.id), undefined);
 	}
 	// 管理视图也不能借可选参数绕过入口限制或跨会话读取。
-	const restrictedMgmt = { ...ownerContext({ workspace: workspaceObject(dirA), conversationId: 'conv-A', entry: 'subagent' }), managementViewWorkspaceKey: workspaceRecord.record.scope.key };
+	const restrictedMgmt = { ...ownerContext({ workspace: workspaceObject(dirA), conversationId: 'conv-A', entry: 'review' }), managementViewWorkspaceKey: workspaceRecord.record.scope.key };
 	assert.equal((await service.listRecords(restrictedMgmt)).length, 0, '受限入口不能借管理视图参数读取');
 	const mgmtNoConv = { ...ownerContext({ workspace: workspaceObject(dirA) }), managementViewWorkspaceKey: workspaceRecord.record.scope.key };
 	assert.equal((await service.listRecords(mgmtNoConv)).some(item => item.id === convRecord.record.id), false, '管理视图不得读取其他会话专属记录');

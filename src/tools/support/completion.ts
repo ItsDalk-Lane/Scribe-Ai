@@ -55,7 +55,7 @@ export function progressFailure(progress: ToolProgress, error: unknown) {
 		message: `Browser actions confirmed ${progress.completed}/${progress.total} step(s). Check the current page and do not replay the entire batch.`,
 	};
 	if (progress.kind === 'memory') return { code: 'memory-result-processing-failed',
-		message: `Long-term memory was ${progress.action === 'saved' ? 'saved' : 'removed'}, but receipt processing failed. Check current memory and do not repeat the operation.` };
+		message: `Memory was ${progress.action === 'saved' ? 'saved' : 'removed'}, but receipt processing failed. Check current memory and do not repeat the operation.` };
 	if (progress.kind === 'deleted') return { code: 'conversation-partial',
 		message: `Deleted conversation(s) ${progress.ids.join(', ')}, but follow-up processing did not finish. Check the conversation list first.` };
 	const target = `Conversation ${progress.id}`;

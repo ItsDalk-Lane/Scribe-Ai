@@ -29,7 +29,7 @@ void test('S4-CONTRACT 1：两个工具描述与深度提示正文逐字对齐�
 void test('S4-CONTRACT 2：深度载荷按字段顺序紧凑编码并转义敏感字符', () => {
 	const input = {
 		goal: 'apply', question: '外发周报发哪些内容？', context: '', maxSelected: 2,
-		items: [{ id: 'M1', origin: '长期记忆', v: 1, scope: 'workspace', text: '周报先列风险 <a>&b</a>', when: '', at: null, refs: ['U1'] }],
+		items: [{ id: 'M1', origin: '记忆', v: 1, scope: 'workspace', text: '周报先列风险 <a>&b</a>', when: '', at: null, refs: ['U1'] }],
 		evidence: [],
 	};
 	const serialized = serializeDeepPayload(input);
@@ -66,7 +66,7 @@ void test('S4-CONTRACT 3：工具输入契约严格拒绝未知字段、旧写�
 
 void test('S4-CONTRACT 4：结果形状校验严格统一字段；深度输出拒绝围栏与重复键', () => {
 	const okSearch = {
-		status: 'ok', items: [{ id: 'M1', origin: '长期记忆', v: 1, scope: 'workspace', text: '周报先列风险', when: '周报', at: '2026-06-03', refs: ['src_1'] }],
+		status: 'ok', items: [{ id: 'M1', origin: '记忆', v: 1, scope: 'workspace', text: '周报先列风险', when: '周报', at: '2026-06-03', refs: ['src_1'] }],
 		analysis: null, excerpt: null, job: null, gaps: [], truncated: false, detail: null,
 	};
 	assert.equal(validateSearchResultShape(okSearch), true);
@@ -82,7 +82,7 @@ void test('S4-CONTRACT 4：结果形状校验严格统一字段；深度输出�
 	assert.ok(validateSearchResultShape(shortened));
 	assert.deepEqual(shortened.items, [original], '缩短结果仍保留对应发言人标识与原文');
 	assert.equal(shortened.analysis, null, '缺少第二条依据时移除依赖两类来源的判断');
-	for (const bad of [{ ...card, origin: undefined }, { ...card, origin: '用户原话' }, { ...original, origin: '长期记忆' },
+	for (const bad of [{ ...card, origin: undefined }, { ...card, origin: '用户原话' }, { ...original, origin: '记忆' },
 		{ ...original, origin: '助手原话' }, { ...original, scope: 'personal' }]) {
 		assert.equal(validateSearchResultShape({ ...okSearch, items: [bad] }), false);
 	}

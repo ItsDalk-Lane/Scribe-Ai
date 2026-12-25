@@ -347,7 +347,7 @@ void test('S4-FIX2-4：冲突先在已获准有效集合解决，再施加日期
 		taskId: 'task-fix2-conflict', targetVersion: 'tv-fix2-conflict', recipient: RECIPIENT,
 	};
 	const grant = await service.captureGrant(ownerContext(), {
-		request: { conversationId: ctx.conversationId!, instruction: '查询长期记忆', refs: [] }, entry: 'agent', capturedBy: 'submit',
+		request: { conversationId: ctx.conversationId!, instruction: '查询记忆', refs: [] }, entry: 'agent', capturedBy: 'submit',
 		recipient: RECIPIENT, workspace: ctx.workspace!, taskId: ctx.taskId, targetVersion: ctx.targetVersion,
 		deepAuthorized: true, deepRecipient: DEEP_RECIPIENT,
 	});

@@ -187,9 +187,9 @@ export function MemorySettingsContent({ host, bridge, refreshHost, close }: {
 						const save = bridge.saveMemoryV2Runtime.bind(bridge);
 						void run(async () => {
 							const ok = await confirmMemoryAction(host, tr('memory-v2-runtime'), selectUiText([
-								'Selecting V2 stops legacy memory now. Reload the plugin to use the separate store. Review the master switch, import preview and model permissions in V2. No legacy files or permissions are imported automatically.',
-								'选择 V2 将立即停止旧版记忆服务。重新加载插件后使用独立的记忆库，请在 V2 中核对总开关、导入预览和模型授权。不会自动导入旧文件或旧授权。',
-								'選取 V2 將立即停止舊版記憶服務。重新載入外掛後使用獨立的記憶庫，請在 V2 核對總開關、匯入預覽與模型授權。不會自動匯入舊檔案或舊授權。',
+								'Selecting current memory stops legacy memory now. Reload the plugin to use the separate store. Review the master switch, import preview and model permissions in memory settings. No legacy files or permissions are imported automatically.',
+								'选择当前记忆将立即停止旧版记忆服务。重新加载插件后使用独立的记忆库，请在记忆设置中核对总开关、导入预览和模型授权。不会自动导入旧文件或旧授权。',
+								'選取目前記憶將立即停止舊版記憶服務。重新載入外掛後使用獨立的記憶庫，請在記憶設定中核對總開關、匯入預覽與模型授權。不會自動匯入舊檔案或舊授權。',
 							]), tr('memory-v2-runtime-v2'));
 							if (!ok) return;
 							await save('v2');

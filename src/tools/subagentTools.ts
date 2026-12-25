@@ -87,6 +87,7 @@ const specs = [{
 		reasoning_effort: { type: 'string', description: 'Supported reasoning level explicitly requested by the user when the role has no preset model.' },
 		receipt_audit: { type: 'boolean', description: 'Set true for an agent totaling actual quantities from original delivery receipts. Submit each receipt by batch so the app can check source lines and count receipts and units separately. Omit for other roles, including approval and review.' },
 		fork_turns: { type: 'string', enum: ['all', 'none'], description: 'Default none starts with this brief and approved sources. Use all only when inherited history and references are essential. Read-only planning always starts with an independent brief.' },
+		memory: { type: 'boolean', description: 'Set true only when the task needs the user’s saved memory, such as standing rules, preferences or project decisions. The subagent then loads the same memory as this task and may query it, read-only. Omit for self-contained work. Memory is used only when this task itself may use it.' },
 	}, ['message']),
 }, {
 	name: 'review_subagent_result',

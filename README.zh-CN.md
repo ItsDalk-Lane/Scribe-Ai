@@ -6,7 +6,7 @@
 
 [在 Obsidian 中安装](https://community.obsidian.md/plugins/scribe-ai) · [开发分支手册](https://itsdalk-lane.github.io/Scribe-Ai/) · [快速上手](#快速上手) · [功能实操](#功能实操) · [看操作演示](#先看计划再批准执行)
 
-> **适用范围**　本页介绍当前开发分支。源码清单和[正式发布包](https://github.com/ItsDalk-Lane/Scribe-Ai/releases/tag/1.2.5)都显示 1.2.5。只有当前源码包含下文的知识库、扫描件转写、记忆 V2、小说工作台和后台浏览器。安装前先看[版本对照](docs/guide/start/install.md)。
+> **适用范围**　本页介绍当前开发分支。源码清单和[正式发布包](https://github.com/ItsDalk-Lane/Scribe-Ai/releases/tag/1.2.5)都显示 1.2.5。只有当前源码包含下文的知识库、扫描件转写、记忆、小说工作台和后台浏览器。安装前先看[版本对照](docs/guide/start/install.md)。
 
 ![在 Obsidian 的普通对话中，引用《读书会纪要》并整理出三条待办](docs/readme/zh-CN/regular-chat.png)
 
@@ -61,7 +61,7 @@
 | --- | --- |
 | [检索本地知识库](docs/guide/workflows/projects.md) | 新库默认关闭。在「服务 → 本地知识库」选择文档范围、提炼与嵌入模型，核对本机预扫描后授权。在普通对话或 Agent 主对话输入 `/knowledge 问题` 或 `/knowledge deep 问题`。在工具卡核对原文和位置。 |
 | [转写扫描版 PDF](docs/guide/workflows/projects.md) | 无文字层时从文件详情选择「转写为文字笔记」。核对费用和接收方后再开始。页面图片将逐页送往视觉模型，生成的笔记需人工校对。 |
-| [保存长期记忆 V2](docs/guide/workflows/memory-v2.md) | 从「个性化」进入记忆中心，先在「设置 → 长期记忆 · 整个库」选择「开启 V2」并确认。新库默认关闭。旧版记忆需预览导入，原有授权不会迁移。 |
+| [保存记忆](docs/guide/workflows/memory-v2.md) | 从「个性化」进入记忆中心，先在「设置 → 记忆 · 整个库」选择「启用记忆」并确认。新库默认关闭。旧版记忆需预览导入，原有授权不会迁移。 |
 | [查找其他会话原话](docs/guide/workflows/memory-v2.md) | 开启 V2 后，再开启「聊天原话」检索和聊天模型摘录权限。归档和深度模型摘录需另选。新任务中按名称提问，在「本轮发送」核对实际发送记录。 |
 | [创作小说](docs/guide/workflows/novel.md) | 在命令面板选择「打开小说工作台」。手写无需模型，AI 候选须采纳才写入。建书前核对知识库范围。导出正文之外还需备份书目录和 `.scribe-ai/novels/`。 |
 | [浏览网页和连接 MCP](docs/guide/workflows/integrations.md) | 默认在后台打开网页，可能共享网页浏览器的登录状态。需要查看操作时，在「通用 → 智能体浏览器模式」选择可见分栏并启用「网页浏览器」。 |
@@ -101,6 +101,6 @@ Scribe 通过本地文件系统读写工作区文件、保存历史记录和核�
 
 扩展开发 · [轻应用示例](docs/efficiency-runtime.md) · [内置工具的设计取舍](docs/builtin-tool-architecture.md)
 
-[上下文回放](docs/context-delivery.md) · [记忆 V2 验收](docs/agent-memory-v2/README.md) · [知识库与转写](docs/knowledge-batching-and-scanned-transcription.md) · [维护帮助中心](docs/site/README.md)
+[上下文回放](docs/context-delivery.md) · [记忆验收](docs/agent-memory-v2/README.md) · [知识库与转写](docs/knowledge-batching-and-scanned-transcription.md) · [维护帮助中心](docs/site/README.md)
 
 [更新记录](https://github.com/ItsDalk-Lane/Scribe-Ai/releases) · [AGPL-3.0 许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md)

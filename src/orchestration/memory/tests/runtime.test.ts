@@ -119,7 +119,7 @@ async function saveExperience(service: LongTermMemoryService, workspace: string,
 	});
 }
 
-void test('长期记忆设置默认关闭，非法值回退为关闭', () => {
+void test('记忆设置默认关闭，非法值回退为关闭', () => {
 	assert.deepEqual(normalizeSettings(null).memory, { enabled: false });
 	assert.deepEqual(normalizeMemorySettings(undefined), { enabled: false });
 	assert.deepEqual(normalizeMemorySettings({ enabled: 'true' }), { enabled: false });
@@ -478,17 +478,17 @@ void test('按需记忆检索与独立本地向量混合，回执请求不落正
 	await captureRequest({
 		containsLocalEvidence: true, taskId: 'run', requestId: 'm', attempt: 0, memoryTrace: projection.trace,
 		record: async row => { saved.push(row); },
-		audit: () => assert.fail('不要另存长期记忆正文'),
-		sources: [{ tag: 'system-reminder', text: '仅本轮可见的长期记忆' }],
+		audit: () => assert.fail('不要另存记忆正文'),
+		sources: [{ tag: 'system-reminder', text: '仅本轮可见的记忆' }],
 	}, {
 		method: 'POST', address: 'https://example.org/chat', baseUrl: 'https://example.org', api: 'test',
-		providerId: 'test', model: 'local', headers: {}, body: JSON.stringify({ value: '仅本轮可见的长期记忆' }), source: 'wire',
+		providerId: 'test', model: 'local', headers: {}, body: JSON.stringify({ value: '仅本轮可见的记忆' }), source: 'wire',
 	});
 	assert.equal(saved.length, 1);
 	assert.equal(saved[0]!.bodyBase64, undefined);
 	assert.equal(saved[0]!.body, undefined);
 	assert.ok(saved[0]!.memoryTrace?.some(item => item.id === experience.id && item.version === experience.version));
-	assert.ok(!JSON.stringify(saved).includes('仅本轮可见的长期记忆'));
+	assert.ok(!JSON.stringify(saved).includes('仅本轮可见的记忆'));
 	assert.ok(!JSON.stringify(saved).includes('带伞'));
 	// 向量索引对象本身只保存哈希与向量。
 	const index = new MemoryVectorIndex(root, embedder);
@@ -523,7 +523,7 @@ void test('空向量索引不遍历记忆目录，关闭嵌入后仍清理磁盘
 	assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { ...empty, rows: [row] });
 });
 
-void test('长期记忆目录被旧笔记索引与知识库范围共同拦截', async (t) => {
+void test('记忆目录被旧笔记索引与知识库范围共同拦截', async (t) => {
 	assert.equal(includedNote('Scribe 记忆/偏好/条目.md', [], undefined), false);
 	assert.equal(includedNote('.scribe-ai/long-term-memory/state.json', [], undefined), false);
 	assert.equal(includedNote('普通笔记/索引.md', [], undefined), true);
@@ -603,7 +603,7 @@ void test('生产会话入口的旧版开关不再自动组装常驻与经验', 
 	// 合成提醒与记忆正文不进入已保存的聊天记录。
 	assert.doesNotMatch(JSON.stringify(state.messages), /偏好：先写测试|先备份再回滚|<memories>/u);
 
-	// 关闭开关后普通聊天不再注入长期记忆。
+	// 关闭开关后普通聊天不再注入记忆。
 	settings.memory = { enabled: false };
 	const offRequests: ModelRequest[] = [];
 	const offStream = (request: ModelRequest) => {
@@ -748,7 +748,7 @@ void test('旧 SearchMemory 回执跨轮、重启、换区、删除和禁用均�
 	const staleRequest = await stale.builder.build(stale.ctx, [taskMessage(stale.task.request)], 100_000);
 	assert.doesNotMatch(staleRequest.messages.find((message) => message.toolCallId === 'mem-1')!.content, /先备份再回滚/u);
 
-	// 长期记忆禁用时不再回放，回到统一省略说明。
+	// 记忆禁用时不再回放，回到统一省略说明。
 	setEnabled(false);
 	const disabledRun = service.createRun({ workspacePath: '/vault', conversationId: 'conv-current', taskId: 'task-disabled' });
 	const disabled = contextHarness(disabledRun, { instruction: '继续核对', conversationId: 'conv-current' });

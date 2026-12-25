@@ -60,8 +60,8 @@ void test('S2-FIX2 修复5a：事件明确拒绝阻止来源；缺失工作区�
 	const store = conversationStore(vault);
 	// 明确拒绝记忆的任务，即使旧原话接口返回允许也不能登记来源。
 	await store.append('conv-deny', [
-		startEntry('conv-deny', 'task-deny', '这次不要使用长期记忆，只整理', { workspace: vaultWorkspace(vault), memoryGrant: { allowed: false, recipient: 'x' } }),
-		messagesEntry('task-deny', workspaceMessages('这次不要使用长期记忆，只整理')),
+		startEntry('conv-deny', 'task-deny', '明确拒绝记忆的旧任务，只整理', { workspace: vaultWorkspace(vault), memoryGrant: { allowed: false, recipient: 'x' } }),
+		messagesEntry('task-deny', workspaceMessages('明确拒绝记忆的旧任务，只整理')),
 		finishEntry('task-deny'),
 	]);
 	// 缺少事件工作区的任务不能创建有效空归属来源。

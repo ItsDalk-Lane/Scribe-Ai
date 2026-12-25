@@ -1,5 +1,5 @@
 import type { QueuedModelDestination, ScribeSettings, TaskRequest, Workspace } from '../../types';
-import { isRoundMemoryDisabled, normalizeRecipientBinding } from './grants';
+import { normalizeRecipientBinding } from './grants';
 import { resolveMemoryRuntime, type MemoryV2RuntimeMode } from './runtime';
 import { targetVersionOf } from './scope';
 import type { MemoryV2Service } from './service';
@@ -20,9 +20,8 @@ export function entryForRequest(request: Partial<TaskRequest> & Record<string, u
 	if (request.subagentCallerTaskId) return 'subagent';
 	const target = request.target as { kind?: string } | undefined;
 	if (target?.kind === 'agent') return 'subagent';
-	if (request.conversationSource) {
-		return (request.conversationSource as { sideChat?: unknown }).sideChat === true ? 'side' : 'notice';
-	}
+	if (request.sideChatParentId) return 'side';
+	if (request.conversationSource) return 'notice';
 	if (request.subagentNotice) return 'notice';
 	if (request.intent === 'plan') return 'plan';
 	if (request.conversationKind === 'dialog') return 'dialog';
@@ -47,6 +46,8 @@ function grantRequestFields(request: TaskRequest): MemoryV2CaptureGrantInputRequ
 		...(request.selection ? { selection: request.selection } : {}),
 		...(request.reviewMaterial ? { reviewMaterial: request.reviewMaterial } : {}),
 		...(request.subagentCallerTaskId ? { subagentCallerTaskId: request.subagentCallerTaskId } : {}),
+		...(request.sideChatParentId ? { sideChatParentId: request.sideChatParentId } : {}),
+		...(request.subagentMemory ? { subagentMemory: { conversationId: request.subagentMemory.conversationId, parentGrantId: request.subagentMemory.parentGrantId } } : {}),
 		...(request.conversationSource ? { conversationSource: request.conversationSource } : {}),
 		...(request.subagentNotice ? { subagentNotice: request.subagentNotice } : {}),
 		...(request.knowledgeLookup ? { knowledgeLookup: request.knowledgeLookup } : {}),
@@ -85,7 +86,6 @@ export interface CaptureTaskGrantInput {
 	parentGrant?: MemoryV2TaskGrant;
 	parentGrantId?: string;
 	narrowGrantIds?: string[];
-	roundText?: string;
 	extractAuthorized?: boolean;
 	consolidateAuthorized?: boolean;
 	deepAuthorized?: boolean;
@@ -124,7 +124,6 @@ export async function captureTaskGrant(service: MemoryV2Service, input: CaptureT
 			...(input.parentGrant ? { parentGrant: input.parentGrant } : {}),
 			...(input.parentGrantId ? { parentGrantId: input.parentGrantId } : {}),
 			...(input.narrowGrantIds?.length ? { narrowGrantIds: input.narrowGrantIds } : {}),
-			...(input.roundText !== undefined ? { roundText: input.roundText } : {}),
 			...(input.extractAuthorized !== undefined ? { extractAuthorized: input.extractAuthorized } : {}),
 			...(input.consolidateAuthorized !== undefined ? { consolidateAuthorized: input.consolidateAuthorized } : {}),
 			...(input.deepAuthorized !== undefined ? { deepAuthorized: input.deepAuthorized } : {}),
@@ -169,8 +168,8 @@ export async function revalidateRunGrant(service: MemoryV2Service, input: Revali
 		...(input.recipient ? { recipient: input.recipient } : {}),
 	};
 	try {
-		if (input.request.memoryV2Disabled || isRoundMemoryDisabled(input.request.instruction)) {
-			await service.revokeGrant(context, { grantId: grant.id, reason: 'round-disabled' }).catch(() => undefined);
+		if (input.request.memoryV2Disabled) {
+			await service.revokeGrant(context, { grantId: grant.id, reason: 'request-disabled' }).catch(() => undefined);
 		}
 		const evaluation = await service.evaluateTaskGrant(context, {
 			grant,
@@ -185,7 +184,7 @@ export async function revalidateRunGrant(service: MemoryV2Service, input: Revali
 				conversationId: input.request.conversationId,
 			},
 		});
-		if (input.request.memoryV2Disabled || isRoundMemoryDisabled(input.request.instruction)) {
+		if (input.request.memoryV2Disabled) {
 			const latest = await service.getGrant(grant.id).catch(() => undefined);
 			if (latest) {
 				return await service.evaluateTaskGrant(context, {

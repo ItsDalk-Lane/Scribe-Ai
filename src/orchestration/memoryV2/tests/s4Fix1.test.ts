@@ -367,7 +367,7 @@ void test('S4-FIX1-4：查询、按编号读取、深度选材与回执复核共
 		targetVersion: 'tv-fix-search', recipient: RECIPIENT,
 	};
 	const grant = await service.captureGrant(ownerContext(), {
-		request: { conversationId: ctx.conversationId!, instruction: '查询长期记忆', refs: [] }, entry: 'agent', capturedBy: 'submit',
+		request: { conversationId: ctx.conversationId!, instruction: '查询记忆', refs: [] }, entry: 'agent', capturedBy: 'submit',
 		recipient: RECIPIENT, workspace: ctx.workspace!, taskId: ctx.taskId, targetVersion: ctx.targetVersion,
 		originalTextAuthorized: true, deepAuthorized: true, deepRecipient: DEEP_RECIPIENT,
 	});

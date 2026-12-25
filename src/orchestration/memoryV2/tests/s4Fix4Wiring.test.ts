@@ -805,12 +805,12 @@ void test('S4-FIX4-MATRIX：真实协议适配下入口矩阵、专用清单、�
 	const planToolsList = toolNamesOf(matrixHost.bodies.at(-1)!);
 	assert.equal(planToolsList.includes('SearchMemory') || planToolsList.includes('WriteMemory'), false, `计划模式不得声明记忆工具：${planToolsList.join(',')}`);
 
-	// 侧聊不声明任何记忆工具。
+	// 侧聊沿用主对话记忆且只读：只声明查询工具。
 	const side = matrixHost.sessions.createSideChat((await store.load(agentId)).runs, { parentId: agentId, mode: 'full-access' });
 	assert.equal((await side.submit({ instruction: '侧聊追问' }, {}).result).status, 'done');
 	await side.close();
 	const sideTools = toolNamesOf(matrixHost.bodies.at(-1)!);
-	assert.equal(sideTools.includes('SearchMemory') || sideTools.includes('WriteMemory'), false, `侧聊不得声明记忆工具：${sideTools.join(',')}`);
+	assert.ok(sideTools.includes('SearchMemory') && !sideTools.includes('WriteMemory'), `侧聊只声明查询工具：${sideTools.join(',')}`);
 
 	// 2) 满窗口（20 个默认上限）经真实发现填满工具窗口后，固定记忆工具仍保留。
 	const fill25: ToolDefinition[] = Array.from({ length: 25 }, (_, index) => ({

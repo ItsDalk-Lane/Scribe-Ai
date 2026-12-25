@@ -203,7 +203,7 @@ void test('S5-FIX1-04 明确拒绝学习的消息不得作为用户证据；合�
 	});
 	const instruction = '以后周报先列风险，再列进展。';
 	const messages: Message[] = [
-		{ role: 'user', content: '本轮不用记忆。' },
+		{ role: 'user', content: '继续处理。', memoryV2Disabled: true },
 		{ role: 'user', content: instruction },
 		{ role: 'user', content: '审批失败后不能保存草稿，例外情况是已获批准的补件。' },
 		{ role: 'assistant', content: '已完成。' },

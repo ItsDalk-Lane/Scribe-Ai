@@ -1,4 +1,4 @@
-// 记忆 V2 最终传输核对：按各聊天协议的真实消息结构核对受控角色、顺序、唯一性与经验证的远端续接前缀证明。
+// 记忆最终传输核对：按各聊天协议的真实消息结构核对受控角色、顺序、唯一性与经验证的远端续接前缀证明。
 import { createHash } from 'node:crypto';
 
 export interface MemoryV2WireExpected {
@@ -48,7 +48,7 @@ const verifiableProtocols = new Set([
 	'mistral-conversations', 'openai-codex-responses', 'openai-completions', 'openai-responses', 'pi-messages',
 ]);
 
-/** 只有能按真实协议结构完整复核最终载荷的聊天协议才接入 V2 记忆；其他协议安全省略记忆继续聊天。 */
+/** 只有能按真实协议结构完整复核最终载荷的聊天协议才接入记忆；其他协议安全省略记忆继续聊天。 */
 export function memoryV2ProtocolSupported(api: string | undefined): boolean {
 	return typeof api === 'string' && verifiableProtocols.has(api.toLowerCase());
 }
@@ -256,7 +256,7 @@ function countTag(entries: readonly MemoryV2WireEntry[], needle: string): number
 }
 
 function reject(message: string): never {
-	throw new Error(`记忆 V2 最终传输${message}`);
+	throw new Error(`记忆最终传输${message}`);
 }
 
 function isBefore(left: Hit, right: Hit): boolean {

@@ -6,7 +6,7 @@ import {
 } from './budget';
 import type { MemoryV2BudgetOverflow, MemoryV2BudgetPreview } from './types';
 import { checkedDirectSources, directSourcesReady, dependenciesReady } from './dependencies';
-import { isRoundMemoryDisabled, normalizeRecipientBinding, recipientMatches } from './grants';
+import { normalizeRecipientBinding, recipientMatches } from './grants';
 import { evaluateTaskGrant as evaluateGrant } from './grantsOps';
 import { actorOf, libraryIdOf, metaNumber, recordScopeAccess, settingsViewFor, workspaceBindingFor } from './internal';
 import { MEMORY_V2_BUDGET_VERSION, MEMORY_V2_PROMPT_VERSION, mainRuleFor } from './prompt';
@@ -636,9 +636,8 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		const effective = view.effective;
 		const pinConfigVersion = metaNumber(db, 'pin_config_version');
 		const steeringTexts = input.steeringTexts ?? [];
-		const roundDisabled = isRoundMemoryDisabled(input.instruction) || steeringTexts.some(text => isRoundMemoryDisabled(text));
 		const evaluation = await evaluateGrant(rt, ctx, { grant: input.grant ?? null });
-		const allowed = !roundDisabled && evaluation.purposes.read.allowed;
+		const allowed = evaluation.purposes.read.allowed;
 		const entry = ctx.entry ?? (dialog ? 'dialog' : 'agent');
 		const recipient = normalizeRecipient(ctx.recipient);
 		const binding: MemoryV2QuickBinding = {
@@ -654,7 +653,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		return {
 			db, libraryId, workspaceKey, ...(workspaceKind ? { workspaceKind } : {}), dialog, entry, effective,
 			configVersion: view.configVersion, pinConfigVersion, binding, allowed,
-			reason: allowed ? '' : (roundDisabled ? 'round-disabled' : (evaluation.purposes.read.reason || 'read-denied')),
+			reason: allowed ? '' : (evaluation.purposes.read.reason || 'read-denied'),
 			residentScopes: allowed ? [...residentScopes] : [],
 			recallScopes: allowed ? [...recallScopes] : [],
 			queryHash: queryHashOf(input.instruction, steeringTexts),

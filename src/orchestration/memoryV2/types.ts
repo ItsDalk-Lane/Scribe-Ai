@@ -1,6 +1,6 @@
 import type { Workspace } from '../workspace';
 
-/** 记忆系统 V2 的数据类型与对外约定。 */
+/** 记忆系统 的数据类型与对外约定。 */
 
 export type MemoryV2Kind = 'episode' | 'cognition' | 'experience' | 'topic' | 'task';
 export type MemoryV2Status = 'active' | 'pending' | 'conflict' | 'invalid' | 'disabled' | 'superseded' | 'forgotten' | 'purged';
@@ -38,6 +38,8 @@ export interface MemoryV2Context {
 	workspace?: Workspace;
 	workspaceBinding?: MemoryV2WorkspaceBinding;
 	conversationId?: string;
+	/** 记忆范围沿用的对话：侧聊与子代理沿用主对话的本对话范围；缺省为当前会话。 */
+	scopeConversationId?: string;
 	conversationKind?: 'dialog';
 	taskId?: string;
 	targetVersion?: string;
@@ -443,7 +445,8 @@ export interface MemoryV2CaptureGrantInput {
 		approvedPlanTaskId?: string; approvedPlanMode?: string; approvedPlanRevision?: string; revisesPlanTaskId?: string;
 		target?: { kind?: string; id?: string; label?: string };
 		goalRound?: unknown; automation?: unknown; selection?: unknown; reviewMaterial?: string;
-		subagentCallerTaskId?: string; conversationSource?: unknown; subagentNotice?: unknown; knowledgeLookup?: unknown;
+		subagentCallerTaskId?: string; sideChatParentId?: string; subagentMemory?: unknown;
+		conversationSource?: unknown; subagentNotice?: unknown; knowledgeLookup?: unknown;
 		skillNotePaths?: unknown[]; chatQuotes?: unknown[]; imageSourcePath?: string; imageLinkEnd?: number;
 	};
 	entry: MemoryV2EntryKind;
@@ -459,7 +462,6 @@ export interface MemoryV2CaptureGrantInput {
 	parentGrant?: MemoryV2TaskGrant;
 	/** 额外约束（例如排队消息自身已捕获的授权）：中途指令与它们取交集。 */
 	narrowGrantIds?: string[];
-	roundText?: string;
 	extractAuthorized?: boolean;
 	consolidateAuthorized?: boolean;
 	deepAuthorized?: boolean;

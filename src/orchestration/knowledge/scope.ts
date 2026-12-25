@@ -89,7 +89,7 @@ function normalizeExclusions(options: KnowledgeScopeOptions): { directories: str
 		}
 		if (!directories.includes(value)) directories.push(value);
 	}
-	// 长期记忆目录（当前及历史）与私有元数据由边界统一注入排除，不能被知识库重复读取或外发。
+	// 记忆目录（当前及历史）与私有元数据由边界统一注入排除，不能被知识库重复读取或外发。
 	for (const raw of memoryIndexExclusion({ memoryRoots: options.memoryRoots }).excludeDirectories) {
 		const value = normalizeDirectoryPath(raw);
 		if (value !== undefined && !directories.includes(value)) directories.push(value);

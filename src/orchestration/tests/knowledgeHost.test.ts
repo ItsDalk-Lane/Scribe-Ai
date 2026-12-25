@@ -106,7 +106,7 @@ void test('旧笔记偏好迁移为新范围且旧开关不触发建库，记忆
 	const vault = new FakeVault();
 	await writeVaultFile(root, 'docs/a.md', '# 标题\n\n知识库正文包含 SQLite 内容。');
 	await writeVaultFile(root, 'archive/old.md', '# 旧文件\n\n不应进入索引。');
-	await writeVaultFile(root, 'Scribe 记忆/偏好/entry.md', '# 记忆\n\n私有长期记忆。');
+	await writeVaultFile(root, 'Scribe 记忆/偏好/entry.md', '# 记忆\n\n私有记忆。');
 	await writeVaultFile(root, '.scribe-ai/long-term-memory/private.md', '# 私有\n\n不应读取。');
 	await writeVaultFile(root, '.test-config/config.md', '# 配置\n\n不应读取。');
 	const { host, gateway } = await openHost(t, root, {

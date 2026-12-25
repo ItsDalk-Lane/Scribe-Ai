@@ -20,18 +20,18 @@ function VaultControl({ panel }: { panel: SettingsPanel }) {
 	const turnOff = () => apply(mutation => setMaster(panel, mutation, false));
 	const turnOn = () => apply(mutation => setMaster(panel, mutation, true));
 	return <div className="smv2-vault">
-		<SettingRow title={ui('Long-term memory · entire vault', '长期记忆 · 整个库', '長期記憶 · 整個儲存庫')}
+		<SettingRow title={ui('Memory · entire vault', '记忆 · 整个库', '記憶 · 整個儲存庫')}
 			note={ui('One-turn opt-outs take priority. Disabling memory keeps records and budgets.',
-				'本轮临时关闭优先于所有设置。关闭长期记忆会保留记录和预算。', '本輪暫時關閉優先於所有設定。關閉長期記憶會保留記錄和預算。')}>
+				'本轮临时关闭优先于所有设置。关闭记忆会保留记录和预算。', '本輪暫時關閉優先於所有設定。關閉記憶會保留記錄和預算。')}>
 			<strong className="smv2-state" data-active={enabled}>{enabled ? ui('On', '已开启', '已開啟') : ui('Off', '已关闭', '已關閉')}</strong>
 			{!locked && (enabled
 				? <ConfirmAction danger label={ui('Disable & revoke', '关闭并撤权', '關閉並撤權')} disabled={busy} onAccept={turnOff}
 					question={ui('Stop automatic reads and writes for this vault, cancel pending deliveries and revoke permissions? Already sent content cannot be recalled.',
 						'停止本库自动读写，取消待发送内容并撤回授权？已发送的内容无法收回。', '停止本庫自動讀寫，取消待傳送內容並撤回授權？已傳送的內容無法收回。')} />
-				: <ConfirmAction primary label={ui('Enable V2', '开启 V2', '開啟 V2')} disabled={busy || !canEnable} onAccept={turnOn}
-					question={ui('Allow V2 to read and save memory for this vault? Eligible summaries can be sent to each chat’s active model. Other models and source excerpts require separate consent.',
-						'允许 V2 在本库读取和保存记忆？符合条件的短文可发给各次对话实际使用的模型。其他模型和原文摘录须另行授权。',
-						'允許 V2 在本庫讀取和儲存記憶？符合條件的短文可傳送給各次對話實際使用的模型。其他模型和原文摘錄須另行授權。')} />)}
+				: <ConfirmAction primary label={ui('Enable memory', '启用记忆', '啟用記憶')} disabled={busy || !canEnable} onAccept={turnOn}
+					question={ui('Allow memory to read and save entries for this vault? Eligible summaries can be sent to each chat’s active model. Other models and source excerpts require separate consent.',
+						'允许在本库读取和保存记忆？符合条件的短文可发给各次对话实际使用的模型。其他模型和原文摘录须另行授权。',
+						'允許在本庫讀取和儲存記憶？符合條件的短文可傳送給各次對話實際使用的模型。其他模型和原文摘錄須另行授權。')} />)}
 		</SettingRow>
 		{!enabled && hasAuxiliary && !locked && <SettingRow title={ui('Prior permissions', '残留许可', '殘留許可')}
 			note={ui('Clear excerpt and skill permissions before enabling memory.', '开启记忆前须清除残留的原文和技能许可。', '開啟記憶前須清除殘留的原文和技能許可。')}>

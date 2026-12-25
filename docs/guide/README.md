@@ -20,8 +20,8 @@ Scribe Ai 把模型接到桌面版 Obsidian。你可以从一篇笔记开始提�
 | [引用资料与分析附件](workflows/attachments.md) | 引用笔记或选区、路径和行号、图片、PDF、Office 文件和视频 |
 | [工作区](workflows/projects.md) | 本机目录工作区、写作指令与本地知识库 |
 | [小说工作台](workflows/novel.md) | 建书、管理章节与设定、核对 AI 候选、导出和备份 |
-| [长期记忆 V2](workflows/memory-v2.md) | 范围与常驻、聊天原话、深度回忆、模型授权、导入旧版记忆 |
-| [旧版长期记忆](workflows/memory.md) | 归档说明，用于识别旧文件和历史设置 |
+| [记忆](workflows/memory-v2.md) | 范围与常驻、聊天原话、深度回忆、模型授权、导入旧版记忆 |
+| [旧版记忆](workflows/memory.md) | 归档说明，用于识别旧文件和历史设置 |
 | [Agent 任务、计划与目标](workflows/agent.md) | 查看差异、批准计划、跟踪清单、持续目标与验收 |
 | [编辑器、快捷操作与批注](workflows/editor.md) | 选中文字处理、自动补全、评论、备注和批注定位 |
 | [技能与子 Agent](workflows/skills.md) | 安装和调用技能、查看子任务、定义角色、监看后台助手 |

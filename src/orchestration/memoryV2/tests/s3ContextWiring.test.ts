@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
 import type { App } from 'obsidian';
 import type { ModelRequest, ModelResponse, ModelStream, RuntimeLayer, ScribeSettings, ToolCall, ToolModule } from '../../../types';
@@ -13,6 +14,8 @@ import { normalizeSettings } from '../../settings/defaults';
 import { createConversationStore } from '../../storage/conversationStore';
 import { createToolRegistry } from '../../../tools';
 import { readTools } from '../../../tools/readTools';
+import { createMemoryTools } from '../../../tools/memoryTools';
+import { subagentTools } from '../../../tools/subagentTools';
 import { createToolExecutor } from '../../../tools/executor';
 import { emptyModelResponse, fakeStream, fixture } from '../../../runtime/tests/agentFixture';
 import { createAgentLoop } from '../../../runtime/agentLoop';
@@ -259,9 +262,9 @@ function recallCardText(sectionText: string, recordId: string): string | undefin
 	return parseItems(sectionText).find(item => item.id === recordId)?.text;
 }
 
-void test('S3-WIRING 2：真实会话入口矩阵、本轮禁用、总开关关闭、工作区隔离与真实接收方', async t => {
+void test('S3-WIRING 2：真实会话入口矩阵、总开关关闭、工作区隔离与真实接收方', async t => {
 	const env = await openVault(t, 'entries');
-	const host = openS3Host(t, env.app, env.cwd, env.service, env.store, { steps: ['对话完成。', '计划完成。', '禁用完成。', '关闭完成。', '正常完成。'] });
+	const host = openS3Host(t, env.app, env.cwd, env.service, env.store, { steps: ['对话完成。', '计划完成。', '关闭完成。', '正常完成。'] });
 	const personal = await env.service.createRecord(adminContext(env.cwd), {
 		summary: '个人共享规则 S3-ENTRY-PERSONAL：发布前确认备份。', scopeType: 'personal', confirmations: { scopeExpansion: true, pin: true }, pinned: true,
 	});
@@ -292,19 +295,11 @@ void test('S3-WIRING 2：真实会话入口矩阵、本轮禁用、总开关关�
 	assert.ok(planIds.includes(workspaceRecord.record.id), '计划模式按相同范围读取常驻');
 	assert.ok(planRequest.system!.includes(MAIN_RULE_TEXT));
 
-	// 本轮明确禁用：不加主规则、不加双块。
-	const deniedId = await host.sessions.createConversation();
-	await host.sessions.submit({ conversationId: deniedId, instruction: '本轮不用记忆，发布前怎么安排', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
-	const deniedRequest = host.requests[2]!;
-	assert.equal(deniedRequest.system!.includes(MAIN_RULE_TEXT), false, '本轮禁用完全不加主规则');
-	assert.equal(findSections(deniedRequest, 'resident_memory').length, 0);
-	assert.equal(findSections(deniedRequest, 'recalled_memory').length, 0);
-
-	// 总开关关闭：同样完全关闭主规则与双块。
+	// 总开关关闭：完全关闭主规则与双块。
 	await env.service.updateLibrarySettings({ actor: '' }, { masterEnabled: false });
 	const offId = await host.sessions.createConversation();
 	await host.sessions.submit({ conversationId: offId, instruction: '发布前怎么安排', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
-	const offRequest = host.requests[3]!;
+	const offRequest = host.requests[2]!;
 	assert.equal(offRequest.system!.includes(MAIN_RULE_TEXT), false);
 	assert.equal(findSections(offRequest, 'resident_memory').length, 0);
 	assert.equal(findSections(offRequest, 'recalled_memory').length, 0);
@@ -316,7 +311,7 @@ void test('S3-WIRING 2：真实会话入口矩阵、本轮禁用、总开关关�
 	await env.service.createRecord(otherCtx, { summary: '其他工作区秘密 S3-ENTRY-OTHER：绝不能出现。', scopeType: 'workspace', pinned: true, confirmations: { pin: true } });
 	const normalId = await host.sessions.createConversation();
 	await host.sessions.submit({ conversationId: normalId, instruction: '发布前怎么安排', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
-	const normalRequest = host.requests[4]!;
+	const normalRequest = host.requests[3]!;
 	assert.equal(JSON.stringify(normalRequest).includes('S3-ENTRY-OTHER'), false, '其他工作区内容完全不可见');
 	// 直接以不同真实接收方校验已保存选择时失效。
 	const prepared = await env.service.quickPrepare(adminContext(env.cwd), {
@@ -515,9 +510,12 @@ void test('S3-WIRING 4：同轮 5 次工具往返复用选择与单份动态块�
 });
 
 
-void test('S3-WIRING 5：侧聊不继承任何记忆块与授权，分叉后按新任务重新选择而不复制旧自动块', async t => {
+void test('S3-WIRING 5：侧聊按主对话加载同一份记忆且只读，主对话没有可用授权时不加载；分叉后按新任务重新选择而不复制旧自动块', async t => {
 	const env = await openVault(t, 'side-fork');
-	const host = openS3Host(t, env.app, env.cwd, env.service, env.store, { steps: ['主回复。', '侧聊回复。', '分叉回复。'] });
+	const host = openS3Host(t, env.app, env.cwd, env.service, env.store, {
+		steps: ['主回复。', '侧聊回复。', '关闭期间回复。', '开启后追问回复。', '关闭后追问回复。', '分叉回复。'],
+		modules: [readTools, createMemoryTools(() => 'v2')],
+	});
 	await env.service.updateLibrarySettings({ actor: '' }, { residentBudgetTokens: 20_000, recallBudgetTokens: 20_000, recallLimit: 10 });
 	await env.service.createRecord(adminContext(env.cwd), {
 		summary: '侧聊隔离常驻 S3-SIDE-PIN：发布前先列风险。', conditions: '', scopeType: 'workspace', pinned: true, confirmations: { pin: true }, kind: 'cognition',
@@ -526,6 +524,12 @@ void test('S3-WIRING 5：侧聊不继承任何记忆块与授权，分叉后按�
 		summary: '侧聊隔离动态 S3-SIDE-RECALL：发布前检查风险。', conditions: '', subject: '发布前检查', scopeType: 'workspace',
 	});
 	const id = await host.sessions.createConversation();
+	await env.service.createRecord(adminContext(env.cwd, { conversationId: id }), {
+		summary: '主对话约定 S3-MAIN-CONV：本对话先给结论。', conditions: '', scopeType: 'conversation', pinned: true, confirmations: { pin: true },
+	});
+	await env.service.createRecord(adminContext(env.cwd, { conversationId: 'conv-side-other' }), {
+		summary: '其他对话约定 S3-OTHER-CONV：不得进入侧聊。', conditions: '', scopeType: 'conversation', pinned: true, confirmations: { pin: true },
+	});
 	const main = await host.sessions.submit({ conversationId: id, instruction: '发布前检查风险', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
 	assert.equal(main.status, 'done', main.error);
 	const mainRequest = host.requests[0]!;
@@ -536,16 +540,40 @@ void test('S3-WIRING 5：侧聊不继承任何记忆块与授权，分叉后按�
 	const sideRun = await side.submit({ instruction: '侧聊里继续发布前检查风险' }).result;
 	assert.equal(sideRun.status, 'done', sideRun.error);
 	const sideRequest = host.requests[1]!;
-	assert.equal(sideRequest.system!.includes(MAIN_RULE_TEXT), false, '侧聊不加入主模型记忆规则');
-	assert.equal(findSections(sideRequest, 'resident_memory').length, 0, '侧聊不继承常驻块');
-	assert.equal(findSections(sideRequest, 'recalled_memory').length, 0, '侧聊不继承动态块');
-	const sideText = sideRequest.messages.map(promptText).join('\n');
-	assert.equal(sideText.includes('S3-SIDE-PIN') || sideText.includes('S3-SIDE-RECALL'), false, '侧聊上下文不携带隐藏记忆');
+	assert.ok(sideRequest.system!.includes(MAIN_RULE_TEXT), '侧聊沿用主模型记忆规则');
+	const sideResident = findSections(sideRequest, 'resident_memory');
+	assert.equal(sideResident.length, 1, '侧聊加载与主对话相同范围的常驻块');
+	assert.equal(findSections(sideRequest, 'recalled_memory').length, 1, '侧聊按自己的问题召回');
+	assert.ok(promptText(sideResident[0]!.message).includes('S3-SIDE-PIN'), '沿用主对话的工作区记忆');
+	assert.ok(promptText(sideResident[0]!.message).includes('S3-MAIN-CONV'), '沿用主对话的本对话记忆');
+	assert.equal(JSON.stringify(sideRequest.messages).includes('S3-OTHER-CONV'), false, '不得带入其他对话的本对话记忆');
+	assert.ok(promptText(findSections(sideRequest, 'recalled_memory')[0]!.message).includes('S3-SIDE-RECALL'));
+	const sideTools = sideRequest.tools.map(tool => tool.name);
+	assert.ok(sideTools.includes('SearchMemory') && !sideTools.includes('WriteMemory'), `侧聊只读：${sideTools.join(',')}`);
+	const sideHistory = sideRequest.messages.slice(0, sideResident[0]!.index).map(promptText).join('\n');
+	assert.equal(sideHistory.includes('<resident_memory>') || sideHistory.includes('<recalled_memory>'), false, '历史回放不复制主对话请求里的自动块');
+	// 主对话在记忆关闭期间提交：重新开启后，它的侧聊与主对话一致，仍不加载。
+	await env.service.updateLibrarySettings({ actor: '' }, { masterEnabled: false });
+	const offId = await host.sessions.createConversation();
+	assert.equal((await host.sessions.submit({ conversationId: offId, instruction: '关闭期间的对话', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result).status, 'done');
+	await env.service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
+	const offSide = host.sessions.createSideChat((await env.store.load(offId)).runs, { parentId: offId, mode: 'ask' });
+	assert.equal((await offSide.submit({ instruction: '开启后追问发布前检查风险' }).result).status, 'done');
+	const offSideRequest = host.requests[3]!;
+	assert.equal(findSections(offSideRequest, 'resident_memory').length + findSections(offSideRequest, 'recalled_memory').length, 0, '主对话没有可用授权时侧聊不加载');
+	assert.equal(offSideRequest.system!.includes(MAIN_RULE_TEXT), false);
+	// 总开关关闭后，已有授权的主对话新开侧聊也不再加载。
+	await env.service.updateLibrarySettings({ actor: '' }, { masterEnabled: false });
+	const closedSide = host.sessions.createSideChat(snapshot.runs, { parentId: id, mode: 'ask' });
+	assert.equal((await closedSide.submit({ instruction: '关闭后追问发布前检查风险' }).result).status, 'done');
+	const closedRequest = host.requests[4]!;
+	assert.equal(findSections(closedRequest, 'resident_memory').length + findSections(closedRequest, 'recalled_memory').length, 0, '总开关关闭后侧聊不加载');
+	await env.service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 	// 分叉会话：新任务按当前范围重新选择，历史不复制上一轮自动块。
 	const branch = await host.sessions.forkConversation(id, main.taskId);
 	const fork = await host.sessions.submit({ conversationId: branch.id, instruction: '继续发布前检查风险', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
 	assert.equal(fork.status, 'done', fork.error);
-	const forkRequest = host.requests[2]!;
+	const forkRequest = host.requests[5]!;
 	assert.equal(findSections(forkRequest, 'resident_memory').length, 1, '分叉新任务重新选择一个常驻块');
 	assert.equal(findSections(forkRequest, 'recalled_memory').length, 1, '分叉新任务重新选择一个动态块');
 	const forkResident = findSections(forkRequest, 'resident_memory')[0]!;
@@ -554,6 +582,118 @@ void test('S3-WIRING 5：侧聊不继承任何记忆块与授权，分叉后按�
 	const historyText = forkRequest.messages.slice(0, forkResident.index).map(promptText).join('\n');
 	assert.equal(historyText.includes('<resident_memory>') || historyText.includes('<recalled_memory>'), false, '历史不复制自动块');
 	assert.ok(promptText(forkRecall.message).includes('S3-SIDE-RECALL'));
+});
+
+void test('S3-WIRING 6：子代理记忆由主模型派生时决定；启用后沿用主对话范围且只读，未指定或派生任务无授权时不加载', async t => {
+	const env = await openVault(t, 'subagent-memory');
+	await env.service.updateLibrarySettings({ actor: '' }, { residentBudgetTokens: 20_000, recallBudgetTokens: 20_000, recallLimit: 10 });
+	await env.service.createRecord(adminContext(env.cwd), {
+		summary: '子代理工作区常驻 S3-SUB-WS：发布前先列风险。', conditions: '', scopeType: 'workspace', pinned: true, confirmations: { pin: true }, kind: 'cognition',
+	});
+	await env.service.createRecord(adminContext(env.cwd), {
+		summary: '子代理工作区动态 S3-SUB-RECALL：发布前检查风险。', conditions: '', subject: '发布前检查', scopeType: 'workspace',
+	});
+	const spawned: ModelRequest[] = [];
+	const conversations = new Set<string>();
+	const turns = new Map<string, number>();
+	let offConversation = '';
+	const spawn = (id: string, memory: boolean) => emptyModelResponse('', [{ id, name: 'spawn_agent',
+		input: { message: '请独立复查发布前检查风险。', ...(memory ? { memory: true } : {}) } }]);
+	// 子代理请求的会话编号是子代理编号，不在主对话集合里；每个主任务的首个请求派生一次子代理。
+	const step = async (request: ModelRequest): Promise<ModelResponse> => {
+		const session = request.sessionId ?? '';
+		if (!conversations.has(session)) {
+			spawned.push(request);
+			return emptyModelResponse('复查完成。');
+		}
+		const turn = (turns.get(session) ?? 0) + 1;
+		turns.set(session, turn);
+		if (session === conversation && turn === 1) return spawn('spawn-on', true);
+		if (session === conversation && turn === 3) return spawn('spawn-off', false);
+		if (session === offConversation && turn === 1) {
+			// 派生任务在记忆关闭期间提交并取得拒绝记录；之后重新开启，子代理仍受该记录约束。
+			await env.service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
+			return spawn('spawn-denied', true);
+		}
+		return emptyModelResponse('已分派。');
+	};
+	const host = openS3Host(t, env.app, env.cwd, env.service, env.store, {
+		modules: [readTools, createMemoryTools(() => 'v2'), subagentTools],
+		// 派生子代理时要按可用模型清单核对子代理模型。
+		settings: settings => { settings.providerModels = { 'test-provider': ['test-model'] }; },
+		steps: Array.from({ length: 24 }, () => step),
+	});
+	const conversation = await host.sessions.createConversation();
+	conversations.add(conversation);
+	// 主对话自己的约定属于本对话范围，启用记忆的子代理也应看到。
+	await env.service.createRecord(adminContext(env.cwd, { conversationId: conversation }), {
+		summary: '子代理本对话常驻 S3-SUB-CONV：本对话先给结论。', conditions: '', scopeType: 'conversation', pinned: true, confirmations: { pin: true },
+	});
+	const agents = host.sessions.subagents;
+	assert.ok(agents);
+	const settle = async (id: string) => {
+		const idle = () => !host.sessions.activity.activeRun(id)
+			&& !agents.snapshot(id).agents.some(agent => agent.queued || agent.status === 'running' || agent.status === 'awaiting-approval');
+		for (let i = 0; i < 300 && !idle(); i++) await sleep(20);
+		assert.ok(idle(), '子代理应当结束');
+	};
+	const memoryTools = (request: ModelRequest) => request.tools.map(tool => tool.name);
+	// 每个子代理的首个请求；之后宿主会提醒它在分线程里提交结论，产生后续请求。
+	const firstRequests = () => {
+		const seen = new Set<string>();
+		return spawned.filter(request => {
+			const session = request.sessionId ?? '';
+			if (seen.has(session)) return false;
+			seen.add(session);
+			return true;
+		});
+	};
+	const subagentGrants = async () => (await env.service.listGrants()).filter(grant => grant.entry === 'subagent');
+	const lastGrantOf = async (id: string) => (await env.store.load(id)).runs.at(-1)!.request.memoryV2Grant;
+	// 1) 主模型启用记忆：子代理沿用主对话的工作区与本对话记忆，可查询、不可写入。
+	const first = await host.sessions.submit({ conversationId: conversation, instruction: '发布前检查风险', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(first.status, 'done', first.error);
+	await settle(conversation);
+	assert.equal(firstRequests().length, 1, '启用记忆的子代理只派生一个');
+	const enabled = firstRequests()[0]!;
+	const enabledResident = findSections(enabled, 'resident_memory');
+	assert.equal(enabledResident.length, 1, '子代理加载常驻块');
+	assert.equal(findSections(enabled, 'recalled_memory').length, 1, '子代理加载动态块');
+	assert.ok(promptText(findSections(enabled, 'recalled_memory')[0]!.message).includes('S3-SUB-RECALL'), '子代理按自己的任务召回');
+	assert.ok(promptText(enabledResident[0]!.message).includes('S3-SUB-WS'), '沿用主对话的工作区记忆');
+	assert.ok(promptText(enabledResident[0]!.message).includes('S3-SUB-CONV'), '沿用主对话的本对话记忆');
+	assert.ok(enabled.system!.includes(MAIN_RULE_TEXT), '子代理沿用主模型记忆规则');
+	assert.ok(memoryTools(enabled).includes('SearchMemory') && !memoryTools(enabled).includes('WriteMemory'), `子代理只读：${memoryTools(enabled).join(',')}`);
+	assert.equal((await subagentGrants()).length, 1);
+	const enabledGrant = (await subagentGrants())[0]!;
+	assert.equal(enabledGrant.parentGrantId, (await lastGrantOf(conversation))?.id, '子代理授权受派生任务的授权约束');
+	assert.equal(enabledGrant.purposes.read.decision, 'allowed');
+	assert.equal(enabledGrant.purposes['tool-write'].decision, 'denied');
+	// 2) 主模型未指定：同一对话里派生的子代理不加载记忆，也不产生授权。
+	const second = await host.sessions.submit({ conversationId: conversation, instruction: '整理发布材料', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(second.status, 'done', second.error);
+	await settle(conversation);
+	assert.equal(firstRequests().length, 2);
+	const plain = firstRequests()[1]!;
+	assert.equal(findSections(plain, 'resident_memory').length + findSections(plain, 'recalled_memory').length, 0, '主模型未启用的子代理不加载');
+	assert.equal(plain.system!.includes(MAIN_RULE_TEXT), false);
+	assert.equal(memoryTools(plain).includes('SearchMemory'), false);
+	assert.equal((await subagentGrants()).length, 1, '未启用记忆不产生子代理授权');
+	// 3) 派生任务在记忆关闭期间提交：主模型即使启用记忆，重新开启后子代理也拿不到。
+	await env.service.updateLibrarySettings({ actor: '' }, { masterEnabled: false });
+	offConversation = await host.sessions.createConversation();
+	conversations.add(offConversation);
+	const third = await host.sessions.submit({ conversationId: offConversation, instruction: '关闭期间派生复查', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(third.status, 'done', third.error);
+	await settle(offConversation);
+	assert.equal(firstRequests().length, 3);
+	const denied = firstRequests()[2]!;
+	assert.equal(findSections(denied, 'resident_memory').length + findSections(denied, 'recalled_memory').length, 0, '派生任务没有读取权限时子代理不加载');
+	assert.equal(denied.system!.includes(MAIN_RULE_TEXT), false);
+	assert.equal(memoryTools(denied).includes('SearchMemory'), false);
+	const deniedParent = await lastGrantOf(offConversation);
+	const deniedGrant = (await subagentGrants()).find(grant => grant.parentGrantId === deniedParent?.id);
+	assert.equal(deniedGrant?.purposes.read.decision, 'denied');
 });
 
 void test('S7 M07/M11/M14 默认三条已满，两次真实插话后并行结果不能挤入第二个尾块或冒充送达', async t => {

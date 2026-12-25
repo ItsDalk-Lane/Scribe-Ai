@@ -37,7 +37,7 @@ async function agentSetup(t: Parameters<typeof makeService>[0], options: { autho
 		actor: TEST_OWNER, entry: 'agent', workspace: workspaceObject(dirB), conversationId: 'conv-b',
 		taskId: 'task-b', targetVersion: 'tv-b', recipient: RECIPIENT,
 	};
-	const grantFor = async (ctx: MemoryV2Context, instruction = '查询长期记忆'): Promise<MemoryV2TaskGrant> =>
+	const grantFor = async (ctx: MemoryV2Context, instruction = '查询记忆'): Promise<MemoryV2TaskGrant> =>
 		service.captureGrant(ownerContext(), {
 			request: { conversationId: ctx.conversationId!, instruction, refs: [] },
 			entry: 'agent', capturedBy: 'submit', recipient: RECIPIENT, workspace: ctx.workspace!,

@@ -23,9 +23,9 @@ export function sceneTools(all: readonly ToolDefinition[], ctx: ToolScene, purpo
 		if (chatTaskToolNames.has(name) && !ctx.chatTasks) return false;
 		if (planToolNames.has(name) && !ctx.plan) return false;
 		if (name === reportGoalToolName && !ctx.goalReport) return false;
-		if (name === 'SearchMemory' && (!ctx.memoryV2Access?.query || ctx.sideChat || ctx.subagentId
+		if (name === 'SearchMemory' && (!ctx.memoryV2Access?.query
 			|| ctx.task.request.intent === 'review' || ctx.task.request.automation)) return false;
-		if (name === 'WriteMemory' && (!ctx.memoryV2Access?.write || ctx.sideChat || ctx.subagentId
+		if (name === 'WriteMemory' && (!ctx.memoryV2Access?.write
 			|| ctx.task.request.intent || ctx.task.request.goalRound || ctx.task.request.automation)) return false;
 		if (conversationToolNames.has(name) && !ctx.conversationTools?.allows(name)) return false;
 		// 进入计划后按当前许可判定，不再展示这一轮根本执行不了的操作。

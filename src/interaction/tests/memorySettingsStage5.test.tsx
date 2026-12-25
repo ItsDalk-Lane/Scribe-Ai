@@ -10,7 +10,7 @@ import { createStage5Harness } from './memoryStage5Fixture';
 
 configure({ getElementError: message => new Error(message ?? 'element not found') });
 
-void test('长期记忆设置：根目录安全切换与历史排除、召回预算、复盘授权与额度、整理开关、旧版主题预览', async (t) => {
+void test('记忆设置：根目录安全切换与历史排除、召回预算、复盘授权与额度、整理开关、旧版主题预览', async (t) => {
 	mockModalHost(t);
 	const { MemorySettingsContent } = await import('../memory/MemorySettingsPanel');
 	const { PortalProvider } = await import('../../ui/host/PortalProvider');
@@ -104,7 +104,7 @@ void test('长期记忆设置：根目录安全切换与历史排除、召回预
 	await waitFor(() => assert.match(container.textContent ?? '', /Control the memory folder/u));
 
 	// 总开关保留其他字段。
-	const master = () => within(container).getByRole<HTMLButtonElement>('switch', { name: 'Long-term memory' });
+	const master = () => within(container).getByRole<HTMLButtonElement>('switch', { name: 'Memory' });
 	dispatchInDom(() => fireEvent.click(master()));
 	await waitFor(() => assert.equal(harness.settings.memory?.enabled, false));
 	assert.equal(harness.settings.memory?.recall?.limit, 3);
@@ -222,12 +222,12 @@ void test('长期记忆设置：根目录安全切换与历史排除、召回预
 	assert.equal(stored.some(entry => entry.title === 'legacy-topic' && entry.status === 'pending'), true);
 	assert.equal(await readFile(legacyFile, 'utf8'), legacyText, '旧版主题文件保持不动');
 	dispatchInDom(() => fireEvent.click(within(importModal).getByRole('button', { name: 'Close' })));
-	// 旧版原话设置入口指向 V2 记忆设置。
+	// 旧版原话设置入口指向记忆设置。
 	dispatchInDom(() => fireEvent.click(within(container).getByRole('button', { name: 'Open memory settings' })));
 	await waitFor(() => assert.equal(historySettingsOpened, 1));
 });
 
-void test('个人设置页入口可发现地打开记忆中心与长期记忆设置', async (t) => {
+void test('个人设置页入口可发现地打开记忆中心与记忆设置', async (t) => {
 	mockModalHost(t);
 	const { renderContextPreferences } = await import('../ContextPreferences');
 	const container = document.body.createDiv();
@@ -239,7 +239,7 @@ void test('个人设置页入口可发现地打开记忆中心与长期记忆设
 	} as never;
 	renderContextPreferences(container, plugin);
 	const text = container.textContent ?? '';
-	assert.match(text, /Long-term memory/u);
+	assert.match(text, /Memory/u);
 	assert.match(text, /Open memory center/u);
 	assert.match(text, /Memory settings/u);
 	const buttons = Array.from(container.querySelectorAll('button')).map(button => button.textContent);

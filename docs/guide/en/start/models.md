@@ -42,7 +42,7 @@ Open the provider in **Models**, fetch models, select an **Embedding** entry and
 
 - Qwen China, QwenCloud, Alibaba Cloud Model Studio and their respective subscriptions use separate endpoints and credentials. Fetching models does not switch a subscription to pay-as-you-go.
 - Set the resource URL and deployment name for Azure. Use the account ID for Cloudflare Workers AI and specify the gateway ID when using AI Gateway. Check the Bedrock region and identity, and the Vertex AI project, location and credentials. Baseten BEI uses the compatible address provided by a dedicated deployment.
-- Check account access for documented candidates. Test the embedding connection with fixed Chinese samples to check vector shape, order, dimensions and semantic relevance. Tests can incur charges. The app checks the provider, plan, endpoint and model. Restricted and unverified plans are disabled in the source picker. Legacy overrides no longer grant permission. Check the document scope and recipient in the knowledge base pre-scan. Memory V2 searches original chat messages without a cloud embedding model.
+- Check account access for documented candidates. Test the embedding connection with fixed Chinese samples to check vector shape, order, dimensions and semantic relevance. Tests can incur charges. The app checks the provider, plan, endpoint and model. Restricted and unverified plans are disabled in the source picker. Legacy overrides no longer grant permission. Check the document scope and recipient in the knowledge base pre-scan. Memory searches original chat messages without a cloud embedding model.
 
 ### Embedding budgets and recovery
 
@@ -54,7 +54,7 @@ For [OpenCode Go](https://opencode.ai/docs/console/go/), the plugin lists `qwen3
 
 The local knowledge base displays pauses and retry times. After a rate limit or a known reset time the app resumes automatically. For exhausted credit with no reset time, top up and choose **Retry failed**. Keyword search remains available while paused. On restart, indexing reuses completed cloud batches and processes missing or modified passages.
 
-Choose extraction, deep and embedding models in **Services → Local knowledge base**. Looking up chat originals in memory V2 requires no embedding model. To use the built-in model, download it in **Advanced → Built-in models**. [Use the knowledge base and memory V2](../workflows/projects.md)
+Choose extraction, deep and embedding models in **Services → Local knowledge base**. Looking up chat originals in memory requires no embedding model. To use the built-in model, download it in **Advanced → Built-in models**. [Use the knowledge base and memory](../workflows/projects.md)
 
 ## Understand the model fields
 

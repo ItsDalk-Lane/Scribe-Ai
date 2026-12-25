@@ -23,7 +23,7 @@ async function enabled(t: TestContext, vault: string, overrides: Parameters<type
 async function rejectsCode(promise: Promise<unknown>, code: MemoryV2Error['code']): Promise<MemoryV2Error> {
 	let caught: unknown;
 	try { await promise; } catch (error) { caught = error; }
-	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆 V2 错误，实际 ${String(caught)}`);
+	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆错误，实际 ${String(caught)}`);
 	assert.equal(caught.code, code, `期望错误码 ${code}，实际 ${caught.code}: ${caught.message}`);
 	return caught;
 }
@@ -31,7 +31,7 @@ async function rejectsCode(promise: Promise<unknown>, code: MemoryV2Error['code'
 async function rejectsAny(promise: Promise<unknown>): Promise<MemoryV2Error> {
 	let caught: unknown;
 	try { await promise; } catch (error) { caught = error; }
-	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆 V2 错误，实际 ${String(caught)}`);
+	assert.ok(caught instanceof MemoryV2Error, `应抛出记忆错误，实际 ${String(caught)}`);
 	return caught;
 }
 

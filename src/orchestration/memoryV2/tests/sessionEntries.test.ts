@@ -108,7 +108,7 @@ void test('真实插话入口只收窄授权，目标切换复核会使旧授权
 	const submitted = sessions.submit({ conversationId: 'conv-steer', instruction: '先整理发布步骤', refs: [] }, {}, undefined, { executionMode: 'full-access' });
 	await store.append('conv-steer', [{
 		type: 'queue-add',
-		message: { id: 'steer-1', at: Date.now(), destination, request: { conversationId: 'conv-steer', instruction: '这次不要使用长期记忆，继续整理', refs: [] } },
+		message: { id: 'steer-1', at: Date.now(), destination, request: { conversationId: 'conv-steer', instruction: '继续整理补充步骤', refs: [] } },
 	} as never]);
 	const steerMessage = (await store.getQueued('conv-steer')).find(item => item.id === 'steer-1')!;
 	const started = Date.now();
@@ -132,7 +132,7 @@ void test('真实插话入口只收窄授权，目标切换复核会使旧授权
 	const steered = steeredGrant;
 	assert.ok(parent, '主任务授权存在');
 	assert.equal(steered?.parentGrantId, parent?.id, '插话授权绑定父授权');
-	// 插话中的本轮禁用会持久收窄父任务，重启后的主任务判定也不能恢复旧许可。
+	// 缺少排队授权的插话会持久收窄父任务，主任务判定不能恢复旧许可。
 	const parentCurrent = await service.getGrant(parent.id);
 	assert.equal(parentCurrent?.purposes.read.decision, 'denied');
 	assert.equal(steered.purposes.read.decision, 'denied', '插话只允许收窄，不允许扩大');

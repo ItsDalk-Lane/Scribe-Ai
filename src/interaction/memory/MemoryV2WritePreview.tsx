@@ -62,7 +62,7 @@ export function MemoryV2WritePreviewContent({ preview, actions, onClose }: {
 	}
 	return <DialogLayout className="scribe-ui scribe-memory-v2-preview">
 		<DialogBody>
-			<p className="scribe-source-help">此预览尚未保存；只有确认成功后才写入长期记忆。</p>
+			<p className="scribe-source-help">此预览尚未保存；只有确认成功后才写入记忆。</p>
 			<p><strong>{actionLabels[preview.action]}</strong>{preview.scope ? ` · ${preview.scope}` : ''}</p>
 			{preview.text && <p className="scribe-memory-text">{preview.text}</p>}
 			<p className="scribe-source-help">可见范围：{scopeText(preview)}</p>
@@ -98,7 +98,7 @@ export function MemoryV2WritePreviewContent({ preview, actions, onClose }: {
 }
 
 export function openMemoryV2WritePreview(plugin: ScribeAiPlugin, preview: MemoryV2WritePreview, actions: MemoryV2WritePreviewActions) {
-	const modal = new Modal(plugin.app).setTitle('确认长期记忆写入');
+	const modal = new Modal(plugin.app).setTitle('确认记忆写入');
 	modal.modalEl.addClass('scribe-memory-v2-preview-modal');
 	const root = createModalContentRoot(modal, plugin.app.keymap);
 	let settled = false;

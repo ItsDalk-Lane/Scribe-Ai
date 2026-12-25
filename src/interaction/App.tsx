@@ -1,7 +1,4 @@
 import { Button } from '../ui/Button';
-import { Switch } from '../ui/Switch';
-import { selectUiText } from './uiLanguage';
-import { resolveMemoryRuntime } from '../orchestration/memoryV2/runtime';
 import { tr } from './locales/translate';
 import { guardModelConnection, queuedModelDestination } from '../orchestration/settings/modelConnection';
 import { ConversationWorkspace, workspaceItem } from './components/ConversationWorkspace';
@@ -94,7 +91,6 @@ interface EditDraft {
 }
 
 interface ComposerDraft extends SkillDraft {
-	memoryOptOut?: symbol;
 	target?: TaskTarget;
 	refs: NoteRef[];
 	quotes: string[];
@@ -107,7 +103,6 @@ function draftRequest(draft: ComposerDraft, conversationId: string, intent?: Tas
 	return {
 		conversationId,
 		instruction: draft.instruction,
-		...(draft.memoryOptOut ? { memoryV2Disabled: true as const } : {}),
 		...(draft.imageSourcePath && { imageSourcePath: draft.imageSourcePath }),
 		...(intent && { intent }),
 		...(intent === 'plan' && revisesPlanTaskId && { revisesPlanTaskId }),
@@ -255,10 +250,6 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}), [activity, conversationId, services]);
 	const [summaryPreview, setSummaryPreview] = useState<{ taskId: string; usage: AuxiliaryUsage }>();
 	const [instruction, setInstruction] = useState(initialDraft?.instruction ?? '');
-	// 单次选择属于这份草稿。正在提交时再次勾选的选择必须保留给下一条输入。
-	const [memoryOptOut, setMemoryOptOut] = useState<symbol>();
-	const v2Selected = resolveMemoryRuntime(services.settings) === 'v2';
-	const memorySwitchLabel = selectUiText(['Skip memory for this turn', '本轮不用记忆', '本輪不用記憶']);
 	const [skillMentions, setSkillMentions] = useState<SkillMention[]>(initialDraft?.skillMentions ?? []);
 	const [skillScope, setSkillScope] = useState(initialDraft?.skillScope);
 	const [target, setTarget] = useState<TaskTarget>();
@@ -534,7 +525,6 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (workspaceReadOnly || busy || active.current || navigating.current || getAgents().agents.some(subagentIsActive)) return;
 		if (editing?.taskId === taskId && editing.steerId === steer?.id) {
 			setInstruction(editing.original.instruction);
-			setMemoryOptOut(editing.original.memoryOptOut);
 			setSkillMentions(editing.original.skillMentions ?? []);
 			setSkillScope(editing.original.skillScope);
 			setTarget(editing.original.target);
@@ -544,9 +534,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		} else {
 			const request = history.find(({ state }) => state.taskId === taskId)?.request;
 			if (steer) {
-				setEditing({ taskId, steerId: steer.id, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target, memoryOptOut } });
+				setEditing({ taskId, steerId: steer.id, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target } });
 				setInstruction(steer.instruction);
-				setMemoryOptOut(request?.memoryV2Disabled ? Symbol() : memoryOptOut);
 				setSkillMentions(steer.skillMentions ?? []);
 				setSkillScope(steer.skillScope ?? []);
 				setTarget(undefined);
@@ -554,9 +543,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				setQuotes(steer.quotes);
 			} else {
 				if (!request || request.selection || request.intent === 'review') return;
-				setEditing({ taskId, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target, memoryOptOut } });
+				setEditing({ taskId, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target } });
 				setInstruction(request.instruction);
-				setMemoryOptOut(request?.memoryV2Disabled ? Symbol() : memoryOptOut);
 				setSkillMentions(request.skillMentions ?? []);
 				setSkillScope(request.skillScope);
 				setTarget(request.target);
@@ -592,7 +580,6 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	function clearDraft(draft: ComposerDraft, keepVaultRefs = false) {
-		setMemoryOptOut(current => current === draft.memoryOptOut ? undefined : current);
 		setTarget((current) => current === draft.target ? undefined : current);
 		setInstruction((previous) => previous === draft.instruction || (previous === instruction && !previous.trim()) ? '' : previous);
 		setSkillMentions((previous) => previous === skillMentions || previous === draft.skillMentions ? [] : previous);
@@ -987,7 +974,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (location?.error || changingWorkspace.current || navigating.current) return false;
 		const imageSourcePath = imageLinkSource(services.app, value,
 			editing ? history.find(({ state }) => state.taskId === editing.taskId)?.request.imageSourcePath : undefined);
-		const draft: ComposerDraft = { instruction: value, refs, quotes, memoryOptOut, skillMentions: mentions, skillScope: scope, target, imageSourcePath,
+		const draft: ComposerDraft = { instruction: value, refs, quotes, skillMentions: mentions, skillScope: scope, target, imageSourcePath,
 			...(knowledgeLookup ? { knowledgeLookup } : {}) };
 		if (value.trim()) {
 			if (composerMode === 'goal') {
@@ -1121,7 +1108,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		const { args, argsStart } = command;
 		const fromInput = inputText === instruction;
 		return {
-			instruction: args, refs, quotes, skillScope, memoryOptOut,
+			instruction: args, refs, quotes, skillScope,
 			imageSourcePath: imageLinkSource(services.app, args),
 			skillMentions: fromInput ? sliceSkillMentions({ instruction, skillMentions }, argsStart, argsStart + args.length) : [],
 		};
@@ -1306,7 +1293,6 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					draft.skillMentions = await prepareSkillMentions(draft, services.orchestration.skills, draft.skillScope);
 					if (!mounted.current || !visible.current || navigating.current || active.current) return false;
 					void perform(undefined, undefined, undefined, { request: draftRequest(draft, conversationId, 'plan') });
-					setMemoryOptOut(current => current === draft.memoryOptOut ? undefined : current);
 					setQuotes([]);
 					setRefs(vaultRefs(refs));
 				}
@@ -1539,16 +1525,6 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				askSideChat={askSideChat} goal={goal} readOnly={workspaceReadOnly} />
 			{displayedPrompt && !displayedQuestion && <SubagentRequests app={services.app} prompt={displayedPrompt} selected={selected} onInspect={openAgent}
 				executionMode={active.current?.executionMode ?? mode} />}
-			{v2Selected && !workspaceReadOnly && !displayedPrompt && !question.pending && composerMode !== 'goal'
-				&& <label className="scribe-memory-chat-feedback-row">
-					<Switch aria-label={memorySwitchLabel} checked={Boolean(memoryOptOut)}
-						title={selectUiText(['Applies to this message when sent, queued, or used to interrupt. Already sent requests cannot be recalled.',
-							'适用于这条消息的发送、排队和插话。已发出的请求无法撤回。',
-							'適用於這則訊息的傳送、排隊及插話。已傳送的請求無法撤回。'])}
-						disabled={loading || managingHistory || workspaceSelecting}
-						onCheckedChange={checked => setMemoryOptOut(checked ? Symbol() : undefined)} />
-					<small>{memorySwitchLabel}</small>
-				</label>}
 			{(!displayedPrompt || question.pending) && <TaskInput
 				inputRef={input} suspended={Boolean(question.pending)} visible={selected && open}
 				busy={busy}

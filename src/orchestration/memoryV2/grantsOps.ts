@@ -5,7 +5,7 @@ import {
 	actorOf, libraryIdOf, readLibrarySettings, workspaceBindingFor, workspaceKeyOf,
 } from './internal';
 import {
-	entryPolicy, evaluateGrantPure, emptyPurposeGrants, historyRunEligibility, isRoundMemoryDisabled, narrowPurposes,
+	entryPolicy, evaluateGrantPure, emptyPurposeGrants, historyRunEligibility, narrowPurposes,
 	normalizeRecipientBinding, recipientMatches, type MemoryV2FeatureSwitches,
 } from './grants';
 import {
@@ -226,7 +226,7 @@ export async function captureGrant(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 		actorOf(rt, ctx);
 		const settings = readLibrarySettings(db,rt);
 		const policy = entryPolicy(effectiveEntry);
-		const roundDisabled = input.request.memoryV2Disabled === true || isRoundMemoryDisabled(input.roundText ?? input.request.instruction);
+		const requestDisabled = input.request.memoryV2Disabled === true;
 		const allow = (value?: MemoryV2RecipientBinding): MemoryV2PurposeGrant => ({ decision: 'allowed', ...(value ? { recipient: value } : {}) });
 		const deny = (reason: string): MemoryV2PurposeGrant => ({ decision: 'denied', reason });
 		const missing = (reason: string): MemoryV2PurposeGrant => ({ decision: 'missing', reason });
@@ -243,8 +243,8 @@ export async function captureGrant(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 			purposes = rejectAll('missing-queue-grant');
 		} else if (!settings.masterEnabled) {
 			purposes = rejectAll('master-off');
-		} else if (roundDisabled) {
-			purposes = rejectAll('round-disabled');
+		} else if (requestDisabled) {
+			purposes = rejectAll('request-disabled');
 		} else {
 			const extractAuth = (!rt.options.lifetime && input.extractAuthorized === true) ||
 				(settings.extractEnabled && settings.extractAuthorized && input.extractAuthorized !== false &&
@@ -271,9 +271,10 @@ export async function captureGrant(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 		// 等待工作区或数据库期间可能已撤权，旧界面传入的许可不得在撤权事务之后重新出现。
 		actorOf(rt, ctx);
 		const live = rt.authorization?.();
-		let originalText = !roundDisabled && input.originalTextAuthorized === true && policy.tools.query
+		// 原话检索只属于主 Agent 入口；侧聊与子代理虽可查询，也不检索聊天原话。
+		let originalText = input.originalTextAuthorized === true && effectiveEntry === 'agent' && policy.tools.query
 			&& (!rt.authorization || live?.originalTextAuthorized === true);
-		let deepOriginal = !roundDisabled && input.deepOriginalAuthorized === true && policy.deepAllowed
+		let deepOriginal = input.deepOriginalAuthorized === true && policy.deepAllowed
 			&& (!rt.authorization || live?.deepOriginalAuthorized === true);
 		let taskId = input.taskId ?? ctx?.taskId;
 		let targetVersion = input.targetVersion ?? targetVersionOf(input.request);
@@ -559,18 +560,38 @@ function finalizeEvaluation(evaluation: MemoryV2GrantEvaluation, purposes: Recor
 	};
 }
 
+/** 上级授权按保存时的入口、会话、任务、工作区与各用途接收方判定；身份与库仍取当前值。 */
+function storedBindingOf(grant: MemoryV2TaskGrant, defaults: Parameters<typeof evaluateStoredGrant>[3],
+	current: NonNullable<MemoryV2GrantEvaluationInput['current']>) {
+	const bound = (purpose: MemoryV2Purpose) => grant.purposes[purpose]?.recipient ?? grant.recipient;
+	const binding = {
+		entry: grant.entry, conversationId: grant.conversationId, ...(grant.taskId ? { taskId: grant.taskId } : {}),
+		targetVersion: grant.targetVersion, workspaceKey: grant.workspaceKey ?? null,
+	};
+	return {
+		defaults: { ownerContext: defaults.ownerContext, libraryId: defaults.libraryId, ...binding },
+		current: {
+			...binding, recipient: bound('read'), deepRecipient: bound('deep'), extractRecipient: bound('auto-extract'),
+			consolidateRecipient: bound('consolidate'), masterEnabled: current.masterEnabled,
+		},
+	};
+}
+
 function evaluateStoredGrant(db: import('../knowledge/sqlite').SqliteDatabase, grantId: string,
 	current: NonNullable<MemoryV2GrantEvaluationInput['current']>,
 	defaults: { ownerContext: string; libraryId: string; entry: MemoryV2GrantEvaluation['entry']; workspaceKey: string | null; conversationId?: string; taskId?: string; targetVersion?: string },
-	master: boolean, features: MemoryV2FeatureSwitches, visited: Set<string>): MemoryV2GrantEvaluation {
+	master: boolean, features: MemoryV2FeatureSwitches, visited: Set<string>, ancestor = false): MemoryV2GrantEvaluation {
 	if (visited.has(grantId)) return missingEvaluation(defaults.entry, 'grant-cycle');
 	visited.add(grantId);
 	const row = db.prepare('SELECT * FROM grants WHERE id = ?').get(grantId);
 	if (!row) return missingEvaluation(defaults.entry, 'grant-not-found');
 	const stored = mapGrantRow(row);
-	const evaluation = evaluateGrantPure(stored, current, defaults, master, false, features);
+	// 当前任务按实时上下文判定；上级授权按各自保存的绑定与接收方判定，只提供“是否仍允许”的上限。
+	// 侧聊与子代理的授权与其主对话、派生任务不同入口和任务，不能拿当前任务的绑定核对上级。
+	const own = ancestor ? storedBindingOf(stored, defaults, current) : { current, defaults };
+	const evaluation = evaluateGrantPure(stored, own.current, own.defaults, master, false, features);
 	if (!stored.parentGrantId) return evaluation;
-	const parent = evaluateStoredGrant(db, stored.parentGrantId, current, defaults, master, features, visited);
+	const parent = evaluateStoredGrant(db, stored.parentGrantId, current, defaults, master, features, visited, true);
 	const purposes = { ...evaluation.purposes };
 	for (const purpose of purposesOrder) {
 		const item = purposes[purpose];
@@ -952,7 +973,7 @@ export async function authorizeHistoryExtraction(rt: MemoryV2Internal, ctx: Memo
 	return inTransaction(db, () => {
 		actorOf(rt, ctx);
 		const settings = readLibrarySettings(db,rt);
-		if (!settings.masterEnabled) throw new MemoryV2Error('denied', '长期记忆总开关未开启。', { reason: 'master-off' });
+		if (!settings.masterEnabled) throw new MemoryV2Error('denied', '记忆总开关未开启。', { reason: 'master-off' });
 		const row = db.prepare('SELECT * FROM history_previews WHERE token = ?').get(input.token);
 		if (!row || rowString(row, 'owner_context') !== actor || (row.consumed_at !== null && row.consumed_at !== undefined)) {
 			throw new MemoryV2Error('denied', '历史提炼预览无效、已使用或已过期。', { reason: 'history-token' });
@@ -1000,7 +1021,7 @@ export async function captureBackgroundGrant(
 	return inTransaction(db, () => {
 		actorOf(rt, ctx);
 		const settings = readLibrarySettings(db,rt);
-		if (!settings.masterEnabled) throw new MemoryV2Error('denied', '长期记忆总开关未开启。', { reason: 'master-off' });
+		if (!settings.masterEnabled) throw new MemoryV2Error('denied', '记忆总开关未开启。', { reason: 'master-off' });
 		const purposes = emptyPurposeGrants('denied', 'not-applicable');
 		purposes[input.purpose] = { decision: 'allowed', reason: 'background', recipient: input.recipient };
 		const now = rt.now();

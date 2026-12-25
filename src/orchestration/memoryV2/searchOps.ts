@@ -6,7 +6,7 @@ import type { SqliteDatabase } from '../knowledge/sqlite';
 import type { MemoryV2Internal } from './internal';
 import { actorOf, libraryIdOf, metaNumber, recordScopeAccess, settingsViewFor, workspaceBindingFor } from './internal';
 import { evaluateTaskGrant } from './grantsOps';
-import { entryPolicy, isRoundMemoryDisabled, normalizeRecipientBinding } from './grants';
+import { entryPolicy, normalizeRecipientBinding } from './grants';
 import { getSourceRow, loadRecord, mapRelation, rowNullableNumber, rowNumber, rowString, sourceIdsForVersion } from './rows';
 import { isEffectiveRecord } from './rules';
 import { directSourcesReady, dependenciesReady, isSourceRowBlocked } from './dependencies';
@@ -96,7 +96,7 @@ export function sourceFingerprintsFor(db: Db, recordId: string, version: number)
 
 function cardOf(db: Db, record: MemoryV2Record): MemoryV2ToolCard {
 	return {
-		id: safeCardAlias(record.id), origin: '长期记忆', v: record.version, scope: record.scope.type, text: record.summary,
+		id: safeCardAlias(record.id), origin: '记忆', v: record.version, scope: record.scope.type, text: record.summary,
 		when: record.conditions, at: record.eventDate ?? null, refs: pinnedSourceIds(db, record.id, record.version),
 	};
 }
@@ -290,10 +290,6 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 			} catch { return { status: 'unavailable', reason: 'workspace-unavailable' }; }
 		}
 		const entry = ctx.entry ?? (dialog ? 'dialog' : 'agent');
-		const steering = options.steeringTexts ?? [];
-		if (isRoundMemoryDisabled(options.instruction) || steering.some(text => isRoundMemoryDisabled(text))) {
-			return { status: 'denied', reason: 'round-disabled' };
-		}
 		const evaluation = await evaluateTaskGrant(rt, ctx, {
 			grant: options.grant ?? null,
 			current: { recipient: ctx.recipient, deepRecipient: deep?.receiver() },

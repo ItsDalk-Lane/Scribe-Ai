@@ -71,7 +71,7 @@ void test('常驻记忆置顶优先、严格总预算硬上限、经验不能置
 	const resident = buildResidentMemory(entries, { budgetTokens: 500 });
 	assert.ok(resident.text);
 	assert.ok(estimateMemoryTokens(resident.text) <= 500, `常驻完整输出（含前缀、标题、分隔符与概览）不得超过 500，实际 ${estimateMemoryTokens(resident.text)}`);
-	assert.ok(resident.text.includes('Long-term memory (stable reference'), '总预算必须计入固定前缀');
+	assert.ok(resident.text.includes('Memory (stable reference'), '总预算必须计入固定前缀');
 	assert.equal(resident.refs.some(ref => ref.id === entries[149]!.id), true, '较旧但置顶的决定必须优先进入请求');
 	const projectSection = resident.text.split('Project decisions\n')[1]?.split('\n\n')[0] ?? '';
 	assert.match(projectSection.split('\n')[0] ?? '', /entry-0000000000149-x/, '同一分区内置顶条目必须排在最前');

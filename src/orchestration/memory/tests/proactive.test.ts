@@ -277,7 +277,7 @@ void test('旧服务存在时，主聊天与普通对话均不再向旧库写入
 	assert.equal(dialogState.status, 'done', dialogState.error);
 	assert.equal((await (await service.storeFor(cwd)).list({ statuses: ['active'], categories: ['preference'] })).length, 0);
 
-	// 关闭长期记忆后工具不可见、不可执行。
+	// 关闭记忆后工具不可见、不可执行。
 	const offSettings = normalizeSettings({ providerId: 'p', model: 'm' });
 	offSettings.memory = { enabled: false };
 	const offRequests: ModelRequest[] = [];

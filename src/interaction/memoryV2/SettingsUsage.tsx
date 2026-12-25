@@ -142,13 +142,13 @@ export function UsageSection({ panel }: { panel: SettingsPanel }) {
 		{panel.locked ? <p>{ui('Vault usage is hidden in a read-only view.', '只读视图不展示全库用量。', '唯讀檢視不顯示全庫用量。')}</p>
 			: !ledger || unavailable ? <p>{ui('Usage ledger unavailable. Amounts are unknown.', '用量账本不可用，次数和费用未知。', '用量帳本無法使用，次數和費用未知。')}</p>
 				: !summary ? <p>{ui('Reading local usage…', '正在读取本地账本…', '正在讀取本機帳本…')}</p>
-					: !summary.records.length ? <p>{ui('No recorded V2 requests this month.', '本月暂无 V2 记忆请求账目。', '本月尚無 V2 記憶請求帳目。')}</p>
+					: !summary.records.length ? <p>{ui('No recorded memory requests this month.', '本月暂无记忆请求账目。', '本月尚無記憶請求帳目。')}</p>
 						: <UsageTable records={summary.records} sinceToday={summary.sinceToday} />}
 		{ledger && <>
 			<p>{ui(
-				'Local calendar, settled V2 requests only. Token totals may include estimates. Any missing amount makes the corresponding total unknown. Calls in progress and quota reservations may differ. Main chat and legacy reviews are billed separately.',
-				'按本地日历统计已记账的 V2 请求。Token 合计可能含估算，任一金额缺失则对应费用合计未知。未结算和预留额度可能导致次数差异。主对话及旧复盘另计。',
-				'依本機日曆統計已記帳的 V2 請求。Token 合計可能含估算，任一金額缺失則對應費用合計未知。未結算和預留額度可能導致次數差異。主對話與舊回顧另計。',
+				'Local calendar, settled memory requests only. Token totals may include estimates. Any missing amount makes the corresponding total unknown. Calls in progress and quota reservations may differ. Main chat and legacy reviews are billed separately.',
+				'按本地日历统计已记账的记忆请求。Token 合计可能含估算，任一金额缺失则对应费用合计未知。未结算和预留额度可能导致次数差异。主对话及旧复盘另计。',
+				'依本機日曆統計已記帳的記憶請求。Token 合計可能含估算，任一金額缺失則對應費用合計未知。未結算和預留額度可能導致次數差異。主對話與舊回顧另計。',
 			)}</p>
 			<Button onClick={() => setReload(value => value + 1)}>{ui('Refresh usage', '刷新用量', '重新整理用量')}</Button>
 		</>}

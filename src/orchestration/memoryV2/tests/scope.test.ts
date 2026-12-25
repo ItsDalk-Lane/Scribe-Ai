@@ -8,7 +8,7 @@ import { makeService, ownerContext, tempDirectory, tempVault, workspaceObject, s
 async function rejectsCode(promise: Promise<unknown>, code: MemoryV2Error['code']): Promise<MemoryV2Error> {
 	let caught: unknown;
 	try { await promise; } catch (error) { caught = error; }
-	assert.ok(caught instanceof MemoryV2Error, '应抛出记忆 V2 错误');
+	assert.ok(caught instanceof MemoryV2Error, '应抛出记忆错误');
 	assert.equal(caught.code, code, `期望错误码 ${code}，实际 ${caught.code}`);
 	return caught;
 }
